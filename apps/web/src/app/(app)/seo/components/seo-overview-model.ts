@@ -243,58 +243,12 @@ export function seoActionBucket(
   return severity === "critical" || severity === "major" ? "high" : "low";
 }
 
-/** The filters of the worklist: All, then each group with rows. */
-export const SEO_ACTION_FILTERS = [
-  "all",
-  "high",
-  "low",
-  "suggestions",
-  "reviews",
-] as const;
-/** The message key of each filter's label: the two fix groups name what they hold, not an impact or a severity. */
+/** The message key of each group's label: the two fix groups name what they hold, not an impact or a severity. */
 export const SEO_ACTION_FILTER_LABEL = {
-  all: "actions.filter.all",
   high: "actions.filter.high",
   low: "actions.filter.low",
   suggestions: "actions.filter.suggestions",
-  reviews: "actions.reviewAgain",
-} as const satisfies Record<(typeof SEO_ACTION_FILTERS)[number], string>;
-
-export type SeoActionFilter = (typeof SEO_ACTION_FILTERS)[number];
-
-/**
- * The worklist of the Actions tab: the count of each group, and the filters worth offering. A filter that
- * shows every row or none says nothing, so only the filters that split the list are offered.
- */
-export function seoActionWorklist<
-  Action extends { kind: string; followUpReview?: unknown },
->(actions: readonly Action[], bucket: (action: Action) => SeoActionBucket) {
-  const reviewRows = actions.filter((action) => action.followUpReview);
-  const ordered = reviewRows.length
-    ? [...reviewRows, ...actions.filter((action) => !action.followUpReview)]
-    : actions;
-  const counts = {
-    all: actions.length,
-    high: 0,
-    low: 0,
-    suggestions: 0,
-    reviews: reviewRows.length,
-  };
-  for (const action of actions) counts[bucket(action)] += 1;
-  const filters = SEO_ACTION_FILTERS.filter(
-    (key) => key === "all" || (counts[key] > 0 && counts[key] < actions.length),
-  );
-  return {
-    counts,
-    filters,
-    rows: (filter: SeoActionFilter) =>
-      filter === "all"
-        ? ordered
-        : filter === "reviews"
-          ? reviewRows
-          : ordered.filter((action) => bucket(action) === filter),
-  };
-}
+} as const satisfies Record<SeoActionBucket, string>;
 
 /** The fixes that wait for the reader: the count the Agent tab and the Keywords card lead with. */
 export function seoOpenFixes(

@@ -188,13 +188,6 @@ describe("SEO keyword map", () => {
     );
     await user.keyboard("{Escape}");
     expect(screen.queryByTestId("seo-keyword-card")).toBeNull();
-    // The table gives every number without a pointer, the most extra clicks first.
-    const rows = within(screen.getByRole("table")).getAllByRole("row");
-    expect(rows.map((item) => item.textContent)).toEqual([
-      "KeywordSearches a monthDifficultyEst. gain at #10",
-      "battery health · Idea5,0007041",
-      "battery app1,000121",
-    ]);
   });
 
   it("opens a keyword with a content Task, a question to the agent, and Track for an idea", async () => {

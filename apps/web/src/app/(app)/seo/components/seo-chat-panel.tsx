@@ -320,7 +320,6 @@ function SeoChatThread({
           busy={chat.busy}
           sharing={chat.sharing}
           prompts={prompts}
-          compact
           scrollableChips={!inline}
         />
       </div>

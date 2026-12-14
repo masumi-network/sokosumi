@@ -15347,8 +15347,6 @@
           "difficulty": "Difficulty {value} of 100",
           "top10": "{clicks, plural, =0 {Top 10: no extra clicks} one {Top 10: +# click a month} other {Top 10: +# clicks a month}}",
           "top3": "{clicks, plural, =0 {Top 3: no extra clicks} one {Top 3: +# click a month} other {Top 3: +# clicks a month}}",
-          "table": "Show as a table",
-          "source": "Clicks are estimates from monthly searches and the share of clicks per Google place (Advanced Web Ranking, July 2026). Difficulty comes from DataForSEO.",
           "zoomIn": "Zoom in",
           "zoomOut": "Zoom out",
           "zoomReset": "Show the whole map",
@@ -15682,8 +15680,6 @@
         "rankingEvidence": "Keywords this page ranked for",
         "change": "The change",
         "filter": {
-          "label": "Filter actions",
-          "all": "All",
           "high": "Serious issues",
           "low": "Other fixes",
           "suggestions": "Suggestions"
@@ -15845,15 +15841,13 @@
       },
       "planning": {
         "savedActions": "Saved audit actions",
-        "title": "Strategic planning",
         "paint": "Improve {device} loading speed",
         "retestMobile": "Retest mobile loading",
         "retestDesktop": "Retest desktop loading",
         "labLcp": "The largest item appeared after {seconds} s in the test.",
         "trace": "Find the largest image or text block. Check what delays it.",
         "retest": "Rerun the same {device} test and compare times.",
-        "inspectionHistory": "Inspection history",
-        "help": "Use the audit’s reasoning to choose what to work on next."
+        "inspectionHistory": "Inspection history"
       },
       "research": {
         "latest": "Latest",
@@ -15930,7 +15924,6 @@
         "partial": "Some page comparisons could not be loaded.",
         "queryUnavailable": "The search queries for this page could not be loaded.",
         "title": "Pages to review in Search Console",
-        "reviews": "Reviews from Google Search",
         "empty": "No pages met the review criteria in the returned results.",
         "lowCtr": "Frequent appearances with few clicks",
         "lostClicks": "Clicks decreased",
@@ -16204,7 +16197,6 @@
         "impressions": "Search impressions",
         "ctr": "Click-through rate",
         "average_position": "Average position",
-        "average_position_hint": "Lower is better · #1–#10 is page 1",
         "average_position_tooltip": "Average spot on Google across the searches where your site appeared. Lower is better: #1–#3 is top of page 1, #1–#10 is page 1, #11+ is page 2 or deeper. Read alongside impressions.",
         "position": "Average position"
       },
@@ -17155,10 +17147,6 @@
           "post": "Post",
           "article": "Article",
           "video": "Video"
-        },
-        "places": {
-          "title": "Promotion places",
-          "help": "Why the audit has no action or no ready text for some places."
         },
         "draft": {
           "title": "Suggested text",

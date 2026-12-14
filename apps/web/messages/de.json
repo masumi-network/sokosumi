@@ -15347,8 +15347,6 @@
           "difficulty": "Schwierigkeit {value} von 100",
           "top10": "{clicks, plural, =0 {Top 10: keine zusätzlichen Klicks} one {Top 10: +# Klick im Monat} other {Top 10: +# Klicks im Monat}}",
           "top3": "{clicks, plural, =0 {Top 3: keine zusätzlichen Klicks} one {Top 3: +# Klick im Monat} other {Top 3: +# Klicks im Monat}}",
-          "table": "Als Tabelle anzeigen",
-          "source": "Klicks sind Schätzungen aus den monatlichen Suchanfragen und dem Klickanteil je Google-Platz (Advanced Web Ranking, Juli 2026). Die Schwierigkeit stammt von DataForSEO.",
           "zoomIn": "Vergrößern",
           "zoomOut": "Verkleinern",
           "zoomReset": "Ganze Karte zeigen",
@@ -15682,8 +15680,6 @@
         "rankingEvidence": "Suchbegriffe, für die diese Seite in den Suchergebnissen erschien",
         "change": "Die Änderung",
         "filter": {
-          "label": "Aktionen filtern",
-          "all": "Alle",
           "high": "Ernste Probleme",
           "low": "Weitere Korrekturen",
           "suggestions": "Vorschläge"
@@ -15845,15 +15841,13 @@
       },
       "planning": {
         "savedActions": "Gespeicherte Audit-Maßnahmen",
-        "title": "Strategische Planung",
         "paint": "Ladezeit verbessern ({device})",
         "retestMobile": "Ladezeit auf Mobilgeräten erneut testen",
         "retestDesktop": "Ladezeit auf dem Desktop erneut testen",
         "labLcp": "Das größte Element wurde im Test nach {seconds} s sichtbar.",
         "trace": "Suche das größte Bild oder Textfeld. Prüfe, was seine Anzeige verzögert.",
         "retest": "Wiederhole denselben Test ({device}) und vergleiche die Zeiten.",
-        "inspectionHistory": "Prüfverlauf",
-        "help": "Nutze die Begründung des Audits, um deinen nächsten Schritt zu wählen."
+        "inspectionHistory": "Prüfverlauf"
       },
       "research": {
         "latest": "Zuletzt",
@@ -15930,7 +15924,6 @@
         "partial": "Einige Seitenvergleiche konnten nicht geladen werden.",
         "queryUnavailable": "Die Suchanfragen für diese Seite konnten nicht geladen werden.",
         "title": "Zu prüfende Seiten in der Search Console",
-        "reviews": "Prüfvorschläge aus der Google-Suche",
         "empty": "Keine der zurückgegebenen Seiten erfüllt die Prüfkriterien.",
         "lowCtr": "Viele Impressionen bei wenigen Klicks",
         "lostClicks": "Klicks gesunken",
@@ -16204,7 +16197,6 @@
         "impressions": "Suchimpressionen",
         "ctr": "Klickrate",
         "average_position": "Durchschnittliche Position",
-        "average_position_hint": "Niedriger ist besser · #1–#10 ist Seite 1",
         "average_position_tooltip": "Durchschnittliche Position auf Google über alle Suchen, bei denen deine Website erschien. Niedriger ist besser: #1–#3 ist oben auf Seite 1, #1–#10 ist Seite 1, ab #11 ist Seite 2 oder tiefer. Immer mit Impressionen lesen.",
         "position": "Durchschnittliche Position"
       },
@@ -17155,10 +17147,6 @@
           "post": "Beitrag",
           "article": "Artikel",
           "video": "Video"
-        },
-        "places": {
-          "title": "Orte für Werbung",
-          "help": "Warum das Audit für einige Orte keine Aktion oder keinen fertigen Text hat. Die Hinweise sind auf Englisch."
         },
         "draft": {
           "title": "Textvorschlag",

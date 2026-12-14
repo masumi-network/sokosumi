@@ -16,16 +16,13 @@ import { SeoArticleDates } from "./seo-article-dates";
 import { SeoAuditResearch } from "./seo-audit-research";
 import { SeoIndexStatus } from "./seo-index-status";
 import { SeoPageDetails } from "./seo-page-details";
+import { SeoPriorities, seoBriefPriorities } from "./seo-priorities";
 import { SeoEmpty } from "./seo-shared";
 import { SeoSiteCrawl } from "./seo-site-crawl";
 import { SeoCrawlNextButton } from "./seo-site-crawl-next";
 import { SeoSiteIndexAction } from "./seo-site-index-action";
 import { SeoCannibalization, SeoRefreshQueue } from "./seo-site-search-extra";
 import { SeoSiteSpeed } from "./seo-site-speed";
-import {
-  SeoStrategicPlanning,
-  seoBriefPriorities,
-} from "./seo-strategic-planning";
 import { SeoSummaryTiles } from "./seo-summary-tiles";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -135,7 +132,7 @@ export function SeoSiteHealthTab({
     pages: (
       <>
         <SeoSummaryTiles workspace={model.data} filters={model.filters} />
-        <SeoStrategicPlanning model={model} prioritiesOnly />
+        <SeoPriorities model={model} />
         <SeoPageDetails model={model} overview={overview} />
         <SeoAuditResearch
           workspace={model.data}

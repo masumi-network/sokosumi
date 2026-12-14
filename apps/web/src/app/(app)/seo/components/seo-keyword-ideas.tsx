@@ -171,7 +171,6 @@ export function SeoKeywordIdeas({
               model={model}
               rows={comparisonIdeas.length}
               mode="ideas"
-              inToolbar
             />
           </div>
           <SeoEmpty title={t("keywords.noMatch")} />
@@ -356,7 +355,6 @@ export function SeoKeywordIdeas({
               model={model}
               rows={comparisonIdeas.length}
               mode="ideas"
-              inToolbar
             />
           ) : null}
         </div>

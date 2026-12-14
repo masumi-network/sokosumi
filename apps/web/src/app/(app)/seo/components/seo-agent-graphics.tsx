@@ -1,6 +1,5 @@
 "use client";
 
-import type { ProjectSeoMetric } from "@sokosumi/core-client";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -33,11 +32,8 @@ export function seoAgentClicks(model: Pick<SeoWorkspaceModel, "data">) {
 }
 
 /** Shared chart selection state for Search performance and standalone Agent graphics. */
-export function useSeoAgentChartState(
-  model: Pick<SeoWorkspaceModel, "data">,
-  trendOverride?: ProjectSeoMetric,
-) {
-  const clicks = trendOverride ?? seoAgentClicks(model);
+export function useSeoAgentChartState(model: Pick<SeoWorkspaceModel, "data">) {
+  const clicks = seoAgentClicks(model);
   const demand = seoKeywordDemand(model.data, DEMAND_ROWS);
   const hasClicks = Boolean(
     clicks?.points.some((point) => (point.value ?? 0) > 0),

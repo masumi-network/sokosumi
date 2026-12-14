@@ -5,10 +5,6 @@ import { useTranslations } from "next-intl";
 import { Fragment, type ReactNode, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
-import {
-  SEGMENTED_CONTROL_CLASS_NAME,
-  SEGMENTED_CONTROL_ITEM_CLASS_NAME,
-} from "@/components/ui/segmented-control-classes";
 import { useSeoWorklistFocus } from "@/hooks/effects/use-seo-worklist-focus";
 import { cn } from "@/lib/utils";
 import {
@@ -20,12 +16,9 @@ import {
 import { SeoActionDialog } from "./seo-agent-steps";
 import { SeoFindingRow, type SeoOverviewFinding } from "./seo-overview";
 import {
-  SEO_ACTION_FILTER_LABEL,
   type SeoActionBucket,
-  type SeoActionFilter,
   type SeoIssueSeverity,
   seoActionBucket,
-  seoActionWorklist,
 } from "./seo-overview-model";
 import { seoActionPlanPriority } from "./seo-report-plan-model";
 import { SEO_ROW_LIST_CLASS, SeoFoldSummary, SeoShowMore } from "./seo-shared";
@@ -73,8 +66,6 @@ export function SeoActionWorklist({
   evidence = [],
   findings = [],
   otherRows = [],
-  externalFilter,
-  hideFilterBar = false,
   severity,
   isExperiment = (action) => Boolean(action.decision),
   model,
@@ -90,17 +81,11 @@ export function SeoActionWorklist({
   findings?: SeoWorklistFindingItem[];
   /** Rows of the other queue sources, rendered by their owner, in the same impact order. */
   otherRows?: SeoWorklistOtherRow[];
-  externalFilter?: SeoActionFilter | null;
-  hideFilterBar?: boolean;
   isExperiment?: (action: ProjectSeoAction) => boolean;
   severity: (action: ProjectSeoAction) => SeoIssueSeverity | null;
   model: SeoWorkspaceModel;
 }) {
   const t = useTranslations("App.Seo");
-  const [filter, setFilter] = useState<SeoActionFilter>("all");
-  // Counts the reader's filter presses: each brings its rows in anew. A new check that changes the filter keeps
-  // the rows, and the focus on one of them.
-  const [presses, setPresses] = useState(0);
   const [openKey, setOpenKey] = useState<string | null>(null);
   // The action whose row gets the focus when its dialog closes: the row may be new by then.
   const [focusKey, setFocusKey] = useState<string | null>(null);
@@ -151,16 +136,20 @@ export function SeoActionWorklist({
     ...findings,
     ...otherRows,
   ].sort((a, b) => order(a) - order(b));
-  const { counts, filters, rows: rowsFor } = seoActionWorklist(ordered, bucket);
+  // Rows due for another review lead the list.
+  const due = (action: WorklistItem) =>
+    "followUpReview" in action && Boolean(action.followUpReview);
+  const rows = [
+    ...ordered.filter(due),
+    ...ordered.filter((action) => !due(action)),
+  ];
   const [expanded, setExpanded] = useState(false);
   const [led, setLed] = useState<false | "strategy" | "list">(false);
   const { shownStrategy, setShownStrategy } = model;
   if (shownStrategy && !led) {
-    setFilter("all");
     setExpanded(true);
     setLed(shownStrategy);
   }
-  const filterLine = useRef<HTMLFieldSetElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const dismissedFold = useRef<HTMLDetailsElement>(null);
   const [dismissedOpen, setDismissedOpen] = useState(false);
@@ -176,12 +165,8 @@ export function SeoActionWorklist({
     if (!(await model.setActionDismissed(action, false)))
       setRestoreFocusKey(null);
   }
-  // A filter whose rows left (a new check) goes back to all rows, and stays there when they come back.
-  if (externalFilter == null && !filters.includes(filter)) setFilter("all");
-  const shown = externalFilter ?? (filters.includes(filter) ? filter : "all");
   useSeoWorklistFocus(
     root,
-    filterLine,
     list,
     led ? shownStrategy : false,
     () => setShownStrategy(false),
@@ -194,7 +179,6 @@ export function SeoActionWorklist({
       handled: () => setHighlightFocusKey(null),
     },
   );
-  const rows = rowsFor(shown);
   const firstStrategy = evidence.find((action) => action.strategy);
   const dismissedCount = dismissed.length + dismissedEvidence.length;
   // The lead of the Agent tab sent the reader here for one action: the tab mounts the list with all rows, and
@@ -207,7 +191,6 @@ export function SeoActionWorklist({
   } = model;
   let effectiveOpenKey = openKey;
   if (shownAction && shownAction !== consumedShownAction) {
-    setFilter("all");
     setExpanded(true);
     setConsumedShownAction(shownAction);
     setFocusKey(shownAction);
@@ -225,7 +208,6 @@ export function SeoActionWorklist({
     );
     setConsumedHighlightedAction(highlightedAction);
     if (inActive) {
-      setFilter("all");
       setExpanded(true);
       setFocusKey(highlightedAction);
       setHighlightFocusKey(highlightedAction);
@@ -246,52 +228,6 @@ export function SeoActionWorklist({
   if (effectiveOpenKey && !opened) setOpenKey(null);
   return (
     <div ref={root} className="space-y-2">
-      {!hideFilterBar && filters.length > 1 ? (
-        // One control with its parts: the app's segmented look, buttons with a pressed state.
-        // On a phone the parts keep one line and the track scrolls: wrapped, the pills broke into uneven rows.
-        // A faded edge says the track goes on, where a count cut at the edge looked broken.
-        // min-w-0: a fieldset is at least as wide as its content by default, and would not scroll.
-        <div className="flex px-2">
-          <fieldset
-            ref={filterLine}
-            className={cn(
-              SEGMENTED_CONTROL_CLASS_NAME,
-              "scroll-edge-x min-w-0 overflow-x-auto",
-            )}
-          >
-            <legend className="sr-only">{t("actions.filter.label")}</legend>
-            {filters.map((key) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={shown === key}
-                data-state={shown === key ? "on" : "off"}
-                // 40 px for a finger on a phone, as the other controls of the workspace.
-                className={cn(
-                  SEGMENTED_CONTROL_ITEM_CLASS_NAME,
-                  "flex-none max-sm:h-10",
-                )}
-                onClick={() => {
-                  if (key === shown) return;
-                  setFilter(key);
-                  setExpanded(false);
-                  setPresses((count) => count + 1);
-                  if (highlightedAction) setHighlightedAction?.(null);
-                }}
-              >
-                {key === "all" || key === "reviews" ? null : (
-                  <span
-                    aria-hidden
-                    className={cn("size-1.5 rounded-full", WORKLIST_RAIL[key])}
-                  />
-                )}
-                {t(SEO_ACTION_FILTER_LABEL[key])}
-                <span className="tabular-nums">{counts[key]}</span>
-              </button>
-            ))}
-          </fieldset>
-        </div>
-      ) : null}
       {/* Suggestions alone keep the line that says they are no errors; the dialog of each one says it too. */}
       {rows.length > 0 &&
       rows.every((action) => action.kind === "opportunity") ? (
@@ -301,8 +237,6 @@ export function SeoActionWorklist({
       ) : null}
       {rows.length > 0 && (
         <ul
-          // A pressed filter brings its rows in one after the other, as the first paint does.
-          key={presses}
           ref={list}
           role="list"
           aria-label={t("actions.title")}

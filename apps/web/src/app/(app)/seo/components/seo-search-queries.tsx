@@ -158,7 +158,7 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
       ) : null}
       {source ? (
         <div className="flex flex-wrap items-center justify-between gap-2 px-2 pb-1 empty:hidden">
-          <SeoQueryFilter model={model} rows={source.rows.length} inToolbar />
+          <SeoQueryFilter model={model} rows={source.rows.length} />
         </div>
       ) : null}
       {/* While the connection is read, a card titled "Search Console" over "Loading" read as a setup prompt. The
