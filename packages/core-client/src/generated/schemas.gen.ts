@@ -41719,6 +41719,31 @@ export const MarketingStrategySchema = {
                                         type: 'string',
                                         minLength: 1,
                                         maxLength: 400
+                                    },
+                                    coAuthored: {
+                                        type: 'object',
+                                        properties: {
+                                            archetypeUsed: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 40
+                                            },
+                                            sourceVisualKey: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 16
+                                            },
+                                            visualKey: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 16
+                                            }
+                                        },
+                                        required: [
+                                            'archetypeUsed',
+                                            'sourceVisualKey',
+                                            'visualKey'
+                                        ]
                                     }
                                 },
                                 required: [
@@ -42980,6 +43005,31 @@ export const MarketingStrategySchema = {
                                                 type: 'string',
                                                 minLength: 1,
                                                 maxLength: 400
+                                            },
+                                            coAuthored: {
+                                                type: 'object',
+                                                properties: {
+                                                    archetypeUsed: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 40
+                                                    },
+                                                    sourceVisualKey: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 16
+                                                    },
+                                                    visualKey: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 16
+                                                    }
+                                                },
+                                                required: [
+                                                    'archetypeUsed',
+                                                    'sourceVisualKey',
+                                                    'visualKey'
+                                                ]
                                             }
                                         },
                                         required: [
@@ -44692,6 +44742,31 @@ export const MarketingStrategyRequestSchema = {
                                 type: 'string',
                                 minLength: 1,
                                 maxLength: 400
+                            },
+                            coAuthored: {
+                                type: 'object',
+                                properties: {
+                                    archetypeUsed: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 40
+                                    },
+                                    sourceVisualKey: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 16
+                                    },
+                                    visualKey: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 16
+                                    }
+                                },
+                                required: [
+                                    'archetypeUsed',
+                                    'sourceVisualKey',
+                                    'visualKey'
+                                ]
                             }
                         },
                         required: [
@@ -45953,6 +46028,31 @@ export const MarketingStrategyRequestSchema = {
                                         type: 'string',
                                         minLength: 1,
                                         maxLength: 400
+                                    },
+                                    coAuthored: {
+                                        type: 'object',
+                                        properties: {
+                                            archetypeUsed: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 40
+                                            },
+                                            sourceVisualKey: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 16
+                                            },
+                                            visualKey: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 16
+                                            }
+                                        },
+                                        required: [
+                                            'archetypeUsed',
+                                            'sourceVisualKey',
+                                            'visualKey'
+                                        ]
                                     }
                                 },
                                 required: [
@@ -52794,6 +52894,31 @@ export const SocialPostSchema = {
                     type: 'string',
                     minLength: 1,
                     maxLength: 400
+                },
+                coAuthored: {
+                    type: 'object',
+                    properties: {
+                        archetypeUsed: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 40
+                        },
+                        sourceVisualKey: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 16
+                        },
+                        visualKey: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 16
+                        }
+                    },
+                    required: [
+                        'archetypeUsed',
+                        'sourceVisualKey',
+                        'visualKey'
+                    ]
                 },
                 applyOpId: {
                     type: 'string'
@@ -75279,6 +75404,31 @@ export const CmoPlanSchema = {
                         minLength: 1,
                         maxLength: 400
                     },
+                    coAuthored: {
+                        type: 'object',
+                        properties: {
+                            archetypeUsed: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 40
+                            },
+                            sourceVisualKey: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 16
+                            },
+                            visualKey: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 16
+                            }
+                        },
+                        required: [
+                            'archetypeUsed',
+                            'sourceVisualKey',
+                            'visualKey'
+                        ]
+                    },
                     trackedLinks: {
                         type: 'array',
                         items: {
@@ -76602,6 +76752,31 @@ export const CmoPlanSchema = {
                                 type: 'string',
                                 minLength: 1,
                                 maxLength: 400
+                            },
+                            coAuthored: {
+                                type: 'object',
+                                properties: {
+                                    archetypeUsed: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 40
+                                    },
+                                    sourceVisualKey: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 16
+                                    },
+                                    visualKey: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 16
+                                    }
+                                },
+                                required: [
+                                    'archetypeUsed',
+                                    'sourceVisualKey',
+                                    'visualKey'
+                                ]
                             }
                         },
                         required: [

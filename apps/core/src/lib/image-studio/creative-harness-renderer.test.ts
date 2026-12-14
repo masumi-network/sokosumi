@@ -51,6 +51,9 @@ import {
   CREATIVE_PAGE_NAME_SHIM,
   CreativeRenderValidationError,
   embeddedInterFontRules,
+  mobilePreviewPng,
+  stitchContactSheet,
+  tagCreativeAssetImages,
   validateCreativeHtml,
   withCreativeRenderer,
 } from "./creative-harness-renderer";
@@ -222,6 +225,46 @@ describe("creative-harness-renderer", () => {
     });
   });
 
+  describe("Piece Harness helpers", () => {
+    it("tags each asset image with its name and leaves other images alone", () => {
+      expect(
+        tagCreativeAssetImages(
+          `<img src="asset:logo-dark.png"><img src='asset:site-1.png'><img src="data:image/png;base64,AAAA">`,
+        ),
+      ).toBe(
+        `<img data-creative-asset="logo-dark.png" src="asset:logo-dark.png"><img data-creative-asset="site-1.png" src='asset:site-1.png'><img src="data:image/png;base64,AAAA">`,
+      );
+    });
+
+    it("stitches slides into one labelled sheet, three to a row", async () => {
+      const slide = await makeTestPng(400, 500);
+      const sheet = await stitchContactSheet(
+        Array.from({ length: 4 }, (_, index) => ({
+          png: slide,
+          label: `Slide ${index + 1}`,
+        })),
+      );
+      const one = await sharp(
+        await stitchContactSheet([{ png: slide, label: "Slide 1" }]),
+      ).metadata();
+      const four = await sharp(sheet).metadata();
+      expect(four.format).toBe("png");
+      expect(four.width).toBeGreaterThan((one.width ?? 0) * 2);
+      expect(four.height).toBeGreaterThan((one.height ?? 0) * 1.5);
+      await expect(stitchContactSheet([])).rejects.toThrow(
+        "A contact sheet needs a slide.",
+      );
+    });
+
+    it("previews a frame at the width of a phone", async () => {
+      const preview = await sharp(
+        await mobilePreviewPng(await makeTestPng(1080, 1350)),
+      ).metadata();
+      expect(preview.width).toBe(375);
+      expect(preview.height).toBe(469);
+    });
+  });
+
   describe("withCreativeRenderer", () => {
     it("uses Vercel Sandbox snapshot with deny-all networking and unconditionally stops it in finally", async () => {
       envState.CMO_CREATIVE_RENDER_SNAPSHOT_ID = "snap_creative_v1";
@@ -231,14 +274,16 @@ describe("creative-harness-renderer", () => {
       const runCommandMock = vi.fn().mockResolvedValue({
         exitCode: 0,
         stdout: async () =>
-          JSON.stringify({
-            width: 800,
-            height: 600,
-            images: 1,
-            missing: 0,
-            issues: [],
-            copy: "Launch day",
-          }),
+          JSON.stringify([
+            {
+              width: 800,
+              height: 600,
+              images: 1,
+              missing: 0,
+              issues: [],
+              copy: "Launch day",
+            },
+          ]),
         stderr: async () => "",
       });
       const readFileToBufferMock = vi.fn().mockResolvedValue(png);
@@ -283,13 +328,75 @@ describe("creative-harness-renderer", () => {
         expect.objectContaining({ cmd: "node", args: ["/tmp/render.mjs"] }),
       );
       expect(readFileToBufferMock).toHaveBeenCalledWith(
-        { path: "/tmp/output.png" },
+        { path: "/tmp/output-0.png" },
         undefined,
       );
       expect(out.png.equals(png)).toBe(true);
       expect(out.metrics.copy).toBe("Launch day");
+      expect(out.metrics).toMatchObject({
+        logoRects: [],
+        textSizes: [],
+        minMobileFontPx: null,
+        visibleText: "Launch day",
+      });
       expect(stopMock).toHaveBeenCalledTimes(1);
       expect(withBrowserMock).not.toHaveBeenCalled();
+    });
+
+    it("renders a batch of frames in one sandbox command and returns them in order", async () => {
+      envState.CMO_CREATIVE_RENDER_SNAPSHOT_ID = "snap_creative_v1";
+      const first = await makeTestPng(400, 500);
+      const second = await makeTestPng(400, 500);
+      const frameMetrics = (copy: string) => ({
+        width: 400,
+        height: 500,
+        images: 0,
+        missing: 0,
+        issues: [],
+        copy,
+        logoRects: [{ x: 10, y: 10, width: 80, height: 24 }],
+        minMobileFontPx: 14,
+        visibleText: copy,
+      });
+      const runCommandMock = vi.fn().mockResolvedValue({
+        exitCode: 0,
+        stdout: async () =>
+          JSON.stringify([
+            frameMetrics("Slide one"),
+            frameMetrics("Slide two"),
+          ]),
+        stderr: async () => "",
+      });
+      const readFileToBufferMock = vi
+        .fn()
+        .mockResolvedValueOnce(first)
+        .mockResolvedValueOnce(second);
+      sandboxCreateMock.mockResolvedValue({
+        writeFiles: vi.fn().mockResolvedValue(undefined),
+        runCommand: runCommandMock,
+        readFileToBuffer: readFileToBufferMock,
+        stop: vi.fn().mockResolvedValue(undefined),
+      });
+
+      const frames = await withCreativeRenderer((renderer) =>
+        renderer.renderBatch([
+          { width: 400, height: 500, html: "<div>Slide one</div>", assets: {} },
+          { width: 400, height: 500, html: "<div>Slide two</div>", assets: {} },
+        ]),
+      );
+
+      expect(runCommandMock).toHaveBeenCalledTimes(1);
+      expect(
+        readFileToBufferMock.mock.calls.map(([file]) => file.path),
+      ).toEqual(["/tmp/output-0.png", "/tmp/output-1.png"]);
+      expect(frames.map((frame) => frame.metrics.visibleText)).toEqual([
+        "Slide one",
+        "Slide two",
+      ]);
+      expect(frames[0]?.metrics.logoRects).toEqual([
+        { x: 10, y: 10, width: 80, height: 24 },
+      ]);
+      expect(frames[1]?.metrics.minMobileFontPx).toBe(14);
     });
 
     it("threads timeoutMs into sandbox lifetime with 30s buffer clamped to 300s", async () => {

@@ -33,9 +33,13 @@ const MAX_SANDBOX_TIMEOUT_MS = 300_000;
 const SANDBOX_REGION = "fra1";
 const SANDBOX_VCPUS = 2;
 const SANDBOX_RENDER_SCRIPT_PATH = "/tmp/render.mjs";
-const SANDBOX_INPUT_HTML_PATH = "/tmp/input.html";
 const SANDBOX_SPEC_PATH = "/tmp/render-spec.json";
-const SANDBOX_OUTPUT_PNG_PATH = "/tmp/output.png";
+const VISIBLE_TEXT_MAX_CHARS = 4_000;
+const TEXT_SIZE_SAMPLES = 12;
+const CONTACT_SHEET_COLUMNS = 3;
+const CONTACT_SHEET_CELL_WIDTH = 540;
+const CONTACT_SHEET_LABEL_HEIGHT = 44;
+const CONTACT_SHEET_GAP = 16;
 
 export const CREATIVE_PAGE_NAME_SHIM = "globalThis.__name = (fn) => fn";
 
@@ -46,6 +50,13 @@ export class CreativeRenderValidationError extends Error {
   }
 }
 
+export interface CreativeRenderRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface CreativeRenderMetrics {
   width: number;
   height: number;
@@ -53,6 +64,14 @@ export interface CreativeRenderMetrics {
   missing: number;
   issues: string[];
   copy: string;
+  /** Where each `asset:logo*.png` image sits, in artboard pixels. */
+  logoRects: CreativeRenderRect[];
+  /** The smallest text blocks with their computed font size in artboard pixels. */
+  textSizes: Array<{ text: string; px: number }>;
+  /** The smallest text as it reads on a 375px wide phone, or null without text. */
+  minMobileFontPx: number | null;
+  /** The page's visible text, capped, for fact and term grounding. */
+  visibleText: string;
 }
 
 export interface CreativeRenderInput {
@@ -71,6 +90,10 @@ export interface CreativeRenderOutput {
 export interface CreativeRenderer {
   readonly backend: "sandbox" | "browser";
   render(input: CreativeRenderInput): Promise<CreativeRenderOutput>;
+  /** Renders every frame in one Chromium launch, in order (a carousel's slides). */
+  renderBatch(
+    inputs: readonly CreativeRenderInput[],
+  ): Promise<CreativeRenderOutput[]>;
 }
 
 export interface WithCreativeRendererOptions {
@@ -203,6 +226,24 @@ export function validateCreativeHtml(
   }
 }
 
+const ASSET_IMAGE_SRC = /\bsrc\s*=\s*(["'])asset:([a-zA-Z0-9_-]{1,45}\.png)\1/g;
+
+/**
+ * Marks each `<img src="asset:name.png">` with its asset name, so the page
+ * can report where the logo sits once the token is a data URI.
+ */
+export function tagCreativeAssetImages(html: string): string {
+  return html.replace(
+    ASSET_IMAGE_SRC,
+    (_match, quote: string, name: string) =>
+      `data-creative-asset="${name}" src=${quote}asset:${name}${quote}`,
+  );
+}
+
+function creativeDocumentPrefix(fallbackFontRule: string): string {
+  return `<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CREATIVE_CSP}"><style>${fallbackFontRule}*{box-sizing:border-box;animation:none!important;transition:none!important}html,body{margin:0;width:100%;height:100%;overflow:hidden}</style>`;
+}
+
 /**
  * Prepends strict CSP, deterministic reset CSS, and fallback embedded font,
  * and inlines ONLY registered `asset:<safeName>.png` tokens as PNG data URIs.
@@ -212,7 +253,7 @@ export function buildCreativeDocument(
   assets: Readonly<Record<string, Buffer>> | undefined,
   fallbackFontRule: string,
 ): string {
-  let rendered = html;
+  let rendered = tagCreativeAssetImages(html);
   if (assets) {
     for (const [key, data] of Object.entries(assets)) {
       if (!CREATIVE_SAFE_ASSET_NAME.test(key)) continue;
@@ -222,8 +263,7 @@ export function buildCreativeDocument(
       );
     }
   }
-  const prefix = `<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CREATIVE_CSP}"><style>${fallbackFontRule}*{box-sizing:border-box;animation:none!important;transition:none!important}html,body{margin:0;width:100%;height:100%;overflow:hidden}</style>`;
-  return prefix + rendered;
+  return creativeDocumentPrefix(fallbackFontRule) + rendered;
 }
 
 /** Evaluates DOM readiness, image decoding, and text-frame overflow inside the page. */
@@ -233,19 +273,25 @@ async function collectDomMetrics(): Promise<CreativeRenderMetrics> {
     [...document.images].map((image) => image.decode().catch(() => undefined)),
   );
   const issues: string[] = [];
+  const textSizes: Array<{ text: string; px: number }> = [];
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
     const node = walker.currentNode;
     const text = node.textContent ?? "";
     if (
       !text.trim() ||
-      node.parentElement?.closest("style,script,title,desc")
+      !node.parentElement ||
+      node.parentElement.closest("style,script,title,desc")
     ) {
       continue;
     }
     const range = document.createRange();
     range.selectNodeContents(node);
     const rect = range.getBoundingClientRect();
+    const px = Number.parseFloat(getComputedStyle(node.parentElement).fontSize);
+    if (rect.width > 0 && Number.isFinite(px)) {
+      textSizes.push({ text: text.trim().slice(0, 80), px });
+    }
     if (
       rect.width > 0 &&
       (rect.left < 0 ||
@@ -256,13 +302,48 @@ async function collectDomMetrics(): Promise<CreativeRenderMetrics> {
       issues.push(`Outside frame: ${text.trim().slice(0, 70)}`);
     }
   }
+  textSizes.sort((a, b) => a.px - b.px);
+  const visibleText = document.body.innerText ?? "";
   return {
     width: window.innerWidth,
     height: window.innerHeight,
     images: document.images.length,
     missing: [...document.images].filter((image) => !image.naturalWidth).length,
     issues: issues.slice(0, 6),
-    copy: (document.body.innerText ?? "").slice(0, 900),
+    copy: visibleText.slice(0, 900),
+    logoRects: [
+      ...document.querySelectorAll('img[data-creative-asset^="logo"]'),
+    ].map((image) => {
+      const box = image.getBoundingClientRect();
+      return { x: box.x, y: box.y, width: box.width, height: box.height };
+    }),
+    textSizes: textSizes.slice(0, 12),
+    minMobileFontPx: textSizes[0]
+      ? (textSizes[0].px * 375) / window.innerWidth
+      : null,
+    visibleText: visibleText.slice(0, 4000),
+  };
+}
+
+/** Fills what a page's report left out, and bounds what it sent. */
+function normalizeMetrics(
+  raw: Partial<CreativeRenderMetrics>,
+): CreativeRenderMetrics {
+  const textSizes = (raw.textSizes ?? []).slice(0, TEXT_SIZE_SAMPLES);
+  return {
+    width: raw.width ?? 0,
+    height: raw.height ?? 0,
+    images: raw.images ?? 0,
+    missing: raw.missing ?? 0,
+    issues: raw.issues ?? [],
+    copy: raw.copy ?? "",
+    logoRects: raw.logoRects ?? [],
+    textSizes,
+    minMobileFontPx: raw.minMobileFontPx ?? null,
+    visibleText: (raw.visibleText ?? raw.copy ?? "").slice(
+      0,
+      VISIBLE_TEXT_MAX_CHARS,
+    ),
   };
 }
 
@@ -311,7 +392,7 @@ async function renderInBrowser(
       timeout: PAGE_LOAD_TIMEOUT_MS,
     });
     await page.evaluate(CREATIVE_PAGE_NAME_SHIM);
-    const metrics = await page.evaluate(collectDomMetrics);
+    const metrics = normalizeMetrics(await page.evaluate(collectDomMetrics));
     if (metrics.missing > 0) {
       throw new Error(
         `Image missing (${metrics.missing} broken <img>). Use a registered asset:filename.png.`,
@@ -339,39 +420,59 @@ const SANDBOX_RENDER_SCRIPT = `
 import { readFileSync, writeFileSync } from "node:fs";
 
 const spec = JSON.parse(readFileSync("${SANDBOX_SPEC_PATH}", "utf8"));
-let html = readFileSync(spec.htmlPath, "utf8");
-for (const asset of spec.assets) {
-  const data = readFileSync(asset.path);
-  html = html.replaceAll("asset:" + asset.name, () => "data:image/png;base64," + data.toString("base64"));
+const assets = spec.assets.map((asset) => [
+  asset.name,
+  "data:image/png;base64," + readFileSync(asset.path).toString("base64"),
+]);
+
+function documentFor(frame) {
+  let html = readFileSync(frame.htmlPath, "utf8");
+  for (const [name, uri] of assets) html = html.replaceAll("asset:" + name, () => uri);
+  return spec.prefix + html;
 }
-const documentHtml = spec.prefix + html;
 
 async function collectMetrics(page) {
   return page.evaluate(async () => {
     await document.fonts.ready;
     await Promise.all([...document.images].map((im) => im.decode().catch(() => {})));
     const issues = [];
+    const textSizes = [];
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
       const el = walker.currentNode;
       const txt = el.textContent || "";
-      if (!txt.trim() || el.parentElement?.closest("style,script,title,desc")) continue;
+      if (!txt.trim() || !el.parentElement || el.parentElement.closest("style,script,title,desc")) continue;
       const range = document.createRange();
       range.selectNodeContents(el);
       const r = range.getBoundingClientRect();
+      const px = Number.parseFloat(getComputedStyle(el.parentElement).fontSize);
+      if (r.width > 0 && Number.isFinite(px)) textSizes.push({ text: txt.trim().slice(0, 80), px });
       if (r.width > 0 && (r.left < 0 || r.right > innerWidth + 1 || r.top < 0 || r.bottom > innerHeight + 1)) {
         issues.push("Outside frame: " + txt.trim().slice(0, 70));
       }
     }
+    textSizes.sort((a, b) => a.px - b.px);
+    const visibleText = document.body.innerText || "";
     return {
       width: innerWidth,
       height: innerHeight,
       images: document.images.length,
       missing: [...document.images].filter((i) => !i.naturalWidth).length,
       issues: issues.slice(0, 6),
-      copy: (document.body.innerText || "").slice(0, 900),
+      copy: visibleText.slice(0, 900),
+      logoRects: [...document.querySelectorAll('img[data-creative-asset^="logo"]')].map((im) => {
+        const b = im.getBoundingClientRect();
+        return { x: b.x, y: b.y, width: b.width, height: b.height };
+      }),
+      textSizes: textSizes.slice(0, ${TEXT_SIZE_SAMPLES}),
+      minMobileFontPx: textSizes[0] ? (textSizes[0].px * 375) / innerWidth : null,
+      visibleText: visibleText.slice(0, ${VISIBLE_TEXT_MAX_CHARS}),
     };
   });
+}
+
+function missingError(frame, metrics) {
+  return new Error(frame.label + "Image missing (" + metrics.missing + " broken <img>). Use a registered asset:filename.png.");
 }
 
 let mode = "playwright";
@@ -383,33 +484,37 @@ try {
   mod = await import("puppeteer-core");
 }
 
+const args = ["--no-sandbox", "--disable-background-networking", "--disable-extensions", "--disable-sync"];
+const results = [];
+
 if (mode === "playwright") {
-  const browser = await mod.chromium.launch({
-    headless: true,
-    args: ["--no-sandbox", "--disable-background-networking", "--disable-extensions", "--disable-sync"],
-  });
+  const browser = await mod.chromium.launch({ headless: true, args });
   try {
-    const context = await browser.newContext({
-      viewport: { width: spec.width, height: spec.height },
-      deviceScaleFactor: 1,
-      javaScriptEnabled: false,
-      offline: true,
-      serviceWorkers: "block",
-      acceptDownloads: false,
-    });
-    await context.route("**/*", (route) => {
-      if (route.request().url().startsWith("data:")) return route.continue();
-      return route.abort();
-    });
-    const page = await context.newPage();
-    page.setDefaultTimeout(${PAGE_LOAD_TIMEOUT_MS});
-    await page.setContent(documentHtml, { waitUntil: "load" });
-    const metrics = await collectMetrics(page);
-    if (metrics.missing > 0) {
-      throw new Error("Image missing (" + metrics.missing + " broken <img>). Use a registered asset:filename.png.");
+    for (const frame of spec.frames) {
+      const context = await browser.newContext({
+        viewport: { width: frame.width, height: frame.height },
+        deviceScaleFactor: 1,
+        javaScriptEnabled: false,
+        offline: true,
+        serviceWorkers: "block",
+        acceptDownloads: false,
+      });
+      try {
+        await context.route("**/*", (route) => {
+          if (route.request().url().startsWith("data:")) return route.continue();
+          return route.abort();
+        });
+        const page = await context.newPage();
+        page.setDefaultTimeout(${PAGE_LOAD_TIMEOUT_MS});
+        await page.setContent(documentFor(frame), { waitUntil: "load" });
+        const metrics = await collectMetrics(page);
+        if (metrics.missing > 0) throw missingError(frame, metrics);
+        await page.screenshot({ path: frame.outputPath, type: "png", animations: "disabled" });
+        results.push(metrics);
+      } finally {
+        await context.close();
+      }
     }
-    await page.screenshot({ path: spec.outputPath, type: "png", animations: "disabled" });
-    process.stdout.write(JSON.stringify(metrics) + "\\n");
   } finally {
     await browser.close();
   }
@@ -417,51 +522,62 @@ if (mode === "playwright") {
   const browser = await mod.launch({
     headless: true,
     executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--disable-background-networking", "--disable-extensions", "--disable-sync"],
+    args,
   });
   try {
-    const context = await browser.createBrowserContext();
-    const page = await context.newPage();
-    await page.setOfflineMode(true);
-    await page.setJavaScriptEnabled(false);
-    await page.setRequestInterception(true);
-    page.on("request", (req) => {
-      if (req.url().startsWith("data:")) void req.continue();
-      else void req.abort();
-    });
-    await page.setViewport({ width: spec.width, height: spec.height, deviceScaleFactor: 1 });
-    await page.setContent(documentHtml, { waitUntil: "load", timeout: ${PAGE_LOAD_TIMEOUT_MS} });
-    const metrics = await collectMetrics(page);
-    if (metrics.missing > 0) {
-      throw new Error("Image missing (" + metrics.missing + " broken <img>). Use a registered asset:filename.png.");
+    for (const frame of spec.frames) {
+      const context = await browser.createBrowserContext();
+      try {
+        const page = await context.newPage();
+        await page.setOfflineMode(true);
+        await page.setJavaScriptEnabled(false);
+        await page.setRequestInterception(true);
+        page.on("request", (req) => {
+          if (req.url().startsWith("data:")) void req.continue();
+          else void req.abort();
+        });
+        await page.setViewport({ width: frame.width, height: frame.height, deviceScaleFactor: 1 });
+        await page.setContent(documentFor(frame), { waitUntil: "load", timeout: ${PAGE_LOAD_TIMEOUT_MS} });
+        const metrics = await collectMetrics(page);
+        if (metrics.missing > 0) throw missingError(frame, metrics);
+        const png = await page.screenshot({ type: "png", clip: { x: 0, y: 0, width: frame.width, height: frame.height } });
+        writeFileSync(frame.outputPath, Buffer.from(png));
+        results.push(metrics);
+      } finally {
+        await context.close();
+      }
     }
-    const png = await page.screenshot({ type: "png", clip: { x: 0, y: 0, width: spec.width, height: spec.height } });
-    writeFileSync(spec.outputPath, Buffer.from(png));
-    process.stdout.write(JSON.stringify(metrics) + "\\n");
   } finally {
     await browser.close();
   }
 }
+process.stdout.write(JSON.stringify(results) + "\\n");
 `;
 
 async function renderInSandbox(
   sandbox: Sandbox,
-  input: CreativeRenderInput,
+  inputs: readonly CreativeRenderInput[],
   fallbackFontRule: string,
   signal?: AbortSignal,
-): Promise<CreativeRenderOutput> {
-  validateCreativeHtml(input);
-  const assetEntries = Object.entries(input.assets ?? {}).filter(([name]) =>
-    CREATIVE_SAFE_ASSET_NAME.test(name),
-  );
-  const prefix = `<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CREATIVE_CSP}"><style>${fallbackFontRule}*{box-sizing:border-box;animation:none!important;transition:none!important}html,body{margin:0;width:100%;height:100%;overflow:hidden}</style>`;
-  const spec = {
+): Promise<CreativeRenderOutput[]> {
+  for (const input of inputs) validateCreativeHtml(input);
+  const assetEntries = new Map<string, Buffer>();
+  for (const input of inputs) {
+    for (const [name, data] of Object.entries(input.assets ?? {})) {
+      if (CREATIVE_SAFE_ASSET_NAME.test(name)) assetEntries.set(name, data);
+    }
+  }
+  const frames = inputs.map((input, index) => ({
     width: input.width,
     height: input.height,
-    htmlPath: SANDBOX_INPUT_HTML_PATH,
-    outputPath: SANDBOX_OUTPUT_PNG_PATH,
-    prefix,
-    assets: assetEntries.map(([name]) => ({
+    htmlPath: `/tmp/input-${index}.html`,
+    outputPath: `/tmp/output-${index}.png`,
+    label: inputs.length > 1 ? `Slide ${index + 1}: ` : "",
+  }));
+  const spec = {
+    prefix: creativeDocumentPrefix(fallbackFontRule),
+    frames,
+    assets: [...assetEntries.keys()].map((name) => ({
       name,
       path: `/tmp/asset-${name}`,
     })),
@@ -470,9 +586,12 @@ async function renderInSandbox(
   await sandbox.writeFiles(
     [
       { path: SANDBOX_RENDER_SCRIPT_PATH, content: SANDBOX_RENDER_SCRIPT },
-      { path: SANDBOX_INPUT_HTML_PATH, content: input.html },
       { path: SANDBOX_SPEC_PATH, content: JSON.stringify(spec) },
-      ...assetEntries.map(([name, content]) => ({
+      ...frames.map((frame, index) => ({
+        path: frame.htmlPath,
+        content: tagCreativeAssetImages(inputs[index]!.html),
+      })),
+      ...[...assetEntries].map(([name, content]) => ({
         path: `/tmp/asset-${name}`,
         content,
       })),
@@ -496,21 +615,88 @@ async function renderInSandbox(
   if (!lastLine) {
     throw new Error("Sandbox render produced no metrics output.");
   }
-  const metrics = JSON.parse(lastLine) as CreativeRenderMetrics;
-  if (metrics.missing > 0) {
-    throw new Error(
-      `Image missing (${metrics.missing} broken <img>). Use a registered asset:filename.png.`,
+  const reported = JSON.parse(lastLine) as Partial<CreativeRenderMetrics>[];
+  const outputs: CreativeRenderOutput[] = [];
+  for (const [index, frame] of frames.entries()) {
+    const metrics = normalizeMetrics(reported[index] ?? {});
+    const png = await sandbox.readFileToBuffer(
+      { path: frame.outputPath },
+      signal ? { signal } : undefined,
     );
+    if (!png) {
+      throw new Error("Sandbox render produced no PNG output file.");
+    }
+    await verifyPngDimensions(png, frame.width, frame.height);
+    outputs.push({ png, hash: sha256(png), metrics });
   }
-  const png = await sandbox.readFileToBuffer(
-    { path: SANDBOX_OUTPUT_PNG_PATH },
-    signal ? { signal } : undefined,
+  return outputs;
+}
+
+/**
+ * One labelled sheet of a carousel's slides, so a single vision read sees the
+ * deck's rhythm and every slide's words.
+ */
+export async function stitchContactSheet(
+  slides: readonly { png: Uint8Array; label: string }[],
+): Promise<Buffer> {
+  if (slides.length === 0) throw new Error("A contact sheet needs a slide.");
+  const cells = await Promise.all(
+    slides.map(async (slide) => {
+      const { data, info } = await sharp(slide.png)
+        .resize({ width: CONTACT_SHEET_CELL_WIDTH })
+        .png()
+        .toBuffer({ resolveWithObject: true });
+      return { data, height: info.height, label: slide.label };
+    }),
   );
-  if (!png) {
-    throw new Error("Sandbox render produced no PNG output file.");
-  }
-  await verifyPngDimensions(png, input.width, input.height);
-  return { png, hash: sha256(png), metrics };
+  const columns = Math.min(CONTACT_SHEET_COLUMNS, cells.length);
+  const rows = Math.ceil(cells.length / columns);
+  const cellHeight =
+    Math.max(...cells.map((cell) => cell.height)) + CONTACT_SHEET_LABEL_HEIGHT;
+  const width =
+    columns * CONTACT_SHEET_CELL_WIDTH + (columns + 1) * CONTACT_SHEET_GAP;
+  const height = rows * cellHeight + (rows + 1) * CONTACT_SHEET_GAP;
+  const labels = cells
+    .map((cell, index) => {
+      const x =
+        CONTACT_SHEET_GAP +
+        (index % columns) * (CONTACT_SHEET_CELL_WIDTH + CONTACT_SHEET_GAP);
+      const y =
+        CONTACT_SHEET_GAP +
+        Math.floor(index / columns) * (cellHeight + CONTACT_SHEET_GAP);
+      const text = cell.label.replace(/[<>&]/g, "");
+      return `<text x="${x}" y="${y + 30}" font-family="Inter, Arial, sans-serif" font-size="26" font-weight="700" fill="#111111">${text}</text>`;
+    })
+    .join("");
+  return await sharp({
+    create: { width, height, channels: 3, background: "#e9e9e9" },
+  })
+    .composite([
+      {
+        input: Buffer.from(
+          `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${labels}</svg>`,
+        ),
+        left: 0,
+        top: 0,
+      },
+      ...cells.map((cell, index) => ({
+        input: cell.data,
+        left:
+          CONTACT_SHEET_GAP +
+          (index % columns) * (CONTACT_SHEET_CELL_WIDTH + CONTACT_SHEET_GAP),
+        top:
+          CONTACT_SHEET_GAP +
+          Math.floor(index / columns) * (cellHeight + CONTACT_SHEET_GAP) +
+          CONTACT_SHEET_LABEL_HEIGHT,
+      })),
+    ])
+    .png()
+    .toBuffer();
+}
+
+/** The frame as a 375px wide phone shows it in a feed. */
+export async function mobilePreviewPng(png: Uint8Array): Promise<Buffer> {
+  return await sharp(png).resize({ width: 375 }).png().toBuffer();
 }
 
 interface LocalBrowserWaiter {
@@ -635,15 +821,17 @@ export async function withCreativeRenderer<T>(
     if (sandbox) {
       const activeSandbox = sandbox;
       try {
+        const renderBatch = (inputs: readonly CreativeRenderInput[]) =>
+          renderInSandbox(
+            activeSandbox,
+            inputs,
+            fallbackFontRule,
+            options.signal,
+          );
         const renderer: CreativeRenderer = {
           backend: "sandbox",
-          render: (input) =>
-            renderInSandbox(
-              activeSandbox,
-              input,
-              fallbackFontRule,
-              options.signal,
-            ),
+          render: async (input) => (await renderBatch([input]))[0]!,
+          renderBatch,
         };
         return await work(renderer);
       } finally {
@@ -654,9 +842,26 @@ export async function withCreativeRenderer<T>(
 
   return await withLocalBrowserSlot(options.signal, () =>
     withBrowser(async (browser) => {
+      const render = (input: CreativeRenderInput) =>
+        renderInBrowser(browser, input, fallbackFontRule);
       const renderer: CreativeRenderer = {
         backend: "browser",
-        render: (input) => renderInBrowser(browser, input, fallbackFontRule),
+        render,
+        renderBatch: async (inputs) => {
+          const outputs: CreativeRenderOutput[] = [];
+          for (const [index, input] of inputs.entries()) {
+            try {
+              outputs.push(await render(input));
+            } catch (error) {
+              if (inputs.length === 1) throw error;
+              throw new Error(
+                `Slide ${index + 1}: ${error instanceof Error ? error.message : "render failed"}`,
+                { cause: error },
+              );
+            }
+          }
+          return outputs;
+        },
       };
       return await work(renderer);
     }),
