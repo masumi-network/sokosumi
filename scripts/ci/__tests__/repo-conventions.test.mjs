@@ -461,14 +461,40 @@ function raw204BodyCalls(text) {
   return found;
 }
 
-// A route file's path-param schemas, without their names and formatting.
-function paramSchemas(text) {
-  const blocks = text.matchAll(
-    /^(?:export )?const \w*[Pp]arams\w* = (z\.object\([\s\S]*?\);)$/gm,
+// Every `z.object(...)` in a file as its tokens: layout, comments and trailing
+// commas dropped, literal values kept, whatever the schema is called.
+function zodObjects(text) {
+  const source = ts.createSourceFile(
+    "route.ts",
+    text,
+    ts.ScriptTarget.Latest,
+    true,
   );
-  return [...blocks].map(([, body]) =>
-    body.replace(/\s/g, "").replace(/,(?=[}\])])/g, ""),
-  );
+  const tokens = (node) => {
+    const children = node.getChildren().filter((child) => !ts.isJSDoc(child));
+    if (children.length === 0) return [node.getText()];
+    const trailingComma =
+      node.kind === ts.SyntaxKind.SyntaxList &&
+      children.at(-1).kind === ts.SyntaxKind.CommaToken;
+    return (trailingComma ? children.slice(0, -1) : children).flatMap(tokens);
+  };
+  const found = [];
+  const visit = (node) => {
+    if (
+      ts.isCallExpression(node) &&
+      node.expression.getText().replace(/\s/g, "") === "z.object"
+    ) {
+      found.push(JSON.stringify(tokens(node)));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+function copiesSchema(shared, text) {
+  const known = new Set(zodObjects(shared));
+  return zodObjects(text).some((schema) => known.has(schema));
 }
 
 describe("repo conventions", () => {
@@ -746,16 +772,36 @@ describe("repo conventions", () => {
   });
 
   test("Core routes do not copy a schema from their params.ts", () => {
-    const shared = tracked("apps/core/src/routes/**/params.ts");
-    assert.ok(shared.length > 5, "params.ts files not found");
-    const offenders = shared.flatMap((params) => {
-      const known = new Set(paramSchemas(read(params) ?? ""));
-      return tracked(`${dirname(params)}/*.ts`)
-        .filter((file) => file !== params)
-        .filter((file) =>
-          paramSchemas(read(file) ?? "").some((schema) => known.has(schema)),
-        );
-    });
+    const shared =
+      'export const aParamsSchema = z.object({ id: z.string().openapi({ description: "Task ID" }) });';
+    assert.equal(
+      copiesSchema(
+        shared,
+        [
+          "const pathSchema = z.object({",
+          "  // why",
+          "  id: z",
+          "    .string()",
+          '    .openapi({ description: "Task ID", }),',
+          "});",
+        ].join("\n"),
+      ),
+      true,
+      "a renamed and reformatted copy",
+    );
+    assert.equal(
+      copiesSchema(shared, shared.replace("Task ID", "TaskID")),
+      false,
+      "another literal value",
+    );
+    const files = tracked("apps/core/src/routes/**/params.ts");
+    assert.ok(files.length > 5, "params.ts files not found");
+    const offenders = files.flatMap((params) =>
+      tracked(`${dirname(params)}/*.ts`).filter(
+        (file) =>
+          file !== params && copiesSchema(read(params) ?? "", read(file) ?? ""),
+      ),
+    );
     assert.deepEqual(offenders, [], "Import the schema from params.ts.");
   });
 
