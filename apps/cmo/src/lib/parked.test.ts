@@ -135,6 +135,17 @@ describe("parked channels and active month counts", () => {
     ).toBe(true);
   });
 
+  it("ignores a stored dismissal of a channel that is not social", () => {
+    const stored = cmoOverview({
+      ...base,
+      approvedStrategy: {
+        ...base.approvedStrategy!,
+        dismissedChannels: ["newsletter", "Facebook"],
+      },
+    });
+    expect([...dismissedChannelSet(stored)]).toEqual(["facebook"]);
+  });
+
   it("formats a plain parked-posts note listing unconnected channels", () => {
     expect(parkedPostsNote(base)).toBe("+ 2 more when you connect Instagram");
     const multi = cmoOverview({
