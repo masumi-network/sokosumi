@@ -1,6 +1,11 @@
 import type { SharedDb } from "@sokosumi/database";
 import { describe, expect, it, vi } from "vitest";
-import { nextCmoCommercial, requireCmoCommercialSlot } from "./cmo-commercial";
+import {
+  nextCmoCommercial,
+  parseCmoCommercialKey,
+  requireCmoCommercialSlot,
+  summarizeCmoCommercialJob,
+} from "./cmo-commercial";
 
 const monday = "2026-12-07";
 const slotDate = (slot: number) =>
@@ -147,5 +152,62 @@ describe("Cuso's commercial week", () => {
     const { db, lane } = workspace("scale");
     lane.mockResolvedValueOnce({ lane: "dev" });
     expect(await nextCmoCommercial(db, "project", friday)).toBeNull();
+  });
+
+  it("parses weekly commercial keys into Mon/Wed/Fri UTC scheduled dates", () => {
+    expect(parseCmoCommercialKey("cmo-commercial:2026-12-07:1")).toEqual({
+      week: "2026-12-07",
+      slotIndex: 0,
+      scheduledDate: "2026-12-07",
+    });
+    expect(parseCmoCommercialKey("cmo-commercial:2026-12-07:2")).toEqual({
+      week: "2026-12-07",
+      slotIndex: 1,
+      scheduledDate: "2026-12-09",
+    });
+    expect(parseCmoCommercialKey("cmo-commercial:2026-12-07:3")).toEqual({
+      week: "2026-12-07",
+      slotIndex: 2,
+      scheduledDate: "2026-12-11",
+    });
+    expect(parseCmoCommercialKey("cmo-commercial:2026-12-07:4")).toBeNull();
+    expect(parseCmoCommercialKey("soko-bot:turn:call")).toBeNull();
+  });
+
+  it("summarizes commercial pillar, angle, duration, and aspect ratio", () => {
+    expect(
+      summarizeCmoCommercialJob({
+        prompt:
+          "Make a commercial for Acme.\nFocus on Launch stories.\nFounders shipping fast.",
+        settings: {
+          aspectRatio: "9:16",
+          commercialBrief: {
+            angle: "Open on the result.",
+            durationSeconds: 30,
+            aspectRatio: "9:16",
+          },
+        },
+        assetDurationSeconds: 29.8,
+      }),
+    ).toEqual({
+      title: "Commercial: Launch stories",
+      pillar: "Launch stories",
+      angle: "Open on the result.",
+      durationSeconds: 30,
+      aspectRatio: "9:16",
+    });
+
+    expect(
+      summarizeCmoCommercialJob({
+        prompt: "Make a commercial for Acme.",
+        settings: {},
+      }),
+    ).toEqual({
+      title: "Weekly commercial",
+      pillar: null,
+      angle: null,
+      durationSeconds: null,
+      aspectRatio: null,
+    });
   });
 });

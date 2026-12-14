@@ -106,6 +106,7 @@ import {
   falModelForLettering,
   fetchQueueResult,
   fetchQueueStatus,
+  MediaRefusedError,
   submitToQueue,
   uploadReference,
 } from "@/lib/image-studio/fal-client";
@@ -4947,6 +4948,71 @@ async function storeLiveMedia(
     if (video && !short && !downloaded.contentType.startsWith("video/"))
       downloaded = { ...downloaded, contentType: "video/mp4" };
   } catch (error) {
+    // Except when the file is over the size limit: every retry gets the same
+    // answer, so leaving the row live made every poll redo the whole
+    // settlement for ever. Nothing was debited (that happens only when an
+    // asset is written), so failing it moves no money.
+    if (error instanceof MediaRefusedError) {
+      // A captioned video's presenter clip is another file: deliver that, as
+      // a failed caption step does. Not through `failImageJob`, whose
+      // `storeMedia` would find this job already settling here and defer.
+      // The clip's own download never comes back here: it is `clipUrl` then.
+      const refusedUrl = video ? clipUrl : sourceUrl;
+      if (
+        job.kind === ProjectImageJobKind.TALKING_VIDEO &&
+        job.pendingMediaUrl &&
+        job.pendingMediaUrl !== refusedUrl
+      ) {
+        await releaseSettlementLease(job.id, lease);
+        return await storeLiveMedia(
+          scope,
+          job,
+          job.pendingMediaUrl,
+          undefined,
+          {
+            requestId: job.falRequestId ?? undefined,
+            fromReconcile: requests?.fromReconcile,
+          },
+        );
+      }
+      // Under the lease: released first, a webhook or sync settler could take
+      // the job and deliver it while this write failed it. `job` lets a
+      // make_realistic render put its paid layout back.
+      const failed = await finishWithoutAsset(
+        job,
+        {
+          id: job.id,
+          status: { in: [...LIVE_STATUSES] },
+          settleLeaseOwner: lease,
+        },
+        ProjectImageJobStatus.FAILED,
+        "storage_unavailable",
+      );
+      await releaseSettlementLease(job.id, lease);
+      if (!failed.count) return false;
+      recordCoreWarning(
+        {
+          operation: "image_job_settle",
+          imageJobs: [
+            {
+              id: job.id,
+              reason: "download_refused",
+              failure: messageSafeErrorFields(error),
+              ...(error.declaredBytes !== undefined && {
+                declaredBytes: error.declaredBytes,
+              }),
+            },
+          ],
+        },
+        {
+          message: "Failed an image job whose media Core refuses",
+          why: "The provider served the file, but it is over the size limit",
+          fix: "Nothing was charged. If declaredBytes shows a model routinely over the limit, raise the limit or change that model's output size.",
+        },
+      );
+      nudgeCmoMonth(job.id);
+      return false;
+    }
     // fal has already produced the image, so it has already been paid for. A
     // failed download is our problem, not a verdict on the job: leave the row
     // live so a later reconcile or the webhook can fetch it again rather than
@@ -6144,7 +6210,11 @@ export async function reconcileProjectJobs(
     );
   });
   const pending = await prisma.projectImageJob.findMany({
-    where: { projectId, ...recoverableSelection() },
+    where: {
+      projectId,
+      ...recoverableSelection(),
+      ...notRecentlyFailedRead(new Date()),
+    },
     orderBy: { createdAt: "asc" },
     take: LIMITS.IMAGE_STUDIO_CONCURRENT_JOBS_PER_PROJECT,
     select: { id: true },
@@ -6172,6 +6242,35 @@ export async function reconcileProjectJobs(
       );
     }
   }
+}
+
+/**
+ * How long a page read leaves a job in an outage alone after it last tried:
+ * the sync sweep's own cadence (`/sync/image-jobs`, every five minutes).
+ */
+const OUTAGE_PAGE_RETRY_MS = 5 * 60 * 1000;
+
+/**
+ * Leaves out a job whose last read failed, until its retry is due.
+ *
+ * Page reads poll every three seconds, and a failing read is a full failed
+ * settlement: status, result and download, one after the other. Retrying it on
+ * each poll held a project's page at about three seconds for days while
+ * changing nothing. The sync sweep and the webhook still try it, and a page
+ * read tries again once the interval has passed.
+ */
+function notRecentlyFailedRead(now: Date) {
+  return {
+    OR: [
+      {
+        statusUnreachableSince: null,
+        resultUnreachableSince: null,
+        authUnreachableSince: null,
+      },
+      { polledAt: null },
+      { polledAt: { lte: new Date(now.getTime() - OUTAGE_PAGE_RETRY_MS) } },
+    ],
+  } satisfies Prisma.ProjectImageJobWhereInput;
 }
 
 const WORKSPACE_RECONCILE_PROJECTS = 5;

@@ -114,6 +114,7 @@ vi.mock("@/services/image-studio-assets.service", async (importOriginal) => ({
 import type { MainnetScope } from "@/lib/db/network-scope";
 import type { EnvVariables } from "@/lib/hono";
 import { RECRAFT_VECTOR_ENDPOINT } from "@/lib/image-studio/catalog-overrides";
+import { MediaRefusedError } from "@/lib/image-studio/fal-client";
 import { readTalkingVideoSettings } from "@/lib/image-studio/talking-video";
 import { expectCoreLog } from "@/test/core-log";
 import { pngBytes } from "@/test/image-bytes";
@@ -625,6 +626,52 @@ describe.skipIf(!enabled)("a talking video whose edit keeps failing", () => {
       await pending;
     }
   }
+
+  it("ships the presenter once when a capacity-refused captioned video is oversized", async () => {
+    const job = await fundedJob();
+    const before = new Set((await payerDebits()).map(({ id }) => id));
+    const url = "https://v3b.fal.media/files/captioned.mp4";
+    await prisma.projectImageJob.update({
+      where: { id: job.id },
+      data: {
+        pendingMediaUrl: AVATAR_URL,
+        settings: {
+          refusedMedia: { requestId: job.falRequestId, url },
+        },
+      },
+    });
+    const refusal = new MediaRefusedError(
+      "video is larger than 134217728 bytes",
+    );
+    downloadMediaMock
+      .mockRejectedValueOnce(refusal)
+      .mockRejectedValueOnce(new Error("clip download failed (503)"))
+      .mockRejectedValueOnce(refusal);
+    expectCoreLog("warn", "Deferred settling an image job");
+
+    await reconcileJob(scope, job.id);
+
+    expect(
+      await prisma.projectImageJob.findUniqueOrThrow({ where: { id: job.id } }),
+    ).toMatchObject({
+      status: "RUNNING",
+      resultUnreachableSince: expect.any(Date),
+      settleLeaseOwner: null,
+      transactionId: null,
+      chargedCents: QUOTED,
+    });
+
+    await reconcileJob(scope, job.id);
+    await reconcileJob(scope, job.id);
+
+    expect(downloadMediaMock.mock.calls.map(([url]) => url)).toEqual([
+      url,
+      AVATAR_URL,
+      url,
+      AVATAR_URL,
+    ]);
+    await expectShippedOnce(job.id, before);
+  });
 
   it.each([true, false])(
     "preserves both delivery and edit clock when refusal writes first = %s",
@@ -1362,3 +1409,163 @@ describe.skipIf(!enabled)(
     });
   },
 );
+
+describe.skipIf(!enabled)("a delivery that cannot settle", () => {
+  beforeEach(async () => {
+    if (!enabled) return;
+    await prisma.projectImageAsset.deleteMany({ where: { projectId } });
+    await prisma.projectImageJob.deleteMany({ where: { projectId } });
+    fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
+  });
+
+  it("fails a job whose media Core refuses, and charges nothing", async () => {
+    // Production, December 2026: three jobs whose file fal served with HTTP
+    // 200 stayed live for days, and every 3 s page poll redid their status
+    // read, result read and download, one after another.
+    expectCoreLog("warn", "Failed an image job whose media Core refuses");
+    const debits = () =>
+      scope.networkDb.transaction.count({ where: { userId } });
+    const before = await debits();
+    const job = await makeJob({ chargedCents: convertCreditsToCents(1) });
+    downloadMediaMock.mockRejectedValue(
+      new MediaRefusedError("image is larger than 25165824 bytes", 30_000_000),
+    );
+
+    await reconcileProjectJobs(scope, projectId);
+    await reconcileProjectJobs(scope, projectId);
+
+    const row = await prisma.projectImageJob.findUniqueOrThrow({
+      where: { id: job.id },
+      include: { asset: true },
+    });
+    expect(row.status).toBe("FAILED");
+    expect(row.failureReason).toBe("storage_unavailable");
+    expect(row.asset).toBeNull();
+    expect(downloadMediaMock).toHaveBeenCalledTimes(1);
+    expect(putMock).not.toHaveBeenCalled();
+    expect(await debits()).toBe(before);
+  });
+
+  it("puts a make_realistic render's paid layout back when its file is refused", async () => {
+    expectCoreLog("warn", "Failed an image job whose media Core refuses");
+    const first = await makeJob({
+      status: "SUCCEEDED",
+      model: RECRAFT_VECTOR_ENDPOINT,
+    });
+    const layout = await prisma.projectImageAsset.create({
+      data: {
+        projectId,
+        workspaceId,
+        jobId: first.id,
+        rootId: randomUUID(),
+        version: 1,
+        model: first.model,
+        prompt: first.prompt,
+        settings: {},
+        hiddenAt: new Date(),
+        blobPathname: `projects/${projectId}/${first.id}.png`,
+        contentType: "image/png",
+        width: 32,
+        height: 32,
+        bytes: 42,
+        checksum: first.id,
+      },
+    });
+    const render = await makeJob({
+      kind: "EDIT",
+      parentAssetId: layout.id,
+      settings: { route: "make_realistic" },
+      idempotencyKey: `studio-realistic:${first.id}`,
+    });
+    downloadMediaMock.mockRejectedValue(
+      new MediaRefusedError("image is larger than 25165824 bytes", 30_000_000),
+    );
+
+    await reconcileJob(scope, render.id);
+
+    expect(
+      (
+        await prisma.projectImageJob.findUniqueOrThrow({
+          where: { id: render.id },
+        })
+      ).status,
+    ).toBe("FAILED");
+    expect(
+      (
+        await prisma.projectImageAsset.findUniqueOrThrow({
+          where: { id: layout.id },
+        })
+      ).hiddenAt,
+    ).toBeNull();
+  });
+
+  it("does not fail a job another settler took over meanwhile", async () => {
+    const job = await makeJob();
+    downloadMediaMock.mockImplementation(async () => {
+      // This settler's lease ran out and a webhook took the job over.
+      await prisma.projectImageJob.update({
+        where: { id: job.id },
+        data: { settleLeaseOwner: "webhook", settleLeaseAt: new Date() },
+      });
+      throw new MediaRefusedError("image is larger than 25165824 bytes");
+    });
+
+    await reconcileJob(scope, job.id);
+
+    const row = await prisma.projectImageJob.findUniqueOrThrow({
+      where: { id: job.id },
+    });
+    expect(row.status).toBe("QUEUED");
+    expect(row.settleLeaseOwner).toBe("webhook");
+  });
+
+  it("keeps a job live when its download did not get through", async () => {
+    expectCoreLog("warn", "Deferred settling an image job");
+    downloadMediaMock.mockRejectedValue(
+      new Error("image download failed (503)"),
+    );
+    const job = await makeJob();
+
+    await reconcileProjectJobs(scope, projectId);
+
+    const row = await prisma.projectImageJob.findUniqueOrThrow({
+      where: { id: job.id },
+    });
+    expect(row.status).toBe("QUEUED");
+    expect(row.resultUnreachableSince).not.toBeNull();
+  });
+
+  it("leaves a job whose last read failed to the sweep until its retry is due", async () => {
+    const failed = await makeJob({
+      resultUnreachableSince: new Date(Date.now() - 60 * 60 * 1000),
+      polledAt: new Date(),
+    });
+
+    await reconcileProjectJobs(scope, projectId);
+    expect(fetchQueueStatusMock).not.toHaveBeenCalled();
+
+    await prisma.projectImageJob.update({
+      where: { id: failed.id },
+      data: { polledAt: new Date(Date.now() - 6 * 60 * 1000) },
+    });
+    await reconcileProjectJobs(scope, projectId);
+    expect(fetchQueueStatusMock).toHaveBeenCalledTimes(1);
+    expect(
+      (
+        await prisma.projectImageJob.findUniqueOrThrow({
+          where: { id: failed.id },
+        })
+      ).status,
+    ).toBe("SUCCEEDED");
+  });
+
+  it("still reads a healthy job on every page poll", async () => {
+    fetchQueueStatusMock.mockResolvedValue({ kind: "in_progress" });
+    await makeJob({ polledAt: new Date() });
+
+    await reconcileProjectJobs(scope, projectId);
+    await reconcileProjectJobs(scope, projectId);
+
+    expect(fetchQueueStatusMock).toHaveBeenCalledTimes(2);
+  });
+});
