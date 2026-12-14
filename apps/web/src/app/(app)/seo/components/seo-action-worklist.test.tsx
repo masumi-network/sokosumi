@@ -71,6 +71,13 @@ describe("SEO action worklist", () => {
     // The reader is elsewhere on the page: a new check moves no focus.
     rerender(view([low, high]));
     expect(document.body).toHaveFocus();
+    // A new check takes another row away: the focused row, second in the list, keeps the focus.
+    rerender(view([high, low]));
+    const row = screen.getByRole("button", { name: "Fix the redirect" });
+    row.focus();
+    rerender(view([low]));
+    expect(row).toHaveFocus();
+    rerender(view([high, low]));
     screen.getByRole("button", { name: "Fix the price" }).focus();
     // A new check takes the focused row away.
     rerender(view([low]));
