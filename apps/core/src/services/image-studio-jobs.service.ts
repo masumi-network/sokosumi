@@ -4310,27 +4310,9 @@ function nudgeCmoMonth(jobId: string): void {
     runAsBackgroundWork(async () => {
       const job = await prisma.projectImageJob.findUnique({
         where: { id: jobId },
-        select: {
-          projectId: true,
-          idempotencyKey: true,
-          status: true,
-          settings: true,
-        },
+        select: { projectId: true, idempotencyKey: true, settings: true },
       });
       if (!job) return;
-      if (
-        job.idempotencyKey?.startsWith(CMO_COMMERCIAL_PREFIX) &&
-        job.status === "SUCCEEDED"
-      ) {
-        const { autoScheduleCmoCommercial } = await import(
-          "@/services/cmo-commercials.service"
-        );
-        await autoScheduleCmoCommercial({
-          jobId,
-          projectId: job.projectId,
-        });
-        return;
-      }
       // A shape of a month's video moves the month on like the video itself.
       const { sourceJobId } = readTalkingVideoSettings(job.settings);
       const key = sourceJobId
@@ -6011,6 +5993,34 @@ async function storeLiveMedia(
       : { studioBlobPathname: blob.pathname, sizeBytes }),
     contentType: downloaded.contentType,
   });
+  if (
+    delivered.version !== null &&
+    job.idempotencyKey?.startsWith(CMO_COMMERCIAL_PREFIX)
+  ) {
+    waitUntil(
+      runAsBackgroundWork(async () => {
+        const { autoScheduleCmoCommercial } = await import(
+          "@/services/cmo-commercials.service"
+        );
+        await autoScheduleCmoCommercial({
+          jobId: job.id,
+          projectId: job.projectId,
+        });
+      }).catch((error: unknown) => {
+        emitCoreWarning(
+          {
+            operation: "cmo_commercial_auto_schedule",
+            imageJobs: [{ id: job.id, failure: messageSafeErrorFields(error) }],
+          },
+          {
+            message: "Could not auto-schedule a completed weekly commercial",
+            why: "autoScheduleCmoCommercial threw after settlement",
+            fix: "The commercial stays completed and manually schedulable on Calendar.",
+          },
+        );
+      }),
+    );
+  }
   // The outage this dependency was in ends here, not earlier: publishing the
   // asset clears every clock in the same transaction that records the success.
   return delivered.version !== null;
