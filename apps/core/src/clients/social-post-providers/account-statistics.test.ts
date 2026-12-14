@@ -1226,7 +1226,7 @@ describe("connected account statistics", () => {
     expect(requests[1]).toMatchObject({
       endpoint: "https://api.x.com/2/users/123/tweets",
       parameters: expect.arrayContaining([
-        { name: "max_results", value: "20", type: "query" },
+        { name: "max_results", value: "100", type: "query" },
         { name: "since_id", value: "2001", type: "query" },
       ]),
     });
@@ -1318,5 +1318,161 @@ describe("connected account statistics", () => {
       requests[2]?.parameters?.find((param) => param.name === "tweet.fields")
         ?.value,
     ).not.toContain("organic_metrics");
+  });
+
+  it("paginates X since_id discovery across multiple pages via meta.next_token", async () => {
+    const { requests } = stub((request) => {
+      if (request.endpoint?.endsWith("/2/users/123/tweets")) {
+        const token = request.parameters?.find(
+          (param) => param.name === "pagination_token",
+        )?.value;
+        if (!token) {
+          return {
+            status: 200,
+            data: {
+              data: [
+                {
+                  id: "2003",
+                  author_id: "123",
+                  text: "Page 1 tweet",
+                  created_at: "2026-12-14T11:00:00Z",
+                  public_metrics: { impression_count: 100, like_count: 3 },
+                },
+              ],
+              meta: { result_count: 1, next_token: "page-2-token" },
+            },
+          };
+        }
+        return {
+          status: 200,
+          data: {
+            data: [
+              {
+                id: "2002",
+                author_id: "123",
+                text: "Page 2 tweet",
+                created_at: "2026-12-14T10:00:00Z",
+                public_metrics: { impression_count: 200, like_count: 7 },
+              },
+            ],
+            meta: { result_count: 1 },
+          },
+        };
+      }
+      throw new Error(`Unexpected request: ${JSON.stringify(request)}`);
+    });
+
+    const result = await fetchSocialAccountStatisticsPage({
+      ...input,
+      includeProfile: false,
+      xIncrementalSync: {
+        sinceId: "2001",
+        refreshIds: [],
+      },
+    });
+
+    expect(result.historyError).toBeNull();
+    expect(result.posts.map((p) => p.externalId)).toEqual(["2003", "2002"]);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.parameters).toEqual(
+      expect.arrayContaining([
+        { name: "max_results", value: "100", type: "query" },
+        { name: "since_id", value: "2001", type: "query" },
+        { name: "pagination_token", value: "page-2-token", type: "query" },
+      ]),
+    );
+  });
+
+  it("keeps surviving tweets with organic_metrics and avoids double-reading when a chunk includes a deleted tweet Not Found Error", async () => {
+    const { requests } = stub((request) => {
+      if (request.endpoint?.endsWith("/2/users/123/tweets")) {
+        return { status: 200, data: { meta: { result_count: 0 } } };
+      }
+      if (request.endpoint?.endsWith("/2/tweets")) {
+        return {
+          status: 200,
+          data: {
+            data: [
+              {
+                id: "1999",
+                author_id: "123",
+                text: "Surviving tweet",
+                created_at: "2026-12-12T10:00:00Z",
+                public_metrics: { impression_count: 1200, like_count: 30 },
+                organic_metrics: { repost_count: 5, url_link_clicks: 14 },
+              },
+            ],
+            errors: [
+              {
+                title: "Not Found Error",
+                type: "https://api.twitter.com/2/problems/resource-not-found",
+                resource_type: "tweet",
+                resource_id: "1998",
+                detail: "Could not find tweet with ids: [1998].",
+              },
+            ],
+          },
+        };
+      }
+      throw new Error(`Unexpected request: ${JSON.stringify(request)}`);
+    });
+
+    const result = await fetchSocialAccountStatisticsPage({
+      ...input,
+      includeProfile: false,
+      xIncrementalSync: {
+        sinceId: "2001",
+        refreshIds: ["1999", "1998"],
+      },
+    });
+
+    expect(result.historyError).toBeNull();
+    expect(result.metricWarning).toBeNull();
+    // Only 2 requests total: discovery + single organic batch lookup (NO public_metrics fallback retry).
+    expect(requests).toHaveLength(2);
+    expect(result.posts).toHaveLength(1);
+    expect(result.posts[0]).toMatchObject({
+      externalId: "1999",
+      metrics: { impressions: 1200, likes: 30, shares: 5, clicks: 14 },
+    });
+  });
+
+  it("treats an all-deleted X batch chunk (only Not Found Error, empty data) as non-fatal without fallback retry", async () => {
+    const { requests } = stub((request) => {
+      if (request.endpoint?.endsWith("/2/users/123/tweets")) {
+        return { status: 200, data: { meta: { result_count: 0 } } };
+      }
+      if (request.endpoint?.endsWith("/2/tweets")) {
+        return {
+          status: 200,
+          data: {
+            errors: [
+              {
+                title: "Not Found Error",
+                type: "https://api.twitter.com/2/problems/resource-not-found",
+                resource_type: "tweet",
+                resource_id: "1998",
+                detail: "Could not find tweet with ids: [1998].",
+              },
+            ],
+          },
+        };
+      }
+      throw new Error(`Unexpected request: ${JSON.stringify(request)}`);
+    });
+
+    const result = await fetchSocialAccountStatisticsPage({
+      ...input,
+      includeProfile: false,
+      xIncrementalSync: {
+        sinceId: "2001",
+        refreshIds: ["1998"],
+      },
+    });
+
+    expect(result.historyError).toBeNull();
+    expect(result.metricWarning).toBeNull();
+    expect(result.posts).toHaveLength(0);
+    expect(requests).toHaveLength(2);
   });
 });

@@ -521,7 +521,10 @@ export async function scheduleCmoCommercial(
 const COMMERCIAL_MIN_LEAD_MS = 30 * 60_000;
 
 function stripDashes(value: string): string {
-  return value.replace(/[—–]/g, ", ").replace(/\s+/g, " ").trim();
+  return value
+    .replace(/\s*[—–]\s*/g, ", ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function commercialAutoCaption(input: {
@@ -539,8 +542,8 @@ function commercialAutoCaption(input: {
       ? (settings.commercialBrief as Record<string, unknown>)
       : null;
   const film =
-    settings?.commercialFilm && typeof settings.commercialFilm === "object"
-      ? (settings.commercialFilm as Record<string, unknown>)
+    settings?.film && typeof settings.film === "object"
+      ? (settings.film as Record<string, unknown>)
       : null;
   const story =
     film?.story && typeof film.story === "object"
@@ -561,7 +564,7 @@ function commercialAutoCaption(input: {
     headline || defaultCommercialCaption(input.businessName, input.pillar),
     cta,
   ].filter((part): part is string => Boolean(part));
-  const combined = parts.join(" ");
+  const combined = stripDashes(parts.join(" "));
   return combined.length <= 240
     ? combined
     : `${combined.slice(0, 237).trimEnd()}...`;

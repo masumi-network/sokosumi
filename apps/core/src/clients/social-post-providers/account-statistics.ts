@@ -409,9 +409,11 @@ function windowInsights(
  * https://docs.composio.dev/reference/api-reference/tools/postToolsExecuteProxy
  */
 class ProxyDomainMismatchError extends TypeError {}
+class XOrganicMetricsForbiddenError extends TypeError {}
 
 const X_BACKFILL_WINDOW_DAYS = 90;
-const X_DISCOVERY_MAX_RESULTS = 20;
+const X_DISCOVERY_MAX_RESULTS = 100;
+const X_DISCOVERY_MAX_PAGES = 5;
 const X_BATCH_LOOKUP_MAX_IDS = 100;
 const X_TIMELINE_FIELDS =
   "created_at,public_metrics,note_post,referenced_tweets,attachments,author_id,in_reply_to_user_id";
@@ -485,13 +487,15 @@ async function readNativeHistory(
   );
 }
 
-async function readNativeJson(
+async function executeNativeJson(
   context: SocialAccountStatisticsContext,
   endpoint: string,
   parameters: { name: string; value: string; type: string }[],
   aliasEndpoint?: string,
-  options?: { allowPartialErrors?: boolean },
-): Promise<Record<string, unknown>> {
+): Promise<{
+  status: number | undefined;
+  data: Record<string, unknown> | null;
+}> {
   const request = async (target: string) => {
     const response = await projectComposioFetch(
       "/api/v3.1/tools/execute/proxy",
@@ -532,17 +536,26 @@ async function readNativeJson(
       throw error;
     result = await request(aliasEndpoint);
   }
-  const data = record(result.data);
-  const hasErrors = Array.isArray(data?.errors) && data.errors.length > 0;
-  const allowPartial =
-    options?.allowPartialErrors === true &&
-    Array.isArray(data?.data) &&
-    data.data.length > 0;
+  return { status: result.status, data: record(result.data) };
+}
+
+async function readNativeJson(
+  context: SocialAccountStatisticsContext,
+  endpoint: string,
+  parameters: { name: string; value: string; type: string }[],
+  aliasEndpoint?: string,
+): Promise<Record<string, unknown>> {
+  const { status, data } = await executeNativeJson(
+    context,
+    endpoint,
+    parameters,
+    aliasEndpoint,
+  );
   if (
-    result.status !== 200 ||
+    status !== 200 ||
     !data ||
     data.error ||
-    (hasErrors && !allowPartial)
+    (Array.isArray(data.errors) && data.errors.length > 0)
   )
     throw new TypeError("Account history unavailable");
   return data;
@@ -602,12 +615,37 @@ function parseXTweet(
   return entry;
 }
 
+function isXNotFoundError(err: Record<string, unknown>): boolean {
+  const title = string(err.title) ?? "";
+  const type = string(err.type) ?? "";
+  return title === "Not Found Error" || /resource-not-found/i.test(type);
+}
+
+function isXOrganicMetricsAuthError(err: Record<string, unknown>): boolean {
+  const title = string(err.title) ?? "";
+  const type = string(err.type) ?? "";
+  const isAuthError =
+    title === "Authorization Error" ||
+    title === "Forbidden" ||
+    /not-authorized/i.test(type);
+  if (!isAuthError) return false;
+  const contextText = [
+    string(err.field),
+    string(err.parameter),
+    string(err.detail),
+    title,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return /organic_metrics/i.test(contextText);
+}
+
 async function readXBatchLookupChunk(
   context: SocialAccountStatisticsContext,
   ids: string[],
   includeOrganic: boolean,
 ): Promise<Record<string, unknown>> {
-  return readNativeJson(
+  const { status, data } = await executeNativeJson(
     context,
     "https://api.x.com/2/tweets",
     [
@@ -631,14 +669,36 @@ async function readXBatchLookupChunk(
       },
     ],
     "https://api.twitter.com/2/tweets",
-    { allowPartialErrors: !includeOrganic },
   );
+  if (includeOrganic && status === 403) {
+    throw new XOrganicMetricsForbiddenError("X organic_metrics forbidden");
+  }
+  if (status !== 200 || !data || data.error) {
+    throw new TypeError("Account history unavailable");
+  }
+  const errors = Array.isArray(data.errors) ? objects(data.errors) : [];
+  if (errors.length === 0) return data;
+  if (includeOrganic && errors.some(isXOrganicMetricsAuthError)) {
+    throw new XOrganicMetricsForbiddenError("X organic_metrics unauthorized");
+  }
+  if (errors.every(isXNotFoundError)) {
+    return {
+      ...data,
+      data: Array.isArray(data.data) ? data.data : [],
+    };
+  }
+  if (Array.isArray(data.data) && data.data.length > 0) {
+    return data;
+  }
+  throw new TypeError("Account history unavailable");
 }
 
 /**
- * Steady-state X head sync: discovers only new posts via `since_id` and
- * refreshes due posts in one batched `/2/tweets` lookup (public + organic
- * metrics together, falling back to `public_metrics` if organic is denied).
+ * Steady-state X head sync: discovers only new posts via `since_id` (paginated
+ * up to 5 pages of 100 so active days never drop tweets) and refreshes due
+ * posts in one batched `/2/tweets` lookup (public + organic metrics together,
+ * falling back to `public_metrics` only on HTTP 403 or organic Authorization
+ * Error, never on deleted-tweet Not Found partial errors).
  */
 async function readXIncrementalHistory(
   context: SocialAccountStatisticsContext,
@@ -651,10 +711,11 @@ async function readXIncrementalHistory(
   )
     throw new TypeError("Invalid statistics account or cursor");
 
-  const discovery = await readNativeJson(
-    context,
-    `https://api.x.com/2/users/${context.externalAccountId}/tweets`,
-    [
+  const seenIds = new Set<string>();
+  const seenCursors = new Set<string>();
+  let nextToken: string | null = null;
+  for (let page = 0; page < X_DISCOVERY_MAX_PAGES; page += 1) {
+    const parameters: { name: string; value: string; type: string }[] = [
       {
         name: "max_results",
         value: String(X_DISCOVERY_MAX_RESULTS),
@@ -672,20 +733,36 @@ async function readXIncrementalHistory(
         value: "type,url,preview_image_url,variants,public_metrics",
         type: "query",
       },
-    ],
-    `https://api.twitter.com/2/users/${context.externalAccountId}/tweets`,
-  );
-  if (
-    discovery.data === undefined &&
-    record(discovery.meta)?.result_count === 0
-  )
-    discovery.data = [];
-  const seenIds = new Set<string>();
-  for (const item of requiredList(discovery, "data", X_DISCOVERY_MAX_RESULTS)) {
-    const entry = parseXTweet(item, discovery, context.externalAccountId);
-    if (!entry) continue;
-    seenIds.add(entry.externalId);
-    result.posts.push(entry);
+    ];
+    if (nextToken) {
+      parameters.push({
+        name: "pagination_token",
+        value: nextToken,
+        type: "query",
+      });
+    }
+    const discovery = await readNativeJson(
+      context,
+      `https://api.x.com/2/users/${context.externalAccountId}/tweets`,
+      parameters,
+      `https://api.twitter.com/2/users/${context.externalAccountId}/tweets`,
+    );
+    if (
+      discovery.data === undefined &&
+      record(discovery.meta)?.result_count === 0
+    )
+      discovery.data = [];
+    const items = requiredList(discovery, "data", X_DISCOVERY_MAX_RESULTS);
+    for (const item of items) {
+      const entry = parseXTweet(item, discovery, context.externalAccountId);
+      if (!entry || seenIds.has(entry.externalId)) continue;
+      seenIds.add(entry.externalId);
+      result.posts.push(entry);
+    }
+    const pageNext = cursor(record(discovery.meta)?.next_token);
+    if (!pageNext || items.length === 0 || seenCursors.has(pageNext)) break;
+    seenCursors.add(pageNext);
+    nextToken = pageNext;
   }
 
   const refreshQueue: string[] = [];
@@ -708,9 +785,14 @@ async function readXIncrementalHistory(
     if (includeOrganic) {
       try {
         data = await readXBatchLookupChunk(context, chunk, true);
-      } catch {
+      } catch (error) {
         context.signal?.throwIfAborted();
-        includeOrganic = false;
+        if (error instanceof XOrganicMetricsForbiddenError) {
+          includeOrganic = false;
+        } else {
+          refreshFailed = true;
+          continue;
+        }
       }
     }
     if (!data) {

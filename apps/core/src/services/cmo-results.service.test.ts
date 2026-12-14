@@ -397,4 +397,57 @@ describe("computeCmoResults", () => {
     });
     expect(result.beforeAfter).toBeNull();
   });
+
+  it("does not fabricate follower gains when a high-follower channel connects after cmoStartedAt and carries forward staggered daily syncs", () => {
+    const now = new Date("2026-12-14T12:00:00.000Z");
+    const result = computeCmoResults({
+      days: 30,
+      now,
+      cmoStartedAt: new Date("2026-12-01T00:00:00.000Z"),
+      posts: [],
+      connections: [
+        { id: "conn-x", provider: "x", statistics: null },
+        { id: "conn-li", provider: "linkedin", statistics: null },
+      ],
+      snapshots: [
+        // X connected before cmoStartedAt: baseline 1,000 -> current 1,200 (+200).
+        {
+          connectionId: "conn-x",
+          date: new Date("2026-11-28T00:00:00.000Z"),
+          metrics: [{ key: "followers_count", value: 1000 }],
+        },
+        {
+          connectionId: "conn-x",
+          date: new Date("2026-12-14T00:00:00.000Z"),
+          metrics: [{ key: "followers_count", value: 1200 }],
+        },
+        // LinkedIn connected AFTER cmoStartedAt with 50,000 followers, last synced Dec 13 (+150).
+        {
+          connectionId: "conn-li",
+          date: new Date("2026-12-10T00:00:00.000Z"),
+          metrics: [{ key: "followers_count", value: 50_000 }],
+        },
+        {
+          connectionId: "conn-li",
+          date: new Date("2026-12-13T00:00:00.000Z"),
+          metrics: [{ key: "followers_count", value: 50_150 }],
+        },
+      ],
+      searchConsole: null,
+    });
+
+    // Current total includes both channels, but delta must sum per-connection deltas (+200 + +150 = +350),
+    // never subtracting X's 1,000 baseline from the 51,350 combined total (+50,350).
+    expect(result.followers?.current).toBe(51_350);
+    expect(result.followers?.delta).toBe(350);
+
+    // Staggered daily sync: X synced Dec 14 while LinkedIn last synced Dec 13.
+    // Dec 14 must carry LinkedIn's Dec 13 count forward instead of dropping to 1,200.
+    expect(result.series?.find((p) => p.date === "2026-12-13")?.followers).toBe(
+      51_150,
+    );
+    expect(result.series?.find((p) => p.date === "2026-12-14")?.followers).toBe(
+      51_350,
+    );
+  });
 });

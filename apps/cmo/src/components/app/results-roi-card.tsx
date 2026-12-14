@@ -91,18 +91,16 @@ export function ResultsRoiCard({
     days: 30 | 90;
     results: CmoResults;
   } | null>(null);
-  const [rangeDays, setRangeDays] = useState<30 | 90>(90);
   const [loadingRange, startRange] = useTransition();
 
-  const activeRangeDays =
-    rangeOverride?.projectId === projectId ? rangeOverride.days : rangeDays;
+  const activeRangeDays: 30 | 90 =
+    rangeOverride?.projectId === projectId ? rangeOverride.days : 90;
   const results =
     rangeOverride?.projectId === projectId
       ? rangeOverride.results
       : initialResults;
 
   function handleRangeChange(days: 30 | 90) {
-    setRangeDays(days);
     if (!loadResults) return;
     startRange(async () => {
       try {

@@ -618,9 +618,9 @@ describe("autoScheduleCmoCommercial", () => {
     prompt: "Make a commercial for Acme.\nFocus on Launch speed.",
     settings: {
       commercialBrief: { cta: "Start free trial" },
-      commercialFilm: {
+      film: {
         story: {
-          hook: "Ship before Friday.",
+          hook: "Ship faster — before Friday.",
           cta: "Start free trial",
         },
       },
@@ -690,7 +690,7 @@ describe("autoScheduleCmoCommercial", () => {
       expect.objectContaining({
         socialConnectionId: "conn-tt",
         agent: true,
-        text: "Ship before Friday. Start free trial",
+        text: "Ship faster, before Friday. Start free trial",
       }),
       mockTx,
     );

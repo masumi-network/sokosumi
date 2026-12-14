@@ -412,15 +412,29 @@ function computeSeriesFollowersAndBeforeAfter(input: {
     list.sort((a, b) => a.date.localeCompare(b.date));
   }
 
-  // Forward-fill followers strictly between each connection's first and last observed snapshots.
+  // Forward-fill each connection with observed snapshots from its first observed
+  // date through maxObservedDate (latest snapshot across active connections,
+  // capped at todayKey) so staggered daily syncs across channels do not cause a
+  // false drop on the latest point while still never fabricating future dates.
+  let maxObservedDate: string | null = null;
+  for (const list of snapshotsByConnection.values()) {
+    const last = list.at(-1)?.date;
+    if (last && (maxObservedDate === null || last > maxObservedDate)) {
+      maxObservedDate = last;
+    }
+  }
+  const forwardFillEnd =
+    maxObservedDate !== null && maxObservedDate < todayKey
+      ? maxObservedDate
+      : todayKey;
+
   const followerTotalByDate = new Map<string, number>();
   for (const list of snapshotsByConnection.values()) {
     if (list.length === 0) continue;
     const firstDate = list[0]!.date;
-    const lastDate = list.at(-1)!.date;
     let pointer = 0;
     for (const day of dateKeys) {
-      if (day < firstDate || day > lastDate) continue;
+      if (day < firstDate || day > forwardFillEnd) continue;
       while (pointer + 1 < list.length && list[pointer + 1]!.date <= day) {
         pointer += 1;
       }
@@ -459,6 +473,7 @@ function computeSeriesFollowersAndBeforeAfter(input: {
   let snapshotBaselineTotal = 0;
   let snapshotBaselineDate: string | null = null;
   let snapshotBaselineCount = 0;
+  let measuredConnectionCount = 0;
 
   for (const conn of input.connections) {
     const provider = conn.provider.toLowerCase();
@@ -466,6 +481,9 @@ function computeSeriesFollowersAndBeforeAfter(input: {
     const latestSnap = list.at(-1) ?? null;
     const currentVal =
       latestSnap?.followers ?? extractConnectionFollowerCount(conn.statistics);
+    if (currentVal !== null) {
+      measuredConnectionCount += 1;
+    }
 
     let baselineSnap: { date: string; followers: number } | null = null;
     if (cutoffKey) {
@@ -540,7 +558,9 @@ function computeSeriesFollowersAndBeforeAfter(input: {
       observedAt: `${snapshotBaselineDate}T00:00:00.000Z`,
       basis: "measured",
     };
-    baselineCoversCurrent = true;
+    baselineCoversCurrent =
+      measuredConnectionCount > 0 &&
+      snapshotBaselineCount === measuredConnectionCount;
   } else {
     const brainChannels = input.brandBrain?.marketingToday?.channels ?? [];
     const parsedBrainChannels = brainChannels.flatMap((channel) => {

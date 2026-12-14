@@ -345,7 +345,7 @@ describe("ResultsRoiCard", () => {
       "1,280 followers",
     );
 
-    // Switching range chip to 30d calls loadResults(30)
+    // Switching range chip to 30d calls loadResults(30) and updates active range
     const range30 = [
       ...host.querySelectorAll<HTMLButtonElement>("button.chip"),
     ].find((btn) => btn.textContent === "30d");
@@ -353,5 +353,66 @@ describe("ResultsRoiCard", () => {
       range30?.click();
     });
     expect(loadResults).toHaveBeenCalledWith(30);
+    expect(
+      [...host.querySelectorAll<HTMLButtonElement>("button.chip")]
+        .find((btn) => btn.textContent === "30d")
+        ?.getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    // Switching projectId resets active range back to 90d
+    await act(async () => {
+      root.render(
+        <ResultsRoiCard
+          projectId="p-other"
+          trackingConnected
+          loadResults={loadResults}
+          fallback={<p>Waiting fallback</p>}
+        />,
+      );
+    });
+    expect(
+      [...host.querySelectorAll<HTMLButtonElement>("button.chip")]
+        .find((btn) => btn.textContent === "90d")
+        ?.getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+
+  it("deduplicates y-axis ticks when max value is 1", async () => {
+    const tinyResults: CmoResults = {
+      ...populated,
+      series: [
+        {
+          date: "2026-12-10",
+          posts: 1,
+          views: 0,
+          reactions: null,
+          clicks: null,
+          followers: null,
+        },
+        {
+          date: "2026-12-11",
+          posts: 1,
+          views: 1,
+          reactions: null,
+          clicks: null,
+          followers: null,
+        },
+      ],
+    };
+    await act(async () => {
+      root.render(
+        <ResultsRoiCard
+          projectId="p-tiny"
+          trackingConnected
+          loadResults={async () => tinyResults}
+          fallback={<p>Waiting fallback</p>}
+        />,
+      );
+    });
+
+    const tickTexts = [...host.querySelectorAll("g > text.trend-axis.num")].map(
+      (node) => node.textContent,
+    );
+    expect(tickTexts).toEqual(["0", "1"]);
   });
 });

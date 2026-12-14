@@ -215,7 +215,7 @@ export function ResultsTrendChart({
     }
   }
 
-  const yTicks = [yMin, Math.round(yMin + ySpan / 2), yMax];
+  const yTicks = [...new Set([yMin, Math.round(yMin + ySpan / 2), yMax])];
   const activeVal = activePoint ? pointValue(activePoint, metric) : null;
 
   function handlePointerMove(event: PointerEvent<SVGSVGElement>) {
