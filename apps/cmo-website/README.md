@@ -8,7 +8,7 @@ Deployed by the Vercel project `cmo-website` to https://www.cmo.xyz from
 
 ## Run it
 
-No build step. Vercel serves `public/` and the function in `api/`. Serve it:
+No install and no build step. Vercel serves `public/` and the functions in `api/`. Serve it:
 
 ```bash
 python3 -m http.server 8000 --directory public
