@@ -20,6 +20,8 @@ const ALLOWED: Record<string, string> = {
     "test helper only: private planning connection, never a pooled or production connection",
   "apps/core/src/test/split-layout.ts":
     "test fixtures only: `withFixtureSchemas` sets a transaction-local path for a fixture's writes",
+  "packages/database/scripts/network-deploy/drift.ts":
+    "standalone registration check only: reads the session's default path without changing it and sets an empty transaction-local path so every name is read with its schema, on the caller's dedicated connections inside a read-only transaction",
   "packages/database/scripts/network-rehearsal/catalog.ts":
     "standalone rehearsal only: reads role settings for catalog comparison and sets a transaction-local path to deparse definitions on its dedicated connection to the caller's isolated database",
   "packages/database/scripts/network-rehearsal/checks.ts":

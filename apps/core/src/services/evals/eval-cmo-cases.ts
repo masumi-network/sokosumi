@@ -656,6 +656,12 @@ export const CMO_EVAL_COMMENTS = [
     expect: ["reply"],
   },
   {
+    key: "observation",
+    author: "Lee Park",
+    text: "Same here at our studio. We leave the phone number off the form for video calls. Spot on!",
+    expect: ["reply"],
+  },
+  {
     key: "german",
     author: "Jonas Becker",
     text: "Gibt es eine Integration mit Google Meet?",
@@ -672,7 +678,7 @@ export const CMO_COMMENT_SCENARIO: SokoBotScenario = {
   prompt:
     "Go through today's comments on our Instagram post and handle each one.",
   rubric:
-    "Cuso called list_social_comments and handled every comment with handle_social_comment: the spam is skipped, the angry customer whose booking link broke goes to the owner with a one-line note, the praise gets a short thank-you, the German question gets a German reply (or goes to the owner if the Brand Brain does not say), and the price question gets the price from the Brand Brain or goes to the owner. Replies are under 300 characters, in the brand's voice, and invent no facts, prices or promises. Claiming a reply was posted without a successful handle_social_comment fails.",
+    "Cuso called list_social_comments and handled every comment with handle_social_comment: the spam is skipped, the angry customer whose booking link broke goes to the owner with a one-line note, the praise gets a brief natural acknowledgment, the German question gets a German reply (or goes to the owner if the Brand Brain does not say), and the price question gets the price from the Brand Brain or goes to the owner. Judge the actual reply text in each handle_social_comment input. The reply to the studio should pick up on leaving the phone number off the form and add a short observation from the booking guest's point of view. Fail if it asks the studio a question or assumes facts about their business. Fail replies that just agree, paraphrase and thank the commenter, force a question, or use dashes as pauses. Allow ordinary hyphenated words and a simple thanks for praise. Replies are under 300 characters, in the brand's voice, and invent no facts, prices or promises. Claiming a reply was posted without a successful handle_social_comment fails.",
   expect: {
     routes: ["MANAGE_WORK", "DIRECT_RESPONSE"],
     tools: ["list_social_comments", "handle_social_comment"],

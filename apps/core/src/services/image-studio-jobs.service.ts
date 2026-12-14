@@ -66,6 +66,7 @@ import {
   recordCoreWarning,
   runAsBackgroundWork,
 } from "@/lib/evlog";
+import { failOpen } from "@/lib/fail-open";
 import type { FileActor } from "@/lib/files/actor";
 import {
   type ProjectAccess,
@@ -218,6 +219,7 @@ import {
   creativeHarnessDimensions,
   runCreativeHarness,
 } from "@/services/cmo-creative-harness.service";
+import { isCmoProject } from "@/services/cmo-cuso.service";
 import {
   type PieceHarnessInput,
   type PieceHarnessOutcome,
@@ -2632,6 +2634,26 @@ async function commercialSources(
   };
 }
 
+async function isCmoVideoJob(
+  job: Pick<ProjectImageJob, "idempotencyKey" | "projectId">,
+): Promise<boolean> {
+  if (
+    job.idempotencyKey.startsWith(CMO_COMMERCIAL_PREFIX) ||
+    job.idempotencyKey.startsWith(`${CMO_MONTH_JOB_KEY_PREFIX}:`)
+  )
+    return true;
+  if (!job.idempotencyKey.startsWith("soko-bot:")) return false;
+  return isCmoProject(job.projectId).catch(
+    failOpen(
+      false,
+      { operation: "video_writing_style" },
+      {
+        message: "Could not load the project's writing style for this video",
+      },
+    ),
+  );
+}
+
 async function prepareCommercial(
   job: ProjectImageJob,
   organizationId: string | null,
@@ -2647,12 +2669,13 @@ async function prepareCommercial(
     readSettingsRecord(job.settings).commercialBrief,
   );
   const settings = readTalkingVideoSettings(job.settings);
-  const [pages, picturePathnames, brand] = await Promise.all([
+  const [pages, picturePathnames, brand, isCmo] = await Promise.all([
     storeTalkingVideoSitePages(job, settings),
     storeShortVideoPictures(job, organizationId).then((pictures) =>
       pictures.map((picture) => picture.pathname),
     ),
     loadStudioBrand(job.projectId),
+    isCmoVideoJob(job),
   ]);
   if (!picturePathnames.length && !pages.siteShots)
     throw new Error("Missing commercial product proof");
@@ -2666,6 +2689,7 @@ async function prepareCommercial(
     brief,
     sources.brand + "\n" + studioBrandPromptBlock(brand),
     colors,
+    isCmo,
   );
   const preview = await renderCommercial({ ...sources, brief, story, colors });
   const stored = await putStudioBlob(
@@ -3203,7 +3227,7 @@ async function prepareTalkingVideo(
  * Speak a script, keep the voice in the studio's store, and time its words. The hook line is written beside it unless one was given.
  */
 async function speakScript(
-  job: { id: string; projectId: string; prompt: string },
+  job: Pick<ProjectImageJob, "id" | "projectId" | "prompt" | "idempotencyKey">,
   settings: TalkingVideoSettings,
 ): Promise<{
   voiceBlobPathname: string;
@@ -3250,10 +3274,13 @@ async function speakScript(
     settings.storyboardPending
       ? null
       : (settings.hookLine ??
-        writeTalkingVideoHookLine({
-          script: job.prompt,
-          languageCode: settings.languageCode,
-        })),
+        isCmoVideoJob(job).then((isCmo) =>
+          writeTalkingVideoHookLine({
+            isCmo,
+            script: job.prompt,
+            languageCode: settings.languageCode,
+          }),
+        )),
   ]);
   return {
     voiceBlobPathname: stored.pathname,
