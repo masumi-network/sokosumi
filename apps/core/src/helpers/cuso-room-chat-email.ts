@@ -26,9 +26,26 @@ export interface CusoRoom {
   business: string;
   /** The message the row is about is Cuso's own. */
   byCuso: boolean;
-  /** Cuso's address while his email channel is on; a reply reaches him. */
-  replyFrom: null | string;
+  /**
+   * The sender: Cuso's own address while his email channel is on, else
+   * CMO.XYZ's name on Core's sending address. Never Sokosumi's name.
+   */
+  from: string;
+  /** A reply reaches Cuso: the email comes from his address. */
+  replies: boolean;
 }
+
+/** What a chat row from a Cuso's room gives its email. */
+export interface CusoRoomEmailInput {
+  messageParams: Record<string, unknown>;
+  recipientEmail: string;
+  recipientName: null | string;
+  tag: string;
+  unreadCount: null | number;
+}
+
+/** The sender's name while Cuso's own address is off. */
+const CMO_SENDER_NAME = "CMO.XYZ";
 
 /** The Cuso whose shared room this is, or null for any other room. */
 export async function cusoRoomOf(
@@ -47,26 +64,24 @@ export async function cusoRoomOf(
       })
     : null;
   const env = getEnv();
+  const cusoAddress = cusoEmailConfig(env)?.fromAddress;
   const appUrl = new URL("/chat", env.CMO_APP_BASE_URL);
   appUrl.searchParams.set("project", bot.project.id);
   return {
     appUrl: appUrl.toString(),
     business: cmoBusinessNameFromUrl(bot.project.websiteUrl ?? ""),
     byCuso: message?.senderSokoBotId === bot.id,
-    replyFrom: cusoEmailConfig(env)?.fromAddress ?? null,
+    from: cusoAddress
+      ? `Cuso <${cusoAddress}>`
+      : `${CMO_SENDER_NAME} <${env.RESEND_FROM_EMAIL}>`,
+    replies: cusoAddress !== undefined,
   };
 }
 
 /** The email for a chat row from a Cuso's room, built off the row's params. */
 export async function buildCusoRoomChatEmail(
   room: CusoRoom,
-  input: {
-    messageParams: Record<string, unknown>;
-    recipientEmail: string;
-    recipientName: null | string;
-    tag: string;
-    unreadCount: null | number;
-  },
+  input: CusoRoomEmailInput,
   locale = "en",
 ): Promise<SendEmailInput> {
   const { renderCusoChatEmail } = await import("@sokosumi/email");
@@ -83,7 +98,7 @@ export async function buildCusoRoomChatEmail(
       : null,
     locale,
     recipientName: input.recipientName,
-    replies: room.replyFrom !== null,
+    replies: room.replies,
     unreadCount: input.unreadCount,
   });
   return {
@@ -92,9 +107,9 @@ export async function buildCusoRoomChatEmail(
     subject: rendered.subject,
     html: rendered.html,
     text: rendered.text,
-    ...(room.replyFrom
+    from: room.from,
+    ...(room.replies
       ? {
-          from: `Cuso <${room.replyFrom}>`,
           // As on Cuso's asks: out-of-office replies stay out of his inbox.
           headers: {
             "Auto-Submitted": "auto-generated",

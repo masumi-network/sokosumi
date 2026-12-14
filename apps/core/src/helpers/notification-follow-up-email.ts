@@ -68,6 +68,12 @@ export interface FollowUpEmailInput {
   unreadCount?: null | number;
 }
 
+/** The chat reminders a Cuso's room sends CMO's email for. */
+const CHAT_FOLLOW_UP_KEYS: ReadonlySet<string> = new Set([
+  CHAT_DIRECT_MESSAGE_FOLLOW_UP_MESSAGE_KEY,
+  CHAT_MENTION_FOLLOW_UP_MESSAGE_KEY,
+]);
+
 /** Only a low balance mails: Stripe already wrote when a payment failed. */
 const BILLING_REASONS: readonly BillingFollowUpReason[] = ["lowBalance"];
 
@@ -90,11 +96,7 @@ export async function buildFollowUpEmail(
   input: FollowUpEmailInput,
   locale = "en",
 ): Promise<null | SendEmailInput> {
-  if (
-    input.cusoRoom &&
-    (input.messageKey === CHAT_MENTION_FOLLOW_UP_MESSAGE_KEY ||
-      input.messageKey === CHAT_DIRECT_MESSAGE_FOLLOW_UP_MESSAGE_KEY)
-  ) {
+  if (input.cusoRoom && CHAT_FOLLOW_UP_KEYS.has(input.messageKey)) {
     const several = (input.unreadCount ?? 1) > 1;
     return buildCusoRoomChatEmail(
       input.cusoRoom,

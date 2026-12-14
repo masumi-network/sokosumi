@@ -36,7 +36,8 @@ function room(overrides: Partial<CusoRoom> = {}): CusoRoom {
     appUrl: "https://app.cmo.example/chat?project=project-1",
     business: "acme.com",
     byCuso: true,
-    replyFrom: "cuso@cmo.example",
+    from: "Cuso <cuso@cmo.example>",
+    replies: true,
     ...overrides,
   };
 }
@@ -52,6 +53,7 @@ describe("cusoRoomOf", () => {
     m.botFind.mockResolvedValue(null);
 
     expect(await cusoRoomOf("room-1", "message-1")).toBeNull();
+    expect(m.messageFind).not.toHaveBeenCalled();
     expect(m.botFind).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
@@ -73,12 +75,16 @@ describe("cusoRoomOf", () => {
       appUrl: "https://app.cmo.example/chat?project=project-1",
       business: "acme.com",
       byCuso: true,
-      replyFrom: "cuso@cmo.example",
+      from: "Cuso <cuso@cmo.example>",
+      replies: true,
     });
   });
 
   it("says a teammate wrote, and that no reply reaches Cuso with email off", async () => {
-    m.env = { CMO_APP_BASE_URL: "https://app.cmo.example" };
+    m.env = {
+      CMO_APP_BASE_URL: "https://app.cmo.example",
+      RESEND_FROM_EMAIL: "noreply@cmo.example",
+    };
     m.botFind.mockResolvedValue({
       id: "bot-1",
       project: { id: "project-1", websiteUrl: "https://acme.com" },
@@ -88,7 +94,8 @@ describe("cusoRoomOf", () => {
     const found = await cusoRoomOf("room-1", "message-1");
 
     expect(found?.byCuso).toBe(false);
-    expect(found?.replyFrom).toBeNull();
+    expect(found?.replies).toBe(false);
+    expect(found?.from).toBe("CMO.XYZ <noreply@cmo.example>");
   });
 
   it("reads no message for a row that lost it", async () => {
@@ -120,7 +127,7 @@ describe("buildCusoRoomChatEmail", () => {
     expect(email.from).toBe("Cuso <cuso@cmo.example>");
     expect(email.to).toBe("maya@acme.com");
     expect(email.tag).toBe("notification");
-    expect(email.subject).toBe("Cuso answered you");
+    expect(email.subject).toBe("Cuso answered you about acme.com");
     expect(email.headers).toEqual({
       "Auto-Submitted": "auto-generated",
       "X-Auto-Response-Suppress": "OOF, AutoReply",
@@ -143,13 +150,13 @@ describe("buildCusoRoomChatEmail", () => {
     expect(email.text).toContain("The latest:");
   });
 
-  it("leaves the sender to Core's default and drops the reply panel when email is off", async () => {
+  it("sends as CMO.XYZ without the reply panel when email is off", async () => {
     const email = await buildCusoRoomChatEmail(
-      room({ replyFrom: null }),
+      room({ from: "CMO.XYZ <noreply@cmo.example>", replies: false }),
       input,
     );
 
-    expect(email.from).toBeUndefined();
+    expect(email.from).toBe("CMO.XYZ <noreply@cmo.example>");
     expect(email.headers).toBeUndefined();
     expect(email.text).not.toContain("Reply to this email");
   });

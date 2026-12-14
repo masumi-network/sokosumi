@@ -387,7 +387,7 @@
     "greeting": "Hallo {name},",
     "greetingWithoutName": "Hallo,",
     "cuso": {
-      "subject": "Cuso hat dir geantwortet",
+      "subject": "Cuso hat dir zu {business} geantwortet",
       "title": "Cuso hat dir geantwortet",
       "body": "Cuso hat dir in deinem Chat für {business} geantwortet."
     },

@@ -290,7 +290,7 @@ export type CusoAskEmailProps = LocalizedEmailProps & {
  * A chat notification from a Cuso's shared room, as CMO sends it: one
  * message, or several unread with the latest shown.
  */
-export type CusoChatEmailProps = LocalizedEmailProps & {
+export interface CusoChatEmailProps extends LocalizedEmailProps {
   /** The Cuso's chat in the CMO app. */
   appUrl: string;
   /** The business's name, so a member with several Cusos knows which. */
@@ -306,7 +306,7 @@ export type CusoChatEmailProps = LocalizedEmailProps & {
   replies: boolean;
   /** Unread messages the email stands for; absent or one is one message. */
   unreadCount?: null | number;
-};
+}
 
 /** An email has a text part beside its HTML. */
 export interface RenderedEmailWithText extends RenderedEmail {

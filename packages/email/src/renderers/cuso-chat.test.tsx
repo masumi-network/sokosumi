@@ -36,7 +36,7 @@ describe("renderCusoChatEmail", () => {
     const rendered = await renderCusoChatEmail({ ...base(), latest: fromCuso });
     const text = textOf(rendered);
 
-    expect(rendered.subject).toBe("Cuso answered you");
+    expect(rendered.subject).toBe("Cuso answered you about acme.com");
     expect(text).toContain("New in chat");
     expect(text).toContain(
       "Hi Maya, Cuso answered you in your chat for acme.com.",

@@ -373,7 +373,8 @@ describe("buildNotificationEmail", () => {
       appUrl: "https://app.cmo.example/chat?project=project-1",
       business: "acme.com",
       byCuso: true,
-      replyFrom: "cuso@cmo.example",
+      from: "Cuso <cuso@cmo.example>",
+      replies: true,
     };
 
     it("is CMO's email: Cuso's look, his chat in CMO, a reply reaches him", async () => {
@@ -394,7 +395,7 @@ describe("buildNotificationEmail", () => {
           }),
         );
 
-        expect(email?.subject).toBe("Cuso answered you");
+        expect(email?.subject).toBe("Cuso answered you about acme.com");
         expect(email?.from).toBe("Cuso <cuso@cmo.example>");
         expect(email?.tag).toBe("notification");
         expect(email?.html).toContain(`href="${cusoRoom.appUrl}"`);

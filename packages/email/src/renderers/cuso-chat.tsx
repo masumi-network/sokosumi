@@ -17,11 +17,10 @@ import type { CusoChatEmailProps, RenderedEmailWithText } from "../types.js";
 const SCOPE = "cusoChat";
 
 /**
- * A chat notification from a Cuso's shared room (SOKD-763's chat gap). It is
- * from CMO.XYZ: nothing in it names or links Sokosumi. Talking happens by
- * replying, so there is no button: the reply panel, then the chat as a plain
- * link. With the email channel off a reply reaches nobody, so only the link
- * is left.
+ * A chat notification from a Cuso's shared room. It is from CMO.XYZ:
+ * nothing in it names or links Sokosumi. Talking happens by replying, so
+ * there is no button: the reply panel, then the chat as a plain link. With
+ * the email channel off a reply reaches nobody, so only the link is left.
  */
 export async function renderCusoChatEmail(
   props: CusoChatEmailProps,
