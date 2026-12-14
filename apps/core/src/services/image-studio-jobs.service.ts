@@ -218,7 +218,17 @@ import {
   creativeHarnessDimensions,
   runCreativeHarness,
 } from "@/services/cmo-creative-harness.service";
-import { readAssetBytes } from "@/services/image-studio-assets.service";
+import {
+  type PieceHarnessInput,
+  type PieceHarnessOutcome,
+  type PieceHarnessResult,
+  pieceHarnessOutcomeSchema,
+  runPieceHarness,
+} from "@/services/cmo-piece-harness.service";
+import {
+  readAssetBytes,
+  readStoredAssetBytes,
+} from "@/services/image-studio-assets.service";
 import {
   ensureStudioAssetDriveFile,
   publishStudioAssetToFiles,
@@ -1611,6 +1621,82 @@ export interface CreateCreativeHarnessJobInput
   sokoBotId?: string | null;
   /** Invocation-scoped harness chain budget so waitUntil nudges never outlive Vercel maxDuration. */
   harnessChain?: CreativeHarnessChainBudget;
+  /**
+   * Set to write the piece's words and design its visual together in the
+   * Piece Harness. Left out, the job designs a visual only (harness v1).
+   */
+  piece?: Pick<
+    PieceHarnessInput,
+    | "mode"
+    | "slideCount"
+    | "format"
+    | "seedCopy"
+    | "verifiedFacts"
+    | "recentChannelArchetypes"
+  >;
+}
+
+function pieceHarnessOutcomePath(job: { projectId: string; id: string }) {
+  return `${studioObjectPath(job)}-piece.json`;
+}
+
+/**
+ * What a Piece Harness job wrote beside its picture: the co-authored copy,
+ * the archetype, and a carousel's slides after the first. Null for a job
+ * that designed a visual only (nothing is stored) or whose record cannot be
+ * read as one. A failed read throws, so the next sync tries again.
+ */
+export async function readPieceHarnessOutcome(job: {
+  projectId: string;
+  id: string;
+}): Promise<PieceHarnessOutcome | null> {
+  const bytes = await readStoredAssetBytes(pieceHarnessOutcomePath(job));
+  if (!bytes) return null;
+  let record: unknown;
+  try {
+    record = JSON.parse(Buffer.from(bytes).toString("utf8"));
+  } catch {
+    return null;
+  }
+  const parsed = pieceHarnessOutcomeSchema.safeParse(record);
+  return parsed.success ? parsed.data : null;
+}
+
+/** Stores a carousel's later slides and the outcome record of a piece job. */
+async function storePieceHarnessOutcome(
+  job: { projectId: string; id: string },
+  piece: Pick<PieceHarnessResult, "mode" | "copy" | "archetypeUsed"> & {
+    frames: readonly { png: Buffer; visibleText: string }[];
+  },
+  seedCaption: string | null,
+  token: string,
+): Promise<void> {
+  const objectPath = studioObjectPath(job);
+  const extraSlides: PieceHarnessOutcome["extraSlides"] = [];
+  for (const [index, frame] of piece.frames.entries()) {
+    if (index === 0) continue;
+    const blob = await putStudioBlob(
+      `${objectPath}-slide-${index + 1}`,
+      frame.png,
+      "image/png",
+      token,
+    );
+    extraSlides.push({ blobPathname: blob.pathname });
+  }
+  const outcome: PieceHarnessOutcome = {
+    mode: piece.mode,
+    archetypeUsed: piece.archetypeUsed,
+    copy: piece.copy,
+    seedCaption,
+    extraSlides,
+    visibleText: piece.frames.map((frame) => frame.visibleText),
+  };
+  await putStudioBlob(
+    pieceHarnessOutcomePath(job),
+    Buffer.from(JSON.stringify(outcome), "utf8"),
+    "application/json",
+    token,
+  );
 }
 
 async function loadHarnessReferenceAssets(input: {
@@ -1640,19 +1726,24 @@ async function loadHarnessReferenceAssets(input: {
     kind: "soko_bot",
   };
   const seenFileIds = new Set<string>();
+  // One logo file may stand under two names (`logo.png` and `logo-dark.png`).
+  const namedPngs = new Map<string, Buffer>();
   for (const item of named) {
     const fileId = item.fileId.trim();
     if (!fileId || !CREATIVE_SAFE_ASSET_NAME.test(item.name)) continue;
-    if (seenFileIds.has(fileId) || Object.hasOwn(assets, item.name)) {
-      continue;
-    }
+    if (Object.hasOwn(assets, item.name)) continue;
     try {
-      const downloaded = await downloadStudioFileReference(
-        input.workspaceId,
-        fileId,
-        actor,
-      );
-      assets[item.name] = await sharp(downloaded.bytes).png().toBuffer();
+      let png = namedPngs.get(fileId);
+      if (!png) {
+        const downloaded = await downloadStudioFileReference(
+          input.workspaceId,
+          fileId,
+          actor,
+        );
+        png = await sharp(downloaded.bytes).png().toBuffer();
+        namedPngs.set(fileId, png);
+      }
+      assets[item.name] = png;
       const desc = item.description.replace(/\s+/g, " ").trim().slice(0, 160);
       if (desc) {
         assetDescriptions[item.name] = desc;
@@ -1768,6 +1859,26 @@ export async function createCreativeHarnessJob(
         token,
       );
       const imageDimensions = readImageDimensionsFromBytes(png) ?? dimensions;
+      if (input.piece) {
+        const slides = Math.max(1, input.piece.slideCount ?? 1);
+        await storePieceHarnessOutcome(
+          job,
+          {
+            mode: input.piece.mode,
+            archetypeUsed: "swiss_editorial_poster",
+            copy: {
+              ...input.piece.seedCopy,
+              caption: input.piece.seedCopy?.caption?.trim() || input.prompt,
+            },
+            frames: Array.from({ length: slides }, () => ({
+              png,
+              visibleText: "",
+            })),
+          },
+          input.piece.seedCopy?.caption?.trim() || null,
+          token,
+        );
+      }
       const delivered = await insertAsset({
         isRender: false,
         startsRender: false,
@@ -1840,13 +1951,10 @@ export async function createCreativeHarnessJob(
           initialAssets: input.assets,
           initialAssetDescriptions: input.assetDescriptions,
         });
-        const result = await runCreativeHarness({
+        const shared = {
           jobId: job.id,
           brief: input.prompt,
-          headline: input.headline,
-          captionContext: input.captionContext,
           channel: input.channel,
-          designKind: input.designKind,
           width: dimensions.width,
           height: dimensions.height,
           allowPhoto: input.allowPhoto ?? true,
@@ -1857,13 +1965,39 @@ export async function createCreativeHarnessJob(
             : {}),
           maxUsd,
           timeoutMs,
-        });
+        };
+        const piece = input.piece
+          ? await runPieceHarness({ ...shared, ...input.piece })
+          : null;
+        const result = piece
+          ? { ...piece, ...piece.frames[0]! }
+          : await runCreativeHarness({
+              ...shared,
+              headline: input.headline,
+              captionContext: input.captionContext,
+              designKind: input.designKind,
+            });
         harnessSettledUsd = result.settledUsd;
         const checksum = result.hash;
         const objectPath = studioObjectPath(job);
+        if (piece) {
+          await storePieceHarnessOutcome(
+            job,
+            piece,
+            input.piece?.seedCopy?.caption?.trim() || null,
+            token,
+          );
+        }
         await putStudioBlob(
           `${objectPath}-source.html`,
-          Buffer.from(result.html, "utf8"),
+          Buffer.from(
+            piece
+              ? piece.frames
+                  .map((frame) => frame.html)
+                  .join("\n<!-- next slide -->\n")
+              : result.html,
+            "utf8",
+          ),
           "text/html; charset=utf-8",
           token,
         );

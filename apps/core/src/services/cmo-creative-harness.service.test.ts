@@ -185,6 +185,7 @@ describe("cmo-creative-harness.service", () => {
     const renderer: CreativeRenderer = {
       backend: "browser",
       render: renderMock,
+      renderBatch: vi.fn(),
     };
 
     const recordedSteps: Array<{
@@ -339,6 +340,7 @@ describe("cmo-creative-harness.service", () => {
     const renderer: CreativeRenderer = {
       backend: "browser",
       render: vi.fn(),
+      renderBatch: vi.fn(),
     };
 
     await expect(
@@ -434,7 +436,11 @@ describe("cmo-creative-harness.service", () => {
       height: 1200,
       allowPhoto: false,
       maxUsd: 0.5,
-      renderer: { backend: "browser", render: renderMock },
+      renderer: {
+        backend: "browser",
+        render: renderMock,
+        renderBatch: vi.fn(),
+      },
     });
 
     expect(result.manifest.charges[0]?.costReported).toBe(false);
@@ -554,7 +560,11 @@ describe("cmo-creative-harness.service", () => {
         "site-1.png": "Real product/website capture: Homepage",
       },
       maxUsd: 0.5,
-      renderer: { backend: "browser", render: renderMock },
+      renderer: {
+        backend: "browser",
+        render: renderMock,
+        renderBatch: vi.fn(),
+      },
     });
 
     const firstStepCall = doGenerateMock.mock.calls[0]?.[0] as {
