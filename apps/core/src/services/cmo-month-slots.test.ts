@@ -118,7 +118,7 @@ describe("cmoPlanMonthSlots", () => {
       const talking = slots.filter((slot) =>
         isCmoTalkingFormat(slot.channel, slot.format),
       );
-      const shortsPerMonth = { steady: 52, active: 84, all_in: 140 }[level];
+      const shortsPerMonth = { steady: 40, active: 64, all_in: 112 }[level];
       expect(talking).toHaveLength(
         Math.floor(shortsPerMonth / CMO_TALKING_EVERY_SHORT),
       );
@@ -227,7 +227,7 @@ describe("cmoPlanMonthSlots", () => {
     const talking = slotsAt("steady").filter((slot) =>
       isCmoTalkingFormat(slot.channel, slot.format),
     );
-    expect(shorts.length + talking.length).toBe(13 * 4);
+    expect(shorts.length + talking.length).toBe(10 * 4);
     for (const short of shorts) {
       expect(short.alsoOn).toHaveLength(2);
       expect(short.alsoOn).not.toContain(short.channel);
@@ -626,10 +626,10 @@ describe("cmoMonthChunks", () => {
       expect(chunk.length).toBeLessThanOrEqual(24);
       expect(new Set(chunk.map((slot) => slot.channel)).size).toBe(1);
     }
-    // X at the top plan: 35 a week in two calls of 18 and 17.
+    // X at the top plan: 28 a week in two calls of 14 and 14.
     const x = chunks.filter((chunk) => chunk[0]?.channel === "x");
     expect(x.map((chunk) => chunk.length)).toEqual([
-      18, 17, 18, 17, 18, 17, 18, 17,
+      14, 14, 14, 14, 14, 14, 14, 14,
     ]);
   });
 });
@@ -728,10 +728,10 @@ describe("quiet holidays, campaigns and newsletter slots", () => {
     // Weekly networks still keep their full monthly quota.
     expect(
       slots.filter((slot) => cmoSlotNetworks(slot).includes("linkedin")).length,
-    ).toBe(16 + 4);
+    ).toBe(12 + 4);
     expect(
       slots.filter((slot) => cmoSlotNetworks(slot).includes("facebook")).length,
-    ).toBe(16);
+    ).toBe(12);
     // Every planned slot remains within cmoMonthAtLevel.
     const entries = asEntries(slots);
     expect(cmoMonthAtLevel(entries, "steady", START).made.size).toBe(
@@ -866,7 +866,7 @@ describe("quiet holidays, campaigns and newsletter slots", () => {
       ],
     });
     const day = refill.filter((slot) => slot.date === START);
-    expect(day).toHaveLength(4);
+    expect(day).toHaveLength(3);
     expect(day.map((slot) => slot.time)).not.toContain("08:30");
   });
 

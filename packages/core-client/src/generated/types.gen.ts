@@ -13361,6 +13361,7 @@ export type SocialPost = {
         approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
         angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted' | 'news_share' | 'breaking_news';
         trendFormat?: string;
+        sourceIds?: Array<string>;
         pillar?: string;
         stage?: 'awareness' | 'interest' | 'desire' | 'action';
         campaignId?: string;

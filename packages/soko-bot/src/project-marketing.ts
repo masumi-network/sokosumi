@@ -689,6 +689,7 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
     approach: true,
     angle: true,
     trendFormat: true,
+    sourceIds: true,
     pillar: true,
     stage: true,
     campaignId: true,

@@ -412,7 +412,7 @@ it("renders planned rolling-horizon cards with their generation date and support
     format: "post",
     title: "Breaking industry shift",
     draft: "Quick reaction to today's launch.",
-    angle: "trend_adapted" as const,
+    angle: "breaking_news" as const,
     status: "scheduled" as const,
   };
   const baseStrategy = overview.approvedStrategy ?? overview.strategy!;

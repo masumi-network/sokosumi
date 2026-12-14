@@ -5,7 +5,7 @@ import type { OverlayOptions } from "sharp";
 
 const interFontPaths = new Map<string, string>();
 
-function interFont(regular: boolean): string {
+export function interFont(regular: boolean): string {
   const file = regular ? "Inter-Regular.ttf" : "Inter-Bold.ttf";
   const cached = interFontPaths.get(file);
   if (cached) return cached;

@@ -5750,6 +5750,160 @@ describe("a cmo-v11 picture", () => {
       }
     });
 
+    it("passes logo.png, site captures, brand photo, and Brand Brain context into createCreativeHarnessJob", async () => {
+      const envMod = await import("@/config/env");
+      const envSpy = vi.spyOn(envMod, "getEnv").mockReturnValue({
+        ...envMod.getEnv(),
+        CMO_CREATIVE_HARNESS_ENABLED: true,
+        CMO_CREATIVE_HARNESS_MAX_PER_MONTH: 12,
+      });
+      brandPictures.mockResolvedValueOnce([
+        { fileId: "site-home-id", alt: "Home page screenshot", kind: "page" },
+        {
+          fileId: "site-pricing-id",
+          alt: "Pricing cards section",
+          kind: "section",
+        },
+        {
+          fileId: "site-extra-id",
+          alt: "Docs page screenshot",
+          kind: "page",
+        },
+        {
+          fileId: "brand-photo-id",
+          alt: "Founder reviewing campaign metrics",
+          kind: "photo",
+        },
+      ]);
+      brandLogo.mockResolvedValueOnce({
+        logo: Buffer.from("logo-bytes"),
+        fileId: "brand-logo-id",
+        dark: null,
+      });
+
+      try {
+        const xPiece: CmoMediaPiece = {
+          id: "x-flagship-brand",
+          channel: "x",
+          format: "image",
+          status: "draft",
+          title: "Two minutes to approve",
+          visual: "Product approval queue graphic",
+          headline: "Two minutes, then posts ready to approve",
+          socialPostId: "post-x-brand",
+          date: "2026-12-14",
+          media: [],
+        };
+        const ctx = {
+          cuso: {
+            sokoBotId: "bot-1",
+            projectId: "project-1",
+            workspaceId: "ws-1",
+            businessName: "Acme",
+            websiteUrl: "https://acme.example",
+            brandBrain: {
+              summary: "Automated marketing workspace for small teams.",
+              voice: { tone: "Direct and calm", style: "Plainspoken" },
+            },
+          },
+          versionId: "v-h1-brand",
+          connected: new Set(["x"]),
+          picksPictures: true,
+        };
+        jobCount.mockResolvedValue(0);
+        jobFindMany.mockResolvedValueOnce([]);
+        createCreativeHarnessJob.mockResolvedValueOnce({ id: "job-h1-brand" });
+
+        await advanceCmoMedia(ctx, [xPiece]);
+
+        expect(createCreativeHarnessJob).toHaveBeenCalledWith(
+          expect.objectContaining({
+            namedReferenceFiles: [
+              {
+                name: "logo.png",
+                fileId: "brand-logo-id",
+                description: "Official brand logo mark",
+              },
+              {
+                name: "site-1.png",
+                fileId: "site-home-id",
+                description:
+                  "Real product/website capture: Home page screenshot",
+              },
+              {
+                name: "site-2.png",
+                fileId: "site-pricing-id",
+                description:
+                  "Real product/website capture: Pricing cards section",
+              },
+              {
+                name: "photo-1.png",
+                fileId: "brand-photo-id",
+                description:
+                  "Real brand photo: Founder reviewing campaign metrics",
+              },
+            ],
+            brand: expect.objectContaining({
+              businessName: "Acme",
+              website: "https://acme.example",
+              voiceTone: "Direct and calm, Plainspoken",
+              brandSummary: "Automated marketing workspace for small teams.",
+            }),
+          }),
+        );
+      } finally {
+        envSpy.mockRestore();
+      }
+    });
+
+    it("forwards piece.mediaRegenNote into buildMemeScenePrompt on meme remakes", async () => {
+      const memePiece: CmoMediaPiece = {
+        id: "x-meme-regen",
+        channel: "x",
+        format: "image",
+        status: "draft",
+        title: "Deploy Friday meme",
+        angle: "industry_humor",
+        visual: "Developer watching production logs calmly over coffee",
+        mediaRegenVersion: 1,
+        mediaRegenNote:
+          "Use warm daylight studio setting with a cat on the desk",
+        headline: "When the Friday deploy stays green",
+        socialPostId: "post-meme-regen",
+        date: "2026-12-14",
+        media: [],
+      };
+      jobCount.mockResolvedValue(0);
+      jobFindMany.mockResolvedValueOnce([]);
+      createImageJob.mockResolvedValueOnce({ id: "job-meme-regen" });
+      await advanceCmoMedia(
+        {
+          cuso: {
+            sokoBotId: "bot-1",
+            projectId: "project-1",
+            workspaceId: "ws-1",
+            businessName: "Acme",
+            websiteUrl: "https://acme.example",
+            brandBrain: null,
+          },
+          versionId: "v-meme-regen",
+          month: "2026-12",
+          level: "active",
+          connected: new Set(["x"]),
+          now: new Date("2026-12-10T10:00:00Z"),
+          channels: [{ channel: "x", cadence: "3 a day" }],
+        } as unknown as Parameters<typeof advanceCmoMedia>[0],
+        [memePiece],
+      );
+      expect(createImageJob).toHaveBeenCalledWith(
+        expect.objectContaining({
+          prompt: expect.stringContaining(
+            "Use warm daylight studio setting with a cat on the desk",
+          ),
+        }),
+      );
+    });
+
     it("tracks harness concurrency separately so hitting the 2-job harness cap does not starve non-harness pieces", async () => {
       const envMod = await import("@/config/env");
       const envSpy = vi.spyOn(envMod, "getEnv").mockReturnValue({

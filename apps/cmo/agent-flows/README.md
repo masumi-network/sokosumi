@@ -63,7 +63,7 @@ From cmo-v38 (the live hire default), Cuso enables `editorialSocialV38` atop `cm
 
 Count and grade the output per channel, not only whether a flow ran. Track it over days and weeks.
 
-- **Volume against the strategy:** pieces planned vs made vs published per network and week (for example, on cmo-v14 at the top plan: X 5 a day, LinkedIn 5 a week, Instagram 10 picture posts or carousels a week, Facebook 10 a week, 5 short videos a day each on TikTok, Reels and YouTube Shorts, at most 4 talking videos a month); missed days; posts that failed to publish and why.
+- **Volume against the strategy:** pieces planned vs made vs published per network and week (for example, on cmo-v14 at the top plan: X 4 a day, LinkedIn 4 a week, Instagram 8 picture posts or carousels a week, Facebook 8 a week, 4 short videos a day each on TikTok, Reels and YouTube Shorts, at most 4 talking videos a month); missed days; posts that failed to publish and why.
 - **Funnel steps:** on cmo-v20 every piece names the step it serves (`stage`). Count the share per step and check every network carries more than one step: a network may lean toward what it does best but is never pinned to one.
 - **Quality per piece:** fits the network (length, format, hook in the first line or second), sounds like the Brand Brain, says something specific and true about the business, no repeats of another post, no reused picture, links tagged, no hashtag walls or markdown.
 - **Pictures and videos:** on brand and not obviously AI, readable text, right size for the network; videos with a hook in the first second, captions inside the safe area, music and B-roll where planned, the AI label where the network has one, and the video plays.
