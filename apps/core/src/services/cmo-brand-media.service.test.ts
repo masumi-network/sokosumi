@@ -1,7 +1,9 @@
 import type { BrandBrain } from "@sokosumi/soko-bot";
 import { waitUntil } from "@vercel/functions";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import type { SiteVideo } from "@/lib/site-capture";
+import { UnusableSiteVideoError } from "@/lib/site-video";
 import { coreLogEvents, expectCoreLogWhys } from "@/test/core-log";
 
 const db = vi.hoisted(() => ({
@@ -55,11 +57,25 @@ vi.mock("@/services/cmo-cuso.service", () => ({
   cmoRunnerUserId: async () => "user-1",
   findCusoForBot: cuso.findForBot,
 }));
+const net = vi.hoisted(() => ({
+  /** Answers a URL in place of the picture every fetch gets otherwise. */
+  respond: {
+    fn: null as
+      | ((url: string, init: { maxResponseBytes: number }) => Response)
+      | null,
+  },
+}));
 vi.mock("@sokosumi/net", () => ({
-  ssrfSafeFetch: async () =>
+  ssrfSafeFetch: async (url: string, init: { maxResponseBytes: number }) =>
+    net.respond.fn?.(url, init) ??
     new Response(new Uint8Array([1, 2, 3]), {
       headers: { "content-type": "image/jpeg" },
     }),
+}));
+const probe = vi.hoisted(() => ({ run: vi.fn() }));
+vi.mock("@/lib/site-video", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/site-video")>()),
+  probeSiteVideo: probe.run,
 }));
 const site = vi.hoisted(() => ({
   robots: vi.fn(),
@@ -68,6 +84,10 @@ const site = vi.hoisted(() => ({
   dies: { host: "" },
   /** Set when Chromium does not start. */
   noBrowser: { on: false },
+  /** The videos a page plays, per URL. */
+  videosForUrl: {
+    fn: null as ((url: string) => SiteVideo[]) | null,
+  },
   /** Optional per-URL image override for capture tests. */
   imagesForUrl: {
     fn: null as
@@ -113,6 +133,7 @@ vi.mock("@/lib/site-capture", () => ({
               },
             ]
           : [],
+      videos: site.videosForUrl.fn?.(url) ?? [],
       links: own
         ? [
             {
@@ -146,6 +167,7 @@ import {
   isCmoPeopleOrAvatarPicture,
   isNonSoftwareBrand,
   listCmoBrandPictures,
+  listCmoBrandVideos,
   readCmoBrandLogo,
   scheduleCmoBrandMedia,
   scheduleMissingCmoBrandIndex,
@@ -464,6 +486,299 @@ describe("captureCmoBrandMedia", () => {
       }),
     );
     expect(linked).toHaveLength(files.put.mock.calls.length);
+  });
+
+  describe("the site's videos", () => {
+    const MP4 = Buffer.concat([
+      Buffer.from([0, 0, 0, 32]),
+      Buffer.from("ftypisom-the-rest", "latin1"),
+    ]);
+    const MOV = Buffer.concat([
+      Buffer.from([0, 0, 0, 20]),
+      Buffer.from("ftypqt  -the-rest", "latin1"),
+    ]);
+    const WEBM = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3]);
+    const video = (url: string, extra: Partial<SiteVideo> = {}): SiteVideo => ({
+      url,
+      pageUrl: "https://acme.io/",
+      ...extra,
+    });
+    const typed = (body: Uint8Array, contentType: string, status = 200) =>
+      new Response(status === 200 ? new Uint8Array(body) : null, {
+        status,
+        headers: { "content-type": contentType },
+      });
+    const savedVideos = () =>
+      files.put.mock.calls
+        .map(([pathname]) => pathname as string)
+        .filter((pathname) => pathname.includes("/Videos/"))
+        .sort();
+    const savedIndex = () =>
+      JSON.parse(
+        String(
+          files.put.mock.calls.find(([pathname]) =>
+            pathname.endsWith("/index.json"),
+          )?.[1],
+        ),
+      );
+
+    beforeEach(() => {
+      probe.run.mockResolvedValue({
+        width: 1280,
+        height: 720,
+        durationSeconds: 12.5,
+        hasAudio: true,
+        poster: Buffer.from("poster"),
+        frame: Buffer.from("frame"),
+      });
+      onTestFinished(() => {
+        site.videosForUrl.fn = null;
+        net.respond.fn = null;
+      });
+    });
+
+    it("saves each video once with its two stills under Videos and names it in the index", async () => {
+      site.videosForUrl.fn = (url) =>
+        url === "https://acme.io/"
+          ? [
+              video("https://cdn.acme.io/demo.mp4?token=a", {
+                title: "Product demo",
+              }),
+              // The same file under another token.
+              video("https://cdn.acme.io/demo.mp4?token=b"),
+            ]
+          : url.endsWith("/pricing")
+            ? [video("https://cdn.acme.io/loop", { pageUrl: url })]
+            : [];
+      const caps: number[] = [];
+      net.respond.fn = (url, init) => {
+        if (url.startsWith("https://cdn.acme.io/demo.mp4")) {
+          caps.push(init.maxResponseBytes);
+          return typed(MP4, "video/mp4; codecs=avc1");
+        }
+        // A CDN that does not name the type: the bytes say WebM.
+        if (url === "https://cdn.acme.io/loop")
+          return typed(WEBM, "application/octet-stream");
+        return typed(new Uint8Array([1, 2, 3]), "image/jpeg");
+      };
+
+      await captureCmoBrandMedia("bot-1");
+
+      expect(savedVideos()).toEqual([
+        `${ORG}/Videos/01-product-demo-frame2.jpg`,
+        `${ORG}/Videos/01-product-demo-poster.jpg`,
+        `${ORG}/Videos/01-product-demo.mp4`,
+        `${ORG}/Videos/video-02-frame2.jpg`,
+        `${ORG}/Videos/video-02-poster.jpg`,
+        `${ORG}/Videos/video-02.webm`,
+      ]);
+      expect(caps).toEqual([50 * 1024 * 1024]);
+      const stored = (name: string) =>
+        files.put.mock.calls.find(([pathname]) => pathname.endsWith(name));
+      expect(stored("01-product-demo.mp4")?.[2]).toMatchObject({
+        contentType: "video/mp4",
+      });
+      expect(stored("video-02.webm")?.[2]).toMatchObject({
+        contentType: "video/webm",
+      });
+      expect(probe.run).toHaveBeenCalledWith(WEBM, "webm");
+      expect(savedIndex().videos).toEqual([
+        {
+          name: "01-product-demo.mp4",
+          title: "Product demo",
+          pageUrl: "https://acme.io/",
+          contentType: "video/mp4",
+          durationSec: 12.5,
+          width: 1280,
+          height: 720,
+          hasAudio: true,
+        },
+        {
+          name: "video-02.webm",
+          title: "",
+          pageUrl: "https://acme.io/pricing",
+          contentType: "video/webm",
+          durationSec: 12.5,
+          width: 1280,
+          height: 720,
+          hasAudio: true,
+        },
+      ]);
+    });
+
+    it("keeps at most eight videos a capture", async () => {
+      site.videosForUrl.fn = (url) =>
+        url === "https://acme.io/"
+          ? Array.from({ length: 11 }, (_, index) =>
+              video(`https://cdn.acme.io/clip-${index}.mp4`),
+            )
+          : [];
+      net.respond.fn = (url) =>
+        url.endsWith(".mp4")
+          ? typed(MP4, "video/mp4")
+          : typed(new Uint8Array([1, 2, 3]), "image/jpeg");
+
+      await captureCmoBrandMedia("bot-1");
+
+      expect(savedIndex().videos).toHaveLength(8);
+    });
+
+    it("leaves out a video that is refused, too large, not a video or broken, and keeps the capture", async () => {
+      const warnings = expectCoreLogWhys(
+        "warn",
+        "Some of the site's videos were not kept",
+        [
+          "A video did not download, was not a video file, passed the size cap or did not decode",
+        ],
+      );
+      const urls = [
+        "page.mp4",
+        "forbidden.mp4",
+        "huge.mp4",
+        "down.mp4",
+        "junk.mp4",
+        "broken.mp4",
+      ].map((name) => `https://cdn.acme.io/${name}`);
+      site.videosForUrl.fn = (url) =>
+        url === "https://acme.io/" ? urls.map((clip) => video(clip)) : [];
+      net.respond.fn = (url) => {
+        if (url.endsWith("/page.mp4"))
+          return typed(Buffer.from("<html>"), "text/html");
+        if (url.endsWith("/forbidden.mp4")) return typed(MP4, "video/mp4", 403);
+        // What the SSRF-safe fetch throws for a Content-Length or a body
+        // past the cap: nothing of it is buffered.
+        if (url.endsWith("/huge.mp4"))
+          throw new Error("Response body exceeds maxResponseBytes (52428800)");
+        if (url.endsWith("/down.mp4")) throw new Error("connect ETIMEDOUT");
+        if (url.endsWith("/junk.mp4"))
+          return typed(
+            Buffer.from("not a video at all"),
+            "binary/octet-stream",
+          );
+        if (url.endsWith("/broken.mp4")) return typed(MP4, "video/mp4");
+        return typed(new Uint8Array([1, 2, 3]), "image/jpeg");
+      };
+      probe.run.mockRejectedValue(new UnusableSiteVideoError("corrupt"));
+
+      await captureCmoBrandMedia("bot-1");
+
+      expect(savedVideos()).toEqual([]);
+      const index = savedIndex();
+      expect(index.videos).toEqual([]);
+      expect(index.pages).toHaveLength(3);
+      expect(
+        files.put.mock.calls.some(([pathname]) =>
+          pathname.includes("/Pictures/"),
+        ),
+      ).toBe(true);
+      expect(warnings[0]?.event).toMatchObject({
+        operation: "cmo_brand_media",
+        brandMedia: {
+          step: "videos",
+          videosSaved: 0,
+          videosRefused: 6,
+          refusal: "content_type",
+        },
+      });
+    });
+
+    it("goes by the bytes, never by the type a server declares", async () => {
+      const warnings = expectCoreLogWhys(
+        "warn",
+        "Some of the site's videos were not kept",
+        [
+          "A video did not download, was not a video file, passed the size cap or did not decode",
+        ],
+      );
+      const HTML = Buffer.from("<!doctype html><script>alert(1)</script>");
+      const PLAYLIST = Buffer.from("#EXTM3U\n#EXTINF:1,\nfile:///etc/passwd\n");
+      site.videosForUrl.fn = (url) =>
+        url === "https://acme.io/"
+          ? ["page.mp4", "playlist.mp4", "mislabelled.mp4"].map((name) =>
+              video(`https://cdn.acme.io/${name}`),
+            )
+          : [];
+      net.respond.fn = (url) => {
+        if (url.endsWith("/page.mp4")) return typed(HTML, "video/mp4");
+        if (url.endsWith("/playlist.mp4"))
+          return typed(PLAYLIST, "video/mp4; codecs=avc1");
+        if (url.endsWith("/mislabelled.mp4")) return typed(WEBM, "video/mp4");
+        return typed(new Uint8Array([1, 2, 3]), "image/jpeg");
+      };
+      probe.run.mockClear();
+
+      await captureCmoBrandMedia("bot-1");
+
+      expect(probe.run.mock.calls).toEqual([[WEBM, "webm"]]);
+      expect(savedVideos()).toEqual([
+        `${ORG}/Videos/video-01-frame2.jpg`,
+        `${ORG}/Videos/video-01-poster.jpg`,
+        `${ORG}/Videos/video-01.webm`,
+      ]);
+      expect(
+        files.put.mock.calls.find(([pathname]) =>
+          pathname.endsWith("video-01.webm"),
+        )?.[2],
+      ).toMatchObject({ contentType: "video/webm" });
+      expect(warnings[0]?.event).toMatchObject({
+        brandMedia: {
+          videosSaved: 1,
+          videosRefused: 2,
+          refusal: "content_type",
+        },
+      });
+    });
+
+    it("keeps a video ffmpeg could not measure, with the page's own poster as its still", async () => {
+      const { default: sharp } = await import("sharp");
+      const png = await sharp({
+        create: { width: 8, height: 8, channels: 3, background: "#c00" },
+      })
+        .png()
+        .toBuffer();
+      site.videosForUrl.fn = (url) =>
+        url === "https://acme.io/"
+          ? [
+              video("https://cdn.acme.io/tour.mov", {
+                title: "Tour",
+                posterUrl: "https://cdn.acme.io/tour.png",
+                durationSec: 8,
+                width: 1920,
+                height: 1080,
+              }),
+            ]
+          : [];
+      net.respond.fn = (url) =>
+        url.endsWith("/tour.mov")
+          ? typed(MOV, "video/quicktime")
+          : url.endsWith("/tour.png")
+            ? typed(png, "image/png")
+            : typed(new Uint8Array([1, 2, 3]), "image/jpeg");
+      probe.run.mockRejectedValue(new Error("Set FFMPEG_PATH"));
+
+      await captureCmoBrandMedia("bot-1");
+
+      expect(savedVideos()).toEqual([
+        `${ORG}/Videos/01-tour-poster.jpg`,
+        `${ORG}/Videos/01-tour.mov`,
+      ]);
+      const poster = files.put.mock.calls.find(([pathname]) =>
+        pathname.endsWith("01-tour-poster.jpg"),
+      )?.[1] as Buffer;
+      expect((await sharp(poster).metadata()).format).toBe("jpeg");
+      expect(savedIndex().videos).toEqual([
+        {
+          name: "01-tour.mov",
+          title: "Tour",
+          pageUrl: "https://acme.io/",
+          contentType: "video/quicktime",
+          durationSec: 8,
+          width: 1920,
+          height: 1080,
+          hasAudio: null,
+        },
+      ]);
+    });
   });
 
   it("leaves out a file that cannot be saved twice and keeps the rest", async () => {
@@ -1013,5 +1328,154 @@ describe("the Project's brand research", () => {
     } finally {
       fetchSpy.mockRestore();
     }
+  });
+
+  describe("the site's videos", () => {
+    const demo = {
+      name: "01-product-demo.mp4",
+      title: "Product demo",
+      pageUrl: "https://acme.io/",
+      contentType: "video/mp4",
+      durationSec: 12.5,
+      width: 1280,
+      height: 720,
+      hasAudio: true,
+    };
+    /** A capture whose index.json holds `index`, uploaded at its own time. */
+    function withIndex(index: unknown, uploadedAt: string) {
+      const paths = [
+        "index.json",
+        "home.jpg",
+        "Videos/01-product-demo.mp4",
+        "Videos/01-product-demo-poster.jpg",
+        "Videos/01-product-demo-frame2.jpg",
+        "Videos/video-02.webm",
+        // An earlier capture's video the index no longer names.
+        "Videos/01-old-teaser.mp4",
+      ];
+      db.fileProjectLink.findMany.mockImplementation(
+        async ({
+          where,
+        }: {
+          where: { resource: { sourceId: { contains: string } } };
+        }) =>
+          paths
+            .map((path) => researchFile(`f:${path}`, path))
+            .filter(({ resource }) =>
+              resource.sourceId.includes(where.resource.sourceId.contains),
+            ),
+      );
+      const blob = (path: string) => ({
+        pathname: `${ORG}/${path}`,
+        url: `https://blob.example/${uploadedAt}/${path}`,
+        uploadedAt: new Date(uploadedAt),
+      });
+      files.list.mockResolvedValue({ blobs: paths.map(blob), hasMore: false });
+      files.head.mockImplementation(async (pathname: string) =>
+        blob(pathname.slice(ORG.length + 1)),
+      );
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => Response.json(index)),
+      );
+    }
+
+    it("lists each indexed video with its stills, and none the index does not name", async () => {
+      withIndex(
+        {
+          pages: [],
+          sections: [],
+          videos: [
+            demo,
+            { ...demo, name: "video-02.webm", title: "", durationSec: null },
+            // Named, but its file never saved.
+            { ...demo, name: "03-missing.mp4" },
+          ],
+        },
+        "2026-12-01T10:00:00Z",
+      );
+
+      expect(await listCmoBrandVideos("project-videos")).toEqual([
+        {
+          fileId: "f:Videos/01-product-demo.mp4",
+          name: "01-product-demo.mp4",
+          title: "Product demo",
+          pageUrl: "https://acme.io/",
+          contentType: "video/mp4",
+          durationSec: 12.5,
+          width: 1280,
+          height: 720,
+          posterFileId: "f:Videos/01-product-demo-poster.jpg",
+          frameFileId: "f:Videos/01-product-demo-frame2.jpg",
+        },
+        {
+          fileId: "f:Videos/video-02.webm",
+          name: "video-02.webm",
+          title: "",
+          pageUrl: "https://acme.io/",
+          contentType: "video/mp4",
+          durationSec: null,
+          width: 1280,
+          height: 720,
+          posterFileId: null,
+          frameFileId: null,
+        },
+      ]);
+    });
+
+    it("shows CMO the videos with their stills", async () => {
+      withIndex(
+        { pages: [], sections: [], videos: [demo] },
+        "2026-12-02T10:00:00Z",
+      );
+      const stamp = new Date("2026-12-02T10:00:00Z").getTime();
+      const at = (path: string) =>
+        `https://blob.example/2026-12-02T10:00:00Z/${path}?v=${stamp}`;
+
+      const media = await cmoBrandMedia({
+        projectId: "project-videos-shown",
+        websiteUrl: "https://acme.io",
+        brain: null,
+      });
+
+      expect(media?.videos).toEqual([
+        {
+          url: at("Videos/01-product-demo.mp4"),
+          fileId: "f:Videos/01-product-demo.mp4",
+          title: "Product demo",
+          pageUrl: "https://acme.io/",
+          contentType: "video/mp4",
+          durationSec: 12.5,
+          poster: {
+            url: at("Videos/01-product-demo-poster.jpg"),
+            fileId: "f:Videos/01-product-demo-poster.jpg",
+          },
+        },
+      ]);
+    });
+
+    it("reads an index written before videos were kept: no videos, the pages as before", async () => {
+      withIndex(
+        {
+          pages: [{ name: "home", url: "https://acme.io/", title: "Acme" }],
+          sections: [],
+        },
+        "2026-12-03T10:00:00Z",
+      );
+
+      expect(await listCmoBrandVideos("project-old-index")).toEqual([]);
+      const media = await cmoBrandMedia({
+        projectId: "project-old-index",
+        websiteUrl: "https://acme.io",
+        brain: null,
+      });
+      expect(media).not.toHaveProperty("videos");
+      expect(media?.pages.map((page) => page.label)).toEqual(["Home"]);
+    });
+
+    it("lists no videos when the index cannot be read", async () => {
+      withIndex("not an index", "2026-12-04T10:00:00Z");
+      expect(await listCmoBrandVideos("project-bad-index")).toEqual([]);
+    });
   });
 });

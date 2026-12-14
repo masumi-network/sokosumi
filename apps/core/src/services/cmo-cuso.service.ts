@@ -594,7 +594,11 @@ export async function listCusosWithApprovedStrategy(): Promise<Cuso[]> {
 /** Paid and approved: Cuso makes the whole month now (cmo-production.service). */
 export async function startCmoProduction(
   sokoBotId: string,
-  options?: { onlyIfPending?: boolean; onlyForEntryIds?: readonly string[] },
+  options?: {
+    onlyIfPending?: boolean;
+    onlyForEntryIds?: readonly string[];
+    harnessChain?: { startedAtMs: number; localJobsStarted: number };
+  },
 ): Promise<void> {
   const { kickCmoProduction } = await import(
     "@/services/cmo-production.service"
@@ -609,12 +613,20 @@ export async function startCmoProduction(
 /** A Project's Cuso, if it has one, makes its newly approved month. */
 export async function startCmoProductionForProject(
   projectId: string,
+  options?: {
+    harnessChain?: { startedAtMs: number; localJobsStarted: number };
+  },
 ): Promise<void> {
   const cuso = await prisma.sokoBot.findFirst({
     where: { ...LIVE_CUSO_WHERE, projectId },
     select: { id: true },
   });
-  if (cuso) await startCmoProduction(cuso.id);
+  if (!cuso) return;
+  if (options) {
+    await startCmoProduction(cuso.id, options);
+  } else {
+    await startCmoProduction(cuso.id);
+  }
 }
 
 /**

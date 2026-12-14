@@ -10893,6 +10893,11 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             stage?: 'awareness' | 'interest' | 'desire' | 'action';
             mediaRegenVersion?: number;
             mediaRegenNote?: string;
+            coAuthored?: {
+                archetypeUsed: string;
+                sourceVisualKey: string;
+                visualKey: string;
+            };
         }>;
         previews?: Array<{
             kind: 'post' | 'ad' | 'seo' | 'newsletter';
@@ -11105,6 +11110,11 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 stage?: 'awareness' | 'interest' | 'desire' | 'action';
                 mediaRegenVersion?: number;
                 mediaRegenNote?: string;
+                coAuthored?: {
+                    archetypeUsed: string;
+                    sourceVisualKey: string;
+                    visualKey: string;
+                };
             } | null;
         }>;
     };
@@ -11399,6 +11409,11 @@ export type MarketingStrategyRequest = {
             stage?: 'awareness' | 'interest' | 'desire' | 'action';
             mediaRegenVersion?: number;
             mediaRegenNote?: string;
+            coAuthored?: {
+                archetypeUsed: string;
+                sourceVisualKey: string;
+                visualKey: string;
+            };
         }>;
         previews?: Array<{
             kind: 'post' | 'ad' | 'seo' | 'newsletter';
@@ -11611,6 +11626,11 @@ export type MarketingStrategyRequest = {
                 stage?: 'awareness' | 'interest' | 'desire' | 'action';
                 mediaRegenVersion?: number;
                 mediaRegenNote?: string;
+                coAuthored?: {
+                    archetypeUsed: string;
+                    sourceVisualKey: string;
+                    visualKey: string;
+                };
             } | null;
         }>;
     };
@@ -13476,6 +13496,11 @@ export type SocialPost = {
         claim?: string;
         mediaRegenVersion?: number;
         mediaRegenNote?: string;
+        coAuthored?: {
+            archetypeUsed: string;
+            sourceVisualKey: string;
+            visualKey: string;
+        };
         applyOpId?: string;
         applyCreateOpId?: string;
         textAuthored?: boolean;
@@ -17749,6 +17774,11 @@ export type CmoPlan = {
         stage?: 'awareness' | 'interest' | 'desire' | 'action';
         mediaRegenVersion?: number;
         mediaRegenNote?: string;
+        coAuthored?: {
+            archetypeUsed: string;
+            sourceVisualKey: string;
+            visualKey: string;
+        };
         trackedLinks?: Array<{
             url: string;
             utmContent: string;
@@ -17980,6 +18010,11 @@ export type CmoPlan = {
             stage?: 'awareness' | 'interest' | 'desire' | 'action';
             mediaRegenVersion?: number;
             mediaRegenNote?: string;
+            coAuthored?: {
+                archetypeUsed: string;
+                sourceVisualKey: string;
+                visualKey: string;
+            };
         } | null;
     }>;
 };
@@ -18910,6 +18945,24 @@ export type CmoBrandMedia = {
         url: string;
         fileId: string | null;
         alt: string;
+    }>;
+    /**
+     * The video files the brand's pages play (product demos, hero loops), each with a still. Absent when the site has none or the capture predates them.
+     */
+    videos?: Array<{
+        url: string;
+        fileId: string | null;
+        title: string;
+        pageUrl: string;
+        contentType: string;
+        durationSec: number | null;
+        /**
+         * A still of the video, a JPEG.
+         */
+        poster: {
+            url: string;
+            fileId: string | null;
+        } | null;
     }>;
     /**
      * The brand's logo as its site shows it, read from its DESIGN.md: the full logo, its version for a dark background and the square mark, each a PNG. Null where the site gave none.

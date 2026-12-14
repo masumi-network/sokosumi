@@ -670,6 +670,19 @@ export const cmoCalendarEntrySchema = z.object({
   mediaRegenVersion: z.number().int().min(0).max(20).optional(),
   /** Optional owner direction applied to the next visual remake. */
   mediaRegenNote: z.string().trim().min(1).max(400).optional(),
+  /**
+   * Set by Core when the Piece Harness wrote this post's words and designed
+   * its picture together: the poster archetype it used, the visual key the
+   * picture was made under and the key the piece has with the new words, so
+   * the picture is not read as outdated by the harness's own rewrite.
+   */
+  coAuthored: z
+    .object({
+      archetypeUsed: z.string().trim().min(1).max(40),
+      sourceVisualKey: z.string().trim().min(1).max(16),
+      visualKey: z.string().trim().min(1).max(16),
+    })
+    .optional(),
 });
 export type CmoCalendarEntry = z.infer<typeof cmoCalendarEntrySchema>;
 
@@ -725,6 +738,7 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
     claim: true,
     mediaRegenVersion: true,
     mediaRegenNote: true,
+    coAuthored: true,
   })
   .extend({
     /** The owner's change op that last wrote it (design v5): recovery finds it by this. */

@@ -519,6 +519,23 @@ const baseEnvSchema = z.object({
     .default("false")
     .transform((value) => value === "true"),
   /**
+   * Which calendar pieces Core writes and designs together in the Piece
+   * Harness (copy and visual in one agent loop, poster archetypes, mechanical
+   * audit). Read through `cmoPieceHarnessMode`:
+   * - `off`: none.
+   * - `flagship`: Creative Sandbox Harness v1 only, visuals for up to
+   *   `CMO_CREATIVE_HARNESS_MAX_PER_MONTH` single X, LinkedIn and Instagram
+   *   images; the words stay the month writer's.
+   * - `stills_and_decks`: every single-frame still, meme and carousel, with no
+   *   monthly cap (credits and `CMO_CREATIVE_HARNESS_MAX_USD` bound the spend).
+   * - `all`: as `stills_and_decks` today; video modes join it later.
+   * Unset, it follows `CMO_CREATIVE_HARNESS_ENABLED`: `true` means
+   * `stills_and_decks`, `false` means `off`.
+   */
+  CMO_PIECE_HARNESS_MODE: z
+    .enum(["off", "flagship", "stills_and_decks", "all"])
+    .optional(),
+  /**
    * Pre-built Vercel Sandbox snapshot with Chromium for credential-free HTML/SVG
    * rendering. Unset falls back to Core's local/serverless headless Chromium.
    */
