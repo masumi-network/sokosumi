@@ -109,6 +109,7 @@ import {
 } from "@/services/image-studio-drive.service";
 import {
   CMO_MONTH_JOB_KEY_PREFIX,
+  type CreativeHarnessChainBudget,
   createCreativeHarnessJob,
   createImageJob,
   createShortVideoJob,
@@ -2273,6 +2274,8 @@ interface MediaContext {
    * when `advanceCmoMedia` is invoked with a scoped `onlyForEntryIds` slice.
    */
   allPieces?: readonly CmoMediaPiece[];
+  /** Invocation-scoped harness chain budget threaded from `waitUntil` completions. */
+  harnessChain?: CreativeHarnessChainBudget;
 }
 
 interface ActiveProjectConnections {
@@ -2286,6 +2289,8 @@ interface ResolvedMediaContext extends MediaContext {
   activeConnectionsFor: () => Promise<ActiveProjectConnections>;
   /** Tracks last overdue rescheduled timestamp (ms) per `provider:connectionId` to enforce 30m spacing. */
   overdueRescheduleCursor: Map<string, number>;
+  /** Shared per-pass X subscription tier cache so batch CMO scheduling checks each X connection once. */
+  prefetchedXSubscriptions: Map<string, string | null>;
 }
 
 /**
@@ -2594,6 +2599,7 @@ export async function advanceCmoMedia(
         context.cuso.projectId,
       )),
     overdueRescheduleCursor: new Map<string, number>(),
+    prefetchedXSubscriptions: new Map<string, string | null>(),
   };
   for (const piece of unscheduled) {
     try {
@@ -2620,8 +2626,33 @@ export async function advanceCmoMedia(
   const inFlightHarness = jobs.filter(
     (job) => job.attempt === "h1" && LIVE.has(job.status),
   ).length;
-  let harnessCapacity =
-    LIMITS.CMO_CREATIVE_HARNESS_CONCURRENT_JOBS - inFlightHarness;
+  const isLocalHarness = !getEnv().CMO_CREATIVE_RENDER_SNAPSHOT_ID;
+  const harnessChain: CreativeHarnessChainBudget = context.harnessChain
+    ? { ...context.harnessChain }
+    : { startedAtMs: Date.now(), localJobsStarted: 0 };
+  const chainExhausted =
+    context.harnessChain !== undefined &&
+    (Date.now() - context.harnessChain.startedAtMs >=
+      LIMITS.CMO_CREATIVE_HARNESS_CHAIN_CUTOFF_MS ||
+      (isLocalHarness &&
+        context.harnessChain.localJobsStarted >=
+          LIMITS.CMO_LOCAL_CREATIVE_HARNESS_MAX_PER_INVOCATION));
+  const maxConcurrentHarness = isLocalHarness
+    ? 1
+    : LIMITS.CMO_CREATIVE_HARNESS_CONCURRENT_JOBS;
+  let harnessCapacity = chainExhausted
+    ? 0
+    : Math.max(0, maxConcurrentHarness - inFlightHarness);
+  if (isLocalHarness) {
+    harnessCapacity = Math.min(
+      harnessCapacity,
+      Math.max(
+        0,
+        LIMITS.CMO_LOCAL_CREATIVE_HARNESS_MAX_PER_INVOCATION -
+          harnessChain.localJobsStarted,
+      ),
+    );
+  }
   let capacity =
     (picker
       ? LIMITS.CMO_PICKED_MONTH_CONCURRENT_JOBS_PER_PROJECT
@@ -2899,13 +2930,25 @@ export async function advanceCmoMedia(
             logoFileId: styleMeta?.logoFileId ?? null,
             brandPictures: availablePictures,
             previousFailure,
+            ...(attempt === "h1"
+              ? {
+                  harnessChain: {
+                    startedAtMs: harnessChain.startedAtMs,
+                    localJobsStarted:
+                      harnessChain.localJobsStarted + (isLocalHarness ? 1 : 0),
+                  },
+                }
+              : {}),
           });
           // Account/service refusals (credits, rate limit, 5xx) stop starting
           // further jobs; deterministic per-piece 4xx skips only this piece so
           // later pieces in the month are not starved.
           if (outcome === "started") {
             capacity -= 1;
-            if (attempt === "h1") harnessCapacity -= 1;
+            if (attempt === "h1") {
+              harnessCapacity -= 1;
+              if (isLocalHarness) harnessChain.localJobsStarted += 1;
+            }
           } else if (outcome === "stop_harness") {
             harnessCapacity = 0;
             break;
@@ -3525,6 +3568,8 @@ async function start(
     noScreens?: boolean;
     /** Why a prior attempt failed QA, fed into retries and remakes. */
     previousFailure?: string | null;
+    /** Invocation-scoped creative harness chain budget. */
+    harnessChain?: CreativeHarnessChainBudget;
   },
 ): Promise<StartMediaOutcome> {
   const { piece, slot, action } = input;
@@ -3637,6 +3682,7 @@ async function start(
           fonts: input.fonts ?? [],
           darkSurface: input.darkSurface === true,
         }),
+        ...(input.harnessChain ? { harnessChain: input.harnessChain } : {}),
       });
       return "started";
     }
@@ -4078,6 +4124,7 @@ async function attachDriveFile(
         ...scope,
         revision: post.revision,
         media: [...media, attachment],
+        prefetchedXSubscriptions: context.prefetchedXSubscriptions,
       });
       break;
     } catch (error) {
@@ -4892,6 +4939,7 @@ async function schedule(
     ...scope,
     revision: post.revision,
     scheduledAt,
+    prefetchedXSubscriptions: context.prefetchedXSubscriptions,
     ...(resolvedSocialConnectionId
       ? { socialConnectionId: resolvedSocialConnectionId }
       : {}),

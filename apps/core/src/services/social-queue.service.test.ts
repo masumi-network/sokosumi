@@ -10,6 +10,7 @@ const {
   socialPostFindManyMock,
   scheduleSocialPostMock,
   getSocialPostMock,
+  prefetchSocialPostXSubscriptionsMock,
   prepareSocialPostMutationMediaMock,
   transactionMock,
   recordAdEventsMock,
@@ -21,6 +22,7 @@ const {
   socialPostFindManyMock: vi.fn(),
   scheduleSocialPostMock: vi.fn(),
   getSocialPostMock: vi.fn(),
+  prefetchSocialPostXSubscriptionsMock: vi.fn(),
   prepareSocialPostMutationMediaMock: vi.fn(async (input) => input),
   transactionMock: vi.fn(),
   recordAdEventsMock: vi.fn(),
@@ -46,6 +48,7 @@ vi.mock("@/lib/db/prisma", () => ({
 vi.mock("@/services/social-posts.service", () => ({
   scheduleSocialPost: scheduleSocialPostMock,
   getSocialPost: getSocialPostMock,
+  prefetchSocialPostXSubscriptions: prefetchSocialPostXSubscriptionsMock,
   prepareSocialPostMutationMedia: prepareSocialPostMutationMediaMock,
 }));
 
@@ -81,6 +84,10 @@ describe("social queue service", () => {
     getSocialPostMock.mockResolvedValue({
       socialConnection: { id: CONNECTION_ID },
     });
+    prefetchSocialPostXSubscriptionsMock.mockResolvedValue(new Map());
+    prepareSocialPostMutationMediaMock.mockImplementation(
+      async (input) => input,
+    );
     transactionMock.mockImplementation(
       (callback: (tx: Prisma.TransactionClient) => Promise<unknown>) =>
         callback(prisma),
