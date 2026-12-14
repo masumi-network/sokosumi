@@ -150,6 +150,31 @@ describe("buildCusoRoomChatEmail", () => {
     expect(email.text).toContain("The latest:");
   });
 
+  // A preview is held back for an unresolved mention; who wrote is still known.
+  it("names the author of a message it may not quote", async () => {
+    const fromLena = await buildCusoRoomChatEmail(room({ byCuso: false }), {
+      ...input,
+      messageParams: { authorName: "Lena" },
+    });
+    const fromCuso = await buildCusoRoomChatEmail(room(), {
+      ...input,
+      messageParams: { authorName: "Cuso" },
+    });
+
+    expect(fromLena.subject).toBe("Lena wrote in your chat for acme.com");
+    expect(fromLena.text).toContain("Cuso and Lena see it there.");
+    expect(fromCuso.subject).toBe("Cuso answered you about acme.com");
+  });
+
+  it("says someone wrote when the row has neither author nor quote", async () => {
+    const email = await buildCusoRoomChatEmail(room({ byCuso: false }), {
+      ...input,
+      messageParams: {},
+    });
+
+    expect(email.subject).toBe("Someone wrote in your chat for acme.com");
+  });
+
   it("sends as CMO.XYZ without the reply panel when email is off", async () => {
     const email = await buildCusoRoomChatEmail(
       room({ from: "CMO.XYZ <noreply@cmo.example>", replies: false }),

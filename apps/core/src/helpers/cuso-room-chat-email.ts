@@ -86,16 +86,16 @@ export async function buildCusoRoomChatEmail(
 ): Promise<SendEmailInput> {
   const { renderCusoChatEmail } = await import("@sokosumi/email");
   const preview = readString(input.messageParams, "messagePreview");
+  const authorName = readString(input.messageParams, "authorName");
   const rendered = await renderCusoChatEmail({
     appUrl: room.appUrl,
     business: room.business,
-    latest: preview
-      ? {
-          authorName: readString(input.messageParams, "authorName"),
-          byCuso: room.byCuso,
-          preview,
-        }
-      : null,
+    // A preview held back for an unresolved mention still names its author;
+    // only a lost or deliberately unquoted message has neither.
+    latest:
+      preview || authorName
+        ? { authorName, byCuso: room.byCuso, preview }
+        : null,
     locale,
     recipientName: input.recipientName,
     replies: room.replies,
