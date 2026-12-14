@@ -33,6 +33,7 @@ import { getEnv } from "@/config/env";
 import { plainExcerpt } from "@/helpers/job-digest";
 import { jsonInput } from "@/helpers/prisma-json";
 import { toLocalDateKey } from "@/helpers/task-schedule";
+import { cmoEmailFrom } from "@/lib/cuso-email/config";
 import { databaseNow } from "@/lib/db/database-now";
 import {
   createNetworkScope,
@@ -2197,6 +2198,7 @@ async function notifyCmoMonthReady(
       recipientName: user.name,
     });
     await sendEmail({
+      from: cmoEmailFrom(getEnv()),
       to: user.email,
       tag: "cmo-month-ready",
       subject: rendered.subject,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cusoEmailConfig } from "./config";
+import { cmoEmailFrom, cusoEmailConfig } from "./config";
 
 const ENV = {
   RESEND_INBOUND_WEBHOOK_SECRET: "whsec_x",
@@ -18,5 +18,25 @@ describe("Cuso email config", () => {
     for (const name of Object.keys(ENV)) {
       expect(cusoEmailConfig({ ...ENV, [name]: undefined })).toBeNull();
     }
+  });
+});
+
+describe("CMO email sender", () => {
+  it("sends from noreply@ on Cuso's verified domain once his address is set", () => {
+    expect(
+      cmoEmailFrom({
+        CUSO_EMAIL_FROM: "Cuso@Sandbox.cmo.xyz",
+        RESEND_FROM_EMAIL: "noreply@sokosumi.com",
+      }),
+    ).toBe("CMO.XYZ <noreply@sandbox.cmo.xyz>");
+  });
+
+  it("keeps CMO's name on Core's address while Cuso email is off", () => {
+    expect(
+      cmoEmailFrom({
+        CUSO_EMAIL_FROM: undefined,
+        RESEND_FROM_EMAIL: "noreply@example.com",
+      }),
+    ).toBe("CMO.XYZ <noreply@example.com>");
   });
 });
