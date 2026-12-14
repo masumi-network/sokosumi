@@ -264,6 +264,18 @@ export function CalendarPage({
     () => [...new Set(visible.map((entry) => entry.channel))],
     [visible],
   );
+  const forChannelCounts = useMemo(
+    () =>
+      pillar
+        ? visible.filter((entry) => samePillar(entry.pillar, pillar))
+        : visible,
+    [visible, pillar],
+  );
+  const forPillarCounts = useMemo(
+    () =>
+      channel ? visible.filter((entry) => entry.channel === channel) : visible,
+    [visible, channel],
+  );
   const shown = visible.filter(
     (entry) =>
       (!channel || entry.channel === channel) &&
@@ -486,7 +498,10 @@ export function CalendarPage({
               <ChannelIcon channel={key} size={13} />
               {channelLabel(key)}
               <span className="num">
-                {visible.filter((entry) => entry.channel === key).length}
+                {
+                  forChannelCounts.filter((entry) => entry.channel === key)
+                    .length
+                }
               </span>
             </button>
           ))}
@@ -512,8 +527,9 @@ export function CalendarPage({
                 {name}
                 <span className="num">
                   {
-                    visible.filter((entry) => samePillar(entry.pillar, name))
-                      .length
+                    forPillarCounts.filter((entry) =>
+                      samePillar(entry.pillar, name),
+                    ).length
                   }
                 </span>
               </button>
