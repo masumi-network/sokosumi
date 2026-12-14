@@ -153,7 +153,7 @@ export default defineTool({
       aspectRatio: input.placementId
         ? input.aspectRatio
         : geometry.data.aspectRatio,
-      ...studioRasterRouting(input, true, true),
+      ...studioRasterRouting(input, true, true, ctx.messages),
       placementId: input.placementId,
       outputFormat: input.outputFormat,
       seed: input.seed,

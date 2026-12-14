@@ -123,6 +123,7 @@ export default defineTool({
         input,
         Boolean(input.catalogProductId || input.brandAssetIds?.length),
         false,
+        ctx.messages,
       ),
       ...(input.brandAssetIds?.length
         ? { brandAssetIds: input.brandAssetIds }

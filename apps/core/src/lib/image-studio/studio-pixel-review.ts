@@ -3,12 +3,49 @@ import { dirname } from "node:path";
 import type { StudioImageIntent } from "@sokosumi/utils";
 import pTimeout from "p-timeout";
 import sharp, { type Sharp } from "sharp";
+import { recordCoreWarning } from "@/lib/evlog";
 import {
   type HeadlineWord,
   headlineLayoutChecks,
   type StudioPixelFinding,
   storySeamCheck,
 } from "./ad-eval-checks";
+
+/**
+ * Files the OCR worker opens by a computed path. The deployment tracer only
+ * follows them when named like this, relative to the built chunk in `dist/`;
+ * `scripts/check-bundle-includes.mjs` fails the build when one is missing.
+ */
+export const OCR_RUNTIME_FILES = [
+  new URL(
+    "../node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz",
+    import.meta.url,
+  ),
+  new URL(
+    "../node_modules/tesseract.js-core/tesseract-core-relaxedsimd.wasm",
+    import.meta.url,
+  ),
+  new URL(
+    "../node_modules/tesseract.js-core/tesseract-core-relaxedsimd-lstm.wasm",
+    import.meta.url,
+  ),
+  new URL(
+    "../node_modules/tesseract.js-core/tesseract-core-simd.wasm",
+    import.meta.url,
+  ),
+  new URL(
+    "../node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm",
+    import.meta.url,
+  ),
+  new URL(
+    "../node_modules/tesseract.js-core/tesseract-core.wasm",
+    import.meta.url,
+  ),
+  new URL(
+    "../node_modules/tesseract.js-core/tesseract-core-lstm.wasm",
+    import.meta.url,
+  ),
+];
 
 export async function inspectStudioPixels(
   bytes: Buffer | Uint8Array,
@@ -35,7 +72,18 @@ export async function inspectStudioPixels(
     findings.push(storySeamCheck(data, info.width, info.height));
   }
   const ocr = readText
-    ? await readStudioWords(image).catch(() => undefined)
+    ? await readStudioWords(image).catch((error: unknown) => {
+        recordCoreWarning(
+          { operation: "studio_image_ocr" },
+          {
+            message: "Skipped the image text checks",
+            why: "The OCR worker could not read the image",
+            fix: "Check that the deployment carries the Tesseract data and WASM files.",
+          },
+          { error: error instanceof Error ? error.message : String(error) },
+        );
+        return undefined;
+      })
     : undefined;
   const words = ocr?.words ?? [];
   const lines = ocr?.lines;

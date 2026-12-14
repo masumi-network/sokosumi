@@ -1,3 +1,7 @@
+import type { ModelMessage } from "ai";
+
+import { studioUserBrief } from "./identity";
+
 export const CURATED_EDIT_MODEL_IDS = ["gemini-pro", "ideogram-v3"] as const;
 export const CURATED_IMAGE_MODEL_IDS = [
   ...CURATED_EDIT_MODEL_IDS,
@@ -18,8 +22,14 @@ export function studioRasterRouting(
   },
   hasReference: boolean,
   edit: boolean,
+  messages: readonly ModelMessage[],
 ) {
+  // A model the person named is their spend decision: never swap it.
+  const chosenByPerson = messages.some((message) =>
+    /\bideogram\b/i.test(studioUserBrief([message]) ?? ""),
+  );
   if (
+    !chosenByPerson &&
     input.modelId === "ideogram-v3" &&
     hasReference &&
     !input.intent?.noText &&

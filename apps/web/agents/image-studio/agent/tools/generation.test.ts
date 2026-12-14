@@ -242,6 +242,31 @@ describe("image generation tools", () => {
     );
   });
 
+  it("never replaces a model the person named, for either tool", async () => {
+    const input = {
+      ...base,
+      prompt: "Keep our mascot and integrate the headline",
+      modelId: "ideogram-v3" as const,
+      route: "text_heavy" as const,
+    };
+    const named = {
+      ...ctx,
+      messages: [
+        { role: "user" as const, content: "Use Ideogram v3 for my headline" },
+        { role: "user" as const, content: "Now make it warmer" },
+      ],
+    };
+    await generate.execute(
+      { ...input, brandAssetIds: ["c843f54c-d935-4692-8b64-259caed68523"] },
+      named,
+    );
+    await refine.execute({ ...input, sourceVersionId: "previous" }, named);
+    expect(startGeneration.mock.calls.map((call) => call[1])).toEqual([
+      expect.objectContaining({ modelId: "ideogram-v3", route: "text_heavy" }),
+      expect.objectContaining({ modelId: "ideogram-v3", route: "text_heavy" }),
+    ]);
+  });
+
   it("forwards chosen model, placement, output format and seed to Core without changing scope", async () => {
     const input = {
       ...base,

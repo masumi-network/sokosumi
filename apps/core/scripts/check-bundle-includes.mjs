@@ -50,6 +50,7 @@ import { globSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
+import { ocrBundleFailures } from "./ocr-bundle.mjs";
 
 /** Both of them: pdf.mjs loads the worker from a variable at runtime. */
 const SPECIFIERS = [
@@ -222,6 +223,17 @@ for (const { file, why } of BUILD_OUTPUTS) {
           `(${included.pattern}) — ${why}`,
   );
 }
+
+// OCR ships by tracing, not by the glob: see `OCR_RUNTIME_FILES`.
+const outDir = sync ? "dist-sync" : "dist";
+failures.push(
+  ...ocrBundleFailures(
+    globSync(`${outDir}/*.js`)
+      .map((file) => readFileSync(file, "utf8"))
+      .join("\n"),
+    outDir,
+  ),
+);
 
 if (failures.length > 0) {
   console.error("\nThe deployed function would be missing files it needs.\n");

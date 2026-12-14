@@ -471,6 +471,7 @@ export function storySeamCheck(
   width: number,
   height: number,
 ): StudioPixelFinding {
+  // Null after a finished scan is no flat cap on that edge.
   function boundary(fromBottom: boolean) {
     const sample = (x: number, y: number, c: number) =>
       rgb[3 * ((fromBottom ? height - 1 - y : y) * width + x) + c];
@@ -517,6 +518,9 @@ export function storySeamCheck(
       Math.abs(top - bottom) <= height * 0.025 &&
       textured > sampled * 0.12
         ? false
-        : null,
+        : // A lone cap or a flat poster stays unknown.
+          top || bottom
+          ? null
+          : true,
   };
 }

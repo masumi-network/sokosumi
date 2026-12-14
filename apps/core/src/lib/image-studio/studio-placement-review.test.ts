@@ -132,6 +132,7 @@ describe("Studio placement and pixel review", () => {
   });
   it("flags paired flat caps and stays undecided on a lone horizon", () => {
     const rgb = Buffer.alloc(64 * 100 * 3, 128);
+    expect(storySeamCheck(rgb, 64, 100).pass).toBe(true);
     rgb.fill(0, 0, 64 * 12 * 3);
     expect(storySeamCheck(rgb, 64, 100).pass).toBeNull();
     rgb.fill(0, 64 * 88 * 3);

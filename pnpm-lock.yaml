@@ -513,6 +513,9 @@ importers:
       tesseract.js:
         specifier: 7.0.0
         version: 7.0.0
+      tesseract.js-core:
+        specifier: 7.0.0
+        version: 7.0.0
       uuid:
         specifier: 14.0.3
         version: 14.0.3
@@ -14700,6 +14703,7 @@ snapshots:
       entities: 7.0.1
       estree-walker: 2.0.2
       source-map-js: 1.2.4
+    optional: true
 
   '@vue/compiler-core@3.5.47':
     dependencies:
@@ -14713,6 +14717,7 @@ snapshots:
     dependencies:
       '@vue/compiler-core': 3.5.46
       '@vue/shared': 3.5.46
+    optional: true
 
   '@vue/compiler-dom@3.5.47':
     dependencies:
@@ -14730,6 +14735,7 @@ snapshots:
       magic-string: 0.30.21
       postcss: 8.5.33
       source-map-js: 1.2.4
+    optional: true
 
   '@vue/compiler-sfc@3.5.47':
     dependencies:
@@ -14747,6 +14753,7 @@ snapshots:
     dependencies:
       '@vue/compiler-dom': 3.5.46
       '@vue/shared': 3.5.46
+    optional: true
 
   '@vue/compiler-ssr@3.5.47':
     dependencies:
@@ -14756,6 +14763,7 @@ snapshots:
   '@vue/reactivity@3.5.46':
     dependencies:
       '@vue/shared': 3.5.46
+    optional: true
 
   '@vue/reactivity@3.5.47':
     dependencies:
@@ -14765,6 +14773,7 @@ snapshots:
     dependencies:
       '@vue/reactivity': 3.5.46
       '@vue/shared': 3.5.46
+    optional: true
 
   '@vue/runtime-core@3.5.47':
     dependencies:
@@ -14777,6 +14786,7 @@ snapshots:
       '@vue/runtime-core': 3.5.46
       '@vue/shared': 3.5.46
       csstype: 3.2.4
+    optional: true
 
   '@vue/runtime-dom@3.5.47':
     dependencies:
@@ -14790,6 +14800,7 @@ snapshots:
       '@vue/compiler-ssr': 3.5.46
       '@vue/runtime-dom': 3.5.46
       '@vue/shared': 3.5.46
+    optional: true
 
   '@vue/server-renderer@3.5.47':
     dependencies:
@@ -14797,7 +14808,8 @@ snapshots:
       '@vue/runtime-dom': 3.5.47
       '@vue/shared': 3.5.47
 
-  '@vue/shared@3.5.46': {}
+  '@vue/shared@3.5.46':
+    optional: true
 
   '@vue/shared@3.5.47': {}
 
@@ -19576,6 +19588,7 @@ snapshots:
       '@vue/shared': 3.5.46
     optionalDependencies:
       typescript: 7.0.2
+    optional: true
 
   vue@3.5.47(typescript@7.0.2):
     dependencies:

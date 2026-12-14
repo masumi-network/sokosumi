@@ -552,6 +552,16 @@ interface ReserveImageJobInput
   presenterConsentAt?: Date;
 }
 
+/** Whether a product cutout, which composites no lettering, would lose requested copy. */
+function dropsRequiredCopy(
+  intent: StudioImageIntent | undefined,
+  exportHeadline: string | undefined,
+) {
+  return Boolean(
+    intent?.requiredLines?.some((line) => !exportHeadline?.includes(line)),
+  );
+}
+
 /**
  * Reserve a job row, or hand back the one this key already made.
  *
@@ -761,7 +771,11 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
 
     let referenceFileIds = input.referenceFileIds ?? [];
     const inheritsCutout =
-      input.reuseParentCutout && sameProduct && source?.job.useProductCutout;
+      input.reuseParentCutout &&
+      sameProduct &&
+      source?.job.useProductCutout &&
+      // The cutout path letters nothing, so new required copy leaves it.
+      !dropsRequiredCopy(input.studioImageIntent, exportHeadline);
     if (inheritsCutout) {
       if (
         !source?.backdropBlobPathname ||
@@ -1613,6 +1627,7 @@ export async function createImageJob(requested: CreateImageJobInput) {
   let chatCutout = false;
   if (
     input.preferProductCutout &&
+    !dropsRequiredCopy(input.studioImageIntent, input.exportHeadline) &&
     !makeRealistic &&
     input.product &&
     input.referenceFileActor &&

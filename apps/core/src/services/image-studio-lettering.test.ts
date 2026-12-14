@@ -273,6 +273,62 @@ describe("optional two-step lettering", () => {
     },
   );
 
+  it("sends required copy through reference generation, fresh and inherited", async () => {
+    const actor = {
+      kind: "interactive" as const,
+      userId: "user-1",
+      organizationId: null,
+    };
+    const request = {
+      ...INPUT,
+      exportHeadline: undefined,
+      lettering: "overlay" as const,
+    };
+    const copy = { studioImageIntent: { requiredLines: ["Brew slowly."] } };
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        new Response(new Uint8Array([7, 8, 9]), {
+          headers: { "content-type": "image/png" },
+        }),
+    );
+    try {
+      await createImageJob({
+        ...request,
+        ...copy,
+        preferProductCutout: true,
+        backdropPrompt: "Empty ivory tabletop.",
+        referenceFileIds: ["photo-1"],
+        referenceFileActor: actor,
+        product: { id: "sku", name: "Ember Tin" },
+      });
+      expect(jobs[0]).toMatchObject({ kind: "EDIT" });
+      expect(jobs[0]?.useProductCutout).not.toBe(true);
+
+      await createImageJob({
+        ...request,
+        idempotencyKey: "cutout-parent",
+        useProductCutout: true,
+        referenceFileIds: ["photo-1"],
+        referenceFileActor: actor,
+      });
+      await settleWithMedia(scope, "job-2", "https://v3.fal.media/scene.png");
+      const parent = String(assets[0]?.id);
+      await createImageJob({
+        ...request,
+        ...copy,
+        idempotencyKey: "add-copy",
+        parentAssetId: parent,
+        referenceAssetIds: [parent],
+        reuseParentCutout: true,
+        referenceFileActor: actor,
+      });
+      expect(jobs[2]?.useProductCutout).not.toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("creates a fresh cutout revision from a regular parent and reuses its clean backdrop on the next edit", async () => {
     const actor = {
       kind: "interactive" as const,
