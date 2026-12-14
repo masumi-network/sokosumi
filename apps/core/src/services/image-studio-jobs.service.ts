@@ -259,7 +259,7 @@ import { unsafeSvgReason } from "./soko-bot-svg";
  * 2. **A row whose submission outcome is unknown is never resubmitted.** Once
  *    `submitAttempts` is non-zero the row can only move forward. A crash
  *    between the lease and the response leaves `SUBMITTING`, and the sweeper
- *    resolves that to `SUBMISSION_UNCERTAIN` — never back to `PENDING`.
+ *    fails unsent work or marks a possible send uncertain. Neither goes back to `PENDING`.
  */
 
 const DRAW_SVG_MODEL = "studio-draw-svg";
@@ -4037,10 +4037,26 @@ async function submitPreparedJob(
   job: RenderJobIdentity & { model: string },
   input: Record<string, unknown>,
 ) {
+  const url = webhookUrl();
+  // A slow preparation can outlive its lease. If the sweep closed the row,
+  // the reservation is gone and this worker must not spend it.
+  const marked = await prisma.projectImageJob.updateMany({
+    where: {
+      id: job.id,
+      status: ProjectImageJobStatus.SUBMITTING,
+      submittedAt: null,
+    },
+    data: { submittedAt: new Date() },
+  });
+  if (!marked.count) {
+    return await prisma.projectImageJob.findUniqueOrThrow({
+      where: { id: job.id },
+    });
+  }
   const outcome = await submitToQueue({
     model: job.model,
     input,
-    webhookUrl: webhookUrl(),
+    webhookUrl: url,
   });
 
   switch (outcome.kind) {
@@ -4050,7 +4066,6 @@ async function submitPreparedJob(
         data: {
           status: ProjectImageJobStatus.QUEUED,
           falRequestId: outcome.requestId,
-          submittedAt: new Date(),
           submitLeaseAt: null,
         },
       });
@@ -4097,11 +4112,9 @@ async function submitPreparedJob(
 /**
  * Resolve rows whose submitter never came back.
  *
- * The only move allowed here is `SUBMITTING` -> `SUBMISSION_UNCERTAIN`. Moving
- * it back to `PENDING` would let the next sweep submit it again, and the whole
- * reason the row is stuck is that we do not know whether the first attempt
- * reached fal. The row stays, and it keeps counting against the hourly window,
- * because it may represent money.
+ * Before the send marker, failing the row releases its credit hold. Charges
+ * happen on delivery. After the marker, fal may have received the request
+ * even if we lost its answer. Never put either row back into PENDING.
  *
  * A read sweeps only the Project it reads: one workspace's page load must not
  * touch another's jobs. Only the maintenance cron sweeps every Project.
@@ -4110,11 +4123,25 @@ export async function sweepStalledSubmissions(
   now: Date = new Date(),
   scope?: { projectId: string },
 ): Promise<number> {
-  const result = await prisma.projectImageJob.updateMany({
+  const stalled = {
+    ...(scope ? { projectId: scope.projectId } : {}),
+    status: ProjectImageJobStatus.SUBMITTING,
+    submitLeaseAt: { lt: new Date(now.getTime() - SUBMIT_LEASE_MS) },
+  };
+  const abandoned = await prisma.projectImageJob.updateMany({
+    where: { ...stalled, submittedAt: null, falRequestId: null },
+    data: {
+      status: ProjectImageJobStatus.FAILED,
+      failureReason: "abandoned_before_send",
+      error: imageJobFailureMessage("abandoned_before_send"),
+      settledAt: now,
+      submitLeaseAt: null,
+    },
+  });
+  const uncertain = await prisma.projectImageJob.updateMany({
     where: {
-      ...(scope ? { projectId: scope.projectId } : {}),
-      status: ProjectImageJobStatus.SUBMITTING,
-      submitLeaseAt: { lt: new Date(now.getTime() - SUBMIT_LEASE_MS) },
+      ...stalled,
+      OR: [{ submittedAt: { not: null } }, { falRequestId: { not: null } }],
     },
     data: {
       status: ProjectImageJobStatus.SUBMISSION_UNCERTAIN,
@@ -4153,7 +4180,9 @@ export async function sweepStalledSubmissions(
       settledAt: now,
     },
   });
-  return result.count + drawings.count + creativeHarnesses.count;
+  return (
+    abandoned.count + uncertain.count + drawings.count + creativeHarnesses.count
+  );
 }
 
 /**
@@ -7139,26 +7168,35 @@ export async function reconcileStaleJobs(options: {
   );
   for (const job of jobs) {
     if (!shouldContinue()) break;
-    if ("reservation" in job) {
-      await recoverReservation(job.reservation, now, recovery);
-      continue;
-    }
-    if ("cancellation" in job) {
-      cancelled += await finaliseCancellation(options.scope, job.cancellation);
-      continue;
-    }
     try {
+      if ("reservation" in job) {
+        await recoverReservation(job.reservation, now, recovery);
+        continue;
+      }
+      if ("cancellation" in job) {
+        cancelled += await finaliseCancellation(
+          options.scope,
+          job.cancellation,
+        );
+        continue;
+      }
       await reconcileJob(options.scope, job.id);
       reconciled += 1;
     } catch (error) {
+      const { id } =
+        "reservation" in job
+          ? job.reservation
+          : "cancellation" in job
+            ? job.cancellation
+            : job;
       recordCoreWarning(
         {
           operation: "image_job_reconcile",
-          imageJobs: [{ id: job.id, failure: messageSafeErrorFields(error) }],
+          imageJobs: [{ id, failure: messageSafeErrorFields(error) }],
         },
         {
           message: "Could not reconcile a stale image job",
-          why: "Asking the provider for the job's outcome or settling it threw",
+          why: "Recovering, cancelling or reconciling the job threw",
           fix: "The job stays live; the next image-jobs sync tries again.",
         },
       );
@@ -7314,7 +7352,7 @@ async function finaliseCancellation(
   }
   // Still queued, running, or finished: the ordinary reconcile handles it,
   // including keeping an image that arrived despite the cancellation.
-  await reconcileJob(scope, job.id).catch(() => {});
+  await reconcileJob(scope, job.id);
   return 0;
 }
 
@@ -7331,18 +7369,12 @@ async function finaliseCancellation(
  * retry the same stuck row.
  */
 export async function recoverUnclaimedReservations(
-  options: {
-    projectId?: string;
-    now?: Date;
-    /** The cron sweep's deadline: stop before the next reservation. */
-    shouldContinue?: () => boolean;
-  } = {},
+  options: { projectId?: string; now?: Date } = {},
 ): Promise<{ submitted: number; abandoned: number; denied: number }> {
   const now = options.now ?? new Date();
   const stale = await unclaimedReservations(now, options.projectId);
   const recovery = { submitted: 0, abandoned: 0, denied: 0 };
   for (const job of stale) {
-    if (options.shouldContinue && !options.shouldContinue()) break;
     await recoverReservation(job, now, recovery);
   }
   return recovery;

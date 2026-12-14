@@ -300,6 +300,47 @@ beforeEach(() => {
   });
 });
 
+describe.skipIf(!enabled)("stalled submissions", () => {
+  it("releases only an expired preparation and keeps a possible send uncertain", async () => {
+    const now = new Date();
+    const stalled = {
+      status: "SUBMITTING",
+      falRequestId: null,
+      submitLeaseAt: new Date(now.getTime() - 600_000),
+      chargedCents: convertCreditsToCents(1),
+    };
+    const preparing = await makeJob({ ...stalled, submittedAt: null });
+    const sending = await makeJob(stalled);
+    const fresh = await makeJob({
+      ...stalled,
+      submittedAt: null,
+      submitLeaseAt: now,
+    });
+    const read = (id: string) =>
+      prisma.projectImageJob.findUniqueOrThrow({ where: { id } });
+
+    expect(await sweepStalledSubmissions(now, { projectId })).toBe(2);
+    expect(await read(preparing.id)).toMatchObject({
+      status: "FAILED",
+      failureReason: "abandoned_before_send",
+      submitLeaseAt: null,
+      transactionId: null,
+      settledAt: now,
+    });
+    expect(await read(sending.id)).toMatchObject({
+      status: "SUBMISSION_UNCERTAIN",
+      submitLeaseAt: null,
+      settledAt: null,
+    });
+    expect((await read(fresh.id)).status).toBe("SUBMITTING");
+    expect(await sweepStalledSubmissions(now, { projectId })).toBe(0);
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+    await prisma.projectImageJob.deleteMany({
+      where: { id: { in: [preparing.id, sending.id, fresh.id] } },
+    });
+  });
+});
+
 describe.skipIf(!enabled)(
   "make_realistic settlement racing a failure callback",
   () => {
