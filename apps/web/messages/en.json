@@ -13273,6 +13273,8 @@
         "social": "Scheduled and published posts"
       },
       "offline": "You're offline. Changes won't save until you're back.",
+      "meetingsLoading": "Loading meetings…",
+      "meetingsUnreadable": "Couldn't load meetings from {names}.",
       "followUp": {
         "untitled": "Meeting",
         "name": "Follow up: {title}",

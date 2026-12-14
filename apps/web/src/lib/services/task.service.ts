@@ -18,6 +18,7 @@ import type {
   TaskWorkspace,
   UserWritableTaskLinkRelation,
   WorkspaceCalendarEntry,
+  WorkspaceCalendarPagination,
   WorkspaceCalendarSourcesResponse,
 } from "@sokosumi/core-client";
 import { TaskStatus } from "@sokosumi/core-client";
@@ -154,12 +155,7 @@ function assigneeWriteFields(
 
 export interface WorkspaceCalendarPage {
   items: WorkspaceCalendarEntry[];
-  pagination: {
-    cursor: string | null;
-    limit: number;
-    total: number;
-    nextCursor: string | null;
-  } | null;
+  pagination: WorkspaceCalendarPagination | null;
 }
 
 export const taskService = (() => {

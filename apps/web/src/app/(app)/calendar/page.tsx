@@ -67,6 +67,7 @@ export default async function CalendarPage({
           latestDate={page.latestDate}
           freeTimeRange={page.freeTimeRange}
           loadedView={page.view}
+          missingCalendars={page.missingCalendars}
           newsletterEnabled={page.newsletterEnabled}
           people={page.people}
           prefs={prefs}

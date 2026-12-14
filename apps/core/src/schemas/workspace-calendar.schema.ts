@@ -13,6 +13,7 @@ import { CALENDAR_MAX_PAGE_LIMIT, isValidTimezone } from "@sokosumi/utils";
 import { LIMITS } from "@/config/constants";
 import { dateTimeSchema } from "@/helpers/datetime";
 import { taskStatusSchema } from "@/schemas/domain-enums.schema";
+import { cursorPaginationMetaSchema } from "@/schemas/pagination.schema";
 import { projectSocialConnectionSchema } from "@/schemas/project-social-connection.schema";
 import {
   socialPostProviderSchema,
@@ -549,6 +550,38 @@ export const calendarProviderSchema = z.enum([
   "outlook",
   "sokosumi",
 ]);
+
+/** A connected calendar whose meetings a Calendar page is missing. */
+export const connectedCalendarRefSchema = z
+  .object({
+    connectionId: z.string(),
+    provider: z.enum(["googlecalendar", "outlook"]),
+    person: calendarPersonSchema,
+  })
+  .openapi("ConnectedCalendarRef");
+export type ConnectedCalendarRef = z.infer<typeof connectedCalendarRefSchema>;
+
+/** The workspace Calendar's pagination, with what the Meetings layer could not show. */
+export const workspaceCalendarPaginationSchema = cursorPaginationMetaSchema
+  .extend({
+    connectedCalendars: z
+      .object({
+        loading: z.array(connectedCalendarRefSchema).openapi({
+          description:
+            "Calendars still being read: their meetings are not in this answer. Ask again in a few seconds; an open Calendar is told on its realtime channel when they arrive.",
+        }),
+        unreadable: z.array(connectedCalendarRefSchema).openapi({
+          description:
+            "Calendars the provider would not read, with nothing saved to show. Their time is unknown, never free.",
+        }),
+      })
+      .optional()
+      .openapi({
+        description:
+          "Present when the answer includes the Meetings layer. The read never waits on Google or Outlook: it serves what was read in the last day and reads again in the background.",
+      }),
+  })
+  .openapi("WorkspaceCalendarPagination");
 
 /**
  * An event from a member's connected Google or Outlook calendar, as the
