@@ -38,6 +38,7 @@ import {
   CREATIVE_HARNESS_PHOTO_MODEL_ID,
   CreativeHarnessBudgetError,
   creativeHarnessDimensions,
+  readGatewayCostUsd,
   runCreativeHarness,
 } from "./cmo-creative-harness.service";
 
@@ -102,6 +103,22 @@ describe("cmo-creative-harness.service", () => {
         gateway: { zeroDataRetention: true, disallowPromptTraining: true },
       },
     });
+  });
+
+  it("parses valid Gateway costs and rejects empty, whitespace, or non-numeric values", () => {
+    expect(readGatewayCostUsd({ gateway: { cost: 0.015 } })).toBe(0.015);
+    expect(readGatewayCostUsd({ gateway: { cost: "0.0042" } })).toBe(0.0042);
+    expect(readGatewayCostUsd({ gateway: { cost: 0 } })).toBe(0);
+    expect(readGatewayCostUsd({ gateway: { cost: "0" } })).toBe(0);
+
+    expect(readGatewayCostUsd({ gateway: { cost: "" } })).toBeNull();
+    expect(readGatewayCostUsd({ gateway: { cost: "   " } })).toBeNull();
+    expect(readGatewayCostUsd({ gateway: { cost: null } })).toBeNull();
+    expect(readGatewayCostUsd({ gateway: { cost: undefined } })).toBeNull();
+    expect(readGatewayCostUsd({ gateway: { cost: false } })).toBeNull();
+    expect(readGatewayCostUsd({ gateway: { cost: [] } })).toBeNull();
+    expect(readGatewayCostUsd({ gateway: { cost: -0.01 } })).toBeNull();
+    expect(readGatewayCostUsd({ gateway: { cost: "NaN" } })).toBeNull();
   });
 
   it("maps aspect ratios and social channels to exact artboard dimensions", () => {

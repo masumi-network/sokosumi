@@ -129,6 +129,8 @@ describe("creative-harness-renderer", () => {
       '<base href="https://evil.test">',
       '<link rel="stylesheet" href="https://evil.test/a.css">',
       '<meta http-equiv="refresh" content="0;url=https://evil.test">',
+      '<meta name="viewport" content="width=device-width">',
+      "<svg><foreignObject><div>hi</div></foreignObject></svg>",
       "<frame src='x'>",
       "<portal src='x'></portal>",
       "<audio src='x'></audio>",
@@ -138,6 +140,40 @@ describe("creative-harness-renderer", () => {
       expect(() =>
         validateCreativeHtml({ width: 400, height: 300, html }),
       ).toThrow(CreativeRenderValidationError);
+    });
+
+    it.each([
+      '<img src="asset:hero.png" onerror="alert(1)">',
+      "<svg onload=alert(1)></svg>",
+      '<div/onclick="doEvil()">hi</div>',
+      '<style>@import "https://evil.test/a.css";</style>',
+      "<style>@import url('local.css');</style>",
+      '<style>body{background:url("https://evil.test/bg.png")}</style>',
+      "<style>body{background:url(http://evil.test/bg.png)}</style>",
+      "<style>body{background:url(file:///etc/passwd)}</style>",
+      "<style>body{background:url(//evil.test/bg.png)}</style>",
+      '<a href="https://evil.test">link</a>',
+      '<svg><use href="//evil.test/sprite.svg#a"/></svg>',
+      '<svg><image xlink:href="http://evil.test/a.png"/></svg>',
+      '<img src="file:///etc/passwd">',
+    ])(
+      "rejects active handlers, CSS @import, and external URLs: %s",
+      (html) => {
+        expect(() =>
+          validateCreativeHtml({ width: 400, height: 300, html }),
+        ).toThrow(CreativeRenderValidationError);
+      },
+    );
+
+    it("allows safe local SVG/asset URLs and plain-text URLs in copy", () => {
+      expect(() =>
+        validateCreativeHtml({
+          width: 800,
+          height: 600,
+          html: '<style>.card{background:url("asset:hero.png")}</style><svg><defs><linearGradient id="g"/></defs><rect fill="url(#g)"/><use href="#g"/></svg><p>Visit https://example.com</p>',
+          assets: { "hero.png": Buffer.from([1, 2, 3]) },
+        }),
+      ).not.toThrow();
     });
 
     it("rejects unsafe registered asset keys", () => {
@@ -227,7 +263,7 @@ describe("creative-harness-renderer", () => {
           source: { type: "snapshot", snapshotId: "snap_creative_v1" },
           region: "fra1",
           resources: { vcpus: 2 },
-          timeout: 120_000,
+          timeout: 210_000,
           networkPolicy: "deny-all",
           env: {},
           tags: { app: "cmo-creative" },
@@ -245,6 +281,28 @@ describe("creative-harness-renderer", () => {
       expect(out.metrics.copy).toBe("Launch day");
       expect(stopMock).toHaveBeenCalledTimes(1);
       expect(withBrowserMock).not.toHaveBeenCalled();
+    });
+
+    it("threads timeoutMs into sandbox lifetime with 30s buffer clamped to 300s", async () => {
+      envState.CMO_CREATIVE_RENDER_SNAPSHOT_ID = "snap_creative_v1";
+      const stopMock = vi.fn().mockResolvedValue(undefined);
+      sandboxCreateMock.mockResolvedValue({ stop: stopMock });
+
+      await withCreativeRenderer(async () => "ok", {
+        jobId: "short-run",
+        timeoutMs: 90_000,
+      });
+      expect(sandboxCreateMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ timeout: 120_000 }),
+      );
+
+      await withCreativeRenderer(async () => "ok", {
+        jobId: "long-run",
+        timeoutMs: 400_000,
+      });
+      expect(sandboxCreateMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ timeout: 300_000 }),
+      );
     });
 
     it("still stops the sandbox when work throws", async () => {
@@ -273,7 +331,13 @@ describe("creative-harness-renderer", () => {
             abort: () => void;
           }) => void)
         | undefined;
-      const contextCloseMock = vi.fn().mockResolvedValue(undefined);
+      const closeOrder: string[] = [];
+      const pageCloseMock = vi.fn().mockImplementation(async () => {
+        closeOrder.push("page");
+      });
+      const contextCloseMock = vi.fn().mockImplementation(async () => {
+        closeOrder.push("context");
+      });
       const setOfflineModeMock = vi.fn().mockResolvedValue(undefined);
       const setJavaScriptEnabledMock = vi.fn().mockResolvedValue(undefined);
       const setRequestInterceptionMock = vi.fn().mockResolvedValue(undefined);
@@ -307,6 +371,7 @@ describe("creative-harness-renderer", () => {
                 setContent: setContentMock,
                 evaluate: evaluateMock,
                 screenshot: screenshotMock,
+                close: pageCloseMock,
               }),
               close: contextCloseMock,
             }),
@@ -336,7 +401,9 @@ describe("creative-harness-renderer", () => {
       expect(setJavaScriptEnabledMock).toHaveBeenCalledWith(false);
       expect(setRequestInterceptionMock).toHaveBeenCalledWith(true);
       expect(evaluateMock).toHaveBeenNthCalledWith(1, CREATIVE_PAGE_NAME_SHIM);
+      expect(pageCloseMock).toHaveBeenCalledTimes(1);
       expect(contextCloseMock).toHaveBeenCalledTimes(1);
+      expect(closeOrder).toEqual(["page", "context"]);
       expect(out.metrics.width).toBe(640);
 
       // Verify request interception allows data: and aborts network URLs.
@@ -362,6 +429,7 @@ describe("creative-harness-renderer", () => {
     });
 
     it("rejects browser render when metrics report missing images", async () => {
+      const pageCloseMock = vi.fn().mockResolvedValue(undefined);
       const contextCloseMock = vi.fn().mockResolvedValue(undefined);
       withBrowserMock.mockImplementation(
         async (fn: (browser: unknown) => Promise<unknown>) =>
@@ -386,6 +454,7 @@ describe("creative-harness-renderer", () => {
                     copy: "",
                   }),
                 screenshot: vi.fn(),
+                close: pageCloseMock,
               }),
               close: contextCloseMock,
             }),
@@ -401,6 +470,7 @@ describe("creative-harness-renderer", () => {
           }),
         ),
       ).rejects.toThrow(/Image missing/);
+      expect(pageCloseMock).toHaveBeenCalledTimes(1);
       expect(contextCloseMock).toHaveBeenCalledTimes(1);
     });
   });

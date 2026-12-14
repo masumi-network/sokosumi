@@ -18,10 +18,17 @@ export const CREATIVE_CSP =
   "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'";
 
 const BANNED_HTML_TAGS =
-  /<\s*(script|iframe|object|embed|base|link|meta\b[^>]*http-equiv|frame|portal|audio|video|form)\b/i;
+  /<\s*(script|iframe|object|embed|base|link|meta|foreignobject|frame|portal|audio|video|form)\b/i;
+const INLINE_EVENT_HANDLER = /<[a-z][^>]*[\s/]+on[a-z]+\s*=/i;
+const BANNED_CSS_IMPORT = /@import\b/i;
+const BANNED_EXTERNAL_CSS_URL = /url\s*\(\s*['"]?\s*(?:https?:|file:|\/\/)/i;
+const BANNED_EXTERNAL_ATTR_URL =
+  /<[a-z][^>]*[\s/]+(?:(?:xlink:)?href|src)\s*=\s*['"]?\s*(?:https?:|file:|\/\/)/i;
 
 const PAGE_LOAD_TIMEOUT_MS = 16_000;
-const SANDBOX_TIMEOUT_MS = 120_000;
+const DEFAULT_HARNESS_TIMEOUT_MS = 180_000;
+const SANDBOX_TIMEOUT_BUFFER_MS = 30_000;
+const MAX_SANDBOX_TIMEOUT_MS = 300_000;
 const SANDBOX_REGION = "fra1";
 const SANDBOX_VCPUS = 2;
 const SANDBOX_RENDER_SCRIPT_PATH = "/tmp/render.mjs";
@@ -68,6 +75,7 @@ export interface CreativeRenderer {
 export interface WithCreativeRendererOptions {
   jobId?: string;
   signal?: AbortSignal;
+  timeoutMs?: number;
 }
 
 let cachedFallbackFontRule: Promise<string> | null = null;
@@ -132,7 +140,25 @@ export function validateCreativeHtml(
   }
   if (BANNED_HTML_TAGS.test(html)) {
     throw new CreativeRenderValidationError(
-      "Use only static HTML, inline style, and inline SVG without scripts, frames, links, or forms.",
+      "Use only static HTML, inline style, and inline SVG without scripts, frames, links, meta, foreignObject, or forms.",
+    );
+  }
+  if (INLINE_EVENT_HANDLER.test(html)) {
+    throw new CreativeRenderValidationError(
+      "Inline HTML/SVG event handlers (on*=) are not allowed.",
+    );
+  }
+  if (BANNED_CSS_IMPORT.test(html)) {
+    throw new CreativeRenderValidationError(
+      "CSS @import rules are not allowed in creative HTML.",
+    );
+  }
+  if (
+    BANNED_EXTERNAL_CSS_URL.test(html) ||
+    BANNED_EXTERNAL_ATTR_URL.test(html)
+  ) {
+    throw new CreativeRenderValidationError(
+      "External URLs (http:, https:, file:, //) are not allowed in url(), href, or src. Use asset:filename.png or inline SVG.",
     );
   }
   if (assets) {
@@ -234,8 +260,9 @@ async function renderInBrowser(
     fallbackFontRule,
   );
   const context = await browser.createBrowserContext();
+  let page: Awaited<ReturnType<typeof context.newPage>> | null = null;
   try {
-    const page = await context.newPage();
+    page = await context.newPage();
     await page.setOfflineMode(true);
     await page.setJavaScriptEnabled(false);
     await page.setRequestInterception(true);
@@ -267,6 +294,7 @@ async function renderInBrowser(
     await verifyPngDimensions(png, input.width, input.height);
     return { png, hash: sha256(png), metrics };
   } finally {
+    await page?.close().catch(() => undefined);
     await context.close().catch(() => undefined);
   }
 }
@@ -470,6 +498,14 @@ export async function withCreativeRenderer<T>(
   const fallbackFontRule = await loadFallbackFontRule();
 
   if (snapshotId) {
+    const sandboxTimeoutMs = Math.min(
+      MAX_SANDBOX_TIMEOUT_MS,
+      Math.max(
+        PAGE_LOAD_TIMEOUT_MS,
+        (options.timeoutMs ?? DEFAULT_HARNESS_TIMEOUT_MS) +
+          SANDBOX_TIMEOUT_BUFFER_MS,
+      ),
+    );
     let sandbox: Sandbox | null = null;
     try {
       sandbox = await Sandbox.create({
@@ -478,7 +514,7 @@ export async function withCreativeRenderer<T>(
         source: { type: "snapshot", snapshotId },
         region: SANDBOX_REGION,
         resources: { vcpus: SANDBOX_VCPUS },
-        timeout: SANDBOX_TIMEOUT_MS,
+        timeout: sandboxTimeoutMs,
         networkPolicy: "deny-all",
         env: {},
         tags: { app: "cmo-creative" },

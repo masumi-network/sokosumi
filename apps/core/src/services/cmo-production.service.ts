@@ -1814,6 +1814,7 @@ export async function advanceCmoProduction(
         connected,
         schedulesEveryPost: flags.coreWrites,
         picksPictures: flags.picksPictures,
+        ...(scopeIds ? { allPieces: pieces } : {}),
       },
       scopedPieces,
     ).catch((error: unknown) => {

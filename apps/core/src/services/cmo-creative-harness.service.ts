@@ -257,15 +257,21 @@ class CreativeBudgetLedger {
   }
 }
 
-function readGatewayCostUsd(providerMetadata: unknown): number | null {
+export function readGatewayCostUsd(providerMetadata: unknown): number | null {
   if (!providerMetadata || typeof providerMetadata !== "object") return null;
   const gateway = (providerMetadata as Record<string, unknown>).gateway;
   if (!gateway || typeof gateway !== "object") return null;
   const rawCost = (gateway as Record<string, unknown>).cost;
-  if (rawCost === null || rawCost === undefined) return null;
-  const parsed = Number(rawCost);
-  if (!Number.isFinite(parsed) || parsed < 0) return null;
-  return parsed;
+  if (typeof rawCost === "number") {
+    return Number.isFinite(rawCost) && rawCost >= 0 ? rawCost : null;
+  }
+  if (typeof rawCost === "string") {
+    const trimmed = rawCost.trim();
+    if (!trimmed) return null;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+  }
+  return null;
 }
 
 const ASPECT_RATIO_DIMENSIONS: Readonly<
@@ -850,15 +856,13 @@ async function runWithRenderer(
 export async function runCreativeHarness(
   input: CreativeHarnessInput,
 ): Promise<CreativeHarnessResult> {
-  const abortSignal = composeSignal(
-    input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-    input.signal,
-  );
+  const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const abortSignal = composeSignal(timeoutMs, input.signal);
   if (input.renderer) {
     return await runWithRenderer(input, input.renderer, abortSignal);
   }
   return await withCreativeRenderer(
     (renderer) => runWithRenderer(input, renderer, abortSignal),
-    { jobId: input.jobId, signal: abortSignal },
+    { jobId: input.jobId, signal: abortSignal, timeoutMs },
   );
 }

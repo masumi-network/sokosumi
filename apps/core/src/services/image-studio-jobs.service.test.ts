@@ -1036,6 +1036,54 @@ describe("image studio job submission", () => {
       });
     });
 
+    it("still logs Gateway spend telemetry when post-harness blob upload fails", async () => {
+      const png = Buffer.from("fake-png-bytes");
+      jobCreateMock.mockImplementation(({ data }) =>
+        jobRow({ ...data, id: "job-ch-blob-fail" }),
+      );
+      runCreativeHarnessMock.mockResolvedValueOnce({
+        png,
+        html: "<div>ok</div>",
+        hash: "b".repeat(64),
+        width: 400,
+        height: 300,
+        winningFilename: "option-b.png",
+        rationale: "Clearer",
+        review: "Good",
+        winningDifference: "Contrast",
+        renders: 2,
+        usedPhoto: false,
+        totalUsd: 0.051,
+        settledUsd: 0.051,
+        backend: "browser",
+        manifest: { renders: 2, totalUsd: 0.051 },
+      });
+      studioPutSpy.mockRejectedValueOnce(new Error("blob storage unavailable"));
+      const pendingPromises: Promise<unknown>[] = [];
+      waitUntilMock.mockImplementation((work: Promise<unknown>) => {
+        pendingPromises.push(work);
+      });
+
+      expectCoreLog("warn", "Creative harness job failed", 1);
+      await createCreativeHarnessJob(harnessInput);
+      await Promise.all(pendingPromises);
+
+      expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
+      expect(jobUpdateManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: "FAILED",
+            failureReason: "creative_harness_failed",
+          }),
+        }),
+      );
+      expect(recordSokoBotCheckUsageMock).toHaveBeenCalledWith({
+        sokoBotId: "bot-1",
+        key: "cmo-creative-harness-partial:job-ch-blob-fail",
+        costUsd: 0.051,
+      });
+    });
+
     it("enforces CMO_CREATIVE_HARNESS_CONCURRENT_JOBS cap before creating a job", async () => {
       jobCountMock.mockResolvedValueOnce(2);
       await expect(createCreativeHarnessJob(harnessInput)).rejects.toThrow(

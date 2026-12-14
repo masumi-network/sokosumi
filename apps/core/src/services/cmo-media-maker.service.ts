@@ -2215,6 +2215,11 @@ interface MediaContext {
    * (cmo-v11). `versionId` above is the approved strategy's, not the bot's.
    */
   picksPictures?: boolean;
+  /**
+   * Full month pieces used to compute deterministic flagship harness selection
+   * when `advanceCmoMedia` is invoked with a scoped `onlyForEntryIds` slice.
+   */
+  allPieces?: readonly CmoMediaPiece[];
 }
 
 interface ActiveProjectConnections {
@@ -2419,8 +2424,15 @@ export async function advanceCmoMedia(
   if (wanted.length === 0) return;
   const { projectId } = context.cuso;
   const jobs = await listCmoMediaJobs(projectId, context.versionId);
-  const creativeHarnessIds = selectCmoCreativeHarnessPieceIds(pieces);
+  const creativeHarnessIds = selectCmoCreativeHarnessPieceIds(
+    context.allPieces ?? pieces,
+  );
   const picker = context.picksPictures === true;
+  const inFlightHarness = jobs.filter(
+    (job) => job.attempt === "h1" && LIVE.has(job.status),
+  ).length;
+  let harnessCapacity =
+    LIMITS.CMO_CREATIVE_HARNESS_CONCURRENT_JOBS - inFlightHarness;
   let capacity =
     (picker
       ? LIMITS.CMO_PICKED_MONTH_CONCURRENT_JOBS_PER_PROJECT
@@ -2601,6 +2613,8 @@ export async function advanceCmoMedia(
         }
         inOrder = false;
         if (action.kind !== "start" || capacity <= 0) continue;
+        const isHarnessAttempt = action.attempt === "h1";
+        if (isHarnessAttempt && harnessCapacity <= 0) continue;
         const startKey = jobKey(
           context.versionId,
           piece,
@@ -2624,7 +2638,6 @@ export async function advanceCmoMedia(
                   `p${Number(action.attempt.toString().slice(1)) + index}`,
               )
             : [action.attempt];
-        const isHarnessAttempt = action.attempt === "h1";
         const layout =
           !isHarnessAttempt &&
           picker &&
@@ -2690,6 +2703,10 @@ export async function advanceCmoMedia(
           // later pieces in the month are not starved.
           if (outcome === "started") {
             capacity -= 1;
+            if (attempt === "h1") harnessCapacity -= 1;
+          } else if (outcome === "stop_harness") {
+            harnessCapacity = 0;
+            break;
           } else if (outcome === "stop") {
             capacity = 0;
           } else {
@@ -3242,7 +3259,7 @@ export async function hasLiveCmoMediaJob(
   );
 }
 
-type StartMediaOutcome = "started" | "stop" | "skip";
+type StartMediaOutcome = "started" | "stop" | "stop_harness" | "skip";
 
 /**
  * Starts one job: `"started"` when accepted, `"stop"` on account/service-wide
@@ -3350,6 +3367,12 @@ async function start(
         userId: scope.userId,
         idempotencyKey,
         forCmoMonth: true,
+        ...(context.picksPictures
+          ? {
+              monthConcurrency:
+                LIMITS.CMO_PICKED_MONTH_CONCURRENT_JOBS_PER_PROJECT,
+            }
+          : {}),
         sokoBotId: context.cuso.sokoBotId,
         prompt:
           visualWithRegenNote(
@@ -3473,6 +3496,15 @@ async function start(
       // One entry per piece: a month can refuse several on one event.
       { cmoPieces: [{ id: piece.id, failure: messageSafeErrorFields(error) }] },
     );
+    if (
+      action.step === "image" &&
+      action.attempt === "h1" &&
+      error.status === 429
+    ) {
+      // Harness concurrency cap (2/project) only stops further harness starts
+      // so non-harness pieces in the same round keep their general capacity.
+      return "stop_harness";
+    }
     const shouldStop =
       error.status === 402 || error.status === 429 || error.status >= 500;
     if (!shouldStop) {

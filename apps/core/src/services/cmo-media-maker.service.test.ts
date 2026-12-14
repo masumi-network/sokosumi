@@ -5289,6 +5289,7 @@ describe("a cmo-v11 picture", () => {
             channel: "instagram",
             aspectRatio: "4:5",
             forCmoMonth: true,
+            monthConcurrency: 25,
           }),
         );
         expect(createImageJob).not.toHaveBeenCalled();
@@ -5350,6 +5351,207 @@ describe("a cmo-v11 picture", () => {
         ).mock.calls.at(-1)?.[2] as Buffer;
         const meta = await sharp(jpegBuf).metadata();
         expect(meta.format).toBe("jpeg");
+      } finally {
+        envSpy.mockRestore();
+      }
+    });
+
+    it("tracks harness concurrency separately so hitting the 2-job harness cap does not starve non-harness pieces", async () => {
+      const envMod = await import("@/config/env");
+      const envSpy = vi.spyOn(envMod, "getEnv").mockReturnValue({
+        ...envMod.getEnv(),
+        CMO_CREATIVE_HARNESS_ENABLED: true,
+        CMO_CREATIVE_HARNESS_MAX_PER_MONTH: 12,
+      });
+      try {
+        const harness1: CmoMediaPiece = {
+          id: "h-piece-1",
+          channel: "x",
+          format: "image",
+          status: "draft",
+          title: "Flagship 1",
+          visual: "Clean diagram 1",
+          socialPostId: "post-h1",
+          date: "2026-12-14",
+          media: [],
+        };
+        const harness2: CmoMediaPiece = {
+          id: "h-piece-2",
+          channel: "linkedin",
+          format: "image",
+          status: "draft",
+          title: "Flagship 2",
+          visual: "Clean diagram 2",
+          socialPostId: "post-h2",
+          date: "2026-12-15",
+          media: [],
+        };
+        const harness3: CmoMediaPiece = {
+          id: "h-piece-3",
+          channel: "instagram",
+          format: "image",
+          status: "draft",
+          title: "Flagship 3",
+          visual: "Clean diagram 3",
+          socialPostId: "post-h3",
+          date: "2026-12-16",
+          media: [],
+        };
+        const nonHarness: CmoMediaPiece = {
+          id: "meme-non-harness-1",
+          channel: "x",
+          format: "image",
+          angle: "industry_humor",
+          status: "draft",
+          title: "Ops humor",
+          visual: "Busy ops desk at 5pm Friday",
+          headline: "Friday deploy",
+          socialPostId: "post-m1",
+          date: "2026-12-17",
+          media: [],
+        };
+        const ctx = {
+          cuso: {
+            sokoBotId: "bot-1",
+            projectId: "project-1",
+            workspaceId: "ws-1",
+            businessName: "Acme",
+          },
+          versionId: "v-cap",
+          connected: new Set(["x", "linkedin", "instagram"]),
+          picksPictures: true,
+        };
+        jobCount.mockResolvedValue(0);
+        jobFindMany.mockResolvedValueOnce([]);
+        createCreativeHarnessJob.mockResolvedValue({ id: "job-h" });
+        createImageJob.mockResolvedValue({ id: "job-img" });
+
+        await advanceCmoMedia(ctx, [harness1, harness2, harness3, nonHarness]);
+
+        // Only 2 harness jobs started (harness3 skipped cleanly without 429);
+        // non-harness meme piece STILL started with remaining general capacity!
+        expect(createCreativeHarnessJob).toHaveBeenCalledTimes(2);
+        expect(createImageJob).toHaveBeenCalledTimes(1);
+      } finally {
+        envSpy.mockRestore();
+      }
+    });
+
+    it("keeps general capacity alive when a harness start returns HTTP 429", async () => {
+      const { HTTPException } = await import("hono/http-exception");
+      const envMod = await import("@/config/env");
+      const envSpy = vi.spyOn(envMod, "getEnv").mockReturnValue({
+        ...envMod.getEnv(),
+        CMO_CREATIVE_HARNESS_ENABLED: true,
+        CMO_CREATIVE_HARNESS_MAX_PER_MONTH: 12,
+      });
+      try {
+        const harness1: CmoMediaPiece = {
+          id: "h-race-1",
+          channel: "x",
+          format: "image",
+          status: "draft",
+          title: "Flagship race",
+          visual: "Diagram",
+          socialPostId: "post-r1",
+          date: "2026-12-14",
+          media: [],
+        };
+        const nonHarness: CmoMediaPiece = {
+          id: "meme-race-1",
+          channel: "x",
+          format: "image",
+          angle: "industry_humor",
+          status: "draft",
+          title: "Ops humor",
+          visual: "Busy ops desk",
+          headline: "Monday standup",
+          socialPostId: "post-rc1",
+          date: "2026-12-15",
+          media: [],
+        };
+        const ctx = {
+          cuso: {
+            sokoBotId: "bot-1",
+            projectId: "project-1",
+            workspaceId: "ws-1",
+            businessName: "Acme",
+          },
+          versionId: "v-race",
+          connected: new Set(["x", "linkedin"]),
+        };
+        jobCount.mockResolvedValue(0);
+        jobFindMany.mockResolvedValueOnce([]);
+        createCreativeHarnessJob.mockRejectedValueOnce(
+          new HTTPException(429, { message: "already has 2 creative designs" }),
+        );
+        createImageJob.mockResolvedValue({ id: "job-img" });
+        expectCoreLog(
+          "warn",
+          "The image studio refused to start a CMO picture",
+          1,
+        );
+
+        await advanceCmoMedia(ctx, [harness1, nonHarness]);
+
+        expect(createCreativeHarnessJob).toHaveBeenCalledTimes(1);
+        expect(createImageJob).toHaveBeenCalledTimes(1);
+      } finally {
+        envSpy.mockRestore();
+      }
+    });
+
+    it("uses context.allPieces for flagship selection when advanceCmoMedia runs on a scoped slice", async () => {
+      const envMod = await import("@/config/env");
+      const envSpy = vi.spyOn(envMod, "getEnv").mockReturnValue({
+        ...envMod.getEnv(),
+        CMO_CREATIVE_HARNESS_ENABLED: true,
+        CMO_CREATIVE_HARNESS_MAX_PER_MONTH: 1,
+      });
+      try {
+        const flagship: CmoMediaPiece = {
+          id: "x-day-1",
+          channel: "x",
+          format: "image",
+          status: "draft",
+          title: "Day 1",
+          visual: "Day 1 visual",
+          socialPostId: "post-1",
+          date: "2026-12-01",
+          media: [],
+        };
+        const overflow: CmoMediaPiece = {
+          id: "x-day-2",
+          channel: "x",
+          format: "image",
+          status: "draft",
+          title: "Day 2",
+          visual: "Day 2 visual",
+          socialPostId: "post-2",
+          date: "2026-12-02",
+          media: [],
+        };
+        const ctx = {
+          cuso: {
+            sokoBotId: "bot-1",
+            projectId: "project-1",
+            workspaceId: "ws-1",
+            businessName: "Acme",
+          },
+          versionId: "v-slice",
+          connected: new Set(["x"]),
+          allPieces: [flagship, overflow],
+        };
+        jobCount.mockResolvedValue(0);
+        jobFindMany.mockResolvedValueOnce([]);
+        createImageJob.mockResolvedValue({ id: "job-plain" });
+
+        // Running scoped to only `overflow` must respect the full-month cap of 1
+        // (owned by `flagship`) and use standard image generation, not harness h1.
+        await advanceCmoMedia(ctx, [overflow]);
+
+        expect(createCreativeHarnessJob).not.toHaveBeenCalled();
+        expect(createImageJob).toHaveBeenCalledTimes(1);
       } finally {
         envSpy.mockRestore();
       }

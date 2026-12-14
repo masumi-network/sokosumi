@@ -1715,6 +1715,7 @@ export async function createCreativeHarnessJob(
 
   waitUntil(
     runAsBackgroundWork(async () => {
+      let harnessSettledUsd = 0;
       try {
         const assets = await loadHarnessReferenceAssets({
           workspaceId: input.workspaceId,
@@ -1737,6 +1738,7 @@ export async function createCreativeHarnessJob(
           assets,
           maxUsd,
         });
+        harnessSettledUsd = result.settledUsd;
         const checksum = result.hash;
         const objectPath = studioObjectPath(job);
         await putStudioBlob(
@@ -1826,7 +1828,7 @@ export async function createCreativeHarnessJob(
           error instanceof CreativeHarnessBudgetError ||
           error instanceof CreativeHarnessRunError
             ? error.settledUsd
-            : 0;
+            : harnessSettledUsd;
         if (partialUsd > 0) {
           const sokoBotId =
             input.sokoBotId ??
