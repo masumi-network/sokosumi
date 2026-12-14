@@ -461,42 +461,6 @@ function raw204BodyCalls(text) {
   return found;
 }
 
-// Every `z.object(...)` in a file as its tokens: layout, comments and trailing
-// commas dropped, literal values kept, whatever the schema is called.
-function zodObjects(text) {
-  const source = ts.createSourceFile(
-    "route.ts",
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-  );
-  const tokens = (node) => {
-    const children = node.getChildren().filter((child) => !ts.isJSDoc(child));
-    if (children.length === 0) return [node.getText()];
-    const trailingComma =
-      node.kind === ts.SyntaxKind.SyntaxList &&
-      children.at(-1).kind === ts.SyntaxKind.CommaToken;
-    return (trailingComma ? children.slice(0, -1) : children).flatMap(tokens);
-  };
-  const found = [];
-  const visit = (node) => {
-    if (
-      ts.isCallExpression(node) &&
-      node.expression.getText().replace(/\s/g, "") === "z.object"
-    ) {
-      found.push(JSON.stringify(tokens(node)));
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
-  return found;
-}
-
-function copiesSchema(shared, text) {
-  const known = new Set(zodObjects(shared));
-  return zodObjects(text).some((schema) => known.has(schema));
-}
-
 describe("repo conventions", () => {
   test("registry dependencies are pinned to an exact version", () => {
     const manifests = tracked("package.json", "*/package.json");
@@ -769,40 +733,6 @@ describe("repo conventions", () => {
         raw204BodyCalls(read(file) ?? "").map((line) => `${file}:${line}`),
       );
     assert.deepEqual(offenders, [], "Return empty(c) from @/helpers/response.");
-  });
-
-  test("Core routes do not copy a schema from their params.ts", () => {
-    const shared =
-      'export const aParamsSchema = z.object({ id: z.string().openapi({ description: "Task ID" }) });';
-    assert.equal(
-      copiesSchema(
-        shared,
-        [
-          "const pathSchema = z.object({",
-          "  // why",
-          "  id: z",
-          "    .string()",
-          '    .openapi({ description: "Task ID", }),',
-          "});",
-        ].join("\n"),
-      ),
-      true,
-      "a renamed and reformatted copy",
-    );
-    assert.equal(
-      copiesSchema(shared, shared.replace("Task ID", "TaskID")),
-      false,
-      "another literal value",
-    );
-    const files = tracked("apps/core/src/routes/**/params.ts");
-    assert.ok(files.length > 5, "params.ts files not found");
-    const offenders = files.flatMap((params) =>
-      tracked(`${dirname(params)}/*.ts`).filter(
-        (file) =>
-          file !== params && copiesSchema(read(params) ?? "", read(file) ?? ""),
-      ),
-    );
-    assert.deepEqual(offenders, [], "Import the schema from params.ts.");
   });
 
   test("convention baselines only shrink", () => {

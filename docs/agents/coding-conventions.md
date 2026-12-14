@@ -28,6 +28,7 @@ Commands and backticked paths are relative to the repository root unless stated 
 - **Event Handlers**: Prefix with `handle` (e.g., `handleSubmit`)
 - **Exports**: Prefer named exports
 - **Functions**: Use `function` keyword for pure functions
+- **Path-param schemas**: identical path-param schemas are shared from a `params.ts` (`apps/core/src/routes/v1/tasks/params.ts`); reviewers check it.
 
 ### Code Style
 

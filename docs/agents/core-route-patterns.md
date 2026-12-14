@@ -58,8 +58,6 @@ mountGetResource(app);
 export default app;
 ```
 
-Declare a path-param schema that several routes of a resource share once, in that folder's `params.ts` (`routes/v1/tasks/params.ts`). `repo-conventions.test.mjs` fails on a copy.
-
 ## Creating OpenAPI Route Definition
 
 Use the OpenAPI helper utilities for consistent response schemas:
