@@ -40,6 +40,7 @@ import { CMO_COMMERCIAL_PREFIX } from "@/services/cmo-commercial";
 import {
   CmoNotFoundError,
   type CusoTarget,
+  cmoChatWorkSince,
   requireCuso,
 } from "@/services/cmo-cuso.service";
 import {
@@ -474,7 +475,7 @@ export async function listCmoChatWork(
   slim = false,
 ): Promise<CmoChatWorkItem[]> {
   const cuso = await requireCuso(input);
-  const since = new Date(Date.now() - CMO_CHAT_WORK_DAYS * 24 * 60 * 60 * 1000);
+  const since = await cmoChatWorkSince(cuso.sokoBotId, CMO_CHAT_WORK_DAYS);
   const [calls, chatRecords, seoWork] = await Promise.all([
     prisma.sokoBotToolCall.findMany({
       where: {
@@ -490,7 +491,7 @@ export async function listCmoChatWork(
       select: CALL_SELECT,
     }) as Promise<WorkCall[]>,
     listCmoChatRecords(cuso),
-    listCmoChatSeoWork(cuso, undefined, slim),
+    listCmoChatSeoWork(cuso, undefined, slim, since),
   ]);
   const records = [
     ...chatRecords.map(

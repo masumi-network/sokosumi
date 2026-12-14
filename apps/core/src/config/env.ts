@@ -546,7 +546,7 @@ const baseEnvSchema = z.object({
     .finite()
     .positive()
     .max(2)
-    .default(0.25),
+    .default(0.35),
   /** Maximum flagship calendar pieces routed to the creative harness per month. */
   CMO_CREATIVE_HARNESS_MAX_PER_MONTH: z.coerce
     .number()

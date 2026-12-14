@@ -410,4 +410,19 @@ describe("CMO Projects (ADR 0066)", () => {
     ).resolves.toBeUndefined();
     await expect(requireNotCuso("cuso-live", "ws-2")).resolves.toBeUndefined();
   });
+
+  it("excludes admin-paused Cusos from approved-strategy background production", async () => {
+    const { listCusosWithApprovedStrategy } = await import(
+      "@/services/cmo-cuso.service"
+    );
+    cusoFindMany.mockResolvedValueOnce([]);
+    await listCusosWithApprovedStrategy();
+    expect(cusoFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          adminPausedAt: null,
+        }),
+      }),
+    );
+  });
 });

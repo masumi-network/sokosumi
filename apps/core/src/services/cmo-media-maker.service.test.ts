@@ -5691,6 +5691,94 @@ describe("a cmo-v11 picture", () => {
       ).toBe("logo-white");
     });
 
+    describe("brand photo guardrails", () => {
+      type Pictures = Parameters<
+        typeof buildCmoHarnessNamedReferences
+      >[0]["brandPictures"];
+      const pictures = [
+        { fileId: "page-1", kind: "page", alt: "Home" },
+        { fileId: "founder", kind: "photo", alt: "Founder portrait" },
+        { fileId: "team", kind: "photo", alt: "Built by a team that cares" },
+        { fileId: "product", kind: "photo", alt: "Red sneaker on white" },
+      ] as Pictures;
+      const video = {
+        name: "video-1.mp4",
+        title: "Walkthrough",
+        fileId: "v1",
+        posterFileId: "poster-1",
+        frameFileId: null,
+        pageUrl: "https://acme.example/",
+        contentType: "video/mp4",
+        durationSec: null,
+        width: null,
+        height: null,
+      };
+      const names = (
+        input: Partial<Parameters<typeof buildCmoHarnessNamedReferences>[0]>,
+      ) =>
+        buildCmoHarnessNamedReferences({
+          logoFileId: "logo-main",
+          brandPictures: pictures,
+          ...input,
+        }).namedReferenceFiles.map((file) => `${file.name}=${file.fileId}`);
+
+      it("never auto-attaches a founder or team photo", () => {
+        expect(names({})).toEqual([
+          "logo.png=logo-main",
+          "site-1.png=page-1",
+          "photo-1.png=product",
+        ]);
+      });
+
+      it("skips unrequested scraped photos for a software brand, keeping logo, captures and video stills", () => {
+        expect(
+          names({
+            allowUnrequestedBrandPhotos: false,
+            brief: "Show the new dashboard filters",
+            brandVideos: [video],
+          }),
+        ).toEqual([
+          "logo.png=logo-main",
+          "site-1.png=page-1",
+          "video-poster-1.png=poster-1",
+        ]);
+      });
+
+      it("attaches an explicitly requested photo, people or not", () => {
+        expect(
+          names({
+            allowUnrequestedBrandPhotos: false,
+            explicitReferenceIds: ["founder"],
+          }),
+        ).toEqual([
+          "logo.png=logo-main",
+          "photo-1.png=founder",
+          "site-1.png=page-1",
+        ]);
+      });
+
+      it("lets a brief about the team bring back photos that show no people", () => {
+        expect(
+          names({
+            allowUnrequestedBrandPhotos: false,
+            brief: "A behind-the-scenes look at how the team ships",
+          }),
+        ).toEqual([
+          "logo.png=logo-main",
+          "site-1.png=page-1",
+          "photo-1.png=product",
+        ]);
+      });
+
+      it("keeps product photos for a brand that sells physical goods", () => {
+        expect(names({ allowUnrequestedBrandPhotos: true })).toEqual([
+          "logo.png=logo-main",
+          "site-1.png=page-1",
+          "photo-1.png=product",
+        ]);
+      });
+    });
+
     it("keeps a picture whose words the harness wrote with it, until the piece is edited", () => {
       const attached = piece({
         styleReferenceId: "ref-1",
@@ -6495,12 +6583,7 @@ describe("a cmo-v11 picture", () => {
                 description:
                   "Real product/website capture: Docs page screenshot",
               },
-              {
-                name: "photo-1.png",
-                fileId: "brand-photo-id",
-                description:
-                  "Real brand photo: Founder reviewing campaign metrics",
-              },
+              // A software brand's scraped founder photo is left out.
               // The site's only video gives both of its stills.
               {
                 name: "video-poster-1.png",

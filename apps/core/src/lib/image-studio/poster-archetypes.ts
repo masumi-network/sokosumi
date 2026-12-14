@@ -174,7 +174,7 @@ export const POSTER_ARCHETYPES: Readonly<
     bestFor: "A multi-slide post that teaches or argues one idea.",
     layout:
       "Slide 1 is a hook cover. Slides 2 to N-1 each carry one proof with a segmented progress bar and a varied visual rhythm. Slide N is the synthesis with the call to action.",
-    grid: "The same margins, footer and progress bar position on every slide so the swipe feels continuous. Alternate the surface or the layout between neighbours.",
+    grid: "One shared header and footer shell on every slide: the same margins, footer, progress bar position and the one identical logo asset in the same place with the same pill treatment, so the swipe feels continuous. Alternate the surface or the layout between neighbours inside that shell.",
     contrast:
       "The cover uses the boldest surface. Inner slides alternate paper and dark, with the accent kept for the proof.",
     focalAnchor:
@@ -183,7 +183,7 @@ export const POSTER_ARCHETYPES: Readonly<
       "Slide headlines in one size across the deck. The cover headline is the largest type in the deck.",
     maxTextDensity: "Each slide: a headline up to 8 words and up to 18 more.",
     avoid:
-      "A fact on a slide that the caption and the verified facts do not hold, identical layouts on neighbouring slides, a last slide without the call to action.",
+      "A fact on a slide that the caption and the verified facts do not hold, identical layouts on neighbouring slides, a last slide without the call to action, a logo that changes its asset, position or pill between slides, an inner slide that repeats the caption's opening sentence word for word.",
   },
 };
 

@@ -76,6 +76,7 @@ import {
   type CmoBrandVideo,
   cmoBrandVideoStills,
   isCmoPeopleOrAvatarPicture,
+  isNonSoftwareBrand,
   listCmoBrandPictures,
   listCmoBrandVideos,
   readCmoBrandLogo,
@@ -2423,6 +2424,10 @@ export function cmoHarnessBrandVideos(
   }));
 }
 
+/** A brief that asks for the people behind the brand. */
+const PEOPLE_BRIEF_RE =
+  /\b(team|founders?|co[- ]?founders?|office|behind[- ]the[- ]scenes|(?:company|team|live|launch)\s+event|conference|meetup|offsite|our\s+people|the\s+people\s+behind|staff|employees?|company\s+culture)\b/i;
+
 /**
  * Builds semantic named reference files (`logo.png`, `logo-dark.png`,
  * `logo-light.png`, `site-1..3.png`, `photo-1..2.png`, `video-poster-1..2.png`)
@@ -2440,6 +2445,14 @@ export function buildCmoHarnessNamedReferences(input: {
   brandPictures?: readonly CmoBrandPicture[];
   brandVideos?: readonly CmoBrandVideo[];
   explicitReferenceIds?: readonly string[];
+  /**
+   * `false` for a software brand: its scraped photos are attached only when
+   * asked for by file or when the brief is about people. Omitted, every
+   * photo that shows no people is attached.
+   */
+  allowUnrequestedBrandPhotos?: boolean;
+  /** The piece's brief, read for whether it is about people. */
+  brief?: string | null;
 }): {
   namedReferenceFiles: NamedHarnessReferenceFile[];
   extraReferenceFileIds: string[];
@@ -2482,11 +2495,18 @@ export function buildCmoHarnessNamedReferences(input: {
     ...pictures.filter((pic) => !explicitSet.has(pic.fileId)),
   ];
 
+  const unrequestedPhotos =
+    input.allowUnrequestedBrandPhotos !== false ||
+    PEOPLE_BRIEF_RE.test(input.brief ?? "");
+  const photoAllowed = (pic: CmoBrandPicture) =>
+    explicitSet.has(pic.fileId) ||
+    (unrequestedPhotos && !isCmoPeopleOrAvatarPicture({ alt: pic.alt }));
+
   let siteCount = 0;
   let photoCount = 0;
   for (const pic of orderedPictures) {
     if (!pic.fileId || seen.has(pic.fileId)) continue;
-    const isPhoto = pic.kind === "photo";
+    const isPhoto = pic.kind === "photo" && photoAllowed(pic);
     const isSite = pic.kind === "page" || pic.kind === "section" || !pic.kind;
     if (isSite && siteCount < MAX_HARNESS_SITE_CAPTURES) {
       siteCount += 1;
@@ -3937,6 +3957,10 @@ async function start(
           brandPictures: input.brandPictures,
           brandVideos: input.brandVideos,
           explicitReferenceIds: input.references,
+          allowUnrequestedBrandPhotos: isNonSoftwareBrand(
+            parseBrandBrain(context.cuso.brandBrain),
+          ),
+          brief: [piece.title, piece.visual].filter(Boolean).join("\n"),
         });
       const coAuthored = isCmoPieceHarnessEligible(piece);
       await createCreativeHarnessJob({

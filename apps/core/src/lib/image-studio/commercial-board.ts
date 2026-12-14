@@ -140,6 +140,8 @@ export const filmSchema = z.object({
   planningTokens: z.number(),
   reference: line.optional(),
   processing: z.boolean(),
+  /** Shots sent again after the provider failed them; one per film. */
+  providerRetries: z.number().int().optional(),
   takes: z.array(takeSchema).min(1).max(5),
 });
 export type Film = z.infer<typeof filmSchema>;
@@ -180,6 +182,20 @@ export function filmCredits(film: Film) {
     audioCredits(film.brief.durationSeconds, film.story.narration.length) +
     film.takes.reduce((sum, t) => sum + t.credits, 0)
   );
+}
+
+/**
+ * The shot to send again after the provider failed it, once per film. It is
+ * the same take, never a new one: a failed request made nothing, so the
+ * film's credits and its one retake for a defect stay as they were. Null
+ * when the film had its second try or is not waiting on a shot.
+ */
+export function retryFailedShot(film: Film) {
+  const take = film.takes.at(-1)!;
+  if (film.providerRetries || film.processing || take.path || take.defect)
+    return null;
+  film.providerRetries = 1;
+  return take;
 }
 
 export function advanceFilm(film: Film) {

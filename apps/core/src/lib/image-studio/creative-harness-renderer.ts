@@ -133,13 +133,23 @@ export async function embeddedInterFontRules(): Promise<string> {
   return cachedInterFontRule;
 }
 
-async function loadFallbackFontRule(): Promise<string> {
+/** Inter 400/700 and Montserrat, which answers every weight asked of it. */
+export async function loadFallbackFontRule(): Promise<string> {
   const interRule = await embeddedInterFontRules();
   cachedFallbackFontRule ??= (async () => {
     const font = await readFile(
       path.join(await captionFontsDir(), "Montserrat-Black.ttf"),
     );
-    return `@font-face{font-family:"${CAPTION_FONT_FAMILY}";src:url(data:font/ttf;base64,${font.toString("base64")}) format("truetype");font-weight:900;font-style:normal}`;
+    const dataUri = `data:font/ttf;base64,${font.toString("base64")}`;
+    // Register both "Montserrat" (what HTML authors write) and CAPTION_FONT_FAMILY
+    // ("Montserrat Black" in production) across all weights so Chromium never drops to serif.
+    const families = [...new Set(["Montserrat", CAPTION_FONT_FAMILY])];
+    return families
+      .map(
+        (family) =>
+          `@font-face{font-family:"${family}";src:url(${dataUri}) format("truetype");font-weight:100 900;font-style:normal}`,
+      )
+      .join("");
   })().catch((error: unknown) => {
     cachedFallbackFontRule = null;
     recordCoreWarning(
@@ -244,7 +254,7 @@ export function tagCreativeAssetImages(html: string): string {
 }
 
 function creativeDocumentPrefix(fallbackFontRule: string): string {
-  return `<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CREATIVE_CSP}"><style>${fallbackFontRule}*{box-sizing:border-box;animation:none!important;transition:none!important}html,body{margin:0;width:100%;height:100%;overflow:hidden}</style>`;
+  return `<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CREATIVE_CSP}"><style>${fallbackFontRule}*{box-sizing:border-box;animation:none!important;transition:none!important}html,body{margin:0;width:100%;height:100%;overflow:hidden;font-family:"Inter",sans-serif}</style>`;
 }
 
 /**

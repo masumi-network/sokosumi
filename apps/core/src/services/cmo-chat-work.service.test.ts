@@ -49,6 +49,8 @@ vi.mock("@/lib/evlog", async (importOriginal) => ({
 }));
 vi.mock("@/services/cmo-cuso.service", () => ({
   requireCuso: cuso,
+  cmoChatWorkSince: async (_sokoBotId: string, days: number) =>
+    new Date(Date.now() - days * 24 * 60 * 60 * 1000),
   CmoNotFoundError: class CmoNotFoundError extends Error {},
 }));
 vi.mock("@/services/soko-bot-runtime/drive-reading", () => ({
@@ -942,6 +944,7 @@ describe("records in the chat work list", () => {
       expect.objectContaining({ sokoBotId: "bot-1", projectId: "project-1" }),
       undefined,
       false,
+      expect.any(Date),
     );
     expect(items.map((item) => item.id)).toEqual([run.id, "s1", "audit-a1"]);
     expect(items[1]).toEqual({

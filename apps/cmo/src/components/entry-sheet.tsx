@@ -21,7 +21,7 @@ import {
   Send,
   X,
 } from "lucide-react";
-import { motion } from "motion/react";
+import * as motionReact from "motion/react";
 import {
   type ReactNode,
   useId,
@@ -55,6 +55,19 @@ import { CopyButton } from "./copy-button";
 import { CusoFace } from "./cuso";
 import { DraftText } from "./draft-text";
 import { withoutLabel } from "./showcases";
+
+const { motion } = motionReact;
+
+// Safe read for tests that partially mock `motion/react` without `useIsPresent`.
+const useSheetPresent: () => boolean = (() => {
+  try {
+    return typeof motionReact.useIsPresent === "function"
+      ? motionReact.useIsPresent
+      : () => true;
+  } catch {
+    return () => true;
+  }
+})();
 
 type Entry = NonNullable<CmoOverview["strategy"]>["calendar"][number];
 type Media = CmoOverview["media"][number];
@@ -190,22 +203,41 @@ export function EntrySheet({
   const canCornerChat = Boolean(
     onAsk && entry.status !== "published" && !parkedActions && !upcomingActions,
   );
+  const isPresent = useSheetPresent();
   const [prevEntryId, setPrevEntryId] = useState(entry.id);
+  const [prevPresent, setPrevPresent] = useState(isPresent);
   const [quickChatOpen, setQuickChatOpen] = useState(false);
+  // The sheet stays mounted while it fades out. Until it is gone it takes no
+  // press and no key, so the next press reaches the page under it. If the user
+  // reopens the same card mid-exit, AnimatePresence flips `isPresent` back to
+  // true and we clear `closing` so the reopened modal stays interactive.
+  const [closing, setClosing] = useState(false);
   if (prevEntryId !== entry.id) {
     setPrevEntryId(entry.id);
     setQuickChatOpen(false);
+    setClosing(false);
   }
+  if (prevPresent !== isPresent) {
+    setPrevPresent(isPresent);
+    if (isPresent) setClosing(false);
+  }
+  const close = () => {
+    setClosing(true);
+    onClose();
+  };
+  const isLeaving = !isPresent || closing;
+  const leaving = isLeaving ? { pointerEvents: "none" as const } : undefined;
   const humanApproval =
     overview?.humanApprovals?.[entry.socialPostId ?? entry.id] ??
     overview?.humanApprovals?.[entry.id];
   useEventListener("window", "keydown", (event) => {
+    if (isLeaving) return;
     if (event.key === "Escape") {
       if (quickChatOpen && canCornerChat) {
         setQuickChatOpen(false);
         return;
       }
-      onClose();
+      close();
       return;
     }
     // The arrows step through pieces, except while typing a change.
@@ -235,7 +267,8 @@ export function EntrySheet({
       <motion.div
         className="sheet-scrim"
         aria-hidden="true"
-        onClick={onClose}
+        style={leaving}
+        onClick={close}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
@@ -250,6 +283,7 @@ export function EntrySheet({
           role="dialog"
           aria-modal="true"
           aria-label={entry.title}
+          style={leaving}
           initial={{ opacity: 0, scale: 0.97, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.97, y: 12 }}
@@ -310,7 +344,7 @@ export function EntrySheet({
             <button
               type="button"
               className="sheet-close"
-              onClick={onClose}
+              onClick={close}
               aria-label="Close"
             >
               <X size={16} />
@@ -403,13 +437,13 @@ export function EntrySheet({
                 <ParkedPanel
                   entry={entry}
                   actions={parkedActions}
-                  onClose={onClose}
+                  onClose={close}
                 />
               ) : upcomingActions ? (
                 <UpcomingPanel
                   entry={entry}
                   actions={upcomingActions}
-                  onClose={onClose}
+                  onClose={close}
                 />
               ) : (
                 <>
@@ -452,7 +486,7 @@ export function EntrySheet({
                 onOpenChat
                   ? () => {
                       setQuickChatOpen(false);
-                      onClose();
+                      close();
                       onOpenChat();
                     }
                   : undefined

@@ -17,7 +17,9 @@ import {
 } from "@/lib/image-studio/talking-video";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { dailyCreditCapRefusalNow } from "@/lib/soko-bot/daily-credit-cap";
+import { parseBrandBrain } from "@/services/brand-brain.service";
 import {
+  isNonSoftwareBrand,
   listCmoBrandPictures,
   listCmoBrandVideos,
 } from "@/services/cmo-brand-media.service";
@@ -148,6 +150,10 @@ export async function generateImage(
         brandPictures,
         brandVideos,
         explicitReferenceIds: referenceFileIds,
+        allowUnrequestedBrandPhotos: isNonSoftwareBrand(
+          parseBrandBrain(cuso.brandBrain),
+        ),
+        brief: input.prompt,
       });
     let job: Awaited<ReturnType<typeof createCreativeHarnessJob>>;
     try {

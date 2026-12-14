@@ -2551,6 +2551,103 @@ describe("commercial production", () => {
       expect(assetCreateMock).not.toHaveBeenCalled();
     },
   );
+  it("sends a shot the provider failed again once within the quote, then fails on the second failure", async () => {
+    await startCommercial();
+    submitToQueueMock.mockResolvedValueOnce({
+      kind: "queued",
+      requestId: "fal-2",
+    });
+    const retried = expectCoreLog(
+      "warn",
+      "Sent a commercial's shot again after the provider failed it",
+    );
+
+    await failImageJob(
+      scope,
+      "job-1",
+      "provider_error",
+      "runner crashed",
+      "fal-1",
+    );
+
+    expect(retried).toHaveLength(1);
+    expect(submitToQueueMock).toHaveBeenCalledTimes(2);
+    expect(submitToQueueMock.mock.calls[1]?.[0]).toMatchObject({
+      model: submitToQueueMock.mock.calls[0]?.[0].model,
+      input: submitToQueueMock.mock.calls[0]?.[0].input,
+    });
+    expect(stored).toMatchObject({
+      status: "RUNNING",
+      falRequestId: "fal-2",
+      settleLeaseOwner: null,
+      settleLeaseAt: null,
+      chargedCents: convertCreditsToCents(152),
+    });
+    const { film } = stored.settings as {
+      film: { takes: unknown[]; processing: boolean; providerRetries: number };
+    };
+    expect(film).toMatchObject({ processing: false, providerRetries: 1 });
+    expect(film.takes).toHaveLength(1);
+
+    expectCoreLog("warn", "The image provider failed a generation");
+    await failImageJob(
+      scope,
+      "job-1",
+      "provider_error",
+      "runner crashed",
+      "fal-2",
+    );
+
+    expect(stored).toMatchObject({
+      status: "FAILED",
+      failureReason: "provider_error",
+    });
+    expect(submitToQueueMock).toHaveBeenCalledTimes(2);
+    expect(assetCreateMock).not.toHaveBeenCalled();
+  });
+  it("never sends a failed shot twice when the provider may already have the retry", async () => {
+    await startCommercial();
+    submitToQueueMock.mockResolvedValueOnce({ kind: "uncertain" });
+
+    await failImageJob(
+      scope,
+      "job-1",
+      "provider_error",
+      "runner crashed",
+      "fal-1",
+    );
+    await failImageJob(
+      scope,
+      "job-1",
+      "provider_error",
+      "runner crashed",
+      "fal-1",
+    );
+
+    expect(stored).toMatchObject({
+      status: "SUBMISSION_UNCERTAIN",
+      falRequestId: null,
+      failureReason: "submission_uncertain",
+      settleLeaseOwner: null,
+    });
+    expect(submitToQueueMock).toHaveBeenCalledTimes(2);
+  });
+  it("fails a cancelled commercial's failed shot without buying another", async () => {
+    await startCommercial();
+    stored.cancelRequestedAt = new Date();
+    expectCoreLog("warn", "The image provider failed a generation");
+
+    await failImageJob(
+      scope,
+      "job-1",
+      "provider_error",
+      "runner crashed",
+      "fal-1",
+    );
+
+    expect(stored.status).toBe("FAILED");
+    expect(submitToQueueMock).toHaveBeenCalledOnce();
+  });
   it("stops if the retry also fails review", async () => {
     const deliver = await startCommercial();
     expectCoreLog("warn", "Could not complete the commercial");
