@@ -329,7 +329,16 @@ describe("optional two-step lettering", () => {
     }
   });
 
-  it("drops the parent's headline when new required copy differs", async () => {
+  it.each([
+    { requiredLines: ["Brew slowly."], lineLock: undefined },
+    { requiredLines: ["every day."], lineLock: "single" as const },
+    { requiredLines: ["every day.", "Made for"], lineLock: undefined },
+    {
+      requiredLines: ["Made for", "every day."],
+      lineLock: "multiple" as const,
+    },
+  ])("drops inherited copy for $requiredLines", async (intent) => {
+    const brief = `Change the headline to "${intent.requiredLines.join("\n")}"`;
     const actor = {
       kind: "interactive" as const,
       userId: "user-1",
@@ -360,9 +369,9 @@ describe("optional two-step lettering", () => {
         exportHeadline: undefined,
         lettering: "overlay",
         idempotencyKey: "new-copy",
-        prompt: 'Change the headline to "Brew slowly."',
-        studioQaBrief: 'Change the headline to "Brew slowly."',
-        studioImageIntent: { requiredLines: ["Brew slowly."] },
+        prompt: brief,
+        studioQaBrief: brief,
+        studioImageIntent: intent,
         parentAssetId: parent,
         referenceAssetIds: [parent],
         reuseParentCutout: true,
@@ -370,7 +379,9 @@ describe("optional two-step lettering", () => {
         referenceFileActor: actor,
       });
       const prompt = mocks.submit.mock.calls[1]?.[0].input.prompt;
-      expect(prompt).toContain("Brew slowly.");
+      expect(prompt).toContain(brief);
+      expect(prompt).not.toContain(INPUT.exportHeadline);
+      expect(jobs[1]?.useProductCutout).not.toBe(true);
       expect(prompt).not.toContain("leave marketing text out");
       expect(jobs[1]?.exportHeadline).toBeUndefined();
       await settleWithMedia(scope, "job-2", "https://v3.fal.media/new.png");

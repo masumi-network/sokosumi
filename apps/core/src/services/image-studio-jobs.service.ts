@@ -557,9 +557,15 @@ function dropsRequiredCopy(
   intent: StudioImageIntent | undefined,
   exportHeadline: string | undefined,
 ) {
-  return Boolean(
-    intent?.requiredLines?.some((line) => !exportHeadline?.includes(line)),
+  if (!intent?.requiredLines?.length) return false;
+  const required = intent.requiredLines.join(
+    intent.lineLock === "multiple" ? "\n" : " ",
   );
+  const headline = exportHeadline?.replace(
+    /\r\n?|\n/g,
+    intent.lineLock ? "\n" : " ",
+  );
+  return headline !== required;
 }
 
 /**
