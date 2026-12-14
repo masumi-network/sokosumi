@@ -30,14 +30,16 @@ export function localAdmin(input = "") {
   if (
     !["postgres:", "postgresql:"].includes(url.protocol) ||
     !["localhost", "127.0.0.1"].includes(url.hostname) ||
+    !url.username ||
     url.pathname !== "/postgres" ||
     url.search ||
     url.hash
   )
     throw Error(
-      "MIGRATION_DATABASE_URL must point to local /postgres without options",
+      "MIGRATION_DATABASE_URL must specify a user and local /postgres without options",
     );
   url.hostname = "127.0.0.1";
+  url.port ||= "5432";
   return url;
 }
 
@@ -46,7 +48,13 @@ function options(url: URL, schema: string) {
   target.searchParams.set("schema", schema);
   return {
     cwd: packageRoot,
-    env: { PATH: process.env.PATH, [targetVariable]: target.href },
+    env: {
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
+      TMPDIR: process.env.TMPDIR,
+      USER: process.env.USER,
+      [targetVariable]: target.href,
+    },
   };
 }
 
@@ -158,6 +166,9 @@ async function main([command, side, flag, name, ...extra]: string[]) {
     throw Error(
       "Expected dev <shared|network> [--name snake_case], reset <shared|network> --force or check-drift <shared|network>",
     );
+  // pg reads PGPORT, PGOPTIONS and other defaults from the caller.
+  for (const key of Object.keys(process.env))
+    if (key.startsWith("PG")) delete process.env[key];
   const base = localAdmin(process.env.MIGRATION_DATABASE_URL);
   const admin = new Client({ connectionString: base.href });
   await admin.connect();
@@ -201,6 +212,10 @@ async function main([command, side, flag, name, ...extra]: string[]) {
               : "-- Add custom SQL here.\n"),
         );
         console.info("Created for review:", dir);
+        if (/\b(?:vector|gin_trgm_ops|unaccent)\b/i.test(sql))
+          console.warn(
+            "Qualify extension objects with public. before applying this migration. See docs/agents/migrations.md.",
+          );
         return 0;
       } finally {
         await admin.query(`DROP DATABASE ${shadow}`);

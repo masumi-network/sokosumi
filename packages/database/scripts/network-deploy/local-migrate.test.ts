@@ -7,7 +7,12 @@ it("pins the local maintenance connection to loopback", () => {
   );
 });
 
+it("sets an explicit default port for both pg and Prisma", () => {
+  expect(localAdmin("postgresql://dev@localhost/postgres").port).toBe("5432");
+});
+
 it.each([
+  "postgresql://localhost:5432/postgres",
   undefined,
   "postgresql://dev@db.example.org/postgres",
   "postgresql://dev@localhost/app",

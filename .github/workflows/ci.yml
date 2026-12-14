@@ -351,6 +351,8 @@ jobs:
 
   packages:
     name: Test Packages
+    env:
+      MIGRATION_UPGRADE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || 'origin/main' }}
     needs: changes
     if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.packages != 'false' }}
     runs-on: ubuntu-latest

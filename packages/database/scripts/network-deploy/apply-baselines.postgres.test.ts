@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -9,8 +9,9 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { quote, readSplitCatalog } from "../network-rehearsal/catalog.js";
 import { assertSplitCrossingKeys } from "../network-rehearsal/crossing-keys.js";
-import { packageRoot } from "./artifact.js";
+import { buildArtifact, packageRoot } from "./artifact.js";
 import { runBootstrapDeploy } from "./bootstrap.js";
+import { runDeploySupervisor } from "./supervisor.js";
 
 const hookDeadline = 240_000;
 const names = {
@@ -161,6 +162,31 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
         }),
       ).toBe(0);
       reference = await read(bootstrapped);
+
+      // Start at the deployed history. A fresh replay cannot detect a rename
+      // or replacement of a table already bound to a placement record.
+      const base = process.env.MIGRATION_UPGRADE_BASE || "origin/main";
+      const archive = join(root, "base.tar");
+      execFileSync(
+        "git",
+        ["archive", "-o", archive, base, "--", "network-migrations"],
+        { cwd: packageRoot },
+      );
+      execFileSync("tar", ["-xf", archive, "-C", root]);
+      const dir = join(root, "network-migrations");
+      const upgrade = await create();
+      const env = { ...names, DATABASE_URL_UNPOOLED: url(upgrade) };
+      expect(
+        await runBootstrapDeploy({
+          artifact: buildArtifact(join(dir, "shared"), join(dir, "network")),
+          env: { ...env, NETWORK_BOOTSTRAP_TEMPLATE_URL: url(template) },
+        }),
+      ).toBe(0);
+      expect(
+        await runDeploySupervisor({ env }),
+        "Guarded upgrade failed. Check table renames, replacements and cross-schema dependencies.",
+      ).toBe(0);
+      expect((await read(upgrade)).catalog).toEqual(reference.catalog);
       // The entry is a local tool: the rest runs on the same server without TLS.
       await admin.end();
       server.stdin!.write("plain\n");

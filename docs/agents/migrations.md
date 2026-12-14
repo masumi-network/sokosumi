@@ -8,17 +8,24 @@ Commands run from `packages/database` unless stated otherwise.
 
 Use local PostgreSQL 17 with `vector`, `pg_trgm`, `unaccent` and a role allowed to create databases and extensions. Run from `packages/database`. Substitute `network` for `shared` throughout for a Network table.
 
-1. Set `export MIGRATION_DATABASE_URL=postgresql://dev@127.0.0.1:5432/postgres` with your local credentials. The scripts accept only loopback, database `postgres`, no query options. They ignore app URLs.
-2. Edit `prisma/*.prisma` and update `prisma/network-tables.json` for placement changes. Run `pnpm exec tsx scripts/derive-client-schemas.ts` and commit the regenerated subsets.
-3. Run `pnpm prisma:migrate:dev shared --name add_example`. This creates a folder for review only. Check `network-migrations/shared/migrations/<stamp>_add_example/migration.sql`, add [lock timeouts](#lock-timeouts) and supply any SQL-only objects. A name with no schema diff creates a custom SQL stub.
+1. Set `export MIGRATION_DATABASE_URL=postgresql://dev@127.0.0.1:5432/postgres` with your local credentials. Specify a user, loopback host and database `postgres` without query options. The port defaults to 5432. The scripts ignore app URLs and `PG*` variables.
+2. Edit `prisma/*.prisma` and update `prisma/network-tables.json` for placement changes. After placement changes run `pnpm generate:sql-table-names`. Update the [cross-schema inventories](#cross-schema-foreign-keys) for new or changed relations. Run `pnpm exec tsx scripts/derive-client-schemas.ts` and `pnpm prisma:generate`. Commit the updated subsets and SQL names.
+3. Run `pnpm prisma:migrate:dev shared --name add_example`. This creates a folder for review only. Check `network-migrations/shared/migrations/<stamp>_add_example/migration.sql`, add [lock timeouts](#lock-timeouts) and supply any SQL-only objects. The migration search path contains only the target schema. Qualify extension types, operator classes and functions in the SQL as `public.vector(768)`, `public.gin_trgm_ops` and `public.unaccent(...)` or PostgreSQL can fail with `42704`. A name with no schema diff creates a custom SQL stub.
 4. Run `pnpm prisma:migrate:dev shared` to apply pending SQL to `sokosumi_dev_shared`. The network command builds `sokosumi_dev_network` with shared first, then Mainnet and Preprod. To discard a managed local database and replay after editing SQL, use `pnpm prisma:migrate:reset shared --force`. This deletes all data in that set’s development database.
 5. Run `pnpm prisma:check-drift shared` and `pnpm -w migration:order`. For a change spanning both histories, repeat for each and prove the upgrade from the previous release as well as an empty build.
 
 Generation and drift replay into a new disposable database per set. Prisma compares the replay with the current source subset. Exit 2 means drift. Network diffs must agree on both schemas. Prisma rejects cross-schema foreign keys during introspection, so the comparison removes those keys only in the shadow. It also excludes the two client-only global History and Notification selectors superseded at cutover. Test Packages runs both drift checks and separately verifies cross-schema keys on PostgreSQL. Check triggers, CHECKs, data and live database drift separately.
 
+### Upgrade order and table identity
+
+Test Packages compares a fresh build with a guarded upgrade from the base revision. A fresh build applies all shared migrations before either Network. An upgrade already has both Networks when new shared SQL runs.
+
+- Keep existing table names and identities. Renaming a table or dropping and recreating it under the same name in one deploy prevents placement resealing after SQL commits. Add a new table under a new name, migrate callers and data, then retire the old table in a later release.
+- Remove incoming Network foreign keys in an earlier release before changing their shared targets. Keep tables and columns required by the frozen Network baseline even after removing a key. Fresh builds still need them when they replay that baseline.
+
 ### Cross-schema foreign keys
 
-Prisma omits these keys from generated SQL. Add them by hand in the network history after both tables exist. Update the [Core inventory](../../apps/core/src/lib/db/crossing-keys.ts) and [crossing-key manifest](../../packages/database/scripts/network-rehearsal/crossing-keys.ts) with the relation.
+Prisma omits these keys from generated SQL. Add them by hand in the network history after both tables exist. Update the [Core inventory](../../apps/core/src/lib/db/crossing-keys.ts) and [crossing-key manifest](../../packages/database/scripts/network-rehearsal/crossing-keys.ts) with the relation. Keep the [Prisma foreign-key fixture](../../packages/database/src/helpers/__fixtures__/prisma-subsets/real-crossing-fks.json) in sync with the metadata inventory in `src/helpers/prisma-subsets.test.ts`.
 
 - **Network to shared** — Leave the child table unqualified and reference `shared."parent"` so both Networks get the key.
 - **Shared to Network** — Guard the statement as in the [Network baseline](../../packages/database/network-migrations/network/migrations/20261209055118_baseline/migration.sql). Otherwise Preprod can add a second constraint or collide with the one Mainnet installed.
@@ -89,13 +96,19 @@ After generating SQL, add both lines by hand, even if `ALTER TABLE` only adds a 
 
 Test Packages checks new migrations for `SET lock_timeout` whenever the file contains `ALTER TABLE`. For a migration that can safely omit the timeout, add a line in the SQL file in the form `-- lock-timeout: not needed, <reason>`.
 
-A lock timeout fails the statement with PostgreSQL error `55P03`. Check which statements took effect and make sure the migration can safely run again. Run the guarded recovery procedure for the affected schema in `packages/database/scripts/network-deploy/recovery.ts`, then deploy again. A plain redeploy stops at `P3009`.
+A lock timeout fails the statement with PostgreSQL error `55P03`. Check which statements took effect and make sure the migration can safely run again. A plain redeploy stops at `P3009`.
+
+For an open checkpoint, inspect the ledger with `pnpm prisma:deploy:network reconcile` using the same release and direct database URL. After verifying the database state, append one of these options to that command before retrying deployment.
+
+- `--rolled-back <name>` for an unfinished migration whose partial effects have been undone.
+- `--applied <name>` for an unfinished migration whose SQL has been completed and verified.
+- `--close` for a completed or unchanged step with no unfinished migration. This cannot repair a table identity change.
 
 ### Concurrent index builds
 
 Prisma 7.10.1 fails with `25001` when a migration file contains `DROP INDEX CONCURRENTLY` alongside another statement. A concurrent build therefore cannot carry its own leading drop. Give the build its own migration file so it can be retried independently. [Prisma engines pull request #5847](https://github.com/prisma/prisma-engines/pull/5847)
 
-For a concurrent build, omit `lock_timeout` because it can cancel the build and leave an invalid index, and omit `IF NOT EXISTS` because it hides an invalid index. A failed build blocks every later production deploy with `P3009` until a human recovers it. Check `pg_stat_activity` first for a still-running `CREATE INDEX` targeting the index. Once the build has stopped and the cause is fixed, run `DROP INDEX CONCURRENTLY IF EXISTS "<index>"` on the affected schema and follow guarded recovery before deploying again.
+For a concurrent build, omit `lock_timeout` because it can cancel the build and leave an invalid index, and omit `IF NOT EXISTS` because it hides an invalid index. A failed build blocks every later production deploy with `P3009` until a human recovers it. Check `pg_stat_activity` first for a still-running `CREATE INDEX` targeting the index. Once the build has stopped and the cause is fixed, run `DROP INDEX CONCURRENTLY IF EXISTS "<index>"` on the affected schema and follow the [reconcile steps](#lock-timeouts) before deploying again.
 
 ## CI checks on migration text
 
