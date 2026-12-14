@@ -1092,6 +1092,73 @@ describe("image studio job submission", () => {
       expect(jobCreateMock).not.toHaveBeenCalled();
     });
 
+    it("clamps runCreativeHarness timeoutMs to remaining Lambda budget and forwards harnessChain into nudgeCmoMonth", async () => {
+      const startedAtMs = Date.now() - 150_000;
+      const harnessChain = { startedAtMs, localJobsStarted: 2 };
+      const cmoIdempotencyKey = "cmo-media:v1:piece-1:0:image:key:h1";
+      const cmoHarnessRow = jobRow({
+        id: "job-ch-budget",
+        model: CREATIVE_HARNESS_MODEL,
+        status: "RUNNING",
+        idempotencyKey: cmoIdempotencyKey,
+        projectId: "project-1",
+        workspaceId: "workspace-1",
+      });
+      jobCreateMock.mockResolvedValueOnce(cmoHarnessRow);
+      jobFindUniqueMock
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(cmoHarnessRow);
+      const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1]);
+      runCreativeHarnessMock.mockResolvedValueOnce({
+        png,
+        html: "<div>ok</div>",
+        hash: "fedcba9876543210fedcba9876543210",
+        width: 1080,
+        height: 1080,
+        totalUsd: 0.05,
+        settledUsd: 0.05,
+        manifest: {
+          model: "openai/gpt-6.2-sol",
+          photoModel: "meta/muse-image-1.0",
+          backend: "browser",
+          width: 1080,
+          height: 1080,
+          renders: 2,
+          usedPhoto: false,
+          winningFilename: "v2.png",
+          rationale: "Clean",
+          review: "Good",
+          winningDifference: "Better contrast",
+          totalUsd: 0.05,
+          settledUsd: 0.05,
+          charges: [],
+          decisions: [],
+        },
+      });
+      const pendingPromises: Promise<unknown>[] = [];
+      waitUntilMock.mockImplementation((work: Promise<unknown>) => {
+        pendingPromises.push(work);
+      });
+
+      await createCreativeHarnessJob({
+        ...harnessInput,
+        idempotencyKey: cmoIdempotencyKey,
+        harnessChain,
+      });
+      // Drain both the harness work and the chained nudgeCmoMonth work.
+      while (pendingPromises.length > 0) {
+        const batch = pendingPromises.splice(0, pendingPromises.length);
+        await Promise.all(batch);
+      }
+
+      const call = runCreativeHarnessMock.mock.calls[0]?.[0];
+      expect(call?.timeoutMs).toBeGreaterThanOrEqual(30_000);
+      expect(call?.timeoutMs).toBeLessThanOrEqual(90_000);
+      expect(startCmoProductionMock).toHaveBeenCalledWith("project-1", {
+        harnessChain,
+      });
+    });
+
     it("loads namedReferenceFiles under semantic filenames, skips failed optional downloads, and passes assetDescriptions to runCreativeHarness", async () => {
       const sharpMod = (await import("sharp")).default;
       const logoBytes = await sharpMod({

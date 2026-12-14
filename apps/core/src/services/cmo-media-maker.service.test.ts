@@ -6195,5 +6195,164 @@ describe("a cmo-v11 picture", () => {
         envSpy.mockRestore();
       }
     });
+
+    it("stops chaining new local-Chromium harness jobs once an invocation reaches the local cap while still attaching finished ones and starting non-harness media", async () => {
+      const envMod = await import("@/config/env");
+      const envSpy = vi.spyOn(envMod, "getEnv").mockReturnValue({
+        ...envMod.getEnv(),
+        CMO_CREATIVE_HARNESS_ENABLED: true,
+        CMO_CREATIVE_HARNESS_MAX_PER_MONTH: 12,
+        CMO_CREATIVE_RENDER_SNAPSHOT_ID: undefined,
+      });
+      try {
+        const finishedHarness: CmoMediaPiece = {
+          id: "h-done-1",
+          channel: "x",
+          format: "image",
+          status: "draft",
+          title: "Done flagship",
+          visual: "Finished diagram",
+          socialPostId: "post-done-1",
+          date: "2026-12-14",
+          media: [],
+        };
+        const nextHarness: CmoMediaPiece = {
+          id: "h-next-2",
+          channel: "linkedin",
+          format: "image",
+          status: "draft",
+          title: "Next flagship",
+          visual: "Next diagram",
+          socialPostId: "post-next-2",
+          date: "2026-12-15",
+          media: [],
+        };
+        const nonHarness: CmoMediaPiece = {
+          id: "meme-after-cap",
+          channel: "x",
+          format: "image",
+          angle: "industry_humor",
+          status: "draft",
+          title: "Ops humor",
+          visual: "Busy ops desk",
+          headline: "Monday deploy",
+          socialPostId: "post-meme-cap",
+          date: "2026-12-16",
+          media: [],
+        };
+        const vKeyDone = cmoVisualKey(finishedHarness);
+        jobCount.mockResolvedValue(0);
+        jobFindMany.mockResolvedValueOnce([
+          {
+            id: "job-h-done-1",
+            idempotencyKey: `cmo-media:v-chain:h-done-1:0:image:${vKeyDone}:h1`,
+            status: "SUCCEEDED",
+            prompt: finishedHarness.visual,
+            error: null,
+            styleLayoutOnly: false,
+            createdAt: new Date("2026-12-14T10:00:00Z"),
+            asset: { id: "asset-h-done-1" },
+          },
+        ]);
+        ensureDriveFile.mockResolvedValueOnce({
+          id: "drive-done-1",
+          pathname: "drive/done-1.png",
+          name: "done-1.png",
+          size: 1200,
+          mimeType: "image/png",
+        });
+        postFindUnique.mockResolvedValueOnce({
+          id: "post-done-1",
+          provider: "x",
+          socialConnectionId: "conn-x-1",
+          text: "Finished flagship copy",
+          media: [],
+          revision: 1,
+          status: "DRAFT",
+          scheduledAt: new Date("2026-12-20T12:00:00Z"),
+          planning: null,
+        });
+        updateSocialPost.mockResolvedValueOnce({
+          id: "post-done-1",
+          revision: 2,
+          status: "DRAFT",
+          media: [{ pathname: "drive/done-1.png" }],
+        });
+        createImageJob.mockResolvedValue({ id: "job-meme-cap" });
+
+        await advanceCmoMedia(
+          {
+            cuso: {
+              sokoBotId: "bot-1",
+              projectId: "project-1",
+              workspaceId: "ws-1",
+              businessName: "Acme",
+            },
+            versionId: "v-chain",
+            connected: new Set(["x", "linkedin"]),
+            picksPictures: true,
+            harnessChain: {
+              startedAtMs: Date.now() - 45_000,
+              localJobsStarted: 2,
+            },
+          },
+          [finishedHarness, nextHarness, nonHarness],
+        );
+
+        expect(updateSocialPost).toHaveBeenCalledTimes(1);
+        expect(createCreativeHarnessJob).not.toHaveBeenCalled();
+        expect(createImageJob).toHaveBeenCalledTimes(1);
+      } finally {
+        envSpy.mockRestore();
+      }
+    });
+
+    it("stops chaining new creative harness jobs past CMO_CREATIVE_HARNESS_CHAIN_CUTOFF_MS even with a remote sandbox snapshot", async () => {
+      const envMod = await import("@/config/env");
+      const envSpy = vi.spyOn(envMod, "getEnv").mockReturnValue({
+        ...envMod.getEnv(),
+        CMO_CREATIVE_HARNESS_ENABLED: true,
+        CMO_CREATIVE_HARNESS_MAX_PER_MONTH: 12,
+        CMO_CREATIVE_RENDER_SNAPSHOT_ID: "snap_creative_v1",
+      });
+      try {
+        const nextHarness: CmoMediaPiece = {
+          id: "h-aged-1",
+          channel: "x",
+          format: "image",
+          status: "draft",
+          title: "Aged flagship",
+          visual: "Clean diagram",
+          socialPostId: "post-aged-1",
+          date: "2026-12-14",
+          media: [],
+        };
+        jobCount.mockResolvedValue(0);
+        jobFindMany.mockResolvedValueOnce([]);
+
+        await advanceCmoMedia(
+          {
+            cuso: {
+              sokoBotId: "bot-1",
+              projectId: "project-1",
+              workspaceId: "ws-1",
+              businessName: "Acme",
+            },
+            versionId: "v-aged",
+            connected: new Set(["x"]),
+            picksPictures: true,
+            harnessChain: {
+              startedAtMs: Date.now() - 130_000,
+              localJobsStarted: 0,
+            },
+          },
+          [nextHarness],
+        );
+
+        expect(createCreativeHarnessJob).not.toHaveBeenCalled();
+      } finally {
+        envSpy.mockRestore();
+      }
+    });
   });
 });

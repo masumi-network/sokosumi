@@ -4,18 +4,41 @@ import { fileURLToPath } from "node:url";
 import type { OverlayOptions } from "sharp";
 
 const interFontPaths = new Map<string, string>();
+let bundledFontconfigResolved: string | null | undefined;
 
-export function interFont(regular: boolean): string {
-  const file = regular ? "Inter-Regular.ttf" : "Inter-Bold.ttf";
-  const cached = interFontPaths.get(file);
-  if (cached) return cached;
+function resolveBundledFontAsset(file: string): string | undefined {
   const asset = `assets/fonts/${file}`;
-  const path = [
+  return [
     fileURLToPath(new URL(`../../${asset}`, import.meta.url)),
     fileURLToPath(new URL(`../${asset}`, import.meta.url)),
     resolve(asset),
   ].find(existsSync);
-  if (!path) throw new Error(`Missing bundled font: ${asset}`);
+}
+
+/**
+ * Points Fontconfig at Core's bundled `assets/fonts/fonts.conf` when
+ * `FONTCONFIG_FILE` is unset so Pango/librsvg/libass do not emit
+ * `Fontconfig error: Cannot load default config file: File not found` on
+ * serverless Linux runtimes that lack `/etc/fonts/fonts.conf`.
+ */
+export function ensureBundledFontconfig(): string | null {
+  if (process.env.FONTCONFIG_FILE) return process.env.FONTCONFIG_FILE;
+  if (bundledFontconfigResolved === undefined) {
+    bundledFontconfigResolved = resolveBundledFontAsset("fonts.conf") ?? null;
+  }
+  if (bundledFontconfigResolved) {
+    process.env.FONTCONFIG_FILE = bundledFontconfigResolved;
+  }
+  return bundledFontconfigResolved;
+}
+
+export function interFont(regular: boolean): string {
+  ensureBundledFontconfig();
+  const file = regular ? "Inter-Regular.ttf" : "Inter-Bold.ttf";
+  const cached = interFontPaths.get(file);
+  if (cached) return cached;
+  const path = resolveBundledFontAsset(file);
+  if (!path) throw new Error(`Missing bundled font: assets/fonts/${file}`);
   interFontPaths.set(file, path);
   return path;
 }
@@ -26,6 +49,7 @@ export async function feedCanvas(
   ink: string,
   fonts?: readonly string[],
 ) {
+  ensureBundledFontconfig();
   const { default: sharp } = await import("sharp");
   const layers: OverlayOptions[] = [];
   function svg(x: number, y: number, w: number, h: number, content: string) {

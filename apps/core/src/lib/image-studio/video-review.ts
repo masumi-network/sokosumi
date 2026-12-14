@@ -227,6 +227,10 @@ export async function inspectVideoMaster(
   if (rgb.length !== frames.length * bytes)
     throw new Error("Missing rendered frames or wrong aspect ratio");
 
+  const { ensureBundledFontconfig } = await import(
+    "@/services/cmo-feed-canvas"
+  );
+  ensureBundledFontconfig();
   const { default: sharp } = await import("sharp");
   const fontfile = path.join(await captionFontsDir(), "Montserrat-Black.ttf");
   const sheets: Buffer[] = [];

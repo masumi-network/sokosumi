@@ -1642,14 +1642,16 @@ describe("social posts service", () => {
     "validates %s against a refreshed downgrade",
     async (action) => {
       const connection = { ...activeConnection, subscriptionType: "Premium" };
-      socialConnectionFindFirstMock.mockResolvedValue(connection);
-      socialPostFindFirstMock.mockResolvedValue({
+      const postWithConnection = {
         ...draftPost,
         text: "x".repeat(5000),
         status: action === "duplicate" ? "PUBLISHED" : "DRAFT",
         socialConnectionId: SOCIAL_CONNECTION_ID,
         socialConnection: connection,
-      });
+      };
+      socialConnectionFindFirstMock.mockResolvedValue(connection);
+      socialPostFindFirstMock.mockResolvedValue(postWithConnection);
+      socialPostFindUniqueMock.mockResolvedValue(postWithConnection);
       resolveXSubscriptionTypeMock.mockResolvedValue("None");
       const service = await loadService();
       const scope = {
@@ -1688,6 +1690,141 @@ describe("social posts service", () => {
       expect(socialPostUpdateManyMock).not.toHaveBeenCalled();
     },
   );
+
+  it.each(["create", "update", "schedule", "queue"] as const)(
+    "resolves X subscription tier before opening the Serializable transaction for %s",
+    async (action) => {
+      const order: string[] = [];
+      const connection = { ...activeConnection, subscriptionType: "None" };
+      const postWithConnection = {
+        ...draftPost,
+        socialConnectionId: SOCIAL_CONNECTION_ID,
+        socialConnection: connection,
+      };
+      socialConnectionFindFirstMock.mockResolvedValue(connection);
+      socialPostFindFirstMock.mockResolvedValue(postWithConnection);
+      socialPostFindUniqueMock.mockResolvedValue(postWithConnection);
+      queueSlotFindManyMock.mockResolvedValue([
+        {
+          id: "slot-1",
+          projectId: PROJECT_ID,
+          name: "Morning",
+          weekday: 3,
+          minutesFromMidnight: 540,
+          timezone: "UTC",
+        },
+      ]);
+      resolveXSubscriptionTypeMock.mockImplementation(async () => {
+        order.push("resolveX");
+        expect(transactionMock).not.toHaveBeenCalled();
+        return "Premium";
+      });
+      transactionMock.mockImplementation(async (callback) => {
+        order.push("txStart");
+        return callback({ ...prisma });
+      });
+
+      const service = await loadService();
+      const scope = {
+        projectId: PROJECT_ID,
+        workspaceId: WORKSPACE_ID,
+        userId: USER_ID,
+        organizationId: null,
+        postId: POST_ID,
+        revision: 0,
+      };
+      if (action === "create") {
+        await service.createSocialPost({
+          ...scope,
+          socialConnectionId: SOCIAL_CONNECTION_ID,
+          scheduledAt: FUTURE,
+          text: "x".repeat(500),
+        });
+      } else if (action === "update") {
+        await service.updateSocialPost({
+          ...scope,
+          text: "x".repeat(500),
+        });
+      } else if (action === "schedule") {
+        await service.scheduleSocialPost({
+          ...scope,
+          scheduledAt: FUTURE,
+        });
+      } else {
+        const { queueSocialPost } = await import("./social-queue.service");
+        await queueSocialPost({
+          ...scope,
+          socialConnectionId: SOCIAL_CONNECTION_ID,
+        });
+      }
+
+      expect(order).toEqual(["resolveX", "txStart"]);
+      expect(resolveXSubscriptionTypeMock).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("does not call resolveXSubscriptionType during approveSocialPost or prepareSocialPostMutationMedia", async () => {
+    const connection = { ...activeConnection, subscriptionType: "Premium" };
+    const pendingApproval = {
+      ...scheduledPost,
+      status: "NEEDS_APPROVAL",
+      socialConnection: connection,
+    };
+    socialConnectionFindFirstMock.mockResolvedValue(connection);
+    socialPostFindFirstMock.mockResolvedValue(pendingApproval);
+    socialPostFindUniqueMock.mockResolvedValue(pendingApproval);
+    const service = await loadService();
+
+    await service.prepareSocialPostMutationMedia({
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      userId: USER_ID,
+      organizationId: null,
+      postId: POST_ID,
+      socialConnectionId: SOCIAL_CONNECTION_ID,
+      media: [IMAGE_REF],
+    });
+    await service.approveSocialPost({
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      userId: USER_ID,
+      postId: POST_ID,
+      revision: 1,
+    });
+
+    expect(resolveXSubscriptionTypeMock).not.toHaveBeenCalled();
+  });
+
+  it("reuses a shared prefetchedXSubscriptions map across batch scheduleSocialPost calls", async () => {
+    const connection = { ...activeConnection, subscriptionType: "None" };
+    const postWithConnection = {
+      ...draftPost,
+      socialConnectionId: SOCIAL_CONNECTION_ID,
+      socialConnection: connection,
+    };
+    socialConnectionFindFirstMock.mockResolvedValue(connection);
+    socialPostFindFirstMock.mockResolvedValue(postWithConnection);
+    socialPostFindUniqueMock.mockResolvedValue(postWithConnection);
+    resolveXSubscriptionTypeMock.mockResolvedValue("Premium");
+    const service = await loadService();
+    const sharedCache = new Map<string, string | null>();
+
+    for (let i = 0; i < 3; i += 1) {
+      await service.scheduleSocialPost({
+        projectId: PROJECT_ID,
+        workspaceId: WORKSPACE_ID,
+        userId: USER_ID,
+        postId: POST_ID,
+        socialConnectionId: SOCIAL_CONNECTION_ID,
+        scheduledAt: FUTURE,
+        revision: 0,
+        prefetchedXSubscriptions: sharedCache,
+      });
+    }
+
+    expect(resolveXSubscriptionTypeMock).toHaveBeenCalledTimes(1);
+    expect(sharedCache.get(SOCIAL_CONNECTION_ID)).toBe("Premium");
+  });
 
   it.each([null, "None"])(
     "revalidates text when switching from Premium to tier %s",

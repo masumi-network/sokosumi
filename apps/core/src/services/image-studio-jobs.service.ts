@@ -253,6 +253,17 @@ import { unsafeSvgReason } from "./soko-bot-svg";
 const DRAW_SVG_MODEL = "studio-draw-svg";
 export const CREATIVE_HARNESS_MODEL = "studio-creative-harness";
 const CREATIVE_HARNESS_STALL_MS = 300_000;
+/** Wall-clock ceiling for creative harness work inside one 300s Vercel invocation. */
+export const CREATIVE_HARNESS_LAMBDA_BUDGET_MS = 240_000;
+const CREATIVE_HARNESS_DEFAULT_TIMEOUT_MS = 180_000;
+const CREATIVE_HARNESS_MIN_TIMEOUT_MS = 30_000;
+
+export interface CreativeHarnessChainBudget {
+  /** Wall-clock timestamp (ms) when the first harness job in this invocation started. */
+  startedAtMs: number;
+  /** Local-Chromium harness jobs already started in this invocation chain. */
+  localJobsStarted: number;
+}
 
 /** Worst-case credit quote for one Creative Sandbox Harness job. */
 export function creativeHarnessQuoteCredits(maxUsd?: number): number {
@@ -264,6 +275,8 @@ export function creativeHarnessQuoteCredits(maxUsd?: number): number {
 function studioObjectPath(job: { projectId: string; id: string }) {
   return `projects/${job.projectId}/image-studio/${job.id}`;
 }
+
+const STUDIO_BLOB_MULTIPART_THRESHOLD_BYTES = 5 * 1024 * 1024;
 
 function putStudioBlob(
   path: string,
@@ -277,6 +290,9 @@ function putStudioBlob(
     addRandomSuffix: false,
     allowOverwrite: true,
     contentType,
+    ...(bytes.byteLength >= STUDIO_BLOB_MULTIPART_THRESHOLD_BYTES
+      ? { multipart: true }
+      : {}),
     abortSignal: AbortSignal.timeout(60_000),
   });
 }
@@ -1593,6 +1609,8 @@ export interface CreateCreativeHarnessJobInput
   namedReferenceFiles?: readonly NamedHarnessReferenceFile[];
   maxUsd?: number;
   sokoBotId?: string | null;
+  /** Invocation-scoped harness chain budget so waitUntil nudges never outlive Vercel maxDuration. */
+  harnessChain?: CreativeHarnessChainBudget;
 }
 
 async function loadHarnessReferenceAssets(input: {
@@ -1797,10 +1815,22 @@ export async function createCreativeHarnessJob(
     }
   }
 
+  const harnessChain: CreativeHarnessChainBudget = input.harnessChain ?? {
+    startedAtMs: Date.now(),
+    localJobsStarted: env.CMO_CREATIVE_RENDER_SNAPSHOT_ID ? 0 : 1,
+  };
+
   waitUntil(
     runAsBackgroundWork(async () => {
       let harnessSettledUsd = 0;
       try {
+        const remainingBudgetMs =
+          CREATIVE_HARNESS_LAMBDA_BUDGET_MS -
+          (Date.now() - harnessChain.startedAtMs);
+        const timeoutMs = Math.min(
+          CREATIVE_HARNESS_DEFAULT_TIMEOUT_MS,
+          Math.max(CREATIVE_HARNESS_MIN_TIMEOUT_MS, remainingBudgetMs),
+        );
         const { assets, assetDescriptions } = await loadHarnessReferenceAssets({
           workspaceId: input.workspaceId,
           userId: input.userId,
@@ -1826,6 +1856,7 @@ export async function createCreativeHarnessJob(
             ? { assetDescriptions }
             : {}),
           maxUsd,
+          timeoutMs,
         });
         harnessSettledUsd = result.settledUsd;
         const checksum = result.hash;
@@ -1898,7 +1929,7 @@ export async function createCreativeHarnessJob(
             { failure: messageSafeErrorFields(publishError) },
           );
         });
-        nudgeCmoMonth(job.id);
+        nudgeCmoMonth(job.id, { harnessChain });
       } catch (error) {
         emitCoreWarning(
           {
@@ -1912,7 +1943,16 @@ export async function createCreativeHarnessJob(
           },
           { failure: messageSafeErrorFields(error) },
         );
-        await failImageJob(scope, job.id, "creative_harness_failed");
+        await failImageJob(
+          scope,
+          job.id,
+          "creative_harness_failed",
+          undefined,
+          undefined,
+          {
+            harnessChain,
+          },
+        );
         const partialUsd =
           error instanceof CreativeHarnessBudgetError ||
           error instanceof CreativeHarnessRunError
@@ -4025,6 +4065,13 @@ export async function reconcileJob(
 
   switch (status.kind) {
     case "in_queue":
+      if (isTalkingVideoSecondStepStalled(job)) {
+        await cancelQueued({
+          model: queueModel(job),
+          requestId: job.falRequestId,
+        });
+        if (await deliverUncaptionedTalkingVideo(scope, job)) return;
+      }
       // The provider still has it. If we had given up on it, take that back.
       await prisma.projectImageJob.updateMany({
         where: {
@@ -4035,6 +4082,13 @@ export async function reconcileJob(
       });
       return;
     case "in_progress":
+      if (isTalkingVideoSecondStepStalled(job)) {
+        await cancelQueued({
+          model: queueModel(job),
+          requestId: job.falRequestId,
+        });
+        if (await deliverUncaptionedTalkingVideo(scope, job)) return;
+      }
       await prisma.projectImageJob.updateMany({
         where: {
           id: job.id,
@@ -4095,7 +4149,16 @@ export async function reconcileJob(
     model: queueModel(job),
     requestId: job.falRequestId,
   });
-  if (result.kind === "pending") return;
+  if (result.kind === "pending") {
+    // Status already reported COMPLETED; track the missing result so a permanently
+    // expired/unreadable result cannot loop silently in RUNNING forever.
+    await noteUnreachable(
+      job.id,
+      "fal reported completed before result was available",
+      "result",
+    );
+    return;
+  }
   if (result.kind === "unreachable") {
     await noteUnreachable(job.id, result.message, "result");
     return;
@@ -4316,6 +4379,7 @@ export async function failImageJob(
   /** The provider's own words. Logged, never shown. */
   providerDetail?: string,
   requestId?: string,
+  nudgeOptions?: { harnessChain?: CreativeHarnessChainBudget },
 ): Promise<void> {
   const job = await prisma.projectImageJob.findUnique({
     where: { id: jobId },
@@ -4338,7 +4402,14 @@ export async function failImageJob(
   )
     return;
   if (await deliverUncaptionedTalkingVideo(scope, job)) return;
-  await markImageJobFailed(jobId, reason, providerDetail, job, requestId);
+  await markImageJobFailed(
+    jobId,
+    reason,
+    providerDetail,
+    job,
+    requestId,
+    nudgeOptions,
+  );
 }
 
 /**
@@ -4352,6 +4423,7 @@ async function markImageJobFailed(
   providerDetail?: string,
   job: RenderJobIdentity | null = null,
   requestId?: string,
+  nudgeOptions?: { harnessChain?: CreativeHarnessChainBudget },
 ): Promise<void> {
   if (providerDetail) {
     // Where a raw transport string belongs. "Unexpected status code: 422" is
@@ -4384,7 +4456,7 @@ async function markImageJobFailed(
     ProjectImageJobStatus.FAILED,
     reason,
   );
-  if ((finished?.count ?? 1) > 0) nudgeCmoMonth(jobId);
+  if ((finished?.count ?? 1) > 0) nudgeCmoMonth(jobId, nudgeOptions);
 }
 
 /**
@@ -4392,7 +4464,10 @@ async function markImageJobFailed(
  * the next picture starts and this one goes on its post without waiting
  * for the ten-minute sync (cmo-media-maker.service).
  */
-function nudgeCmoMonth(jobId: string): void {
+function nudgeCmoMonth(
+  jobId: string,
+  options?: { harnessChain?: CreativeHarnessChainBudget },
+): void {
   waitUntil(
     runAsBackgroundWork(async () => {
       const job = await prisma.projectImageJob.findUnique({
@@ -4414,7 +4489,13 @@ function nudgeCmoMonth(jobId: string): void {
       const { startCmoProductionForProject } = await import(
         "@/services/cmo-cuso.service"
       );
-      await startCmoProductionForProject(job.projectId);
+      if (options?.harnessChain) {
+        await startCmoProductionForProject(job.projectId, {
+          harnessChain: options.harnessChain,
+        });
+      } else {
+        await startCmoProductionForProject(job.projectId);
+      }
     }).catch((error: unknown) => {
       // CMO production writes generated text, which its errors can quote.
       emitCoreWarning(
@@ -4552,7 +4633,10 @@ async function startTalkingVideoSecondStep(
   const marked = await patchSettlementSettings(
     claimed.settings,
     { id: jobId, settleLeaseOwner: lease },
-    { secondStepAttempted: true },
+    {
+      secondStepAttempted: true,
+      secondStepStartedAt: new Date().toISOString(),
+    },
   );
   if (marked.count !== 1) return true;
 
@@ -4627,6 +4711,35 @@ async function deliverUncaptionedTalkingVideo(
     nudgeCmoMonth(job.id);
   }
   return true;
+}
+
+/**
+ * How long a talking video's optional second step (cut-out or captions) may
+ * remain queued/running on fal before Core falls back to the presenter clip
+ * already stored in `pendingMediaUrl`.
+ */
+const TALKING_VIDEO_SECOND_STEP_STALL_MS = 15 * 60 * 1000;
+
+function isTalkingVideoSecondStepStalled(
+  job: {
+    kind: ProjectImageJobKind;
+    pendingMediaUrl: string | null;
+    settings: Prisma.JsonValue;
+    createdAt: Date;
+  },
+  now = new Date(),
+): boolean {
+  if (job.kind !== ProjectImageJobKind.TALKING_VIDEO || !job.pendingMediaUrl) {
+    return false;
+  }
+  const { secondStepStartedAt } = readTalkingVideoSettings(job.settings);
+  const startedMs = secondStepStartedAt
+    ? Date.parse(secondStepStartedAt)
+    : Number.NaN;
+  const baselineMs = Number.isFinite(startedMs)
+    ? startedMs
+    : job.createdAt.getTime();
+  return now.getTime() - baselineMs >= TALKING_VIDEO_SECOND_STEP_STALL_MS;
 }
 
 /**
@@ -6130,6 +6243,7 @@ function videoShapeJobRows(
       // A shape's edit keeps its own clock, never its source's.
       editStartedAt: undefined,
       editFailedAt: undefined,
+      secondStepStartedAt: undefined,
       aspectRatio: shape,
       shape,
       shapes: [],
@@ -6655,7 +6769,10 @@ export async function reconcileProjectJobs(
       ...recoverableSelection(),
       ...notRecentlyFailedRead(new Date()),
     },
-    orderBy: { createdAt: "asc" },
+    orderBy: [
+      { polledAt: { sort: "asc", nulls: "first" } },
+      { createdAt: "asc" },
+    ],
     take: LIMITS.IMAGE_STUDIO_CONCURRENT_JOBS_PER_PROJECT,
     select: { id: true },
   });
