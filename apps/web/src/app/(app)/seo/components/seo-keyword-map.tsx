@@ -49,10 +49,8 @@ import {
   SEO_DIFFICULTY_MEDIUM_FROM,
   type SeoKeywordGroup,
 } from "./seo-keyword-rows-model";
-import { priorityFirst } from "./seo-keyword-shortlist";
 import { normalizeQuery } from "./seo-search-model";
 import { useSeasonalClock } from "./seo-seasonal-ideas-model";
-import { SeoFoldSummary } from "./seo-shared";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /** How far from a dot, in px, the pointer still picks it. */
@@ -78,11 +76,9 @@ const COMPACT_DOT_SIZE = 6;
 export function SeoKeywordMap({
   groups,
   model,
-  hideTable = false,
 }: {
   groups: { checked: SeoKeywordGroup[]; ideas: SeoKeywordGroup[] };
   model: SeoWorkspaceModel;
-  hideTable?: boolean;
 }) {
   const t = useTranslations("App.Seo.keywords");
   const result = useSeoResultTranslations("App.Seo.keywords");
@@ -660,68 +656,6 @@ export function SeoKeywordMap({
             }}
           />
         ) : null}
-        {hideTable ? null : (
-          <details className="text-sm">
-            <SeoFoldSummary className="text-muted-foreground py-1 text-xs">
-              {t("map.table")}
-            </SeoFoldSummary>
-            <p className="text-muted-foreground pt-2 text-xs">
-              {result("map.source")}
-            </p>
-            <div className="max-h-64 overflow-auto pt-2">
-              <table className="w-full text-xs">
-                <thead className="text-muted-foreground text-left">
-                  <tr>
-                    <th scope="col" className="py-1 font-normal">
-                      {t("keyword")}
-                    </th>
-                    <th scope="col" className="py-1 text-right font-normal">
-                      {t("volume")}
-                    </th>
-                    <th scope="col" className="py-1 text-right font-normal">
-                      {t("map.axis")}
-                    </th>
-                    <th scope="col" className="py-1 text-right font-normal">
-                      {t("shortlist.gain")}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {points
-                    .toSorted(
-                      (left, right) =>
-                        priorityFirst(
-                          assessmentOf(left),
-                          assessmentOf(right),
-                        ) || (right.gain?.top10 ?? 0) - (left.gain?.top10 ?? 0),
-                    )
-                    .map((point) => (
-                      <tr key={point.group.lead.id} className="border-t">
-                        <td className="py-1 break-words">
-                          {point.group.lead.keyword}
-                          {point.checked ? null : (
-                            <span className="text-muted-foreground">
-                              {" "}
-                              · {reasonText(point) ?? result("map.idea")}
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-1 text-right tabular-nums">
-                          {format.number(point.volume)}
-                        </td>
-                        <td className="py-1 text-right tabular-nums">
-                          {Math.round(point.difficulty)}
-                        </td>
-                        <td className="py-1 text-right tabular-nums">
-                          {point.gain ? format.number(point.gain.top10) : null}
-                        </td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-            </div>
-          </details>
-        )}
       </figure>
     </Popover>
   );

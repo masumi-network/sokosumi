@@ -266,33 +266,24 @@ export function SeoFindingRow({
 export function SeoFindingList({
   model,
   findings,
-  showPage = true,
-  badgeLabel,
-  embedded = false,
 }: {
   model: SeoWorkspaceModel;
   findings: ReturnType<typeof seoOverviewModel>["issues"];
-  /** False where the surface around the list already names the page, as an action's dialog does. */
-  showPage?: boolean;
-  /** Optional quiet badge rendered on each row summary (e.g. "Still open" for earlier-check findings). */
-  badgeLabel?: string;
-  /** Omit outer holder frame when embedded inside a shared unified queue card. */
-  embedded?: boolean;
 }) {
   return (
     <ul
       className={cn(
-        !embedded && HOLDER_ITEM_CLASS,
+        HOLDER_ITEM_CLASS,
         "stagger divide-y [--stagger-step:40ms]",
       )}
     >
       {findings.map((finding) => (
+        // The dialog's head names the action's page: the rows need not repeat its link.
         <SeoFindingRow
           key={seoIssueKey(finding)}
           model={model}
           finding={finding}
-          showPage={showPage}
-          badgeLabel={badgeLabel}
+          showPage={false}
         />
       ))}
     </ul>

@@ -21,15 +21,12 @@ function SeoPromptChips({
   prompts,
   onPick,
   hidden,
-  outside = false,
   scrollable = false,
 }: {
   prompts: readonly SeoChatPrompt[];
   onPick: (question: string) => void;
   /** The reader types: the chips fade out and their row closes; an empty field brings them back. */
   hidden: boolean;
-  /** Placed above a compact inline composer card instead of inflating the input box itself. */
-  outside?: boolean;
   /** Keep chips on a single horizontally scrollable row in narrow sheet panels. */
   scrollable?: boolean;
 }) {
@@ -53,11 +50,7 @@ function SeoPromptChips({
           key={prompts.join()}
           role="group"
           aria-label={t("chat.suggestions")}
-          className={cn(
-            "content-rise",
-            !scrollable &&
-              (outside ? "space-y-1.5 pb-1.5" : "space-y-1.5 px-4 pt-3 pb-1"),
-          )}
+          className={cn("content-rise", !scrollable && "space-y-1.5 pb-1.5")}
         >
           {!scrollable ? (
             <p className="text-muted-foreground text-2xs px-0.5 font-medium">
@@ -106,7 +99,6 @@ export function SeoChatComposer({
   busy = false,
   sharing,
   prompts = [],
-  compact = false,
   scrollableChips = false,
 }: {
   inputId: string;
@@ -117,8 +109,6 @@ export function SeoChatComposer({
   sharing: "organization" | "personal";
   /** Shown in the card while the field is empty. */
   prompts?: readonly SeoChatPrompt[];
-  /** Compact layout: keeps suggested questions outside the input card and tightens editor height. */
-  compact?: boolean;
   /** Keep suggested prompt chips on one horizontally scrollable row (used in the floating sheet). */
   scrollableChips?: boolean;
 }) {
@@ -140,7 +130,6 @@ export function SeoChatComposer({
       hidden={Boolean(value)}
       prompts={prompts}
       onPick={pickPrompt}
-      outside={compact}
       scrollable={scrollableChips}
     />
   );
@@ -156,8 +145,7 @@ export function SeoChatComposer({
         attachments={[]}
         onRemoveAttachment={() => {}}
         removeAttachmentLabel={(name) => name}
-        aboveCard={compact ? chips : undefined}
-        aboveEditor={compact ? undefined : chips}
+        aboveCard={chips}
         isSending={busy}
         sendDisabled={!value.trim()}
         sendAriaLabel={t("chat.send")}
@@ -176,12 +164,10 @@ export function SeoChatComposer({
                 )}
               </span>
             </span>
-            {compact ? (
-              <span className="text-muted-foreground">
-                {"· "}
-                {t("chat.usagePricing")}
-              </span>
-            ) : null}
+            <span className="text-muted-foreground">
+              {"· "}
+              {t("chat.usagePricing")}
+            </span>
           </span>
         }
       >
@@ -192,7 +178,7 @@ export function SeoChatComposer({
           placeholder={t("chat.placeholder")}
           className={cn(
             ROOM_COMPOSER_TEXTAREA_CLASSNAME,
-            compact && "min-h-10 py-2.5 md:py-2.5",
+            "min-h-10 py-2.5 md:py-2.5",
           )}
           value={value}
           onChange={(event) => onChange(event.target.value)}
@@ -240,11 +226,6 @@ export function SeoChatComposer({
           required
         />
       </RoomMessageComposer>
-      {!compact ? (
-        <p className="text-muted-foreground pb-2 text-xs">
-          {t("chat.usagePricing")}
-        </p>
-      ) : null}
       {/* Hidden text still describes the field, and is not read a second time. */}
       <p id={`${inputId}-sharing`} hidden>
         {t(sharing === "organization" ? "chat.shared" : "chat.private")}

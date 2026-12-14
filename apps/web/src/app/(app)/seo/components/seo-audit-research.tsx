@@ -127,7 +127,7 @@ export function SeoAuditResearch({
             title={t("pageSpeed.title")}
             summary={pageSpeedSummary(speed, t)}
           >
-            <SeoPageSpeed embedded rows={speed} at={full.observedAt} />
+            <SeoPageSpeed rows={speed} at={full.observedAt} />
           </ResearchRow>
         ) : null}
         {site && show("site") && (

@@ -272,8 +272,6 @@ export function SeoActionsUnified({
       evidence={worklistEvidence}
       findings={worklistFindings}
       otherRows={otherRows}
-      externalFilter="all"
-      hideFilterBar
       isExperiment={overview.isExperiment}
       severity={overview.actionSeverity}
       model={model}

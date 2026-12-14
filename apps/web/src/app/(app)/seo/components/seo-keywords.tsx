@@ -385,7 +385,6 @@ export function SeoKeywords({
                     model={model}
                     rows={checked.length}
                     mode="keywords"
-                    inToolbar
                   />
                 ) : null}
                 {sort ? (
