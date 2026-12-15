@@ -6,13 +6,18 @@ import {
 import {
   CMO_CHANNELS,
   CMO_RECOVERY_STAGES,
+  type CmoRecoveryStage,
   type CusoRecoveryStage,
 } from "@sokosumi/utils";
 import { z } from "zod";
-import { startInboxThread } from "@/clients/email.client";
+import { sendEmail, startInboxThread } from "@/clients/email.client";
 import { getBetterAuthPublicBaseUrl, getEnv } from "@/config/env";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
-import { type CusoEmailConfig, cusoEmailConfig } from "@/lib/cuso-email/config";
+import {
+  type CusoEmailConfig,
+  cmoEmailFrom,
+  cusoEmailConfig,
+} from "@/lib/cuso-email/config";
 import { claimAskEmail } from "@/lib/cuso-email/limits";
 import {
   checkOwnerEmail,
@@ -25,6 +30,7 @@ import {
   type CmoRecoveryExclusion,
   type CmoRecoveryState,
   cmoRecoveryEmailDue,
+  cmoSignupRecoveryState,
   isCmoRecoveryDaytime,
 } from "@/lib/cuso-email/recovery";
 import {
@@ -54,6 +60,7 @@ import {
   requireCuso,
 } from "@/services/cmo-cuso.service";
 import { cmoDraftsWhere } from "@/services/cmo-drafts.service";
+import { mayHireCuso } from "@/services/cmo-hiring.service";
 import {
   approvedMarketingStrategy,
   mayApproveMarketingStrategy,
@@ -453,9 +460,8 @@ interface RecoveryCuso {
   websiteUrl: string;
   archived: boolean;
   testCopy: boolean;
-  brandBrainConfirmed: boolean;
-  /** The Brand Brain once its essentials are saved (shown), else null. */
-  brandBrainSaved: { id: string; at: Date } | null;
+  /** `savedAt` is when the essentials were last saved: null while unshown. */
+  brandBrain: { id: string; savedAt: Date | null; confirmed: boolean } | null;
 }
 
 /** What the recovery emails read of the person who hired Cuso. */
@@ -524,11 +530,11 @@ async function hirerCusos(
       websiteUrl: bot.project.websiteUrl ?? "",
       archived: bot.archivedAt !== null,
       testCopy: bot.project.testCopyOfProjectId !== null,
-      brandBrainConfirmed: Boolean(bot.project.brandBrain?.confirmedAt),
-      brandBrainSaved: bot.project.brandBrain?.updatedAt
+      brandBrain: bot.project.brandBrain
         ? {
             id: bot.project.brandBrain.id,
-            at: bot.project.brandBrain.updatedAt,
+            savedAt: bot.project.brandBrain.updatedAt,
+            confirmed: bot.project.brandBrain.confirmedAt !== null,
           }
         : null,
     });
@@ -549,22 +555,23 @@ async function readRecoveryStep(
   stepStartId: string;
   paused: boolean;
 } | null> {
-  if (!cuso.brandBrainConfirmed) {
-    // Research finished when the essentials were saved: CMO shows it then.
-    // A later save moves the clock, never the key (the Brand Brain's id).
-    if (!cuso.brandBrainSaved) return null;
-    return {
-      stage: "b",
-      stepStartedAt: cuso.brandBrainSaved.at,
-      stepStartId: cuso.brandBrainSaved.id,
-      paused: false,
-    };
-  }
   const [approved, newest] = await Promise.all([
     approvedMarketingStrategy(cuso.projectId),
     newestMarketingStrategy(cuso.projectId),
   ]);
   if (!approved) {
+    const brain = cuso.brandBrain;
+    if (!brain?.confirmed) {
+      // Research finished when the essentials were saved: CMO shows it
+      // then. A later save moves the clock, never the key.
+      if (!brain?.savedAt) return null;
+      return {
+        stage: "b",
+        stepStartedAt: brain.savedAt,
+        stepStartId: brain.id,
+        paused: false,
+      };
+    }
     if (!newest || newest.approvedAt || !cuso.sharedRoomId) return null;
     const { cmoStrategyAnnouncedReady } = await import(
       "@/services/cmo-strategy.service"
@@ -854,10 +861,11 @@ export function cmoRecoveryTurn(
 }
 
 function logRecovery(fields: {
-  stage: CusoRecoveryStage;
+  stage: CmoRecoveryStage;
   number: number;
   projectId?: string;
-  sokoBotId: string;
+  /** None for stage A: no Cuso yet. */
+  sokoBotId?: string;
   outcome: "sent" | "dropped";
   reason?: string;
 }): void {
@@ -1023,6 +1031,188 @@ export async function sendCusoRecoveryEmails(options: {
 /** The sync runs every ten minutes; each run starts one person further on. */
 const RECOVERY_ROTATION_MS = 10 * 60_000;
 
+/**
+ * How a recovery email is turned off: the page its footer links to, and the
+ * `List-Unsubscribe` headers a mail app's one click posts to.
+ */
+function recoveryOffLinks(userId: string): {
+  page: string;
+  headers: Record<string, string>;
+} {
+  const env = getEnv();
+  const token = signCmoRecoveryUnsubscribeToken(userId, env.BETTER_AUTH_SECRET);
+  const page = new URL("/unsubscribe", env.CMO_APP_BASE_URL);
+  page.searchParams.set("token", token);
+  const oneClick = new URL(
+    "/v1/public/cmo-recovery-emails/unsubscribe",
+    getBetterAuthPublicBaseUrl(),
+  );
+  oneClick.searchParams.set("token", token);
+  return {
+    page: page.toString(),
+    headers: {
+      "List-Unsubscribe": `<${oneClick.toString()}>`,
+      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    },
+  };
+}
+
+/** A's emails go to sign-ups of the last week: its 2nd is due at 3 days. */
+const SIGNUP_RECOVERY_WINDOW_MS = 7 * 24 * 60 * 60_000;
+
+export interface CmoSignupRecoveryEmailsResult {
+  sent: number;
+  /** Due emails the daily ask cap, or Redis being down, held back. */
+  capped: number;
+  failed: number;
+}
+
+/**
+ * Recovery email A: a person who signed up through CMO and never hired
+ * Cuso gets a fixed email from no-reply, 2 hours and 3 days after sign-up,
+ * with one button to the hire form. It starts no thread, so its row is
+ * NO_REPLY. Runs on the Cuso email sync beside Cuso's recovery emails, and
+ * like them only while the email channel is on.
+ */
+export async function sendCmoSignupRecoveryEmails(options: {
+  shouldContinue: () => boolean;
+  now?: Date;
+}): Promise<CmoSignupRecoveryEmailsResult> {
+  const result: CmoSignupRecoveryEmailsResult = {
+    sent: 0,
+    capped: 0,
+    failed: 0,
+  };
+  if (!cusoEmailConfig(getEnv())) return result;
+  const now = options.now ?? new Date();
+  // No Cuso, so no time zone: A goes out in UTC daytime only.
+  if (!isCmoRecoveryDaytime(now, "UTC")) return result;
+  const signUps = await prisma.signUpContext.findMany({
+    where: {
+      origin: "cmo",
+      createdAt: { gte: new Date(now.getTime() - SIGNUP_RECOVERY_WINDOW_MS) },
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, userId: true, createdAt: true },
+  });
+  for (const signUp of signUps) {
+    if (!options.shouldContinue()) break;
+    try {
+      const outcome = await recoverSignUp(signUp, now);
+      if (outcome === "sent") result.sent += 1;
+      if (outcome === "capped") result.capped += 1;
+    } catch (error) {
+      result.failed += 1;
+      emitCoreWarning(
+        {
+          operation: "cuso_email_recovery",
+          cusoEmail: { userId: signUp.userId },
+        },
+        {
+          message: "Could not send recovery email A",
+          why: "Reading the person or sending the email failed",
+          fix: "A later Cuso email sync tries again while the email is due.",
+        },
+        { failure: messageSafeErrorFields(error) },
+      );
+    }
+  }
+  return result;
+}
+
+async function recoverSignUp(
+  signUp: { id: string; userId: string; createdAt: Date },
+  now: Date,
+): Promise<"sent" | "capped" | "already" | "none"> {
+  const { userId } = signUp;
+  const person = await prisma.user.findUnique({
+    where: { id: userId },
+    select: RECOVERY_PERSON_SELECT,
+  });
+  if (!person) return "none";
+  const [mayHire, created, cusos, sent] = await Promise.all([
+    mayHireCuso(userId),
+    // Archived and deleted ones too: hiring once is enough.
+    prisma.sokoBot.count({
+      where: { ...CUSO_BOT_WHERE, createdByUserId: userId },
+    }),
+    listCusosForUser(userId),
+    prisma.cusoEmailThread.findMany({
+      where: { userId, askKey: { startsWith: "recovery:" } },
+      select: { askKey: true, createdAt: true },
+    }),
+  ]);
+  const state = cmoSignupRecoveryState({
+    signUpId: signUp.id,
+    signedUpAt: signUp.createdAt,
+    mayHire,
+    hiredCuso: created > 0,
+    worksWithCuso: cusos.length > 0,
+    emailVerified: person.emailVerified,
+    recoveryEmailsOn: person.cmoRecoveryEmailsOptIn,
+  });
+  const due = cmoRecoveryEmailDue(
+    [state],
+    sent.flatMap(({ askKey, createdAt }) =>
+      askKey ? [{ askKey, createdAt }] : [],
+    ),
+    now,
+  );
+  if (!due) return "none";
+  const { renderCmoSignupRecoveryEmail } = await import("@sokosumi/email");
+  if (!(await claimAskEmail(userId))) return "capped";
+
+  let rowId: string;
+  try {
+    ({ id: rowId } = await prisma.cusoEmailThread.create({
+      data: { userId, state: "NO_REPLY", askKey: due.askKey },
+      select: { id: true },
+    }));
+  } catch (error) {
+    // Another sweep claimed it first.
+    if (isPrismaUniqueViolation(error)) return "already";
+    throw error;
+  }
+  try {
+    const env = getEnv();
+    const hire = new URL("/", env.CMO_APP_BASE_URL);
+    hire.searchParams.set("hire", "1");
+    hire.searchParams.set("utm_source", "email");
+    hire.searchParams.set("utm_campaign", "cmo-recovery");
+    hire.searchParams.set("utm_content", `a-${due.number}`);
+    const off = recoveryOffLinks(userId);
+    const rendered = await renderCmoSignupRecoveryEmail({
+      // A has two emails.
+      number: due.number === 1 ? 1 : 2,
+      buttonUrl: hire.toString(),
+      unsubscribeUrl: off.page,
+      locale: "en",
+    });
+    const { id } = await sendEmail({
+      from: cmoEmailFrom(env),
+      to: person.email,
+      tag: "cmo-recovery",
+      subject: rendered.subject,
+      html: rendered.html,
+      text: rendered.text,
+      headers: { "Auto-Submitted": "auto-generated", ...off.headers },
+      idempotencyKey: `cmo-recovery:${rowId}`,
+    });
+    await prisma.cusoEmailThread.update({
+      where: { id: rowId },
+      data: { askEmailId: id },
+    });
+  } catch (error) {
+    // Not sent: a later sweep claims it again.
+    await prisma.cusoEmailThread
+      .delete({ where: { id: rowId } })
+      .catch(() => undefined);
+    throw error;
+  }
+  logRecovery({ stage: "a", number: due.number, outcome: "sent" });
+  return "sent";
+}
+
 export type OwnerEmailOutcome =
   | { kind: "sent" }
   | { kind: "refused"; reason: string }
@@ -1104,24 +1294,14 @@ export async function sendOwnerEmail(input: {
   buttonUrl.searchParams.set("utm_source", "email");
   buttonUrl.searchParams.set("utm_campaign", "cmo-recovery");
   buttonUrl.searchParams.set("utm_content", `${brief.stage}-${brief.number}`);
-  const token = signCmoRecoveryUnsubscribeToken(
-    brief.userId,
-    env.BETTER_AUTH_SECRET,
-  );
-  const unsubscribeUrl = new URL("/unsubscribe", env.CMO_APP_BASE_URL);
-  unsubscribeUrl.searchParams.set("token", token);
-  const oneClick = new URL(
-    "/v1/public/cmo-recovery-emails/unsubscribe",
-    getBetterAuthPublicBaseUrl(),
-  );
-  oneClick.searchParams.set("token", token);
+  const off = recoveryOffLinks(brief.userId);
   const { renderCusoRecoveryEmail } = await import("@sokosumi/email");
   const rendered = await renderCusoRecoveryEmail({
     subject: input.draft.subject,
     body: input.draft.body,
     stage: brief.stage,
     buttonUrl: buttonUrl.toString(),
-    unsubscribeUrl: unsubscribeUrl.toString(),
+    unsubscribeUrl: off.page,
   });
   const { id } = await startInboxThread({
     inboxId: config.inboxId,
@@ -1132,8 +1312,7 @@ export async function sendOwnerEmail(input: {
     headers: {
       "Auto-Submitted": "auto-generated",
       "X-Auto-Response-Suppress": "OOF, AutoReply",
-      "List-Unsubscribe": `<${oneClick.toString()}>`,
-      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      ...off.headers,
     },
     idempotencyKey: `cuso-recovery:${brief.threadId}`,
   });

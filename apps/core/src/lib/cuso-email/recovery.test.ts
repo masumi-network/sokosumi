@@ -319,7 +319,6 @@ function signup(
   return {
     signUpId: "signup-1",
     signedUpAt: new Date("2026-12-15T10:00:00Z"),
-    origin: "cmo",
     mayHire: true,
     hiredCuso: false,
     worksWithCuso: false,
@@ -345,8 +344,6 @@ describe("cmoSignupRecoveryState: who gets stage A", () => {
   });
 
   it.each([
-    ["signed up on Sokosumi", { origin: "sokosumi" }],
-    ["signed up through a client CMO does not know", { origin: "unknown" }],
     ["may not hire (invite only)", { mayHire: false }],
     ["hired a Cuso, archived or live", { hiredCuso: true }],
     ["works with someone else's Cuso", { worksWithCuso: true }],

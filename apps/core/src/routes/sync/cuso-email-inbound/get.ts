@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 
 import {
+  sendCmoSignupRecoveryEmails,
   sendCusoEmailAsks,
   sendCusoRecoveryEmails,
 } from "@/services/cuso-email-asks.service";
@@ -21,7 +22,10 @@ export default function mount(app: Hono) {
         const recovery = await sendCusoRecoveryEmails({
           shouldContinue: context.shouldContinue,
         });
-        context.log.set({ asks, recovery });
+        const signUpRecovery = await sendCmoSignupRecoveryEmails({
+          shouldContinue: context.shouldContinue,
+        });
+        context.log.set({ asks, recovery, signUpRecovery });
       },
       { errorDetail: "safe-fields" },
     );

@@ -13,6 +13,6 @@ Spec: [`docs/features/cmo-recovery-emails.md`](../../../docs/features/cmo-recove
 
 **The owner should see:** a short email from Cuso about their business with one button to the step that waits, a line in the chat saying what he emailed, and his answer in the thread when they reply.
 
-**Not Cuso's:** a person who signed up and never hired has no Cuso, so their two emails are fixed text from `noreply@cmo.xyz` (SOKD-784); see [Emailing Cuso](../user-flows/email-cuso.md).
+**Not Cuso's:** a person who signed up through CMO and never hired has no Cuso, so Core sends them two fixed emails from `noreply@cmo.xyz` with a button to the hire form; see [Emailing Cuso](../user-flows/email-cuso.md).
 
-**Missing today:** signed-up-never-hired emails are written but not sent yet (how their send is recorded waits for a decision), and a quiet month after hiring (SOKD-785). Cusos on versions before `cmo-v40` send none, so the default must move to `cmo-v40` for new hires to get them. The "approved month" facts carry the cadence and first pieces, not the smallest plan that makes it.
+**Missing today:** a quiet month after hiring (SOKD-785). Cusos on versions before `cmo-v40` send none, so the default must move to `cmo-v40` for new hires to get them. The "approved month" facts carry the cadence and first pieces, not the smallest plan that makes it.

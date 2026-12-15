@@ -1,5 +1,4 @@
 import { render, toPlainText } from "@react-email/render";
-import { Link } from "react-email";
 
 import { CmoButton, CmoText } from "../components/cmo-blocks.js";
 import { CMO_PRODUCT_NAME, CmoShell } from "../components/cmo-shell.js";
@@ -8,6 +7,7 @@ import type {
   CmoSignupRecoveryEmailProps,
   RenderedEmailWithText,
 } from "../types.js";
+import { RecoveryOffNote } from "./cuso-recovery.js";
 
 const SCOPE = "cmoSignupRecovery";
 const NUMBER_KEYS = { 1: "first", 2: "second" } as const;
@@ -30,12 +30,7 @@ export async function renderCmoSignupRecoveryEmail(
     <CmoShell lang={lang} preview={body} title={subject}>
       <CmoText margin="0 0 24px">{body}</CmoText>
       <CmoButton href={props.buttonUrl} label={t(`${key}.button`)} />
-      <CmoText margin="24px 0 0" muted size="small">
-        {t("cusoRecovery.off")}{" "}
-        <Link href={props.unsubscribeUrl} style={{ color: "inherit" }}>
-          {t("cusoRecovery.offLink")}
-        </Link>
-      </CmoText>
+      <RecoveryOffNote href={props.unsubscribeUrl} t={t} />
     </CmoShell>,
   );
 

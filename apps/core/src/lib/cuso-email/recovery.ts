@@ -204,13 +204,14 @@ export function cmoRecoveryEmailDue(
   };
 }
 
-/** What the runner reads of a person to decide stage A. */
+/**
+ * What the runner reads of a person who signed up through CMO's own clients
+ * (sign-up origin `cmo`, ADR 0052) to decide stage A.
+ */
 export interface CmoSignupRecoveryInput {
   /** The person's sign-up context row: A's clock and key. */
   signUpId: string;
   signedUpAt: Date;
-  /** The sign-up origin (ADR 0052): `cmo` for CMO's own clients. */
-  origin: string;
   /** `mayHireCuso`: false while CMO is invite-only for them. */
   mayHire: boolean;
   /** They created a Cuso, archived ones included. */
@@ -223,21 +224,17 @@ export interface CmoSignupRecoveryInput {
 
 /**
  * Stage A for a person who signed up through CMO and never hired Cuso, or
- * no stage. Only CMO's own clients count: a CMO sign-up through a
- * third-party MCP client records `unknown`. Core keeps no time zone before
- * a hire, so A goes out in UTC daytime.
+ * no stage. A CMO sign-up through a third-party MCP client records origin
+ * `unknown`, so it never gets here. Core keeps no time zone before a hire,
+ * so A goes out in UTC daytime.
  */
 export function cmoSignupRecoveryState(
   input: CmoSignupRecoveryInput,
 ): CmoRecoveryState {
-  const stuck =
-    input.origin === "cmo" &&
-    input.mayHire &&
-    !input.hiredCuso &&
-    !input.worksWithCuso;
+  const neverHired = input.mayHire && !input.hiredCuso && !input.worksWithCuso;
   return {
     sokoBotId: null,
-    stage: stuck ? "a" : null,
+    stage: neverHired ? "a" : null,
     stepStartedAt: input.signedUpAt,
     stepStartId: input.signUpId,
     timeZone: "UTC",

@@ -43,7 +43,7 @@ Core decides where each Cuso stands (`cmoOnboardingStep` in `apps/core/src/servi
 | E   | Paid, no social network connected      | step `accounts` (also after "Skip for now")         | 24 hours, 3 days, 7 days       |
 | F   | Hired and running, has not opened CMO  | step `done`, subscribed, no CMO sign-in for 14 days | day 14, day 28, then stop      |
 
-"After the step started" is when Core moved into that step: the sign-up, the research's end (`BrandBrain.updatedAt`, when the essentials were saved), the strategy version's creation, the approval, the payment. For F it is the last activity.
+"After the step started" is when Core moved into that step: the sign-up, the research's end (the last save of the Brand Brain's essentials, `BrandBrain.updatedAt`), the strategy version's creation, the approval, the payment. For F it is the last activity.
 
 **C overlaps an existing ask.** "Your strategy is ready" already goes to members who opted in. Recovery C replaces it for the hirer, so nobody gets both.
 
@@ -74,7 +74,7 @@ F is only sent while posts are going out.
 
 **A has no Cuso yet,** so it is fixed text from `noreply@cmo.xyz`, in the locale files:
 
-1. **Subject:** Tell me your website and I'll get to work. You signed up for CMO.XYZ but haven't given me your website yet. Give me the address and I read it, find your buyers and competitors, and write a month of marketing for your business. You pay nothing until you approve the strategy. **Button:** Give Cuso your website
+1. **Subject:** Tell me your website and I'll get to work. You signed up for CMO.XYZ but haven't given me your website yet. Give me the address and I'll read it, find your buyers and competitors, and write a month of marketing for your business. You pay nothing until you approve the strategy. **Button:** Give Cuso your website
 2. **Subject:** Still want a marketing strategy? One address is all I need to start. **Button:** Start with your website
 
 ## How it works
@@ -96,12 +96,12 @@ F is only sent while posts are going out.
 
 ### A from no-reply
 
-A renderer in `packages/email` for A's two texts, sent through `sendEmails` from `cmoEmailFrom`. It has no thread and no reply path. Someone who writes to `cuso@cmo.xyz` anyway already gets the existing `no_cuso` fixed reply.
+A renderer in `packages/email` for A's two texts (`renderCmoSignupRecoveryEmail`), sent through `sendEmail` from `cmoEmailFrom` by a pass beside Cuso's on the same sync. It reads CMO sign-ups of the last seven days. It has no thread and no reply path, so its `cusoEmailThread` row has the state `NO_REPLY` and no inbox. Someone who writes to `cuso@cmo.xyz` anyway already gets the existing `no_cuso` fixed reply.
 
 ### Signals to confirm
 
 - **Activity (F).** CMO has no background jobs and its access tokens last two hours (`accessTokenExpiresIn` in `apps/core/src/lib/auth.ts`). So the newest `OauthAccessToken` for `CMO_OAUTH_CLIENT_ID` and that user marks the last time they opened CMO, within two hours. Confirm CMO's server never refreshes a token without a visit.
-- **CMO signups (A).** Confirmed 2026-12-15: CMO's web client skips consent, so it has no `OauthConsent` row (`middleware/auth-oauth-grant.ts`, ADR 0046), and a CMO token only shows a sign-in. A person counts when their `SignUpContext.origin` is `cmo` (ADR 0052), they may hire, they never created a Cuso (archived ones included) and they open no live Cuso. Each environment's CMO `oauthClient` row needs `signUpOrigin = 'cmo'`. A CMO sign-up through a third-party MCP client (Claude, Codex, Cursor) records `unknown` and gets no A. Core keeps no time zone before a hire, so A uses UTC.
+- **CMO signups (A).** CMO's web client skips consent, so it has no `OauthConsent` row (`middleware/auth-oauth-grant.ts`, ADR 0046), and a CMO token only shows a sign-in. A person counts when their `SignUpContext.origin` is `cmo` (ADR 0052), they may hire, they never created a Cuso (archived ones included) and they open no live Cuso. Each environment's CMO `oauthClient` row needs `signUpOrigin = 'cmo'`. A CMO sign-up through a third-party MCP client (Claude, Codex, Cursor) records `unknown` and gets no A. Core keeps no time zone before a hire, so A uses UTC.
 
 ### CMO app and agent surface
 
@@ -146,5 +146,5 @@ Each phase updates the flow files.
 
 ## Before building
 
-- **A:** confirmed (see Signals to confirm). How A's send is recorded, as it has no thread, is open.
+- **A:** confirmed (see Signals to confirm).
 - **F:** confirm CMO's access tokens are only minted on a visit.

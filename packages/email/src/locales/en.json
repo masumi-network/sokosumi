@@ -383,7 +383,7 @@
   "cmoSignupRecovery": {
     "first": {
       "subject": "Tell me your website and I'll get to work",
-      "body": "You signed up for {product} but haven't given me your website yet. Give me the address and I read it, find your buyers and competitors, and write a month of marketing for your business. You pay nothing until you approve the strategy.",
+      "body": "You signed up for {product} but haven't given me your website yet. Give me the address and I'll read it, find your buyers and competitors, and write a month of marketing for your business. You pay nothing until you approve the strategy.",
       "button": "Give Cuso your website"
     },
     "second": {

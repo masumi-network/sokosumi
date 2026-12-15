@@ -4,6 +4,7 @@ import { expectCoreLog } from "@/test/core-log";
 
 import {
   readCusoEmailAsks,
+  sendCmoSignupRecoveryEmails,
   sendCusoEmailAsks,
   sendCusoRecoveryEmails,
   sendOwnerEmail,
@@ -49,6 +50,10 @@ const m = vi.hoisted(() => ({
   turnFindMany: vi.fn(),
   connectionCount: vi.fn(),
   brainFind: vi.fn(),
+  emailSend: vi.fn(),
+  signUpFindMany: vi.fn(),
+  botCount: vi.fn(),
+  mayHireCuso: vi.fn(),
   subscriptionFind: vi.fn(),
   billing: vi.fn(),
   isEvalCusoProject: vi.fn(),
@@ -61,6 +66,7 @@ vi.mock("resend", () => ({
   Resend: function Resend() {
     return {
       inboxes: { drafts: { create: m.draftCreate, send: m.draftSend } },
+      emails: { send: m.emailSend },
     };
   },
 }));
@@ -83,7 +89,12 @@ vi.mock("@/lib/db/prisma", () => ({
       upsert: m.optInUpsert,
       deleteMany: m.optInDeleteMany,
     },
-    sokoBot: { findUnique: m.botFind, findMany: m.botFindMany },
+    sokoBot: {
+      findUnique: m.botFind,
+      findMany: m.botFindMany,
+      count: m.botCount,
+    },
+    signUpContext: { findMany: m.signUpFindMany },
     socialPost: { findMany: m.postFindMany },
     project: { findUnique: m.projectFind },
     user: {
@@ -134,6 +145,9 @@ vi.mock("@/services/marketing-strategy.service", () => ({
   approvedMarketingStrategy: m.approvedMarketingStrategy,
   mayApproveMarketingStrategy: m.mayApproveMarketingStrategy,
   parseMarketingPlan: (plan: unknown) => plan,
+}));
+vi.mock("@/services/cmo-hiring.service", () => ({
+  mayHireCuso: m.mayHireCuso,
 }));
 vi.mock("@/services/cmo-strategy.service", () => ({
   cmoStrategyAnnouncedReady: m.announcedReady,
@@ -664,6 +678,8 @@ describe("recovery emails", () => {
         args.distinct ? [{ createdByUserId: "user-ada" }] : [waiting],
       );
       m.brainFind.mockResolvedValue({ body });
+      m.approvedMarketingStrategy.mockResolvedValue(null);
+      m.newestMarketingStrategy.mockResolvedValue(null);
     });
 
     it("starts one turn with what Cuso found on the site", async () => {
@@ -693,8 +709,20 @@ describe("recovery emails", () => {
       });
       expect(turn.message).toContain("recovery email 1 of 2");
       expect(turn.message).toContain("I read harbor. Is this you?");
-      // The strategy is not read: B sits before it.
-      expect(m.newestMarketingStrategy).not.toHaveBeenCalled();
+    });
+
+    it("leaves a Brand Brain nobody confirmed once the strategy is approved", async () => {
+      // Approval does not need a confirmed Brand Brain: the step is checkout.
+      m.approvedMarketingStrategy.mockResolvedValue(approved);
+      m.newestMarketingStrategy.mockResolvedValue(approved);
+      await sendCusoRecoveryEmails({ shouldContinue: () => true, now: NOW });
+      expect(m.threadCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            askKey: "recovery:d:1:strategy-1",
+          }),
+        }),
+      );
     });
 
     it("waits a full day after the essentials were saved", async () => {
@@ -975,5 +1003,163 @@ describe("recovery emails", () => {
     await expect(
       setCmoRecoveryEmailsByToken(`${token}x`, true),
     ).resolves.toBeNull();
+  });
+});
+
+describe("recovery email A: signed up through CMO, never hired", () => {
+  /** Signed up at 10:00 UTC; the sweep runs at 12:00, when A's 1st is due. */
+  const SIGNED_UP = new Date("2026-12-10T10:00:00Z");
+  const run = { shouldContinue: () => true, now: NOW };
+
+  beforeEach(() => {
+    m.env.BETTER_AUTH_SECRET = "test-secret-that-is-long-enough";
+    m.signUpFindMany.mockResolvedValue([
+      { id: "signup-ada", userId: "user-ada", createdAt: SIGNED_UP },
+    ]);
+    m.userFind.mockResolvedValue({
+      email: "ada@acme.com",
+      emailVerified: true,
+      cmoRecoveryEmailsOptIn: true,
+    });
+    m.mayHireCuso.mockResolvedValue(true);
+    m.botCount.mockResolvedValue(0);
+    m.listCusosForUser.mockResolvedValue([]);
+    m.threadFindMany.mockResolvedValue([]);
+    m.emailSend.mockResolvedValue({ data: { id: "re_a_1" }, error: null });
+    m.threadDelete.mockResolvedValue({});
+  });
+
+  it("emails the fixed text from no-reply with the hire button, once", async () => {
+    await expect(sendCmoSignupRecoveryEmails(run)).resolves.toEqual({
+      sent: 1,
+      capped: 0,
+      failed: 0,
+    });
+    // Only CMO's own sign-ups of the last week are read.
+    expect(m.signUpFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          origin: "cmo",
+          createdAt: { gte: new Date("2026-12-03T12:00:00Z") },
+        },
+      }),
+    );
+    expect(m.threadCreate).toHaveBeenCalledWith({
+      data: {
+        userId: "user-ada",
+        state: "NO_REPLY",
+        askKey: "recovery:a:1:signup-ada",
+      },
+      select: { id: true },
+    });
+    const [payload, options] = m.emailSend.mock.calls[0] ?? [];
+    expect(payload).toMatchObject({
+      from: "CMO.XYZ <noreply@sandbox.cmo.xyz>",
+      to: "ada@acme.com",
+      subject: "Tell me your website and I'll get to work",
+      headers: {
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      },
+    });
+    expect(payload.reply_to ?? payload.replyTo).toBeUndefined();
+    expect(payload.html.replaceAll("&amp;", "&")).toContain(
+      "https://app.cmo.example/?hire=1&utm_source=email&utm_campaign=cmo-recovery&utm_content=a-1",
+    );
+    expect(payload.headers["List-Unsubscribe"]).toMatch(
+      /cmo-recovery-emails\/unsubscribe\?token=/,
+    );
+    expect(options).toEqual({ idempotencyKey: `cmo-recovery:${THREAD_ID}` });
+    expect(m.threadUpdate).toHaveBeenCalledWith({
+      where: { id: THREAD_ID },
+      data: { askEmailId: "re_a_1" },
+    });
+
+    // The row is written: the next sweep sends nothing.
+    m.threadFindMany.mockResolvedValue([
+      { askKey: "recovery:a:1:signup-ada", createdAt: NOW },
+    ]);
+    m.emailSend.mockClear();
+    await expect(sendCmoSignupRecoveryEmails(run)).resolves.toMatchObject({
+      sent: 0,
+    });
+    expect(m.emailSend).not.toHaveBeenCalled();
+  });
+
+  it("sends the 2nd three days on", async () => {
+    m.threadFindMany.mockResolvedValue([
+      { askKey: "recovery:a:1:signup-ada", createdAt: NOW },
+    ]);
+    await sendCmoSignupRecoveryEmails({
+      ...run,
+      now: new Date("2026-12-13T10:00:00Z"),
+    });
+    expect(m.emailSend.mock.calls[0]?.[0]).toMatchObject({
+      subject: "Still want a marketing strategy?",
+    });
+  });
+
+  it.each([
+    ["may not hire", () => m.mayHireCuso.mockResolvedValue(false)],
+    ["hired a Cuso, archived included", () => m.botCount.mockResolvedValue(1)],
+    [
+      "works with someone else's Cuso",
+      () => m.listCusosForUser.mockResolvedValue([harbor]),
+    ],
+    [
+      "turned the reminders off",
+      () =>
+        m.userFind.mockResolvedValue({
+          email: "ada@acme.com",
+          emailVerified: true,
+          cmoRecoveryEmailsOptIn: false,
+        }),
+    ],
+  ])("sends nothing to a person who %s", async (_why, arrange) => {
+    arrange();
+    await expect(sendCmoSignupRecoveryEmails(run)).resolves.toMatchObject({
+      sent: 0,
+    });
+    expect(m.emailSend).not.toHaveBeenCalled();
+    expect(m.threadCreate).not.toHaveBeenCalled();
+  });
+
+  it("reads nobody at night in UTC", async () => {
+    await sendCmoSignupRecoveryEmails({
+      ...run,
+      now: new Date("2026-12-10T20:00:00Z"),
+    });
+    expect(m.signUpFindMany).not.toHaveBeenCalled();
+  });
+
+  it("holds a due email back once the day's asks are used", async () => {
+    m.claims = 3;
+    await expect(sendCmoSignupRecoveryEmails(run)).resolves.toMatchObject({
+      sent: 0,
+      capped: 1,
+    });
+    expect(m.threadCreate).not.toHaveBeenCalled();
+  });
+
+  it("frees the claim when the send fails, so a later sweep tries again", async () => {
+    expectCoreLog("warn", "Could not send recovery email A");
+    m.emailSend.mockResolvedValue({
+      data: null,
+      error: { name: "application_error", message: "down", statusCode: 500 },
+    });
+    await expect(sendCmoSignupRecoveryEmails(run)).resolves.toMatchObject({
+      sent: 0,
+      failed: 1,
+    });
+    expect(m.threadDelete).toHaveBeenCalledWith({ where: { id: THREAD_ID } });
+  });
+
+  it("does nothing while the email channel is off", async () => {
+    m.env.CUSO_EMAIL_FROM = undefined;
+    await expect(sendCmoSignupRecoveryEmails(run)).resolves.toEqual({
+      sent: 0,
+      capped: 0,
+      failed: 0,
+    });
+    expect(m.signUpFindMany).not.toHaveBeenCalled();
   });
 });
