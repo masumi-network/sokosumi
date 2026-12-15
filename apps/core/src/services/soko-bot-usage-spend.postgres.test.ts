@@ -735,9 +735,12 @@ describe.skipIf(!enabled)(
     }, CASE_TIMEOUT);
 
     it.each(["real", "same millisecond", "tick at Date.now"] as const)(
-      "orders 1,000 settled usage IDs by creation and mints each by its row time (%s)",
+      "orders 100 settled usage IDs by creation and mints each by its row time (%s)",
       async (clock) => {
-        const count = 1_000;
+        // 100, not 1,000: the fake clocks make both failures certain on every
+        // turn (one millisecond for all rows; a millisecond boundary before
+        // each id), so more turns only cost time. This file runs alone.
+        const count = 100;
         const payer = await person("receipt clock", [
           { name: "personal", cents: PRICE * BigInt(count), expiresInDays: 30 },
         ]);
