@@ -73,7 +73,10 @@ export function isLegacyUnrestrictedCoworker(
     return false;
   }
   const effectiveNetwork = network ?? authContext.requestNetwork;
-  return effectiveNetwork === "mainnet";
+  if (!effectiveNetwork) {
+    return false;
+  }
+  return chargesCredits(effectiveNetwork);
 }
 
 /**

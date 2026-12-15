@@ -119,7 +119,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       if (isRestrictedThirdPartyCoworker(authContext, requestNetwork)) {
         const roomWorkspaceId = await resolveBillingWorkspaceId(
           {
-            ownerId: room.creatorUserId,
+            ownerId: room.createdByUserId,
             organizationId: room.organizationId,
             fallbackWorkspaceId: null,
           },

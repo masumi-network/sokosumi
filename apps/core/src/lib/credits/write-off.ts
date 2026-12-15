@@ -4,9 +4,10 @@ import { netTable } from "@sokosumi/database/sql-tables";
 import { v7 as uuidv7 } from "uuid";
 
 import {
+  assertMainnetScope,
   type MainnetScope,
   type NetworkDb,
-  sharedTxAsNetworkDb,
+  networkUsesSharedSchema,
 } from "@/lib/db/network-scope";
 import { requireChargingNetwork } from "./policy";
 
@@ -81,7 +82,9 @@ async function writeOffCreditBuckets(
     HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0
     ORDER BY cb."expiresAt" ASC NULLS LAST, cb."createdAt" ASC, cb.id ASC
   `);
-  const txNetworkDb = "sokoBot" in tx ? sharedTxAsNetworkDb(scope, tx) : null;
+  const txNetworkDb = networkUsesSharedSchema()
+    ? (assertMainnetScope(scope), tx)
+    : null;
   // No note/type column on Transaction: a write-off reads as a plain spend.
   for (const bucket of buckets) {
     if (txNetworkDb) {

@@ -123,9 +123,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           const roomWorkspaceId = await resolveBillingWorkspaceId(
             {
               ownerId:
-                "creatorUserId" in room &&
-                typeof room.creatorUserId === "string"
-                  ? room.creatorUserId
+                "createdByUserId" in room &&
+                typeof room.createdByUserId === "string"
+                  ? room.createdByUserId
                   : null,
               organizationId: room.organizationId,
               fallbackWorkspaceId: null,

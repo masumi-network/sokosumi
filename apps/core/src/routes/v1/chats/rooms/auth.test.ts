@@ -80,6 +80,12 @@ const {
       chatRoomPinnedMessage: {
         groupBy: vi.fn(),
       },
+      workspace: {
+        findFirst: vi.fn().mockResolvedValue(null),
+      },
+      coworkerGrant: {
+        findUnique: vi.fn().mockResolvedValue(null),
+      },
     },
   };
 });
@@ -416,6 +422,8 @@ describe("chat room user auth guards", () => {
           },
           // The human mention rows are written in the same transaction.
           chatRoomUserMember: { findMany: vi.fn().mockResolvedValue([]) },
+          workspace: { findFirst: vi.fn().mockResolvedValue(null) },
+          coworkerGrant: { findUnique: vi.fn().mockResolvedValue(null) },
         }),
     );
 
