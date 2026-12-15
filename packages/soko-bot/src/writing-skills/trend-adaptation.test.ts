@@ -1,7 +1,6 @@
 import { cmoJargonIn } from "@sokosumi/utils";
 import { describe, expect, it } from "vitest";
 import {
-  availableWritingSkillIds,
   availableWritingSkills,
   cmoWritingSkills,
   composeSystemPrompt,
@@ -11,10 +10,13 @@ import {
   SOKO_BOT_TOOL_DESCRIPTIONS,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
   sokoBotToolInputSchema,
-  TREND_ADAPTATION_SKILL_ID,
-  TREND_ADAPTATION_WRITING_SKILL,
   WRITING_SKILLS,
 } from "../index.js";
+import {
+  availableWritingSkillIds,
+  TREND_ADAPTATION_SKILL_ID,
+  TREND_ADAPTATION_WRITING_SKILL,
+} from "./index.js";
 
 describe("trend-adaptation writing skill playbook", () => {
   it("stays plain-English, jargon-free, and free of em-dashes, en-dashes, and sparkles", () => {
