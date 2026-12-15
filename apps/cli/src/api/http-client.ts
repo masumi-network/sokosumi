@@ -118,6 +118,18 @@ async function readResponseBody(response: Response): Promise<unknown> {
   }
 }
 
+function untilAborted<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return work;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    work
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
 function createHttpClient({
   resolveUrl,
   getToken,
@@ -134,7 +146,8 @@ function createHttpClient({
     signal?: AbortSignal,
   ): Promise<T> {
     const url = resolveUrl(pathname);
-    const token = await getToken();
+    // A token refresh is a request of its own, so the caller's deadline bounds it too.
+    const token = await untilAborted(Promise.resolve(getToken()), signal);
     let response: Response;
     let parsedBody: unknown;
     try {

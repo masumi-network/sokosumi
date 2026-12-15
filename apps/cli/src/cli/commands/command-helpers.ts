@@ -257,7 +257,8 @@ export function shellSingleQuote(value: string): string {
 
 /** The target flags of this run, so a printed follow-up command reaches the same Core. */
 export function targetFlags(options: CommandOptions | undefined): string[] {
-  if (optionBoolean(options, "preprod")) return ["--preprod"];
+  // `resolveCliConfig` lets --api-url win over --preprod.
   const apiUrl = optionString(options, "api-url");
-  return apiUrl === undefined ? [] : ["--api-url", shellSingleQuote(apiUrl)];
+  if (apiUrl !== undefined) return ["--api-url", shellSingleQuote(apiUrl)];
+  return optionBoolean(options, "preprod") ? ["--preprod"] : [];
 }

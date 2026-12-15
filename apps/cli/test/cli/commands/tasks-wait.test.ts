@@ -161,7 +161,7 @@ test("tasks wait times out with exit 8 and a resume command on the same Core and
   assert.match(
     error.message,
     new RegExp(
-      `Resume with: sokosumi --preprod tasks wait --task '${TASK}' --organization-slug acme --timeout 50ms --cursor evt-2$`,
+      `Resume with: sokosumi --preprod tasks wait --task '${TASK}' --organization-slug acme --timeout 50ms --cursor 'evt-2'$`,
     ),
   );
 });
@@ -177,7 +177,7 @@ test("a read still running at the deadline ends the wait with exit 8", async () 
   assert.ok(Date.now() - started < 2_000);
   assert.match(
     error.message,
-    /sokosumi --api-url 'https:\/\/core\.example' tasks wait .*--cursor evt-2$/,
+    /sokosumi --api-url 'https:\/\/core\.example' tasks wait .*--cursor 'evt-2'$/,
   );
 });
 
@@ -190,7 +190,7 @@ test("a Task with no events still prints a nonempty cursor", async () => {
     { task: TASK, timeout: "50ms" },
   );
   assert.equal(error.cursor, "start");
-  assert.match(error.message, /--cursor start$/);
+  assert.match(error.message, /--cursor 'start'$/);
 });
 
 test("a timeout before the baseline is read offers no cursor", async () => {
@@ -284,4 +284,73 @@ test("a timed-out wait's --json error carries the cursor", () => {
     buildJsonError("No change", new CliError("TIMEOUT", "No change", "evt-2")),
     { error: "No change", code: "TIMEOUT", cursor: "evt-2" },
   );
+});
+
+test("notifications at the watermark's time count only with a later id", async () => {
+  const at = "2026-12-15T10:00:00.000Z";
+  const output = await wait(
+    scriptedClient({
+      "/v1/notifications?limit=100": [
+        page([
+          { id: "n-7", createdAt: at },
+          { id: "n-6", createdAt: at },
+          { id: "n-5", createdAt: at },
+          { id: "n-4", createdAt: at },
+        ]),
+      ],
+      "/v1/tasks?scope=workspace&limit=100&unansweredMention=true": [page([])],
+    }),
+    { cursor: `${at}_n-5` },
+  );
+  const result = JSON.parse(output);
+  assert.deepEqual(
+    result.notifications.map((item: { id: string }) => item.id),
+    ["n-7", "n-6"],
+  );
+  assert.equal(result.cursor, `${at}_n-7`);
+});
+
+test("a timeout while reading mentions keeps the notification checkpoint already read", async () => {
+  const at = "2026-12-15T10:00:00.000Z";
+  // The mention read has no answer, so it hangs until the deadline.
+  const error = await timesOut(
+    scriptedClient({
+      "/v1/notifications?limit=1": [page([{ id: "n-1", createdAt: at }])],
+    }),
+    { timeout: "50ms" },
+  );
+  assert.equal(error.cursor, `${at}_n-1`);
+  assert.match(error.message, new RegExp(`--cursor '${at}_n-1'$`));
+});
+
+test("--timeout past 24h exits 2 instead of overflowing the timer", async () => {
+  for (const timeout of ["25h", "2147483648ms", "999999999999999999999s"])
+    await assert.rejects(
+      runTasksWait({
+        client: scriptedClient({}),
+        stdout: { write: () => undefined },
+        options: { task: TASK, timeout },
+      }),
+      (error: Error) => classifyError(error).exitCode === EXIT_CODES.VALIDATION,
+    );
+});
+
+test("the resume command quotes the cursor and keeps --api-url over --preprod", async () => {
+  const error = await timesOut(
+    scriptedClient({
+      [`${EVENTS}?limit=100&cursor=it%27s%3B+rm`]: [page([])],
+    }),
+    {
+      task: TASK,
+      cursor: "it's; rm",
+      timeout: "50ms",
+      preprod: true,
+      "api-url": "https://core.example",
+    },
+  );
+  assert.match(
+    error.message,
+    /Resume with: sokosumi --api-url 'https:\/\/core\.example' tasks wait .*--cursor 'it'\\''s; rm'$/,
+  );
+  assert.doesNotMatch(error.message, /--preprod/);
 });

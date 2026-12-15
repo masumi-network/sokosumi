@@ -18,6 +18,8 @@ import {
 const POLL_MS = 10_000;
 const DEFAULT_TIMEOUT = "10m";
 const UNIT_MS = { ms: 1, s: 1_000, m: 60_000, h: 3_600_000 } as const;
+/** Far below Node's timer limit (about 24.8 days), which fires at once past it. */
+const MAX_TIMEOUT_MS = 24 * 3_600_000;
 /** The cursor before anything was seen: every item counts as new. */
 const START = "start";
 
@@ -33,10 +35,10 @@ function durationMs(value: string): number {
   const ms = match
     ? Number(match[1]) * UNIT_MS[(match[2] ?? "s") as keyof typeof UNIT_MS]
     : 0;
-  if (!ms)
+  if (!ms || ms > MAX_TIMEOUT_MS)
     throw new CliError(
       "VALIDATION",
-      `--timeout must be a positive duration such as 90s, 10m or 1h, got ${value}`,
+      `--timeout must be a duration from 1ms to 24h such as 90s, 10m or 1h, got ${value}`,
     );
   return ms;
 }
@@ -64,10 +66,12 @@ interface Change {
 }
 
 interface Watcher {
+  /** Reads the starting point. The cursor holds whatever part of it was read. */
+  init(signal: AbortSignal): Promise<void>;
   /** What is new since the last poll; null when nothing changed. */
   poll(signal: AbortSignal): Promise<Change | null>;
-  /** Never empty: `start` until something has been seen. */
-  cursor(): string;
+  /** Undefined until the starting point is read; then never empty (`start` when nothing was there). */
+  cursor(): string | undefined;
 }
 
 /** Every page of a cursor-paged list, from `path` on. */
@@ -94,24 +98,26 @@ async function readPages(
 }
 
 /** One Task's events after the cursor. Core lists them oldest first. */
-async function taskWatcher(
+function taskWatcher(
   client: CoreHttpClient,
   taskId: string,
   cursor: string | undefined,
-  signal: AbortSignal,
-): Promise<Watcher> {
+): Watcher {
   const base = `/v1/tasks/${encodeURIComponent(taskId)}/events`;
   let last: string | undefined = cursor === START ? undefined : cursor;
-  if (cursor === undefined) {
-    // Without limit or cursor Core answers the whole list in one read, so no
-    // event can slip in between pages. Core has no newest-first event read.
-    const { data } = listResponse(
-      parseApiResponse(await client.get<unknown>(base, signal)),
-    );
-    const newest = data.at(-1);
-    last = newest === undefined ? undefined : String(record(newest).id);
-  }
+  let started = cursor !== undefined;
   return {
+    async init(signal) {
+      if (started) return;
+      // Without limit or cursor Core answers the whole list in one read, so no
+      // event can slip in between pages. Core has no newest-first event read.
+      const { data } = listResponse(
+        parseApiResponse(await client.get<unknown>(base, signal)),
+      );
+      const newest = data.at(-1);
+      last = newest === undefined ? undefined : String(record(newest).id);
+      started = true;
+    },
     async poll(pollSignal) {
       const events = await readPages(
         client,
@@ -127,7 +133,7 @@ async function taskWatcher(
       last = String(events.at(-1)?.id);
       return { events: events.map(projectEvent) };
     },
-    cursor: () => last ?? START,
+    cursor: () => (started ? (last ?? START) : undefined),
   };
 }
 
@@ -178,25 +184,32 @@ async function unansweredMentions(
  * The caller's notifications after the watermark (createdAt and id of the
  * newest one seen, so it holds when that row is deleted) and Tasks that newly
  * mention them. Mentions compare with the set unanswered when the wait began.
+ * That set is read page by page, so a mention made during that read can count
+ * as already seen; the cursor carries notifications only.
  */
-async function inboxWatcher(
+function inboxWatcher(
   client: CoreHttpClient,
   cursor: string | undefined,
-  signal: AbortSignal,
-): Promise<Watcher> {
-  let mark: Watermark | null;
-  if (cursor === undefined) {
-    const { data } = listResponse(
-      parseApiResponse(
-        await client.get<unknown>("/v1/notifications?limit=1", signal),
-      ),
-    );
-    mark = data.length ? watermarkOf(record(data[0])) : null;
-  } else mark = parseWatermark(cursor);
-  const mentioned = new Set(
-    (await unansweredMentions(client, signal)).map((task) => task.id),
-  );
+): Watcher {
+  let started = cursor !== undefined;
+  let mark: Watermark | null =
+    cursor === undefined ? null : parseWatermark(cursor);
+  let mentioned: Set<unknown> | undefined;
   return {
+    async init(signal) {
+      if (!started) {
+        const { data } = listResponse(
+          parseApiResponse(
+            await client.get<unknown>("/v1/notifications?limit=1", signal),
+          ),
+        );
+        mark = data.length ? watermarkOf(record(data[0])) : null;
+        started = true;
+      }
+      mentioned = new Set(
+        (await unansweredMentions(client, signal)).map((task) => task.id),
+      );
+    },
     async poll(pollSignal) {
       const notifications = await readPages(
         client,
@@ -205,10 +218,11 @@ async function inboxWatcher(
         pollSignal,
         (item) => !isNewer(item, mark),
       );
+      const seen = mentioned ?? new Set();
       const mentions = (await unansweredMentions(client, pollSignal)).filter(
-        (task) => !mentioned.has(task.id),
+        (task) => !seen.has(task.id),
       );
-      for (const task of mentions) mentioned.add(task.id);
+      for (const task of mentions) seen.add(task.id);
       if (notifications[0]) mark = watermarkOf(notifications[0]);
       if (!notifications.length && !mentions.length) return null;
       return {
@@ -218,7 +232,8 @@ async function inboxWatcher(
         ...(mentions.length && { mentionedTasks: mentions.map(projectTask) }),
       };
     },
-    cursor: () => (mark ? `${mark.createdAt}_${mark.id}` : START),
+    cursor: () =>
+      started ? (mark ? `${mark.createdAt}_${mark.id}` : START) : undefined,
   };
 }
 
@@ -291,7 +306,7 @@ function resumeCommand(
   if (slug !== undefined) parts.push("--organization-slug", slug);
   const timeout = optionString(options, "timeout");
   if (timeout !== undefined) parts.push("--timeout", timeout);
-  parts.push("--cursor", cursor);
+  parts.push("--cursor", shellSingleQuote(cursor));
   return parts.join(" ");
 }
 
@@ -320,8 +335,9 @@ export async function runTasksWait({
     const taskId =
       taskRef && (await resolveTaskId(client, taskRef, waitSignal));
     watcher = taskId
-      ? await taskWatcher(client, taskId, cursor, waitSignal)
-      : await inboxWatcher(client, cursor, waitSignal);
+      ? taskWatcher(client, taskId, cursor)
+      : inboxWatcher(client, cursor);
+    await watcher.init(waitSignal);
     for (;;) {
       const change = await watcher.poll(waitSignal);
       if (change) {
@@ -331,7 +347,7 @@ export async function runTasksWait({
             ...change,
             cursor: watcher.cursor(),
           });
-        else printChange(stdout, change, watcher.cursor());
+        else printChange(stdout, change, watcher.cursor() ?? START);
         return;
       }
       await sleep(POLL_MS, waitSignal);

@@ -819,3 +819,23 @@ test("a request without a Network follows a redirect as it did before", async ()
     assert.equal(seen[0]?.get("x-sokosumi-network"), null);
   });
 });
+
+test("a request's signal also bounds token acquisition", async () => {
+  let fetched = false;
+  const client = createCoreHttpClient({
+    apiUrl: "https://api.example.test/",
+    // A refresh that never answers.
+    authManager: {
+      getAuthTokenAsync: () => new Promise<string>(() => undefined),
+    } as unknown as AuthManager,
+    fetchImpl: async () => {
+      fetched = true;
+      return new Response("{}");
+    },
+  });
+  await assert.rejects(
+    client.get("/v1/tasks", AbortSignal.timeout(20)),
+    (error: Error) => error.name === "TimeoutError",
+  );
+  assert.equal(fetched, false);
+});
