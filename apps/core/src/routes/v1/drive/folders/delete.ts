@@ -173,14 +173,18 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     // Rooms before rows: a row goes last, under the store lock, so the
     // folder backfill cannot put it back from a room that is still there.
     await deleteDataRoomsUnder({ scope, ownerId, folderPath });
-    await deleteDriveFolder({
+    const rowsDelete = deleteDriveFolder({
       workspaceId: workspace.workspaceId,
       scope,
       ownerId,
       folderPath,
-    }).catch((cause) =>
-      recordDriveFolderWriteFailure(workspace.workspaceId, cause),
-    );
+    });
+    // Only the rows said this folder exists: their failure is the delete's.
+    if (!foundAnyBlobs) await rowsDelete;
+    else
+      await rowsDelete.catch((cause) =>
+        recordDriveFolderWriteFailure(workspace.workspaceId, cause),
+      );
 
     return empty(c);
   });

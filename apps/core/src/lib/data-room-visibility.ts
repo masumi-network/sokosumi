@@ -51,6 +51,21 @@ export async function canSeeDataRoom(
   );
 }
 
+/**
+ * Which organization rooms this viewer may not see: every room, none, or
+ * those they neither made nor were added to. For a reader that filters rooms
+ * in the same statement as what they hold, so both come from one snapshot.
+ */
+export async function hiddenDataRoomRule(
+  organizationId: string,
+  viewer: DataRoomViewer,
+): Promise<"all" | "none" | "not_theirs"> {
+  if (!DATA_ROOM_PEOPLE_KINDS.includes(viewer.kind)) return "all";
+  return (await isOrganizationAdmin(organizationId, viewer.userId))
+    ? "none"
+    : "not_theirs";
+}
+
 /** Folder paths, within the organization's Files, of rooms this viewer may not see. */
 export async function hiddenDataRoomFolders(
   organizationId: string,

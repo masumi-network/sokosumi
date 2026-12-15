@@ -163,8 +163,13 @@ beforeEach(() => {
 
 const OUTAGES = ["none", "database", "listing"] as const;
 
-function simulateOutage(outage: (typeof OUTAGES)[number]) {
+function simulateOutage(
+  outage: (typeof OUTAGES)[number],
+  { rebasesRooms = false } = {},
+) {
   if (outage === "none") return;
+  // A move or rename first locks the workspace to rebase its rooms.
+  if (rebasesRooms) executeRawMock.mockResolvedValueOnce(1);
   if (outage === "database") {
     expectCoreLog("warn", "Could not update Drive folder rows");
     executeRawMock.mockRejectedValueOnce(new Error("Database unavailable"));
@@ -289,7 +294,7 @@ describe("folder delete", () => {
 
 describe("folder move", () => {
   it.each(OUTAGES)("moves shares (outage %s)", async (outage) => {
-    simulateOutage(outage);
+    simulateOutage(outage, { rebasesRooms: true });
     listMock.mockImplementation(({ prefix }: { prefix: string }) =>
       prefix === PREFIX
         ? Promise.resolve({
@@ -414,7 +419,7 @@ describe("file move in an organization's Files", () => {
 
 describe("folder rename", () => {
   it.each(OUTAGES)("renames shares (outage %s)", async (outage) => {
-    simulateOutage(outage);
+    simulateOutage(outage, { rebasesRooms: true });
     listMock.mockImplementation(({ prefix }: { prefix: string }) =>
       prefix === PREFIX
         ? Promise.resolve({

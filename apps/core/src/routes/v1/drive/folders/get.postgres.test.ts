@@ -152,4 +152,44 @@ describe.skipIf(!enabled)("GET /v1/drive/folders on PostgreSQL", () => {
 
     expect(await listFolders()).toHaveLength(600);
   });
+
+  it("leaves out a room the reader may not see, in the same statement", async () => {
+    await seed(["Deals", "Deals/Acme", "Dealsheet"], otherOwnerId);
+    await prisma.dataRoom.create({
+      data: {
+        workspaceId,
+        sourceScope: FileSourceScope.ORGANIZATION,
+        ownerId: otherOwnerId,
+        folderPath: "Deals",
+        createdByUserId: userId,
+        token: `t-${suffix}`,
+      },
+    });
+    const asViewer = async (viewerId: string, kind: string) => {
+      resolveFileRequestContextMock.mockResolvedValueOnce({
+        workspaceId,
+        scope: "organization",
+        ownerId: otherOwnerId,
+        actor: { userId: viewerId, organizationId: otherOwnerId, kind },
+      });
+      const response = await app().request(
+        `/?scope=org&organizationId=${otherOwnerId}`,
+      );
+      return ((await response.json()) as { data: string[] }).data;
+    };
+
+    try {
+      expect(await asViewer(userId, "interactive")).toEqual([
+        "Deals",
+        "Deals/Acme",
+        "Dealsheet",
+      ]);
+      expect(await asViewer("someone-else", "interactive")).toEqual([
+        "Dealsheet",
+      ]);
+      expect(await asViewer(userId, "coworker")).toEqual(["Dealsheet"]);
+    } finally {
+      await prisma.dataRoom.deleteMany({ where: { workspaceId } });
+    }
+  });
 });

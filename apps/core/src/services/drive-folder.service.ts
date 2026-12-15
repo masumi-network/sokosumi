@@ -272,7 +272,7 @@ async function restoreFoldersBlobStillShows(input: {
 
 // Match workspace deletion's parent-first lock order. Advance xmin even for
 // a legacy folder with no rows, invalidating in-flight Blob lookups.
-function lockFolderWorkspace(
+export function lockFolderWorkspace(
   tx: Prisma.TransactionClient,
   workspaceId: string,
 ) {

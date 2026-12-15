@@ -27,6 +27,9 @@ vi.mock("@vercel/blob", () => ({
   }),
   BlobNotFoundError,
 }));
+// Pass-through spies: a case below makes one Blob move or row write fail.
+vi.mock("@/lib/drive-blob", { spy: true });
+vi.mock("@/services/drive-folder.service", { spy: true });
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -53,12 +56,18 @@ vi.mock("@/config/env", async (importOriginal) => {
   };
 });
 
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { errorHandler } from "@/helpers/error-handler";
 import prisma from "@/lib/db/prisma";
+import * as driveBlob from "@/lib/drive-blob";
 import { forgetDriveRooms } from "@/lib/drive-blob";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { createDataRoom } from "@/services/data-room.service";
 import { rebaseDataRooms } from "@/services/data-room-paths.service";
+import {
+  deleteDriveFolder,
+  moveDriveFolder,
+} from "@/services/drive-folder.service";
 import mountMove from "./files/move.js";
 import mountFolderDelete from "./folders/delete.js";
 import mountFolderRename from "./folders/rename.js";
@@ -112,6 +121,24 @@ async function seed(paths: string[]) {
   });
 }
 
+async function room(folderPath: string) {
+  await prisma.dataRoom.create({
+    data: {
+      workspaceId,
+      sourceScope: FileSourceScope.USER,
+      ownerId: userId,
+      folderPath,
+      createdByUserId: userId,
+      token: `t-${randomUUID()}`,
+    },
+  });
+}
+
+async function roomPath(): Promise<string> {
+  return (await prisma.dataRoom.findFirstOrThrow({ where: { workspaceId } }))
+    .folderPath;
+}
+
 async function folders(): Promise<string[]> {
   const rows = await prisma.driveFolder.findMany({
     where: { ownerId: userId },
@@ -144,6 +171,9 @@ describe.skipIf(!enabled)("emptied Drive folders on PostgreSQL", () => {
     await prisma.dataRoom.deleteMany({ where: { workspaceId } });
     await prisma.driveFolder.deleteMany({ where: { workspaceId } });
     forgetDriveRooms();
+    vi.mocked(driveBlob.driveHasAny).mockRestore();
+    vi.mocked(driveBlob.driveList).mockRestore();
+    vi.mocked(driveBlob.driveHead).mockRestore();
   });
 
   afterAll(async () => {
@@ -170,7 +200,7 @@ describe.skipIf(!enabled)("emptied Drive folders on PostgreSQL", () => {
     expect(missing.status).toBe(404);
   });
 
-  it("renames an emptied folder, refuses an emptied target, 404s a missing one", async () => {
+  it("renames an emptied folder, into an emptied target too, and 404s a missing one", async () => {
     await seed(["Reports", "Reports/Q4", "Taken"]);
 
     const renamed = await send(mountFolderRename, "/rename", "PATCH", {
@@ -186,7 +216,10 @@ describe.skipIf(!enabled)("emptied Drive folders on PostgreSQL", () => {
       oldFolderPath: "Archive",
       newFolderPath: "Taken",
     });
-    expect(onto.status).toBe(409);
+    // Blob decides a conflict, not rows: an empty target takes the folder in,
+    // so a room rename whose rows already moved can be retried.
+    expect(onto.status).toBe(200);
+    expect(await folders()).toEqual(["Taken", "Taken/Q4"]);
 
     const missing = await send(mountFolderRename, "/rename", "PATCH", {
       scope: "me",
@@ -194,7 +227,7 @@ describe.skipIf(!enabled)("emptied Drive folders on PostgreSQL", () => {
       newFolderPath: "Elsewhere",
     });
     expect(missing.status).toBe(404);
-    expect(await folders()).toEqual(["Archive", "Archive/Q4", "Taken"]);
+    expect(await folders()).toEqual(["Taken", "Taken/Q4"]);
   });
 
   it("moves an emptied folder, and 404s a missing one", async () => {
@@ -252,6 +285,7 @@ describe.skipIf(!enabled)("emptied Drive folders on PostgreSQL", () => {
     });
 
     await rebaseDataRooms({
+      workspaceId,
       scope: "user",
       ownerId: userId,
       fromFolderPath: "Deals",
@@ -259,9 +293,112 @@ describe.skipIf(!enabled)("emptied Drive folders on PostgreSQL", () => {
     });
 
     expect(await folders()).toEqual(["Closed", "Closed/Acme"]);
-    const room = await prisma.dataRoom.findFirstOrThrow({
-      where: { workspaceId },
+    expect(await roomPath()).toBe("Closed");
+  });
+
+  it("locks the workspace before the room when it moves a room", async () => {
+    // Workspace deletion locks the workspace, then cascades to its rooms.
+    await seed(["Deals"]);
+    await room("Deals");
+    const { writer, available } = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM ${sharedTable("workspace")} WHERE id = ${workspaceId}::uuid FOR UPDATE`;
+      const writer = rebaseDataRooms({
+        workspaceId,
+        scope: "user",
+        ownerId: userId,
+        fromFolderPath: "Deals",
+        toFolderPath: "Closed",
+      });
+      await vi.waitFor(
+        async () => {
+          const waiters = await tx.$queryRaw<{ pid: number }[]>`
+            SELECT pid FROM pg_locks WHERE NOT granted
+              AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`;
+          expect(waiters).toHaveLength(1);
+        },
+        { timeout: 3000 },
+      );
+      // The cascade must still be able to lock the room.
+      const available = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM ${sharedTable("data_room")}
+        WHERE "workspaceId" = ${workspaceId}::uuid FOR UPDATE SKIP LOCKED`;
+      return { writer, available };
     });
-    expect(room.folderPath).toBe("Closed");
+    await writer;
+    expect(available).toHaveLength(1);
+    expect(await roomPath()).toBe("Closed");
+  });
+
+  it("puts a room back when Blob moved none of its files, and the retry goes through", async () => {
+    await seed(["Deals", "Deals/Acme"]);
+    await room("Deals");
+    const file = `drive/users/${userId}/Deals/Acme/deck.pdf`;
+    const blob = vi.mocked(driveBlob);
+    blob.driveHasAny.mockImplementation(async (prefix) =>
+      prefix.endsWith("/Deals/"),
+    );
+    // Blob holds the file at the old path until a rename succeeds.
+    let renamed = false;
+    blob.driveList.mockImplementation(
+      async ({ prefix }) =>
+        ({
+          blobs:
+            !renamed && file.startsWith(prefix) ? [{ pathname: file }] : [],
+          folders: [],
+          hasMore: false,
+        }) as never,
+    );
+    blob.driveHead.mockImplementation(async (pathname) =>
+      pathname === file
+        ? ({ contentType: "application/pdf", cacheControl: "" } as never)
+        : null,
+    );
+    blob.driveRename.mockRejectedValueOnce(new Error("Blob unavailable"));
+    const rename = () =>
+      send(mountFolderRename, "/rename", "PATCH", {
+        scope: "me",
+        oldFolderPath: "Deals",
+        newFolderPath: "Closed",
+      });
+
+    expect((await rename()).status).toBe(500);
+    expect(await roomPath()).toBe("Deals");
+    expect(await folders()).toEqual(["Deals", "Deals/Acme"]);
+
+    blob.driveRename.mockImplementationOnce(async () => {
+      renamed = true;
+      return {} as never;
+    });
+    expect((await rename()).status).toBe(200);
+    expect(await roomPath()).toBe("Closed");
+    expect(await folders()).toEqual(["Closed", "Closed/Acme"]);
+  });
+
+  it("reports a failed row write on a folder only its rows show", async () => {
+    await seed(["Reports", "Other"]);
+    vi.mocked(deleteDriveFolder).mockRejectedValueOnce(new Error("db down"));
+    const deleted = await send(mountFolderDelete, "/delete", "DELETE", {
+      scope: "me",
+      folderPath: "Reports",
+    });
+    expect(deleted.status).toBe(500);
+
+    vi.mocked(moveDriveFolder).mockRejectedValueOnce(new Error("db down"));
+    const renamed = await send(mountFolderRename, "/rename", "PATCH", {
+      scope: "me",
+      oldFolderPath: "Other",
+      newFolderPath: "Renamed",
+    });
+    expect(renamed.status).toBe(500);
+
+    vi.mocked(moveDriveFolder).mockRejectedValueOnce(new Error("db down"));
+    const moved = await send(mountMove, "/move", "PATCH", {
+      itemType: "folder",
+      sourcePathname: "Other",
+      targetFolderPath: "Reports",
+      scope: "me",
+    });
+    expect(moved.status).toBe(500);
+    expect(await folders()).toEqual(["Other", "Reports"]);
   });
 });

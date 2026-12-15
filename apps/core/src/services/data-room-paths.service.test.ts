@@ -10,20 +10,13 @@ const db = vi.hoisted(() => ({
   dataRoom: { findMany: vi.fn(), update: vi.fn(), deleteMany: vi.fn() },
 }));
 vi.mock("@/lib/db/prisma", () => ({ default: db }));
-const folderRows = vi.hoisted(() => ({ move: vi.fn() }));
-vi.mock("@/services/drive-folder.service", () => ({
-  withLockedDriveFolderStores: (
-    _stores: unknown,
-    write: (tx: unknown) => unknown,
-  ) => write(db),
-  moveDriveFolderRows: folderRows.move,
-}));
+
+// `rebaseDataRooms` runs SQL under locks: emptied-folders.postgres.test.ts.
 
 import { forgetDriveRooms } from "@/lib/drive-blob";
 import {
   assertDataRoomMoveAllowed,
   deleteDataRoomsUnder,
-  rebaseDataRooms,
 } from "./data-room-paths.service";
 
 const owner = { scope: "organization" as const, ownerId: "org_1" };
@@ -69,44 +62,6 @@ describe("assertDataRoomMoveAllowed", () => {
         toFolderPath: "Series A/Notes",
       }),
     ).resolves.toBeUndefined();
-  });
-});
-
-describe("rebaseDataRooms", () => {
-  it("moves the room and a room under the folder to the new path", async () => {
-    db.dataRoom.findMany.mockResolvedValue([
-      { id: "r1", folderPath: "Deals", workspaceId: "ws_1" },
-      { id: "r2", folderPath: "Deals/Acme", workspaceId: "ws_1" },
-    ]);
-    await rebaseDataRooms({
-      ...owner,
-      fromFolderPath: "Deals",
-      toFolderPath: "Archive/Deals",
-    });
-    expect(db.dataRoom.update).toHaveBeenCalledWith({
-      where: { id: "r1" },
-      data: { folderPath: "Archive/Deals" },
-    });
-    expect(db.dataRoom.update).toHaveBeenCalledWith({
-      where: { id: "r2" },
-      data: { folderPath: "Archive/Deals/Acme" },
-    });
-    // The rows move with each room, in the same transaction.
-    expect(folderRows.move).toHaveBeenCalledWith(
-      db,
-      { workspaceId: "ws_1", sourceScope: "ORGANIZATION", ownerId: "org_1" },
-      "Deals",
-      "Archive/Deals",
-    );
-  });
-
-  it("does nothing for a rename to the same path", async () => {
-    await rebaseDataRooms({
-      ...owner,
-      fromFolderPath: "Deals",
-      toFolderPath: "Deals/",
-    });
-    expect(db.dataRoom.findMany).not.toHaveBeenCalled();
   });
 });
 

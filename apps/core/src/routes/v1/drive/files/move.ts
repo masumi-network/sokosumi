@@ -255,14 +255,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         throw badRequest("Cannot move a folder into its own descendant");
       }
 
-      if (
-        (await driveHasAny(newPrefix)) ||
-        (await hasDriveFolderRow({
-          scope,
-          ownerId,
-          folderPath: newFolderPath,
-        }))
-      ) {
+      // Blob decides, not rows: a room move that failed leaves its rows at
+      // the target, and the retry must still go through.
+      if (await driveHasAny(newPrefix)) {
         throw conflict("Target folder already exists");
       }
 
@@ -314,7 +309,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
       // Before the objects: a room on this folder must already name the new
       // path, so what moves into it is written to the private store.
-      await rebaseDataRooms({
+      const rebasedRooms = await rebaseDataRooms({
+        workspaceId,
         scope,
         ownerId,
         fromFolderPath: sourceFolderPath,
@@ -374,15 +370,37 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       await reconcileMoves(moved, scope);
 
       const failed = outcomes.find((outcome) => outcome.status === "rejected");
-      if (failed) throw failed.reason;
+      if (failed) {
+        // Nothing moved: put the rooms and their rows back on the folder
+        // that still holds every file, so its path stays private.
+        if (moved.length === 0 && rebasedRooms.length > 0) {
+          await rebaseDataRooms({
+            workspaceId,
+            scope,
+            ownerId,
+            fromFolderPath: newFolderPath,
+            toFolderPath: sourceFolderPath,
+            roomIds: rebasedRooms,
+          }).catch((cause) =>
+            recordDriveFolderWriteFailure(workspaceId, cause),
+          );
+        }
+        throw failed.reason;
+      }
 
-      await moveDriveFolder({
+      const rowsMove = moveDriveFolder({
         workspaceId,
         scope,
         ownerId,
         fromFolderPath: sourceFolderPath,
         toFolderPath: newFolderPath,
-      }).catch((cause) => recordDriveFolderWriteFailure(workspaceId, cause));
+      });
+      // Only the rows said this folder exists: their failure is the move's.
+      if (allPathnames.length === 0) await rowsMove;
+      else
+        await rowsMove.catch((cause) =>
+          recordDriveFolderWriteFailure(workspaceId, cause),
+        );
 
       // A link to this folder, or one inside it, follows it to its new place.
       await rebaseDriveFolderShares({

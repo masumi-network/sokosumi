@@ -14,16 +14,13 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
 });
 vi.mock("@/lib/db/prisma", () => ({
   default: {
-    driveFolder: { findMany: findManyMock },
+    $queryRaw: findManyMock,
+    member: { findUnique: vi.fn(async () => null) },
     dataRoom: { findMany: vi.fn(async () => []) },
   },
 }));
 vi.mock("@/helpers/file-workspace", () => ({
   resolveFileRequestContext: resolveFileRequestContextMock,
-}));
-vi.mock("@/lib/data-room-visibility", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/data-room-visibility")>()),
-  hiddenDataRoomFolders: hiddenDataRoomFoldersMock,
 }));
 vi.mock("@/config/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/config/env")>();
@@ -37,9 +34,6 @@ import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import mountGet from "./get.js";
 
 const resolveFileRequestContextMock = vi.hoisted(() => vi.fn());
-const hiddenDataRoomFoldersMock = vi.hoisted(() =>
-  vi.fn(async (): Promise<string[]> => []),
-);
 
 function app() {
   const instance = new OpenAPIHonoWithAuth();
@@ -76,11 +70,6 @@ describe("GET /v1/drive/folders", () => {
     expect(response.status).toBe(200);
     const body = (await response.json()) as { data: string[] };
     expect(body.data).toEqual(["Marketing", "Marketing/Q4", "Old"]);
-    expect(findManyMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { sourceScope: "ORGANIZATION", ownerId: "org_1" },
-      }),
-    );
     expect(listMock).not.toHaveBeenCalled();
   });
 
@@ -90,18 +79,5 @@ describe("GET /v1/drive/folders", () => {
     const body = (await response.json()) as { data: string[] };
     expect(body.data).toEqual([]);
     expect(listMock).not.toHaveBeenCalled();
-  });
-
-  it("leaves out a hidden data room and what is inside it", async () => {
-    hiddenDataRoomFoldersMock.mockResolvedValueOnce(["Deals"]);
-    findManyMock.mockResolvedValue([
-      { path: "Deals" },
-      { path: "Deals/Acme" },
-      { path: "Dealsheet" },
-    ]);
-
-    const response = await app().request("/?scope=org&organizationId=org_1");
-    const body = (await response.json()) as { data: string[] };
-    expect(body.data).toEqual(["Dealsheet"]);
   });
 });

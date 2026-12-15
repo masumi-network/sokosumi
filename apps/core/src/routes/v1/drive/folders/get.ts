@@ -1,12 +1,10 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { FileSourceScope } from "@sokosumi/database";
+import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 import { resolveFileRequestContext } from "@/helpers/file-workspace";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
-import {
-  hiddenDataRoomFolders,
-  insideHiddenRoom,
-} from "@/lib/data-room-visibility";
+import { hiddenDataRoomRule } from "@/lib/data-room-visibility";
 import prisma from "@/lib/db/prisma";
 import {
   type OpenAPIHonoWithAuth,
@@ -58,29 +56,42 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       organizationId: query.organizationId,
     });
 
+    const sourceScope =
+      context.scope === "user"
+        ? FileSourceScope.USER
+        : FileSourceScope.ORGANIZATION;
+    // A personal store's rooms are its owner's, and the store gate checks that.
+    const rule =
+      context.scope === "organization"
+        ? await hiddenDataRoomRule(context.ownerId, context.actor)
+        : "none";
+
     /**
      * The store's folder rows (`drive_folder`), kept by every Drive writer, so
      * a folder emptied by deleting its files stays, as one made with "New
      * folder" does. Read by store, as Blob keys its pathnames, on the
      * `(sourceScope, ownerId, path)` key.
+     *
+     * Rooms the reader may not see are left out in the same statement: a
+     * room moves with its rows in one transaction, and two reads could see
+     * the rows before the move and the room after it.
      */
-    const [rows, hidden] = await Promise.all([
-      prisma.driveFolder.findMany({
-        where: {
-          sourceScope:
-            context.scope === "user"
-              ? FileSourceScope.USER
-              : FileSourceScope.ORGANIZATION,
-          ownerId: context.ownerId,
-        },
-        select: { path: true },
-        orderBy: { path: "asc" },
-        take: FOLDER_FACET_LIMIT,
-      }),
-      context.scope === "organization"
-        ? hiddenDataRoomFolders(context.ownerId, context.actor)
-        : Promise.resolve<string[]>([]),
-    ]);
+    const rows = await prisma.$queryRaw<{ path: string }[]>`
+      SELECT f."path" FROM ${sharedTable("drive_folder")} f
+      WHERE f."sourceScope" = ${sourceScope}::${sharedType("FileSourceScope")}
+        AND f."ownerId" = ${context.ownerId}
+        AND (${rule === "none"} OR NOT EXISTS (
+          SELECT 1 FROM ${sharedTable("data_room")} r
+          WHERE r."sourceScope" = f."sourceScope" AND r."ownerId" = f."ownerId"
+            AND (f."path" = r."folderPath"
+              OR starts_with(f."path", r."folderPath" || '/'))
+            AND (${rule === "all"} OR (
+              r."createdByUserId" IS DISTINCT FROM ${context.actor.userId}
+              AND NOT EXISTS (
+                SELECT 1 FROM ${sharedTable("data_room_colleague")} m
+                WHERE m."roomId" = r.id AND m."userId" = ${context.actor.userId})))))
+      ORDER BY f."path"
+      LIMIT ${FOLDER_FACET_LIMIT}`;
 
     /**
      * Ancestors too, so a truncated list still offers each parent: the filter
@@ -88,9 +99,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
      */
     const folders = new Set(rows.flatMap((row) => withAncestors(row.path)));
 
-    return ok(
-      c,
-      [...folders].filter((folder) => !insideHiddenRoom(hidden, folder)).sort(),
-    );
+    return ok(c, [...folders].sort());
   });
 }

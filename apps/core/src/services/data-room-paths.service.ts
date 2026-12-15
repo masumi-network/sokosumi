@@ -1,4 +1,5 @@
 import { FileSourceScope } from "@sokosumi/database";
+import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 import { normalizeDriveFolderPath } from "@sokosumi/utils";
 
 import { badRequest } from "@/helpers/error";
@@ -9,6 +10,7 @@ import {
   roomContaining,
 } from "@/lib/drive-blob";
 import {
+  lockFolderWorkspace,
   moveDriveFolderRows,
   withLockedDriveFolderStores,
 } from "@/services/drive-folder.service";
@@ -49,50 +51,50 @@ export async function assertDataRoomMoveAllowed(input: {
  * fallback still finds the ones not moved yet at the old path.
  */
 export async function rebaseDataRooms(input: {
+  workspaceId: string;
   scope: "user" | "organization";
   ownerId: string;
   fromFolderPath: string;
   toFolderPath: string;
-}): Promise<void> {
+  /** Only these rooms: undoing a rebase moves back exactly what it moved. */
+  roomIds?: readonly string[];
+}): Promise<string[]> {
   const from = normalizeDriveFolderPath(input.fromFolderPath);
   const to = normalizeDriveFolderPath(input.toFolderPath);
-  if (!from || from === to) return;
-  const rooms = await prisma.dataRoom.findMany({
-    where: {
-      sourceScope: sourceScopeOf(input.scope),
-      ownerId: input.ownerId,
-      OR: [{ folderPath: from }, { folderPath: { startsWith: `${from}/` } }],
-    },
-    select: { id: true, folderPath: true, workspaceId: true },
-  });
-  if (rooms.length === 0) return;
-  const sourceScope = sourceScopeOf(input.scope);
+  if (!from || !to || from === to) return [];
+  const store = {
+    workspaceId: input.workspaceId,
+    sourceScope: sourceScopeOf(input.scope),
+    ownerId: input.ownerId,
+  };
   // A room's rows move with it, in one transaction: rows left at the old
   // path would name a private room and its subfolders to everyone, since
-  // the old path is no longer a room.
-  await withLockedDriveFolderStores(
-    [{ sourceScope, ownerId: input.ownerId }],
-    async (tx) => {
-      for (const room of rooms) {
-        const folderPath = `${to}${room.folderPath.slice(from.length)}`;
-        await tx.dataRoom.update({
-          where: { id: room.id },
-          data: { folderPath },
-        });
-        await moveDriveFolderRows(
-          tx,
-          {
-            workspaceId: room.workspaceId,
-            sourceScope,
-            ownerId: input.ownerId,
-          },
-          room.folderPath,
-          folderPath,
-        );
-      }
-    },
-  );
-  forgetDriveRooms();
+  // the old path is no longer a room. Rooms are read under the same locks.
+  const moved = await withLockedDriveFolderStores([store], async (tx) => {
+    // The workspace before its rooms: workspace deletion locks it first.
+    await lockFolderWorkspace(tx, store.workspaceId);
+    const rooms = await tx.$queryRaw<{ id: string; folderPath: string }[]>`
+      SELECT id, "folderPath" FROM ${sharedTable("data_room")}
+      WHERE "sourceScope" = ${store.sourceScope}::${sharedType("FileSourceScope")}
+        AND "ownerId" = ${store.ownerId}
+        AND ("folderPath" = ${from} OR starts_with("folderPath", ${`${from}/`}))
+      ORDER BY "folderPath"
+      FOR UPDATE`;
+    const selected = input.roomIds
+      ? rooms.filter((room) => input.roomIds?.includes(room.id))
+      : rooms;
+    for (const room of selected) {
+      const folderPath = `${to}${room.folderPath.slice(from.length)}`;
+      await tx.dataRoom.update({
+        where: { id: room.id },
+        data: { folderPath },
+      });
+      await moveDriveFolderRows(tx, store, room.folderPath, folderPath);
+    }
+    return selected.map((room) => room.id);
+  });
+  if (moved.length > 0) forgetDriveRooms();
+  return moved;
 }
 
 /** Forgets the data rooms on a deleted folder, its subfolders included. */
