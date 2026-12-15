@@ -98,10 +98,16 @@ const STALE_MS = 6 * 60 * 1000;
 const JOB_EVENTS = `"${testSchemaNames().DATABASE_SCHEMA_MAINNET}"."jobEvent"`;
 const JOBS = `"${testSchemaNames().DATABASE_SCHEMA_MAINNET}"."Job"`;
 const HISTORY = `"${testSchemaNames().DATABASE_SCHEMA_SHARED}"."history"`;
-/** 5 minutes less the 30 s margin of `x402-job.terminal.ts`, in seconds. */
-const RESULT_DEADLINE_S = 270;
-/** The COMPLETED write bound of `x402-job.terminal.ts`. */
-const TERMINAL_WRITE_BOUND_MS = 10_000;
+/** The result margin, 30 s in production, here 8 s so the waits stay short. */
+const RESULT_MARGIN_S = 8;
+/** The terminal write bound, 10 s in production, here 3 s. 1 s / 3 s failed. */
+const TERMINAL_WRITE_BOUND_MS = 3_000;
+vi.mock("@/services/x402-job.terminal-bounds", () => ({
+  X402_JOB_RESULT_MARGIN_MS: 8_000,
+  X402_JOB_TERMINAL_WRITE_BOUND_MS: 3_000,
+}));
+/** 5 minutes (the stale time) less the result margin, in seconds. */
+const RESULT_DEADLINE_S = 300 - RESULT_MARGIN_S;
 
 afterAll(async () => {
   vi.unstubAllEnvs();
@@ -893,7 +899,7 @@ describe.runIf(enabled)("x402 Job hire guards (PostgreSQL)", () => {
               const { rows } = await holder.query<{ stale: boolean }>(
                 `SELECT bool_and((clock_timestamp() AT TIME ZONE 'UTC') >= "createdAt" + make_interval(secs => $2)) AS stale
                  FROM ${JOBS} WHERE "agentId" = $1`,
-                [agentId, RESULT_DEADLINE_S + 30],
+                [agentId, RESULT_DEADLINE_S + RESULT_MARGIN_S],
               );
               expect(rows[0]?.stale).toBe(true);
             },
@@ -987,9 +993,9 @@ describe.runIf(enabled)("x402 Job hire guards (PostgreSQL)", () => {
             },
             { timeout: 20_000 },
           );
-          // Past the 10 s bound, the FAILED write waits on the same row.
+          // Past the bound, the FAILED write waits on the same row.
           await new Promise((resolve) =>
-            setTimeout(resolve, TERMINAL_WRITE_BOUND_MS + 2_000),
+            setTimeout(resolve, TERMINAL_WRITE_BOUND_MS + 1_000),
           );
           await holder.query("COMMIT");
 
@@ -1066,7 +1072,8 @@ describe.runIf(enabled)("x402 Job hire guards (PostgreSQL)", () => {
           const blockedAt = Date.now();
           const answer = await hiring;
           expect(Date.now() - blockedAt).toBeLessThan(
-            2 * TERMINAL_WRITE_BOUND_MS + 5_000,
+            // Less than a third bound: 2.5 bounds in production, 2.67 here.
+            2 * TERMINAL_WRITE_BOUND_MS + 2_000,
           );
           expect(answer.status).toBe(201);
           expect(answer.data?.job.status).toBe("failed");
