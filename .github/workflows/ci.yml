@@ -52,7 +52,10 @@ jobs:
       js: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.js }}
       web: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.web }}
       core: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.core }}
-      packages: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.packages }}
+      # Also on a `packages-database` match outside `packages` (Core's
+      # crossing keys). Falls back to the raw `packages` value, so an empty
+      # filter output still runs the leg.
+      packages: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.packages-database == 'true' || steps.filter.outputs.packages }}
       packages-database: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.packages-database }}
       cli: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.cli }}
       local-env: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.local-env }}
@@ -348,8 +351,14 @@ jobs:
     permissions: *turbo-permissions
     steps:
       # Booted in the background, as in `core-postgres` above. The unit tests run
-      # first, so it is long up by the time the job sync test needs it.
-      - *start-postgres
+      # first, so it is long up by the time the job sync test needs it. Not
+      # started when the database steps below are skipped.
+      - name: Start PostgreSQL
+        if: env.DATABASE_STEPS == 'true'
+        run: >-
+          nohup docker run --name postgres --publish 5432:5432
+          --env POSTGRES_USER=user --env POSTGRES_PASSWORD=password
+          --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 -c jit=off -c fsync=off > /tmp/postgres.log 2>&1 &
 
       # Depth 2 also fetches the parents of the PR merge commit, which the
       # migration check below reads.

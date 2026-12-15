@@ -5,17 +5,20 @@
 // every test, as before. With it (a commit, set by `Test Web` on pull
 // requests only) it diffs that commit against HEAD and runs:
 //   - every test whose import graph reaches a changed file (Vitest `related`),
-//   - every test that reads files from disk ("scanner" tests: they check
-//     source they never import, so the import graph cannot see their inputs),
-//   - everything, when a changed file is configuration, a setup file, a
-//     deleted or renamed module, or when the changes select no test at all.
+//   - every test that reaches a module reading the disk or importing a
+//     computed path ("always-run" tests: the import graph cannot see what they
+//     read or load),
+//   - everything, in every other case. It fails closed: a change it cannot
+//     classify, a deleted or renamed module, config, setup files, CSS, Web
+//     files outside src/agents/e2e/messages, an error while selecting, or a
+//     change to Web code that selects no test all run the whole suite.
 //
 // Plain `vitest --changed` is not safe here: Web resolves most workspace
 // packages (`@sokosumi/net`, `@sokosumi/core-client`, …) to their built
 // `dist`, so a change in `packages/net/src` matches no module in the graph and
 // selects nothing. This maps a package change to that package's `dist` files,
-// which Turbo builds before `test:ci` runs. The self-check below fails the run
-// if any package Web depends on stops selecting a test.
+// which Turbo builds before `test:ci` runs. The self-check below fails the job
+// (after running every test) if any package Web depends on stops selecting one.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -40,43 +43,83 @@ const RUN_ALL = [
   /(^|\/)vitest\.[^/]*$/,
   /(^|\/)turbo\.json$/,
   /^\.github\//,
-  /^apps\/web\/src\/test\/setup[^/]*$/,
-  /^apps\/web\/\.env/,
   /^scripts\/ci\/web-affected-tests/,
+  // Web's setupFiles and what they import, loaded before every test.
+  /^apps\/web\/src\/test\/setup[^/]*$/,
+  /^packages\/utils\/src\/test-console\.ts$/,
 ];
 
-const CODE = /\.(?:[cm]?[jt]sx?|json|css)$/;
+// Files the Vitest graph tracks by import: source and JSON (messages included).
+const GRAPHED_WEB =
+  /^apps\/web\/(?:(?:src|agents|e2e)\/.+\.(?:[cm]?[jt]sx?|json)|messages\/[^/]+\.json)$/;
+const GRAPHED_PACKAGE = /\.(?:[cm]?[jt]sx?|json)$/;
 const PACKAGE_TEST_ONLY = /(\.test\.[^/]+$|\/__tests__\/|\/__fixtures__\/)/;
-const FS_READER =
-  /from "(?:node:)?fs(?:\/promises)?"|require\("(?:node:)?fs(?:\/promises)?"\)|import\.meta\.glob/;
+const DOC = /\.md$/;
 
-/** The reason a change set must run every test, or null. */
-export function runAllReason(changes, webPackageDirs) {
-  for (const { status, path: file, from } of changes) {
-    const hit = RUN_ALL.find((pattern) => pattern.test(file));
-    if (hit) return `${file} matches ${hit}`;
-    // A test importing a removed module fails only when it runs.
-    for (const gone of status === "D" ? [file] : status === "R" ? [from] : []) {
-      if (isWebCode(gone, webPackageDirs))
-        return `${gone} was ${status === "D" ? "deleted" : "renamed"}`;
-    }
-  }
-  return null;
-}
+// A module that reads the disk or spawns a process: the graph cannot see its
+// inputs. Matches the specifier in `from`, `import()`, `require()` and
+// `createRequire` alike.
+const DISK =
+  /["'](?:node:)?(?:fs|fs\/promises|child_process|module)["']|["'](?:fast-glob|globby|tinyglobby|glob)["']|import\.meta\.glob/;
+// An import whose target the graph cannot know.
+const COMPUTED_IMPORT =
+  /\b(?:import|require|importActual|importMock)\((?!\s*["'][^"'`]*["']\s*[,)])/;
 
-/** True for source Web's tests can import: Web itself or a package it depends on. */
-export function isWebCode(file, webPackageDirs) {
-  if (!CODE.test(file)) return false;
-  if (/^apps\/web\/(src|agents|e2e)\//.test(file)) return true;
-  const dir = packageDir(file);
-  return (
-    dir !== null && webPackageDirs.has(dir) && !PACKAGE_TEST_ONLY.test(file)
-  );
+/** True when the graph cannot see what this module reads or loads. */
+export function alwaysRuns(source) {
+  return DISK.test(source) || COMPUTED_IMPORT.test(source);
 }
 
 function packageDir(file) {
   const match = /^packages\/[^/]+/.exec(file);
   return match ? match[0] : null;
+}
+
+/** Inside Web or a package Web depends on. */
+function inWebReach(file, dirs) {
+  return file.startsWith("apps/web/") || dirs.has(packageDir(file));
+}
+
+/**
+ * How one changed path affects Web's tests: "all" (run every test),
+ * "select" (the graph finds its tests), or "ignore" (Web cannot reach it).
+ */
+export function classify({ status, path: file, from }, dirs) {
+  for (const candidate of [file, from].filter(Boolean)) {
+    if (RUN_ALL.some((pattern) => pattern.test(candidate)))
+      return { kind: "all", reason: `${candidate} is configuration` };
+  }
+  const paths = [file, from].filter(Boolean);
+  if (!paths.some((candidate) => inWebReach(candidate, dirs)))
+    return { kind: "ignore" };
+  // A test importing a removed or moved module fails only when it runs.
+  if (status !== "M" && status !== "A")
+    return { kind: "all", reason: `${from ?? file} was ${status}` };
+  if (DOC.test(file)) return { kind: "ignore" };
+  if (file.startsWith("apps/web/"))
+    return GRAPHED_WEB.test(file)
+      ? { kind: "select" }
+      : { kind: "all", reason: `${file} is not tracked by the import graph` };
+  return GRAPHED_PACKAGE.test(file)
+    ? { kind: "select" }
+    : { kind: "all", reason: `${file} is not tracked by the import graph` };
+}
+
+/** The reason a change set must run every test, or null. */
+export function runAllReason(changes, dirs) {
+  for (const change of changes) {
+    const result = classify(change, dirs);
+    if (result.kind === "all") return result.reason;
+  }
+  return null;
+}
+
+/** True for a changed Web or package source file that must select a test. */
+export function isWebSource(change, dirs) {
+  return (
+    classify(change, dirs).kind === "select" &&
+    !PACKAGE_TEST_ONLY.test(change.path)
+  );
 }
 
 /** Parses `git diff --name-status -M`. */
@@ -123,16 +166,16 @@ export function webPackageDirs(repoRoot = REPO_ROOT) {
 }
 
 /**
- * Absolute module paths Vitest should treat as changed. A package file also
- * stands for the package's whole `dist`, the form Web imports it in.
+ * Absolute module paths Vitest should treat as changed. A package source file
+ * also stands for the package's whole `dist`, the form Web imports it in.
  */
 export function relatedModules(changes, dirs, repoRoot = REPO_ROOT) {
   const modules = new Set();
-  for (const { status, path: file } of changes) {
-    if (status === "D" || !isWebCode(file, dirs)) continue;
-    modules.add(path.join(repoRoot, file));
-    const dir = packageDir(file);
-    if (dir)
+  for (const change of changes) {
+    if (classify(change, dirs).kind !== "select") continue;
+    modules.add(path.join(repoRoot, change.path));
+    const dir = packageDir(change.path);
+    if (dir && !PACKAGE_TEST_ONLY.test(change.path))
       for (const built of listFiles(path.join(repoRoot, dir, "dist")))
         modules.add(built);
   }
@@ -146,104 +189,129 @@ function listFiles(dir) {
     .map((entry) => path.join(entry.parentPath, entry.name));
 }
 
-/** Web modules that read the filesystem; every test reaching one always runs. */
-function fsReaders() {
-  const readers = [];
+/** Web modules whose tests always run (see `alwaysRuns`). */
+export function alwaysRunModules(webRoot = WEB_ROOT) {
+  const modules = [];
   for (const top of ["src", "agents", "e2e"]) {
-    const root = path.join(WEB_ROOT, top);
+    const root = path.join(webRoot, top);
     if (!existsSync(root)) continue;
     for (const entry of readdirSync(root, {
       recursive: true,
       withFileTypes: true,
     })) {
-      if (!entry.isFile() || !/\.tsx?$/.test(entry.name)) continue;
+      if (!entry.isFile() || !/\.[cm]?[jt]sx?$/.test(entry.name)) continue;
       const file = path.join(entry.parentPath, entry.name);
-      if (FS_READER.test(readFileSync(file, "utf8"))) readers.push(file);
+      if (alwaysRuns(readFileSync(file, "utf8"))) modules.push(file);
     }
   }
-  return readers;
+  return modules;
 }
 
-async function affected(vitest, related) {
-  vitest.config.related = related;
-  const specs = await vitest.getRelevantTestSpecifications();
-  return new Set(specs.map((spec) => spec.moduleId));
-}
+class SelfCheckError extends Error {}
 
 /**
- * Fails when a source change in Web or in any package it depends on selects
- * no test: the `dist` mapping above, or Vitest's graph, stopped reaching it.
+ * Picks the tests to run. `query(related)` returns the test files whose graph
+ * reaches any of `related`. Returns `{ files }` or `{ reason, level }` to run
+ * every test; it never throws, so a broken selection runs the whole suite.
  */
-async function selfCheck(vitest, dirs) {
-  const empty = [];
-  for (const dir of ["apps/web/src", ...dirs]) {
+export async function select(input) {
+  try {
+    // Read inside `try`: each input may run git or walk the disk.
+    const { changes, dirs, query } = input;
+    const reason = runAllReason(changes, dirs);
+    if (reason) return { reason, level: "notice" };
+    const empty = [];
+    for (const [label, probe] of input.probes) {
+      if ((await query(relatedModules(probe, dirs))).size === 0)
+        empty.push(label);
+    }
+    if (empty.length > 0)
+      throw new SelfCheckError(
+        `affected-test selection returned no test for a source change in ${empty.join(", ")}. ` +
+          "Check how Web resolves the package (vitest.config.mts aliases, its exports) and that its dist is built.",
+      );
+    const changed = await query(relatedModules(changes, dirs));
+    if (changes.some((change) => isWebSource(change, dirs)) && !changed.size)
+      return {
+        reason: "the changed Web code selected no test",
+        level: "warning",
+      };
+    const always = await query(input.alwaysRun);
+    return {
+      files: [...new Set([...changed, ...always])].sort(),
+      summary: `${changed.size} affected by ${changes.length} changed files, plus ${always.size} always-run tests`,
+    };
+  } catch (error) {
+    return error instanceof SelfCheckError
+      ? { reason: error.message, level: "error" }
+      : {
+          reason: `selection failed: ${error?.stack ?? error}`,
+          level: "warning",
+        };
+  }
+}
+
+function sourceProbes(dirs) {
+  return ["apps/web/src", ...dirs].map((dir) => {
     const tracked = execFileSync("git", ["-C", REPO_ROOT, "ls-files", dir], {
       encoding: "utf8",
     });
-    const changes = parseNameStatus(tracked.replace(/^/gm, "M\t"));
-    if ((await affected(vitest, relatedModules(changes, dirs))).size === 0)
-      empty.push(dir);
-  }
-  if (empty.length > 0) {
-    throw new Error(
-      `Affected-test selection returned no test for a source change in: ${empty.join(", ")}. ` +
-        "Web imports these packages, so a change there must select the tests that import them. " +
-        "Check how Web resolves the package (vitest.config.mts aliases, the package's exports) and that its dist is built.",
-    );
-  }
+    const changes = parseNameStatus(tracked.replace(/^(?=.)/gm, "M\t"));
+    return [dir, changes];
+  });
 }
 
 async function main() {
   const since = process.env.WEB_TESTS_CHANGED_SINCE;
   const { startVitest, createVitest } = await import("vitest/node");
   const options = { run: true, watch: false };
+  let result = { reason: "WEB_TESTS_CHANGED_SINCE is unset", level: null };
 
-  if (!since) {
-    await startVitest("test", [], options);
-    return;
-  }
-
-  const diff = execFileSync(
-    "git",
-    ["-C", REPO_ROOT, "diff", "--name-status", "-M", since, "HEAD"],
-    {
-      encoding: "utf8",
-    },
-  );
-  const changes = parseNameStatus(diff);
-  const dirs = webPackageDirs();
-  let reason = runAllReason(changes, dirs);
-  let files = [];
-
-  if (!reason) {
-    const vitest = await createVitest("test", options);
-    try {
-      await selfCheck(vitest, dirs);
-      const changed = await affected(vitest, relatedModules(changes, dirs));
-      const scanners = await affected(vitest, fsReaders());
-      const webCode = changes.some(({ path: file }) => isWebCode(file, dirs));
-      if (webCode && changed.size === 0) {
-        reason = "the changed Web code selected no test";
-        console.log(
-          `::warning title=Web tests::${reason}; running every test.`,
+  if (since) {
+    let vitest;
+    result = await select({
+      get changes() {
+        return parseNameStatus(
+          execFileSync(
+            "git",
+            ["-C", REPO_ROOT, "diff", "--name-status", "-M", since, "HEAD"],
+            { encoding: "utf8" },
+          ),
         );
-      }
-      files = [...new Set([...changed, ...scanners])].sort();
-      console.log(
-        `Web tests: ${changed.size} affected by ${changes.length} changed files, plus ${scanners.size} scanner tests.`,
-      );
-    } finally {
-      await vitest.close();
-    }
+      },
+      get dirs() {
+        return webPackageDirs();
+      },
+      get alwaysRun() {
+        return alwaysRunModules();
+      },
+      get probes() {
+        return sourceProbes(this.dirs);
+      },
+      async query(related) {
+        vitest ??= await createVitest("test", options);
+        vitest.config.related = related;
+        const specs = await vitest.getRelevantTestSpecifications();
+        return new Set(specs.map((spec) => spec.moduleId));
+      },
+    });
+    await vitest?.close().catch(() => {});
   }
 
-  if (reason) {
-    console.log(`Web tests: running every test (${reason}).`);
-    await startVitest("test", [], options);
+  if (result.files) {
+    console.log(`Web tests: ${result.summary}.`);
+    // Absolute paths, so a filter cannot also match a same-named file elsewhere.
+    await startVitest("test", result.files, options);
     return;
   }
-  // Absolute paths, so a filter cannot also match a same-named file elsewhere.
-  await startVitest("test", files, options);
+  if (result.level === "warning" || result.level === "error")
+    console.log(
+      `::${result.level} title=Web tests::${result.reason.split("\n")[0]}`,
+    );
+  console.log(`Web tests: running every test (${result.reason}).`);
+  await startVitest("test", [], options);
+  // A broken self-check still fails the job, after the whole suite ran.
+  if (result.level === "error") process.exitCode = 1;
 }
 
 if (

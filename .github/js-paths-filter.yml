@@ -43,10 +43,13 @@ packages:
 
 # The PostgreSQL and migration steps of `Test Packages` on a pull request:
 # the database package, the utils package it imports, the scripts those
-# steps run, and the config and lockfile changes that run everything. The
-# merge queue runs the steps whatever this matches.
+# steps run, Core's crossing keys (the agent database fixture test imports
+# them), and the config and lockfile changes that run everything. A match
+# also starts `Test Packages` when `packages` itself does not match, as for
+# a change to the crossing keys alone. The merge queue runs the steps
+# whatever this matches.
 packages-database:
-  - "{packages/database/**,packages/utils/**,scripts/agent-db/**,scripts/local-env/**,scripts/ci/migration-order.sh,scripts/ci/sample-postgres-locks.sh,package.json,**/package.json,pnpm-lock.yaml,pnpm-workspace.yaml,.npmrc,.nvmrc,patches/**,tsconfig*.json,**/tsconfig*.json,vitest.config.ts,**/vitest.*,turbo.json,.github/**}"
+  - "{packages/database/**,packages/utils/**,scripts/agent-db/**,apps/core/src/lib/db/crossing-keys.ts,scripts/local-env/**,scripts/ci/migration-order.sh,scripts/ci/sample-postgres-locks.sh,package.json,**/package.json,pnpm-lock.yaml,pnpm-workspace.yaml,.npmrc,.nvmrc,patches/**,tsconfig*.json,**/tsconfig*.json,vitest.config.ts,**/vitest.*,turbo.json,.github/**}"
 
 # Advisory legs: the files their Vitest suites import or read.
 # These are positive lists, so `every` needs one pattern each — a file
