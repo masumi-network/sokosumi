@@ -53,6 +53,8 @@ const m = vi.hoisted(() => ({
   isEvalCusoProject: vi.fn(),
   startTurn: vi.fn(),
   tokenFind: vi.fn(),
+  refreshFind: vi.fn(),
+  agentKeyFind: vi.fn(),
   postCount: vi.fn(),
   results: vi.fn(),
   claims: 0,
@@ -88,6 +90,8 @@ vi.mock("@/lib/db/prisma", () => ({
     sokoBot: { findUnique: m.botFind, findMany: m.botFindMany },
     socialPost: { findMany: m.postFindMany, count: m.postCount },
     oauthAccessToken: { findFirst: m.tokenFind },
+    oauthRefreshToken: { findFirst: m.refreshFind },
+    apikey: { findFirst: m.agentKeyFind },
     project: { findUnique: m.projectFind },
     user: {
       findUnique: m.userFind,
@@ -787,7 +791,7 @@ describe("recovery emails", () => {
         started: 1,
       });
       expect(m.tokenFind).toHaveBeenCalledWith({
-        where: { userId: "user-ada", OR: [{ clientId: "cmo-client" }] },
+        where: { userId: "user-ada", clientId: "cmo-client" },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         select: { id: true, createdAt: true },
       });
@@ -810,7 +814,7 @@ describe("recovery emails", () => {
             views: 410,
             reactions: 12,
           },
-          needsYou: "3 posts wait for their OK",
+          needsYou: { postsToApprove: 3 },
         },
       });
       expect(m.results).toHaveBeenCalledWith(
@@ -818,6 +822,50 @@ describe("recovery emails", () => {
         NOW,
       );
       expect(turn.message).toContain("recovery email 1 of 2");
+    });
+
+    it("counts using Cuso through CMO MCP as a visit", async () => {
+      // OAuth MCP clients rotate a cmo:mcp refresh token when they come back.
+      m.refreshFind.mockResolvedValue({
+        id: "refresh-1",
+        createdAt: daysAgo(3),
+      });
+      await expect(sendCusoRecoveryEmails(run)).resolves.toMatchObject({
+        started: 0,
+      });
+      expect(m.refreshFind).toHaveBeenCalledWith({
+        where: { userId: "user-ada", scopes: { has: "cmo:mcp" } },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { id: true, createdAt: true },
+      });
+      expect(m.postCount).not.toHaveBeenCalled();
+
+      // An agent token used 16 days ago, after the last visit: the idle
+      // stretch starts there, and the email carries it.
+      m.refreshFind.mockResolvedValue(null);
+      m.agentKeyFind.mockResolvedValue({
+        id: "key-1",
+        lastRequest: daysAgo(14.5),
+      });
+      await expect(sendCusoRecoveryEmails(run)).resolves.toMatchObject({
+        started: 1,
+      });
+      const key = `key-1@${daysAgo(14.5).getTime()}`;
+      expect(m.threadCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ askKey: `recovery:f:1:${key}` }),
+        }),
+      );
+      const [turn] = m.startTurn.mock.calls[0] ?? [];
+      expect(turn.initialRuntimeEvents[0].data.stepStartId).toBe(key);
+    });
+
+    it("sends no F without CMO's client id, as no visit can be read", async () => {
+      m.env.CMO_OAUTH_CLIENT_ID = undefined;
+      await expect(sendCusoRecoveryEmails(run)).resolves.toMatchObject({
+        started: 0,
+      });
+      expect(m.tokenFind).not.toHaveBeenCalled();
     });
 
     it("sends nothing within 14 days of a visit, and counts no posts", async () => {

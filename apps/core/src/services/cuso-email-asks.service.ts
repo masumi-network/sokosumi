@@ -13,6 +13,7 @@ import { z } from "zod";
 import { startInboxThread } from "@/clients/email.client";
 import { getBetterAuthPublicBaseUrl, getEnv } from "@/config/env";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
+import { CMO_MCP_API_KEY_CONFIG_ID } from "@/lib/cmo-mcp/token-prefix";
 import { type CusoEmailConfig, cusoEmailConfig } from "@/lib/cuso-email/config";
 import { claimAskEmail } from "@/lib/cuso-email/limits";
 import {
@@ -22,10 +23,12 @@ import {
 import {
   CMO_RECOVERY_DELAYS_MS,
   CMO_RECOVERY_EMAIL_EVENT,
+  CMO_RECOVERY_IDLE_MS,
   CMO_RECOVERY_TURN_PREFIX,
   type CmoRecoveryExclusion,
   type CmoRecoveryState,
   cmoRecoveryEmailDue,
+  cmoRecoveryStepStart,
   isCmoRecoveryDaytime,
 } from "@/lib/cuso-email/recovery";
 import {
@@ -539,6 +542,7 @@ async function readRecoveryStep(
   stepStartId: string;
   paused: boolean;
   postsOut?: number;
+  lastMcpUse?: { id: string; at: Date } | null;
 } | null> {
   if (!cuso.brandBrainConfirmed) return null;
   const [approved, newest] = await Promise.all([
@@ -591,8 +595,10 @@ async function readRecoveryStep(
   const planStart = subscription ?? { id: approved.id, createdAt: approvedAt };
   if (connections > 0) {
     // Hired: F, while he runs. No plan and no Tester credits left: he doesn't.
-    if (!paused && !paid.subscribed && !paid.testerCreditsLeft) return null;
-    return { ...(await readIdleStep(cuso, planStart, now)), paused };
+    const running = paid.subscribed || paid.testerCreditsLeft;
+    if (!running && !paused) return null;
+    const idle = await readIdleStep(cuso, planStart, now);
+    return idle && { ...idle, paused };
   }
   return {
     stage: "e",
@@ -602,51 +608,75 @@ async function readRecoveryStep(
   };
 }
 
-/** F waits two weeks without a visit, and needs posts out in the last two. */
-const IDLE_WINDOW_MS = 14 * 24 * 3_600_000;
-
-/**
- * Whether using Cuso through CMO MCP (Claude, Cursor, Codex) counts as
- * opening CMO. Off for now, so those founders get F too; on, their newest
- * `cmo:mcp` token counts as a visit.
- */
-const MCP_USE_COUNTS_AS_CMO_VISIT = false;
-
 /**
  * When the hirer last opened CMO: the newest access token CMO's client holds
  * for them. CMO renews one only on a visit, at most two hours after the last
  * (`accessTokenExpiresIn`); a revoked one still marks the visit.
  */
-async function lastCmoVisit(
-  userId: string,
-): Promise<{ id: string; createdAt: Date } | null> {
-  const clientId = getEnv().CMO_OAUTH_CLIENT_ID;
-  const visits = [
-    ...(clientId ? [{ clientId }] : []),
-    ...(MCP_USE_COUNTS_AS_CMO_VISIT
-      ? [{ scopes: { has: OAUTH_SCOPE_CMO_MCP } }]
-      : []),
-  ];
-  if (visits.length === 0) return null;
+function lastCmoVisit(userId: string, clientId: string) {
   return prisma.oauthAccessToken.findFirst({
-    where: { userId, OR: visits },
+    where: { userId, clientId },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: { id: true, createdAt: true },
   });
+}
+
+/**
+ * When the hirer last used Cuso through a CMO MCP client. OAuth clients get
+ * 15-minute access tokens that Core never stores, so this reads the refresh
+ * token they rotate on coming back; agent tokens (`cmo_agent_`) stamp their
+ * `lastRequest` on use.
+ */
+async function lastCmoMcpUse(
+  userId: string,
+): Promise<{ id: string; at: Date } | null> {
+  const [refresh, agentKey] = await Promise.all([
+    prisma.oauthRefreshToken.findFirst({
+      where: { userId, scopes: { has: OAUTH_SCOPE_CMO_MCP } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { id: true, createdAt: true },
+    }),
+    prisma.apikey.findFirst({
+      where: {
+        configId: CMO_MCP_API_KEY_CONFIG_ID,
+        referenceId: userId,
+        lastRequest: { not: null },
+      },
+      orderBy: { lastRequest: "desc" },
+      select: { id: true, lastRequest: true },
+    }),
+  ]);
+  const uses = [
+    ...(refresh ? [{ id: refresh.id, at: refresh.createdAt }] : []),
+    ...(agentKey?.lastRequest
+      ? [
+          {
+            id: `${agentKey.id}@${agentKey.lastRequest.getTime()}`,
+            at: agentKey.lastRequest,
+          },
+        ]
+      : []),
+  ];
+  return uses.sort((a, b) => b.at.getTime() - a.at.getTime())[0] ?? null;
 }
 
 function postsOutWhere(projectId: string, now: Date) {
   return {
     projectId,
     status: "PUBLISHED",
-    publishedAt: { gte: new Date(now.getTime() - IDLE_WINDOW_MS), lte: now },
+    publishedAt: {
+      gte: new Date(now.getTime() - CMO_RECOVERY_IDLE_MS),
+      lte: now,
+    },
   } as const;
 }
 
 /**
- * F's step starts at the hirer's last visit, or when the plan started when
- * that came later or they never opened CMO. Posts out are counted only once
- * two weeks passed, when F can be due.
+ * F's step starts at the hirer's last CMO visit, or at the plan's start when
+ * that came later or they never opened CMO; the decider moves it to their
+ * last MCP use when that came later still. Posts out are counted only once
+ * two weeks passed, when F can be due. Without CMO's client id there is no
+ * visit to read, so no F.
  */
 async function readIdleStep(
   cuso: RecoveryCuso,
@@ -656,17 +686,26 @@ async function readIdleStep(
   stage: "f";
   stepStartedAt: Date;
   stepStartId: string;
+  lastMcpUse: { id: string; at: Date } | null;
   postsOut?: number;
-}> {
-  const visit = await lastCmoVisit(cuso.hirerId);
+} | null> {
+  const clientId = getEnv().CMO_OAUTH_CLIENT_ID;
+  if (!clientId) return null;
+  const [visit, lastMcpUse] = await Promise.all([
+    lastCmoVisit(cuso.hirerId, clientId),
+    lastCmoMcpUse(cuso.hirerId),
+  ]);
   const start =
     visit && visit.createdAt > planStart.createdAt ? visit : planStart;
   const step = {
     stage: "f" as const,
     stepStartedAt: start.createdAt,
     stepStartId: start.id,
+    lastMcpUse,
   };
-  if (now.getTime() - start.createdAt.getTime() < IDLE_WINDOW_MS) return step;
+  const { stepStartedAt } = cmoRecoveryStepStart(step);
+  if (now.getTime() - stepStartedAt.getTime() < CMO_RECOVERY_IDLE_MS)
+    return step;
   const postsOut = await prisma.socialPost.count({
     where: postsOutWhere(cuso.projectId, now),
   });
@@ -706,6 +745,7 @@ async function recoveryState(
     stepStartId: step.stepStartId,
     exclusion: step.paused ? "paused_for_payment" : null,
     ...(step.postsOut !== undefined ? { postsOut: step.postsOut } : {}),
+    ...(step.lastMcpUse !== undefined ? { lastMcpUse: step.lastMcpUse } : {}),
   };
 }
 
@@ -799,13 +839,14 @@ async function recoveryFacts(
 /**
  * F's facts: the posts out in the last two weeks, the best of them as the
  * Results page ranks them, and the first thing in "Needs you" Cuso can name
- * (posts to approve, then posts that didn't go out), or null.
+ * (posts to approve, then posts that didn't go out), or null. "Out of
+ * credits" never shows: the Project's credits pay for this turn.
  */
 async function idleFacts(
   cuso: RecoveryCuso,
   now: Date,
 ): Promise<Record<string, unknown>> {
-  const since = new Date(now.getTime() - IDLE_WINDOW_MS);
+  const since = new Date(now.getTime() - CMO_RECOVERY_IDLE_MS);
   const { getCmoResults } = await import("@/services/cmo-results.service");
   const [postsOut, results, toApprove, notSent] = await Promise.all([
     prisma.socialPost.count({ where: postsOutWhere(cuso.projectId, now) }),
@@ -831,13 +872,14 @@ async function idleFacts(
           network: channelName(best.provider),
           ...(best.views !== null ? { views: best.views } : {}),
           ...(best.reactions !== null ? { reactions: best.reactions } : {}),
+          ...(best.clicks !== null ? { clicks: best.clicks } : {}),
         }
       : null,
     needsYou:
       toApprove > 0
-        ? `${toApprove} ${toApprove === 1 ? "post waits" : "posts wait"} for their OK`
+        ? { postsToApprove: toApprove }
         : notSent > 0
-          ? `${notSent} ${notSent === 1 ? "post" : "posts"} didn't go out`
+          ? { postsNotSent: notSent }
           : null,
   };
 }
@@ -1004,19 +1046,21 @@ async function recoverHirer(
     if (isPrismaUniqueViolation(error)) return "already";
     throw error;
   }
+  // F's step may start at the hirer's last MCP use (the decider's input).
+  const { stepStartId } = cmoRecoveryStepStart(state);
   try {
     const brief: CmoRecoveryBrief = {
       threadId,
       userId,
       stage: due.stage,
       number: due.number,
-      stepStartId: state.stepStartId,
+      stepStartId,
       facts: await recoveryFacts(cuso, due.stage, now),
     };
     const earlier = await earlierRecoverySubjects(
       userId,
       due.stage,
-      state.stepStartId,
+      stepStartId,
     );
     await sokoBotControlPlane.startTurn({
       network: "mainnet",
@@ -1171,7 +1215,10 @@ export async function sendOwnerEmail(input: {
   if (!person || !cuso) return drop("cuso_gone");
   const state = await recoveryState(cuso, person, now);
   if (state.exclusion) return drop(state.exclusion);
-  if (state.stage !== brief.stage || state.stepStartId !== brief.stepStartId)
+  if (
+    state.stage !== brief.stage ||
+    cmoRecoveryStepStart(state).stepStartId !== brief.stepStartId
+  )
     return drop("step_moved");
 
   const env = getEnv();

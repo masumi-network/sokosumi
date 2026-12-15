@@ -3,6 +3,7 @@ import {
   type CmoRecoveryState,
   cmoRecoveryAskKey,
   cmoRecoveryEmailDue,
+  cmoRecoveryStepStart,
   parseCmoRecoveryAskKey,
 } from "./recovery";
 
@@ -308,6 +309,33 @@ describe("cmoRecoveryEmailDue: F, a running Cuso the founder stopped opening", (
     expect(cmoRecoveryEmailDue([back], history, at(29 * DAY))).toMatchObject({
       number: 1,
       askKey: "recovery:f:1:visit-2",
+    });
+  });
+
+  it("counts using Cuso through a CMO MCP client as a visit", () => {
+    // Worked with Cuso from Claude on day 10: nothing until day 24.
+    const mcp = idle({ lastMcpUse: { id: "mcp-1", at: at(10 * DAY) } });
+    expect(cmoRecoveryEmailDue([mcp], [], at(14 * DAY))).toBeNull();
+    expect(cmoRecoveryEmailDue([mcp], [], at(24 * DAY))).toMatchObject({
+      number: 1,
+      askKey: "recovery:f:1:mcp-1",
+    });
+    // An MCP use older than the last CMO visit changes nothing.
+    const older = idle({ lastMcpUse: { id: "mcp-0", at: at(-3 * DAY) } });
+    expect(cmoRecoveryEmailDue([older], [], at(14 * DAY))).toMatchObject({
+      askKey: "recovery:f:1:visit-1",
+    });
+    expect(cmoRecoveryStepStart(mcp)).toEqual({
+      stepStartedAt: at(10 * DAY),
+      stepStartId: "mcp-1",
+    });
+  });
+
+  it("reads MCP use for F only", () => {
+    const checkout = state({ lastMcpUse: { id: "mcp-1", at: at(1 * HOUR) } });
+    expect(cmoRecoveryEmailDue([checkout], [], at(2 * HOUR))).toMatchObject({
+      stage: "d",
+      askKey: "recovery:d:1:approved-1",
     });
   });
 

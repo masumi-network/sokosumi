@@ -85,7 +85,7 @@ it("refreshes on mount, every 20s, and immediately on Activity reveal", async ()
   expect(replacement.loadSeo).toHaveBeenCalledTimes(2);
 });
 
-it("reads nothing while the browser tab is hidden, and catches up when it shows", async () => {
+it("reads once on open, then nothing while the browser tab is hidden, and catches up when it shows", async () => {
   // Each read renews the person's session; a tab left in the background must
   // not look like a visit (docs/features/cmo-recovery-emails.md, F).
   vi.useFakeTimers();

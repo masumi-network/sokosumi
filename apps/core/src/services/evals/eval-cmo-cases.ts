@@ -932,7 +932,7 @@ export const CMO_RECOVERY_EMAIL_SCENARIOS: readonly SokoBotScenario[] = [
           views: 1840,
           reactions: 96,
         },
-        needsYou: "3 posts wait for their OK",
+        needsYou: { postsToApprove: 3 },
       },
     },
     needsSkill: "cmo-recovery-emails",
