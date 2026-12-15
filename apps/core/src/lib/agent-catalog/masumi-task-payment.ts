@@ -258,7 +258,9 @@ export async function verifyMasumiTaskPaymentCatalog(params: {
   // an attacker-controlled seller wallet while displaying a listed agent.
   const registryInfo = await masumiClients(
     scope.network,
-  ).registry.getPaymentInformation(agent.blockchainIdentifier);
+  ).registry.getPaymentInformation(agent.blockchainIdentifier, {
+    signal: AbortSignal.timeout(10_000),
+  });
   if (registryInfo.isErr()) {
     throw unprocessableEntity(
       "Could not verify the registered Masumi seller wallet for this agent",

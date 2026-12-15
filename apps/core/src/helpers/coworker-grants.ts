@@ -537,17 +537,23 @@ export async function revokeCoworkerGrant(
       select: { organizationId: true, userId: true },
     });
     if (workspace) {
-      await innerTx.chatRoomCoworkerMember.deleteMany({
-        where: {
-          coworkerId: params.coworkerId,
-          room: workspace.organizationId
-            ? { organizationId: workspace.organizationId }
-            : {
+      const roomWhere: Prisma.ChatRoomWhereInput | null =
+        workspace.organizationId
+          ? { organizationId: workspace.organizationId }
+          : workspace.userId
+            ? {
                 organizationId: null,
-                creatorUserId: workspace.userId ?? undefined,
-              },
-        },
-      });
+                userMembers: { some: { userId: workspace.userId } },
+              }
+            : null;
+      if (roomWhere) {
+        await innerTx.chatRoomCoworkerMember.deleteMany({
+          where: {
+            coworkerId: params.coworkerId,
+            room: { is: roomWhere },
+          },
+        });
+      }
     }
 
     return grant;
