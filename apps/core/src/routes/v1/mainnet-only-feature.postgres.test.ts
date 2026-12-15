@@ -1944,6 +1944,8 @@ describe.skipIf(!enabled)(
           submitAttempts: 1,
           submittedAt: FIXED_DATE,
           chargedCents: QUOTE,
+          // Quiet past POLL_PROVIDER_READ_AFTER_MS, so a poll asks the provider.
+          updatedAt: FIXED_DATE,
         },
       });
       const talkingJob = await loaded.prisma.projectImageJob.create({
@@ -1962,6 +1964,8 @@ describe.skipIf(!enabled)(
           submitAttempts: 1,
           submittedAt: FIXED_DATE,
           chargedCents: QUOTE,
+          // Quiet past POLL_PROVIDER_READ_AFTER_MS, so a poll asks the provider.
+          updatedAt: FIXED_DATE,
         },
       });
 
