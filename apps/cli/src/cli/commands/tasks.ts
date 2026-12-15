@@ -25,6 +25,7 @@ import {
   resolveLabelIds,
   resolveOrganizationId,
 } from "../../api/services/workspace-label-service.js";
+import { CliError } from "../errors.js";
 import {
   asArray,
   type CommandContext,
@@ -155,6 +156,36 @@ function taskAssignee(task: Record<string, unknown>): string {
   return String(
     task.coworkerName || task.coworkerId || task.assigneeUserId || "-",
   );
+}
+
+/**
+ * The organization of the Workspace the Task is in now, or null for a
+ * personal one. A moved Task keeps its billing `organizationId`, so labels
+ * resolve through `workspace`.
+ */
+function taskWorkspaceOrganizationId(data: unknown): string | null {
+  const workspace = record(data).workspace;
+  const organizationId = record(workspace).organizationId;
+  if (
+    !workspace ||
+    typeof workspace !== "object" ||
+    (organizationId !== null && typeof organizationId !== "string")
+  )
+    throw new Error(
+      "Core's Task response has no workspace to resolve labels in",
+    );
+  return organizationId;
+}
+
+/** The names given to a repeatable label flag; a blank one is a usage error. */
+function labelNames(
+  options: CommandOptions | undefined,
+  flag: string,
+): string[] {
+  const names = asArray(option(options, flag));
+  if (names.some((name) => !normalizeLabelName(name)))
+    throw new CliError("VALIDATION", `--${flag} needs a name`);
+  return names;
 }
 
 function taskLabels(task: Record<string, unknown>): string {
@@ -383,7 +414,10 @@ export async function runTasksCommand({
 }: TasksCommandContext): Promise<void> {
   const command = subcommand || "list";
   if (command !== "update" && option(options, "remove-label") !== undefined)
-    throw new Error("--remove-label works only with `tasks update`");
+    throw new CliError(
+      "VALIDATION",
+      "--remove-label works only with `tasks update`",
+    );
   if (command === "list") {
     const parent = optionString(options, "parent");
     const limit = parsePositiveInteger(option(options, "limit"), "--limit");
@@ -394,9 +428,10 @@ export async function runTasksCommand({
       throw new Error(
         `--sort ${sort} needs --limit because Core's cursor can skip or duplicate rows while the list drains`,
       );
-    const labels = asArray(option(options, "label"));
+    const labels = labelNames(options, "label");
     // Core filters on one workspaceTagId.
-    if (labels.length > 1) throw new Error("tasks list takes one --label");
+    if (labels.length > 1)
+      throw new CliError("VALIDATION", "tasks list takes one --label");
     const [workspaceTagId] = labels.length
       ? await resolveLabelIds(
           client,
@@ -458,7 +493,17 @@ export async function runTasksCommand({
     const after = taskIdOption(options, "after");
     if (after !== undefined && parent === undefined)
       throw new Error("--after needs --parent");
-    const labels = asArray(option(options, "label"));
+    const status = validateChoice(
+      option(options, "status"),
+      ["DRAFT", "READY"],
+      "--status",
+    );
+    const parentTaskId =
+      parent && (await resolveTaskId(client, parent, signal));
+    const afterTaskId = after && (await resolveTaskId(client, after, signal));
+    // Last before the write: a missing label name is created for good, so
+    // every other check that can fail runs first.
+    const labels = labelNames(options, "label");
     if (labels.length)
       fields.workspaceTagIds = await resolveLabelIds(
         client,
@@ -475,16 +520,7 @@ export async function runTasksCommand({
       );
     const { task, response } = await createTask(
       client,
-      {
-        ...fields,
-        parentTaskId: parent && (await resolveTaskId(client, parent, signal)),
-        afterTaskId: after && (await resolveTaskId(client, after, signal)),
-        status: validateChoice(
-          option(options, "status"),
-          ["DRAFT", "READY"],
-          "--status",
-        ),
-      },
+      { ...fields, parentTaskId, afterTaskId, status },
       signal,
     );
     if (
@@ -584,8 +620,8 @@ export async function runTasksCommand({
         throw new Error("--clear-project cannot be combined with --project-id");
       fields.projectId = null;
     }
-    const addLabels = asArray(option(options, "label"));
-    const removeLabels = asArray(option(options, "remove-label"));
+    const addLabels = labelNames(options, "label");
+    const removeLabels = labelNames(options, "remove-label");
     if (
       Object.values(fields).every((value) => value === undefined) &&
       !addLabels.length &&
@@ -599,17 +635,20 @@ export async function runTasksCommand({
       removeKeys.has(normalizeLabelName(name)),
     );
     if (both !== undefined)
-      throw new Error(`"${both}" is in both --label and --remove-label`);
+      throw new CliError(
+        "VALIDATION",
+        `"${both}" is in both --label and --remove-label`,
+      );
     const id = await resolveTaskId(client, ref, signal);
     if (addLabels.length || removeLabels.length) {
       // Core replaces the whole tag set, so send the current set as expected
       // and let a concurrent tag change fail with 409 instead of being lost.
-      const { task: current } = await fetchTask(client, id, signal);
+      const { task: current, response } = await fetchTask(client, id, signal);
       const currentIds = current.workspaceTags.map((tag) => tag.id);
       const added = addLabels.length
         ? await resolveLabelIds(
             client,
-            current.organizationId,
+            taskWorkspaceOrganizationId(response.data),
             addLabels,
             { create: true },
             signal,

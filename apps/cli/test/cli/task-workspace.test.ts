@@ -333,6 +333,7 @@ test("repeated --label and --remove-label reach tasks update as lists", async ()
         data: {
           id: "task-1",
           organizationId: null,
+          workspace: { id: "ws-1", organizationId: null },
           workspaceTags: [
             { id: "00000000-0000-4000-8000-00000000000c", displayName: "C" },
           ],

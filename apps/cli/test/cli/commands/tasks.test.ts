@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import type { CoreHttpClient } from "../../../src/api/http-client.js";
-import { record } from "../../../src/cli/commands/command-helpers.js";
+import {
+  type CommandOptions,
+  record,
+} from "../../../src/cli/commands/command-helpers.js";
 import { runTasksCommand } from "../../../src/cli/commands/tasks.js";
 import { classifyError, EXIT_CODES } from "../../../src/cli/errors.js";
 
@@ -1260,7 +1263,9 @@ test("tasks update adds and removes labels against the Task's current tags", asy
   const calls: Call[] = [];
   await runTasksCommand({
     client: labelClient(calls, {
-      organizationId: "org-1",
+      // A moved Task: billed to its old organization, now in org-1's Workspace.
+      organizationId: "org-billing",
+      workspace: { id: "ws-1", organizationId: "org-1" },
       workspaceTags: [
         { id: LABEL_TRIAGE, displayName: "Triage" },
         { id: "0b0c4a5e-6f71-4a2b-8c3d-4e5f6a7b8c99", displayName: "Jev" },
@@ -1328,4 +1333,67 @@ test("--remove-label is refused outside tasks update", async () => {
     );
     assert.equal(calls.length, 0);
   }
+});
+
+test("tasks create creates no label when another check fails first", async () => {
+  for (const options of [{ status: "RUNNING" }, { parent: "SOK4-404" }]) {
+    const calls: Call[] = [];
+    const client = recordingClient(calls, (call) => {
+      if (call.path === "/v1/tasks/SOK4-404")
+        throw Object.assign(new Error("Task not found"), { status: 404 });
+      return { data: [] };
+    });
+    await assert.rejects(
+      runTasksCommand({
+        client,
+        stdout: { write: () => undefined },
+        subcommand: "create",
+        options: { description: "Brief", label: "New", ...options },
+      }),
+    );
+    assert.ok(
+      !calls.some((call) => call.method === "POST"),
+      JSON.stringify(options),
+    );
+    assert.ok(!calls.some((call) => call.path.startsWith("/v1/drive/labels")));
+  }
+});
+
+test("label flag misuse exits 2 before any request", async () => {
+  const cases: [string, CommandOptions][] = [
+    ["list", { label: ["A", "B"] }],
+    ["create", { description: "Brief", "remove-label": "A" }],
+    ["update", { label: "A", "remove-label": "a" }],
+    ["update", { label: "  " }],
+  ];
+  for (const [subcommand, options] of cases) {
+    const calls: Call[] = [];
+    await assert.rejects(
+      runTasksCommand({
+        client: labelClient(calls),
+        stdout: { write: () => undefined },
+        subcommand,
+        positionalId: TASK_UUID,
+        options,
+      }),
+      (error: Error) => classifyError(error).exitCode === EXIT_CODES.VALIDATION,
+    );
+    assert.equal(calls.length, 0, `${subcommand} ${JSON.stringify(options)}`);
+  }
+});
+
+test("a malformed label response is an error, not a tag id", async () => {
+  const client = recordingClient([], (call) =>
+    call.path.startsWith("/v1/drive/labels")
+      ? { data: [{ id: 7, displayName: "Backend" }] }
+      : { data: [] },
+  );
+  await assert.rejects(
+    runTasksCommand({
+      client,
+      stdout: { write: () => undefined },
+      options: { label: "Backend" },
+    }),
+    /Invalid label response/,
+  );
 });

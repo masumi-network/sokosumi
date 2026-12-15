@@ -1,7 +1,7 @@
 import { CliError } from "../../cli/errors.js";
 import type { CoreHttpClient } from "../http-client.js";
 import { parseApiResponse } from "../models/api-response.js";
-import { listResponse } from "../models/parse-helpers.js";
+import { asRecord, listResponse } from "../models/parse-helpers.js";
 import { fetchOrganizationWorkspaces } from "./organization-workspace-service.js";
 
 const LABELS_PATH = "/v1/drive/labels";
@@ -59,10 +59,18 @@ async function fetchTaskLabels(
       await client.get<unknown>(`${LABELS_PATH}?${params}`, signal),
     ),
   );
-  return response.data.map((raw) => {
-    const label = raw as Record<string, unknown>;
-    return { id: String(label.id), displayName: String(label.displayName) };
-  });
+  return response.data.map(parseLabel);
+}
+
+function parseLabel(raw: unknown): WorkspaceLabel {
+  const label = asRecord(raw);
+  if (
+    typeof label.id !== "string" ||
+    !label.id ||
+    typeof label.displayName !== "string"
+  )
+    throw new Error("Invalid label response: expected id and displayName");
+  return { id: label.id, displayName: label.displayName };
 }
 
 /**
@@ -115,7 +123,7 @@ async function createTaskLabel(
     const response = parseApiResponse(
       await client.post<unknown>(LABELS_PATH, body, signal),
     );
-    return String((response.data as Record<string, unknown>).id);
+    return parseLabel(response.data).id;
   } catch (error) {
     // A concurrent caller created the same name first: use theirs.
     const again = await fetchTaskLabels(client, organizationId, signal);
