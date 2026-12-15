@@ -1292,6 +1292,31 @@ async function releaseSettlementLease(
   });
 }
 
+/**
+ * Check a lease-fenced write made after a paid fal submission. A count of 0
+ * means another settler took the expired lease: the row never learns this
+ * request, so its webhook finds no job. The charge stays with that settler.
+ */
+function checkPaidLeaseWrite(
+  written: { count: number },
+  jobId: string,
+  step: string,
+  falRequestId: string | null,
+): void {
+  if (written.count === 1) return;
+  recordCoreWarning(
+    {
+      operation: "image_job_settle",
+      imageJobs: [{ id: jobId, lostLease: { step, falRequestId } }],
+    },
+    {
+      message: "Lost the settlement lease after a paid fal request",
+      why: "Another settler took the expired lease before this write",
+      fix: "The job is settled by the other worker and its charge is unchanged. fal may still run and bill the dropped request; if this repeats, raise SETTLE_LEASE_MS or shorten the work before the write.",
+    },
+  );
+}
+
 /** Long enough for a download and an upload, short enough to retry. */
 const SETTLE_LEASE_MS = 180_000;
 
@@ -3024,7 +3049,7 @@ async function continueCommercial(
     webhookUrl: webhookUrl(),
   });
   if (outcome.kind === "uncertain") {
-    await prisma.projectImageJob.updateMany({
+    const marked = await prisma.projectImageJob.updateMany({
       where,
       data: {
         model,
@@ -3036,12 +3061,13 @@ async function continueCommercial(
         settleLeaseAt: null,
       },
     });
+    checkPaidLeaseWrite(marked, job.id, "commercial_uncertain", null);
     return;
   }
   if (outcome.kind === "rejected")
     throw new Error("Commercial request refused");
   film.processing = false;
-  await prisma.projectImageJob.updateMany({
+  const queued = await prisma.projectImageJob.updateMany({
     where,
     data: {
       settings: settings(),
@@ -3052,6 +3078,7 @@ async function continueCommercial(
       settleLeaseAt: null,
     },
   });
+  checkPaidLeaseWrite(queued, job.id, "commercial_next", outcome.requestId);
 }
 
 async function finishCommercial(
@@ -5215,7 +5242,7 @@ async function startTalkingVideoSecondStep(
     );
     return false;
   }
-  await prisma.projectImageJob.updateMany({
+  const queued = await prisma.projectImageJob.updateMany({
     where: { id: jobId, settleLeaseOwner: lease },
     data: {
       falRequestId: outcome.requestId,
@@ -5225,6 +5252,7 @@ async function startTalkingVideoSecondStep(
       settleLeaseOwner: null,
     },
   });
+  checkPaidLeaseWrite(queued, jobId, "second_step", outcome.requestId);
   return true;
 }
 
