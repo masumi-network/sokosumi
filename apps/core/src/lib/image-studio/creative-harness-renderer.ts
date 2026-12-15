@@ -205,9 +205,10 @@ export function validateCreativeHtml(
       `HTML exceeds ${CREATIVE_MAX_HTML_LENGTH} character limit.`,
     );
   }
-  if (BANNED_HTML_TAGS.test(html)) {
+  const bannedMatch = html.match(BANNED_HTML_TAGS);
+  if (bannedMatch) {
     throw new CreativeRenderValidationError(
-      "Use only static HTML, inline style, and inline SVG without scripts, frames, links, meta, foreignObject, or forms.",
+      `Forbidden tag ${bannedMatch[0]} is not allowed. Use only static HTML, inline style, and inline SVG without scripts, frames, links, meta, foreignObject, or forms.`,
     );
   }
   if (INLINE_EVENT_HANDLER.test(html)) {

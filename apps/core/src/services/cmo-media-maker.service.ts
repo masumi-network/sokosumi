@@ -758,7 +758,12 @@ export interface CmoMediaPiece
       | "mediaRegenNote"
       | "coAuthored"
     >,
-    Partial<Pick<CmoCalendarEntry, "angle" | "draft" | "date" | "time">> {
+    Partial<
+      Pick<
+        CmoCalendarEntry,
+        "angle" | "trendFormat" | "draft" | "date" | "time"
+      >
+    > {
   /** What is on it already: a post's file pathnames, a file piece's file ids. */
   media: readonly string[];
   /** Optional owner video preferences attached at load time for pure key hashing. */
@@ -3950,6 +3955,13 @@ async function start(
           explicitReferenceIds: input.references,
         });
       const coAuthored = isCmoPieceHarnessEligible(piece);
+      const [refImage, refTraits] =
+        coAuthored && piece.styleReferenceId && referenceLibraryAvailable()
+          ? await Promise.all([
+              readReferenceImage(piece.styleReferenceId).catch(() => null),
+              readStyleTraits(piece.styleReferenceId).catch(() => null),
+            ])
+          : [null, null];
       await createCreativeHarnessJob({
         ...(coAuthored
           ? {
@@ -3968,6 +3980,19 @@ async function start(
                 },
                 verifiedFacts: cmoPieceVerifiedFacts(context, piece),
                 recentChannelArchetypes: input.recentChannelArchetypes ?? [],
+                ...(piece.angle ? { angle: piece.angle } : {}),
+                ...(piece.trendFormat
+                  ? { trendFormat: piece.trendFormat }
+                  : {}),
+                ...(refImage
+                  ? {
+                      styleReference: {
+                        png: refImage.bytes,
+                        description: refImage.description,
+                        traits: refTraits,
+                      },
+                    }
+                  : {}),
               },
             }
           : {}),

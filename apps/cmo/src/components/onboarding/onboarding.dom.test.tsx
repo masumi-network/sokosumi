@@ -1803,8 +1803,6 @@ it("brings a failed connection's reason into view, below the networks", async ()
           error: "Could not start connecting",
         })}
         onConnectAds={async () => ({ url: null, error: null })}
-        onSetPresenter={async () => ({ error: null })}
-        onClearPresenter={async () => ({ error: null })}
         onGoToday={() => {}}
       />,
     ),
@@ -1842,8 +1840,6 @@ it("celebrates on Launch without a failure in between, then opens the app on Go 
         })}
         onConnect={async () => ({ url: null, error: null })}
         onConnectAds={async () => ({ url: null, error: null })}
-        onSetPresenter={async () => ({ error: null })}
-        onClearPresenter={async () => ({ error: null })}
         onGoToday={goToday}
       />,
     ),
@@ -1854,6 +1850,13 @@ it("celebrates on Launch without a failure in between, then opens the app on Go 
   expect(container.querySelector('[role="alert"]')).toBeNull();
   expect(text()).not.toContain("Could not launch");
   expect(text()).toContain("Cuso is on it.");
+  expect(text()).toContain("A quick hello from Patrick");
+  expect(
+    container.querySelector('video[src="/welcome/founder-welcome.mp4"]'),
+  ).not.toBeNull();
+  expect(
+    container.querySelector('a[href="https://cal.com/patricktobler"]'),
+  ).not.toBeNull();
   expect(text()).not.toContain("posts a week");
   expect(text()).toContain("€200 a month");
   expect(text()).toContain("posts on your strategy's schedule");
@@ -1911,8 +1914,6 @@ it("shows the real plan floor and live status box on Launch success while planni
         overview={exampleOverview}
         onConnect={async () => ({ url: null, error: null })}
         onConnectAds={async () => ({ url: null, error: null })}
-        onSetPresenter={async () => ({ error: null })}
-        onClearPresenter={async () => ({ error: null })}
         onGoToday={goToday}
       />,
     ),
@@ -1979,8 +1980,6 @@ it("shows stopped status instead of planning now on Launch when Core's writer st
         overview={stoppedOverview}
         onConnect={async () => ({ url: null, error: null })}
         onConnectAds={async () => ({ url: null, error: null })}
-        onSetPresenter={async () => ({ error: null })}
-        onClearPresenter={async () => ({ error: null })}
         onGoToday={() => {}}
       />,
     ),
@@ -2034,8 +2033,6 @@ it("shows paused Launch heading, intro, status box, and summary when billing is 
         overview={pastDueOverview}
         onConnect={async () => ({ url: null, error: null })}
         onConnectAds={async () => ({ url: null, error: null })}
-        onSetPresenter={async () => ({ error: null })}
-        onClearPresenter={async () => ({ error: null })}
         onGoToday={() => {}}
       />,
     ),
@@ -2061,8 +2058,6 @@ it("shows paused Launch heading, intro, status box, and summary when billing is 
         overview={noCreditsOverview}
         onConnect={async () => ({ url: null, error: null })}
         onConnectAds={async () => ({ url: null, error: null })}
-        onSetPresenter={async () => ({ error: null })}
-        onClearPresenter={async () => ({ error: null })}
         onGoToday={() => {}}
       />,
     ),
@@ -2106,8 +2101,6 @@ it("shows waiting for strategy on Launch when a non-example strategy snapshot is
         overview={unapprovedOverview}
         onConnect={async () => ({ url: null, error: null })}
         onConnectAds={async () => ({ url: null, error: null })}
-        onSetPresenter={async () => ({ error: null })}
-        onClearPresenter={async () => ({ error: null })}
         onGoToday={() => {}}
       />,
     ),
@@ -2130,8 +2123,6 @@ it("shows a connected handle that already starts with @ once", async () => {
         })}
         onConnect={async () => ({ url: null, error: null })}
         onConnectAds={async () => ({ url: null, error: null })}
-        onSetPresenter={async () => ({ error: null })}
-        onClearPresenter={async () => ({ error: null })}
         onGoToday={() => {}}
       />,
     ),

@@ -150,6 +150,16 @@ describe("creative-harness-renderer", () => {
       ).toThrow(CreativeRenderValidationError);
     });
 
+    it("names the offending forbidden tag so harness builders can fix it in one turn", () => {
+      expect(() =>
+        validateCreativeHtml({
+          width: 400,
+          height: 300,
+          html: '<meta charset="utf-8"><div>hi</div>',
+        }),
+      ).toThrow("Forbidden tag <meta");
+    });
+
     it.each([
       '<img src="asset:hero.png" onerror="alert(1)">',
       "<svg onload=alert(1)></svg>",

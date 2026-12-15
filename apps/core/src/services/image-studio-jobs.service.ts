@@ -1639,6 +1639,9 @@ export interface CreateCreativeHarnessJobInput
     | "seedCopy"
     | "verifiedFacts"
     | "recentChannelArchetypes"
+    | "angle"
+    | "trendFormat"
+    | "styleReference"
   >;
 }
 

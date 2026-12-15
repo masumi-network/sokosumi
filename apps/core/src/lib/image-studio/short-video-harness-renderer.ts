@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
-import { runFfmpeg } from "@/lib/ffmpeg";
+import { CAPTION_FONT_FAMILY, captionFontsDir, runFfmpeg } from "@/lib/ffmpeg";
 import {
   type CreativeRenderer,
   stitchContactSheet,
@@ -12,6 +12,7 @@ import {
   generateStudioHarnessImage,
   type StudioHarnessModel,
 } from "@/lib/image-studio/studio-harness-bridge";
+import { generateGatewayVideoClip } from "@/lib/image-studio/video-gateway-fallback";
 import { VIDEO_LAYOUTS } from "@/lib/image-studio/video-layout";
 
 export const SHORT_VIDEO_WIDTH = 1080;
@@ -19,6 +20,9 @@ export const SHORT_VIDEO_HEIGHT = 1920;
 export const SHORT_VIDEO_FPS = 24;
 
 export const SHORT_VIDEO_BEAT_KINDS = [
+  "ai_video_clip",
+  "talking_character_clip",
+  "character_pose",
   "studio_scene",
   "website_video_clip",
   "site_capture",
@@ -35,16 +39,26 @@ export interface ShortVideoBeatSpec {
   subline?: string | null;
   /** Optional small kicker tag above the headline (1-3 words). */
   kicker?: string | null;
+  /** Where the beat's headline sits; defaults to `"top"` on talking heads so faces stay uncovered. */
+  captionPosition?: "top" | "bottom" | null;
+  /** Whether to show the brand logo badge on this beat; defaults `false` on raw UGC beats (`talking_character_clip`, `character_pose`, `ai_video_clip`) and `true` on product proof beats. */
+  showLogo?: boolean | null;
   /** Art-directed prompt for `studio_scene` beats (strictly wordless scene). */
   scenePrompt?: string | null;
+  /** Motion-first prompt for `ai_video_clip` beats (real moving 9:16 video). */
+  videoPrompt?: string | null;
   /** Studio model for `studio_scene` beats (defaults to `mai-image-2-7`). */
   studioModel?: StudioHarnessModel | null;
   /** Registered website video filename (e.g. `video-1.mp4`) for `website_video_clip`. */
   videoAsset?: string | null;
   /** Trim start time in seconds for `website_video_clip`. */
   clipStartSec?: number | null;
-  /** Registered website capture filename (e.g. `site-1.png`) for `site_capture`. */
+  /** Registered website capture filename (e.g. `site-1.png` or `site-mobile-pricing.png`) for `site_capture`. */
   siteAsset?: string | null;
+  /** Optional vertical scroll start position (`0.0` = top of mobile page, `0.4` = 40% down) for tall portrait `site_capture` beats. */
+  scrollStartPct?: number | null;
+  /** Registered Brand Cast pose filename (e.g. `char-candid.png` or `char-full-body.png`) for `character_pose`. */
+  poseAsset?: string | null;
   /** Full 1080x1920 static HTML document for `html_card` beats. */
   html?: string | null;
 }
@@ -69,7 +83,26 @@ export interface RenderShortVideoBeatsInput {
   businessName?: string;
   voiceoverAudio?: Buffer | null;
   musicAudio?: Buffer | null;
+  /**
+   * Optional lip-synced 9:16 Brand Cast talking-character MP4 locked to
+   * `voiceoverAudio`. Each `talking_character_clip` beat slices this track at
+   * its exact timeline offset so lip-sync stays locked across B-roll cutaways.
+   */
+  talkingCharacterVideo?: Buffer | null;
+  /**
+   * Optional per-beat lip-synced MP4 clips keyed by beat index, used when only
+   * the talking beats were sent to HeyGen to cut lip-sync cost in half.
+   */
+  talkingCharacterClips?: ReadonlyMap<number, Buffer>;
+  /** Word-level timestamps from ElevenLabs for synced mobile captions. */
+  wordTimings?: readonly { word: string; start: number; end: number }[];
+  /** Measured duration of `voiceoverAudio` in seconds (used for audio-sync auditing). */
+  voiceoverDurationSec?: number | null;
+  /** Burn synced word-by-word captions when `wordTimings` are provided (default true). */
+  subtitles?: boolean;
   previousBeats?: ReadonlyMap<string, RenderedShortBeat>;
+  /** Raw `bfl/flux-3.1-video` MP4 cache keyed by normalized videoPrompt to prevent paying twice on overlay repairs. */
+  aiVideoCache?: Map<string, { mp4: Buffer; costUsd: number; modelId: string }>;
   /** Called as each beat finishes so partial failures still cache paid beats. */
   onBeatRendered?: (beat: RenderedShortBeat) => void;
   generateStudioScene?: (input: {
@@ -77,7 +110,34 @@ export interface RenderShortVideoBeatsInput {
     prompt: string;
     aspectRatio: string;
   }) => Promise<{ png: Buffer; costUsd: number; model: StudioHarnessModel }>;
+  generateAiVideoClip?: (input: {
+    prompt: string;
+    durationSeconds: number;
+  }) => Promise<{ mp4: Buffer; costUsd: number; modelId: string }>;
   abortSignal?: AbortSignal;
+}
+
+export interface ShortVideoAudioSyncBeat {
+  beat: number;
+  kind: string;
+  startSec: number;
+  endSec: number;
+  spokenWords: string;
+  silentTalkingSec: number;
+}
+
+export interface ShortVideoAudioSyncFinding {
+  severity: "p0" | "warn";
+  code: string;
+  message: string;
+}
+
+export interface ShortVideoAudioSyncAudit {
+  voiceoverDurationSec: number | null;
+  videoDurationSec: number;
+  speechTruncatedSec: number;
+  beats: ShortVideoAudioSyncBeat[];
+  findings: ShortVideoAudioSyncFinding[];
 }
 
 export interface RenderShortVideoBeatsResult {
@@ -86,6 +146,322 @@ export interface RenderShortVideoBeatsResult {
   contactSheetPng: Buffer;
   durationSeconds: number;
   beats: RenderedShortBeat[];
+  audioSyncAudit: ShortVideoAudioSyncAudit;
+}
+
+/**
+ * Audits beat timings against real ElevenLabs speech duration and word
+ * timestamps so the harness catches truncated speech or talking-head beats
+ * that extend past spoken audio.
+ */
+export function auditShortVideoAudioSync(input: {
+  beats: readonly { kind: string; durationSec: number }[];
+  wordTimings?: readonly { word: string; start: number; end: number }[];
+  voiceoverDurationSec?: number | null;
+}): ShortVideoAudioSyncAudit {
+  const words = input.wordTimings ?? [];
+  const lastWordEnd =
+    words.length > 0 ? Math.max(...words.map((w) => w.end)) : null;
+  const voiceDur =
+    input.voiceoverDurationSec && input.voiceoverDurationSec > 0
+      ? Number(input.voiceoverDurationSec.toFixed(2))
+      : lastWordEnd !== null
+        ? Number(lastWordEnd.toFixed(2))
+        : null;
+  const speechEnd =
+    lastWordEnd !== null && voiceDur !== null
+      ? Math.max(lastWordEnd, voiceDur)
+      : (lastWordEnd ?? voiceDur);
+
+  let cursor = 0;
+  const beats: ShortVideoAudioSyncBeat[] = [];
+  const findings: ShortVideoAudioSyncFinding[] = [];
+
+  for (let i = 0; i < input.beats.length; i++) {
+    const b = input.beats[i]!;
+    const startSec = Number(cursor.toFixed(2));
+    const endSec = Number((cursor + b.durationSec).toFixed(2));
+    cursor += b.durationSec;
+
+    const wordsInBeat = words.filter((w) => {
+      const mid = (w.start + w.end) / 2;
+      return mid >= startSec - 0.05 && mid <= endSec + 0.05;
+    });
+    const spokenWords = wordsInBeat.map((w) => w.word).join(" ");
+    const silentTalkingSec =
+      b.kind === "talking_character_clip" && speechEnd !== null
+        ? Number(Math.max(0, endSec - speechEnd).toFixed(2))
+        : 0;
+
+    beats.push({
+      beat: i + 1,
+      kind: b.kind,
+      startSec,
+      endSec,
+      spokenWords,
+      silentTalkingSec,
+    });
+
+    if (b.kind === "talking_character_clip" && speechEnd !== null) {
+      if (words.length > 0 && wordsInBeat.length === 0) {
+        findings.push({
+          severity: "p0",
+          code: "talking_beat_silent",
+          message: `Beat ${i + 1} (talking_character_clip, ${startSec}-${endSec}s) has ZERO spoken words inside it (speech ends at ${speechEnd.toFixed(2)}s). Switch this beat to character_pose or site_capture, or move it inside the spoken timeline.`,
+        });
+      } else if (silentTalkingSec > 0.45) {
+        findings.push({
+          severity: "p0",
+          code: "talking_beat_overshoots_speech",
+          message: `Beat ${i + 1} (talking_character_clip, ${startSec}-${endSec}s) extends ${silentTalkingSec.toFixed(2)}s past the end of voiceover (${speechEnd.toFixed(2)}s), which makes the presenter appear silent/frozen. Shorten Beat ${i + 1} to end at <= ${speechEnd.toFixed(1)}s or switch it to character_pose/html_card.`,
+        });
+      }
+    }
+  }
+
+  const videoDurationSec = Number(cursor.toFixed(2));
+  const speechTruncatedSec =
+    speechEnd !== null
+      ? Number(Math.max(0, speechEnd - videoDurationSec).toFixed(2))
+      : 0;
+  if (speechEnd !== null && speechTruncatedSec > 0.35) {
+    findings.push({
+      severity: "p0",
+      code: "voiceover_truncated",
+      message: `Voiceover (${speechEnd.toFixed(2)}s) is cut off by ${speechTruncatedSec.toFixed(2)}s because the total video is only ${videoDurationSec.toFixed(2)}s. Extend beats or the closing html_card so total video duration is at least ${(speechEnd + 0.5).toFixed(1)}s.`,
+    });
+  }
+
+  return {
+    voiceoverDurationSec: voiceDur,
+    videoDurationSec,
+    speechTruncatedSec,
+    beats,
+    findings,
+  };
+}
+
+function hexToAssColor(hex: string): string {
+  const clean = hex.replace(/^#/, "");
+  if (!/^[0-9a-f]{6}$/i.test(clean)) return "&H0050F211&";
+  const r = clean.slice(0, 2).toUpperCase();
+  const g = clean.slice(2, 4).toUpperCase();
+  const b = clean.slice(4, 6).toUpperCase();
+  return `&H00${b}${g}${r}&`;
+}
+
+function formatAssTime(sec: number): string {
+  const clamped = Math.max(0, sec);
+  const h = Math.floor(clamped / 3600);
+  const m = Math.floor((clamped % 3600) / 60);
+  const s = Math.floor(clamped % 60);
+  const cs = Math.min(99, Math.round((clamped - Math.floor(clamped)) * 100));
+  return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(cs).padStart(2, "0")}`;
+}
+
+function escapeAssText(text: string): string {
+  return text
+    .replaceAll("\\", "\\\\")
+    .replaceAll("{", "(")
+    .replaceAll("}", ")");
+}
+
+/**
+ * Generates clean 2-to-3-word bold TikTok-native ASS subtitles synced to
+ * ElevenLabs word timestamps, with the currently spoken word highlighted in
+ * the brand's accent color and placed safely at chest level (`y ~= 1230px`,
+ * clear of both faces and Reels/TikTok bottom chrome). Skips `html_card` beats.
+ */
+export function buildShortVideoAssSubtitles(input: {
+  words: readonly { word: string; start: number; end: number }[];
+  accent: string;
+  excludedRanges?: readonly { start: number; end: number }[];
+}): string {
+  const accentAss = hexToAssColor(input.accent);
+  // Lower-chest zone (~y=1430..1540px): cleanly below every creator's chin
+  // while staying ~260px above Instagram Reels / TikTok bottom chrome.
+  const marginV = 380;
+  const header = [
+    "[Script Info]",
+    "ScriptType: v4.00+",
+    `PlayResX: ${SHORT_VIDEO_WIDTH}`,
+    `PlayResY: ${SHORT_VIDEO_HEIGHT}`,
+    "WrapStyle: 0",
+    "ScaledBorderAndShadow: yes",
+    "",
+    "[V4+ Styles]",
+    "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+    `Style: Caption,${CAPTION_FONT_FAMILY},58,&H00FFFFFF,&H00FFFFFF,&H00080A0E,&H00080A0E,-1,0,0,0,100,100,0,0,1,7,3,2,96,190,${marginV},1`,
+    "",
+    "[Events]",
+    "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+  ];
+
+  const excluded = input.excludedRanges ?? [];
+  const isExcluded = (t: number) =>
+    excluded.some((r) => t >= r.start && t < r.end);
+  const clampBeforeExcluded = (start: number, rawEnd: number): number => {
+    let clamped = rawEnd;
+    for (const r of excluded) {
+      if (start < r.start && clamped > r.start - 0.04) {
+        clamped = Math.max(start + 0.08, r.start - 0.04);
+      }
+    }
+    return clamped;
+  };
+
+  const visible = input.words.filter((w) => !isExcluded((w.start + w.end) / 2));
+  const lines: string[] = [];
+  const CHUNK_SIZE = 3;
+  for (let i = 0; i < visible.length; i += CHUNK_SIZE) {
+    const chunk = visible.slice(i, i + CHUNK_SIZE);
+    for (let j = 0; j < chunk.length; j++) {
+      const current = chunk[j]!;
+      const next = chunk[j + 1];
+      const start = current.start;
+      const end = clampBeforeExcluded(
+        start,
+        Math.max(
+          start + 0.12,
+          next ? Math.min(next.start, current.end + 0.12) : current.end + 0.1,
+        ),
+      );
+      const rendered = chunk
+        .map((w, idx) =>
+          idx === j
+            ? `{\\c${accentAss}}${escapeAssText(w.word)}{\\c&H00FFFFFF&}`
+            : escapeAssText(w.word),
+        )
+        .join(" ");
+      lines.push(
+        `Dialogue: 0,${formatAssTime(start)},${formatAssTime(end)},Caption,,0,0,0,,${rendered}`,
+      );
+    }
+  }
+  return [...header, ...lines].join("\n");
+}
+
+export interface SubtitlePhraseCue {
+  start: number;
+  end: number;
+  words: string[];
+  accentIndex: number;
+}
+
+/**
+ * Groups word timings into clean 2-to-3-word phrase cues for the universal
+ * transparent-PNG subtitle fallback (used whenever ffmpeg lacks `libass`).
+ */
+export function buildSubtitlePhraseCues(input: {
+  words: readonly { word: string; start: number; end: number }[];
+  excludedRanges?: readonly { start: number; end: number }[];
+}): SubtitlePhraseCue[] {
+  const excluded = input.excludedRanges ?? [];
+  const isExcluded = (t: number) =>
+    excluded.some((r) => t >= r.start && t < r.end);
+  const clampBeforeExcluded = (start: number, rawEnd: number): number => {
+    let clamped = rawEnd;
+    for (const r of excluded) {
+      if (start < r.start && clamped > r.start - 0.04) {
+        clamped = Math.max(start + 0.12, r.start - 0.04);
+      }
+    }
+    return clamped;
+  };
+  const visible = input.words.filter((w) => !isExcluded((w.start + w.end) / 2));
+  const cues: SubtitlePhraseCue[] = [];
+  const CHUNK_SIZE = 3;
+  for (let i = 0; i < visible.length; i += CHUNK_SIZE) {
+    const chunk = visible.slice(i, i + CHUNK_SIZE);
+    if (chunk.length === 0) continue;
+    const nextChunk = visible[i + CHUNK_SIZE];
+    const start = chunk[0]!.start;
+    const rawEnd = chunk[chunk.length - 1]!.end;
+    const end = clampBeforeExcluded(
+      start,
+      Math.max(
+        start + 0.25,
+        nextChunk
+          ? Math.min(nextChunk.start - 0.02, rawEnd + 0.14)
+          : rawEnd + 0.14,
+      ),
+    );
+    // Highlight the punchiest content word in the phrase (longest word >= 4 chars).
+    let accentIndex = chunk.length - 1;
+    let bestLen = 0;
+    chunk.forEach((w, idx) => {
+      const len = w.word.replace(/[^a-z0-9]/gi, "").length;
+      if (len >= 4 && len >= bestLen) {
+        bestLen = len;
+        accentIndex = idx;
+      }
+    });
+    cues.push({
+      start,
+      end,
+      words: chunk.map((w) => w.word),
+      accentIndex,
+    });
+  }
+  return cues;
+}
+
+/**
+ * Renders one crisp 1080x220 transparent borderless Montserrat 900 TikTok-native
+ * subtitle PNG positioned cleanly below creator chins (`y = 1430..1650`) and
+ * above Reels/TikTok bottom chrome.
+ */
+export function buildSubtitlePhraseOverlayHtml(input: {
+  words: readonly string[];
+  accentIndex: number;
+  accent: string;
+}): string {
+  const spans = input.words
+    .map((word, idx) =>
+      idx === input.accentIndex
+        ? `<span class="acc">${escapeHtml(word)}</span>`
+        : `<span>${escapeHtml(word)}</span>`,
+    )
+    .join(" ");
+  return `<!doctype html>
+<html>
+<head>
+<style>
+  html, body {
+    width: ${SHORT_VIDEO_WIDTH}px;
+    height: 220px;
+    margin: 0;
+    padding: 0;
+    background: transparent !important;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .caption {
+    max-width: 820px;
+    margin-right: 68px;
+    padding: 8px 16px;
+    text-align: center;
+    font-family: "Montserrat", "Inter", sans-serif;
+    font-weight: 900;
+    font-size: 56px;
+    line-height: 1.08;
+    letter-spacing: -0.025em;
+    color: #FFFFFF;
+    paint-order: stroke fill;
+    -webkit-text-stroke: 10px rgba(8, 10, 14, 0.95);
+    text-shadow:
+      0 4px 16px rgba(0, 0, 0, 0.85),
+      0 2px 4px rgba(0, 0, 0, 0.95);
+  }
+  .acc {
+    color: ${escapeHtml(input.accent)};
+  }
+</style>
+</head>
+<body><div class="caption">${spans}</div></body>
+</html>`;
 }
 
 function escapeHtml(text: string): string {
@@ -157,9 +533,11 @@ export function buildOverlayHtml(input: {
   accent: string;
   logoAsset: ShortVideoLogoAsset | null;
   isFirstBeat: boolean;
+  captionPosition?: "top" | "bottom";
 }): string {
   const safe = VIDEO_LAYOUTS["9:16"].safe;
   const accentInk = pickTextOnColor(input.accent);
+  const topPlacement = input.captionPosition === "top";
   const kickerHtml = input.kicker?.trim()
     ? `<div class="kicker">${escapeHtml(input.kicker.trim())}</div>`
     : "";
@@ -176,6 +554,28 @@ export function buildOverlayHtml(input: {
       ? `<div class="logo-pill"><img class="logo" src="asset:${input.logoAsset}" alt="" /></div>`
       : `<img class="logo" src="asset:${input.logoAsset}" alt="" />`
     : "";
+
+  const frameGradient = topPlacement
+    ? `linear-gradient(
+      180deg,
+      rgba(7, 9, 13, 0.72) 0%,
+      rgba(7, 9, 13, 0.42) 24%,
+      rgba(7, 9, 13, 0.0) 44%,
+      rgba(7, 9, 13, 0.0) 76%,
+      rgba(7, 9, 13, 0.45) 100%
+    )`
+    : `linear-gradient(
+      180deg,
+      rgba(7, 9, 13, 0.42) 0%,
+      rgba(7, 9, 13, 0.08) 28%,
+      rgba(7, 9, 13, 0.12) 48%,
+      rgba(7, 9, 13, 0.82) 72%,
+      rgba(7, 9, 13, 0.94) 100%
+    )`;
+
+  const copyZonePos = topPlacement
+    ? `top: ${safe.top + (input.logoAsset ? 82 : 8)}px;`
+    : `bottom: ${SHORT_VIDEO_HEIGHT - safe.bottom + 24}px;`;
 
   return `<!doctype html>
 <html>
@@ -194,14 +594,7 @@ export function buildOverlayHtml(input: {
     position: relative;
     width: ${SHORT_VIDEO_WIDTH}px;
     height: ${SHORT_VIDEO_HEIGHT}px;
-    background: linear-gradient(
-      180deg,
-      rgba(7, 9, 13, 0.42) 0%,
-      rgba(7, 9, 13, 0.08) 28%,
-      rgba(7, 9, 13, 0.12) 48%,
-      rgba(7, 9, 13, 0.82) 72%,
-      rgba(7, 9, 13, 0.94) 100%
-    );
+    background: ${frameGradient};
   }
   .top-bar {
     position: absolute;
@@ -234,10 +627,10 @@ export function buildOverlayHtml(input: {
     position: absolute;
     left: ${safe.left}px;
     width: ${safe.right - safe.left}px;
-    bottom: ${SHORT_VIDEO_HEIGHT - safe.bottom + 24}px;
+    ${copyZonePos}
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 16px;
   }
   .kicker {
     display: inline-flex;
@@ -257,10 +650,10 @@ export function buildOverlayHtml(input: {
     color: #FFFFFF;
     font-family: "Montserrat", "Inter", sans-serif;
     font-weight: 900;
-    font-size: ${input.isFirstBeat ? 82 : 72}px;
-    line-height: 1.02;
+    font-size: ${topPlacement ? 68 : input.isFirstBeat ? 82 : 72}px;
+    line-height: 1.04;
     letter-spacing: -0.025em;
-    text-shadow: 0 6px 26px rgba(0, 0, 0, 0.55);
+    text-shadow: 0 6px 26px rgba(0, 0, 0, 0.65);
   }
   .subline {
     margin: 0;
@@ -503,6 +896,93 @@ async function renderKenBurnsClip(input: {
 }
 
 /**
+ * Smoothly scrolls down a tall mobile-viewport site capture (1080px wide,
+ * height > 1920px) so product UI looks like an authentic, full-bleed,
+ * 100%-readable iPhone screen recording inside a vertical 9:16 Reel.
+ */
+async function renderVerticalScrollClip(input: {
+  workDir: string;
+  imagePath: string;
+  outputPath: string;
+  durationSec: number;
+  imageHeight: number;
+  scrollStartPct?: number | null;
+  overlayPath?: string;
+}): Promise<void> {
+  const maxScroll = Math.max(0, input.imageHeight - SHORT_VIDEO_HEIGHT);
+  const clampedStartPct =
+    typeof input.scrollStartPct === "number" &&
+    Number.isFinite(input.scrollStartPct)
+      ? Math.min(0.95, Math.max(0, input.scrollStartPct))
+      : 0;
+  const startY = Math.round(maxScroll * clampedStartPct);
+  const remaining = Math.max(0, maxScroll - startY);
+  const travel = Math.min(remaining, 720);
+  const cropFilter = `crop=${SHORT_VIDEO_WIDTH}:${SHORT_VIDEO_HEIGHT}:0:'min(${maxScroll},${startY}+(${travel})*t/${input.durationSec.toFixed(3)})',fps=${SHORT_VIDEO_FPS},format=yuv420p`;
+
+  if (input.overlayPath) {
+    await runFfmpeg(
+      [
+        "-y",
+        "-loop",
+        "1",
+        "-i",
+        input.imagePath,
+        "-i",
+        input.overlayPath,
+        "-filter_complex",
+        `[0:v]${cropFilter}[bg];[1:v]scale=${SHORT_VIDEO_WIDTH}:${SHORT_VIDEO_HEIGHT}[ov];[bg][ov]overlay=0:0:eof_action=repeat,format=yuv420p[v]`,
+        "-map",
+        "[v]",
+        "-t",
+        input.durationSec.toFixed(3),
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "20",
+        "-r",
+        String(SHORT_VIDEO_FPS),
+        "-pix_fmt",
+        "yuv420p",
+        "-an",
+        input.outputPath,
+      ],
+      { cwd: input.workDir, timeoutMs: 45_000 },
+    );
+    return;
+  }
+
+  await runFfmpeg(
+    [
+      "-y",
+      "-loop",
+      "1",
+      "-i",
+      input.imagePath,
+      "-vf",
+      cropFilter,
+      "-t",
+      input.durationSec.toFixed(3),
+      "-c:v",
+      "libx264",
+      "-preset",
+      "veryfast",
+      "-crf",
+      "20",
+      "-r",
+      String(SHORT_VIDEO_FPS),
+      "-pix_fmt",
+      "yuv420p",
+      "-an",
+      input.outputPath,
+    ],
+    { cwd: input.workDir, timeoutMs: 45_000 },
+  );
+}
+
+/**
  * Trims a harvested website MP4 clip to 1080x1920 24fps and optionally
  * composites the crisp safe-zone HTML typography overlay on top.
  */
@@ -513,20 +993,19 @@ async function renderWebsiteVideoClip(input: {
   startSec: number;
   durationSec: number;
   overlayPath?: string;
+  /** Default true for B-roll/website clips; MUST be false for talking_character_clip so a talking mouth never loops over silence. */
+  loop?: boolean;
 }): Promise<void> {
   const safeStart =
     Number.isFinite(input.startSec) && input.startSec > 0 ? input.startSec : 0;
+  const shouldLoop = input.loop !== false;
   const runClip = async (seekSec: number) => {
-    const scaleCrop = `scale=${SHORT_VIDEO_WIDTH}:${SHORT_VIDEO_HEIGHT}:force_original_aspect_ratio=increase,crop=${SHORT_VIDEO_WIDTH}:${SHORT_VIDEO_HEIGHT},fps=${SHORT_VIDEO_FPS},setpts=PTS-STARTPTS`;
-    const args = [
-      "-y",
-      "-protocol_whitelist",
-      "file",
-      "-stream_loop",
-      "-1",
-      "-i",
-      input.sourceVideoPath,
-    ];
+    const scaleCrop = `scale=${SHORT_VIDEO_WIDTH}:${SHORT_VIDEO_HEIGHT}:force_original_aspect_ratio=increase,crop=${SHORT_VIDEO_WIDTH}:${SHORT_VIDEO_HEIGHT},fps=${SHORT_VIDEO_FPS},setpts=PTS-STARTPTS${shouldLoop ? "" : ",tpad=stop_mode=clone:stop_duration=1.0"}`;
+    const args = ["-y", "-protocol_whitelist", "file"];
+    if (shouldLoop) {
+      args.push("-stream_loop", "-1");
+    }
+    args.push("-i", input.sourceVideoPath);
     if (seekSec > 0) {
       args.push("-ss", seekSec.toFixed(2));
     }
@@ -634,16 +1113,53 @@ export async function renderShortVideoBeats(
       };
     });
 
+  const aiVideoGenerator =
+    input.generateAiVideoClip ??
+    (async (req: { prompt: string; durationSeconds: number }) => {
+      const generated = await generateGatewayVideoClip({
+        prompt: req.prompt,
+        aspectRatio: "9:16",
+        durationSeconds: Math.min(
+          5,
+          Math.max(4, Math.ceil(req.durationSeconds)),
+        ),
+        abortSignal: input.abortSignal,
+      });
+      return {
+        mp4: Buffer.from(generated.bytes),
+        costUsd: generated.costUsd ?? 0.3,
+        modelId: generated.modelId,
+      };
+    });
+
   try {
     const renderedBeats: RenderedShortBeat[] = [];
+    let talkingVideoPath: string | null = null;
+    if (input.talkingCharacterVideo) {
+      talkingVideoPath = path.join(workDir, "talking-character-master.mp4");
+      await writeFile(talkingVideoPath, input.talkingCharacterVideo);
+    }
+    let timelineCursorSec = 0;
 
     for (const [index, beat] of input.beats.entries()) {
       input.abortSignal?.throwIfAborted();
       const rawDuration = Number.isFinite(beat.durationSec)
         ? beat.durationSec
-        : 3.5;
-      const durationSec = Math.min(6, Math.max(2, rawDuration));
-      const hash = beatCacheKey({ ...beat, durationSec }, index, accent);
+        : 3.0;
+      const durationSec = Math.min(5, Math.max(2, rawDuration));
+      const beatStartSec = timelineCursorSec;
+      timelineCursorSec += durationSec;
+      const hash = beatCacheKey(
+        {
+          ...beat,
+          durationSec,
+          ...(beat.kind === "talking_character_clip"
+            ? { clipStartSec: Number(beatStartSec.toFixed(2)) }
+            : {}),
+        },
+        index,
+        accent,
+      );
       const cached = input.previousBeats?.get(hash);
       const clipPath = path.join(workDir, `beat-${index + 1}.mp4`);
 
@@ -655,8 +1171,21 @@ export async function renderShortVideoBeats(
 
       let costUsd = 0;
       let modelUsed: string | undefined;
+      const isRawUgcBeat =
+        beat.kind === "talking_character_clip" ||
+        beat.kind === "character_pose" ||
+        beat.kind === "ai_video_clip";
+      const showLogoForBeat =
+        beat.showLogo !== undefined && beat.showLogo !== null
+          ? beat.showLogo
+          : !isRawUgcBeat;
+      const beatLogoAsset = showLogoForBeat ? logoAsset : null;
       const overlayWanted =
-        beat.kind === "studio_scene" || beat.kind === "website_video_clip";
+        beat.kind === "ai_video_clip" ||
+        beat.kind === "talking_character_clip" ||
+        beat.kind === "character_pose" ||
+        beat.kind === "studio_scene" ||
+        beat.kind === "website_video_clip";
       let overlayPath: string | undefined;
       if (
         overlayWanted &&
@@ -664,13 +1193,24 @@ export async function renderShortVideoBeats(
           beat.subline?.trim() ||
           beat.kicker?.trim())
       ) {
+        const hasSubtitles =
+          input.subtitles !== false &&
+          Boolean(input.wordTimings && input.wordTimings.length > 0);
+        const captionPosition =
+          beat.captionPosition ??
+          (beat.kind === "talking_character_clip" ||
+          beat.kind === "character_pose" ||
+          hasSubtitles
+            ? "top"
+            : "bottom");
         const overlayHtml = buildOverlayHtml({
           kicker: beat.kicker,
           headline: beat.onScreenText,
           subline: beat.subline,
           accent,
-          logoAsset,
+          logoAsset: beatLogoAsset,
           isFirstBeat: index === 0,
+          captionPosition,
         });
         const overlayRendered = await input.renderer.render({
           width: SHORT_VIDEO_WIDTH,
@@ -683,7 +1223,97 @@ export async function renderShortVideoBeats(
         await writeFile(overlayPath, overlayRendered.png);
       }
 
-      if (beat.kind === "website_video_clip") {
+      if (beat.kind === "ai_video_clip") {
+        const rawPrompt =
+          beat.videoPrompt?.trim() ||
+          beat.scenePrompt?.trim() ||
+          "Cinematic vertical handheld live-action shot with crisp natural motion, tactile materials and warm directional daylight.";
+        const motionPrompt = [
+          rawPrompt,
+          "Real continuous physical motion, authentic camera movement, strictly wordless scene with zero text, letters, logos, subtitles or watermarks anywhere.",
+        ].join(" ");
+        const promptCacheKey = rawPrompt.toLowerCase().replace(/\s+/g, " ");
+        const cachedAiVid = input.aiVideoCache?.get(promptCacheKey);
+        const generated = cachedAiVid
+          ? { ...cachedAiVid, costUsd: 0 }
+          : await aiVideoGenerator({
+              prompt: motionPrompt,
+              durationSeconds: durationSec,
+            });
+        if (!cachedAiVid && input.aiVideoCache) {
+          input.aiVideoCache.set(promptCacheKey, generated);
+        }
+        costUsd = generated.costUsd;
+        modelUsed = generated.modelId;
+        const sourceVideoPath = path.join(workDir, `ai-vid-${index + 1}.mp4`);
+        await writeFile(sourceVideoPath, generated.mp4);
+        await renderWebsiteVideoClip({
+          workDir,
+          sourceVideoPath,
+          outputPath: clipPath,
+          startSec: 0,
+          durationSec,
+          overlayPath,
+        });
+      } else if (beat.kind === "talking_character_clip") {
+        const perBeatClip = input.talkingCharacterClips?.get(index);
+        if (perBeatClip) {
+          const perBeatPath = path.join(
+            workDir,
+            `talking-beat-${index + 1}.mp4`,
+          );
+          await writeFile(perBeatPath, perBeatClip);
+          await renderWebsiteVideoClip({
+            workDir,
+            sourceVideoPath: perBeatPath,
+            outputPath: clipPath,
+            startSec: 0,
+            durationSec,
+            overlayPath,
+            loop: false,
+          });
+        } else {
+          if (!talkingVideoPath) {
+            throw new Error(
+              `Beat ${index + 1} (talking_character_clip) requires talkingCharacterVideo.`,
+            );
+          }
+          await renderWebsiteVideoClip({
+            workDir,
+            sourceVideoPath: talkingVideoPath,
+            outputPath: clipPath,
+            startSec: beatStartSec,
+            durationSec,
+            overlayPath,
+            loop: false,
+          });
+        }
+      } else if (beat.kind === "character_pose") {
+        const poseName = beat.poseAsset?.trim() ?? "";
+        const poseBytes = poseName ? input.assets[poseName] : undefined;
+        if (!poseBytes) {
+          throw new Error(
+            `Character pose asset "${poseName}" is not registered.`,
+          );
+        }
+        const resized = await sharp(poseBytes)
+          .resize(SHORT_VIDEO_WIDTH, SHORT_VIDEO_HEIGHT, {
+            fit: "cover",
+            position: "top",
+          })
+          .png()
+          .toBuffer();
+        const posePath = path.join(workDir, `beat-${index + 1}-pose.png`);
+        await writeFile(posePath, resized);
+        await renderKenBurnsClip({
+          workDir,
+          imagePath: posePath,
+          outputPath: clipPath,
+          durationSec,
+          zoomDirection: index % 2 === 0 ? "in" : "out",
+          overlayPath,
+        });
+      } else if (beat.kind === "website_video_clip") {
         const assetName = beat.videoAsset?.trim() ?? "";
         const videoBytes = input.videoAssets?.[assetName];
         if (!videoBytes) {
@@ -731,34 +1361,129 @@ export async function renderShortVideoBeats(
         });
       } else if (beat.kind === "site_capture") {
         const siteName = beat.siteAsset?.trim() ?? "";
-        if (!siteName || !Object.hasOwn(input.assets, siteName)) {
+        const siteBytes = siteName ? input.assets[siteName] : undefined;
+        if (!siteName || !siteBytes) {
           throw new Error(
             `Site capture asset "${siteName}" is not registered.`,
           );
         }
-        const cardHtml = buildSiteCaptureBeatHtml({
-          siteAsset: siteName,
-          kicker: beat.kicker,
-          headline: beat.onScreenText,
-          subline: beat.subline,
-          accent,
-          logoAsset,
-        });
-        const card = await input.renderer.render({
-          width: SHORT_VIDEO_WIDTH,
-          height: SHORT_VIDEO_HEIGHT,
-          html: cardHtml,
-          assets: input.assets,
-        });
-        const cardPath = path.join(workDir, `beat-${index + 1}-site.png`);
-        await writeFile(cardPath, card.png);
-        await renderKenBurnsClip({
-          workDir,
-          imagePath: cardPath,
-          outputPath: clipPath,
-          durationSec,
-          zoomDirection: "in",
-        });
+        const siteMeta = await sharp(siteBytes)
+          .metadata()
+          .catch(() => null);
+        const isMobilePortraitCapture =
+          (siteMeta?.height ?? 0) > (siteMeta?.width ?? 0) * 1.15;
+        if (isMobilePortraitCapture) {
+          // Full-bleed vertical phone capture: scale cleanly to 1080px wide and
+          // scroll smoothly down the real mobile UI so every word is giant and
+          // phone-readable (never a tiny desktop screenshot shrunk into a box).
+          const scaledBuf = await sharp(siteBytes)
+            .resize({ width: SHORT_VIDEO_WIDTH, withoutEnlargement: false })
+            .png()
+            .toBuffer();
+          const scaledMeta = await sharp(scaledBuf).metadata();
+          const scaledHeight = scaledMeta.height ?? SHORT_VIDEO_HEIGHT;
+          const mobilePath = path.join(
+            workDir,
+            `beat-${index + 1}-mobile-site.png`,
+          );
+          let mobileOverlayPath: string | undefined;
+          if (
+            beat.onScreenText?.trim() ||
+            beat.subline?.trim() ||
+            beat.kicker?.trim()
+          ) {
+            const ovHtml = buildOverlayHtml({
+              kicker: beat.kicker,
+              headline: beat.onScreenText,
+              subline: beat.subline,
+              accent,
+              logoAsset: beatLogoAsset,
+              isFirstBeat: index === 0,
+              captionPosition: beat.captionPosition ?? "top",
+            });
+            const ovRendered = await input.renderer.render({
+              width: SHORT_VIDEO_WIDTH,
+              height: SHORT_VIDEO_HEIGHT,
+              html: ovHtml,
+              assets: input.assets,
+              transparent: true,
+            });
+            mobileOverlayPath = path.join(
+              workDir,
+              `beat-${index + 1}-mobile-overlay.png`,
+            );
+            await writeFile(mobileOverlayPath, ovRendered.png);
+          }
+          if (!mobileOverlayPath && input.subtitles !== false) {
+            // Subtle bottom-only subtitle readability vignette (leaves top 72% bright and crisp).
+            const scrimHtml = `<!doctype html><html><body style="margin:0;width:${SHORT_VIDEO_WIDTH}px;height:${SHORT_VIDEO_HEIGHT}px;background:linear-gradient(180deg,rgba(8,10,14,0) 0%,rgba(8,10,14,0) 68%,rgba(8,10,14,0.48) 82%,rgba(8,10,14,0.72) 100%);"></body></html>`;
+            const scrimRendered = await input.renderer.render({
+              width: SHORT_VIDEO_WIDTH,
+              height: SHORT_VIDEO_HEIGHT,
+              html: scrimHtml,
+              assets: {},
+              transparent: true,
+            });
+            mobileOverlayPath = path.join(
+              workDir,
+              `beat-${index + 1}-mobile-scrim.png`,
+            );
+            await writeFile(mobileOverlayPath, scrimRendered.png);
+          }
+          if (scaledHeight >= SHORT_VIDEO_HEIGHT + 80) {
+            await writeFile(mobilePath, scaledBuf);
+            await renderVerticalScrollClip({
+              workDir,
+              imagePath: mobilePath,
+              outputPath: clipPath,
+              durationSec,
+              imageHeight: scaledHeight,
+              scrollStartPct: beat.scrollStartPct,
+              overlayPath: mobileOverlayPath,
+            });
+          } else {
+            const padded = await sharp(scaledBuf)
+              .resize(SHORT_VIDEO_WIDTH, SHORT_VIDEO_HEIGHT, {
+                fit: "cover",
+                position: "top",
+              })
+              .png()
+              .toBuffer();
+            await writeFile(mobilePath, padded);
+            await renderKenBurnsClip({
+              workDir,
+              imagePath: mobilePath,
+              outputPath: clipPath,
+              durationSec,
+              zoomDirection: "in",
+              overlayPath: mobileOverlayPath,
+            });
+          }
+        } else {
+          const cardHtml = buildSiteCaptureBeatHtml({
+            siteAsset: siteName,
+            kicker: beat.kicker,
+            headline: beat.onScreenText,
+            subline: beat.subline,
+            accent,
+            logoAsset: beatLogoAsset,
+          });
+          const card = await input.renderer.render({
+            width: SHORT_VIDEO_WIDTH,
+            height: SHORT_VIDEO_HEIGHT,
+            html: cardHtml,
+            assets: input.assets,
+          });
+          const cardPath = path.join(workDir, `beat-${index + 1}-site.png`);
+          await writeFile(cardPath, card.png);
+          await renderKenBurnsClip({
+            workDir,
+            imagePath: cardPath,
+            outputPath: clipPath,
+            durationSec,
+            zoomDirection: "in",
+          });
+        }
       } else {
         const cardHtml = beat.html?.trim();
         if (!cardHtml) {
@@ -832,6 +1557,137 @@ export async function renderShortVideoBeats(
       { cwd: workDir, timeoutMs: 45_000 },
     );
 
+    let muxVideoPath = videoOnlyPath;
+    if (
+      input.subtitles !== false &&
+      input.wordTimings &&
+      input.wordTimings.length > 0
+    ) {
+      try {
+        const fontsDir = await captionFontsDir();
+        const excludedRanges: Array<{ start: number; end: number }> = [];
+        let cursor = 0;
+        for (const b of renderedBeats) {
+          const end = cursor + b.durationSec;
+          if (b.kind === "html_card") {
+            excludedRanges.push({ start: cursor, end });
+          }
+          cursor = end;
+        }
+        const assContent = buildShortVideoAssSubtitles({
+          words: input.wordTimings,
+          accent,
+          excludedRanges,
+        });
+        const assPath = path.join(workDir, "captions.ass");
+        await writeFile(assPath, assContent, "utf8");
+        const subtitledPath = path.join(workDir, "video-subtitled.mp4");
+        const escapedFonts = fontsDir
+          .replaceAll("\\", "\\\\")
+          .replaceAll(":", "\\:")
+          .replaceAll("'", "\\'");
+        await runFfmpeg(
+          [
+            "-y",
+            "-protocol_whitelist",
+            "file",
+            "-i",
+            videoOnlyPath,
+            "-vf",
+            `ass=captions.ass:fontsdir=${escapedFonts}`,
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "20",
+            "-pix_fmt",
+            "yuv420p",
+            "-an",
+            subtitledPath,
+          ],
+          { cwd: workDir, timeoutMs: 60_000 },
+        );
+        muxVideoPath = subtitledPath;
+      } catch {
+        // Fallback when local ffmpeg is built without libass (e.g., Homebrew macOS):
+        // render compact transparent Montserrat 900 phrase PNGs via Chromium and
+        // composite with universal FFmpeg `overlay=enable='between(t,s,e)'`.
+        try {
+          const excludedRanges: Array<{ start: number; end: number }> = [];
+          let cursor = 0;
+          for (const b of renderedBeats) {
+            const end = cursor + b.durationSec;
+            if (b.kind === "html_card") {
+              excludedRanges.push({ start: cursor, end });
+            }
+            cursor = end;
+          }
+          const cues = buildSubtitlePhraseCues({
+            words: input.wordTimings,
+            excludedRanges,
+          }).slice(0, 36);
+          if (cues.length > 0) {
+            const pngPaths: string[] = [];
+            for (let cIdx = 0; cIdx < cues.length; cIdx++) {
+              const cue = cues[cIdx]!;
+              const renderedCue = await input.renderer.render({
+                html: buildSubtitlePhraseOverlayHtml({
+                  words: cue.words,
+                  accentIndex: cue.accentIndex,
+                  accent,
+                }),
+                width: SHORT_VIDEO_WIDTH,
+                height: 220,
+                assets: {},
+                transparent: true,
+              });
+              const cuePath = path.join(workDir, `sub-${cIdx}.png`);
+              await writeFile(cuePath, renderedCue.png);
+              pngPaths.push(cuePath);
+            }
+            const subtitledPath = path.join(workDir, "video-subtitled.mp4");
+            // Lower-chest zone (y=1430..1650): cleanly below every creator's chin and above Reels bottom chrome.
+            const yPos = 1430;
+            const ffArgs = ["-y", "-i", videoOnlyPath];
+            for (const p of pngPaths) {
+              ffArgs.push("-i", p);
+            }
+            const chain: string[] = [];
+            let prev = "[0:v]";
+            for (let cIdx = 0; cIdx < cues.length; cIdx++) {
+              const cue = cues[cIdx]!;
+              const next = cIdx === cues.length - 1 ? "[vout]" : `[v${cIdx}]`;
+              chain.push(
+                `${prev}[${cIdx + 1}:v]overlay=0:${yPos}:enable='between(t,${cue.start.toFixed(2)},${cue.end.toFixed(2)})'${next}`,
+              );
+              prev = next;
+            }
+            ffArgs.push(
+              "-filter_complex",
+              chain.join(";"),
+              "-map",
+              "[vout]",
+              "-c:v",
+              "libx264",
+              "-preset",
+              "veryfast",
+              "-crf",
+              "20",
+              "-pix_fmt",
+              "yuv420p",
+              "-an",
+              subtitledPath,
+            );
+            await runFfmpeg(ffArgs, { cwd: workDir, timeoutMs: 75_000 });
+            muxVideoPath = subtitledPath;
+          }
+        } catch {
+          // Fail open without burned subtitles only if both libass and PNG overlay fail.
+        }
+      }
+    }
+
     const finalPath = path.join(workDir, "short-final.mp4");
     if (input.voiceoverAudio) {
       const voicePath = path.join(workDir, "voice.audio");
@@ -845,7 +1701,7 @@ export async function renderShortVideoBeats(
             "-protocol_whitelist",
             "file",
             "-i",
-            videoOnlyPath,
+            muxVideoPath,
             "-i",
             voicePath,
             "-stream_loop",
@@ -879,7 +1735,7 @@ export async function renderShortVideoBeats(
             "-protocol_whitelist",
             "file",
             "-i",
-            videoOnlyPath,
+            muxVideoPath,
             "-i",
             voicePath,
             "-af",
@@ -912,7 +1768,7 @@ export async function renderShortVideoBeats(
           "-protocol_whitelist",
           "file",
           "-i",
-          videoOnlyPath,
+          muxVideoPath,
           "-stream_loop",
           "-1",
           "-i",
@@ -943,7 +1799,7 @@ export async function renderShortVideoBeats(
         [
           "-y",
           "-i",
-          videoOnlyPath,
+          muxVideoPath,
           "-f",
           "lavfi",
           "-t",
@@ -970,23 +1826,59 @@ export async function renderShortVideoBeats(
     }
 
     let cursor = 0;
-    const sheetTiles = renderedBeats.map((beat, idx) => {
+    const sheetTiles: Array<{ png: Buffer; label: string }> = [];
+    for (let idx = 0; idx < renderedBeats.length; idx++) {
+      const beat = renderedBeats[idx]!;
       const start = cursor;
       cursor += beat.durationSec;
-      return {
-        png: beat.keyframePng,
+      // Sample the FINAL encoded MP4 (after subtitle burn) so inspect_visual
+      // sees exact burned captions, face clearance, and overlay interactions.
+      let tilePng = beat.keyframePng;
+      try {
+        const sampleTime = Math.min(
+          Math.max(0.2, start + beat.durationSec * 0.5),
+          Math.max(0.2, totalDuration - 0.2),
+        );
+        const outPng = path.join(workDir, `final-sheet-${idx + 1}.png`);
+        await runFfmpeg(
+          [
+            "-y",
+            "-ss",
+            sampleTime.toFixed(2),
+            "-i",
+            finalPath,
+            "-frames:v",
+            "1",
+            "-q:v",
+            "2",
+            outPng,
+          ],
+          { cwd: workDir, timeoutMs: 20_000 },
+        );
+        tilePng = await readFile(outPng);
+      } catch {
+        // Fall back to pre-subtitle beat keyframe if final sample extraction fails.
+      }
+      sheetTiles.push({
+        png: tilePng,
         label: `Beat ${idx + 1} · ${start.toFixed(1)}-${cursor.toFixed(1)}s (${beat.kind})`,
-      };
-    });
+      });
+    }
     const contactSheetPng = await stitchContactSheet(sheetTiles);
     const mp4 = await readFile(finalPath);
+    const audioSyncAudit = auditShortVideoAudioSync({
+      beats: renderedBeats,
+      wordTimings: input.wordTimings,
+      voiceoverDurationSec: input.voiceoverDurationSec,
+    });
 
     return {
       mp4,
-      posterPng: renderedBeats[0]!.keyframePng,
+      posterPng: sheetTiles[0]?.png ?? renderedBeats[0]!.keyframePng,
       contactSheetPng,
       durationSeconds: Number(totalDuration.toFixed(2)),
       beats: renderedBeats,
+      audioSyncAudit,
     };
   } finally {
     await rm(workDir, { recursive: true, force: true }).catch(() => {});

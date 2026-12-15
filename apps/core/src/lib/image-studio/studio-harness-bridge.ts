@@ -17,6 +17,7 @@ import {
   fetchQueueResult,
   fetchQueueStatus,
   submitToQueue,
+  uploadReference,
 } from "@/lib/image-studio/fal-client";
 import { readGatewayCostUsd } from "@/services/cmo-creative-harness.service";
 
@@ -127,10 +128,22 @@ export interface StudioHarnessImage {
   model: StudioHarnessModel;
 }
 
+export interface StudioHarnessReferenceImage {
+  bytes: Buffer;
+  fileName?: string;
+}
+
 export interface StudioHarnessImageRequest {
   model: StudioHarnessModel;
   prompt: string;
   aspectRatio: string;
+  /**
+   * Optional visual reference image(s) (e.g. a curated Reference Library poster
+   * for style/composition transfer, or a Brand Cast character pose for identity
+   * consistency). When provided and `FAL_KEY` is configured, routes through an
+   * image-conditioned edit endpoint instead of text-only generation.
+   */
+  referenceImages?: readonly StudioHarnessReferenceImage[];
   abortSignal?: AbortSignal;
   /** Capped at 90 seconds. */
   timeoutMs?: number;
@@ -217,8 +230,11 @@ export async function generateStudioHarnessImage(
       false,
     );
   }
+  const hasRefs = Boolean(
+    request.referenceImages && request.referenceImages.length > 0,
+  );
   const gatewayModelId = GATEWAY_STUDIO_MODELS[model];
-  if (gatewayModelId && hasGatewayKey) {
+  if (gatewayModelId && hasGatewayKey && !(hasRefs && hasFalKey)) {
     return await generateViaGateway(model, gatewayModelId, request);
   }
 
@@ -230,21 +246,65 @@ export async function generateStudioHarnessImage(
     );
   }
 
+  let effectiveModel: StudioHarnessModel = model;
   let endpoint: string;
   let falInput: Record<string, unknown>;
   try {
-    endpoint = falModelForKind("GENERATE", model);
-    falInput = buildFalInput(
-      {
+    if (hasRefs && request.referenceImages) {
+      const imageUrls: string[] = [];
+      for (let i = 0; i < Math.min(3, request.referenceImages.length); i++) {
+        const ref = request.referenceImages[i]!;
+        const normalized = await sharp(ref.bytes)
+          .resize({
+            width: 1400,
+            height: 1400,
+            fit: "inside",
+            withoutEnlargement: true,
+          })
+          .jpeg({ quality: 90 })
+          .toBuffer();
+        const url = await uploadReference({
+          bytes: normalized,
+          contentType: "image/jpeg",
+          fileName: ref.fileName ?? `ref-${i + 1}.jpg`,
+        });
+        imageUrls.push(url);
+      }
+      // Resolve an edit-capable Content Studio model; fall back to nano-banana-2-1
+      // (google/nano-banana-2.1/edit) when a model has no edit endpoint or rejects
+      // the requested aspect ratio (e.g. mai-image-2-7/edit on 16:9).
+      const editLookupId =
+        model === "gpt-image-2-6-flare" ? "gpt-image-2-6" : model;
+      const editPayload = {
         prompt: request.prompt,
         aspectRatio: request.aspectRatio,
         resolution: RESOLUTION,
         outputFormat: "png",
         seed: null,
-        imageUrls: [],
-      },
-      endpoint,
-    );
+        imageUrls,
+      };
+      try {
+        endpoint = falModelForKind("EDIT", editLookupId);
+        falInput = buildFalInput(editPayload, endpoint);
+      } catch {
+        effectiveModel = "nano-banana-2-1";
+        endpoint = falModelForKind("EDIT", effectiveModel);
+        falInput = buildFalInput(editPayload, endpoint);
+      }
+    } else {
+      endpoint = falModelForKind("GENERATE", model);
+      falInput = buildFalInput(
+        {
+          prompt: request.prompt,
+          aspectRatio: request.aspectRatio,
+          resolution: RESOLUTION,
+          outputFormat: "png",
+          seed: null,
+          imageUrls: [],
+        },
+        endpoint,
+      );
+    }
   } catch (error) {
     throw new StudioHarnessImageError(
       error instanceof Error
@@ -311,8 +371,8 @@ export async function generateStudioHarnessImage(
           png: data,
           width: info.width,
           height: info.height,
-          costUsd: studioHarnessCostUsd(model),
-          model,
+          costUsd: studioHarnessCostUsd(effectiveModel),
+          model: effectiveModel,
         };
       }
     }

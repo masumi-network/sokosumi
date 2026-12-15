@@ -409,13 +409,17 @@ export function composeSignal(
 const MODEL_HOLD_RATES: Readonly<
   Record<string, { input: number; output: number }>
 > = {
-  [CREATIVE_HARNESS_MODEL_ID]: {
+  "openai/gpt-6.2-sol": {
     input: INPUT_HOLD_USD_PER_TOKEN,
     output: OUTPUT_HOLD_USD_PER_TOKEN,
   },
   "openai/gpt-6.3-astra": {
-    input: 0.000_005,
-    output: 0.000_02,
+    input: INPUT_HOLD_USD_PER_TOKEN,
+    output: OUTPUT_HOLD_USD_PER_TOKEN,
+  },
+  "anthropic/claude-sonnet-5": {
+    input: 0.000_003,
+    output: 0.000_015,
   },
 };
 

@@ -2,7 +2,7 @@
 
 import type { CmoOverview } from "@sokosumi/core-client";
 import { cmoMonthFloor } from "@sokosumi/utils";
-import { ArrowRight, Loader2 } from "lucide-react";
+import { ArrowRight, Calendar, Loader2 } from "lucide-react";
 import { useRef, useState, useTransition } from "react";
 import { useScrollIntoViewWhen } from "../../hooks/effects/use-scroll-into-view-when";
 import { AGENT_NAME } from "../../lib/agent";
@@ -27,12 +27,10 @@ import { cmoPause } from "../app/paused";
 import { ChannelIcon } from "../channel-icon";
 import { ChannelReview, type SetChannelMode } from "../channel-review";
 import { type CusoArt, type CusoClip } from "../cuso";
-import { CusoVideo } from "../cuso-video";
 import { MonthProgressBox } from "../month-progress-status";
 import { StatusDisc } from "../status";
 import { money } from "../strategy-core";
 import { CusoScene } from "./cuso-scene";
-import { PresenterCard } from "./presenter-card";
 
 /** Every channel in the strategy that Cuso runs, by its key. */
 function strategyChannels(overview: CmoOverview): string[] {
@@ -128,8 +126,6 @@ interface LaunchStepProps {
   onConnectMeasurement?: (
     provider: Source["provider"],
   ) => Promise<{ url: string | null; error: string | null }>;
-  onSetPresenter: (photo: string) => Promise<{ error: string | null }>;
-  onClearPresenter: () => Promise<{ error: string | null }>;
   /** Records the finish and opens the app. */
   onGoToday: () => void | Promise<void>;
   /** Reports when the launch celebration screen opens or closes. */
@@ -323,8 +319,6 @@ export function LaunchStep({
   onConnect,
   onConnectAds,
   onConnectMeasurement,
-  onSetPresenter,
-  onClearPresenter,
   onGoToday,
   onCelebratingChange,
   notice = null,
@@ -476,14 +470,46 @@ export function LaunchStep({
     return (
       <section className="ob-launch ob-launch-done">
         <div className="ob-celebration-panel">
-          <div className="ob-celebration">
-            <CusoVideo
-              clip={celebration.clip}
-              fallback={celebration.art}
-              alt={celebration.alt}
-              size={260}
-              className="ob-celebration-cuso"
-            />
+          <div className="ob-welcome-card">
+            <div className="ob-welcome-video-frame">
+              <video
+                className="ob-welcome-video"
+                src="/welcome/founder-welcome.mp4"
+                poster="/welcome/founder-welcome-poster.jpg"
+                controls
+                playsInline
+                preload="metadata"
+                aria-label="A quick welcome from Patrick, founder of CMO.XYZ"
+              >
+                <track kind="captions" />
+              </video>
+            </div>
+            <div className="ob-welcome-note">
+              <p className="ob-welcome-kicker">A quick hello from Patrick</p>
+              <p className="ob-small muted">
+                You&apos;re one of our first users, and that means a lot to us.
+                If anything feels off, you have an idea, or you just want to
+                talk through your marketing, we&apos;d genuinely love to hear
+                from you.
+              </p>
+              <div className="ob-welcome-links">
+                <a
+                  href="https://cal.com/patricktobler"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="button button-secondary button-small"
+                >
+                  <Calendar size={14} aria-hidden="true" />
+                  Book a quick chat
+                </a>
+                <a
+                  href="mailto:patrick@sumico.io"
+                  className="ob-welcome-email ob-small muted"
+                >
+                  patrick@sumico.io
+                </a>
+              </div>
+            </div>
           </div>
         </div>
         <div className="ob-celebration-copy">
@@ -552,10 +578,6 @@ export function LaunchStep({
   // Ads and channels Cuso proposed: add them now or later.
   const later = optional.filter(({ key }) =>
     isAds(key) ? !overview.adProviders.includes(key) : !connected.has(key),
-  );
-  // The selfie offer is for a month with talking videos in it.
-  const talkingVideos = calendar.some(
-    (entry) => entry.format === "talking_video",
   );
   // Only a social network of the plan needs connecting before Launch.
   const accounts = required.length > 0;
@@ -678,14 +700,6 @@ export function LaunchStep({
               : shownError
             : openTodayError}
         </p>
-      ) : null}
-
-      {talkingVideos ? (
-        <PresenterCard
-          initiallySet={overview.presenterSet}
-          onSet={onSetPresenter}
-          onClear={onClearPresenter}
-        />
       ) : null}
 
       {later.length > 0 || sources.length > 0 || newsletter ? (

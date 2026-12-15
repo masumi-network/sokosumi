@@ -210,10 +210,10 @@ describe("cmo-piece-harness.service", () => {
 
   it("states the brand asset, Studio poster, wireframe and carousel shell rules", () => {
     expect(PIECE_HARNESS_INSTRUCTIONS).toContain(
-      "inspect it before you use any asset:site-*.png, asset:photo-*.png or asset:video-poster-*.png",
+      "inspect it before you use any asset:site-*.png, asset:photo-*.png, asset:char-*.png or asset:video-poster-*.png",
     );
     expect(PIECE_HARNESS_INSTRUCTIONS).toMatch(
-      /NEVER place a photo or video still that shows an identifiable real person's face, a founder portrait or a team photo/,
+      /NEVER place an unrelated website team\/founder photo \(asset:photo-\*\.png\) showing a real person's face/,
     );
     expect(PIECE_HARNESS_INSTRUCTIONS).toContain("render_studio_poster");
     expect(PIECE_HARNESS_INSTRUCTIONS).toMatch(
@@ -820,9 +820,10 @@ describe("cmo-piece-harness.service", () => {
         "Option A: a.png",
         "375px phone preview of a.png",
       ]);
-      // Clean Studio poster: may finalize right away, or compare with HTML or another Studio direction.
+      // Clean Studio poster: may finalize right away, or compare with HTML, photo+HTML, or another Studio direction.
       expect(steps[4]?.toolNames).toEqual([
         "draft_copy",
+        "generate_image",
         "render_studio_poster",
         "render_html",
         "finalize_piece",

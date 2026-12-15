@@ -1,7 +1,18 @@
 import sharp from "sharp";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+const { uploadReferenceMock } = vi.hoisted(() => ({
+  uploadReferenceMock: vi.fn(
+    async ({ fileName }: { fileName?: string }) =>
+      `https://v3.fal.media/files/${fileName ?? "ref.jpg"}`,
+  ),
+}));
+
 vi.mock("@/config/env", () => ({ getEnv: () => ({ FAL_KEY: "test-key" }) }));
+vi.mock("@/lib/image-studio/fal-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/image-studio/fal-client")>()),
+  uploadReference: uploadReferenceMock,
+}));
 
 import { imageModel } from "@/lib/image-studio/catalog";
 import {
@@ -193,6 +204,39 @@ describe("studio-harness-bridge", () => {
       }),
     ).rejects.toThrow("timed out");
     expect(calls.at(-1)?.method).toBe("PUT");
+  });
+
+  it("uploads referenceImages and falls back to nano-banana-2-1 edit when a model lacks edit or rejects the aspect ratio", async () => {
+    uploadReferenceMock.mockClear();
+    const calls = stubQueue({
+      statuses: ["COMPLETED"],
+      image: await solid(120, 68, "#112233"),
+    });
+    const refPng = await solid(80, 100, "#ff2bd6");
+
+    const image = await generateStudioHarnessImage({
+      model: "mai-image-2-7",
+      prompt: "Editorial campaign poster inspired by reference",
+      aspectRatio: "16:9",
+      referenceImages: [{ bytes: refPng, fileName: "style-reference.png" }],
+      pollIntervalMs: 1,
+    });
+
+    expect(uploadReferenceMock).toHaveBeenCalledTimes(1);
+    const editEndpoint = imageModel("nano-banana-2-1").editEndpoint;
+    expect(calls[0]).toMatchObject({
+      method: "POST",
+      url: `https://queue.fal.run/${editEndpoint}`,
+      body: {
+        prompt: "Editorial campaign poster inspired by reference",
+        aspect_ratio: "16:9",
+        image_urls: ["https://v3.fal.media/files/style-reference.png"],
+      },
+    });
+    expect(image).toMatchObject({
+      model: "nano-banana-2-1",
+      costUsd: 0.08,
+    });
   });
 
   describe("compositeLogoOnStudioPoster", () => {

@@ -1,0 +1,115 @@
+import { generateText, Output } from "ai";
+import { z } from "zod";
+import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+
+export const SHORT_VIDEO_REVIEW_MODEL = "google/gemini-3.8-flash";
+
+export const shortVideoReviewFindingSchema = z.object({
+  severity: z.enum(["p0", "warn"]),
+  timestampSec: z.number(),
+  category: z.enum([
+    "lip_sync",
+    "audio_cutoff",
+    "subtitles",
+    "visual_glitch",
+    "pacing",
+    "overlay_collision",
+  ]),
+  detail: z.string(),
+  fix: z.string(),
+});
+
+export const shortVideoReviewVerdictSchema = z.object({
+  pass: z.boolean(),
+  summary: z.string(),
+  findings: z.array(shortVideoReviewFindingSchema),
+});
+
+export type ShortVideoReviewFinding = z.infer<
+  typeof shortVideoReviewFindingSchema
+>;
+
+export interface ShortVideoVideoReviewResult {
+  pass: boolean;
+  summary: string;
+  findings: ShortVideoReviewFinding[];
+  costUsd: number;
+  modelId: string;
+}
+
+const REVIEW_RUBRIC = [
+  "You are a senior short-form video QA director reviewing a finished vertical 9:16 social Reel/TikTok MP4 (video + audio track together) before it ships to a real brand's audience.",
+  "Watch and listen to the ENTIRE clip from 0.0s to the final frame.",
+  "Inspect every one of these failure modes and report exact timestamps in seconds:",
+  "1. lip_sync (p0): Does a talking presenter's mouth EVER keep moving during silence, after the voiceover ends, or visibly out of sync with the spoken words? Does a talking clip abruptly jump/loop?",
+  "2. audio_cutoff (p0): Does the voiceover get cut off mid-word or mid-sentence at the end, or get drowned out by background music?",
+  "3. subtitles (p0 if unreadable/covering mouth or face; warn if minor): Are burned subtitles synced with the spoken audio, legible, clear of the presenter's face/chin/mouth, and absent on the closing CTA card?",
+  "4. overlay_collision (p0): Do burned subtitles or beat headlines overlap each other, clip off screen, or sit inside platform chrome?",
+  "5. visual_glitch (p0 if severe): Any garbled/gibberish text inside AI video, distorted faces/hands, frozen frames during an action clip, or blank/broken frames?",
+  "6. pacing (warn): Any dead silent pause > 1.5s on a non-CTA beat or jarring visual mismatch?",
+  "Be strict on real viewer-visible flaws (p0) and fair when the video is genuinely clean (pass: true, findings: []). Keep each detail and fix concrete and actionable so the editing harness can repair the exact beat.",
+].join("\n");
+
+function extractGatewayCostUsd(providerMetadata: unknown): number {
+  const raw = (
+    providerMetadata as {
+      gateway?: { cost?: number | string; marketCost?: number | string };
+    } | null
+  )?.gateway;
+  const parsed = Number(raw?.cost ?? raw?.marketCost ?? 0);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+/**
+ * Feeds the actual encoded MP4 (video + audio together) to a native multimodal
+ * Gemini judge so the short-video harness can catch lip-sync drift, silent
+ * mouth-flapping, truncated speech, subtitle/overlay collisions, and AI video
+ * glitches before finalizing.
+ */
+export async function reviewRenderedShortVideo(input: {
+  mp4: Buffer;
+  voiceover: string;
+  hook: string;
+  durationSeconds: number;
+  beatSummary: string;
+  abortSignal?: AbortSignal;
+}): Promise<ShortVideoVideoReviewResult> {
+  const req = sokoBotModelRequest({
+    role: "judge",
+    model: SHORT_VIDEO_REVIEW_MODEL,
+    purpose: "cmo",
+  });
+  const prompt = [
+    REVIEW_RUBRIC,
+    "",
+    `Expected total duration: ${input.durationSeconds.toFixed(2)}s`,
+    `Expected opening hook: ${input.hook}`,
+    `Expected spoken voiceover: ${input.voiceover}`,
+    `Timeline beats:\n${input.beatSummary}`,
+  ].join("\n");
+
+  const result = await generateText({
+    ...req,
+    output: Output.object({ schema: shortVideoReviewVerdictSchema }),
+    abortSignal: input.abortSignal,
+    messages: [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: prompt },
+          { type: "file", data: input.mp4, mediaType: "video/mp4" },
+        ],
+      },
+    ],
+  });
+
+  const verdict = result.output;
+  const hasP0 = verdict.findings.some((f) => f.severity === "p0");
+  return {
+    pass: verdict.pass && !hasP0,
+    summary: verdict.summary,
+    findings: verdict.findings,
+    costUsd: extractGatewayCostUsd(result.providerMetadata),
+    modelId: SHORT_VIDEO_REVIEW_MODEL,
+  };
+}
