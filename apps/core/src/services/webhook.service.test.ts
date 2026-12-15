@@ -6,13 +6,15 @@ vi.stubGlobal("fetch", fetchMock);
 
 const captureMessageMock = vi.fn();
 
-vi.mock("@/config/env", () => ({
-  getEnv: () => ({
-    WEBHOOK_USER_CREATED: "https://example.test/user-created",
-    WEBHOOK_USER_UPDATED: "https://example.test/user-updated",
-    WEBHOOK_ACCOUNT_CREATED: undefined,
-  }),
+const env = vi.hoisted(() => ({
+  WEBHOOK_USER_CREATED: "https://example.test/user-created",
+  WEBHOOK_USER_UPDATED: "https://example.test/user-updated" as
+    | string
+    | undefined,
+  WEBHOOK_ACCOUNT_CREATED: "https://example.test/account-created",
 }));
+
+vi.mock("@/config/env", () => ({ getEnv: () => env }));
 
 vi.mock("@sentry/node", () => ({
   captureMessage: (...args: unknown[]) => captureMessageMock(...args),
@@ -38,27 +40,33 @@ describe("webhookService", () => {
   beforeEach(() => {
     vi.resetModules();
     vi.clearAllMocks();
+    env.WEBHOOK_USER_UPDATED = "https://example.test/user-updated";
   });
 
   it("does not call fetch when the webhook URL is not configured", async () => {
+    env.WEBHOOK_USER_UPDATED = undefined;
     const webhooks = await loadService();
 
-    await webhooks.callAccountCreated("user_1", "google");
+    await webhooks.callUserWebhook("userUpdated", validUser);
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(captureMessageMock).not.toHaveBeenCalled();
   });
 
   it.each([
-    ["userCreated", "https://example.test/user-created"],
-    ["userUpdated", "https://example.test/user-updated"],
+    ["userCreated", "https://example.test/user-created", true],
+    ["userUpdated", "https://example.test/user-updated", false],
   ] as const)(
     "posts a valid %s payload and stays silent on success",
-    async (type, url) => {
+    async (type, url, marketingOptIn) => {
       fetchMock.mockResolvedValue(new Response("ok", { status: 200 }));
       const webhooks = await loadService();
 
-      await webhooks.callUserWebhook(type, { ...validUser, extra: "dropped" });
+      await webhooks.callUserWebhook(type, {
+        ...validUser,
+        marketingOptIn,
+        extra: "dropped",
+      });
 
       expect(fetchMock).toHaveBeenCalledWith(
         url,
@@ -68,11 +76,24 @@ describe("webhookService", () => {
         userId: "user_1",
         email: "alice@example.com",
         name: "Alice",
-        marketingOptIn: true,
+        marketingOptIn,
       });
       expect(captureMessageMock).not.toHaveBeenCalled();
     },
   );
+
+  it("posts the account-created payload", async () => {
+    fetchMock.mockResolvedValue(new Response("ok", { status: 200 }));
+    const webhooks = await loadService();
+
+    await webhooks.callAccountCreated("user_1", "google");
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://example.test/account-created",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(postedBody()).toEqual({ userId: "user_1", providerId: "google" });
+  });
 
   it("skips the webhook when the user payload is invalid", async () => {
     const errors = expectCoreLogWhys(
