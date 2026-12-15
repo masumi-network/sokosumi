@@ -4494,6 +4494,43 @@ export async function sweepStalledSubmissions(
   return abandoned + uncertain.count + drawings.count + creativeHarnesses.count;
 }
 
+type PrefetchedStatus = {
+  requestId: string;
+  status: Awaited<ReturnType<typeof fetchQueueStatus>>;
+};
+
+/**
+ * The provider status read `reconcileJob` would make for this job, made ahead
+ * of it, or undefined when it settles without one. Only a read: nothing here
+ * writes or settles, so reads for several jobs can run at once. Errors are left
+ * to `reconcileJob`, which reads again and reports them.
+ */
+async function prefetchProviderStatus(
+  jobId: string,
+): Promise<PrefetchedStatus | undefined> {
+  try {
+    const job = await prisma.projectImageJob.findUnique({
+      where: { id: jobId },
+    });
+    if (
+      !job?.falRequestId ||
+      isVideoShapeJob(job) ||
+      !(LIVE_STATUSES as readonly string[]).includes(job.status) ||
+      readRefusedMedia(job) ||
+      isEvalStubRequest(job.falRequestId)
+    )
+      return undefined;
+    const requestId = job.falRequestId;
+    const status = await fetchQueueStatus({
+      model: queueModel(job),
+      requestId,
+    });
+    return { requestId, status };
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Ask fal what happened, and settle the job if it has an answer.
  *
@@ -4503,6 +4540,7 @@ export async function sweepStalledSubmissions(
 export async function reconcileJob(
   scope: MainnetScope,
   jobId: string,
+  prefetched?: PrefetchedStatus,
 ): Promise<void> {
   const job = await prisma.projectImageJob.findUnique({ where: { id: jobId } });
   if (!job) return;
@@ -4540,10 +4578,14 @@ export async function reconcileJob(
     return;
   }
 
-  const status = await fetchQueueStatus({
-    model: queueModel(job),
-    requestId: job.falRequestId,
-  });
+  // A status read ahead of this call counts only for the request it asked about.
+  const status =
+    prefetched?.requestId === job.falRequestId
+      ? prefetched.status
+      : await fetchQueueStatus({
+          model: queueModel(job),
+          requestId: job.falRequestId,
+        });
 
   // A read that never reached fal tells us nothing about the job, so it must
   // not settle it. Count it, keep the row live, and let a later attempt — or
@@ -7361,37 +7403,36 @@ export async function reconcileProjectJobs(
     select: { id: true },
   });
   const shape = await nextVideoShape({ projectId }, { createdAt: "asc" });
-  // Side by side: a provider status read takes about 350 ms, so in sequence a
-  // poll with three generating jobs took over a second. Each job still settles
-  // under its own lease, as concurrent webhooks already do. Bounded by the
-  // project's job limit, so a poll makes at most that many provider calls at once.
+  // Provider status reads side by side, settlement one job at a time. A read
+  // takes about 350 ms, so in sequence a poll with three generating jobs took
+  // over a second. Settling stays serial: each holds the instance's single
+  // media slot (IMAGE_STUDIO_SETTLEMENTS_PER_INSTANCE), so siblings settling at
+  // once would refuse each other until a later poll.
+  const jobs = [...pending, ...shape];
   const limit = pLimit(LIMITS.IMAGE_STUDIO_CONCURRENT_JOBS_PER_PROJECT);
-  await Promise.all(
-    [...pending, ...shape].map((job) =>
-      limit(async () => {
-        try {
-          await reconcileJob(scope, job.id);
-        } catch (error) {
-          // Provider reads and settlement errors can quote the prompt.
-          // An array: evlog appends it, so each failed job keeps its own entry
-          // when one poll fails several on the request's event.
-          recordCoreWarning(
-            {
-              operation: "image_job_reconcile",
-              imageJobs: [
-                { id: job.id, failure: messageSafeErrorFields(error) },
-              ],
-            },
-            {
-              message: "Could not reconcile an image job",
-              why: "Asking the provider for the job's outcome or settling it threw",
-              fix: "The job stays live; the next poll or the image-jobs sync tries again.",
-            },
-          );
-        }
-      }),
-    ),
+  const reads = await Promise.all(
+    jobs.map((job) => limit(() => prefetchProviderStatus(job.id))),
   );
+  for (const [index, job] of jobs.entries()) {
+    try {
+      await reconcileJob(scope, job.id, reads[index]);
+    } catch (error) {
+      // Provider reads and settlement errors can quote the prompt.
+      // An array: evlog appends it, so each failed job keeps its own entry
+      // when one poll fails several on the request's event.
+      recordCoreWarning(
+        {
+          operation: "image_job_reconcile",
+          imageJobs: [{ id: job.id, failure: messageSafeErrorFields(error) }],
+        },
+        {
+          message: "Could not reconcile an image job",
+          why: "Asking the provider for the job's outcome or settling it threw",
+          fix: "The job stays live; the next poll or the image-jobs sync tries again.",
+        },
+      );
+    }
+  }
 }
 
 /**
