@@ -2431,6 +2431,46 @@ export class SokoBotControlPlane {
     });
   }
 
+  /**
+   * Preprod is switched off: an active Preprod turn can neither resume nor be
+   * charged, so it ends as a reset one does (failed stale, no charge, no
+   * answer), after its runtime is told to stop. Nothing while Preprod is on.
+   */
+  async endSwitchedOffPreprodTurn(turnId: string): Promise<boolean> {
+    if (isPreprodOn()) return false;
+    const turn = await prisma.sokoBotTurn.findFirst({
+      where: {
+        id: turnId,
+        network: "preprod",
+        status: { in: [...ACTIVE_TURN_STATUSES] },
+      },
+      select: {
+        id: true,
+        requestedByUserId: true,
+        sokoBotId: true,
+        workspaceId: true,
+        eveSessionId: true,
+        eveTurnId: true,
+      },
+    });
+    if (!turn) return false;
+    try {
+      await this.deliverRuntimeCancellation(turn);
+    } catch (error) {
+      recordCoreWarning(
+        TURN_LOG,
+        {
+          message:
+            "Could not cancel a switched-off Preprod Soko Bot turn at the runtime",
+          why: "The runtime refused the cancel",
+          fix: "The turn is still settled as failed; the runtime stops it at its own limit.",
+        },
+        { turn: { id: turnId }, failure: messageSafeErrorFields(error) },
+      );
+    }
+    return this.finishStaleTurn(turn.id);
+  }
+
   private async settleTurn(input: {
     turnId: string;
     status: TerminalSokoBotTurnStatus;
