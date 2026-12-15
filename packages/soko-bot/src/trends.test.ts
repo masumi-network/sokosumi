@@ -12,12 +12,7 @@ import {
 import {
   applyVersionCapabilities,
   CMO_PLAYBOOKS_SKILL,
-  cmoUsesTrendRadar,
   getSokoBotVersion,
-  isSokoBotCmoTrendCapability,
-  MAX_PROJECT_TREND_SOURCES,
-  readTrendBreakoutsInputSchema,
-  readTrendPostInputSchema,
   SOKO_BOT_CAPABILITIES,
   SOKO_BOT_CMO_TREND_CAPABILITIES,
   SOKO_BOT_PRODUCT_VERSIONS,
@@ -25,6 +20,13 @@ import {
   SOKO_BOT_VERSIONS,
   sokoBotToolDescription,
   sokoBotToolInputSchema,
+} from "./index.js";
+import { isSokoBotCmoTrendCapability } from "./policy.js";
+import {
+  cmoUsesTrendRadar,
+  MAX_PROJECT_TREND_SOURCES,
+  readTrendBreakoutsInputSchema,
+  readTrendPostInputSchema,
   TREND_FORMAT_ARCHETYPES,
   TREND_HOOK_TYPES,
   TREND_PLATFORMS,
@@ -34,7 +36,7 @@ import {
   trendPatternExtractionSchema,
   trendPlatformSchema,
   trendWatchlistInputSchema,
-} from "./index.js";
+} from "./trends.js";
 
 const ALL_VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
 
