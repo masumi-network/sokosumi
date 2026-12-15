@@ -819,11 +819,14 @@ export function createConnectedCalendarEvents(
       // The read answered with what it had; open Calendars hear once when the
       // rest lands. A full read leaves only refreshes of stale copies behind,
       // and those need waitUntil as much as a page's reads do.
-      const landing = [
-        ...calendars.flatMap(([, read]) => (read ? [read] : [])),
-        ...firsts,
+      // A first sync reads 15 months: it is told on its own, so it never
+      // holds back the live reads' message.
+      const landings = [
+        calendars.flatMap(([, read]) => (read ? [read] : [])),
+        firsts,
       ];
-      if (landing.length > 0) {
+      for (const landing of landings) {
+        if (landing.length === 0) continue;
         const announced = runAsBackgroundWork(() =>
           announceWhenLanded(scope.workspaceId, landing),
         );

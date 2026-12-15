@@ -243,11 +243,11 @@ describe.runIf(enabled)("connected calendar sync", () => {
     const [first] = await calendars.read(scope(), RANGE, { wait: false });
     expect(first).toMatchObject({ id: connection, state: "loading" });
     release();
-    await vi.waitFor(() =>
-      expect(announceMeetingsChanged).toHaveBeenCalledExactlyOnceWith(
-        workspaceId,
-      ),
-    );
+    // The live read and the first sync are each told when they land.
+    await vi.waitFor(async () => {
+      expect(announceMeetingsChanged).toHaveBeenCalledWith(workspaceId);
+      expect((await syncRow())?.syncedAt).not.toBeNull();
+    });
 
     const readsBefore = provider.reads.length;
     const [second] = await calendars.read(scope(), RANGE, { wait: false });
