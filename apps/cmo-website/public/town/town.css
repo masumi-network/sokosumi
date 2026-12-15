@@ -88,7 +88,7 @@ svg {
   position: relative;
   margin: auto;
   isolation: isolate;
-  width: 100%;
+  width: min(100%, var(--shops-width));
   aspect-ratio: 2172/434;
   container-type: inline-size;
 }
@@ -126,6 +126,12 @@ svg {
 .phone .row {
   width: 221%;
   margin: 0;
+}
+.phone .row::after {
+  inset-inline: 0;
+}
+.phone .park {
+  display: none;
 }
 .phone .shop {
   scroll-snap-align: center;
@@ -201,7 +207,7 @@ svg {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 1cqw;
+  gap: min(.65cqw, 12px);
   z-index: 4;
   padding-top: clamp(4px, var(--intro-room, 400px) - 348px, 26px);
 }
@@ -213,17 +219,17 @@ svg {
 }
 .channel-strip button svg {
   stroke: none;
-  width: clamp(17px, 1.92cqw, 32px);
+  width: clamp(17px, 1.45cqw, 26px);
   height: auto;
   aspect-ratio: 1;
   transition: transform 0.18s ease;
 }
 .channel-strip button[data-label="YouTube"] svg,
 .channel-strip button[data-label="Meta Ads"] svg {
-  width: clamp(20px, 2.24cqw, 38px);
+  width: clamp(20px, 1.7cqw, 30px);
 }
 .channel-strip button[data-label="X"] svg {
-  width: clamp(16px, 1.72cqw, 30px);
+  width: clamp(16px, 1.3cqw, 24px);
 }
 .channel-strip button::after {
   content: attr(data-label);
@@ -323,7 +329,7 @@ svg {
   width: 21%;
   left: -6%;
   top: 12%;
-  opacity: 0.73;
+  opacity: 0.57;
   animation-delay: -7s;
 }
 .sky .high {
@@ -338,7 +344,7 @@ svg {
   width: 20%;
   right: -5%;
   top: 19%;
-  opacity: 0.69;
+  opacity: 0.56;
   animation-delay: -26s;
 }
 .sky .low {
@@ -396,11 +402,20 @@ svg {
     transform: scaleY(0.45);
   }
 }
-@media (max-width: 1100px) {
+@media (min-width: 1101px) {
+  .sky .low,
+  .sky .rim {
+    display: none;
+  }
+}
+@media (max-width: 1240px) {
   .sky .high { left: 4%; }
   .sky .flock { top: 8%; right: 5%; }
 }
-@media (min-width: 1150px) and (max-height: 830px) {
+@media (min-width: 721px) and (max-width: 950px) {
+  .sky .flock { display: none; }
+}
+@media (min-width: 1150px) and (max-height: 710px) {
   .sky .west { left: -10%; }
   .sky .flock { top: 19%; width: 5%; }
 }
@@ -434,7 +449,7 @@ svg {
 }
 
 .viewport {
-  padding: clamp(4px, var(--intro-room) - 360px, 12px) 0 2.9cqw;
+  padding: clamp(4px, var(--intro-room) - 360px, 12px) 0 calc(var(--shops-width) * .029);
   position: relative;
 }
 .phone .viewport {
@@ -445,7 +460,7 @@ svg {
   position: absolute;
   content: "";
   pointer-events: none;
-  inset-inline: 0;
+  inset-inline: calc(50% - 50vw);
   top: 95.32%;
   height: 26%;
   z-index: -1;
