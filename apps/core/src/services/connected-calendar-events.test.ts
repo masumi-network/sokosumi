@@ -24,6 +24,7 @@ vi.mock("@/services/soko-bot-integrations.service", async (load) => ({
 }));
 
 import { waitUntil } from "@vercel/functions";
+import { SokoBotIntegrationError } from "@/services/composio-integration-tools.service";
 import { memoryCalendarEvents } from "@/test/calendar-events-adapter";
 import { expectCoreLog } from "@/test/core-log";
 import {
@@ -31,6 +32,7 @@ import {
   createConnectedCalendarEvents,
   EVENT_CACHE_EVENTS,
   EVENT_CACHE_SIZE,
+  isGrantRevoked,
   RETRY_AFTER_MS,
   STALE_MAX_MS,
 } from "./connected-calendar-events";
@@ -499,4 +501,31 @@ it("reads Composio four pages of 250 deep, the same for the Calendar and Search"
     expect.objectContaining({ id: CONNECTION, composioAccountId: "acc" }),
     { ...RANGE, limit: 250, pages: 4 },
   );
+});
+
+describe("a revoked grant", () => {
+  const upstream = (
+    details: ConstructorParameters<typeof SokoBotIntegrationError>[2],
+  ) => new SokoBotIntegrationError("Composio said no", "UPSTREAM", details);
+
+  it.each([
+    "invalid_grant",
+    "auth_refresh_required",
+    "connected_account_deleted",
+    "connected_account_not_found",
+  ] as const)("is the provider's account code %s", (connectionReason) => {
+    expect(isGrantRevoked(upstream({ status: 400, connectionReason }))).toBe(
+      true,
+    );
+  });
+
+  it.each([
+    ["a rate limit", upstream({ status: 429 })],
+    ["a 5xx", upstream({ status: 503 })],
+    ["a 401 without an account code", upstream({ status: 401 })],
+    ["a timeout", new DOMException("timed out", "TimeoutError")],
+    ["any other error", new Error("socket hang up")],
+  ])("is never %s: the stored copy stays", (_, error) => {
+    expect(isGrantRevoked(error)).toBe(false);
+  });
 });

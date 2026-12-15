@@ -880,6 +880,12 @@ export const MCP_TOOLS: readonly McpTool[] = [
       "The caller's connected Google and Outlook calendars in the workspace and what teammates see of each: PRIVATE, BUSY or SHARED. Changing it is the person's own step in the Web app or CLI.",
   },
   {
+    name: "workspaces_refresh_calendar",
+    operation: "POST /workspaces/calendar/connections/{id}/refresh",
+    description:
+      "Sync one of the caller's own connected calendars now (`id` from workspaces_calendar_connections) instead of waiting for the 15-minute sync. Answers with the sync's state; 429 `retryAfterSeconds` inside a minute of the last press, 404 while calendar sync is off.",
+  },
+  {
     name: "workspaces_search_calendar_events",
     operation: "GET /workspaces/calendar/events",
     description:

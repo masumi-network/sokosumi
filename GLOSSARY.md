@@ -227,8 +227,14 @@ _Avoid_: Tasks calendar tab, content calendar (one calendar per feature)
 **Layer**: One kind of dated thing on the Calendar, switched on or off with Show: Tasks, Soko Bot, Social posts, Newsletter, Marketing plan, Follow-ups, Days away, Meetings. Core reads each layer on its own and pages them together by time.
 _Avoid_: Type (except as the `types` query parameter), feature, filter
 
-**Connected calendar events**: The Core module that reads members' connected Google Calendar and Outlook events in a range (`apps/core/src/services/connected-calendar-events.ts`). It owns which connections a viewer may have read, how deep the provider is paged, the event model, the meeting rule (never a declined or cancelled event), the cache and what a failed read means. A page read never waits on the provider: a calendar with nothing saved yet is _loading_ and the open Calendar updates when it lands; one the provider refuses is _unreadable_, and its time is unknown, never free. A full read (Search) waits and still names what failed. Composio is its production adapter and an in-memory adapter serves tests; nothing is stored in Sokosumi (ADR 0089). The Meetings layer and event Search read through it; the Soko Bot readers still call `fetchCalendarEvents`.
-_Avoid_: Meetings cache, calendar sync, synced events (nothing is stored)
+**Connected calendar events**: The Core module that reads members' connected Google Calendar and Outlook events in a range (`apps/core/src/services/connected-calendar-events.ts`). It owns which connections a viewer may have read, how deep the provider is paged, the event model, the meeting rule (never a declined or cancelled event), the cache, the stored copy and what a failed read means. A page read never waits on the provider: a calendar with nothing saved yet is _loading_ and the open Calendar updates when it lands; one the provider refuses is _unreadable_, and its time is unknown, never free. A full read (Search) waits and still names what failed. Composio is its production adapter and an in-memory adapter serves tests. Within the sync window it answers from the stored copy (ADR 0096). The Meetings layer and event Search read through it; the Soko Bot readers still call `fetchCalendarEvents`.
+_Avoid_: Meetings cache
+
+**Stored copy**: The events of one connected calendar kept in Sokosumi, three months back to twelve ahead, with only the fields its owner agreed to (ADR 0096). Deleted with the connection, when the owner leaves the workspace and when the provider revokes the grant.
+_Avoid_: Import, mirror, cache
+
+**Calendar sync**: Bringing a stored copy up to date from the provider: every 15 minutes, on first open and on Refresh. "Last synced" is when the last complete sync ended.
+_Avoid_: Import, refresh (Refresh is the button that asks for one)
 
 **Folded day**: A schedule's runs on one day shown as one entry with a count ("12 runs"). Core always counts the whole day; a folded day is never split across pages.
 _Avoid_: Collapsed run, pill (that is how Web draws it)

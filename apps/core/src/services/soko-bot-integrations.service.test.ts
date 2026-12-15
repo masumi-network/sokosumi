@@ -140,7 +140,14 @@ beforeEach(() => {
     operation({
       $queryRaw: mocks.lockIntegration,
       sokoBot: { update: mocks.botUpdate },
-      sokoBotIntegration: { upsert: mocks.upsert, findUnique: mocks.find },
+      sokoBotIntegration: {
+        upsert: mocks.upsert,
+        findUnique: mocks.find,
+        updateMany: mocks.updateMany,
+      },
+      // A replaced account's stored calendar copy is cleared in the switch.
+      connectedCalendarEvent: { deleteMany: vi.fn() },
+      connectedCalendarSync: { deleteMany: vi.fn() },
     }),
   );
   mocks.deleteRow.mockResolvedValue(existing);

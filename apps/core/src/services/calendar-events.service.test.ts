@@ -1,8 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { executeIntegrationTool, forgetCalendarEvents } = vi.hoisted(() => ({
+const {
+  executeIntegrationTool,
+  forgetCalendarEvents,
+  recordOwnWrite,
+  recordOwnDelete,
+} = vi.hoisted(() => ({
   executeIntegrationTool: vi.fn(),
   forgetCalendarEvents: vi.fn(),
+  recordOwnWrite: vi.fn(),
+  recordOwnDelete: vi.fn(),
 }));
 
 vi.mock("@/services/composio-integration-tools.service", async () => {
@@ -15,7 +22,11 @@ vi.mock("@/services/composio-integration-tools.service", async () => {
   };
 });
 vi.mock("@/services/connected-calendar-events", () => ({
-  connectedCalendarEvents: { forget: forgetCalendarEvents },
+  connectedCalendarEvents: {
+    forget: forgetCalendarEvents,
+    recordOwnWrite,
+    recordOwnDelete,
+  },
 }));
 const { eventCreate, eventUpdateMany, eventDeleteMany } = vi.hoisted(() => ({
   eventCreate: vi.fn(),
@@ -34,6 +45,7 @@ vi.mock("@/lib/db/prisma", () => ({
 }));
 
 import { SokoBotIntegrationError } from "@/services/composio-integration-tools.service";
+import { expectCoreLog } from "@/test/core-log";
 import {
   createCalendarEvent,
   createNativeCalendarEvent,
@@ -67,6 +79,8 @@ const input = {
 beforeEach(() => {
   executeIntegrationTool.mockReset();
   forgetCalendarEvents.mockReset();
+  recordOwnWrite.mockReset();
+  recordOwnDelete.mockReset();
 });
 
 describe("createCalendarEvent", () => {
@@ -92,6 +106,34 @@ describe("createCalendarEvent", () => {
       calendar_id: "primary",
     });
     expect(forgetCalendarEvents).toHaveBeenCalledWith("conn-1");
+    // The stored copy shows it before the next sync.
+    expect(recordOwnWrite).toHaveBeenCalledWith("conn-1", {
+      provider: "googlecalendar",
+      id: "evt_1",
+      title: "Standup",
+      startsAt: "2026-12-01T08:00:00.000Z",
+      endsAt: "2026-12-01T09:30:00.000Z",
+      allDay: false,
+      location: null,
+      attendees: ["ada@example.com"],
+      organizer: null,
+      description: null,
+      link: "https://calendar.google.com/x",
+    });
+  });
+
+  it("still answers the write when the stored copy cannot take it", async () => {
+    expectCoreLog(
+      "warn",
+      "An event written to a connected calendar is not in its stored copy yet",
+    );
+    executeIntegrationTool.mockResolvedValue({
+      response_data: { id: "evt_1" },
+    });
+    recordOwnWrite.mockRejectedValue(new Error("database down"));
+    await expect(createCalendarEvent(google, input)).resolves.toMatchObject({
+      eventId: "evt_1",
+    });
   });
 
   it("writes an Outlook event with start and end and a Teams link", async () => {
@@ -158,6 +200,10 @@ describe("updateCalendarEvent and deleteCalendarEvent", () => {
       start_time: "2026-12-01T09:00:00",
       end_time: "2026-12-01T10:30:00",
     });
+    expect(recordOwnWrite).toHaveBeenCalledWith(
+      "conn-1",
+      expect.objectContaining({ id: "evt_9", title: "Standup" }),
+    );
   });
 
   it("deletes through the provider's delete tool and clears the cache", async () => {
@@ -169,6 +215,7 @@ describe("updateCalendarEvent and deleteCalendarEvent", () => {
       { event_id: "AAMk" },
     );
     expect(forgetCalendarEvents).toHaveBeenCalledWith("conn-2");
+    expect(recordOwnDelete).toHaveBeenCalledWith("conn-2", "AAMk");
   });
 });
 

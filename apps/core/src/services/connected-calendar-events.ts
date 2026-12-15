@@ -4,31 +4,54 @@ import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 import type { SokoBotCalendarEvent } from "@sokosumi/soko-bot";
 import { waitUntil } from "@vercel/functions";
 
+import { getEnv } from "@/config/env";
 import { announceMeetingsChanged } from "@/helpers/calendar-invalidation";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
 import { getRedisClient } from "@/lib/redis";
+import { SokoBotIntegrationError } from "@/services/composio-integration-tools.service";
+import {
+  CALENDAR_PROVIDERS,
+  type CalendarProvider,
+  type ClaimedConnection,
+  claimConnections,
+  dropOwnEvent,
+  type EventRange,
+  ensureSyncRows,
+  isCalendarProvider,
+  pressRefresh,
+  putOwnEvent,
+  REFRESH_EVERY_MS,
+  readStoredEvents,
+  readSyncStates,
+  recordSyncFailure,
+  type SyncState,
+  saveSync,
+  sweepUnstorable,
+  syncWindow,
+} from "@/services/connected-calendar-store";
 import {
   type ActiveIntegration,
   fetchCalendarEvents,
+  readCalendarPages,
   resolveProvider,
 } from "@/services/soko-bot-integrations.service";
+
+export {
+  CALENDAR_PROVIDERS,
+  type CalendarProvider,
+  type EventRange,
+  isCalendarProvider,
+};
 
 /**
  * Connected calendar events: the events of members' connected Google
  * Calendars and Outlooks in a range. One module owns which connections are
  * read, how far the provider is paged, the event model, the meeting rule,
- * the cache and what a failed read means. The provider sits behind
- * `CalendarEventsAdapter`: Composio in production, memory in tests.
+ * the cache, the stored copy and its sync (ADR 0096), and what a failed read
+ * means. The provider sits behind `CalendarEventsAdapter`: Composio in
+ * production, memory in tests.
  */
-
-/** The Composio toolkits whose events are meetings. */
-export const CALENDAR_PROVIDERS = ["googlecalendar", "outlook"] as const;
-export type CalendarProvider = (typeof CALENDAR_PROVIDERS)[number];
-
-export function isCalendarProvider(value: string): value is CalendarProvider {
-  return (CALENDAR_PROVIDERS as readonly string[]).includes(value);
-}
 
 /** A provider read is fresh for five minutes. */
 const CACHE_TTL_MS = 5 * 60 * 1000;
@@ -62,20 +85,30 @@ export const EVENT_CACHE_SIZE = 500;
  */
 export const EVENT_CACHE_EVENTS = 50_000;
 
-export interface EventRange {
-  from: Date;
-  to: Date;
-}
+/**
+ * Provider pages a sync reads for one connection's window: 5,000 events,
+ * fifteen months of a busy calendar. Past it the read is incomplete, so the
+ * sync deletes nothing.
+ */
+const SYNC_PAGES = 20;
+/** Connections one sync run claims at a time. */
+const SYNC_BATCH = 10;
 
-/** Reads one connection's events in a range from the calendar provider; throws when it cannot. */
+/** Reads one connection's events from the calendar provider; throws when it cannot. */
 export interface CalendarEventsAdapter {
+  /** A view's range, for a live read. */
   listEvents(
     connection: ActiveIntegration,
     range: EventRange,
   ): Promise<SokoBotCalendarEvent[]>;
+  /** The sync window, saying whether every page was read. */
+  readWindow(
+    connection: ActiveIntegration,
+    range: EventRange,
+  ): Promise<{ events: SokoBotCalendarEvent[]; complete: boolean }>;
 }
 
-/** Composio, paged to `PROVIDER_PAGES` of `EVENTS_PER_READ`. */
+/** Composio, paged to `PROVIDER_PAGES` of `EVENTS_PER_READ`, or `SYNC_PAGES` for a sync. */
 export const composioCalendarEvents: CalendarEventsAdapter = {
   listEvents: (connection, range) =>
     fetchCalendarEvents(connection, {
@@ -83,7 +116,44 @@ export const composioCalendarEvents: CalendarEventsAdapter = {
       limit: EVENTS_PER_READ,
       pages: PROVIDER_PAGES,
     }),
+  readWindow: (connection, range) =>
+    readCalendarPages(connection, {
+      ...range,
+      limit: EVENTS_PER_READ,
+      pages: SYNC_PAGES,
+    }),
 };
+
+/**
+ * Whether the provider said the grant itself is gone (revoked, expired past
+ * refresh, account deleted), as opposed to a one-off failure: a timeout, a
+ * rate limit, a 5xx. Composio's failed-tool envelope names the first with a
+ * fixed code (`connectionReason`); a status code alone never counts, so an
+ * unclear failure keeps the copy.
+ */
+export function isGrantRevoked(error: unknown): boolean {
+  return (
+    error instanceof SokoBotIntegrationError &&
+    error.details.connectionReason !== undefined
+  );
+}
+
+/** A short, fixed failure code for the sync row; never the provider's text. */
+function failureCode(error: unknown): string {
+  if (!(error instanceof SokoBotIntegrationError)) return "failed";
+  return (
+    error.details.connectionReason ??
+    (error.details.status ? `http_${error.details.status}` : error.kind)
+  ).toLowerCase();
+}
+
+/** What Connected calendars shows of a connection's sync: `null` while the sync is off. */
+export interface CalendarSyncStatus {
+  state: ConnectedCalendarState;
+  syncedAt: Date | null;
+  /** No Refresh press is taken before then. */
+  refreshAvailableAt: Date | null;
+}
 
 export interface ConnectedCalendarScope {
   workspaceId: string;
@@ -150,6 +220,34 @@ interface CacheEntry {
   reading: Promise<boolean> | null;
   /** No provider read before this time, after one failed. */
   retryAt: number;
+}
+
+/** The stored copy's state: never synced is loading, unless that failed. */
+function copyState(
+  sync: SyncState | undefined,
+  now: Date,
+): ConnectedCalendarState {
+  if (sync?.syncedAt)
+    // A copy a day old is not shown: a lost calendar is never free time.
+    return now.getTime() - sync.syncedAt.getTime() >= STALE_MAX_MS
+      ? "unreadable"
+      : "read";
+  return sync && sync.failures > 0 ? "unreadable" : "loading";
+}
+
+/** A connection's state in the stored copy for a range; `null` reads live. */
+function storedState(
+  sync: SyncState | undefined,
+  range: EventRange,
+  now: Date,
+): ConnectedCalendarState | null {
+  const window =
+    sync?.windowFrom && sync.windowTo
+      ? { from: sync.windowFrom, to: sync.windowTo }
+      : syncWindow(now);
+  // Outside the copy's window the view reads live, as before the copy.
+  if (range.from < window.from || range.to > window.to) return null;
+  return copyState(sync, now);
 }
 
 /** The meeting rule: an event the owner declined, or one cancelled, is no meeting. */
@@ -243,6 +341,18 @@ function warnCalendarUnread(connectionId: string, error: unknown) {
   );
 }
 
+function warnSyncFailed(connectionId: string, error: unknown) {
+  recordCoreWarning(
+    { operation: "calendar_sync", connectionId },
+    {
+      message: "A connected calendar's stored copy could not be written",
+      why: "Saving the sync's read or its failure failed",
+      fix: "The connection is synced again once its five-minute hold ends; check the database if it repeats",
+      cause: error,
+    },
+  );
+}
+
 function warnAnnounceFailed(workspaceId: string, error: unknown) {
   recordCoreWarning(
     { operation: "calendar_meetings_announce", workspaceId },
@@ -294,7 +404,13 @@ async function findConnections({
   `;
 }
 
-export function createConnectedCalendarEvents(adapter: CalendarEventsAdapter) {
+export function createConnectedCalendarEvents(
+  adapter: CalendarEventsAdapter,
+  {
+    /** Read the Calendar from the stored copy and sync it (ADR 0096). */
+    syncEnabled = () => false,
+  }: { syncEnabled?: () => boolean } = {},
+) {
   const cache = new Map<string, CacheEntry>();
   let cachedEventCount = 0;
 
@@ -431,6 +547,134 @@ export function createConnectedCalendarEvents(adapter: CalendarEventsAdapter) {
     }
   }
 
+  /** Syncs one claimed connection: whether what a Calendar shows of it changed. */
+  async function syncClaimed(connection: ClaimedConnection): Promise<boolean> {
+    const startedAt = new Date();
+    const window = syncWindow(startedAt);
+    let read: Awaited<ReturnType<CalendarEventsAdapter["readWindow"]>>;
+    try {
+      read = await adapter.readWindow(connection, window);
+    } catch (error) {
+      // One warning per failure streak.
+      if (connection.failures === 0) warnCalendarUnread(connection.id, error);
+      const revoked = isGrantRevoked(error);
+      await recordSyncFailure(connection, {
+        code: failureCode(error),
+        revoked,
+      });
+      // A revoked copy is gone; a first read that failed is now unreadable.
+      return revoked || connection.syncedAt === null;
+    }
+    return saveSync(connection, read, window, startedAt);
+  }
+
+  /** Syncs one connection now unless a run holds it; `null` when one does. */
+  async function syncNow(
+    integrationId: string,
+  ): Promise<{ changed: boolean; workspaceId: string } | null> {
+    await ensureSyncRows(integrationId);
+    const [claimed] = await claimConnections({
+      now: new Date(),
+      limit: 1,
+      force: true,
+      integrationId,
+    });
+    if (!claimed) return null;
+    try {
+      return {
+        changed: await syncClaimed(claimed),
+        workspaceId: claimed.workspaceId,
+      };
+    } catch (error) {
+      warnSyncFailed(integrationId, error);
+      return null;
+    }
+  }
+
+  /** The first sync of a connection a page read found never synced. */
+  function syncFirst(integrationId: string): Promise<boolean> {
+    return runAsBackgroundWork(async () => {
+      try {
+        return (await syncNow(integrationId))?.changed ?? false;
+      } catch (error) {
+        warnSyncFailed(integrationId, error);
+        return false;
+      }
+    });
+  }
+
+  /** Each connection's sync status for Connected calendars; empty while the sync is off. */
+  async function syncStatus(
+    integrationIds: string[],
+    now = new Date(),
+  ): Promise<Map<string, CalendarSyncStatus>> {
+    if (!syncEnabled()) return new Map();
+    const syncs = await readSyncStates(integrationIds);
+    return new Map(
+      integrationIds.map((id): [string, CalendarSyncStatus] => {
+        const sync = syncs.get(id);
+        const pressedAt = sync?.refreshRequestedAt?.getTime();
+        return [
+          id,
+          {
+            state: copyState(sync, now),
+            syncedAt: sync?.syncedAt ?? null,
+            refreshAvailableAt:
+              pressedAt !== undefined &&
+              pressedAt + REFRESH_EVERY_MS > now.getTime()
+                ? new Date(pressedAt + REFRESH_EVERY_MS)
+                : null,
+          },
+        ];
+      }),
+    );
+  }
+
+  type StoredRead = Pick<ConnectedCalendar, "state" | "events"> & {
+    landing: Promise<boolean> | null;
+  };
+
+  /** Each row's answer from the stored copy; a row left out reads live. */
+  async function readStored(
+    rows: CalendarConnectionRow[],
+    range: EventRange,
+    wait: boolean,
+  ): Promise<Map<string, StoredRead>> {
+    const now = new Date();
+    const syncs = await readSyncStates(rows.map((row) => row.id));
+    const stateOf = new Map(
+      rows.map((row) => [row.id, storedState(syncs.get(row.id), range, now)]),
+    );
+    const firsts = new Map<string, Promise<boolean>>();
+    for (const row of rows) {
+      if (stateOf.get(row.id) === "loading")
+        firsts.set(row.id, syncFirst(row.id));
+    }
+    // A full read waits for the first syncs it started, then reads again.
+    if (wait && firsts.size > 0) {
+      await Promise.all(firsts.values());
+      const after = await readSyncStates([...firsts.keys()]);
+      for (const id of firsts.keys())
+        stateOf.set(id, storedState(after.get(id), range, now) ?? "unreadable");
+      firsts.clear();
+    }
+    const events = await readStoredEvents(
+      rows.filter((row) => stateOf.get(row.id) === "read"),
+      range,
+    );
+    const answers = new Map<string, StoredRead>();
+    for (const row of rows) {
+      const state = stateOf.get(row.id);
+      if (!state) continue;
+      answers.set(row.id, {
+        state: state === "loading" && wait ? "unreadable" : state,
+        events: (events.get(row.id) ?? []).filter(isMeeting),
+        landing: firsts.get(row.id) ?? null,
+      });
+    }
+    return answers;
+  }
+
   async function readOne(
     row: CalendarConnectionRow,
     range: EventRange,
@@ -510,11 +754,17 @@ export function createConnectedCalendarEvents(adapter: CalendarEventsAdapter) {
       { wait }: ReadConnectedCalendarsOptions,
     ): Promise<ConnectedCalendar[]> {
       const rows = await findConnections(scope);
+      const stored = syncEnabled()
+        ? await readStored(rows, range, wait)
+        : new Map<string, StoredRead>();
       const calendars = await Promise.all(
         rows.flatMap((row) => {
           const provider = row.provider;
           if (!isCalendarProvider(provider)) return [];
-          return readOne(row, range, wait).then(
+          const copy = stored.get(row.id);
+          return (
+            copy ? Promise.resolve(copy) : readOne(row, range, wait)
+          ).then(
             ({ landing, ...read }): [ConnectedCalendar, typeof landing] => [
               {
                 id: row.id,
@@ -553,6 +803,112 @@ export function createConnectedCalendarEvents(adapter: CalendarEventsAdapter) {
           forgetEntry(key);
       }
     },
+
+    /**
+     * The sync run (cron `/sync/connected-calendars`): first deletes the copy
+     * of every connection that may no longer be kept, then syncs each due
+     * connection once and tells each workspace whose meetings changed, once.
+     */
+    async sync({ shouldContinue }: { shouldContinue: () => boolean }) {
+      if (!syncEnabled()) return { enabled: false as const };
+      const cleared = await sweepUnstorable();
+      await ensureSyncRows();
+      const changed = new Set<string>();
+      let synced = 0;
+      let failed = 0;
+      while (shouldContinue()) {
+        const batch = await claimConnections({
+          now: new Date(),
+          limit: SYNC_BATCH,
+        });
+        if (batch.length === 0) break;
+        await Promise.all(
+          batch.map(async (connection) => {
+            try {
+              if (await syncClaimed(connection))
+                changed.add(connection.workspaceId);
+              synced++;
+            } catch (error) {
+              failed++;
+              warnSyncFailed(connection.id, error);
+            }
+          }),
+        );
+      }
+      for (const workspaceId of changed) {
+        try {
+          await announceMeetingsChanged(workspaceId);
+        } catch (error) {
+          warnAnnounceFailed(workspaceId, error);
+        }
+      }
+      return {
+        enabled: true as const,
+        cleared,
+        synced,
+        failed,
+        announced: changed.size,
+      };
+    },
+
+    /**
+     * The Refresh action: syncs the connection now, at most once a minute.
+     * Open Calendars hear when it lands. `retryAfterSeconds` when pressed
+     * too soon; `null` while the sync is off.
+     */
+    async refresh(
+      integrationId: string,
+    ): Promise<
+      | { refreshed: true; status: CalendarSyncStatus }
+      | { refreshed: false; retryAfterSeconds: number }
+      | null
+    > {
+      if (!syncEnabled()) return null;
+      const now = new Date();
+      const limited = await pressRefresh(integrationId, now);
+      if (limited) return { refreshed: false, ...limited };
+      const run = runAsBackgroundWork(async () => {
+        let workspaceId: string | undefined;
+        try {
+          const result = await syncNow(integrationId);
+          if (!result?.changed) return;
+          workspaceId = result.workspaceId;
+          await announceMeetingsChanged(workspaceId);
+        } catch (error) {
+          if (workspaceId) warnAnnounceFailed(workspaceId, error);
+          else warnSyncFailed(integrationId, error);
+        }
+      });
+      if (process.env.VERCEL) waitUntil(run);
+      const status = (await syncStatus([integrationId], now)).get(
+        integrationId,
+      );
+      return {
+        refreshed: true,
+        status: status ?? {
+          state: "loading",
+          syncedAt: null,
+          refreshAvailableAt: null,
+        },
+      };
+    },
+
+    syncStatus,
+
+    /** An event Sokosumi wrote to the provider: the copy shows it before the next sync. */
+    async recordOwnWrite(
+      integrationId: string,
+      event: SokoBotCalendarEvent,
+    ): Promise<void> {
+      if (syncEnabled()) await putOwnEvent(integrationId, event);
+    },
+
+    async recordOwnDelete(
+      integrationId: string,
+      providerEventId: string,
+    ): Promise<void> {
+      if (syncEnabled()) await dropOwnEvent(integrationId, providerEventId);
+    },
   };
 }
 
@@ -562,4 +918,5 @@ export type ConnectedCalendarEvents = ReturnType<
 
 export const connectedCalendarEvents = createConnectedCalendarEvents(
   composioCalendarEvents,
+  { syncEnabled: () => getEnv().CONNECTED_CALENDAR_SYNC_ENABLED },
 );

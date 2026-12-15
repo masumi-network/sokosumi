@@ -7,6 +7,11 @@ import { chunkExtractedText } from "@/lib/files/extraction";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import mountTaskSummary from "@/routes/v1/tasks/summary/get";
 import { calendarInvalidationOutboxService } from "@/services/calendar-invalidation-outbox.service";
+import {
+  claimConnections,
+  ensureSyncRows,
+  putOwnEvent,
+} from "@/services/connected-calendar-store";
 import { breakDownContacts } from "@/services/contact-breakdown.service";
 import {
   enrichCompanies,
@@ -410,6 +415,57 @@ describe.runIf(enabled).each(["UTC", "Europe/Berlin", "America/New_York"])(
           where: { id },
         });
         expect(Math.abs(Number(lastIngestAt) - +now)).toBeLessThanOrEqual(1);
+      });
+    });
+
+    it("writes a connected calendar's stored copy and sync times in UTC", async () => {
+      await inSession(async (tx, now) => {
+        const { workspaceId, userId } = await owner(tx, now);
+        const bot = await tx.sokoBot.create({ data: { workspaceId, userId } });
+        const { id } = await tx.sokoBotIntegration.create({
+          data: {
+            sokoBotId: bot.id,
+            provider: "googlecalendar",
+            status: "ACTIVE",
+            composioAccountId: randomUUID(),
+          },
+        });
+        const before = Date.now();
+        await ensureSyncRows(id);
+        const claimedAt = new Date();
+        expect(
+          await claimConnections({ now: claimedAt, limit: 1, force: true }),
+        ).toHaveLength(1);
+        const sync = await tx.connectedCalendarSync.findUniqueOrThrow({
+          where: { integrationId: id },
+        });
+        // An offset bug moves these by hours; the two clocks differ by less.
+        expect(Math.abs(+sync.nextAttemptAt - before)).toBeLessThan(60_000);
+        expect(Number(sync.leasedUntil) - +claimedAt).toBe(5 * MINUTE_MS);
+
+        await tx.connectedCalendarSync.update({
+          where: { integrationId: id },
+          data: { syncedAt: now },
+        });
+        const startsAt = "2026-12-20T10:00:00.000Z";
+        await putOwnEvent(id, {
+          provider: "googlecalendar",
+          id: "evt-1",
+          title: "Standup",
+          startsAt,
+          endsAt: "2026-12-20T10:30:00.000Z",
+          allDay: false,
+          location: null,
+          attendees: [],
+          organizer: null,
+          description: null,
+          link: null,
+        });
+        const stored = await tx.connectedCalendarEvent.findFirstOrThrow({
+          where: { integrationId: id },
+        });
+        expect(stored.startsAt.toISOString()).toBe(startsAt);
+        expect(Math.abs(+stored.syncedAt - Date.now())).toBeLessThan(60_000);
       });
     });
   },

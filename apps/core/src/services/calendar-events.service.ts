@@ -3,6 +3,7 @@ import { badRequest, forbidden, notFound } from "@/helpers/error";
 import { toLocalDateKey } from "@/helpers/task-schedule";
 import { field as pick, text as str } from "@/lib/contacts/capture-provider";
 import prisma from "@/lib/db/prisma";
+import { recordCoreWarning } from "@/lib/evlog";
 import type {
   createCalendarEventRequestSchema,
   updateCalendarEventRequestSchema,
@@ -58,6 +59,49 @@ async function forget(row: CalendarConnectionForWrite) {
     data: { updatedAt: new Date() },
     select: { id: true },
   });
+}
+
+/**
+ * Puts the write into the stored copy so the editor sees it at once. The
+ * provider already took it, so a failure here only waits for the next sync.
+ */
+async function storeOwnWrite(
+  row: CalendarConnectionForWrite,
+  write:
+    | { eventId: string; link: string | null; input: CreateInput | UpdateInput }
+    | { deletedId: string },
+) {
+  try {
+    if ("deletedId" in write) {
+      await connectedCalendarEvents.recordOwnDelete(row.id, write.deletedId);
+      return;
+    }
+    const { eventId, link, input } = write;
+    await connectedCalendarEvents.recordOwnWrite(row.id, {
+      provider: row.provider,
+      id: eventId,
+      title: input.title,
+      startsAt: new Date(input.startsAt).toISOString(),
+      endsAt: new Date(input.endsAt).toISOString(),
+      allDay: input.allDay ?? false,
+      location: input.location ?? null,
+      attendees: input.guests,
+      organizer: null,
+      description: input.description ?? null,
+      link,
+    });
+  } catch (error) {
+    recordCoreWarning(
+      { operation: "calendar_own_write_store", connectionId: row.id },
+      {
+        message:
+          "An event written to a connected calendar is not in its stored copy yet",
+        why: "Writing the event to the stored copy failed",
+        fix: "The next calendar sync stores it; check the database if it repeats",
+        cause: error,
+      },
+    );
+  }
 }
 
 function requireTool(
@@ -169,6 +213,7 @@ export async function createCalendarEvent(
     const result = resultOf(data);
     if (!result.eventId)
       throw badRequest("The calendar did not return the new event");
+    await storeOwnWrite(row, { ...result, input });
     return result;
   } catch (error) {
     rethrow(error);
@@ -201,7 +246,9 @@ export async function updateCalendarEvent(
   try {
     const data = await executeIntegrationTool(integration, slug, args);
     await forget(row);
-    return resultOf(data, eventId);
+    const result = resultOf(data, eventId);
+    await storeOwnWrite(row, { ...result, input });
+    return result;
   } catch (error) {
     rethrow(error);
   }
@@ -220,6 +267,7 @@ export async function deleteCalendarEvent(
   try {
     await executeIntegrationTool(integration, slug, args);
     await forget(row);
+    await storeOwnWrite(row, { deletedId: eventId });
   } catch (error) {
     rethrow(error);
   }

@@ -650,6 +650,22 @@ export const calendarEventSearchQuerySchema = z
   .openapi("CalendarEventSearchQuery");
 
 /** One of the caller's connected Google or Outlook calendars and its visibility. */
+export const calendarSyncSchema = z
+  .object({
+    state: z.enum(["read", "loading", "unreadable"]).openapi({
+      description:
+        "read: the stored copy is current; loading: never synced yet; unreadable: the provider failed and there is no copy under a day old",
+    }),
+    syncedAt: dateTimeSchema.nullable().openapi({
+      description: 'The last complete sync ("Last synced"); null when never',
+    }),
+    refreshAvailableAt: dateTimeSchema.nullable().openapi({
+      description:
+        "Refresh is refused before this; null when it can be pressed now",
+    }),
+  })
+  .openapi("CalendarSync");
+
 export const calendarConnectionSchema = z
   .object({
     id: z.uuid(),
@@ -663,6 +679,10 @@ export const calendarConnectionSchema = z
     }),
     connectedAt: dateTimeSchema.nullable().openapi({
       description: "When the account was last connected",
+    }),
+    sync: calendarSyncSchema.nullable().openapi({
+      description:
+        "The stored copy's sync, for the owner's connected calendars; null while calendar sync is off, for the Sokosumi calendar and for one that needs reconnecting",
     }),
   })
   .openapi("CalendarConnection");

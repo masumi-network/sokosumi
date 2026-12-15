@@ -2643,9 +2643,76 @@ model SokoBotIntegration {
   /// Provider event ids the owner hid one by one, whatever the visibility.
   hiddenCalendarEventIds   String[]                 @default([])
 
+  connectedCalendarEvents ConnectedCalendarEvent[]
+  connectedCalendarSync   ConnectedCalendarSync?
+
   @@unique([sokoBotId, provider])
   @@index([status])
   @@map("soko_bot_integration")
+}
+
+/// A stored copy of one event of a connected Google Calendar or Outlook,
+/// written only by the calendar sync (docs/adr/0096-connected-calendars-are-stored.md).
+/// The owner's fields (title, time, place, links, attendees, description)
+/// plus the metadata the Meetings layer needs; nothing else of the provider's
+/// event. Deleted with its connection.
+model ConnectedCalendarEvent {
+  id              String             @id @default(uuid(7)) @db.Uuid
+  integrationId   String             @db.Uuid
+  integration     SokoBotIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  /// The provider's event id (`SokoBotCalendarEvent.id`).
+  providerEventId String
+  title           String
+  startsAt        DateTime
+  endsAt          DateTime?
+  allDay          Boolean
+  location        String?
+  /// The event's page at the provider.
+  link            String?
+  /// The Meet or Teams link.
+  joinUrl         String?
+  /// Attendee email addresses.
+  attendees       String[]
+  description     String?
+  /// workingLocation, outOfOffice, focusTime or birthday; null for a meeting.
+  eventType       String?
+  workingLocation String?
+  status          String?
+  declined        Boolean
+  /// The provider's private or confidential flag.
+  visibility      String?
+  /// When a sync or an own write last saw the event.
+  syncedAt        DateTime
+
+  @@unique([integrationId, providerEventId])
+  @@index([integrationId, startsAt])
+  @@map("connected_calendar_event")
+}
+
+/// The calendar sync's state for one connection: the window the stored copy
+/// covers, when it was last complete, and the back-off after a failure.
+model ConnectedCalendarSync {
+  integrationId      String             @id @db.Uuid
+  integration        SokoBotIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  /// The range the stored copy covers; null until the first complete sync.
+  windowFrom         DateTime?
+  windowTo           DateTime?
+  /// The last complete sync ("Last synced"); null when never synced.
+  syncedAt           DateTime?
+  failedAt           DateTime?
+  lastError          String?
+  /// Failed attempts in a row; reset by a sync that reads.
+  failures           Int                @default(0)
+  nextAttemptAt      DateTime           @default(now())
+  /// A sync run holds the connection until then.
+  leasedUntil        DateTime?
+  /// The last read hit the page cap, so nothing was deleted.
+  truncated          Boolean            @default(false)
+  /// The last Refresh press, for the press limit.
+  refreshRequestedAt DateTime?
+
+  @@index([nextAttemptAt])
+  @@map("connected_calendar_sync")
 }
 
 enum SokoBotTurnStatus {

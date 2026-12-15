@@ -13199,7 +13199,14 @@
         "connectFailed": "Die Anmeldung konnte nicht gestartet werden.",
         "disconnectFailed": "Trennen fehlgeschlagen.",
         "disconnected": "{name} getrennt.",
-        "ownNote": "Immer aktiv · deine eigenen Termine"
+        "ownNote": "Immer aktiv · deine eigenen Termine",
+        "lastSynced": "Zuletzt synchronisiert {when}",
+        "firstSync": "Wird zum ersten Mal synchronisiert …",
+        "syncFailed": "Synchronisierung fehlgeschlagen",
+        "refresh": "Aktualisieren",
+        "refreshing": "Wird synchronisiert. Der Kalender aktualisiert sich, sobald es fertig ist.",
+        "refreshWait": "Gerade erst synchronisiert. Versuch es in {seconds} s noch einmal.",
+        "refreshFailed": "Die Synchronisierung konnte nicht gestartet werden."
       },
       "fold": {
         "label": "Gefaltete Läufe",

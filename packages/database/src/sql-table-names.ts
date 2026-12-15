@@ -14,6 +14,8 @@ export type SharedTableName =
   | "brand_brain"
   | "calendar_event"
   | "calendar_invalidation_outbox"
+  | "connected_calendar_event"
+  | "connected_calendar_sync"
   | "chat_catch_up_summary"
   | "chat_message_signal"
   | "chat_message_signal_correction"

@@ -4,6 +4,7 @@ import prisma from "@/lib/db/prisma";
 import { calendarConnectionSchema } from "@/schemas/workspace-calendar.schema";
 import {
   CALENDAR_PROVIDERS,
+  type CalendarSyncStatus,
   isCalendarProvider,
 } from "@/services/connected-calendar-events";
 
@@ -44,14 +45,17 @@ export function listedConnectionsWhere(workspaceId: string, userId: string) {
   };
 }
 
-export function connectionDto(row: {
-  id: string;
-  provider: string;
-  status: string;
-  connectedAt: Date | null;
-  calendarVisibility: "PRIVATE" | "BUSY" | "SHARED";
-  hiddenCalendarEventIds: string[];
-}) {
+export function connectionDto(
+  row: {
+    id: string;
+    provider: string;
+    status: string;
+    connectedAt: Date | null;
+    calendarVisibility: "PRIVATE" | "BUSY" | "SHARED";
+    hiddenCalendarEventIds: string[];
+  },
+  sync?: CalendarSyncStatus,
+) {
   if (!isCalendarProvider(row.provider)) return null;
   return calendarConnectionSchema.parse({
     id: row.id,
@@ -61,7 +65,18 @@ export function connectionDto(row: {
     hiddenEventCount: row.hiddenCalendarEventIds.length,
     status: row.status === "ACTIVE" ? "CONNECTED" : "NEEDS_RECONNECT",
     connectedAt: row.connectedAt?.toISOString() ?? null,
+    sync: syncDto(row.status === "ACTIVE" ? sync : undefined),
   });
+}
+
+export function syncDto(sync: CalendarSyncStatus | undefined) {
+  return sync
+    ? {
+        state: sync.state,
+        syncedAt: sync.syncedAt?.toISOString() ?? null,
+        refreshAvailableAt: sync.refreshAvailableAt?.toISOString() ?? null,
+      }
+    : null;
 }
 
 /** One of the caller's own connections, or 404: a teammate's is not theirs to change. */

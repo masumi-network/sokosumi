@@ -9,6 +9,7 @@ const {
   acquireLockMock,
   syncCardanoV2RailReadinessMock,
   syncCalendarInvalidationsMock,
+  syncConnectedCalendarsMock,
   syncEnterpriseContractRenewalMock,
   syncFreeSubscriptionRenewalMock,
   releaseLockMock,
@@ -36,6 +37,7 @@ const {
   acquireLockMock: vi.fn(),
   syncCardanoV2RailReadinessMock: vi.fn(),
   syncCalendarInvalidationsMock: vi.fn(),
+  syncConnectedCalendarsMock: vi.fn(),
   syncPolarYearlyGrantsMock: vi.fn(),
   retryOwedPolarRevokesMock: vi.fn(),
   syncEnterpriseContractRenewalMock: vi.fn(),
@@ -256,6 +258,10 @@ vi.mock("@/services/calendar-invalidation-outbox.service", () => ({
   calendarInvalidationOutboxService: {
     syncInvalidations: syncCalendarInvalidationsMock,
   },
+}));
+
+vi.mock("@/services/connected-calendar-events", () => ({
+  connectedCalendarEvents: { sync: syncConnectedCalendarsMock },
 }));
 
 vi.mock("@/services/project-seo-import.service", () => ({
@@ -594,6 +600,24 @@ describe("sync routes", () => {
     expect(response.status).toBe(200);
     await flushMicrotasks();
     expect(syncCalendarInvalidationsMock).toHaveBeenCalledWith({
+      shouldContinue: expect.any(Function),
+    });
+    expect(releaseLockMock).toHaveBeenCalledWith("lock-key", "owner-token");
+  });
+
+  it("runs the connected calendar sync under its own lock", async () => {
+    syncConnectedCalendarsMock.mockResolvedValue({ enabled: false });
+    const app = await createApp();
+
+    const response = await app.request(
+      "http://localhost/sync/connected-calendars",
+      { headers: { Authorization: "Bearer test-cron-secret" } },
+    );
+
+    expect(response.status).toBe(200);
+    expect(acquireLockMock).toHaveBeenCalledWith("connected-calendars-sync");
+    await flushMicrotasks();
+    expect(syncConnectedCalendarsMock).toHaveBeenCalledWith({
       shouldContinue: expect.any(Function),
     });
     expect(releaseLockMock).toHaveBeenCalledWith("lock-key", "owner-token");

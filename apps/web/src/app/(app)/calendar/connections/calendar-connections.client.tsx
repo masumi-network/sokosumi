@@ -3,8 +3,9 @@
 import {
   type CalendarConnection,
   patchWorkspacesCalendarConnectionsById,
+  postWorkspacesCalendarConnectionsByIdRefresh,
 } from "@sokosumi/core-client";
-import { ArrowLeft, CalendarDays, Ellipsis } from "lucide-react";
+import { ArrowLeft, CalendarDays, Ellipsis, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
@@ -71,6 +72,8 @@ export function CalendarConnections({
   const [hidden, setHidden] = useState(prefs.hidden);
   const [busy, setBusy] = useState<string | null>(null);
   const [leaving, setLeaving] = useState<CalendarConnection | null>(null);
+  /** Connections whose Refresh waits out the press limit. */
+  const [cooling, setCooling] = useState<string[]>([]);
   const connected = new Set(connections.map((row) => row.provider));
   const sokosumi = (row: CalendarConnection) => row.provider === "sokosumi";
 
@@ -101,6 +104,44 @@ export function CalendarConnections({
       setConnections(before);
       toast.error(t("visibility.failed"));
     }
+  }
+
+  /** Holds the Refresh button until Core takes another press. */
+  function coolDown(connection: CalendarConnection, until: Date) {
+    setCooling((ids) => [...ids, connection.id]);
+    setTimeout(
+      () => setCooling((ids) => ids.filter((id) => id !== connection.id)),
+      Math.max(0, until.getTime() - Date.now()),
+    );
+  }
+
+  async function refresh(connection: CalendarConnection) {
+    setBusy(connection.id);
+    const { data, error, response } =
+      await postWorkspacesCalendarConnectionsByIdRefresh({
+        client: getBrowserCoreClient(),
+        path: { id: connection.id },
+      });
+    setBusy(null);
+    if (data) {
+      setConnections((rows) =>
+        rows.map((row) =>
+          row.id === connection.id ? { ...row, sync: data.data } : row,
+        ),
+      );
+      toast.success(t("connections.refreshing"));
+      coolDown(connection, new Date(Date.now() + 60_000));
+      return;
+    }
+    if (response?.status === 429) {
+      const seconds =
+        (error as { retryAfterSeconds?: number } | undefined)
+          ?.retryAfterSeconds ?? 60;
+      toast.info(t("connections.refreshWait", { seconds }));
+      coolDown(connection, new Date(Date.now() + seconds * 1000));
+      return;
+    }
+    toast.error(t("connections.refreshFailed"));
   }
 
   function showInCalendar(connection: CalendarConnection, on: boolean) {
@@ -187,7 +228,41 @@ export function CalendarConnections({
                     : ""}
                   {sokosumi(connection) ? "" : ` · ${t("connections.usedBy")}`}
                 </p>
+                {connection.sync ? (
+                  <p
+                    className="text-muted-foreground truncate text-xs"
+                    data-testid="calendar-last-synced"
+                  >
+                    {connection.sync.syncedAt
+                      ? t("connections.lastSynced", {
+                          when: format.relativeTime(
+                            connection.sync.syncedAt,
+                            new Date(),
+                          ),
+                        })
+                      : connection.sync.state === "unreadable"
+                        ? t("connections.syncFailed")
+                        : t("connections.firstSync")}
+                    {connection.sync.syncedAt &&
+                    connection.sync.state === "unreadable"
+                      ? ` · ${t("connections.syncFailed")}`
+                      : ""}
+                  </p>
+                ) : null}
               </div>
+              {connection.sync ? (
+                <Button
+                  aria-label={t("connections.refresh")}
+                  disabled={cooling.includes(connection.id)}
+                  loading={busy === connection.id}
+                  onClick={() => void refresh(connection)}
+                  size="icon"
+                  title={t("connections.refresh")}
+                  variant="ghost"
+                >
+                  <RefreshCw aria-hidden className="size-4" />
+                </Button>
+              ) : null}
               {connection.status === "NEEDS_RECONNECT" ? (
                 <Button
                   loading={busy === connection.provider}

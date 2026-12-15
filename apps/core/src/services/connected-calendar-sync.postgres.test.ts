@@ -1,0 +1,577 @@
+import { randomUUID } from "node:crypto";
+import type { SokoBotCalendarEvent } from "@sokosumi/soko-bot";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+const { announceMeetingsChanged } = vi.hoisted(() => ({
+  announceMeetingsChanged: vi.fn(async () => {}),
+}));
+vi.mock("@/helpers/calendar-invalidation", () => ({ announceMeetingsChanged }));
+
+import prisma from "@/lib/db/prisma";
+import { SokoBotIntegrationError } from "@/services/composio-integration-tools.service";
+import { memoryCalendarEvents } from "@/test/calendar-events-adapter";
+import { expectCoreLog } from "@/test/core-log";
+
+import {
+  createConnectedCalendarEvents,
+  STALE_MAX_MS,
+} from "./connected-calendar-events";
+import {
+  clearStoredCalendar,
+  SYNC_EVERY_MS,
+  syncWindow,
+} from "./connected-calendar-store";
+
+const enabled =
+  process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
+  Boolean(process.env.DATABASE_URL?.startsWith("postgres"));
+
+const DAY = 24 * 60 * 60 * 1000;
+/** A sync run with no deadline. */
+const UNTIMED = { shouldContinue: () => true };
+const NOW = Date.now();
+/** A week from tomorrow: inside every window this file uses. */
+const RANGE = {
+  from: new Date(NOW + DAY),
+  to: new Date(NOW + 8 * DAY),
+};
+const at = (days: number) => new Date(NOW + days * DAY).toISOString();
+
+function event(
+  id: string,
+  extra: Partial<SokoBotCalendarEvent> = {},
+): SokoBotCalendarEvent {
+  return {
+    provider: "googlecalendar",
+    id,
+    title: `Event ${id}`,
+    startsAt: at(2),
+    endsAt: at(2.05),
+    allDay: false,
+    location: null,
+    attendees: [],
+    organizer: null,
+    description: null,
+    link: null,
+    ...extra,
+  };
+}
+
+function upstream(status: number, connectionReason?: "invalid_grant") {
+  return new SokoBotIntegrationError("Composio said no", "UPSTREAM", {
+    operation: "GOOGLECALENDAR_EVENTS_LIST",
+    status,
+    ...(connectionReason ? { connectionReason } : {}),
+  });
+}
+
+describe.runIf(enabled)("connected calendar sync", () => {
+  const provider = memoryCalendarEvents();
+  let calendars = createConnectedCalendarEvents(provider.adapter, {
+    syncEnabled: () => true,
+  });
+  const ownerId = randomUUID();
+  const teammateId = randomUUID();
+  const organizationId = randomUUID();
+  let workspaceId = "";
+  let ownerBot = "";
+  let teammateBot = "";
+  let connection = "";
+  let teammateConnection = "";
+
+  /** The owner's own calendars: one row, the owner's connection. */
+  const scope = () => ({ workspaceId, viewerId: ownerId, ownOnly: true });
+  const stored = (integrationId = connection) =>
+    prisma.connectedCalendarEvent.findMany({
+      where: { integrationId },
+      orderBy: { providerEventId: "asc" },
+    });
+  const syncRow = (integrationId = connection) =>
+    prisma.connectedCalendarSync.findUnique({ where: { integrationId } });
+  /** Makes every connection due now, as if its next sync time had come. */
+  const due = () =>
+    prisma.connectedCalendarSync.updateMany({
+      data: { nextAttemptAt: new Date(Date.now() - 1000), leasedUntil: null },
+    });
+
+  async function connect(sokoBotId: string, calendarVisibility = "BUSY") {
+    return (
+      await prisma.sokoBotIntegration.create({
+        data: {
+          sokoBotId,
+          provider: "googlecalendar",
+          status: "ACTIVE",
+          composioAccountId: randomUUID(),
+          calendarVisibility: calendarVisibility as "BUSY",
+        },
+      })
+    ).id;
+  }
+
+  beforeAll(async () => {
+    for (const id of [ownerId, teammateId])
+      await prisma.user.create({
+        data: {
+          id,
+          name: id === ownerId ? "Owner" : "Teammate",
+          email: `${id}@example.test`,
+          emailVerified: true,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      });
+    await prisma.organization.create({
+      data: {
+        id: organizationId,
+        name: "Calendar sync",
+        slug: `calendar-sync-${organizationId.slice(0, 8)}`,
+        createdAt: new Date(),
+      },
+    });
+    await prisma.member.createMany({
+      data: [ownerId, teammateId].map((userId) => ({ userId, organizationId })),
+    });
+    workspaceId = (await prisma.workspace.create({ data: { organizationId } }))
+      .id;
+    const bot = async (userId: string) =>
+      (
+        await prisma.sokoBot.create({
+          data: { userId, workspaceId, versionId: "v36", status: "RUNNING" },
+        })
+      ).id;
+    ownerBot = await bot(ownerId);
+    teammateBot = await bot(teammateId);
+  });
+
+  beforeEach(async () => {
+    provider.reset();
+    announceMeetingsChanged.mockClear();
+    calendars = createConnectedCalendarEvents(provider.adapter, {
+      syncEnabled: () => true,
+    });
+    connection = await connect(ownerBot);
+    teammateConnection = await connect(teammateBot, "SHARED");
+  });
+
+  afterEach(async () => {
+    await prisma.sokoBotIntegration.deleteMany({
+      where: { sokoBotId: { in: [ownerBot, teammateBot] } },
+    });
+  });
+
+  afterAll(async () => {
+    await prisma.sokoBot.deleteMany({
+      where: { id: { in: [ownerBot, teammateBot] } },
+    });
+    await prisma.workspace.deleteMany({ where: { id: workspaceId } });
+    await prisma.organization.deleteMany({ where: { id: organizationId } });
+    await prisma.user.deleteMany({
+      where: { id: { in: [ownerId, teammateId] } },
+    });
+  });
+
+  it("is loading until the first sync lands, then reads the copy without asking the provider", async () => {
+    provider.set(connection, [
+      event("a", {
+        organizer: "boss@example.test",
+        attendeesIncomplete: true,
+        contactReferences: [{ email: "x@example.test", link: "l" }],
+        attendees: ["ada@example.test"],
+        joinUrl: "https://meet.example/a",
+        visibility: "private",
+      }),
+      event("declined", { declined: true }),
+      event("cancelled", { status: "cancelled" }),
+    ]);
+    const release = provider.hold();
+    const [first] = await calendars.read(scope(), RANGE, { wait: false });
+    expect(first).toMatchObject({ id: connection, state: "loading" });
+    release();
+    await vi.waitFor(() =>
+      expect(announceMeetingsChanged).toHaveBeenCalledExactlyOnceWith(
+        workspaceId,
+      ),
+    );
+
+    const readsBefore = provider.reads.length;
+    const [second] = await calendars.read(scope(), RANGE, { wait: false });
+    expect(provider.reads).toHaveLength(readsBefore);
+    expect(second?.state).toBe("read");
+    // The meeting rule still drops declined and cancelled events, and only
+    // the owner's fields come back: no organizer, contacts or raw details.
+    expect(second?.events).toEqual([
+      {
+        ...event("a"),
+        attendees: ["ada@example.test"],
+        joinUrl: "https://meet.example/a",
+        visibility: "private",
+        declined: false,
+      },
+    ]);
+    // Declined and cancelled events are stored; the rule is applied on read.
+    expect((await stored()).map((row) => row.providerEventId)).toEqual([
+      "a",
+      "cancelled",
+      "declined",
+    ]);
+  });
+
+  it("waits for the first sync on a full read", async () => {
+    provider.set(connection, [event("a")]);
+    const [read] = await calendars.read(scope(), RANGE, { wait: true });
+    expect(read).toMatchObject({ state: "read" });
+    expect(read?.events.map((e) => e.id)).toEqual(["a"]);
+  });
+
+  it("reads a range outside the stored window live and stores none of it", async () => {
+    provider.set(connection, [event("a")]);
+    await calendars.sync(UNTIMED);
+    const far = {
+      from: new Date(NOW + 400 * DAY),
+      to: new Date(NOW + 407 * DAY),
+    };
+    const readsBefore = provider.reads.length;
+    const [read] = await calendars.read(scope(), far, { wait: true });
+    expect(read?.state).toBe("read");
+    expect(provider.reads.slice(readsBefore)).toEqual([
+      { connectionId: connection, range: far },
+    ]);
+    expect(await stored()).toHaveLength(1);
+  });
+
+  it("syncs each connection every 15 minutes, updates and deletes from a complete read, and tells each workspace once", async () => {
+    provider.set(connection, [event("a"), event("b")]);
+    provider.set(teammateConnection, [event("t")]);
+    const first = await calendars.sync(UNTIMED);
+    expect(first).toMatchObject({ synced: 2, failed: 0, announced: 1 });
+    expect(announceMeetingsChanged).toHaveBeenCalledExactlyOnceWith(
+      workspaceId,
+    );
+    const row = await syncRow();
+    expect(row?.syncedAt).not.toBeNull();
+    expect(row?.nextAttemptAt.getTime()).toBeGreaterThanOrEqual(
+      (row?.syncedAt?.getTime() ?? 0) + SYNC_EVERY_MS,
+    );
+
+    // Not due again yet: nothing is read.
+    const reads = provider.reads.length;
+    expect(await calendars.sync(UNTIMED)).toMatchObject({ synced: 0 });
+    expect(provider.reads).toHaveLength(reads);
+
+    provider.set(connection, [event("a", { title: "Renamed" })]);
+    await due();
+    announceMeetingsChanged.mockClear();
+    await calendars.sync(UNTIMED);
+    expect(
+      (await stored()).map(({ providerEventId, title }) => [
+        providerEventId,
+        title,
+      ]),
+    ).toEqual([["a", "Renamed"]]);
+    expect(announceMeetingsChanged).toHaveBeenCalledExactlyOnceWith(
+      workspaceId,
+    );
+  });
+
+  it("claims nothing once the sync deadline has passed", async () => {
+    provider.set(connection, [event("a")]);
+    expect(await calendars.sync({ shouldContinue: () => false })).toMatchObject(
+      { synced: 0 },
+    );
+    expect(provider.reads).toEqual([]);
+    expect((await syncRow())?.leasedUntil).toBeNull();
+  });
+
+  it("writes nothing and tells no one when the calendar did not change", async () => {
+    provider.set(connection, [event("a"), event("b")]);
+    await calendars.sync(UNTIMED);
+    const before = await stored();
+    await due();
+    announceMeetingsChanged.mockClear();
+    await calendars.sync(UNTIMED);
+    expect(await stored()).toEqual(before);
+    expect(announceMeetingsChanged).not.toHaveBeenCalled();
+  });
+
+  it("deletes nothing after an incomplete read and marks the copy truncated", async () => {
+    provider.set(connection, [event("a"), event("b")]);
+    await calendars.sync(UNTIMED);
+    provider.set(connection, [event("a", { title: "Renamed" })]);
+    provider.incomplete(connection);
+    await due();
+    await calendars.sync(UNTIMED);
+    expect(
+      (await stored()).map(({ providerEventId, title }) => [
+        providerEventId,
+        title,
+      ]),
+    ).toEqual([
+      ["a", "Renamed"],
+      ["b", "Event b"],
+    ]);
+    expect((await syncRow())?.truncated).toBe(true);
+  });
+
+  it.each([
+    ["a rate limit", upstream(429)],
+    ["a provider 5xx", upstream(503)],
+    ["a 401 without an account code", upstream(401)],
+    ["a timeout", new DOMException("The operation timed out", "TimeoutError")],
+  ])("keeps the copy after %s and backs off", async (_, error) => {
+    expectCoreLog("warn", "A connected calendar could not be read");
+    provider.set(connection, [event("a")]);
+    await calendars.sync(UNTIMED);
+    provider.set(connection, error as Error);
+    await due();
+    await calendars.sync(UNTIMED);
+    expect(await stored()).toHaveLength(1);
+    const row = await syncRow();
+    expect(row).toMatchObject({ failures: 1 });
+    expect(row?.syncedAt).not.toBeNull();
+    expect(row?.nextAttemptAt.getTime()).toBeGreaterThan(Date.now() + 60_000);
+    const [read] = await calendars.read(scope(), RANGE, { wait: false });
+    expect(read?.state).toBe("read");
+  });
+
+  it("deletes the copy at once when the provider says the grant is revoked", async () => {
+    expectCoreLog("warn", "A connected calendar could not be read");
+    provider.set(connection, [event("a")]);
+    await calendars.sync(UNTIMED);
+    provider.set(connection, upstream(400, "invalid_grant"));
+    await due();
+    announceMeetingsChanged.mockClear();
+    await calendars.sync(UNTIMED);
+    expect(await stored()).toEqual([]);
+    expect(await syncRow()).toMatchObject({
+      syncedAt: null,
+      failures: 1,
+      lastError: "invalid_grant",
+    });
+    expect(announceMeetingsChanged).toHaveBeenCalledOnce();
+    const [read] = await calendars.read(scope(), RANGE, { wait: false });
+    expect(read?.state).toBe("unreadable");
+  });
+
+  it("calls a calendar whose first sync failed unreadable, never free", async () => {
+    expectCoreLog("warn", "A connected calendar could not be read");
+    provider.set(connection, upstream(503));
+    await calendars.sync(UNTIMED);
+    const [read] = await calendars.read(scope(), RANGE, { wait: false });
+    expect(read).toMatchObject({ state: "unreadable", events: [] });
+  });
+
+  it("does not show a copy a day old", async () => {
+    provider.set(connection, [event("a")]);
+    await calendars.sync(UNTIMED);
+    await prisma.connectedCalendarSync.update({
+      where: { integrationId: connection },
+      data: { syncedAt: new Date(Date.now() - STALE_MAX_MS - 1000) },
+    });
+    const [read] = await calendars.read(scope(), RANGE, { wait: false });
+    expect(read).toMatchObject({ state: "unreadable", events: [] });
+  });
+
+  it("moves the window forward and drops events that left it", async () => {
+    const window = syncWindow(new Date());
+    provider.set(connection, [
+      event("old", {
+        startsAt: new Date(window.from.getTime() - 2 * DAY).toISOString(),
+        endsAt: new Date(window.from.getTime() - DAY).toISOString(),
+      }),
+      event("far", {
+        startsAt: new Date(window.to.getTime() + DAY).toISOString(),
+        endsAt: null,
+      }),
+      event("kept"),
+    ]);
+    await calendars.sync(UNTIMED);
+    expect((await stored()).map((row) => row.providerEventId)).toEqual([
+      "kept",
+    ]);
+    const row = await syncRow();
+    expect(row?.windowFrom?.getTime()).toBeLessThanOrEqual(
+      window.from.getTime() + 60_000,
+    );
+    expect(row?.windowTo?.getTime()).toBeGreaterThanOrEqual(
+      window.to.getTime(),
+    );
+  });
+
+  it("never reads a teammate's private calendar from the copy", async () => {
+    provider.set(teammateConnection, [event("t")]);
+    await calendars.sync(UNTIMED);
+    await prisma.sokoBotIntegration.update({
+      where: { id: teammateConnection },
+      data: { calendarVisibility: "PRIVATE" },
+    });
+    const read = await calendars.read(
+      { workspaceId, viewerId: ownerId },
+      RANGE,
+      { wait: false },
+    );
+    expect(read.map(({ id }) => id)).toEqual([connection]);
+    const asOwner = await calendars.read(
+      { workspaceId, viewerId: teammateId },
+      RANGE,
+      { wait: false },
+    );
+    expect(
+      asOwner.find(({ id }) => id === teammateConnection)?.events,
+    ).toHaveLength(1);
+  });
+
+  it("reads each connection once when two sync runs race", async () => {
+    provider.set(connection, [event("a")]);
+    provider.set(teammateConnection, [event("t")]);
+    const other = createConnectedCalendarEvents(provider.adapter, {
+      syncEnabled: () => true,
+    });
+    const release = provider.hold();
+    const runs = Promise.all([calendars.sync(UNTIMED), other.sync(UNTIMED)]);
+    await vi.waitFor(() => expect(provider.reads).toHaveLength(2));
+    release();
+    await runs;
+    expect(provider.reads.map((read) => read.connectionId).sort()).toEqual(
+      [connection, teammateConnection].sort(),
+    );
+  });
+
+  it("keeps an own write that lands while a sync reads", async () => {
+    provider.set(connection, [event("a")]);
+    await calendars.sync(UNTIMED);
+    await due();
+    const readsBefore = provider.reads.length;
+    const release = provider.hold();
+    const run = calendars.sync(UNTIMED);
+    await vi.waitFor(() =>
+      expect(provider.reads.length).toBeGreaterThan(readsBefore),
+    );
+    // Written from Sokosumi after the provider answered the sync's read.
+    await calendars.recordOwnWrite(connection, event("mine"));
+    release();
+    await run;
+    expect((await stored()).map((row) => row.providerEventId)).toEqual([
+      "a",
+      "mine",
+    ]);
+  });
+
+  it("writes an own event only into a calendar that has a copy, and deletes one", async () => {
+    await calendars.recordOwnWrite(connection, event("early"));
+    expect(await stored()).toEqual([]);
+    provider.set(connection, [event("a")]);
+    await calendars.sync(UNTIMED);
+    await calendars.recordOwnWrite(connection, event("mine"));
+    await calendars.recordOwnDelete(connection, "a");
+    expect((await stored()).map((row) => row.providerEventId)).toEqual([
+      "mine",
+    ]);
+  });
+
+  it("takes one Refresh press a minute, across instances", async () => {
+    provider.set(connection, [event("a")]);
+    const first = await calendars.refresh(connection);
+    expect(first).toMatchObject({ refreshed: true });
+    const other = createConnectedCalendarEvents(provider.adapter, {
+      syncEnabled: () => true,
+    });
+    const second = await other.refresh(connection);
+    expect(second).toMatchObject({ refreshed: false });
+    if (second?.refreshed !== false) throw new Error("expected a refusal");
+    expect(second.retryAfterSeconds).toBeGreaterThan(0);
+    expect(second.retryAfterSeconds).toBeLessThanOrEqual(60);
+    await vi.waitFor(async () =>
+      expect((await syncRow())?.syncedAt).not.toBeNull(),
+    );
+    const status = (await calendars.syncStatus([connection])).get(connection);
+    expect(status?.state).toBe("read");
+    expect(status?.refreshAvailableAt?.getTime()).toBeGreaterThan(Date.now());
+  });
+
+  it("does nothing while the sync is off", async () => {
+    const off = createConnectedCalendarEvents(provider.adapter);
+    expect(await off.sync(UNTIMED)).toEqual({ enabled: false });
+    expect(await off.refresh(connection)).toBeNull();
+    expect((await off.syncStatus([connection])).size).toBe(0);
+    await off.read(scope(), RANGE, { wait: true });
+    expect(await syncRow()).toBeNull();
+  });
+
+  it("deletes the copy with the connection, on disconnect", async () => {
+    provider.set(connection, [event("a")]);
+    await calendars.sync(UNTIMED);
+    await prisma.sokoBotIntegration.delete({ where: { id: connection } });
+    expect(await stored()).toEqual([]);
+    expect(await syncRow()).toBeNull();
+  });
+
+  it("clears the copy on reconnect to another account", async () => {
+    provider.set(connection, [event("a")]);
+    await calendars.sync(UNTIMED);
+    await prisma.$transaction((tx) => clearStoredCalendar([connection], tx));
+    expect(await stored()).toEqual([]);
+    expect(await syncRow()).toBeNull();
+  });
+
+  it("deletes a member's copy once they leave the workspace or the grant is revoked", async () => {
+    provider.set(connection, [event("a")]);
+    provider.set(teammateConnection, [event("t")]);
+    await calendars.sync(UNTIMED);
+    await prisma.member.deleteMany({
+      where: { userId: teammateId, organizationId },
+    });
+    await prisma.sokoBotIntegration.update({
+      where: { id: connection },
+      data: { status: "REVOKED" },
+    });
+    try {
+      expect(await calendars.sync(UNTIMED)).toMatchObject({ cleared: 2 });
+      expect(await stored(teammateConnection)).toEqual([]);
+      expect(await stored()).toEqual([]);
+    } finally {
+      await prisma.member.create({
+        data: { userId: teammateId, organizationId },
+      });
+    }
+  });
+
+  it("deletes the copy with the account", async () => {
+    const leaverId = randomUUID();
+    await prisma.user.create({
+      data: {
+        id: leaverId,
+        name: "Leaver",
+        email: `${leaverId}@example.test`,
+        emailVerified: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    await prisma.member.create({ data: { userId: leaverId, organizationId } });
+    const bot = await prisma.sokoBot.create({
+      data: {
+        userId: leaverId,
+        workspaceId,
+        versionId: "v36",
+        status: "RUNNING",
+      },
+    });
+    const id = await connect(bot.id);
+    provider.set(id, [event("a")]);
+    await calendars.sync(UNTIMED);
+    expect(await stored(id)).toHaveLength(1);
+    // Account deletion hard-deletes the user (user-deletion-tasks.ts).
+    await prisma.user.delete({ where: { id: leaverId } });
+    expect(await stored(id)).toEqual([]);
+    expect(await syncRow(id)).toBeNull();
+  });
+});

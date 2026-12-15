@@ -9,9 +9,11 @@ import type {
  * The in-memory adapter of connected calendar events: each connection's
  * events, or the error its provider answers. `hold()` keeps every read
  * waiting until the returned function runs, like a slow provider.
+ * `incomplete()` makes a connection's sync reads stop short of the last page.
  */
 export function memoryCalendarEvents() {
   const calendars = new Map<string, SokoBotCalendarEvent[] | Error>();
+  const short = new Set<string>();
   const reads: { connectionId: string; range: EventRange }[] = [];
   let held: Promise<void> | null = null;
   const adapter: CalendarEventsAdapter = {
@@ -22,6 +24,10 @@ export function memoryCalendarEvents() {
       if (answer instanceof Error) throw answer;
       return answer;
     },
+    async readWindow(connection, range) {
+      const events = await adapter.listEvents(connection, range);
+      return { events, complete: !short.has(connection.id) };
+    },
   };
   return {
     adapter,
@@ -29,6 +35,10 @@ export function memoryCalendarEvents() {
     reads,
     set(connectionId: string, answer: SokoBotCalendarEvent[] | Error) {
       calendars.set(connectionId, answer);
+    },
+    incomplete(connectionId: string, on = true) {
+      if (on) short.add(connectionId);
+      else short.delete(connectionId);
     },
     hold(): () => void {
       let release = () => {};
@@ -42,6 +52,7 @@ export function memoryCalendarEvents() {
     },
     reset() {
       calendars.clear();
+      short.clear();
       reads.length = 0;
       held = null;
     },

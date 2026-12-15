@@ -854,9 +854,22 @@ export async function fetchCalendarEvents(
     pages?: number;
   },
 ): Promise<SokoBotCalendarEvent[]> {
+  return (await readCalendarPages(integration, options)).events;
+}
+
+/**
+ * `fetchCalendarEvents` that also says whether it read every page: `complete`
+ * is false when a later page failed or the page cap came first. Only a
+ * complete read proves that an event missing from it is gone.
+ */
+export async function readCalendarPages(
+  integration: ActiveIntegration,
+  options: { from: Date; to: Date; limit: number; pages?: number },
+): Promise<{ events: SokoBotCalendarEvent[]; complete: boolean }> {
   const { pages = 1, ...range } = options;
   const events: SokoBotCalendarEvent[] = [];
   let pageToken: string | undefined;
+  let complete = false;
   for (let page = 0; page < pages; page++) {
     let result: Awaited<ReturnType<typeof fetchCalendarPage>>;
     try {
@@ -867,7 +880,10 @@ export async function fetchCalendarEvents(
       break;
     }
     events.push(...result.events);
-    if (!result.nextPageToken) break;
+    if (!result.nextPageToken) {
+      complete = true;
+      break;
+    }
     pageToken = result.nextPageToken;
   }
   // A calendar is read inside the stand-up, meeting prep and briefings, not
@@ -879,7 +895,7 @@ export async function fetchCalendarEvents(
   } catch {
     // A missed stamp only affects the console tile, never the read itself.
   }
-  return events;
+  return { events, complete };
 }
 
 /** Records a successful calendar read without touching `updatedAt`. */

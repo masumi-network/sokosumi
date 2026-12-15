@@ -279,6 +279,7 @@ function renderCalendar(
             hiddenEventCount: 0,
             status: "CONNECTED",
             connectedAt: null,
+            sync: null,
           },
         ]}
         currentUserId={PATRICK.id}
@@ -988,6 +989,7 @@ describe("WorkspaceCalendar", () => {
       hiddenEventCount: 0,
       status: "CONNECTED" as const,
       connectedAt: null,
+      sync: null,
     };
 
     it("lists the Sokosumi calendar switched on, with one quiet optional connect row", () => {
