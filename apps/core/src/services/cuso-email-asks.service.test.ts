@@ -73,6 +73,11 @@ vi.mock("@/lib/redis-rate-limit", () => ({
     m.claims += 1;
     return m.claims;
   }),
+  decrementRedisRateLimit: vi.fn(async () => {
+    if (m.redisDown) return undefined;
+    m.claims = Math.max(0, m.claims - 1);
+    return m.claims;
+  }),
 }));
 vi.mock("@/lib/db/prisma", () => ({
   default: {
@@ -657,6 +662,37 @@ describe("recovery emails", () => {
     expect(m.threadCreate).not.toHaveBeenCalled();
   });
 
+  it("emails about the plan for an approved strategy whose Brand Brain was never confirmed", async () => {
+    m.botFindMany.mockImplementation(async (args: { distinct?: unknown }) =>
+      args.distinct
+        ? [{ createdByUserId: "user-ada" }]
+        : [{ ...botRow, project: { ...botRow.project, brandBrain: null } }],
+    );
+    await expect(
+      sendCusoRecoveryEmails({ shouldContinue: () => true, now: NOW }),
+    ).resolves.toMatchObject({ started: 1 });
+    expect(m.threadCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ askKey: "recovery:d:1:strategy-1" }),
+      }),
+    );
+  });
+
+  it("emails nothing about a waiting strategy while the Brand Brain is unconfirmed", async () => {
+    m.botFindMany.mockImplementation(async (args: { distinct?: unknown }) =>
+      args.distinct
+        ? [{ createdByUserId: "user-ada" }]
+        : [{ ...botRow, project: { ...botRow.project, brandBrain: null } }],
+    );
+    m.approvedMarketingStrategy.mockResolvedValue(null);
+    m.newestMarketingStrategy.mockResolvedValue({
+      ...approved,
+      approvedAt: null,
+    });
+    await sendCusoRecoveryEmails({ shouldContinue: () => true, now: NOW });
+    expect(m.threadCreate).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["turned off", { cmoRecoveryEmailsOptIn: false }],
     ["unverified", { emailVerified: false }],
@@ -689,6 +725,20 @@ describe("recovery emails", () => {
       sendCusoRecoveryEmails({ shouldContinue: () => true, now: NOW }),
     ).resolves.toEqual({ started: 0, capped: 0, failed: 1 });
     expect(m.threadDelete).toHaveBeenCalledWith({ where: { id: THREAD_ID } });
+    expect(m.claims).toBe(0);
+  });
+
+  it("never uses up the day's asks while the turn keeps failing to start", async () => {
+    expectCoreLog("warn", "Could not start a recovery email", 4);
+    m.startTurn.mockRejectedValue(new Error("Out of credits"));
+    for (let sweep = 0; sweep < 4; sweep += 1)
+      await sendCusoRecoveryEmails({ shouldContinue: () => true, now: NOW });
+    expect(m.claims).toBe(0);
+
+    m.startTurn.mockResolvedValue({ turnId: "turn-1" });
+    await expect(
+      sendCusoRecoveryEmails({ shouldContinue: () => true, now: NOW }),
+    ).resolves.toMatchObject({ started: 1, capped: 0 });
   });
 
   it("holds a due email back once the day's asks are used", async () => {
