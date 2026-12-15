@@ -1187,6 +1187,8 @@ describe("recovery email A: signed up through CMO, never hired", () => {
       failed: 1,
     });
     expect(m.threadDelete).toHaveBeenCalledWith({ where: { id: THREAD_ID } });
+    // Nor does the day's ask stay taken.
+    expect(m.claims).toBe(0);
   });
 
   it("does nothing while the email channel is off", async () => {
