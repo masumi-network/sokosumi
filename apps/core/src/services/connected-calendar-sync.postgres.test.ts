@@ -817,10 +817,49 @@ describe.runIf(enabled)("connected calendar sync", () => {
       });
       release();
       const read = await reading;
-      expect(read.find(({ id }) => id === teammateConnection)?.events).toEqual(
-        [],
+      expect(read.map(({ id }) => id)).toEqual([connection]);
+      expect(read[0]?.events).toHaveLength(1);
+    });
+
+    it("answers with the settings as they are after a full read waited for its first sync", async () => {
+      provider.set(teammateConnection, [event("t"), event("u")]);
+      const readsBefore = provider.reads.length;
+      const release = provider.hold();
+      const reading = calendars.read(
+        { workspaceId, viewerId: ownerId },
+        RANGE,
+        { wait: true },
       );
-      expect(read.find(({ id }) => id === connection)?.events).toHaveLength(1);
+      await vi.waitFor(() =>
+        expect(provider.reads.length).toBeGreaterThan(readsBefore),
+      );
+      await prisma.sokoBotIntegration.update({
+        where: { id: teammateConnection },
+        data: { calendarVisibility: "BUSY", hiddenCalendarEventIds: ["t"] },
+      });
+      release();
+      const read = await reading;
+      expect(read.find(({ id }) => id === teammateConnection)).toMatchObject({
+        calendarVisibility: "BUSY",
+        hiddenCalendarEventIds: ["t"],
+      });
+    });
+
+    it("counts a provider failure as failed cron work, not synced", async () => {
+      expectCoreLog("warn", "A connected calendar could not be read");
+      provider.set(connection, upstream(503));
+      provider.set(teammateConnection, [event("t")]);
+      await expect(calendars.sync(UNTIMED)).resolves.toMatchObject({
+        synced: 1,
+        failed: 1,
+      });
+      provider.set(connection, [event("a")]);
+      provider.incomplete(connection);
+      await due();
+      await expect(calendars.sync(UNTIMED)).resolves.toMatchObject({
+        synced: 1,
+        failed: 1,
+      });
     });
 
     it("does not undo an own edit with a read that started before it", async () => {

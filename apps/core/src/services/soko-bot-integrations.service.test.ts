@@ -94,6 +94,7 @@ import {
   fetchInboxMessage,
   fetchInboxMessages,
   fetchInboxPage,
+  isGrantRevoked,
   modifyInboxMessages,
   readCalendarPages,
   revokeSokoBotIntegrationAccounts,
@@ -221,6 +222,63 @@ describe("calendar sync reads", () => {
     expect(read).toMatchObject({ complete: false });
     expect(read.events.map((event) => event.id)).toEqual(["a"]);
     expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("reads a page holding an item that is not an event as incomplete", async () => {
+    vi.stubGlobal("fetch", reply({ items: [item, { summary: "no id" }] }));
+    const [integration] = await activeIntegrationsForBot("bot", "calendar");
+    const read = await readCalendarPages(integration, range);
+    expect(read).toMatchObject({ complete: false });
+    expect(read.events.map((event) => event.id)).toEqual(["a"]);
+  });
+
+  it("throws a grant revoked on a later page instead of keeping the first", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            successful: true,
+            data: { items: [item], nextPageToken: "more" },
+          }),
+        })
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 400,
+          json: async () => ({ successful: false, error: "invalid_grant" }),
+        }),
+    );
+    const [integration] = await activeIntegrationsForBot("bot", "calendar");
+    const failure = await readCalendarPages(integration, range).catch(
+      (error: unknown) => error,
+    );
+    expect(isGrantRevoked(failure)).toBe(true);
+  });
+
+  it("keeps the pages read when a later page fails for another reason", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            successful: true,
+            data: { items: [item], nextPageToken: "more" },
+          }),
+        })
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 503,
+          json: async () => ({ successful: false, error: "unavailable" }),
+        }),
+    );
+    const [integration] = await activeIntegrationsForBot("bot", "calendar");
+    await expect(readCalendarPages(integration, range)).resolves.toMatchObject({
+      complete: false,
+    });
   });
 });
 

@@ -32,11 +32,11 @@ import {
   createConnectedCalendarEvents,
   EVENT_CACHE_EVENTS,
   EVENT_CACHE_SIZE,
-  isGrantRevoked,
   RETRY_AFTER_MS,
   STALE_MAX_MS,
 } from "./connected-calendar-events";
 import { nextSyncAt } from "./connected-calendar-store";
+import { isGrantRevoked } from "./soko-bot-integrations.service";
 
 const WORKSPACE = "11111111-1111-7111-8111-111111111111";
 const CONNECTION = "22222222-2222-7222-8222-222222222222";

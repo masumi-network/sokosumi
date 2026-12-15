@@ -36,6 +36,7 @@ import {
 import {
   type ActiveIntegration,
   fetchCalendarEvents,
+  isGrantRevoked,
   readCalendarPages,
   resolveProvider,
 } from "@/services/soko-bot-integrations.service";
@@ -124,20 +125,6 @@ export const composioCalendarEvents: CalendarEventsAdapter = {
       shouldContinue,
     }),
 };
-
-/**
- * Whether the provider said the grant itself is gone (revoked, expired past
- * refresh, account deleted), as opposed to a one-off failure: a timeout, a
- * rate limit, a 5xx. Composio's failed-tool envelope names the first with a
- * fixed code (`connectionReason`); a status code alone never counts, so an
- * unclear failure keeps the copy.
- */
-export function isGrantRevoked(error: unknown): boolean {
-  return (
-    error instanceof SokoBotIntegrationError &&
-    error.details.connectionReason !== undefined
-  );
-}
 
 /** A short, fixed failure code for the sync row; never the provider's text. */
 function failureCode(error: unknown): string {
@@ -547,12 +534,13 @@ export function createConnectedCalendarEvents(
 
   /**
    * Syncs one claimed connection: whether what a Calendar shows of it
-   * changed. Writes nothing once the run lost the connection's lease.
+   * changed, and whether the provider failed it. Writes nothing once the run
+   * lost the connection's lease.
    */
   async function syncClaimed(
     connection: ClaimedConnection,
     shouldContinue: () => boolean = () => true,
-  ): Promise<boolean> {
+  ): Promise<{ changed: boolean; failed: boolean }> {
     const startedAt = new Date();
     const window = syncWindow(startedAt);
     let read: Awaited<ReturnType<CalendarEventsAdapter["readWindow"]>>;
@@ -567,24 +555,29 @@ export function createConnectedCalendarEvents(
         revoked,
       });
       // A revoked copy is gone; a first read that failed is now unreadable.
-      return recorded && (revoked || connection.syncedAt === null);
+      return {
+        changed: recorded && (revoked || connection.syncedAt === null),
+        failed: true,
+      };
     }
     if (!read.complete) {
       // Out of time: the next run reads it again, no failure counted.
       if (!shouldContinue()) {
         await releaseLease(connection);
-        return false;
+        return { changed: false, failed: false };
       }
       // A page cap or a later page failing: nothing proven gone or fresh.
       const recorded = await recordSyncFailure(connection, {
         code: "incomplete",
         revoked: false,
       });
-      return recorded && connection.syncedAt === null;
+      return {
+        changed: recorded && connection.syncedAt === null,
+        failed: true,
+      };
     }
-    return (
-      (await saveSync(connection, read.events, window, startedAt)) ?? false
-    );
+    const saved = await saveSync(connection, read.events, window, startedAt);
+    return { changed: saved ?? false, failed: false };
   }
 
   /** Syncs one connection now unless a run holds it; `null` when one does. */
@@ -601,7 +594,7 @@ export function createConnectedCalendarEvents(
     if (!claimed) return null;
     try {
       return {
-        changed: await syncClaimed(claimed),
+        changed: (await syncClaimed(claimed)).changed,
         workspaceId: claimed.workspaceId,
       };
     } catch (error) {
@@ -651,6 +644,8 @@ export function createConnectedCalendarEvents(
 
   type StoredRead = Pick<ConnectedCalendar, "state" | "events"> & {
     landing: Promise<boolean> | null;
+    /** The read waited for a sync, so the connection's settings may have changed. */
+    waited?: boolean;
   };
 
   /** Each row's answer from the stored copy; a row left out reads live. */
@@ -671,8 +666,10 @@ export function createConnectedCalendarEvents(
         firsts.set(row.id, syncFirst(row.id));
     }
     // A full read waits for the first syncs it started, then reads again.
+    const waited = new Set<string>();
     if (wait && firsts.size > 0) {
       await Promise.all(firsts.values());
+      for (const id of firsts.keys()) waited.add(id);
       const after = await readSyncStates([...firsts.keys()]);
       for (const id of firsts.keys())
         stateOf.set(id, storedState(after.get(id), range, now) ?? "unreadable");
@@ -693,6 +690,7 @@ export function createConnectedCalendarEvents(
         state: state === "loading" && wait ? "unreadable" : state,
         events: (events.get(row.id) ?? []).filter(isMeeting),
         landing: firsts.get(row.id) ?? null,
+        waited: waited.has(row.id),
       });
     }
     return answers;
@@ -702,11 +700,7 @@ export function createConnectedCalendarEvents(
     row: CalendarConnectionRow,
     range: EventRange,
     wait: boolean,
-  ): Promise<
-    Pick<ConnectedCalendar, "state" | "events"> & {
-      landing: Promise<boolean> | null;
-    }
-  > {
+  ): Promise<StoredRead> {
     // The row's updatedAt is in the key: every write to the connection
     // (disconnect, reconnect, visibility, an event written from Sokosumi)
     // touches the row, so no instance shows a copy from before it.
@@ -754,8 +748,9 @@ export function createConnectedCalendarEvents(
             state: "read",
             events: entry.copy.events.filter(isMeeting),
             landing: null,
+            waited: true,
           }
-        : { state: "unreadable", events: [], landing: null };
+        : { state: "unreadable", events: [], landing: null, waited: true };
     }
     return {
       state: landing ? "loading" : "unreadable",
@@ -788,7 +783,11 @@ export function createConnectedCalendarEvents(
           return (
             copy ? Promise.resolve(copy) : readOne(row, range, wait)
           ).then(
-            ({ landing, ...read }): [ConnectedCalendar, typeof landing] => [
+            ({
+              landing,
+              waited,
+              ...read
+            }): [ConnectedCalendar, typeof landing, boolean] => [
               {
                 id: row.id,
                 provider,
@@ -802,6 +801,7 @@ export function createConnectedCalendarEvents(
                 ...read,
               },
               landing,
+              waited ?? false,
             ],
           );
         }),
@@ -816,7 +816,24 @@ export function createConnectedCalendarEvents(
         );
         if (process.env.VERCEL) waitUntil(announced);
       }
-      return calendars.map(([calendar]) => calendar);
+      if (!calendars.some(([, , waited]) => waited))
+        return calendars.map(([calendar]) => calendar);
+      // A wait for a sync gives the owner time to change who sees what:
+      // answer with the settings and connections as they are now.
+      const now = new Map(
+        (await findConnections(scope)).map((row) => [row.id, row]),
+      );
+      return calendars.flatMap(([calendar]) => {
+        const row = now.get(calendar.id);
+        if (!row) return [];
+        return [
+          {
+            ...calendar,
+            calendarVisibility: row.calendarVisibility,
+            hiddenCalendarEventIds: row.hiddenCalendarEventIds,
+          },
+        ];
+      });
     },
 
     /** Forget what this instance read, for one connection after a write or for all. */
@@ -848,9 +865,12 @@ export function createConnectedCalendarEvents(
         await Promise.all(
           batch.map(async (connection) => {
             try {
-              if (await syncClaimed(connection, shouldContinue))
-                changed.add(connection.workspaceId);
-              synced++;
+              const result = await syncClaimed(connection, shouldContinue);
+              if (result.changed) changed.add(connection.workspaceId);
+              // A provider failure is recorded, not synced: the cron's
+              // work report counts it as failed.
+              if (result.failed) failed++;
+              else synced++;
             } catch (error) {
               failed++;
               warnSyncFailed(connection.id, error);

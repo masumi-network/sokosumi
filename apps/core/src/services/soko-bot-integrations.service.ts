@@ -858,11 +858,26 @@ export async function fetchCalendarEvents(
 }
 
 /**
+ * Whether the provider said the grant itself is gone (revoked, expired past
+ * refresh, account deleted), as opposed to a one-off failure: a timeout, a
+ * rate limit, a 5xx. Composio's failed-tool envelope names the first with a
+ * fixed code (`connectionReason`); a status code alone never counts, so an
+ * unclear failure keeps the copy.
+ */
+export function isGrantRevoked(error: unknown): boolean {
+  return (
+    error instanceof SokoBotIntegrationError &&
+    error.details.connectionReason !== undefined
+  );
+}
+
+/**
  * `fetchCalendarEvents` that also says whether it read every page: `complete`
  * is false when a later page failed, the page cap came first or
- * `shouldContinue` stopped it before a page. Only a complete read proves that
- * an event missing from it is gone. A reply without an event list is not an
- * empty calendar: it throws.
+ * `shouldContinue` stopped it before a page, or a page held an item that is
+ * not an event. Only a complete read proves that an event missing from it is
+ * gone. A reply without an event list is not an empty calendar: it throws, as
+ * does a revoked grant on any page.
  */
 export async function readCalendarPages(
   integration: ActiveIntegration,
@@ -884,8 +899,9 @@ export async function readCalendarPages(
     try {
       result = await fetchCalendarPage(integration, { ...range, pageToken });
     } catch (error) {
-      // A later page failing keeps the pages already read.
-      if (page === 0) throw error;
+      // A later page failing keeps the pages already read, unless the grant
+      // itself is gone: that answers for the whole connection.
+      if (page === 0 || isGrantRevoked(error)) throw error;
       break;
     }
     if (!result.listed)
@@ -895,6 +911,9 @@ export async function readCalendarPages(
         { operation: "calendar_events_page" },
       );
     events.push(...result.events);
+    // An item without an id or start is not an event we can keep or prove
+    // gone: the read is incomplete, so a sync deletes nothing from it.
+    if (result.events.length < result.raw.length) break;
     if (!result.nextPageToken) {
       complete = true;
       break;
