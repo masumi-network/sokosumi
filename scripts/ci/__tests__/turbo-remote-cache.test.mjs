@@ -69,6 +69,7 @@ const PASSTHROUGH_ENV = [
   "TURBO_TOKEN",
   "TURBO_TEAM",
   "ENABLE_EXPERIMENTAL_COREPACK",
+  "CONNECTED_CALENDAR_SYNC_ENABLED",
 ];
 
 async function readRepoFile(...segments) {
