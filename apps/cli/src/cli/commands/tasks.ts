@@ -37,11 +37,14 @@ import {
   optionString,
   parsePositiveInteger,
   record,
+  shellSingleQuote,
+  targetFlags,
   truncate,
   validateChoice,
   writeJson,
   writeText,
 } from "./command-helpers.js";
+import { runTasksWait } from "./tasks-wait.js";
 
 const PRIORITIES = ["URGENT", "HIGH", "MEDIUM", "LOW", "NONE"] as const;
 const LINK_RELATIONS = [
@@ -118,21 +121,11 @@ function taskRef(task: Record<string, unknown>): string {
   return String(task.identifier || task.id || "unknown");
 }
 
-/** POSIX single-quote so a pasted restore command cannot expand `$`, backticks, or `$(...)`. */
-function shellSingleQuote(value: string): string {
-  return `'${value.replace(/'/g, `'\\''`)}'`;
-}
-
 function taskRecoveryCommand(
   options: CommandOptions | undefined,
   ...args: string[]
 ): string[] {
-  const parts = ["sokosumi"];
-  if (optionBoolean(options, "preprod")) parts.push("--preprod");
-  else {
-    const apiUrl = optionString(options, "api-url");
-    if (apiUrl !== undefined) parts.push("--api-url", shellSingleQuote(apiUrl));
-  }
+  const parts = ["sokosumi", ...targetFlags(options)];
   const slug = optionString(options, "organization-slug");
   parts.push("tasks", ...args);
   if (slug !== undefined) parts.push("--organization-slug", slug);
@@ -619,6 +612,8 @@ export async function runTasksCommand({
     else printTask(stdout, task, details);
     return;
   }
+  if (command === "wait")
+    return runTasksWait({ client, stdout, json, signal, options });
   if (!TASK_ID_COMMANDS.includes(command))
     throw new Error(`Unknown tasks subcommand: ${command}`);
   const ref = positionalId || optionString(options, "id");

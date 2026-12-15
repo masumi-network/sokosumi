@@ -128,6 +128,11 @@ test("help GROUP and GROUP --help list that group's commands and notes", async (
   assert.match(tasks, /sokosumi help tasks COMMAND/);
   assert.match(tasks, /--label NAME \(repeatable\)/);
   assert.match(tasks, /--remove-label NAME/);
+  assert.match(
+    tasks,
+    /tasks wait --task TASK_ID returns on that Task's next event/,
+  );
+  assert.match(tasks, /exits 8 and prints --cursor CURSOR/);
 
   const skills = await run(["skills", "--help"]);
   assert.match(skills, /^  sokosumi skills install /m);

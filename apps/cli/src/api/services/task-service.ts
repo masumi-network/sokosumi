@@ -23,6 +23,8 @@ interface FetchTasksOptions {
   parentTaskId?: string;
   /** Core hides sub-tasks from the list unless asked. */
   includeSubtasks?: boolean;
+  /** Tasks where a comment mentions the caller and they have not commented since. */
+  unansweredMention?: boolean;
   sort?: string;
   /** Total Tasks to return; omitted fetches every page. */
   take?: number;
@@ -101,6 +103,7 @@ function tasksPath(
     params.set("workspaceTagId", options.workspaceTagId);
   if (options.parentTaskId) params.set("parentTaskId", options.parentTaskId);
   if (options.includeSubtasks) params.set("includeSubtasks", "true");
+  if (options.unansweredMention) params.set("unansweredMention", "true");
   if (options.sort) params.set("sort", options.sort);
   for (const status of values(options.status)) params.append("status", status);
   if (cursor) params.set("cursor", cursor);

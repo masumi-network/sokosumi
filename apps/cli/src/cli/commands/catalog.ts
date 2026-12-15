@@ -219,6 +219,10 @@ export const CLI_COMMAND_CATALOG = [
     usage: "TASK_ID [--organization-slug WORKSPACE_SLUG]",
   },
   {
+    command: "tasks wait",
+    usage: "[--task TASK_ID] [--timeout 10m] [--cursor CURSOR]",
+  },
+  {
     command: "tasks events",
     usage: "TASK_ID [--organization-slug WORKSPACE_SLUG]",
   },
