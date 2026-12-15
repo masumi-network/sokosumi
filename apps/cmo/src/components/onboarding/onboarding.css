@@ -2311,8 +2311,8 @@ body:has(.cookie-panel) .ob-hire {
   aspect-ratio: 16 / 9;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: calc(var(--radius) - 4px);
-  background: #ffffff;
+  border-radius: var(--radius);
+  background: var(--surface);
 }
 
 .ob-welcome-video {
@@ -2330,7 +2330,7 @@ body:has(.cookie-panel) .ob-hire {
 
 .ob-welcome-kicker {
   margin: 0;
-  font-size: 15px;
+  font-size: 1rem;
   font-weight: 600;
   color: var(--ink);
 }

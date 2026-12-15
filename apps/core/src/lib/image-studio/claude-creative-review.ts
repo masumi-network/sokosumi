@@ -126,6 +126,7 @@ export async function reviewStillOrCarouselWithClaude(input: {
 
   const res = await generateText({
     ...req,
+    telemetry: { functionId: "cmo-claude-creative-review-still" },
     maxOutputTokens: 1_800,
     abortSignal: input.abortSignal,
     messages: [{ role: "user", content }],
@@ -195,6 +196,7 @@ export async function reviewShortVideoCreativeWithClaude(input: {
 
   const res = await generateText({
     ...req,
+    telemetry: { functionId: "cmo-claude-creative-review-reel" },
     maxOutputTokens: 1_800,
     abortSignal: input.abortSignal,
     messages: [{ role: "user", content }],

@@ -189,6 +189,7 @@ export async function generateBrandCast(input: {
 
   const planned = await generateText({
     ...request,
+    telemetry: { functionId: "cmo-brand-cast-planner" },
     providerOptions: reasoningOptions(
       CREATIVE_HARNESS_MODEL_ID,
       "low",

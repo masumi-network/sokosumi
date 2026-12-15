@@ -90,6 +90,7 @@ export async function reviewRenderedShortVideo(input: {
 
   const result = await generateText({
     ...req,
+    telemetry: { functionId: "cmo-gemini-short-video-review" },
     output: Output.object({ schema: shortVideoReviewVerdictSchema }),
     abortSignal: input.abortSignal,
     messages: [
