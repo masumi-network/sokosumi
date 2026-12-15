@@ -1,7 +1,5 @@
-export function animateStreet({ find, scene, row, viewport, modal, shops, showCampaign, selectShop }) {
-  const walker = find(".walker");
-  const motion = find("#motion");
-  const preference = matchMedia("(prefers-reduced-motion: reduce)");
+export function animateStreet({ reducedMotion, scene, row, viewport, modal, shops, showCampaign, selectShop }) {
+  const walker = row.querySelector(".walker");
   const effects = [...row.querySelectorAll(".building")];
   const poses = Object.fromEntries(
     [...walker.querySelectorAll("[data-pose]")].map((el) => [el.dataset.pose, el]),
@@ -112,8 +110,7 @@ export function animateStreet({ find, scene, row, viewport, modal, shops, showCa
     frameId = 0,
     last = 0;
   let left = 0,
-    right = 1,
-    paused = preference.matches;
+    right = 1;
 
   function setState(value) {
     walker.dataset.state = state = value;
@@ -200,7 +197,7 @@ export function animateStreet({ find, scene, row, viewport, modal, shops, showCa
     if (visit !== -1 || modal.open) return;
     const i = hover !== -1 ? hover : focus;
     lightShop(i);
-    if (paused) return;
+    if (reducedMotion.matches) return;
     if (i !== -1) approach(i);
     else if (state === "approaching" || state === "waiting") nextStop();
   }
@@ -287,7 +284,7 @@ export function animateStreet({ find, scene, row, viewport, modal, shops, showCa
       if (visit === i && state !== "leaving") return;
       resetVisit();
     }
-    if (paused || !width || !visible) {
+    if (reducedMotion.matches || !width || !visible) {
       showCampaign(i);
       return;
     }
@@ -367,7 +364,7 @@ export function animateStreet({ find, scene, row, viewport, modal, shops, showCa
       if (visit !== -1) resetVisit();
     }
     if (!modal.open && state === "inside") {
-      if (paused) resetVisit();
+      if (reducedMotion.matches) resetVisit();
       else {
         hideBack();
         const door = entrances[visit];
@@ -378,12 +375,8 @@ export function animateStreet({ find, scene, row, viewport, modal, shops, showCa
         setState("leaving");
       }
     }
-    const enabled = !paused && !modal.open && !document.hidden && visible;
+    const enabled = !reducedMotion.matches && !modal.open && !document.hidden && visible;
     scene.classList.toggle("still", !enabled);
-    const label = paused ? "Play motion" : "Pause motion";
-    motion.setAttribute("aria-label", label);
-    motion.title = label;
-    motion.dataset.paused = paused;
     if (enabled && !frameId) {
       measureStreet();
       last = performance.now();
@@ -393,16 +386,15 @@ export function animateStreet({ find, scene, row, viewport, modal, shops, showCa
       frameId = 0;
     }
   }
-  function pause(value) {
-    paused = value;
-    if (paused && visit !== -1 && !modal.open) {
+  function onMotionChange() {
+    if (reducedMotion.matches && visit !== -1 && !modal.open) {
       const i = visit;
       const opening = state !== "leaving";
       resetVisit();
       if (opening) showCampaign(i);
     }
     sync();
-    if (!paused) follow();
+    if (!reducedMotion.matches) follow();
   }
   shops.forEach((button, i) => {
     button.onclick = () => openHouse(i);
@@ -445,8 +437,7 @@ export function animateStreet({ find, scene, row, viewport, modal, shops, showCa
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") cancelVisit();
   });
-  motion.onclick = () => pause(!paused);
-  preference.addEventListener("change", () => pause(preference.matches));
+  reducedMotion.addEventListener("change", onMotionChange);
   document.addEventListener("visibilitychange", sync);
   viewport.addEventListener("scroll", measureStreet, { passive: true });
   new ResizeObserver(measureStreet).observe(row);
@@ -458,7 +449,7 @@ export function animateStreet({ find, scene, row, viewport, modal, shops, showCa
   monitor.observe(modal, { attributes: true, attributeFilter: ["open"] });
   measureStreet();
   setState("roaming");
-  pose(paused ? "friendly" : "walk");
+  pose(reducedMotion.matches ? "friendly" : "walk");
   walkPose(phase, 1);
   sync();
 }

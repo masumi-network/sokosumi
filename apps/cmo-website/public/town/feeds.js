@@ -1,4 +1,4 @@
-export function createFeeds({ feeds, modal, find, tabs, smooth }) {
+export function createFeeds({ feeds, modal, find, tabs, smooth, reducedMotion }) {
   const marks = {
     foldaway: '<path d="M4 4h17l-3 4H9v3h8l-3 4H9v5H4z" fill="currentColor" stroke="none"/>',
     nudgebox: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/>',
@@ -329,19 +329,20 @@ export function createFeeds({ feeds, modal, find, tabs, smooth }) {
     movieObserver?.disconnect();
     for (const video of feeds.querySelectorAll("video")) video.pause();
   }
-  document.addEventListener("visibilitychange", () => {
+  function syncReels() {
     if (!modal.open || !feeds.querySelector("video")) return;
-    if (document.hidden) stopReels();
-    else startReels();
-  });
+    stopReels();
+    if (!document.hidden) startReels();
+  }
+  document.addEventListener("visibilitychange", syncReels);
+  reducedMotion.addEventListener("change", syncReels);
   function startReels() {
-    const automatic = find("#motion").dataset.paused !== "true";
     movieObserver = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
           const video = entry.target;
           if (!modal.open || entry.intersectionRatio < 0.56 || !feeds.contains(video)) video.pause();
-          else if (automatic && !video.dataset.stopped) video.play().catch(() => {});
+          else if (!reducedMotion.matches && !video.dataset.stopped) video.play().catch(() => {});
         }
       },
       { root: feeds, threshold: [0, 0.56] },

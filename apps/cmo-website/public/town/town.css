@@ -159,36 +159,6 @@ svg {
 .pan:disabled {
   visibility: hidden;
 }
-#motion {
-  position: absolute;
-  bottom: 5px;
-  right: 6px;
-  border-radius: 50%;
-  width: 34px;
-  height: 34px;
-  background: var(--tray);
-  z-index: 4;
-}
-#motion:hover {
-  background: var(--hover);
-}
-#motion svg {
-  width: 16px;
-  height: 16px;
-}
-#motion .play,
-#motion[data-paused="true"] .pause {
-  display: none;
-}
-#motion[data-paused="true"] .play {
-  display: block;
-}
-.phone #motion {
-  width: 28px;
-  height: 28px;
-  bottom: 0;
-  right: 2px;
-}
 .scene .sky,
 .scene .streetscape,
 .scene .walker,
