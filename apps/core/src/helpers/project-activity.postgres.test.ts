@@ -178,6 +178,7 @@ describe.skipIf(!enabled)("project activity SQL against PostgreSQL", () => {
             coworkerId: "cow",
             vendorId,
             legacyUnrestricted: true,
+            requestNetwork: "mainnet",
             context: { userId: "reader", organizationId: null },
           },
           workspaceId,
@@ -194,6 +195,7 @@ describe.skipIf(!enabled)("project activity SQL against PostgreSQL", () => {
             coworkerId: "cow",
             vendorId,
             legacyUnrestricted: true,
+            requestNetwork: "mainnet",
           },
           workspaceId,
         );
