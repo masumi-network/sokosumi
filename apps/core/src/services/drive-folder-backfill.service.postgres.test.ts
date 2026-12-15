@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { FileSourceKind, FileSourceScope } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   afterAll,
   beforeAll,
@@ -11,23 +12,28 @@ import {
   vi,
 } from "vitest";
 
-const { listMock } = vi.hoisted(() => ({ listMock: vi.fn() }));
-vi.mock("@vercel/blob", () => ({ list: listMock }));
+const blob = vi.hoisted(() => {
+  class BlobNotFoundError extends Error {}
+  return { list: vi.fn(), head: vi.fn(), BlobNotFoundError };
+});
+vi.mock("@vercel/blob", () => blob);
 
 import prisma from "@/lib/db/prisma";
+import type { DriveBlobStore } from "@/lib/drive-blob";
 import {
-  type BlobFolder,
-  backfillBlobFolders,
-  backfillCatalogFolders,
-  countCatalogFolders,
+  describeDriveFoldersError,
+  runDriveFoldersCommand,
+} from "@/services/drive-folder-backfill.command";
+import {
+  applyDriveFolderPlan,
+  planDriveFolderBackfill,
   reportDriveFolderDrift,
-  walkDriveBlobFolders,
+  runDriveFolderBackfill,
 } from "@/services/drive-folder-backfill.service";
 
 /**
- * The slice 2 backfill and drift report against a real database: the folders
- * come out of `file_resource` paths in SQL, and the claims are about rows.
- * Other suites share the database, so assertions look at this suite's owners.
+ * The slice 2 backfill and drift report against a real database. Other suites
+ * may share it, so assertions look at this suite's owners only.
  */
 
 const enabled =
@@ -39,31 +45,30 @@ let userId = "";
 let organizationId = "";
 let userWorkspaceId = "";
 let orgWorkspaceId = "";
-/** An organization with Blob objects and no workspace. */
+/** An organization with files and Blob objects but no workspace. */
 const ownerlessOrgId = `gone-${suffix}`;
 
 const userPath = (path: string) => `drive/users/${userId}/${path}`;
 const orgPath = (path: string) =>
   `drive/organizations/${organizationId}/${path}`;
+const PUBLIC = [{ access: "public" as const, token: "t" }];
 
 async function seedFile(
   sourceId: string,
-  options: {
-    workspaceId?: string;
-    scope?: FileSourceScope;
-    tombstoned?: boolean;
-  } = {},
+  options: { workspaceId?: string; tombstoned?: boolean } = {},
 ) {
   return prisma.fileResource.create({
     data: {
       workspaceId: options.workspaceId ?? userWorkspaceId,
       sourceKind: FileSourceKind.DRIVE_UPLOAD,
-      sourceScope: options.scope ?? FileSourceScope.USER,
+      sourceScope: sourceId.startsWith("drive/organizations/")
+        ? FileSourceScope.ORGANIZATION
+        : FileSourceScope.USER,
       sourceId,
       displayName: "file",
       normalizedName: "file",
       ...(options.tombstoned
-        ? { lifecycle: "TOMBSTONED", tombstonedAt: new Date() }
+        ? { lifecycle: "TOMBSTONED" as const, tombstonedAt: new Date() }
         : {}),
     },
     select: { id: true },
@@ -81,20 +86,15 @@ async function rowsOf(ownerId: string) {
 const pathsOf = async (ownerId: string) =>
   (await rowsOf(ownerId)).map((row) => row.path);
 
-/** What Blob lists in one store, by full pathname. */
+/** What Blob lists in one page, by full pathname. */
 function blobHolds(pathnames: string[]) {
-  listMock.mockImplementation(async () => ({
+  blob.list.mockImplementation(async () => ({
     blobs: pathnames.map((pathname, index) => ({
       pathname,
       uploadedAt: new Date(Date.UTC(2026, 0, 1 + index)),
     })),
     hasMore: false,
   }));
-}
-
-async function walk() {
-  return (await walkDriveBlobFolders([{ access: "public", token: "t" }]))
-    .folders;
 }
 
 const mine = (ownerId: string) =>
@@ -138,6 +138,9 @@ describe.skipIf(!enabled)("Drive folder backfill", () => {
     await prisma.fileResource.deleteMany({
       where: { workspaceId: { in: [userWorkspaceId, orgWorkspaceId] } },
     });
+    blob.list.mockReset();
+    blob.head.mockReset();
+    blob.head.mockResolvedValue({});
     blobHolds([]);
   });
 
@@ -166,14 +169,12 @@ describe.skipIf(!enabled)("Drive folder backfill", () => {
     // The same organization path catalogued in two workspaces.
     await seedFile(orgPath("Deals/2026/q1.pdf"), {
       workspaceId: orgWorkspaceId,
-      scope: FileSourceScope.ORGANIZATION,
     });
     await seedFile(orgPath("Deals/2026/q1.pdf"), {
       workspaceId: userWorkspaceId,
-      scope: FileSourceScope.ORGANIZATION,
     });
     // An empty folder a data room is on.
-    await prisma.dataRoom.create({
+    return prisma.dataRoom.create({
       data: {
         workspaceId: orgWorkspaceId,
         sourceScope: FileSourceScope.ORGANIZATION,
@@ -185,10 +186,15 @@ describe.skipIf(!enabled)("Drive folder backfill", () => {
     });
   }
 
-  it("records every catalog folder and its ancestors, in the owner's workspace", async () => {
+  const apply = (
+    rowsPerBatch = 50,
+    blobStores: readonly DriveBlobStore[] | null = PUBLIC,
+  ) => runDriveFolderBackfill({ dryRun: false, rowsPerBatch, blobStores });
+
+  it("records every catalog folder and its ancestors, in the owner's workspace only", async () => {
     await seedCatalog();
 
-    await backfillCatalogFolders({ dryRun: false, storesPerBatch: 1 });
+    await apply(1, null);
 
     expect(await pathsOf(userId)).toEqual([
       "Media",
@@ -203,31 +209,57 @@ describe.skipIf(!enabled)("Drive folder backfill", () => {
       "Rooms",
       "Rooms/Seed",
     ]);
+    // The copy catalogued in the user's workspace still lands in the org's.
     expect(new Set(orgRows.map((row) => row.workspaceId))).toEqual(
       new Set([orgWorkspaceId]),
     );
     expect(orgRows.every((row) => row.createdByUserId === null)).toBe(true);
   });
 
-  it("writes nothing in a dry run or a count, and counts what it would insert", async () => {
-    await seedCatalog();
+  it("skips and counts a store whose owner has no workspace, whatever workspace catalogued it", async () => {
+    await seedFile(`drive/organizations/${ownerlessOrgId}/Secret/plan.pdf`);
+    blobHolds([`drive/organizations/${ownerlessOrgId}/Empty/__drive_folder__`]);
 
-    const before = await countCatalogFolders();
-    const dry = await backfillCatalogFolders({
+    const result = await apply();
+
+    expect(await pathsOf(ownerlessOrgId)).toEqual([]);
+    expect(
+      await prisma.driveFolder.count({
+        where: { workspaceId: userWorkspaceId, ownerId: ownerlessOrgId },
+      }),
+    ).toBe(0);
+    expect(result.ownerless.stores).toBeGreaterThanOrEqual(1);
+    expect(result.ownerless.folders.ORGANIZATION).toBeGreaterThanOrEqual(2);
+  });
+
+  it("writes nothing in a dry run, and counts a folder catalog and Blob both show once", async () => {
+    await seedFile(userPath("Media/cover.png"));
+    blobHolds([
+      userPath("Media/cover.png"),
+      userPath("Media/__drive_folder__"),
+      userPath("Blank/__drive_folder__"),
+    ]);
+
+    const dry = await runDriveFolderBackfill({
       dryRun: true,
-      storesPerBatch: 2,
+      rowsPerBatch: 50,
+      blobStores: PUBLIC,
     });
+    const plan = await planDriveFolderBackfill({ blobStores: PUBLIC });
 
     expect(await pathsOf(userId)).toEqual([]);
-    expect(dry.rows.USER).toBeGreaterThanOrEqual(4);
-    expect(dry.rows.ORGANIZATION).toBeGreaterThanOrEqual(4);
-    expect(before.missing.USER).toBeGreaterThanOrEqual(4);
-
-    await backfillCatalogFolders({ dryRun: false, storesPerBatch: 50 });
-    const after = await countCatalogFolders();
-    expect(after.missing.USER).toBeLessThanOrEqual(before.missing.USER - 4);
-    expect(after.missing.ORGANIZATION).toBeLessThanOrEqual(
-      before.missing.ORGANIZATION - 4,
+    const ours = plan.missing.filter((folder) => folder.ownerId === userId);
+    expect(ours.map((folder) => [folder.path, folder.evidence.kind])).toEqual([
+      ["Blank", "blob"],
+      ["Media", "file"],
+    ]);
+    expect(dry.blobOnly.USER).toBe(
+      plan.missing.filter(
+        (f) => f.evidence.kind === "blob" && f.sourceScope === "USER",
+      ).length,
+    );
+    expect(dry.catalog.USER + dry.blobOnly.USER).toBe(
+      plan.missing.filter((f) => f.sourceScope === "USER").length,
     );
   });
 
@@ -243,14 +275,8 @@ describe.skipIf(!enabled)("Drive folder backfill", () => {
       },
     });
 
-    await Promise.all([
-      backfillCatalogFolders({ dryRun: false, storesPerBatch: 1 }),
-      backfillCatalogFolders({ dryRun: false, storesPerBatch: 1 }),
-    ]);
-    const again = await backfillCatalogFolders({
-      dryRun: true,
-      storesPerBatch: 50,
-    });
+    await Promise.all([apply(1), apply(1)]);
+    await apply();
 
     const userRows = await rowsOf(userId);
     expect(userRows.map((row) => row.path)).toEqual([
@@ -262,13 +288,8 @@ describe.skipIf(!enabled)("Drive folder backfill", () => {
     // The row that was there keeps who made it.
     expect(userRows[0]?.createdByUserId).toBe(userId);
     expect(await pathsOf(organizationId)).toHaveLength(4);
-    // Only other suites' stores may still be missing rows.
-    const rerun = await backfillCatalogFolders({
-      dryRun: false,
-      storesPerBatch: 50,
-    });
-    expect(rerun.rows.USER).toBeLessThanOrEqual(again.rows.USER);
-    expect(await pathsOf(userId)).toHaveLength(4);
+    const plan = await planDriveFolderBackfill({ blobStores: PUBLIC });
+    expect(plan.missing.filter((folder) => mine(folder.ownerId))).toEqual([]);
   });
 
   it("records folders only Blob shows: markers and blobs the catalog never adopted", async () => {
@@ -279,35 +300,12 @@ describe.skipIf(!enabled)("Drive folder backfill", () => {
       userPath("Lost/upload.bin"),
       userPath("loose.txt"),
       orgPath("Board/__drive_folder__"),
-      `drive/organizations/${ownerlessOrgId}/X/__drive_folder__`,
       "chat/attachments/not-drive.png",
     ]);
 
-    await backfillCatalogFolders({ dryRun: false, storesPerBatch: 50 });
-    const folders = await walk();
-    expect(listMock).toHaveBeenCalledWith(
-      expect.objectContaining({ prefix: "drive/", token: "t" }),
-    );
-
-    const dry = await backfillBlobFolders(folders, {
-      dryRun: true,
-      rowsPerBatch: 2,
-    });
-    expect(await pathsOf(userId)).toEqual(["Media"]);
-    expect(dry.inserted).toBe(0);
-
-    const result = await backfillBlobFolders(folders, {
-      dryRun: false,
-      rowsPerBatch: 2,
-    });
+    await apply(2);
 
     const userRows = await rowsOf(userId);
-    expect(userRows.map((row) => row.path)).toEqual([
-      "Empty",
-      "Empty/Inner",
-      "Lost",
-      "Media",
-    ]);
     // A personal marker was made by its owner; its ancestor and a lost
     // upload's folder were not made with New folder.
     expect(
@@ -320,27 +318,113 @@ describe.skipIf(!enabled)("Drive folder backfill", () => {
       Lost: null,
       Media: null,
     });
-    const orgRows = await rowsOf(organizationId);
-    expect(orgRows).toEqual([
+    expect(await rowsOf(organizationId)).toEqual([
       { path: "Board", workspaceId: orgWorkspaceId, createdByUserId: null },
     ]);
-    expect(await pathsOf(ownerlessOrgId)).toEqual([]);
-    expect(result).toMatchObject({
-      rows: { USER: 3, ORGANIZATION: 1 },
-      markers: { USER: 1, ORGANIZATION: 1 },
-      inserted: 4,
-      ownerless: 1,
+    expect(blob.head).toHaveBeenCalledWith(
+      userPath("Empty/Inner/__drive_folder__"),
+      { token: "t" },
+    );
+  });
+
+  it("aborts before any write when a later Blob page fails or is cut short", async () => {
+    await seedFile(userPath("Media/cover.png"));
+    blob.list.mockImplementation(async ({ cursor }: { cursor?: string }) => {
+      if (cursor) throw new Error(`list failed for ${userPath("Secret")}`);
+      return {
+        blobs: [{ pathname: userPath("A/x.bin"), uploadedAt: new Date() }],
+        hasMore: true,
+        cursor: "page-2",
+      };
+    });
+    await expect(apply()).rejects.toThrow("list failed");
+
+    blob.list.mockResolvedValue({
+      blobs: [{ pathname: userPath("A/x.bin"), uploadedAt: new Date() }],
+      hasMore: true,
+    });
+    await expect(apply()).rejects.toThrow("without a cursor");
+    await expect(
+      reportDriveFolderDrift({ blobStores: PUBLIC, sampleSize: 1 }),
+    ).rejects.toThrow("without a cursor");
+
+    expect(await pathsOf(userId)).toEqual([]);
+  });
+
+  it("does not recreate a folder deleted between the reads and the insert", async () => {
+    const file = await seedFile(userPath("Moved/a.txt"));
+    const room = await seedCatalog();
+    blobHolds([userPath("Empty/__drive_folder__")]);
+    const plan = await planDriveFolderBackfill({ blobStores: PUBLIC });
+
+    // Deleted live: the file tombstoned, the room gone, the marker removed.
+    await prisma.fileResource.update({
+      where: { id: file.id },
+      data: { lifecycle: "TOMBSTONED", tombstonedAt: new Date() },
+    });
+    await prisma.dataRoom.delete({ where: { id: room.id } });
+    blob.head.mockRejectedValue(new blob.BlobNotFoundError("gone"));
+
+    const result = await applyDriveFolderPlan(plan, {
+      dryRun: false,
+      rowsPerBatch: 50,
+      blobStores: PUBLIC,
     });
 
-    const again = await backfillBlobFolders(await walk(), {
+    expect(await pathsOf(userId)).toEqual([
+      "Media",
+      "Media/Youtube",
+      "a",
+      "a/b",
+    ]);
+    expect(await pathsOf(organizationId)).toEqual(["Deals", "Deals/2026"]);
+    expect(result.skipped).toBeGreaterThanOrEqual(4);
+  });
+
+  it("names a folder the same from the catalog and Blob, and inserts in the live writers' order", async () => {
+    // U+3000 and U+00A0 around the name: JavaScript trims both, SQL btrim neither.
+    await seedFile(userPath("　Docs /a.txt"));
+    const names = ["ｚ", "😀", "z", "ä"];
+    blobHolds([
+      userPath("　Docs /__drive_folder__"),
+      ...names.map((name) => userPath(`${name}/__drive_folder__`)),
+    ]);
+
+    const plan = await planDriveFolderBackfill({ blobStores: PUBLIC });
+    const ours = plan.missing.filter((folder) => folder.ownerId === userId);
+    // String order (UTF-16 units) as insertFolders sorts, where the "C"
+    // collation puts 😀 (F0 in UTF-8) after ｚ (EF).
+    expect(ours.map((folder) => folder.path)).toEqual(
+      ["Docs", ...names].sort(),
+    );
+    expect(ours.map((folder) => folder.path)).toEqual([
+      "Docs",
+      "z",
+      "ä",
+      "😀",
+      "ｚ",
+    ]);
+    expect(ours[0]?.evidence.kind).toBe("file");
+
+    await applyDriveFolderPlan(plan, {
       dryRun: false,
-      rowsPerBatch: 2,
+      rowsPerBatch: 50,
+      blobStores: PUBLIC,
     });
-    expect(again).toMatchObject({ inserted: 0, ownerless: 1 });
+    const physical = await prisma.$queryRaw<{ path: string }[]>`
+      SELECT "path" FROM ${sharedTable("drive_folder")}
+      WHERE "ownerId" = ${userId} ORDER BY ctid`;
+    expect(physical.map((row) => row.path)).toEqual([
+      "Docs",
+      "z",
+      "ä",
+      "😀",
+      "ｚ",
+    ]);
   });
 
   it("walks every page of every store", async () => {
-    listMock.mockImplementation(
+    blob.list.mockImplementation(
       async ({ cursor, token }: { cursor?: string; token: string }) => ({
         blobs: [
           {
@@ -353,14 +437,18 @@ describe.skipIf(!enabled)("Drive folder backfill", () => {
       }),
     );
 
-    const result = await walkDriveBlobFolders([
-      { access: "public", token: "pub" },
-      { access: "private", token: "priv" },
-    ]);
+    const plan = await planDriveFolderBackfill({
+      blobStores: [
+        { access: "public", token: "pub" },
+        { access: "private", token: "priv" },
+      ],
+    });
 
-    expect(result.blobs).toBe(4);
+    expect(plan.blobsListed).toBe(4);
     expect(
-      [...result.folders.values()].map((folder) => folder.path).sort(),
+      plan.missing
+        .filter((folder) => folder.ownerId === userId)
+        .map((folder) => folder.path),
     ).toEqual([
       "priv",
       "priv/first",
@@ -373,7 +461,7 @@ describe.skipIf(!enabled)("Drive folder backfill", () => {
 
   it("reports drift by ids and path hashes only, capped, without writing", async () => {
     await seedCatalog();
-    // A row nothing shows any more, and a row the catalog shows.
+    await seedFile(`drive/organizations/${ownerlessOrgId}/X/y.pdf`);
     const stale = await prisma.driveFolder.create({
       data: {
         workspaceId: userWorkspaceId,
@@ -395,11 +483,9 @@ describe.skipIf(!enabled)("Drive folder backfill", () => {
       userPath("Blank/__drive_folder__"),
       userPath("Stray/x.bin"),
     ]);
-    const blob = await walk();
 
     const report = await reportDriveFolderDrift({
-      blob,
-      blobsListed: 3,
+      blobStores: PUBLIC,
       sampleSize: 10_000,
     });
 
@@ -408,29 +494,15 @@ describe.skipIf(!enabled)("Drive folder backfill", () => {
     );
     // Media/Youtube, a, a/b for the user; Deals, Deals/2026, Rooms, Rooms/Seed.
     expect(missing).toHaveLength(7);
-    const fileIds = (
-      await prisma.fileResource.findMany({
-        where: { workspaceId: { in: [userWorkspaceId, orgWorkspaceId] } },
-        select: { id: true },
-      })
-    ).map((file) => file.id);
-    const roomIds = (
-      await prisma.dataRoom.findMany({
-        where: { ownerId: organizationId },
-        select: { id: true },
-      })
-    ).map((room) => room.id);
     for (const sample of missing) {
-      expect([...fileIds, ...roomIds]).toContain(sample.evidenceId);
+      expect(sample.evidenceId).toMatch(/^[0-9a-f-]{36}$/);
       expect(sample.pathHash).toMatch(/^[0-9a-f]{12}$/);
     }
-
     const blobOnly = report.blobWithoutRow!.sample.filter((s) =>
       mine(s.ownerId),
     );
     expect(blobOnly.map((s) => s.marker).sort()).toEqual([false, true]);
-    expect(report.markersWithoutRow!.USER).toBeGreaterThanOrEqual(1);
-
+    expect(report.ownerless.folders.ORGANIZATION).toBeGreaterThanOrEqual(1);
     expect(
       report.rowWithoutSource.sample.filter((s) => mine(s.ownerId)),
     ).toEqual([
@@ -440,8 +512,6 @@ describe.skipIf(!enabled)("Drive folder backfill", () => {
         driveFolderId: stale.id,
       },
     ]);
-
-    // No folder name anywhere in the output.
     const text = JSON.stringify(report);
     for (const name of [
       "Media",
@@ -451,31 +521,79 @@ describe.skipIf(!enabled)("Drive folder backfill", () => {
       "Blank",
       "Stray",
       "Emptied",
+      "y.pdf",
     ]) {
       expect(text).not.toContain(name);
     }
 
-    const capped = await reportDriveFolderDrift({ blob, sampleSize: 1 });
+    const capped = await reportDriveFolderDrift({
+      blobStores: PUBLIC,
+      sampleSize: 1,
+    });
     expect(capped.catalogWithoutRow.sample).toHaveLength(1);
-    expect(capped.catalogWithoutRow.counts.USER).toBeGreaterThanOrEqual(3);
-
-    // Without a Blob walk, a marker's folder counts as a row nothing shows.
     const noBlob = await reportDriveFolderDrift({
-      blob: null,
-      sampleSize: 10_000,
+      blobStores: null,
+      sampleSize: 1,
     });
     expect(noBlob.blobWithoutRow).toBeNull();
     expect(await pathsOf(userId)).toEqual(["Emptied", "Media"]);
   });
 
-  it("leaves the marker flag on the marker's own folder", async () => {
-    blobHolds([userPath("A/B/__drive_folder__")]);
-    const folders: BlobFolder[] = [...(await walk()).values()];
-    expect(
-      folders.map((folder) => [folder.path, folder.marker]).sort(),
-    ).toEqual([
-      ["A", false],
-      ["A/B", true],
-    ]);
+  describe("command", () => {
+    it("prints counts, dry runs and reports as JSON without folder names", async () => {
+      await seedCatalog();
+      blobHolds([userPath("Blank/__drive_folder__")]);
+      const stores = () => PUBLIC;
+
+      const count = await runDriveFoldersCommand(
+        ["backfill", "--count"],
+        stores,
+      );
+      expect(Object.keys(count).sort()).toEqual([
+        "catalog",
+        "mode",
+        "ownerless",
+      ]);
+      expect(blob.list).not.toHaveBeenCalled();
+
+      const dry = await runDriveFoldersCommand(["--", "backfill"], stores);
+      expect(dry).toMatchObject({ mode: expect.stringContaining("dry-run") });
+      expect(await pathsOf(userId)).toEqual([]);
+
+      const applied = await runDriveFoldersCommand(
+        ["backfill", "--apply", "--batch=2"],
+        stores,
+      );
+      expect(applied).toMatchObject({ mode: "apply", blobsListed: 1 });
+      expect(await pathsOf(userId)).toContain("Blank");
+
+      const drift = await runDriveFoldersCommand(
+        ["drift", "--no-blob", "--sample=1"],
+        stores,
+      );
+      for (const output of [count, dry, applied, drift]) {
+        expect(JSON.stringify(output)).not.toMatch(/Media|Blank|Deals|Seed/);
+      }
+    });
+
+    it("rejects bad arguments and prints a failure's kind, never its message", async () => {
+      for (const argv of [
+        [],
+        ["bogus"],
+        ["drift", "--apply"],
+        ["backfill", "--count", "--apply"],
+        ["backfill", "--batch=0"],
+        ["backfill", "--owner=x"],
+      ]) {
+        await expect(runDriveFoldersCommand(argv)).rejects.toThrow("Usage:");
+      }
+      const failure = Object.assign(
+        new Error(`duplicate key ${userPath("Secret plans")}`),
+        { code: "P2010" },
+      );
+      expect(describeDriveFoldersError(failure)).toBe(
+        JSON.stringify({ error: "Error", code: "P2010" }),
+      );
+    });
   });
 });

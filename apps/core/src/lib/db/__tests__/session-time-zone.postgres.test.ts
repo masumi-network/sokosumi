@@ -21,6 +21,7 @@ import {
 } from "@/services/contact-companies.service";
 import { refreshContactFamiliarity } from "@/services/contact-scores.service";
 import { moveDriveFolder } from "@/services/drive-folder.service";
+import { runDriveFolderBackfill } from "@/services/drive-folder-backfill.service";
 import { writeVersionChunks } from "@/services/file-index.service";
 import { stampCalendarRead } from "@/services/soko-bot-integrations.service";
 import { withFixtureSchemas } from "@/test/split-layout";
@@ -358,6 +359,35 @@ describe.runIf(enabled).each(["UTC", "Europe/Berlin", "America/New_York"])(
           where: { ...store, path: "new" },
         });
         expect(folder.createdByUserId).toBe(ownerId);
+        expect(folder.createdAt).toEqual(createdAt);
+        expect(Math.abs(+folder.updatedAt - +now)).toBeLessThanOrEqual(1);
+      });
+    });
+
+    it("stamps backfilled Drive folders in UTC", async () => {
+      await inSession(async (tx, now) => {
+        const { workspaceId, userId } = await owner(tx, now);
+        const createdAt = new Date(+now - DAY_MS);
+        await tx.fileResource.create({
+          data: {
+            workspaceId,
+            sourceKind: "DRIVE_UPLOAD",
+            sourceScope: "USER",
+            sourceId: `drive/users/${userId}/Backfilled/a.txt`,
+            displayName: "a.txt",
+            normalizedName: "a.txt",
+            createdAt,
+          },
+        });
+        await tx.$executeRaw`SET LOCAL search_path TO DEFAULT`;
+        await runDriveFolderBackfill({
+          dryRun: false,
+          rowsPerBatch: 50,
+          blobStores: null,
+        });
+        const folder = await tx.driveFolder.findFirstOrThrow({
+          where: { ownerId: userId, path: "Backfilled" },
+        });
         expect(folder.createdAt).toEqual(createdAt);
         expect(Math.abs(+folder.updatedAt - +now)).toBeLessThanOrEqual(1);
       });

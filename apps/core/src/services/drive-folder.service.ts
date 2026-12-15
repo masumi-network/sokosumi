@@ -48,6 +48,16 @@ export function withAncestors(folderPath: string): string[] {
   return segments.map((_, depth) => segments.slice(0, depth + 1).join("/"));
 }
 
+/**
+ * The order every writer inserts a store's folder rows in: JavaScript string
+ * order (UTF-16 code units), not the database collation. Two writers of
+ * overlapping folders then take row locks in one order and cannot wait on
+ * each other crosswise. The backfill sorts with this too.
+ */
+export function compareFolderPaths(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function toSourceScope(scope: "user" | "organization"): FileSourceScope {
   return scope === "user" ? FileSourceScope.USER : FileSourceScope.ORGANIZATION;
 }
@@ -68,7 +78,7 @@ async function insertFolders(
   // cannot wait on each other's rows crosswise.
   const paths = [
     ...new Set([...folderPaths].flatMap((path) => withAncestors(path))),
-  ].sort();
+  ].sort(compareFolderPaths);
   if (paths.length === 0) return;
   await client.driveFolder.createMany({
     data: paths.map((path) => ({ ...store, path, createdByUserId })),
@@ -239,7 +249,7 @@ export async function moveDriveFolder(input: {
     // `insertFolders`.
     await tx.driveFolder.createMany({
       data: [...moved, ...added].sort((a, b) =>
-        a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
+        compareFolderPaths(a.path, b.path),
       ),
       skipDuplicates: true,
     });

@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 
 import { FileSourceScope } from "@sokosumi/database";
-import { PrismaRaw as Prisma } from "@sokosumi/database/client";
 import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 import {
   DRIVE_OWNER_PREFIX_PATTERN,
@@ -9,7 +8,7 @@ import {
   isDriveFolderMarker,
   normalizeDriveFolderPath,
 } from "@sokosumi/utils";
-import { list } from "@vercel/blob";
+import { BlobNotFoundError, head, list } from "@vercel/blob";
 
 import prisma from "@/lib/db/prisma";
 import {
@@ -18,32 +17,46 @@ import {
   privateDriveStore,
   publicDriveStore,
 } from "@/lib/drive-blob";
-import { withAncestors } from "@/services/drive-folder.service";
+import {
+  compareFolderPaths,
+  withAncestors,
+} from "@/services/drive-folder.service";
 
 /**
  * Slice 2 of Drive folder rows: fill `drive_folder` for folders that existed
- * before slice 1 started writing rows, and report where rows and Blob
- * disagree. Both only read Blob. The backfill only inserts, skipping a row
- * that is already there, so running it again (or beside live writes) is safe.
+ * before slice 1 started writing rows, and report where rows and their
+ * sources disagree.
  *
  * A folder is expected when one of these shows it, its ancestors included:
- * - the path of a live Drive `file_resource` (SQL),
- * - a data room's folder (SQL),
+ * - the path of a live Drive `file_resource`,
+ * - a data room's folder,
  * - a Blob listing: a folder marker, or a blob the catalog never adopted.
  *
- * Output names folders by ids only: an owner id, a file or room id, a row id,
- * or a hash of the path. Folder names are user content.
+ * Every source is read once into one candidate set, Blob first, and every
+ * path goes through {@link folderPathOf}, so the catalog and Blob cannot
+ * disagree on a name. The backfill only inserts, skipping rows already there,
+ * and inserts a folder only while the source that showed it still exists.
+ * Blob is only read: `list`, then `head` of a Blob-only folder's object right
+ * before its insert.
+ *
+ * Output names folders by ids only: an owner id, a file, room or row id, or a
+ * hash of the path. Folder names are user content.
  */
 
 type Scope = FileSourceScope;
 
-function storeKey(sourceScope: Scope, ownerId: string) {
-  return `${sourceScope}:${ownerId}`;
+interface ScopeCounts {
+  USER: number;
+  ORGANIZATION: number;
 }
 
-function folderKey(sourceScope: Scope, ownerId: string, path: string) {
-  return `${sourceScope}:${ownerId}:${path}`;
-}
+const zeroCounts = (): ScopeCounts => ({ USER: 0, ORGANIZATION: 0 });
+
+const storeKey = (sourceScope: Scope, ownerId: string) =>
+  `${sourceScope}:${ownerId}`;
+
+const folderKey = (sourceScope: Scope, ownerId: string, path: string) =>
+  `${sourceScope}:${ownerId}:${path}`;
 
 /** Stands in for a folder path in output; folder names are user content. */
 export function hashFolderPath(path: string): string {
@@ -51,188 +64,114 @@ export function hashFolderPath(path: string): string {
 }
 
 /**
- * The folders the catalog shows, ancestors included, one row each. `evidence`
- * is the id of one file or room that shows the folder, for samples.
- * `page` takes the next `limit` stores (scope, owner) after `after`, in order.
+ * The folder holding a Drive pathname, normalized as New folder normalizes
+ * one (JavaScript `trim`, empty segments dropped), or null at the top level.
+ * The one derivation for catalog and Blob paths alike.
  */
-function catalogFoldersSql(page?: {
-  after: { sourceScope: Scope; ownerId: string } | null;
-  limit: number;
-}) {
-  const storeFilter = page?.after
-    ? Prisma.sql`AND ("sourceScope"::text, "ownerId" COLLATE "C") > (${page.after.sourceScope}, ${page.after.ownerId})`
-    : Prisma.empty;
-  const storeLimit = page ? Prisma.sql`LIMIT ${page.limit}` : Prisma.empty;
-  return Prisma.sql`
-    WITH sources AS (
-      -- A file's folder: the segments between drive/<kind>/<owner>/ and the name.
-      SELECT
-        (CASE split_part(fr."sourceId", '/', 2) WHEN 'users' THEN 'USER' ELSE 'ORGANIZATION' END)
-          ::${sharedType("FileSourceScope")} AS "sourceScope",
-        split_part(fr."sourceId", '/', 3) AS "ownerId",
-        array_remove(
-          (string_to_array(fr."sourceId", '/'))[4:cardinality(string_to_array(fr."sourceId", '/')) - 1],
-          ''
-        ) AS segments,
-        fr."workspaceId",
-        fr."createdAt",
-        fr."id" AS evidence
-      FROM ${sharedTable("file_resource")} fr
-      WHERE fr."tombstonedAt" IS NULL
-        AND fr."lifecycle" <> 'TOMBSTONED'
-        AND fr."sourceId" ~ ${DRIVE_OWNER_PREFIX_PATTERN}
-      UNION ALL
-      SELECT dr."sourceScope", dr."ownerId",
-        array_remove(string_to_array(dr."folderPath", '/'), ''),
-        dr."workspaceId", dr."createdAt", dr."id"
-      FROM ${sharedTable("data_room")} dr
-    ),
-    stores AS (
-      SELECT "sourceScope", "ownerId" FROM sources
-      WHERE cardinality(segments) > 0 ${storeFilter}
-      GROUP BY "sourceScope", "ownerId"
-      ORDER BY "sourceScope"::text, "ownerId" COLLATE "C"
-      ${storeLimit}
-    ),
-    folders AS (
-      SELECT s."sourceScope", s."ownerId",
-        array_to_string(s.segments[1:depth], '/') AS "path",
-        s."workspaceId", s."createdAt", s.evidence
-      FROM sources s
-      JOIN stores USING ("sourceScope", "ownerId")
-      CROSS JOIN LATERAL generate_series(1, cardinality(s.segments)) AS depth
-    )
-    SELECT f."sourceScope", f."ownerId", f."path",
-      -- The owner's own workspace, as New folder resolves it; else the file's.
-      COALESCE(wu."id", wo."id", (array_agg(f."workspaceId" ORDER BY f."workspaceId"))[1]) AS "workspaceId",
-      min(f."createdAt") AS "createdAt",
-      (array_agg(f.evidence ORDER BY f.evidence))[1] AS evidence
-    FROM folders f
-    LEFT JOIN ${sharedTable("workspace")} wu
-      ON f."sourceScope" = 'USER' AND wu."userId" = f."ownerId"
-    LEFT JOIN ${sharedTable("workspace")} wo
-      ON f."sourceScope" = 'ORGANIZATION' AND wo."organizationId" = f."ownerId"
-    GROUP BY f."sourceScope", f."ownerId", f."path", wu."id", wo."id"`;
+export function folderPathOf(pathname: string): string | null {
+  const raw = driveFolderPathFromSourceId(pathname);
+  return raw ? normalizeDriveFolderPath(raw) || null : null;
 }
 
-interface CatalogFolder {
+/** What still shows a folder, checked again right before its insert. */
+type Evidence =
+  | { kind: "file"; id: string; sourceId: string }
+  | { kind: "room"; id: string; folderPath: string }
+  | { kind: "blob"; pathname: string; access: DriveBlobStore["access"] };
+
+export interface FolderCandidate {
   sourceScope: Scope;
   ownerId: string;
   path: string;
-  workspaceId: string;
+  /** A marker blob is its own folder's. */
+  marker: boolean;
+  /** The earliest file, room or blob under it. */
   createdAt: Date;
-  evidence: string;
+  /** A file or room when one shows the folder; otherwise a blob. */
+  evidence: Evidence;
 }
 
-interface ScopeCounts {
-  USER: number;
-  ORGANIZATION: number;
-}
+export type FolderCandidates = Map<string, FolderCandidate>;
 
-function zeroCounts(): ScopeCounts {
-  return { USER: 0, ORGANIZATION: 0 };
-}
-
-/** Counts the catalog's folders and those without a row. SQL only. */
-export async function countCatalogFolders(): Promise<{
-  folders: ScopeCounts;
-  missing: ScopeCounts;
-}> {
-  const rows = await prisma.$queryRaw<
-    { sourceScope: Scope; folders: bigint; missing: bigint }[]
-  >`
-    WITH expected AS (${catalogFoldersSql()})
-    SELECT e."sourceScope", count(*) AS folders, count(*) FILTER (WHERE df."id" IS NULL) AS missing
-    FROM expected e
-    LEFT JOIN ${sharedTable("drive_folder")} df
-      ON df."sourceScope" = e."sourceScope" AND df."ownerId" = e."ownerId" AND df."path" = e."path"
-    GROUP BY e."sourceScope"`;
-  const folders = zeroCounts();
-  const missing = zeroCounts();
-  for (const row of rows) {
-    folders[row.sourceScope] = Number(row.folders);
-    missing[row.sourceScope] = Number(row.missing);
+/** Adds a folder and its ancestors; a file or room wins over a blob. */
+function addFolder(
+  candidates: FolderCandidates,
+  input: Omit<FolderCandidate, "path"> & { folderPath: string },
+) {
+  for (const path of withAncestors(input.folderPath)) {
+    const key = folderKey(input.sourceScope, input.ownerId, path);
+    const marker = input.marker && path === input.folderPath;
+    const seen = candidates.get(key);
+    if (!seen) {
+      candidates.set(key, {
+        sourceScope: input.sourceScope,
+        ownerId: input.ownerId,
+        path,
+        marker,
+        createdAt: input.createdAt,
+        evidence: input.evidence,
+      });
+      continue;
+    }
+    seen.marker ||= marker;
+    if (input.createdAt < seen.createdAt) seen.createdAt = input.createdAt;
+    if (seen.evidence.kind === "blob" && input.evidence.kind !== "blob")
+      seen.evidence = input.evidence;
   }
-  return { folders, missing };
 }
 
 /**
- * Inserts a row for every folder the catalog shows, a batch of stores per
- * statement. In a dry run, counts the rows it would insert instead.
+ * The folders live files and data rooms show, from one pass over each table.
+ * The database only groups files by their raw folder, one file each;
+ * {@link folderPathOf} normalizes it, as it does for Blob.
  */
-export async function backfillCatalogFolders(options: {
-  dryRun: boolean;
-  storesPerBatch: number;
-}): Promise<{ stores: number; batches: number; rows: ScopeCounts }> {
-  const rows = zeroCounts();
-  let after: { sourceScope: Scope; ownerId: string } | null = null;
-  let stores = 0;
-  let batches = 0;
-  for (;;) {
-    const page = catalogFoldersSql({ after, limit: options.storesPerBatch });
-    const result: {
-      sourceScope: Scope;
-      ownerId: string;
-      inserted: bigint;
-    }[] = options.dryRun
-      ? await prisma.$queryRaw`
-          WITH expected AS (${page})
-          SELECT e."sourceScope", e."ownerId",
-            count(*) FILTER (WHERE df."id" IS NULL) AS inserted
-          FROM expected e
-          LEFT JOIN ${sharedTable("drive_folder")} df
-            ON df."sourceScope" = e."sourceScope" AND df."ownerId" = e."ownerId" AND df."path" = e."path"
-          GROUP BY e."sourceScope", e."ownerId"`
-      : await prisma.$queryRaw`
-          WITH expected AS (${page}),
-          inserted AS (
-            INSERT INTO ${sharedTable("drive_folder")}
-              ("id", "createdAt", "updatedAt", "workspaceId", "sourceScope", "ownerId", "path")
-            SELECT gen_random_uuid(), e."createdAt", NOW() AT TIME ZONE 'UTC',
-              e."workspaceId", e."sourceScope", e."ownerId", e."path"
-            FROM expected e
-            -- Live writers insert in path order too, so neither waits on the
-            -- other's rows crosswise.
-            ORDER BY e."sourceScope", e."ownerId", e."path" COLLATE "C"
-            ON CONFLICT ("sourceScope", "ownerId", "path") DO NOTHING
-            RETURNING "sourceScope", "ownerId"
-          ),
-          batch AS (SELECT DISTINCT "sourceScope", "ownerId" FROM expected)
-          SELECT b."sourceScope", b."ownerId", count(i."ownerId") AS inserted
-          FROM batch b
-          LEFT JOIN inserted i USING ("sourceScope", "ownerId")
-          GROUP BY b."sourceScope", b."ownerId"`;
-    if (result.length === 0) break;
-    batches += 1;
-    stores += result.length;
-    for (const row of result) rows[row.sourceScope] += Number(row.inserted);
-    const last = result.reduce((max, row) =>
-      storeOrder(row, max) > 0 ? row : max,
-    );
-    after = { sourceScope: last.sourceScope, ownerId: last.ownerId };
+export async function collectCatalogFolders(
+  candidates: FolderCandidates,
+): Promise<void> {
+  const files = await prisma.$queryRaw<
+    { sourceId: string; id: string; createdAt: Date }[]
+  >`
+    SELECT DISTINCT ON (substring(fr."sourceId" FROM '^(.*)/[^/]*$'))
+      fr."sourceId", fr."id", fr."createdAt"
+    FROM ${sharedTable("file_resource")} fr
+    WHERE fr."tombstonedAt" IS NULL
+      AND fr."lifecycle" <> 'TOMBSTONED'
+      AND fr."sourceId" ~ ${DRIVE_OWNER_PREFIX_PATTERN}
+    ORDER BY substring(fr."sourceId" FROM '^(.*)/[^/]*$'), fr."createdAt", fr."id"`;
+  for (const file of files) {
+    const owner = driveOwnerOf(file.sourceId);
+    const folderPath = folderPathOf(file.sourceId);
+    if (!owner || !folderPath) continue;
+    addFolder(candidates, {
+      sourceScope: owner.sourceScope,
+      ownerId: owner.ownerId,
+      folderPath,
+      marker: false,
+      createdAt: file.createdAt,
+      evidence: { kind: "file", id: file.id, sourceId: file.sourceId },
+    });
   }
-  return { stores, batches, rows };
-}
-
-/** Matches the SQL store order: scope text, then owner id in the "C" order. */
-function storeOrder(
-  a: { sourceScope: Scope; ownerId: string },
-  b: { sourceScope: Scope; ownerId: string },
-): number {
-  if (a.sourceScope !== b.sourceScope)
-    return a.sourceScope < b.sourceScope ? -1 : 1;
-  return Buffer.compare(Buffer.from(a.ownerId), Buffer.from(b.ownerId));
-}
-
-/** A folder Blob shows. */
-export interface BlobFolder {
-  sourceScope: Scope;
-  ownerId: string;
-  path: string;
-  /** A marker blob says so, not only a file under it. */
-  marker: boolean;
-  /** The earliest upload under it. */
-  createdAt: Date;
+  const rooms = await prisma.dataRoom.findMany({
+    select: {
+      id: true,
+      sourceScope: true,
+      ownerId: true,
+      folderPath: true,
+      createdAt: true,
+    },
+  });
+  for (const room of rooms) {
+    const folderPath = normalizeDriveFolderPath(room.folderPath);
+    if (!folderPath) continue;
+    addFolder(candidates, {
+      sourceScope: room.sourceScope,
+      ownerId: room.ownerId,
+      folderPath,
+      marker: false,
+      createdAt: room.createdAt,
+      evidence: { kind: "room", id: room.id, folderPath: room.folderPath },
+    });
+  }
 }
 
 /** The Blob stores Drive keeps objects in: public, and private when set up. */
@@ -244,13 +183,14 @@ export function driveBlobStores(): DriveBlobStore[] {
 }
 
 /**
- * Every folder Blob shows, from one listing of `drive/` per Blob store.
- * Read-only: `list` is the only Blob call.
+ * Every folder Blob shows, from one listing of `drive/` per Blob store. A
+ * failed page, or one that says there is more but gives no cursor, throws:
+ * an incomplete walk must never pass for a complete one.
  */
 export async function walkDriveBlobFolders(
   stores: readonly DriveBlobStore[],
-): Promise<{ folders: Map<string, BlobFolder>; blobs: number }> {
-  const folders = new Map<string, BlobFolder>();
+  candidates: FolderCandidates,
+): Promise<number> {
   let blobs = 0;
   for (const store of stores) {
     let cursor: string | undefined;
@@ -264,35 +204,28 @@ export async function walkDriveBlobFolders(
       for (const blob of page.blobs) {
         blobs += 1;
         const owner = driveOwnerOf(blob.pathname);
-        const folderPath = normalizeDriveFolderPath(
-          driveFolderPathFromSourceId(blob.pathname) ?? "",
-        );
+        const folderPath = folderPathOf(blob.pathname);
         if (!owner || !folderPath) continue;
-        const marker = isDriveFolderMarker(blob.pathname);
-        for (const path of withAncestors(folderPath)) {
-          const key = folderKey(owner.sourceScope, owner.ownerId, path);
-          const seen = folders.get(key);
-          // Only the marker's own folder is marked, not its ancestors.
-          const isMarker = marker && path === folderPath;
-          if (!seen) {
-            folders.set(key, {
-              sourceScope: owner.sourceScope,
-              ownerId: owner.ownerId,
-              path,
-              marker: isMarker,
-              createdAt: blob.uploadedAt,
-            });
-            continue;
-          }
-          seen.marker ||= isMarker;
-          if (blob.uploadedAt < seen.createdAt)
-            seen.createdAt = blob.uploadedAt;
-        }
+        addFolder(candidates, {
+          sourceScope: owner.sourceScope,
+          ownerId: owner.ownerId,
+          folderPath,
+          marker: isDriveFolderMarker(blob.pathname),
+          createdAt: blob.uploadedAt,
+          evidence: {
+            kind: "blob",
+            pathname: blob.pathname,
+            access: store.access,
+          },
+        });
+      }
+      if (page.hasMore && !page.cursor) {
+        throw new Error("Blob listing reported more pages without a cursor");
       }
       cursor = page.hasMore ? page.cursor : undefined;
     } while (cursor);
   }
-  return { folders, blobs };
+  return blobs;
 }
 
 /** The workspace of each store's owner, as New folder resolves it. */
@@ -342,77 +275,221 @@ async function folderRows() {
   );
 }
 
+/** Store, then {@link compareFolderPaths}: the live writers' lock order. */
+export function compareLockOrder(
+  a: { sourceScope: Scope; ownerId: string; path: string },
+  b: { sourceScope: Scope; ownerId: string; path: string },
+): number {
+  return (
+    compareFolderPaths(a.sourceScope, b.sourceScope) ||
+    compareFolderPaths(a.ownerId, b.ownerId) ||
+    compareFolderPaths(a.path, b.path)
+  );
+}
+
+export interface DriveFolderPlan {
+  /** Folders without a row whose owner has a workspace, in lock order. */
+  missing: (FolderCandidate & { workspaceId: string })[];
+  /**
+   * Folders without a row whose owner has no workspace. Never inserted: a
+   * row belongs to its owner's workspace and no other.
+   */
+  ownerless: { stores: number; folders: ScopeCounts };
+  /** Rows, by folder key, as read. */
+  rows: Awaited<ReturnType<typeof folderRows>>;
+  candidates: FolderCandidates;
+  blobsListed: number | null;
+}
+
 /**
- * Inserts a row for every folder Blob shows that has none. Run after
- * {@link backfillCatalogFolders}, so these are the folders only Blob shows.
- * In a personal Drive only its owner makes folders, so a marker there names
- * who made it; an organization's marker does not.
+ * Reads every source once, Blob first when `blobStores` is given, and keeps
+ * the folders that have no row. Writes nothing; a failed read throws.
  */
-export async function backfillBlobFolders(
-  blobFolders: ReadonlyMap<string, BlobFolder>,
-  options: { dryRun: boolean; rowsPerBatch: number },
-): Promise<{
-  rows: ScopeCounts;
-  markers: ScopeCounts;
-  inserted: number;
-  ownerless: number;
-}> {
-  const rows = zeroCounts();
-  let inserted = 0;
-  const markers = zeroCounts();
-  const existing = await folderRows();
-  const missing = [...blobFolders]
-    .filter(([key]) => !existing.has(key))
+export async function planDriveFolderBackfill(options: {
+  blobStores: readonly DriveBlobStore[] | null;
+}): Promise<DriveFolderPlan> {
+  const candidates: FolderCandidates = new Map();
+  const blobsListed = options.blobStores
+    ? await walkDriveBlobFolders(options.blobStores, candidates)
+    : null;
+  await collectCatalogFolders(candidates);
+  const rows = await folderRows();
+  const withoutRow = [...candidates]
+    .filter(([key]) => !rows.has(key))
     .map(([, folder]) => folder);
-  const workspaces = await ownerWorkspaces(missing);
-  const insertable: (BlobFolder & { workspaceId: string })[] = [];
-  let ownerless = 0;
-  for (const folder of missing) {
-    const workspaceId = workspaces.get(
-      storeKey(folder.sourceScope, folder.ownerId),
-    );
-    if (!workspaceId) {
-      ownerless += 1;
+  const workspaces = await ownerWorkspaces(withoutRow);
+  const missing: DriveFolderPlan["missing"] = [];
+  const ownerlessStores = new Set<string>();
+  const ownerlessFolders = zeroCounts();
+  for (const folder of withoutRow) {
+    const store = storeKey(folder.sourceScope, folder.ownerId);
+    const workspaceId = workspaces.get(store);
+    if (workspaceId) {
+      missing.push({ ...folder, workspaceId });
       continue;
     }
-    insertable.push({ ...folder, workspaceId });
+    ownerlessStores.add(store);
+    ownerlessFolders[folder.sourceScope] += 1;
   }
-  // Path order within a store, as live writers insert.
-  insertable.sort(
-    (a, b) =>
-      storeOrder(a, b) ||
-      Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)),
-  );
+  missing.sort(compareLockOrder);
+  return {
+    missing,
+    ownerless: { stores: ownerlessStores.size, folders: ownerlessFolders },
+    rows,
+    candidates,
+    blobsListed,
+  };
+}
+
+/** Whether a Blob-only folder's object is still there; other errors throw. */
+async function blobStillThere(
+  evidence: Extract<Evidence, { kind: "blob" }>,
+  stores: readonly DriveBlobStore[],
+): Promise<boolean> {
+  const store = stores.find((each) => each.access === evidence.access);
+  if (!store) return false;
+  try {
+    await head(evidence.pathname, { token: store.token });
+    return true;
+  } catch (error) {
+    if (error instanceof BlobNotFoundError) return false;
+    throw error;
+  }
+}
+
+export interface DriveFolderBackfillResult {
+  /** Rows to insert (dry run) or inserted (apply), by what showed them. */
+  catalog: ScopeCounts;
+  blobOnly: ScopeCounts;
+  /** Of the Blob-only folders, the markers. */
+  markers: ScopeCounts;
+  /**
+   * Not inserted on apply: the file, room or blob that showed the folder
+   * went away after the plan read it, or a live write made the row first.
+   */
+  skipped: number;
+  ownerless: DriveFolderPlan["ownerless"];
+  batches: number;
+  blobsListed: number | null;
+}
+
+/**
+ * Inserts the plan's folders, `rowsPerBatch` per statement, in lock order.
+ * Each statement inserts a folder only while the file or room that showed it
+ * is still live at the same path; a Blob-only folder's object is looked up
+ * again right before. A dry run counts instead. Never deletes.
+ */
+export async function applyDriveFolderPlan(
+  plan: DriveFolderPlan,
+  options: {
+    dryRun: boolean;
+    rowsPerBatch: number;
+    blobStores: readonly DriveBlobStore[] | null;
+  },
+): Promise<DriveFolderBackfillResult> {
+  const result: DriveFolderBackfillResult = {
+    catalog: zeroCounts(),
+    blobOnly: zeroCounts(),
+    markers: zeroCounts(),
+    skipped: 0,
+    ownerless: plan.ownerless,
+    batches: 0,
+    blobsListed: plan.blobsListed,
+  };
+  const count = (folder: FolderCandidate) => {
+    const blobOnly = folder.evidence.kind === "blob";
+    (blobOnly ? result.blobOnly : result.catalog)[folder.sourceScope] += 1;
+    if (blobOnly && folder.marker) result.markers[folder.sourceScope] += 1;
+  };
+  if (options.dryRun) {
+    for (const folder of plan.missing) count(folder);
+    return result;
+  }
+
   for (
     let start = 0;
-    start < insertable.length;
+    start < plan.missing.length;
     start += options.rowsPerBatch
   ) {
-    const batch = insertable.slice(start, start + options.rowsPerBatch);
-    if (!options.dryRun) {
-      // Skips a row a live write or a concurrent run made since the read above.
-      const result = await prisma.driveFolder.createMany({
-        data: batch.map((folder) => ({
-          workspaceId: folder.workspaceId,
-          sourceScope: folder.sourceScope,
-          ownerId: folder.ownerId,
-          path: folder.path,
-          createdAt: folder.createdAt,
-          createdByUserId:
-            folder.marker && folder.sourceScope === FileSourceScope.USER
-              ? folder.ownerId
-              : null,
-        })),
-        skipDuplicates: true,
-      });
-      inserted += result.count;
+    result.batches += 1;
+    const batch: DriveFolderPlan["missing"] = [];
+    for (const folder of plan.missing.slice(
+      start,
+      start + options.rowsPerBatch,
+    )) {
+      if (
+        folder.evidence.kind === "blob" &&
+        !(await blobStillThere(folder.evidence, options.blobStores ?? []))
+      ) {
+        result.skipped += 1;
+        continue;
+      }
+      batch.push(folder);
     }
+    if (batch.length === 0) continue;
+    const file = (f: FolderCandidate) =>
+      f.evidence.kind === "file" ? f.evidence : null;
+    const room = (f: FolderCandidate) =>
+      f.evidence.kind === "room" ? f.evidence : null;
+    const inserted = await prisma.$queryRaw<
+      { sourceScope: Scope; ownerId: string; path: string }[]
+    >`
+      INSERT INTO ${sharedTable("drive_folder")}
+        ("id", "createdAt", "updatedAt", "workspaceId", "sourceScope", "ownerId", "path", "createdByUserId")
+      SELECT gen_random_uuid(), c."createdAt"::timestamptz AT TIME ZONE 'UTC', NOW() AT TIME ZONE 'UTC',
+        c."workspaceId"::uuid, c."sourceScope"::${sharedType("FileSourceScope")}, c."ownerId", c."path", c."createdByUserId"
+      FROM unnest(
+        ${batch.map((f) => f.workspaceId)}::text[],
+        ${batch.map((f) => f.sourceScope)}::text[],
+        ${batch.map((f) => f.ownerId)}::text[],
+        ${batch.map((f) => f.path)}::text[],
+        ${batch.map((f) => f.createdAt.toISOString())}::text[],
+        ${batch.map((f) =>
+          // In a personal Drive only its owner makes folders.
+          f.evidence.kind === "blob" &&
+          f.marker &&
+          f.sourceScope === FileSourceScope.USER
+            ? f.ownerId
+            : null,
+        )}::text[],
+        ${batch.map((f) => file(f)?.id ?? null)}::uuid[],
+        ${batch.map((f) => file(f)?.sourceId ?? null)}::text[],
+        ${batch.map((f) => room(f)?.id ?? null)}::uuid[],
+        ${batch.map((f) => room(f)?.folderPath ?? null)}::text[]
+      ) WITH ORDINALITY AS c("workspaceId", "sourceScope", "ownerId", "path", "createdAt",
+        "createdByUserId", "fileId", "fileSourceId", "roomId", "roomFolderPath", ord)
+      WHERE (c."fileId" IS NULL OR EXISTS (
+          SELECT 1 FROM ${sharedTable("file_resource")} fr
+          WHERE fr."id" = c."fileId" AND fr."sourceId" = c."fileSourceId"
+            AND fr."tombstonedAt" IS NULL AND fr."lifecycle" <> 'TOMBSTONED'))
+        AND (c."roomId" IS NULL OR EXISTS (
+          SELECT 1 FROM ${sharedTable("data_room")} dr
+          WHERE dr."id" = c."roomId" AND dr."folderPath" = c."roomFolderPath"))
+      -- The live writers' lock order (compareLockOrder), not the collation.
+      ORDER BY c.ord
+      ON CONFLICT ("sourceScope", "ownerId", "path") DO NOTHING
+      RETURNING "sourceScope", "ownerId", "path"`;
+    const landed = new Set(
+      inserted.map((row) => folderKey(row.sourceScope, row.ownerId, row.path)),
+    );
     for (const folder of batch) {
-      rows[folder.sourceScope] += 1;
-      if (folder.marker) markers[folder.sourceScope] += 1;
+      if (
+        landed.has(folderKey(folder.sourceScope, folder.ownerId, folder.path))
+      )
+        count(folder);
+      else result.skipped += 1;
     }
   }
-  return { rows, markers, inserted, ownerless };
+  return result;
+}
+
+/** Plans, then inserts or counts: every read, Blob included, precedes the first write. */
+export async function runDriveFolderBackfill(options: {
+  dryRun: boolean;
+  rowsPerBatch: number;
+  blobStores: readonly DriveBlobStore[] | null;
+}): Promise<DriveFolderBackfillResult> {
+  return applyDriveFolderPlan(await planDriveFolderBackfill(options), options);
 }
 
 interface DriftCategory<Sample> {
@@ -421,11 +498,11 @@ interface DriftCategory<Sample> {
 }
 
 export interface DriveFolderDriftReport {
-  /** Folders the catalog shows without a row: they vanish at the read switch. */
+  /** Folders a file or room shows without a row: they vanish at the read switch. */
   catalogWithoutRow: DriftCategory<{
     sourceScope: Scope;
     ownerId: string;
-    /** A file or data room that shows the folder. */
+    /** The file or data room that shows the folder. */
     evidenceId: string;
     pathHash: string;
   }>;
@@ -438,6 +515,8 @@ export interface DriveFolderDriftReport {
   }> | null;
   /** Of those, folders a marker shows. */
   markersWithoutRow: ScopeCounts | null;
+  /** Folders without a row whose owner has no workspace; not in the above. */
+  ownerless: DriveFolderPlan["ownerless"];
   /**
    * Rows no file, room or Blob object shows: folders emptied since. Expected
    * while Blob decides; without a Blob walk, markers count here too.
@@ -453,18 +532,10 @@ export interface DriveFolderDriftReport {
 
 /** Compares rows with the catalog and, unless skipped, Blob. Read-only. */
 export async function reportDriveFolderDrift(options: {
-  blob: ReadonlyMap<string, BlobFolder> | null;
-  blobsListed?: number;
+  blobStores: readonly DriveBlobStore[] | null;
   sampleSize: number;
 }): Promise<DriveFolderDriftReport> {
-  const catalog = await prisma.$queryRaw<CatalogFolder[]>(catalogFoldersSql());
-  const existing = await folderRows();
-  const catalogKeys = new Set(
-    catalog.map((folder) =>
-      folderKey(folder.sourceScope, folder.ownerId, folder.path),
-    ),
-  );
-
+  const plan = await planDriveFolderBackfill(options);
   const take = <T>(
     category: DriftCategory<T>,
     scope: Scope,
@@ -479,32 +550,28 @@ export async function reportDriveFolderDrift(options: {
     counts: zeroCounts(),
     sample: [],
   };
-  for (const folder of catalog) {
-    const key = folderKey(folder.sourceScope, folder.ownerId, folder.path);
-    if (existing.has(key)) continue;
-    take(catalogWithoutRow, folder.sourceScope, () => ({
-      sourceScope: folder.sourceScope,
-      ownerId: folder.ownerId,
-      evidenceId: folder.evidence,
-      pathHash: hashFolderPath(folder.path),
-    }));
-  }
-
-  let blobWithoutRow: DriveFolderDriftReport["blobWithoutRow"] = null;
-  let markersWithoutRow: ScopeCounts | null = null;
-  if (options.blob) {
-    blobWithoutRow = { counts: zeroCounts(), sample: [] };
-    markersWithoutRow = zeroCounts();
-    for (const [key, folder] of options.blob) {
-      if (existing.has(key) || catalogKeys.has(key)) continue;
-      if (folder.marker) markersWithoutRow[folder.sourceScope] += 1;
-      take(blobWithoutRow, folder.sourceScope, () => ({
+  const blobWithoutRow: DriveFolderDriftReport["blobWithoutRow"] =
+    options.blobStores ? { counts: zeroCounts(), sample: [] } : null;
+  const markersWithoutRow = options.blobStores ? zeroCounts() : null;
+  for (const folder of plan.missing) {
+    const { evidence } = folder;
+    if (evidence.kind !== "blob") {
+      take(catalogWithoutRow, folder.sourceScope, () => ({
         sourceScope: folder.sourceScope,
         ownerId: folder.ownerId,
-        marker: folder.marker,
+        evidenceId: evidence.id,
         pathHash: hashFolderPath(folder.path),
       }));
+      continue;
     }
+    if (!blobWithoutRow || !markersWithoutRow) continue;
+    if (folder.marker) markersWithoutRow[folder.sourceScope] += 1;
+    take(blobWithoutRow, folder.sourceScope, () => ({
+      sourceScope: folder.sourceScope,
+      ownerId: folder.ownerId,
+      marker: folder.marker,
+      pathHash: hashFolderPath(folder.path),
+    }));
   }
 
   const rowWithoutSource: DriveFolderDriftReport["rowWithoutSource"] = {
@@ -512,9 +579,9 @@ export async function reportDriveFolderDrift(options: {
     sample: [],
   };
   const rows = zeroCounts();
-  for (const [key, row] of existing) {
+  for (const [key, row] of plan.rows) {
     rows[row.sourceScope] += 1;
-    if (catalogKeys.has(key) || options.blob?.has(key)) continue;
+    if (plan.candidates.has(key)) continue;
     take(rowWithoutSource, row.sourceScope, () => ({
       sourceScope: row.sourceScope,
       ownerId: row.ownerId,
@@ -526,8 +593,9 @@ export async function reportDriveFolderDrift(options: {
     catalogWithoutRow,
     blobWithoutRow,
     markersWithoutRow,
+    ownerless: plan.ownerless,
     rowWithoutSource,
     rows,
-    blobsListed: options.blob ? (options.blobsListed ?? null) : null,
+    blobsListed: plan.blobsListed,
   };
 }

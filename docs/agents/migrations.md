@@ -72,7 +72,13 @@ The same server runs a Core `*.postgres.test.ts` locally: from `apps/core`, `RUN
 
 SQL invariants are not enough: also read back what the app will parse. Any id a migration mints in SQL must pass Core's zod `uuid()` check (RFC 9562: version 1–8, variant `8`–`b`). `md5(…)::uuid` fails it most of the time; set the version and variant nibbles (for example to version 8) and validate every minted id with Core's own zod before merge.
 
-A data script that also reads Blob or another service does that read first and writes after it, so a failed listing leaves the database untouched. Its output names rows by ids and path hashes, never folder or file names. A Core script loads Core's full environment through `@/lib/db/prisma`; to run one against a local database, add `--env-file=.env.example` and export `DATABASE_URL` and the three `DATABASE_SCHEMA_*` variables, which win over the file.
+A data script that runs beside live writers, the Drive folder backfill (`drive-folder-backfill.service.ts`) for example:
+
+- Read every source once, Blob or another service first, before the first write. A failed or cut-short page (more pages and no cursor) throws, so an incomplete listing never passes for a complete one. Do not rescan a table for each batch.
+- Insert in the live writers' lock order (the same comparator, not the database collation), so a batch and a live write cannot deadlock.
+- Insert a row only while its source still exists: re-check the file or room inside the insert statement, and look an object up again right before. A source deleted between the read and the write must not come back.
+- A row belongs to its owner's tenant. When the owner has none, skip the row and count it. Never borrow the tenant of whatever record pointed at it.
+- Print ids, counts and hashes, never folder or file names. On failure print the error's kind and code, not its message. A Core script loads Core's full environment through `@/lib/db/prisma`; to run one against a local database, add `--env-file=.env.example` and export `DATABASE_URL` and the three `DATABASE_SCHEMA_*` variables, which win over the file.
 
 Do not propose an index or a query rewrite from `schema.prisma` alone. The schema shows which indexes exist, not which the planner uses: PostgreSQL can use a non-leading index column, and a small table makes any plan fast. Read row counts from `pg_stat_user_tables` first, then run `EXPLAIN (ANALYZE, BUFFERS)` for each claim.
 
