@@ -11,7 +11,10 @@ import {
 } from "@sokosumi/soko-bot";
 import { describe, expect, it } from "vitest";
 import { EVAL_CASES, isJudgedEvalCase, selectEvalCases } from "./eval-cases";
-import { CMO_EMAIL_SCENARIOS } from "./eval-cmo-cases";
+import {
+  CMO_EMAIL_SCENARIOS,
+  CMO_RECOVERY_EMAIL_SCENARIOS,
+} from "./eval-cmo-cases";
 
 /** The tools a case checks the bot calls, or does not call. */
 function toolsCaseChecks(): Set<string> {
@@ -319,5 +322,30 @@ describe("judged cases", () => {
         (item) => !isJudgedEvalCase(item),
       ),
     ).toBe(true);
+  });
+});
+
+describe("F recovery eval facts", () => {
+  it.each([
+    [
+      "cmo-recovery-quiet",
+      "9 posts went out for Cal.com. Book a meeting in 10 seconds did best on LinkedIn, with 1,840 views and 96 reactions. 3 posts wait for your OK.",
+    ],
+    [
+      "cmo-recovery-quiet-nothing-needed",
+      "11 posts went out. Why round-robin beats a shared inbox did best on X, with 42 reactions.",
+    ],
+  ])("let the email %s asks for through Core's check", async (id, body) => {
+    const { checkOwnerEmail } = await import("@/lib/cuso-email/owner-email");
+    const trigger = CMO_RECOVERY_EMAIL_SCENARIOS.find(
+      (item) => item.id === id,
+    )?.trigger;
+    if (trigger?.kind !== "recovery_email") throw new Error(`No case ${id}`);
+    expect(
+      checkOwnerEmail(
+        { subject: "What went out for Cal.com", body },
+        trigger.facts,
+      ),
+    ).toEqual({ ok: true });
   });
 });

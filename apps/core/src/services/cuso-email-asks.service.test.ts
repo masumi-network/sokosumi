@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { expectCoreLog } from "@/test/core-log";
+import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 
 import {
+  logUnwrittenRecoveryEmail,
   readCusoEmailAsks,
   sendCusoEmailAsks,
   sendCusoRecoveryEmails,
@@ -59,6 +60,7 @@ const m = vi.hoisted(() => ({
   results: vi.fn(),
   claims: 0,
   redisDown: false,
+  redis: new Map<string, string>(),
 }));
 
 vi.mock("resend", () => ({
@@ -82,6 +84,13 @@ vi.mock("@/lib/redis-rate-limit", () => ({
     if (m.redisDown) return undefined;
     m.claims = Math.max(0, m.claims - 1);
     return m.claims;
+  }),
+}));
+vi.mock("@/lib/redis", () => ({
+  getRedisClient: () => ({
+    get: async (key: string) => m.redis.get(key) ?? null,
+    set: async (key: string, value: string) => m.redis.set(key, value),
+    del: async (key: string) => m.redis.delete(key),
   }),
 }));
 vi.mock("@/lib/db/prisma", () => ({
@@ -178,6 +187,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   m.claims = 0;
   m.redisDown = false;
+  m.redis.clear();
   m.env = {
     RESEND_API_KEY: "re_test_key",
     RESEND_INBOUND_WEBHOOK_SECRET: "whsec_test",
@@ -647,20 +657,27 @@ describe("recovery emails", () => {
       expect(m.userFind).toHaveBeenCalledOnce();
     });
 
-    it("leads with another person on the next run, so a cut run keeps nobody waiting", async () => {
+    it("starts the next run with the first person a cut run did not reach", async () => {
       const once = () =>
         vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
       await sendCusoRecoveryEmails({ shouldContinue: once(), now: NOW });
-      const first = firstHirer();
+      expect(firstHirer()).toBe("user-ada");
       m.userFind.mockClear();
-      await sendCusoRecoveryEmails({
-        shouldContinue: once(),
-        now: new Date(NOW.getTime() + 10 * 60_000),
-      });
-      const second = firstHirer();
-      expect(new Set([first, second])).toEqual(
-        new Set(["user-ada", "user-bo"]),
-      );
+      await sendCusoRecoveryEmails({ shouldContinue: once(), now: NOW });
+      expect(firstHirer()).toBe("user-bo");
+
+      // A run that reached everyone starts the next one from the top.
+      await sendCusoRecoveryEmails({ shouldContinue: () => true, now: NOW });
+      m.userFind.mockClear();
+      await sendCusoRecoveryEmails({ shouldContinue: once(), now: NOW });
+      expect(firstHirer()).toBe("user-ada");
+    });
+
+    it("looks only at hirers of Cusos on versions that write recovery emails", async () => {
+      await sendCusoRecoveryEmails({ shouldContinue: () => true, now: NOW });
+      const [hirerQuery] = m.botFindMany.mock.calls[0] ?? [];
+      expect(hirerQuery.where.versionId.in).toContain("cmo-v40");
+      expect(hirerQuery.where.versionId.in).not.toContain("cmo-v39");
     });
   });
 
@@ -752,6 +769,25 @@ describe("recovery emails", () => {
     ).resolves.toMatchObject({ started: 1, capped: 0 });
   });
 
+  it.each([
+    ["used up Tester credits", { status: null, hasTesterCredits: true }],
+    ["a failed payment", { status: "past_due", hasTesterCredits: false }],
+  ])(
+    "reads no facts and claims nothing for a Cuso at accounts with %s",
+    async (_, billing) => {
+      m.billing.mockResolvedValue({
+        billing,
+        paid: { subscribed: false, testerCreditsLeft: false },
+      });
+      await expect(
+        sendCusoRecoveryEmails({ shouldContinue: () => true, now: NOW }),
+      ).resolves.toEqual({ started: 0, capped: 0, failed: 0 });
+      expect(m.claims).toBe(0);
+      expect(m.threadCreate).not.toHaveBeenCalled();
+      expect(m.startTurn).not.toHaveBeenCalled();
+    },
+  );
+
   it("holds a due email back once the day's asks are used", async () => {
     m.claims = 3;
     await expect(
@@ -768,8 +804,9 @@ describe("recovery emails", () => {
           user: { ...optIn().user, cmoRecoveryEmailsOptIn: true },
         },
       ]);
+      m.approvedMarketingStrategy.mockResolvedValue(null);
       m.newestMarketingStrategy.mockResolvedValue({
-        id: "strategy-1",
+        ...approved,
         approvedAt: null,
       });
     });
@@ -779,6 +816,15 @@ describe("recovery emails", () => {
         sent: 0,
       });
       expect(m.draftCreate).not.toHaveBeenCalled();
+    });
+
+    it("sends it while the Brand Brain is unconfirmed, since no recovery email covers that step", async () => {
+      m.botFindMany.mockResolvedValue([
+        { ...botRow, project: { ...botRow.project, brandBrain: null } },
+      ]);
+      await expect(sendCusoEmailAsks({ now: NOW })).resolves.toMatchObject({
+        sent: 1,
+      });
     });
 
     it("sends it to a member who did not hire this Cuso", async () => {
@@ -968,25 +1014,29 @@ describe("recovery emails", () => {
       });
     });
 
-    it("sends nothing for a Cuso that no longer runs, or is paused for a payment", async () => {
-      m.billing.mockResolvedValue({
-        billing: { status: null, hasTesterCredits: true },
-        paid: { subscribed: false, testerCreditsLeft: false },
-        hasLiveSubscriptionRow: false,
-      });
-      await expect(sendCusoRecoveryEmails(run)).resolves.toMatchObject({
-        started: 0,
-      });
-      m.billing.mockResolvedValue({
-        billing: { status: "past_due", hasTesterCredits: false },
-        paid: { subscribed: false, testerCreditsLeft: false },
-        hasLiveSubscriptionRow: true,
-      });
-      await expect(sendCusoRecoveryEmails(run)).resolves.toMatchObject({
-        started: 0,
-      });
-      expect(m.startTurn).not.toHaveBeenCalled();
-    });
+    it.each([
+      ["used up Tester credits", { status: null, hasTesterCredits: true }],
+      ["a failed payment", { status: "past_due", hasTesterCredits: false }],
+    ])(
+      "reads nothing and claims nothing for a hired Cuso with %s",
+      async (_, billing) => {
+        m.billing.mockResolvedValue({
+          billing,
+          paid: { subscribed: false, testerCreditsLeft: false },
+        });
+        await expect(sendCusoRecoveryEmails(run)).resolves.toEqual({
+          started: 0,
+          capped: 0,
+          failed: 0,
+        });
+        // No visit read and no Results every 10 minutes for a Cuso nothing pays.
+        expect(m.tokenFind).not.toHaveBeenCalled();
+        expect(m.results).not.toHaveBeenCalled();
+        expect(m.claims).toBe(0);
+        expect(m.threadCreate).not.toHaveBeenCalled();
+        expect(m.startTurn).not.toHaveBeenCalled();
+      },
+    );
 
     it("drops the email when the hirer opened CMO before it went out", async () => {
       m.eventFind.mockResolvedValue({
@@ -1001,6 +1051,7 @@ describe("recovery emails", () => {
         askEmailId: null,
         sokoBotId: "bot-harbor",
       });
+      m.toolCallFindMany.mockResolvedValue([{ status: "PENDING" }]);
       m.tokenFind.mockResolvedValue({ id: "token-2", createdAt: NOW });
       await expect(
         sendOwnerEmail({
@@ -1024,7 +1075,7 @@ describe("recovery emails", () => {
         askEmailId: null,
         sokoBotId: "bot-harbor",
       });
-      m.toolCallCount.mockResolvedValue(1);
+      m.toolCallFindMany.mockResolvedValue([{ status: "PENDING" }]);
     });
 
     const send = () =>
@@ -1076,7 +1127,10 @@ describe("recovery emails", () => {
         kind: "refused",
         reason: expect.stringContaining("link"),
       });
-      m.toolCallCount.mockResolvedValue(2);
+      m.toolCallFindMany.mockResolvedValue([
+        { status: "FAILED" },
+        { status: "PENDING" },
+      ]);
       await expect(
         sendOwnerEmail({
           turnId: "turn-1",
@@ -1084,6 +1138,19 @@ describe("recovery emails", () => {
           draft: long,
         }),
       ).resolves.toMatchObject({ kind: "dropped" });
+      expect(m.draftCreate).not.toHaveBeenCalled();
+    });
+
+    it("refuses every call after the email was dropped, so a third try never sends", async () => {
+      m.toolCallFindMany.mockResolvedValue([
+        { status: "FAILED" },
+        { status: "COMPLETED" },
+        { status: "PENDING" },
+      ]);
+      await expect(send()).resolves.toEqual({
+        kind: "refused",
+        reason: expect.stringContaining("email is done"),
+      });
       expect(m.draftCreate).not.toHaveBeenCalled();
     });
 
@@ -1119,6 +1186,48 @@ describe("recovery emails", () => {
       m.eventFind.mockResolvedValue(null);
       await expect(send()).resolves.toMatchObject({ kind: "refused" });
       expect(m.threadFind).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("logUnwrittenRecoveryEmail", () => {
+    beforeEach(() => {
+      m.eventFind.mockResolvedValue({ data: brief });
+      m.botFind.mockResolvedValue({ projectId: "project-harbor" });
+    });
+
+    it("logs a turn that ended without writing its email as dropped", async () => {
+      m.toolCallCount.mockResolvedValue(0);
+      await logUnwrittenRecoveryEmail("turn-1", "bot-harbor");
+      expect(m.toolCallCount).toHaveBeenCalledWith({
+        where: {
+          turnId: "turn-1",
+          capability: "write_owner_email",
+          status: "COMPLETED",
+        },
+      });
+      expect(coreLogEvents()).toContainEqual(
+        expect.objectContaining({
+          operation: "cuso_email_recovery",
+          cusoEmailRecovery: expect.objectContaining({
+            stage: "d",
+            projectId: "project-harbor",
+            outcome: "dropped",
+            reason: "not_written",
+          }),
+        }),
+      );
+    });
+
+    it("logs nothing once the email was sent or dropped", async () => {
+      m.toolCallCount.mockResolvedValue(1);
+      await logUnwrittenRecoveryEmail("turn-1", "bot-harbor");
+      expect(m.botFind).not.toHaveBeenCalled();
+    });
+
+    it("ignores a turn without a recovery brief", async () => {
+      m.eventFind.mockResolvedValue(null);
+      await logUnwrittenRecoveryEmail("turn-1", "bot-harbor");
+      expect(m.toolCallCount).not.toHaveBeenCalled();
     });
   });
 
