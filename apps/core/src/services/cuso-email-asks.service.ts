@@ -402,7 +402,14 @@ export async function setCusoEmailAsks(
 /** What each stage's email must say, and an example subject (intent only). */
 const RECOVERY_BRIEFS: Record<
   CmoRecoveryStage,
-  { step: string; mustSay: string; button: string; example: string }
+  {
+    step: string;
+    mustSay: string;
+    /** What the step's last email says instead, when it differs. */
+    lastMustSay?: string;
+    button: string;
+    example: string;
+  }
 > = {
   c: {
     step: "the marketing strategy you wrote waits for their approval",
@@ -413,8 +420,9 @@ const RECOVERY_BRIEFS: Record<
   },
   d: {
     step: "the strategy is approved, and the month starts once they choose a plan",
-    mustSay:
-      "choosing a plan starts the month; the last email asks what stopped them",
+    mustSay: "choosing a plan starts the month",
+    lastMustSay:
+      "choosing a plan starts the month; ask plainly what stopped them, and say a reply to this email reaches you",
     button: "opens the plans to choose from",
     example: "Your first month is ready to make",
   },
@@ -967,7 +975,7 @@ function recoveryMessage(
   return [
     `Write recovery email ${brief.number} of ${total} to the founder who hired you for ${business}, with write_owner_email.`,
     `The step that waits: ${text.step}.`,
-    `Must say: ${text.mustSay}.`,
+    `Must say: ${(brief.number === total && text.lastMustSay) || text.mustSay}.`,
     `The button Core adds under your words ${text.button}.`,
     `Example subject (intent only, never copy it): ${text.example.replace("{business}", business)}`,
     earlierSubjects.length
