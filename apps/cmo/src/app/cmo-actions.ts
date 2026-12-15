@@ -164,6 +164,7 @@ import { coreForCurrentUser } from "../lib/core";
 import { INVITE_ONLY_NOTE, INVITE_ONLY_TITLE } from "../lib/invite-only";
 import { lastCusoCookie } from "../lib/last-cuso";
 import { type PolledOverview, withoutHeldMonth } from "../lib/month";
+import type { PageContext } from "../lib/page-context";
 import {
   readSkippedSteps,
   SKIPPED_STEPS_MAX_AGE,
@@ -1084,13 +1085,15 @@ export async function loadApp(
 
 /**
  * Posts the owner's message to the room the page was rendered with, without
- * reading the Cuso again, and hands back the message as Core stored it.
+ * reading the Cuso again, and hands back the message as Core stored it. The
+ * page they wrote from goes with it, for Cuso only.
  */
 export async function sendMessage(
   // Bound like every action here; the room already names where it goes.
   _projectId: string,
   room: CusoRoom,
   content: string,
+  page?: PageContext | null,
 ): Promise<CusoMessage | null> {
   const text = content.trim();
   if (!text) return null;
@@ -1102,7 +1105,19 @@ export async function sendMessage(
     client: core.client,
     headers: chatHeaders(core, room),
     path: { id: room.roomId },
-    body: { content: text, mentionedSokoBotIds: [room.sokoBotId] },
+    body: {
+      content: text,
+      mentionedSokoBotIds: [room.sokoBotId],
+      ...(page
+        ? {
+            pageContext: {
+              title: page.title,
+              path: page.path,
+              summary: page.summary,
+            },
+          }
+        : {}),
+    },
   });
   if (error) throw new Error("Could not send the message");
   return data ? (toCusoMessages([data.data])[0] ?? null) : null;

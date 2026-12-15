@@ -8,13 +8,14 @@ import {
   Gift,
   House,
   type LucideIcon,
-  MessageSquare,
   Plug,
   Settings,
 } from "lucide-react";
+import { AGENT_NAME } from "../../lib/agent";
 import { todayAttention } from "../../lib/today";
 import type { View } from "../../lib/views";
 import { AccountMenu } from "../account-menu";
+import { CusoFace } from "../cuso";
 import type { StartTopUp } from "../top-up";
 import { BRAND_PAGES, BrandMenu } from "./brand-menu";
 import { CusoStatus } from "./cuso-status";
@@ -23,10 +24,9 @@ import { ViewLink } from "./view-link";
 
 type Page = readonly [View, string, LucideIcon];
 
-/** Where the owner goes every day; the brand's pages sit behind its name. */
+/** Where the owner goes every day; the brand's pages sit behind its name, and the chat floats over every page. */
 const MAIN = [
   ["today", "Today", House],
-  ["chat", "Chat", MessageSquare],
   ["calendar", "Calendar", CalendarDays],
   ["results", "Results", ChartLine],
 ] as const satisfies readonly Page[];
@@ -157,6 +157,16 @@ export function Sidebar({
         </AccountMenu>
       </header>
       <div className="nav">
+        {/* The chat, set apart above the pages, opens as a page of its own. */}
+        <ViewLink
+          view="chat"
+          open={onSelect}
+          className="nav-chat"
+          aria-current={view === "chat" ? "page" : undefined}
+        >
+          <CusoFace size={26} />
+          <span className="nav-label">Chat with {AGENT_NAME}</span>
+        </ViewLink>
         <div className="nav-main">{MAIN.map(link)}</div>
         <div className="side-ctas">
           {onConnectAgent ? (

@@ -263,6 +263,25 @@ describe("Soko Bot mention dispatch", () => {
     expect(turn.chat.said).toContain("Attached to this message");
     expect(turn.chat.question).toBe(content);
   });
+  it("tells the bot which page the owner wrote from, but keeps their question as typed", async () => {
+    await runSokoBotMentionDispatch(
+      input({
+        content: "what is planned here?",
+        metadata: {
+          page_context: {
+            title: "Calendar",
+            path: "/calendar",
+            summary: "The month's posts by day.",
+          },
+        },
+      }),
+    );
+    const [turn] = startTurn.mock.calls[0];
+    expect(turn.message).toBe(
+      'what is planned here?\n\nSent from the Calendar page (/calendar). It shows: The month\'s posts by day. When they say "this", "here" or "this page", they mean it.',
+    );
+    expect(turn.chat.question).toBe("what is planned here?");
+  });
   it("does not open another turn when the dispatch claim loses", async () => {
     claim.mockResolvedValue(null);
     await runSokoBotMentionDispatch(input());

@@ -1,11 +1,14 @@
 "use client";
 
 import { type ComponentProps, createContext, useContext } from "react";
-import { cusoPath, type View } from "../../lib/views";
+import { pagePath, type View } from "../../lib/views";
 import { viewIntent } from "./view-chunks";
 
 /** Active Cuso's project id, so modified-click new tabs stay on the same Cuso. */
 export const CmoProjectIdContext = createContext<string | null>(null);
+
+/** The route the app runs under when not its own (the design-system fixture). */
+export const CmoPathBaseContext = createContext<string | null>(null);
 
 interface ViewLinkProps extends Omit<ComponentProps<"a">, "href" | "onClick"> {
   view: View;
@@ -19,10 +22,11 @@ interface ViewLinkProps extends Omit<ComponentProps<"a">, "href" | "onClick"> {
 export function ViewLink({ view, open, ...rest }: ViewLinkProps) {
   const intent = viewIntent(view);
   const projectId = useContext(CmoProjectIdContext);
+  const base = useContext(CmoPathBaseContext);
   return (
     <a
       {...rest}
-      href={cusoPath(view, projectId)}
+      href={pagePath(view, projectId, base)}
       onPointerEnter={(event) => {
         intent.onPointerEnter();
         rest.onPointerEnter?.(event);

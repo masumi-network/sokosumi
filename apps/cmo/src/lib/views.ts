@@ -25,6 +25,30 @@ export function viewFromPath(pathname: string): View | null {
   return found ? (found[0] as View) : null;
 }
 
+/**
+ * A page's address: the canonical one, or `base/<view>` when the app runs
+ * under another route (the design-system fixture), so a reload stays there.
+ */
+export function pagePath(
+  view: View,
+  projectId?: string | null,
+  base?: string | null,
+): string {
+  return base ? `${base}/${view}` : cusoPath(view, projectId);
+}
+
+/** The page an address names, under `base` when one is given. */
+export function viewAtPath(
+  pathname: string,
+  base?: string | null,
+): View | null {
+  if (!base) return viewFromPath(pathname);
+  const segment = pathname.slice(base.length + 1).replace(/\/+$/, "");
+  return pathname.startsWith(`${base}/`) && segment in VIEW_PATHS
+    ? (segment as View)
+    : null;
+}
+
 /** Canonical address for a page, pinned to a Project when one is known. */
 export function cusoPath(view: View, projectId?: string | null): string {
   const path = VIEW_PATHS[view];

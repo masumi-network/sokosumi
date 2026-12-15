@@ -91,7 +91,7 @@ it("lists the daily pages; the brand's pages open from its name", async () => {
   const labels = [...container.querySelectorAll(".nav-main a")].map(
     (link) => link.querySelector(".nav-label")?.textContent,
   );
-  expect(labels).toEqual(["Today", "Chat", "Calendar", "Results"]);
+  expect(labels).toEqual(["Today", "Calendar", "Results"]);
   expect(container.querySelector(".nav-group")).toBeNull();
   const brand = container.querySelector<HTMLButtonElement>(".brand-button");
   expect(brand?.getAttribute("aria-haspopup")).toBe("menu");

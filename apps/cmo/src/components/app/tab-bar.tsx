@@ -5,14 +5,13 @@ import { useRef, useState } from "react";
 import { useEventListener } from "../../hooks/effects/use-event-listener";
 import { AGENT_NAME } from "../../lib/agent";
 import type { View } from "../../lib/views";
-import { CusoFace } from "../cuso";
 import { ThemeToggle } from "../theme-toggle";
 import { isBrandPage } from "./brand-menu";
 import { VIEWS } from "./sidebar";
 import { ViewLink } from "./view-link";
 
-/** The four places an owner goes most; the rest sit under More. */
-const TABS: readonly View[] = ["today", "chat", "calendar", "results"];
+/** The places an owner goes most; the rest sit under More, and the chat floats over every page. */
+const TABS: readonly View[] = ["today", "calendar", "results"];
 
 interface TabBarProps {
   view: View;
@@ -25,7 +24,7 @@ interface TabBarProps {
 
 /**
  * The phone's navigation: a bar at the bottom within the thumb's reach,
- * Today, Cuso, Calendar and Results, and More for every other page.
+ * Today, Calendar and Results, and More for every other page.
  */
 export function TabBar({
   view,
@@ -98,11 +97,7 @@ export function TabBar({
           aria-current={view === id ? "page" : undefined}
         >
           <span className="tab-icon">
-            {id === "chat" ? (
-              <CusoFace size={26} />
-            ) : (
-              <Icon size={20} aria-hidden="true" />
-            )}
+            <Icon size={20} aria-hidden="true" />
             {id === "today" && needs > 0 ? (
               <span className="count num" aria-label={`${needs} need you`}>
                 {needs}

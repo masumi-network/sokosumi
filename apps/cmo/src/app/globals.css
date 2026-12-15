@@ -38,6 +38,9 @@
   --line-width: 1px;
   /* Iris is a fill, never text or a thin mark. */
   --iris: #ff51ff;
+  /* Cuso's drawn face (`ChatBubbleFace`): ink and the whites of his eyes, the same in both themes. */
+  --face-ink: #000000;
+  --face-eye: #ffffff;
   --primary: light-dark(var(--iris), #d141d1);
   --primary-hover: var(--iris);
   --primary-foreground: #000000;
@@ -1144,6 +1147,9 @@ textarea:focus {
  * adds nothing now), so he never covers it; a design guard holds this.
  */
 .app {
+  /* One line of the month strip with its button, and the docked chat's head
+     beside it. */
+  --bar-height: 53px;
   --side-width: 280px;
   --gutter: 0px;
   --page-x: 48px;
@@ -1511,6 +1517,26 @@ textarea:focus {
   font-weight: 600;
 }
 
+/* The chat, set apart above the pages in Cuso's Iris: always there, so it
+   reads as the way to Cuso, not one more page to pick. */
+.nav a.nav-chat {
+  margin-bottom: 16px;
+  padding-left: 8px;
+  border-color: var(--line);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+}
+
+.nav a.nav-chat:hover {
+  border-color: var(--line);
+  background: var(--primary-hover);
+}
+
+.nav-chat .cuso-face {
+  flex: none;
+}
+
 /*
  * Cuso on every page: on a compact Iris stage at the foot of the sidebar.
  * His status pill opens Today. He stays grounded inside the stage and leaves
@@ -1745,7 +1771,7 @@ button.cuso-says:focus-visible {
 }
 
 .main {
-  /* The column every page lines up in; the chat's is narrower. */
+  /* The column every page lines up in. */
   --column: 1040px;
   --page-pad: max(var(--page-x), calc((100% - var(--column)) / 2));
 
@@ -1753,10 +1779,6 @@ button.cuso-says:focus-visible {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-}
-
-.main-chat {
-  --column: 880px;
 }
 
 /* Page turns play from script (withPageTurn), not a view transition. The
@@ -1825,6 +1847,750 @@ button.cuso-says:focus-visible {
   padding: 40px var(--page-pad) 12px;
 }
 
+/* ── Chat dock: Cuso's bubble in the corner of every page, opening into a
+   panel over the page. The page keeps room under its end for the bubble. ── */
+.main .scroll {
+  padding-bottom: 112px;
+}
+
+.chat-bubble {
+  position: fixed;
+  right: 48px;
+  bottom: 48px;
+  z-index: 22;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border: var(--line-width) solid var(--line);
+  border-radius: 50%;
+  background: var(--card);
+  background-clip: padding-box;
+  box-shadow: var(--shadow-button);
+  color: var(--foreground);
+  cursor: pointer;
+  transition:
+    background-color 80ms,
+    border-color 80ms,
+    box-shadow 80ms,
+    transform 80ms;
+}
+
+.chat-bubble:hover {
+  border-color: var(--control-line-strong);
+  background: var(--surface);
+}
+
+.chat-bubble:active {
+  transform: translate(var(--offset), var(--offset));
+  box-shadow: none;
+  background: var(--press);
+}
+
+.chat-bubble:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 3px;
+}
+
+/* Cuso is working: a dot on the closed bubble. */
+.chat-bubble-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 12px;
+  height: 12px;
+  border: var(--line-width) solid var(--line);
+  border-radius: 50%;
+  background: var(--primary);
+}
+
+/* Open, Cuso stays in the bubble and a small X on his corner says a press
+   shuts the panel. */
+.chat-bubble-close {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: var(--line-width) solid var(--line);
+  border-radius: 50%;
+  background: var(--foreground);
+  color: var(--background);
+}
+
+/* Shut, the panel stays in the page (so it can animate out) but shows nothing.
+   Its corners are set from the right and bottom only, so the docked column
+   can grow out of them. */
+.chat-dock {
+  --page-pad: 16px;
+
+  position: fixed;
+  inset: auto;
+  right: 48px;
+  bottom: 128px;
+  z-index: 22;
+  display: none;
+  flex-direction: column;
+  width: min(480px, calc(100vw - 96px));
+  height: min(720px, calc(100dvh - 176px));
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.chat-dock[open] {
+  display: flex;
+}
+
+.chat-dock-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 10px 10px 16px;
+  border-bottom: var(--line-width) solid var(--line);
+  background: var(--surface);
+}
+
+.chat-dock-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.chat-dock-action {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+.chat-dock-action:hover {
+  background: var(--press);
+}
+
+.chat-dock-action:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 0;
+}
+
+/* Moving and resizing are for the floating panel beside the sidebar only. */
+.chat-dock-move,
+.chat-dock-resize,
+.chat-dock-edges {
+  display: none;
+}
+
+/* The keyboard's resize button: shown only while focused, as an ink corner
+   in the panel's bottom right. */
+.chat-dock-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--foreground);
+  z-index: 2;
+}
+
+.chat-dock-resize::after,
+.chat-dock-edges [data-edge="se"]::after {
+  content: "";
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 8px;
+  height: 8px;
+  border-right: var(--line-width) solid currentColor;
+  border-bottom: var(--line-width) solid currentColor;
+}
+
+.chat-dock-resize:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: -2px;
+}
+
+/* The pointer resizes by thin strips along every side, with the corners on
+   top. Only the strips take the pointer; the panel under the frame stays live. */
+.chat-dock-edges {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.chat-dock-edges span {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.chat-dock-edges [data-edge="n"],
+.chat-dock-edges [data-edge="s"] {
+  right: 0;
+  left: 0;
+  height: 6px;
+  cursor: ns-resize;
+}
+
+.chat-dock-edges [data-edge="e"],
+.chat-dock-edges [data-edge="w"] {
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: ew-resize;
+}
+
+.chat-dock-edges [data-edge="n"],
+.chat-dock-edges [data-edge="ne"],
+.chat-dock-edges [data-edge="nw"] {
+  top: 0;
+}
+
+.chat-dock-edges [data-edge="s"],
+.chat-dock-edges [data-edge="se"],
+.chat-dock-edges [data-edge="sw"] {
+  bottom: 0;
+}
+
+.chat-dock-edges [data-edge="e"],
+.chat-dock-edges [data-edge="ne"],
+.chat-dock-edges [data-edge="se"] {
+  right: 0;
+}
+
+.chat-dock-edges [data-edge="w"],
+.chat-dock-edges [data-edge="nw"],
+.chat-dock-edges [data-edge="sw"] {
+  left: 0;
+}
+
+.chat-dock-edges [data-edge="ne"],
+.chat-dock-edges [data-edge="se"],
+.chat-dock-edges [data-edge="sw"],
+.chat-dock-edges [data-edge="nw"] {
+  width: 14px;
+  height: 14px;
+}
+
+.chat-dock-edges [data-edge="ne"],
+.chat-dock-edges [data-edge="sw"] {
+  cursor: nesw-resize;
+}
+
+.chat-dock-edges [data-edge="nw"],
+.chat-dock-edges [data-edge="se"] {
+  cursor: nwse-resize;
+}
+
+/* The bottom right corner keeps a faint mark, so the panel reads as resizable. */
+.chat-dock-edges [data-edge="se"] {
+  color: var(--muted);
+}
+
+.chat-dock-edges [data-edge="se"]:hover,
+.chat-dock-edges [data-edge][data-dragging] {
+  color: var(--foreground);
+}
+
+.chat-dock .scroll.chat {
+  padding: 16px var(--page-pad) 12px;
+  overscroll-behavior: contain;
+}
+
+/* A hairline sets the composer apart from the thread scrolling above it. */
+.chat-dock .composer-wrap {
+  --suggest-gap: 10px;
+  padding: 12px var(--page-pad) 16px;
+  border-top: var(--line-width) solid var(--border);
+}
+
+/* The suggestions wrap to as many rows as they need, so none hides off the
+   edge; they fold away once the owner starts typing. */
+.chat-dock .suggest {
+  gap: 6px;
+  margin-bottom: var(--suggest-gap);
+}
+
+.chat-dock [data-typing] .suggest {
+  block-size: 0;
+  margin-bottom: 0;
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* Folding the suggestions and opening the field run together, so the
+   composer grows into the room the chips leave. */
+@media (prefers-reduced-motion: no-preference) {
+  .chat-dock .suggest {
+    interpolate-size: allow-keywords;
+    transition:
+      block-size 200ms ease-out,
+      margin-bottom 200ms ease-out,
+      opacity 150ms ease-out,
+      visibility 200ms allow-discrete;
+  }
+
+  .composer textarea {
+    transition: min-height 200ms ease-out;
+  }
+}
+
+/* Tertiary: words the owner could send but has not, so they borrow the
+   design's dashed line for "not yet" (skeletons, parked posts) on no fill,
+   small and muted, so three keep to two rows and sit under the thread.
+   Hover and focus make the line solid and bring the words up. */
+.chat-dock .suggest .chip {
+  min-height: 28px;
+  padding: 0 10px;
+  border: var(--line-width) dashed var(--border);
+  background: var(--clear);
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.chat-dock .suggest .chip:hover:not(:disabled),
+.chat-dock .suggest .chip:focus-visible {
+  border-style: solid;
+  border-color: var(--control-line-strong);
+  background: var(--surface);
+  color: var(--foreground);
+}
+
+/* Docked: the panel takes a column beside the page, which narrows to make
+   room. The header's buttons stand in for the bubble, which would sit on the
+   composer. A phone's panel is always full, docked or not. */
+@media (min-width: 861px) {
+  .app {
+    --chat-side: min(440px, 40vw);
+  }
+
+  .app[data-chat-docked] {
+    grid-template-columns: var(--side-width) minmax(0, 1fr) var(--chat-side);
+  }
+
+  /* Floating, the header moves the panel and every side resizes it; once
+     placed, its top left and size are the owner's (`useChatPlace`). The
+     keyboard's move and resize buttons show only while focused. */
+  .chat-dock:not(.docked, .full) .chat-dock-move {
+    display: grid;
+    color: var(--muted);
+    cursor: grab;
+  }
+
+  .chat-dock:not(.docked, .full) .chat-dock-resize,
+  .chat-dock:not(.docked, .full) .chat-dock-edges {
+    display: block;
+  }
+
+  .chat-dock-move:not(:focus-visible),
+  .chat-dock-resize:not(:focus-visible) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .chat-dock:not(.docked, .full) .chat-dock-head {
+    cursor: grab;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .chat-dock:not(.docked, .full) .chat-dock-head[data-dragging] {
+    cursor: grabbing;
+  }
+
+  .chat-dock[data-placed]:not(.docked, .full) {
+    inset: var(--chat-y) auto auto var(--chat-x);
+    width: var(--chat-width);
+    height: var(--chat-height);
+  }
+
+  .chat-dock.docked {
+    --page-pad: 24px;
+
+    right: 0;
+    bottom: 0;
+    width: var(--chat-side);
+    height: 100dvh;
+    border-width: 0 0 0 var(--line-width);
+    border-radius: 0;
+  }
+
+  /* The chat as a page of its own beside the sidebar, the thread in a
+     reading column. */
+  .chat-dock.full {
+    --page-pad: max(var(--page-x), calc((100% - 880px) / 2));
+
+    right: 0;
+    bottom: 0;
+    width: calc(100vw - var(--side-width));
+    height: 100dvh;
+    border-width: 0 0 0 var(--line-width);
+    border-radius: 0;
+  }
+
+  .chat-dock.full .scroll.chat {
+    padding-top: 32px;
+  }
+
+  .chat-dock.full[open] ~ .chat-bubble {
+    display: none;
+  }
+
+  /* The panel's head lines up with the page's month strip beside it: both
+     one line of the same height, the strip's words cut short to fit. */
+  .chat-dock.full .chat-dock-head,
+  .chat-dock.docked .chat-dock-head {
+    height: var(--bar-height);
+    padding-block: 0;
+  }
+
+  .app[data-chat-docked] .month-strip {
+    flex-wrap: nowrap;
+  }
+
+  .app[data-chat-docked] .month-strip-text {
+    flex: 0 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The words give way, never the button: it keeps to one line. */
+  .app[data-chat-docked] .month-strip .button {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .chat-dock.docked .scroll.chat {
+    padding-top: 32px;
+  }
+
+  .chat-dock.docked[open] ~ .chat-bubble {
+    display: none;
+  }
+}
+
+/* A phone: the panel fills the screen over the page and the tab bar; the
+   bubble sits above the tab bar while the panel is shut. */
+@media (max-width: 860px) {
+  .chat-bubble {
+    right: 16px;
+    bottom: calc(80px + env(safe-area-inset-bottom));
+    width: 56px;
+    height: 56px;
+  }
+
+  .chat-dock {
+    --dock-from: translateY(24px);
+
+    inset: 0;
+    z-index: 23;
+    width: auto;
+    height: auto;
+    border: 0;
+    border-radius: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .chat-dock[open] ~ .chat-bubble,
+  .chat-dock-size {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-bubble {
+    transition: none;
+  }
+}
+
+.chat-bubble-icon,
+.chat-bubble-face {
+  display: grid;
+  place-items: center;
+  transition: transform 80ms;
+}
+
+.chat-bubble-face {
+  transform-origin: 50% 90%;
+}
+
+/* His face fills the round bubble. */
+.chat-bubble-icon,
+.chat-bubble-face {
+  place-self: stretch;
+}
+
+.chat-bubble-face .cuso-face-live {
+  width: 100%;
+  height: 100%;
+}
+
+/* What Cuso says when the pointer finds him: a flat tag to his left. */
+.chat-bubble-hi {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 12px);
+  padding: 4px 10px;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-50%);
+  transform-origin: 100% 50%;
+}
+
+@media (hover: hover) {
+  .chat-bubble:hover .chat-bubble-hi {
+    opacity: 1;
+    transform: translateY(-50%);
+  }
+}
+
+@keyframes chat-bubble-cuso-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.5) rotate(-12deg);
+  }
+}
+
+/* His face in parts (`ChatBubbleFace`): each part moves about its own centre. */
+.cuso-face-live .cf-skin {
+  fill: var(--iris);
+}
+.cuso-face-live .cf-black {
+  fill: var(--face-ink);
+}
+.cuso-face-live .cf-white {
+  fill: var(--face-eye);
+}
+.cuso-face-live :is(.cf-ink, .cf-outline) {
+  stroke: var(--face-ink);
+}
+.cuso-face-live {
+  overflow: hidden;
+}
+
+.cuso-face-live
+  :is(.cf-brows, .cf-mouth, .cf-mouth-open, .cf-eye, .cf-pupil, .cf-lid) {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.cuso-face-live .cf-mouth-open {
+  opacity: 0;
+  transform: scaleY(0.2);
+  transform-origin: top;
+}
+
+/* A blink: the eye shuts to a line and opens. */
+@keyframes cf-blink {
+  0%,
+  100% {
+    transform: none;
+  }
+
+  50% {
+    transform: scaleY(0.1);
+  }
+}
+
+/* Now and then, between long stretches of looking. */
+@keyframes cf-idle-blink {
+  0%,
+  92%,
+  100% {
+    transform: none;
+  }
+
+  95% {
+    transform: scaleY(0.1);
+  }
+}
+
+/* Reading while he works: his eyes run along a line and back. */
+@keyframes cf-read {
+  from {
+    transform: translate(-16px, 6px);
+  }
+
+  to {
+    transform: translate(16px, 6px);
+  }
+}
+
+/* ── Chat dock motion. The panel grows out of the bubble with a little
+   overshoot and shrinks back into it. Docking runs as a view transition
+   (`withViewTransition`): the panel moves between its two boxes as a picture,
+   so the thread is not laid out again on every frame. Cuso in the bubble pops
+   in on each open and close and moves his face (see below). ── */
+@media (prefers-reduced-motion: no-preference) {
+  .chat-dock {
+    --dock-in: 150ms cubic-bezier(0.4, 0, 1, 1);
+
+    opacity: 0;
+    transform: var(--dock-from, translate(8px, 16px) scale(0.92));
+    transform-origin: 100% 100%;
+    transition:
+      opacity var(--dock-in),
+      transform var(--dock-in),
+      display var(--dock-in) allow-discrete;
+    view-transition-name: chat-dock;
+  }
+
+  ::view-transition-group(chat-dock) {
+    overflow: clip;
+    animation-duration: 280ms;
+    animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  /* Both pictures keep their own size, pinned to the top left, and the
+     growing box clips them: no stretched text mid-way. */
+  ::view-transition-old(chat-dock),
+  ::view-transition-new(chat-dock) {
+    height: 100%;
+    object-fit: none;
+    object-position: 0 0;
+  }
+
+  .chat-dock[open] {
+    --dock-in: 280ms cubic-bezier(0.34, 1.3, 0.64, 1);
+
+    opacity: 1;
+    transform: none;
+  }
+
+  @starting-style {
+    .chat-dock[open] {
+      opacity: 0;
+      transform: var(--dock-from, translate(8px, 16px) scale(0.92));
+    }
+  }
+
+  .chat-bubble-icon {
+    animation: chat-bubble-cuso-in 520ms cubic-bezier(0.34, 1.56, 0.64, 1)
+      backwards;
+  }
+
+  .chat-bubble-close {
+    transition:
+      opacity 160ms,
+      transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  @starting-style {
+    .chat-bubble-close {
+      opacity: 0;
+      transform: scale(0.4) rotate(-90deg);
+    }
+  }
+
+  .chat-bubble:active .chat-bubble-icon {
+    transform: translateY(1px) scale(1.06, 0.94);
+  }
+
+  /* His face. At rest he blinks now and then and his pupils follow the
+     mouse. Found by the pointer, his brows lift and his eyes open wide; he
+     winks each time the panel opens or shuts; pressed, he squeezes his
+     eyes shut and grins with his mouth open. */
+  .cuso-face-live :is(.cf-brows, .cf-mouth, .cf-mouth-open, .cf-lid) {
+    transition:
+      transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      opacity 120ms;
+  }
+
+  .cf-pupil {
+    transform: translate(
+      calc(var(--look-x, 0) * 16px),
+      calc(var(--look-y, 0) * 12px)
+    );
+    transition: transform 120ms ease-out;
+  }
+
+  .cf-eye {
+    animation: cf-idle-blink 5.5s 2s infinite;
+    transition: transform 140ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .cf-eye-r {
+    animation:
+      cf-blink 220ms 360ms,
+      cf-idle-blink 5.5s 2s infinite;
+  }
+
+  .chat-bubble:hover .cf-brows {
+    transform: translateY(-18px);
+  }
+
+  .chat-bubble:hover .cf-lid {
+    transform: translateY(-12px) scaleY(0.6);
+  }
+
+  .chat-bubble:hover .cf-mouth {
+    transform: scale(1.08);
+  }
+
+  .chat-bubble:active .cf-eye {
+    animation: none;
+    transform: scaleY(0.2);
+  }
+
+  .chat-bubble:active .cf-brows {
+    transform: translateY(-24px);
+  }
+
+  .chat-bubble:active .cf-mouth-open {
+    opacity: 1;
+    transform: none;
+  }
+
+  .chat-bubble-face[data-working] .cf-pupil {
+    animation: cf-read 900ms ease-in-out infinite alternate;
+  }
+
+  .chat-bubble-hi {
+    transform: translate(8px, -50%) scale(0.9);
+    transition:
+      opacity 150ms,
+      transform 150ms;
+  }
+
+  .chat-bubble:hover .chat-bubble-hi {
+    transition-delay: 120ms;
+    transition-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+}
+
 .thread {
   display: flex;
   flex-direction: column;
@@ -1836,6 +2602,40 @@ button.cuso-says:focus-visible {
   display: flex;
   align-items: flex-start;
   gap: 12px;
+}
+
+/* Cuso speaks from the left and keeps clear of the right edge; the owner's
+   words sit on the right in a flat bubble and keep clear of the left. */
+.thread > .msg-cuso {
+  padding-right: clamp(24px, 10%, 88px);
+}
+
+.thread > .msg-mine {
+  padding-left: clamp(48px, 18%, 160px);
+}
+
+.msg-mine {
+  justify-content: flex-end;
+}
+
+.msg-mine .mbody {
+  flex: 0 1 auto;
+  align-items: flex-end;
+}
+
+.msg-mine .meta {
+  padding-right: 2px;
+}
+
+.msg-mine .txt {
+  padding: 8px 12px;
+  border: var(--line-width) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.msg-mine .email-thread {
+  align-self: stretch;
 }
 
 /* The owner's message on its way: muted words and a line saying so. */
@@ -2469,9 +3269,11 @@ video.draft-media {
   }
 }
 
+/* One line that grows with the words (where the browser can size a field to
+   its content), the send button inside it on the right. */
 .composer {
   display: flex;
-  flex-direction: column;
+  align-items: flex-end;
   max-width: 880px;
   border: var(--line-width) solid var(--field-line);
   border-radius: var(--radius);
@@ -2491,8 +3293,14 @@ video.draft-media {
 }
 
 .composer textarea {
+  flex: 1;
   min-width: 0;
-  padding: 14px 16px 4px;
+  /* As tall as the send button's bar (32px and 5px around), so every pixel
+     the field grows shows. */
+  min-height: 42px;
+  max-height: 160px;
+  padding: 10px 4px 10px 14px;
+  field-sizing: content;
   border: 0;
   box-shadow: none;
   resize: none;
@@ -2500,12 +3308,20 @@ video.draft-media {
   line-height: 1.5;
 }
 
+/* Once the owner types, the field grows by exactly the room the folding
+   suggestions give up (`--suggest-room`, measured), on the same timing, so
+   the composer keeps its height; with no suggestions it opens one line.
+   Both heights are lengths, so the change can animate. */
+.composer-wrap[data-typing] .composer textarea {
+  min-height: calc(42px + max(var(--suggest-room, 0px), 1lh));
+}
+
 .composer-bar {
   display: flex;
+  flex: none;
   align-items: center;
-  justify-content: flex-end;
   gap: 8px;
-  padding: 4px 12px 12px 16px;
+  padding: 5px;
 }
 
 .send {
@@ -2956,7 +3772,7 @@ video.draft-media {
 }
 
 @media (max-width: 860px) {
-  /* A phone: the page, and the tab bar under the thumb; Cuso lives in his tab. */
+  /* A phone: the page, and the tab bar under the thumb; Cuso floats above it. */
   .app {
     --gutter: 0px;
     --page-x: 16px;
@@ -7209,7 +8025,7 @@ button.week-more {
   .tabbar {
     position: relative;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
     border-top: var(--line-width) solid var(--line);
     background: var(--surface);
@@ -8512,6 +9328,7 @@ body:has(.app) > .cookie-panel {
 /* The month while it is not made yet, on top of every page but Today. */
 .month-strip {
   flex: none;
+  min-height: var(--bar-height);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
