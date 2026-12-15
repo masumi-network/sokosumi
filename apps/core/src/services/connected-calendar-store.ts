@@ -248,15 +248,17 @@ type Tx = Pick<typeof prisma, "$executeRaw" | "$queryRaw">;
 /**
  * Locks the connection for a write about it: still on `composioAccountId` and
  * still storable (the integration row, shared), and its sync row (for update)
- * still held by `leaseId`, or present at all without one. Integration first,
- * then sync row: the order reconnecting takes them in. False when any of it
- * changed, and then the caller writes nothing.
+ * still held by `leaseId`, or present at all without one, and its owner
+ * still among `owners`. Integration first, then sync row: the order
+ * reconnecting takes them in. False when any of it changed, and then the
+ * caller writes nothing.
  */
 async function lockConnection(
   tx: Tx,
   integrationId: string,
   composioAccountId: string,
   leaseId: string | null,
+  owners: readonly string[],
 ): Promise<boolean> {
   const [connection] = await tx.$queryRaw<{ id: string }[]>`
     SELECT i.id
@@ -265,6 +267,7 @@ async function lockConnection(
     WHERE i.id = ${integrationId}::uuid
       AND i."composioAccountId" = ${composioAccountId}
       AND ${storable()}
+      AND ${ownedBy(owners)}
     FOR SHARE OF i
   `;
   if (!connection) return false;
@@ -278,12 +281,17 @@ async function lockConnection(
   return Boolean(sync);
 }
 
-const holdsLease = (tx: Tx, connection: ClaimedConnection) =>
+const holdsLease = (
+  tx: Tx,
+  connection: ClaimedConnection,
+  owners: readonly string[],
+) =>
   lockConnection(
     tx,
     connection.id,
     connection.composioAccountId,
     connection.leaseId,
+    owners,
   );
 
 /** The stored fields of an event, as written to `connected_calendar_event`. */
@@ -419,10 +427,11 @@ export async function saveSync(
   events: SokoBotCalendarEvent[],
   window: EventRange,
   startedAt: Date,
+  owners: readonly string[],
 ): Promise<boolean | null> {
   const ids = events.map((event) => event.id).filter(Boolean);
   return prisma.$transaction(async (tx) => {
-    if (!(await holdsLease(tx, connection))) return null;
+    if (!(await holdsLease(tx, connection, owners))) return null;
     const written = await upsertEvents(
       tx,
       connection.id,
@@ -472,10 +481,11 @@ export async function saveSync(
 export async function recordSyncFailure(
   connection: ClaimedConnection,
   failure: { code: string; revoked: boolean },
+  owners: readonly string[],
 ): Promise<boolean> {
   const now = new Date();
   return prisma.$transaction(async (tx) => {
-    if (!(await holdsLease(tx, connection))) return false;
+    if (!(await holdsLease(tx, connection, owners))) return false;
     if (failure.revoked)
       await tx.connectedCalendarEvent.deleteMany({
         where: { integrationId: connection.id },
@@ -540,7 +550,8 @@ export async function readSyncStates(
 interface StoredEventRow {
   integrationId: string;
   provider: string;
-  providerEventId: string;
+  /** Null on the one row of a current copy with no event in the range. */
+  providerEventId: string | null;
   title: string;
   startsAt: string;
   endsAt: string | null;
@@ -563,21 +574,24 @@ const isoText = (column: string) =>
   );
 
 /**
- * The stored events of each connection that overlap the range, as the event
- * model, and only of connections the viewer may see as the statement runs:
- * still storable, in the workspace, and the viewer's own or not private. A
- * calendar made private, or whose owner left, while the caller waited shows
- * nothing.
+ * The stored events overlapping the range of each connection whose copy is
+ * current, as the event model: its last sync complete at or after
+ * `fresh.since`, no failure since, its window covering the range, its owner
+ * among `fresh.owners`. Only connections the viewer may see as the statement
+ * runs: still storable, in the workspace, and the viewer's own or not
+ * private. One statement, so the copy's state and its events are one
+ * snapshot: a failure or revocation that commits meanwhile is either wholly
+ * seen or not at all. A current copy with no event in the range is in the
+ * map with no events; a connection left out reads live.
  */
 export async function readStoredEvents(
   integrationIds: string[],
   range: EventRange,
   scope: { workspaceId: string; viewerId: string; ownOnly?: boolean },
+  fresh: { since: Date; owners: readonly string[] },
 ): Promise<Map<string, SokoBotCalendarEvent[]>> {
-  const byId = new Map<string, SokoBotCalendarEvent[]>(
-    integrationIds.map((id) => [id, []]),
-  );
-  if (integrationIds.length === 0) return byId;
+  const byId = new Map<string, SokoBotCalendarEvent[]>();
+  if (integrationIds.length === 0 || fresh.owners.length === 0) return byId;
   const visible = scope.ownOnly
     ? PrismaRaw.sql`b."userId" = ${scope.viewerId}`
     : PrismaRaw.sql`(
@@ -586,7 +600,7 @@ export async function readStoredEvents(
       )`;
   const rows = await prisma.$queryRaw<StoredEventRow[]>`
     SELECT
-      e."integrationId",
+      s."integrationId",
       i.provider,
       e."providerEventId",
       e.title,
@@ -603,23 +617,33 @@ export async function readStoredEvents(
       e.visibility,
       e.status,
       e.declined
-    FROM ${sharedTable("connected_calendar_event")} e
-    JOIN ${sharedTable("soko_bot_integration")} i ON i.id = e."integrationId"
+    FROM ${sharedTable("connected_calendar_sync")} s
+    JOIN ${sharedTable("soko_bot_integration")} i ON i.id = s."integrationId"
     ${connectionJoin()}
-    WHERE e."integrationId" = ANY(${integrationIds}::uuid[])
+    LEFT JOIN ${sharedTable("connected_calendar_event")} e
+      ON e."integrationId" = s."integrationId"
       AND e."deletedAt" IS NULL
       AND e."startsAt" < ${utc(range.to)}
       AND (
         e."endsAt" > ${utc(range.from)}
         OR (e."endsAt" IS NULL AND e."startsAt" >= ${utc(range.from)})
       )
+    WHERE s."integrationId" = ANY(${integrationIds}::uuid[])
+      AND s."syncedAt" >= ${utc(fresh.since)}
+      AND s.failures = 0
+      AND s."windowFrom" <= ${utc(range.from)}
+      AND s."windowTo" >= ${utc(range.to)}
       AND b."workspaceId" = ${scope.workspaceId}::uuid
       AND ${storable()}
+      AND ${ownedBy(fresh.owners)}
       AND ${visible}
     ORDER BY e."startsAt", e."providerEventId"
   `;
   for (const row of rows) {
-    byId.get(row.integrationId)?.push({
+    const events = byId.get(row.integrationId) ?? [];
+    byId.set(row.integrationId, events);
+    if (row.providerEventId === null) continue;
+    events.push({
       provider: row.provider,
       id: row.providerEventId,
       title: row.title,
@@ -686,10 +710,14 @@ export async function pressRefresh(
   };
 }
 
-/** The connection an own write went through: it lands only while still on that account. */
+/**
+ * The connection an own write went through: it lands only while still on
+ * that account and its owner is still among the accounts the sync is on for.
+ */
 export interface OwnWriteConnection {
   id: string;
   composioAccountId: string;
+  ownerId: string;
 }
 
 /**
@@ -700,7 +728,9 @@ export interface OwnWriteConnection {
 export async function putOwnEvent(
   connection: OwnWriteConnection,
   event: SokoBotCalendarEvent,
+  owners: readonly string[],
 ): Promise<boolean> {
+  if (!owners.includes(connection.ownerId)) return false;
   return prisma.$transaction(async (tx) => {
     if (
       !(await lockConnection(
@@ -708,6 +738,7 @@ export async function putOwnEvent(
         connection.id,
         connection.composioAccountId,
         null,
+        owners,
       ))
     )
       return false;
@@ -725,7 +756,9 @@ export async function putOwnEvent(
 export async function dropOwnEvent(
   connection: OwnWriteConnection,
   providerEventId: string,
+  owners: readonly string[],
 ): Promise<boolean> {
+  if (!owners.includes(connection.ownerId)) return false;
   const now = new Date();
   return prisma.$transaction(async (tx) => {
     if (
@@ -734,6 +767,7 @@ export async function dropOwnEvent(
         connection.id,
         connection.composioAccountId,
         null,
+        owners,
       ))
     )
       return false;

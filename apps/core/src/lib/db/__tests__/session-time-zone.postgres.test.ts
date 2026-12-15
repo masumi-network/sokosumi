@@ -455,22 +455,31 @@ describe.runIf(enabled).each(["UTC", "Europe/Berlin", "America/New_York"])(
 
         await tx.connectedCalendarSync.update({
           where: { integrationId: id },
-          data: { syncedAt: now },
+          data: {
+            syncedAt: now,
+            windowFrom: new Date("2026-01-01T00:00:00.000Z"),
+            windowTo: new Date("2028-01-01T00:00:00.000Z"),
+          },
         });
+        const ownWrite = { ...connection, ownerId: userId };
         const startsAt = "2026-12-20T10:00:00.000Z";
-        await putOwnEvent(connection, {
-          provider: "googlecalendar",
-          id: "evt-1",
-          title: "Standup",
-          startsAt,
-          endsAt: "2026-12-20T10:30:00.000Z",
-          allDay: false,
-          location: null,
-          attendees: [],
-          organizer: null,
-          description: null,
-          link: null,
-        });
+        await putOwnEvent(
+          ownWrite,
+          {
+            provider: "googlecalendar",
+            id: "evt-1",
+            title: "Standup",
+            startsAt,
+            endsAt: "2026-12-20T10:30:00.000Z",
+            allDay: false,
+            location: null,
+            attendees: [],
+            organizer: null,
+            description: null,
+            link: null,
+          },
+          [userId],
+        );
         const stored = await tx.connectedCalendarEvent.findFirstOrThrow({
           where: { integrationId: id },
         });
@@ -483,10 +492,11 @@ describe.runIf(enabled).each(["UTC", "Europe/Berlin", "America/New_York"])(
             to: new Date("2026-12-21T00:00:00.000Z"),
           },
           { workspaceId, viewerId: userId },
+          { since: new Date(0), owners: [userId] },
         );
         expect(read.get(id)?.[0]?.startsAt).toBe(startsAt);
 
-        await dropOwnEvent(connection, "evt-1");
+        await dropOwnEvent(ownWrite, "evt-1", [userId]);
         const deleted = await tx.connectedCalendarEvent.findFirstOrThrow({
           where: { integrationId: id },
         });

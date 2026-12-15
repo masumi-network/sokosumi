@@ -20,8 +20,10 @@ export default function mount(app: Hono) {
       c,
       CONNECTED_CALENDARS_SYNC_LOCK_KEY,
       async (context) => {
+        // The time left, not a yes/no: a provider call is only started
+        // with enough left to finish it (`SYNC_CALL_RESERVE_MS`).
         const result = await connectedCalendarEvents.sync({
-          shouldContinue: context.shouldContinue,
+          msRemaining: context.msRemaining,
         });
         context.log.set({ result });
         if (result.enabled)

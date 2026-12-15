@@ -9,7 +9,10 @@ import { announceMeetingsChanged } from "@/helpers/calendar-invalidation";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
 import { getRedisClient } from "@/lib/redis";
-import { SokoBotIntegrationError } from "@/services/composio-integration-tools.service";
+import {
+  COMPOSIO_TIMEOUT_MS,
+  SokoBotIntegrationError,
+} from "@/services/composio-integration-tools.service";
 import {
   type CalendarProvider,
   type ClaimedConnection,
@@ -97,6 +100,12 @@ export const EVENT_CACHE_EVENTS = 50_000;
 const SYNC_PAGES = 20;
 /** Connections one sync run claims at a time. */
 const SYNC_BATCH = 10;
+/**
+ * A sync run starts a provider call (a claim or a page) only with this much
+ * of its budget left: the longest call, then the save. The function's own
+ * limit is later still, so no call outlives the run.
+ */
+export const SYNC_CALL_RESERVE_MS = COMPOSIO_TIMEOUT_MS + 15_000;
 
 /** Reads one connection's events from the calendar provider; throws when it cannot. */
 export interface CalendarEventsAdapter {
@@ -228,24 +237,6 @@ function copyState(
       ? "unreadable"
       : "read";
   return sync && sync.failures > 0 ? "unreadable" : "loading";
-}
-
-/**
- * Whether the stored copy answers for a range: only a healthy, fresh copy
- * whose window covers it. A copy that is missing, stale or failed reads live,
- * so the copy never shows a calendar empty or unreadable that the provider
- * can still answer.
- */
-function isFreshCopy(
-  sync: SyncState | undefined,
-  range: EventRange,
-  now: Date,
-): boolean {
-  if (!sync?.syncedAt || !sync.windowFrom || !sync.windowTo) return false;
-  if (sync.failures > 0) return false;
-  if (now.getTime() - sync.syncedAt.getTime() >= STORED_FRESH_MS) return false;
-  // Outside the copy's window the view reads live, as before the copy.
-  return range.from >= sync.windowFrom && range.to <= sync.windowTo;
 }
 
 /** The meeting rule: an event the owner declined, or one cancelled, is no meeting. */
@@ -570,10 +561,11 @@ export function createConnectedCalendarEvents(
       // One warning per failure streak.
       if (connection.failures === 0) warnCalendarUnread(connection.id, error);
       const revoked = isGrantRevoked(error);
-      const recorded = await recordSyncFailure(connection, {
-        code: failureCode(error),
-        revoked,
-      });
+      const recorded = await recordSyncFailure(
+        connection,
+        { code: failureCode(error), revoked },
+        syncOwners(),
+      );
       // A revoked copy is gone; a first read that failed is now unreadable.
       return {
         changed: recorded && (revoked || connection.syncedAt === null),
@@ -587,16 +579,23 @@ export function createConnectedCalendarEvents(
         return { changed: false, outcome: "deferred" };
       }
       // A page cap or a later page failing: nothing proven gone or fresh.
-      const recorded = await recordSyncFailure(connection, {
-        code: "incomplete",
-        revoked: false,
-      });
+      const recorded = await recordSyncFailure(
+        connection,
+        { code: "incomplete", revoked: false },
+        syncOwners(),
+      );
       return {
         changed: recorded && connection.syncedAt === null,
         outcome: "failed",
       };
     }
-    const saved = await saveSync(connection, read.events, window, startedAt);
+    const saved = await saveSync(
+      connection,
+      read.events,
+      window,
+      startedAt,
+      syncOwners(),
+    );
     return { changed: saved ?? false, outcome: "synced" };
   }
 
@@ -627,7 +626,7 @@ export function createConnectedCalendarEvents(
 
   /** The first sync of a connection a page read found never synced. */
   function syncFirst(integrationId: string): Promise<boolean> {
-    return runAsBackgroundWork(async () => {
+    const first = runAsBackgroundWork(async () => {
       try {
         return (await syncNow(integrationId))?.changed ?? false;
       } catch (error) {
@@ -635,6 +634,11 @@ export function createConnectedCalendarEvents(
         return false;
       }
     });
+    // Counted like a live read, so a telling already under way goes again.
+    void first.then(() => {
+      landed++;
+    });
+    return first;
   }
 
   /**
@@ -683,28 +687,33 @@ export function createConnectedCalendarEvents(
     range: EventRange,
     scope: ConnectedCalendarScope,
   ): Promise<{ answers: Map<string, StoredRead>; firsts: Promise<boolean>[] }> {
-    const now = new Date();
+    const answers = new Map<string, StoredRead>();
+    const firsts: Promise<boolean>[] = [];
     const owners = syncOwners();
     const synced = rows.filter((row) => owners.includes(row.ownerId));
-    const syncs = await readSyncStates(synced.map((row) => row.id));
-    const fresh: string[] = [];
-    const firsts: Promise<boolean>[] = [];
-    for (const row of synced) {
-      const sync = syncs.get(row.id);
-      if (isFreshCopy(sync, range, now)) fresh.push(row.id);
-      // Never synced and never failed: sync it now; the cron retries a failure.
-      else if (!sync?.syncedAt && !sync?.failures)
-        firsts.push(syncFirst(row.id));
-    }
-    // Visibility and membership as of this read, not of the rows.
-    const events = await readStoredEvents(fresh, range, scope);
-    const answers = new Map<string, StoredRead>();
-    for (const id of fresh)
+    if (synced.length === 0) return { answers, firsts };
+    // The copy's state and its events in one statement (`readStoredEvents`),
+    // with visibility and membership as of this read, not of the rows.
+    const stored = await readStoredEvents(
+      synced.map((row) => row.id),
+      range,
+      scope,
+      { since: new Date(Date.now() - STORED_FRESH_MS), owners },
+    );
+    for (const [id, events] of stored)
       answers.set(id, {
         state: "read",
-        events: (events.get(id) ?? []).filter(isMeeting),
+        events: events.filter(isMeeting),
         landing: null,
       });
+    // The rest read live; one never synced and never failed is synced now,
+    // a failure the cron retries.
+    const rest = synced.filter((row) => !stored.has(row.id));
+    const syncs = await readSyncStates(rest.map((row) => row.id));
+    for (const row of rest) {
+      const sync = syncs.get(row.id);
+      if (!sync?.syncedAt && !sync?.failures) firsts.push(syncFirst(row.id));
+    }
     return { answers, firsts };
   }
 
@@ -865,8 +874,9 @@ export function createConnectedCalendarEvents(
      * of every connection that may no longer be kept, then syncs each due
      * connection once and tells each workspace whose meetings changed, once.
      */
-    async sync({ shouldContinue }: { shouldContinue: () => boolean }) {
+    async sync({ msRemaining }: { msRemaining: () => number }) {
       if (!syncEnabled()) return { enabled: false as const };
+      const shouldContinue = () => msRemaining() > SYNC_CALL_RESERVE_MS;
       const owners = syncOwners();
       // Also clears the copy of an account taken off the list.
       const cleared = await sweepUnstorable(owners);
@@ -963,14 +973,17 @@ export function createConnectedCalendarEvents(
       connection: OwnWriteConnection,
       event: SokoBotCalendarEvent,
     ): Promise<void> {
-      if (syncEnabled()) await putOwnEvent(connection, event);
+      // Never a lock for an account the sync is not on for.
+      if (syncsFor(connection.ownerId))
+        await putOwnEvent(connection, event, syncOwners());
     },
 
     async recordOwnDelete(
       connection: OwnWriteConnection,
       providerEventId: string,
     ): Promise<void> {
-      if (syncEnabled()) await dropOwnEvent(connection, providerEventId);
+      if (syncsFor(connection.ownerId))
+        await dropOwnEvent(connection, providerEventId, syncOwners());
     },
   };
 }
