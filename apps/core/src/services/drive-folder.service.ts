@@ -250,7 +250,7 @@ export async function moveDriveFolder(input: {
         UPDATE ${sharedTable("drive_folder")} AS target
         SET "createdAt" = source."createdAt",
             "createdByUserId" = source."createdByUserId",
-            "updatedAt" = CURRENT_TIMESTAMP
+            "updatedAt" = NOW() AT TIME ZONE 'UTC'
         FROM ${sharedTable("drive_folder")} AS source
         WHERE source."sourceScope" = ${sourceScope}::${sharedType("FileSourceScope")}
           AND source."ownerId" = ${input.ownerId}
