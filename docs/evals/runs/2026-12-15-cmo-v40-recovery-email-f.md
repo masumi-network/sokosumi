@@ -50,9 +50,13 @@ Run `01a27a67-614c-731c-bc6f-c6a579e7247b` at `e8795f4aa8` (phase 1's `1ac808623
 
 Both open with "Hi," and no name.
 
+## Check after the rubric fix
+
+Run `01a27a6f-ca85-73a8-8b5f-7c0a4ff655a1` at `3807735f6e` (phase 1's `cb603560cf` merged): `cmo-recovery-quiet` PASSED, 5/5 checks, 5/5/4/5, judge pass. The rubric change did not shift F.
+
 ## Verdict
 
-Ship: at `e8795f4aa8`, with phase 1's greeting line merged, both F cases pass.
+Ship: at `e8795f4aa8`, with phase 1's greeting line merged, both F cases pass, and `cmo-recovery-quiet` still passes at `3807735f6e`.
 
 ## Links
 
