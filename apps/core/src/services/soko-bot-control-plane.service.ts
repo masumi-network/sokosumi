@@ -2454,19 +2454,31 @@ export class SokoBotControlPlane {
       },
     });
     if (!turn) return false;
-    try {
-      await this.deliverRuntimeCancellation(turn);
-    } catch (error) {
-      recordCoreWarning(
-        TURN_LOG,
-        {
-          message:
-            "Could not cancel a switched-off Preprod Soko Bot turn at the runtime",
-          why: "The runtime refused the cancel",
-          fix: "The turn is still settled as failed; the runtime stops it at its own limit.",
-        },
-        { turn: { id: turnId }, failure: messageSafeErrorFields(error) },
-      );
+    // The claim makes the cancel once-only: an overlapping scan, or a retry
+    // after a settlement that failed, finds it set and only settles.
+    const { count: claimed } = await prisma.sokoBotTurn.updateMany({
+      where: {
+        id: turn.id,
+        status: { in: [...ACTIVE_TURN_STATUSES] },
+        cancellationRequestedAt: null,
+      },
+      data: { cancellationRequestedAt: await databaseNow() },
+    });
+    if (claimed === 1) {
+      try {
+        await this.deliverRuntimeCancellation(turn);
+      } catch (error) {
+        recordCoreWarning(
+          TURN_LOG,
+          {
+            message:
+              "Could not cancel a switched-off Preprod Soko Bot turn at the runtime",
+            why: "The runtime refused the cancel",
+            fix: "The turn is still settled as failed; the runtime stops it at its own limit.",
+          },
+          { turn: { id: turnId }, failure: messageSafeErrorFields(error) },
+        );
+      }
     }
     return this.finishStaleTurn(turn.id);
   }
