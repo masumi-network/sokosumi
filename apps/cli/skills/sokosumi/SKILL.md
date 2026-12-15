@@ -180,7 +180,7 @@ sokosumi --preprod tasks create --organization-slug WORKSPACE_SLUG --coworker-id
 sokosumi --preprod tasks comment TASK_ID --organization-slug WORKSPACE_SLUG --comment "TEXT" --json
 ```
 
-`--coworker-id` assigns the Task to a Coworker. Confirm the intended brief and write authorization before creating work. Keep one watcher and report each event once. For Task `INPUT_REQUIRED`, show the clarification and ask for the human's answer. Submit that answer once with `tasks comment`; do not change status. If a linked Job has `inputRequest`, use the Job flow below instead.
+`--coworker-id` assigns the Task to a Coworker. Confirm the intended brief and write authorization before creating work. Keep one watcher and report each event once. `sokosumi tasks wait --task TASK_ID --organization-slug WORKSPACE_SLUG --json` blocks until that Task's next event (a status change, a comment, an answer) and prints it with a `cursor`. It polls every 10 seconds, gives up after `--timeout` (default `10m`) with exit code 8, and prints `--cursor CURSOR` to resume without missing an event. Until agent names land, any author counts, your own writes included: start the wait after your own comment. For Task `INPUT_REQUIRED`, show the clarification and ask for the human's answer. Submit that answer once with `tasks comment`; do not change status. If a linked Job has `inputRequest`, use the Job flow below instead.
 
 ## Track work as Tasks
 
@@ -212,6 +212,7 @@ sokosumi --api-url https://api.sokosumi.com tasks move SOK-16 --organization-slu
 
 - The returned `task.identifier` is the ticket name; use it in branches and PR descriptions. Only a Task in a project gets one (the project's prefix plus a number); without `--project-id` it is `null`, so use the UUID.
 - `--assignee-user-id` takes `user.id` from `auth whoami --json`. A Task has one assignee: a person or a Coworker (`--coworker-id`). `tasks update --unassign` removes it; `--clear-project` removes the project.
+- `--label NAME` (repeatable) on `tasks create` and `tasks update` adds a Workspace tag. Names match case-insensitively; a name the Workspace lacks becomes a new tag, so check spelling. `tasks update --remove-label NAME` removes one. `tasks list --label NAME` filters by one label. An update fails with `409` when someone else changed the Task's tags meanwhile; read the Task and retry.
 - `--project-id` comes from `projectId` on any Task already in that project (`tasks get SOK-1 --json` on mainnet).
 - `--relation` describes TASK_ID relative to `--to`: `blocked_by --to SOK-13` makes TASK_ID wait on SOK-13. Also `blocks`, `related`, `duplicate`. Check the result with `tasks links`.
 - A parent is not a link. Core refuses the `parent` and `child` relations, and the CLI stops them before it sends a request. The sub-task migration turned each old `parent` link into a sub-task, or into a `related` link when it could not, and deleted the links it turned into sub-tasks. An old Core instance can still write a `parent` link while a deploy runs. Remove such a leftover with `tasks unlink TASK_ID --to OTHER_ID --relation parent` (or `child`).
@@ -219,7 +220,7 @@ sokosumi --api-url https://api.sokosumi.com tasks move SOK-16 --organization-slu
 - `tasks move TASK_ID --parent PARENT_ID` makes an existing Task a sub-task, or moves it to another parent. Its own sub-tasks move with it. It goes last, or to the position from `--after SIBLING_ID` or `--first`. A parent in another project moves the Task and its sub-tasks to that project. `tasks move TASK_ID --detach` removes the parent, and the Task keeps its project. You cannot use `--parent` and `--detach` together.
 - `tasks create --due YYYY-MM-DD` and `tasks update --due YYYY-MM-DD` set the day the Task should be done by. `tasks get --json` returns it as `dueOn`, the parent as `parentTaskId`, and `archivedAt`.
 - Fix a wrong link with `tasks relink`. It deletes the link and creates the new one, because Core cannot reverse a link in place. If creation fails, the error prints the command that restores the old link. A leftover `parent` or `child` link cannot be recreated as a link, so for one the error gives no command.
-- `tasks list` reads every page unless `--limit` is set. `--sort updatedAt` or `--sort priority` always needs `--limit` (Core's cursor can skip or duplicate while the list drains). Filter by `--project-id`, `--assignee-user-id`, `--coworker-id`, `--status`, or `--search`.
+- `tasks list` reads every page unless `--limit` is set. `--sort updatedAt` or `--sort priority` always needs `--limit` (Core's cursor can skip or duplicate while the list drains). Filter by `--project-id`, `--assignee-user-id`, `--coworker-id`, `--status`, `--label`, or `--search`.
 - Finish a Task with `COMPLETED` or `CANCELED`; it stays readable. `tasks archive` removes a duplicate or mistaken Task: after it, `tasks get`, `tasks events`, `tasks jobs`, and `tasks links` on that Task return `404`, so read what you need first. Core still lists it, with title, description, status, and archive time, in `GET /v1/history?types=task&status=archived`; the CLI has no command for that.
 - The spec lives in the description, written while the Task is `DRAFT` or `READY`. Long specs go through `--description-file`.
 - Progress is one `tasks comment --status` event per transition, with the PR link or blocker in the comment: `RUNNING` while working, `AWAITING_EXTERNAL` while waiting on a human, `COMPLETED` when the PR is ready.
@@ -547,7 +548,7 @@ claude mcp add --transport http sokosumi https://api.sokosumi.com/mcp
 
 ## Optional focused Skills and later work
 
-The main workflow is self-contained. Use `coworker`, `tasks`, `jobs`, `agents`, or `watch` only when that focused Skill is installed. Installing this Skill does not establish their presence. `watch` is a Skill, not a CLI command.
+The main workflow is self-contained. Use `coworker`, `tasks`, `jobs`, `agents`, or `watch` only when that focused Skill is installed. Installing this Skill does not establish their presence. `watch` is a Skill, not a CLI command; `tasks wait` is the CLI command that blocks until a Task changes.
 
 [REPORTED: user product direction, 2026-09-27] Framework adapters are optional. Private Workspace setup comes before the developer distribution flow and global listing. Payment submission and global approval remain separate work. Do not invent commands for them or claim seller receipt from Task completion.
 

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { FileSourceScope } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   afterAll,
   beforeAll,
@@ -129,6 +130,42 @@ describe.skipIf(!enabled)("Drive folder rows", () => {
     await prisma.workspace.deleteMany({ where: { id: workspaceId } });
     await prisma.user.deleteMany({ where: { id: userId } });
   });
+
+  it.each(["move", "delete"])(
+    "locks the workspace before writing folder rows on %s",
+    async (operation) => {
+      // An existing destination lets the move skip the insert's foreign key check.
+      await seed(["Source", "Target"]);
+      const { writer, available } = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM ${sharedTable("workspace")} WHERE id = ${workspaceId}::uuid FOR UPDATE`;
+        const writer =
+          operation === "move"
+            ? moveDriveFolder({
+                ...store(),
+                fromFolderPath: "Source",
+                toFolderPath: "Target",
+              })
+            : deleteDriveFolder({ ...store(), folderPath: "Source" });
+        await vi.waitFor(
+          async () => {
+            const waiters = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pid FROM pg_locks WHERE NOT granted
+            AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`;
+            expect(waiters).toHaveLength(1);
+          },
+          { timeout: 3000 },
+        );
+        // A workspace cascade must still be able to lock both rows.
+        const available = await tx.$queryRaw<{ path: string }[]>`
+        SELECT path FROM ${sharedTable("drive_folder")}
+        WHERE "workspaceId" = ${workspaceId}::uuid FOR UPDATE SKIP LOCKED`;
+        return { writer, available };
+      });
+      await writer;
+      expect(available).toHaveLength(2);
+      expect(await folders()).toEqual(["Target"]);
+    },
+  );
 
   describe("file writes", () => {
     it("records a reserved upload's folder and its ancestors, once", async () => {

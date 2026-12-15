@@ -48,6 +48,7 @@
     "cmo:workbench": "tsx --env-file=.env scripts/cmo-workbench.mts",
     "reference-library": "tsx --env-file=.env scripts/reference-library.mts",
     "seo:backfill-rank-points": "tsx --env-file=.env scripts/backfill-seo-rank-points.mts",
+    "data-migration:drive-folders": "tsx --env-file=.env scripts/drive-folders.mts",
     "test:record-baseline": "tsx scripts/record-parity-baseline.mts"
   },
   "dependencies": {
