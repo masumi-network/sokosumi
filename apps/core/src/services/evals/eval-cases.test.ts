@@ -348,4 +348,15 @@ describe("F recovery eval facts", () => {
       ),
     ).toEqual({ ok: true });
   });
+
+  it("lets the business's bare domain through as Core gives it, and nothing longer", async () => {
+    const { checkOwnerEmail } = await import("@/lib/cuso-email/owner-email");
+    // F's `business` is cmoBusinessNameFromUrl("https://www.cal.com/"): "cal.com".
+    const facts = { business: "cal.com", postsOut: 9 };
+    const email = (body: string) =>
+      checkOwnerEmail({ subject: "Two weeks at Cal.com", body }, facts).ok;
+    expect(email("9 posts went out for Cal.com.")).toBe(true);
+    expect(email("See Cal.com/pricing for them.")).toBe(false);
+    expect(email("9 posts went out for app.cal.com.")).toBe(false);
+  });
 });
