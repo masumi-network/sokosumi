@@ -881,6 +881,8 @@ export const MCP_TOOLS: readonly McpTool[] = [
   },
   {
     name: "workspaces_refresh_calendar",
+    // Off the default list: it only works once calendar sync is on (ADR 0096).
+    toolset: "workspace-calendar",
     operation: "POST /workspaces/calendar/connections/{id}/refresh",
     description:
       "Sync one of the caller's own connected calendars now (`id` from workspaces_calendar_connections) instead of waiting for the 15-minute sync. Answers with the sync's state; 429 `retryAfterSeconds` inside a minute of the last press, 404 while calendar sync is off.",
