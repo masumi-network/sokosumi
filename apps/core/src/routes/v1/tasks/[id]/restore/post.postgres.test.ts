@@ -202,7 +202,13 @@ describe.skipIf(!enabled)("archived Tasks", () => {
   });
 
   it("brings a waiting Task back as a Draft without its Run at", async () => {
-    const response = await restore(adaId, ids.queued);
+    const response = await createApp(adaId).request(
+      `http://localhost/${ids.queued}/restore`,
+      {
+        method: "POST",
+        headers: { "X-Sokosumi-Agent-Name": "Claude Code" },
+      },
+    );
     expect(response.status).toBe(200);
 
     const task = await prisma.task.findUniqueOrThrow({
@@ -212,8 +218,12 @@ describe.skipIf(!enabled)("archived Tasks", () => {
     expect(task.archivedAt).toBeNull();
     expect(task.status).toBe(TaskStatus.DRAFT);
     expect(task.runAt).toBeNull();
-    expect(task.events.map((event) => event.comment)).toContain(
-      "Task restored",
+    expect(task.events).toContainEqual(
+      expect.objectContaining({
+        comment: "Task restored",
+        userId: adaId,
+        agentName: "Claude Code",
+      }),
     );
   });
 

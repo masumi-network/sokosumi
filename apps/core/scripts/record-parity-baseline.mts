@@ -52,7 +52,20 @@ try {
       "utf8",
     ),
   );
-  for (const layout of ["today", "split"]) {
+  // prisma:apply-baselines already creates both Networks. Keep the legacy
+  // recordings untouched when the template has no public layout to replay.
+  const source = new Client({ connectionString: template.toString() });
+  await source.connect();
+  let splitTemplate: boolean;
+  try {
+    const { rows } = await source.query<{ split: boolean }>(
+      "SELECT to_regnamespace('shared') IS NOT NULL AND to_regnamespace('mainnet') IS NOT NULL AND to_regnamespace('preprod') IS NOT NULL AS split",
+    );
+    splitTemplate = rows[0].split;
+  } finally {
+    await source.end();
+  }
+  for (const layout of splitTemplate ? ["split"] : ["today", "split"]) {
     if (layout === "split" && pending.has(file)) {
       console.log(
         `${file}: split layout is pending ticket ${pending.get(file)}; keeping its expected failure.`,
@@ -88,7 +101,7 @@ try {
     delete env.SPLIT_LAYOUT_RUN;
     delete env.FIRST_RULE_TODAY_DATABASE_URL;
     delete env.POSTGRES_TEST_TEMPLATE_URL;
-    if (layout === "split") {
+    if (layout === "split" && !splitTemplate) {
       run(
         "bash",
         [
@@ -100,6 +113,8 @@ try {
         ],
         env,
       );
+    }
+    if (layout === "split") {
       Object.assign(env, {
         DATABASE_SCHEMA_SHARED: "shared",
         DATABASE_SCHEMA_MAINNET: "mainnet",

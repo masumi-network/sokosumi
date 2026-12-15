@@ -846,3 +846,20 @@ test("Task writes take the per-call label before the environment and reads omit 
   assert.equal(name(fromEnv), "Local");
   assert.equal(name(read), null);
 });
+
+test.each([
+  ["", null],
+  ["   ", null],
+  ["  Claude Code  ", "Claude Code"],
+  ["  Zoë 🤖  ", "UTF-8''Zo%C3%AB%20%F0%9F%A4%96"],
+])("normalizes SOKOSUMI_AGENT_NAME %j on writes", async (value, expected) => {
+  const result = await run(["tasks", "comment", TASK, "--comment", "Hi"], {
+    env: { SOKOSUMI_AGENT_NAME: value },
+    respond: () => Response.json({ data: { id: "event" } }),
+  });
+  assert.ifError(result.error);
+  assert.equal(
+    new Headers(result.requests[0].headers).get("X-Sokosumi-Agent-Name"),
+    expected,
+  );
+});

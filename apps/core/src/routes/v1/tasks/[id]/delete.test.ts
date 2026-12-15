@@ -299,6 +299,7 @@ describe("DELETE /tasks/{id}", () => {
    * still be outstanding.
    */
   it("marks the attention rows read when the task is archived", async () => {
+    const create = vi.fn();
     const findFirstOrThrowMock = vi.fn().mockResolvedValue({
       ...archivedTask,
       assigneeUserId: "user_assignee",
@@ -306,6 +307,7 @@ describe("DELETE /tasks/{id}", () => {
 
     prismaTransactionMock.mockImplementation(async (callback) => {
       return await callback({
+        taskEvent: { create },
         task: {
           findMany: vi.fn().mockResolvedValue([]),
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -324,9 +326,17 @@ describe("DELETE /tasks/{id}", () => {
     const app = createApp();
     const response = await app.request("http://localhost/tsk_123", {
       method: "DELETE",
+      headers: { "X-Sokosumi-Agent-Name": "Claude Code" },
     });
 
     expect(response.status).toBe(200);
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        comment: "Task archived",
+        userId: "user_123",
+        agentName: "Claude Code",
+      }),
+    });
     expect(markTaskArchivedReadMock).toHaveBeenCalledWith(
       expect.objectContaining({
         id: "tsk_123",

@@ -98,6 +98,7 @@ function mountTaskEventRoute(
 
   app.openapi(route, async (c) => {
     const { authContext } = c.var;
+    const agentName = c.req.valid("header")["x-sokosumi-agent-name"];
     const { id: taskId } = c.req.valid("param");
     const payload = c.req.valid("json");
     const admission =
@@ -310,7 +311,7 @@ function mountTaskEventRoute(
           ...(cents !== undefined && { cents }),
           ...(chargedScope && { network: chargedScope.network }),
           ...actorData,
-          agentName: c.req.valid("header")["x-sokosumi-agent-name"],
+          ...(agentName !== undefined && { agentName }),
         },
       });
       if (transactionId && chargedScope) {

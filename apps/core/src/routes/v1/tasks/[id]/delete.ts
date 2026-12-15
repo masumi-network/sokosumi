@@ -15,6 +15,7 @@ import { retriedTransaction } from "@/lib/db/transaction";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireOwnerUserContext } from "@/middleware/auth";
 import { taskSchema } from "@/schemas/task.schema";
+import { taskAgentHeaders } from "@/schemas/task-agent-name";
 import { archiveTaskRecord } from "@/services/task-domain-archive";
 import { buildTaskIncludeForViewer } from "@/types/task";
 import { taskParamsSchema } from "../params";
@@ -26,6 +27,7 @@ const route = createRoute({
     "Archive task. The owner, or any member of the task's organization for a public task, may archive it, including a parked task awaiting vendor workspace grant approval. A public task without an owner needs an organization owner or admin. A Task created by a Task Schedule archives like any other Task.",
   tags: ["Tasks"],
   request: {
+    headers: taskAgentHeaders,
     params: taskParamsSchema,
   },
   responses: {
@@ -43,6 +45,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const { authContext } = c.var;
     const userContext = requireOwnerUserContext(authContext);
     const { id } = c.req.valid("param");
+    const agentName = c.req.valid("header")["x-sokosumi-agent-name"];
     const jobScope = requestJobScope(c.var.networkScope);
 
     const result = await retriedTransaction(async (tx) => {
@@ -50,7 +53,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         right: "manage",
       });
 
-      await archiveTaskRecord(tx, currentTask);
+      await archiveTaskRecord(tx, currentTask, {
+        actor: { kind: "user", userId: userContext.userId },
+        agentName,
+      });
 
       return {
         task: await withTaskResponseJobs(

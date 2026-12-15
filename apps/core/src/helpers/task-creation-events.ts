@@ -18,7 +18,7 @@ export function taskCreationEvents(input: {
   const createdAt = new Date();
   const common = {
     channel: input.channel,
-    agentName: input.agentName,
+    ...(input.agentName !== undefined && { agentName: input.agentName }),
     ...input.actorFields,
     comment: null,
   };

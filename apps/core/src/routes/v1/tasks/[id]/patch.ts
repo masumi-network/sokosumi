@@ -221,6 +221,7 @@ const route = createRoute({
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { authContext } = c.var;
+    const agentName = c.req.valid("header")["x-sokosumi-agent-name"];
     const userContext = requireOwnerUserContext(authContext);
     const { id } = c.req.valid("param");
     const {
@@ -560,7 +561,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
                 }
               : {
                   ...resolveTaskEventActorFields(authContext),
-                  agentName: c.req.valid("header")["x-sokosumi-agent-name"],
+                  ...(agentName !== undefined && { agentName }),
                 }),
           },
           include: taskEventReadInclude(taskEventApiInclude),

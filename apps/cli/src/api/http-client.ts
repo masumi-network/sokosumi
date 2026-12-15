@@ -242,7 +242,7 @@ export function createCoreHttpClient({
   fetchImpl = fetch,
 }: CoreHttpClientOptions): CoreHttpClient {
   return createHttpClient({
-    agentName,
+    agentName: agentName?.trim() || undefined,
     resolveUrl: (pathname) => joinUrl(apiUrl, pathname),
     organizationSlug:
       organizationSlug === undefined
