@@ -3118,6 +3118,9 @@ model SokoBotTurn {
   @@index([sokoBotId, parentTurnId, status])
   @@index([requestedByUserId, createdAt(sort: Desc)])
   @@index([sokoBotId, status, createdAt(sort: Desc)])
+  /// A Preprod turn's history reads (`turnHistoryNetworkWhere`): without it a
+  /// bot's whole Mainnet history is filtered to find its few Preprod turns.
+  @@index([sokoBotId, status, createdAt(sort: Desc)], map: "soko_bot_turn_preprod_history_idx", where: { network: "preprod" })
   @@index([status, reconcilerHeartbeatAt])
   @@map("soko_bot_turn")
 }
@@ -3473,6 +3476,9 @@ model SokoBotDelegation {
   @@unique([id, network], map: "soko_bot_delegation_id_network_key")
   @@unique([turnId, toolCallId])
   @@index([taskId])
+  /// The Preprod Task page of the delegation scan (`readSplitPreprodTaskCandidateIds`):
+  /// without it each tick reads every delegation to find Preprod's few.
+  @@index([id], map: "soko_bot_delegation_preprod_id_idx", where: { network: "preprod" })
   @@map("soko_bot_delegation")
 }
 

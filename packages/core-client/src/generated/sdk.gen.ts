@@ -608,7 +608,7 @@ export const getAdminPreprodPause = <ThrowOnError extends boolean = false>(optio
 });
 
 /**
- * Pause or open Preprod, with a reason. Records who changed it and why; a value it already has changes and records nothing. Requires an interactive admin session that is not impersonating.
+ * Pause or open Preprod, with a reason. Records who changed it and why; a value it already has changes and records nothing. Opening while Preprod is on first adds Preprod's default credit rates that are missing, every time, so a repeat open after Preprod is switched on adds them too. Requires an interactive admin session that is not impersonating.
  */
 export const setAdminPreprodPause = <ThrowOnError extends boolean = false>(options: Options<SetAdminPreprodPauseData, ThrowOnError>): RequestResult<SetAdminPreprodPauseResponses, SetAdminPreprodPauseErrors, ThrowOnError> => (options.client ?? client).put<SetAdminPreprodPauseResponses, SetAdminPreprodPauseErrors, ThrowOnError>({
     responseTransformer: setAdminPreprodPauseResponseTransformer,

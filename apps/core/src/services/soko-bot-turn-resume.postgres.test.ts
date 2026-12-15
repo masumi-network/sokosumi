@@ -570,10 +570,14 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
     expect(result.claimed).toBe(0);
     for (const { turn, userId } of [callback, scan]) {
       const saved = await loadTurn(turn.id);
-      if (state.status === 409) {
+      // Off, the cron ends the turn it scans; the refused callback ends none.
+      if (
+        state.status === 409 ||
+        (state.name === "off" && turn.id === scan.turn.id)
+      ) {
         expect(saved).toMatchObject({
           status: "FAILED",
-          errorKind: state.kind,
+          errorKind: "soko_bot_network_stale",
           leaseToken: null,
         });
       } else {
@@ -794,8 +798,12 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
       const reconcile = vi
         .spyOn(controlPlane, "reconcileTurn")
         .mockResolvedValue();
+      // Ending them is its own test: here they only must not block Mainnet.
+      const ending = vi
+        .spyOn(controlPlane, "endSwitchedOffPreprodTurn")
+        .mockResolvedValue(false);
       onTestFinished(() => {
-        for (const spy of [expiry, cancellation, recovery, reconcile])
+        for (const spy of [expiry, cancellation, recovery, reconcile, ending])
           spy.mockRestore();
       });
 
@@ -804,6 +812,15 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
         shouldContinue: () => true,
         sokoBotIds: [blocked.bot.id, allowed.bot.id],
       });
+
+      // Off: one batch of Preprod's active turns is ended, Mainnet's are not.
+      const preprodIds = new Set(
+        rows.filter((row) => row.network === "preprod").map(({ id }) => id),
+      );
+      preprodIds.add(blocked.turn.id);
+      expect.soft(ending).toHaveBeenCalledTimes(state === "off" ? 20 : 0);
+      for (const [id] of ending.mock.calls)
+        expect.soft(preprodIds.has(id)).toBe(true);
 
       expect.soft(expiry).toHaveBeenCalledExactlyOnceWith(mainnetIds[0]);
       expect.soft(cancellation).toHaveBeenCalledExactlyOnceWith(mainnetIds[1]);
@@ -825,6 +842,126 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
           .filter((row) => row.network === "preprod")
           .sort((a, b) => a.id.localeCompare(b.id)),
       );
+    },
+  );
+
+  it.skipIf(!onSplitLayout)(
+    "ends an active Preprod turn once Preprod is switched off, with no charge and no Mainnet turn touched",
+    async () => {
+      flag.on = false;
+      onTestFinished(() => {
+        flag.on = onSplitLayout;
+      });
+      const ended = await seed("preprod", { attached: true });
+      await prisma.sokoBotTurn.update({
+        where: { id: ended.turn.id },
+        data: { eveTurnId: "eve-turn" },
+      });
+      // The bot holds the turn's session, as a running chat turn's does.
+      await prisma.sokoBot.update({
+        where: { id: ended.bot.id },
+        data: { eveSessionId: ended.sessionId },
+      });
+      await fund(ended.userId);
+      const mainnetTurn = await seed("mainnet");
+      const { getSokoBotRuntime } = await import("@/lib/soko-bot/factory");
+      const cancel = vi
+        .spyOn(getSokoBotRuntime(), "cancelTurn")
+        .mockResolvedValue();
+      onTestFinished(() => cancel.mockRestore());
+
+      await expect(
+        tick(ended.bot.id, mainnetTurn.bot.id),
+      ).resolves.toMatchObject({ expired: 1 });
+
+      expect(cancel).toHaveBeenCalledExactlyOnceWith({
+        sessionId: ended.sessionId,
+        eveTurnId: "eve-turn",
+      });
+      expect(await loadTurn(ended.turn.id)).toMatchObject({
+        status: "FAILED",
+        errorKind: "soko_bot_network_stale",
+        finalAnswer: null,
+        leaseToken: null,
+      });
+      expect(
+        await prisma.sokoBot.findUniqueOrThrow({ where: { id: ended.bot.id } }),
+      ).toMatchObject({ status: "IDLE", eveSessionId: null });
+      expect(
+        await mainnet.networkDb.sokoBotUsage.findMany({
+          where: { userId: ended.userId },
+        }),
+      ).toEqual([]);
+      expect(await loadTurn(mainnetTurn.turn.id)).toEqual(mainnetTurn.turn);
+      // Settled once: the next tick finds nothing to end.
+      await expect(tick(ended.bot.id)).resolves.toMatchObject({ expired: 0 });
+    },
+  );
+
+  /** An attached Preprod turn whose bot holds its session, Preprod off. */
+  async function switchedOffTurn() {
+    flag.on = false;
+    onTestFinished(() => {
+      flag.on = onSplitLayout;
+    });
+    const seeded = await seed("preprod", { attached: true });
+    await prisma.sokoBotTurn.update({
+      where: { id: seeded.turn.id },
+      data: { eveTurnId: "eve-turn" },
+    });
+    await prisma.sokoBot.update({
+      where: { id: seeded.bot.id },
+      data: { eveSessionId: seeded.sessionId },
+    });
+    const { getSokoBotRuntime } = await import("@/lib/soko-bot/factory");
+    const cancel = vi
+      .spyOn(getSokoBotRuntime(), "cancelTurn")
+      .mockResolvedValue();
+    onTestFinished(() => cancel.mockRestore());
+    return { ...seeded, cancel };
+  }
+
+  it.skipIf(!onSplitLayout)(
+    "cancels a switched-off Preprod turn once when its settlement fails and is retried",
+    async () => {
+      const { turn, cancel } = await switchedOffTurn();
+      const settle = vi
+        .spyOn(controlPlane, "finishStaleTurn")
+        .mockRejectedValueOnce(new Error("settlement collided"));
+      onTestFinished(() => settle.mockRestore());
+
+      await expect(
+        controlPlane.endSwitchedOffPreprodTurn(turn.id),
+      ).rejects.toThrow("settlement collided");
+      expect(await loadTurn(turn.id)).toMatchObject({
+        status: "RUNNING",
+        cancellationRequestedAt: expect.any(Date),
+      });
+
+      await expect(
+        controlPlane.endSwitchedOffPreprodTurn(turn.id),
+      ).resolves.toBe(true);
+      expect(cancel).toHaveBeenCalledOnce();
+      expect(await loadTurn(turn.id)).toMatchObject({
+        status: "FAILED",
+        errorKind: "soko_bot_network_stale",
+      });
+    },
+  );
+
+  it.skipIf(!onSplitLayout)(
+    "cancels and ends a switched-off Preprod turn once under two overlapping scans",
+    async () => {
+      const { bot, turn, cancel } = await switchedOffTurn();
+
+      const results = await Promise.all([tick(bot.id), tick(bot.id)]);
+
+      expect(cancel).toHaveBeenCalledOnce();
+      expect(results.map(({ expired }) => expired).sort()).toEqual([0, 1]);
+      expect(await loadTurn(turn.id)).toMatchObject({
+        status: "FAILED",
+        errorKind: "soko_bot_network_stale",
+      });
     },
   );
 
