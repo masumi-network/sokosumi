@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { EmailAsksSetting } from "./email-asks";
+import { EmailAsksSetting, RecoveryEmailsSetting } from "./email-asks";
 
 let root: Root | null = null;
 let host: HTMLDivElement;
@@ -86,5 +86,35 @@ describe("EmailAsksSetting", () => {
     expect(host.querySelector('[role="alert"]')?.textContent).toBe(
       "Could not save that",
     );
+  });
+});
+
+describe("RecoveryEmailsSetting", () => {
+  it("is on as given, names the address and turns off with one press", async () => {
+    const setRecoveryEmails = vi.fn(async () => null);
+    root = createRoot(host);
+    await act(() =>
+      root?.render(
+        <RecoveryEmailsSetting
+          enabled
+          email="ada@acme.io"
+          setRecoveryEmails={setRecoveryEmails}
+        />,
+      ),
+    );
+    const group = host.querySelector('[role="group"]');
+    const [on, off] = group?.querySelectorAll("button") ?? [];
+    if (!group || !on || !off) throw new Error("no On/Off chips");
+    expect(pressed(on)).toBe(true);
+    expect(host.textContent).toContain("ada@acme.io");
+    expect(
+      host.querySelector(`#${group.getAttribute("aria-labelledby")}`)
+        ?.textContent,
+    ).toBe("Reminders about unfinished steps");
+
+    await act(async () => off.click());
+
+    expect(setRecoveryEmails).toHaveBeenCalledWith(false);
+    expect(pressed(off)).toBe(true);
   });
 });

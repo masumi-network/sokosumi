@@ -121,6 +121,7 @@ describe("Settings", () => {
         startOver={async () => null}
         setTimeZone={async () => null}
         setEmailAsks={async () => null}
+        setRecoveryEmails={async () => null}
         signOut={async () => {}}
         topUp={topUp}
         plans={[]}
