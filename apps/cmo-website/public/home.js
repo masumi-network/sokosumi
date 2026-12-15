@@ -11,64 +11,152 @@
 
   function initHeroCuso() {
     const painter = document.getElementById("painter");
-    const figure = painter?.querySelector(".cuso-figure");
-    if (!figure) return;
+    if (!painter) return;
+    const figure = painter.querySelector(".cuso-figure");
+    const wave = figure.querySelector(".cuso-wave");
+    const juggle = figure.querySelector(".cuso-juggle");
+    const flip = figure.querySelector(".cuso-flip");
+    const canvas = figure.querySelector("canvas");
+    // WebKit skips the dark theme filter on a GPU-backed video canvas.
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
     const motion = matchMedia("(prefers-reduced-motion: no-preference)");
+    const tricks = [juggle, flip, wave];
+    let visible = false;
+    let active;
+    let queued;
+    let next = 0;
+    let timer;
     let greeting;
-    let hop;
-    let waving;
+    let bounce;
+    let frame;
 
-    const welcome = setTimeout(() => {
-      if (!document.hidden && motion.matches) greet();
-    }, 950);
-
-    function wave() {
-      clearTimeout(welcome);
-      if (!motion.matches) return;
-      const hand = figure.querySelector('[data-part="wave"]');
-      if (!hand) return;
-      const start = getComputedStyle(hand).rotate;
-      waving?.cancel();
-      waving = hand.animate(
-        { rotate: [start, "-16deg", "10deg", "-13deg", "7deg", "0deg"] },
-        { duration: 670, easing: "ease-in-out" },
-      );
+    // Keep the resting pose visible until the decoder supplies a frame.
+    function draw(video) {
+      if (active !== video) return;
+      if (video.readyState >= video.HAVE_CURRENT_DATA) {
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      }
+      frame = video.requestVideoFrameCallback
+        ? video.requestVideoFrameCallback(() => draw(video))
+        : requestAnimationFrame(() => draw(video));
     }
 
     function greet() {
-      clearTimeout(welcome);
       clearTimeout(greeting);
       painter.classList.add("greeting");
-      greeting = setTimeout(() => painter.classList.remove("greeting"), 1600);
-      if (!motion.matches) return;
-      const start = getComputedStyle(figure).transform;
-      hop?.cancel();
-      hop = figure.animate(
-        [
-          { transform: start },
-          { transform: "scale(1.04, .94)", offset: 0.16, easing: "ease-out" },
-          { transform: "translateY(-9%) rotate(-4deg)", offset: 0.48, easing: "ease-in" },
-          { transform: "scale(1.03, .96)", offset: 0.8 },
-          { transform: "none" },
-        ],
-        { duration: 460 },
-      );
-      wave();
+      greeting = setTimeout(() => painter.classList.remove("greeting"), 2400);
     }
 
-    motion.addEventListener("change", () => {
-      hop?.cancel();
-      waving?.cancel();
+    function hop() {
+      if (bounce?.playState === "running") return;
+      bounce = figure.animate(
+        [
+          { transform: "none" },
+          { transform: "scale(1.03, .95)", offset: 0.2 },
+          { transform: "translateY(-4%)", offset: 0.55 },
+          { transform: "none" },
+        ],
+        { duration: 340, easing: "ease-in-out" },
+      );
+    }
+
+    function stop() {
+      clearTimeout(timer);
+      if (!active) return;
+      active.pause();
+      if (active.cancelVideoFrameCallback) active.cancelVideoFrameCallback(frame);
+      else cancelAnimationFrame(frame);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      frame = null;
+      painter.classList.remove("performing");
+      active = null;
+    }
+
+    function finish(video) {
+      if (active !== video) return;
+      stop();
+      if (queued) {
+        const pending = queued;
+        queued = null;
+        perform(pending);
+      } else {
+        timer = setTimeout(advance, video === wave ? 4100 : 8500);
+      }
+    }
+
+    function perform(video) {
+      if (!ctx || !visible || document.hidden || !motion.matches) return;
+      // A tap can interrupt the wave. Let Cuso land before starting another trick.
+      if (active === wave || frame == null) stop();
+      if (active) {
+        queued = video;
+        active.playbackRate = 1.25;
+        return;
+      }
+      clearTimeout(timer);
+      active = video;
+      video.playbackRate = 1;
+      if (video.currentTime) video.currentTime = 0;
+      if (video === wave) {
+        greet();
+        hop();
+      }
+      timer = setTimeout(() => finish(video), 2300);
+      video.play().catch((error) => {
+        if (active !== video || error.name === "AbortError") return;
+        greet();
+        finish(video);
+      });
+    }
+
+    function advance() {
+      perform(tricks[next]);
+      next = (next + 1) % tricks.length;
+    }
+
+    function sync() {
+      stop();
+      queued = null;
+      bounce?.cancel();
+      if (!ctx || !visible || document.hidden || !motion.matches) return;
+      for (const video of tricks) {
+        if (!video.src) video.src = video.dataset.src;
+      }
+      timer = setTimeout(() => perform(wave), 650);
+    }
+
+    for (const video of tricks) {
+      video.addEventListener("playing", () => {
+        if (video !== active) return;
+        clearTimeout(timer);
+        timer = setTimeout(() => finish(video), (video.duration + 1) * 1000);
+        painter.classList.toggle("performing", video !== wave);
+        if (frame == null) draw(video);
+      });
+      video.addEventListener("ended", () => finish(video));
+      video.addEventListener("error", () => finish(video));
+    }
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver(([entry]) => {
+        visible = entry.isIntersecting;
+        sync();
+      }).observe(painter);
+    } else {
+      visible = true;
+      sync();
+    }
+    document.addEventListener("visibilitychange", sync);
+    motion.addEventListener("change", sync);
+    painter.addEventListener("click", () => {
+      if (!motion.matches) return greet();
+      hop();
+      if (!queued) advance();
     });
-    painter.addEventListener("pointerenter", (event) => {
-      if (event.pointerType === "mouse") wave();
-    });
-    painter.addEventListener("click", greet);
     document.addEventListener("waitlist:joined", () => {
       const count = document.getElementById("wlCount");
       const n = Number.parseInt(count?.textContent || "", 10);
       if (Number.isFinite(n)) count.textContent = String(n + 1);
-      greet();
+      perform(flip);
     });
   }
 
