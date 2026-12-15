@@ -166,22 +166,21 @@ async function cusoMayWork(
 /** Cuso's free answers to replies on one email D thread (decision 9). */
 const CMO_CHECKOUT_FREE_REPLIES = 3;
 
+type CheckoutReplyDb = Pick<
+  Prisma.TransactionClient,
+  "chatRoomMention" | "cusoEmailThread" | "sokoBotTurn"
+>;
+
 /**
- * The owner's reply to recovery email D, in that email's thread: Cuso
- * answers it free while he waits at checkout, for the thread's first
- * {@link CMO_CHECKOUT_FREE_REPLIES} replies (decision 9). Any other email
- * thread, or chat, does not count. `before` is the turn's own start at the
- * charge; at the gate the turn does not exist yet.
+ * The email D thread a chat mention replies on, for this Cuso: the owner's
+ * reply to recovery email D, which Cuso answers free while he waits at
+ * checkout (decision 9). Null for any other email thread, or chat.
  */
-async function isCmoCheckoutReply(
-  db: Pick<
-    Prisma.TransactionClient,
-    "chatRoomMention" | "cusoEmailThread" | "sokoBotTurn"
-  >,
+async function cmoCheckoutReplyThread(
+  db: CheckoutReplyDb,
   chatMentionId: string,
   sokoBotId: string,
-  before?: Date,
-): Promise<boolean> {
+): Promise<string | null> {
   const { cusoEmailThreadForTurn } = await import(
     "@/services/cuso-email-reply.service"
   );
@@ -189,27 +188,65 @@ async function isCmoCheckoutReply(
     source: "CHAT",
     chatMentionId,
   });
-  if (!threadId) return false;
+  if (!threadId) return null;
   const thread = await db.cusoEmailThread.findUnique({
     where: { id: threadId },
     select: { askKey: true, sokoBotId: true },
   });
-  if (
-    thread?.sokoBotId !== sokoBotId ||
-    parseCmoRecoveryAskKey(thread.askKey ?? "")?.stage !== "d"
-  )
-    return false;
+  return thread?.sokoBotId === sokoBotId &&
+    parseCmoRecoveryAskKey(thread.askKey ?? "")?.stage === "d"
+    ? threadId
+    : null;
+}
+
+/**
+ * Whether the thread has a free answer left: fewer than
+ * {@link CMO_CHECKOUT_FREE_REPLIES} earlier answers on it. A turn that failed
+ * or was cancelled answered nothing, so it does not count. `before` is the
+ * turn's own start at the charge; `otherThan` leaves out the turn being
+ * reserved.
+ */
+async function checkoutReplyLeft(
+  db: CheckoutReplyDb,
+  sokoBotId: string,
+  threadId: string,
+  bounds: { before?: Date; otherThan?: string } = {},
+): Promise<boolean> {
   const earlier = await db.sokoBotTurn.count({
     where: {
       sokoBotId,
       source: "CHAT",
+      status: { notIn: ["FAILED", "CANCELLED"] },
       chatMention: {
         message: { metadata: { path: ["email_thread_id"], equals: threadId } },
       },
-      ...(before ? { createdAt: { lt: before } } : {}),
+      ...(bounds.before ? { createdAt: { lt: bounds.before } } : {}),
+      ...(bounds.otherThan ? { id: { not: bounds.otherThan } } : {}),
     },
   });
   return earlier < CMO_CHECKOUT_FREE_REPLIES;
+}
+
+/**
+ * Under the bot's lock, where foreground turns are serialized: two replies
+ * that passed {@link requireSokoBotTurnFunding} together recount here, so
+ * only the free answers left run past the pause.
+ */
+export async function requireCmoCheckoutReplyLeft(
+  tx: Prisma.TransactionClient,
+  sokoBotId: string,
+  threadId: string,
+  reservedTurnId?: string,
+): Promise<void> {
+  if (
+    !(await checkoutReplyLeft(tx, sokoBotId, threadId, {
+      otherThan: reservedTurnId,
+    }))
+  )
+    throw new SokoBotBillingAccessError(
+      "Cuso is paused: his free answers on this email are used up.",
+      "cmo_paused",
+    );
 }
 
 /**
@@ -235,16 +272,17 @@ async function isCmoRecoveryTurnAtCheckout(
       select: { source: true, chatMentionId: true, createdAt: true },
     }),
   ]);
+  const replyThread =
+    brief === null && turn?.source === "CHAT" && turn.chatMentionId !== null
+      ? await cmoCheckoutReplyThread(tx, turn.chatMentionId, sokoBotId)
+      : null;
   const recovery =
     brief !== null ||
-    (turn?.source === "CHAT" &&
-      turn.chatMentionId !== null &&
-      (await isCmoCheckoutReply(
-        tx,
-        turn.chatMentionId,
-        sokoBotId,
-        turn.createdAt,
-      )));
+    (replyThread !== null &&
+      turn !== null &&
+      (await checkoutReplyLeft(tx, sokoBotId, replyThread, {
+        before: turn.createdAt,
+      })));
   if (!recovery) return false;
   const { isCmoAtCheckout } = await import("@/services/cmo-billing.service");
   return isCmoAtCheckout(scope, projectId, tx);
@@ -384,25 +422,40 @@ export async function requireSokoBotTurnFunding(
     /** The chat mention the turn answers: a reply on email D runs free too. */
     chatMentionId?: string;
   } = {},
-): Promise<void> {
+): Promise<{
+  /** Admitted as a free answer on this email D thread: recount it under the bot lock. */
+  checkoutReplyThreadId?: string;
+} | void> {
   const scope = createNetworkScope("mainnet");
   // The owner's daily limit, before the balance: a turn that starts past it
   // would spend more. The turn that crosses it still finishes.
   const capped = await dailyCreditCapRefusalNow(sokoBotId, 0n);
   if (capped) throw new SokoBotBillingAccessError(capped, "daily_cap");
   const payer = await sokoBotPayer(scope, sokoBotId, scope.sharedDb);
-  const freeAtCheckout = async (projectId: string) => {
-    const recovery =
-      options.cmoRecoveryEmail === true ||
-      (options.chatMentionId !== undefined &&
-        (await isCmoCheckoutReply(
-          scope.sharedDb,
-          options.chatMentionId,
-          sokoBotId,
-        )));
-    if (!recovery) return false;
+  /** False, or what admitted the turn: the recovery brief or a D reply. */
+  const freeAtCheckout = async (
+    projectId: string,
+  ): Promise<false | { checkoutReplyThreadId?: string }> => {
+    let checkoutReplyThreadId: string | undefined;
+    if (options.cmoRecoveryEmail !== true) {
+      const thread =
+        options.chatMentionId === undefined
+          ? null
+          : await cmoCheckoutReplyThread(
+              scope.sharedDb,
+              options.chatMentionId,
+              sokoBotId,
+            );
+      if (
+        !thread ||
+        !(await checkoutReplyLeft(scope.sharedDb, sokoBotId, thread))
+      )
+        return false;
+      checkoutReplyThreadId = thread;
+    }
     const { isCmoAtCheckout } = await import("@/services/cmo-billing.service");
-    return isCmoAtCheckout(scope, projectId);
+    if (!(await isCmoAtCheckout(scope, projectId))) return false;
+    return checkoutReplyThreadId ? { checkoutReplyThreadId } : {};
   };
   // Nothing is charged, so only a member's Seat still gates the turn.
   const requireFreeTurnSeat = async (organizationId: string | null) => {
@@ -420,9 +473,10 @@ export async function requireSokoBotTurnFunding(
     payer.projectId &&
     !(await cusoMayWork(scope, payer.projectId))
   ) {
-    if (await freeAtCheckout(payer.projectId)) {
+    const free = await freeAtCheckout(payer.projectId);
+    if (free) {
       await requireFreeTurnSeat(payer.organizationId);
-      return;
+      return free;
     }
     throw new SokoBotBillingAccessError(
       "Cuso is paused: his Project has no active CMO subscription.",

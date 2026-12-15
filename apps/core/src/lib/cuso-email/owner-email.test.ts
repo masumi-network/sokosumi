@@ -75,20 +75,36 @@ describe("checkOwnerEmail", () => {
     });
   });
 
-  it("names the business by its own domain from the facts", () => {
+  it("allows the business's own domain as its name, in any letter case", () => {
+    for (const body of [
+      "Your plan for Cal.com is ready. Cuso",
+      "I read cal.com. Cuso",
+      "Did you see what cal.com promises? Cuso",
+    ])
+      expect(
+        checkOwnerEmail({ ...good, body }, { business: "cal.com" }),
+      ).toEqual({ ok: true });
+  });
+
+  it.each([
+    ["a look-alike", "Book on cal.co now. Cuso"],
+    ["a part of it", "Book on al.com now. Cuso"],
+    ["a subdomain", "Open app.cal.com today. Cuso"],
+    ["an email address on it", "Write to sam@cal.com. Cuso"],
+    ["a path", "See cal.com/pricing for the plans. Cuso"],
+    ["a query", "Open cal.com?ref=1 today. Cuso"],
+    ["a fragment", "Open cal.com#plans today. Cuso"],
+    ["a domain from another fact", "Your rival calendly.com posts daily. Cuso"],
+  ])("refuses %s", (_, body) => {
     expect(
       checkOwnerEmail(
-        { ...good, body: "Your plan for Cal.com is ready. Cuso" },
-        { business: "cal.com" },
+        { ...good, body },
+        {
+          business: "cal.com",
+          openQuestions: ["How do you differ from calendly.com?"],
+        },
       ),
-    ).toEqual({ ok: true });
-    // With a path it is an address again, even on the business's domain.
-    expect(
-      checkOwnerEmail(
-        { ...good, body: "See cal.com/pricing for the plans. Cuso" },
-        { business: "cal.com" },
-      ).ok,
-    ).toBe(false);
+    ).toEqual({ ok: false, reason: expect.stringContaining("link") });
   });
 
   it("reads a number with thousands separators as the fact it is", () => {
