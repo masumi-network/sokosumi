@@ -839,3 +839,54 @@ test("a request's signal also bounds token acquisition", async () => {
   );
   assert.equal(fetched, false);
 });
+
+test("aborting a request closes a stalled OAuth refresh connection", async () => {
+  const server = createServer();
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const authManager = createManager();
+    authManager.saveCredentials({
+      authToken: "expired",
+      expiresAt: "2020-01-01T00:00:00Z",
+      refreshToken: "refresh",
+      clientId: "cli",
+    });
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const client = createCoreHttpClient({
+      apiUrl: origin,
+      authBaseUrl: origin,
+      authManager,
+    });
+    const controller = new AbortController();
+    const received = once(server, "request");
+    const result = assert.rejects(client.get("/v1/tasks", controller.signal), {
+      name: "AbortError",
+    });
+    const [request, response] = await received;
+    assert.equal(request.url, "/oauth2/token");
+    const closed = once(response, "close", {
+      signal: AbortSignal.timeout(2000),
+    });
+    controller.abort();
+    await Promise.all([result, closed]);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});
+
+test("an already aborted request skips token acquisition", async () => {
+  const authManager = createManager();
+  const getToken = vi.spyOn(authManager, "getAuthTokenAsync");
+  const client = createCoreHttpClient({
+    apiUrl: "https://api.example.test",
+    authManager,
+  });
+  const reason = new Error("deadline reached");
+  await assert.rejects(
+    client.get("/v1/tasks", AbortSignal.abort(reason)),
+    reason,
+  );
+  assert.equal(getToken.mock.calls.length, 0);
+});

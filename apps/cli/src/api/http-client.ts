@@ -32,7 +32,7 @@ export interface CoreHttpClient {
 
 interface HttpClientOptions {
   resolveUrl: (pathname: string) => string;
-  getToken: () => string | null | Promise<string | null>;
+  getToken: (signal?: AbortSignal) => string | null | Promise<string | null>;
   fetchImpl: typeof fetch;
   organizationSlug?: string;
   network?: RequestNetwork;
@@ -118,13 +118,16 @@ async function readResponseBody(response: Response): Promise<unknown> {
   }
 }
 
-function untilAborted<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return work;
-  if (signal.aborted) return Promise.reject(signal.reason);
-  return new Promise((resolve, reject) => {
+async function acquireToken(
+  getToken: HttpClientOptions["getToken"],
+  signal?: AbortSignal,
+): Promise<string | null> {
+  if (!signal) return getToken();
+  signal.throwIfAborted();
+  return new Promise<string | null>((resolve, reject) => {
     const onAbort = () => reject(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
-    work
+    Promise.resolve(getToken(signal))
       .then(resolve, reject)
       .finally(() => signal.removeEventListener("abort", onAbort));
   });
@@ -147,7 +150,7 @@ function createHttpClient({
   ): Promise<T> {
     const url = resolveUrl(pathname);
     // A token refresh is a request of its own, so the caller's deadline bounds it too.
-    const token = await untilAborted(Promise.resolve(getToken()), signal);
+    const token = await acquireToken(getToken, signal);
     let response: Response;
     let parsedBody: unknown;
     try {
@@ -233,12 +236,13 @@ export function createCoreHttpClient({
         ? undefined
         : validateOrganizationSlug(organizationSlug),
     network,
-    getToken: () =>
+    getToken: (signal) =>
       authManager.getAuthTokenAsync({
         authBaseUrl,
         clientId,
         clientSecret,
         environment,
+        signal,
       }),
     fetchImpl,
   });

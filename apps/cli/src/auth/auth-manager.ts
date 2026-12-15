@@ -26,6 +26,7 @@ export interface RefreshTokenRequest {
   clientId: string;
   clientSecret?: string;
   refreshToken: string;
+  signal?: AbortSignal;
 }
 
 type RefreshTokenFn = (
@@ -199,11 +200,13 @@ export class AuthManager {
     clientId,
     clientSecret,
     environment = this.environment,
+    signal,
   }: {
     authBaseUrl?: string;
     clientId?: string;
     clientSecret?: string;
     environment?: AuthEnvironment;
+    signal?: AbortSignal;
   } = {}): Promise<string | null> {
     const existing = this.getAuthToken(environment);
     if (existing) return existing;
@@ -230,6 +233,7 @@ export class AuthManager {
             environment.SOKOSUMI_OAUTH_CLIENT_SECRET ||
             undefined,
           refreshToken,
+          ...(signal && { signal }),
         });
         const nextCredentials: OAuthCredentials = {
           ...this.credentials,
