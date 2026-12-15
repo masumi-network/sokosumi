@@ -175,7 +175,7 @@ export async function isCmoAtCheckout(
   projectId: string,
   db: Pick<
     Prisma.TransactionClient,
-    "marketingStrategy" | "polarSubscription"
+    "marketingStrategy" | "polarSubscription" | "$queryRaw"
   > = scope.sharedDb,
 ): Promise<boolean> {
   const approved = await db.marketingStrategy.findFirst({
@@ -188,14 +188,15 @@ export async function isCmoAtCheckout(
     select: { id: true },
   });
   if (subscription) return false;
-  const tester = await scope.networkDb.creditBucket.findFirst({
-    where: {
-      projectId,
-      referenceType: CreditBucketReferenceType.CMO_TESTER_CREDITS,
-    },
-    select: { id: true },
-  });
-  return tester === null;
+  // Through `db`, so a settling turn reads it in its own transaction: a
+  // second connection inside it waited on itself on a one-connection pool.
+  const tester = await db.$queryRaw<{ id: string }[]>`
+    SELECT cb."id" FROM ${scope.networkTable("credit_bucket")} AS cb
+    WHERE cb."projectId" = ${projectId}::uuid
+      AND cb."referenceType" = CAST(${CreditBucketReferenceType.CMO_TESTER_CREDITS}::text AS ${netType(scope.network, "CreditBucketReferenceType")})
+    LIMIT 1
+  `;
+  return tester.length === 0;
 }
 
 export async function cmoSubscriptionAllowsWork(
