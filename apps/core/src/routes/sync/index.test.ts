@@ -644,7 +644,7 @@ describe("sync routes", () => {
     expect(acquireLockMock).toHaveBeenCalledWith("connected-calendars-sync");
     await flushMicrotasks();
     expect(syncConnectedCalendarsMock).toHaveBeenCalledWith({
-      shouldContinue: expect.any(Function),
+      msRemaining: expect.any(Function),
     });
     expect(releaseLockMock).toHaveBeenCalledWith("lock-key", "owner-token");
   });

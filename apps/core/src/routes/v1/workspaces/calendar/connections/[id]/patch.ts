@@ -70,7 +70,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     });
     // Teammates' next read must not serve the old visibility from the cache.
     connectedCalendarEvents.forget();
-    const sync = await connectedCalendarEvents.syncStatus([row.id]);
+    const sync = await connectedCalendarEvents.syncStatus(user.userId, [
+      row.id,
+    ]);
     return ok(c, connectionDto(row, sync.get(row.id)));
   });
 }

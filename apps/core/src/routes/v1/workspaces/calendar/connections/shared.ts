@@ -91,5 +91,5 @@ export async function requireOwnConnection(
   });
   if (!row || !isCalendarProvider(row.provider))
     throw notFound("Calendar connection not found");
-  return row;
+  return { ...row, ownerId: userId };
 }

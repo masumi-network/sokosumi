@@ -60,6 +60,7 @@ const google = {
   sokoBotId: "bot-1",
   provider: "googlecalendar",
   composioAccountId: "acc-1",
+  ownerId: "owner-1",
 };
 const outlook = { ...google, id: "conn-2", provider: "outlook" };
 

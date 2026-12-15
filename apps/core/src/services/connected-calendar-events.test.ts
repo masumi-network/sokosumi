@@ -138,6 +138,54 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("caches only the replacement account after a reconnect between listing and the copy read", async () => {
+  getRedisClientMock.mockReturnValue(sharedRedis());
+  const replacement = {
+    ...row(CONNECTION, new Date(1000)),
+    composioAccountId: "replacement",
+    connectorUserId: "new-connector",
+    cursor: { calendar: "new" },
+  };
+  // The listing sees the old account. The copy statement sees the reconnect
+  // with no current copy, so the provider must answer for the new version.
+  queryRaw.mockResolvedValueOnce([row()]).mockResolvedValueOnce([
+    {
+      ...replacement,
+      integrationId: CONNECTION,
+      current: false,
+      syncedAt: new Date(0),
+      providerEventId: null,
+    },
+  ]);
+  const listEvents = vi.fn(
+    async ({ composioAccountId }: { composioAccountId: string }) => [
+      { ...event, id: composioAccountId },
+    ],
+  );
+  const adapter = { ...provider.adapter, listEvents };
+  let enabled = true;
+  const reader = createConnectedCalendarEvents(adapter, {
+    syncEnabled: () => enabled,
+    syncUserIds: () => [OWNER],
+  });
+  queryRaw.mockResolvedValue([replacement]);
+  await reader.read(SCOPE, RANGE, FULL);
+  enabled = false;
+  // Subsequent live reads use the replacement version from the listing.
+  for (const instance of [reader, createConnectedCalendarEvents(adapter)]) {
+    const [cached] = await instance.read(SCOPE, RANGE, FULL);
+    expect(cached?.events.map(({ id }) => id)).toEqual(["replacement"]);
+  }
+  expect(listEvents).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      composioAccountId: replacement.composioAccountId,
+      connectorUserId: replacement.connectorUserId,
+      cursor: replacement.cursor,
+    }),
+    RANGE,
+  );
+});
+
 describe("a page read", () => {
   it("never waits on the provider: a calendar with nothing saved is loading, and open Calendars hear when it lands", async () => {
     const release = provider.hold();
