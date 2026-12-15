@@ -395,6 +395,9 @@ svg {
     transform: scaleY(0.45);
   }
 }
+.scene:not(.phone) .sky {
+  mask-image: linear-gradient(to right, transparent, black 8% 92%, transparent);
+}
 .phone .sky {
   background: linear-gradient(white 5%, #fff4fb 86%, white 99%);
 }
@@ -561,6 +564,12 @@ dialog[open] {
 dialog::backdrop {
   background: #17131b80;
   backdrop-filter: blur(4px);
+}
+@media (min-width: 1500px) and (min-height: 1200px) {
+  dialog { zoom: 1.2; }
+}
+@media (min-width: 2200px) and (min-height: 1540px) {
+  dialog { zoom: 1.5; }
 }
 dialog[data-brand="foldaway"] {
   --brand: #de2929;

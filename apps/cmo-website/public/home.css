@@ -221,7 +221,8 @@ header {
 
 /* 1. HERO — fills full initial viewport so "One calm screen." only appears on scroll */
 .hero {
-  min-height: calc(100svh - var(--nav-h));
+  --hero-room: calc(100svh - var(--nav-h) - var(--cookie-bar-h, 0px));
+  min-height: var(--hero-room);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -658,6 +659,40 @@ header {
   --town-filter: invert(.97) hue-rotate(180deg);
 }
 html:has(#founder-town[data-open]) { overflow: hidden; }
+
+@media (min-width: 721px) {
+  .hero {
+    --hero-gap: clamp(8px, (var(--hero-room) - 540px) / 10, 32px);
+    --control-size: clamp(14px, min(1.1vw, 1.45svh), 20px);
+    max-width: none;
+    padding-block: var(--hero-gap);
+  }
+  .hero-h1 {
+    font-size: clamp(2.65rem, min(6.2vw, var(--hero-room) * .1), 7.5rem);
+    max-width: 12em;
+    margin-bottom: min(18px, var(--hero-gap));
+  }
+  .painter { translate: 0 calc(32px - var(--hero-gap)); }
+  .hero-lead {
+    font-size: clamp(1rem, min(1.4vw, var(--hero-room) * .022), 1.5rem);
+    max-width: 29em;
+    margin-bottom: var(--hero-gap);
+  }
+  .hero .waitlist-wrap { max-width: calc(46.5 * var(--control-size)); }
+  .hero-form :is(.cmo-btn, .cmo-input) {
+    font-size: var(--control-size);
+    height: 3.45em;
+  }
+  .hero .waitlist-msg:empty { min-height: 0; margin: 0; }
+  .wl-stats {
+    margin-top: max(14px, var(--hero-gap));
+    font-size: var(--control-size);
+  }
+  #founder-town {
+    max-width: min(max(1056px, 80vw), clamp(740px, var(--hero-room) * 1.45, 2400px));
+    margin-top: min(20px, var(--hero-gap));
+  }
+}
 
 .logos-5x2 {
   max-width: 820px;
@@ -1229,7 +1264,7 @@ html:has(#founder-town[data-open]) { overflow: hidden; }
   }
   .cuso-speech {
     top: 6px;
-    left: 50%;
+    left: 30%;
   }
 }
 
