@@ -85,6 +85,7 @@ const {
   recordUsageMock,
   notifyOutOfCreditsMock,
   requireFundingMock,
+  checkoutReplyLeftMock,
   scheduleRunFindFirstMock,
   scheduleRunFindUniqueMock,
   scheduleRunUpdateMock,
@@ -155,6 +156,7 @@ const {
   recordUsageMock: vi.fn(),
   notifyOutOfCreditsMock: vi.fn(),
   requireFundingMock: vi.fn(),
+  checkoutReplyLeftMock: vi.fn(),
   scheduleRunFindFirstMock: vi.fn(),
   scheduleRunFindUniqueMock: vi.fn(),
   scheduleRunUpdateMock: vi.fn(),
@@ -386,6 +388,7 @@ vi.mock("@/services/soko-bot-billing.service", () => ({
   notifySokoBotOutOfCredits: notifyOutOfCreditsMock,
   recordSokoBotTurnUsage: recordUsageMock,
   requireSokoBotTurnFunding: requireFundingMock,
+  requireCmoCheckoutReplyLeft: checkoutReplyLeftMock,
   sokoBotIdsOutOfCredits: async () => new Set(["bot_2"]),
 }));
 
@@ -717,6 +720,10 @@ describe("SokoBotControlPlane lifecycle", () => {
         id: "recovery-turn",
         leaseToken: "recovery-lease",
       });
+      // A chat reply admitted as a free answer on email D names its thread.
+      requireFundingMock.mockResolvedValue(
+        recovery ? {} : { checkoutReplyThreadId: "thread-d" },
+      );
       const runtime = runtimeWithReset(vi.fn());
       runtime.createSession = vi.fn().mockResolvedValue({
         sessionId: "recovery-session",
@@ -773,6 +780,15 @@ describe("SokoBotControlPlane lifecycle", () => {
         cmoRecoveryEmail: recovery,
         ...(recovery ? {} : { chatMentionId: "mention-1" }),
       });
+      // That thread is recounted under the bot lock, before the turn runs.
+      if (recovery) expect(checkoutReplyLeftMock).not.toHaveBeenCalled();
+      else
+        expect(checkoutReplyLeftMock).toHaveBeenCalledWith(
+          expect.anything(),
+          BOT_ID,
+          "thread-d",
+          undefined,
+        );
     },
   );
 

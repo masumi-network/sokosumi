@@ -28,8 +28,8 @@ const SOKOSUMI_WORDS: readonly RegExp[] = [
 /** Core adds the one button; the words carry no link of their own. */
 const LINK = /https?:\/\/|\bwww\.|mailto:|\]\(/i;
 
-/** A bare address such as `app.cmo.xyz/strategy` or `sam@acme.com`. */
-const DOMAIN = /\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b(?:\/\S*)?/gi;
+/** A domain, as in `app.cmo.xyz/strategy` or `sam@acme.com`. */
+const DOMAIN = /\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b/gi;
 
 /** Digits, with a decimal or thousands separator inside. */
 const NUMBER = /\d+(?:[.,]\d+)*/g;
@@ -53,13 +53,31 @@ function factTexts(facts: unknown, into: string[] = []): string[] {
   return into;
 }
 
-/** Addresses that are not the business's own name from the facts. */
-function domainsNotIn(text: string, factText: string): string[] {
-  // Only the bare domain the facts give; with a path it is an address.
-  return (text.match(DOMAIN) ?? []).filter(
-    (domain) =>
-      domain.includes("/") || !factText.includes(domain.toLowerCase()),
-  );
+/** The business's own domain, as the facts' `business` gives it. */
+function businessDomain(facts: unknown): string | null {
+  const business =
+    facts && typeof facts === "object" && "business" in facts
+      ? facts.business
+      : null;
+  return typeof business === "string" ? business.trim().toLowerCase() : null;
+}
+
+/**
+ * True when the text has an address. The one domain allowed is the
+ * business's own, exactly (any letter case), as its name: not after `@` (an
+ * email address), not before a path, query or fragment.
+ */
+function hasAddress(text: string, ownDomain: string | null): boolean {
+  for (const match of text.matchAll(DOMAIN)) {
+    const at = match.index;
+    const after = text.slice(at + match[0].length);
+    const own =
+      match[0].toLowerCase() === ownDomain &&
+      text[at - 1] !== "@" &&
+      !/^(?:\/|[?#]\S)/.test(after);
+    if (!own) return true;
+  }
+  return false;
 }
 
 export function checkOwnerEmail(
@@ -88,15 +106,13 @@ export function checkOwnerEmail(
       ok: false,
       reason: "It has an em dash. Use a full stop or a comma instead.",
     };
-  const known = factTexts(facts);
-  const knownText = known.join("\n").toLowerCase();
-  if (LINK.test(text) || domainsNotIn(text, knownText).length > 0)
+  if (LINK.test(text) || hasAddress(text, businessDomain(facts)))
     return {
       ok: false,
       reason:
         "It has a link. Leave links out: the email gets one button to the step.",
     };
-  const allowed = new Set(known.flatMap(numbersIn));
+  const allowed = new Set(factTexts(facts).flatMap(numbersIn));
   const invented = numbersIn(text).filter((n) => !allowed.has(n));
   if (invented.length > 0)
     return {

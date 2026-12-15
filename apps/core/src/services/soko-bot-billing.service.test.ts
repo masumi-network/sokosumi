@@ -119,6 +119,7 @@ import {
   notifySokoBotOutOfCredits,
   recordSokoBotCheckUsage,
   recordSokoBotTurnUsage,
+  requireCmoCheckoutReplyLeft,
   requireSokoBotTurnFunding,
   SokoBotBillingAccessError,
   sokoBotIdsOutOfCredits,
@@ -888,7 +889,7 @@ describe("Soko Bot billing", () => {
           requireSokoBotTurnFunding("user_2", SOKO_BOT_ID, {
             cmoRecoveryEmail: true,
           }),
-        ).resolves.toBeUndefined();
+        ).resolves.toEqual({});
         expect(atCheckoutMock).toHaveBeenCalledWith(
           expect.objectContaining({ network: "mainnet" }),
           PROJECT_ID,
@@ -970,7 +971,10 @@ describe("Soko Bot billing", () => {
 
       it("runs at checkout on email D's thread", async () => {
         thread("recovery:d:2:strategy-1");
-        await expect(reply("mention_email")).resolves.toBeUndefined();
+        // It names the thread, so the bot lock recounts it.
+        await expect(reply("mention_email")).resolves.toEqual({
+          checkoutReplyThreadId: "thread_1",
+        });
         expect(atCheckoutMock).toHaveBeenCalledWith(
           expect.objectContaining({ network: "mainnet" }),
           PROJECT_ID,
@@ -1012,11 +1016,15 @@ describe("Soko Bot billing", () => {
       it("answers the thread's 3rd reply free and pauses the 4th", async () => {
         thread("recovery:d:1:strategy-1");
         turnCountMock.mockResolvedValue(2);
-        await expect(reply("mention_email")).resolves.toBeUndefined();
+        await expect(reply("mention_email")).resolves.toEqual({
+          checkoutReplyThreadId: "thread_1",
+        });
+        // A failed or cancelled answer answered nothing: it does not count.
         expect(turnCountMock).toHaveBeenCalledWith({
           where: {
             sokoBotId: SOKO_BOT_ID,
             source: "CHAT",
+            status: { notIn: ["FAILED", "CANCELLED"] },
             chatMention: {
               message: {
                 metadata: { path: ["email_thread_id"], equals: "thread_1" },
@@ -1028,6 +1036,21 @@ describe("Soko Bot billing", () => {
         await expect(reply("mention_email")).rejects.toMatchObject({
           reason: "cmo_paused",
         });
+      });
+
+      it("recounts under the bot lock: a reply that lost the race to the last free answer stays paused", async () => {
+        const tx = { sokoBotTurn: { count: turnCountMock } } as never;
+        turnCountMock.mockResolvedValue(2);
+        await expect(
+          requireCmoCheckoutReplyLeft(tx, SOKO_BOT_ID, "thread_1", "turn_9"),
+        ).resolves.toBeUndefined();
+        expect(turnCountMock).toHaveBeenCalledWith({
+          where: expect.objectContaining({ id: { not: "turn_9" } }),
+        });
+        turnCountMock.mockResolvedValue(3);
+        await expect(
+          requireCmoCheckoutReplyLeft(tx, SOKO_BOT_ID, "thread_1"),
+        ).rejects.toMatchObject({ reason: "cmo_paused" });
       });
 
       it("stays paused on email D's thread once he is past checkout", async () => {

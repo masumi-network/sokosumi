@@ -57,6 +57,10 @@ Runs `01a27a56-221f-75bd-a4d9-81a3cade5e6a` and `01a27a58-3e48-701d-a839-ab8161a
 
 Before the brief fix (run `01a27a53-3f03-71b6-9b05-7a26d5a2a996`, greeting fix only), both D cases failed on that "what stopped them" line, and C and E passed.
 
+## Check after the greeting rewording
+
+The skill now says "Open with a plain greeting in the founder's language ("Hi," in English) and no name". Run `01a27a7e-0684-746c-8554-8331b4bbd0e3` at `3e89b52555`: `cmo-recovery-checkout-last` PASSED, 5/5 checks, 5/4/4/4, judge pass. The email opens "Hi," and asks plainly what stopped them. No recovery case writes in another language yet, so the non-English greeting is not covered by an eval.
+
 ## Verdict
 
 Ship `cmo-v40`'s recovery emails behind the default version move. With both fixes every case passes, and the live `cmo-v38` email case is unchanged.
