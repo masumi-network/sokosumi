@@ -1,6 +1,9 @@
 import { companyDomain } from "@/lib/contacts/capture-filters";
 import { countOnce } from "@/lib/cuso-email/redis";
-import { incrementRedisRateLimit } from "@/lib/redis-rate-limit";
+import {
+  decrementRedisRateLimit,
+  incrementRedisRateLimit,
+} from "@/lib/redis-rate-limit";
 
 const DAY_SECONDS = 86_400;
 const HOUR_SECONDS = 3_600;
@@ -74,11 +77,21 @@ export const CUSO_EMAIL_ASKS_PER_DAY = 3;
  * used, or when Redis cannot count: no email is the safe side of the cap.
  */
 export async function claimAskEmail(userId: string): Promise<boolean> {
-  const count = await incrementRedisRateLimit(
-    `cuso-email-ask:${userId}`,
-    DAY_SECONDS,
-  );
+  const count = await incrementRedisRateLimit(askKey(userId), DAY_SECONDS);
   return typeof count === "number" && count <= CUSO_EMAIL_ASKS_PER_DAY;
+}
+
+/**
+ * Gives back an ask email claimed for something that will not be sent (a
+ * recovery turn that could not start), so a retry on every sweep never uses
+ * up the member's day.
+ */
+export async function releaseAskEmail(userId: string): Promise<void> {
+  await decrementRedisRateLimit(askKey(userId));
+}
+
+function askKey(userId: string): string {
+  return `cuso-email-ask:${userId}`;
 }
 
 const INBOUND_LIMITS = {

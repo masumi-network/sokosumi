@@ -65,6 +65,21 @@ export interface CmoTurn {
   message: string;
   /** Cuso's own last reply in this conversation, for a "yes, do it". */
   previousReply?: string | null;
+  /**
+   * The tools the turn was granted. The kind's highlights name only these,
+   * so a narrowed turn (a recovery email) is never pointed at tools it lacks.
+   */
+  tools?: readonly string[];
+}
+
+/** The kind's highlighted tools the turn has; its own when it has none of them. */
+export function cmoToolsForThisTurn(
+  highlighted: readonly string[],
+  granted: readonly string[] | undefined,
+): string[] {
+  if (!granted) return [...highlighted];
+  const listed = highlighted.filter((tool) => granted.includes(tool));
+  return listed.length > 0 ? listed : [...granted];
 }
 
 /** Bytes the picked part may add on top of the core, by kind. */
@@ -1157,13 +1172,16 @@ export async function organizeCmoContext(input: {
     ...cmoContextCore({ sources, kind, items, now, planLevel }),
     ...(input.highlights
       ? {
-          toolsForThisTurn: [
-            // cmo-v25's step writes and changes the plan in Core.
-            ...(input.strategyStep && (kind === "strategy" || kind === "chat")
-              ? ["write_strategy"]
-              : []),
-            ...CMO_KIND_TOOLS[kind],
-          ].join(", "),
+          toolsForThisTurn: cmoToolsForThisTurn(
+            [
+              // cmo-v25's step writes and changes the plan in Core.
+              ...(input.strategyStep && (kind === "strategy" || kind === "chat")
+                ? ["write_strategy"]
+                : []),
+              ...CMO_KIND_TOOLS[kind],
+            ],
+            turn.tools,
+          ).join(", "),
         }
       : {}),
   };
