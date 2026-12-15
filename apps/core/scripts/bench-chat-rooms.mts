@@ -32,6 +32,32 @@ const RUNS = Number(process.env.RUNS ?? 20);
 const SEED = process.env.SEED !== "0";
 const SHOW_EXPLAIN = process.env.EXPLAIN === "1";
 
+// Safety guard: this script seeds and deletes benchmark rows, so refuse any
+// database URL that does not point at localhost / 127.0.0.1 / ::1.
+function assertLocalDatabaseUrl(rawUrl: string | undefined): void {
+  if (!rawUrl) {
+    throw new Error("DATABASE_URL must be set to a local PostgreSQL URL.");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error("DATABASE_URL is not a valid URL.");
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    host !== "localhost" &&
+    host !== "127.0.0.1" &&
+    host !== "::1" &&
+    host !== "[::1]"
+  ) {
+    throw new Error(
+      `Refusing to run bench-chat-rooms against non-local database host "${host}". Use a local PostgreSQL instance.`,
+    );
+  }
+}
+assertLocalDatabaseUrl(process.env.DATABASE_URL);
+
 // Instrument pg Client.prototype.query before Prisma initializes its pool.
 let recording = false;
 interface QueryRecord {
@@ -291,6 +317,12 @@ async function seedDatabase(): Promise<{
          FROM msgs m1
          JOIN msgs m2 ON m2.rn = m1.rn + 1
          WHERE m1.rn % 12 = 1
+       ),
+       mark_bot AS (
+         UPDATE shared.chat_room_message m
+         SET "senderUserId" = NULL, "senderCoworkerId" = 'bench-coworker-1'
+         FROM pairs
+         WHERE m.id = pairs.resp_id
        )
        INSERT INTO shared.chat_room_mention (id, "messageId", "coworkerId", status, "responseMessageId", "createdAt", "updatedAt")
        SELECT gen_random_uuid(), src_id, 'bench-coworker-1', 'responded', resp_id, resp_at, resp_at + INTERVAL '5 seconds'
@@ -450,7 +482,7 @@ async function main() {
       organizationId: BENCH_ORG_ID,
       role: "user",
       activeOrganizationMembership: {
-        id: BENCH_ORG_ID,
+        id: "bench-member-main",
         role: "owner",
       },
     });

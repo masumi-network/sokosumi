@@ -42,23 +42,14 @@ export async function getChatRoomUnreadMentionCounts(
     return new Map();
   }
 
-  const passedRows =
-    roomReadAtByRoomId !== undefined
-      ? await findThreadReplyRowsPassedByRoomRead(
-          [...new Set(rows.map((row) => row.referenceId))],
-          userId,
-          tx,
-          // The same rows the helper would read again.
-          rows,
-          roomReadAtByRoomId,
-        )
-      : await findThreadReplyRowsPassedByRoomRead(
-          [...new Set(rows.map((row) => row.referenceId))],
-          userId,
-          tx,
-          // The same rows the helper would read again.
-          rows,
-        );
+  const passedRows = await findThreadReplyRowsPassedByRoomRead(
+    [...new Set(rows.map((row) => row.referenceId))],
+    userId,
+    tx,
+    // The same rows the helper would read again.
+    rows,
+    ...(roomReadAtByRoomId !== undefined ? [roomReadAtByRoomId] : []),
+  );
   const passedIds = new Set(passedRows.map((row) => row.id));
   const messagesByRoom = new Map<string, Set<string>>();
   for (const row of rows) {

@@ -376,17 +376,40 @@ describe("GET /chats/rooms/{id}", () => {
     });
   });
 
-  it("reuses activeOrganizationMembership for the matching org and still checks another org", async () => {
+  it("reuses activeOrganizationMembership for userContext.organizationId (not membership.id) and still checks absent or other orgs", async () => {
+    // activeOrganizationMembership.id is the Member row id, distinct from ORG_ID.
     const matching = await createApp({
       ...userAuthContext,
+      organizationId: ORG_ID,
       activeOrganizationMembership: {
-        id: ORG_ID,
+        id: "member_123",
         role: MemberRole.MEMBER,
       },
     }).request(`/${ROOM_ID}`);
     expect(matching.status).toBe(200);
     expect(memberFindUniqueMock).not.toHaveBeenCalled();
 
+    // Without activeOrganizationMembership, even a matching organizationId must check DB.
+    vi.clearAllMocks();
+    roomFindFirstMock.mockResolvedValue(room());
+    organizationFindUniqueMock.mockResolvedValue({
+      id: ORG_ID,
+      name: "Acme Corp",
+    });
+    memberFindUniqueMock.mockResolvedValue({ role: MemberRole.MEMBER });
+    mockUnreadCounts([]);
+    notificationFindManyMock.mockResolvedValue([]);
+    pinGroupByMock.mockResolvedValue([]);
+
+    const unverified = await createApp({
+      ...userAuthContext,
+      organizationId: ORG_ID,
+      activeOrganizationMembership: undefined,
+    }).request(`/${ROOM_ID}`);
+    expect(unverified.status).toBe(200);
+    expect(memberFindUniqueMock).toHaveBeenCalledOnce();
+
+    // Another active organization must still check membership in the room's org.
     vi.clearAllMocks();
     roomFindFirstMock.mockResolvedValue(room());
     organizationFindUniqueMock.mockResolvedValue({
@@ -402,7 +425,7 @@ describe("GET /chats/rooms/{id}", () => {
       ...userAuthContext,
       organizationId: "org_other",
       activeOrganizationMembership: {
-        id: "org_other",
+        id: "member_other",
         role: MemberRole.MEMBER,
       },
     }).request(`/${ROOM_ID}`);

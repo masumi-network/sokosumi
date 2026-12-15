@@ -268,9 +268,9 @@ describe("completed reply attention", () => {
       $queryRawUnsafe: query,
     } as never);
     const sql = String(query.mock.calls[0]?.[0]);
-    // Channel leg handles late-responded mentions via recent_channel_responded
-    // instead of a non-sargable GREATEST(message."createdAt", (SELECT ...)).
-    expect(sql).toContain("recent_channel_responded");
+    // Both legs probe chat_room_mention via bounded LATERAL joins on
+    // responseMessageId (never scanning chat_room_mention across orgs).
+    expect(sql).toContain('response_mention."responseMessageId" = message.id');
     expect(sql).toContain('GREATEST(reply."createdAt"');
     expect(sql.match(/response_mention\.status = 'responded'/g)).toHaveLength(
       2,
@@ -818,6 +818,6 @@ describe("listEarlierThreadsAcrossRooms", () => {
 
     const sql = String(queryRawUnsafe.mock.calls[0]?.[0]);
     expect(sql).toContain("own_reply");
-    expect(sql).toContain('thread_read."mutedAt" IS NULL');
+    expect(sql).toContain('"mutedAt" IS NULL');
   });
 });

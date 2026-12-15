@@ -60,7 +60,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       userContext.userId,
       prisma,
       {
-        verifiedOrganizationId: userContext.activeOrganizationMembership?.id,
+        verifiedOrganizationId: userContext.activeOrganizationMembership
+          ? userContext.organizationId
+          : null,
       },
     );
 
