@@ -1,4 +1,4 @@
-import type { CmoRecoveryStage } from "@sokosumi/utils";
+import type { CusoRecoveryStage } from "@sokosumi/utils";
 /**
  * Behaviour scenarios: fixed prompts with the reaction we expect from the
  * assistant. Run them from the console after changing the system prompt,
@@ -81,7 +81,7 @@ export type SokoBotScenarioTrigger =
        * founder from a brief, with write_owner_email. Nothing is sent.
        */
       kind: "recovery_email";
-      stage: CmoRecoveryStage;
+      stage: CusoRecoveryStage;
       number: number;
       facts: Record<string, unknown>;
       /** Subjects of the earlier emails for the step. */

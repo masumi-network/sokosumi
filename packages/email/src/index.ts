@@ -1,6 +1,7 @@
 export * from "./renderers/index.js";
 export type {
   BillingFollowUpReason,
+  CmoSignupRecoveryEmailProps,
   CusoAskEmailProps,
   CusoChatEmailProps,
   CusoFixedReplyEmailProps,

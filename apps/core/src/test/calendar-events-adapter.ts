@@ -7,7 +7,8 @@ import type { EventRange } from "@/services/connected-calendar-store";
  * The in-memory adapter of connected calendar events: each connection's
  * events, or the error its provider answers. `hold()` keeps every read
  * waiting until the returned function runs, like a slow provider; a read
- * answers what was set when it started.
+ * answers what was set when it started. `holdWindows()` holds only sync
+ * reads, after the provider answered.
  * `incomplete()` makes a connection's sync reads stop short of the last page.
  */
 export function memoryCalendarEvents() {
@@ -15,6 +16,7 @@ export function memoryCalendarEvents() {
   const short = new Set<string>();
   const reads: { connectionId: string; range: EventRange }[] = [];
   let held: Promise<void> | null = null;
+  let heldWindows: Promise<void> | null = null;
   const adapter: CalendarEventsAdapter = {
     async listEvents(connection, range) {
       reads.push({ connectionId: connection.id, range });
@@ -25,12 +27,15 @@ export function memoryCalendarEvents() {
       return answer;
     },
     async readWindow(connection, range, shouldContinue) {
+      // A run out of time stops before the first page and before the next.
+      if (!shouldContinue())
+        return { events: [], complete: false, deferred: true };
       const events = await adapter.listEvents(connection, range);
-      // A run out of time stops before the next page.
-      return {
-        events,
-        complete: !short.has(connection.id) && shouldContinue(),
-      };
+      await heldWindows;
+      if (short.has(connection.id))
+        return { events, complete: false, deferred: false };
+      const deferred = !shouldContinue();
+      return { events, complete: !deferred, deferred };
     },
   };
   return {
@@ -43,6 +48,16 @@ export function memoryCalendarEvents() {
     incomplete(connectionId: string, on = true) {
       if (on) short.add(connectionId);
       else short.delete(connectionId);
+    },
+    holdWindows(): () => void {
+      let release = () => {};
+      heldWindows = new Promise((resolve) => {
+        release = () => {
+          heldWindows = null;
+          resolve();
+        };
+      });
+      return release;
     },
     hold(): () => void {
       let release = () => {};
@@ -59,6 +74,7 @@ export function memoryCalendarEvents() {
       short.clear();
       reads.length = 0;
       held = null;
+      heldWindows = null;
     },
   };
 }

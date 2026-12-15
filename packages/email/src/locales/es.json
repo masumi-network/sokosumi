@@ -372,6 +372,7 @@
   },
   "cusoRecovery": {
     "button": {
+      "b": "Revisar tu Brand Brain",
       "c": "Revisar tu estrategia",
       "d": "Elegir un plan",
       "e": "Conectar una cuenta",
@@ -379,6 +380,18 @@
     },
     "off": "¿No quieres recordatorios como este?",
     "offLink": "Desactivar estos recordatorios"
+  },
+  "cmoSignupRecovery": {
+    "first": {
+      "subject": "Dime tu sitio web y me pongo a trabajar",
+      "body": "Te registraste en {product}, pero aún no me has dado tu sitio web. Dame la dirección y lo leo, encuentro a tus compradores y competidores, y escribo un mes de marketing para tu negocio. No pagas nada hasta que apruebes la estrategia.",
+      "button": "Darle tu sitio web a Cuso"
+    },
+    "second": {
+      "subject": "¿Todavía quieres una estrategia de marketing?",
+      "body": "Una dirección es todo lo que necesito para empezar.",
+      "button": "Empezar con tu sitio web"
+    }
   },
   "cmo": {
     "pill": {

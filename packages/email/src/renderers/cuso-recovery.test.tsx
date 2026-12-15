@@ -1,4 +1,3 @@
-import { CMO_RECOVERY_STAGES } from "@sokosumi/utils";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -46,7 +45,7 @@ describe("renderCusoRecoveryEmail", () => {
     expect(rendered.html).not.toContain('href="https://evil.example"');
   });
 
-  it.each(CMO_RECOVERY_STAGES)(
+  it.each(["b", "c", "d", "e", "f"] as const)(
     "links only to the step, the unsubscribe page and cmo.xyz, in every locale (stage %s)",
     async (stage) => {
       for (const locale of ["en", "de", "es"]) {
