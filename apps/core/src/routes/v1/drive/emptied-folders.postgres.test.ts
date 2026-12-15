@@ -65,8 +65,8 @@ import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { createDataRoom } from "@/services/data-room.service";
 import { rebaseDataRooms } from "@/services/data-room-paths.service";
 import {
-  deleteDriveFolder,
-  moveDriveFolder,
+  lockDriveFolderStores,
+  moveDriveFolderRows,
 } from "@/services/drive-folder.service";
 import mountMove from "./files/move.js";
 import mountFolderDelete from "./folders/delete.js";
@@ -185,6 +185,8 @@ describe.skipIf(!enabled)("emptied Drive folders on PostgreSQL", () => {
 
   it("deletes an emptied folder, and still 404s one with no row", async () => {
     await seed(["Reports", "Reports/Q4", "Keep"]);
+    await room("Reports/Q4");
+    await room("Keep");
 
     const deleted = await send(mountFolderDelete, "/delete", "DELETE", {
       scope: "me",
@@ -192,6 +194,12 @@ describe.skipIf(!enabled)("emptied Drive folders on PostgreSQL", () => {
     });
     expect(deleted.status).toBe(204);
     expect(await folders()).toEqual(["Keep"]);
+    expect(
+      await prisma.dataRoom.findMany({
+        where: { workspaceId },
+        select: { folderPath: true },
+      }),
+    ).toEqual([{ folderPath: "Keep" }]);
 
     const missing = await send(mountFolderDelete, "/delete", "DELETE", {
       scope: "me",
@@ -230,8 +238,50 @@ describe.skipIf(!enabled)("emptied Drive folders on PostgreSQL", () => {
     expect(await folders()).toEqual(["Taken", "Taken/Q4"]);
   });
 
+  it("rejects an ancestor target without losing a child mapped onto the source", async () => {
+    await seed(["A", "A/B", "A/B/B"]);
+    const response = await send(mountFolderRename, "/rename", "PATCH", {
+      scope: "me",
+      oldFolderPath: "A/B",
+      newFolderPath: "A",
+    });
+    expect(response.status).toBe(400);
+    expect(await folders()).toEqual(["A", "A/B", "A/B/B"]);
+  });
+
+  it("rejects a stale source after waiting for the store lock", async () => {
+    await seed(["Source"]);
+    const { writer } = await prisma.$transaction(async (tx) => {
+      await lockDriveFolderStores(tx, [
+        { sourceScope: FileSourceScope.USER, ownerId: userId },
+      ]);
+      const writer = send(mountFolderRename, "/rename", "PATCH", {
+        scope: "me",
+        oldFolderPath: "Source",
+        newFolderPath: "Second",
+      });
+      await vi.waitFor(
+        async () => {
+          const waiters = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pid FROM pg_locks WHERE NOT granted
+            AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`;
+          expect(waiters).toHaveLength(1);
+        },
+        { timeout: 3000 },
+      );
+      await tx.driveFolder.updateMany({
+        where: { workspaceId, path: "Source" },
+        data: { path: "First" },
+      });
+      return { writer };
+    });
+    expect((await writer).status).toBe(404);
+    expect(await folders()).toEqual(["First"]);
+  });
+
   it("moves an emptied folder, and 404s a missing one", async () => {
     await seed(["Reports", "Reports/Q4", "Old"]);
+    await room("Reports/Q4");
 
     const moved = await send(mountMove, "/move", "PATCH", {
       itemType: "folder",
@@ -240,6 +290,7 @@ describe.skipIf(!enabled)("emptied Drive folders on PostgreSQL", () => {
       scope: "me",
     });
     expect(moved.status).toBe(200);
+    expect(await roomPath()).toBe("Old/Reports/Q4");
     expect(await folders()).toEqual(["Old", "Old/Reports", "Old/Reports/Q4"]);
 
     const missing = await send(mountMove, "/move", "PATCH", {
@@ -285,6 +336,7 @@ describe.skipIf(!enabled)("emptied Drive folders on PostgreSQL", () => {
     });
 
     await rebaseDataRooms({
+      rowsOnly: false,
       workspaceId,
       scope: "user",
       ownerId: userId,
@@ -303,6 +355,7 @@ describe.skipIf(!enabled)("emptied Drive folders on PostgreSQL", () => {
     const { writer, available } = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM ${sharedTable("workspace")} WHERE id = ${workspaceId}::uuid FOR UPDATE`;
       const writer = rebaseDataRooms({
+        rowsOnly: false,
         workspaceId,
         scope: "user",
         ownerId: userId,
@@ -329,61 +382,97 @@ describe.skipIf(!enabled)("emptied Drive folders on PostgreSQL", () => {
     expect(await roomPath()).toBe("Closed");
   });
 
-  it("puts a room back when Blob moved none of its files, and the retry goes through", async () => {
-    await seed(["Deals", "Deals/Acme"]);
-    await room("Deals");
-    const file = `drive/users/${userId}/Deals/Acme/deck.pdf`;
-    const blob = vi.mocked(driveBlob);
-    blob.driveHasAny.mockImplementation(async (prefix) =>
-      prefix.endsWith("/Deals/"),
-    );
-    // Blob holds the file at the old path until a rename succeeds.
-    let renamed = false;
-    blob.driveList.mockImplementation(
-      async ({ prefix }) =>
-        ({
-          blobs:
-            !renamed && file.startsWith(prefix) ? [{ pathname: file }] : [],
-          folders: [],
-          hasMore: false,
-        }) as never,
-    );
-    blob.driveHead.mockImplementation(async (pathname) =>
-      pathname === file
-        ? ({ contentType: "application/pdf", cacheControl: "" } as never)
-        : null,
-    );
-    blob.driveRename.mockRejectedValueOnce(new Error("Blob unavailable"));
-    const rename = () =>
-      send(mountFolderRename, "/rename", "PATCH", {
-        scope: "me",
-        oldFolderPath: "Deals",
-        newFolderPath: "Closed",
+  it.each([
+    { destination: [] },
+    { destination: ["Closed", "Closed/Acme", "Closed/Keep"] },
+  ])(
+    "puts a room back without taking existing rows $destination and allows retry",
+    async ({ destination }) => {
+      const original = [...destination, "Deals", "Deals/Acme", "Deals/Only"];
+      await seed(original);
+      const targetRows = () =>
+        prisma.driveFolder.findMany({
+          where: { workspaceId, path: { in: destination } },
+          orderBy: { path: "asc" },
+        });
+      const before = await targetRows();
+      await room("Deals");
+      const file = `drive/users/${userId}/Deals/Acme/deck.pdf`;
+      const blob = vi.mocked(driveBlob);
+      blob.driveHasAny.mockImplementation(async (prefix) =>
+        prefix.endsWith("/Deals/"),
+      );
+      // Blob holds the file at the old path until a rename succeeds.
+      let renamed = false;
+      blob.driveList.mockImplementation(
+        async ({ prefix }) =>
+          ({
+            blobs:
+              !renamed && file.startsWith(prefix) ? [{ pathname: file }] : [],
+            folders: [],
+            hasMore: false,
+          }) as never,
+      );
+      blob.driveHead.mockImplementation(async (pathname) =>
+        pathname === file
+          ? ({ contentType: "application/pdf", cacheControl: "" } as never)
+          : null,
+      );
+      blob.driveRename.mockRejectedValueOnce(new Error("Blob unavailable"));
+      const rename = () =>
+        send(mountFolderRename, "/rename", "PATCH", {
+          scope: "me",
+          oldFolderPath: "Deals",
+          newFolderPath: "Closed",
+        });
+
+      expect((await rename()).status).toBe(500);
+      expect(await roomPath()).toBe("Deals");
+      expect(await folders()).toEqual(original);
+      expect(await targetRows()).toEqual(before);
+
+      blob.driveRename.mockImplementationOnce(async () => {
+        renamed = true;
+        return {} as never;
       });
+      expect((await rename()).status).toBe(200);
+      expect(await roomPath()).toBe("Closed");
+      expect(await folders()).toEqual(
+        [
+          ...new Set([...destination, "Closed", "Closed/Acme", "Closed/Only"]),
+        ].sort(),
+      );
+    },
+  );
 
-    expect((await rename()).status).toBe(500);
-    expect(await roomPath()).toBe("Deals");
-    expect(await folders()).toEqual(["Deals", "Deals/Acme"]);
-
-    blob.driveRename.mockImplementationOnce(async () => {
-      renamed = true;
-      return {} as never;
-    });
-    expect((await rename()).status).toBe(200);
-    expect(await roomPath()).toBe("Closed");
-    expect(await folders()).toEqual(["Closed", "Closed/Acme"]);
+  it("keeps a room private when PostgreSQL rejects its folder deletion", async () => {
+    await seed(["Reports", "Reports/Private"]);
+    await room("Reports");
+    await prisma.$executeRaw`
+      CREATE FUNCTION public.test_refuse_drive_delete() RETURNS trigger
+      LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture folder delete refused'; END $$`;
+    try {
+      await prisma.$executeRaw`
+        CREATE TRIGGER test_refuse_drive_delete BEFORE DELETE ON ${sharedTable("drive_folder")}
+        FOR EACH ROW WHEN (OLD.path = 'Reports/Private')
+        EXECUTE FUNCTION public.test_refuse_drive_delete()`;
+      const deleted = await send(mountFolderDelete, "/delete", "DELETE", {
+        scope: "me",
+        folderPath: "Reports",
+      });
+      expect(deleted.status).toBe(500);
+      expect(await folders()).toEqual(["Reports", "Reports/Private"]);
+      expect(await roomPath()).toBe("Reports");
+    } finally {
+      await prisma.$executeRaw`DROP TRIGGER IF EXISTS test_refuse_drive_delete ON ${sharedTable("drive_folder")}`;
+      await prisma.$executeRaw`DROP FUNCTION public.test_refuse_drive_delete()`;
+    }
   });
 
   it("reports a failed row write on a folder only its rows show", async () => {
     await seed(["Reports", "Other"]);
-    vi.mocked(deleteDriveFolder).mockRejectedValueOnce(new Error("db down"));
-    const deleted = await send(mountFolderDelete, "/delete", "DELETE", {
-      scope: "me",
-      folderPath: "Reports",
-    });
-    expect(deleted.status).toBe(500);
 
-    vi.mocked(moveDriveFolder).mockRejectedValueOnce(new Error("db down"));
+    vi.mocked(moveDriveFolderRows).mockRejectedValueOnce(new Error("db down"));
     const renamed = await send(mountFolderRename, "/rename", "PATCH", {
       scope: "me",
       oldFolderPath: "Other",
@@ -391,7 +480,7 @@ describe.skipIf(!enabled)("emptied Drive folders on PostgreSQL", () => {
     });
     expect(renamed.status).toBe(500);
 
-    vi.mocked(moveDriveFolder).mockRejectedValueOnce(new Error("db down"));
+    vi.mocked(moveDriveFolderRows).mockRejectedValueOnce(new Error("db down"));
     const moved = await send(mountMove, "/move", "PATCH", {
       itemType: "folder",
       sourcePathname: "Other",

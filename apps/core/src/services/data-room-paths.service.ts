@@ -1,9 +1,8 @@
-import { FileSourceScope } from "@sokosumi/database";
+import { FileSourceScope, type Prisma } from "@sokosumi/database";
 import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 import { normalizeDriveFolderPath } from "@sokosumi/utils";
 
 import { badRequest } from "@/helpers/error";
-import prisma from "@/lib/db/prisma";
 import {
   driveRoomsOf,
   forgetDriveRooms,
@@ -12,6 +11,7 @@ import {
 import {
   lockFolderWorkspace,
   moveDriveFolderRows,
+  restoreFoldersBlobStillShows,
   withLockedDriveFolderStores,
 } from "@/services/drive-folder.service";
 
@@ -56,12 +56,11 @@ export async function rebaseDataRooms(input: {
   ownerId: string;
   fromFolderPath: string;
   toFolderPath: string;
-  /** Only these rooms: undoing a rebase moves back exactly what it moved. */
-  roomIds?: readonly string[];
-}): Promise<string[]> {
+  rowsOnly: boolean;
+}) {
   const from = normalizeDriveFolderPath(input.fromFolderPath);
   const to = normalizeDriveFolderPath(input.toFolderPath);
-  if (!from || !to || from === to) return [];
+  if (!from || !to || from === to) return;
   const store = {
     workspaceId: input.workspaceId,
     sourceScope: sourceScopeOf(input.scope),
@@ -80,37 +79,45 @@ export async function rebaseDataRooms(input: {
         AND ("folderPath" = ${from} OR starts_with("folderPath", ${`${from}/`}))
       ORDER BY "folderPath"
       FOR UPDATE`;
-    const selected = input.roomIds
-      ? rooms.filter((room) => input.roomIds?.includes(room.id))
-      : rooms;
-    for (const room of selected) {
+    if (input.rowsOnly) {
+      await moveDriveFolderRows(tx, store, from, to, "rowsOnly");
+    }
+    const undoRooms = [];
+    for (const room of rooms) {
       const folderPath = `${to}${room.folderPath.slice(from.length)}`;
       await tx.dataRoom.update({
         where: { id: room.id },
         data: { folderPath },
       });
-      await moveDriveFolderRows(tx, store, room.folderPath, folderPath);
+      if (!input.rowsOnly) {
+        const undoRows = await moveDriveFolderRows(
+          tx,
+          store,
+          room.folderPath,
+          folderPath,
+          "beforeBlob",
+        );
+        undoRooms.push(async (undo: Prisma.TransactionClient) => {
+          const restored = await undo.dataRoom.updateMany({
+            where: { id: room.id, folderPath },
+            data: { folderPath: room.folderPath },
+          });
+          if (restored.count) await undoRows(undo);
+        });
+      }
     }
-    return selected.map((room) => room.id);
+    return { rooms, undoRooms };
   });
-  if (moved.length > 0) forgetDriveRooms();
-  return moved;
-}
-
-/** Forgets the data rooms on a deleted folder, its subfolders included. */
-export async function deleteDataRoomsUnder(input: {
-  scope: "user" | "organization";
-  ownerId: string;
-  folderPath: string;
-}): Promise<void> {
-  const folderPath = normalizeDriveFolderPath(input.folderPath);
-  if (!folderPath) return;
-  const { count } = await prisma.dataRoom.deleteMany({
-    where: {
-      sourceScope: sourceScopeOf(input.scope),
-      ownerId: input.ownerId,
-      OR: [{ folderPath }, { folderPath: { startsWith: `${folderPath}/` } }],
-    },
-  });
-  if (count > 0) forgetDriveRooms();
+  if (moved.rooms.length) forgetDriveRooms();
+  if (input.rowsOnly) {
+    await restoreFoldersBlobStillShows({ ...input, folderPath: from });
+  }
+  if (!moved.undoRooms.length) return;
+  return async () => {
+    await withLockedDriveFolderStores([store], async (tx) => {
+      await lockFolderWorkspace(tx, store.workspaceId);
+      for (const undo of moved.undoRooms) await undo(tx);
+    });
+    forgetDriveRooms();
+  };
 }

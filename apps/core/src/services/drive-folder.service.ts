@@ -7,8 +7,9 @@ import {
   normalizeDriveFolderPath,
 } from "@sokosumi/utils";
 
+import { notFound } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
-import { driveList, driveOwnerOf } from "@/lib/drive-blob";
+import { driveList, driveOwnerOf, forgetDriveRooms } from "@/lib/drive-blob";
 import { recordCoreWarning } from "@/lib/evlog";
 
 /**
@@ -236,7 +237,7 @@ export async function ensureDriveFoldersHolding(
  * and lose its rows. Every writer records its rows again after its object is
  * written, so one that lands after this listing has them too.
  */
-async function restoreFoldersBlobStillShows(input: {
+export async function restoreFoldersBlobStillShows(input: {
   workspaceId: string;
   scope: "user" | "organization";
   ownerId: string;
@@ -295,7 +296,7 @@ function removeFolderRows(
 
 /**
  * Moves a folder's rows, its subfolders included, from one path to another,
- * in the caller's transaction under `lockDriveFolderStores`. Also used by
+ * after locking the store and workspace in the caller’s transaction. Used by
  * `rebaseDataRooms`, so a room and its rows change path together.
  */
 export async function moveDriveFolderRows(
@@ -303,9 +304,9 @@ export async function moveDriveFolderRows(
   store: DriveFolderStore,
   from: string,
   to: string,
-): Promise<void> {
+  phase: "beforeBlob" | "afterBlob" | "rowsOnly",
+) {
   const { sourceScope } = store;
-  await lockFolderWorkspace(tx, store.workspaceId);
   const rows = await tx.$queryRaw<
     { path: string; createdAt: Date; createdByUserId: string | null }[]
   >`
@@ -314,6 +315,9 @@ export async function moveDriveFolderRows(
     WHERE "sourceScope" = ${sourceScope}::${sharedType("FileSourceScope")}
       AND "ownerId" = ${store.ownerId}
       AND ("path" = ${from} OR starts_with("path", ${`${from}/`}))`;
+  if (phase === "rowsOnly" && !rows.some((row) => row.path === from)) {
+    throw notFound("Source folder not found");
+  }
   const moved = rows.map((row) => ({
     ...store,
     path: `${to}${row.path.slice(from.length)}`,
@@ -329,7 +333,8 @@ export async function moveDriveFolderRows(
   // Inserted, not re-pathed: a row already at a target path is skipped,
   // where an UPDATE onto it fails the unique key. One sorted statement, as
   // `insertFolders`.
-  await tx.driveFolder.createMany({
+  const inserted = await tx.driveFolder.createManyAndReturn({
+    select: { id: true },
     data: [...moved, ...added].sort((a, b) =>
       compareFolderPaths(a.path, b.path),
     ),
@@ -337,7 +342,7 @@ export async function moveDriveFolderRows(
   });
   // Reconciliation already inserted the destinations of moved objects.
   // Fill those placeholders without replacing an explicit target creator.
-  if (rows.length) {
+  if (phase === "afterBlob" && rows.length) {
     await tx.$executeRaw`
       UPDATE ${sharedTable("drive_folder")} AS target
       SET "createdAt" = source."createdAt",
@@ -355,6 +360,19 @@ export async function moveDriveFolderRows(
             IS DISTINCT FROM (source."createdAt", source."createdByUserId")`;
   }
   await removeFolderRows(tx, store, from);
+  // A destination can already have empty folders, even at matching paths.
+  // Undo only our inserts and restore the original source metadata.
+  return async (undo: Prisma.TransactionClient) => {
+    await undo.driveFolder.createMany({
+      data: rows
+        .map((row) => ({ ...store, ...row }))
+        .sort((a, b) => compareFolderPaths(a.path, b.path)),
+      skipDuplicates: true,
+    });
+    await undo.driveFolder.deleteMany({
+      where: { id: { in: inserted.map((row) => row.id) } },
+    });
+  };
 }
 
 /**
@@ -380,9 +398,10 @@ export async function moveDriveFolder(input: {
     ownerId: input.ownerId,
   };
 
-  await withLockedDriveFolderStores([store], (tx) =>
-    moveDriveFolderRows(tx, store, from, to),
-  );
+  await withLockedDriveFolderStores([store], async (tx) => {
+    await lockFolderWorkspace(tx, store.workspaceId);
+    await moveDriveFolderRows(tx, store, from, to, "afterBlob");
+  });
   await restoreFoldersBlobStillShows({ ...input, folderPath: from });
 }
 
@@ -403,9 +422,18 @@ export async function deleteDriveFolder(input: {
     sourceScope: toSourceScope(input.scope),
     ownerId: input.ownerId,
   };
-  const removed = await withLockedDriveFolderStores([store], async (tx) => {
-    await lockFolderWorkspace(tx, store.workspaceId);
-    return removeFolderRows(tx, store, folderPath);
-  });
+  const { rooms, removed } = await withLockedDriveFolderStores(
+    [store],
+    async (tx) => {
+      await lockFolderWorkspace(tx, store.workspaceId);
+      const rooms = await tx.$executeRaw`
+        DELETE FROM ${sharedTable("data_room")}
+        WHERE "sourceScope" = ${store.sourceScope}::${sharedType("FileSourceScope")}
+          AND "ownerId" = ${store.ownerId}
+          AND ("folderPath" = ${folderPath} OR starts_with("folderPath", ${`${folderPath}/`}))`;
+      return { rooms, removed: await removeFolderRows(tx, store, folderPath) };
+    },
+  );
+  if (rooms > 0) forgetDriveRooms();
   if (removed > 0) await restoreFoldersBlobStillShows({ ...input, folderPath });
 }

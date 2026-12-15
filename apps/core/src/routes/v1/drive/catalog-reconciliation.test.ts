@@ -49,13 +49,16 @@ const { fileFindFirstMock, executeRawMock } = vi.hoisted(() => ({
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     $executeRaw: executeRawMock,
-    driveFolder: { createMany: vi.fn(), findUnique: vi.fn(async () => null) },
+    driveFolder: {
+      createMany: vi.fn(),
+      createManyAndReturn: vi.fn(async () => []),
+      findUnique: vi.fn(async () => null),
+    },
     $queryRaw: async () => [],
     $transaction: (run: (tx: typeof prisma) => Promise<void>) => run(prisma),
     fileResource: { findFirst: fileFindFirstMock },
     dataRoom: {
       findMany: vi.fn(async () => []),
-      deleteMany: vi.fn(async () => ({ count: 0 })),
       update: vi.fn(),
     },
   },
@@ -177,6 +180,7 @@ function simulateOutage(
   }
   expectCoreLog("warn", "Could not restore Drive folder rows");
   executeRawMock.mockResolvedValueOnce(1); // Workspace lock before folder deletion.
+  if (!rebasesRooms) executeRawMock.mockResolvedValueOnce(1); // Room deletion.
   executeRawMock.mockImplementationOnce(async () => {
     listMock.mockRejectedValueOnce(new Error("Blob unavailable"));
     return 1;
@@ -226,7 +230,7 @@ describe("folder delete", () => {
     expect(delMock).not.toHaveBeenCalled();
   });
 
-  it.each(OUTAGES)("removes rooms (outage %s)", async (outage) => {
+  it.each(OUTAGES)("deletes the folder (outage %s)", async (outage) => {
     simulateOutage(outage);
     listMock.mockResolvedValue({
       blobs: [{ pathname: `${PREFIX}q1.md` }, { pathname: `${PREFIX}q2.md` }],
@@ -246,11 +250,6 @@ describe("folder delete", () => {
       scope: "user",
       pathnames: [`${PREFIX}q1.md`, `${PREFIX}q2.md`],
     });
-    expect(prisma.dataRoom.deleteMany).toHaveBeenCalledOnce();
-    // Rooms before rows, so the folder backfill cannot restore the row.
-    expect(
-      vi.mocked(prisma.dataRoom.deleteMany).mock.invocationCallOrder[0],
-    ).toBeLessThan(vi.mocked(deleteFolderMock).mock.invocationCallOrder[0]!);
     expect(deleteFolderMock).toHaveBeenCalledExactlyOnceWith({
       workspaceId: "workspace-1",
       scope: "user",
@@ -287,7 +286,6 @@ describe("folder delete", () => {
 
     expect(response.status).toBe(404);
     expect(tombstoneManyMock).not.toHaveBeenCalled();
-    expect(prisma.dataRoom.deleteMany).not.toHaveBeenCalled();
     expect(deleteFolderMock).not.toHaveBeenCalled();
   });
 });

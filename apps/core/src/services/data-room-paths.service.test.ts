@@ -7,17 +7,14 @@ vi.mock("@/config/env", () => ({
   }),
 }));
 const db = vi.hoisted(() => ({
-  dataRoom: { findMany: vi.fn(), update: vi.fn(), deleteMany: vi.fn() },
+  dataRoom: { findMany: vi.fn() },
 }));
 vi.mock("@/lib/db/prisma", () => ({ default: db }));
 
 // `rebaseDataRooms` runs SQL under locks: emptied-folders.postgres.test.ts.
 
 import { forgetDriveRooms } from "@/lib/drive-blob";
-import {
-  assertDataRoomMoveAllowed,
-  deleteDataRoomsUnder,
-} from "./data-room-paths.service";
+import { assertDataRoomMoveAllowed } from "./data-room-paths.service";
 
 const owner = { scope: "organization" as const, ownerId: "org_1" };
 
@@ -62,19 +59,5 @@ describe("assertDataRoomMoveAllowed", () => {
         toFolderPath: "Series A/Notes",
       }),
     ).resolves.toBeUndefined();
-  });
-});
-
-describe("deleteDataRoomsUnder", () => {
-  it("forgets the rooms on a deleted folder and below it, never a sibling", async () => {
-    db.dataRoom.deleteMany.mockResolvedValue({ count: 1 });
-    await deleteDataRoomsUnder({ ...owner, folderPath: "Deals" });
-    expect(db.dataRoom.deleteMany).toHaveBeenCalledWith({
-      where: {
-        sourceScope: "ORGANIZATION",
-        ownerId: "org_1",
-        OR: [{ folderPath: "Deals" }, { folderPath: { startsWith: "Deals/" } }],
-      },
-    });
   });
 });

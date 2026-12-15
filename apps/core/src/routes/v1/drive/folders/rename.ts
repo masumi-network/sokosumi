@@ -149,10 +149,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     }
 
     if (
-      newPrefix === oldPrefix ||
-      newPrefix.startsWith(`${oldPrefix}`) // oldPrefix already ends with /
+      oldPrefix.startsWith(newPrefix) ||
+      newPrefix.startsWith(oldPrefix) // both prefixes end with /
     ) {
-      throw badRequest("Cannot rename a folder into its own descendant");
+      throw badRequest("Cannot rename a folder onto an ancestor or descendant");
     }
 
     await assertDataRoomMoveAllowed({
@@ -208,7 +208,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
     // Before the objects: a room on this folder must already name the new
     // path, so what moves into it is written to the private store.
-    const rebasedRooms = await rebaseDataRooms({
+    const undoRooms = await rebaseDataRooms({
+      rowsOnly: allPathnames.length === 0,
       workspaceId: workspace.workspaceId,
       scope,
       ownerId,
@@ -286,32 +287,22 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     if (failed) {
       // Nothing moved: put the rooms and their rows back on the folder that
       // still holds every file, so its path stays private.
-      if (moved.length === 0 && rebasedRooms.length > 0) {
-        await rebaseDataRooms({
-          workspaceId: workspace.workspaceId,
-          scope,
-          ownerId,
-          fromFolderPath: newFolderPath,
-          toFolderPath: oldFolderPath,
-          roomIds: rebasedRooms,
-        }).catch((cause) =>
+      if (moved.length === 0 && undoRooms) {
+        await undoRooms().catch((cause) =>
           recordDriveFolderWriteFailure(workspace.workspaceId, cause),
         );
       }
       throw failed.reason;
     }
 
-    const rowsMove = moveDriveFolder({
-      workspaceId: workspace.workspaceId,
-      scope,
-      ownerId,
-      fromFolderPath: oldFolderPath,
-      toFolderPath: newFolderPath,
-    });
-    // Only the rows said this folder exists: their failure is the rename's.
-    if (allPathnames.length === 0) await rowsMove;
-    else
-      await rowsMove.catch((cause) =>
+    if (allPathnames.length)
+      await moveDriveFolder({
+        workspaceId: workspace.workspaceId,
+        scope,
+        ownerId,
+        fromFolderPath: oldFolderPath,
+        toFolderPath: newFolderPath,
+      }).catch((cause) =>
         recordDriveFolderWriteFailure(workspace.workspaceId, cause),
       );
 

@@ -18,7 +18,6 @@ import {
 } from "@/lib/hono";
 import { deleteDriveFolderRequestSchema } from "@/schemas/drive-file.schema";
 import { requireNotCmoDriveFile } from "@/services/cmo-cuso.service";
-import { deleteDataRoomsUnder } from "@/services/data-room-paths.service";
 import {
   deleteDriveFolder,
   hasDriveFolderRow,
@@ -170,9 +169,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       throw notFound("Folder not found");
     }
 
-    // Rooms before rows: a row goes last, under the store lock, so the
-    // folder backfill cannot put it back from a room that is still there.
-    await deleteDataRoomsUnder({ scope, ownerId, folderPath });
     const rowsDelete = deleteDriveFolder({
       workspaceId: workspace.workspaceId,
       scope,
