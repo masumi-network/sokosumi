@@ -5930,6 +5930,7 @@ model TaskEvent {
 
   status TaskStatus?
 
+  agentName         String?
   comment           String?
   cents             BigInt?
   authenticationUrl String?

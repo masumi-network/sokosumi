@@ -130,6 +130,8 @@ Commands and backticked paths are relative to the repository root unless stated 
 
 ## Security
 
+- Keep self-reported agent names on individual Task events. Use the authenticated actor for access checks and attribution. A matching `agentName` can help filter a watch loop but cannot prove who approved a change.
+
 - **Verify bundled native dependencies.** For a security bump, check the native component version in the parent package’s release metadata and verify that the affected bundle is gone from the lockfile across platforms. Exercise the application path that uses the native library.
 - **Redirect targets keep the host.** Never build a redirect as `new URL(requestPath, base)`: a path like `//evil.example/x` is protocol-relative, so only the scheme survives and the target leaves the site. Strip leading `/` and `\` from the path, assign it to `target.pathname`, and assert `new URL(location).host` in the test.
 - **Embedding a bare link is opt-in.** Shared renderers (`Markdown`) never turn a bare link into a fetched embed by default (an explicit `![]()` image still loads); the caller turns it on only for settled content, never for a streaming reply whose URL may be partial. Decide link kind from the parsed source syntax, not by comparing label and href. An inline embed and the unfurl card must share one predicate (`isInlineImageUrl` builds on `isFileLikeUrl`), so one URL never shows twice.

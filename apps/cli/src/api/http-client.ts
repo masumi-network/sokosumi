@@ -17,6 +17,7 @@ export interface CoreHttpClientOptions {
   clientId?: string;
   authBaseUrl?: string;
   clientSecret?: string;
+  agentName?: string;
   organizationSlug?: string;
   network?: RequestNetwork;
   fetchImpl?: typeof fetch;
@@ -34,6 +35,7 @@ interface HttpClientOptions {
   resolveUrl: (pathname: string) => string;
   getToken: (signal?: AbortSignal) => string | null | Promise<string | null>;
   fetchImpl: typeof fetch;
+  agentName?: string;
   organizationSlug?: string;
   network?: RequestNetwork;
   rejectRedirects?: boolean;
@@ -138,6 +140,7 @@ function createHttpClient({
   getToken,
   fetchImpl,
   organizationSlug,
+  agentName,
   network,
   rejectRedirects = false,
   contextUserId,
@@ -159,6 +162,14 @@ function createHttpClient({
         headers.set("X-Organization-Slug", organizationSlug);
       if (contextUserId) headers.set("X-Context-User-Id", contextUserId);
       if (network) headers.set("X-Sokosumi-Network", network);
+      if (method !== "GET" && agentName !== undefined) {
+        const encoded =
+          /[^ -~]/u.test(agentName) || agentName.startsWith("UTF-8''");
+        headers.set(
+          "X-Sokosumi-Agent-Name",
+          encoded ? "UTF-8''" + encodeURIComponent(agentName) : agentName,
+        );
+      }
       if (token) headers.set("Authorization", `Bearer ${token}`);
       if (body !== undefined) headers.set("Content-Type", "application/json");
       response = await fetchImpl(url, {
@@ -226,10 +237,12 @@ export function createCoreHttpClient({
   authBaseUrl,
   clientSecret,
   organizationSlug,
+  agentName,
   network,
   fetchImpl = fetch,
 }: CoreHttpClientOptions): CoreHttpClient {
   return createHttpClient({
+    agentName: agentName?.trim() || undefined,
     resolveUrl: (pathname) => joinUrl(apiUrl, pathname),
     organizationSlug:
       organizationSlug === undefined

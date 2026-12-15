@@ -100,6 +100,7 @@ function stubActions(): CmoAppActions {
     loadAdCampaigns: async () => [],
     setTimeZone: noop,
     setEmailAsks: noop,
+    setRecoveryEmails: noop,
     markUpgradeSeen: async () => undefined,
     startOver: noop,
     startTopUp: noopConnect,

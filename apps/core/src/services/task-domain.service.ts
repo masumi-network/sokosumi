@@ -75,6 +75,7 @@ export type TaskDomainActor =
   | { kind: "soko_bot"; sokoBotId: string };
 
 export interface CreateTaskDomainInput {
+  agentName?: string;
   actor: TaskDomainActor;
   /** Null only for a shared Soko Bot acting on its own (ADR 0057). */
   ownerId: string | null;
@@ -360,6 +361,7 @@ export async function createTaskForActor(
         create: taskCreationEvents({
           status,
           channel: input.channel ?? Channel.SOKOSUMI,
+          agentName: input.agentName,
           actorFields: eventActorFields(input.actor),
           statusEventId: input.effectEventId,
         }),

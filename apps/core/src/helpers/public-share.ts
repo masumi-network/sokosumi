@@ -42,6 +42,7 @@ interface PublicSharedTaskMilestone {
   comment: string | null;
   credits: number | null;
   transactionId: string | null;
+  agentName: string | null;
   actorName: string | null;
   actorImage: string | null;
 }
@@ -93,6 +94,7 @@ const publicTaskInclude = {
       createdAt: true,
       updatedAt: true,
       channel: true,
+      agentName: true,
       status: true,
       comment: true,
       cents: true,
@@ -289,6 +291,7 @@ function mapPublicTaskMilestone(
     createdAt: event.createdAt,
     updatedAt: event.updatedAt,
     channel: event.channel,
+    agentName: event.agentName,
     origin: event.channel,
     status: event.status,
     comment,
