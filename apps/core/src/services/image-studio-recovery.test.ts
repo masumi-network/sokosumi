@@ -601,9 +601,54 @@ describe("several failing jobs in one request", () => {
         }),
       }),
     );
+    // Read ahead for the provider status, then again to settle each in turn.
     expect(jobFindUniqueMock.mock.calls.map(([args]) => args.where.id)).toEqual(
-      ["job-a", "job-b", "job-c", "shape-1"],
+      [
+        "job-a",
+        "job-b",
+        "job-c",
+        "shape-1",
+        "job-a",
+        "job-b",
+        "job-c",
+        "shape-1",
+      ],
     );
+  });
+
+  it("reads a poll's provider statuses side by side, then settles one job at a time", async () => {
+    const prisma = (await import("@/lib/db/prisma")).default;
+    prisma.projectImageJob.findFirst = vi.fn().mockResolvedValue(null);
+    jobFindManyMock
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { id: "job-a" },
+        { id: "job-b" },
+        { id: "job-c" },
+      ]);
+    jobFindUniqueMock.mockImplementation(
+      async ({ where }: { where: { id: string } }) =>
+        queuedJob({ id: where.id, falRequestId: `fal-${where.id}` }),
+    );
+    const statuses = Promise.withResolvers<{ kind: "in_progress" }>();
+    fetchQueueStatusMock.mockReturnValue(statuses.promise);
+
+    const poll = inRequest(() => reconcileProjectJobs(scope, "project-1"));
+    try {
+      // In sequence only job-a's read would have started.
+      await vi.waitFor(() =>
+        expect(fetchQueueStatusMock).toHaveBeenCalledTimes(3),
+      );
+    } finally {
+      statuses.resolve({ kind: "in_progress" });
+      await poll;
+    }
+    // Settlement reuses the reads rather than asking again.
+    expect(fetchQueueStatusMock).toHaveBeenCalledTimes(3);
+    expect(
+      fetchQueueStatusMock.mock.calls.map(([args]) => args.requestId),
+    ).toEqual(["fal-job-a", "fal-job-b", "fal-job-c"]);
   });
 
   it("keeps each job's id and failure when a poll fails to reconcile two", async () => {

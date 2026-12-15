@@ -32,6 +32,7 @@ import {
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import { HTTPException } from "hono/http-exception";
+import pLimit from "p-limit";
 import type { z } from "zod";
 import { LIMITS } from "@/config/constants";
 import { getBetterAuthPublicBaseUrl, getEnv } from "@/config/env";
@@ -4493,6 +4494,43 @@ export async function sweepStalledSubmissions(
   return abandoned + uncertain.count + drawings.count + creativeHarnesses.count;
 }
 
+type PrefetchedStatus = {
+  requestId: string;
+  status: Awaited<ReturnType<typeof fetchQueueStatus>>;
+};
+
+/**
+ * The provider status read `reconcileJob` would make for this job, made ahead
+ * of it, or undefined when it settles without one. Only a read: nothing here
+ * writes or settles, so reads for several jobs can run at once. Errors are left
+ * to `reconcileJob`, which reads again and reports them.
+ */
+async function prefetchProviderStatus(
+  jobId: string,
+): Promise<PrefetchedStatus | undefined> {
+  try {
+    const job = await prisma.projectImageJob.findUnique({
+      where: { id: jobId },
+    });
+    if (
+      !job?.falRequestId ||
+      isVideoShapeJob(job) ||
+      !(LIVE_STATUSES as readonly string[]).includes(job.status) ||
+      readRefusedMedia(job) ||
+      isEvalStubRequest(job.falRequestId)
+    )
+      return undefined;
+    const requestId = job.falRequestId;
+    const status = await fetchQueueStatus({
+      model: queueModel(job),
+      requestId,
+    });
+    return { requestId, status };
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Ask fal what happened, and settle the job if it has an answer.
  *
@@ -4502,6 +4540,7 @@ export async function sweepStalledSubmissions(
 export async function reconcileJob(
   scope: MainnetScope,
   jobId: string,
+  prefetched?: PrefetchedStatus,
 ): Promise<void> {
   const job = await prisma.projectImageJob.findUnique({ where: { id: jobId } });
   if (!job) return;
@@ -4539,10 +4578,14 @@ export async function reconcileJob(
     return;
   }
 
-  const status = await fetchQueueStatus({
-    model: queueModel(job),
-    requestId: job.falRequestId,
-  });
+  // A status read ahead of this call counts only for the request it asked about.
+  const status =
+    prefetched?.requestId === job.falRequestId
+      ? prefetched.status
+      : await fetchQueueStatus({
+          model: queueModel(job),
+          requestId: job.falRequestId,
+        });
 
   // A read that never reached fal tells us nothing about the job, so it must
   // not settle it. Count it, keep the row live, and let a later attempt — or
@@ -7360,11 +7403,19 @@ export async function reconcileProjectJobs(
     select: { id: true },
   });
   const shape = await nextVideoShape({ projectId }, { createdAt: "asc" });
-  // Sequential: these are the same small set the project is limited to, and a
-  // burst of provider reads from one page load buys nothing.
-  for (const job of [...pending, ...shape]) {
+  // Provider status reads side by side, settlement one job at a time. A read
+  // takes about 350 ms, so in sequence a poll with three generating jobs took
+  // over a second. Settling stays serial: each holds the instance's single
+  // media slot (IMAGE_STUDIO_SETTLEMENTS_PER_INSTANCE), so siblings settling at
+  // once would refuse each other until a later poll.
+  const jobs = [...pending, ...shape];
+  const limit = pLimit(LIMITS.IMAGE_STUDIO_CONCURRENT_JOBS_PER_PROJECT);
+  const reads = await Promise.all(
+    jobs.map((job) => limit(() => prefetchProviderStatus(job.id))),
+  );
+  for (const [index, job] of jobs.entries()) {
     try {
-      await reconcileJob(scope, job.id);
+      await reconcileJob(scope, job.id, reads[index]);
     } catch (error) {
       // Provider reads and settlement errors can quote the prompt.
       // An array: evlog appends it, so each failed job keeps its own entry

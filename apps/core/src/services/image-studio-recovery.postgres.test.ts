@@ -1761,3 +1761,30 @@ describe.skipIf(!enabled)("a delivery that cannot settle", () => {
     expect(fetchQueueStatusMock).toHaveBeenCalledTimes(2);
   });
 });
+
+describe.skipIf(!enabled)("jobs finishing in the same poll", () => {
+  beforeEach(async () => {
+    if (!enabled) return;
+    await prisma.projectImageAsset.deleteMany({ where: { projectId } });
+    await prisma.projectImageJob.deleteMany({ where: { projectId } });
+  });
+
+  it("settles every one, though the instance stores one image at a time", async () => {
+    // Reconciling whole jobs side by side let siblings meet in the single media
+    // slot (IMAGE_STUDIO_SETTLEMENTS_PER_INSTANCE), and the loser was refused
+    // until a later poll. Only the status reads may overlap.
+    fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
+    const first = await makeJob();
+    const second = await makeJob();
+
+    await reconcileProjectJobs(scope, projectId);
+
+    const rows = await prisma.projectImageJob.findMany({
+      where: { id: { in: [first.id, second.id] } },
+      include: { asset: true },
+    });
+    expect(rows.map((row) => row.status)).toEqual(["SUCCEEDED", "SUCCEEDED"]);
+    expect(rows.every((row) => row.asset !== null)).toBe(true);
+    expect(fetchQueueStatusMock).toHaveBeenCalledTimes(2);
+  });
+});
