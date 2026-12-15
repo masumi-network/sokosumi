@@ -68,8 +68,6 @@ svg {
 }
 .scene {
   position: relative;
-  isolation: isolate;
-  overflow: clip;
 }
 .town {
   display: flex;
@@ -89,8 +87,7 @@ svg {
   position: relative;
   margin: auto;
   isolation: isolate;
-  /* Keep doors on screen in shallow windows. The SVG extends the street past both ends. */
-  width: min(100%, clamp(710px, var(--hero-room) * 3.5 - 1230px, var(--hero-room) * 2.65 - 535px));
+  width: 100%;
   aspect-ratio: 2172/434;
   container-type: inline-size;
 }
@@ -205,7 +202,7 @@ svg {
   justify-content: center;
   gap: 1cqw;
   z-index: 4;
-  padding-top: 26px;
+  padding-top: clamp(4px, var(--intro-room, 400px) - 348px, 26px);
 }
 .channel-strip button {
   width: clamp(34px, 3.7cqw, 44px);
@@ -258,6 +255,7 @@ svg {
   gap: 0;
   width: 100%;
   margin: 0 auto 3.4cqw;
+  padding-top: calc(10cqw - 20px);
 }
 .phone .channel-strip button {
   height: clamp(30px, 10cqw, 42px);
@@ -276,7 +274,7 @@ svg {
 }
 .phone .channel-strip button:nth-child(-n + 2)::after {
   left: 0;
-  translate: 25% 0;
+  translate: 50% 0;
 }
 .phone .channel-strip button:nth-last-child(-n + 2)::after {
   left: auto;
@@ -294,10 +292,11 @@ svg {
 }
 .sky {
   position: absolute;
-  inset: 0;
+  inset: clamp(-410px, -21svh, -180px) 0 0;
+  overflow: clip;
   pointer-events: none;
   z-index: -1;
-  background: linear-gradient(180deg, white 0%, #fff4fb 48%, white 92%);
+  background: linear-gradient(180deg, white, #fffafd 28%, #fff1f9 69%, white 96%);
 }
 .sky svg,
 .row svg {
@@ -322,7 +321,7 @@ svg {
 .sky .west {
   width: 21%;
   left: -6%;
-  top: 8%;
+  top: 12%;
   opacity: 0.73;
   animation-delay: -7s;
 }
@@ -337,28 +336,28 @@ svg {
 .sky .east {
   width: 20%;
   right: -5%;
-  top: 11%;
+  top: 19%;
   opacity: 0.69;
   animation-delay: -26s;
 }
 .sky .low {
   width: 9%;
   right: 10%;
-  top: 35%;
+  top: 38%;
   opacity: 0.65;
   animation-duration: 24s;
 }
 .sky .rim {
   width: 15%;
   left: -3%;
-  top: 33%;
+  top: 36%;
   opacity: 0.62;
   animation-delay: -13s;
 }
 .sky .flock {
   width: 6.5%;
-  top: 3%;
-  right: 12%;
+  top: 14%;
+  right: 14%;
   stroke: #645363;
   stroke-width: 2.3;
   opacity: 0.7;
@@ -396,7 +395,16 @@ svg {
     transform: scaleY(0.45);
   }
 }
+@media (max-width: 1100px) {
+  .sky .high { left: 4%; }
+  .sky .flock { top: 8%; right: 5%; }
+}
+@media (min-width: 1150px) and (max-height: 830px) {
+  .sky .west { left: -10%; }
+  .sky .flock { top: 19%; width: 5%; }
+}
 .phone .sky {
+  inset: -20px 0 0;
   background: linear-gradient(white 5%, #fff4fb 86%, white 99%);
 }
 .phone .sky .high,
@@ -404,13 +412,13 @@ svg {
   display: none;
 }
 .phone .sky .west {
-  width: 30%;
-  top: 12%;
+  width: 23%;
+  top: 0;
   left: -6%;
 }
 .phone .sky .east {
-  width: 27%;
-  top: 10%;
+  width: 21%;
+  top: 1%;
   right: -6%;
 }
 .phone .sky .low {
@@ -419,13 +427,13 @@ svg {
   right: -12%;
 }
 .phone .sky .flock {
-  width: 11%;
-  right: 24%;
-  top: 12.4%;
+  width: 10%;
+  right: 23%;
+  top: 2%;
 }
 
 .viewport {
-  padding: min(1cqw, 12px) 0 min(2.9cqw, var(--hero-room) * .065);
+  padding: clamp(4px, var(--intro-room) - 360px, 12px) 0 2.9cqw;
   position: relative;
 }
 .phone .viewport {
@@ -436,7 +444,7 @@ svg {
   position: absolute;
   content: "";
   pointer-events: none;
-  inset-inline: calc(50% - 50vw);
+  inset-inline: 0;
   top: 95.32%;
   height: 26%;
   z-index: -1;
@@ -444,11 +452,6 @@ svg {
   background:
     repeating-linear-gradient(108deg, transparent 0 6.9%, #efe8ed 6.94% 7%, transparent 7.04% 7.2%),
     linear-gradient(#fff8fb, #fff);
-}
-.phone .outskirts { display: none; }
-.phone .row::after {
-  left: 0;
-  right: 0;
 }
 .walker {
   position: absolute;

@@ -228,6 +228,7 @@ header {
 .hero {
   --hero-room: calc(100svh - var(--nav-h) - var(--cookie-bar-h, 0px));
   min-height: var(--hero-room);
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -551,8 +552,8 @@ header {
 .wl-sep { opacity: .4; }
 
 #founder-town {
-  width: 100%;
-  margin: 20px auto 0;
+  width: calc(100% + 2 * var(--gutter));
+  margin: 20px calc(-1 * var(--gutter)) 0;
   position: relative;
   container-type: inline-size;
   --town-filter: none;
@@ -563,19 +564,24 @@ header {
 html:has(#founder-town[data-open]) { overflow: hidden; }
 
 @media (min-width: 721px) {
+  :root:has(#founder-town) {
+    --nav-h: clamp(54px, 100svh - var(--cookie-bar-h, 0px) - 23vw - 365px, 76px);
+  }
   .hero {
-    --hero-gap: clamp(8px, (var(--hero-room) - 685px) / 19, 24px);
-    --control-size: clamp(14px, min(1.1vw, 1.45svh), 20px);
+    /* The illustrated street and pavement take up 23% of the screen width. */
+    --intro-room: calc(var(--hero-room) - 23vw);
+    --hero-gap: clamp(6px, (var(--intro-room) - 390px) / 10, 24px);
+    --control-size: clamp(14px, min(1.1vw, 1.45svh, var(--intro-room) * .039), 20px);
     max-width: none;
     padding-block: var(--hero-gap);
   }
   .hero-h1 {
-    font-size: clamp(2.65rem, min(6.2vw, var(--hero-room) * .09), 8rem);
+    font-size: clamp(2.65rem, min(6.2vw, var(--hero-room) * .09, var(--intro-room) * .17), 8rem);
     max-width: 12em;
     margin-bottom: min(18px, var(--hero-gap));
   }
   .hero-lead {
-    font-size: clamp(1rem, min(1.4vw, var(--hero-room) * .022), 1.5rem);
+    font-size: clamp(1rem, min(1.4vw, var(--hero-room) * .022, var(--intro-room) * .045), 1.5rem);
     max-width: 29em;
     margin-bottom: var(--hero-gap);
   }
@@ -586,16 +592,24 @@ html:has(#founder-town[data-open]) { overflow: hidden; }
   }
   .hero .waitlist-msg:empty { min-height: 0; margin: 0; }
   .wl-stats {
-    margin-top: max(14px, var(--hero-gap));
+    padding-block: clamp(1px, (var(--intro-room) - 280px) / 10, 8px);
+    margin-top: max(10px, var(--hero-gap));
     font-size: var(--control-size);
   }
-  #founder-town {
-    width: calc(100% + 2 * var(--gutter));
-    margin-inline: calc(-1 * var(--gutter));
-    margin-top: min(20px, var(--hero-gap));
+  .h1-line2 { margin-top: clamp(6px, var(--intro-room) - 360px, 14px); }
+  #founder-town { margin-top: min(20px, var(--hero-gap)); }
+}
+@media (min-width: 1150px) and (max-height: 830px) {
+  body:has(.cookie-panel) .hero-lead { max-width: 64em; }
+  body:has(.cookie-panel) .painter { top: 34px; width: 1.18em; }
+  body:has(.cookie-panel) .cuso-speech {
+    font-size: 12px;
+    padding: 5px 10px;
+    bottom: calc(100% + 11px);
   }
 }
 
+#founder-town > .logos-5x2 { padding-inline: var(--gutter); }
 .logos-5x2 {
   max-width: 820px;
   margin: 44px auto 0;

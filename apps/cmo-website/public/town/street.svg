@@ -90,21 +90,7 @@
     <circle r="38"/><circle r="32" stroke-width="2"/>
     <path d="M0-32v64M-32 0h64M-23-23l46 46m-46 0 46-46M-12-30l24 60M-30-12l60 24M-30 12l60-24M12-30l-24 60" stroke="#9b8c96" stroke-width="1.6"/>
   </g>
-  <g id="park">
-    <use href="#village" opacity=".64"/>
-    <use href="#village" x="215" opacity=".64"/>
-    <g class="ink">
-      <use href="#plane-tree" transform="translate(47 413) scale(.92)"/>
-      <use href="#street-lamp" transform="translate(167 413) scale(.9)"/>
-      <use href="#plane-tree" transform="translate(346 413) scale(1.2)"/>
-    </g>
-  </g>
 </defs>
-<g class="outskirts ink">
-  <use href="#park" x="2172"/><use href="#park" x="2602"/><use href="#park" x="3032"/>
-  <use href="#park" transform="scale(-1 1)"/><use href="#park" transform="scale(-1 1) translate(430 0)"/>
-  <use href="#park" transform="scale(-1 1) translate(860 0)"/>
-</g>
 <g opacity=".63">
   <use href="#village" x="310"/><use href="#village" x="745"/><use href="#village" x="1160"/><use href="#village" x="1610"/>
 </g>
