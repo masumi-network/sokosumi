@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import type { Task } from "../../api/models/task.js";
 import {
   fetchPersonalWorkspaceAccess,
   verifyPersonalWorkspace,
@@ -186,6 +187,42 @@ function labelNames(
   if (names.some((name) => !normalizeLabelName(name)))
     throw new CliError("VALIDATION", `--${flag} needs a name`);
   return names;
+}
+
+/**
+ * The tag fields that add and remove labels on `task`. Core replaces the whole
+ * set, so the current set goes along as expected: a concurrent tag change
+ * fails with 409 instead of being lost.
+ */
+async function labelUpdate(
+  client: CommandContext["client"],
+  task: Task,
+  taskData: unknown,
+  add: readonly string[],
+  remove: readonly string[],
+  signal?: AbortSignal,
+): Promise<Pick<TaskFields, "workspaceTagIds" | "expectedWorkspaceTagIds">> {
+  const removeKeys = new Set(remove.map(normalizeLabelName));
+  const added = add.length
+    ? await resolveLabelIds(
+        client,
+        taskWorkspaceOrganizationId(taskData),
+        add,
+        { create: true },
+        signal,
+      )
+    : [];
+  return {
+    workspaceTagIds: [
+      ...new Set([
+        ...task.workspaceTags
+          .filter((tag) => !removeKeys.has(normalizeLabelName(tag.displayName)))
+          .map((tag) => tag.id),
+        ...added,
+      ]),
+    ],
+    expectedWorkspaceTagIds: task.workspaceTags.map((tag) => tag.id),
+  };
 }
 
 function taskLabels(task: Record<string, unknown>): string {
@@ -501,28 +538,14 @@ export async function runTasksCommand({
     const parentTaskId =
       parent && (await resolveTaskId(client, parent, signal));
     const afterTaskId = after && (await resolveTaskId(client, after, signal));
-    // Last before the write: a missing label name is created for good, so
-    // every other check that can fail runs first.
     const labels = labelNames(options, "label");
-    if (labels.length)
-      fields.workspaceTagIds = await resolveLabelIds(
-        client,
-        personal
-          ? null
-          : await resolveOrganizationId(
-              client,
-              optionString(options, "organization-slug"),
-              signal,
-            ),
-        labels,
-        { create: true },
-        signal,
-      );
-    const { task, response } = await createTask(
+    const created = await createTask(
       client,
       { ...fields, parentTaskId, afterTaskId, status },
       signal,
     );
+    const { response } = created;
+    let { task } = created;
     if (
       personalUser &&
       (record(response.data).ownerId !== personalUser.id ||
@@ -542,6 +565,22 @@ export async function runTasksCommand({
       } catch {
         throw new Error(
           `Task ${task.id ?? "(ID unavailable)"} was created, but personal Workspace ownership could not be confirmed. Inspect this Task before retrying.`,
+        );
+      }
+    }
+    // Labels go on only after Core has accepted the Task: a missing name is
+    // created for good, so a refused create must not leave one behind.
+    if (labels.length && task.id) {
+      try {
+        ({ task } = await updateTask(
+          client,
+          task.id,
+          await labelUpdate(client, task, response.data, labels, [], signal),
+          signal,
+        ));
+      } catch (error) {
+        throw new Error(
+          `Task ${task.identifier ?? task.id} was created, but its labels were not attached: ${error instanceof Error ? error.message : String(error)}. Add them with tasks update ${task.id} --label NAME.`,
         );
       }
     }
@@ -644,27 +683,17 @@ export async function runTasksCommand({
       // Core replaces the whole tag set, so send the current set as expected
       // and let a concurrent tag change fail with 409 instead of being lost.
       const { task: current, response } = await fetchTask(client, id, signal);
-      const currentIds = current.workspaceTags.map((tag) => tag.id);
-      const added = addLabels.length
-        ? await resolveLabelIds(
-            client,
-            taskWorkspaceOrganizationId(response.data),
-            addLabels,
-            { create: true },
-            signal,
-          )
-        : [];
-      fields.workspaceTagIds = [
-        ...new Set([
-          ...current.workspaceTags
-            .filter(
-              (tag) => !removeKeys.has(normalizeLabelName(tag.displayName)),
-            )
-            .map((tag) => tag.id),
-          ...added,
-        ]),
-      ];
-      fields.expectedWorkspaceTagIds = currentIds;
+      Object.assign(
+        fields,
+        await labelUpdate(
+          client,
+          current,
+          response.data,
+          addLabels,
+          removeLabels,
+          signal,
+        ),
+      );
     }
     const { task } = await updateTask(client, id, fields, signal);
     if (json) writeJson(stdout, { task });

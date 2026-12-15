@@ -1,7 +1,7 @@
 import { CliError } from "../../cli/errors.js";
 import type { CoreHttpClient } from "../http-client.js";
 import { parseApiResponse } from "../models/api-response.js";
-import { asRecord, listResponse } from "../models/parse-helpers.js";
+import { asRecord } from "../models/parse-helpers.js";
 import { fetchOrganizationWorkspaces } from "./organization-workspace-service.js";
 
 const LABELS_PATH = "/v1/drive/labels";
@@ -54,12 +54,12 @@ async function fetchTaskLabels(
     ...scopeParams(organizationId),
     kind: "TAG",
   });
-  const response = listResponse(
-    parseApiResponse(
-      await client.get<unknown>(`${LABELS_PATH}?${params}`, signal),
-    ),
+  const { data } = parseApiResponse(
+    await client.get<unknown>(`${LABELS_PATH}?${params}`, signal),
   );
-  return response.data.map(parseLabel);
+  if (!Array.isArray(data))
+    throw new Error("Invalid label response: expected a list");
+  return data.map(parseLabel);
 }
 
 function parseLabel(raw: unknown): WorkspaceLabel {

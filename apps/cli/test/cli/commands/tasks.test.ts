@@ -1185,7 +1185,7 @@ function labelClient(calls: Call[], task: Record<string, unknown> = {}) {
     if (call.method === "GET" && call.path === `/v1/tasks/${TASK_UUID}`)
       return { data: { id: TASK_UUID, ...task } };
     if (call.method === "GET") return { data: [] };
-    return { data: { id: TASK_UUID } };
+    return { data: { id: TASK_UUID, ...task } };
   });
 }
 
@@ -1233,30 +1233,69 @@ test("tasks list takes one --label", async () => {
   );
 });
 
-test("tasks create --label sends tag ids and creates a missing name", async () => {
+test("tasks create attaches labels after Core accepts the Task, in its Workspace", async () => {
   const calls: Call[] = [];
   await runTasksCommand({
-    client: labelClient(calls),
+    client: labelClient(calls, {
+      workspace: { id: "ws-1", organizationId: "org-1" },
+      workspaceTags: [{ id: LABEL_TRIAGE, displayName: "Triage" }],
+    }),
     stdout: { write: () => undefined },
     json: true,
     subcommand: "create",
     options: { description: "Brief", label: ["Backend", "New"] },
   });
-  const created = calls.find(
-    (call) => call.method === "POST" && call.path === "/v1/drive/labels",
-  );
-  assert.deepEqual(created?.body, {
-    scope: "me",
-    kind: "TAG",
-    displayName: "New",
-  });
-  const task = calls.find(
-    (call) => call.method === "POST" && call.path === "/v1/tasks",
-  );
-  assert.deepEqual(record(task?.body).workspaceTagIds, [
-    LABEL_BACKEND,
-    LABEL_NEW,
+  const writes = calls
+    .filter((call) => call.method !== "GET")
+    .map((call) => `${call.method} ${call.path}`);
+  assert.deepEqual(writes, [
+    "POST /v1/tasks",
+    "POST /v1/drive/labels",
+    `PATCH /v1/tasks/${TASK_UUID}`,
   ]);
+  assert.equal(record(calls[0].body).workspaceTagIds, undefined);
+  assert.deepEqual(
+    calls.find(
+      (call) => call.method === "POST" && call.path === "/v1/drive/labels",
+    )?.body,
+    { scope: "org", organizationId: "org-1", kind: "TAG", displayName: "New" },
+  );
+  assert.deepEqual(calls.find((call) => call.method === "PATCH")?.body, {
+    workspaceTagIds: [LABEL_TRIAGE, LABEL_BACKEND, LABEL_NEW],
+    expectedWorkspaceTagIds: [LABEL_TRIAGE],
+  });
+});
+
+test("tasks create names the created Task when its labels cannot be attached", async () => {
+  const client = recordingClient([], (call) => {
+    if (call.method === "POST" && call.path === "/v1/tasks")
+      return {
+        data: {
+          id: TASK_UUID,
+          identifier: "SOK-7",
+          workspace: { id: "ws-1", organizationId: null },
+        },
+      };
+    if (call.path.startsWith("/v1/drive/labels"))
+      throw Object.assign(new Error("Forbidden"), { status: 403 });
+    return { data: [] };
+  });
+  await assert.rejects(
+    runTasksCommand({
+      client,
+      stdout: { write: () => undefined },
+      subcommand: "create",
+      options: { description: "Brief", label: "Backend" },
+    }),
+    (error: Error) => {
+      assert.match(
+        error.message,
+        /^Task SOK-7 was created, but its labels were not attached: Forbidden/,
+      );
+      assert.notEqual(classifyError(error).exitCode, 0);
+      return true;
+    },
+  );
 });
 
 test("tasks update adds and removes labels against the Task's current tags", async () => {
@@ -1336,11 +1375,18 @@ test("--remove-label is refused outside tasks update", async () => {
 });
 
 test("tasks create creates no label when another check fails first", async () => {
-  for (const options of [{ status: "RUNNING" }, { parent: "SOK4-404" }]) {
+  for (const options of [
+    { status: "RUNNING" },
+    { parent: "SOK4-404" },
+    // A UUID is not looked up first; Core refuses the create itself.
+    { parent: PEER_UUID },
+  ]) {
     const calls: Call[] = [];
     const client = recordingClient(calls, (call) => {
       if (call.path === "/v1/tasks/SOK4-404")
         throw Object.assign(new Error("Task not found"), { status: 404 });
+      if (call.method === "POST" && call.path === "/v1/tasks")
+        throw Object.assign(new Error("Parent not found"), { status: 404 });
       return { data: [] };
     });
     await assert.rejects(
@@ -1352,10 +1398,9 @@ test("tasks create creates no label when another check fails first", async () =>
       }),
     );
     assert.ok(
-      !calls.some((call) => call.method === "POST"),
+      !calls.some((call) => call.path.startsWith("/v1/drive/labels")),
       JSON.stringify(options),
     );
-    assert.ok(!calls.some((call) => call.path.startsWith("/v1/drive/labels")));
   }
 });
 
@@ -1395,5 +1440,21 @@ test("a malformed label response is an error, not a tag id", async () => {
       options: { label: "Backend" },
     }),
     /Invalid label response/,
+  );
+});
+
+test("a label vocabulary that is not a list is an error, not an empty one", async () => {
+  const client = recordingClient([], (call) =>
+    call.path.startsWith("/v1/drive/labels")
+      ? { data: { labels: [] } }
+      : { data: [] },
+  );
+  await assert.rejects(
+    runTasksCommand({
+      client,
+      stdout: { write: () => undefined },
+      options: { label: "Backend" },
+    }),
+    /Invalid label response: expected a list/,
   );
 });
