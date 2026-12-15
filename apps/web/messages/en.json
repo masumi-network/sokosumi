@@ -3118,7 +3118,6 @@
           "websitePlaceholder": "example.com",
           "websiteHint": "Optional. Used to fetch the logo and brand guidelines.",
           "identifierLabel": "Identifier",
-          "identifierPlaceholder": "Auto",
           "identifierHint": "Used in task IDs, e.g. {example}",
           "identifierInvalid": "Use 2-7 letters or digits, starting with a letter.",
           "identifierTaken": "This identifier is already used in this workspace."
@@ -3157,8 +3156,6 @@
       },
       "EditProject": {
         "title": "Edit project",
-        "details": "Details",
-        "detailsDescription": "Update the project name, website, and briefing.",
         "name": "Project name",
         "namePlaceholder": "Enter a short title",
         "save": "Save",
