@@ -7,6 +7,7 @@ import { testSchemaNames } from "@/test/split-layout";
 import { membershipVisibleActiveRoomWhere } from "./helpers";
 import {
   getChatRoomUnreadCounts,
+  getChatRoomUnreadCountsAndThreads,
   listChatRoomUnreadThreads,
 } from "./room-unread";
 
@@ -268,6 +269,169 @@ describe.skipIf(!enabled)("sidebar rooms against PostgreSQL", () => {
           ?.threads.map((thread) => thread.parentMessageId)
           .sort(),
       ).toEqual([ownReplyParent, mentionedParent, mentionedReplyParent].sort());
+    });
+  });
+
+  it("matches channel + thread counts (including late-responded mentions, mute breakthrough, and counts past the preview cap)", async () => {
+    await withRooms(async (tx) => {
+      const roomId = ROOMS.publicChannel;
+      const beforeRead = new Date("2026-09-29T08:00:00.000Z");
+      const readAt = new Date("2026-09-29T09:00:00.000Z");
+      const afterRead = new Date("2026-09-29T10:00:00.000Z");
+
+      const vendorId = randomUUID();
+      const coworkerId = `coworker-${randomUUID()}`;
+      await tx.vendor.create({
+        data: { id: vendorId, slug: `v-${vendorId}`, name: "Vendor" },
+      });
+      await tx.coworker.create({
+        data: {
+          id: coworkerId,
+          slug: `cw-${vendorId}`,
+          name: "Coworker",
+          vendorId,
+        },
+      });
+      await tx.chatRoomReadState.create({
+        data: {
+          roomId,
+          userId: READER,
+          createdAt: beforeRead,
+          lastReadAt: readAt,
+        },
+      });
+
+      const sourceTop = randomUUID();
+      const latePlaceholderTop = randomUUID();
+      const unreadTop = randomUUID();
+      const groupRenameTop = randomUUID();
+      const mutedParent = randomUUID();
+      const extraParents = Array.from({ length: 4 }, () => randomUUID());
+
+      await tx.chatRoomMessage.createMany({
+        data: [
+          {
+            id: sourceTop,
+            roomId,
+            senderUserId: READER,
+            content: "ask coworker",
+            createdAt: beforeRead,
+          },
+          {
+            id: latePlaceholderTop,
+            roomId,
+            senderCoworkerId: coworkerId,
+            content: "Thought finished after readAt",
+            createdAt: beforeRead,
+          },
+          {
+            id: unreadTop,
+            roomId,
+            senderUserId: PEER,
+            content: "fresh top-level",
+            createdAt: afterRead,
+          },
+          {
+            id: groupRenameTop,
+            roomId,
+            senderUserId: null,
+            content: "renamed",
+            metadata: { groupNameChange: { from: "a", to: "b" } },
+            createdAt: afterRead,
+          },
+          {
+            id: mutedParent,
+            roomId,
+            senderUserId: READER,
+            content: "muted thread",
+            createdAt: beforeRead,
+          },
+          ...extraParents.map((id, i) => ({
+            id,
+            roomId,
+            senderUserId: READER,
+            content: `thread ${i}`,
+            createdAt: beforeRead,
+          })),
+        ],
+      });
+
+      // Late-responded mention whose placeholder was created before readAt
+      // but reached status='responded' after readAt -> must count as channel unread.
+      await tx.chatRoomMention.create({
+        data: {
+          messageId: sourceTop,
+          coworkerId,
+          status: "responded",
+          responseMessageId: latePlaceholderTop,
+          createdAt: beforeRead,
+          updatedAt: afterRead,
+        },
+      });
+
+      // Muted thread: 1 ordinary reply (silenced) + 1 reply that @mentions READER (breaks through).
+      await tx.chatRoomThreadReadState.create({
+        data: {
+          userId: READER,
+          parentMessageId: mutedParent,
+          lastReadAt: readAt,
+          mutedAt: readAt,
+        },
+      });
+      const mutedBreakthroughReply = randomUUID();
+      await tx.chatRoomMessage.createMany({
+        data: [
+          {
+            roomId,
+            parentMessageId: mutedParent,
+            senderUserId: PEER,
+            content: "silenced chatter",
+            createdAt: afterRead,
+          },
+          {
+            id: mutedBreakthroughReply,
+            roomId,
+            parentMessageId: mutedParent,
+            senderUserId: PEER,
+            content: "direct mention breaks mute",
+            createdAt: afterRead,
+          },
+          // 4 additional unread threads (more than preview cap 3)
+          ...extraParents.map((parentMessageId) => ({
+            roomId,
+            parentMessageId,
+            senderUserId: PEER,
+            content: "unread reply",
+            createdAt: afterRead,
+          })),
+        ],
+      });
+      await tx.chatRoomUserMention.create({
+        data: { messageId: mutedBreakthroughReply, userId: READER },
+      });
+
+      const page = [ROOMS.hostedExternal, roomId];
+      const counts = await getChatRoomUnreadCounts(page, READER, tx);
+      // Channel: latePlaceholderTop + unreadTop = 2 (groupRenameTop excluded).
+      // Thread: mutedBreakthroughReply + 4 extraParents = 5 (silenced chatter excluded).
+      expect(counts.get(roomId)).toEqual({ channel: 2, thread: 5, total: 7 });
+
+      const combined = await getChatRoomUnreadCountsAndThreads(
+        page,
+        READER,
+        tx,
+      );
+      expect(combined.unreadCounts.get(roomId)).toEqual({
+        channel: 2,
+        thread: 5,
+        total: 7,
+      });
+      // Preview list is capped at 3, while unreadThreadCount reports all 5.
+      expect(combined.unreadThreads.get(roomId)?.threads).toHaveLength(3);
+      expect(combined.unreadThreads.get(roomId)?.unreadThreadCount).toBe(5);
+      expect(combined.unreadThreads.get(roomId)?.unreadThreadMentionCount).toBe(
+        1,
+      );
     });
   });
 });

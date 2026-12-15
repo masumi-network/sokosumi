@@ -13,8 +13,7 @@ import {
 } from "./helpers";
 import { getChatRoomUnreadMentionCounts } from "./room-mention-counts";
 import {
-  getChatRoomUnreadCounts,
-  listUnreadThreadsOfRoomsWithThreadUnread,
+  getChatRoomUnreadCountsAndThreads,
   unreadCountFields,
 } from "./room-unread";
 
@@ -35,12 +34,21 @@ export async function mapSidebarRooms(
         .filter((id): id is string => id != null),
     ),
   ];
-  // Started here so the unread Threads can wait on it alone, beside the
-  // other reads rather than after them.
-  const unreadCountsRead = getChatRoomUnreadCounts(roomIds, userId, prisma);
+  const viewerReadStates = rooms.flatMap((room) =>
+    room.readStates
+      .filter((state) => state.userId === userId)
+      .map((state) => ({
+        roomId: room.id,
+        lastReadAt: state.lastReadAt,
+        markedUnreadAt: state.markedUnreadAt,
+      })),
+  );
+  const roomReadAtByRoomId = new Map(
+    viewerReadStates.map((state) => [state.roomId, state.lastReadAt]),
+  );
+
   const [
-    unreadCounts,
-    unreadThreads,
+    { unreadCounts, unreadThreads },
     unreadMentionCounts,
     needsYouCounts,
     sidebarFlags,
@@ -49,11 +57,8 @@ export async function mapSidebarRooms(
     formerUserMembers,
     organizations,
   ] = await Promise.all([
-    unreadCountsRead,
-    unreadCountsRead.then((counts) =>
-      listUnreadThreadsOfRoomsWithThreadUnread(counts, userId, prisma),
-    ),
-    getChatRoomUnreadMentionCounts(roomIds, userId, prisma),
+    getChatRoomUnreadCountsAndThreads(roomIds, userId, prisma),
+    getChatRoomUnreadMentionCounts(roomIds, userId, prisma, roomReadAtByRoomId),
     getChatRoomNeedsYouCounts(roomIds, userId, prisma),
     getChatRoomSidebarFlags(
       roomIds,
@@ -62,6 +67,7 @@ export async function mapSidebarRooms(
       rooms.flatMap((room) =>
         room.userMembers.filter((member) => member.userId === userId),
       ),
+      viewerReadStates,
     ),
     getChatRoomPinnedMessageCounts(roomIds, prisma),
     getPeerInActiveOrganizationFlags(

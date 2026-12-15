@@ -435,9 +435,9 @@ describe("GET /chats/rooms", () => {
     expect(body.data[0].unreadThreadCount).toBe(7);
   });
 
-  // The sidebar polls this route. Most polls find no Thread unread, and then
-  // the second scan of the room's replies has nothing to find.
-  it("skips the unread threads read when no room has Thread unread", async () => {
+  // Channel unread counts, Thread unread counts + previews, and needs-you
+  // counts run in one parallel wave so Thread replies are never scanned twice.
+  it("reads channel unread, thread unread + previews, and needs-you in one wave", async () => {
     const room = guestRoomRow();
     roomFindManyMock.mockResolvedValue([room]);
     roomCountMock.mockResolvedValue(1);
@@ -446,8 +446,8 @@ describe("GET /chats/rooms", () => {
     const response = await createApp(ORG_ID).request("/");
 
     expect(response.status).toBe(200);
-    // The unread count, and the needs-you count beside it; no Threads read.
-    expect(queryRawUnsafeMock).toHaveBeenCalledTimes(2);
+    // Channel unread, thread unread + previews, and needs-you count in parallel.
+    expect(queryRawUnsafeMock).toHaveBeenCalledTimes(3);
   });
 
   it("lists no threads for a room with no Thread unread", async () => {

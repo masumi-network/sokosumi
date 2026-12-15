@@ -8,11 +8,17 @@ import {
 } from "@/schemas/chat-room.schema";
 import { getChatRoomNeedsYouCounts } from "@/services/chat-signal-views.service";
 import {
+  type ChatRoomSidebarFlags,
   type ChatRoomWithMembers,
   chatRoomMessageInclude,
+  getChatRoomPinnedMessageCounts,
+  getChatRoomSidebarFlags,
+  loadFormerDirectUserMembers,
+  mapChatRoom,
   mapChatRoomMessage,
-  mapChatRoomWithSidebarFlags,
   normalizeUniqueStrings,
+  resolvePeerInActiveOrganization,
+  viewerSidebarFlagsFromRoom,
   withChatRoomReplyCounts,
 } from "./helpers";
 import { getChatRoomUnreadMentionCounts } from "./room-mention-counts";
@@ -235,6 +241,236 @@ export function unreadCountFields(
 }
 
 /**
+ * Fast sargable CTEs for per-room top-level unread message counts.
+ *
+ * Splits `GREATEST(message."createdAt", response_mention."updatedAt") > lastReadAt`
+ * into two disjoint index-driven branches:
+ * 1. `direct_channel_counts`: `LATERAL` index range scan on
+ *    `(roomId, parentMessageId, createdAt)` for
+ *    `message."createdAt" > COALESCE(read_state."lastReadAt", '-infinity')`.
+ *    The aggregate inside `LATERAL` prevents PostgreSQL from flattening it into
+ *    a table scan when estimating `(metadata -> 'groupNameChange') IS NULL`.
+ * 2. `late_responded_channel_counts`: rare Thought placeholders created at or
+ *    before `lastReadAt` whose `chat_room_mention` reached `status = 'responded'`
+ *    after `lastReadAt`. Only rooms with a non-null `lastReadAt` can match;
+ *    rooms without a read state already have every message counted in
+ *    `direct_channel_counts`.
+ */
+function sqlChannelUnreadCountsCtes(
+  roomIdPlaceholders: string,
+  userIdSql: string,
+): string {
+  return `target_rooms AS MATERIALIZED (
+      SELECT
+        r."roomId",
+        read_state."lastReadAt" AS "rawLastReadAt",
+        COALESCE(read_state."lastReadAt", '-infinity'::timestamp) AS "lastReadAt",
+        COALESCE(read_state."createdAt", '-infinity'::timestamp) AS "joinedAt"
+      FROM unnest(ARRAY[${roomIdPlaceholders}]) AS r("roomId")
+      LEFT JOIN ${sharedTable("chat_room_read_state").sql} read_state
+        ON read_state."roomId" = r."roomId"
+        AND read_state."userId" = ${userIdSql}
+    ),
+    recent_channel_responded AS MATERIALIZED (
+      SELECT
+        response_mention."responseMessageId",
+        response_mention."updatedAt"
+      FROM ${sharedTable("chat_room_mention").sql} response_mention
+      WHERE response_mention.status = 'responded'
+        AND response_mention."responseMessageId" IS NOT NULL
+        AND response_mention."updatedAt" > (
+          SELECT MIN(tr."rawLastReadAt")
+          FROM target_rooms tr
+          WHERE tr."rawLastReadAt" IS NOT NULL
+        )
+    ),
+    direct_channel_counts AS (
+      SELECT tr."roomId", direct.cnt
+      FROM target_rooms tr
+      CROSS JOIN LATERAL (
+        SELECT COUNT(*)::int AS cnt
+        FROM ${sharedTable("chat_room_message").sql} message
+        WHERE message."roomId" = tr."roomId"
+          AND message."createdAt" > tr."lastReadAt"
+          AND message."parentMessageId" IS NULL
+          AND message."deletedAt" IS NULL
+          -- A Group name change has no sender, so it would be unread even for
+          -- whoever made it; a rename never marks the room unread.
+          AND message."metadata"->'groupNameChange' IS NULL
+          AND (message."senderUserId" IS NULL OR message."senderUserId" <> ${userIdSql})
+      ) direct
+      WHERE direct.cnt > 0
+    ),
+    late_responded_channel_counts AS (
+      SELECT message."roomId", COUNT(*)::int AS cnt
+      FROM recent_channel_responded rr
+      CROSS JOIN LATERAL (
+        SELECT
+          m."roomId",
+          m."createdAt",
+          m."parentMessageId",
+          m."deletedAt",
+          m."metadata",
+          m."senderUserId"
+        FROM ${sharedTable("chat_room_message").sql} m
+        WHERE m.id = rr."responseMessageId"
+        LIMIT 1
+      ) message
+      INNER JOIN target_rooms tr
+        ON tr."roomId" = message."roomId"
+        AND tr."rawLastReadAt" IS NOT NULL
+        AND rr."updatedAt" > tr."rawLastReadAt"
+        AND message."createdAt" <= tr."rawLastReadAt"
+      WHERE message."parentMessageId" IS NULL
+        AND message."deletedAt" IS NULL
+        AND message."metadata"->'groupNameChange' IS NULL
+        AND (message."senderUserId" IS NULL OR message."senderUserId" <> ${userIdSql})
+      GROUP BY message."roomId"
+    ),
+    channel_unread AS (
+      SELECT "roomId", SUM(cnt)::int AS "unreadCount"
+      FROM (
+        SELECT "roomId", cnt FROM direct_channel_counts
+        UNION ALL
+        SELECT "roomId", cnt FROM late_responded_channel_counts
+      ) channel_parts
+      GROUP BY "roomId"
+    )`;
+}
+
+/**
+ * Fast CTEs for unread Thread replies in `target_rooms`, avoiding per-row
+ * correlated lookups into `chat_room_mention` and full-table scans of parent
+ * messages. Assumes `target_rooms` (`roomId`, `joinedAt`) is already in scope.
+ */
+function sqlUnreadThreadRepliesCtes(userIdSql: string): string {
+  return `viewer_mentions AS MATERIALIZED (
+      SELECT reply_mention."messageId"
+      FROM ${sharedTable("chat_room_user_mention").sql} reply_mention
+      WHERE reply_mention."userId" = ${userIdSql}
+    ),
+    viewer_thread_reads AS MATERIALIZED (
+      SELECT
+        thread_read."parentMessageId",
+        thread_read."lastReadAt",
+        thread_read."mutedAt"
+      FROM ${sharedTable("chat_room_thread_read_state").sql} thread_read
+      WHERE thread_read."userId" = ${userIdSql}
+    ),
+    responded_thread_mentions AS MATERIALIZED (
+      SELECT
+        response_mention."responseMessageId",
+        response_mention."updatedAt"
+      FROM ${sharedTable("chat_room_mention").sql} response_mention
+      WHERE response_mention.status = 'responded'
+        AND response_mention."responseMessageId" IS NOT NULL
+    ),
+    candidate_replies AS MATERIALIZED (
+      SELECT
+        reply.id,
+        room_read."roomId",
+        reply."parentMessageId",
+        GREATEST(reply."createdAt", response_mention."updatedAt") AS "attentionAt",
+        thread_read."mutedAt"
+      FROM target_rooms room_read
+      CROSS JOIN LATERAL (
+        SELECT r.id, r."parentMessageId", r."createdAt"
+        FROM ${sharedTable("chat_room_message").sql} r
+        WHERE r."roomId" = room_read."roomId"
+          AND r."parentMessageId" IS NOT NULL
+          AND r."deletedAt" IS NULL
+          AND (r."senderUserId" IS NULL OR r."senderUserId" <> ${userIdSql})
+      ) reply
+      LEFT JOIN viewer_thread_reads thread_read
+        ON thread_read."parentMessageId" = reply."parentMessageId"
+      LEFT JOIN responded_thread_mentions response_mention
+        ON response_mention."responseMessageId" = reply.id
+      WHERE reply."createdAt" > COALESCE(thread_read."lastReadAt", room_read."joinedAt")
+        OR response_mention."updatedAt" > COALESCE(thread_read."lastReadAt", room_read."joinedAt")
+    ),
+    candidate_parents AS MATERIALIZED (
+      SELECT
+        parent.id,
+        parent."roomId",
+        parent."senderUserId",
+        LEFT(parent.content, ${CHAT_ROOM_UNREAD_THREAD_CONTENT_CHARS}) AS "parentContent"
+      FROM (
+        SELECT DISTINCT "parentMessageId", "roomId"
+        FROM candidate_replies
+      ) cp
+      CROSS JOIN LATERAL (
+        SELECT m.id, m."roomId", m."senderUserId", m.content, m."deletedAt", m."parentMessageId"
+        FROM ${sharedTable("chat_room_message").sql} m
+        WHERE m.id = cp."parentMessageId"
+        LIMIT 1
+      ) parent
+      WHERE parent."roomId" = cp."roomId"
+        AND parent."deletedAt" IS NULL
+        AND parent."parentMessageId" IS NULL
+    ),
+    own_replied_parents AS MATERIALIZED (
+      SELECT cp.id, cp."roomId"
+      FROM candidate_parents cp
+      CROSS JOIN LATERAL (
+        SELECT 1
+        FROM ${sharedTable("chat_room_message").sql} own_reply
+        WHERE own_reply."roomId" = cp."roomId"
+          AND own_reply."parentMessageId" = cp.id
+          AND own_reply."senderUserId" = ${userIdSql}
+          AND own_reply."deletedAt" IS NULL
+        LIMIT 1
+      ) matched_own_reply
+    ),
+    viewer_mention_parents AS MATERIALIZED (
+      SELECT DISTINCT COALESCE(um_msg."parentMessageId", um_msg.id) AS id, um_msg."roomId"
+      FROM viewer_mentions vm
+      CROSS JOIN LATERAL (
+        SELECT m.id, m."roomId", m."parentMessageId", m."deletedAt"
+        FROM ${sharedTable("chat_room_message").sql} m
+        WHERE m.id = vm."messageId"
+        LIMIT 1
+      ) um_msg
+      INNER JOIN target_rooms tr ON tr."roomId" = um_msg."roomId"
+      WHERE um_msg."deletedAt" IS NULL
+    ),
+    scored_parents AS MATERIALIZED (
+      SELECT
+        parent.id,
+        parent."roomId",
+        parent."parentContent",
+        (
+          parent."senderUserId" = ${userIdSql}
+          OR EXISTS (
+            SELECT 1 FROM own_replied_parents o
+            WHERE o.id = parent.id AND o."roomId" = parent."roomId"
+          )
+          OR EXISTS (
+            SELECT 1 FROM viewer_mention_parents v
+            WHERE v.id = parent.id AND v."roomId" = parent."roomId"
+          )
+        ) AS "isParticipant"
+      FROM candidate_parents parent
+    ),
+    unread_thread_replies AS (
+      SELECT
+        cr.id AS "replyId",
+        parent."roomId",
+        parent.id AS "parentMessageId",
+        parent."parentContent",
+        cr."attentionAt",
+        (reply_mention."messageId" IS NOT NULL) AS "isMentioned"
+      FROM candidate_replies cr
+      INNER JOIN scored_parents parent
+        ON parent.id = cr."parentMessageId"
+        AND parent."roomId" = cr."roomId"
+      LEFT JOIN viewer_mentions reply_mention
+        ON reply_mention."messageId" = cr.id
+      WHERE (cr."mutedAt" IS NULL AND parent."isParticipant")
+        OR reply_mention."messageId" IS NOT NULL
+    )`;
+}
+
+/**
  * Per-room unread message counts for sidebar attention, one per leg.
  *
  * Dual baseline (matches the two read-state tables):
@@ -269,20 +505,16 @@ export async function getChatRoomUnreadCounts(
     }>
   >(
     `
-    SELECT
-      combined."roomId" AS "roomId",
-      combined.source AS "source",
-      COUNT(*)::int AS "unreadCount"
-    FROM (
-      SELECT message.id, message."roomId", 'channel'::text AS source
-      ${sqlUnreadRoomMessages(roomIdPlaceholders, userIdPlaceholder)}
+    WITH ${sqlChannelUnreadCountsCtes(roomIdPlaceholders, userIdPlaceholder)},
+    ${sqlUnreadThreadRepliesCtes(userIdPlaceholder)}
+    SELECT "roomId", 'channel'::text AS source, "unreadCount"
+    FROM channel_unread
 
-      UNION ALL
+    UNION ALL
 
-      SELECT reply.id, reply."roomId", 'thread'::text AS source
-      ${sqlUnreadThreadReplies(roomIdPlaceholders, userIdPlaceholder)}
-    ) combined
-    GROUP BY combined."roomId", combined.source
+    SELECT "roomId", 'thread'::text AS source, COUNT(*)::int AS "unreadCount"
+    FROM unread_thread_replies
+    GROUP BY "roomId"
   `,
     ...uniqueRoomIds,
     userId,
@@ -294,6 +526,52 @@ export async function getChatRoomUnreadCounts(
     // The source literals are the breakdown's own keys, so a leg can only
     // land in its own half.
     breakdown[row.source] = Number(row.unreadCount);
+    breakdown.total = breakdown.channel + breakdown.thread;
+    byRoom.set(row.roomId, breakdown);
+  }
+  return byRoom;
+}
+
+/**
+ * Per-room top-level (channel) unread counts only. Paired in parallel with
+ * `listChatRoomUnreadThreadsWithCounts` so sidebar routes compute channel
+ * unread, thread unread, and unread thread previews in one round trip without
+ * scanning thread replies twice.
+ */
+async function getChatRoomChannelUnreadCounts(
+  roomIds: readonly string[],
+  userId: string,
+  tx: Prisma.TransactionClient,
+): Promise<Map<string, ChatRoomUnreadBreakdown>> {
+  const uniqueRoomIds = normalizeUniqueStrings(roomIds);
+  if (uniqueRoomIds.length === 0) {
+    return new Map();
+  }
+
+  const roomIdPlaceholders = sqlRoomIdPlaceholders(uniqueRoomIds.length);
+  const userIdPlaceholder = `$${uniqueRoomIds.length + 1}`;
+
+  const rows = await tx.$queryRawUnsafe<
+    Array<{
+      roomId: string;
+      source?: "channel" | "thread";
+      unreadCount: number | bigint;
+    }>
+  >(
+    `
+    WITH ${sqlChannelUnreadCountsCtes(roomIdPlaceholders, userIdPlaceholder)}
+    SELECT "roomId", 'channel'::text AS source, "unreadCount"
+    FROM channel_unread
+  `,
+    ...uniqueRoomIds,
+    userId,
+  );
+
+  const byRoom = new Map<string, ChatRoomUnreadBreakdown>();
+  for (const row of rows) {
+    const breakdown = byRoom.get(row.roomId) ?? emptyChatRoomUnreadBreakdown();
+    const source = row.source ?? "channel";
+    breakdown[source] = Number(row.unreadCount);
     breakdown.total = breakdown.channel + breakdown.thread;
     byRoom.set(row.roomId, breakdown);
   }
@@ -387,19 +665,20 @@ function mapUnreadThreadRow(row: UnreadThreadRow): ChatRoomUnreadThreadPreview {
 }
 
 /**
- * The top unread Threads per room, for the sidebar's inset rows.
- *
- * Ranked by newest unread reply and capped per room. Eligibility is
- * `sqlUnreadThreadReplies`, the same fragment the Thread unread number counts.
+ * The top unread Threads per room AND each room's total `threadUnreadCount`
+ * in one pass over `sqlUnreadThreadRepliesCtes`.
  */
-export async function listChatRoomUnreadThreads(
+export async function listChatRoomUnreadThreadsWithCounts(
   roomIds: readonly string[],
   userId: string,
   tx: Prisma.TransactionClient,
-): Promise<Map<string, ChatRoomUnreadThreads>> {
+): Promise<{
+  threadsByRoom: Map<string, ChatRoomUnreadThreads>;
+  threadCountsByRoom: Map<string, number>;
+}> {
   const uniqueRoomIds = normalizeUniqueStrings(roomIds);
   if (uniqueRoomIds.length === 0) {
-    return new Map();
+    return { threadsByRoom: new Map(), threadCountsByRoom: new Map() };
   }
 
   const roomIdPlaceholders = sqlRoomIdPlaceholders(uniqueRoomIds.length);
@@ -410,12 +689,33 @@ export async function listChatRoomUnreadThreads(
       UnreadThreadRow & {
         unreadThreadCount: number | bigint;
         unreadThreadMentionCount: number | bigint;
+        threadUnreadCount?: number | bigint;
       }
     >
   >(
     `
-    WITH unread AS (
-      ${sqlUnreadThreadsByParent(roomIdPlaceholders, userIdPlaceholder)}
+    WITH target_rooms AS MATERIALIZED (
+      SELECT
+        r."roomId",
+        COALESCE(room_read."createdAt", '-infinity'::timestamp) AS "joinedAt"
+      FROM unnest(ARRAY[${roomIdPlaceholders}]) AS r("roomId")
+      LEFT JOIN ${sharedTable("chat_room_read_state").sql} room_read
+        ON room_read."roomId" = r."roomId"
+        AND room_read."userId" = ${userIdPlaceholder}
+    ),
+    ${sqlUnreadThreadRepliesCtes(userIdPlaceholder)},
+    unread AS (
+      SELECT
+        "roomId",
+        "parentMessageId",
+        (ARRAY_AGG("replyId" ORDER BY "attentionAt" ASC, "replyId" ASC))[1]
+          AS "firstUnreadReplyId",
+        "parentContent",
+        COUNT(*)::int AS "unreadReplyCount",
+        COUNT(*) FILTER (WHERE "isMentioned")::int AS "unreadMentionCount",
+        MAX("attentionAt") AS "lastUnreadAt"
+      FROM unread_thread_replies
+      GROUP BY "parentMessageId", "roomId", "parentContent"
     ),
     ranked AS (
       SELECT
@@ -424,6 +724,8 @@ export async function listChatRoomUnreadThreads(
           AS "unreadThreadCount",
         SUM(unread."unreadMentionCount") OVER (PARTITION BY unread."roomId")::int
           AS "unreadThreadMentionCount",
+        SUM(unread."unreadReplyCount") OVER (PARTITION BY unread."roomId")::int
+          AS "threadUnreadCount",
         ROW_NUMBER() OVER (
           PARTITION BY unread."roomId"
           ORDER BY unread."lastUnreadAt" DESC, unread."parentMessageId" DESC
@@ -439,7 +741,8 @@ export async function listChatRoomUnreadThreads(
       "unreadMentionCount",
       "lastUnreadAt",
       "unreadThreadCount",
-      "unreadThreadMentionCount"
+      "unreadThreadMentionCount",
+      "threadUnreadCount"
     FROM ranked
     WHERE rank <= ${CHAT_ROOM_UNREAD_THREAD_CAP}
     ORDER BY "roomId", rank
@@ -448,15 +751,70 @@ export async function listChatRoomUnreadThreads(
     userId,
   );
 
-  const byRoom = new Map<string, ChatRoomUnreadThreads>();
+  const threadsByRoom = new Map<string, ChatRoomUnreadThreads>();
+  const threadCountsByRoom = new Map<string, number>();
   for (const row of rows) {
-    const entry = byRoom.get(row.roomId) ?? emptyChatRoomUnreadThreads();
+    const entry = threadsByRoom.get(row.roomId) ?? emptyChatRoomUnreadThreads();
     entry.unreadThreadCount = Number(row.unreadThreadCount);
     entry.unreadThreadMentionCount = Number(row.unreadThreadMentionCount ?? 0);
     entry.threads.push(mapUnreadThreadRow(row));
-    byRoom.set(row.roomId, entry);
+    threadsByRoom.set(row.roomId, entry);
+    if (row.threadUnreadCount !== undefined) {
+      threadCountsByRoom.set(row.roomId, Number(row.threadUnreadCount));
+    }
   }
-  return byRoom;
+  return { threadsByRoom, threadCountsByRoom };
+}
+
+/**
+ * The top unread Threads per room, for the sidebar's inset rows.
+ *
+ * Ranked by newest unread reply and capped per room.
+ */
+export async function listChatRoomUnreadThreads(
+  roomIds: readonly string[],
+  userId: string,
+  tx: Prisma.TransactionClient,
+): Promise<Map<string, ChatRoomUnreadThreads>> {
+  const { threadsByRoom } = await listChatRoomUnreadThreadsWithCounts(
+    roomIds,
+    userId,
+    tx,
+  );
+  return threadsByRoom;
+}
+
+/**
+ * Fetches channel unread counts, thread unread counts, and capped unread
+ * Thread previews in one parallel round trip (never scanning Thread replies
+ * twice).
+ */
+export async function getChatRoomUnreadCountsAndThreads(
+  roomIds: readonly string[],
+  userId: string,
+  tx: Prisma.TransactionClient,
+): Promise<{
+  unreadCounts: Map<string, ChatRoomUnreadBreakdown>;
+  unreadThreads: Map<string, ChatRoomUnreadThreads>;
+}> {
+  const [channelCounts, { threadsByRoom, threadCountsByRoom }] =
+    await Promise.all([
+      getChatRoomChannelUnreadCounts(roomIds, userId, tx),
+      listChatRoomUnreadThreadsWithCounts(roomIds, userId, tx),
+    ]);
+
+  const unreadCounts = new Map<string, ChatRoomUnreadBreakdown>();
+  for (const [roomId, breakdown] of channelCounts) {
+    unreadCounts.set(roomId, { ...breakdown });
+  }
+  for (const [roomId, threadCount] of threadCountsByRoom) {
+    const breakdown =
+      unreadCounts.get(roomId) ?? emptyChatRoomUnreadBreakdown();
+    breakdown.thread = threadCount;
+    breakdown.total = breakdown.channel + breakdown.thread;
+    unreadCounts.set(roomId, breakdown);
+  }
+  return { unreadCounts, unreadThreads: threadsByRoom };
 }
 
 /** An unread Thread with the room it is in, for the cross-room list. */
@@ -573,42 +931,21 @@ export async function listUnreadThreadsOfRoomsWithThreadUnread(
   return listChatRoomUnreadThreads(roomIds, userId, tx);
 }
 
-/**
- * Everything unread a single room's summary carries: the three counts, and
- * the room's unread Threads for the sidebar.
- *
- * The single-room routes feed the sidebar too. A room read, a Look, a star
- * or a mute answers with the room, and the row is redrawn from that answer,
- * so an answer without the Threads would empty the row's inset list. The
- * Threads are read only when the room has Thread unread, which most do not.
- */
-async function roomUnreadFields(
-  breakdown: ChatRoomUnreadBreakdown | undefined,
-  roomId: string,
-  userId: string,
-  tx: Prisma.TransactionClient,
-): Promise<
-  ReturnType<typeof unreadCountFields> & {
-    unreadThreads: ChatRoomUnreadThreads;
-  }
-> {
-  const unreadThreads = await listUnreadThreadsOfRoomsWithThreadUnread(
-    new Map(breakdown ? [[roomId, breakdown]] : []),
-    userId,
-    tx,
-  );
-  return {
-    ...unreadCountFields(breakdown),
-    unreadThreads: unreadThreads.get(roomId) ?? emptyChatRoomUnreadThreads(),
-  };
-}
-
 interface RoomSidebarPayloadExtras {
   /** Skip the mention scan and use this. Room-read answers 0 after clearing. */
   unreadMentionCount?: number;
   activeOrganizationId?: string | null;
   /** GET loads the host org name. Mute/star/unread/read leave it null. */
   loadOrganizationName?: boolean;
+  /**
+   * True when `room` was freshly loaded with `chatRoomInclude` and its
+   * membership/read-state flags were not mutated afterward (GET, or `/read`
+   * paired with `markedUnreadOverride: false`). Skips redundant
+   * `chatRoomUserMember` and `chatRoomReadState` lookups.
+   */
+  useLoadedRoomState?: boolean;
+  /** Overrides `markedUnread` when `useLoadedRoomState` is true. */
+  markedUnreadOverride?: boolean;
 }
 
 /**
@@ -616,7 +953,8 @@ interface RoomSidebarPayloadExtras {
  * mention badge, mapped flags, schema wrap.
  *
  * Mute, star, unread, read, and GET answer with this. GET also loads the host
- * org name and the viewer's active org.
+ * org name and the viewer's active org. Every independent read runs in one
+ * parallel wave.
  */
 export async function roomSidebarPayload(
   room: ChatRoomWithMembers,
@@ -624,39 +962,74 @@ export async function roomSidebarPayload(
   tx: Prisma.TransactionClient,
   extras: RoomSidebarPayloadExtras = {},
 ) {
-  const [unreadCounts, unreadMentionCounts, needsYouCounts, organization] =
-    await Promise.all([
-      getChatRoomUnreadCounts([room.id], userId, tx),
-      extras.unreadMentionCount === undefined
-        ? getChatRoomUnreadMentionCounts([room.id], userId, tx)
-        : Promise.resolve(undefined),
-      // A room just read answers with zero, like its mention badge.
-      extras.unreadMentionCount === 0
-        ? Promise.resolve(new Map<string, number>())
-        : getChatRoomNeedsYouCounts([room.id], userId, tx),
-      extras.loadOrganizationName && room.organizationId
-        ? tx.organization.findUnique({
-            where: { id: room.organizationId },
-            select: { name: true },
-          })
-        : Promise.resolve(null),
-    ]);
+  const viewerReadAt = extras.useLoadedRoomState
+    ? room.readStates.find((state) => state.userId === userId)?.lastReadAt
+    : undefined;
+  const roomReadAtByRoomId =
+    viewerReadAt !== undefined ? new Map([[room.id, viewerReadAt]]) : undefined;
+
+  const [
+    { unreadCounts, unreadThreads },
+    unreadMentionCounts,
+    needsYouCounts,
+    organization,
+    flags,
+    pinnedMessageCounts,
+    formerUserMembers,
+    peerInActiveOrganization,
+  ] = await Promise.all([
+    getChatRoomUnreadCountsAndThreads([room.id], userId, tx),
+    extras.unreadMentionCount === undefined
+      ? getChatRoomUnreadMentionCounts(
+          [room.id],
+          userId,
+          tx,
+          roomReadAtByRoomId,
+        )
+      : Promise.resolve(undefined),
+    // A room just read answers with zero, like its mention badge.
+    extras.unreadMentionCount === 0
+      ? Promise.resolve(new Map<string, number>())
+      : getChatRoomNeedsYouCounts([room.id], userId, tx),
+    extras.loadOrganizationName && room.organizationId
+      ? tx.organization.findUnique({
+          where: { id: room.organizationId },
+          select: { name: true },
+        })
+      : Promise.resolve(null),
+    extras.useLoadedRoomState
+      ? Promise.resolve<ChatRoomSidebarFlags>(
+          viewerSidebarFlagsFromRoom(room, userId, extras.markedUnreadOverride),
+        )
+      : getChatRoomSidebarFlags([room.id], userId, tx).then((map) =>
+          map.get(room.id),
+        ),
+    getChatRoomPinnedMessageCounts([room.id], tx),
+    loadFormerDirectUserMembers([room], tx),
+    resolvePeerInActiveOrganization(
+      room,
+      userId,
+      extras.activeOrganizationId ?? null,
+      tx,
+    ),
+  ]);
 
   return chatRoomSchema.parse(
-    await mapChatRoomWithSidebarFlags(room, userId, tx, {
-      ...(await roomUnreadFields(
-        unreadCounts.get(room.id),
-        room.id,
-        userId,
-        tx,
-      )),
+    mapChatRoom(room, userId, {
+      ...unreadCountFields(unreadCounts.get(room.id)),
+      unreadThreads: unreadThreads.get(room.id) ?? emptyChatRoomUnreadThreads(),
       unreadMentionCount:
         extras.unreadMentionCount ?? unreadMentionCounts?.get(room.id) ?? 0,
       unreadNeedsYouCount: needsYouCounts.get(room.id) ?? 0,
-      activeOrganizationId: extras.activeOrganizationId,
+      starredAt: flags?.starredAt ?? null,
+      pinnedMessageCount: pinnedMessageCounts.get(room.id) ?? 0,
+      mutedAt: flags?.mutedAt ?? null,
+      markedUnread: flags?.markedUnread ?? false,
       organizationName: extras.loadOrganizationName
         ? (organization?.name ?? null)
         : null,
+      peerInActiveOrganization,
+      formerUserMembers: formerUserMembers.get(room.id),
     }),
   );
 }

@@ -29,8 +29,8 @@ describe("getChatRoomUnreadCounts", () => {
     expect(sql).toMatch(/read_state\."lastReadAt"/);
     // Thread leg uses look baseline, not room lastReadAt
     expect(sql).toContain('thread_read."lastReadAt"');
-    expect(sql).toContain('room_read."createdAt"');
-    expect(sql).toContain('reply."parentMessageId" IS NOT NULL');
+    expect(sql).toContain('read_state."createdAt"');
+    expect(sql).toContain('r."parentMessageId" IS NOT NULL');
     expect(sql).toContain('parent."senderUserId"');
     expect(sql).toContain("chat_room_user_mention");
     expect(sql).toContain("own_reply");
@@ -38,7 +38,7 @@ describe("getChatRoomUnreadCounts", () => {
       /reply\."createdAt" > COALESCE\(\s*read_state\."lastReadAt"/,
     );
     expect(sql).toContain('message."deletedAt" IS NULL');
-    expect(sql).toContain('reply."deletedAt" IS NULL');
+    expect(sql).toContain('r."deletedAt" IS NULL');
   });
 });
 
@@ -54,7 +54,7 @@ describe("getChatRoomUnreadCounts gating tripwire", () => {
     } as never);
 
     const sql = String(queryRawUnsafe.mock.calls[0]?.[0]);
-    expect(sql).toContain('thread_read."mutedAt" IS NULL');
+    expect(sql).toContain('"mutedAt" IS NULL');
     expect(sql).toContain('parent."senderUserId" = $2');
   });
 });
@@ -268,7 +268,9 @@ describe("completed reply attention", () => {
       $queryRawUnsafe: query,
     } as never);
     const sql = String(query.mock.calls[0]?.[0]);
-    expect(sql).toContain('GREATEST(message."createdAt"');
+    // Channel leg handles late-responded mentions via recent_channel_responded
+    // instead of a non-sargable GREATEST(message."createdAt", (SELECT ...)).
+    expect(sql).toContain("recent_channel_responded");
     expect(sql).toContain('GREATEST(reply."createdAt"');
     expect(sql.match(/response_mention\.status = 'responded'/g)).toHaveLength(
       2,
@@ -328,7 +330,7 @@ describe("thread mute gate", () => {
   ])("leaves a muted thread out of %s", async (_name, run) => {
     const [sql] = await sqlOf(run);
 
-    expect(sql).toContain('thread_read."mutedAt" IS NULL');
+    expect(sql).toContain('"mutedAt" IS NULL');
   });
 
   it.each([
@@ -344,9 +346,8 @@ describe("thread mute gate", () => {
     const [sql] = await sqlOf(run);
 
     expect(sql).toMatch(
-      /OR EXISTS \(\s*SELECT 1\s*FROM "public"."chat_room_user_mention" reply_mention/,
+      /(OR EXISTS \(\s*SELECT 1\s*FROM "public"\."chat_room_user_mention" reply_mention|OR reply_mention\."messageId" IS NOT NULL)/,
     );
-    expect(sql).toContain('reply_mention."messageId" = reply.id');
   });
 
   it("keeps muted threads out of Mark all even when a reply names the reader", async () => {
@@ -696,7 +697,7 @@ describe("listUnreadThreadsAcrossRooms", () => {
     );
 
     const sql = String(queryRawUnsafe.mock.calls[0]?.[0]);
-    expect(sql).toContain('thread_read."mutedAt" IS NULL');
+    expect(sql).toContain('"mutedAt" IS NULL');
     expect(sql).toContain('parent."senderUserId" = $2');
   });
 });

@@ -66,6 +66,9 @@ vi.mock("@/lib/db/prisma", () => ({
   default: {
     $transaction: prismaTransactionMock,
     $queryRawUnsafe: queryRawUnsafeMock,
+    chatRoom: { findFirst: roomFindFirstMock },
+    organization: { findUnique: organizationFindUniqueMock },
+    member: { findUnique: memberFindUniqueMock },
     chatRoomUserMember: { findMany: membershipFindManyMock },
     chatRoomReadState: { findMany: readStateFindManyMock },
     chatRoomPinnedMessage: { groupBy: chatRoomPinnedMessageGroupByMock },
