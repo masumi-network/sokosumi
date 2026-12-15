@@ -60,15 +60,17 @@ const PACKAGE_TEST_ONLY = /(\.test\.[^/]+$|\/__tests__\/|\/__fixtures__\/)/;
 // `createRequire` alike.
 const DISK =
   /["'](?:node:)?(?:fs|fs\/promises|child_process|module)["']|["'](?:fast-glob|globby|tinyglobby|glob)["']|import\.meta\.glob/;
-// Only exempt obvious static imports and plain literal calls. A loader name
-// in a comment, bracket access or a typed call is enough to keep the test.
-const STATIC_IMPORT = String.raw`(?:\s*(?:[\w$*{]|\.meta\.url\b)|\s+["'])`;
-const LITERAL_CALL = String.raw`\s*\(\s*(?:"[^"\\\n]*"|'[^'\\\n]*')\s*[,)]`;
+// Treat comments between the loader and its arguments and quoted loader
+// names as ambiguous, even when they occur inside a comment.
+const LOADER = String.raw`\b(?:import|require|importActual|importMock|requireActual|requireMock|mock|doMock|unmock|doUnmock)\b`;
+const TYPE_ARGUMENT = String.raw`(?:\s*<(?:[^<>]|<(?:[^<>]|<[^<>]*>)*>)*>)?`;
+const LITERAL_CALL = String.raw`\(\s*(?:"[^"\\\n]*"|'[^'\\\n]*')\s*[,)]`;
 const COMPUTED_IMPORT = [
-  new RegExp(String.raw`\bimport\b(?!${STATIC_IMPORT}|${LITERAL_CALL})`),
+  new RegExp(String.raw`${LOADER}["'\x60]\s*[\]/]`),
   new RegExp(
-    String.raw`\b(?:require|importActual|importMock|requireActual|requireMock|mock|doMock|unmock|doUnmock)\b(?!${LITERAL_CALL})`,
+    String.raw`${LOADER}(?!${TYPE_ARGUMENT}\s*${LITERAL_CALL})\s*[(/<?]`,
   ),
+  /\b(?:require|import\.meta)\s*(?:\.(?!url\b)|\[)/,
   // `new URL(path, import.meta.url)` with a computed path, as read by `fs`.
   /\bnew\s+URL\s*\((?!\s*["'][^"'`\n]*["']\s*,)[^;]*?import\.meta\.url/,
 ];
