@@ -29,7 +29,7 @@ const SOKOSUMI_WORDS: readonly RegExp[] = [
 const LINK = /https?:\/\/|\bwww\.|mailto:|\]\(/i;
 
 /** A bare address such as `app.cmo.xyz/strategy` or `sam@acme.com`. */
-const DOMAIN = /\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b/gi;
+const DOMAIN = /\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b(?:\/\S*)?/gi;
 
 /** Digits, with a decimal or thousands separator inside. */
 const NUMBER = /\d+(?:[.,]\d+)*/g;
@@ -55,8 +55,10 @@ function factTexts(facts: unknown, into: string[] = []): string[] {
 
 /** Addresses that are not the business's own name from the facts. */
 function domainsNotIn(text: string, factText: string): string[] {
+  // Only the bare domain the facts give; with a path it is an address.
   return (text.match(DOMAIN) ?? []).filter(
-    (domain) => !factText.includes(domain.toLowerCase()),
+    (domain) =>
+      domain.includes("/") || !factText.includes(domain.toLowerCase()),
   );
 }
 
