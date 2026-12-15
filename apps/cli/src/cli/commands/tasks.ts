@@ -42,6 +42,7 @@ import {
   writeJson,
   writeText,
 } from "./command-helpers.js";
+import { runTasksWait } from "./tasks-wait.js";
 
 const PRIORITIES = ["URGENT", "HIGH", "MEDIUM", "LOW", "NONE"] as const;
 const LINK_RELATIONS = [
@@ -619,6 +620,8 @@ export async function runTasksCommand({
     else printTask(stdout, task, details);
     return;
   }
+  if (command === "wait")
+    return runTasksWait({ client, stdout, json, signal, options });
   if (!TASK_ID_COMMANDS.includes(command))
     throw new Error(`Unknown tasks subcommand: ${command}`);
   const ref = positionalId || optionString(options, "id");

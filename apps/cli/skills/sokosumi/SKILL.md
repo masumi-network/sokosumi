@@ -180,7 +180,7 @@ sokosumi --preprod tasks create --organization-slug WORKSPACE_SLUG --coworker-id
 sokosumi --preprod tasks comment TASK_ID --organization-slug WORKSPACE_SLUG --comment "TEXT" --json
 ```
 
-`--coworker-id` assigns the Task to a Coworker. Confirm the intended brief and write authorization before creating work. Keep one watcher and report each event once. For Task `INPUT_REQUIRED`, show the clarification and ask for the human's answer. Submit that answer once with `tasks comment`; do not change status. If a linked Job has `inputRequest`, use the Job flow below instead.
+`--coworker-id` assigns the Task to a Coworker. Confirm the intended brief and write authorization before creating work. Keep one watcher and report each event once. `sokosumi tasks wait --task TASK_ID --organization-slug WORKSPACE_SLUG --json` blocks until that Task's next event (a status change, a comment, an answer) and prints it with a `cursor`. It polls every 10 seconds, gives up after `--timeout` (default `10m`) with exit code 8, and prints `--cursor CURSOR` to resume without missing an event. Until agent names land, any author counts, your own writes included: start the wait after your own comment. For Task `INPUT_REQUIRED`, show the clarification and ask for the human's answer. Submit that answer once with `tasks comment`; do not change status. If a linked Job has `inputRequest`, use the Job flow below instead.
 
 ## Track work as Tasks
 
@@ -548,7 +548,7 @@ claude mcp add --transport http sokosumi https://api.sokosumi.com/mcp
 
 ## Optional focused Skills and later work
 
-The main workflow is self-contained. Use `coworker`, `tasks`, `jobs`, `agents`, or `watch` only when that focused Skill is installed. Installing this Skill does not establish their presence. `watch` is a Skill, not a CLI command.
+The main workflow is self-contained. Use `coworker`, `tasks`, `jobs`, `agents`, or `watch` only when that focused Skill is installed. Installing this Skill does not establish their presence. `watch` is a Skill, not a CLI command; `tasks wait` is the CLI command that blocks until a Task changes.
 
 [REPORTED: user product direction, 2026-09-27] Framework adapters are optional. Private Workspace setup comes before the developer distribution flow and global listing. Payment submission and global approval remain separate work. Do not invent commands for them or claim seller receipt from Task completion.
 

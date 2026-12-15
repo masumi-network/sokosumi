@@ -5,6 +5,7 @@ type ErrorCode =
   | "NOT_FOUND"
   | "NETWORK"
   | "API_ERROR"
+  | "TIMEOUT"
   | "UNKNOWN";
 
 export const EXIT_CODES: Record<ErrorCode | "OK", number> = {
@@ -16,14 +17,18 @@ export const EXIT_CODES: Record<ErrorCode | "OK", number> = {
   NOT_FOUND: 5,
   NETWORK: 6,
   API_ERROR: 7,
+  TIMEOUT: 8,
 };
 
 export class CliError extends Error {
   readonly code: ErrorCode;
-  constructor(code: ErrorCode, message: string) {
+  /** Where a timed-out wait resumes; `--json` errors carry it. */
+  readonly cursor?: string;
+  constructor(code: ErrorCode, message: string, cursor?: string) {
     super(message);
     this.name = "CliError";
     this.code = code;
+    if (cursor !== undefined) this.cursor = cursor;
   }
 }
 
@@ -88,6 +93,7 @@ interface JsonErrorPayload {
   code: ErrorCode;
   status?: number;
   kind?: string;
+  cursor?: string;
 }
 
 export function buildJsonError(
@@ -95,6 +101,8 @@ export function buildJsonError(
   error: unknown,
 ): JsonErrorPayload {
   const { code, status } = classifyError(error);
+  if (error instanceof CliError && error.cursor !== undefined)
+    return { error: message, code, cursor: error.cursor };
   if (status === undefined) return { error: message, code };
   const kind = networkErrorKind((error as { body?: unknown }).body);
   return kind === undefined

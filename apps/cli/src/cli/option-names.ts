@@ -82,6 +82,10 @@ const VALUE_OPTION_NAMES = [
   "label",
   /** `tasks update --remove-label NAME`, repeatable. */
   "remove-label",
+  /** `tasks wait --task TASK_ID`. */
+  "task",
+  /** `tasks wait --timeout 10m`. */
+  "timeout",
 ] as const;
 
 export type ValueOptionName = (typeof VALUE_OPTION_NAMES)[number];
