@@ -20,13 +20,6 @@ async function init() {
   sheet.replaceSync(styles);
   content.querySelector(".row").insertAdjacentHTML("afterbegin", street);
   content.querySelector(".walker").innerHTML = poses;
-  const figure = document.querySelector("#painter .cuso-figure");
-  if (figure) {
-    const greeting = content.querySelector(".walker svg").cloneNode(true);
-    greeting.querySelector('[data-pose="walk"]').remove();
-    greeting.querySelector('[data-pose="friendly"]').removeAttribute("visibility");
-    figure.replaceChildren(greeting);
-  }
   const strip = content.querySelector(".channel-strip");
   const platforms = content.querySelector(".platforms");
   for (const source of host.querySelectorAll("[data-shortcut]")) {

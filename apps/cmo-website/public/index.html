@@ -61,8 +61,14 @@
       <h1 class="display hero-h1">
         <span class="headline-row">
           <span>Your&nbsp;</span><span class="hl" id="hl">AI CMO.<span class="hl-bg"></span></span>
-          <button class="painter" id="painter" type="button" aria-label="Wave to Cuso">
-            <span class="cuso-figure" aria-hidden="true"><img src="/assets/cuso/friendly-gs.svg" alt="" /></span>
+          <button class="painter" id="painter" type="button" aria-label="Play with Cuso">
+            <span class="cuso-figure" aria-hidden="true">
+              <img src="/assets/cuso/anim/hero-rest.webp" alt="" width="448" height="448" />
+              <canvas width="448" height="448"></canvas>
+              <video class="cuso-wave" data-src="/assets/cuso/anim/hero-wave.mp4" hidden muted playsinline preload="auto"></video>
+              <video class="cuso-juggle" data-src="/assets/cuso/anim/hero-juggle.mp4" hidden muted playsinline preload="auto"></video>
+              <video class="cuso-flip" data-src="/assets/cuso/anim/hero-flip.mp4" hidden muted playsinline preload="auto"></video>
+            </span>
             <span class="cuso-speech" aria-hidden="true">Hi, I'm Cuso.</span>
           </button>
         </span>
