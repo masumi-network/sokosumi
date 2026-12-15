@@ -19,9 +19,9 @@ export default function mount(app: Hono) {
         const asks = await sendCusoEmailAsks({
           shouldContinue: context.shouldContinue,
         });
-        // A first: it reads sign-ups oldest first and never rotates, while
-        // the hirer pass turns its order from run to run, so the deadline
-        // cuts the pass that can bear it.
+        // A first: it reads sign-ups oldest first from the start each run,
+        // while the hirer pass resumes where a cut run stopped, so the
+        // deadline cuts the pass that can bear it.
         const signUpRecovery = await sendCmoSignupRecoveryEmails({
           shouldContinue: context.shouldContinue,
         });

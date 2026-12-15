@@ -35,10 +35,20 @@ describe("checkOwnerEmail", () => {
     "I saved them in Content Studio.",
     "The image studio has them.",
     "Your Soko Bot made these.",
-    "A coworker checks them first.",
+    "Your AI coworkers check them first.",
+    "Ask your Coworkers to help.",
   ])("refuses Sokosumi or its features: %s", (line) => {
     const result = checkOwnerEmail({ ...good, body: line }, facts);
     expect(result.ok).toBe(false);
+  });
+
+  it("allows the owner's own colleagues", () => {
+    expect(
+      checkOwnerEmail(
+        { ...good, body: "Share the plan with your coworkers. Cuso" },
+        facts,
+      ),
+    ).toEqual({ ok: true });
   });
 
   it("refuses an em dash, in the subject too", () => {
@@ -56,10 +66,39 @@ describe("checkOwnerEmail", () => {
     "Go to www.cmo.xyz now.",
     "[Pick a plan](/checkout)",
     "Write to mailto:sam@acme.com",
+    "Open app.cmo.xyz/strategy to pick.",
+    "Write to sam@acme.com.",
   ])("refuses a link: %s", (line) => {
     expect(checkOwnerEmail({ ...good, body: line }, facts)).toEqual({
       ok: false,
       reason: expect.stringContaining("link"),
+    });
+  });
+
+  it("names the business by its own domain from the facts", () => {
+    expect(
+      checkOwnerEmail(
+        { ...good, body: "Your plan for Cal.com is ready. Cuso" },
+        { business: "cal.com" },
+      ),
+    ).toEqual({ ok: true });
+  });
+
+  it("reads a number with thousands separators as the fact it is", () => {
+    const views = { views: 1840, reach: "12,500 people" };
+    for (const body of ["1,840 views", "1.840 views", "12500 people"])
+      expect(checkOwnerEmail({ ...good, body }, views)).toEqual({ ok: true });
+    expect(checkOwnerEmail({ ...good, body: "18.4 views" }, views).ok).toBe(
+      false,
+    );
+  });
+
+  it("asks to leave an unknown number out, not to spell it", () => {
+    expect(
+      checkOwnerEmail({ ...good, body: "I planned 15 posts." }, facts),
+    ).toEqual({
+      ok: false,
+      reason: expect.stringContaining("leave any other number out"),
     });
   });
 

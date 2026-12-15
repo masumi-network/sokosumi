@@ -1,4 +1,5 @@
 import {
+  CMO_SOKO_BOT_VERSION_IDS,
   cmoWriteOwnerEmailInputSchema,
   cmoWritesRecoveryEmails,
   getSokoBotVersion,
@@ -45,6 +46,7 @@ import {
   emitCoreWarning,
   tryUseLiveLogger,
 } from "@/lib/evlog";
+import { getRedisClient } from "@/lib/redis";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import type { StartSokoBotTurnInput } from "@/lib/soko-bot/turn-start";
 import {
@@ -293,13 +295,11 @@ export async function sendCusoEmailAsks(
     const approver =
       open.some((ask) => ask.approversOnly) &&
       (await mayApprove(optIn.userId, cuso));
-    // Recovery email C replaces "strategy ready" for the hirer: never both.
+    // Recovery email C replaces "strategy ready" for the hirer: never both,
+    // and never neither (a C its own rules hold back leaves the ask).
     const recoveryReplacesStrategy =
-      optIn.user.cmoRecoveryEmailsOptIn &&
       open.some((ask) => ask.subject.kind === "strategy") &&
-      (await hirerCusos(optIn.userId, cuso.sokoBotId)).some(
-        (hired) => !hired.archived && !hired.testCopy,
-      );
+      (await recoveryWaitsAtStrategy(optIn.userId, optIn.user, cuso, now));
     for (const ask of open) {
       if (ask.approversOnly && !approver) continue;
       if (ask.subject.kind === "strategy" && recoveryReplacesStrategy) continue;
@@ -592,7 +592,7 @@ async function readRecoveryStep(
   const { readCmoBillingAndPaid } = await import(
     "@/services/cmo-billing.service"
   );
-  const { billing, paid, hasLiveSubscriptionRow } = await readCmoBillingAndPaid(
+  const { billing, paid } = await readCmoBillingAndPaid(
     cuso.projectId,
     now,
     scope,
@@ -617,10 +617,10 @@ async function readRecoveryStep(
     stage: "e",
     stepStartedAt: subscription?.createdAt ?? approvedAt,
     stepStartId: subscription?.id ?? approved.id,
-    // A failed payment: Polar emails about it, Cuso does not. Tester
-    // credits used up are no failed payment.
-    paused:
-      hasLiveSubscriptionRow && !paid.subscribed && !paid.testerCreditsLeft,
+    // Nothing pays for his turn (a failed payment, or Tester credits used
+    // up): it would be refused, so no email is due. Polar emails about a
+    // failed payment, Cuso does not.
+    paused: !paid.subscribed && !paid.testerCreditsLeft,
   };
 }
 
@@ -657,6 +657,20 @@ async function recoveryState(
     stepStartId: step.stepStartId,
     exclusion: step.paused ? "paused_for_payment" : null,
   };
+}
+
+/** The hirer's recovery emails cover this Cuso's strategy step (stage C). */
+async function recoveryWaitsAtStrategy(
+  userId: string,
+  person: RecoveryPerson,
+  cuso: CusoListItem,
+  now: Date,
+): Promise<boolean> {
+  if (!person.cmoRecoveryEmailsOptIn) return false;
+  const [hired] = await hirerCusos(userId, cuso.sokoBotId);
+  if (!hired) return false;
+  const state = await recoveryState(hired, person, now);
+  return state.stage === "c" && state.exclusion === null;
 }
 
 function channelName(key: string): string {
@@ -998,6 +1012,7 @@ export async function sendCusoRecoveryEmails(options: {
   const rows = await prisma.sokoBot.findMany({
     where: {
       ...CUSO_BOT_WHERE,
+      versionId: { in: RECOVERY_VERSION_IDS },
       deletedAt: null,
       createdByUserId: { not: null },
     },
@@ -1008,11 +1023,20 @@ export async function sendCusoRecoveryEmails(options: {
   const hirers = rows.flatMap(({ createdByUserId }) =>
     createdByUserId ? [createdByUserId] : [],
   );
-  const start = hirers.length
-    ? Math.floor(now.getTime() / RECOVERY_ROTATION_MS) % hirers.length
-    : 0;
-  for (const userId of [...hirers.slice(start), ...hirers.slice(0, start)]) {
-    if (!options.shouldContinue()) break;
+  // A run cut by the deadline leaves the rest for the next run, which starts
+  // with the first person this one did not reach.
+  const cursor = await readRecoveryCursor();
+  const start = Math.max(
+    0,
+    cursor ? hirers.findIndex((userId) => userId >= cursor) : 0,
+  );
+  const order = [...hirers.slice(start), ...hirers.slice(0, start)];
+  let next: string | null = null;
+  for (const userId of order) {
+    if (!options.shouldContinue()) {
+      next = userId;
+      break;
+    }
     try {
       const outcome = await recoverHirer(userId, config, now);
       if (outcome === "started") result.started += 1;
@@ -1030,11 +1054,37 @@ export async function sendCusoRecoveryEmails(options: {
       );
     }
   }
+  await writeRecoveryCursor(next);
   return result;
 }
 
-/** The sync runs every ten minutes; each run starts one person further on. */
-const RECOVERY_ROTATION_MS = 10 * 60_000;
+/** The Cuso versions that write recovery emails. */
+const RECOVERY_VERSION_IDS = CMO_SOKO_BOT_VERSION_IDS.filter((id) =>
+  cmoWritesRecoveryEmails(getSokoBotVersion(id)),
+);
+
+/** The first hirer the last cut run did not reach. */
+const RECOVERY_CURSOR_KEY = "cuso-email:recovery:next-hirer";
+
+/** Without Redis no email is claimed either, so starting over is fine. */
+async function readRecoveryCursor(): Promise<string | null> {
+  try {
+    return (await getRedisClient()?.get(RECOVERY_CURSOR_KEY)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeRecoveryCursor(next: string | null): Promise<void> {
+  try {
+    const redis = getRedisClient();
+    if (!redis) return;
+    if (next) await redis.set(RECOVERY_CURSOR_KEY, next, "EX", 86_400);
+    else await redis.del(RECOVERY_CURSOR_KEY);
+  } catch {
+    // The next run starts from the first hirer: slower, never wrong.
+  }
+}
 
 /**
  * How a recovery email is turned off: the page its footer links to, and the
@@ -1264,16 +1314,23 @@ export async function sendOwnerEmail(input: {
     logRecovery({ ...base, outcome: "dropped", reason });
     return { kind: "dropped", reason };
   };
+  // This call's own row is among them, still pending. A completed one sent
+  // the email or dropped it: either way this turn's email is done.
+  const calls = await prisma.sokoBotToolCall.findMany({
+    where: { turnId: input.turnId, capability: "write_owner_email" },
+    select: { status: true },
+  });
+  if (calls.some((call) => call.status === "COMPLETED"))
+    return {
+      kind: "refused",
+      reason:
+        "This turn's email is done. Answer with one short line; do not call write_owner_email again.",
+    };
   const check = checkOwnerEmail(input.draft, brief.facts);
-  if (!check.ok) {
-    // This call's own row is already counted.
-    const attempts = await prisma.sokoBotToolCall.count({
-      where: { turnId: input.turnId, capability: "write_owner_email" },
-    });
-    return attempts >= 2
+  if (!check.ok)
+    return calls.length >= 2
       ? drop(`refused_twice: ${check.reason}`)
       : { kind: "refused", reason: check.reason };
-  }
 
   const config = cusoEmailConfig(getEnv());
   if (!config) return drop("email_channel_off");
@@ -1339,6 +1396,39 @@ export async function sendOwnerEmail(input: {
  * emails off (or back on, the page's undo). Null for a token Core did not
  * sign.
  */
+/**
+ * A recovery turn that ended without sending or dropping its email (Cuso
+ * never called `write_owner_email`, or only had it refused) is logged as
+ * dropped, so no email is lost unseen. Runs once, as the turn settles.
+ */
+export async function logUnwrittenRecoveryEmail(
+  turnId: string,
+  sokoBotId: string,
+): Promise<void> {
+  const event = await prisma.sokoBotRuntimeEvent.findFirst({
+    where: { turnId, type: CMO_RECOVERY_EMAIL_EVENT },
+    select: { data: true },
+  });
+  const brief = recoveryBriefSchema.safeParse(event?.data).data;
+  if (!brief) return;
+  const done = await prisma.sokoBotToolCall.count({
+    where: { turnId, capability: "write_owner_email", status: "COMPLETED" },
+  });
+  if (done > 0) return;
+  const bot = await prisma.sokoBot.findUnique({
+    where: { id: sokoBotId },
+    select: { projectId: true },
+  });
+  logRecovery({
+    stage: brief.stage,
+    number: brief.number,
+    sokoBotId,
+    ...(bot?.projectId ? { projectId: bot.projectId } : {}),
+    outcome: "dropped",
+    reason: "not_written",
+  });
+}
+
 export async function setCmoRecoveryEmailsByToken(
   token: string,
   enabled: boolean,
