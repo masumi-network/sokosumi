@@ -212,6 +212,7 @@ describe("GitHub OIDC remote cache wiring", () => {
       steps.includes(
         [
           "name: Test Network deploy child against PostgreSQL",
+          "        if: env.DATABASE_STEPS == 'true'",
           "        env:",
           '          NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"',
           "        run: |",
@@ -234,6 +235,7 @@ describe("GitHub OIDC remote cache wiring", () => {
       steps.includes(
         [
           "name: Test Network baselines against PostgreSQL",
+          "        if: env.DATABASE_STEPS == 'true'",
           "        env:",
           '          NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"',
           "          PSQL: docker exec -i postgres psql",
