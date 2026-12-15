@@ -120,7 +120,6 @@ describe("RecoveryEmailsSetting", () => {
     expect(pressed(on)).toBe(true);
     expect(host.textContent).toContain("ada@acme.io");
     expect(host.textContent).toContain("For every business where you hired");
-    expect(host.textContent).toContain("For every business where you hired");
     expect(
       host.querySelector(`#${group.getAttribute("aria-labelledby")}`)
         ?.textContent,
