@@ -3,6 +3,7 @@ import { test } from "vitest";
 import type { CoreHttpClient } from "../../../src/api/http-client.js";
 import { record } from "../../../src/cli/commands/command-helpers.js";
 import { runTasksCommand } from "../../../src/cli/commands/tasks.js";
+import { classifyError, EXIT_CODES } from "../../../src/cli/errors.js";
 
 const TASK_UUID = "01a12fd2-9136-74bc-8c50-fe4bd659d4ae";
 const PEER_UUID = "01a12fd2-c094-70a1-a2be-182f8cd09ac3";
@@ -1208,7 +1209,11 @@ test("tasks list --label rejects an unknown name and creates nothing", async () 
       stdout: { write: () => undefined },
       options: { label: "nope" },
     }),
-    /No label named "nope"/,
+    (error: Error) => {
+      assert.match(error.message, /No label named "nope"/);
+      assert.equal(classifyError(error).exitCode, EXIT_CODES.NOT_FOUND);
+      return true;
+    },
   );
   assert.equal(calls[0].path, "/v1/drive/labels?scope=me&kind=TAG");
   assert.ok(!calls.some((call) => call.method === "POST"));
@@ -1307,4 +1312,20 @@ test("tasks get prints the Task's labels", async () => {
     positionalId: TASK_UUID,
   });
   assert.match(output.join(""), /labels: Backend/);
+});
+
+test("--remove-label is refused outside tasks update", async () => {
+  for (const subcommand of ["create", "list"]) {
+    const calls: Call[] = [];
+    await assert.rejects(
+      runTasksCommand({
+        client: labelClient(calls),
+        stdout: { write: () => undefined },
+        subcommand,
+        options: { description: "Brief", "remove-label": "Backend" },
+      }),
+      /--remove-label works only with `tasks update`/,
+    );
+    assert.equal(calls.length, 0);
+  }
 });

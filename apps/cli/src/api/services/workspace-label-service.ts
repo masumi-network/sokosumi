@@ -1,3 +1,4 @@
+import { CliError } from "../../cli/errors.js";
 import type { CoreHttpClient } from "../http-client.js";
 import { parseApiResponse } from "../models/api-response.js";
 import { listResponse } from "../models/parse-helpers.js";
@@ -87,7 +88,10 @@ export async function resolveLabelIds(
     let id = byName.get(key);
     if (id === undefined) {
       if (!create)
-        throw new Error(`No label named "${name}" in this Workspace`);
+        throw new CliError(
+          "NOT_FOUND",
+          `No label named "${name}" in this Workspace`,
+        );
       id = await createTaskLabel(client, organizationId, name, signal);
       byName.set(key, id);
     }

@@ -382,6 +382,8 @@ export async function runTasksCommand({
   options,
 }: TasksCommandContext): Promise<void> {
   const command = subcommand || "list";
+  if (command !== "update" && option(options, "remove-label") !== undefined)
+    throw new Error("--remove-label works only with `tasks update`");
   if (command === "list") {
     const parent = optionString(options, "parent");
     const limit = parsePositiveInteger(option(options, "limit"), "--limit");
