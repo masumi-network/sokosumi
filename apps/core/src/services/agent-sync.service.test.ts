@@ -6,6 +6,8 @@ import {
 } from "@sokosumi/database";
 import { err, ok } from "neverthrow";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { createNetworkScope } from "@/lib/db/network-scope";
+import type { Network } from "@/lib/network";
 import { REDACTED_SECRET } from "@/lib/secret-redaction";
 import {
   causeMessage,
@@ -95,10 +97,12 @@ vi.mock("@sentry/node", () => ({
   captureMessage: (...args: unknown[]) => captureMessageMock(...args),
 }));
 
+const env = vi.hoisted(() => ({ SHOW_AGENTS_BY_DEFAULT: true }));
 vi.mock("@/config/env", () => ({
   getEnv: () => ({
     NETWORK: "Preprod",
-    SHOW_AGENTS_BY_DEFAULT: true,
+    NETWORK_PREPROD_ENABLED: true,
+    SHOW_AGENTS_BY_DEFAULT: env.SHOW_AGENTS_BY_DEFAULT,
   }),
 }));
 
@@ -148,9 +152,10 @@ vi.mock("@/lib/db/prisma", () => {
   return { default: client, networkPrisma: () => client };
 });
 
-async function getAgentSyncService() {
+async function getAgentSyncService(network: Network = "mainnet") {
   const module = await import("./agent-sync.service");
-  const scope = testNetworkScope();
+  const scope =
+    network === "mainnet" ? testNetworkScope() : createNetworkScope(network);
   const { syncRegistryAgents, syncAgentSummaries } = module.agentSyncService;
   const lease = {
     stamp: async () => {},
@@ -868,6 +873,31 @@ describe("agentSyncService.syncRegistryAgents", () => {
     expect(created.data.riskClassification).toBe("MINIMAL");
     expect(created.data.categories).toBeUndefined();
   });
+
+  it.each([
+    ["mainnet", false],
+    ["preprod", true],
+  ] as const)(
+    "shows a new %s agent only where the Network lists it by default",
+    async (network, isShown) => {
+      env.SHOW_AGENTS_BY_DEFAULT = false;
+      getAgentsDiffMock.mockResolvedValue(
+        ok([createRegistryEntry(`entry-${network}`)]),
+      );
+
+      try {
+        const agentSyncService = await getAgentSyncService(network);
+        await agentSyncService.syncRegistryAgents(
+          AGENTS_SYNC_METADATA_KEY,
+          createSyncExecutionOptions(),
+        );
+      } finally {
+        env.SHOW_AGENTS_BY_DEFAULT = true;
+      }
+
+      expect(agentCreateMock.mock.calls[0]?.[0].data.isShown).toBe(isShown);
+    },
+  );
 
   it("skips a malformed V2 entry whose full-string identity collides with a canonical row", async () => {
     expectCoreLog("warn", "A V2 registry entry has an invalid version suffix");
