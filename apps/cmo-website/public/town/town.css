@@ -89,7 +89,8 @@ svg {
   position: relative;
   margin: auto;
   isolation: isolate;
-  width: 96%;
+  /* Keep doors on screen in shallow windows. The SVG extends the street past both ends. */
+  width: min(100%, clamp(710px, var(--hero-room) * 3.5 - 1230px, var(--hero-room) * 2.65 - 535px));
   aspect-ratio: 2172/434;
   container-type: inline-size;
 }
@@ -395,9 +396,6 @@ svg {
     transform: scaleY(0.45);
   }
 }
-.scene:not(.phone) .sky {
-  mask-image: linear-gradient(to right, transparent, black 8% 92%, transparent);
-}
 .phone .sky {
   background: linear-gradient(white 5%, #fff4fb 86%, white 99%);
 }
@@ -427,7 +425,7 @@ svg {
 }
 
 .viewport {
-  padding: 1.5cqw 0 3.4cqw;
+  padding: min(1cqw, 12px) 0 min(2.9cqw, var(--hero-room) * .065);
   position: relative;
 }
 .phone .viewport {
@@ -438,8 +436,7 @@ svg {
   position: absolute;
   content: "";
   pointer-events: none;
-  left: -9%;
-  right: -9%;
+  inset-inline: calc(50% - 50vw);
   top: 95.32%;
   height: 26%;
   z-index: -1;
@@ -448,6 +445,7 @@ svg {
     repeating-linear-gradient(108deg, transparent 0 6.9%, #efe8ed 6.94% 7%, transparent 7.04% 7.2%),
     linear-gradient(#fff8fb, #fff);
 }
+.phone .outskirts { display: none; }
 .phone .row::after {
   left: 0;
   right: 0;
