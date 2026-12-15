@@ -21,6 +21,12 @@ import {
 } from "../../api/services/task-service.js";
 import { fetchUserIdentity } from "../../api/services/user-identity-service.js";
 import {
+  normalizeLabelName,
+  resolveLabelIds,
+  resolveOrganizationId,
+} from "../../api/services/workspace-label-service.js";
+import {
+  asArray,
   type CommandContext,
   type CommandOptions,
   formatDate,
@@ -151,6 +157,12 @@ function taskAssignee(task: Record<string, unknown>): string {
   );
 }
 
+function taskLabels(task: Record<string, unknown>): string {
+  return (Array.isArray(task.workspaceTags) ? task.workspaceTags : [])
+    .map((tag) => String(record(tag).displayName))
+    .join(", ");
+}
+
 function printTaskList(
   stdout: CommandContext["stdout"],
   tasks: readonly unknown[],
@@ -165,6 +177,8 @@ function printTaskList(
     lines.push(
       `  status: ${String(task.status || "unknown")} | assignee: ${taskAssignee(task)}`,
     );
+    const labels = taskLabels(task);
+    if (labels) lines.push(`  labels: ${labels}`);
     if (task.updatedAt)
       lines.push(`  updated: ${formatDate(task.updatedAt) || ""}`);
   }
@@ -202,6 +216,7 @@ function printTask(
     value.priority ? `priority: ${String(value.priority)}` : undefined,
     `assignee: ${taskAssignee(value)}`,
     value.dueOn ? `due: ${String(value.dueOn)}` : undefined,
+    taskLabels(value) ? `labels: ${taskLabels(value)}` : undefined,
     value.parentTaskId ? `parent: ${String(value.parentTaskId)}` : undefined,
     value.archivedAt
       ? `archived: ${formatDate(value.archivedAt) || String(value.archivedAt)}`
@@ -377,6 +392,22 @@ export async function runTasksCommand({
       throw new Error(
         `--sort ${sort} needs --limit because Core's cursor can skip or duplicate rows while the list drains`,
       );
+    const labels = asArray(option(options, "label"));
+    // Core filters on one workspaceTagId.
+    if (labels.length > 1) throw new Error("tasks list takes one --label");
+    const [workspaceTagId] = labels.length
+      ? await resolveLabelIds(
+          client,
+          await resolveOrganizationId(
+            client,
+            optionString(options, "organization-slug"),
+            signal,
+          ),
+          labels,
+          { create: false },
+          signal,
+        )
+      : [];
     const { tasks } = await fetchTasks(
       client,
       {
@@ -386,6 +417,7 @@ export async function runTasksCommand({
         coworkerId: optionString(options, "coworker-id"),
         assigneeUserId: optionString(options, "assignee-user-id"),
         projectId: optionString(options, "project-id"),
+        workspaceTagId,
         parentTaskId: parent && (await resolveTaskId(client, parent, signal)),
         includeSubtasks: optionBoolean(options, "include-subtasks"),
         sort,
@@ -424,6 +456,21 @@ export async function runTasksCommand({
     const after = taskIdOption(options, "after");
     if (after !== undefined && parent === undefined)
       throw new Error("--after needs --parent");
+    const labels = asArray(option(options, "label"));
+    if (labels.length)
+      fields.workspaceTagIds = await resolveLabelIds(
+        client,
+        personal
+          ? null
+          : await resolveOrganizationId(
+              client,
+              optionString(options, "organization-slug"),
+              signal,
+            ),
+        labels,
+        { create: true },
+        signal,
+      );
     const { task, response } = await createTask(
       client,
       {
@@ -535,11 +582,49 @@ export async function runTasksCommand({
         throw new Error("--clear-project cannot be combined with --project-id");
       fields.projectId = null;
     }
-    if (Object.values(fields).every((value) => value === undefined))
+    const addLabels = asArray(option(options, "label"));
+    const removeLabels = asArray(option(options, "remove-label"));
+    if (
+      Object.values(fields).every((value) => value === undefined) &&
+      !addLabels.length &&
+      !removeLabels.length
+    )
       throw new Error(
-        "Pass at least one of --name, --description, --description-file, --priority, --project-id, --clear-project, --due, --coworker-id, --assignee-user-id, or --unassign",
+        "Pass at least one of --name, --description, --description-file, --priority, --project-id, --clear-project, --due, --coworker-id, --assignee-user-id, --unassign, --label, or --remove-label",
       );
+    const removeKeys = new Set(removeLabels.map(normalizeLabelName));
+    const both = addLabels.find((name) =>
+      removeKeys.has(normalizeLabelName(name)),
+    );
+    if (both !== undefined)
+      throw new Error(`"${both}" is in both --label and --remove-label`);
     const id = await resolveTaskId(client, ref, signal);
+    if (addLabels.length || removeLabels.length) {
+      // Core replaces the whole tag set, so send the current set as expected
+      // and let a concurrent tag change fail with 409 instead of being lost.
+      const { task: current } = await fetchTask(client, id, signal);
+      const currentIds = current.workspaceTags.map((tag) => tag.id);
+      const added = addLabels.length
+        ? await resolveLabelIds(
+            client,
+            current.organizationId,
+            addLabels,
+            { create: true },
+            signal,
+          )
+        : [];
+      fields.workspaceTagIds = [
+        ...new Set([
+          ...current.workspaceTags
+            .filter(
+              (tag) => !removeKeys.has(normalizeLabelName(tag.displayName)),
+            )
+            .map((tag) => tag.id),
+          ...added,
+        ]),
+      ];
+      fields.expectedWorkspaceTagIds = currentIds;
+    }
     const { task } = await updateTask(client, id, fields, signal);
     if (json) writeJson(stdout, { task });
     else printTask(stdout, task, {});

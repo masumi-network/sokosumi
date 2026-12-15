@@ -126,6 +126,8 @@ test("help GROUP and GROUP --help list that group's commands and notes", async (
   assert.doesNotMatch(tasks, /sokosumi chats /);
   assert.match(tasks, /--organization-slug WORKSPACE_SLUG/);
   assert.match(tasks, /sokosumi help tasks COMMAND/);
+  assert.match(tasks, /--label NAME \(repeatable\)/);
+  assert.match(tasks, /--remove-label NAME/);
 
   const skills = await run(["skills", "--help"]);
   assert.match(skills, /^  sokosumi skills install /m);

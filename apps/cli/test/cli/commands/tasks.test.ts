@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import type { CoreHttpClient } from "../../../src/api/http-client.js";
+import { record } from "../../../src/cli/commands/command-helpers.js";
 import { runTasksCommand } from "../../../src/cli/commands/tasks.js";
 
 const TASK_UUID = "01a12fd2-9136-74bc-8c50-fe4bd659d4ae";
@@ -1158,4 +1159,152 @@ test("tasks subtasks lists one Task's sub-tasks by its id", async () => {
     calls.at(-1)?.path,
     `/v1/tasks?limit=100&parentTaskId=${TASK_UUID}`,
   );
+});
+
+const LABEL_BACKEND = "0b0c4a5e-6f71-4a2b-8c3d-4e5f6a7b8c91";
+const LABEL_TRIAGE = "0b0c4a5e-6f71-4a2b-8c3d-4e5f6a7b8c92";
+const LABEL_NEW = "0b0c4a5e-6f71-4a2b-8c3d-4e5f6a7b8c93";
+
+function labelClient(calls: Call[], task: Record<string, unknown> = {}) {
+  return recordingClient(calls, (call) => {
+    if (call.path === "/v1/users/me/organizations")
+      return { data: [{ id: "org-1", slug: "acme", role: "member" }] };
+    if (call.path.startsWith("/v1/drive/labels") && call.method === "GET")
+      return {
+        data: [
+          { id: LABEL_BACKEND, displayName: "Backend" },
+          { id: LABEL_TRIAGE, displayName: "Triage" },
+        ],
+      };
+    if (call.path === "/v1/drive/labels" && call.method === "POST")
+      return { data: { id: LABEL_NEW, displayName: "New" } };
+    if (call.method === "GET" && call.path === `/v1/tasks/${TASK_UUID}`)
+      return { data: { id: TASK_UUID, ...task } };
+    if (call.method === "GET") return { data: [] };
+    return { data: { id: TASK_UUID } };
+  });
+}
+
+test("tasks list --label filters by the tag id in the slug's organization", async () => {
+  const calls: Call[] = [];
+  await runTasksCommand({
+    client: labelClient(calls),
+    stdout: { write: () => undefined },
+    json: true,
+    options: { label: " backend ", "organization-slug": "acme" },
+  });
+  assert.equal(
+    calls[1].path,
+    "/v1/drive/labels?scope=org&organizationId=org-1&kind=TAG",
+  );
+  assert.ok(calls[2].path.includes(`workspaceTagId=${LABEL_BACKEND}`));
+});
+
+test("tasks list --label rejects an unknown name and creates nothing", async () => {
+  const calls: Call[] = [];
+  await assert.rejects(
+    runTasksCommand({
+      client: labelClient(calls),
+      stdout: { write: () => undefined },
+      options: { label: "nope" },
+    }),
+    /No label named "nope"/,
+  );
+  assert.equal(calls[0].path, "/v1/drive/labels?scope=me&kind=TAG");
+  assert.ok(!calls.some((call) => call.method === "POST"));
+});
+
+test("tasks list takes one --label", async () => {
+  await assert.rejects(
+    runTasksCommand({
+      client: labelClient([]),
+      stdout: { write: () => undefined },
+      options: { label: ["Backend", "Triage"] },
+    }),
+    /one --label/,
+  );
+});
+
+test("tasks create --label sends tag ids and creates a missing name", async () => {
+  const calls: Call[] = [];
+  await runTasksCommand({
+    client: labelClient(calls),
+    stdout: { write: () => undefined },
+    json: true,
+    subcommand: "create",
+    options: { description: "Brief", label: ["Backend", "New"] },
+  });
+  const created = calls.find(
+    (call) => call.method === "POST" && call.path === "/v1/drive/labels",
+  );
+  assert.deepEqual(created?.body, {
+    scope: "me",
+    kind: "TAG",
+    displayName: "New",
+  });
+  const task = calls.find(
+    (call) => call.method === "POST" && call.path === "/v1/tasks",
+  );
+  assert.deepEqual(record(task?.body).workspaceTagIds, [
+    LABEL_BACKEND,
+    LABEL_NEW,
+  ]);
+});
+
+test("tasks update adds and removes labels against the Task's current tags", async () => {
+  const calls: Call[] = [];
+  await runTasksCommand({
+    client: labelClient(calls, {
+      organizationId: "org-1",
+      workspaceTags: [
+        { id: LABEL_TRIAGE, displayName: "Triage" },
+        { id: "0b0c4a5e-6f71-4a2b-8c3d-4e5f6a7b8c99", displayName: "Jev" },
+      ],
+    }),
+    stdout: { write: () => undefined },
+    json: true,
+    subcommand: "update",
+    positionalId: TASK_UUID,
+    options: { label: "backend", "remove-label": "TRIAGE" },
+  });
+  assert.equal(
+    calls[1].path,
+    "/v1/drive/labels?scope=org&organizationId=org-1&kind=TAG",
+  );
+  const patch = calls.find((call) => call.method === "PATCH");
+  assert.deepEqual(patch?.body, {
+    workspaceTagIds: ["0b0c4a5e-6f71-4a2b-8c3d-4e5f6a7b8c99", LABEL_BACKEND],
+    expectedWorkspaceTagIds: [
+      LABEL_TRIAGE,
+      "0b0c4a5e-6f71-4a2b-8c3d-4e5f6a7b8c99",
+    ],
+  });
+});
+
+test("tasks update rejects a name in both --label and --remove-label", async () => {
+  const calls: Call[] = [];
+  await assert.rejects(
+    runTasksCommand({
+      client: labelClient(calls),
+      stdout: { write: () => undefined },
+      subcommand: "update",
+      positionalId: TASK_UUID,
+      options: { label: "Backend", "remove-label": "backend" },
+    }),
+    /both --label and --remove-label/,
+  );
+  assert.equal(calls.length, 0);
+});
+
+test("tasks get prints the Task's labels", async () => {
+  const output: string[] = [];
+  await runTasksCommand({
+    client: labelClient([], {
+      workspaceTags: [{ id: LABEL_BACKEND, displayName: "Backend" }],
+    }),
+    stdout: { write: (value) => output.push(value) },
+    subcommand: "get",
+    positionalId: TASK_UUID,
+  });
+  assert.match(output.join(""), /labels: Backend/);
 });

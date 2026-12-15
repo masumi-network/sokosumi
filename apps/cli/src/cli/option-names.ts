@@ -78,6 +78,10 @@ const VALUE_OPTION_NAMES = [
   "query",
   "file",
   "cursor",
+  /** `tasks create|update|list --label NAME`, repeatable. */
+  "label",
+  /** `tasks update --remove-label NAME`, repeatable. */
+  "remove-label",
 ] as const;
 
 export type ValueOptionName = (typeof VALUE_OPTION_NAMES)[number];
@@ -89,6 +93,8 @@ const REPEATED_VALUE_OPTION_NAMES = [
   "capability",
   "channel",
   "query",
+  "label",
+  "remove-label",
 ] as const satisfies readonly ValueOptionName[];
 
 const BOOLEAN_OPTION_NAMES = [
