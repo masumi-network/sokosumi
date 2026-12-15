@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { sokoBotWorkspaceAccessWhere } from "@/helpers/soko-bot-workspace-access";
 import {
   buildSokoBotOwnerTaskVisibilityWhere,
   buildSokoBotScopeTaskWhere,
@@ -21,7 +22,9 @@ const {
   taskFindManyMock,
   watchUpsertMock,
   memberFindManyMock,
+  workspaceFindFirstMock,
 } = vi.hoisted(() => ({
+  workspaceFindFirstMock: vi.fn(),
   memberFindManyMock: vi.fn(),
   metadataUpsertMock: vi.fn(),
   metadataUpdateMock: vi.fn(),
@@ -47,6 +50,7 @@ vi.mock("@/lib/db/prisma", () => ({
     task: { findMany: taskFindManyMock },
     taskEvent: { findMany: eventFindManyMock },
     member: { findMany: memberFindManyMock },
+    workspace: { findFirst: workspaceFindFirstMock },
   },
 }));
 vi.mock("@/services/soko-bot-control-plane.service", () => ({
@@ -91,6 +95,7 @@ beforeEach(() => {
     createdAt: new Date(0),
   });
   inboxFindManyMock.mockResolvedValue([]);
+  workspaceFindFirstMock.mockResolvedValue({ id: ALICE_WORKSPACE_ID });
 });
 
 describe("buildTaskboardMessage", () => {
@@ -282,6 +287,41 @@ describe("SokoBotTaskboardSyncService private Task visibility", () => {
     expect(startedMessage).not.toContain("Secret acquisition");
     expect(startedMessage).not.toContain("secret-1");
     expect(startedMessage).not.toContain("Offer terms are confidential");
+  });
+});
+
+describe("a bot whose owner left the Organization", () => {
+  it("is skipped, not started and reported as a failed check", async () => {
+    botFindManyMock.mockResolvedValue([
+      {
+        id: ALICE_BOT_ID,
+        name: "Atlas",
+        userId: ALICE_USER_ID,
+        workspaceId: ALICE_WORKSPACE_ID,
+        followWholeBoard: true,
+        ingestTimezone: "Europe/Vienna",
+      },
+    ]);
+    workspaceFindFirstMock.mockResolvedValue(null);
+    taskFindManyMock.mockResolvedValue([]);
+    findAttentionItemsMock.mockResolvedValue([{ key: "stale-task" }]);
+    followUpsBlockMock.mockResolvedValue([]);
+    proactiveGateMock.mockResolvedValue({ ok: true });
+    // What `startTurn` does for a former member.
+    startTurnMock.mockRejectedValue(new Error("Workspace not found"));
+
+    const result = await new SokoBotTaskboardSyncService().syncTaskboard({
+      abortSignal: new AbortController().signal,
+      shouldContinue: () => true,
+    });
+
+    expect(result).toMatchObject({ failed: 0, woken: 0 });
+    expect(startTurnMock).not.toHaveBeenCalled();
+    expect(taskFindManyMock).not.toHaveBeenCalled();
+    expect(workspaceFindFirstMock).toHaveBeenCalledWith({
+      where: sokoBotWorkspaceAccessWhere(ALICE_USER_ID, ALICE_WORKSPACE_ID),
+      select: { id: true },
+    });
   });
 });
 

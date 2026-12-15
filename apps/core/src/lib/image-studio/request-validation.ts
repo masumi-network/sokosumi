@@ -66,12 +66,22 @@ export function describeImageStudioRefusal(
     if (issue.code === "too_big") {
       return {
         kind: IMAGE_STUDIO_REQUEST_ERROR_KINDS.promptTooLong,
-        message: `This prompt is too long. Keep it under ${IMAGE_PROMPT_MAX_LENGTH.toLocaleString("en-US")} characters.`,
+        message: `This prompt is too long. Keep it under ${issue.maximum.toLocaleString("en-US")} characters.`,
       };
     }
     return {
       kind: IMAGE_STUDIO_REQUEST_ERROR_KINDS.promptRequired,
       message: "Describe the image you want before generating.",
+    };
+  }
+
+  if (field === "placementId") {
+    return {
+      kind: IMAGE_STUDIO_REQUEST_ERROR_KINDS.unsupportedSetting,
+      message:
+        issue.code === "custom"
+          ? issue.message
+          : "Choose a placement from list_image_options.",
     };
   }
 

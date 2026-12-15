@@ -30,7 +30,6 @@ export function RotateOAuthClientDialog({
   client,
   open,
   onOpenChange,
-  onSuccess,
   rotateSecret,
 }: RotateOAuthClientDialogProps) {
   const t = useTranslations("App.Account.OAuthClients");
@@ -57,7 +56,6 @@ export function RotateOAuthClientDialog({
       const result = await rotateSecret({ clientId: client.client_id });
       if (result.ok && result.value.clientSecret) {
         setRotatedSecret(result.value.clientSecret);
-        onSuccess?.();
         onOpenChange(false);
       }
     } finally {

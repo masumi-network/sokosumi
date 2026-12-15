@@ -130,34 +130,22 @@ function SeoBriefShareFieldset({
   pageGoals,
   setupGoal,
   onShareChange,
-  compact = false,
 }: {
   model: SeoWorkspaceModel;
   brief: SeoAuditBrief;
   pageGoals: ReturnType<typeof useBriefState>["pageGoals"];
   setupGoal?: { pageId: string; revision: number } | null;
   onShareChange?: () => void;
-  compact?: boolean;
 }) {
   const t = useTranslations("App.Seo");
   const helpId = useId();
   return (
     <fieldset
       key={`${brief.revision}:${model.setupScopeKey}:${model.setupGoalPageId ?? ""}`}
-      className={cn(
-        "space-y-2",
-        compact ? "border-border rounded-lg border p-3.5" : "mt-3",
-      )}
+      className="border-border space-y-2 rounded-lg border p-3.5"
     >
-      <legend
-        className={cn("font-medium", compact ? "px-1 text-xs" : "text-sm")}
-      >
-        {t("brief.share")}
-      </legend>
-      <p
-        id={helpId}
-        className={cn("text-muted-foreground", compact ? "text-xs" : "text-sm")}
-      >
+      <legend className="px-1 text-xs font-medium">{t("brief.share")}</legend>
+      <p id={helpId} className="text-muted-foreground text-xs">
         {t("brief.shareHelp")}
       </p>
       <input type="hidden" name="sharedBriefRevision" value={brief.revision} />
@@ -176,12 +164,7 @@ function SeoBriefShareFieldset({
           />
           <Label htmlFor={`seo-goal-${page.id}`} className="grid min-w-0 gap-1">
             <span className="break-all">{page.url}</span>
-            <span
-              className={cn(
-                "text-muted-foreground font-normal",
-                compact ? "text-xs" : "text-sm",
-              )}
-            >
+            <span className="text-muted-foreground text-xs font-normal">
               {[
                 goal.role && t(`brief.roles.${goal.role}`),
                 goal.action &&
@@ -226,84 +209,9 @@ export function SeoBriefDetails({
           pageGoals={pageGoals}
           setupGoal={setupGoal}
           onShareChange={onShareChange}
-          compact
         />
       ) : null}
     </div>
-  );
-}
-
-export function SeoBriefSummary({
-  model,
-  brief: briefProp,
-  edit,
-  setupGoal,
-  onShareChange,
-}: {
-  model: SeoWorkspaceModel;
-  brief?: SeoAuditBrief;
-  edit: () => void;
-  setupGoal?: { pageId: string; revision: number } | null;
-  onShareChange?: () => void;
-}) {
-  const t = useTranslations("App.Seo");
-  const { brief, loading, failed, retrying, pageGoals } = useBriefState(
-    model,
-    briefProp,
-  );
-  return (
-    <section className="space-y-1 border-t pt-3" aria-label={t("brief.title")}>
-      <h3 className="text-sm font-medium">{t("brief.title")}</h3>
-      {brief?.revision ? (
-        <>
-          {brief.objective && (
-            <p className="text-sm">
-              {t("brief.objective")}: {t(`brief.objectives.${brief.objective}`)}
-            </p>
-          )}
-          {brief.outcome && (
-            <p className="text-sm break-words">{brief.outcome}</p>
-          )}
-        </>
-      ) : !pageGoals.length ? (
-        loading ? (
-          <p role="status" className="text-muted-foreground text-sm">
-            {t("brief.loading")}
-          </p>
-        ) : failed ? (
-          <p role="alert" className="text-muted-foreground text-sm">
-            {t("brief.readFailed")}
-          </p>
-        ) : (
-          <p className="text-muted-foreground text-sm">{t("brief.empty")}</p>
-        )
-      ) : null}
-      {model.data.availableActions.canEdit && (!loading || retrying) ? (
-        <Button
-          type="button"
-          size="sm"
-          variant="link"
-          className="h-auto px-0"
-          loading={retrying}
-          onClick={failed ? () => void model.brief?.reload() : edit}
-        >
-          {brief?.revision
-            ? t("brief.edit")
-            : failed || retrying
-              ? t("brief.retry")
-              : t("brief.add")}
-        </Button>
-      ) : null}
-      {!!pageGoals.length && brief && (
-        <SeoBriefShareFieldset
-          model={model}
-          brief={brief}
-          pageGoals={pageGoals}
-          setupGoal={setupGoal}
-          onShareChange={onShareChange}
-        />
-      )}
-    </section>
   );
 }
 

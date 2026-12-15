@@ -19,6 +19,10 @@ import {
 import { deleteDriveFolderRequestSchema } from "@/schemas/drive-file.schema";
 import { requireNotCmoDriveFile } from "@/services/cmo-cuso.service";
 import { deleteDataRoomsUnder } from "@/services/data-room-paths.service";
+import {
+  deleteDriveFolder,
+  recordDriveFolderWriteFailure,
+} from "@/services/drive-folder.service";
 import { tombstoneDriveUploadResources } from "@/services/file-catalog.service";
 
 const route = withCoworkerContextHeaderParameters(
@@ -155,12 +159,22 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       }
     }
 
-    // 404 if no blobs exist under this prefix
+    // A Blob 404 leaves room and file evidence live, so keep its rows too.
     if (!foundAnyBlobs) {
       throw notFound("Folder not found");
     }
 
+    // Rooms before rows: a row goes last, under the store lock, so the
+    // folder backfill cannot put it back from a room that is still there.
     await deleteDataRoomsUnder({ scope, ownerId, folderPath });
+    await deleteDriveFolder({
+      workspaceId: workspace.workspaceId,
+      scope,
+      ownerId,
+      folderPath,
+    }).catch((cause) =>
+      recordDriveFolderWriteFailure(workspace.workspaceId, cause),
+    );
 
     return empty(c);
   });

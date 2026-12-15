@@ -3,11 +3,16 @@ import {
   SHORT_VIDEO_FORMAT_GUIDE,
 } from "@sokosumi/utils";
 import { CMO_PRODUCTION_TURN_PREFIX } from "../cmo.js";
-import { cmoV23RevisedWritingSkills } from "../writing-skills/cmo-revised.js";
+import {
+  cmoV23RevisedWritingSkills,
+  cmoV32RevisedWritingSkills,
+} from "../writing-skills/cmo-revised.js";
 import { LINKEDIN_HOOK_RULE } from "../writing-skills/social.js";
 import type { WritingSkill } from "../writing-skills/types.js";
 import { CMO_PLAIN_WORDS_STRATEGY_SKILL } from "./cmo-v15-skills.js";
 import { CMO_CONTEXT_ON_DEMAND_SKILL } from "./cmo-v23-skills.js";
+import { cmoUsesEditorialCraft } from "./cmo-v32-skills.js";
+import { cmoUsesDailySignals } from "./cmo-v39-skills.js";
 import type { SokoBotSkill } from "./skills.js";
 
 /**
@@ -160,8 +165,12 @@ export function cmoRevisedWritingSkills(
   shared: readonly WritingSkill[],
 ): WritingSkill[] {
   if (!cmoMarksPoints(skills)) return [];
-  // Live cmo-v23+ versions get the platform-native revised writing skills while
-  // frozen cmo-v20..cmo-v22 keep their historical LinkedIn override unchanged.
+  // Live cmo-v32+ versions get the editorial-craft writing skills (X, LinkedIn,
+  // and Brand Voice updated alongside v23 platform revisions).
+  if (cmoUsesEditorialCraft(skills) || cmoUsesDailySignals(skills)) {
+    return cmoV32RevisedWritingSkills(shared, CMO_SPECIFIC_LINKEDIN_SKILL);
+  }
+  // Frozen cmo-v23..cmo-v31 versions keep their platform-native revised skills.
   if (
     skills.includes(CMO_CONTEXT_ON_DEMAND_SKILL) ||
     skills.includes("cmo-strategy-archetype")
@@ -251,17 +260,23 @@ ${CMO_WRITTEN_SHORT_VIDEO_FORMATS.map((format) => `  - ${format}: ${SHORT_VIDEO_
 - visual: one scene from the buyer's world that the short opens on, a place, hands, an object, light. Never a screen, a phone or a laptop showing anything: the website is shown from its real page.
 The draft is the post's caption, as for any video.`;
 
+const SCRIPTED_SHORT_GUIDE = {
+  ...SHORT_VIDEO_FORMAT_GUIDE,
+  voiceover:
+    "Speak one buyer decision in 6 to 10 short sentences. Core turns each beat into a moving title, comparison, number or action grounded in the spoken words. Set visual to null. Only choose photos or product sections that show the actual proof.",
+};
+
 /**
  * Live (`cmo-v23+`) short-video writing guide, leaving frozen `CMO_SHORTS_WRITING_GUIDE`
  * unchanged for historical `cmo-v20..cmo-v22` versions.
  */
 export const CMO_V23_SHORTS_WRITING_GUIDE = `## Short videos
-A short video (tiktok video, instagram reel, youtube short) has no person on camera. Core cuts it from the brand's pictures and its website to a voice, so it gets these besides its visual:
+A short video has no presenter. Write in the brand's content language.
 - shortFormat, one of ${CMO_WRITTEN_SHORT_VIDEO_FORMATS.join(", ")}. Vary them across the month to match the business and the post: no two short videos in a row take the same kind; never force website tours onto restaurants, venues or physical shops, and use site_tour only when the brand has a website and showing a live page actually helps.
-${CMO_WRITTEN_SHORT_VIDEO_FORMATS.map((format) => `  - ${format}: ${SHORT_VIDEO_FORMAT_GUIDE[format]}`).join("\n")}
+${CMO_WRITTEN_SHORT_VIDEO_FORMATS.map((format) => `  - ${format}: ${SCRIPTED_SHORT_GUIDE[format]}`).join("\n")}
 - script: for a voiced kind, the spoken words, hook first, 150 to 400 characters, in the brand's own voice, never as a customer and never describing music, footage or cuts. For a slideshow, its lines, one per row.
-- hookLine: at most six words on screen over the first seconds, saying what the viewer gets; not the hook sentence word for word. Null for a slideshow.
-- visual: one scene from the buyer's world that the short opens on, a place, hands, an object, light. Never a screen, a phone or a laptop showing anything: the website is shown from its real page.
+- hookLine: condense the spoken opening into two to five words that preserve the title's meaning. Null for a slideshow.
+- visual: leave null for voiceover. For other formats describe the literal opening in one sentence. Avoid symbolic props and invented screens.
 The draft is the post's caption, as for any video. On YouTube Shorts the first line is a searchable 40 to 70 character title (not the full caption) followed by a blank line and the short description.`;
 
 /** Selects the version-appropriate short-video writing guide. */

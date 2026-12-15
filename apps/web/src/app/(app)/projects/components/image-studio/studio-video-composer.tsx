@@ -13,6 +13,10 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import {
+  SEGMENTED_CONTROL_CLASS_NAME,
+  SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+} from "@/components/ui/segmented-control-classes";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { creditsForVideo } from "./catalog";
@@ -71,7 +75,7 @@ function chipClass(active: boolean): string {
     STUDIO_PILL_CLASS,
     "border",
     active
-      ? "border-foreground bg-primary text-primary-foreground"
+      ? "border-foreground text-foreground"
       : "border-border text-muted-foreground hover:text-foreground",
   );
 }
@@ -334,7 +338,8 @@ function Row({
  * The phone's main mode switch keeps its 28px pill but takes a 44px tap target
  * below `md`: a transparent `::after` centred like `hit-area`, which stops at
  * 40px. The composer toolbar scrolls sideways, so it clips anything outside
- * its rows; the group's `py-2` makes its row tall enough to hold the target.
+ * its rows; the segmented track's `p-1` plus the group's `max-md:my-2` make
+ * its row tall enough (52px) to hold the target.
  * Desktop is untouched.
  */
 const MODE_TAP_TARGET_CLASS =
@@ -353,7 +358,7 @@ export function StudioModeSwitch({
   return (
     <div
       aria-label={labels.studioMode}
-      className="flex shrink-0 items-center gap-1 max-md:py-2"
+      className={cn(SEGMENTED_CONTROL_CLASS_NAME, "shrink-0 max-md:my-2")}
       role="radiogroup"
     >
       {(
@@ -364,7 +369,12 @@ export function StudioModeSwitch({
       ).map(([value, label]) => (
         <button
           aria-checked={mode === value}
-          className={cn(chipClass(mode === value), MODE_TAP_TARGET_CLASS)}
+          className={cn(
+            SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+            "h-7 px-2.5 text-xs",
+            MODE_TAP_TARGET_CLASS,
+          )}
+          data-state={mode === value ? "on" : "off"}
           key={value}
           onClick={() => onModeChange(value)}
           role="radio"

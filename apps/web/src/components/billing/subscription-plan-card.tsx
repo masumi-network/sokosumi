@@ -82,15 +82,21 @@ export function SubscriptionPlanCard({
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        <p className="text-2xl font-medium md:text-3xl tabular-nums tracking-tight">
-          {formatPlanPrice({
-            formatCurrency: (amount) => formatCurrency(amount, true),
-            freePriceLabel: t("freePrice"),
-            monthlyAmount: plan.monthlyAmount,
-          })}
-        </p>
-        <p className="text-muted-foreground text-sm">
-          {seats === undefined ? t("pricePerMonth") : t("pricePerSeatPerMonth")}
+        {/* The unit sits on the price's baseline; it wraps under it on a
+            narrow card rather than overflowing. */}
+        <p className="flex flex-wrap items-baseline gap-x-1.5">
+          <span className="text-2xl font-medium md:text-3xl tabular-nums tracking-tight">
+            {formatPlanPrice({
+              formatCurrency: (amount) => formatCurrency(amount, true),
+              freePriceLabel: t("freePrice"),
+              monthlyAmount: plan.monthlyAmount,
+            })}
+          </span>
+          <span className="text-muted-foreground text-sm">
+            {seats === undefined
+              ? t("pricePerMonth")
+              : t("pricePerSeatPerMonth")}
+          </span>
         </p>
         <p className="text-sm">
           {creditsText ?? t("includedCredits", { credits: plan.credits })}

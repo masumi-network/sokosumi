@@ -1,55 +1,77 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { createPrismaClient } from "@sokosumi/database/client";
-import { afterAll, describe, expect, it } from "vitest";
+import {
+  createSqlTables,
+  sqlTableLayoutFromEnv,
+} from "@sokosumi/database/sql-tables";
+import { describe, expect, it } from "vitest";
+import { rolledBack } from "@/test/split-layout";
 
-const url = process.env.DATABASE_URL;
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
-  url?.startsWith("postgres");
-const db = enabled && url ? createPrismaClient(url) : null;
-afterAll(async () => {
-  await db?.$disconnect();
-});
+  process.env.DATABASE_URL?.startsWith("postgres");
 
-const migrationSql = readFileSync(
-  new URL(
-    "../../../../packages/database/prisma/migrations/20261002085133_task_priority/migration.sql",
-    import.meta.url,
-  ),
-  "utf8",
+const { sharedTable, sharedType } = createSqlTables(
+  sqlTableLayoutFromEnv(process.env),
 );
 
-// Opt-in real Postgres proof. Applies the migration to a stub table in a
-// throwaway schema: existing rows default to NONE and ORDER BY priority lists
-// urgent first, none last.
-describe.skipIf(!enabled)("task priority migration against PostgreSQL", () => {
+describe.skipIf(!enabled)("task priority against PostgreSQL", () => {
   it("defaults to NONE and orders urgent first, none last", async () => {
-    if (!db) throw new Error("Missing integration database");
-    await db.$transaction(
-      async (tx) => {
-        const schema = `priority_test_${randomUUID().replaceAll("-", "")}`;
-        await tx.$executeRawUnsafe(`CREATE SCHEMA "${schema}"`);
-        await tx.$executeRawUnsafe(`SET LOCAL search_path TO "${schema}"`);
-        await tx.$executeRawUnsafe("CREATE TABLE task (id text PRIMARY KEY)");
-        await tx.$executeRaw`INSERT INTO task VALUES ('existing')`;
-        await tx.$executeRawUnsafe(migrationSql);
-        await tx.$executeRaw`INSERT INTO task (id, priority) VALUES ('low', 'LOW'), ('urgent', 'URGENT'), ('medium', 'MEDIUM'), ('high', 'HIGH')`;
+    await rolledBack(async (tx) => {
+      const ownerId = `owner-${randomUUID()}`;
+      await tx.user.create({
+        data: {
+          id: ownerId,
+          name: "Owner",
+          email: `${ownerId}@example.test`,
+          emailVerified: true,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      });
+      const { id: workspaceId } = await tx.workspace.create({
+        data: { userId: ownerId },
+      });
 
-        const rows = await tx.$queryRaw<{ id: string; priorityText: string }[]>`
-          SELECT id, priority::text AS "priorityText" FROM task ORDER BY task.priority ASC, id ASC`;
+      const defaultId = `default-${randomUUID()}`;
+      const lowId = `low-${randomUUID()}`;
+      const urgentId = `urgent-${randomUUID()}`;
+      const mediumId = `medium-${randomUUID()}`;
+      const highId = `high-${randomUUID()}`;
 
-        expect(rows.map((row) => row.id)).toEqual([
-          "urgent",
-          "high",
-          "medium",
-          "low",
-          "existing",
-        ]);
-        expect(rows.at(-1)?.priorityText).toBe("NONE");
-        await tx.$executeRawUnsafe(`DROP SCHEMA "${schema}" CASCADE`);
-      },
-      { timeout: 20000 },
-    );
+      await tx.$executeRaw`
+        INSERT INTO ${sharedTable("task")} (
+          "id", "updatedAt", "workspaceId", "ownerId", "name"
+        ) VALUES (
+          ${defaultId}, NOW(), ${workspaceId}::uuid, ${ownerId}, 'Default priority'
+        )`;
+      for (const [id, priority] of [
+        [lowId, "LOW"],
+        [urgentId, "URGENT"],
+        [mediumId, "MEDIUM"],
+        [highId, "HIGH"],
+      ] as const) {
+        await tx.$executeRaw`
+          INSERT INTO ${sharedTable("task")} (
+            "id", "updatedAt", "workspaceId", "ownerId", "name", "priority"
+          ) VALUES (
+            ${id}, NOW(), ${workspaceId}::uuid, ${ownerId}, ${priority}, ${priority}::${sharedType("TaskPriority")}
+          )`;
+      }
+
+      const rows = await tx.$queryRaw<{ id: string; priorityText: string }[]>`
+        SELECT id, priority::text AS "priorityText"
+        FROM ${sharedTable("task")}
+        WHERE "workspaceId" = ${workspaceId}::uuid
+        ORDER BY priority ASC, id ASC`;
+
+      expect(rows.map((row) => row.id)).toEqual([
+        urgentId,
+        highId,
+        mediumId,
+        lowId,
+        defaultId,
+      ]);
+      expect(rows.at(-1)?.priorityText).toBe("NONE");
+    });
   });
 });

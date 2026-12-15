@@ -691,7 +691,8 @@ export function cmoContextItems(
   if (site && site.pages.length > 0)
     items.push({
       id: "sitePages",
-      title: `the site's ${site.pages.length} pages with a line each and their note file ids`,
+      title:
+        "the business’s site pages with a line each and their note file ids",
       read: "read_file on a page's note",
       content: () => cmoSitePagesContext(site.pages, site.complete),
       short: () => {
@@ -699,7 +700,7 @@ export function cmoContextItems(
         return {
           ...context,
           pages: context.pages.slice(0, 10),
-          more: site.pages.length - Math.min(10, context.pages.length),
+          more: (context.more ?? 0) + Math.max(0, context.pages.length - 10),
         };
       },
     });
@@ -850,6 +851,7 @@ export function cmoRulePicks(
       case "brand":
         return [
           "brand:essentials",
+          "sitePages",
           ...items
             .filter(
               (item) =>
@@ -1069,6 +1071,48 @@ const STRATEGY_FULL_OVERLAP_KEYS: ReadonlySet<string> = new Set([
   "writingSkills",
 ]);
 
+async function chatPublishing(
+  {
+    strategy,
+    posts,
+    timeZone,
+  }: NonNullable<CmoContextSources["publishingCalendar"]>,
+  channels: CmoContextSources["channels"],
+  level: import("@sokosumi/utils").CmoVolumeLevel,
+  now: Date,
+) {
+  if (strategy.monthWriter) {
+    const { cmoMonthCalendarWritten } = await import(
+      "./cmo-month-calendar.service"
+    );
+    if (!cmoMonthCalendarWritten(strategy.monthWriter, level)) return;
+  }
+  const { cmoProductionQueue, cmoPublishingStatus } = await import(
+    "./cmo-production.service"
+  );
+  const connected = new Set(
+    channels
+      .filter((channel) => channel.status.toUpperCase() === "ACTIVE")
+      .map((channel) => channel.provider.toLowerCase()),
+  );
+  const { active, parked } = cmoProductionQueue(
+    strategy,
+    posts,
+    timeZone,
+    connected,
+    level,
+    now,
+  );
+  const status = cmoPublishingStatus(active, parked, connected);
+  if (!status) return;
+  const { draftId: _draftId, ...counts } = status;
+  return {
+    ...counts,
+    meaning:
+      "Upcoming social posts on the approved strategy. Only scheduled posts on active channels can publish automatically while subscribed. Written posts wait for a connection and can be copied in Calendar. Paused posts are unwritten until connection. Approval is separate. Never promise publication from a date or a finished draft.",
+  };
+}
+
 /**
  * The organized context: the core, then the kind's own picks and Jev's in
  * order while they fit the budget. Never throws for Jev: a failed or slow
@@ -1096,7 +1140,20 @@ export async function organizeCmoContext(input: {
   const planLevel = await import("@/services/cmo-billing.service")
     .then(({ cmoPlanLevel }) => cmoPlanLevel(sources.cuso.projectId, now))
     .catch(() => null);
+  const publishing =
+    kind === "chat" &&
+    sources.subscriptionActive &&
+    planLevel &&
+    sources.publishingCalendar
+      ? await chatPublishing(
+          sources.publishingCalendar,
+          sources.channels,
+          planLevel,
+          now,
+        )
+      : undefined;
   const core = {
+    ...(publishing ? { publishing } : {}),
     ...cmoContextCore({ sources, kind, items, now, planLevel }),
     ...(input.highlights
       ? {

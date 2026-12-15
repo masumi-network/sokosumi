@@ -6,7 +6,6 @@ import { useTranslations } from "next-intl";
 import { useId } from "react";
 import { taskHref } from "@/app/tasks/utils/task-href";
 import { Button } from "@/components/ui/button";
-import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import {
   Table,
   TableBody,
@@ -15,7 +14,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { cn } from "@/lib/utils";
 import { SeoReportFiles } from "./seo-report-files";
 import type { SeoRunBatch, SeoRunBatchCheck } from "./seo-runs-model";
 import type { SeoReportFileProps } from "./use-seo-report-files";
@@ -181,9 +179,12 @@ export function SeoRunBatchSummary({
  */
 export function SeoRunBatchAlertLine({
   batch,
+  day,
   onDetails,
 }: {
   batch: SeoRunBatch;
+  /** The batch's start, when more than one alert shows. */
+  day?: string;
   onDetails?: (trigger: HTMLButtonElement) => void;
 }) {
   const t = useTranslations("App.Seo.runs.batch");
@@ -208,10 +209,7 @@ export function SeoRunBatchAlertLine({
     <section
       aria-labelledby={titleId}
       data-testid="seo-run-batch-alert"
-      className={cn(
-        HOLDER_ITEM_CLASS,
-        "flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2 text-xs",
-      )}
+      className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2 text-xs"
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
         {hasAttention ? (
@@ -221,6 +219,7 @@ export function SeoRunBatchAlertLine({
           />
         ) : null}
         <h4 id={titleId} className="text-foreground font-medium">
+          {day ? `${day} · ` : null}
           {audits.length
             ? t("title", { count: audits.length })
             : t("pageCheck")}
@@ -238,7 +237,8 @@ export function SeoRunBatchAlertLine({
             className="text-muted-foreground inline-flex flex-wrap items-center gap-1"
           >
             <span className="text-foreground font-medium">{audit.site}</span>
-            <span>· {statusOf(audit)}</span>
+            {/* The title already states the state of a batch with one audit. */}
+            {audits.length > 1 ? <span>· {statusOf(audit)}</span> : null}
             {audit.issues !== null ? (
               <span>· {t("issueCount", { count: audit.issues })}</span>
             ) : null}

@@ -37,6 +37,7 @@ import {
   type ChatParticipantHoverProfile,
   isMessageContinuation,
   type PendingRoomQuote,
+  pendingQuoteFromMessage,
   type RoomMentionParticipant,
 } from "./room-helpers";
 import { ChatMessageRow } from "./room-message-row";
@@ -105,7 +106,7 @@ export function ThreadPanel({
   onBack,
   onClose,
   onToggleReaction,
-  onQuote,
+  canQuote = false,
   currentUserId,
   canOpenHumanDirect = false,
   onOpenDirectMessage,
@@ -129,9 +130,6 @@ export function ThreadPanel({
   onSaveEdit,
   isSavingEdit = false,
   savingMessageIds,
-  pendingQuote = null,
-  onClearPendingQuote,
-  onSetPendingQuote,
   onResolveMessageLink,
   requireBody,
   allowSkills = true,
@@ -162,13 +160,14 @@ export function ThreadPanel({
   onBeforeSendReply?: (clientMessageId: string) => boolean;
   onSendReply: (
     request: RoomSessionSendRequest,
+    pendingQuote: PendingRoomQuote | null,
   ) => Promise<RoomSessionSendResult>;
   isSendingReply: boolean;
   onBack?: () => void;
   onClose: () => void;
   /** Absent where the reader cannot react (a read-only Direct). */
   onToggleReaction?: (message: ChatRoomMessage, emoji: string) => void;
-  onQuote?: (message: ChatRoomMessage) => void;
+  canQuote?: boolean;
   currentUserId?: string;
   canOpenHumanDirect?: boolean;
   onOpenDirectMessage?: (profile: ChatParticipantHoverProfile) => void;
@@ -194,9 +193,6 @@ export function ThreadPanel({
   isSavingEdit?: boolean;
   /** Messages whose change Core has not answered yet. */
   savingMessageIds?: ReadonlySet<string>;
-  pendingQuote?: PendingRoomQuote | null;
-  onClearPendingQuote?: () => void;
-  onSetPendingQuote?: (quote: PendingRoomQuote) => void;
   onResolveMessageLink?: (
     link: ChatRoomMessageLink,
   ) => Promise<PendingRoomQuote | null>;
@@ -216,6 +212,9 @@ export function ThreadPanel({
   const localViewportRef = useRef<TranscriptViewportHandle | null>(null);
   const viewportRef = viewportRefFromParent ?? localViewportRef;
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  const [pendingQuote, setPendingQuote] = useState<PendingRoomQuote | null>(
+    null,
+  );
   useQuietHoverWhileScrolling(scroller);
   const transcriptRows = useMemo(
     () =>
@@ -230,7 +229,7 @@ export function ThreadPanel({
   );
 
   function handleQuote(message: ChatRoomMessage) {
-    onQuote?.(message);
+    setPendingQuote(pendingQuoteFromMessage(message));
     requestAnimationFrame(() => {
       threadComposerRef.current?.focus();
     });
@@ -239,7 +238,7 @@ export function ThreadPanel({
   async function handleSendReply(
     request: RoomSessionSendRequest,
   ): Promise<RoomSessionSendResult> {
-    const result = await onSendReply(request);
+    const result = await onSendReply(request, pendingQuote);
     if (result.ok) {
       viewportRef.current?.pinToBottomAfterOwnSend();
     }
@@ -311,7 +310,7 @@ export function ThreadPanel({
             onOpenDirectMessage={onOpenDirectMessage}
             openingDirectParticipantKey={openingDirectParticipantKey}
             onToggleReaction={onToggleReaction}
-            onQuote={onQuote ? handleQuote : undefined}
+            onQuote={canQuote ? handleQuote : undefined}
             onRetryOutbound={isParent ? undefined : onRetryOutbound}
             onRetryMention={retryMentionFor(message)}
             onRemoveOutbound={isParent ? undefined : onRemoveOutbound}
@@ -456,8 +455,8 @@ export function ThreadPanel({
             showMentionShortcut={showMentionShortcut}
             allowAttachments={allowAttachments}
             pendingQuote={pendingQuote}
-            onClearPendingQuote={onClearPendingQuote}
-            onSetPendingQuote={onSetPendingQuote}
+            onClearPendingQuote={() => setPendingQuote(null)}
+            onSetPendingQuote={setPendingQuote}
             onResolveMessageLink={onResolveMessageLink}
             requireBody={requireBody}
             allowSkills={allowSkills}

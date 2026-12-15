@@ -22,7 +22,7 @@ if (!target || target.origin !== "https://vercel.com" || !target.pathname.starts
   say("This upload link is not valid. Ask your assistant for a new one.");
 } else {
   hint.textContent = "One " + type + " file, up to " + (max >= 1048576 ? (max / 1048576).toFixed(1) + " MB" : Math.ceil(max / 1024) + " KB") + ".";
-  input.accept = type;
+  if (type !== "text/plain") input.accept = type;
 }
 // A drop anywhere but on the live input would open the file in place of this page.
 for (const event of ["dragover", "drop"]) {
@@ -31,7 +31,7 @@ for (const event of ["dragover", "drop"]) {
 input.addEventListener("change", async () => {
   const file = input.files?.[0];
   if (!file) return;
-  if (file.type && file.type !== type) return say("This link takes " + type + " only. Pick another file.");
+  if (type !== "text/plain" && file.type && file.type !== type) return say("This link takes " + type + " only. Pick another file.");
   if (file.size > max) return say("This file is too large for this link. Pick a smaller one.");
   input.disabled = true;
   say("Uploading…");

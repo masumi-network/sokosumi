@@ -23,9 +23,17 @@ import {
   type PageCapture,
   type SiteImage,
   type SiteSectionKind,
+  type SiteVideo,
   withBrowser,
 } from "@/lib/site-capture";
 import { readRobots, readSitemapPages } from "@/lib/site-pages";
+import {
+  probeSiteVideo,
+  SITE_VIDEO_EXTENSIONS,
+  type SiteVideoType,
+  sniffSiteVideoType,
+  UnusableSiteVideoError,
+} from "@/lib/site-video";
 import type { CmoBrandMedia } from "@/schemas/cmo.schema";
 import type { Cuso } from "@/services/cmo-cuso.service";
 import {
@@ -90,16 +98,41 @@ const brandIndexSchema = z.object({
   sections: z.array(
     z.object({ name: z.string(), title: z.string(), pageUrl: z.string() }),
   ),
+  /**
+   * Each video saved from a page, by its file name under Videos ("01-demo.mp4").
+   * Absent in an index written before videos were kept.
+   */
+  videos: z
+    .array(
+      z.object({
+        name: z.string(),
+        title: z.string(),
+        pageUrl: z.string(),
+        contentType: z.string(),
+        durationSec: z.number().nullable(),
+        width: z.number().nullable(),
+        height: z.number().nullable(),
+        hasAudio: z.boolean().nullable(),
+      }),
+    )
+    .optional(),
 });
 type BrandIndex = z.infer<typeof brandIndexSchema>;
+type BrandIndexVideo = NonNullable<BrandIndex["videos"]>[number];
+
+/** A video's stills are named after it: "01-demo-poster", "01-demo-frame2". */
+const VIDEO_FOLDER = "Videos";
+const VIDEO_POSTER_SUFFIX = "-poster";
+const VIDEO_FRAME_SUFFIX = "-frame2";
+const videoStem = (name: string) => name.replace(/\.[a-z0-9]+$/, "");
 
 interface ResearchFile {
   fileId: string;
   pathname: string;
   contentRevision: number;
-  /** "", "Competitors", "Pictures", "Sections", "Full pages" or "Logo". */
+  /** "", "Competitors", "Pictures", "Sections", "Full pages", "Videos" or "Logo". */
   folder: string;
-  /** The file name without ".jpg" or ".png". */
+  /** The file name without ".jpg" or ".png"; a video keeps its extension. */
   name: string;
 }
 
@@ -215,8 +248,11 @@ const SHOWN_SECTION_KINDS = new Set<SiteSectionKind>([
 export interface CmoBrandPicture {
   fileId: string;
   alt: string;
-  /** A screenshot of a whole page, a crop of one of its sections, or a photo. */
-  kind?: "page" | "section" | "photo";
+  /**
+   * A screenshot of a whole page, a crop of one of its sections, a photo, or
+   * a still of a video the site plays.
+   */
+  kind?: "page" | "section" | "photo" | "video";
   /** A page screenshot's phone shot, for a tall (9:16) picture or video. */
   phoneFileId?: string;
   /**
@@ -439,6 +475,102 @@ export async function listCmoBrandPictures(
     : [...pages, ...sections, ...photos, ...siteShots];
 }
 
+/** A video saved from the brand's site, and the stills cut from it. */
+export interface CmoBrandVideo {
+  fileId: string;
+  /** Its file name under Videos, extension included. */
+  name: string;
+  title: string;
+  pageUrl: string;
+  contentType: string;
+  durationSec: number | null;
+  width: number | null;
+  height: number | null;
+  /** A JPEG still of the video; null when none could be made. */
+  posterFileId: string | null;
+  /** A second still from later in the video. */
+  frameFileId: string | null;
+}
+
+/** The index's videos joined to their files; one without its file is left out. */
+function indexedVideos(
+  index: BrandIndex | null,
+  files: ResearchFile[],
+): {
+  entry: BrandIndexVideo;
+  file: ResearchFile;
+  poster?: ResearchFile;
+  frame?: ResearchFile;
+}[] {
+  const inFolder = (name: string) =>
+    files.find((file) => file.folder === VIDEO_FOLDER && file.name === name);
+  return (index?.videos ?? []).flatMap((entry) => {
+    const file = inFolder(entry.name);
+    const stem = videoStem(entry.name);
+    return file
+      ? [
+          {
+            entry,
+            file,
+            poster: inFolder(`${stem}${VIDEO_POSTER_SUFFIX}`),
+            frame: inFolder(`${stem}${VIDEO_FRAME_SUFFIX}`),
+          },
+        ]
+      : [];
+  });
+}
+
+/**
+ * The videos the last capture saved from the brand's own pages (product
+ * demos, hero loops), each with its stills, in the order the site shows
+ * them. Empty before a capture kept any, and when its index cannot be read.
+ */
+export async function listCmoBrandVideos(
+  projectId: string,
+): Promise<CmoBrandVideo[]> {
+  const index = await readCmoResearchJson(
+    projectId,
+    INDEX_FILE,
+    brandIndexSchema,
+  ).catch(() => null);
+  if (!index?.data.videos?.length) return [];
+  const files = await listResearchFiles(projectId, `${VIDEO_FOLDER}/`);
+  return indexedVideos(index.data, files).map(
+    ({ entry, file, poster, frame }) => ({
+      fileId: file.fileId,
+      name: entry.name,
+      title: entry.title,
+      pageUrl: entry.pageUrl,
+      contentType: entry.contentType,
+      durationSec: entry.durationSec,
+      width: entry.width,
+      height: entry.height,
+      posterFileId: poster?.fileId ?? null,
+      frameFileId: frame?.fileId ?? null,
+    }),
+  );
+}
+
+/**
+ * Each video's first still as a brand picture, named by the video's title: a
+ * short shows it as it is, like a photo from the site.
+ */
+export function cmoBrandVideoStills(
+  videos: readonly CmoBrandVideo[],
+): CmoBrandPicture[] {
+  return videos.flatMap((video) =>
+    video.posterFileId
+      ? [
+          {
+            fileId: video.posterFileId,
+            alt: video.title || "Product video on the site",
+            kind: "video" as const,
+          },
+        ]
+      : [],
+  );
+}
+
 /**
  * The brand's full logo from the Project's files, and its version for a dark
  * background: what goes onto a picture. Null where research saved none.
@@ -504,6 +636,68 @@ export async function readCmoResearchJson<T>(
   const data = await readJsonBlob(blob, schema);
   if (data === null) throw new Error(`Could not read Brand research/${path}`);
   return { data, updatedAt: blob.uploadedAt };
+}
+
+const researchTexts = new Map<string, string>();
+
+/**
+ * Reads plain-text/markdown files under "Brand research/<within>" matching the
+ * requested `fileIds` (already project-scoped via `listResearchFiles`).
+ * Cached per uploaded blob revision; fails open per file on network/timeout errors.
+ */
+export async function readCmoResearchTextsByFileIds(
+  projectId: string,
+  within: string,
+  fileIds: readonly string[],
+  timeoutMs = 4_500,
+): Promise<Map<string, string>> {
+  const wanted = new Set(fileIds.filter(Boolean));
+  const out = new Map<string, string>();
+  if (wanted.size === 0) return out;
+
+  const files = await listResearchFiles(projectId, within);
+  const matched = files.filter((file) => wanted.has(file.fileId));
+  if (matched.length === 0) return out;
+
+  await Promise.all(
+    matched.map(async (file) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const text = await Promise.race([
+          (async (): Promise<string | null> => {
+            const blob = await head(file.pathname);
+            const key = `${blob.url}?v=${blob.uploadedAt.getTime()}`;
+            const cached = researchTexts.get(key);
+            if (cached !== undefined) return cached;
+            // Our own Blob store: its bot check refuses the SSRF-safe fetch.
+            const response = await fetch(key, {
+              signal: AbortSignal.timeout(timeoutMs),
+            });
+            if (!response.ok) return null;
+            const body = await response.text();
+            if (researchTexts.size >= RESEARCH_BLOB_CACHE_SIZE) {
+              const oldest = researchTexts.keys().next().value;
+              if (oldest !== undefined) researchTexts.delete(oldest);
+            }
+            researchTexts.set(key, body);
+            return body;
+          })(),
+          new Promise<null>((resolve) => {
+            timer = setTimeout(() => resolve(null), timeoutMs);
+          }),
+        ]);
+        if (text !== null) {
+          out.set(file.fileId, text);
+        }
+      } catch {
+        // Fail open per blob so one slow head/fetch never blocks other pages.
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+      }
+    }),
+  );
+
+  return out;
 }
 
 const indexes = new Map<string, BrandIndex | null>();
@@ -722,6 +916,23 @@ export async function cmoBrandMedia(input: {
     const saved = shown(file);
     return saved ? [{ ...saved, alt: pictureAlt(file.name) }] : [];
   });
+  const videos = indexedVideos(index, files).flatMap(
+    ({ entry, file, poster }) => {
+      const saved = shown(file);
+      return saved
+        ? [
+            {
+              ...saved,
+              title: entry.title,
+              pageUrl: entry.pageUrl,
+              contentType: entry.contentType,
+              durationSec: entry.durationSec,
+              poster: (poster && shown(poster)) ?? null,
+            },
+          ]
+        : [];
+    },
+  );
   const logoFile = (name: string) => {
     const file = files.find(
       (candidate) => candidate.folder === "Logo" && candidate.name === name,
@@ -742,6 +953,7 @@ export async function cmoBrandMedia(input: {
     sections,
     competitors,
     pictures,
+    ...(videos.length > 0 ? { videos } : {}),
     logos: {
       logo: logoFile(CMO_BRAND_LOGO_FILES.src),
       dark: logoFile(CMO_BRAND_LOGO_FILES.srcDark),
@@ -901,12 +1113,15 @@ export function cmoFileSlug(text: string): string {
   );
 }
 
+const PICTURE_DOWNLOAD_TIMEOUT_MS = 15_000;
+
 async function downloadPicture(
   image: SiteImage,
 ): Promise<{ body: Buffer; contentType: string } | null> {
   try {
     const response = await ssrfSafeFetch(image.url, {
       maxResponseBytes: MAX_PICTURE_BYTES,
+      signal: AbortSignal.timeout(PICTURE_DOWNLOAD_TIMEOUT_MS),
     });
     const contentType = (response.headers.get("content-type") ?? "")
       .split(";")[0]
@@ -954,6 +1169,162 @@ async function asJpeg(
   } finally {
     await page.close().catch(() => undefined);
   }
+}
+
+const MAX_SITE_VIDEOS = 8;
+/** A response past this is refused before and while it is read, never buffered. */
+const MAX_SITE_VIDEO_BYTES = 50 * 1024 * 1024;
+const VIDEO_DOWNLOAD_TIMEOUT_MS = 20_000;
+/** No video is started after this; the pages and pictures are saved by then. */
+const VIDEO_BUDGET_MS = 45_000;
+/** What a CDN calls a file it does not know: the bytes decide. */
+const UNTYPED = new Set([
+  "",
+  "application/octet-stream",
+  "binary/octet-stream",
+]);
+
+/** Why a video on the site was not kept. */
+type VideoRefusal =
+  | "unreachable"
+  | "status"
+  | "content_type"
+  | "too_large"
+  | "unusable";
+
+/**
+ * Downloads one video file through the SSRF-safe fetch, which refuses a
+ * response whose Content-Length or streamed body passes the byte cap. Only an
+ * MP4, WebM or QuickTime file is kept, and its bytes say which: the type a
+ * server declares is never taken for what the file is.
+ */
+async function downloadSiteVideo(
+  video: SiteVideo,
+): Promise<{ body: Buffer; contentType: SiteVideoType } | VideoRefusal> {
+  try {
+    const response = await ssrfSafeFetch(video.url, {
+      maxResponseBytes: MAX_SITE_VIDEO_BYTES,
+      signal: AbortSignal.timeout(VIDEO_DOWNLOAD_TIMEOUT_MS),
+    });
+    if (!response.ok) return "status";
+    const declared = (response.headers.get("content-type") ?? "")
+      .split(";")[0]
+      ?.trim()
+      .toLowerCase();
+    if (!UNTYPED.has(declared ?? "") && !isSiteVideoType(declared))
+      return "content_type";
+    const body = Buffer.from(await response.arrayBuffer());
+    const sniffed = sniffSiteVideoType(body);
+    return sniffed ? { body, contentType: sniffed } : "content_type";
+  } catch (error) {
+    return error instanceof Error && /maxResponseBytes/.test(error.message)
+      ? "too_large"
+      : "unreachable";
+  }
+}
+
+function isSiteVideoType(type: string | undefined): type is SiteVideoType {
+  return type !== undefined && Object.hasOwn(SITE_VIDEO_EXTENSIONS, type);
+}
+
+/** The video's own poster picture as a JPEG; null when it has none or it fails. */
+async function downloadPoster(video: SiteVideo): Promise<Buffer | null> {
+  if (!video.posterUrl) return null;
+  const picture = await downloadPicture({
+    url: video.posterUrl,
+    width: 0,
+    height: 0,
+    alt: "",
+  });
+  if (!picture) return null;
+  const { default: sharp } = await import("sharp");
+  return sharp(picture.body)
+    .flatten({ background: "#fff" })
+    .jpeg({ quality: 88 })
+    .toBuffer()
+    .catch(() => null);
+}
+
+/**
+ * Saves the videos the brand's pages play under "Brand research/Videos", one
+ * at a time so a single file is in memory: each video, a still of it
+ * ("-poster", cut a fifth of the way in, or the page's own poster when ffmpeg
+ * is not there) and a second still ("-frame2"). A video that cannot be
+ * fetched, is not a video file, is too large or does not decode is left out
+ * and counted; it never ends the capture.
+ */
+async function saveSiteVideos(
+  drive: CusoDrive,
+  found: SiteVideo[],
+  failures: SaveFailure[],
+): Promise<{ saved: BrandIndexVideo[]; refused: VideoRefusal[] }> {
+  const folder = `${CMO_BRAND_MEDIA_FOLDER}/${VIDEO_FOLDER}`;
+  const deadline = Date.now() + VIDEO_BUDGET_MS;
+  const saved: BrandIndexVideo[] = [];
+  const refused: VideoRefusal[] = [];
+  const seen = new Set<string>();
+  const videos = found
+    .filter((video) => {
+      const key = video.url.split(/[?#]/)[0] ?? video.url;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, MAX_SITE_VIDEOS);
+  for (const video of videos) {
+    if (Date.now() >= deadline) break;
+    const download = await downloadSiteVideo(video);
+    if (typeof download === "string") {
+      refused.push(download);
+      continue;
+    }
+    const extension = SITE_VIDEO_EXTENSIONS[download.contentType];
+    const probe = await probeSiteVideo(download.body, extension).catch(
+      (error: unknown) =>
+        error instanceof UnusableSiteVideoError ? ("unusable" as const) : null,
+    );
+    if (probe === "unusable") {
+      refused.push(probe);
+      continue;
+    }
+    const title = (video.title ?? video.alt ?? "").trim();
+    const slot = String(saved.length + 1).padStart(2, "0");
+    const stem = title ? `${slot}-${cmoFileSlug(title)}` : `video-${slot}`;
+    const name = `${stem}.${extension}`;
+    const fileId = await saveCmoResearchFile(
+      drive,
+      { folder, filename: name },
+      download.body,
+      download.contentType,
+      failures,
+    );
+    if (!fileId) continue;
+    const poster = probe?.poster ?? (await downloadPoster(video));
+    for (const [suffix, still] of [
+      [VIDEO_POSTER_SUFFIX, poster],
+      [VIDEO_FRAME_SUFFIX, probe?.frame ?? null],
+    ] as const) {
+      if (!still) continue;
+      await saveCmoResearchFile(
+        drive,
+        { folder, filename: `${stem}${suffix}.jpg` },
+        still,
+        "image/jpeg",
+        failures,
+      );
+    }
+    saved.push({
+      name,
+      title,
+      pageUrl: video.pageUrl,
+      contentType: download.contentType,
+      durationSec: probe?.durationSeconds ?? video.durationSec ?? null,
+      width: probe?.width ?? video.width ?? null,
+      height: probe?.height ?? video.height ?? null,
+      hasAudio: probe?.hasAudio ?? null,
+    });
+  }
+  return { saved, refused };
 }
 
 const RECAPTURE_AFTER_MS = 10 * 60_000;
@@ -1347,7 +1718,10 @@ export async function captureCmoBrandMedia(sokoBotId: string): Promise<void> {
         const body = picture ? await asJpeg(browser, picture) : null;
         if (body) pictures.push({ image, body });
       }
-      return { pictures };
+      return {
+        pictures,
+        videos: own.flatMap(({ capture }) => capture.videos ?? []),
+      };
     });
     step = "save pictures";
     for (const [index, { image, body }] of media.pictures.entries()) {
@@ -1362,6 +1736,29 @@ export async function captureCmoBrandMedia(sokoBotId: string): Promise<void> {
         body,
         "image/jpeg",
         failures,
+      );
+    }
+    step = "videos";
+    // After the browser closed: a video and Chromium never share the memory.
+    const videos = await saveSiteVideos(drive, media.videos, failures);
+    index.videos = videos.saved;
+    if (videos.refused.length > 0) {
+      emitCoreWarning(
+        {
+          operation: "cmo_brand_media",
+          sokoBot: { id: sokoBotId },
+          brandMedia: {
+            step,
+            videosSaved: videos.saved.length,
+            videosRefused: videos.refused.length,
+            refusal: videos.refused[0],
+          },
+        },
+        {
+          message: "Some of the site's videos were not kept",
+          why: "A video did not download, was not a video file, passed the size cap or did not decode",
+          fix: "The capture kept everything else. brandMedia.refusal names the first reason: unreachable, status, content_type, too_large or unusable.",
+        },
       );
     }
   } catch (error) {

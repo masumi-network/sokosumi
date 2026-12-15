@@ -65,6 +65,11 @@ import prisma from "@/lib/db/prisma";
 import {
   cmoOnboardingStep,
   cmoUpNext,
+  countHandledSocialComments,
+  formatCmoCommentCursor,
+  listHandledSocialComments,
+  parseCmoCommentCursor,
+  readCmoCalendarRevision,
   recentHandledSocialComments,
   withoutSkippedPieces,
 } from "./cmo-overview.service";
@@ -182,7 +187,10 @@ describe("recentHandledSocialComments", () => {
         reply: "Agreed. Studio checks metadata before the mint.",
         note: null,
         handledAt: new Date("2026-11-22T08:05:00.000Z"),
+        externalCommentId: "1900111222333444555",
+        replyExternalId: "1900111222333444999",
         publishedUrl: "https://x.com/nmkr_io/status/1",
+        postText: "Ship clean metadata before mint day.",
       },
       {
         id: "c-2",
@@ -193,7 +201,10 @@ describe("recentHandledSocialComments", () => {
         reply: null,
         note: "Asks for a refund",
         handledAt: new Date("2026-11-22T08:06:00.000Z"),
+        externalCommentId: "li-c-2",
+        replyExternalId: null,
         publishedUrl: null,
+        postText: null,
       },
     ]);
     const comments = await recentHandledSocialComments("p-1", now);
@@ -210,7 +221,363 @@ describe("recentHandledSocialComments", () => {
     expect(comments[0]).toMatchObject({
       reply: "Agreed. Studio checks metadata before the mint.",
       postUrl: "https://x.com/nmkr_io/status/1",
+      commentUrl: "https://x.com/i/web/status/1900111222333444555",
+      replyUrl: "https://x.com/i/web/status/1900111222333444999",
+      postText: "Ship clean metadata before mint day.",
       handledAt: "2026-11-22T08:05:00.000Z",
+    });
+    expect(comments[1]).toMatchObject({
+      commentUrl: null,
+      replyUrl: null,
+      postText: null,
+    });
+  });
+});
+
+describe("listHandledSocialComments", () => {
+  const id1 = "11111111-1111-4111-8111-111111111111";
+  const id2 = "22222222-2222-4222-8222-222222222222";
+  const id3 = "33333333-3333-4333-8333-333333333333";
+
+  it("paginates handled comments across all time with cursor, total, and distinct networks", async () => {
+    const handled1 = new Date("2026-11-22T08:06:00.000Z");
+    const handled2 = new Date("2026-11-20T08:05:00.000Z");
+    const handled3 = new Date("2026-10-01T08:00:00.000Z");
+
+    const findMany = vi
+      .spyOn(prisma.socialComment, "findMany")
+      .mockResolvedValueOnce([
+        {
+          id: id1,
+          provider: "x",
+          status: "REPLIED",
+          authorName: "@alice",
+          text: "Love this feature!",
+          reply: "Thanks Alice!",
+          note: null,
+          handledAt: handled1,
+          externalCommentId: "1900222333444555666",
+          replyExternalId: "1900222333444555777",
+          socialPost: {
+            publishedUrl: "https://x.com/acme/status/1",
+            text: "New release is live today.",
+          },
+        },
+        {
+          id: id2,
+          provider: "linkedin",
+          status: "OWNER",
+          authorName: "Bob",
+          text: "Do you offer enterprise plans?",
+          reply: null,
+          note: "Sales inquiry",
+          handledAt: handled2,
+          externalCommentId: "li-comment-2",
+          replyExternalId: null,
+          socialPost: {
+            publishedUrl: "https://linkedin.com/posts/2",
+            text: "How teams automate launches.",
+          },
+        },
+        {
+          id: id3,
+          provider: "tiktok",
+          status: "REPLIED",
+          authorName: "carol",
+          text: "Old comment from last month",
+          reply: "Glad it helped!",
+          note: null,
+          handledAt: handled3,
+          externalCommentId: "tt-3",
+          replyExternalId: "tt-r-3",
+          socialPost: { publishedUrl: null, text: null },
+        },
+      ] as never);
+    const count = vi
+      .spyOn(prisma.socialComment, "count")
+      .mockResolvedValueOnce(12);
+    const groupBy = vi
+      .spyOn(prisma.socialComment, "groupBy")
+      .mockResolvedValueOnce([
+        { provider: "x" },
+        { provider: "tiktok" },
+        { provider: "linkedin" },
+      ] as never);
+
+    const result = await listHandledSocialComments("p-1", { limit: 2 });
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        take: 3,
+        orderBy: [{ handledAt: "desc" }, { id: "desc" }],
+        where: {
+          projectId: "p-1",
+          status: { in: ["REPLIED", "OWNER"] },
+          handledAt: { not: null },
+        },
+      }),
+    );
+    expect(count).toHaveBeenCalledTimes(1);
+    expect(groupBy).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({
+      comments: [
+        {
+          id: id1,
+          network: "x",
+          status: "replied",
+          author: "@alice",
+          text: "Love this feature!",
+          reply: "Thanks Alice!",
+          note: null,
+          handledAt: "2026-11-22T08:06:00.000Z",
+          postUrl: "https://x.com/acme/status/1",
+          commentUrl: "https://x.com/i/web/status/1900222333444555666",
+          replyUrl: "https://x.com/i/web/status/1900222333444555777",
+          postText: "New release is live today.",
+        },
+        {
+          id: id2,
+          network: "linkedin",
+          status: "owner",
+          author: "Bob",
+          text: "Do you offer enterprise plans?",
+          reply: null,
+          note: "Sales inquiry",
+          handledAt: "2026-11-20T08:05:00.000Z",
+          postUrl: "https://linkedin.com/posts/2",
+          commentUrl: null,
+          replyUrl: null,
+          postText: "How teams automate launches.",
+        },
+      ],
+      total: 12,
+      hasMore: true,
+      nextCursor: formatCmoCommentCursor(handled2, id2),
+      networks: ["linkedin", "tiktok", "x"],
+    });
+  });
+
+  it("applies cursor tie-breaking, network normalization, and status filters", async () => {
+    const cursorDate = new Date("2026-11-20T08:05:00.000Z");
+    const cursor = formatCmoCommentCursor(cursorDate, id2);
+    const findMany = vi
+      .spyOn(prisma.socialComment, "findMany")
+      .mockResolvedValueOnce([]);
+    vi.spyOn(prisma.socialComment, "count").mockResolvedValueOnce(0);
+    vi.spyOn(prisma.socialComment, "groupBy").mockResolvedValueOnce([
+      { provider: "instagram" },
+    ] as never);
+
+    const result = await listHandledSocialComments("p-1", {
+      limit: 500,
+      cursor,
+      network: " Instagram ",
+      status: "owner",
+    });
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        take: 101,
+        where: {
+          projectId: "p-1",
+          status: "OWNER",
+          handledAt: { not: null },
+          provider: "instagram",
+          OR: [
+            { handledAt: { lt: cursorDate } },
+            { handledAt: cursorDate, id: { lt: id2 } },
+          ],
+        },
+      }),
+    );
+    expect(result.hasMore).toBe(false);
+    expect(result.nextCursor).toBeNull();
+    expect(result.networks).toEqual(["instagram"]);
+  });
+
+  it("parses valid cursors and rejects malformed ones", () => {
+    const date = new Date("2026-11-22T08:05:00.000Z");
+    const cursor = formatCmoCommentCursor(date, id1);
+    expect(parseCmoCommentCursor(cursor)).toEqual({ handledAt: date, id: id1 });
+    expect(parseCmoCommentCursor("not-a-cursor")).toBeNull();
+    expect(parseCmoCommentCursor("2026-99-99T00:00:00Z_" + id1)).toBeNull();
+  });
+
+  it("counts all handled comments for a project", async () => {
+    const count = vi
+      .spyOn(prisma.socialComment, "count")
+      .mockResolvedValueOnce(27);
+    await expect(countHandledSocialComments("p-1")).resolves.toBe(27);
+    expect(count).toHaveBeenCalledWith({
+      where: {
+        projectId: "p-1",
+        status: { in: ["REPLIED", "OWNER"] },
+        handledAt: { not: null },
+      },
+    });
+  });
+});
+
+describe("readCmoCalendarRevision", () => {
+  const baseInput = () => ({
+    projectId: "p-1",
+    sokoBotId: "bot-1",
+    botStatus: "IDLE",
+    strategies: {
+      newest: {
+        id: "s-1",
+        updatedAt: new Date("2026-11-01T09:00:00.000Z"),
+        approvedAt: new Date("2026-11-01T09:00:00.000Z"),
+      },
+      approved: {
+        id: "s-1",
+        updatedAt: new Date("2026-11-01T09:00:00.000Z"),
+        approvedAt: new Date("2026-11-01T09:00:00.000Z"),
+      },
+    },
+    channels: [{ provider: "LINKEDIN", status: "ACTIVE" }],
+    subscribed: true,
+    level: "growth",
+    timeZone: "UTC",
+    now: new Date("2026-11-01T09:10:00.000Z"),
+  });
+
+  it("invalidates when channels, billing, turn state, or time change", async () => {
+    const baseline = await readCmoCalendarRevision(baseInput());
+
+    // Channel connected/disconnected
+    const channelChanged = await readCmoCalendarRevision({
+      ...baseInput(),
+      channels: [
+        { provider: "LINKEDIN", status: "ACTIVE" },
+        { provider: "X", status: "ACTIVE" },
+      ],
+    });
+    expect(channelChanged).not.toBe(baseline);
+
+    // Billing / subscription change
+    const billingChanged = await readCmoCalendarRevision({
+      ...baseInput(),
+      level: "all_in",
+    });
+    expect(billingChanged).not.toBe(baseline);
+    const pausedChanged = await readCmoCalendarRevision({
+      ...baseInput(),
+      subscribed: false,
+    });
+    expect(pausedChanged).not.toBe(baseline);
+
+    const zoneChanged = await readCmoCalendarRevision({
+      ...baseInput(),
+      timeZone: "America/New_York",
+    });
+    expect(zoneChanged).not.toBe(baseline);
+
+    // Turn state change
+    const turnChanged = await readCmoCalendarRevision({
+      ...baseInput(),
+      botStatus: "RUNNING",
+    });
+    expect(turnChanged).not.toBe(baseline);
+
+    // Time crosses grace period / day rollover
+    const graceChanged = await readCmoCalendarRevision({
+      ...baseInput(),
+      now: new Date("2026-11-01T09:35:00.000Z"),
+    });
+    expect(graceChanged).not.toBe(baseline);
+    const nextDay = await readCmoCalendarRevision({
+      ...baseInput(),
+      now: new Date("2026-11-02T09:10:00.000Z"),
+    });
+    expect(nextDay).not.toBe(baseline);
+  });
+});
+
+describe("buildCmoPostMetrics", () => {
+  it("extracts per-post metrics for published posts only and omits errored counters while keeping live links", async () => {
+    const { buildCmoPostMetrics } = await import("./cmo-overview.service");
+    const metrics = buildCmoPostMetrics([
+      {
+        entry: { id: "p1", socialPostId: "p1", status: "published" },
+        status: "PUBLISHED",
+        publishedUrl: "https://x.com/acme/status/1",
+        statistics: {
+          fetchedAt: "2026-11-20T10:00:00.000Z",
+          refreshAttemptedAt: "2026-11-20T10:00:00.000Z",
+          error: null,
+          metrics: {
+            impressions: 1400,
+            views: null,
+            likes: 64,
+            comments: 8,
+            shares: 12,
+            saves: 4,
+            clicks: 28,
+          },
+        },
+      },
+      {
+        entry: { id: "p2", socialPostId: "p2", status: "scheduled" },
+        status: "SCHEDULED",
+        publishedUrl: undefined,
+        statistics: {
+          fetchedAt: "2026-11-20T10:00:00.000Z",
+          refreshAttemptedAt: "2026-11-20T10:00:00.000Z",
+          error: null,
+          metrics: {
+            impressions: 999,
+            views: null,
+            likes: 10,
+            comments: null,
+            shares: null,
+            saves: null,
+          },
+        },
+      },
+      {
+        entry: { id: "p3", socialPostId: "p3", status: "published" },
+        status: "PUBLISHED",
+        publishedUrl: "https://linkedin.com/posts/acme-3",
+        statistics: {
+          fetchedAt: "2026-11-20T10:00:00.000Z",
+          refreshAttemptedAt: "2026-11-20T10:00:00.000Z",
+          error: "Provider timeout",
+          metrics: {
+            impressions: 500,
+            views: null,
+            likes: 5,
+            comments: null,
+            shares: null,
+            saves: null,
+          },
+        },
+      },
+    ]);
+
+    expect(metrics).toEqual({
+      p1: {
+        views: 1400,
+        likes: 64,
+        comments: 8,
+        shares: 12,
+        saves: 4,
+        clicks: 28,
+        reactions: 88,
+        fetchedAt: "2026-11-20T10:00:00.000Z",
+        publishedUrl: "https://x.com/acme/status/1",
+      },
+      p3: {
+        views: null,
+        likes: null,
+        comments: null,
+        shares: null,
+        saves: null,
+        clicks: null,
+        reactions: null,
+        fetchedAt: null,
+        publishedUrl: "https://linkedin.com/posts/acme-3",
+      },
     });
   });
 });

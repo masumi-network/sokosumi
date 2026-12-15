@@ -227,6 +227,6 @@ describe("eval integration world", () => {
       }).map((tool) => tool.slug),
     ).toEqual(["GITHUB_LIST_PULL_REQUESTS"]);
     expect(listEvalIntegrationTools("notion", { limit: 5 })).toHaveLength(2);
-    expect(listEvalIntegrationTools("slack", { limit: 5 })).toEqual([]);
+    expect(listEvalIntegrationTools("linear", { limit: 5 })).toEqual([]);
   });
 });

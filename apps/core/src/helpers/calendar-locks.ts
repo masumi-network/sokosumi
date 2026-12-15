@@ -33,11 +33,16 @@ export async function lockCalendarScope(
     return false;
   }
 
+  // FOR NO KEY UPDATE, on both rows: every insert of a row that references
+  // the Workspace or Project takes KEY SHARE on it for its foreign key. FOR
+  // UPDATE makes those inserts (image jobs, admissions) wait for this lock,
+  // and deadlocks with an image job, whose keys take the Project before the
+  // Workspace. Deletes still wait.
   const workspace = await tx.$queryRaw<Array<{ id: string }>>`
     SELECT id
     FROM ${sharedTable("workspace")}
     WHERE id = ${workspaceId}::uuid
-    FOR UPDATE
+    FOR NO KEY UPDATE
   `;
   if (workspace.length === 0) {
     return false;
@@ -50,7 +55,7 @@ export async function lockCalendarScope(
       FROM ${sharedTable("project")}
       WHERE id = ${projectId}::uuid
         AND "workspaceId" = ${workspaceId}::uuid
-      FOR UPDATE
+      FOR NO KEY UPDATE
     `;
     if (project.length === 0) {
       return false;

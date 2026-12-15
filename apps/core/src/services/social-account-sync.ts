@@ -26,17 +26,6 @@ import {
   socialSyncReadModel,
 } from "@/services/social-sync-read";
 
-export type {
-  SocialSyncReadModel,
-  SocialSyncStatus,
-  SocialSyncStoredRow,
-} from "@/services/social-sync-read";
-export {
-  SOCIAL_SYNC_FRESH_MS,
-  SOCIAL_SYNC_LEASE_MS,
-  socialSyncReadModel,
-} from "@/services/social-sync-read";
-
 const BACKOFF_MS = [
   5 * 60 * 1000,
   15 * 60 * 1000,

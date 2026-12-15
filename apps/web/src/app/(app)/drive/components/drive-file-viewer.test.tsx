@@ -1,7 +1,11 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DriveFileViewer } from "@/app/drive/components/drive-file-viewer";
+import { recentOpensStorageKey } from "@/hooks/use-recent-opens";
+
+const useSession = vi.fn();
+vi.mock("@/lib/auth/auth.client", () => ({ useSession: () => useSession() }));
 
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string, values?: Record<string, string>) =>
@@ -68,6 +72,27 @@ function open(displayName: string, mimeType: string | null) {
 }
 
 describe("DriveFileViewer", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    useSession.mockReturnValue({ data: null });
+  });
+
+  it("adds the opened file to the reader's list for Home", () => {
+    useSession.mockReturnValue({
+      data: { user: { id: "user-1" }, session: { activeOrganizationId: null } },
+    });
+    open("logo.png", "image/png");
+
+    const log = JSON.parse(
+      localStorage.getItem(
+        recentOpensStorageKey({ userId: "user-1", organizationId: null }),
+      ) ?? "[]",
+    );
+    expect(log).toEqual([
+      expect.objectContaining({ kind: "file", id: "res-1" }),
+    ]);
+  });
+
   it("opens an image in the task image viewer, through the authorized route", () => {
     open("logo.png", "image/png");
     expect(screen.getByTestId("image-viewer").dataset.src).toBe(

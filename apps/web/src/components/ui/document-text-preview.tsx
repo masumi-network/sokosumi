@@ -1,3 +1,4 @@
+import { isPlainSourceFilename } from "@sokosumi/utils";
 import { FileText } from "lucide-react";
 
 import Markdown from "@/components/markdown";
@@ -41,17 +42,23 @@ export function DocumentTextPreview({
         ) : null}
         {/* Document body */}
         <div className="px-7 py-7 md:px-10 md:py-9">
-          <Markdown
-            className={cn(
-              "prose-h2:text-xl prose-h2:mb-3 prose-h2:tracking-tight",
-              "prose-h3:text-foreground prose-h3:mt-7 prose-h3:mb-2 prose-h3:text-base",
-              "prose-p:text-foreground prose-p:text-base prose-p:leading-7",
-              "prose-li:text-foreground prose-li:my-1.5 prose-li:text-base prose-li:leading-7",
-              "prose-ul:my-3 prose-ol:my-3 prose-strong:text-foreground",
-            )}
-          >
-            {content}
-          </Markdown>
+          {isPlainSourceFilename(title) ? (
+            <pre className="text-foreground overflow-x-auto font-mono text-sm leading-6 break-words whitespace-pre-wrap">
+              {content}
+            </pre>
+          ) : (
+            <Markdown
+              className={cn(
+                "prose-h2:text-xl prose-h2:mb-3 prose-h2:tracking-tight",
+                "prose-h3:text-foreground prose-h3:mt-7 prose-h3:mb-2 prose-h3:text-base",
+                "prose-p:text-foreground prose-p:text-base prose-p:leading-7",
+                "prose-li:text-foreground prose-li:my-1.5 prose-li:text-base prose-li:leading-7",
+                "prose-ul:my-3 prose-ol:my-3 prose-strong:text-foreground",
+              )}
+            >
+              {content}
+            </Markdown>
+          )}
         </div>
       </article>
     </div>

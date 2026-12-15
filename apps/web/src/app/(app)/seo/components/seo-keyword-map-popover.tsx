@@ -12,6 +12,7 @@ import type { SeoKeywordPoint } from "./seo-keyword-map-model";
 import { SeoRecommendedBadge } from "./seo-keyword-recommendation-help";
 import { seoDifficultyBand } from "./seo-keyword-rows-model";
 import type { IdeaAssessment } from "./seo-keyword-shortlist";
+import { SeoTooltip } from "./seo-tooltip";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /**
@@ -39,6 +40,7 @@ export function SeoKeywordMapPopover({
   // A phone has no room beside a dot: the popover stands under it.
   const phone = useIsMobileMedia();
   const t = useTranslations("App.Seo.keywords");
+  const tooltips = useTranslations("App.Seo.tooltips");
   const result = useSeoResultTranslations("App.Seo.keywords");
   const { lead } = point.group;
   const band = seoDifficultyBand(point.difficulty) ?? "hard";
@@ -83,9 +85,13 @@ export function SeoKeywordMapPopover({
         {assessment?.reason === "priority" ? (
           <SeoRecommendedBadge />
         ) : (
-          <span className="bg-muted text-muted-foreground shrink-0 rounded-full px-2 py-0.5 text-xs">
-            {point.checked ? result("map.yours") : result("map.idea")}
-          </span>
+          <SeoTooltip
+            content={tooltips(point.checked ? "mapTracked" : "mapIdea")}
+          >
+            <span className="bg-muted text-muted-foreground shrink-0 cursor-default rounded-full px-2 py-0.5 text-xs">
+              {point.checked ? result("map.yours") : result("map.idea")}
+            </span>
+          </SeoTooltip>
         )}
       </div>
       <p lang="en" className="text-muted-foreground text-xs tabular-nums">

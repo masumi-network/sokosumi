@@ -15,6 +15,7 @@ import {
 import { keepAnswers } from "@/helpers/question-answers";
 import prisma from "@/lib/db/prisma";
 import { detectSiteLanguage } from "@/lib/site-platform";
+import { expectCoreLog } from "@/test/core-log";
 import {
   brainFindUnique,
   brainUpdate,
@@ -24,6 +25,8 @@ import {
   eventFindFirst,
   eventFindMany,
   expireTurn,
+  memoryRevisionFindFirst,
+  messageFindFirst,
   postCreateMany,
   postFindFirst,
   postFindMany,
@@ -47,6 +50,7 @@ const kickCmoProduction = vi.hoisted(() => vi.fn());
 const postSokoBotOwnerNotice = vi.hoisted(() => vi.fn());
 vi.mock("@/services/soko-bot-chat.service", () => ({
   postSokoBotOwnerNotice,
+  sokoBotNoticeClientMessageId: (key: string) => `soko-bot:notice:${key}`,
 }));
 vi.mock("@/services/cmo-production.service", () => ({ kickCmoProduction }));
 vi.mock("@/services/cmo-industry.service", () => ({
@@ -236,6 +240,58 @@ describe("requestCmoStrategy", () => {
       requestCmoStrategy({ projectId: "project-1", userId: "user-1" }),
     ).rejects.toThrow("no seat");
     expect(approvedRows()).toHaveLength(1);
+  });
+
+  it("keeps cmoPendingAdBudget when starting the ad-budget turn throws and lets afterCmoTurn finish announcing ready", async () => {
+    const queuedCuso = {
+      ...cuso,
+      pendingAdBudget: { monthly: 500, currency: "USD", userId: "user-1" },
+    };
+    cusoFind.mockResolvedValue(queuedCuso);
+    seedStrategy(strategy);
+    startTurn.mockRejectedValueOnce(new Error("Cuso is busy"));
+
+    await expect(
+      setCmoAdBudget({
+        projectId: "project-1",
+        userId: "user-1",
+        monthly: 500,
+        currency: "usd",
+      }),
+    ).rejects.toThrow("Cuso is busy");
+    expect(projectUpdate).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { cmoPendingAdBudget: Prisma.DbNull },
+      }),
+    );
+
+    expectCoreLog(
+      "warn",
+      "Queued ad budget turn did not start after turn settled",
+    );
+    startTurn.mockRejectedValueOnce(new Error("still busy"));
+    const next = await afterCmoTurn({
+      sokoBotId: "bot-1",
+      userId: "user-1",
+      clientTurnId: "cmo:strategy:bot-1:plan:1",
+    });
+    expect(next).toBeNull();
+  });
+
+  it("forbids a non-owner org member from reopening an approved unpaid strategy", async () => {
+    const { memberFindUnique } = await import("@/test-fixtures/cmo-service");
+    cusoFind.mockResolvedValue(cuso);
+    seedStrategy(strategy, {
+      approvedAt: new Date("2026-10-01T09:00:00Z"),
+    });
+    projectFindFirst.mockResolvedValue({ id: "project-1" });
+    memberFindUnique.mockResolvedValueOnce({ role: "member" });
+
+    await expect(
+      requestCmoStrategy({ projectId: "project-1", userId: "member-2" }),
+    ).rejects.toThrow("Only an owner or admin can reopen an approved strategy");
+    expect(approvedRows()).toHaveLength(1);
+    expect(startTurn).not.toHaveBeenCalled();
   });
 
   it("starts a new strategy over a draft from an empty month, keeping the draft", async () => {
@@ -1002,6 +1058,31 @@ describe("the plan starts when the research ends", () => {
     expect(postSokoBotOwnerNotice).not.toHaveBeenCalled();
   });
 
+  it("finds the ready notice of a version after any later save of it", async () => {
+    const { cmoStrategyAnnouncedReady } = await import(
+      "./cmo-strategy.service"
+    );
+    messageFindFirst.mockResolvedValueOnce({ id: "notice-1" });
+    await expect(
+      cmoStrategyAnnouncedReady("room-1", "strategy-1"),
+    ).resolves.toBe(true);
+    expect(messageFindFirst).toHaveBeenLastCalledWith({
+      where: {
+        roomId: "room-1",
+        deletedAt: null,
+        clientMessageId: {
+          startsWith: "soko-bot:notice:cmo-strategy-ready:strategy-1:",
+        },
+      },
+      select: { id: true },
+    });
+
+    messageFindFirst.mockResolvedValueOnce(null);
+    await expect(
+      cmoStrategyAnnouncedReady("room-1", "strategy-2"),
+    ).resolves.toBe(false);
+  });
+
   it("finishes nothing for a whole month, an approved one, or a Cuso who saves in two calls", async () => {
     // Four weeks at "3 a week", the cadence the owner asked for: twelve pieces.
     const day = (index: number) => ({
@@ -1075,6 +1156,36 @@ describe("the plan starts when the research ends", () => {
       startCmoPlanAfterResearch({ sokoBotId: "bot-1", userId: "user-1" }),
     ).resolves.toBeNull();
     expect(startTurn).not.toHaveBeenCalled();
+  });
+
+  it("starts the first plan after an admin in-place restart even when pre-restart strategy turns exist", async () => {
+    const preRestart = planTurn(30, "COMPLETED");
+    const restartedAt = new Date(preRestart.createdAt.getTime() + 60_000);
+    memoryRevisionFindFirst.mockResolvedValueOnce({ createdAt: restartedAt });
+    turnFindFirst.mockImplementationOnce(
+      async (args?: { where?: { createdAt?: { gte?: Date } } }) => {
+        if (
+          args?.where?.createdAt?.gte &&
+          preRestart.createdAt < args.where.createdAt.gte
+        ) {
+          return null;
+        }
+        return preRestart;
+      },
+    );
+    startTurn.mockResolvedValue({ turnId: "plan-after-restart" });
+
+    await expect(
+      startCmoPlanAfterResearch({ sokoBotId: "bot-1", userId: "user-1" }),
+    ).resolves.toEqual({ turnId: "plan-after-restart" });
+    expect(turnFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          sokoBotId: "bot-1",
+          createdAt: { gte: restartedAt },
+        }),
+      }),
+    );
   });
 
   it("starts the first plan after a brand fix that ran before it", async () => {
@@ -1185,6 +1296,19 @@ describe("the plan starts when the research ends", () => {
 });
 
 describe("saving versions", () => {
+  it("also blocks a direct save that contradicts the brief after the writer falls back", async () => {
+    cusoFind.mockResolvedValue(HIRE);
+    seedStrategy({ ...strategy, contentLanguage: "German" });
+    await expect(
+      saveCmoStrategy(
+        { sokoBotId: "bot-1" },
+        { summary: "A new headline." },
+        { turnId: "turn-1", requestedLanguage: "English" },
+      ),
+    ).rejects.toThrow("set contentLanguage to English");
+    expect(strategyRows).toHaveLength(1);
+  });
+
   it("adds a version per turn and completes it with the turn's later saves", async () => {
     cusoFind.mockResolvedValue(HIRE);
     const running = seedStrategy(strategy, {
@@ -1312,6 +1436,43 @@ describe("saving versions", () => {
           picture({ id: "p2", styleReferenceId: STYLE_A }),
         ]),
       ).rejects.toThrow("p2 and p1 use the same style reference");
+    });
+
+    it("allows cross-post siblings sharing a style reference in stored posts without blocking other pieces", async () => {
+      postFindMany.mockResolvedValue([
+        {
+          id: "01a10b97-d4d3-7264-b4d5-0a396e87c0a1",
+          status: "DRAFT",
+          planning: {
+            id: "m-tiktok-20261214-1",
+            title: "Shared video",
+            format: "video",
+            channel: "tiktok",
+            styleReferenceId: STYLE_B,
+          },
+        },
+        {
+          id: "01a10b97-d4d3-7264-b4d5-0a396e87c0a2",
+          status: "DRAFT",
+          planning: {
+            id: "m-tiktok-20261214-1@instagram",
+            videoOf: "m-tiktok-20261214-1",
+            title: "Shared video",
+            format: "reel",
+            channel: "instagram",
+            styleReferenceId: STYLE_B,
+          },
+        },
+      ]);
+
+      await expect(
+        savePieces([picture({ id: "p1", styleReferenceId: STYLE_A })]),
+      ).resolves.toBeDefined();
+      await expect(
+        savePieces([picture({ id: "p2", styleReferenceId: STYLE_B })]),
+      ).rejects.toThrow(
+        "p2 and m-tiktok-20261214-1 use the same style reference",
+      );
     });
 
     // cmo-v9 (2026-11-21): NMKR's visuals named "cream paper, dark ink, one
@@ -4484,5 +4645,124 @@ describe("mid-month patch UUID canonicalization and same-turn repair skips", () 
     expect(byId.get("new-launch-slot")?.status).toBe("idea");
     expect(byId.get("new-launch-slot")?.draft).toBeUndefined();
     expect(byId.get("new-spoofed-social-id")?.status).toBe("idea");
+  });
+
+  it("prunes restored channels from inherited leftOut on a whole-strategy turn save with empty leftOut", async () => {
+    cusoFind.mockResolvedValue(HIRE);
+    seedStrategy({
+      ...strategy,
+      channels: [
+        { channel: "linkedin", cadence: "2 a day", why: "Primary." },
+        { channel: "x", cadence: "6 a day", why: "Primary." },
+      ],
+      leftOut: [
+        { channel: "youtube", why: "Owner: Prioritize LinkedIn and X." },
+        { channel: "tiktok", why: "Owner: Prioritize LinkedIn and X." },
+        { channel: "facebook", why: "Owner: No Facebook for now." },
+      ],
+    });
+    turnFindUnique.mockResolvedValue({
+      clientTurnId: null,
+      userMessage: "Bring YouTube and TikTok back into the strategy.",
+      source: "CHAT",
+    });
+
+    await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      {
+        ...strategy,
+        channels: [
+          { channel: "linkedin", cadence: "2 a day", why: "Primary." },
+          { channel: "x", cadence: "6 a day", why: "Primary." },
+          { channel: "youtube", cadence: "3 a week", why: "Restored." },
+          { channel: "tiktok", cadence: "3 a week", why: "Restored." },
+        ],
+        leftOut: [],
+      },
+      { turnId: "turn-restore-channels" },
+    );
+
+    const savedPlan = marketingStrategyPlanSchema.parse(
+      strategyRows.at(-1)?.plan,
+    );
+    expect(savedPlan.channels.map((item) => item.channel)).toEqual([
+      "linkedin",
+      "x",
+      "youtube",
+      "tiktok",
+    ]);
+    expect(savedPlan.leftOut).toEqual([
+      { channel: "facebook", why: "Owner: No Facebook for now." },
+    ]);
+  });
+
+  it("migrates leaked research IDs from pillar.why and calendar[].brief into sourceIds and strips founder-facing prose", async () => {
+    cusoFind.mockResolvedValue({
+      sokoBotId: "bot-1",
+      projectId: "project-1",
+      workspaceId: "ws-1",
+      businessName: "NMKR",
+      websiteUrl: "https://nmkr.io",
+      brandBrain: null,
+      brandBrainUpdatedAt: null,
+      brandBrainConfirmedAt: null,
+      createdAt: new Date("2026-12-01T00:00:00Z"),
+    });
+    const saved = await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      {
+        ...strategy,
+        pillars: [
+          {
+            name: "Creator Launch Playbooks",
+            share: 50,
+            why: "Separate project setup from confirmed delivery (i3, i7, i11).",
+            sourceIds: ["i1", "i3"],
+          },
+          {
+            name: "Enterprise Tokenization",
+            share: 50,
+            why: "Show real institutional adoption benchmarks (sources: i5, i8 and i9).",
+          },
+        ],
+        calendar: [
+          {
+            ...strategy.calendar[0]!,
+            id: "ex-1",
+            brief:
+              "Walk through how a launch avoids checkout drop-off (i2, i6, i10, i12, i14, i16, i18).",
+            sourceIds: ["i2"],
+          },
+        ],
+      },
+      { turnId: "turn-sanitize-ids" },
+    );
+
+    const savedPlan = marketingStrategyPlanSchema.parse(saved.plan);
+    expect(savedPlan.pillars).toEqual([
+      {
+        name: "Creator Launch Playbooks",
+        share: 50,
+        why: "Separate project setup from confirmed delivery.",
+        sourceIds: ["i1", "i3", "i7", "i11"],
+      },
+      {
+        name: "Enterprise Tokenization",
+        share: 50,
+        why: "Show real institutional adoption benchmarks.",
+        sourceIds: ["i5", "i8", "i9"],
+      },
+    ]);
+    expect(savedPlan.calendar[0]?.brief).toBe(
+      "Walk through how a launch avoids checkout drop-off.",
+    );
+    expect(savedPlan.calendar[0]?.sourceIds).toEqual([
+      "i2",
+      "i6",
+      "i10",
+      "i12",
+      "i14",
+      "i16",
+    ]);
   });
 });

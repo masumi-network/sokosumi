@@ -404,6 +404,7 @@ export function SeoTrendUpdateTimelineRow({
   activeUpdate,
   pinnedUpdate,
   trackWidth,
+  hasMarkers = false,
   onHoverUpdate,
   onLeaveUpdate,
   onTogglePinUpdate,
@@ -419,6 +420,7 @@ export function SeoTrendUpdateTimelineRow({
   activeUpdate: string | null;
   pinnedUpdate: string | null;
   trackWidth: number;
+  hasMarkers?: boolean;
   onHoverUpdate: (name: string) => void;
   onLeaveUpdate: (name: string) => void;
   onTogglePinUpdate: (name: string) => void;
@@ -430,6 +432,10 @@ export function SeoTrendUpdateTimelineRow({
   anchorPctOf: (update: SeoTrendLegendUpdate) => number;
 }) {
   if (!updates.length) return null;
+
+  const isUpdateMarkTarget = (target: EventTarget | null) =>
+    target instanceof Element &&
+    Boolean(target.closest('[data-testid="seo-trend-update-mark"]'));
 
   const inlinePositions = layoutUpdateTimelineChips(
     updates.map((update) => ({
@@ -459,6 +465,11 @@ export function SeoTrendUpdateTimelineRow({
         const swatchClass =
           UPDATE_SWATCH_CLASS[updateColors[index] ?? "chart-2"];
         const inlineLeft = inlinePositions?.[index]?.left;
+        const alignedUnderDot =
+          inline &&
+          !update.clippedStart &&
+          inlineLeft !== undefined &&
+          Math.abs(inlineLeft - (anchorPctOf(update) / 100) * trackWidth) < 8;
         return (
           <li
             key={update.name}
@@ -479,7 +490,11 @@ export function SeoTrendUpdateTimelineRow({
                   data-testid="seo-trend-update-toggle"
                   data-highlighted={highlighted ? "true" : undefined}
                   className={cn(
-                    "focus-visible:ring-ring text-2xs inline-flex max-w-full cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-left leading-tight whitespace-nowrap transition-colors outline-none focus-visible:ring-2",
+                    "focus-visible:ring-ring text-2xs relative inline-flex max-w-full cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-left leading-tight whitespace-nowrap transition-colors outline-none focus-visible:ring-2",
+                    alignedUnderDot &&
+                      (hasMarkers
+                        ? "before:absolute before:-top-16 before:right-0 before:-left-2.5 before:h-16"
+                        : "before:absolute before:-top-10 before:right-0 before:-left-2.5 before:h-10"),
                     highlighted
                       ? "bg-accent text-foreground font-medium"
                       : "text-muted-foreground hover:bg-accent hover:text-foreground",
@@ -493,14 +508,16 @@ export function SeoTrendUpdateTimelineRow({
                     onTogglePinUpdate(update.name);
                   }}
                 >
-                  <span
-                    aria-hidden
-                    className={cn(
-                      "size-1.5 shrink-0 rounded-full transition-opacity",
-                      swatchClass,
-                      highlighted ? "opacity-100" : "opacity-70",
-                    )}
-                  />
+                  {alignedUnderDot ? null : (
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "size-1.5 shrink-0 rounded-full transition-opacity",
+                        swatchClass,
+                        highlighted ? "opacity-100" : "opacity-70",
+                      )}
+                    />
+                  )}
                   <span className="truncate">{label}</span>
                 </button>
               </PopoverTrigger>
@@ -512,6 +529,15 @@ export function SeoTrendUpdateTimelineRow({
                 data-testid="seo-trend-update-details"
                 onOpenAutoFocus={(event) => event.preventDefault()}
                 onCloseAutoFocus={(event) => event.preventDefault()}
+                onPointerDownOutside={(event) => {
+                  if (isUpdateMarkTarget(event.target)) event.preventDefault();
+                }}
+                onInteractOutside={(event) => {
+                  if (isUpdateMarkTarget(event.target)) event.preventDefault();
+                }}
+                onFocusOutside={(event) => {
+                  if (isUpdateMarkTarget(event.target)) event.preventDefault();
+                }}
                 onMouseEnter={() => onHoverUpdate(update.name)}
                 onMouseLeave={() => onLeaveUpdate(update.name)}
                 className="w-72 max-w-[calc(100vw-2rem)] space-y-1.5 p-3 text-xs"

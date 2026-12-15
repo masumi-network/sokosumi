@@ -18,22 +18,26 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 
 interface JobDetailsModalProps {
   agentId: string;
-  job: Job;
+  job?: Job;
+  jobId?: string;
+  children?: React.ReactNode;
   organizations?: MemberWithOrganization[];
   hasPersonalWorkspace?: boolean;
   personalWorkspaceLabel?: string;
   projectName?: string | null;
-  readOnly: boolean;
+  readOnly?: boolean;
 }
 
 export function JobDetailsModal({
   agentId,
   job,
+  jobId,
+  children,
   organizations,
   hasPersonalWorkspace = false,
   personalWorkspaceLabel,
   projectName,
-  readOnly,
+  readOnly = false,
 }: JobDetailsModalProps) {
   const t = useTranslations("App.Agents.Jobs.Modal");
   // On a soft navigation Next keeps the @modal slot on its last page, so after
@@ -47,7 +51,8 @@ export function JobDetailsModal({
     setClosedPathname(pathname);
     setClosed(false);
   }
-  const isOpen = !closed && pathname === `/agents/${agentId}/jobs/${job.id}`;
+  const basePath = `/agents/${agentId}/jobs`;
+  const isOpen = !closed && pathname === `${basePath}/${job?.id ?? jobId}`;
   const twoPaneFits = useJobsTwoPaneFit();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -57,9 +62,8 @@ export function JobDetailsModal({
   const handleClose = useCallback(() => {
     setClosed(true);
     const qs = searchParams.toString();
-    const basePath = `/agents/${agentId}/jobs`;
     router.replace(qs ? `${basePath}?${qs}` : basePath);
-  }, [agentId, router, searchParams]);
+  }, [basePath, router, searchParams]);
 
   const handleTouchStart = useCallback((event: TouchEvent<HTMLDivElement>) => {
     const touch = event.changedTouches[0];
@@ -110,7 +114,7 @@ export function JobDetailsModal({
       onOpenChange={(nextOpen) => !nextOpen && handleClose()}
     >
       <DialogContent className="w-svw max-w-3xl border-none sm:max-w-3xl bg-transparent p-0 focus:ring-0 focus:outline-none md:w-[80vw] [&>button]:hidden">
-        <DialogTitle className="sr-only">{job.name ?? t("title")}</DialogTitle>
+        <DialogTitle className="sr-only">{job?.name ?? t("title")}</DialogTitle>
         <DialogDescription className="hidden" />
         <ScrollArea className="max-h-dvh md:max-h-[90dvh]">
           <div
@@ -131,15 +135,18 @@ export function JobDetailsModal({
                 <span>{t("back")}</span>
               </Button>
             </div>
-            <JobDetails
-              job={job}
-              organizations={organizations}
-              hasPersonalWorkspace={hasPersonalWorkspace}
-              personalWorkspaceLabel={personalWorkspaceLabel}
-              projectName={projectName}
-              readOnly={readOnly}
-              showAgentHeader={false}
-            />
+            {children ??
+              (job && (
+                <JobDetails
+                  job={job}
+                  organizations={organizations}
+                  hasPersonalWorkspace={hasPersonalWorkspace}
+                  personalWorkspaceLabel={personalWorkspaceLabel}
+                  projectName={projectName}
+                  readOnly={readOnly}
+                  showAgentHeader={false}
+                />
+              ))}
           </div>
         </ScrollArea>
       </DialogContent>

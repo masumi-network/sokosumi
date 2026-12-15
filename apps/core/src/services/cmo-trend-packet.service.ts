@@ -355,6 +355,71 @@ export async function buildChannelTrendFormatMap(input: {
   return result;
 }
 
+/**
+ * Extracts compact live Trend Radar format labels per platform so the month
+ * planner can dynamically bind `trend_adapted` slots without hardcoding trends.
+ */
+export async function buildMonthSlotTrendFormats(input: {
+  projectId: string;
+  channels: readonly string[];
+  now?: Date;
+}): Promise<Array<{ platform: string; label: string }>> {
+  const platforms = new Set<TrendPlatform>();
+  for (const channel of input.channels) {
+    const key = normalizeCmoChannelKey(channel);
+    if (isTrendPlatformKey(key)) {
+      platforms.add(key);
+    }
+  }
+  if (platforms.size === 0) return [];
+
+  const now = input.now ?? new Date();
+  const [breakouts, risingFormats] = await Promise.all([
+    listProjectBreakouts(input.projectId, {
+      windowDays: WRITER_WINDOW_DAYS,
+      includeNichePeers: true,
+      requirePattern: true,
+      limit: WRITER_BREAKOUT_QUERY_LIMIT,
+      now,
+    }),
+    listProjectRisingFormats(input.projectId, {
+      includeNichePeers: true,
+      limit: WRITER_RISING_QUERY_LIMIT,
+      now,
+    }),
+  ]);
+
+  const structured = structuredNonNoiseBreakouts(breakouts);
+  const out: Array<{ platform: string; label: string }> = [];
+  for (const platform of platforms) {
+    const seen = new Set<string>();
+    for (const item of structured
+      .filter((b) => b.platform === platform)
+      .slice(0, 4)) {
+      const title = cleanInline(item.pattern.patternTitle, 72);
+      const hook = cleanInline(item.pattern.hookTemplate, 72);
+      const label = cleanInline(hook ? `${title} (hook: ${hook})` : title, 155);
+      if (label && !seen.has(label)) {
+        seen.add(label);
+        out.push({ platform, label });
+      }
+    }
+    for (const cluster of risingFormats
+      .filter((r) => r.platform === platform)
+      .slice(0, 2)) {
+      const label = cleanInline(
+        `${cluster.formatArchetype} with ${cluster.hookType} hook`,
+        155,
+      );
+      if (label && !seen.has(label)) {
+        seen.add(label);
+        out.push({ platform, label });
+      }
+    }
+  }
+  return out;
+}
+
 export async function buildMonthlyTrendPacket(input: {
   projectId: string;
   now?: Date;

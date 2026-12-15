@@ -19,9 +19,27 @@ describe("SEO keyword demand chart", () => {
         <SeoDemandChart
           demand={{
             rows: [
-              { keyword: "macbook battery", ...market, volume: 2400, best: 4 },
-              { keyword: "battery widget", ...market, volume: 720, best: null },
-              { keyword: "battery app", ...market, volume: 10, best: null },
+              {
+                keyword: "macbook battery",
+                ...market,
+                volume: 2400,
+                best: 4,
+                checkedDepth: null,
+              },
+              {
+                keyword: "battery widget",
+                ...market,
+                volume: 720,
+                best: null,
+                checkedDepth: 20,
+              },
+              {
+                keyword: "battery app",
+                ...market,
+                volume: 10,
+                best: null,
+                checkedDepth: 20,
+              },
             ],
             max: 2400,
             manyMarkets: false,

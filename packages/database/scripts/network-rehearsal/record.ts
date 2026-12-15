@@ -1,4 +1,5 @@
 import type { Client } from "pg";
+import { v7 as uuidv7 } from "uuid";
 import {
   mainnetCatalogPath,
   qualified,
@@ -16,9 +17,14 @@ import {
 } from "./empty-catalog.js";
 import { type CursorRename, networkCursorKeys } from "./keys.js";
 import {
+  boundCounts,
+  inventory,
+  type LockMode,
+  lockRelations,
   lockSchemas,
   MEMBERS,
   type Namespaces,
+  type PlacementSchema,
   placementSchemas,
   settled,
 } from "./placement.js";
@@ -635,17 +641,42 @@ async function stepProof(db: Client, target: Target, role: Role | null) {
   return rows[0];
 }
 
-/** After a conflict, end the caller's transaction promptly to release its locks. */
-async function advance(
+export async function lockPauseTable(
   db: Client,
-  revision: string,
-  step: Step,
-  update: (
-    record: Format1,
-    members: Member[],
-    live: Bindings,
-    drift: boolean,
-  ) => void,
+  bindings: Pick<Bindings, "namespaces" | "membership">,
+  mode: LockMode,
+) {
+  await requirePlacementSession(db);
+  if (db.getTransactionStatus() !== "T")
+    throw new RehearsalError("Pause check requires a transaction.");
+  if (!bindings?.namespaces?.shared || !bindings.membership?.shared)
+    throw new RehearsalError("Recorded shared bindings required.");
+  await lockSchemas(db, bindings.namespaces, ["shared"]);
+  const relations = await inventory(db, [
+    { schema: "shared", name: "sync_metadata" },
+  ]);
+  const [locked] = await lockRelations(db, relations, mode);
+  if (locked.members !== bindings.membership.shared)
+    throw new RehearsalError("Pause table membership differs.");
+  const columns = await db.query(
+    `SELECT FROM pg_catalog.pg_attribute
+    WHERE attrelid OPERATOR(pg_catalog.=) $1::pg_catalog.oid AND NOT attisdropped
+      AND attname OPERATOR(pg_catalog.=) ANY(ARRAY['key','cursorId']::pg_catalog.name[])
+      AND atttypid OPERATOR(pg_catalog.=) 'pg_catalog.text'::pg_catalog.regtype AND attcollation OPERATOR(pg_catalog.=) 'pg_catalog."default"'::pg_catalog.regcollation`,
+    [locked.oid],
+  );
+  if (columns.rowCount !== 2)
+    throw new RehearsalError(
+      "Pause columns must be text with default collation.",
+    );
+  return locked;
+}
+
+async function prepareRecordWrite(
+  db: Client,
+  target: Target,
+  role: Role | null,
+  schemas: readonly PlacementSchema[] = ["public"],
 ) {
   await requirePlacementSession(db);
   if (db.getTransactionStatus() !== "T")
@@ -658,18 +689,58 @@ async function advance(
     throw new RehearsalError(
       "Placement advances require a writable transaction.",
     );
-  const initial = layout(
-    await snapshot(db, step.destination, false),
-    db,
-    step.destination,
-  );
+  const initial = layout(await snapshot(db, target, false), db, target);
   if (initial)
     throw new RehearsalError(
       initial.state === "invalid" ? initial.check : initial.state,
     );
-  await lockSchemas(db, undefined, ["public"]);
+  await lockSchemas(db, undefined, schemas);
   await db.query(`LOCK TABLE ONLY ${table} IN SHARE ROW EXCLUSIVE MODE`);
-  const first = await stepProof(db, step.destination, step.role);
+  return stepProof(db, target, role);
+}
+
+async function writeProvenUpdate(
+  db: Client,
+  target: Target,
+  revision: string,
+  current: Format1,
+  first: Pick<Snapshot, "live" | "entries">,
+) {
+  // The writer rechecks the shape, all live bindings and the row it validated
+  // in the UPDATE's snapshot. PostgreSQL rechecks the target revision after a wait.
+  const {
+    rows: [proof],
+  } = await db.query<Snapshot & { advanced: boolean }>(
+    `WITH proof AS MATERIALIZED (${snapshotSQL(true)}), updated AS (
+      UPDATE ${table} SET revision=revision+1, payload=$5::pg_catalog.jsonb
+      FROM proof WHERE revision=$4 AND proof.shape AND proof.named=1
+        AND proof.live=$6::pg_catalog.jsonb AND proof.entries=$7::pg_catalog.jsonb
+      RETURNING revision)
+    SELECT proof.*, EXISTS (SELECT FROM updated) AS advanced FROM proof`,
+    [
+      ...args(target),
+      revision,
+      current,
+      first.live,
+      JSON.stringify(first.entries),
+    ],
+  );
+  return proof.advanced;
+}
+
+/** After a conflict, end the caller's transaction promptly to release its locks. */
+async function advance(
+  db: Client,
+  revision: string,
+  step: Step,
+  update: (
+    record: Format1,
+    members: Member[],
+    live: Bindings,
+    drift: boolean,
+  ) => void,
+) {
+  const first = await prepareRecordWrite(db, step.destination, step.role);
   const state = boundPlacement(recorded(first, db, step.destination));
   if (!first.safe) throw new RehearsalError("Placement record indexes differ.");
   if (state.record.revision !== revision) return "conflict";
@@ -683,29 +754,79 @@ async function advance(
   update(current, first.members, first.live, state.state === "step");
   current.revision = String(BigInt(revision) + 1n);
   current.splitLedgerOids = first.ledgers;
-  // The writer rechecks the shape, all live bindings and the row it validated
-  // in the UPDATE's snapshot. PostgreSQL rechecks the target revision after a wait.
-  const {
-    rows: [proof],
-  } = await db.query<Snapshot & { advanced: boolean }>(
-    `WITH proof AS MATERIALIZED (${snapshotSQL(true)}), updated AS (
-      UPDATE ${table} SET revision=revision+1, payload=$5::pg_catalog.jsonb
-      FROM proof WHERE revision=$4 AND proof.shape AND proof.named=1
-        AND proof.live=$6::pg_catalog.jsonb AND proof.entries=$7::pg_catalog.jsonb
-      RETURNING revision)
-    SELECT proof.*, EXISTS (SELECT FROM updated) AS advanced FROM proof`,
-    [
-      ...args(step.destination),
-      revision,
-      current,
-      first.live,
-      JSON.stringify(first.entries),
-    ],
-  );
-  if (proof.advanced) return "advanced";
+  if (await writeProvenUpdate(db, step.destination, revision, current, first))
+    return "advanced";
   const after = boundPlacement(await readPlacement(db, step.destination));
   if (after.record.revision !== revision) return "conflict";
   throw new RehearsalError("Placement state changed during advance.");
+}
+
+export async function rebindPreviewCopy(
+  db: Client,
+  { parentDigest }: { parentDigest: string },
+  target: Target,
+): Promise<"rebound" | "bound"> {
+  if (!hash(parentDigest))
+    throw new RehearsalError("Invalid parent endpoint digest.");
+  if (target.endpointDigest === parentDigest)
+    throw new RehearsalError("Destination matches parent endpoint.");
+  const first = await prepareRecordWrite(db, target, null, placementSchemas);
+  const state = recorded(first, db, target);
+  if (!first.safe) throw new RehearsalError("Placement record indexes differ.");
+  if (state.state === "ready" && !state.record.checkpoint) return "bound";
+  if (state.state !== "invalid" || state.check !== "binding endpointDigest")
+    throw new RehearsalError(
+      state.state === "invalid" ? state.check : state.state,
+    );
+  const entry = first.entries?.[0];
+  if (!entry || !validRecord(entry.payload, entry.revision))
+    throw new RehearsalError("record format");
+  const { payload, revision } = entry;
+  if (payload.checkpoint !== null)
+    throw new RehearsalError("Open placement checkpoint.");
+  if (roles.some((k) => payload.receipts[k] === "pending"))
+    throw new RehearsalError("Pending placement receipt.");
+  if (!payload.splitLedgerOids)
+    throw new RehearsalError("Split ledger bindings required.");
+  if (payload.bindings.endpointDigest !== parentDigest)
+    throw new RehearsalError("Stored endpoint digest differs from parent.");
+  const current = structuredClone(payload);
+  current.bindings.endpointDigest = first.live.endpointDigest;
+  if (bindingDifference(current.bindings, first.live))
+    throw new RehearsalError("Other placement bindings differ.");
+  if (revision === "9223372036854775807")
+    throw new RehearsalError(
+      "Placement revision has reached the bigint maximum.",
+    );
+  current.revision = String(BigInt(revision) + 1n);
+  current.splitLedgerOids = first.ledgers;
+  const locked = await lockPauseTable(db, current.bindings, "ROW EXCLUSIVE");
+  try {
+    await db.query(
+      `INSERT INTO shared.sync_metadata ("id", "key", "cursorId", "lastSyncedAt", "updatedAt")
+      VALUES (
+        $1::pg_catalog.text,
+        'network-pause:preprod'::pg_catalog.text,
+        'paused'::pg_catalog.text,
+        pg_catalog.timezone('UTC'::pg_catalog.text, pg_catalog.clock_timestamp()),
+        pg_catalog.timezone('UTC'::pg_catalog.text, pg_catalog.clock_timestamp())
+      )
+      ON CONFLICT ("key") DO UPDATE
+        SET "cursorId" = 'paused'::pg_catalog.text,
+            "updatedAt" = EXCLUDED."updatedAt"`,
+      [uuidv7()],
+    );
+  } catch (error) {
+    throw new RehearsalError(`Preprod pause write failed: ${sqlState(error)}.`);
+  }
+  const counts = await boundCounts(db, locked, {
+    where: { key: "network-pause:preprod", cursorId: "paused" },
+  });
+  if (counts.length !== 1 || counts[0].count !== 1)
+    throw new RehearsalError("Preprod pause check failed.");
+  if (await writeProvenUpdate(db, target, revision, current, first))
+    return "rebound";
+  throw new RehearsalError("Placement state changed during rebind.");
 }
 
 export function checkpoint(

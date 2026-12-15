@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { setImmediate } from "node:timers/promises";
 import { configureSqlTables, sharedTable } from "@sokosumi/database/sql-tables";
 import { Pool } from "pg";
@@ -14,16 +13,13 @@ const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   process.env.DATABASE_URL?.startsWith("postgres");
 
-const MIGRATION = new URL(
-  "../../../../packages/database/prisma/migrations/20261202170000_seo_alert_handled/migration.sql",
-  import.meta.url,
-);
 const LOCK_WAIT_MS = 5000;
 
 // Two real connections, so the second statement waits on the first one's row lock as two admin pages would.
 it.skipIf(!enabled)(
   "a save from a page that saw a handling does not bring it back after a concurrent reopen",
   async () => {
+    const sourceTable = sharedTable("seo_alert_handled");
     const schema = `seo_handled_${randomUUID().replaceAll("-", "")}`;
     onTestFinished(
       configureSqlTables({
@@ -54,7 +50,7 @@ it.skipIf(!enabled)(
         await tx.$executeRawUnsafe(
           `CREATE TABLE project_seo_analysis(id uuid PRIMARY KEY, "auditId" uuid)`,
         );
-        await tx.$executeRawUnsafe(readFileSync(MIGRATION, "utf8"));
+        await tx.$executeRaw`CREATE TABLE "seo_alert_handled" (LIKE ${sourceTable} INCLUDING ALL)`;
       });
       const id = randomUUID();
       await prisma.$executeRaw`INSERT INTO ${sharedTable("project_seo_analysis")} VALUES (${id}::uuid, NULL)`;

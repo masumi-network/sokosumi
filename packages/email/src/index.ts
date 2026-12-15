@@ -1,6 +1,12 @@
 export * from "./renderers/index.js";
 export type {
   BillingFollowUpReason,
+  CusoAskEmailProps,
+  CusoChatEmailProps,
+  CusoFixedReplyEmailProps,
+  CusoFixedReplyKind,
+  CusoReplyEmailProps,
+  CusoReplyFailure,
   JobFailureNotificationEmailProps,
   TaskAttentionReason,
   TaskUpdateReason,

@@ -6,6 +6,8 @@ import { SidebarAccountChip } from "@/app/components/sidebar/components/sidebar-
 import { getDeveloperVendorAdminAccess } from "@/app/developer/get-developer-vendor-admin-access";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getEnvPublicConfig } from "@/config/env.public";
+import { PREPROD } from "@/lib/network/network-choice";
+import { getRequestNetwork } from "@/lib/network/request-network.server";
 import { resolvePlanName } from "@/lib/utils/plan-label";
 
 import {
@@ -31,6 +33,7 @@ export default async function SidebarDeferredAccount({
 }: SidebarDeferredAccountProps) {
   const lowCreditsThreshold =
     getEnvPublicConfig().NEXT_PUBLIC_CREDITS_BUY_BUTTON_THRESHOLD;
+  const isPreprod = (await getRequestNetwork()).network === PREPROD;
 
   const [tPlan, chatListChrome, creditsResult, { showVendors }] =
     await Promise.all([
@@ -39,14 +42,14 @@ export default async function SidebarDeferredAccount({
         userId: sessionUser.id,
         activeOrganizationId,
       }),
-      getCachedMyCredits(),
+      isPreprod ? Promise.resolve(null) : getCachedMyCredits(),
       getDeveloperVendorAdminAccess(),
     ]);
 
   const credits = mapAccountCreditsChrome(creditsResult);
   const planName = await resolvePlanName(credits.planForLabel);
   const accountNotice = resolveAccountNotice({
-    credits: credits.totalCredits,
+    credits: isPreprod ? null : credits.totalCredits,
     currentPlan: credits.creditScope === null ? null : credits.currentPlan,
     email: sessionUser.email,
     emailVerified: sessionUser.emailVerified,

@@ -29,6 +29,13 @@ import type {
 } from "@/schemas/social-account-statistics.schema";
 import type { SocialPostMetrics } from "@/schemas/social-post-statistics.schema";
 
+export interface XIncrementalSyncPlan {
+  /** Highest stored numeric X post ID; only newer posts are fetched from the timeline. */
+  sinceId: string;
+  /** Stored post IDs due for age-decayed single-pass metric refresh. */
+  refreshIds: string[];
+}
+
 export interface SocialAccountStatisticsContext {
   provider: SocialPostProvider;
   connectedAccountId: string;
@@ -37,6 +44,7 @@ export interface SocialAccountStatisticsContext {
   externalHandle: string | null;
   cursor: string | null;
   includeProfile: boolean;
+  xIncrementalSync?: XIncrementalSyncPlan;
   signal?: AbortSignal;
 }
 interface AccountPost {
@@ -401,6 +409,18 @@ function windowInsights(
  * https://docs.composio.dev/reference/api-reference/tools/postToolsExecuteProxy
  */
 class ProxyDomainMismatchError extends TypeError {}
+class XOrganicMetricsForbiddenError extends TypeError {}
+
+const X_BACKFILL_WINDOW_DAYS = 90;
+const X_DISCOVERY_MAX_RESULTS = 100;
+const X_DISCOVERY_MAX_PAGES = 5;
+const X_BATCH_LOOKUP_MAX_IDS = 100;
+const X_TIMELINE_FIELDS =
+  "created_at,public_metrics,note_post,referenced_tweets,attachments,author_id,in_reply_to_user_id";
+const X_BATCH_FIELDS_WITH_ORGANIC =
+  "created_at,public_metrics,organic_metrics,note_tweet,referenced_tweets,attachments,author_id,in_reply_to_user_id";
+const X_BATCH_FIELDS_PUBLIC_ONLY =
+  "created_at,public_metrics,note_tweet,referenced_tweets,attachments,author_id,in_reply_to_user_id";
 
 async function readNativeHistory(
   context: SocialAccountStatisticsContext,
@@ -420,9 +440,15 @@ async function readNativeHistory(
     ? [
         { name: "max_results", value: "100", type: "query" },
         {
+          name: "start_time",
+          value: new Date(
+            Date.now() - X_BACKFILL_WINDOW_DAYS * 86_400_000,
+          ).toISOString(),
+          type: "query",
+        },
+        {
           name: "post.fields",
-          value:
-            "created_at,public_metrics,note_post,referenced_tweets,attachments,author_id,in_reply_to_user_id",
+          value: X_TIMELINE_FIELDS,
           type: "query",
         },
         {
@@ -461,12 +487,15 @@ async function readNativeHistory(
   );
 }
 
-async function readNativeJson(
+async function executeNativeJson(
   context: SocialAccountStatisticsContext,
   endpoint: string,
   parameters: { name: string; value: string; type: string }[],
   aliasEndpoint?: string,
-): Promise<Record<string, unknown>> {
+): Promise<{
+  status: number | undefined;
+  data: Record<string, unknown> | null;
+}> {
   const request = async (target: string) => {
     const response = await projectComposioFetch(
       "/api/v3.1/tools/execute/proxy",
@@ -507,15 +536,288 @@ async function readNativeJson(
       throw error;
     result = await request(aliasEndpoint);
   }
-  const data = record(result.data);
+  return { status: result.status, data: record(result.data) };
+}
+
+async function readNativeJson(
+  context: SocialAccountStatisticsContext,
+  endpoint: string,
+  parameters: { name: string; value: string; type: string }[],
+  aliasEndpoint?: string,
+): Promise<Record<string, unknown>> {
+  const { status, data } = await executeNativeJson(
+    context,
+    endpoint,
+    parameters,
+    aliasEndpoint,
+  );
   if (
-    result.status !== 200 ||
+    status !== 200 ||
     !data ||
     data.error ||
-    (Array.isArray(data.errors) && data.errors.length)
+    (Array.isArray(data.errors) && data.errors.length > 0)
   )
     throw new TypeError("Account history unavailable");
   return data;
+}
+
+function parseXTweet(
+  item: Record<string, unknown>,
+  data: Record<string, unknown>,
+  externalAccountId: string,
+): AccountPost | null {
+  if (
+    item.author_id !== undefined &&
+    item.author_id !== externalAccountId &&
+    !isXRepost(item)
+  )
+    return null;
+  const entry = post(
+    item,
+    record(item.note_post)?.text ?? record(item.note_tweet)?.text ?? item.text,
+    date(item.created_at),
+    `https://x.com/i/status/${string(item.id) ?? ""}`,
+  );
+  if (!entry) return null;
+  entry.postKind = xPostKind(item, externalAccountId);
+  entry.media = xMedia(item, data);
+  entry.contentType = inferredContentType(entry);
+  const count = record(item.public_metrics);
+  const organic = record(item.organic_metrics);
+  const publicShares = xShareCount(count);
+  const organicShares = xShareCount(organic);
+  const shares =
+    publicShares !== null && organicShares !== null
+      ? Math.max(publicShares, organicShares)
+      : (organicShares ?? publicShares);
+  const clicks = counter(organic?.url_link_clicks);
+  entry.metrics = {
+    ...metrics(),
+    impressions:
+      counter(count?.impression_count) ?? counter(organic?.impression_count),
+    likes: counter(count?.like_count) ?? counter(organic?.like_count),
+    comments: counter(count?.reply_count) ?? counter(organic?.reply_count),
+    shares,
+    saves: counter(count?.bookmark_count),
+    ...(clicks !== null ? { clicks } : {}),
+  };
+  const mediaKeys = record(item.attachments)?.media_keys;
+  const videoViews = Array.isArray(mediaKeys)
+    ? objects(record(data.includes)?.media)
+        .filter(
+          (media) =>
+            media.type === "video" && mediaKeys.includes(media.media_key),
+        )
+        .map((media) => counter(record(media.public_metrics)?.view_count))
+    : [];
+  if (videoViews.length === 1) entry.metrics.views = videoViews[0];
+  entry.additionalMetrics = counts(count, ["quote_count"]);
+  return entry;
+}
+
+function isXNotFoundError(err: Record<string, unknown>): boolean {
+  const title = string(err.title) ?? "";
+  const type = string(err.type) ?? "";
+  return title === "Not Found Error" || /resource-not-found/i.test(type);
+}
+
+function isXOrganicMetricsAuthError(err: Record<string, unknown>): boolean {
+  const title = string(err.title) ?? "";
+  const type = string(err.type) ?? "";
+  const isAuthError =
+    title === "Authorization Error" ||
+    title === "Forbidden" ||
+    /not-authorized/i.test(type);
+  if (!isAuthError) return false;
+  const contextText = [
+    string(err.field),
+    string(err.parameter),
+    string(err.detail),
+    title,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return /organic_metrics/i.test(contextText);
+}
+
+async function readXBatchLookupChunk(
+  context: SocialAccountStatisticsContext,
+  ids: string[],
+  includeOrganic: boolean,
+): Promise<Record<string, unknown>> {
+  const { status, data } = await executeNativeJson(
+    context,
+    "https://api.x.com/2/tweets",
+    [
+      { name: "ids", value: ids.join(","), type: "query" },
+      {
+        name: "tweet.fields",
+        value: includeOrganic
+          ? X_BATCH_FIELDS_WITH_ORGANIC
+          : X_BATCH_FIELDS_PUBLIC_ONLY,
+        type: "query",
+      },
+      {
+        name: "expansions",
+        value: "attachments.media_keys",
+        type: "query",
+      },
+      {
+        name: "media.fields",
+        value: "type,url,preview_image_url,variants,public_metrics",
+        type: "query",
+      },
+    ],
+    "https://api.twitter.com/2/tweets",
+  );
+  if (includeOrganic && status === 403) {
+    throw new XOrganicMetricsForbiddenError("X organic_metrics forbidden");
+  }
+  if (status !== 200 || !data || data.error) {
+    throw new TypeError("Account history unavailable");
+  }
+  const errors = Array.isArray(data.errors) ? objects(data.errors) : [];
+  if (errors.length === 0) return data;
+  if (includeOrganic && errors.some(isXOrganicMetricsAuthError)) {
+    throw new XOrganicMetricsForbiddenError("X organic_metrics unauthorized");
+  }
+  if (errors.every(isXNotFoundError)) {
+    return {
+      ...data,
+      data: Array.isArray(data.data) ? data.data : [],
+    };
+  }
+  if (Array.isArray(data.data) && data.data.length > 0) {
+    return data;
+  }
+  throw new TypeError("Account history unavailable");
+}
+
+/**
+ * Steady-state X head sync: discovers only new posts via `since_id` (paginated
+ * up to 5 pages of 100 so active days never drop tweets) and refreshes due
+ * posts in one batched `/2/tweets` lookup (public + organic metrics together,
+ * falling back to `public_metrics` only on HTTP 403 or organic Authorization
+ * Error, never on deleted-tweet Not Found partial errors).
+ */
+async function readXIncrementalHistory(
+  context: SocialAccountStatisticsContext,
+  plan: XIncrementalSyncPlan,
+  result: AccountPage,
+) {
+  if (
+    !/^[0-9]+$/.test(context.externalAccountId) ||
+    !/^\d{1,19}$/.test(plan.sinceId)
+  )
+    throw new TypeError("Invalid statistics account or cursor");
+
+  const seenIds = new Set<string>();
+  const seenCursors = new Set<string>();
+  let nextToken: string | null = null;
+  for (let page = 0; page < X_DISCOVERY_MAX_PAGES; page += 1) {
+    const parameters: { name: string; value: string; type: string }[] = [
+      {
+        name: "max_results",
+        value: String(X_DISCOVERY_MAX_RESULTS),
+        type: "query",
+      },
+      { name: "since_id", value: plan.sinceId, type: "query" },
+      { name: "post.fields", value: X_TIMELINE_FIELDS, type: "query" },
+      {
+        name: "expansions",
+        value: "attachments.media_keys",
+        type: "query",
+      },
+      {
+        name: "media.fields",
+        value: "type,url,preview_image_url,variants,public_metrics",
+        type: "query",
+      },
+    ];
+    if (nextToken) {
+      parameters.push({
+        name: "pagination_token",
+        value: nextToken,
+        type: "query",
+      });
+    }
+    const discovery = await readNativeJson(
+      context,
+      `https://api.x.com/2/users/${context.externalAccountId}/tweets`,
+      parameters,
+      `https://api.twitter.com/2/users/${context.externalAccountId}/tweets`,
+    );
+    if (
+      discovery.data === undefined &&
+      record(discovery.meta)?.result_count === 0
+    )
+      discovery.data = [];
+    const items = requiredList(discovery, "data", X_DISCOVERY_MAX_RESULTS);
+    for (const item of items) {
+      const entry = parseXTweet(item, discovery, context.externalAccountId);
+      if (!entry || seenIds.has(entry.externalId)) continue;
+      seenIds.add(entry.externalId);
+      result.posts.push(entry);
+    }
+    const pageNext = cursor(record(discovery.meta)?.next_token);
+    if (!pageNext || items.length === 0 || seenCursors.has(pageNext)) break;
+    seenCursors.add(pageNext);
+    nextToken = pageNext;
+  }
+
+  const refreshQueue: string[] = [];
+  const queued = new Set<string>();
+  for (const id of plan.refreshIds) {
+    if (!/^\d{1,19}$/.test(id) || seenIds.has(id) || queued.has(id)) continue;
+    queued.add(id);
+    refreshQueue.push(id);
+  }
+
+  let includeOrganic = true;
+  let refreshFailed = false;
+  for (
+    let start = 0;
+    start < refreshQueue.length;
+    start += X_BATCH_LOOKUP_MAX_IDS
+  ) {
+    const chunk = refreshQueue.slice(start, start + X_BATCH_LOOKUP_MAX_IDS);
+    let data: Record<string, unknown> | null = null;
+    if (includeOrganic) {
+      try {
+        data = await readXBatchLookupChunk(context, chunk, true);
+      } catch (error) {
+        context.signal?.throwIfAborted();
+        if (error instanceof XOrganicMetricsForbiddenError) {
+          includeOrganic = false;
+        } else {
+          refreshFailed = true;
+          continue;
+        }
+      }
+    }
+    if (!data) {
+      try {
+        data = await readXBatchLookupChunk(context, chunk, false);
+      } catch {
+        context.signal?.throwIfAborted();
+        refreshFailed = true;
+        continue;
+      }
+    }
+    if (data.data === undefined && record(data.meta)?.result_count === 0)
+      data.data = [];
+    if (!Array.isArray(data.data)) continue;
+    for (const item of requiredList(data, "data", X_BATCH_LOOKUP_MAX_IDS)) {
+      const entry = parseXTweet(item, data, context.externalAccountId);
+      if (!entry || seenIds.has(entry.externalId)) continue;
+      seenIds.add(entry.externalId);
+      result.posts.push(entry);
+    }
+  }
+  if (refreshFailed) {
+    result.metricWarning =
+      "X published posts were imported, but some post insights are unavailable.";
+  }
 }
 
 /** Public timeline stays usable when organic metrics are denied. */
@@ -547,7 +849,10 @@ async function enrichXOrganicReposts(
     );
     for (const item of requiredList(data, "data")) {
       const entry = eligible.find((post) => post.externalId === item.id);
-      const organic = xShareCount(record(item.organic_metrics));
+      const counts = record(item.organic_metrics);
+      const clicks = counter(counts?.url_link_clicks);
+      if (entry && clicks !== null) entry.metrics.clicks = clicks;
+      const organic = xShareCount(counts);
       if (
         !entry ||
         organic === null ||
@@ -770,49 +1075,20 @@ async function history(
     throw new TypeError("Invalid history cursor");
   switch (context.provider) {
     case "x": {
+      if (context.xIncrementalSync) {
+        await readXIncrementalHistory(
+          context,
+          context.xIncrementalSync,
+          result,
+        );
+        break;
+      }
       const data = await readNativeHistory(context);
       if (data.data === undefined && record(data.meta)?.result_count === 0)
         data.data = [];
       for (const item of requiredList(data, "data")) {
-        if (
-          item.author_id !== undefined &&
-          item.author_id !== context.externalAccountId &&
-          !isXRepost(item)
-        )
-          continue;
-        const entry = post(
-          item,
-          record(item.note_post)?.text ??
-            record(item.note_tweet)?.text ??
-            item.text,
-          date(item.created_at),
-          `https://x.com/i/status/${string(item.id) ?? ""}`,
-        );
-        if (!entry) continue;
-        entry.postKind = xPostKind(item, context.externalAccountId);
-        entry.media = xMedia(item, data);
-        entry.contentType = inferredContentType(entry);
-        const count = record(item.public_metrics);
-        entry.metrics = {
-          ...metrics(),
-          impressions: counter(count?.impression_count),
-          likes: counter(count?.like_count),
-          comments: counter(count?.reply_count),
-          shares: xShareCount(count),
-          saves: counter(count?.bookmark_count),
-        };
-        const mediaKeys = record(item.attachments)?.media_keys;
-        const videoViews = Array.isArray(mediaKeys)
-          ? objects(record(data.includes)?.media)
-              .filter(
-                (media) =>
-                  media.type === "video" && mediaKeys.includes(media.media_key),
-              )
-              .map((media) => counter(record(media.public_metrics)?.view_count))
-          : [];
-        if (videoViews.length === 1) entry.metrics.views = videoViews[0];
-        entry.additionalMetrics = counts(count, ["quote_count"]);
-        result.posts.push(entry);
+        const entry = parseXTweet(item, data, context.externalAccountId);
+        if (entry) result.posts.push(entry);
       }
       await enrichXOrganicReposts(context, result.posts);
       result.nextCursor = cursor(record(data.meta)?.next_token);
@@ -1170,6 +1446,36 @@ async function enrichMetaHistory(
     result.metricWarning = `${socialPostProviderLabel(context.provider)} published posts were imported, but some post insights are unavailable.`;
 }
 
+/**
+ * The widest window Zernio reads in one list: the last 366 days, today
+ * included. Zernio refuses a cursor sent with another window, so a page
+ * cursor carries the window it was issued for: `fromDate~toDate~cursor`.
+ */
+function zernioHistoryPage(pageCursor: string | null): Record<
+  string,
+  string
+> & {
+  fromDate: string;
+  toDate: string;
+} {
+  if (pageCursor) {
+    const [fromDate, toDate] = pageCursor.split("~", 2);
+    if (
+      !fromDate ||
+      !toDate ||
+      !z.iso.date().safeParse(fromDate).success ||
+      !z.iso.date().safeParse(toDate).success
+    )
+      throw new Error("Invalid history cursor");
+    const next = pageCursor.slice(fromDate.length + toDate.length + 2);
+    if (!next) throw new Error("Invalid history cursor");
+    return { fromDate, toDate, cursor: next };
+  }
+  const day = (offset: number) =>
+    new Date(Date.now() - offset * 86_400_000).toISOString().slice(0, 10);
+  return { fromDate: day(365), toDate: day(0) };
+}
+
 /** A Zernio account is one identity: a TikTok creator, or the LinkedIn Page or profile picked at sign-in. */
 async function readZernioStatistics(
   context: SocialAccountStatisticsContext,
@@ -1180,23 +1486,29 @@ async function readZernioStatistics(
   const label = socialPostProviderLabel(platform);
   if (context.includeProfile) {
     try {
+      const query = new URLSearchParams({
+        accountId,
+        metrics:
+          platform === "tiktok"
+            ? "followers,following,profileLikes,videoCount"
+            : "followers",
+      });
       const data = record(
-        await zernioRequest(
-          `/accounts/follower-stats?accountIds=${encodeURIComponent(accountId)}`,
-          { signal: context.signal },
-        ),
+        await zernioRequest(`/metrics/accounts?${query}`, {
+          signal: context.signal,
+        }),
       );
-      const account = objects(data?.accounts).find(
-        (entry) => entry._id === accountId && entry.platform === platform,
+      const account = objects(data?.data).find(
+        (entry) => entry.accountId === accountId && entry.platform === platform,
       );
       if (!account) throw new Error("Account statistics unavailable");
-      const stats = record(account.accountStats);
+      const stats = record(account.metrics);
       result.accountMetrics = [
-        metric("follower_count", counter(account.currentFollowers)),
+        metric("follower_count", counter(stats?.followers)),
         ...(platform === "tiktok"
           ? [
-              metric("following_count", counter(stats?.followingCount)),
-              metric("likes_count", counter(stats?.likesCount)),
+              metric("following_count", counter(stats?.following)),
+              metric("likes_count", counter(stats?.profileLikes)),
               metric("video_count", counter(stats?.videoCount)),
             ]
           : []),
@@ -1207,52 +1519,40 @@ async function readZernioStatistics(
     }
   }
   try {
-    const page = Number(context.cursor ?? 1);
-    if (!Number.isSafeInteger(page) || page < 1)
-      throw new Error("Invalid history pagination");
+    if (context.cursor !== null && cursor(context.cursor) === null)
+      throw new Error("Invalid history cursor");
+    const page = zernioHistoryPage(context.cursor);
     const query = new URLSearchParams({
-      platform,
       accountId,
-      page: String(page),
+      ...page,
+      include: "post",
       limit: "50",
     });
     const data = record(
-      await zernioRequest(`/analytics?${query}`, { signal: context.signal }),
+      await zernioRequest(`/metrics/posts?${query}`, {
+        signal: context.signal,
+      }),
     );
     const pagination = record(data?.pagination);
-    const total = counter(pagination?.total);
-    if (pagination?.page !== page || pagination?.limit !== 50 || total === null)
+    if (typeof pagination?.hasMore !== "boolean")
       throw new Error("Invalid history pagination");
-    for (const item of requiredList(data, "posts", 50)) {
-      const platforms = objects(item.platforms);
-      const entry = platforms.find(
-        (entry) =>
-          entry.platform === platform &&
-          entry.accountId === accountId &&
-          entry.status === "published",
-      );
-      if (
-        !entry &&
-        (platforms.length ||
-          item.platform !== platform ||
-          !date(item.publishedAt) ||
-          (item.status != null && item.status !== "published"))
-      )
-        continue;
+    for (const row of requiredList(data, "data", 50)) {
+      if (row.accountId !== accountId || row.platform !== platform) continue;
+      const content = record(row.post);
       const imported = post(
-        { id: item.latePostId ?? item._id },
-        item.content,
-        date(item.publishedAt),
-        entry?.platformPostUrl ?? item.platformPostUrl,
+        { id: row.postId ?? row.externalPostId },
+        content?.content,
+        date(row.publishedAt),
+        row.platformPostUrl,
       );
       if (!imported) continue;
       imported.contentType =
-        item.mediaType === "carousel" ||
-        item.mediaType === "image" ||
-        item.mediaType === "video"
-          ? item.mediaType
+        content?.mediaType === "carousel" ||
+        content?.mediaType === "image" ||
+        content?.mediaType === "video"
+          ? content.mediaType
           : "unknown";
-      imported.media = objects(item.mediaItems)
+      imported.media = objects(content?.mediaItems)
         .slice(0, 20)
         .flatMap((media) =>
           media.type === "image" || media.type === "video"
@@ -1261,13 +1561,12 @@ async function readZernioStatistics(
         );
       imported.metrics = zernioPostMetrics(
         platform,
-        entry
-          ? entry.syncStatus === "synced" && entry.analytics
-          : item.analytics,
+        row.syncStatus === "synced" && row.metrics,
       );
       result.posts.push(imported);
     }
-    result.nextCursor = page * 50 < total ? String(page + 1) : null;
+    const next = pagination.hasMore ? cursor(pagination.nextCursor) : null;
+    result.nextCursor = next ? `${page.fromDate}~${page.toDate}~${next}` : null;
   } catch {
     context.signal?.throwIfAborted();
     result.historyError = `${label} published history is unavailable through Zernio.`;

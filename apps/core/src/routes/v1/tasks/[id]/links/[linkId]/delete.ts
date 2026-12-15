@@ -7,6 +7,7 @@ import { ok } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireOwnerUserContext } from "@/middleware/auth";
+import { taskLinkParamsSchema } from "../../../params";
 
 const deletedSchema = z
   .object({
@@ -14,24 +15,13 @@ const deletedSchema = z
   })
   .openapi("TaskLinkDeleted");
 
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "tsk_123",
-  }),
-  linkId: z.string().openapi({
-    param: { name: "linkId", in: "path" },
-    example: "tl_123",
-  }),
-});
-
 const route = createRoute({
   method: "delete",
   path: "/{id}/links/{linkId}",
   description: "Delete a task link that involves this task.",
   tags: ["Tasks"],
   request: {
-    params: paramsSchema,
+    params: taskLinkParamsSchema,
   },
   responses: {
     200: jsonSuccessResponse(deletedSchema, "Task link deleted"),

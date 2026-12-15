@@ -17,3 +17,14 @@ export function convertCreditsToCents(credits: number): bigint {
 
   return BigInt(new Decimal(credits).mul(CREDITS_BASE).toFixed(0).toString());
 }
+
+const HUNDREDTH = BigInt(CREDITS_BASE / 100);
+
+/**
+ * Credits rounded down to two decimals, cut in integer units so float error
+ * cannot drop a hundredth. Never shows more than the value holds.
+ */
+export function floorCentsToCreditHundredths(cents: bigint): number {
+  if (cents <= 0n) return 0;
+  return convertCentsToCredits(cents - (cents % HUNDREDTH));
+}

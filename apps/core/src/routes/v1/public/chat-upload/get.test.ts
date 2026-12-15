@@ -23,5 +23,9 @@ describe("GET /public/chat-upload", () => {
       `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${hash}'; connect-src https://vercel.com; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`,
     );
     expect(html).toContain('<input id="file" type="file"');
+    expect(script).toContain('if (type !== "text/plain") input.accept = type;');
+    expect(script).toContain(
+      'if (type !== "text/plain" && file.type && file.type !== type)',
+    );
   });
 });

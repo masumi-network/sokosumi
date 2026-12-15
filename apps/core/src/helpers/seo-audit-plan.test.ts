@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SEO_AUDIT_PLAN_LIMITS } from "@/schemas/seo-audit-plan.schema";
 import {
+  focusedReport,
   legacyReport,
   SEO_TEST_PAGE,
   SEO_TEST_SECOND_PAGE,
@@ -12,6 +13,8 @@ import {
 import { readAuditPlan, scopedAuditPlan } from "./seo-audit-plan";
 import { scopedReportEvidence } from "./seo-report-plan";
 
+/** seo-bot caps the strategy at 700 characters since plan packet v15 (agent/lib/strategy-plan.ts). */
+const SEO_WORKER_STRATEGY_MAX = 700;
 const step = (over: Record<string, unknown> = {}) => ({
   pageUrl: SEO_TEST_PAGE,
   kind: "fix",
@@ -77,6 +80,11 @@ describe("the SEO worker's audit plan", () => {
     expect(scopedAuditPlan(plan, () => true, [SEO_TEST_PAGE])).toEqual(plan);
   });
 
+  it("keeps a strategy as long as the longest one the SEO worker writes", () => {
+    const strategy = "s".repeat(SEO_WORKER_STRATEGY_MAX);
+    expect(read(page(workerPlan({ strategy })))?.strategy).toBe(strategy);
+  });
+
   it("keeps the plan of a page audit as ordered steps with the action each step cites", () => {
     expect(read(page(workerPlan()))).toStrictEqual({
       summary: "The audit found one issue on the page.",
@@ -126,7 +134,19 @@ describe("the SEO worker's audit plan", () => {
             { lever: "content", status: "in_plan", why: "   " },
           ],
           scope: { pages: 0 },
-          nextSteps: [step({ scope: { pages: 1, sitePages: 1, clicks: 4 } })],
+          keywords: ["x".repeat(SEO_AUDIT_PLAN_LIMITS.phrase + 1)],
+          nextSteps: [
+            step({
+              scope: { pages: 1, sitePages: 1, clicks: 4 },
+              keywords: ["mac charge limiter"],
+              // One over-long phrase drops only itself.
+              queries: [
+                "battery health",
+                "x".repeat(SEO_AUDIT_PLAN_LIMITS.phrase + 1),
+                7,
+              ],
+            }),
+          ],
         }),
       ),
     );
@@ -142,6 +162,11 @@ describe("the SEO worker's audit plan", () => {
       undefined,
       { pages: 1, sitePages: 1, clicks: 4 },
     ]);
+    expect(plan?.steps.map((row) => row.keywords)).toEqual([
+      undefined,
+      ["mac charge limiter"],
+    ]);
+    expect(plan?.steps[1]?.queries).toEqual(["battery health"]);
     expect(scopedAuditPlan(plan, () => true, [SEO_TEST_PAGE])).toEqual(plan);
   });
 
@@ -346,5 +371,208 @@ describe("the audit plan of a view", () => {
         new Set([SEO_TEST_PAGE]),
       ),
     ).not.toHaveProperty("auditPlan");
+  });
+});
+
+describe("the plan of a focused result", () => {
+  const focused = (plan: Record<string, unknown>) => ({
+    ...focusedReport(),
+    checks: [
+      {
+        id: "title-missing",
+        rowId: "title",
+        pageUrl: SEO_TEST_PAGE,
+        device: "desktop",
+        result: "fired",
+        level: "major",
+        analysis: "page.inspect",
+        sourceRef: "snapshot",
+        observedAt: "2026-11-01T12:00:00.000Z",
+        evidence: ["<title> is empty"],
+      },
+    ],
+    findings: [
+      {
+        id: "title-missing",
+        pageUrl: SEO_TEST_PAGE,
+        device: "desktop",
+        rowId: "title",
+        title: "The page has no title",
+        severity: "major",
+        evidence: ["<title> is empty"],
+        sourceRef: "snapshot",
+        observedAt: "2026-11-01T12:00:00.000Z",
+      },
+    ],
+    actions: [
+      {
+        id: "a1",
+        pageUrl: SEO_TEST_PAGE,
+        findingIds: ["title-missing"],
+        title: "Add a title",
+        why: "Search results show the address.",
+        effort: "low",
+        expectedEffect: "The result names the page.",
+        edit: null,
+        priority: "low",
+        lever: "foundations",
+      },
+    ],
+    recommendedPlan: plan,
+  });
+  const lead = (over: Record<string, unknown> = {}) =>
+    workerPlan({
+      links: [{ pageUrl: SEO_TEST_PAGE, findings: ["title-missing"] }],
+      nextSteps: [
+        step({ kind: "content", lever: "content", action: "Write a guide" }),
+      ],
+      ...over,
+    });
+  const stored = (raw: unknown) => {
+    const payload = parsePublicSeoArtifact(raw);
+    return publicSeoPayloadSchema.parse(
+      JSON.parse(
+        JSON.stringify({ ...payload, plan: readAuditPlan(raw, payload) }),
+      ),
+    );
+  };
+
+  it("serves the SEO worker's steps in order with the worker's ratings, lead first", () => {
+    const data = stored(focused(lead({ lever: "foundations" })));
+    expect(data.actions[0]).toMatchObject({
+      priority: "low",
+      lever: "foundations",
+    });
+    const evidence = scopedReportEvidence(data, new Set([SEO_TEST_PAGE]));
+    expect(evidence).toMatchObject({ planOrder: "worker" });
+    expect(
+      evidence.planCandidates?.map(({ kind, title, actionId, evidence }) => ({
+        kind,
+        title,
+        actionId,
+        evidence,
+      })),
+    ).toEqual([
+      {
+        kind: "repair",
+        title: "Add a title to the page",
+        actionId: "a1",
+        evidence: ["<title> is empty"],
+      },
+      {
+        kind: "content",
+        title: "Write a guide",
+        actionId: undefined,
+        evidence: [],
+      },
+    ]);
+  });
+
+  it("keeps Core's candidates for a result from before the worker gave its lead a lever", () => {
+    const data = stored(focused(lead()));
+    expect(data.plan).toBeUndefined();
+    const evidence = scopedReportEvidence(data, new Set([SEO_TEST_PAGE]));
+    expect(evidence).not.toHaveProperty("planOrder");
+    expect(evidence.planCandidates?.[0]).toMatchObject({ actionId: "a1" });
+  });
+});
+
+describe("seasonal plan decisions", () => {
+  const raw = legacyReport();
+  const idea = {
+    keyword: "canvas storage",
+    audience: "sailboat owners",
+    url: SEO_TEST_PAGE,
+    asOf: "2026-11-01",
+    country: raw.header.market.country,
+    language: raw.header.market.language,
+    pageQuote: "Cover your canvas before storing it.",
+    event: null,
+    action: "investigate_angle",
+    limitations: ["timing_uncertain"],
+    comparison: null,
+    windows: [
+      {
+        targetPeriod: "2026-12",
+        historicalPeriod: "2025-12",
+        historicalVolume: 95,
+        baselineMedian: 10,
+      },
+    ],
+    demand: {
+      status: "observed",
+      keyword: "canvas storage",
+      months: [{ year: 2025, month: 12, search_volume: 95 }],
+    },
+  };
+  const decisions = {
+    version: 1,
+    queries: ["canvas storage", "winter canvas"],
+    pageGap: true,
+    planWindows: [{ month: "2026-12", peaks: ["2025-12"] }],
+    planSignals: [
+      { source: "season", peaks: ["2025-12"], evidence: "seo-bot's season." },
+      { source: "trend", evidence: "seo-bot's trend." },
+    ],
+    planStep: {
+      title: "seo-bot's step",
+      reason: "seo-bot's reason",
+      evidence: ["quote", "first", "second", "third"],
+      nextCheck: "seo-bot's check",
+      through: "2026-12-31",
+      until: "2027-01-01T10:00:00.000Z",
+    },
+    followUpTargets: [],
+  };
+  const evidence = (seasonalDecisions: unknown) =>
+    scopedReportEvidence(
+      parsePublicSeoArtifact({
+        ...raw,
+        seasonalReview: { insights: [{ ...idea, seasonalDecisions }] },
+      }),
+      new Set([SEO_TEST_PAGE]),
+    );
+  const seasonal = (row: ReturnType<typeof evidence>) =>
+    row.planCandidates?.filter((item) => item.season) ?? [];
+
+  it("shows seo-bot's plan step and signals as it decided them", () => {
+    const row = evidence(decisions);
+    expect(seasonal(row)).toEqual([
+      {
+        kind: "content",
+        pageUrl: SEO_TEST_PAGE,
+        title: "seo-bot's step",
+        reason: "seo-bot's reason",
+        evidence: ["quote", "first", "second"],
+        nextCheck: "seo-bot's check",
+        queries: ["canvas storage", "winter canvas"],
+        season: {
+          country: idea.country,
+          through: "2026-12-31",
+          passedAt: "2027-01-01T10:00:00.000Z",
+          windows: [{ month: "2026-12", peaks: ["2025-12"] }],
+          pageGap: true,
+        },
+      },
+    ]);
+    expect(
+      row.planSignals
+        ?.filter((signal) => signal.query === idea.keyword)
+        .map(({ source, evidence }) => [source, evidence]),
+    ).toEqual([
+      ["season", "seo-bot's season."],
+      ["trend", "seo-bot's trend."],
+    ]);
+    // No step from seo-bot is no step, even where Core's own rule would draft one.
+    expect(seasonal(evidence({ ...decisions, planStep: null }))).toEqual([]);
+  });
+
+  it("keeps the idea on Core's own rules when seo-bot's decisions cannot be read", () => {
+    const [step] = seasonal(evidence({ ...decisions, version: 2 }));
+    expect(step).toMatchObject({
+      title: "Draft a brief for “canvas storage” for 2026-12.",
+      season: { through: "2026-12-31", pageGap: false },
+    });
+    expect(step?.season).not.toHaveProperty("passedAt");
   });
 });

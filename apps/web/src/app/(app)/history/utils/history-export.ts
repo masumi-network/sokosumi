@@ -1,4 +1,7 @@
+import type { SokosumiNetwork } from "@sokosumi/core-client";
+import { NETWORK_QUERY_PARAM } from "@sokosumi/utils";
 import type { HistoryFilters } from "@/app/history/utils/history-filters";
+import { PREPROD } from "@/lib/network/network-choice";
 
 export interface ExportRange {
   from: string;
@@ -47,6 +50,7 @@ export function namedMonthRange(value: string): ExportRange | null {
 export function buildExportHref(
   range: ExportRange,
   filters: HistoryFilters,
+  network?: SokosumiNetwork,
 ): string {
   const params = new URLSearchParams({ from: range.from, to: range.to });
   if (filters.q) params.set("q", filters.q);
@@ -55,5 +59,6 @@ export function buildExportHref(
   if (filters.projectId) params.set("projectId", filters.projectId);
   if (filters.coworkerId) params.set("coworkerId", filters.coworkerId);
   if (filters.taskId) params.set("taskId", filters.taskId);
+  if (network === PREPROD) params.set(NETWORK_QUERY_PARAM, network);
   return `/api/transactions/export?${params.toString()}`;
 }

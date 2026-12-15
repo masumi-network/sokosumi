@@ -61,6 +61,8 @@ interface RoomShellLayoutProps {
   beforeMain?: ReactNode;
   desktopHeader?: ReactNode | null;
   reserveDesktopHeader?: boolean;
+  /** Optional banner/strip mounted directly under the room header, outside the scroller. */
+  afterHeader?: ReactNode;
   /**
    * Wrap header + scroller + composer (e.g. RoomFileDropZone).
    * Must render a flex column with ROOM_SHELL_COLUMN_CLASSNAME.
@@ -120,6 +122,7 @@ export function RoomShellLayout({
   beforeMain,
   desktopHeader = null,
   reserveDesktopHeader = true,
+  afterHeader = null,
   wrapColumn,
   listScrollerRef,
   listContent,
@@ -196,6 +199,7 @@ export function RoomShellLayout({
   const columnBody = (
     <>
       {header}
+      {afterHeader}
       <div
         ref={attachOverlay}
         className="relative flex min-h-0 flex-1 flex-col"

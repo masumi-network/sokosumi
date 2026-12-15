@@ -8,7 +8,7 @@ import {
   type SeoActionImpactRow,
   seoActionImpactModel,
 } from "./seo-action-impact-model";
-import { SeoPeriod } from "./seo-shared";
+import { SeoPeriod } from "./seo-date";
 
 /**
  * A done action in Search Console: the same number of days before and after it, for its page alone. The words

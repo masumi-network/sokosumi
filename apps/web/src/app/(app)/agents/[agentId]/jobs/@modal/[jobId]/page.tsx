@@ -8,7 +8,7 @@ export default async function JobDetailsModalPage({
 }) {
   const { agentId, jobId } = await params;
   return (
-    <JobDetailsLoader agentId={agentId} jobId={jobId}>
+    <JobDetailsLoader agentId={agentId} jobId={jobId} modal>
       {(props) => <JobDetailsModal agentId={agentId} {...props} />}
     </JobDetailsLoader>
   );

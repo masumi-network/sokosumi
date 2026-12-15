@@ -17,7 +17,7 @@ const deleteBotRoute = createRoute({
     401: jsonErrorResponse("Unauthorized"),
     403: jsonErrorResponse("Forbidden"),
     404: jsonErrorResponse("Not found"),
-    409: jsonErrorResponse("Conflict"),
+    409: jsonErrorResponse("Conflict, or Cuso is managed by CMO"),
   },
 });
 
@@ -27,7 +27,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     // No SokoBotAdminAction row: that table is foreign-keyed to the bot, so an
     // audit entry would either violate the constraint or be cascaded away with
     // the row it describes. Deletions are captured by request logging instead.
-    const result = await deleteSokoBot(c.req.valid("param").sokoBotId);
+    const result = await deleteSokoBot(c.req.valid("param").sokoBotId, {
+      refuseLiveCuso: true,
+    });
     return ok(c, result);
   });
 }

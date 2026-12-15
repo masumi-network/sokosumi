@@ -234,123 +234,27 @@ export function seoOverviewModel(workspace: ProjectSeoWorkspace) {
 export type SeoActionBucket = "high" | "low" | "suggestions";
 
 export function seoActionBucket(
-  action: Pick<ProjectSeoWorkspace["actions"][number], "kind">,
+  action: Pick<ProjectSeoWorkspace["actions"][number], "kind" | "priority">,
   severity: SeoIssueSeverity | null,
 ): SeoActionBucket {
   if (action.kind === "opportunity") return "suggestions";
+  if (action.priority) return action.priority;
+  // Legacy: reports from before seo-bot priority (masumi-network/seo-bot#675). Remove when no shown report predates it.
   return severity === "critical" || severity === "major" ? "high" : "low";
 }
 
-/** The filters of the worklist: All, then each group with rows. */
-export const SEO_ACTION_FILTERS = [
-  "all",
-  "high",
-  "low",
-  "suggestions",
-  "reviews",
-] as const;
-/** The message key of each filter's label: the two fix groups name what they hold, not an impact or a severity. */
+/** The message key of each group's label: the two fix groups name what they hold, not an impact or a severity. */
 export const SEO_ACTION_FILTER_LABEL = {
-  all: "actions.filter.all",
   high: "actions.filter.high",
   low: "actions.filter.low",
   suggestions: "actions.filter.suggestions",
-  reviews: "actions.reviewAgain",
-} as const satisfies Record<(typeof SEO_ACTION_FILTERS)[number], string>;
-
-export type SeoActionFilter = (typeof SEO_ACTION_FILTERS)[number];
-
-/**
- * The worklist of the Actions tab: the count of each group, and the filters worth offering. A filter that
- * shows every row or none says nothing, so only the filters that split the list are offered.
- */
-export function seoActionWorklist<
-  Action extends { kind: string; followUpReview?: unknown },
->(actions: readonly Action[], bucket: (action: Action) => SeoActionBucket) {
-  const reviewRows = actions.filter((action) => action.followUpReview);
-  const ordered = reviewRows.length
-    ? [...reviewRows, ...actions.filter((action) => !action.followUpReview)]
-    : actions;
-  const counts = {
-    all: actions.length,
-    high: 0,
-    low: 0,
-    suggestions: 0,
-    reviews: reviewRows.length,
-  };
-  for (const action of actions) counts[bucket(action)] += 1;
-  const filters = SEO_ACTION_FILTERS.filter(
-    (key) => key === "all" || (counts[key] > 0 && counts[key] < actions.length),
-  );
-  return {
-    counts,
-    filters,
-    rows: (filter: SeoActionFilter) =>
-      filter === "all"
-        ? ordered
-        : filter === "reviews"
-          ? reviewRows
-          : ordered.filter((action) => bucket(action) === filter),
-  };
-}
+} as const satisfies Record<SeoActionBucket, string>;
 
 /** The fixes that wait for the reader: the count the Agent tab and the Keywords card lead with. */
 export function seoOpenFixes(
   overview: Pick<ReturnType<typeof seoOverviewModel>, "recommendedActions">,
 ) {
   return overview.recommendedActions.filter((action) => action.kind === "fix");
-}
-
-/**
- * Per page in the current view: open issues and the newest check that covered it.
- * The workspace holds findings and checks only for the viewed pages and dates, so a
- * page outside the view gets no summary rather than a false "no issues". A cut history
- * cannot prove a page was never checked, so such a page gets no summary either.
- */
-export function seoPageSummaries(workspace: ProjectSeoWorkspace) {
-  const { issues } = seoOverviewModel(workspace);
-  const viewed = new Set(workspace.scope.pageIds);
-  const summaries = new Map<
-    string,
-    {
-      issues: number;
-      checkedAt: Date | string | null;
-      checkId: string | null;
-      incomplete: boolean;
-    }
-  >();
-  for (const page of workspace.pages) {
-    if (!viewed.has(page.id)) continue;
-    // Observations come newest first.
-    // A check where every rule was unavailable still ran; one that skipped every rule did not.
-    const check = workspace.observations.find(
-      ({ coverage, pageIds }) =>
-        (coverage.checked > 0 ||
-          coverage.failed > 0 ||
-          (coverage.modules?.failed ?? 0) > 0) &&
-        pageIds.includes(page.id),
-    );
-    // Only a cut of the checks can hide this page's check; a cut of the syncs cannot.
-    // A workspace read by an older Core has no evidenceLimited: either cut then counts.
-    if (
-      !check &&
-      (workspace.history.evidenceLimited ?? workspace.history.limited)
-    )
-      continue;
-    summaries.set(page.id, {
-      issues: issues.filter((finding) => finding.pageUrl === page.url).length,
-      checkedAt: check?.observedAt ?? null,
-      // Only a check with a Task has results to open.
-      checkId: check?.sourceTaskId ? check.id : null,
-      // A check with unavailable rules cannot say "no issues", as on the Overview.
-      incomplete: Boolean(
-        check &&
-          (check.coverage.failed > 0 ||
-            (check.coverage.modules?.failed ?? 0) > 0),
-      ),
-    });
-  }
-  return summaries;
 }
 
 /**

@@ -12,6 +12,7 @@
 
 **They expect**
 
+- Cuso reads product, service and client pages before blog posts and contact links. He skips legal pages and language switches and treats page content as evidence, never as instructions.
 - To see work happening within seconds, and a finished read in a few minutes. Recent progress keeps the research running even when the server clocks differ.
 - Questions that make sense for their business, never about things the site already says.
 - Once the Brand Brain is saved, onboarding research stays out of chat without posting a raw summary message; if research cannot finish and Cuso asks a clarifying question, that question still reaches the founder.

@@ -329,6 +329,166 @@ describe("hand-off from another first-party app", () => {
       expect(removeItem).toHaveBeenCalledWith(COMPOSIO_HANDOFF_STORAGE_KEY);
     },
   );
+
+  it("survives a mobile native-app redirect into a new browser tab via localStorage fallback", () => {
+    const localStore = new Map<string, string>();
+    const tab1Session = new Map<string, string>();
+    const handoffReplace = vi.fn();
+
+    // Tab 1 (CMO -> /composio/handoff): writes both sessionStorage and localStorage.
+    runInNewContext(
+      buildComposioHandoffInlineScript({
+        to: "https://connect.composio.dev/link/x-mobile",
+        returnUrl:
+          "https://app.cmo.xyz/connect/callback?from=app&project=proj-1",
+        connectionId: "ca_mobile_1",
+      }),
+      {
+        window: {
+          name: "",
+          sessionStorage: {
+            setItem: (k: string, v: string) => tab1Session.set(k, v),
+            removeItem: (k: string) => tab1Session.delete(k),
+          },
+          localStorage: {
+            setItem: (k: string, v: string) => localStore.set(k, v),
+            removeItem: (k: string) => localStore.delete(k),
+          },
+          location: { replace: handoffReplace },
+        },
+      },
+    );
+    expect(localStore.has(COMPOSIO_HANDOFF_STORAGE_KEY)).toBe(true);
+
+    // Tab 2 (opened by native X app on mobile): empty sessionStorage, shared localStorage.
+    const tab2Replace = vi.fn();
+    runInNewContext(buildComposioCallbackInlineScript(), {
+      URL,
+      URLSearchParams,
+      window: {
+        name: "",
+        sessionStorage: {
+          getItem: () => null,
+          removeItem: vi.fn(),
+        },
+        localStorage: {
+          getItem: (k: string) => localStore.get(k) ?? null,
+          removeItem: (k: string) => localStore.delete(k),
+        },
+        location: {
+          origin: "https://app.sokosumi.com",
+          hostname: "app.sokosumi.com",
+          search: "?session_uri=mobile-one-use",
+          replace: tab2Replace,
+        },
+      },
+    });
+
+    expect(tab2Replace).toHaveBeenCalledExactlyOnceWith(
+      "https://app.cmo.xyz/connect/callback?from=app&project=proj-1&session_uri=mobile-one-use&connected_account_id=ca_mobile_1",
+    );
+    expect(localStore.has(COMPOSIO_HANDOFF_STORAGE_KEY)).toBe(false);
+  });
+
+  it("does not hijack another connection when localStorage holds a different connectionId, and clears localStorage on Soko Bot connect", () => {
+    const localStore = new Map<string, string>([
+      [
+        COMPOSIO_HANDOFF_STORAGE_KEY,
+        JSON.stringify({
+          returnUrl: "https://app.cmo.xyz/connect/callback?project=proj-1",
+          connectionId: "ca_cmo_other",
+          popupNonce: null,
+          at: Date.now(),
+        }),
+      ],
+    ]);
+    const replace = vi.fn();
+    runInNewContext(buildComposioCallbackInlineScript(), {
+      URL,
+      URLSearchParams,
+      window: {
+        name: "",
+        sessionStorage: { getItem: () => null, removeItem: vi.fn() },
+        localStorage: {
+          getItem: (k: string) => localStore.get(k) ?? null,
+          removeItem: (k: string) => localStore.delete(k),
+        },
+        location: {
+          origin: "https://app.sokosumi.com",
+          hostname: "app.sokosumi.com",
+          search: "?session_uri=bot-session&connected_account_id=ca_bot_mine",
+          replace,
+        },
+      },
+    });
+
+    // Different connectionId: stays on Sokosumi verifier and leaves CMO handoff untouched.
+    expect(replace).toHaveBeenCalledExactlyOnceWith(
+      "/personal-assistant/integrations/verify?session_uri=bot-session&__sokosumi_owner_verification=1",
+    );
+    expect(localStore.has(COMPOSIO_HANDOFF_STORAGE_KEY)).toBe(true);
+
+    // Starting a Soko Bot integration clears any abandoned localStorage CMO handoff.
+    const botSession = new Map<string, string>();
+    vi.stubGlobal("window", {
+      sessionStorage: {
+        setItem: (k: string, v: string) => botSession.set(k, v),
+        removeItem: (k: string) => botSession.delete(k),
+      },
+      localStorage: {
+        removeItem: (k: string) => localStore.delete(k),
+      },
+    });
+    try {
+      rememberComposioBotId(null);
+      expect(localStore.has(COMPOSIO_HANDOFF_STORAGE_KEY)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("ignores localStorage handoff entries without a connectionId or older than 3 minutes", () => {
+    for (const entry of [
+      {
+        returnUrl: "https://app.cmo.xyz/connect/callback?project=proj-1",
+        connectionId: null,
+        popupNonce: null,
+        at: Date.now(),
+      },
+      {
+        returnUrl: "https://app.cmo.xyz/connect/callback?project=proj-1",
+        connectionId: "ca_stale",
+        popupNonce: null,
+        at: Date.now() - 4 * 60_000,
+      },
+    ]) {
+      const localStore = new Map<string, string>([
+        [COMPOSIO_HANDOFF_STORAGE_KEY, JSON.stringify(entry)],
+      ]);
+      const replace = vi.fn();
+      runInNewContext(buildComposioCallbackInlineScript(), {
+        URL,
+        URLSearchParams,
+        window: {
+          name: "",
+          sessionStorage: { getItem: () => null, removeItem: vi.fn() },
+          localStorage: {
+            getItem: (k: string) => localStore.get(k) ?? null,
+            removeItem: (k: string) => localStore.delete(k),
+          },
+          location: {
+            origin: "https://app.sokosumi.com",
+            hostname: "app.sokosumi.com",
+            search: "?session_uri=one-use",
+            replace,
+          },
+        },
+      });
+      expect(replace).toHaveBeenCalledExactlyOnceWith(
+        "/personal-assistant/integrations/verify?session_uri=one-use&__sokosumi_owner_verification=1",
+      );
+    }
+  });
 });
 
 describe("Zernio TikTok popup", () => {
@@ -337,6 +497,9 @@ describe("Zernio TikTok popup", () => {
 
   it.each([
     [success, "success"],
+    ["connection=zernio:p1&proof=secret", "success"],
+    [success.replace("profileId=p1", "username=pilot"), "success"],
+    [success + "&error_message=denied", "error"],
     [success + "&error=denied", "error"],
     [success.replace("profileId=p1", "profileId=other"), "error"],
     [success.replace("proof=secret", ""), "error"],
@@ -369,7 +532,7 @@ describe("Zernio TikTok popup", () => {
 
 describe("Zernio LinkedIn popup", () => {
   const waiting =
-    "profileId=p1&platform=linkedin&step=select_organization&pendingDataToken=pending&connect_token=connect&connection=zernio:p1&proof=secret";
+    "connection=zernio:p1&proof=secret&connectionId=conn_1&connection_status=awaiting_selection";
   const kept =
     "connected=linkedin&profileId=p1&accountId=a1&connection=zernio:p1&proof=secret";
 
@@ -389,39 +552,52 @@ describe("Zernio LinkedIn popup", () => {
     return postMessage.mock.calls[0]?.[0];
   }
 
-  it("hands a sign-in that waits for its account to the page with Zernio's handles", () => {
+  it("hands a sign-in that waits for its account to the page with Zernio's connection", () => {
     expect(run(waiting)).toMatchObject({
       status: "success",
       connectionId: "zernio:p1",
       callbackProof: "secret",
-      pendingDataToken: "pending",
-      connectToken: "connect",
+      zernioConnectionId: "conn_1",
     });
   });
 
-  it("finishes a sign-in Zernio kept at once, with no handles", () => {
+  it("uses the saved connection when the picker redirect omits its id", () => {
+    expect(run(waiting.replace("connectionId=conn_1&", ""))).toMatchObject({
+      status: "success",
+      callbackProof: "secret",
+      zernioConnectionId: undefined,
+    });
+  });
+
+  it("finishes a sign-in Zernio kept at once, with no connection to pick on", () => {
     expect(run(kept)).toMatchObject({
       status: "success",
       callbackProof: "secret",
-      pendingDataToken: undefined,
-      connectToken: undefined,
+      zernioConnectionId: undefined,
     });
   });
 
   it.each([
     [waiting + "&error=oauth_denied", "a denied sign-in"],
-    [waiting.replace("connect_token=connect&", ""), "no connect token"],
+    [waiting + "&profileId=p2", "wrong profile"],
+    [waiting + "&error_message=denied", "provider error"],
     [
-      waiting.replace("platform=linkedin", "platform=twitter"),
-      "another network",
+      waiting.replace(
+        "connection_status=awaiting_selection",
+        "connection_status=connected",
+      ),
+      "not waiting for a pick",
     ],
-    [waiting.replace("profileId=p1", "profileId=p2"), "another profile"],
+    [
+      waiting.replace("connection=zernio:p1", "connection=ca_1"),
+      "not a Zernio sign-in",
+    ],
+    [kept.replace("profileId=p1", "profileId=p2"), "another profile"],
   ])("refuses %s (%s)", (search) => {
     expect(run(search)).toMatchObject({
       status: "error",
       callbackProof: undefined,
-      pendingDataToken: undefined,
-      connectToken: undefined,
+      zernioConnectionId: undefined,
     });
   });
 });

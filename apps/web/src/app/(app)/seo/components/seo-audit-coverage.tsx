@@ -1,7 +1,8 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
+import { SeoDate } from "./seo-date";
 import { SeoResearchDetails } from "./seo-research-details";
-import { SeoDate, SeoFoldSummary } from "./seo-shared";
+import { SeoFoldSummary } from "./seo-shared";
 
 type Breakdown = NonNullable<
   ProjectSeoWorkspace["observations"][number]["checklistBreakdown"]

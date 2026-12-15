@@ -1,5 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { createDataTableSchema } from "@sokosumi/utils";
+import { createDataTableWithDefaultsSchema } from "@sokosumi/utils";
 import { createDataTable } from "@/helpers/data-table";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
@@ -23,7 +23,9 @@ const route = withCoworkerContextHeaderParameters(
         }),
       }),
       body: {
-        content: { "application/json": { schema: createDataTableSchema } },
+        content: {
+          "application/json": { schema: createDataTableWithDefaultsSchema },
+        },
       },
     },
     responses: {

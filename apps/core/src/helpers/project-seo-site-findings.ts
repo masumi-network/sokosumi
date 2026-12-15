@@ -1,11 +1,9 @@
 import { z } from "@hono/zod-openapi";
 
 import { badRequest } from "@/helpers/error";
-import {
-  seoDeviceSchema,
-  seoSeveritySchema,
-  seoUrlSchema,
-} from "@/schemas/project-seo.schema";
+import { seoUrlSchema } from "@/schemas/project-seo.schema";
+import { seoSeveritySchema } from "@/schemas/seo-analysis-enums.schema";
+import { seoDeviceSchema } from "@/schemas/seo-audit-coverage.schema";
 import type { PublicSeoPayload } from "./project-seo-report";
 
 const text = z.string().max(20_000);

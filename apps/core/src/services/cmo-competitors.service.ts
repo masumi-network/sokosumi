@@ -457,6 +457,7 @@ export async function startCompetitorWatchRun(
         reason: "CMO competitor watch: write the week's competitor feed.",
         sandbox: false,
       },
+      personStarted: false,
     });
   } catch (error) {
     if (isPrismaUniqueViolation(error)) return;

@@ -17,6 +17,7 @@ export interface CatalogSnapshot {
   databaseOwnerOid: string;
   shared: Record<string, number>;
   preparedXacts: number;
+  logicalReplicationSlots: number;
   serverVersionNum: string;
   databaseName: string;
   searchPath: string;
@@ -48,7 +49,7 @@ SELECT 'fixed'::pg_catalog.text AS kind, c.relname::pg_catalog.text AS name, NUL
   true AS supported, pg_catalog.has_table_privilege(c.oid, 'SELECT'::pg_catalog.text) AS readable
 FROM pg_catalog.pg_class c
 WHERE c.relnamespace ${eq} 'pg_catalog'::pg_catalog.regnamespace
-  AND c.relname ${eq} ANY(ARRAY['pg_shdescription','pg_shseclabel','pg_prepared_xacts']::pg_catalog.name[])
+  AND c.relname ${eq} ANY(ARRAY['pg_shdescription','pg_shseclabel','pg_prepared_xacts','pg_replication_slots']::pg_catalog.name[])
 ) s ORDER BY s.kind COLLATE pg_catalog."C", s.name COLLATE pg_catalog."C"`;
 
 const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
@@ -116,6 +117,7 @@ SELECT
     ${sharedFields}
   ) AS shared,
   (SELECT pg_catalog.count(*)::pg_catalog.int4 FROM pg_catalog.pg_prepared_xacts p WHERE p.database ${eq} pg_catalog.current_database()) AS "preparedXacts",
+  (SELECT pg_catalog.count(*)::pg_catalog.int4 FROM pg_catalog.pg_replication_slots s WHERE s.database ${eq} pg_catalog.current_database() AND s.slot_type ${eq} 'logical'::pg_catalog.text) AS "logicalReplicationSlots",
   pg_catalog.current_setting('server_version_num') AS "serverVersionNum",
   pg_catalog.current_database()::pg_catalog.text AS "databaseName",
   pg_catalog.current_setting('search_path') AS "searchPath",
@@ -147,7 +149,7 @@ export async function listCatalogs(db: Client): Promise<DiscoveredCatalogs> {
       shared.push({ name: r.name, column: r.col });
     } else fixedCount++;
   }
-  if (!local.length || !shared.length || fixedCount !== 3)
+  if (!local.length || !shared.length || fixedCount !== 4)
     throw new RehearsalError("System catalogs incomplete.");
   return { local, shared };
 }
@@ -217,6 +219,7 @@ export function clean(snapshot: CatalogSnapshot): string | undefined {
   ]))
     if (snapshot.shared[name] !== 0) return name;
   if (snapshot.preparedXacts !== 0) return "pg_prepared_xacts";
+  if (snapshot.logicalReplicationSlots !== 0) return "pg_replication_slots";
   return undefined;
 }
 

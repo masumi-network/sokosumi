@@ -78,6 +78,25 @@ const socialPreviewSchema = z.object({
   canReject: z.boolean().default(false),
 });
 
+const cmoReportPreviewSchema = z.object({
+  projectId: z.string().max(200),
+  kind: z.enum([
+    "daily",
+    "weekly",
+    "monthly",
+    "brand",
+    "request",
+    "production",
+  ]),
+  headline: z.string().max(500),
+  results: z.string().max(4000).nullable().default(null),
+  done: z.array(z.string().max(500)).max(12).default([]),
+  upNext: z.array(z.string().max(500)).max(12).default([]),
+  changes: z.array(z.string().max(500)).max(12).default([]),
+  awaitsApproval: z.boolean().default(false),
+  revertedAt: dateTimeSchema.nullable().default(null),
+});
+
 export const chatResultAvailableSchema = z
   .object({
     id: z.string().uuid(),
@@ -136,6 +155,7 @@ export const chatResultAvailableSchema = z
       .object(sokoBotPendingDecisionSchema.shape)
       .nullable()
       .default(null),
+    cmoReport: cmoReportPreviewSchema.optional(),
   })
   .openapi("ChatResultAvailable");
 

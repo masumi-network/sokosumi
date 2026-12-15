@@ -255,6 +255,37 @@ describe("POST /chats/rooms/{id}/messages/{messageId}/send-to-self", () => {
     });
   });
 
+  it("answers only after the create is published, so a later edit or delete cannot be overtaken", async () => {
+    // A create released after a later delete would put the message back on the
+    // client (incoming wins).
+    // Held open until the request has reached the publish; released in finally
+    // so a regression reports its own failure, not a hung cleanup.
+    let release: () => void = () => {};
+    let entered: () => void = () => {};
+    const reachedPublish = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    publishChatRoomMessageRealtimeMock.mockImplementation(() => {
+      entered();
+      return new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    });
+    let answered = false;
+    const request = Promise.resolve(sendToSelf()).then((response) => {
+      answered = true;
+      return response;
+    });
+    try {
+      await reachedPublish;
+      await Promise.race([request, new Promise((r) => setImmediate(r))]);
+      expect(answered).toBe(false);
+    } finally {
+      release();
+    }
+    expect((await request).status).toBe(201);
+  });
+
   it("refreshes the caller's sidebar whether or not the Self Direct is new", async () => {
     for (const created of [false, true]) {
       vi.mocked(publishChatRoomsChanged).mockClear();

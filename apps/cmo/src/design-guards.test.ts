@@ -44,7 +44,10 @@ const SOURCE = FILES.filter(
 const STYLESHEET = "app/globals.css";
 
 /** Drawings of the networks' own UIs; exempt from the visual-system guards. */
-const ALLOWLIST = ["components/phone-feeds.css"];
+const ALLOWLIST = [
+  "components/phone-feeds.css",
+  "components/app/native-post-preview.css",
+];
 
 /** Every stylesheet and non-test source file except the allowlist. */
 const STYLED = FILES.filter(
@@ -299,6 +302,7 @@ const TOKENS: Record<string, string> = {
   "--shadow-button": "var(--offset) var(--offset) 0 var(--iris)",
   "--radius": "6px",
   "--radius-mark": "4px",
+  "--scrim-blur": "8px",
   "--tracking-heading": "-0.03em",
 };
 
@@ -468,12 +472,12 @@ function shadowedPickers(css: string): string[] {
     );
 }
 
-/** An action button sunk into its shadow on the press tint. */
+/** An action button sunk into its shadow on the opaque press tint. */
 function pressedIn(body: string): boolean {
   return (
     /transform:\s*translate\(var\(--offset\), var\(--offset\)\)/.test(body) &&
     /box-shadow:\s*none/.test(body) &&
-    /background:\s*var\(--border\)/.test(body)
+    /background:\s*var\(--press\)/.test(body)
   );
 }
 
@@ -524,9 +528,7 @@ describe("buttons act, pickers pick", () => {
       /transform:\s*translate\(var\(--offset\), var\(--offset\)\)/,
     );
     expect(rule(".button:active:not(:disabled)")).toMatch(/box-shadow:\s*none/);
-    expect(rule(".button:disabled:not(.button-ghost)")).toMatch(
-      /opacity:\s*0\.35/,
-    );
+    expect(rule(".button:disabled")).toMatch(/opacity:\s*0\.35/);
     expect(rule(".button:disabled:not(.button-ghost)")).toMatch(
       /box-shadow:\s*none/,
     );
@@ -551,7 +553,7 @@ describe("buttons act, pickers pick", () => {
       /transform:\s*translate\(var\(--offset\), var\(--offset\)\)/,
     );
     expect(answered).toMatch(/box-shadow:\s*none/);
-    expect(answered).toMatch(/background:\s*var\(--border\)/);
+    expect(answered).toMatch(/background:\s*var\(--press\)/);
   });
 
   it("keeps the step bar calm: no step casts a shadow or draws a line of its own but the current one", () => {
@@ -611,12 +613,12 @@ describe("buttons act, pickers pick", () => {
     ).toEqual([]);
     expect(
       offLookPicks(
-        '.button[aria-pressed="true"]:not(.button-ghost) { transform: translate(var(--offset), var(--offset)); box-shadow: none; background: var(--border); }',
+        '.button[aria-pressed="true"]:not(.button-ghost) { transform: translate(var(--offset), var(--offset)); box-shadow: none; background: var(--press); }',
       ),
     ).toEqual([]);
     expect(
       offLookPicks(
-        '.button[aria-pressed="true"]:not(.button-ghost) { background: var(--border); }',
+        '.button[aria-pressed="true"]:not(.button-ghost) { background: var(--press); }',
       ),
     ).toEqual(['.button[aria-pressed="true"]:not(.button-ghost)']);
     expect(
@@ -630,12 +632,53 @@ describe("buttons act, pickers pick", () => {
   });
 });
 
+/**
+ * Modal backdrop blur (`backdrop-filter: blur(var(--scrim-blur))`) is an
+ * approved design-system pattern on modal scrims and native `::backdrop`
+ * pseudo-elements only; blur anywhere else (cards, panels, filters, inline
+ * styles) remains forbidden.
+ */
+const MODAL_BACKDROP_SELECTOR = /^(?:\.sheet-scrim|dialog[\w.-]*::backdrop)$/;
+const MODAL_BACKDROP_BLUR =
+  /^(?:-webkit-)?backdrop-filter:\s*blur\(var\(--scrim-blur\)\)$/;
+
+function unapprovedBlurInCss(css: string): string[] {
+  const hits: string[] = [];
+  for (const { selector, body } of rulesOf(css)) {
+    const declarations = body
+      .split(";")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    for (const declaration of declarations) {
+      if (!BLUR.test(declaration)) continue;
+      if (
+        MODAL_BACKDROP_SELECTOR.test(selector) &&
+        MODAL_BACKDROP_BLUR.test(declaration)
+      ) {
+        continue;
+      }
+      hits.push(`${selector} { ${declaration}; }`);
+    }
+  }
+  return hits;
+}
+
 describe("visual system", () => {
-  it("allows only the hard shadow tokens and no blur", () => {
+  it("allows only the hard shadow tokens and modal backdrop blur", () => {
     expect(
       findLines(STYLED, /box-?[sS]hadow/).filter((hit) => badShadow(hit)),
     ).toEqual([]);
-    expect(findLines(STYLED, BLUR)).toEqual([]);
+    expect(
+      findLines(
+        STYLED.filter((file) => !file.rel.endsWith(".css")),
+        BLUR,
+      ),
+    ).toEqual([]);
+    expect(
+      STYLED.filter((file) => file.rel.endsWith(".css")).flatMap((file) =>
+        unapprovedBlurInCss(file.text).map((hit) => `${file.rel}: ${hit}`),
+      ),
+    ).toEqual([]);
   });
 
   it("takes every radius from the tokens", () => {
@@ -682,10 +725,28 @@ describe("visual system", () => {
       expect(badShadow("  box-shadow: none;")).toBe(false);
     });
 
-    it("flags blur and passes a plain filter", () => {
+    it("flags blur on surfaces and passes modal backdrop blur and plain filters", () => {
       expect(BLUR.test("  backdrop-filter: blur(12px);")).toBe(true);
       expect(BLUR.test("  filter: blur(2px);")).toBe(true);
       expect(BLUR.test("  filter: grayscale(1);")).toBe(false);
+      expect(
+        unapprovedBlurInCss(
+          ".sheet-scrim { backdrop-filter: blur(var(--scrim-blur)); -webkit-backdrop-filter: blur(var(--scrim-blur)); }",
+        ),
+      ).toEqual([]);
+      expect(
+        unapprovedBlurInCss(
+          "dialog.trend-sheet::backdrop { backdrop-filter: blur(var(--scrim-blur)); }",
+        ),
+      ).toEqual([]);
+      expect(
+        unapprovedBlurInCss(
+          ".card { backdrop-filter: blur(var(--scrim-blur)); }",
+        ),
+      ).toEqual([".card { backdrop-filter: blur(var(--scrim-blur)); }"]);
+      expect(
+        unapprovedBlurInCss(".sheet-scrim { backdrop-filter: blur(20px); }"),
+      ).toEqual([".sheet-scrim { backdrop-filter: blur(20px); }"]);
     });
 
     it("flags a size off the type scale and passes the scale's own", () => {
@@ -751,48 +812,22 @@ describe("Cuso on every page", () => {
     expect(rule(".cuso-figure")).toContain("pointer-events: none");
   });
 
-  it("stands in his light pool in both themes, so his black line reads", () => {
-    expect(rule(".cuso-ground")).toContain("background: var(--stage)");
-    expect(rule(".cuso-ground")).toContain("border-radius: 50%");
+  it("keeps animated Cuso stages transparent with a dark-mode rim instead of a bright cutout", () => {
+    expect(css).toContain("--cuso-stage: transparent;");
+    expect(rule(".cuso-video-stage")).toContain(
+      "background: var(--cuso-stage)",
+    );
+    expect(css).toMatch(/--cuso-rim:\s*light-dark\(/);
   });
 
-  it("keeps every pose inside the sidebar, where the stage clips him", () => {
-    const px = (name: string) =>
-      Number(css.match(new RegExp(`${name}: (\\d+)px;`))?.[1]);
-    // The figure is a square centred on the sidebar; each pose's box fills it.
+  it("centers his landing-style figure inside the compact sidebar stage without a container query", () => {
+    expect(rule(".cuso-status")).toContain("max-height: 216px");
     expect(rule(".cuso-figure")).toMatch(
       /\n\s*left: 50%;[\s\S]*translate: -50% 0;/,
     );
-    const largest = Number(
-      rule(".cuso-figure").match(/\n\s*height: min\((\d+)px/)?.[1],
-    );
-    const svg = readFileSync(
-      path.join(SRC_ROOT, "../public/cuso/poses.svg"),
-      "utf8",
-    );
-    const poses = svg.split('<svg data-pose="').slice(1);
-    expect(poses.length).toBeGreaterThan(5);
-    for (const pose of poses) {
-      const [x, , size] = (pose.match(/viewBox="([^"]+)"/)?.[1] ?? "")
-        .split(" ")
-        .map(Number);
-      // The rightmost point any of its paths reaches, in the pose's units.
-      const right = Math.max(
-        ...[...pose.matchAll(/ d="([^"]*)"/g)].flatMap((d) =>
-          [...d[1].matchAll(/(-?[\d.]+)[ ,]-?[\d.]+/g)].map((m) =>
-            Number(m[1]),
-          ),
-        ),
-      );
-      const past =
-        (largest * (right - x)) / size - largest / 2 - px("--side-width") / 2;
-      expect(past, pose.slice(0, pose.indexOf('"'))).toBeLessThanOrEqual(0);
-    }
-  });
-
-  it("sizes his stage without a container query, which restarts his motion on every page", () => {
     expect(rule(".cuso-status")).not.toMatch(/container/);
     expect(css).not.toMatch(/@container stage/);
+    expect(css).not.toContain("cuso-walk-in");
   });
 
   it("draws the person's avatar flat: a menu button with hover and focus, no shadow", () => {
@@ -812,15 +847,40 @@ describe("Cuso on every page", () => {
     expect(css).toMatch(/a\.cuso-says:focus-visible \{[^}]*outline: 2px solid/);
   });
 
-  it("moves only through his rig, which reduced motion never starts", () => {
-    // A CSS animation on him would run under reduced motion and fight the rig.
-    expect(css).not.toMatch(/\.cuso-(poses|rig|figure)[^{]*\{[^}]*animation/);
+  it("keeps Cuso's stage transitions and hop inside no-reduced-motion", () => {
+    const start = css.indexOf(
+      "@media (prefers-reduced-motion: no-preference) {\n  .cuso-figure-hop[data-hop]",
+    );
+    expect(start).toBeGreaterThan(-1);
+    const reducedVideoStart = css.indexOf(
+      "@media (prefers-reduced-motion: reduce) {\n  .cuso-video",
+    );
+    expect(reducedVideoStart).toBeGreaterThan(-1);
+    const reducedBlock = css.slice(
+      reducedVideoStart,
+      css.indexOf("\n}", reducedVideoStart) + 2,
+    );
+    expect(reducedBlock).toContain(".cuso-video");
+    expect(reducedBlock).toContain(".cuso-video-fallback");
   });
 
-  it("steps back while a sheet or dialog is open", () => {
-    expect(css).toMatch(
-      /\.app:has\(\.sheet-scrim, \[role="dialog"\]\) \.cuso-figure \{[^}]*opacity: 0/,
+  it("stays on his stage while a sheet or dialog is open", () => {
+    // The sheet opens on the far side; hiding him only read as a glitch.
+    expect(css).not.toMatch(
+      /:has\([^)]*\)[^{]*\.cuso-figure \{[^}]*opacity: 0/,
     );
+  });
+
+  it("flashes what needs the owner at any window size", () => {
+    // Nested in a size query, the flash only played on short windows.
+    const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const open: string[] = [];
+    const before = plain.slice(0, plain.indexOf(".needs[data-flash]"));
+    for (const match of before.matchAll(/([^{};]*)\{|\}/g)) {
+      if (match[0] === "}") open.pop();
+      else open.push(match[1].trim());
+    }
+    expect(open).toEqual(["@media (prefers-reduced-motion: no-preference)"]);
   });
 });
 
@@ -943,5 +1003,29 @@ describe("Banner contrast", () => {
     expect(stripOverrides).toContain(".legal-notice a");
     expect(stripOverrides).toContain(".button-ghost");
     expect(stripOverrides).toContain(".button-ghost:hover");
+  });
+
+  it("keeps --press opaque and gives .needs buttons a dark focus ring in both themes", () => {
+    const pressToken = /^\s*--press:\s*([^;]+);/m.exec(css)?.[1]?.trim() ?? "";
+    expect(pressToken).not.toBe("");
+    // Semi-transparent press fills let yellow (.needs) and strip (.banner) surfaces bleed through.
+    expect(pressToken).not.toMatch(/\/|rgba|hsla/);
+
+    const needsFocus = rulesOf(css)
+      .filter((r) => r.selector === ".needs :is(.button, a):focus-visible")
+      .map((r) => r.body)
+      .join("\n");
+    expect(needsFocus).toMatch(
+      /outline:\s*2px solid var\(--primary-foreground\)/,
+    );
+
+    const buttonHover = rulesOf(css).some(
+      (r) => r.selector === ".button:hover:not(:disabled)",
+    );
+    const ghostHover = rulesOf(css).some(
+      (r) => r.selector === ".button-ghost:hover:not(:disabled)",
+    );
+    expect(buttonHover).toBe(true);
+    expect(ghostHover).toBe(true);
   });
 });

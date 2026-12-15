@@ -331,4 +331,20 @@ describe("related-page trust boundary", () => {
     );
     expect(originalSeoAuditPacket({ ...base, ...decorated })).toEqual(base);
   });
+
+  it("strips the Google Analytics grant so a granted audit still matches its Task packet", () => {
+    const packet = { version: 1, pageUrls: [seed] };
+    expect(
+      originalSeoAuditPacket({
+        ...packet,
+        analyticsAccess: {
+          propertyId: "properties/1",
+          connectionVersion: "a".repeat(64),
+        },
+      }),
+    ).toEqual(packet);
+    expect(SEO_AUDIT_FREEZE_PRESERVED_METADATA_KEYS).toContain(
+      "analyticsAccess",
+    );
+  });
 });

@@ -24,8 +24,8 @@ import {
   type SkillsContext,
   type SkillWrite,
 } from "../../../src/cli/commands/skills.js";
-import type { CliOptions } from "../../../src/cli/help.js";
 import { runCli } from "../../../src/cli/index.js";
+import type { CliOptions } from "../../../src/cli/option-names.js";
 
 const bundled = await resolveSkillsDir();
 const BUNDLED = readdirSync(bundled).filter((name) =>

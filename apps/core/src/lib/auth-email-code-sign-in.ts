@@ -1,5 +1,8 @@
 import { runWithTransaction } from "@better-auth/core/context";
-import { EMAIL_CODE_SIGN_IN_METHODS_REMOVED } from "@sokosumi/utils";
+import {
+  EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT,
+  EMAIL_CODE_SIGN_IN_METHODS_REMOVED,
+} from "@sokosumi/utils";
 import type { BetterAuthPlugin } from "better-auth";
 import {
   APIError,
@@ -82,14 +85,41 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
             ctx.body.xSignUpAttempt === undefined
               ? undefined
               : await readXSignUp(ctx, ctx.body.xSignUpAttempt);
+          // A new account is the user Better Auth inserted in this request and
+          // then signed in. An address checked as free can still gain an
+          // account before the endpoint runs; that sign-in is no creation.
+          const adapter = ctx.context.internalAdapter;
+          let createdUserId: string | undefined;
+          const tracking: typeof adapter = {
+            ...adapter,
+            // Generic in Better Auth; the wrapper only passes through.
+            createUser: (async (
+              ...args: Parameters<typeof adapter.createUser>
+            ) => {
+              const user = await adapter.createUser(...args);
+              createdUserId = user?.id;
+              return user;
+            }) as typeof adapter.createUser,
+          };
+          const withCreated = <T extends { user: { id: string } }>(
+            response: T,
+          ) =>
+            response.user.id === createdUserId
+              ? { ...response, [EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT]: true }
+              : response;
           if (!xSignUp && typeof ctx.body.password !== "string") {
-            const result = await signInEmailOTP({
-              ...ctx,
-              asResponse: false,
-              returnHeaders: true,
-            });
-            ctx.responseHeaders = result.headers;
-            return ctx.json(result.response);
+            ctx.context.internalAdapter = tracking;
+            try {
+              const result = await signInEmailOTP({
+                ...ctx,
+                asResponse: false,
+                returnHeaders: true,
+              });
+              ctx.responseHeaders = result.headers;
+              return ctx.json(withCreated(result.response));
+            } finally {
+              ctx.context.internalAdapter = adapter;
+            }
           }
 
           // Hash before writes. The existing endpoint still owns OTP validation
@@ -101,7 +131,7 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
             xSignUp
               ? new APIError("CONFLICT", { code: X_ACCOUNT_EXISTS })
               : userAlreadyExists();
-          const internalAdapter = ctx.context.internalAdapter;
+          const internalAdapter = tracking;
           try {
             const result = await runWithTransaction(
               ctx.context.adapter,
@@ -177,12 +207,12 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
             // Publish cookies only after the credential has committed.
             ctx.responseHeaders = result.headers;
             if (xSignUp) expireXSignUpCookie(ctx);
-            return ctx.json(result.response);
+            return ctx.json(withCreated(result.response));
           } catch (error) {
             ctx.context.newSession = null;
             throw error;
           } finally {
-            ctx.context.internalAdapter = internalAdapter;
+            ctx.context.internalAdapter = adapter;
           }
         },
       ),

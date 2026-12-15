@@ -146,7 +146,7 @@ export function screenOverview(screen: Screen): CmoOverview {
         work: work("research", { sectionsSaved: 3 }),
       });
     case "writing": {
-      const research = work("research", { sectionsSaved: 16 });
+      const research = work("research", { sectionsSaved: 19 });
       return reading({
         work: {
           ...research,

@@ -100,11 +100,11 @@ Web: `apps/web/src/app/(app)/projects/components/social-posts/project-social-pos
 - Plan: card rows, local provider SVGs, the status badge with Web's `--status-*` ink tokens, an outline Review, and a destructive confirm.
 - Done: card rows with Web's provider marks (inline SVG), the needs-approval marker, thread and media badges, an outline Review with `Eye`, and the cancel confirm on `destructive` instead of Iris.
 
-## Hello and the shell states
+## Shell states
 
 Web: `apps/web/src/components/ui/skeleton.tsx`, `apps/web/src/components/common/empty-state.tsx`.
 
 - Loading: three generic bars. Web's skeletons take the shape of the page.
 - Empty and error: a left-aligned `text-base` title and body. Web's `EmptyState` is centred, `py-12`, with an icon disc, a `max-w-[44ch]` description and an action.
 - Plan: an `EmptyState` with an icon disc (`Inbox`, `TriangleAlert`) and "Open in Sokosumi" where there is a link, and a skeleton per view shaped like its layout.
-- Done: Web's EmptyState for empty, error and a person's step, and skeletons shaped as cards, a detail or a form. Hello needed only the shared base.
+- Done: Web's EmptyState for empty, error and a person's step, and skeletons shaped as cards, a detail or a form.

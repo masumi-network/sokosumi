@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { contrastOf, GLOBALS_CSS, THEMES } from "@/test/theme-tokens";
+import {
+  BRIDGES,
+  contrastOf,
+  GLOBALS_CSS,
+  luminanceOf,
+  THEMES,
+} from "@/test/theme-tokens";
 
 /**
  * The Masumi Family guide (5.2) fixes the palette; 5.11 fixes the floors. Where
@@ -22,6 +28,12 @@ const PAIRS: [string, string, number][] = [
   ["primary-foreground", "primary", TEXT],
   ["primary-foreground", "primary-hover", TEXT],
   ["sidebar-primary-foreground", "sidebar-primary", TEXT],
+  ["sidebar-accent-foreground", "sidebar-accent", TEXT],
+  ["tertiary-foreground", "sidebar-accent", TEXT],
+  ["muted-foreground", "sidebar-accent", TEXT],
+  ["sidebar-accent-foreground", "sidebar-hover", TEXT],
+  ["tertiary-foreground", "sidebar-hover", TEXT],
+  ["muted-foreground", "sidebar-hover", TEXT],
   ["secondary-foreground", "secondary", TEXT],
   ["background-muted", "foreground", TEXT],
   ["input", "background", NON_TEXT],
@@ -54,7 +66,21 @@ describe("token contrast", () => {
       expect(block).toMatch(new RegExp(`--status-working:\\s*${rest};`, "i"));
       expect(block).toMatch(/--primary-hover:\s*#ff51ff;/i);
     });
+
+    it(`${theme}: --sidebar-hover sits strictly between --sidebar and --sidebar-accent`, () => {
+      const rest = luminanceOf(block, "sidebar");
+      const hover = luminanceOf(block, "sidebar-hover");
+      const selected = luminanceOf(block, "sidebar-accent");
+      expect(hover).toBeGreaterThan(Math.min(rest, selected));
+      expect(hover).toBeLessThan(Math.max(rest, selected));
+    });
   }
+
+  it("bridges --sidebar-hover in @theme inline", () => {
+    expect(BRIDGES).toMatch(
+      /--color-sidebar-hover:\s*var\(\s*--sidebar-hover\s*\);/,
+    );
+  });
 
   it("keeps the retired info ramp retired", () => {
     // Every consumer of --semantic-info meant "in flight", never

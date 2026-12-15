@@ -20,6 +20,7 @@ import {
 } from "@/app/chat/utils/chat-room-message-scope";
 import { keepKnownThreadUnreadReplyCount } from "@/app/chat/utils/merge-room-messages";
 import { applyReplySoftDeleteToParentIfUnchanged } from "@/app/chat/utils/parent-thread-preview";
+import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 import { tombstoneChatRoomMessage } from "@/lib/ably/apply-chat-room-message-id-envelope";
 import { setVoiceTranscript } from "@/lib/utils/voice-message";
 
@@ -29,6 +30,7 @@ interface RoomMessageMutationsOptions {
   isStillSelectedRoom: (roomId: string) => boolean;
   messagesState: readonly ChatRoomMessage[];
   setMessagesState: (update: SetStateAction<ChatRoomMessage[]>) => void;
+  threadMessages: ChatRoomMessage[];
   setThreadMessages: Dispatch<SetStateAction<ChatRoomMessage[]>>;
   threadParentMessage: ChatRoomMessage | null;
   setThreadParentMessage: Dispatch<SetStateAction<ChatRoomMessage | null>>;
@@ -40,11 +42,17 @@ export function useRoomMessageMutations({
   isStillSelectedRoom,
   messagesState,
   setMessagesState,
+  threadMessages,
   setThreadMessages,
   threadParentMessage,
   setThreadParentMessage,
 }: RoomMessageMutationsOptions) {
   const t = useTranslations("App.Channels");
+  const committedRows = useLatestRef({
+    messagesState,
+    threadMessages,
+    threadParentMessage,
+  });
   const [pinnedListGeneration, setPinnedListGeneration] = useState(0);
   // inThread: the open thread also shows its parent message, so only the
   // surface that started the edit mounts the editor. Two editors steal focus
@@ -291,11 +299,8 @@ export function useRoomMessageMutations({
     // not open by itself, because it would take the focus from what the user
     // types by then.
     const editedAt = new Date();
-    let before: Pick<ChatRoomMessage, "content" | "editedAt"> | null = null;
-    patchMessage(messageId, (row) => {
-      before ??= { content: row.content, editedAt: row.editedAt };
-      return { ...row, content, editedAt };
-    });
+    const before = findMessage(messageId);
+    patchMessage(messageId, (row) => ({ ...row, content, editedAt }));
     openEditSaves.add(messageId);
     setMessageSaving(messageId, true);
     void editRoomMessageAction(roomId, messageId, content)
@@ -306,16 +311,14 @@ export function useRoomMessageMutations({
         if (!result?.ok) {
           // A newer edit, or Core's own update for this one before a lost
           // answer, keeps the row's text: then the toast does not say the
-          // earlier text is back. flushSync runs the updaters now, so the
-          // flag holds what they found.
-          let restored = false;
-          flushSync(() => {
-            patchMessage(messageId, (row) => {
-              if (row.editedAt !== editedAt || !before) return row;
-              restored = true;
-              return { ...row, ...before };
+          // earlier text is back. The restoration runs synchronously so the
+          // row is updated before the toast offers to open the editor again.
+          const restored =
+            before &&
+            restoreMessage(messageId, (row) => row.editedAt === editedAt, {
+              content: before.content,
+              editedAt: before.editedAt,
             });
-          });
           toast.error(result?.error.message ?? t("Edit.saveError"), {
             description: restored ? t("Edit.restored") : undefined,
             action: {
@@ -336,6 +339,36 @@ export function useRoomMessageMutations({
         mergeUpdatedMessage(result.value);
       });
     return true;
+  }
+
+  function findMessage(
+    messageId: string,
+    matches: (row: ChatRoomMessage) => boolean = () => true,
+  ) {
+    const { messagesState, threadMessages, threadParentMessage } =
+      committedRows.current;
+    const find = (row: ChatRoomMessage) => row.id === messageId && matches(row);
+    return (
+      messagesState.find(find) ??
+      threadMessages.find(find) ??
+      (threadParentMessage && find(threadParentMessage)
+        ? threadParentMessage
+        : null)
+    );
+  }
+
+  function restoreMessage(
+    messageId: string,
+    shouldRestore: (row: ChatRoomMessage) => boolean,
+    fields: Partial<ChatRoomMessage>,
+  ): boolean {
+    const restored = findMessage(messageId, shouldRestore) != null;
+    flushSync(() => {
+      patchMessage(messageId, (row) =>
+        shouldRestore(row) ? { ...row, ...fields } : row,
+      );
+    });
+    return restored;
   }
 
   /** Changes one message in the room list, the open thread and its parent. */
@@ -429,27 +462,23 @@ export function useRoomMessageMutations({
         if (!result?.ok) {
           // Core's own tombstone before a lost answer keeps the row deleted;
           // that case still gets this toast, but without the line that says
-          // the message is back. flushSync runs the updaters now, so the flag
-          // holds what they found.
-          let restored = false;
-          flushSync(() => {
-            patchMessage(message.id, (row) => {
-              if (row.deletedAt !== tombstone.deletedAt) return row;
-              restored = true;
-              return {
-                ...row,
-                content: message.content,
-                deletedAt: message.deletedAt,
-                editedAt: message.editedAt,
-                mentions: message.mentions,
-                reactions: message.reactions,
-                metadata: message.metadata,
-                quote: message.quote,
-                membership: message.membership,
-                unfurls: message.unfurls,
-              };
-            });
-          });
+          // the message is back. Compare the local tombstone with the displayed
+          // rows before applying the same check in the state update.
+          const restored = restoreMessage(
+            message.id,
+            (row) => row.deletedAt === tombstone.deletedAt,
+            {
+              content: message.content,
+              deletedAt: message.deletedAt,
+              editedAt: message.editedAt,
+              mentions: message.mentions,
+              reactions: message.reactions,
+              metadata: message.metadata,
+              quote: message.quote,
+              membership: message.membership,
+              unfurls: message.unfurls,
+            },
+          );
           toast.error(result?.error.message ?? t("Message.deleteError"), {
             description: restored ? t("Message.restored") : undefined,
           });
@@ -499,5 +528,6 @@ export function useRoomMessageMutations({
     handleRemoveUnfurl,
     handleDeleteMessage,
     mergeUpdatedMessage,
+    patchMessage,
   };
 }

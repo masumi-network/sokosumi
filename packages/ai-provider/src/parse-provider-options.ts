@@ -15,16 +15,7 @@ export function parseSokosumiProviderOptions(
     throw new InvalidPromptError({
       prompt: providerOptions,
       message:
-        "providerOptions.sokosumi is required for @sokosumi/ai-provider (mode, credentials context).",
-    });
-  }
-
-  const mode = raw.mode;
-  if (mode !== "openrouter" && mode !== "coworker") {
-    throw new InvalidPromptError({
-      prompt: raw,
-      message:
-        'providerOptions.sokosumi.mode must be "openrouter" or "coworker".',
+        "providerOptions.sokosumi is required for @sokosumi/ai-provider (Coworker call options).",
     });
   }
 
@@ -34,8 +25,6 @@ export function parseSokosumiProviderOptions(
   const sokosumiOrganizationId = pickString(raw.sokosumiOrganizationId) ?? null;
   const previousResponseId = pickString(raw.previousResponseId) ?? null;
   const providerConversationId = pickString(raw.providerConversationId) ?? null;
-  const imageGenerationModel = pickString(raw.imageGenerationModel) ?? null;
-  const webSearchEnabled = raw.webSearchEnabled === true;
 
   const getAuthorization =
     typeof raw.getAuthorization === "function"
@@ -58,46 +47,39 @@ export function parseSokosumiProviderOptions(
       ? (raw.onInvalidProviderConversationId as () => void | Promise<void>)
       : undefined;
 
-  if (mode === "coworker") {
-    if (!coworkerBaseUrl?.trim()) {
-      throw new InvalidPromptError({
-        prompt: raw,
-        message:
-          'providerOptions.sokosumi.coworkerBaseUrl is required when mode is "coworker".',
-      });
-    }
-    if (!coworkerSlug?.trim()) {
-      throw new InvalidPromptError({
-        prompt: raw,
-        message:
-          'providerOptions.sokosumi.coworkerSlug is required when mode is "coworker".',
-      });
-    }
-    if (!sokosumiUserId?.trim()) {
-      throw new InvalidPromptError({
-        prompt: raw,
-        message:
-          'providerOptions.sokosumi.sokosumiUserId is required when mode is "coworker".',
-      });
-    }
-    if (!providerConversationId?.trim() && !previousResponseId?.trim()) {
-      throw new InvalidPromptError({
-        prompt: raw,
-        message:
-          'providerOptions.sokosumi.providerConversationId or providerOptions.sokosumi.previousResponseId is required when mode is "coworker".',
-      });
-    }
-    if (!getAuthorization) {
-      throw new InvalidPromptError({
-        prompt: raw,
-        message:
-          'providerOptions.sokosumi.getAuthorization is required when mode is "coworker".',
-      });
-    }
+  if (!coworkerBaseUrl?.trim()) {
+    throw new InvalidPromptError({
+      prompt: raw,
+      message: "providerOptions.sokosumi.coworkerBaseUrl is required.",
+    });
+  }
+  if (!coworkerSlug?.trim()) {
+    throw new InvalidPromptError({
+      prompt: raw,
+      message: "providerOptions.sokosumi.coworkerSlug is required.",
+    });
+  }
+  if (!sokosumiUserId?.trim()) {
+    throw new InvalidPromptError({
+      prompt: raw,
+      message: "providerOptions.sokosumi.sokosumiUserId is required.",
+    });
+  }
+  if (!providerConversationId?.trim() && !previousResponseId?.trim()) {
+    throw new InvalidPromptError({
+      prompt: raw,
+      message:
+        "providerOptions.sokosumi.providerConversationId or providerOptions.sokosumi.previousResponseId is required.",
+    });
+  }
+  if (!getAuthorization) {
+    throw new InvalidPromptError({
+      prompt: raw,
+      message: "providerOptions.sokosumi.getAuthorization is required.",
+    });
   }
 
   return {
-    mode,
     coworkerBaseUrl,
     coworkerSlug,
     sokosumiUserId,
@@ -108,10 +90,6 @@ export function parseSokosumiProviderOptions(
     providerConversationId: providerConversationId?.trim().length
       ? providerConversationId.trim()
       : null,
-    imageGenerationModel: imageGenerationModel?.trim().length
-      ? imageGenerationModel.trim()
-      : null,
-    webSearchEnabled,
     getAuthorization,
     onResponseStarted,
     onResponseCompleted,

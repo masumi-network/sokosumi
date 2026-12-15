@@ -2,10 +2,12 @@ export const TASKS_ROUTE_REFRESH_DEBOUNCE_MS = 500;
 
 /**
  * The board fills the screen under the app header, `main`'s padding and the
- * 40px Tasks toolbar with its gap (9rem in all). Any taller and `main`
- * scrolls the whole page by the difference. The loading skeleton uses it too.
+ * 40px Tasks toolbar with its gap (9rem in all), plus the optional Preprod
+ * strip. Any taller and `main` scrolls the whole page by the difference.
+ * The loading skeleton uses it too.
  */
-export const TASKS_BOARD_MIN_HEIGHT_CLASS = "min-h-[calc(100dvh-9rem)]";
+export const TASKS_BOARD_MIN_HEIGHT_CLASS =
+  "min-h-[calc(100dvh-9rem-var(--app-strip-height,0px))]";
 
 /**
  * The row above the columns that names the columns past the board's right

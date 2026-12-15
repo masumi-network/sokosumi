@@ -232,6 +232,15 @@ const baseEnvSchema = z.object({
   // Project newsletters use a separate sending domain from transactional email.
   NEWSLETTER_FROM_DOMAIN: z.hostname().optional(),
   RESEND_NEWSLETTER_WEBHOOK_SECRET: z.string().min(1).optional(),
+
+  // Cuso answers email (ADR 0093, ADR 0094). Mail to `cuso@cmo.xyz`
+  // lands in a Resend Inbox, which signs the `inbox.email.received` webhook.
+  // The channel needs all three; unset, Cuso does not read or send email.
+  RESEND_INBOUND_WEBHOOK_SECRET: z.string().min(1).optional(),
+  // The inbox's address, without a display name.
+  CUSO_EMAIL_FROM: z.email().optional(),
+  // The inbox's id: the webhook names the inbox by id, not by address.
+  CUSO_EMAIL_INBOX_ID: z.uuid().optional(),
   /**
    * RSA private key (PEM) that signs Domain Connect apply URLs for the
    * `sokosumi.com`/`newsletter` template. Its public half is published at
@@ -466,6 +475,15 @@ const baseEnvSchema = z.object({
     .string()
     .default("false")
     .transform((value) => value.trim().toLowerCase() === "true"),
+  /**
+   * Store a copy of connected Google and Outlook calendars and read the
+   * Calendar from it (ADR 0096). Off until the privacy policy covers it;
+   * turning it on also needs the /sync/connected-calendars cron.
+   */
+  CONNECTED_CALENDAR_SYNC_ENABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
   /** Composio brokers OAuth for Soko Bot integrations (Gmail, Outlook, …). */
   COMPOSIO_API_KEY: z.string().min(1).optional(),
   COMPOSIO_API_BASE_URL: z.url().optional(),
@@ -500,8 +518,75 @@ const baseEnvSchema = z.object({
   VERCEL_SANDBOX_TOKEN: z.string().min(1).optional(),
   VERCEL_SANDBOX_TEAM_ID: z.string().min(1).optional(),
   VERCEL_SANDBOX_PROJECT_ID: z.string().min(1).optional(),
+  /**
+   * CMO Creative Sandbox Harness v1: generates flagship calendar visuals and
+   * on-demand chat graphics via a 2-option coding-agent loop + offline renderer.
+   * Disabled by default for safe gated rollout.
+   */
+  CMO_CREATIVE_HARNESS_ENABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
+  /**
+   * Which calendar pieces Core writes and designs together in the Piece
+   * Harness (copy and visual in one agent loop, poster archetypes, mechanical
+   * audit). Read through `cmoPieceHarnessMode`:
+   * - `off`: none.
+   * - `flagship`: Creative Sandbox Harness v1 only, visuals for up to
+   *   `CMO_CREATIVE_HARNESS_MAX_PER_MONTH` single X, LinkedIn and Instagram
+   *   images; the words stay the month writer's.
+   * - `stills_and_decks`: every single-frame still, meme and carousel, with no
+   *   monthly cap (credits and `CMO_CREATIVE_HARNESS_MAX_USD` bound the spend).
+   * - `all`: as `stills_and_decks` today; video modes join it later.
+   * Unset, it follows `CMO_CREATIVE_HARNESS_ENABLED`: `true` means
+   * `stills_and_decks`, `false` means `off`.
+   */
+  CMO_PIECE_HARNESS_MODE: z
+    .enum(["off", "flagship", "stills_and_decks", "all"])
+    .optional(),
+  /**
+   * Pre-built Vercel Sandbox snapshot with Chromium for credential-free HTML/SVG
+   * rendering. Unset falls back to Core's local/serverless headless Chromium.
+   */
+  CMO_CREATIVE_RENDER_SNAPSHOT_ID: optionalTrimmedSecretSchema,
+  /** Hard per-job AI Gateway spend ceiling in USD for one creative harness run. */
+  CMO_CREATIVE_HARNESS_MAX_USD: z.coerce
+    .number()
+    .finite()
+    .positive()
+    .max(2)
+    .default(0.25),
+  /** Maximum flagship calendar pieces routed to the creative harness per month. */
+  CMO_CREATIVE_HARNESS_MAX_PER_MONTH: z.coerce
+    .number()
+    .int()
+    .nonnegative()
+    .default(12),
   SOKO_BOT_CREDITS_PER_USD: z.coerce.number().positive().default(100),
   SOKO_BOT_MIN_TURN_CREDITS: z.coerce.number().positive().default(0.1),
+  /**
+   * Most credits Soko Bot x402 calls may charge one workspace in any 24 hours,
+   * member-asked turns included. 500 credits is $5 at 100 credits per USD.
+   */
+  SOKO_BOT_X402_DAILY_CREDITS: z.coerce.number().positive().default(500),
+  /**
+   * Workspaces whose Soko Bot may find and pay x402 resources, comma
+   * separated. Empty (the default) turns x402 off for every bot; `*` turns it
+   * on for every workspace except the eval lanes.
+   */
+  SOKO_BOT_X402_WORKSPACE_IDS: z
+    .string()
+    .default("")
+    .transform((value: string) =>
+      value.trim() === "" ? [] : value.split(",").map((id) => id.trim()),
+    )
+    .pipe(z.array(z.string().min(1))),
+  /**
+   * Automatic guest research before the daily stand-up (Contacts web
+   * enrichment and one x402 call, within each owner's per-brief budget).
+   * `off` stops it for every bot; the owner's own setting applies on `on`.
+   */
+  SOKO_BOT_MEETING_RESEARCH: z.enum(["on", "off"]).default("on"),
   /** Most credits one hire may commit on a turn no owner asked for. */
   SOKO_BOT_UNATTENDED_MAX_HIRE_CREDITS: z.coerce
     .number()
@@ -647,6 +732,10 @@ const baseEnvSchema = z.object({
   JOB_FAILURE_WEBHOOK_URL: z.url().optional(),
   PREPROD_JOB_FAILURE_NOTIFICATION_EMAILS: jobFailureNotificationEmailsSchema,
   PREPROD_JOB_FAILURE_WEBHOOK_URL: z.url().optional(),
+
+  // Omi Beta (private voice capture integration)
+  OMI_API_KEY: optionalTrimmedSecretSchema,
+  OMI_WEBHOOK_SECRET: optionalTrimmedSecretSchema,
 });
 
 function isDeployedEnvironment(value: z.infer<typeof baseEnvSchema>): boolean {

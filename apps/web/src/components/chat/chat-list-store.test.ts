@@ -807,6 +807,203 @@ describe("createChatListStore", () => {
     store.detach();
   });
 
+  describe("a list read a Pinned reorder overtook", () => {
+    const early = "2026-09-01T00:00:00.000Z";
+    const later = "2026-09-02T00:00:00.000Z";
+    const oldPins = [
+      rawRoom("pin-a", { starredAt: early }),
+      rawRoom("pin-b", { starredAt: later }),
+    ];
+    const newPins = [
+      rawRoom("pin-a", { starredAt: later }),
+      rawRoom("pin-b", { starredAt: early }),
+    ];
+    const localOrder = [
+      { roomId: "pin-b", starredAt: new Date("2026-09-03T00:00:00.000Z") },
+      { roomId: "pin-a", starredAt: new Date("2026-09-04T00:00:00.000Z") },
+    ];
+
+    async function overtakeListRead() {
+      fetchBackgroundJsonMock.mockResolvedValueOnce(
+        batchedEnvelope({
+          active: pageEnvelope(oldPins),
+          invitations: pageEnvelope([]),
+        }),
+      );
+      const store = createAttachedStore({
+        rooms: [
+          makeRoom("pin-a", { starredAt: new Date(early) }),
+          makeRoom("pin-b", { starredAt: new Date(later) }),
+        ],
+      });
+      await flushMicrotasks();
+      fetchBackgroundJsonMock.mockClear();
+      const first = Promise.withResolvers<unknown>();
+      fetchBackgroundJsonMock.mockReturnValueOnce(first.promise);
+      // Core has not committed the reorder: a read now gets the old order.
+      fetchBackgroundJsonMock.mockResolvedValueOnce(pageEnvelope(oldPins));
+      notifyOrganizationChatRoomsChanged({ collections: ["active"] });
+      store.applyPinnedOrder(localOrder, true);
+      return { store, first };
+    }
+
+    function pinBFirst(store: ReturnType<typeof createChatListStore>) {
+      const at = (id: string) =>
+        new Date(
+          store.getSnapshot().roomRows.find((room) => room.id === id)
+            ?.starredAt ?? 0,
+        ).getTime();
+      return at("pin-b") < at("pin-a");
+    }
+
+    it("reads again only once Core confirms the order", async () => {
+      const { store, first } = await overtakeListRead();
+      first.resolve(pageEnvelope(oldPins));
+      await flushMicrotasks();
+
+      expect(fetchBackgroundJsonMock).toHaveBeenCalledTimes(1);
+      expect(pinBFirst(store)).toBe(true);
+
+      fetchBackgroundJsonMock.mockReset();
+      fetchBackgroundJsonMock.mockResolvedValueOnce(pageEnvelope(newPins));
+      store.applyPinnedOrder(localOrder);
+      await flushMicrotasks();
+
+      expect(fetchBackgroundJsonMock).toHaveBeenCalledTimes(1);
+      expect(pinBFirst(store)).toBe(true);
+      store.detach();
+    });
+
+    it("reads again once for two overlapping reorders", async () => {
+      const { store, first } = await overtakeListRead();
+      store.applyPinnedOrder([...localOrder].reverse(), true);
+      store.applyPinnedOrder(localOrder, true);
+      first.resolve(pageEnvelope(oldPins));
+      await flushMicrotasks();
+      expect(fetchBackgroundJsonMock).toHaveBeenCalledTimes(1);
+
+      fetchBackgroundJsonMock.mockReset();
+      fetchBackgroundJsonMock.mockResolvedValue(pageEnvelope(newPins));
+      store.applyPinnedOrder(localOrder);
+      await flushMicrotasks();
+
+      expect(fetchBackgroundJsonMock).toHaveBeenCalledTimes(1);
+      expect(pinBFirst(store)).toBe(true);
+      store.detach();
+    });
+
+    it("takes the failure reload's list and reads no more", async () => {
+      const { store, first } = await overtakeListRead();
+      first.resolve(pageEnvelope(oldPins));
+      await flushMicrotasks();
+
+      const revision = beginRoomAttentionRefresh();
+      expect(
+        store.replaceAllRooms(
+          [
+            makeRoom("pin-a", { starredAt: new Date(early) }),
+            makeRoom("pin-b", { starredAt: new Date(later) }),
+          ],
+          revision,
+        ),
+      ).toBe(true);
+      store.settlePinnedOrder(true);
+      await flushMicrotasks();
+
+      expect(fetchBackgroundJsonMock).toHaveBeenCalledTimes(1);
+      expect(pinBFirst(store)).toBe(false);
+      store.detach();
+    });
+
+    it("reads again once a failed reorder's reload fails too", async () => {
+      const { store, first } = await overtakeListRead();
+      first.resolve(pageEnvelope(oldPins));
+      await flushMicrotasks();
+      expect(fetchBackgroundJsonMock).toHaveBeenCalledTimes(1);
+
+      fetchBackgroundJsonMock.mockReset();
+      fetchBackgroundJsonMock.mockResolvedValueOnce(pageEnvelope(oldPins));
+      store.settlePinnedOrder(false);
+      await flushMicrotasks();
+
+      expect(fetchBackgroundJsonMock).toHaveBeenCalledTimes(1);
+      expect(pinBFirst(store)).toBe(false);
+      store.detach();
+    });
+
+    it("keeps holding when another action's list arrives stale", async () => {
+      const staleRevision = beginRoomAttentionRefresh();
+      const { store, first } = await overtakeListRead();
+      first.resolve(pageEnvelope(oldPins));
+      await flushMicrotasks();
+
+      // An accept's list read started before the reorder: dropped.
+      const oldRooms = [
+        makeRoom("pin-a", { starredAt: new Date(early) }),
+        makeRoom("pin-b", { starredAt: new Date(later) }),
+      ];
+      expect(store.replaceAllRooms(oldRooms, staleRevision)).toBe(false);
+      await flushMicrotasks();
+
+      expect(fetchBackgroundJsonMock).toHaveBeenCalledTimes(1);
+      expect(pinBFirst(store)).toBe(true);
+      store.detach();
+    });
+
+    it("holds back a one-room read it overtook too", async () => {
+      fetchBackgroundJsonMock.mockResolvedValueOnce(
+        batchedEnvelope({
+          active: pageEnvelope(oldPins),
+          invitations: pageEnvelope([]),
+        }),
+      );
+      const store = createAttachedStore({
+        rooms: [
+          makeRoom("pin-a", { starredAt: new Date(early) }),
+          makeRoom("pin-b", { starredAt: new Date(later) }),
+        ],
+      });
+      await flushMicrotasks();
+      fetchBackgroundJsonMock.mockClear();
+      const first = Promise.withResolvers<unknown>();
+      fetchBackgroundJsonMock.mockReturnValueOnce(first.promise);
+      fetchBackgroundJsonMock.mockResolvedValue(pageEnvelope(oldPins));
+      messageIn("pin-b");
+      store.applyPinnedOrder(localOrder, true);
+      first.resolve(roomEnvelope(rawRoom("pin-b", { starredAt: later })));
+      await flushMicrotasks();
+
+      expect(fetchBackgroundJsonMock).toHaveBeenCalledTimes(1);
+      expect(pinBFirst(store)).toBe(true);
+      store.detach();
+    });
+  });
+
+  it("reads invitations again when an accept overtook the read", async () => {
+    fetchBackgroundJsonMock.mockResolvedValueOnce(
+      batchedEnvelope({
+        active: pageEnvelope([]),
+        invitations: pageEnvelope([rawInvitation("inv-1")]),
+      }),
+    );
+    const store = createAttachedStore();
+    await flushMicrotasks();
+    fetchBackgroundJsonMock.mockClear();
+    const first = Promise.withResolvers<unknown>();
+    fetchBackgroundJsonMock.mockReturnValueOnce(first.promise);
+    fetchBackgroundJsonMock.mockResolvedValueOnce(pageEnvelope([]));
+
+    notifyOrganizationChatRoomsChanged({ collections: ["invitations"] });
+    // The accept committed; its caller drops the row.
+    store.setPendingRows((rows) => rows.filter((row) => row.id !== "inv-1"));
+    first.resolve(pageEnvelope([rawInvitation("inv-1")]));
+    await flushMicrotasks();
+
+    expect(fetchBackgroundJsonMock).toHaveBeenCalledTimes(2);
+    expect(store.getSnapshot().pendingRows).toEqual([]);
+    store.detach();
+  });
+
   it("keeps unchanged collection array references when another collection updates", () => {
     const room = makeRoom("room-a");
     const store = createChatListStore({

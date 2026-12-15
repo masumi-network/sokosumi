@@ -382,6 +382,8 @@ const inputFileSchema = z.object({
   data: z.object({
     description: z.string().nullish(),
     outputFormat: z.enum(OutputFormat),
+    /** Some agents send the accept list here instead of as a validation. */
+    accept: z.string().nullish(),
   }),
   validations: z
     .array(

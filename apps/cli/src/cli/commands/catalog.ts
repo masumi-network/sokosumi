@@ -1,3 +1,5 @@
+import { AGENTS_COMMAND_CATALOG } from "./agents-catalog.js";
+import { RUNTIME_COMMAND_CATALOG } from "./runtime-catalog.js";
 import { SEO_COMMAND_CATALOG } from "./seo-catalog.js";
 
 export type CoreMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -45,38 +47,7 @@ export const CLI_COMMAND_CATALOG = [
   { command: "evals show", usage: "RUN_ID [--markdown]" },
   { command: "evals list", usage: "[--limit N]" },
   { command: "evals cases", usage: "" },
-  { command: "agents list", usage: "" },
-  {
-    command: "agents input-schema",
-    usage: "AGENT_ID",
-    operation: "GET /agents/{id}/input-schema",
-  },
-  {
-    command: "agents hire",
-    usage:
-      "AGENT_ID --input-json JSON|--input-file FILE [--max-credits N] [--name NAME]",
-  },
-  { command: "agents get", usage: "AGENT_ID", operation: "GET /agents/{id}" },
-  {
-    command: "agents jobs",
-    usage: "AGENT_ID [--query scope=workspace]",
-    operation: "GET /agents/{id}/jobs",
-  },
-  {
-    command: "agents reviews",
-    usage: "AGENT_ID [--query limit=N]",
-    operation: "GET /agents/{id}/reviews",
-  },
-  {
-    command: "agents my-review",
-    usage: "AGENT_ID",
-    operation: "GET /agents/{id}/reviews/me",
-  },
-  {
-    command: "agents rating-eligibility",
-    usage: "AGENT_ID",
-    operation: "GET /agents/{id}/ratings/eligibility",
-  },
+  ...AGENTS_COMMAND_CATALOG,
   {
     command: "coworkers list",
     usage:
@@ -236,17 +207,7 @@ export const CLI_COMMAND_CATALOG = [
   },
   { command: "workspaces list", usage: "[--personal]" },
   { command: "workspaces check", usage: "ORGANIZATION_ID" },
-  { command: "runtime key-import", usage: "[options]" },
-  { command: "runtime start", usage: "TASK_ID [options]" },
-  { command: "runtime complete", usage: "TASK_ID [options]" },
-  { command: "runtime run", usage: "TASK_ID [options]" },
-  { command: "runtime receipt", usage: "TASK_ID [options]" },
-  { command: "runtime me", usage: "--coworker-id ID" },
-  { command: "runtime events", usage: "--coworker-id ID" },
-  {
-    command: "runtime report-usage",
-    usage: "--coworker-id ID --input-json JSON",
-  },
+  ...RUNTIME_COMMAND_CATALOG,
   { command: "tasks list", usage: "[options]" },
   {
     command: "tasks create",
@@ -468,6 +429,16 @@ export const CLI_COMMAND_CATALOG = [
   },
   { command: "jobs files", usage: "JOB_ID", operation: "GET /jobs/{id}/files" },
   { command: "jobs links", usage: "JOB_ID", operation: "GET /jobs/{id}/links" },
+  {
+    command: "projects ads-tuning",
+    usage: "PROJECT_ID",
+    operation: "GET /cmo/projects/{projectId}/ads/tuning",
+  },
+  {
+    command: "projects ads-meta",
+    usage: "PROJECT_ID --query entryId=ID",
+    operation: "GET /cmo/projects/{projectId}/ads/meta",
+  },
   // SOKD-378: ads, image-studio, social and calendar reads.
   {
     command: "image-studio catalog",
@@ -646,6 +617,18 @@ export const CLI_COMMAND_CATALOG = [
     usage:
       'CONNECTION_ID --input-json \'{"eventId":"EVENT_ID"}\' [--organization-slug WORKSPACE_SLUG]',
     operation: "POST /workspaces/calendar/connections/{id}/hide",
+  },
+  {
+    command: "workspaces refresh-calendar",
+    usage: "CONNECTION_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "POST /workspaces/calendar/connections/{id}/refresh",
+    noBody: true,
+  },
+  {
+    command: "workspaces search-calendar-events",
+    usage:
+      "--query q=TEXT [--query limit=5] [--organization-slug WORKSPACE_SLUG]",
+    operation: "GET /workspaces/calendar/events",
   },
   {
     command: "workspaces create-calendar-event",
@@ -993,6 +976,11 @@ export const CLI_COMMAND_CATALOG = [
     command: "projects image-studio-video",
     usage: `PROJECT_ID --input-json '{"prompt":"...","idempotencyKey":"..."}'`,
     operation: "POST /projects/{id}/image-studio/video-jobs",
+  },
+  {
+    command: "projects image-studio-commercial-video",
+    usage: `PROJECT_ID --input-json '{"prompt":"Show a late diner finding a table","durationSeconds":15,"aspectRatio":"9:16","idempotencyKey":"dinner-01"}'`,
+    operation: "POST /projects/{id}/image-studio/commercial-video-jobs",
   },
   {
     command: "projects image-studio-short-video",

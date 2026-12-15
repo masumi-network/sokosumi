@@ -1,0 +1,119 @@
+import type { Prisma } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
+import { convertCentsToCredits, convertCreditsToCents } from "@sokosumi/utils";
+import { createNetworkScope } from "@/lib/db/network-scope";
+import prisma from "@/lib/db/prisma";
+
+/** The owner's daily credit limit counts the last 24 hours, like the x402 cap. */
+export const DAILY_CREDIT_CAP_WINDOW_MS = 24 * 60 * 60 * 1_000;
+
+type RawClient = Pick<Prisma.TransactionClient, "$queryRaw">;
+
+/**
+ * What this bot spent since `since`, in cents: its model turns and checks
+ * (`SokoBotUsage`), the Jobs it created (x402 calls and hires, refunded ones
+ * left out), its Contacts lookups, and the media it generated. Media still
+ * rendering has no charge yet and is not counted. Raw SQL, so a debit
+ * transaction can run it; Soko Bot spends on Mainnet only.
+ */
+export async function botCreditsSpentSince(
+  client: RawClient,
+  bot: { id: string; workspaceId: string },
+  since: Date,
+): Promise<bigint> {
+  const scope = createNetworkScope("mainnet");
+  const [row] = await client.$queryRaw<{ cents: bigint | null }[]>`
+    SELECT (
+      (SELECT COALESCE(SUM(u."cents"), 0)
+        FROM ${scope.networkTable("soko_bot_usage")} u
+        WHERE u."sokoBotId" = ${bot.id}::uuid AND u."createdAt" >= ${since})
+      + (SELECT COALESCE(SUM(GREATEST(-t."amount", 0)), 0)
+        FROM ${scope.networkTable("Job")} j
+        JOIN ${scope.networkTable("Transaction")} t ON t."id" = j."transactionId"
+        WHERE j."creatorSokoBotId" = ${bot.id}::uuid
+          AND j."createdAt" >= ${since}
+          AND j."refundedTransactionId" IS NULL)
+      + (SELECT COALESCE(SUM(c."chargedCents"), 0)
+        FROM ${sharedTable("contact_people_search")} c
+        WHERE c."sokoBotId" = ${bot.id}::uuid AND c."createdAt" >= ${since})
+      + (SELECT COALESCE(SUM(p."chargedCents"), 0)
+        FROM ${sharedTable("project_image_job")} p
+        WHERE p."workspaceId" = ${bot.workspaceId}::uuid
+          AND p."createdAt" >= ${since}
+          AND p."idempotencyKey" LIKE 'soko-bot:%'
+          AND split_part(p."idempotencyKey", ':', 2) IN (
+            SELECT b."id"::text FROM ${sharedTable("soko_bot_turn")} b
+            WHERE b."sokoBotId" = ${bot.id}::uuid
+              AND b."createdAt" >= ${new Date(since.getTime() - DAILY_CREDIT_CAP_WINDOW_MS)}
+          ))
+    )::bigint AS "cents"
+  `;
+  const cents = row?.cents ?? 0n;
+  return cents > 0n ? cents : 0n;
+}
+
+/** The bot's daily limit and what it spent in the last 24 hours, in cents. */
+async function capAndSpent(
+  client: RawClient,
+  sokoBotId: string,
+  now: Date,
+): Promise<{ capCredits: number; cap: bigint; spent: bigint } | null> {
+  const [bot] = await client.$queryRaw<
+    { workspaceId: string; dailyCreditCap: number | null }[]
+  >`
+    SELECT "workspaceId", "dailyCreditCap" FROM ${sharedTable("soko_bot")}
+    WHERE "id" = ${sokoBotId}::uuid
+  `;
+  if (!bot || bot.dailyCreditCap === null) return null;
+  const spent = await botCreditsSpentSince(
+    client,
+    { id: sokoBotId, workspaceId: bot.workspaceId },
+    new Date(now.getTime() - DAILY_CREDIT_CAP_WINDOW_MS),
+  );
+  return {
+    capCredits: bot.dailyCreditCap,
+    cap: convertCreditsToCents(bot.dailyCreditCap),
+    spent,
+  };
+}
+
+/**
+ * Why this bot may not spend `cents` more now, or null when it may. A bot
+ * without a limit always may. `cents` 0 asks whether anything is left.
+ */
+export async function dailyCreditCapRefusal(
+  client: RawClient,
+  sokoBotId: string,
+  cents: bigint,
+  now = new Date(),
+): Promise<string | null> {
+  const found = await capAndSpent(client, sokoBotId, now);
+  if (!found) return null;
+  const { capCredits, cap, spent } = found;
+  if (cents === 0n ? spent < cap : spent + cents <= cap) return null;
+  const left = spent < cap ? credits(cap - spent) : 0;
+  return `This Soko Bot's daily credit limit is ${capCredits} credits; it spent ${credits(spent)} in the last 24 hours, so ${left} are left. Nothing was charged. The owner can raise the limit in the bot's settings.`;
+}
+
+/** Credits for a message, to two decimals. */
+function credits(cents: bigint): number {
+  return Math.round(convertCentsToCredits(cents) * 100) / 100;
+}
+
+/** Cents the bot may still spend under its daily limit; null: no limit. */
+export async function dailyCreditCentsLeft(
+  sokoBotId: string,
+  now = new Date(),
+): Promise<bigint | null> {
+  const found = await capAndSpent(prisma, sokoBotId, now);
+  if (!found) return null;
+  return found.spent < found.cap ? found.cap - found.spent : 0n;
+}
+
+/** `dailyCreditCapRefusal` outside a transaction. */
+export function dailyCreditCapRefusalNow(
+  sokoBotId: string,
+  cents: bigint,
+): Promise<string | null> {
+  return dailyCreditCapRefusal(prisma, sokoBotId, cents);
+}

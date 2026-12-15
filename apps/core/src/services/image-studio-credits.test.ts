@@ -151,7 +151,11 @@ import {
   failImageJob,
   settleWithMedia,
 } from "@/services/image-studio-jobs.service";
-import { coreLogEvents, expectCoreLogWhys } from "@/test/core-log";
+import {
+  coreLogEvents,
+  expectCoreLog,
+  expectCoreLogWhys,
+} from "@/test/core-log";
 import { pngBytes } from "@/test/image-bytes";
 
 /** The charge's Network, handed down as the entry point would. */
@@ -391,12 +395,34 @@ describe("settling a streamed raster", () => {
       },
     );
 
+    expectCoreLog("warn", "Failed an image job whose media Core refuses");
+
     await settleWithMedia(scope, "job-1", url);
 
     expect(written).toBe(LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES);
     expect(cancel).toHaveBeenCalledTimes(1);
-    expectFailedStage("result", "25165824");
+    expect(stageDeleteMock).toHaveBeenCalledWith(
+      stagePutMock.mock.calls[0]?.[0],
+      expect.objectContaining({ token: "studio-private-store-token" }),
+    );
     expect(stageRenameMock).not.toHaveBeenCalled();
+    // The file is too large on every retry: a verdict, not an outage. The job
+    // fails, and nothing is stored or debited.
+    expect(jobUpdateMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ unreachableSource: "result" }),
+      }),
+    );
+    expect(jobUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: "FAILED",
+          failureReason: "storage_unavailable",
+        }),
+      }),
+    );
+    expect(assetCreateMock).not.toHaveBeenCalled();
+    expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
   });
 
   it.each(["stage put", "stage rename", "CDN read"] as const)(
@@ -614,6 +640,13 @@ describe("delivering an image is when the money moves", () => {
   });
 
   it("does not debit a job whose asset already exists", async () => {
+    expectCoreLogWhys(
+      "warn",
+      "Repaired a live image job that already had an asset",
+      [
+        "The job row stayed in a live status even though its ProjectImageAsset already existed",
+      ],
+    );
     jobFindUniqueMock.mockResolvedValue(
       settleableJob({ asset: { id: "asset-1" } }),
     );

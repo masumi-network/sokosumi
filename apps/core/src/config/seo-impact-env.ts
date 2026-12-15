@@ -12,6 +12,12 @@ export const seoImpactEnvShape = {
     .enum(["true", "false"])
     .default("false")
     .transform((value) => value === "true"),
+  // Each Search Console sync queues a derivation that the global SEO worker answers (/v1/seo-derived/claims,
+  // masumi-network/seo-bot#679). Off: no sync queues one and every claim answers null.
+  SEO_DERIVED_DISPATCH_ENABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
   // An owner may crawl the next pages of a full audit's crawl. Off until the SEO bot that reads seo_crawl_next deploys.
   SEO_CRAWL_NEXT_ENABLED: z
     .enum(["true", "false"])

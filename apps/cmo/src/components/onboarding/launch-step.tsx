@@ -25,7 +25,9 @@ import { calendarIsExamples, strategyApproved } from "../../lib/strategy";
 import type { AdActions } from "../ads";
 import { cmoPause } from "../app/paused";
 import { ChannelIcon } from "../channel-icon";
-import { type CusoArt, CusoVideo } from "../cuso";
+import { ChannelReview, type SetChannelMode } from "../channel-review";
+import { type CusoArt, type CusoClip } from "../cuso";
+import { CusoVideo } from "../cuso-video";
 import { MonthProgressBox } from "../month-progress-status";
 import { StatusDisc } from "../status";
 import { money } from "../strategy-core";
@@ -115,6 +117,8 @@ const isAds = (key: string): key is "google_ads" | "meta_ads" =>
   key === "google_ads" || key === "meta_ads";
 
 interface LaunchStepProps {
+  setChannelMode?: SetChannelMode;
+  onChange?: (overview: CmoOverview) => void;
   overview: CmoOverview;
   onConnect: (
     provider: SocialProvider | "tiktok",
@@ -145,6 +149,7 @@ function isNextRedirectError(error: unknown): boolean {
 }
 
 interface LaunchCelebrationCopy {
+  clip: CusoClip;
   art: CusoArt;
   alt: string;
   heading: string;
@@ -186,8 +191,9 @@ function launchCelebrationCopy(
   if (pause) {
     const fixPayment = pause === "fixPayment";
     return {
-      art: "pointing",
-      alt: `${AGENT_NAME} pointing`,
+      clip: "confused",
+      art: "confused",
+      alt: `${AGENT_NAME} is paused`,
       heading: `${AGENT_NAME} is paused.`,
       intro: fixPayment
         ? `Your last payment failed, so ${AGENT_NAME} cannot plan or post until it goes through.`
@@ -204,8 +210,9 @@ function launchCelebrationCopy(
 
   if (overview.billing.availableCredits <= 0) {
     return {
-      art: "pointing",
-      alt: `${AGENT_NAME} pointing`,
+      clip: "confused",
+      art: "confused",
+      alt: `${AGENT_NAME} is paused`,
       heading: `${AGENT_NAME} is paused.`,
       intro: `${AGENT_NAME} is out of credits, so new planning and post generation wait until you top up. Already-scheduled posts can still go out.`,
       statusBox: {
@@ -225,8 +232,9 @@ function launchCelebrationCopy(
         ? `Planning stopped before your month was written. ${AGENT_NAME} tries again ${retryWhen(production.retryAt, overview.timeZone)}.`
         : stoppedNote(production, production.total, overview.timeZone);
     return {
-      art: "thinking",
-      alt: `${AGENT_NAME} thinking`,
+      clip: "confused",
+      art: "confused",
+      alt: `${AGENT_NAME} hit a snag`,
       heading: givenUp ? "Month planning stopped." : "Your month is delayed.",
       intro: givenUp
         ? `${AGENT_NAME} couldn't finish planning your month yet. Open Today to check status; our team has been told.`
@@ -244,8 +252,9 @@ function launchCelebrationCopy(
 
   if (production.state === "blocked") {
     return {
-      art: "thinking",
-      alt: `${AGENT_NAME} thinking`,
+      clip: "confused",
+      art: "confused",
+      alt: `${AGENT_NAME} is waiting`,
       heading: "Waiting to start your month.",
       intro: `${AGENT_NAME} could not start your month yet. Open Today to check status.`,
       statusBox: {
@@ -264,6 +273,7 @@ function launchCelebrationCopy(
   if (production.state === "waiting" && !hasApproved) {
     const detail = `Approve your strategy so ${AGENT_NAME} can plan and schedule your month.`;
     return {
+      clip: "point",
       art: "pointing",
       alt: `${AGENT_NAME} pointing`,
       heading: `${AGENT_NAME} is waiting for your strategy.`,
@@ -280,8 +290,9 @@ function launchCelebrationCopy(
   }
 
   return {
+    clip: "backflip",
     art: "correct",
-    alt: `${AGENT_NAME} holding up a check mark`,
+    alt: `${AGENT_NAME} celebrating`,
     heading: `${AGENT_NAME} is on it.`,
     intro: `${AGENT_NAME} makes your month now and posts on your strategy's schedule. Pause or change any post from the calendar.`,
     statusBox: null,
@@ -306,6 +317,8 @@ function launchCelebrationCopy(
  * app.
  */
 export function LaunchStep({
+  setChannelMode,
+  onChange,
   overview,
   onConnect,
   onConnectAds,
@@ -421,16 +434,28 @@ export function LaunchStep({
       liveProgress,
     );
     const parkedCount = (production.parkedForChannel ?? []).length;
+    const upcomingCount = (production.upcomingForHorizon ?? []).length;
+    const horizonDays = production.horizonDays ?? 7;
     const summary = [
       {
-        term: "This month",
-        value: celebration.thisMonthValue,
+        term: upcomingCount > 0 ? `Next ${horizonDays} days` : "This month",
+        value:
+          upcomingCount > 0 && production.total > 0
+            ? `${production.total} ${production.total === 1 ? "post" : "posts"} generating now`
+            : celebration.thisMonthValue,
+      },
+      {
+        term: "Planned ahead",
+        value:
+          upcomingCount > 0
+            ? `${upcomingCount} ${upcomingCount === 1 ? "post" : "posts"} (generated automatically ${horizonDays} days ahead)`
+            : "",
       },
       {
         term: "Parked for later",
         value:
           parkedCount > 0
-            ? `${parkedCount} ${parkedCount === 1 ? "post" : "posts"} (0 credits until connected)`
+            ? `${parkedCount} ${parkedCount === 1 ? "post" : "posts"} (no credits spent until connected)`
             : "",
       },
       {
@@ -453,7 +478,7 @@ export function LaunchStep({
         <div className="ob-celebration-panel">
           <div className="ob-celebration">
             <CusoVideo
-              clip={celebration.art === "correct" ? "correct" : "backflip"}
+              clip={celebration.clip}
               fallback={celebration.art}
               alt={celebration.alt}
               size={260}
@@ -544,7 +569,7 @@ export function LaunchStep({
         </h1>
         <p className="muted">
           {accounts
-            ? "Connect the channels you want active. I only generate posts for connected channels, so you save credits on the rest."
+            ? "Choose how I post before you connect. You can also skip this step and make drafts in Calendar."
             : "I'm making your month now."}
         </p>
       </div>
@@ -573,11 +598,39 @@ export function LaunchStep({
                               ? `At least ${plannedCount} posts a month · generates right away`
                               : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} · generates right away`
                           : plannedCount === 0
-                            ? "Parked until connected (0 credits)"
+                            ? "Paused until connected (no credits spent)"
                             : floor
-                              ? `At least ${plannedCount} posts parked until connected (0 credits)`
-                              : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} parked until connected (0 credits)`}
+                              ? `At least ${plannedCount} posts paused until connected (no credits spent)`
+                              : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} paused until connected (no credits spent)`}
                     </p>
+                    {isSocialProvider(key) && setChannelMode ? (
+                      <ChannelReview
+                        provider={key}
+                        overview={overview}
+                        busy={pending !== null || openingToday}
+                        save={(mode) => {
+                          setPending("review");
+                          setError(null);
+                          startTransition(async () => {
+                            try {
+                              const result = await setChannelMode(key, mode);
+                              if (result.overview) onChange?.(result.overview);
+                              else
+                                setError(
+                                  result.error ??
+                                    "Could not save your choice. Try again.",
+                                );
+                            } catch {
+                              setError(
+                                "Could not save your choice. Try again.",
+                              );
+                            } finally {
+                              setPending(null);
+                            }
+                          });
+                        }}
+                      />
+                    ) : null}
                   </div>
                   {key === "seo" ? (
                     <span className="ob-small muted">Nothing to connect</span>

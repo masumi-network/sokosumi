@@ -82,7 +82,7 @@ describe("CreditsCycleOverview", () => {
     expect(remainingHero.className).not.toContain("text-lg");
     expect(remainingHero.className).not.toContain("font-semibold");
     const additionalHero = screen.getByText("additionalCreditsHero 51162");
-    expect(additionalHero.className).toContain("text-muted-foreground");
+    expect(additionalHero.className).not.toContain("text-muted-foreground");
     expect(additionalHero.className).toContain("text-sm");
     expect(additionalHero.className).not.toContain("text-lg");
     expect(additionalHero.className).not.toContain("font-semibold");

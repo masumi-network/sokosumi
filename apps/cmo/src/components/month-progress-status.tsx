@@ -108,7 +108,10 @@ function MonthProgressContent({ progress }: { progress: LiveMonthGeneration }) {
           <b>{progress.title}</b>
         </span>
         {progress.countLabel ? (
-          <span className="live-gen-count num">{progress.countLabel}</span>
+          <span className="live-gen-count num">
+            {progress.countLabel}
+            {progress.parkedNote ? ` (${progress.parkedNote})` : ""}
+          </span>
         ) : null}
       </div>
       <StageSteps stage={progress.stage} hasVisuals={progress.hasVisuals} />
@@ -173,7 +176,11 @@ export function MonthProgressStrip({
       <span className="month-strip-text">
         <b>{status.title}</b>
         {status.countLabel ? (
-          <span className="muted num"> · {status.countLabel}</span>
+          <span className="muted num">
+            {" "}
+            · {status.countLabel}
+            {status.parkedNote ? ` (${status.parkedNote})` : ""}
+          </span>
         ) : null}
       </span>
       <ProgressTrack progress={status} />

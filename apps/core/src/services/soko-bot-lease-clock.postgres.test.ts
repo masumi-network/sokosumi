@@ -11,6 +11,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   CMO_SOKO_BOT_VERSION_IDS,
   type RuntimeEvent,
@@ -1260,7 +1261,7 @@ describe.skipIf(!enabled)("turn ownership under application clock skew", () => {
       const result = await claimBehindWriter(async (tx) => {
         if (status === "STARTING") {
           await tx.$queryRaw`
-              SELECT "id" FROM "soko_bot" WHERE "id" = ${botId}::uuid FOR UPDATE
+              SELECT "id" FROM ${sharedTable("soko_bot")} WHERE "id" = ${botId}::uuid FOR UPDATE
             `;
         }
         return tx.sokoBotTurn.update({
@@ -1796,9 +1797,9 @@ describe.skipIf(!enabled)("turn ownership under application clock skew", () => {
           claimBehindWriter(
             async (tx) => {
               if (lock === "bot") {
-                await tx.$queryRaw`SELECT "id" FROM "soko_bot" WHERE "id" = ${botId}::uuid FOR UPDATE`;
+                await tx.$queryRaw`SELECT "id" FROM ${sharedTable("soko_bot")} WHERE "id" = ${botId}::uuid FOR UPDATE`;
               } else {
-                await tx.$queryRaw`SELECT "id" FROM "soko_bot_intent" WHERE "id" = ${intent.id}::uuid FOR UPDATE`;
+                await tx.$queryRaw`SELECT "id" FROM ${sharedTable("soko_bot_intent")} WHERE "id" = ${intent.id}::uuid FOR UPDATE`;
               }
             },
             () => mutate(turnId, confirmationId),
@@ -1968,7 +1969,7 @@ describe.skipIf(!enabled)("turn ownership under application clock skew", () => {
       const locked = Promise.withResolvers<number>();
       const holder = prisma.$transaction(
         async (tx) => {
-          await tx.$queryRaw`SELECT "id" FROM "soko_bot_turn" WHERE "id" = ${turnId}::uuid FOR UPDATE`;
+          await tx.$queryRaw`SELECT "id" FROM ${sharedTable("soko_bot_turn")} WHERE "id" = ${turnId}::uuid FOR UPDATE`;
           const [{ pid }] = await tx.$queryRaw<
             { pid: number }[]
           >`SELECT pg_backend_pid() AS pid`;

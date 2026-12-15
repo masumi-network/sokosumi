@@ -3,6 +3,7 @@ import { publicExplorationText, publicExplorationUrl } from "@sokosumi/utils";
 import { dateTimeSchema } from "@/helpers/datetime";
 import { seoActionImpactSchema } from "./seo-action-impact.schema";
 import { seoDeviceSchema } from "./seo-audit-coverage.schema";
+import { seoAuditPlanLevers } from "./seo-audit-plan.schema";
 import { seoIdSchema, seoUrlSchema } from "./seo-page.schema";
 
 export const MAX_RANKED_DECISIONS = 5;
@@ -236,6 +237,15 @@ export const seoBodyDraftSchema = z
       .strict(),
   ])
   .openapi("ProjectSeoBodyDraft");
+/** The worklist group the SEO worker gives an action (seo-bot action-ratings.ts). Reports from before it have none. */
+export const seoActionPrioritySchema = z.enum(["high", "low", "suggestions"]);
+/** The growth lever the SEO worker gives an action. Reports from before it have none. */
+export const seoActionLeverSchema = z.enum(seoAuditPlanLevers);
+/** An imported action's ratings: a rating Core cannot read is dropped, not the action. */
+export const importedSeoActionRatings = {
+  priority: seoActionPrioritySchema.optional().catch(undefined),
+  lever: seoActionLeverSchema.optional().catch(undefined),
+};
 export const seoActionSchema = z
   .object({
     id: z.string(),
@@ -255,6 +265,12 @@ export const seoActionSchema = z
       z.null(),
     ]),
     bodyDraft: seoBodyDraftSchema.optional(),
+    /** The SEO bot's site-wide rank, 1 to 5, of this page Action in its site audit's top actions. Older audits have none. */
+    siteRank: z.number().int().min(1).max(5).optional(),
+    /** The SEO worker's worklist group for a report action. Absent on older reports and on Core's own opportunities. */
+    priority: seoActionPrioritySchema.optional(),
+    /** The SEO worker's growth lever for a report action. Absent on older reports and on Core's own opportunities. */
+    lever: seoActionLeverSchema.optional(),
     decision: decisionDetail.optional(),
     followUpReview: seoFollowUpReview.optional(),
     dismissed: z.boolean().optional(),

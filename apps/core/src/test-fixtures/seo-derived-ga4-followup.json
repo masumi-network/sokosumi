@@ -1,0 +1,220 @@
+{
+  "input": {
+    "schema": "sokosumi.seo-derived-input/1",
+    "feed": "ga4_followup",
+    "derivationId": "5e6f7081-92a3-4b4c-8d5e-6f708192a3b4",
+    "observedAt": "2026-12-09T05:00:00.000Z",
+    "pageUrl": "https://shop.example/products/kettle",
+    "samples": [
+      {
+        "observationId": "4c5d6e7f-8091-4a2b-9c3d-000000000001",
+        "observedAt": "2026-11-09T05:00:00.000Z",
+        "from": "2026-11-02",
+        "to": "2026-11-08",
+        "timeZone": "Europe/Berlin",
+        "dataset": "[\"3\",\"properties/123456\",\"Europe/Berlin\"]",
+        "sessions": 180,
+        "engagementSeconds": 9000,
+        "purchases": 4,
+        "signups": 2
+      },
+      {
+        "observationId": "4c5d6e7f-8091-4a2b-9c3d-000000000002",
+        "observedAt": "2026-11-16T05:00:00.000Z",
+        "from": "2026-11-09",
+        "to": "2026-11-15",
+        "timeZone": "Europe/Berlin",
+        "dataset": "[\"3\",\"properties/123456\",\"Europe/Berlin\"]",
+        "sessions": 200,
+        "engagementSeconds": 10000,
+        "purchases": 4,
+        "signups": 3
+      },
+      {
+        "observationId": "4c5d6e7f-8091-4a2b-9c3d-000000000003",
+        "observedAt": "2026-11-23T05:00:00.000Z",
+        "from": "2026-11-16",
+        "to": "2026-11-22",
+        "timeZone": "Europe/Berlin",
+        "dataset": "[\"3\",\"properties/123456\",\"Europe/Berlin\"]",
+        "sessions": 210,
+        "engagementSeconds": 14700,
+        "purchases": 9,
+        "signups": 3
+      },
+      {
+        "observationId": "4c5d6e7f-8091-4a2b-9c3d-000000000004",
+        "observedAt": "2026-11-30T05:00:00.000Z",
+        "from": "2026-11-23",
+        "to": "2026-11-29",
+        "timeZone": "Europe/Berlin",
+        "dataset": "[\"3\",\"properties/123456\",\"Europe/Berlin\"]",
+        "sessions": 190,
+        "engagementSeconds": 13300,
+        "purchases": 8,
+        "signups": 2
+      },
+      {
+        "observationId": "4c5d6e7f-8091-4a2b-9c3d-000000000005",
+        "observedAt": "2026-12-07T05:00:00.000Z",
+        "from": "2026-11-30",
+        "to": "2026-12-06",
+        "timeZone": "Europe/Berlin",
+        "dataset": "[\"3\",\"properties/123456\",\"Europe/Berlin\"]",
+        "sessions": 220,
+        "engagementSeconds": 15400,
+        "purchases": 10,
+        "signups": 3
+      }
+    ]
+  },
+  "result": {
+    "schema": "sokosumi.seo-derived/1",
+    "feed": "ga4_followup",
+    "rulesVersion": 1,
+    "derivationId": "5e6f7081-92a3-4b4c-8d5e-6f708192a3b4",
+    "observedAt": "2026-12-09T05:00:00.000Z",
+    "pageUrl": "https://shop.example/products/kettle",
+    "timeZone": "Europe/Berlin",
+    "measures": [
+      {
+        "decisionKind": "content_opportunity",
+        "goal": "buy",
+        "metric": "purchase_rate_changed"
+      },
+      {
+        "decisionKind": "offer_availability",
+        "goal": "buy",
+        "metric": "purchase_rate_changed"
+      },
+      {
+        "decisionKind": "content_opportunity",
+        "goal": "sign up",
+        "metric": "signup_rate_changed"
+      },
+      {
+        "decisionKind": "offer_availability",
+        "goal": "sign up",
+        "metric": "signup_rate_changed"
+      },
+      {
+        "decisionKind": "content_opportunity",
+        "goal": null,
+        "metric": "engagement_changed"
+      },
+      {
+        "decisionKind": "content_opportunity",
+        "goal": "read",
+        "metric": "engagement_changed"
+      }
+    ],
+    "metrics": [
+      {
+        "metric": "engagement_changed",
+        "ranges": [
+          {
+            "fromDay": "2026-11-09",
+            "toDay": "2026-11-15",
+            "review": {
+              "kind": "engagement_changed",
+              "before": 50,
+              "after": 70,
+              "baselineObservationId": "4c5d6e7f-8091-4a2b-9c3d-000000000001",
+              "baselineObservedAt": "2026-11-09T05:00:00.000Z",
+              "observationId": "4c5d6e7f-8091-4a2b-9c3d-000000000003",
+              "observedAt": "2026-11-23T05:00:00.000Z",
+              "beforePeriod": {
+                "from": "2026-11-02",
+                "to": "2026-11-08",
+                "sessions": 180
+              },
+              "afterPeriod": {
+                "from": "2026-11-16",
+                "to": "2026-11-22",
+                "sessions": 210
+              }
+            }
+          },
+          {
+            "fromDay": "2026-11-16",
+            "toDay": "2026-11-22",
+            "review": {
+              "kind": "engagement_changed",
+              "before": 50,
+              "after": 70,
+              "baselineObservationId": "4c5d6e7f-8091-4a2b-9c3d-000000000002",
+              "baselineObservedAt": "2026-11-16T05:00:00.000Z",
+              "observationId": "4c5d6e7f-8091-4a2b-9c3d-000000000004",
+              "observedAt": "2026-11-30T05:00:00.000Z",
+              "beforePeriod": {
+                "from": "2026-11-09",
+                "to": "2026-11-15",
+                "sessions": 200
+              },
+              "afterPeriod": {
+                "from": "2026-11-23",
+                "to": "2026-11-29",
+                "sessions": 190
+              }
+            }
+          }
+        ]
+      },
+      {
+        "metric": "purchase_rate_changed",
+        "ranges": [
+          {
+            "fromDay": "2026-11-09",
+            "toDay": "2026-11-15",
+            "review": {
+              "kind": "purchase_rate_changed",
+              "before": 2.2222222222222223,
+              "after": 4.285714285714286,
+              "baselineObservationId": "4c5d6e7f-8091-4a2b-9c3d-000000000001",
+              "baselineObservedAt": "2026-11-09T05:00:00.000Z",
+              "observationId": "4c5d6e7f-8091-4a2b-9c3d-000000000003",
+              "observedAt": "2026-11-23T05:00:00.000Z",
+              "beforePeriod": {
+                "from": "2026-11-02",
+                "to": "2026-11-08",
+                "sessions": 180
+              },
+              "afterPeriod": {
+                "from": "2026-11-16",
+                "to": "2026-11-22",
+                "sessions": 210
+              }
+            }
+          },
+          {
+            "fromDay": "2026-11-16",
+            "toDay": "2026-11-22",
+            "review": {
+              "kind": "purchase_rate_changed",
+              "before": 2,
+              "after": 4.2105263157894735,
+              "baselineObservationId": "4c5d6e7f-8091-4a2b-9c3d-000000000002",
+              "baselineObservedAt": "2026-11-16T05:00:00.000Z",
+              "observationId": "4c5d6e7f-8091-4a2b-9c3d-000000000004",
+              "observedAt": "2026-11-30T05:00:00.000Z",
+              "beforePeriod": {
+                "from": "2026-11-09",
+                "to": "2026-11-15",
+                "sessions": 200
+              },
+              "afterPeriod": {
+                "from": "2026-11-23",
+                "to": "2026-11-29",
+                "sessions": 190
+              }
+            }
+          }
+        ]
+      },
+      {
+        "metric": "signup_rate_changed",
+        "ranges": []
+      }
+    ]
+  }
+}

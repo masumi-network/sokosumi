@@ -65,7 +65,7 @@ export function useSeoMonitor(
     runNow: async (
       decision?:
         | { allowLimitedAudit: true }
-        | { searchConsolePropertyId: string },
+        | { searchConsolePropertyId: string; analyticsPropertyId?: string },
     ) => {
       if (model.pending || (decision && !warning)) return;
       let coverageRefused = false;

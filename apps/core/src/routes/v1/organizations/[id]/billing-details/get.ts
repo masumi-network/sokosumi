@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
@@ -6,14 +6,7 @@ import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { hasAdminRole, requireOwnerUserContext } from "@/middleware/auth";
 import { stripeCustomerBillingDetailsSchema } from "@/schemas/stripe.schema";
 import { stripeCustomerBillingService } from "@/services/stripe-customer-billing.service";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Organization ID",
-    example: "org_123",
-  }),
-});
+import { organizationParamsSchema } from "../../params";
 
 const route = createRoute({
   method: "get",
@@ -22,7 +15,7 @@ const route = createRoute({
     "Get billing address and tax IDs stored on the organization's Stripe customer. Organization owners and admins with an interactive session, or platform admins with a user session, may access this route. Coworker actors are not allowed.",
   tags: ["Organizations"],
   request: {
-    params,
+    params: organizationParamsSchema,
   },
   responses: {
     200: jsonSuccessResponse(

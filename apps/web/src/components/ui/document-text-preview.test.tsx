@@ -29,4 +29,18 @@ describe("DocumentTextPreview", () => {
     expect(screen.queryByText("deployment.md")).not.toBeInTheDocument();
     expect(screen.getByTestId("markdown-mock")).toHaveTextContent("# Hi");
   });
+
+  it("shows active source files verbatim in <pre> instead of rendering Markdown", () => {
+    const html = "<html><body><script>alert(1)</script></body></html>";
+    render(
+      <DocumentTextPreview
+        title="page.html"
+        content={html}
+        showLetterhead={false}
+      />,
+    );
+
+    expect(screen.queryByTestId("markdown-mock")).not.toBeInTheDocument();
+    expect(screen.getByText(html).tagName).toBe("PRE");
+  });
 });

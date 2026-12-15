@@ -1,15 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 
-import {
-  cmoOverview,
-  cmoStrategy,
-  cmoStrategyVersion,
-} from "../test-fixtures/cmo";
 import {
   describeStageMeasure,
   isUnmeasuredText,
   monthPostCount,
-  oneApprovedStrategy,
   postsGoingOut,
 } from "./strategy";
 
@@ -139,37 +133,5 @@ it("explains what to connect when a stage measure is unknown, and keeps measured
   ).toEqual({
     value: "42/mo, from Google Analytics",
     needsConnection: false,
-  });
-});
-
-describe("oneApprovedStrategy", () => {
-  const approved = cmoStrategyVersion(new Date("2026-11-02T09:00:00Z"));
-
-  it("shares one object when the approved strategy is the one shown, so the page sends it once", () => {
-    const overview = cmoOverview({
-      ...approved,
-      strategy: cmoStrategy,
-      approvedStrategy: structuredClone(cmoStrategy),
-    });
-    const shared = oneApprovedStrategy(overview);
-    expect(shared.approvedStrategy).toBe(shared.strategy);
-  });
-
-  it("keeps both while a change waits for approval", () => {
-    const overview = cmoOverview({
-      ...cmoStrategyVersion(null),
-      strategy: { ...cmoStrategy, summary: "A change to approve" },
-      approvedStrategy: cmoStrategy,
-    });
-    expect(oneApprovedStrategy(overview)).toBe(overview);
-  });
-
-  it("keeps both when the approved one differs", () => {
-    const overview = cmoOverview({
-      ...approved,
-      strategy: cmoStrategy,
-      approvedStrategy: { ...cmoStrategy, summary: "Older words" },
-    });
-    expect(oneApprovedStrategy(overview)).toBe(overview);
   });
 });

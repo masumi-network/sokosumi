@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   tableColumnInputSchema,
   tableEvidenceSchema,
+  tableValueSchema,
   tableValuesSchema,
 } from "./data-table.js";
 
@@ -69,4 +70,16 @@ export function validateTableValues(
     if (!valid)
       throw new Error(`Invalid ${column.type} value for ${column.name}`);
   }
+}
+
+/** A new row's values with each left-out column's default filled in; an explicit null stays blank. */
+export function withColumnDefaults(
+  columns: ReadonlyArray<{ id: string; defaultValue?: unknown }>,
+  values: z.infer<typeof tableValuesSchema>,
+): z.infer<typeof tableValuesSchema> {
+  const filled = { ...values };
+  for (const { id, defaultValue } of columns)
+    if (defaultValue != null && !(id in filled))
+      filled[id] = defaultValue as z.infer<typeof tableValueSchema>;
+  return filled;
 }

@@ -140,8 +140,12 @@ export const sokoBotService = {
     input: {
       paused?: boolean;
       dailyLimit?: number;
+      dailyCreditCap?: number | null;
       timezone?: string;
       mailAutoRead?: boolean;
+      meetingPrepInBrief?: boolean;
+      meetingGuestResearch?: boolean;
+      meetingResearchCredits?: 20 | 50 | 100;
     },
     botId?: string,
   ): Promise<SokoBot> {

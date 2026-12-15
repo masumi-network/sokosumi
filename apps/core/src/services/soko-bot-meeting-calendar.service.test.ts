@@ -2,17 +2,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import googleEvents from "@/lib/contacts/__fixtures__/googlecalendar-events.json";
 import outlookEvents from "@/lib/contacts/__fixtures__/outlook-events.json";
 
-const { integrations, readPage, stamp } = vi.hoisted(() => ({
+const { integrations, readPage, stamp, prismaUpdate } = vi.hoisted(() => ({
   integrations: vi.fn(),
   readPage: vi.fn(),
   stamp: vi.fn(),
+  prismaUpdate: vi.fn(),
 }));
 vi.mock("@/services/soko-bot-integrations.service", () => ({
   activeIntegrationsForBot: integrations,
   fetchCalendarPage: readPage,
+  stampCalendarRead: stamp,
 }));
 vi.mock("@/lib/db/prisma", () => ({
-  default: { sokoBotIntegration: { update: stamp } },
+  default: { sokoBotIntegration: { update: prismaUpdate } },
 }));
 
 import { meetingCalendarEvents } from "./soko-bot-meeting-calendar.service";
@@ -23,7 +25,7 @@ const to = new Date("2026-10-15T14:30:00Z");
 beforeEach(() => {
   vi.resetAllMocks();
   integrations.mockResolvedValue([{ id: "calendar" }]);
-  stamp.mockResolvedValue({});
+  stamp.mockResolvedValue(undefined);
 });
 
 describe("meetingCalendarEvents", () => {
@@ -77,10 +79,9 @@ describe("meetingCalendarEvents", () => {
     expect(event?.guests).toEqual([
       { email: "ana.silva@lawfirm.pt", name: "Ana Silva" },
     ]);
-    expect(stamp).toHaveBeenCalledWith({
-      where: { id: "calendar" },
-      data: { lastIngestAt: expect.any(Date) },
-    });
+    // The raw-SQL stamp keeps `updatedAt`, which keys the Meetings cache.
+    expect(stamp).toHaveBeenCalledWith("calendar");
+    expect(prismaUpdate).not.toHaveBeenCalled();
   });
 
   it("resolves named local times, keeps all-day dates and skips unresolvable times", async () => {
@@ -308,5 +309,87 @@ describe("meetingCalendarEvents", () => {
     expect(events[0]?.guests).toEqual([
       { email: "guest@example.com", name: null },
     ]);
+  });
+});
+
+describe("meetingCalendarEvents attendedGuests", () => {
+  const event = (id: string, attendees: unknown[], extra = {}) => ({
+    id,
+    start: { dateTime: from.toISOString() },
+    organizer: { email: "lead@partner.test" },
+    attendees,
+    ...extra,
+  });
+
+  it("counts only a yes or the organizer on a one-off, and anyone not declining a series", async () => {
+    const attendees = [
+      { email: "lead@partner.test", responseStatus: "accepted" },
+      { email: "yes@partner.test", responseStatus: "accepted" },
+      { email: "silent@partner.test", responseStatus: "needsAction" },
+      { email: "maybe@partner.test", responseStatus: "tentative" },
+    ];
+    const raw = [
+      event("one-off", attendees),
+      event("series", attendees, { recurringEventId: "daily" }),
+      {
+        id: "outlook",
+        start: { dateTime: from.toISOString(), timeZone: "UTC" },
+        organizer: { emailAddress: { address: "host@partner.test" } },
+        attendees: [
+          {
+            emailAddress: { address: "ok@partner.test" },
+            status: { response: "accepted" },
+          },
+          {
+            emailAddress: { address: "none@partner.test" },
+            status: { response: "none" },
+          },
+        ],
+      },
+    ];
+    readPage.mockResolvedValue({
+      raw,
+      events: raw.map(({ id }) => ({
+        id,
+        attendees: [],
+        startsAt: from.toISOString(),
+      })),
+      nextPageToken: null,
+    });
+    const byId = new Map(
+      (await meetingCalendarEvents("bot", from, to, 10)).map((e) => [e.id, e]),
+    );
+    expect(byId.get("one-off")?.attendedGuests.sort()).toEqual([
+      "lead@partner.test",
+      "yes@partner.test",
+    ]);
+    expect(byId.get("series")?.attendedGuests).toHaveLength(4);
+    expect(byId.get("outlook")?.attendedGuests.sort()).toEqual([
+      "host@partner.test",
+      "ok@partner.test",
+    ]);
+  });
+
+  it("reads later pages up to maxPages and keeps what it read when one fails", async () => {
+    const page = (id: string, nextPageToken: string | null) => ({
+      raw: [event(id, [])],
+      events: [{ id, attendees: [], startsAt: from.toISOString() }],
+      nextPageToken,
+    });
+    readPage
+      .mockResolvedValueOnce(page("p1", "t2"))
+      .mockResolvedValueOnce(page("p2", "t3"))
+      .mockResolvedValueOnce(page("p3", "t4"));
+    const events = await meetingCalendarEvents("bot", from, to, 1, 3);
+    expect(events.map(({ id }) => id)).toEqual(["p1", "p2", "p3"]);
+    expect(readPage).toHaveBeenCalledTimes(3);
+    expect(readPage.mock.calls[2]?.[1]).toMatchObject({ pageToken: "t3" });
+
+    readPage.mockReset();
+    readPage
+      .mockResolvedValueOnce(page("p1", "t2"))
+      .mockRejectedValueOnce(new Error("rate limited"));
+    const partial = await meetingCalendarEvents("bot", from, to, 1, 3);
+    expect(partial.map(({ id }) => id)).toEqual(["p1"]);
   });
 });

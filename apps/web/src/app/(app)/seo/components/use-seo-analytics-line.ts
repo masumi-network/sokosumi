@@ -19,7 +19,15 @@ export function useSeoAnalyticsLine(
   enabled: boolean,
 ) {
   const status = useSeoConnectionStatus("ga4", enabled).status.data?.status;
+  const searchStatus = useSeoConnectionStatus("search_console", enabled).status
+    .data?.status;
   const connected = status === "connected";
+  const searchDisconnected =
+    searchStatus !== undefined &&
+    searchStatus !== "unavailable" &&
+    searchStatus !== "connected";
+  const analyticsDisconnected =
+    status !== undefined && status !== "unavailable" && status !== "connected";
   const { properties, propertyId } = useSeoStatisticsProperties(
     model.data,
     "ga4",
@@ -33,13 +41,26 @@ export function useSeoAnalyticsLine(
     properties: listed?.length ?? null,
     picked: Boolean(propertyId),
   });
+  const missingProviders: "both" | "analytics" | "search_console" | null =
+    analyticsDisconnected && searchDisconnected
+      ? "both"
+      : analyticsDisconnected
+        ? "analytics"
+        : searchDisconnected
+          ? "search_console"
+          : null;
+  const hidden =
+    missingProviders === null && seoAnalyticsHidden(analytics, connected);
   return {
-    analytics,
+    analytics: missingProviders ? ("missing" as const) : analytics,
+    missingProviders,
     count: listed?.length ?? 0,
     // The one property of an account is read even when its name is not the site's: the line names it.
     property: listed?.find((item) => item.id === propertyId)?.name ?? "",
-    action: seoAnalyticsAction(analytics, connected, listed?.length ?? 0),
-    hidden: seoAnalyticsHidden(analytics, connected),
+    action: missingProviders
+      ? ("connect" as const)
+      : seoAnalyticsAction(analytics, connected, listed?.length ?? 0),
+    hidden,
   };
 }
 

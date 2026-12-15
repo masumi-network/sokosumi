@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiKeyRecord } from "@/app/developer/components/api-keys/types";
 import { useApiKeysList } from "@/hooks/effects/use-api-keys-list";
+import type { NetworkAuthErrorMessageKey } from "@/lib/auth/network-auth-error";
 
 const listMock = vi.fn();
 
@@ -58,7 +59,8 @@ describe("useApiKeysList", () => {
       data: { apiKeys: [key] },
       error: null,
     });
-    const t = (messageKey: "Messages.loadError") => messageKey;
+    const t = (messageKey: "Messages.loadError" | NetworkAuthErrorMessageKey) =>
+      messageKey;
 
     const { result } = renderHook(() => useApiKeysList(t));
 
@@ -108,12 +110,21 @@ describe("useApiKeysList", () => {
         error: null,
       });
 
-    const t1 = (messageKey: "Messages.loadError") => `en:${messageKey}`;
-    const t2 = (messageKey: "Messages.loadError") => `de:${messageKey}`;
+    const t1 = (
+      messageKey: "Messages.loadError" | NetworkAuthErrorMessageKey,
+    ) => `en:${messageKey}`;
+    const t2 = (
+      messageKey: "Messages.loadError" | NetworkAuthErrorMessageKey,
+    ) => `de:${messageKey}`;
 
     const { result, rerender } = renderHook(
-      ({ translate }: { translate: (key: "Messages.loadError") => string }) =>
-        useApiKeysList(translate),
+      ({
+        translate,
+      }: {
+        translate: (
+          key: "Messages.loadError" | NetworkAuthErrorMessageKey,
+        ) => string;
+      }) => useApiKeysList(translate),
       { initialProps: { translate: t1 } },
     );
 

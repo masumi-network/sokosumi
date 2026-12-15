@@ -21,6 +21,7 @@ import { freeCreditAdminService } from "@/services/free-credit-admin.service";
 import { sokoBotControlPlane } from "@/services/soko-bot-control-plane.service";
 import { getDefaultSokoBotVersionId } from "@/services/soko-bot-version.service";
 import { closeA2aWorld } from "./eval-a2a";
+import { EVAL_SLACK_CONVERSATIONS } from "./eval-integration-world";
 
 /**
  * Eval lanes: one eval organization per lane, each a small, fixed world the
@@ -529,6 +530,57 @@ export async function seedEvalXDms(
   });
 }
 
+function evalSlackAccountId(sokoBotId: string): string {
+  return `${EVAL_CONNECTED_ACCOUNT_PREFIX}slack:${sokoBotId}`;
+}
+
+/**
+ * A stand-in Slack connection holding the messages a case gives, as contact
+ * capture keeps them. Its tools answer from the eval world's Slack
+ * (eval-integration-world), so marking it read changes nothing anywhere.
+ */
+export async function seedEvalSlack(
+  lane: EvalLaneRecord,
+  messages: readonly {
+    from: string;
+    text: string;
+    minutesAgo: number;
+    conversation: keyof typeof EVAL_SLACK_CONVERSATIONS;
+    fromOwner?: boolean;
+  }[],
+): Promise<void> {
+  const now = Date.now();
+  const cursor = {
+    slackMessages: messages.map((message, index) => {
+      const conversation = EVAL_SLACK_CONVERSATIONS[message.conversation];
+      const at = now - message.minutesAgo * 60_000;
+      return {
+        id: `${conversation.id}:${(at / 1000).toFixed(6)}`,
+        conversationId: conversation.id,
+        from: message.fromOwner ? "Robin Keller" : message.from,
+        createdAt: new Date(at + index).toISOString(),
+        text: message.text,
+        fromOwner: message.fromOwner ?? false,
+        subject: conversation.subject,
+      };
+    }),
+  };
+  const composioAccountId = evalSlackAccountId(lane.sokoBotId);
+  await prisma.sokoBotIntegration.upsert({
+    where: { composioAccountId },
+    create: {
+      sokoBotId: lane.sokoBotId,
+      provider: "slack",
+      name: "Slack",
+      composioAccountId,
+      status: "ACTIVE",
+      connectedAt: new Date(now),
+      cursor,
+    },
+    update: { status: "ACTIVE", cursor },
+  });
+}
+
 /** Image job states that still count toward a project's concurrent-job limit. */
 const UNFINISHED_IMAGE_JOBS = [
   "PENDING",
@@ -732,7 +784,12 @@ export async function resetEvalLaneForSokoBot(
   // a later case's create_table that reuses the same natural key.
   await prisma.dataTable.deleteMany({ where: { workspaceId } });
   await prisma.sokoBotIntegration.deleteMany({
-    where: { sokoBotId, composioAccountId: evalXAccountId(sokoBotId) },
+    where: {
+      sokoBotId,
+      composioAccountId: {
+        in: [evalXAccountId(sokoBotId), evalSlackAccountId(sokoBotId)],
+      },
+    },
   });
   await sokoBotControlPlane.resetMemory(lane.userId, workspaceId);
   await seedEvalMcpServer(lane);

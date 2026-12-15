@@ -2,11 +2,13 @@ import { isPrismaRecordNotFoundError } from "@/helpers/prisma";
 import { isSharedSokoBot } from "@/helpers/soko-bot-kind";
 import prisma from "@/lib/db/prisma";
 import { recordCoreError } from "@/lib/evlog";
+import { clearStoredCalendarsOf } from "@/services/connected-calendar-store";
 import { revokeSokoBotIntegrationAccounts } from "@/services/soko-bot-integrations.service";
 
 /**
  * Disconnects the integrations a member connected on the shared Soko Bots of
- * an Organization they no longer belong to. Personal bots keep theirs. Does
+ * an Organization they no longer belong to, and deletes the stored copy of
+ * their connected calendars there. Personal bots keep their integrations. Does
  * nothing while the member is still in the Organization, so a hook that ran
  * after a failed removal cannot disconnect anything. Returns how many it
  * disconnected.
@@ -20,6 +22,9 @@ export async function disconnectLeaverSokoBotIntegrations(
     select: { id: true },
   });
   if (member) return 0;
+  // Their personal calendars stay connected, but the workspace keeps no copy
+  // of them (ADR 0096); the calendar sync's sweep catches a missed hook.
+  await clearStoredCalendarsOf(userId, organizationId);
   const rows = await prisma.sokoBotIntegration.findMany({
     where: {
       connectorUserId: userId,

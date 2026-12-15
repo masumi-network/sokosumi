@@ -42,4 +42,6 @@ export const calendarParsers = {
   auto: parseAsBoolean,
   /** Connected calendars (ids) switched off in the sidebar. */
   hideCal: parseAsArrayOf(parseAsString),
+  /** An entry whose details open on arrival, as from Search. */
+  entry: parseAsString,
 };

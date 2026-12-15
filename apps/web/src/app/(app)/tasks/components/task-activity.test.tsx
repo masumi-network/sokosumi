@@ -693,32 +693,6 @@ describe("TaskActivitySection", () => {
     expect(screen.queryByText("Fallback Coworker")).not.toBeInTheDocument();
   });
 
-  it("falls back to actor maps when embedded event actors are missing", () => {
-    const events: TaskEvent[] = [
-      createEvent("mapped-user-comment", {
-        createdAt: "2026-01-01T12:00:00.000Z",
-        status: null,
-        comment: "Left a note",
-        userId: "user-2",
-      }),
-    ];
-
-    render(
-      <TaskActivitySection
-        {...baseProps}
-        events={events}
-        userById={{
-          "user-2": {
-            name: "Grace Hopper",
-            image: null,
-          },
-        }}
-      />,
-    );
-
-    expect(screen.getByText("Grace Hopper")).toBeInTheDocument();
-  });
-
   it("renders extracted file and link sources for markdown comments", () => {
     const events: TaskEvent[] = [
       createEvent("latest-comment-with-sources", {

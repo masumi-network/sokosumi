@@ -106,10 +106,20 @@ export function sanitizeProviderMessage(value: string): string {
     .replace(/[\u0000-\u001f\u007f]+/g, " ")
     .replace(/\s+/g, " ")
     .replace(/\bhttps?:\/\/[^\s]+/gi, "[redacted-url]")
+    .replace(
+      /[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63})*\.[a-zA-Z]{2,63}\b/g,
+      "[redacted-email]",
+    )
     .replace(/\bsess_[a-z0-9_-]+\b/gi, "[redacted]")
+    .replace(/\beyJ[\w-]*\.[\w-]*\.[\w-]*\b/g, "[redacted-jwt]")
+    .replace(/\bya29\.[a-z0-9._-]+\b/gi, "[redacted-token]")
     .replace(/\bBearer\s+[^\s"',;}\]]+/gi, "Bearer [redacted]")
     .replace(
-      /(\b(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|authorization|password|token|secret)\b["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}\]]+)/gi,
+      /(\bauthorization\b["']?\s*[:=]\s*Basic\s+)[^\s"',;}\]]+/gi,
+      "$1[redacted]",
+    )
+    .replace(
+      /((?:\b|_)(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|authorization|password|token|secret)\b["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}\]]+)/gi,
       (_match, prefix: string, value: string) => {
         const quote =
           value.startsWith('"') || value.startsWith("'") ? value[0] : "";
@@ -782,6 +792,31 @@ function identityString(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value : null;
 }
 
+const SOCIAL_IDENTITY_ERROR_MESSAGE_LIMIT = 300;
+const SOCIAL_IDENTITY_ERROR_REASON_LIMIT = 120;
+
+interface SocialIdentityFailure {
+  successful: boolean | null;
+  providerStatus: number | null;
+  providerReason: string | null;
+  providerMessage: string | null;
+  resultKeys: string[];
+}
+
+function httpErrorStatus(value: unknown): number | null {
+  return typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 400 &&
+    value <= 599
+    ? value
+    : null;
+}
+
+function sanitizeBounded(value: string, limit: number): string | null {
+  const sanitized = sanitizeProviderMessage(value).slice(0, limit).trim();
+  return sanitized || null;
+}
+
 /** Check every Composio/provider envelope before unwrapping its data. */
 function socialIdentityPayload(
   value: unknown,
@@ -792,10 +827,14 @@ function socialIdentityPayload(
     const error = payload.error;
     const isTikTokSuccess =
       provider === "tiktok" && record(error)?.code === "ok";
+    const responseDataError = record(payload.response_data)?.error;
+    const isTikTokResponseSuccess =
+      provider === "tiktok" && record(responseDataError)?.code === "ok";
     if (
       payload.successful === false ||
       payload.success === false ||
-      (error && !isTikTokSuccess)
+      (error && !isTikTokSuccess) ||
+      (responseDataError && !isTikTokResponseSuccess)
     ) {
       return null;
     }
@@ -804,6 +843,136 @@ function socialIdentityPayload(
     payload = data;
   }
   return null;
+}
+
+/** Walks the same Composio envelope layers to extract sanitized failure fields. */
+function extractSocialIdentityFailure(
+  result: unknown,
+  provider: ProjectSocialProvider,
+): SocialIdentityFailure {
+  const top = record(result);
+  const resultKeys = top ? Object.keys(top).slice(0, 12) : [];
+  let successful: boolean | null = null;
+  let providerStatus: number | null = null;
+  let providerReason: string | null = null;
+  let providerMessage: string | null = null;
+
+  function inspectError(value: unknown, depth: number): void {
+    if (depth >= 5 || value === null || value === undefined) return;
+    if (typeof value === "string") {
+      const parsed = record(value);
+      if (parsed) {
+        inspectError(parsed, depth + 1);
+        return;
+      }
+      const message = sanitizeBounded(
+        value,
+        SOCIAL_IDENTITY_ERROR_MESSAGE_LIMIT,
+      );
+      if (message) providerMessage = message;
+      return;
+    }
+    const err = record(value);
+    if (!err) return;
+    if (provider === "tiktok" && err.code === "ok") return;
+
+    for (const key of ["code", "status", "status_code", "statusCode"]) {
+      const status = httpErrorStatus(err[key]);
+      if (status !== null) providerStatus = status;
+    }
+
+    const firstNestedError = Array.isArray(err.errors)
+      ? record(err.errors[0])
+      : null;
+    const rawReason =
+      identityString(firstNestedError?.reason) ??
+      identityString(err.reason) ??
+      identityString(err.slug) ??
+      (typeof err.code === "string" &&
+      !(provider === "tiktok" && err.code === "ok")
+        ? identityString(err.code)
+        : null) ??
+      (typeof err.status === "string" ? identityString(err.status) : null);
+    if (rawReason) {
+      const reason = sanitizeBounded(
+        rawReason,
+        SOCIAL_IDENTITY_ERROR_REASON_LIMIT,
+      );
+      if (reason) providerReason = reason;
+    }
+
+    const firstDetailMsg = Array.isArray(err.detail)
+      ? identityString(record(err.detail[0])?.msg)
+      : null;
+    const rawMessage =
+      identityString(err.message) ??
+      identityString(firstNestedError?.message) ??
+      identityString(err.detail) ??
+      firstDetailMsg ??
+      identityString(err.msg) ??
+      identityString(err.title);
+    if (rawMessage) {
+      const message = sanitizeBounded(
+        rawMessage,
+        SOCIAL_IDENTITY_ERROR_MESSAGE_LIMIT,
+      );
+      if (message) providerMessage = message;
+    }
+
+    for (const key of ["error", "response", "response_data", "data"]) {
+      if (err[key] !== undefined && err[key] !== null) {
+        inspectError(err[key], depth + 1);
+      }
+    }
+  }
+
+  let layer = top;
+  for (let depth = 0; layer && depth < 5; depth++) {
+    if (typeof layer.successful === "boolean") {
+      if (successful === null || layer.successful === false) {
+        successful = layer.successful;
+      }
+    } else if (typeof layer.success === "boolean") {
+      if (successful === null || layer.success === false) {
+        successful = layer.success;
+      }
+    }
+
+    for (const key of ["status", "status_code", "statusCode"]) {
+      const status = httpErrorStatus(layer[key]);
+      if (status !== null) providerStatus = status;
+    }
+
+    const layerError = layer.error;
+    const isTikTokSuccess =
+      provider === "tiktok" && record(layerError)?.code === "ok";
+    if (layerError && !isTikTokSuccess) {
+      inspectError(layerError, 0);
+    } else if (layer.successful === false || layer.success === false) {
+      if (Array.isArray(layer.errors) && layer.errors.length > 0) {
+        inspectError({ errors: layer.errors }, 0);
+      }
+      const rawMessage =
+        identityString(layer.message) ?? identityString(layer.detail);
+      if (rawMessage) {
+        const message = sanitizeBounded(
+          rawMessage,
+          SOCIAL_IDENTITY_ERROR_MESSAGE_LIMIT,
+        );
+        if (message) providerMessage = message;
+      }
+    }
+
+    layer = record(layer.data) ?? record(layer.response_data);
+  }
+
+  return {
+    successful,
+    providerStatus,
+    providerReason,
+    providerMessage,
+    resultKeys,
+  };
 }
 
 function joinedName(first: unknown, last: unknown): string | null {
@@ -1134,7 +1303,54 @@ export async function getConnectedSocialIdentity(input: {
         ? facebookPage(payload, input.connectedAccountId, input.pick ?? {})
         : socialIdentity(input.provider, payload);
     if (!identity) {
-      if (payload && input.provider === "facebook") {
+      if (!payload) {
+        const failure = extractSocialIdentityFailure(result, input.provider);
+        recordComposioResponseFailure(response, context, result, "tool_error");
+        tryUseLiveLogger()?.set({
+          socialIdentity: {
+            provider: input.provider,
+            hasPayload: false,
+            ...(input.provider === "youtube"
+              ? {
+                  hasItems: false,
+                  itemCount: null,
+                  hasNextPageToken: false,
+                  payloadKeys: [],
+                }
+              : {}),
+            ...failure,
+          },
+        });
+        const isYouTubeChannelMissingError =
+          input.provider === "youtube" &&
+          /youtubeSignupRequired|channelNotFound/i.test(
+            [failure.providerReason, failure.providerMessage]
+              .filter(Boolean)
+              .join(" "),
+          );
+        if (isYouTubeChannelMissingError) {
+          throw new ComposioIdentityError(
+            "This Google sign-in has no YouTube channel of its own. Sign in again and pick the channel's Brand Account on Google's screen.",
+            CORE_API_ERROR_KINDS.SOCIAL_YOUTUBE_CHANNEL_REQUIRED,
+          );
+        }
+        const failureStatus =
+          failure.providerStatus !== null &&
+          (failure.providerStatus >= 500 ||
+            failure.providerStatus === 401 ||
+            failure.providerStatus === 403 ||
+            failure.providerStatus === 429)
+            ? failure.providerStatus
+            : response.status;
+        throw new ComposioApiError(
+          failureStatus,
+          undefined,
+          `${name} identity lookup failed`,
+          failure.providerStatus,
+          failure.providerMessage,
+        );
+      }
+      if (input.provider === "facebook") {
         throw new ComposioIdentityError(
           facebookPages(payload).length === 0
             ? "This Facebook login manages no Page. Use a login that manages the Page to post to."
@@ -1143,16 +1359,14 @@ export async function getConnectedSocialIdentity(input: {
         );
       }
       if (input.provider === "youtube") {
-        const ytPayload = payload
-          ? (record(payload.response_data) ?? payload)
-          : null;
-        const items = Array.isArray(ytPayload?.items) ? ytPayload.items : null;
-        const pageTotal = record(ytPayload?.pageInfo)?.totalResults;
-        const hasNextPage = Boolean(ytPayload?.nextPageToken);
+        const ytPayload = record(payload.response_data) ?? payload;
+        const items = Array.isArray(ytPayload.items) ? ytPayload.items : null;
+        const pageTotal = record(ytPayload.pageInfo)?.totalResults;
+        const hasNextPage = Boolean(ytPayload.nextPageToken);
         const isEmptyChannelList =
           (items !== null && items.length === 0) ||
           (items === null &&
-            (ytPayload?.kind === "youtube#channelListResponse" ||
+            (ytPayload.kind === "youtube#channelListResponse" ||
               pageTotal === 0));
         const hasMultipleChannels =
           (items !== null && items.length > 1) ||
@@ -1160,11 +1374,11 @@ export async function getConnectedSocialIdentity(input: {
         tryUseLiveLogger()?.set({
           socialIdentity: {
             provider: "youtube",
-            hasPayload: Boolean(ytPayload),
+            hasPayload: true,
             hasItems: items !== null,
             itemCount: items?.length ?? null,
             hasNextPageToken: hasNextPage,
-            payloadKeys: ytPayload ? Object.keys(ytPayload).slice(0, 12) : [],
+            payloadKeys: Object.keys(ytPayload).slice(0, 12),
           },
         });
         if (isEmptyChannelList) {

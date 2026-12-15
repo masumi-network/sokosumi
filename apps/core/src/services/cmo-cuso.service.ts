@@ -15,7 +15,7 @@ import { conflict } from "@/helpers/error";
 import { postsAsPerson } from "@/helpers/linkedin-person";
 import prisma from "@/lib/db/prisma";
 import { requireProjectAccessForUser } from "@/lib/image-studio/access";
-import { type PresetRoute } from "@/lib/soko-bot/classifier";
+import type { PresetRoute } from "@/lib/soko-bot/classifier";
 import type { SettledTurnStatus } from "@/services/soko-bot-turn-progress.service";
 
 /**
@@ -184,11 +184,28 @@ export async function requireNotCuso(
     where: { id: sokoBotId, workspaceId, ...CUSO_BOT_WHERE },
     select: { id: true },
   });
-  if (bot) {
-    throw conflict("Cuso is managed by CMO. Change him in CMO.", {
-      kind: CORE_API_ERROR_KINDS.CMO_PROJECT_READ_ONLY,
-    });
-  }
+  if (bot) throw cusoReadOnly();
+}
+
+/**
+ * Refuses an admin's delete or new look for a live Cuso (ADR 0066). Operator
+ * actions stay open, and an archived Cuso is no longer CMO's.
+ */
+export async function requireNotLiveCuso(
+  sokoBotId: string,
+  client: Prisma.TransactionClient | typeof prisma = prisma,
+): Promise<void> {
+  const bot = await client.sokoBot.findFirst({
+    where: { id: sokoBotId, ...LIVE_CUSO_WHERE },
+    select: { id: true },
+  });
+  if (bot) throw cusoReadOnly();
+}
+
+function cusoReadOnly() {
+  return conflict("Cuso is managed by CMO. Change him in CMO.", {
+    kind: CORE_API_ERROR_KINDS.CMO_PROJECT_READ_ONLY,
+  });
 }
 
 /** What a Cuso read selects, for `cusoView`. */
@@ -282,6 +299,7 @@ function cusoView({ id, createdAt, project }: CusoRow): Cuso | null {
 
 /** One Cuso a person can work with, as the Cuso picker shows him. */
 export interface CusoListItem {
+  sokoBotId: string;
   projectId: string;
   businessName: string;
   websiteUrl: string;
@@ -328,12 +346,13 @@ export async function listCusosForUser(
     },
     orderBy: { createdAt: "desc" },
   });
-  return bots.flatMap(({ createdAt, project }) => {
+  return bots.flatMap(({ id, createdAt, project }) => {
     const organization = project?.workspace.organization;
     if (!project || !organization) return [];
     const websiteUrl = project.websiteUrl ?? "";
     return [
       {
+        sokoBotId: id,
         projectId: project.id,
         businessName: cmoBusinessNameFromUrl(websiteUrl),
         websiteUrl,
@@ -407,6 +426,7 @@ interface CusoOverviewLookupRow {
   presenterFileId: string | null;
   presenterConsentAt: Date | null;
   cmoVideoSettings: Prisma.JsonValue | null;
+  cmoChannelReviews: Prisma.JsonValue | null;
   testCopyOfProjectId: string | null;
   organizationId: string;
   organizationSlug: string;
@@ -446,6 +466,7 @@ export async function findCusoOverviewForMember(
       p."presenterFileId",
       p."presenterConsentAt",
       p."cmoVideoSettings",
+      p."cmoChannelReviews",
       p."testCopyOfProjectId",
       w."organizationId",
       o."slug" AS "organizationSlug",
@@ -483,6 +504,7 @@ export async function findCusoOverviewForMember(
       presenterFileId: row.presenterFileId,
       presenterConsentAt: row.presenterConsentAt,
       cmoVideoSettings: row.cmoVideoSettings,
+      cmoChannelReviews: row.cmoChannelReviews,
       testCopyOfProjectId: row.testCopyOfProjectId,
       brandBrain:
         row.brandBrainBody !== null ||
@@ -542,6 +564,18 @@ export async function findCusoForBot(
   return bot ? cusoView(bot) : null;
 }
 
+/** The live, unarchived Cuso of `projectId`, or null when none exists. */
+export async function findLiveCusoByProjectId(
+  projectId: string,
+  db: Prisma.TransactionClient = prisma,
+): Promise<Cuso | null> {
+  const bot = await db.sokoBot.findFirst({
+    where: { ...LIVE_CUSO_WHERE, projectId },
+    select: CUSO_SELECT,
+  });
+  return bot ? cusoView(bot) : null;
+}
+
 /** Every live Cuso whose Project has an approved Marketing strategy. */
 export async function listCusosWithApprovedStrategy(): Promise<Cuso[]> {
   const bots = await prisma.sokoBot.findMany({
@@ -560,27 +594,39 @@ export async function listCusosWithApprovedStrategy(): Promise<Cuso[]> {
 /** Paid and approved: Cuso makes the whole month now (cmo-production.service). */
 export async function startCmoProduction(
   sokoBotId: string,
-  options?: { onlyIfPending?: boolean; onlyForEntryIds?: readonly string[] },
+  options?: {
+    onlyIfPending?: boolean;
+    onlyForEntryIds?: readonly string[];
+    harnessChain?: { startedAtMs: number; localJobsStarted: number };
+  },
 ): Promise<void> {
   const { kickCmoProduction } = await import(
     "@/services/cmo-production.service"
   );
   if (options) {
-    kickCmoProduction(sokoBotId, options);
+    await kickCmoProduction(sokoBotId, options);
   } else {
-    kickCmoProduction(sokoBotId);
+    await kickCmoProduction(sokoBotId);
   }
 }
 
 /** A Project's Cuso, if it has one, makes its newly approved month. */
 export async function startCmoProductionForProject(
   projectId: string,
+  options?: {
+    harnessChain?: { startedAtMs: number; localJobsStarted: number };
+  },
 ): Promise<void> {
   const cuso = await prisma.sokoBot.findFirst({
     where: { ...LIVE_CUSO_WHERE, projectId },
     select: { id: true },
   });
-  if (cuso) await startCmoProduction(cuso.id);
+  if (!cuso) return;
+  if (options) {
+    await startCmoProduction(cuso.id, options);
+  } else {
+    await startCmoProduction(cuso.id);
+  }
 }
 
 /**
@@ -635,7 +681,13 @@ export const CMO_PAUSED = "Cuso is paused until a CMO plan is paid";
 export async function startCmoTurn(
   cuso: Pick<Cuso, "workspaceId" | "sokoBotId">,
   userId: string,
-  input: { clientTurnId: string; message: string; route: PresetRoute },
+  input: {
+    clientTurnId: string;
+    message: string;
+    route: PresetRoute;
+    /** False for scheduled/automated runs (SEO report, competitor watch, sync finish). */
+    personStarted?: boolean;
+  },
 ): Promise<{ turnId: string }> {
   // The founder pressed the button and sees the refusal there, so the
   // control plane's out-of-credits chat notice would only repeat it.
@@ -667,7 +719,7 @@ export async function startCmoTurn(
     // EVENT delivers the answer to Cuso's shared room.
     source: "EVENT",
     presetRoute: input.route,
-    personStarted: true,
+    personStarted: input.personStarted ?? true,
   });
   return { turnId: started.turnId };
 }
@@ -748,6 +800,32 @@ export async function requireCuso(
       : await findCusoForProject(where, db);
   if (!cuso) throw new CmoNotFoundError("Cuso is not hired yet");
   return cuso;
+}
+
+/**
+ * Memory revision source written by `resetForInPlaceRestart` so post-restart
+ * onboarding, strategy, and hire-time queries ignore pre-restart turns without
+ * colliding with a regular memory-only `admin_reset`.
+ */
+export const CMO_ADMIN_RESTART_MEMORY_SOURCE = "cmo_admin_restart";
+
+/**
+ * When an admin last restarted this Cuso in place, or `null` if never.
+ * Queries that read onboarding, strategy, or hire turns filter to
+ * `createdAt >= lastCmoAdminRestartAt` so pre-restart runs never mask a fresh
+ * restart.
+ */
+export async function lastCmoAdminRestartAt(
+  sokoBotId: string,
+  db: Prisma.TransactionClient | typeof prisma = prisma,
+): Promise<Date | null> {
+  if (typeof db.sokoBotMemoryRevision?.findFirst !== "function") return null;
+  const row = await db.sokoBotMemoryRevision.findFirst({
+    where: { sokoBotId, source: CMO_ADMIN_RESTART_MEMORY_SOURCE },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true },
+  });
+  return row?.createdAt ?? null;
 }
 
 /**

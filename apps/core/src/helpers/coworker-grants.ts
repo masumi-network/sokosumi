@@ -2,6 +2,7 @@ import {
   CoworkerGrantStatus,
   CoworkerSpendPolicy,
   type Prisma,
+  type SharedDb,
   TaskScheduleState,
   TaskSpendApprovalStatus,
   TaskStatus,
@@ -119,7 +120,7 @@ export function grantHasScope(
 
 export async function getCoworkerGrant(
   params: { coworkerId: string; workspaceId: string },
-  tx: Prisma.TransactionClient = prisma,
+  tx: SharedDb = prisma,
 ) {
   return await tx.coworkerGrant.findUnique({
     where: {
@@ -144,7 +145,7 @@ function withGrantPolicyTx<T>(
   tx: Prisma.TransactionClient,
   work: (innerTx: Prisma.TransactionClient) => Promise<T>,
 ): Promise<T> {
-  if (tx === (prisma as unknown as Prisma.TransactionClient)) {
+  if (Object.is(tx, prisma)) {
     return prisma.$transaction((innerTx) => work(innerTx));
   }
   return work(tx);
@@ -162,7 +163,7 @@ export async function getCoworkerRollingSpendCents(
     networkScope: NetworkScope;
     now?: Date;
   },
-  tx: Prisma.TransactionClient = prisma,
+  tx: SharedDb = prisma,
 ): Promise<{
   spent24hCents: bigint;
   spent30dCents: bigint;

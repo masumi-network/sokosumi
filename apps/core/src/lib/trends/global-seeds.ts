@@ -283,14 +283,3 @@ export const GLOBAL_TREND_SEED_ACCOUNTS: readonly GlobalTrendSeedAccount[] = [
     profileUrl: "https://www.linkedin.com/company/shopify/",
   },
 ];
-
-/** Returns global platform format-setter seeds, optionally filtered by platforms. */
-export function globalTrendSeedAccountsForPlatforms(
-  platforms?: readonly TrendPlatform[],
-): readonly GlobalTrendSeedAccount[] {
-  if (!platforms || platforms.length === 0) {
-    return GLOBAL_TREND_SEED_ACCOUNTS;
-  }
-  const wanted = new Set<TrendPlatform>(platforms);
-  return GLOBAL_TREND_SEED_ACCOUNTS.filter((seed) => wanted.has(seed.platform));
-}

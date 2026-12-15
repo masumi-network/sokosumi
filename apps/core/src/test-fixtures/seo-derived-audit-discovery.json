@@ -1,0 +1,422 @@
+{
+  "input": {
+    "schema": "sokosumi.seo-derived-input/1",
+    "feed": "audit_discovery",
+    "derivationId": "0b6f6c55-0c1e-4a51-9a1e-2f4c7d9e8a10",
+    "property": "sc-domain:shop.example",
+    "observedAt": "2026-12-01T08:00:00.000Z",
+    "period": {
+      "from": "2026-09-01",
+      "to": "2026-11-29"
+    },
+    "recent": {
+      "from": "2026-11-02",
+      "to": "2026-11-29"
+    },
+    "previous": {
+      "from": "2026-10-05",
+      "to": "2026-11-01"
+    },
+    "pages": {
+      "period": {
+        "rows": [
+          {
+            "pageUrl": "https://shop.example/",
+            "clicks": 400,
+            "impressions": 5000
+          },
+          {
+            "pageUrl": "https://shop.example/products/kettle",
+            "clicks": 120,
+            "impressions": 3000
+          },
+          {
+            "pageUrl": "https://shop.example/products/teapot",
+            "clicks": 30,
+            "impressions": 2400
+          },
+          {
+            "pageUrl": "https://shop.example/sale",
+            "clicks": 15,
+            "impressions": 200
+          },
+          {
+            "pageUrl": "https://shop.example/blog/brewing-guide",
+            "clicks": 5,
+            "impressions": 120
+          },
+          {
+            "pageUrl": "https://shop.example/products/mugs",
+            "clicks": 2,
+            "impressions": 800
+          },
+          {
+            "pageUrl": "https://shop.example/products/filters",
+            "clicks": 1,
+            "impressions": 60
+          },
+          {
+            "pageUrl": "https://shop.example/products/cups",
+            "clicks": 0,
+            "impressions": 55
+          }
+        ],
+        "truncated": false
+      },
+      "recent": {
+        "rows": [
+          {
+            "pageUrl": "https://shop.example/",
+            "clicks": 140,
+            "impressions": 1700
+          },
+          {
+            "pageUrl": "https://shop.example/products/kettle",
+            "clicks": 20,
+            "impressions": 900
+          },
+          {
+            "pageUrl": "https://shop.example/products/teapot",
+            "clicks": 12,
+            "impressions": 1300
+          },
+          {
+            "pageUrl": "https://shop.example/blog/brewing-guide",
+            "clicks": 4,
+            "impressions": 100
+          },
+          {
+            "pageUrl": "https://shop.example/sale",
+            "clicks": 2,
+            "impressions": 40
+          },
+          {
+            "pageUrl": "https://shop.example/products/mugs",
+            "clicks": 1,
+            "impressions": 300
+          },
+          {
+            "pageUrl": "https://shop.example/products/cups",
+            "clicks": 0,
+            "impressions": 20
+          },
+          {
+            "pageUrl": "https://shop.example/products/filters",
+            "clicks": 0,
+            "impressions": 20
+          }
+        ],
+        "truncated": false
+      },
+      "previous": {
+        "rows": [
+          {
+            "pageUrl": "https://shop.example/",
+            "clicks": 130,
+            "impressions": 1600
+          },
+          {
+            "pageUrl": "https://shop.example/products/kettle",
+            "clicks": 60,
+            "impressions": 1100
+          },
+          {
+            "pageUrl": "https://shop.example/products/teapot",
+            "clicks": 10,
+            "impressions": 700
+          },
+          {
+            "pageUrl": "https://shop.example/sale",
+            "clicks": 9,
+            "impressions": 90
+          },
+          {
+            "pageUrl": "https://shop.example/products/mugs",
+            "clicks": 1,
+            "impressions": 300
+          },
+          {
+            "pageUrl": "https://shop.example/products/filters",
+            "clicks": 1,
+            "impressions": 40
+          },
+          {
+            "pageUrl": "https://shop.example/products/cups",
+            "clicks": 0,
+            "impressions": 15
+          }
+        ],
+        "truncated": false
+      }
+    },
+    "queries": {
+      "rows": [
+        {
+          "query": "shop example",
+          "pageUrl": "https://shop.example/",
+          "clicks": 120,
+          "impressions": 900,
+          "ctr": 0.13333333333333333,
+          "averagePosition": 1.1
+        },
+        {
+          "query": "electric kettle",
+          "pageUrl": "https://shop.example/products/kettle",
+          "clicks": 2,
+          "impressions": 400,
+          "ctr": 0.005,
+          "averagePosition": 3.2
+        },
+        {
+          "query": "kettle 1.7l",
+          "pageUrl": "https://shop.example/products/kettle",
+          "clicks": 10,
+          "impressions": 150,
+          "ctr": 0.06666666666666667,
+          "averagePosition": 8
+        },
+        {
+          "query": "shop kettle",
+          "pageUrl": "https://shop.example/products/kettle",
+          "clicks": 6,
+          "impressions": 120,
+          "ctr": 0.05,
+          "averagePosition": 1.4
+        },
+        {
+          "query": "teapot",
+          "pageUrl": "https://shop.example/products/teapot",
+          "clicks": 6,
+          "impressions": 500,
+          "ctr": 0.012,
+          "averagePosition": 2.5
+        },
+        {
+          "query": "glass teapot",
+          "pageUrl": "https://shop.example/products/teapot",
+          "clicks": 5,
+          "impressions": 600,
+          "ctr": 0.008333333333333333,
+          "averagePosition": 12
+        },
+        {
+          "query": "Glass Teapot ",
+          "pageUrl": "https://shop.example/products/teapot",
+          "clicks": 1,
+          "impressions": 100,
+          "ctr": 0.01,
+          "averagePosition": 10
+        },
+        {
+          "query": "how to brew tea",
+          "pageUrl": "https://shop.example/blog/brewing-guide",
+          "clicks": 4,
+          "impressions": 90,
+          "ctr": 0.044444444444444446,
+          "averagePosition": 9
+        },
+        {
+          "query": "kettle sale",
+          "pageUrl": "https://shop.example/sale",
+          "clicks": 2,
+          "impressions": 30,
+          "ctr": 0.06666666666666667,
+          "averagePosition": 6
+        },
+        {
+          "query": "Shop mugs",
+          "pageUrl": "https://shop.example/products/mugs",
+          "clicks": 0,
+          "impressions": 200,
+          "ctr": 0,
+          "averagePosition": 4
+        },
+        {
+          "query": "ceramic mug",
+          "pageUrl": "https://shop.example/products/mugs",
+          "clicks": 1,
+          "impressions": 80,
+          "ctr": 0.0125,
+          "averagePosition": 7
+        }
+      ],
+      "truncated": false
+    },
+    "brandNames": ["Shop Example"]
+  },
+  "result": {
+    "schema": "sokosumi.seo-derived/1",
+    "feed": "audit_discovery",
+    "rulesVersion": 1,
+    "derivationId": "0b6f6c55-0c1e-4a51-9a1e-2f4c7d9e8a10",
+    "observedAt": "2026-12-01T08:00:00.000Z",
+    "minImpressions": 100,
+    "discovery": {
+      "recent": {
+        "from": "2026-11-02",
+        "to": "2026-11-29"
+      },
+      "previous": {
+        "from": "2026-10-05",
+        "to": "2026-11-01"
+      },
+      "limited": true,
+      "topClickedPages": [
+        {
+          "pageUrl": "https://shop.example/",
+          "clicks": 400,
+          "impressions": 5000
+        },
+        {
+          "pageUrl": "https://shop.example/products/kettle",
+          "clicks": 120,
+          "impressions": 3000
+        },
+        {
+          "pageUrl": "https://shop.example/products/teapot",
+          "clicks": 30,
+          "impressions": 2400
+        },
+        {
+          "pageUrl": "https://shop.example/sale",
+          "clicks": 15,
+          "impressions": 200
+        },
+        {
+          "pageUrl": "https://shop.example/blog/brewing-guide",
+          "clicks": 5,
+          "impressions": 120
+        }
+      ],
+      "pages": [
+        {
+          "pageUrl": "https://shop.example/products/kettle",
+          "reason": "lostClicks",
+          "totals": {
+            "clicks": 120,
+            "impressions": 3000
+          },
+          "recent": {
+            "clicks": 20,
+            "impressions": 900
+          },
+          "previous": {
+            "clicks": 60,
+            "impressions": 1100
+          },
+          "query": {
+            "query": "electric kettle",
+            "pageUrl": "https://shop.example/products/kettle",
+            "clicks": 2,
+            "impressions": 400,
+            "ctr": 0.005,
+            "averagePosition": 3.2
+          },
+          "suggestion": "Review the search snippet for \"electric kettle\"",
+          "expectedEffect": "Hypothesis: a title and meta description that answer this query more directly can raise the click-through rate. Google can rewrite snippets. Compare the next Search Console period; no traffic change is promised."
+        },
+        {
+          "pageUrl": "https://shop.example/products/teapot",
+          "reason": "gainingImpressions",
+          "totals": {
+            "clicks": 30,
+            "impressions": 2400
+          },
+          "recent": {
+            "clicks": 12,
+            "impressions": 1300
+          },
+          "previous": {
+            "clicks": 10,
+            "impressions": 700
+          },
+          "query": {
+            "query": "glass teapot",
+            "pageUrl": "https://shop.example/products/teapot",
+            "clicks": 6,
+            "impressions": 700,
+            "ctr": 0.008571428571428572,
+            "averagePosition": 11.714285714285714
+          },
+          "suggestion": "Strengthen the page for \"glass teapot\"",
+          "expectedEffect": "Hypothesis: clearer coverage of this query in the page text, headings and internal links can improve its average position. Compare the next Search Console period; no traffic change is promised."
+        },
+        {
+          "pageUrl": "https://shop.example/sale",
+          "reason": "lostClicks",
+          "totals": {
+            "clicks": 15,
+            "impressions": 200
+          },
+          "recent": {
+            "clicks": 2,
+            "impressions": 40
+          },
+          "previous": {
+            "clicks": 9,
+            "impressions": 90
+          },
+          "query": {
+            "query": "kettle sale",
+            "pageUrl": "https://shop.example/sale",
+            "clicks": 2,
+            "impressions": 30,
+            "ctr": 0.06666666666666667,
+            "averagePosition": 6
+          },
+          "suggestion": null
+        },
+        {
+          "pageUrl": "https://shop.example/blog/brewing-guide",
+          "reason": "gainingImpressions",
+          "totals": {
+            "clicks": 5,
+            "impressions": 120
+          },
+          "recent": {
+            "clicks": 4,
+            "impressions": 100
+          },
+          "previous": {
+            "clicks": 0,
+            "impressions": 0
+          },
+          "query": {
+            "query": "how to brew tea",
+            "pageUrl": "https://shop.example/blog/brewing-guide",
+            "clicks": 4,
+            "impressions": 90,
+            "ctr": 0.044444444444444446,
+            "averagePosition": 9
+          },
+          "suggestion": null
+        },
+        {
+          "pageUrl": "https://shop.example/products/mugs",
+          "reason": "lowCtr",
+          "totals": {
+            "clicks": 2,
+            "impressions": 800
+          },
+          "recent": {
+            "clicks": 1,
+            "impressions": 300
+          },
+          "previous": {
+            "clicks": 1,
+            "impressions": 300
+          },
+          "query": {
+            "query": "Shop mugs",
+            "pageUrl": "https://shop.example/products/mugs",
+            "clicks": 0,
+            "impressions": 200,
+            "ctr": 0,
+            "averagePosition": 4
+          },
+          "suggestion": null
+        }
+      ]
+    }
+  }
+}

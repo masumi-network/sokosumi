@@ -17,6 +17,7 @@ import {
   taskX402PaymentSignedSchema,
 } from "@/schemas/x402-payment.schema";
 import { payTaskX402 } from "@/services/task-x402-payment.service";
+import { taskParamsSchema } from "../../params";
 
 /**
  * Ceiling on the whole request body — the companion bound that
@@ -39,13 +40,6 @@ import { payTaskX402 } from "@/services/task-x402-payment.service";
  */
 export const X402_PAY_MAX_BODY_BYTES = X402_MAX_ENCODED_PAYLOAD_LENGTH;
 
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "tsk_123",
-  }),
-});
-
 const route = createRoute({
   method: "post",
   path: "/{id}/x402-payments",
@@ -53,7 +47,7 @@ const route = createRoute({
     "Pay a 402 returned by a listed x402 agent. Requires a direct coworker API key without X-Context-* headers, the tasks capability, and a non-DRAFT, non-parked task assigned to that coworker. Verifies the demand, charges task credits, signs through the payment node, and returns `paymentHeader`, whose name is X-PAYMENT for v1 or PAYMENT-SIGNATURE for v2. Fixed pricing verifies the runtime demand against the registered ceiling. Dynamic pricing treats the runtime 402 as the quote and requires `maxCredits`. Replaying the same idempotencyKey never charges twice: a completed payment returns its stored header, and only an attempt whose sign outcome is still unknown is retried at the node.",
   tags: ["Tasks"],
   request: {
-    params: paramsSchema,
+    params: taskParamsSchema,
     body: {
       required: true,
       content: {

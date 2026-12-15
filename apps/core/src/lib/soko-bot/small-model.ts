@@ -4,6 +4,7 @@ import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
 import type { AiGatewayPurpose } from "@/lib/ai-gateway-purpose";
 import { gatewayCostUsd } from "@/lib/soko-bot/gateway-cost";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
 
 /** Small and cheap: a call reads a few dozen short lines and writes a few. */
 export const SMALL_MODEL = "google/gemini-3.8-flash";
@@ -27,10 +28,11 @@ export async function askSmallModel<T>(input: {
   const result = await generateText({
     ...request,
     telemetry: { functionId: input.label },
-    providerOptions: {
-      ...request.providerOptions,
-      google: { thinkingConfig: { thinkingLevel: "low" } },
-    },
+    providerOptions: reasoningOptions(
+      SMALL_MODEL,
+      "low",
+      request.providerOptions,
+    ),
     output: Output.object({ schema: input.schema }),
     system: input.system,
     prompt: input.prompt,

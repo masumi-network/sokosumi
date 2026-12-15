@@ -47,13 +47,13 @@ export async function signUpWithSokoBot(
     .getByRole("textbox", { name: "Code from the email" })
     .pressSequentially(await mailbox.nextCode());
   await page.getByRole("button", { name: "Register" }).click();
-  await expectStep(page, /\/setup$/, "How do you want to work?");
+  await expectStep(page, /\/setup(\?|$)/, "How do you want to work?");
   await page.getByRole("button", { name: "Continue" }).click();
-  await expectStep(page, /\/setup\/assistant$/, "Name your Soko Bot");
+  await expectStep(page, /\/setup\/assistant(\?|$)/, "Name your Soko Bot");
   await page.getByRole("textbox", { name: "Name" }).fill(bot);
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: `Create ${bot}` }).click();
-  await page.waitForURL(/\/setup\/assistant\/connect$/);
+  await page.waitForURL(/\/setup\/assistant\/connect(\?|$)/);
   if (leaveAtConnect) {
     await page.goto(`${baseUrl}/`);
     return;

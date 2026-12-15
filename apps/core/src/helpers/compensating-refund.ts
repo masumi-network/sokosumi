@@ -2,7 +2,10 @@ import { CreditBucketReferenceType, type Prisma } from "@sokosumi/database";
 import { v7 as uuidv7 } from "uuid";
 
 import { writeOffUnlessLiveCuso } from "@/helpers/cuso-project-credits";
-import { networkUsesSharedSchema } from "@/lib/db/network-scope";
+import {
+  type NetworkDb,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 
 export interface CompensatingRefundInput {
   /** Positive cents. Callers already negated the debit. */
@@ -69,7 +72,7 @@ function refundPartReferenceId(
  * buckets do not expire.
  */
 export async function createCompensatingRefund(
-  tx: Prisma.TransactionClient,
+  tx: Prisma.TransactionClient | NetworkDb,
   input: CompensatingRefundInput,
 ): Promise<string> {
   const projectParts = new Map<string, bigint>();

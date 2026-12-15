@@ -8,6 +8,7 @@ import DataTableColumnHeader from "@/components/data-table/data-table-column-hea
 import {
   ApiKeyActions,
   ApiKeyLastUsed,
+  ApiKeyNetwork,
   ApiKeyStatus,
 } from "./api-key-row-parts";
 import type { ApiKeyRecord } from "./types";
@@ -19,7 +20,23 @@ export function getApiKeyColumns(
   formatter: ReturnType<typeof useFormatter>,
   onToggleStatus: (apiKey: ApiKeyRecord) => Promise<void>,
   onDeleteClick: (apiKey: ApiKeyRecord) => void,
+  showNetwork = false,
 ) {
+  const networkColumn = showNetwork
+    ? [
+        columnHelper.display({
+          id: "network",
+          minSize: 90,
+          size: 90,
+          header: ({ column }) => (
+            <DataTableColumnHeader column={column} title={t("Table.network")} />
+          ),
+          cell: ({ row }) => <ApiKeyNetwork apiKey={row.original} t={t} />,
+          enableSorting: false,
+          enableHiding: false,
+        }),
+      ]
+    : [];
   return columnHelper.columns([
     columnHelper.accessor("name", {
       id: "name",
@@ -48,6 +65,8 @@ export function getApiKeyColumns(
       enableSorting: false,
       enableHiding: false,
     }),
+
+    ...networkColumn,
 
     columnHelper.accessor("enabled", {
       id: "status",

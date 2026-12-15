@@ -272,6 +272,30 @@ export const overview: CmoOverview = cmoOverview({
       item.socialPostId ? [[item.socialPostId, 1]] : [],
     ),
   ),
+  postMetrics: {
+    "e2-linkedin": {
+      views: 4200,
+      likes: 96,
+      comments: 14,
+      shares: 18,
+      saves: 12,
+      clicks: 62,
+      reactions: 140,
+      fetchedAt: at("04T08:00:00"),
+      publishedUrl: "https://linkedin.com/posts/acme-why-we-built-it",
+    },
+    "e4-x": {
+      views: 1420,
+      likes: 64,
+      comments: 8,
+      shares: 11,
+      saves: 5,
+      clicks: 28,
+      reactions: 88,
+      fetchedAt: at("04T08:30:00"),
+      publishedUrl: "https://x.com/acme_rockets/status/1004",
+    },
+  },
   mailingListSize: 128,
   comments: [
     {
@@ -285,6 +309,9 @@ export const overview: CmoOverview = cmoOverview({
       note: null,
       handledAt: "2026-11-22T08:05:00.000Z",
       postUrl: "https://x.com/acme/status/1",
+      commentUrl: "https://x.com/i/web/status/1900111222333444555",
+      replyUrl: "https://x.com/i/web/status/1900111222333444999",
+      postText: "Metadata validation runs automatically before every mint.",
     },
     {
       id: "cmt-2",
@@ -607,14 +634,44 @@ export const quietOverview: CmoOverview = (() => {
   };
 })();
 
+/** A member's email to Cuso, its thread folded under it (ADR 0093). */
+const emailThread: CusoMessage = {
+  ...message(
+    "email-1",
+    false,
+    "Subject: Launch week\n\nCan you move the launch posts to Tuesday? The demo slips a day.",
+    "04T10:04:30",
+  ),
+  byEmail: true,
+  replies: [
+    message(
+      "email-2",
+      true,
+      "Done. The three launch posts now go out on Tuesday, and the X thread follows at noon.",
+      "04T10:06:00",
+    ),
+    {
+      ...message(
+        "email-3",
+        false,
+        "Thanks. Keep the LinkedIn one as it is.",
+        "04T10:09:00",
+      ),
+      byEmail: true,
+    },
+  ],
+};
+
 /**
  * The chat page's own state: a long German message, to check how the thread
- * wraps, and Cuso at work, so the typing row shows above the composer.
+ * wraps, an email thread, and Cuso at work, so the typing row shows above
+ * the composer.
  */
 export const chat = {
   overview: { ...overview, botStatus: "RUNNING" as const },
   messages: [
     ...messages,
+    emailThread,
     message(
       "m6",
       false,
@@ -793,42 +850,26 @@ export const chat = {
         {
           id: "0198c0de-0000-7000-8000-0000000000a1",
           kind: "page_change",
-          source: "cuso",
           title: "Say minting platform in the homepage title",
           keyword: "nft minting platform",
           pageUrl: "https://nmkr.io/",
           why: "Seen 1,300 times at position 7; the title never says it.",
-          body: "Replace the homepage title.",
           newText: "NFT Minting Platform for Cardano | NMKR",
           currentText: "NMKR | The Leading Web3 Platform",
           element: "title",
-          draft: null,
-          sources: [],
-          evidence: [],
-          status: "open",
-          createdAt: new Date("2026-11-04T10:32:00Z"),
-          doneAt: null,
-          verifiedAt: null,
+          hasDraft: false,
         },
         {
           id: "0198c0de-0000-7000-8000-0000000000a2",
           kind: "article",
-          source: "cuso",
           title: "How to launch an NFT collection on Cardano",
           keyword: "cardano nft marketplace",
           pageUrl: null,
           why: "Google showed nmkr.io 115 times at 8.1; no page answers it yet.",
-          body: "## Plan the collection\n## Mint it\n## List it",
           newText: null,
           currentText: null,
           element: null,
-          draft: null,
-          sources: [],
-          evidence: [],
-          status: "open",
-          createdAt: new Date("2026-11-04T10:32:00Z"),
-          doneAt: null,
-          verifiedAt: null,
+          hasDraft: false,
         },
       ],
     },

@@ -229,6 +229,34 @@ export function historyJobTagsGate(db: Client, { shared }: Layout) {
   );
 }
 
+// A Task's stored History amount matches history_task_amount: the sum of
+// negative Transaction amounts linked to its events through Mainnet's link table.
+export function taskHistoryAmountsGate(
+  db: Client,
+  { shared, mainnet }: Layout,
+) {
+  return zeroGate(
+    db,
+    `TASK History amounts (${mainnet})`,
+    `
+    SELECT pg_catalog.count(*) AS task_history_rows_differing
+    FROM ${qualified(shared, "history")} h
+    LEFT JOIN (
+      SELECT e."taskId", pg_catalog.sum(t.amount OPERATOR(pg_catalog.*) (-1)) AS amount
+      FROM ${qualified(shared, "taskEvent")} e
+      JOIN ${qualified(mainnet, "task_event_charge")} c
+        ON c."taskEventId" OPERATOR(pg_catalog.=) e.id
+      JOIN ${qualified(mainnet, "Transaction")} t
+        ON t.id OPERATOR(pg_catalog.=) c."transactionId"
+      WHERE t.amount OPERATOR(pg_catalog.<) 0
+      GROUP BY e."taskId"
+    ) r ON r."taskId" OPERATOR(pg_catalog.=) h."entityId"
+    WHERE h.kind OPERATOR(pg_catalog.=) 'TASK'::${qualified(shared, "HistoryKind")}
+      AND h.amount IS DISTINCT FROM COALESCE(r.amount, 0)
+  `,
+  );
+}
+
 export function sokoBotCatchUpGate(db: Client, { shared, mainnet }: Layout) {
   return zeroGate(
     db,

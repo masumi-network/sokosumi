@@ -25,6 +25,8 @@ interface GetTasksColumnPageParams {
   columnId: KanbanColumnId;
   cursor: ColumnCursor;
   limit: number;
+  /** Only these Tasks, for a board that checks cards it loaded earlier. */
+  ids?: string[];
   scope: TasksScope;
   assigneeId: string | null;
   assigneeSokoBotId: string | null;
@@ -55,6 +57,7 @@ export async function getTasksColumnPage({
   columnId,
   cursor,
   limit,
+  ids,
   scope,
   assigneeId,
   assigneeSokoBotId,
@@ -100,6 +103,7 @@ export async function getTasksColumnPage({
     ...(visibility ? { visibility } : {}),
     ...getTaskTagQuery(tag),
     ...(stuck ? { statusBefore: stuckCutoff(new Date()) } : {}),
+    ...(ids ? { ids } : {}),
     cursor,
     limit,
   });

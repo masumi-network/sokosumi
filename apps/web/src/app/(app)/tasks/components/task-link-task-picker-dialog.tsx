@@ -200,6 +200,10 @@ function TaskPickerBody<TOption extends TaskPickerOption>({
         placeholder={tDetailActions("taskPickerSearchPlaceholder")}
         value={taskPickerQuery}
         onValueChange={setTaskPickerQuery}
+        loading={
+          taskPickerQuery.trim() !== debouncedTaskPickerQuery ||
+          (isPending && debouncedTaskPickerQuery !== "")
+        }
       />
       <CommandList>
         {isInitialLoading && taskPickerResults.length === 0 ? (

@@ -26,10 +26,12 @@ const {
   mockPathname,
   mockReplace,
   mockStreamMessages,
+  mockIsStreaming,
   readStoredStreamParentMessageIdMock,
   sendStreamMessage,
   useChatRoomRealtimeMock,
   useCoworkerDirectRoomStreamMock,
+  useSelectedRoomChannelHealthMock,
   listUnreadThreadReplyCountsAction,
   deleteRoomMessageAction,
   editRoomMessageAction,
@@ -57,12 +59,14 @@ const {
     mockPathname: vi.fn(() => "/chat/rooms/room-channel"),
     mockReplace: vi.fn(),
     mockStreamMessages: vi.fn((): ChatRoomMessage[] => []),
+    mockIsStreaming: vi.fn((): boolean => false),
     readStoredStreamParentMessageIdMock: vi.fn(
       (_roomId: string): string | null => null,
     ),
     sendStreamMessage: vi.fn((): boolean => true),
     useChatRoomRealtimeMock: vi.fn(),
     useCoworkerDirectRoomStreamMock: vi.fn(),
+    useSelectedRoomChannelHealthMock: vi.fn(),
     listUnreadThreadReplyCountsAction: vi.fn(async () => ({
       ok: true as const,
       value: [] as ChatRoomThreadUnreadReplyCount[],
@@ -115,6 +119,7 @@ export {
   markThreadReadAction,
   mockHeaderRoomSlotHost,
   mockIsMobileMedia,
+  mockIsStreaming,
   mockPathname,
   mockReplace,
   mockSearch,
@@ -132,6 +137,7 @@ export {
   updateRoomAction,
   useChatRoomRealtimeMock,
   useCoworkerDirectRoomStreamMock,
+  useSelectedRoomChannelHealthMock,
 };
 
 vi.mock("next/navigation", () => ({
@@ -191,7 +197,9 @@ vi.mock("@/hooks/effects/use-room-typing", async (importOriginal) => {
 });
 
 vi.mock("@/hooks/effects/use-selected-room-channel-health", () => ({
-  useSelectedRoomChannelHealth: () => undefined,
+  useSelectedRoomChannelHealth: (...args: unknown[]) => {
+    useSelectedRoomChannelHealthMock(...args);
+  },
 }));
 
 vi.mock("@/app/chat/hooks/use-client-local-calendar-ready", () => ({
@@ -210,7 +218,7 @@ vi.mock("@/app/chat/hooks/use-coworker-direct-room-stream", () => ({
     useCoworkerDirectRoomStreamMock(...args);
     return {
       streamOverlayMessages: mockStreamMessages(),
-      isStreaming: false,
+      isStreaming: mockIsStreaming(),
       activeStreamParentMessageId: null,
       sendStreamMessage,
     };
@@ -402,12 +410,15 @@ export function resetRoomsClientMocks() {
   mockReplace.mockReset();
   mockStreamMessages.mockReset();
   mockStreamMessages.mockReturnValue([]);
+  mockIsStreaming.mockReset();
+  mockIsStreaming.mockReturnValue(false);
   readStoredStreamParentMessageIdMock.mockReset();
   readStoredStreamParentMessageIdMock.mockReturnValue(null);
   sendStreamMessage.mockReset();
   sendStreamMessage.mockReturnValue(true);
   useChatRoomRealtimeMock.mockReset();
   useCoworkerDirectRoomStreamMock.mockReset();
+  useSelectedRoomChannelHealthMock.mockReset();
   transcriptViewportEnd.openAtEnd = true;
 }
 

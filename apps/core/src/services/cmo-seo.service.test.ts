@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
 import { toKeywordIdea } from "@/lib/ads/dataforseo";
-import { searchConsoleOpportunities } from "./cmo-seo.service";
+import { searchConsoleOpportunities } from "@/services/cmo-seo-research.service";
 import {
   auditSuggestionKey,
   cmoAuditSummary,

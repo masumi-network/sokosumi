@@ -108,11 +108,12 @@ describe("chatRoomMessageIdEnvelopeAction", () => {
 describe("tombstoneChatRoomMessage", () => {
   it("clears body and marks deletedAt without changing id or sender", () => {
     const existing = baseMessage();
-    const tombstoned = tombstoneChatRoomMessage(existing);
+    const deletedAt = new Date("2026-08-01T00:00:00.000Z");
+    const tombstoned = tombstoneChatRoomMessage(existing, deletedAt);
     expect(tombstoned.id).toBe(existing.id);
     expect(tombstoned.sender).toEqual(existing.sender);
     expect(tombstoned.content).toBe("");
-    expect(tombstoned.deletedAt).toBeInstanceOf(Date);
+    expect(tombstoned.deletedAt).toBe(deletedAt);
     expect(tombstoned.metadata).toBeNull();
     expect(tombstoned.mentions).toEqual([]);
     expect(tombstoned.reactions).toEqual([]);

@@ -435,6 +435,7 @@ async function getColumnIds(apiKey, { ensureExtended = false } = {}) {
 
 async function queryAllRows(apiKey) {
   const rows = [];
+  const seenCursors = new Set();
   let cursor = undefined;
   for (let page = 0; page < 50; page++) {
     const body = { limit: 100, archived: false };
@@ -445,8 +446,13 @@ async function queryAllRows(apiKey) {
     });
     const batch = Array.isArray(resp?.data) ? resp.data : [];
     rows.push(...batch);
-    cursor = resp?.meta?.nextCursor || resp?.pagination?.nextCursor || null;
-    if (!cursor || batch.length === 0) break;
+    cursor =
+      resp?.meta?.pagination?.nextCursor ||
+      resp?.meta?.nextCursor ||
+      resp?.pagination?.nextCursor ||
+      null;
+    if (!cursor || batch.length === 0 || seenCursors.has(cursor)) break;
+    seenCursors.add(cursor);
   }
   return rows;
 }

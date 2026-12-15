@@ -91,6 +91,8 @@ export async function setChatRoomMessageReaction(params: {
   });
 
   if (changed) {
+    // awaited-publish: the event carries the whole reactions array, so a late
+    // add that lands after a later removal would restore the removed reaction.
     await publishChatRoomMessageRealtime(message, "reaction");
   }
 

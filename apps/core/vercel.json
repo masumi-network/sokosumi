@@ -3,7 +3,7 @@
   "framework": "hono",
   "regions": ["fra1"],
   "outputDirectory": "dist",
-  "installCommand": "pnpm install --frozen-lockfile --filter @sokosumi/core...",
+  "installCommand": "node ../../scripts/ci/vercel-install.mjs @sokosumi/core",
   "buildCommand": "pnpm vercel-build",
   "ignoreCommand": "node ../../scripts/ci/vercel-ignore.mjs @sokosumi/core",
   "env": {
@@ -21,11 +21,11 @@
       "maxDuration": 300
     },
     "dist/index.js": {
-      "includeFiles": "{dist/*.js.map,dist/soko-bot-runner.mjs,node_modules/pdfjs-dist/legacy/build/**}"
+      "includeFiles": "{dist/*.js.map,dist/soko-bot-runner.mjs,node_modules/pdfjs-dist/legacy/build/**,assets/fonts/**}"
     },
     "api/sync.mjs": {
       "maxDuration": 300,
-      "includeFiles": "{dist-sync/*.js.map,dist-sync/soko-bot-runner.mjs,node_modules/pdfjs-dist/legacy/build/**}"
+      "includeFiles": "{dist-sync/*.js.map,dist-sync/soko-bot-runner.mjs,node_modules/pdfjs-dist/legacy/build/**,assets/fonts/**}"
     }
   },
   "routes": [
@@ -161,12 +161,20 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/sync/cuso-email-inbound",
+      "schedule": "*/10 * * * *"
+    },
+    {
       "path": "/sync/task-x402-payment-headers-purge",
       "schedule": "30 * * * *"
     },
     {
       "path": "/sync/preprod/task-x402-payment-headers-purge",
       "schedule": "30 * * * *"
+    },
+    {
+      "path": "/sync/x402-job-settlements",
+      "schedule": "*/5 * * * *"
     },
     {
       "path": "/sync/expired-verifications-purge",

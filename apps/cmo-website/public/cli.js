@@ -56,34 +56,39 @@
         },
       ],
     },
-    register: {
-      title: "cmo — ~/new-startup",
-      brand: "linear-shop.com",
+    trends: {
+      title: "cmo · ~/acme-app",
+      brand: "acme.com",
       connected: true,
-      prompt: "/register https://linear-shop.com",
-      copy: "cmo register https://linear-shop.com",
+      prompt: "Adapt this week's top breakout trend for our v2.4 launch and update Thursday's slots",
+      copy: 'cmo -p "Adapt this week\'s top breakout trend for our v2.4 launch and update Thursday\'s slots"',
       lines: [
         { cls: "cli-t-cyan", text: "> You" },
-        { text: "  /register https://linear-shop.com" },
+        {
+          text: "  Adapt this week's top breakout trend for our v2.4 launch and update Thursday's slots",
+        },
         { text: "" },
+        { cls: "cli-t-green", text: "● Trend Radar · 3 breakouts matched" },
         {
-          cls: "cli-t-muted",
-          text: "● Opening browser to create your CMO.XYZ account and connect this terminal...",
-        },
-        {
-          cls: "cli-t-green",
-          text: "● Registered & Connected",
-        },
-        {
-          text: "  OAuth 2.1 PKCE token saved · brand linear-shop.com created",
+          text: "  Format: \"Side-by-side latency receipt\" (4.6x median reach across dev tools)",
         },
         { text: "" },
         { cls: "cli-t-iris", text: "● Cuso" },
         {
-          text: "  Reading linear-shop.com now — capturing your homepage, positioning, and",
+          text: "  Adapted the format to your v2.4 sync engine numbers and swapped 2 Thursday slots:",
         },
         {
-          text: "  competitors. Run /brand in ~60s to review your Brand Brain.",
+          cls: "cli-t-bold",
+          text: "   • [LinkedIn]     Cold-start receipt: 1.8s vs 190ms (draft + card queued)",
+        },
+        {
+          cls: "cli-t-bold",
+          text: "   • [YouTube/Reel] 45s founder screen-walkthrough script ready",
+        },
+        { text: "" },
+        {
+          cls: "cli-t-green",
+          text: "  ✓ Strategy & calendar updated · run /plan or /posts to inspect",
         },
       ],
     },
@@ -152,7 +157,7 @@
       null,
       2,
     ),
-    curl: 'cmo register\ncmo tools\ncmo call cuso_get_status --input \'{"section":"overview"}\'',
+    curl: 'cmo status\ncmo trends\ncmo call cuso_seo_read',
   };
 
   async function copyText(text, btn, idleLabel) {

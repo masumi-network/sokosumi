@@ -5,7 +5,7 @@ import { useActionState } from "react";
 import type { NameFormState } from "../app/name-actions";
 import { useFocusFirstInvalid } from "../hooks/effects/use-focus-first-invalid";
 import { AGENT_NAME } from "../lib/agent";
-import { CusoVideo } from "./cuso";
+import { CusoVideo } from "./cuso-video";
 import { FormAlert, FormField } from "./form-field";
 import { SubmitButton } from "./submit-button";
 

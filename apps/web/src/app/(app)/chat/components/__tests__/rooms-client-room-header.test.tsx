@@ -131,10 +131,10 @@ vi.mock("../room-message-row", () => ({
 }));
 
 vi.mock("../thread-panel", () => ({
-  ThreadPanel: ({ onQuote }: { onQuote?: unknown }) => (
+  ThreadPanel: ({ canQuote }: { canQuote?: boolean }) => (
     <aside
       data-testid="thread-panel"
-      data-can-quote={String(Boolean(onQuote))}
+      data-can-quote={String(Boolean(canQuote))}
     />
   ),
 }));

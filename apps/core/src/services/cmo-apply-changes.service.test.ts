@@ -26,7 +26,6 @@ const {
   cmoPatchProductionEntryIds,
   extractCurrencyTotals,
   formatStrategyChangesSummary,
-  hasNewOrIncreasedPaidAds,
   hasSourceResultTruncation,
   isCmoExternalSourceTool,
   loadPreviousChatExchange,
@@ -1861,6 +1860,32 @@ describe("patch safety helpers and verifier prompts", () => {
       previousAssistantReply: "Sure, what date?",
     });
 
+    // 3b. An emailed prior turn omits previousOwnerMessage (ADR 0093 decision 9)
+    prismaMock.sokoBotTurn.findUnique.mockResolvedValueOnce({
+      sokoBotId: "bot-1",
+      destinationRoomId: "room-1",
+      requestedByUserId: "owner-1",
+      createdAt: new Date("2026-12-01T12:06:30Z"),
+    });
+    prismaMock.sokoBotTurn.findFirst.mockResolvedValueOnce({
+      requestedByUserId: "owner-1",
+      askedByUserId: "owner-1",
+      chainDepth: 0,
+      clientTurnId: "chat:email-1",
+      userMessage: "Emailed prompt",
+      finalAnswer: "Sure, what date?",
+      chatMention: {
+        message: {
+          content: "Emailed prompt",
+          metadata: { source: "email", email_thread_id: "thread-1" },
+        },
+      },
+    });
+    expect(await loadPreviousChatExchange("turn-4b")).toEqual({
+      previousOwnerMessage: null,
+      previousAssistantReply: "Sure, what date?",
+    });
+
     // 4. current.requestedByUserId === null omits previousOwnerMessage
     prismaMock.sokoBotTurn.findUnique.mockResolvedValueOnce({
       sokoBotId: "bot-1",
@@ -1982,7 +2007,6 @@ describe("patch safety helpers and verifier prompts", () => {
         }),
       ],
     });
-    expect(hasNewOrIncreasedPaidAds(basePlan, organicEdit)).toBe(false);
     expect(paidAdApprovalReason(basePlan, organicEdit)).toBeNull();
 
     // Lowering ads.monthly and budget lines is NOT an increase.
@@ -1995,7 +2019,7 @@ describe("patch safety helpers and verifier prompts", () => {
       },
       campaigns: [{ ...basePlan.campaigns[0]!, budget: "$300 USD" }],
     });
-    expect(hasNewOrIncreasedPaidAds(basePlan, loweredSpend)).toBe(false);
+    expect(paidAdApprovalReason(basePlan, loweredSpend)).toBeNull();
 
     // Same "$500" reformatted as "$500 USD" is NOT double-counted as an increase.
     const reformattedSpend = marketingStrategyPlanSchema.parse({
@@ -2006,7 +2030,7 @@ describe("patch safety helpers and verifier prompts", () => {
       },
       campaigns: [{ ...basePlan.campaigns[0]!, budget: "$500 USD" }],
     });
-    expect(hasNewOrIncreasedPaidAds(basePlan, reformattedSpend)).toBe(false);
+    expect(paidAdApprovalReason(basePlan, reformattedSpend)).toBeNull();
 
     // 1. Increasing ads.monthly requires explicit approval.
     expect(

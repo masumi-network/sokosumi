@@ -47,7 +47,17 @@ import { isEditableKeyboardTarget } from "@/lib/utils/is-editable-keyboard-targe
  * icon buttons beside it do.
  */
 const UNREADS_CHIP_CLASS =
-  "text-muted-foreground border-sidebar-border hover:bg-sidebar-accent hover:text-sidebar-accent-foreground relative flex h-7 items-center rounded-full border px-2 text-xs font-medium whitespace-nowrap transition-colors before:absolute before:-inset-2 before:content-[''] md:h-6 md:before:-inset-0.5";
+  "text-muted-foreground border-sidebar-border hover:bg-sidebar-hover hover:text-sidebar-accent-foreground relative flex h-7 items-center rounded-full border px-2 text-xs font-medium whitespace-nowrap transition-colors before:absolute before:-inset-2 before:content-[''] md:h-6 md:before:-inset-0.5";
+
+/**
+ * The chip's on fill: inverted neutral, so on reads as on in both themes,
+ * and not Iris, which the row's counts wear. A check would sit beside Mark
+ * all as read's double check and push Catch up out of a 224px sidebar.
+ */
+const UNREADS_CHIP_ON_CLASS =
+  "bg-foreground text-background border-foreground hover:bg-foreground hover:text-background active:bg-foreground";
+const UNREADS_CHIP_BOOT_ON_CLASS =
+  "chat-unreads-boot:bg-foreground chat-unreads-boot:text-background chat-unreads-boot:border-foreground";
 
 interface ChatUnreadsFilterChipProps {
   /** The All unreads filter: the list below shows only rooms with unread. */
@@ -56,9 +66,8 @@ interface ChatUnreadsFilterChipProps {
 }
 
 /**
- * The All unreads filter's switch (⌘⇧U): the Unreads chip. The sidebar's
- * Chats heading carries it; the phone's Chats page, which has no such
- * heading, keeps it at the end of the Catch up row.
+ * The All unreads filter's switch (⌘⇧U): the Unreads chip, at the end of the
+ * Catch up row.
  */
 export function ChatUnreadsFilterChip({
   unreadOnly,
@@ -98,12 +107,13 @@ export function ChatUnreadsFilterChip({
     toggleUnreadOnly();
   });
 
-  // A mode, not a place: on, it takes the primary tint the app uses for what
-  // is on. Before React reads the remembered filter, the boot script's mark
-  // tints it the same way.
+  // A mode, not a place: on, it fills, so it never reads as a label.
+  // Before React reads the remembered filter, the boot script's mark fills
+  // it the same way.
   return (
     <button
       type="button"
+      data-slot="unreads-filter-chip"
       aria-pressed={unreadOnly}
       aria-keyshortcuts={showsShortcut ? shortcutKeys : undefined}
       title={showsShortcut ? shortcutHint : t("allUnreads")}
@@ -111,9 +121,7 @@ export function ChatUnreadsFilterChip({
       onClick={toggleUnreadOnly}
       className={cn(
         UNREADS_CHIP_CLASS,
-        unreadOnly
-          ? "bg-quinary text-foreground hover:bg-quinary active:bg-quinary"
-          : "chat-unreads-boot:bg-quinary chat-unreads-boot:text-foreground",
+        unreadOnly ? UNREADS_CHIP_ON_CLASS : UNREADS_CHIP_BOOT_ON_CLASS,
       )}
     >
       {t("allUnreads")}
@@ -200,21 +208,20 @@ interface ChatUnreadNavRowsProps {
   /** The All unreads filter: the list below shows only rooms with unread. */
   unreadOnly: boolean;
   /**
-   * Given, the Unreads chip stands at this row's end: the phone's Chats page.
-   * Left out where the sidebar's Chats heading carries the chip.
+   * Given, the Unreads chip stands at this row's end. Left out, the row is a
+   * plain link to Catch up.
    */
   onUnreadOnlyChange?: (unreadOnly: boolean) => void;
 }
 
 /**
- * One entry for everything the reader missed, first under the Chats heading:
+ * One entry for everything the reader missed, first in the chat list:
  * Catch up opens the written overview and the unread Threads (tabs of one
  * page). Its count is what waits on the reader (the needs-you pill), else the
  * Threads mark: the `@` pill where a Thread names them, the muted count of
  * unread Threads otherwise. While the All unreads filter is on, Mark all as
  * read stands at its end in the count's place, beside the Unreads chip where
- * the row carries it. Where the Chats heading carries the chip, Mark all as
- * read goes with it, and the row keeps neither.
+ * the row carries it. A row without the chip keeps neither.
  */
 export function ChatUnreadNavRows({
   rooms,
@@ -242,8 +249,7 @@ export function ChatUnreadNavRows({
   const showMarkAll =
     showsChip && unreadOnly && markAllReadTargets(markAllRooms).length > 0;
   // While the filter is on, the list below is the count; the row makes room
-  // for Mark all instead (where the row carries the chip; on the heading,
-  // Mark all sits beside it there).
+  // for Mark all instead (where the row carries the chip).
   const showCount = !unreadOnly && (needsYouTotal > 0 || threadCount > 0);
 
   return (

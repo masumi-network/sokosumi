@@ -440,43 +440,12 @@ export function lanes<T extends Timed>(
   return out;
 }
 
-export function leaveOn(
-  entries: readonly WorkspaceCalendarEntry[],
-  dayKey: string,
-): CompanyLeaveCalendarItem[] {
-  return entries.filter(
-    (entry): entry is WorkspaceCalendarEntry & CompanyLeaveCalendarItem =>
-      entry.kind === "companyLeave" && entry.date === dayKey,
-  );
-}
-
 export function personOf(entry: WorkspaceCalendarEntry): CalendarPerson | null {
   return entry.person ?? null;
 }
 
 export function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] ?? name;
-}
-
-export function initials(name: string): string {
-  return name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("");
-}
-
-/** Entries by layer, for the rail's counts; loops count as one. */
-export function countByLayer(
-  entries: readonly WorkspaceCalendarEntry[],
-): Partial<Record<CalendarType, number>> {
-  const counts: Partial<Record<CalendarType, number>> = {};
-  for (const entry of entries) {
-    const type = calendarTypeOf(entry);
-    counts[type] = (counts[type] ?? 0) + 1;
-  }
-  return counts;
 }
 
 /** The month most of `days` fall in, `yyyy-MM`; a tie goes to the later one. */

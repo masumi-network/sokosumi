@@ -78,8 +78,10 @@ describe("MCP_UI_TOOLS", () => {
     expect(show?.description).toContain("approves and publishes in Sokosumi");
   });
 
-  it("ships no tool for the placeholder view", () => {
-    expect(MCP_UI_TOOLS.map((tool) => tool.ui)).not.toContain("hello");
+  it("ships a tool for every view", () => {
+    expect(MCP_UI_TOOLS.map((tool) => tool.ui).sort()).toEqual(
+      Object.keys(MCP_UI).sort(),
+    );
   });
 });
 
@@ -94,7 +96,9 @@ describe("viewIdOf", () => {
     expect(viewIdOf("ui://sokosumi/task-board.b3332f14.html")).toBe(
       "task-board",
     );
-    expect(viewIdOf("ui://sokosumi/hello.00000000.html")).toBe("hello");
+    expect(viewIdOf("ui://sokosumi/job-status.00000000.html")).toBe(
+      "job-status",
+    );
     expect(viewIdOf("ui://sokosumi/task_board.00000000.html")).toBe(
       "task_board",
     );
@@ -102,11 +106,11 @@ describe("viewIdOf", () => {
 
   it("refuses anything else", () => {
     for (const uri of [
-      "ui://sokosumi/hello.html",
-      "ui://sokosumi/hello.b3332f1.html",
-      "ui://other/hello.b3332f14.html",
-      "ui://sokosumi/../hello.b3332f14.html",
-      "https://sokosumi.com/hello.b3332f14.html",
+      "ui://sokosumi/job-status.html",
+      "ui://sokosumi/job-status.b3332f1.html",
+      "ui://other/job-status.b3332f14.html",
+      "ui://sokosumi/../job-status.b3332f14.html",
+      "https://sokosumi.com/job-status.b3332f14.html",
     ]) {
       expect(viewIdOf(uri), uri).toBeUndefined();
     }

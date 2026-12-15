@@ -13,7 +13,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
-import type { CliOptions } from "../help.js";
+import type { CliOptions } from "../option-names.js";
 import type { CommandOutput } from "./command-helpers.js";
 
 interface SkillInfo {

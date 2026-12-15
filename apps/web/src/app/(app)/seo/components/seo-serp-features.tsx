@@ -5,8 +5,8 @@ import {
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import { SeoDate } from "./seo-date";
 import type { SeoSerpMarker } from "./seo-serp-features-model";
-import { SeoDate } from "./seo-shared";
 
 /** A mark that names the reader's own page: the one that matters in a row of marks. */
 const OWN = "text-foreground font-medium";

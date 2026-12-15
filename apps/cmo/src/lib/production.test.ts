@@ -129,8 +129,8 @@ describe("liveMonthGeneration", () => {
       strategy: {
         ...cmoStrategy,
         channels: [
-          { channel: "x", cadence: "6 a day" },
-          { channel: "linkedin", cadence: "1 a day" },
+          { channel: "x", cadence: "4 a day" },
+          { channel: "linkedin", cadence: "4 a week" },
         ],
         monthWriter: { state: "examples", attempts: 0 },
       },
@@ -148,7 +148,7 @@ describe("liveMonthGeneration", () => {
       percent: null,
       hasVisuals: true,
     });
-    expect(live?.countLabel).toBe("At least 196 posts");
+    expect(live?.countLabel).toBe("At least 128 posts");
     expect(live?.detail).not.toMatch(/\b6 posts\b/);
   });
 
@@ -160,8 +160,8 @@ describe("liveMonthGeneration", () => {
       approvedStrategy: {
         ...cmoStrategy,
         channels: [
-          { channel: "x", cadence: "6 a day" },
-          { channel: "linkedin", cadence: "1 a day" },
+          { channel: "x", cadence: "4 a day" },
+          { channel: "linkedin", cadence: "4 a week" },
         ],
         monthWriter: { state: "examples", attempts: 0 },
       },
@@ -174,7 +174,7 @@ describe("liveMonthGeneration", () => {
     });
     expect(liveMonthGeneration(overview)).toMatchObject({
       stage: "planning",
-      countLabel: "At least 196 posts",
+      countLabel: "At least 128 posts",
     });
   });
 
@@ -257,7 +257,7 @@ describe("liveMonthGeneration", () => {
       stage: "scheduling",
       title: "Scheduling your posts",
       detail:
-        "0 of 2 ready · 1 without picture. Posts are being scheduled on your connected accounts.",
+        "0 of 2 ready · 1 without picture. Scheduling on your connected accounts, and we'll email you as soon as everything is ready.",
       countLabel: "0 of 2 ready",
       percent: 40,
       hasVisuals: false,
@@ -281,7 +281,7 @@ describe("liveMonthGeneration", () => {
       stage: "media",
       title: "Making visuals and videos",
       detail:
-        "Words 3 of 3 · Pictures 0 of 1 · 1 without picture. Posts appear on Calendar as each visual finishes.",
+        "Words 3 of 3 · Pictures 0 of 1 · 1 without picture. Posts appear on Calendar as each visual finishes, and we'll email you once the whole month is done.",
       countLabel: "0 of 3 ready",
       hasVisuals: true,
     });
@@ -304,7 +304,7 @@ describe("liveMonthGeneration", () => {
       stage: "writing",
       title: "Writing your posts",
       detail:
-        "Words 1 of 2 · 1 without picture. Posts appear on Calendar as they are ready.",
+        "Words 1 of 2 · 1 without picture. Posts appear on Calendar as they are ready, and we'll email you once the whole month is done.",
       countLabel: "0 of 2 ready",
       hasVisuals: false,
     });
@@ -378,6 +378,19 @@ describe("monthStatus", () => {
         /^Something on our side stopped him\. We're fixing it, and he tries again (tomorrow )?at \d\d:\d\d\.$/,
       ),
       percent: productionShare(made),
+    });
+  });
+
+  it("says when the month runs again against the caller's clock", () => {
+    const retryAt = "2026-11-11T14:00:00Z";
+    const stuck = at({ state: "stuck", writerFailed: true, retryAt });
+    expect(monthStatus(stuck, new Date("2026-11-11T08:00:00Z"))).toMatchObject({
+      countLabel: "tries again at 14:00",
+      detail: expect.stringMatching(/tries again at 14:00\.$/),
+    });
+    expect(monthStatus(stuck, new Date("2026-11-10T20:00:00Z"))).toMatchObject({
+      countLabel: "tries again tomorrow at 14:00",
+      detail: expect.stringMatching(/tries again tomorrow at 14:00\.$/),
     });
   });
 

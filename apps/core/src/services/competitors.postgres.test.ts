@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createNetworkScope } from "@/lib/db/network-scope";
 
 const readers = vi.hoisted(() => ({
   env: { EXA_API_KEY: "test-key" as string | undefined },
@@ -60,6 +61,8 @@ import {
   seedCuso,
 } from "@/test-fixtures/cmo-competitors-db";
 
+const mainnetDb = createNetworkScope("mainnet").networkDb;
+
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   process.env.DATABASE_URL?.startsWith("postgres");
@@ -82,7 +85,7 @@ async function names(projectId: string): Promise<string[]> {
 }
 
 async function spentCredits(cuso: Seeded): Promise<bigint> {
-  const usage = await prisma.sokoBotUsage.aggregate({
+  const usage = await mainnetDb.sokoBotUsage.aggregate({
     where: { sokoBotId: cuso.sokoBotId },
     _sum: { cents: true },
   });

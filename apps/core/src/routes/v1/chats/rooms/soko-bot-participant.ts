@@ -1,4 +1,5 @@
 import type { Prisma } from "@sokosumi/database";
+import { CMO_SOKO_BOT_VERSION_IDS } from "@sokosumi/soko-bot";
 import { getFirstName } from "@sokosumi/utils";
 import { sokoBotDisplayName } from "@/helpers/soko-bot-display-name";
 import { sokoBotOwnerOf } from "@/helpers/soko-bot-owner";
@@ -74,6 +75,12 @@ export function mapChatRoomSokoBotParticipant(
     ownerUserId: owner.kind === "personal" ? owner.userId : null,
     scope: owner.kind === "personal" ? "personal" : owner.scope,
     sharedRoomId: bot.sharedRoomId,
+    cmoProjectId:
+      bot.projectId &&
+      bot.versionId &&
+      CMO_SOKO_BOT_VERSION_IDS.includes(bot.versionId)
+        ? bot.projectId
+        : null,
     presence: "online",
   };
 }

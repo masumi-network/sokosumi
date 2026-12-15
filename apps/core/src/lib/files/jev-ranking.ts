@@ -32,17 +32,10 @@ import type { FileCandidate } from "@/lib/files/retrieval";
  * model returns can move them.
  */
 
-/** Only the head of the window is worth a paid call. */
 /**
- * How deep re-ranking goes — one wave, deliberately.
- *
- * These were 24 and 12, which at `PER_QUERY_MAX_CONCURRENT = 6` is four and
- * two sequential waves of a model call. `RANK_DEADLINE_MS` is 600 ms and
- * covers all of them together, so at any realistic latency the later waves
- * could not finish inside it — and because re-ranking is all-or-nothing,
- * the reader got the deterministic order anyway after paying for every call
- * that did complete. Deep and never applied is worse than shallow and
- * applied: the head is what a reader looks at.
+ * Only the head of the window is worth a paid call, and re-ranking is one wave
+ * deep on purpose: `RANK_DEADLINE_MS` covers all waves together and the result
+ * is all-or-nothing, so a later wave is paid for and then thrown away.
  */
 export const SEARCH_RERANK_CANDIDATES = 6;
 const RELATED_RERANK_CANDIDATES = 6;
@@ -82,20 +75,11 @@ export type RankingFallback =
   | "provider-error";
 
 /**
- * Map the internal reason onto the vocabulary above.
+ * Map the internal reason onto the vocabulary above, so a caller can see why
+ * the order is deterministic without log access.
  *
- * Why this exists at all: a reviewer ran a natural-language search against
- * a preview and got `rankingMode: "deterministic"` with no way to find out
- * why. The reason went only to evlog, and getting it back out of the
- * platform's log stream defeated two attempts. A fallback reason that only
- * an operator with log access can read is a reason nobody reads, so it
- * travels with the ordering it explains.
- *
- * The default is `provider-error` rather than a fifth "unknown": an
- * unrecognised reason is a cause that was added upstream without being
- * mapped here, and every such cause so far has come from the evaluation
- * path. Guessing "something went wrong with the model" is closer to true
- * than claiming nothing is known.
+ * The default is `provider-error` rather than "unknown": an unmapped reason is
+ * a cause added upstream, and those come from the evaluation path.
  */
 export function publicRankingFallback(
   reason: string | null,
@@ -196,8 +180,7 @@ interface RankingMeasurement {
  * `reasons`; and `reasons` is emitted whenever the set holds more than one
  * member, so either the singular `reason` *is* `admission-expired` or the
  * `reasons` array names it alongside whatever came first past the post. A
- * reader can always tell which cause the number belongs to, which is the
- * property the previous version claimed and did not have.
+ * reader can always tell which cause the number belongs to.
  */
 function measuredFields(
   measured: RankingMeasurement | undefined,
@@ -253,47 +236,22 @@ export async function rerankFileCandidates(
   const unchanged = (
     reason: string | null,
     /**
-     * Passed in rather than closed over, which is what makes the attribution
-     * structural: the three early returns above the wave have no measurement
-     * to hand over, so no measured field can appear on an event that did not
-     * take a measurement. The previous version closed over a function-scoped
-     * `expiredByMs`, and so printed one candidate's number next to another
-     * candidate's reason.
+     * Passed in rather than closed over: an early return has no measurement
+     * to hand over, so no measured field can appear on its event.
      */
     measured?: RankingMeasurement,
   ): RankingOutcome => {
     /**
-     * Say why the model stage did not apply.
-     *
-     * This exists because a real search against the real provider fell back
-     * and **nothing anywhere could say why**. `fallbackReason` was computed
-     * and discarded; the latch reports to Sentry; nothing on this path
-     * logged. (An earlier version of this comment said "which of five
-     * causes"; there are about ten return shapes here, three of them
-     * interpolated strings, so the number was wrong and is not replaced with
-     * another one. `reasons` exists because the same miscount happens at
-     * runtime: a wave of six can fail six ways at once, and `failure ??=`
-     * keeps the first and drops the rest.) From outside the process a silent
-     * fallback is indistinguishable from a healthy deterministic search, so a
-     * feature that turns itself off does it invisibly.
+     * Say why the model stage did not apply: a silent fallback looks exactly
+     * like a healthy deterministic search.
      *
      * Every field is either one of our own constants or a duration we
-     * measured. The reason strings are our constants, never provider text
-     * and never derived from a document, which is what makes them safe to
-     * log — so nothing that is not safe is allowed to join them. No query,
-     * no filename, no resource id, no snippet. The test that asserts this is
-     * a whole-key-set comparison rather than a list of forbidden fields,
-     * because a new field has to be looked at before it can be logged; it is
-     * the reason an unconditional `expiredByMs` cannot be added without
-     * someone noticing.
+     * measured, never provider text and never derived from a document: no
+     * query, no filename, no resource id, no snippet. The test asserts the
+     * whole key set, so a new field has to be looked at before it is logged.
      *
-     * On `evlog` rather than `console.info`, matching
-     * `task-tag-classification.service.ts` — the same kind of Jev model stage
-     * on another content type. That is what makes "every Jev stage outcome
-     * across Files and task tags" a question someone can actually ask, and it
-     * puts the event through the Sentry drain. `createCoreLogger` rather than
-     * the request-scoped `useLogger` follows that same precedent: this
-     * function has no Hono context by design.
+     * `createCoreLogger` rather than `useLogger`: this function has no Hono
+     * context by design.
      */
     if (reason !== null && !QUIET_REASONS.has(reason)) {
       emit({ outcome: "fallback", reason, ...measuredFields(measured) });
@@ -364,15 +322,7 @@ export async function rerankFileCandidates(
   ) {
     if (failure) break;
     if (clock() >= deadline) {
-      /**
-       * Three sites produced the string `rank-deadline`, and the log carried
-       * whichever one won. They are three different stories — the budget was
-       * already gone before this wave; our own timeout fired while the
-       * provider had the call; the call threw and our signal had aborted —
-       * and a reader could not tell them apart. Suffixed so each reason maps
-       * to exactly one return site, which is the standard the acceptance
-       * gate applies.
-       */
+      // Each `rank-deadline:*` suffix names exactly one return site.
       failure = "rank-deadline:pre-wave";
       break;
     }
@@ -433,23 +383,15 @@ export async function rerankFileCandidates(
           /**
            * One clock reading, used for the decision and for both numbers.
            *
-           * The check and the measurement previously read `Date.now()` at
-           * two different instants, so the recorded overage was not the
-           * overage the check saw. It is the same reading now, which is the
-           * only way the number can be evidence about the decision.
-           *
-           * `checkedAt` is this process's clock; `admittedAt` and
-           * `expiresAt` are the database's. The comparison crosses clock
-           * domains, and that is deliberate rather than overlooked: the
-           * dispatch check itself makes exactly that comparison, so the
-           * window has to cover transit *plus* whatever skew exists, and a
-           * measurement that removed the skew would be measuring something
-           * the check never sees.
+           * `checkedAt` is this process's clock; `admittedAt` and `expiresAt`
+           * are the database's. Crossing clock domains is deliberate: the
+           * dispatch check makes the same comparison, so the window has to
+           * cover transit plus skew.
            */
           const checkedAt = Date.now();
           // Every grant that reached the check, not only the ones that
           // failed it: the warm path is the distribution the window has to
-          // be sized against, and it is the path that never used to log.
+          // be sized against.
           measured.transitMs.push(checkedAt - admission.admittedAt.getTime());
 
           if (!isAdmissionDispatchable(admission, new Date(checkedAt))) {
@@ -465,36 +407,23 @@ export async function rerankFileCandidates(
           }
 
           /**
-           * Bound the call by what is left of the rank deadline.
-           *
-           * `RANK_DEADLINE_MS` was only checked *between* waves while each
-           * call got a flat 2 s, so a first wave that ran to its timeout
-           * burned ~2 s of a user-facing search — and then the deadline
-           * check threw the whole reorder away. Six paid calls and two
-           * seconds of waiting, for the deterministic order the reader
-           * would have had for free.
+           * Bound the call by what is left of the rank deadline: a result that
+           * arrives after it is thrown away.
            */
           const remaining = Math.max(0, deadline - clock());
           deadlineSignal = AbortSignal.timeout(remaining);
           const outcome = await evaluator.evaluate({
             request,
             // Related pairs carry seed passages and no query, so they are
-            // judged by the seed-based rungs. Asking the query rungs about
-            // a request with no query was the defect here.
+            // judged by the seed-based rungs.
             rubric: isRelated ? "relatedness" : "relevance",
             signal: deadlineSignal,
           });
 
           /**
            * A deadline we imposed is our own refusal, not a provider
-           * failure.
-           *
-           * It just happens to have a socket attached. Counting it as a
-           * failure sample is the thing `release()` exists to prevent, and
-           * it opened the breaker after two ordinary searches — denying
-           * interactive ranking for a minute over a provider that had not
-           * failed once. The provider's own timeout is composed separately
-           * inside the client, so this signal firing means us and only us.
+           * failure, so it must not count against the breaker. The provider's
+           * own timeout is composed separately inside the client.
            */
           if (deadlineSignal.aborted) {
             scheduler.release();

@@ -38,7 +38,7 @@ export function useFileSearchGroup(input: {
       ? { scope: "org", organizationId: driveStore.organizationId }
       : { scope: "me" };
 
-  const { data, isError, isFetching, isPending } = useQuery({
+  const { data, isError, isPending } = useQuery({
     queryKey: fileSearchGroupQueryKey(
       input.activeOrganizationId,
       input.debouncedQuery,
@@ -62,9 +62,7 @@ export function useFileSearchGroup(input: {
   return {
     files: data ?? [],
     isLoading:
-      input.open &&
-      input.debouncedQuery.trim().length > 0 &&
-      (isPending || isFetching),
+      input.open && input.debouncedQuery.trim().length > 0 && isPending,
     isError,
   };
 }

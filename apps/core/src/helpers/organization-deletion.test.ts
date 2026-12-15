@@ -14,7 +14,6 @@ const {
   findForeignWorkspaceX402ChargeMock,
   lockCalendarErasureUserMock,
   lockWorkspaceCalendarForErasureMock,
-  lockCalendarScopeMock,
   throwIfOrganizationDeletionBlockedMock,
 } = vi.hoisted(() => ({
   cancelNotificationEmailsMock: vi.fn(),
@@ -25,7 +24,6 @@ const {
   findForeignWorkspaceX402ChargeMock: vi.fn(),
   lockCalendarErasureUserMock: vi.fn(),
   lockWorkspaceCalendarForErasureMock: vi.fn(),
-  lockCalendarScopeMock: vi.fn(),
   throwIfOrganizationDeletionBlockedMock: vi.fn(),
 }));
 
@@ -40,10 +38,6 @@ vi.mock("@/helpers/calendar-erasure", async (importOriginal) => {
     lockWorkspaceCalendarForErasure: lockWorkspaceCalendarForErasureMock,
   };
 });
-
-vi.mock("@/helpers/calendar-locks", () => ({
-  lockCalendarScope: lockCalendarScopeMock,
-}));
 
 vi.mock("@/helpers/deletion-evaluate", () => ({
   evaluateLockedOrganizationDeletion: evaluateLockedOrganizationDeletionMock,
@@ -93,7 +87,6 @@ describe("prepareOrganizationForDeletion", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     lockCalendarErasureUserMock.mockResolvedValue(true);
-    lockCalendarScopeMock.mockResolvedValue(true);
     evaluateLockedOrganizationDeletionMock.mockResolvedValue({ blockers: [] });
     findForeignWorkspaceX402ChargeMock.mockResolvedValue(undefined);
     eraseWorkspaceCalendarDataMock.mockResolvedValue({
@@ -128,11 +121,15 @@ describe("prepareOrganizationForDeletion", () => {
       where: { organizationId: "org-1" },
       select: { id: true },
     });
-    expect(lockCalendarScopeMock).toHaveBeenCalledWith(
-      expect.any(Object),
-      "workspace-1",
-      [],
+    const [workspaceStrings, ...workspaceValues] = queryRaw.mock.calls[1];
+    const workspaceLock = PrismaRaw.sql(
+      workspaceStrings as TemplateStringsArray,
+      ...workspaceValues,
     );
+    expect(workspaceLock.sql).toMatch(
+      /FROM "public"."workspace"[\s\S]*WHERE id = \?::uuid[\s\S]*FOR UPDATE/,
+    );
+    expect(workspaceLock.values).toEqual(["workspace-1"]);
     expect(evaluateLockedOrganizationDeletionMock).toHaveBeenCalledWith(
       "org-1",
       "user-1",
@@ -150,7 +147,6 @@ describe("prepareOrganizationForDeletion", () => {
       lockCalendarErasureUserMock,
       queryRaw,
       workspaceFindUnique,
-      lockCalendarScopeMock,
       evaluateLockedOrganizationDeletionMock,
       throwIfOrganizationDeletionBlockedMock,
       lockWorkspaceCalendarForErasureMock,

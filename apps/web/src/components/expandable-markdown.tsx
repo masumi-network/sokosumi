@@ -14,19 +14,11 @@ import {
 import { useResizeObserver } from "@/hooks/effects/use-resize-observer";
 import { cn } from "@/lib/utils";
 
-const LINE_CLAMP_CLASSES: Record<number, string> = {
-  1: "line-clamp-1",
-  2: "line-clamp-2",
-  3: "line-clamp-3",
-  4: "line-clamp-4",
-  5: "line-clamp-5",
-  6: "line-clamp-6",
-};
+const LINE_CLAMP = 5;
 
 interface ExpandableMarkdownProps {
   content: string;
   className?: string;
-  lineClamp?: number;
   expandLabel: string;
   collapseLabel: string;
   fadeClassName?: string;
@@ -41,7 +33,6 @@ interface ExpandableMarkdownProps {
 export function ExpandableMarkdown({
   content,
   className,
-  lineClamp = 5,
   expandLabel,
   collapseLabel,
   fadeClassName,
@@ -54,8 +45,6 @@ export function ExpandableMarkdown({
   const [contentElement, setContentElement] = useState<HTMLDivElement | null>(
     null,
   );
-  const effectiveLineClamp = LINE_CLAMP_CLASSES[lineClamp] ? lineClamp : 5;
-  const lineClampClass = LINE_CLAMP_CLASSES[effectiveLineClamp];
 
   useResizeObserver(
     contentElement,
@@ -73,14 +62,14 @@ export function ExpandableMarkdown({
           getComputedStyle(contentElement).lineHeight,
         );
         if (Number.isFinite(lineHeight) && lineHeight > 0) {
-          collapsedHeight = lineHeight * effectiveLineClamp;
+          collapsedHeight = lineHeight * LINE_CLAMP;
         }
       }
       setIsExpandable(fullHeight > collapsedHeight + 1);
     },
     {
       immediate: true,
-      resetKey: `${content}\0${effectiveLineClamp}\0${lineClampClass}\0${open}`,
+      resetKey: `${content}\0${open}`,
     },
   );
 
@@ -92,10 +81,10 @@ export function ExpandableMarkdown({
         <CollapsibleContent forceMount>
           <div
             ref={setContentElement}
-            style={!open ? { maxHeight: `${effectiveLineClamp}lh` } : undefined}
+            style={!open ? { maxHeight: `${LINE_CLAMP}lh` } : undefined}
             className={cn(
               !open && "overflow-hidden",
-              !open && lineClampClass,
+              !open && "line-clamp-5",
               shouldFade && COLLAPSED_FADE_CLASS,
             )}
           >

@@ -1,5 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
 
+import { afterResponse } from "@/helpers/after-response";
 import { failOpenChatRoomMentions } from "@/helpers/chat-room-mention-status";
 import { notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -111,11 +112,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         };
       }, "Channel membership changed concurrently. Please try again.");
 
-    await publishChannelMembershipEffects({
-      roomId: room.id,
-      statusMessages,
-      mentionMessageIds,
-    });
+    afterResponse(() =>
+      publishChannelMembershipEffects({
+        roomId: room.id,
+        statusMessages,
+        mentionMessageIds,
+      }),
+    );
 
     return ok(
       c,

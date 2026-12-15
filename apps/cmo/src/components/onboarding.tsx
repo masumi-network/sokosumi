@@ -11,7 +11,7 @@ import { useFocusFirstInvalid } from "../hooks/effects/use-focus-first-invalid";
 import { AGENT_NAME } from "../lib/agent";
 import { track } from "../lib/analytics";
 import { AccountMenu } from "./account-menu";
-import { CusoVideo } from "./cuso";
+import { CusoVideo } from "./cuso-video";
 import { StepMarkers } from "./onboarding/step-markers";
 
 const subscribeNoop = () => () => {};

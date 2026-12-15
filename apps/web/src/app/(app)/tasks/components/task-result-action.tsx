@@ -2,10 +2,11 @@
 
 import { ArrowRight, Loader2 } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { useTaskActivityRowEnter } from "@/hooks/effects/use-task-activity-row-enter";
+import { TaskResultDocument } from "./task-result-document";
 import { TaskResultDownload } from "./task-result-download";
 
 export function AnimatedTaskActivityRow({ children }: { children: ReactNode }) {
@@ -51,19 +52,29 @@ export function TaskPendingResultNotice({ message }: { message: string }) {
 
 /**
  * The action below a Task's done comment. A result with its own page links to it: its done comment only
- * says that the work is done, so an export of that comment holds no result. A plain result offers its export.
+ * says that the work is done, so an export of that comment holds no result. A plain result offers its export,
+ * and Save as document when the reader may add it to the workspace's Files (`source`).
  */
 export function TaskResultAction({
   link,
   markdown,
   fileName,
+  source,
 }: {
   link?: { href: string; label: string };
   markdown: string;
   fileName: string;
+  source?: ComponentProps<typeof TaskResultDocument>["source"] | null;
 }) {
   if (!link)
-    return <TaskResultDownload markdown={markdown} fileName={fileName} />;
+    return (
+      <div className="flex flex-wrap items-center justify-end gap-1">
+        {source ? (
+          <TaskResultDocument markdown={markdown} source={source} />
+        ) : null}
+        <TaskResultDownload markdown={markdown} fileName={fileName} />
+      </div>
+    );
   return (
     <div className="flex justify-end">
       <Button asChild variant="outline" size="sm">

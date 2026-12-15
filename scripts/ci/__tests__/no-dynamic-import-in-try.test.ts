@@ -13,14 +13,16 @@ import { expect, it } from "vitest";
 const root = resolve(import.meta.dirname, "../../..");
 const biome = join(root, "node_modules/@biomejs/biome/bin/biome");
 
-it("flags awaited imports that a Core catch can intercept", () => {
+it("flags unsafe dynamic imports in Core", () => {
   const fixture = mkdtempSync(join(tmpdir(), "dynamic-import-lint-"));
   try {
-    mkdirSync(join(fixture, "apps/core"), { recursive: true });
+    mkdirSync(join(fixture, "apps/core/src/routes"), { recursive: true });
     mkdirSync(join(fixture, "biome-plugins"));
     for (const path of [
       "biome.jsonc",
+      "biome-plugins/no-double-cast.grit",
       "apps/core/biome.json",
+      "biome-plugins/core-test-route-imports.grit",
       "biome-plugins/no-dynamic-import-in-try.grit",
     ]) {
       copyFileSync(join(root, path), join(fixture, path));
@@ -68,6 +70,25 @@ it("flags awaited imports that a Core catch can intercept", () => {
 
     writeFileSync(join(fixture, "apps/core/fixture.ts"), source);
     writeFileSync(join(fixture, "apps/fixture.ts"), source);
+    const routeImports = [
+      'import router from "./index";',
+      'await import("@/routes/v1/index");',
+      'it("checks router wiring", async () => { await import("../../index.js"); });',
+      'beforeAll(async () => await import("./index"));',
+      'async function loadRouter() { await import("./index"); }',
+      'it("loads a helper", async () => await import("./helper"));',
+    ].join("\n");
+    const routeTest = "apps/core/src/routes/fixture.test.ts";
+    writeFileSync(
+      join(fixture, routeTest),
+      `${routeImports}\ntry { await import("./helper"); } catch {}`,
+    );
+    for (const suffix of [".ts", ".postgres.test.ts", ".integration.test.ts"]) {
+      writeFileSync(
+        join(fixture, `apps/core/src/routes/fixture${suffix}`),
+        routeImports,
+      );
+    }
     const result = spawnSync(
       process.execPath,
       [
@@ -83,21 +104,37 @@ it("flags awaited imports that a Core catch can intercept", () => {
     expect(result.status, result.stderr).toBe(1);
     expect(result.stdout, result.stderr).not.toBe("");
     const report = JSON.parse(result.stdout);
-    expect(report.diagnostics).toEqual(
-      [3, 4, 16, 24, 28, 29, 35].map((line) =>
+    const expected = [
+      {
+        path: "apps/core/fixture.ts",
+        lines: [3, 4, 16, 24, 28, 29, 35],
+        message: "handle the import error explicitly",
+      },
+      {
+        path: routeTest,
+        lines: [3, 4, 5],
+        message: "Load this Core route graph",
+      },
+      {
+        path: routeTest,
+        lines: [7],
+        message: "handle the import error explicitly",
+      },
+    ].flatMap(({ path, lines, message }) =>
+      lines.map((line) =>
         expect.objectContaining({
           category: "plugin",
           severity: "error",
-          message: expect.stringContaining(
-            "handle the import error explicitly",
-          ),
+          message: expect.stringContaining(message),
           location: expect.objectContaining({
-            path: "apps/core/fixture.ts",
+            path,
             start: expect.objectContaining({ line }),
           }),
         }),
       ),
     );
+    expect(report.diagnostics).toHaveLength(expected.length);
+    expect(report.diagnostics).toEqual(expect.arrayContaining(expected));
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }

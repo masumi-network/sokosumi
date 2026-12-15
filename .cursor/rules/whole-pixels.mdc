@@ -21,33 +21,7 @@ rounds away to nothing on some surfaces and to a hairline on others.
 The result is an element that is visibly lopsided on the hardware most users
 have, and correct only on the hardware the author has.
 
-### What is banned
-
-Any fractional `px` on a length that resolves to a painted edge or a box
-dimension:
-
-- `width`, `height`, `size`, and the `min-` / `max-` forms
-- `padding`, `margin`, `gap`
-- `top`, `right`, `bottom`, `left`, `inset`
-- `border`, `border-*-width`, `outline`, `outline-width`, `outline-offset`
-
-In every form the codebase uses: a CSS declaration (`padding: 1.5px`), a React
-style object (`border: "0.2px solid transparent"`), and a Tailwind arbitrary
-value (`p-[1.5px]`, `border-[0.5px]`, `ring-offset-[1.5px]`).
-
-### What is allowed
-
-Continuous values. The browser interpolates these rather than snapping them to
-a device pixel, so a fraction is meaningful:
-
-- shadow radii — `shadow-[0_1px_1.5px_var(--x)]`
-- translations inside a keyframe — `translateY(-0.25px)`, which the
-  compositor tweens anyway
-- unitless scale factors — `scale(0.96)`
-
-`rem` and `em` lengths are also out of scope. They are the correct unit for
-type and for anything that must scale with the root, and their computed px
-value is expected to be fractional.
+`apps/web/src/lib/utils/__tests__/src-walk-guards.test.ts` fails on a fractional `px` on a box or edge length in CSS, a style object, or a Tailwind arbitrary value. Shadow radii, keyframe translations, scale factors and `rem`/`em` stay legal: the browser interpolates them.
 
 ### The fix
 
@@ -62,9 +36,3 @@ Pick the whole pixel the author meant.
 Prefer a Tailwind spacing step over an arbitrary value. `p-0.5` is 2px; the
 fraction in the class name is a step on the 4pt scale, not a fraction of a
 pixel.
-
-### Guard
-
-`apps/web/src/lib/utils/__tests__/src-walk-guards.test.ts` scans every `.ts`,
-`.tsx` and `.css` file under `apps/web/src` and fails on a fractional px in
-any of the three forms above. Generated clients and test files are skipped.

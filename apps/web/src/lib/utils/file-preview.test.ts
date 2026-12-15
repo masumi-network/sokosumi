@@ -1,3 +1,4 @@
+import { selectUnfurlCandidateUrls } from "@sokosumi/utils";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -5,6 +6,7 @@ import {
   getDocumentPreviewKind,
   isAudioMediaType,
   isAudioUrl,
+  isInlineImageUrl,
   isOfficeFile,
   isOfficeMediaType,
   isPdfMediaType,
@@ -134,6 +136,41 @@ describe("isAudioUrl / isAudioMediaType", () => {
     expect(isAudioMediaType("audio/ogg; codecs=opus")).toBe(true);
     expect(isAudioMediaType("video/mp4")).toBe(false);
     expect(isAudioMediaType(null)).toBe(false);
+  });
+});
+
+describe("isInlineImageUrl", () => {
+  it("recognizes http(s) URLs ending in gif, png, jpg, jpeg, or webp", () => {
+    expect(
+      isInlineImageUrl("https://media.giphy.com/media/abc/giphy.gif"),
+    ).toBe(true);
+    expect(
+      isInlineImageUrl("http://cdn.example/shot.png?w=200&auto=format"),
+    ).toBe(true);
+    expect(isInlineImageUrl("https://cdn.example/photo.JPG")).toBe(true);
+    expect(isInlineImageUrl("https://cdn.example/anim.webp")).toBe(true);
+  });
+
+  it("rejects non-http(s) URLs and non-matching extensions", () => {
+    expect(isInlineImageUrl("/images/photo.png")).toBe(false);
+    expect(isInlineImageUrl("ftp://cdn.example/photo.png")).toBe(false);
+    expect(isInlineImageUrl("https://cdn.example/vector.svg")).toBe(false);
+    expect(isInlineImageUrl("https://cdn.example/clip.mp4")).toBe(false);
+    expect(isInlineImageUrl("https://example.com/page")).toBe(false);
+  });
+
+  it("never embeds a URL the unfurl worker would also card", () => {
+    const urls = [
+      "https://cdn.example/photo.jpeg",
+      "https://cdn.example/photo.jpeg#top",
+      "https://cdn.example/photo.gif?x=1#t=2",
+    ];
+    for (const url of urls) {
+      expect(
+        isInlineImageUrl(url) && selectUnfurlCandidateUrls(url).includes(url),
+      ).toBe(false);
+    }
+    expect(isInlineImageUrl("https://cdn.example/photo.jpeg#top")).toBe(false);
   });
 });
 

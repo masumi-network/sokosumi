@@ -20,12 +20,22 @@ import Testing
   )
   let request = try AttachmentUpload.request(grant: grant, size: 10)
   #expect(request.httpMethod == "PUT")
-  #expect(request.allHTTPHeaderFields == ["Content-Type": "image/png"])
+  #expect(request.allHTTPHeaderFields == ["Content-Type": "image/png", "x-content-type": "image/png"])
   #expect(request.url?.query == "signature=secret")
   #expect(throws: AttachmentUpload.Failure.self) { try AttachmentUpload.request(grant: grant, size: 101) }
   var expired = grant
   expired.expiresAt = .distantPast
   #expect(throws: AttachmentUpload.Failure.self) { try AttachmentUpload.request(grant: expired, size: 10) }
+}
+
+@Test func attachmentRequestSendsStorageContentTypeForDemotedSVG() throws {
+  let grant = Components.Schemas.ChatRoomFileUploadSession(
+    uploadUrl: "https://blob.example/diagram.svg?signature=secret", pathname: "users/u/chats/r/diagram.svg", access: ._public, method: .put,
+    headers: .init(contentType: "text/plain"), expiresAt: Date().addingTimeInterval(60), maxSizeBytes: 100, addRandomSuffix: true
+  )
+  let request = try AttachmentUpload.request(grant: grant, size: 10)
+  #expect(request.value(forHTTPHeaderField: "Content-Type") == "text/plain")
+  #expect(request.value(forHTTPHeaderField: "x-content-type") == "text/plain")
 }
 
 @Test func attachmentContentSupportsFileOnlyAndSafeLabels() {

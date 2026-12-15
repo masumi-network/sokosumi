@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 import { JobMetaDetails } from "@/components/jobs/job-details/job-meta-details";
 
 vi.mock("next-intl", () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => (key: string, values?: Record<string, unknown>) =>
+    values ? `${key} ${Object.values(values).join(" ")}` : key,
   useFormatter: () => ({
     dateTime: () => "Mar 27, 10:00 AM",
     number: (value: number) => value.toLocaleString("en-US"),
@@ -130,5 +131,24 @@ describe("JobMetaDetails", () => {
     render(<JobMetaDetails job={createJob({ credits: 0 })} />);
 
     expect(screen.queryByText("credits")).not.toBeInTheDocument();
+  });
+
+  it("appends Preprod not-charged copy on Preprod jobs with credits and keeps Mainnet bare", () => {
+    const { rerender } = render(
+      <JobMetaDetails job={createJob({ network: "preprod", credits: 1500 })} />,
+    );
+
+    expect(screen.getByText("preprodCredits 1,500")).toBeInTheDocument();
+
+    rerender(
+      <JobMetaDetails job={createJob({ network: "preprod", credits: 0 })} />,
+    );
+    expect(screen.getByText("preprodNotCharged")).toBeInTheDocument();
+
+    rerender(
+      <JobMetaDetails job={createJob({ network: "mainnet", credits: 1500 })} />,
+    );
+    expect(screen.getByText("1,500")).toBeInTheDocument();
+    expect(screen.queryByText(/preprod/)).not.toBeInTheDocument();
   });
 });

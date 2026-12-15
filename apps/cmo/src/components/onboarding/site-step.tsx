@@ -7,7 +7,7 @@ import { AGENT_NAME } from "../../lib/agent";
 import { BRAND_SECTIONS } from "../../lib/brand-sections";
 import type { CusoMessage } from "../../lib/chat-messages";
 import { hostOf } from "../brand-profile";
-import { CusoVideo } from "../cuso";
+import { CusoVideo } from "../cuso-video";
 import { SubmitButton } from "../submit-button";
 import type { SkipSubscription, StartTopUp } from "../top-up";
 import {
@@ -25,7 +25,7 @@ import {
   useAnswers,
 } from "./questions";
 import { Refusal } from "./refusal";
-import type { SitePhase } from "./step";
+import { onboardingOutOfCredits, type SitePhase } from "./step";
 
 interface SiteStepProps {
   overview: CmoOverview;
@@ -89,7 +89,7 @@ export function SiteStep({
     : undefined;
   const failed = phase === "failed" && !asked;
   const running = phase === "reading" && !finished;
-  const noCredits = failed && overview.billing.availableCredits <= 0;
+  const noCredits = failed && onboardingOutOfCredits(overview);
 
   const [questions, answer] = useAnswers(brain?.questions ?? [], onAnswer);
   const answered = questions.map((question) => question.answer !== undefined);
@@ -164,9 +164,9 @@ export function SiteStep({
       <div className="ob-lead">
         {failed || asked ? (
           <CusoVideo
-            clip="point"
-            fallback="pointing"
-            alt={`${AGENT_NAME} pointing`}
+            clip={failed ? "confused" : "point"}
+            fallback={failed ? "confused" : "pointing"}
+            alt={failed ? `${AGENT_NAME} hit a snag` : `${AGENT_NAME} pointing`}
             size={176}
           />
         ) : (

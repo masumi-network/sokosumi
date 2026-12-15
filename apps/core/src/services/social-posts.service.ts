@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 import type {
   Prisma,
   ProjectSocialConnection,
@@ -76,14 +77,19 @@ import {
   socialPostQuoteSelect,
 } from "@/helpers/social-post-quote";
 import { summarizeSocialPostThread } from "@/helpers/social-post-thread";
+import {
+  readChannelReviews,
+  requiresChannelReview,
+} from "@/lib/cmo-channel-reviews";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import type { EmbedTexts } from "@/lib/embeddings";
 import { findRepeats, similarities } from "@/lib/repeats";
 import {
+  postLinkTagger,
   socialPostFormattingError,
   stackedCaveatsProblem,
-  tagOwnLinks,
+  trackedPostLinks,
 } from "@/lib/social-post-writing";
 import { evaluateWithJev } from "@/lib/soko-bot/jev";
 import type { CursorPaginationMeta } from "@/schemas/pagination.schema";
@@ -110,6 +116,7 @@ import {
 } from "@/services/social-post-media-preparation.service";
 import { recordSocialStudioAdEvents } from "@/services/social-studio-events.service";
 import { resolveXSubscriptionType } from "@/services/x-subscription-tier.service";
+import { cmoLinkSite } from "./cmo-link-site";
 
 const REVISION_CONFLICT_MESSAGE = "Social post was modified, reload and retry";
 const CONNECTION_REQUIRED_MESSAGE =
@@ -293,6 +300,15 @@ interface SocialPostThreadPartSummary {
   error: string | null;
 }
 
+/**
+ * X subscription tiers resolved outside database transactions, keyed by
+ * connection id. Passing a mutable `Map` lets batch callers (such as a CMO
+ * production pass) resolve each X connection at most once across many posts.
+ */
+export type PrefetchedXSubscriptions =
+  | Map<string, string | null>
+  | ReadonlyMap<string, string | null>;
+
 export interface CreateSocialPostInput
   extends ProjectScope,
     WorkspaceOwnerScope {
@@ -301,6 +317,7 @@ export interface CreateSocialPostInput
   /** ADR 0077: no person at the keyboard (API key, OAuth or MCP token, Coworker); the write waits for a person's approval. */
   agent?: boolean;
   sokoBotId?: string;
+  cmo?: boolean;
   text: string;
   firstComment?: string;
   media?: SocialPostMediaRef[];
@@ -313,6 +330,8 @@ export interface CreateSocialPostInput
   linkInPost?: boolean;
   /** Reject non-active connections (such as reauthorization_required) inside the save transaction. */
   requireActiveConnection?: boolean;
+  /** Pre-resolved X subscription tiers keyed by connection id (resolved outside any DB transaction). */
+  prefetchedXSubscriptions?: PrefetchedXSubscriptions;
 }
 
 export interface UpdateSocialPostInput
@@ -324,6 +343,7 @@ export interface UpdateSocialPostInput
   agent?: boolean;
   /** The Soko Bot editing it: its writing is checked for formatting mistakes. */
   sokoBotId?: string;
+  cmo?: boolean;
   postId: string;
   text?: string;
   firstComment?: string;
@@ -354,6 +374,8 @@ export interface UpdateSocialPostInput
   expectedApprovedAtMs?: number;
   /** When true (direct owner CHAT edits), allow reusing a month picture across paired variants. */
   allowMonthMediaReuse?: boolean;
+  /** Pre-resolved X subscription tiers keyed by connection id (resolved outside any DB transaction). */
+  prefetchedXSubscriptions?: PrefetchedXSubscriptions;
 }
 
 export interface ScheduleSocialPostInput extends ProjectScope {
@@ -381,6 +403,8 @@ export interface ScheduleSocialPostInput extends ProjectScope {
   expectedApprovedStrategy?: boolean;
   /** Optional approval timestamp (ms) guard for CMO production turns. */
   expectedApprovedAtMs?: number;
+  /** Pre-resolved X subscription tiers keyed by connection id (resolved outside any DB transaction). */
+  prefetchedXSubscriptions?: PrefetchedXSubscriptions;
 }
 
 export interface CancelSocialPostInput extends ProjectScope {
@@ -429,6 +453,8 @@ export interface DuplicateSocialPostInput
   /** ADR 0077: no person at the keyboard (API key, OAuth or MCP token, Coworker); the write waits for a person's approval. */
   agent?: boolean;
   postId: string;
+  /** Pre-resolved X subscription tiers keyed by connection id (resolved outside any DB transaction). */
+  prefetchedXSubscriptions?: PrefetchedXSubscriptions;
 }
 
 export interface RecycleSocialAccountPostInput
@@ -441,6 +467,8 @@ export interface RecycleSocialAccountPostInput
   accountPostId: string;
   delayDays?: 7 | 14 | 30;
   timezone?: string;
+  /** Pre-resolved X subscription tiers keyed by connection id (resolved outside any DB transaction). */
+  prefetchedXSubscriptions?: PrefetchedXSubscriptions;
 }
 
 function mapCreator(record: SocialPostRecord): SocialPostCreator {
@@ -701,23 +729,23 @@ function requireBotFormatting(
  */
 async function cmoLinkTags(
   tx: Prisma.TransactionClient,
-  input: { sokoBotId?: string | null },
   post: {
+    id: string;
     projectId: string;
-    marketingStrategyId: string | null;
-    scheduledAt: Date | null;
+    scheduledAt?: Date | null;
+    createdAt?: Date;
   },
-  provider: SocialPostProvider,
-): Promise<(text: string) => string> {
-  if (!input.sokoBotId || !post.marketingStrategyId) return (text) => text;
-  const project = await tx.project.findUnique({
-    where: { id: post.projectId },
-    select: { websiteUrl: true },
-  });
-  const siteUrl = project?.websiteUrl;
-  if (!siteUrl) return (text) => text;
-  const campaign = `cmo-${(post.scheduledAt ?? new Date()).toISOString().slice(0, 7)}`;
-  return (text) => tagOwnLinks(text, { siteUrl, source: provider, campaign });
+  provider: string,
+  enabled: boolean,
+) {
+  const site = enabled ? await cmoLinkSite(tx, post.projectId) : null;
+  return postLinkTagger(
+    site?.siteUrl,
+    post.id,
+    provider,
+    post.scheduledAt ?? post.createdAt ?? new Date(),
+    site?.offers,
+  );
 }
 
 /** Talking-video posts shared across networks intentionally carry the same copy and video. */
@@ -1144,7 +1172,7 @@ export async function linkedInOpeningProblem(
     return {
       problem: passed
         ? null
-        : `${OPENING_REFUSAL}: "${opening}" gives no reason to tap "see more". Open with the most surprising true thing in the piece: a result with its number, a price or another number from the business, a named customer and what they did, or a decision that sounds wrong at first. Advice or a question is not an opening.`,
+        : `${OPENING_REFUSAL}: "${opening}" gives no reason to tap "see more". Open with the sharpest hook in the piece: a contrarian take or myth-buster, a concrete failure or cost teardown, a surprising decision, a named customer and what they did, or a real number with stakes. Generic advice or a definition is not an opening.`,
       costUsd: costUsd + compared,
     };
   } catch {
@@ -1204,15 +1232,18 @@ export async function requireMonthPostPicture(
     where: { id: input.postId, workspaceId: input.workspaceId },
     select: { marketingStrategyId: true, planning: true, media: true },
   });
-  const visual = (post?.planning as { visual?: unknown } | null)?.visual;
+  if (!post?.marketingStrategyId) return;
+  const plan = post.planning;
+  if (!plan || typeof plan !== "object" || Array.isArray(plan)) return;
+  const voiceover = plan.shortFormat === "voiceover";
   if (
-    post?.marketingStrategyId &&
-    typeof visual === "string" &&
-    visual.trim() &&
+    (voiceover || (typeof plan.visual === "string" && plan.visual.trim())) &&
     parseSocialPostMedia(post.media, input.postId).length === 0
   )
     throw badRequest(
-      "Leave this post as a draft: Core is making its picture and schedules it once the picture is on it.",
+      voiceover
+        ? "Leave this post as a draft. Core schedules it once the video is attached."
+        : "Leave this post as a draft: Core is making its picture and schedules it once the picture is on it.",
     );
 }
 
@@ -1337,26 +1368,28 @@ function normalizeThreadParts(
   });
 }
 
-function requireStoredThreadParts(
+function storedThreadChanges(
   post: SocialPostRecord,
   provider: SocialPostProvider,
+  tag: (text: string, placement: string) => string,
   subscriptionType?: string | null,
-): void {
+): Prisma.SocialPostUpdateInput["threadParts"] {
+  const update: Prisma.SocialPostThreadPartUpdateWithWhereUniqueWithoutPostInput[] =
+    [];
   requireThreadPartsAllowed(provider, post.threadParts.length);
-  for (const part of post.threadParts) {
+  for (const [index, part] of post.threadParts.entries()) {
     if (part.externalPostId) continue;
     const media = parseSocialPostMedia(part.media, part.id);
-    requireTextWithinLimit(
-      part.text,
-      provider,
-      media.length > 0,
-      subscriptionType,
-    );
+    const text = tag(part.text, `thread${index + 1}`);
+    requireTextWithinLimit(text, provider, media.length > 0, subscriptionType);
+    if (text !== part.text)
+      update.push({ where: { id: part.id }, data: { text } });
     const validation = validateSocialPostMedia(provider, media);
     if (!validation.ok) {
       throw badRequest(mediaValidationMessage(provider, validation.reason));
     }
   }
+  return update.length ? { update } : undefined;
 }
 
 function hasStartedThread(post: SocialPostRecord): boolean {
@@ -1394,11 +1427,128 @@ type ConnectionCandidate = Pick<
   | "executorProjectId"
 >;
 
+const X_SUBSCRIPTION_CONNECTION_SELECT = {
+  id: true,
+  projectId: true,
+  provider: true,
+  status: true,
+  subscriptionType: true,
+  composioConnectedAccountId: true,
+  executorProjectId: true,
+} as const;
+
+function recordPrefetchedXSubscription(
+  prefetched: PrefetchedXSubscriptions | undefined,
+  connectionId: string,
+  tier: string | null,
+): PrefetchedXSubscriptions {
+  if (prefetched instanceof Map) {
+    prefetched.set(connectionId, tier);
+    return prefetched;
+  }
+  const next = new Map(prefetched);
+  next.set(connectionId, tier);
+  return next;
+}
+
+/**
+ * Refreshes an X account's subscription tier BEFORE opening a database
+ * transaction, so Composio timeouts never hold a Serializable transaction open
+ * and trigger Prisma P2028. Callers that already resolved the tier for this
+ * connection pass it in `prefetched` to avoid redundant lookups.
+ */
+export async function prefetchSocialPostXSubscriptions(input: {
+  projectId: string;
+  workspaceId: string;
+  socialConnectionId?: string | null;
+  postId?: string;
+  accountPostId?: string;
+  requireOpenProject?: boolean;
+  prefetched?: PrefetchedXSubscriptions;
+}): Promise<PrefetchedXSubscriptions> {
+  if (input.socialConnectionId === null) {
+    return input.prefetched ?? new Map();
+  }
+  if (input.requireOpenProject) {
+    const project = await prisma.project.findFirst({
+      where: { id: input.projectId, workspaceId: input.workspaceId },
+      select: { closingAt: true, closedAt: true },
+    });
+    if (!project || project.closingAt != null || project.closedAt != null) {
+      return input.prefetched ?? new Map();
+    }
+  }
+  if (input.socialConnectionId) {
+    if (input.prefetched?.has(input.socialConnectionId)) {
+      return input.prefetched;
+    }
+    const connection = await prisma.projectSocialConnection.findFirst({
+      where: {
+        id: input.socialConnectionId,
+        projectId: input.projectId,
+        project: { workspaceId: input.workspaceId },
+      },
+      select: X_SUBSCRIPTION_CONNECTION_SELECT,
+    });
+    if (
+      !connection ||
+      connection.provider !== "x" ||
+      connection.status === "disconnected"
+    ) {
+      return input.prefetched ?? new Map();
+    }
+    const tier = await resolveXSubscriptionType(connection);
+    return recordPrefetchedXSubscription(input.prefetched, connection.id, tier);
+  }
+  const connection = input.postId
+    ? (
+        await prisma.socialPost.findUnique({
+          where: {
+            id: input.postId,
+            projectId: input.projectId,
+            workspaceId: input.workspaceId,
+          },
+          select: {
+            socialConnection: { select: X_SUBSCRIPTION_CONNECTION_SELECT },
+          },
+        })
+      )?.socialConnection
+    : input.accountPostId
+      ? (
+          await prisma.socialAccountPost.findFirst({
+            where: {
+              id: input.accountPostId,
+              connection: {
+                projectId: input.projectId,
+                project: { workspaceId: input.workspaceId },
+              },
+            },
+            select: {
+              connection: { select: X_SUBSCRIPTION_CONNECTION_SELECT },
+            },
+          })
+        )?.connection
+      : null;
+  if (
+    !connection ||
+    connection.provider !== "x" ||
+    connection.status === "disconnected"
+  ) {
+    return input.prefetched ?? new Map();
+  }
+  if (input.prefetched?.has(connection.id)) {
+    return input.prefetched;
+  }
+  const tier = await resolveXSubscriptionType(connection);
+  return recordPrefetchedXSubscription(input.prefetched, connection.id, tier);
+}
+
 /** Loads a connection that belongs to the Project. Disconnected rows never qualify. */
 async function requireProjectConnection(
   projectId: string,
   socialConnectionId: string,
   tx: Prisma.TransactionClient,
+  prefetchedXSubscriptions?: PrefetchedXSubscriptions,
 ): Promise<ConnectionCandidate> {
   const connection = await tx.projectSocialConnection.findFirst({
     where: { id: socialConnectionId, projectId },
@@ -1423,8 +1573,9 @@ async function requireProjectConnection(
   }
   return {
     ...connection,
-    // Keep the refreshed tier even when post validation rolls back this transaction.
-    subscriptionType: await resolveXSubscriptionType(connection),
+    subscriptionType: prefetchedXSubscriptions?.has(connection.id)
+      ? (prefetchedXSubscriptions.get(connection.id) ?? null)
+      : connection.subscriptionType,
   };
 }
 
@@ -1432,6 +1583,7 @@ async function requireActiveProjectConnection(
   projectId: string,
   socialConnectionId: string | null | undefined,
   tx: Prisma.TransactionClient,
+  prefetchedXSubscriptions?: PrefetchedXSubscriptions,
 ): Promise<ConnectionCandidate> {
   if (!socialConnectionId) {
     throw badRequest(CONNECTION_REQUIRED_MESSAGE);
@@ -1440,6 +1592,7 @@ async function requireActiveProjectConnection(
     projectId,
     socialConnectionId,
     tx,
+    prefetchedXSubscriptions,
   );
   if (connection.status !== "active") {
     throw conflict("Social connection is not active");
@@ -1466,6 +1619,7 @@ function resolveSocialPostTextAndPlanning(input: {
   hasMedia: boolean;
   subscriptionType?: string | null;
   nextText?: string;
+  tag?: (text: string) => string;
 }): {
   text: string;
   textChanged: boolean;
@@ -1508,7 +1662,9 @@ function resolveSocialPostTextAndPlanning(input: {
         ? regeneratedPlaceholder
         : input.post.text;
   const text = requireTextWithinLimit(
-    rawText,
+    input.tag && (wasWritten || input.nextText !== undefined)
+      ? input.tag(rawText)
+      : rawText,
     input.provider,
     input.hasMedia,
     input.subscriptionType,
@@ -1544,7 +1700,9 @@ function resolveSocialPostTextAndPlanning(input: {
   return {
     text,
     textChanged:
-      input.nextText !== undefined || regeneratedPlaceholder !== undefined,
+      input.nextText !== undefined ||
+      regeneratedPlaceholder !== undefined ||
+      text !== input.post.text,
     planning,
   };
 }
@@ -1611,6 +1769,7 @@ async function writeWithRevision(
   data: Prisma.SocialPostUncheckedUpdateManyInput,
   tx: Prisma.TransactionClient,
   expectedMarketingStrategyId?: string,
+  threadParts?: Prisma.SocialPostUpdateInput["threadParts"],
 ): Promise<SocialPostRecord> {
   const result = await tx.socialPost.updateMany({
     where: {
@@ -1627,6 +1786,16 @@ async function writeWithRevision(
       kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
     });
   }
+  if (threadParts)
+    return tx.socialPost.update({
+      where: {
+        id: input.postId,
+        projectId: input.projectId,
+        workspaceId: input.workspaceId,
+      },
+      data: { threadParts },
+      include: socialPostInclude,
+    });
   return requireScopedPost(input, tx);
 }
 
@@ -1835,7 +2004,21 @@ export async function createSocialPost(
   input: CreateSocialPostInput,
   tx: Prisma.TransactionClient = prisma,
 ): Promise<SocialPostSummary> {
-  if (tx === prisma) input = await prepareSocialPostMutationMedia(input);
+  if (tx === prisma) {
+    input = await prepareSocialPostMutationMedia(input);
+    if (input.socialConnectionId) {
+      input = {
+        ...input,
+        prefetchedXSubscriptions: await prefetchSocialPostXSubscriptions({
+          projectId: input.projectId,
+          workspaceId: input.workspaceId,
+          socialConnectionId: input.socialConnectionId,
+          requireOpenProject: Boolean(input.scheduledAt),
+          prefetched: input.prefetchedXSubscriptions,
+        }),
+      };
+    }
+  }
   if ((input.scheduledAt || input.quotedPostId) && tx === prisma) {
     const post = await serializableTransaction(
       (tx) => createSocialPost(input, tx),
@@ -1877,6 +2060,7 @@ export async function createSocialPost(
       input.projectId,
       input.socialConnectionId,
       tx,
+      input.prefetchedXSubscriptions,
     );
   } else if (input.socialConnectionId) {
     connection = input.requireActiveConnection
@@ -1884,11 +2068,13 @@ export async function createSocialPost(
           input.projectId,
           input.socialConnectionId,
           tx,
+          input.prefetchedXSubscriptions,
         )
       : await requireProjectConnection(
           input.projectId,
           input.socialConnectionId,
           tx,
+          input.prefetchedXSubscriptions,
         );
   }
 
@@ -1899,21 +2085,31 @@ export async function createSocialPost(
     provider,
     media: input.media ?? [],
   });
+  const id = randomUUID();
+  const tag = await cmoLinkTags(
+    tx,
+    { ...input, id },
+    provider,
+    Boolean(input.cmo),
+  );
   const text = requireTextWithinLimit(
-    input.text,
+    tag(input.text),
     provider,
     media.length > 0,
     connection?.subscriptionType,
   );
   const firstComment = requireFirstCommentWithinLimit(
-    input.firstComment,
+    input.firstComment && tag(input.firstComment, "comment"),
     provider,
     connection?.subscriptionType,
   );
   const threadParts = normalizeThreadParts({
     ...input,
     provider,
-    threadParts: input.threadParts ?? [],
+    threadParts: (input.threadParts ?? []).map((part, i) => ({
+      ...part,
+      text: tag(part.text, `thread${i + 1}`),
+    })),
     subscriptionType: connection?.subscriptionType,
   });
   if (input.sokoBotId)
@@ -1937,6 +2133,7 @@ export async function createSocialPost(
 
   const post = await tx.socialPost.create({
     data: {
+      ...(input.cmo ? { id } : {}),
       projectId: input.projectId,
       workspaceId: input.workspaceId,
       socialConnectionId: connection?.id ?? null,
@@ -1978,6 +2175,18 @@ export async function updateSocialPost(
 ): Promise<SocialPostSummary> {
   if (tx === prisma) {
     input = await prepareSocialPostMutationMedia(input);
+    if (input.socialConnectionId !== null) {
+      input = {
+        ...input,
+        prefetchedXSubscriptions: await prefetchSocialPostXSubscriptions({
+          projectId: input.projectId,
+          workspaceId: input.workspaceId,
+          socialConnectionId: input.socialConnectionId,
+          postId: input.postId,
+          prefetched: input.prefetchedXSubscriptions,
+        }),
+      };
+    }
     const previous =
       input.media !== undefined || input.threadParts !== undefined
         ? await getSocialPost(input).catch(() => undefined)
@@ -2105,11 +2314,13 @@ export async function updateSocialPost(
             input.projectId,
             input.socialConnectionId,
             tx,
+            input.prefetchedXSubscriptions,
           )
         : await requireProjectConnection(
             input.projectId,
             input.socialConnectionId,
             tx,
+            input.prefetchedXSubscriptions,
           );
     data.socialConnectionId = connection.id;
     provider = requireProvider(connection.provider);
@@ -2124,11 +2335,13 @@ export async function updateSocialPost(
             input.projectId,
             post.socialConnectionId,
             tx,
+            input.prefetchedXSubscriptions,
           )
         : await requireProjectConnection(
             input.projectId,
             post.socialConnectionId,
             tx,
+            input.prefetchedXSubscriptions,
           );
     subscriptionType = connection.subscriptionType;
   } else if (post.socialConnection) {
@@ -2150,18 +2363,26 @@ export async function updateSocialPost(
     });
     data.media = mediaJson(media);
   }
-  const tag = await cmoLinkTags(tx, input, post, provider);
+  const tag = await cmoLinkTags(
+    tx,
+    { ...post, scheduledAt: input.scheduledAt ?? post.scheduledAt },
+    provider,
+    Boolean(
+      input.cmo || post.marketingStrategyId || trackedPostLinks(post).length,
+    ),
+  );
   const resolved = resolveSocialPostTextAndPlanning({
     post,
     currentProvider,
     provider,
     hasMedia: media.length > 0,
     subscriptionType,
-    nextText: input.text !== undefined ? tag(input.text) : undefined,
+    nextText: input.text,
+    tag,
   });
   const text = resolved.text;
   if (
-    input.text !== undefined ||
+    resolved.textChanged ||
     input.media !== undefined ||
     input.socialConnectionId !== undefined ||
     providerChanged
@@ -2187,12 +2408,16 @@ export async function updateSocialPost(
 
   const firstComment = requireFirstCommentWithinLimit(
     input.firstComment !== undefined
-      ? input.firstComment && tag(input.firstComment)
-      : post.firstComment,
+      ? input.firstComment && tag(input.firstComment, "comment")
+      : post.firstComment && tag(post.firstComment, "comment"),
     provider,
     subscriptionType,
   );
-  if (input.firstComment !== undefined || providerChanged) {
+  if (
+    input.firstComment !== undefined ||
+    firstComment !== post.firstComment ||
+    providerChanged
+  ) {
     data.firstComment = firstComment;
   }
 
@@ -2201,12 +2426,17 @@ export async function updateSocialPost(
       ? normalizeThreadParts({
           ...input,
           provider,
-          threadParts: input.threadParts,
+          threadParts: input.threadParts.map((part, i) => ({
+            ...part,
+            text: tag(part.text, `thread${i + 1}`),
+          })),
           subscriptionType,
         })
       : undefined;
-  if (threadParts === undefined)
-    requireStoredThreadParts(post, provider, subscriptionType);
+  const threadChanges =
+    threadParts === undefined
+      ? storedThreadChanges(post, provider, tag, subscriptionType)
+      : { deleteMany: {}, create: threadParts };
   if (
     input.sokoBotId &&
     (input.text !== undefined ||
@@ -2308,20 +2538,8 @@ export async function updateSocialPost(
     },
     tx,
     pinnedStrategyId,
+    threadChanges,
   );
-  if (threadParts !== undefined) {
-    return {
-      ...mapSocialPost(
-        await tx.socialPost.update({
-          where: { id: post.id },
-          data: { threadParts: { deleteMany: {}, create: threadParts } },
-          include: socialPostInclude,
-        }),
-      ),
-      movedQuotes,
-    };
-  }
-
   return { ...mapSocialPost(updated), movedQuotes };
 }
 
@@ -2331,6 +2549,17 @@ export async function scheduleSocialPost(
 ): Promise<SocialPostSummary> {
   if (tx === prisma) {
     input = await prepareSocialPostMutationMedia(input);
+    input = {
+      ...input,
+      prefetchedXSubscriptions: await prefetchSocialPostXSubscriptions({
+        projectId: input.projectId,
+        workspaceId: input.workspaceId,
+        socialConnectionId: input.socialConnectionId,
+        postId: input.postId,
+        requireOpenProject: true,
+        prefetched: input.prefetchedXSubscriptions,
+      }),
+    };
     const previous =
       input.media !== undefined
         ? await getSocialPost(input).catch(() => undefined)
@@ -2401,10 +2630,23 @@ export async function scheduleSocialPost(
     input.projectId,
     input.socialConnectionId ?? post.socialConnectionId,
     tx,
+    input.prefetchedXSubscriptions,
   );
   const provider = requireProvider(connection.provider);
   requirePreparedSocialPostProvider(media, provider);
-  requireStoredThreadParts(post, provider, connection.subscriptionType);
+  const tag = await cmoLinkTags(
+    tx,
+    { ...post, scheduledAt: input.scheduledAt },
+    provider,
+    !post.publishedExternalId &&
+      Boolean(post.marketingStrategyId || trackedPostLinks(post).length),
+  );
+  const threadChanges = storedThreadChanges(
+    post,
+    provider,
+    tag,
+    connection.subscriptionType,
+  );
   let resolvedOnSchedule:
     | ReturnType<typeof resolveSocialPostTextAndPlanning>
     | undefined;
@@ -2419,11 +2661,12 @@ export async function scheduleSocialPost(
       provider,
       hasMedia: media.length > 0,
       subscriptionType: connection.subscriptionType,
+      tag,
     });
     requireMediaRequirement(provider, media);
   }
-  requireFirstCommentWithinLimit(
-    post.firstComment,
+  const firstComment = requireFirstCommentWithinLimit(
+    post.firstComment && tag(post.firstComment, "comment"),
     provider,
     connection.subscriptionType,
   );
@@ -2460,7 +2703,15 @@ export async function scheduleSocialPost(
         {
           // ADR 0077: an agent's schedule waits for a person's approval.
           status:
-            input.agent || input.coworkerId || post.status === "NEEDS_APPROVAL"
+            input.agent ||
+            input.coworkerId ||
+            post.status === "NEEDS_APPROVAL" ||
+            (post.marketingStrategyId &&
+              requiresChannelReview(
+                await readChannelReviews(tx, input.projectId),
+                provider,
+                input.scheduledAt,
+              ))
               ? "NEEDS_APPROVAL"
               : "SCHEDULED",
           scheduledAt: input.scheduledAt,
@@ -2468,6 +2719,7 @@ export async function scheduleSocialPost(
           socialConnectionId: connection.id,
           ...(input.media ? { media: mediaJson(media) } : {}),
           ...(provider !== currentProvider ? { provider } : {}),
+          ...(firstComment !== post.firstComment ? { firstComment } : {}),
           ...(resolvedOnSchedule?.textChanged
             ? { text: resolvedOnSchedule.text }
             : {}),
@@ -2487,6 +2739,7 @@ export async function scheduleSocialPost(
         },
         tx,
         pinnedStrategyId,
+        threadChanges,
       ),
     ),
     movedQuotes,
@@ -2629,6 +2882,8 @@ export interface RestoreCanceledSocialPostInput extends CancelSocialPostInput {
    * logged revisions stay exact and owner-edited drafts are never overwritten.
    */
   skipDependentQuoteReset?: boolean;
+  /** Pre-resolved X subscription tiers keyed by connection id (resolved outside any DB transaction). */
+  prefetchedXSubscriptions?: PrefetchedXSubscriptions;
 }
 
 /**
@@ -2647,6 +2902,18 @@ export async function restoreCanceledSocialPost(
   if (input.status === "SCHEDULED" && !input.scheduledAt)
     throw conflict("A scheduled post is restored at its time");
   if (tx === prisma) {
+    if (input.status === "SCHEDULED") {
+      input = {
+        ...input,
+        prefetchedXSubscriptions: await prefetchSocialPostXSubscriptions({
+          projectId: input.projectId,
+          workspaceId: input.workspaceId,
+          postId: input.postId,
+          requireOpenProject: true,
+          prefetched: input.prefetchedXSubscriptions,
+        }),
+      };
+    }
     const post = await serializableTransaction(
       (innerTx) => restoreCanceledSocialPost(input, innerTx),
       "Post changed while restoring a Social post",
@@ -2751,6 +3018,9 @@ export async function restoreCanceledSocialPost(
       revision: restored.revision,
       scheduledAt: input.scheduledAt,
       ...(input.timezone ? { timezone: input.timezone } : {}),
+      ...(input.prefetchedXSubscriptions
+        ? { prefetchedXSubscriptions: input.prefetchedXSubscriptions }
+        : {}),
     },
     tx,
   );
@@ -2784,6 +3054,8 @@ export interface CreatePlannedSocialPostInput
   baseStrategySameMonth?: boolean;
   /** Target month (`YYYY-MM`) of `marketingStrategyId`, for cross-month delivery checks. */
   targetMonth?: string;
+  /** Pre-resolved X subscription tiers keyed by connection id (resolved outside any DB transaction). */
+  prefetchedXSubscriptions?: PrefetchedXSubscriptions;
 }
 
 /**
@@ -2809,6 +3081,15 @@ export class PlannedSocialPostEntryExistsError extends Error {
 export async function createPlannedSocialPost(
   input: CreatePlannedSocialPostInput,
 ): Promise<SocialPostSummary> {
+  const prefetchedXSubscriptions =
+    input.socialConnectionId && input.text
+      ? await prefetchSocialPostXSubscriptions({
+          projectId: input.projectId,
+          workspaceId: input.workspaceId,
+          socialConnectionId: input.socialConnectionId,
+          prefetched: input.prefetchedXSubscriptions,
+        })
+      : input.prefetchedXSubscriptions;
   return serializableTransaction(async (tx) => {
     await requireScopedProject(input, { client: tx });
     if (input.baseMarketingStrategyId) {
@@ -2874,12 +3155,20 @@ export async function createPlannedSocialPost(
           input.projectId,
           input.socialConnectionId,
           tx,
+          prefetchedXSubscriptions,
         )
       : null;
     if (connection && connection.provider !== input.provider)
       throw conflict("That connection is on another network");
     const scopedProvider = requireProvider(input.provider);
-    const suppliedText = input.text?.trim();
+    const id = randomUUID();
+    const tag = await cmoLinkTags(
+      tx,
+      { id, projectId: input.projectId, scheduledAt: input.plannedAt },
+      scopedProvider,
+      Boolean(input.text?.includes("://")),
+    );
+    const suppliedText = input.text && tag(input.text.trim());
     if (suppliedText) {
       const limit = socialPostTextLimit(
         scopedProvider,
@@ -2896,6 +3185,7 @@ export async function createPlannedSocialPost(
       data: {
         projectId: input.projectId,
         workspaceId: input.workspaceId,
+        id,
         marketingStrategyId: input.marketingStrategyId,
         socialConnectionId: connection?.id ?? null,
         provider: scopedProvider,
@@ -3270,6 +3560,15 @@ export async function duplicateSocialPost(
   input: DuplicateSocialPostInput,
   tx: Prisma.TransactionClient = prisma,
 ): Promise<SocialPostSummary> {
+  const prefetchedXSubscriptions =
+    tx === prisma
+      ? await prefetchSocialPostXSubscriptions({
+          projectId: input.projectId,
+          workspaceId: input.workspaceId,
+          postId: input.postId,
+          prefetched: input.prefetchedXSubscriptions,
+        })
+      : input.prefetchedXSubscriptions;
   await requireScopedProject(input, { client: tx });
   const source = await requireScopedPost(input, tx);
   if (!DUPLICATABLE_STATUSES.includes(source.status)) {
@@ -3298,10 +3597,21 @@ export async function duplicateSocialPost(
           input.projectId,
           source.socialConnection.id,
           tx,
+          prefetchedXSubscriptions,
         )
       : null;
+  const id = randomUUID();
+  const tracked = Boolean(
+    source.marketingStrategyId || trackedPostLinks(source).length,
+  );
+  const tag = await cmoLinkTags(
+    tx,
+    { id, projectId: input.projectId },
+    provider,
+    tracked,
+  );
   const text = requireTextWithinLimit(
-    source.text,
+    tag(source.text),
     provider,
     media.length > 0,
     connection?.subscriptionType,
@@ -3309,15 +3619,15 @@ export async function duplicateSocialPost(
   const threadParts = normalizeThreadParts({
     ...input,
     provider,
-    threadParts: source.threadParts.map((part) => ({
-      text: part.text,
+    threadParts: source.threadParts.map((part, i) => ({
+      text: tag(part.text, `thread${i + 1}`),
       media: parseSocialPostMedia(part.media, part.id),
     })),
     subscriptionType: connection?.subscriptionType,
   });
   requireMediaRequirement(provider, media);
   const firstComment = requireFirstCommentWithinLimit(
-    source.firstComment,
+    source.firstComment && tag(source.firstComment, "comment"),
     provider,
     connection?.subscriptionType,
   );
@@ -3330,6 +3640,7 @@ export async function duplicateSocialPost(
       provider,
       text,
       firstComment,
+      ...(tracked ? { id } : {}),
       quotedPostId: source.quotedPostId,
       needsAttentionReason: source.needsAttentionReason,
       media: mediaJson(media),
@@ -3351,6 +3662,18 @@ export async function recycleSocialAccountPost(
   input: RecycleSocialAccountPostInput,
   tx: Prisma.TransactionClient = prisma,
 ): Promise<SocialPostSummary> {
+  if (tx === prisma) {
+    input = {
+      ...input,
+      prefetchedXSubscriptions: await prefetchSocialPostXSubscriptions({
+        projectId: input.projectId,
+        workspaceId: input.workspaceId,
+        accountPostId: input.accountPostId,
+        requireOpenProject: Boolean(input.delayDays),
+        prefetched: input.prefetchedXSubscriptions,
+      }),
+    };
+  }
   if (input.delayDays && tx === prisma) {
     return serializableTransaction(
       (tx) => recycleSocialAccountPost(input, tx),
@@ -3434,6 +3757,9 @@ export async function recycleSocialAccountPost(
       socialConnectionId:
         post.socialConnection?.id ?? accountPost.connection.id,
       revision: post.revision,
+      ...(input.prefetchedXSubscriptions
+        ? { prefetchedXSubscriptions: input.prefetchedXSubscriptions }
+        : {}),
     },
     tx,
   );

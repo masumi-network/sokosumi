@@ -15,6 +15,7 @@ import { LazyOnboardingFlow } from "../components/onboarding/flow-entry";
 import { SignedIn } from "../components/signed-in";
 import { getAuth } from "../lib/auth";
 import { cusoRoom } from "../lib/chat-messages";
+import { commercialCalendarId } from "../lib/commercials";
 import {
   adsReturnErrorFromCode,
   connectReturnError,
@@ -30,9 +31,9 @@ import { signOut } from "./actions";
 import {
   addCompetitor,
   addCompetitorMoveToStrategy,
-  addMailingList,
   addNewsletterSubscriber,
   addTrendSource,
+  adminRestartCmo,
   answerBrandQuestion,
   answerPlanQuestion,
   applyPlanAnswers,
@@ -50,22 +51,28 @@ import {
   connectSetupChannel,
   createMetaCampaign,
   createNewsletterIssue,
+  decideAdChange,
   declineDraft,
   disconnectChannel,
   discoverTrendWatchlist,
   editDraft,
   finishAccounts,
   fixBrandSection,
+  generateEntry,
   importNewsletterSubscribers,
   launchAd,
   loadAdCampaigns,
+  loadAdReviews,
   loadApp,
+  loadBrandMedia,
   loadChatWork,
   loadChatWorkTable,
   loadChatWorkText,
+  loadComments,
   loadCompetitors,
   loadCusos,
   loadMessages,
+  loadMetaPreview,
   loadNewsletter,
   loadOverview,
   loadPictures,
@@ -89,10 +96,12 @@ import {
   removeCompetitor,
   removeTrendSource,
   requestStrategy,
+  retryFirstComment,
   retryLearning,
   revertUpdate,
   saveBrandBrain,
   saveNewsletterSettings,
+  scheduleCommercial,
   searchKeywords,
   sendMessage,
   sendNewsletterIssue,
@@ -100,6 +109,7 @@ import {
   setAdBudget,
   setAdCampaignStatus,
   setChannelMode,
+  setEmailAsks,
   setNewsletterSendingDomain,
   setPresenter,
   setSeoSuggestionStatus,
@@ -231,6 +241,8 @@ export interface HomeSearchParams {
   measure?: string | string[];
   from?: string | string[];
   signed_in?: string | string[];
+  /** Optional weekly commercial job id to open directly on the Calendar. */
+  commercial?: string | string[];
 }
 
 interface HomeProps {
@@ -376,11 +388,13 @@ export async function Home({ searchParams, view }: HomeProps) {
           approveStrategy: approveStrategy.bind(null, projectId),
           setAdBudget: setAdBudget.bind(null, projectId),
           approveBrandBrain: approveBrandBrain.bind(null, projectId),
+          loadBrandMedia: loadBrandMedia.bind(null, projectId),
           answerBrandQuestion: answerBrandQuestion.bind(null, projectId),
           answerPlanQuestion: answerPlanQuestion.bind(null, projectId),
           applyPlanAnswers: applyPlanAnswers.bind(null, projectId),
           skipBrandQuestions: skipBrandQuestions.bind(null, projectId),
           finishAccounts: finishAccounts.bind(null, projectId),
+          setChannelMode: setChannelMode.bind(null, projectId),
           connectChannel: connectSetupChannel.bind(null, projectId),
           connectMeasurement: connectMeasurement.bind(null, projectId),
           connectAds: connectAds.bind(null, projectId),
@@ -401,10 +415,13 @@ export async function Home({ searchParams, view }: HomeProps) {
       />
     );
   }
+  const initialView = step === "connect" ? "channels" : view;
+  const needMessages = initialView === "chat" || initialView === "brain";
+  const needWork = initialView === "chat";
   // "Your Cusos" leads somewhere only when there is another Cuso to open.
   const [messages, work, { manyCusos, mayHire }, revision] = await Promise.all([
-    loadMessages(projectId).catch(() => []),
-    loadChatWork(projectId).catch(() => []),
+    needMessages ? loadMessages(projectId).catch(() => []) : [],
+    needWork ? loadChatWork(projectId).catch(() => []) : [],
     loadCusos()
       .then(({ cusos, mayHire }) => ({ manyCusos: cusos.length > 1, mayHire }))
       .catch(() => ({ manyCusos: false, mayHire: false })),
@@ -426,7 +443,12 @@ export async function Home({ searchParams, view }: HomeProps) {
       name={name}
       email={session.user.email}
       image={session.user.image ?? null}
-      initialView={step === "connect" ? "channels" : view}
+      initialView={initialView}
+      initialFocusEntry={
+        initialView === "calendar" && first(params.commercial)
+          ? commercialCalendarId(first(params.commercial)!)
+          : null
+      }
       connectError={
         step === "connect"
           ? connectReturnError(first(params.connect) ?? null)
@@ -436,12 +458,15 @@ export async function Home({ searchParams, view }: HomeProps) {
       measureError={measureError}
       actions={{
         loadApp: loadApp.bind(null, projectId),
+        loadComments: loadComments.bind(null, projectId),
         loadChatWorkText: loadChatWorkText.bind(null, projectId),
         loadChatWorkTable: loadChatWorkTable.bind(null, projectId),
         sendMessage: sendMessage.bind(null, projectId, room),
         loadPieceText: loadPieceText.bind(null, projectId),
         updatePieceText: updatePieceText.bind(null, projectId),
         regenerateVisual: regenerateVisual.bind(null, projectId),
+        generateEntry: generateEntry.bind(null, projectId),
+        scheduleCommercial: scheduleCommercial.bind(null, projectId),
         loadResults: loadResults.bind(null, projectId),
         loadSeo: loadSeo.bind(null, projectId),
         searchKeywords: searchKeywords.bind(null, projectId),
@@ -456,6 +481,7 @@ export async function Home({ searchParams, view }: HomeProps) {
         retryLearning: retryLearning.bind(null, projectId),
         saveBrandBrain: saveBrandBrain.bind(null, projectId),
         pauseEntry: pauseEntry.bind(null, projectId),
+        retryFirstComment: retryFirstComment.bind(null, projectId),
         setChannelMode: setChannelMode.bind(null, projectId),
         approveDraft: approveDraft.bind(null, projectId),
         readTikTokCreator: readTikTokCreator.bind(null, projectId),
@@ -496,18 +522,22 @@ export async function Home({ searchParams, view }: HomeProps) {
         connectChannel: connectChannel.bind(null, projectId),
         changeChannel: changeChannel.bind(null, projectId),
         disconnectChannel: disconnectChannel.bind(null, projectId),
-        addMailingList: addMailingList.bind(null, projectId),
         connectMeasurement: connectMeasurement.bind(null, projectId),
         connectAds: connectAds.bind(null, projectId),
         launchAd: launchAd.bind(null, projectId),
         createMetaCampaign: createMetaCampaign.bind(null, projectId),
         setAdCampaignStatus: setAdCampaignStatus.bind(null, projectId),
+        loadAdReviews: loadAdReviews.bind(null, projectId),
+        decideAdChange: decideAdChange.bind(null, projectId),
+        loadMetaPreview: loadMetaPreview.bind(null, projectId),
         loadAdCampaigns: loadAdCampaigns.bind(null, projectId),
         setTimeZone: setTimeZone.bind(null, projectId),
+        setEmailAsks: setEmailAsks.bind(null, projectId),
         setPresenter: setPresenter.bind(null, projectId),
         clearPresenter: clearPresenter.bind(null, projectId),
         updateVideoSettings: updateVideoSettings.bind(null, projectId),
         markUpgradeSeen: markUpgradeSeen.bind(null, projectId),
+        adminRestart: adminRestartCmo.bind(null, projectId),
         startOver: startOver.bind(null, projectId),
         startTopUp: startTopUp.bind(null, projectId),
         skipSubscription: skipSubscription.bind(null, projectId),

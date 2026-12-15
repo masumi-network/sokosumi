@@ -1,19 +1,8 @@
 /**
- * The WILD side of the 402 "Payment Required" normalizer: what a resource
- * server may actually send, and how one offered requirement is translated into
- * the node's shape.
- *
- * Split out of `payment-required.schema.ts` (which kept that file over the
- * 750-line ceiling) because it answers a different question. The schema file
- * owns what Soko may EMIT — the node's v2 `paymentRequired` shape and the
- * payload-level entry points built on it. This file owns what Soko may READ:
- * the lenient v1/v2 dialect shapes, the per-field translations
- * (`maxAmountRequired` → `amount`, plain network name → CAIP-2, address
- * canonicalization) and the shadow-key filter that decides which of an entry's
- * unknown keys are safe to forward.
- *
- * Everything here is attacker-authored input. Nothing guesses: a value that
- * cannot be translated is an error, never a default.
+ * The wild side of the 402 normalizer: what a resource server may send (lenient
+ * v1/v2 shapes), how one offered requirement is translated into the node's
+ * shape, and the shadow-key filter. `payment-required.schema.ts` owns what Soko
+ * may emit. Nothing guesses: a value that cannot be translated is an error.
  */
 
 import { err, ok, type Result } from "neverthrow";
@@ -47,19 +36,10 @@ import {
 } from "./payment-required.supported.js";
 
 /**
- * Plain v1 network names → CAIP-2, ONLY for the names research 001 documents.
- * An unknown name is an error: guessing a chain id would sign a payment on
- * the wrong network.
- *
- * A `Map`, not an object literal, because the lookup key is attacker-authored.
- * Indexing a literal walks `Object.prototype`, and `constructor` / `__proto__`
- * both survive the caller's `.toLowerCase()` and both return non-`undefined` —
- * so `normalizeX402NetworkId` answered `ok(<function Object>)` / `ok(Object.
- * prototype)` and pushed a NON-STRING `network`. It failed closed at the
- * trailing re-validation, but with the wrong error, and only for as long as
- * that trailing `safeParse` stayed in place. A Map has no prototype chain to
- * walk, so the failure mode is gone by construction rather than by a guard
- * someone has to remember.
+ * Plain v1 network names → CAIP-2. An unknown name is an error: guessing a
+ * chain id would sign on the wrong network. A `Map` because the key is
+ * attacker-authored and indexing a literal walks `Object.prototype`
+ * (`constructor`, `__proto__`).
  */
 const V1_NETWORK_NAME_TO_CAIP2: ReadonlyMap<string, string> = new Map([
   ["base", "eip155:8453"],
@@ -68,34 +48,20 @@ const V1_NETWORK_NAME_TO_CAIP2: ReadonlyMap<string, string> = new Map([
 
 /**
  * Lenient parse of one wild-dialect requirement entry (v1 or v2 fields).
- * LOOSE on purpose: keys beyond the recognized dialect fields are forwarded
- * rather than stripped — see x402PaymentRequirementsSchema for why that is
- * the safe direction, for why it is NOT about byte-identity, and for why
- * loose still gets the bounded-map ceiling.
+ * Loose on purpose: unknown keys are forwarded (see
+ * `x402PaymentRequirementsSchema`), still under the bounded-map ceiling.
  *
- * Lenient about WHICH OPTION an entry names, too. `scheme`, `extra
- * .assetTransferMethod` and the `maxTimeoutSeconds` cap were typed here as
- * the allowlist / the literal / the bound, which made a single unsupported
- * option fail `z.array(...)` and refuse the whole payload — including a
- * sibling entry Soko could pay. Those three are now shape checks only; the
- * VALUES are refused per entry in `selectPayableRequirement`, and
- * `x402PaymentRequirementsSchema` re-imposes all three on whatever survives.
- *
- * Identity fields (`scheme`, `network`, `asset`, `payTo`,
- * `maxTimeoutSeconds`) are optional for the same reason: an omitted field is
- * an unpayable menu option, not a malformed 402. `selectPayableRequirement`
- * names the missing field per entry. A field of the wrong TYPE (a numeric
- * `scheme`, a fractional `maxTimeoutSeconds`) is still a payload-wide parse
- * failure.
+ * `scheme`, `extra.assetTransferMethod` and the timeout cap are shape checks
+ * only, so one unsupported option cannot refuse a payable sibling; values are
+ * refused per entry in `selectPayableRequirement`, and the emitted schema
+ * re-imposes all three. Identity fields are optional because an omitted one is
+ * an unpayable entry, not a malformed 402; a wrong type still fails the payload.
  */
 const wildRequirementShape = {
   scheme: z.string().min(1).max(X402_MAX_RAW_SCHEME_LENGTH).optional(),
   network: z.string().min(1).max(X402_MAX_RAW_NETWORK_LENGTH).optional(),
   asset: z.string().min(1).max(X402_MAX_RAW_ADDRESS_LENGTH).optional(),
-  // Both amount spellings stay loosely typed here: normalizeAmount owns
-  // unifying them and is the single place that reports WHY an amount was
-  // refused. Only the length is fenced, so neither spelling can reach an
-  // error message as a megabyte string.
+  // Only length is fenced; `normalizeAmount` unifies the spellings and reports why.
   amount: z.string().max(X402_MAX_RAW_AMOUNT_LENGTH).optional(),
   maxAmountRequired: z.string().max(X402_MAX_RAW_AMOUNT_LENGTH).optional(),
   payTo: z.string().min(1).max(X402_MAX_RAW_ADDRESS_LENGTH).optional(),
@@ -128,15 +94,9 @@ export const wildPaymentRequiredSchema = z.object({
 });
 
 /**
- * Canonicalizes an x402 `network` to a lowercase CAIP-2 id, accepting the v1
- * plain names as aliases.
- *
- * Exported because the 402 is not the only place a network id arrives: the
- * signed `X-PAYMENT` header's envelope carries one too, and `apps/core` has to
- * compare it against the CAIP-2 network the charge was priced on. Both sides
- * must fold the same dialects or the cross-check is a spelling test — a node
- * answering `base-sepolia` for a charge on `eip155:84532` would read as a
- * chain mismatch and hold a perfectly good payment.
+ * Canonicalizes an x402 `network` to a lowercase CAIP-2 id, accepting v1 plain
+ * names. Exported because `apps/core` compares the signed header's network
+ * against the priced CAIP-2 id; both sides must fold the same dialects.
  */
 export function normalizeX402NetworkId(
   network: string,
@@ -154,13 +114,7 @@ export function normalizeX402NetworkId(
   );
 }
 
-/**
- * Canonicalizes an `asset` / `payTo` the same way every Soko-side check does
- * (`.trim().toLowerCase()`), and refuses anything that is not an ERC-20
- * address. Emitting the canonicalized value — rather than validating one
- * spelling and forwarding another — is what keeps the pre-charge check and
- * the forwarded payload talking about the same string.
- */
+/** Canonicalizes with `.trim().toLowerCase()` like every Soko-side check and refuses non-ERC-20 addresses, so the pre-charge check and the forwarded payload see one string. */
 function normalizeEvmAddress(
   value: string,
   field: "asset" | "payTo",
@@ -179,8 +133,7 @@ function normalizeAmount(entry: WildX402Requirement): Result<string, string> {
     maxAmountRequired !== undefined &&
     amount !== maxAmountRequired
   ) {
-    // Both spellings present but disagreeing is not a dialect — it is a
-    // malformed (or manipulated) 402. Never pick one.
+    // Disagreeing spellings are a malformed 402; never pick one.
     return err(
       `Conflicting x402 amounts: amount=${truncateEcho(amount)}, maxAmountRequired=${truncateEcho(maxAmountRequired)}`,
     );
@@ -192,7 +145,6 @@ function normalizeAmount(entry: WildX402Requirement): Result<string, string> {
     );
   }
   if (value.length > X402_MAX_AMOUNT_DIGITS) {
-    // Truncate the echo: the whole point is that the value may be enormous.
     return err(
       `x402 amount is ${value.length} digits, above the ${X402_MAX_AMOUNT_DIGITS}-digit uint256 width`,
     );
@@ -201,15 +153,10 @@ function normalizeAmount(entry: WildX402Requirement): Result<string, string> {
     return err(`Invalid x402 amount: ${truncateEcho(value)}`);
   }
   if (BigInt(value) === 0n) {
-    // A zero demand is refused HERE, per entry, rather than downstream at
-    // pricing: refusing at selection lets a payable sibling entry win, and
-    // downstream the refusal would land only after the payload as a whole
-    // was accepted — as a charge-time 422 instead of a skipped menu entry.
+    // Refused per entry so a payable sibling can win, not as a charge-time 422.
     return err("x402 amount is 0; a zero demand cannot be charged");
   }
   if (BigInt(value) > X402_MAX_AMOUNT_BASE_UNITS) {
-    // The node persists base units in Postgres BIGINT columns, so a larger
-    // demand is refused there — after the credits are charged.
     return err(
       `x402 amount ${value} exceeds the payment node's maximum of ${X402_MAX_AMOUNT_BASE_UNITS}`,
     );
@@ -218,47 +165,23 @@ function normalizeAmount(entry: WildX402Requirement): Result<string, string> {
 }
 
 /**
- * Every key a dialect translation recognizes on a requirement entry, folded
- * to lowercase — i.e. exactly the fields destructured out of an entry before
- * the remainder is forwarded.
- *
- * DERIVED from the wild schema's shape rather than listed a second time: a
- * field added to `wildRequirementShape` but forgotten here would silently
- * become forwardable in shadow spellings (`PayTo` alongside `payTo`) — the
- * exact hole `dropShadowKeys` closes. Deriving makes that drift impossible;
- * the exact-case destructure in `selectPayableRequirement` stays the one
- * hand-maintained list, and a key missed THERE is dropped by this filter
- * rather than forwarded raw (the safe direction).
+ * Every key a dialect translation recognizes on an entry, lowercased. Derived
+ * from the wild shape so a field added there cannot become forwardable in a
+ * shadow spelling (`PayTo` beside `payTo`).
  */
 const X402_RECOGNIZED_ENTRY_KEYS_LOWERCASE: ReadonlySet<string> = new Set(
   Object.keys(wildRequirementShape).map((key) => key.toLowerCase()),
 );
 
 /**
- * Drops any forwarded key that collides case-insensitively with a recognized
- * field once trimmed — `PayTo`, `payto`, `Amount`, `MaxTimeoutSeconds`,
- * `"payTo "`, `" payTo"`, …
+ * Drops forwarded keys that collide case-insensitively (after trim) with a
+ * recognized field, e.g. `PayTo`, `"payTo "`. Such shadow keys would reach the
+ * node verbatim, and which spelling it reads is up to a node Soko does not
+ * deploy. Other unknown keys pass through.
  *
- * These are SHADOW keys, and the risk is forwarding, not overwriting: `PayTo`
- * and `payTo` are distinct JS keys, and the exact-case fields are
- * destructured out before the remainder is spread, so no ordering of the
- * object literal below could ever let one win. What they do is survive
- * normalization and reach the node verbatim, so a hostile 402 ships a second
- * recipient spelling alongside the registry-approved one. `/x402/pay`'s
- * `accepts` item declares no `additionalProperties: false`, so unknown keys
- * are spec-legal and only the node's parser decides which spelling it reads —
- * a fail-open dependency on a node the caller does not deploy, and exactly
- * what `narrowToChosenRequirement` exists to remove. Non-colliding unknown
- * keys (`currency`, `description`, `outputSchema`) still pass through.
- *
- * The fold is `.trim().toLowerCase()`, which does NOT cover a key padded with
- * a non-whitespace invisible such as U+200B, and `extra` is deliberately not
- * filtered at all. Neither is a diversion risk: any key the node ACTUALLY
- * reads must be a byte-exact ASCII spelling, and the node reads `extra.name` /
- * `extra.version` as an EIP-712 domain rather than as a recipient. Filtering
- * `extra` would also cut against this file's own argument — forwarding a key
- * the node ignores costs nothing, while stripping one it turns out to read
- * cannot be undone after the charge — and `extra` is a map the node does read.
+ * `extra` is not filtered, and the fold does not cover non-whitespace invisibles
+ * (U+200B); neither is a diversion risk because the node reads only byte-exact
+ * ASCII keys, and stripping a key it reads cannot be undone after the charge.
  */
 function dropShadowKeys(
   unknownKeys: Record<string, unknown>,
@@ -266,41 +189,20 @@ function dropShadowKeys(
   return Object.fromEntries(
     Object.entries(unknownKeys).filter(
       ([key]) =>
-        // `Object.fromEntries` DOES materialize an own `__proto__` key, so
-        // this rebuild is the one step that could re-create one. It cannot in
-        // practice: the sanitizer removed those keys from the parsed value
-        // before the wild schema ever saw it, so `unknownKeys` can never hold
-        // one and this filter never fires. Kept as belt and braces — the two
-        // are independent, and the ordering that makes the sanitizer
-        // sufficient is not something a future edit here would notice.
+        // Belt and braces: the sanitizer already removed these, but
+        // `Object.fromEntries` would re-create an own `__proto__` key.
         !isPrototypePollutingKey(key) &&
-        // Trimmed as well as case-folded: `"payTo "` and `" payTo"` are
-        // distinct JS keys that a case-only check let through. Trimming
-        // decides only what COLLIDES — a non-colliding key is still emitted
-        // with its whitespace intact — and a legitimate key never has any.
+        // Trimmed too: `"payTo "` is a distinct JS key. Only collision is decided; other keys keep their whitespace.
         !X402_RECOGNIZED_ENTRY_KEYS_LOWERCASE.has(key.trim().toLowerCase()),
     ),
   );
 }
 
 /**
- * Translates ONE offered requirement into the node's field spelling, or says
- * why that entry cannot be selected.
- *
- * An error here is about THIS entry only — the caller skips it and keeps
- * looking — so every check must be one that makes the entry unpayable on its
- * own, never one about the payload as a whole (the resource-URL pool and the
- * entry-count cap stay with the caller).
- *
- * Nothing is guessed. An unsupported scheme, transfer method, network,
- * timeout, address or amount is not translated into a supported one; the
- * entry is simply not selected, and if no entry is, the payload is refused
- * with every collected reason.
- *
- * The returned object is deliberately untyped data rather than an
- * `X402PaymentRequirements`: it has been translated, not validated, and the
- * caller's trailing `x402PaymentRequiredSchema.safeParse` is what decides
- * whether it may be emitted.
+ * Translates one offered requirement into the node's spelling, or says why it
+ * cannot be selected. An error concerns this entry only (the caller skips it),
+ * and nothing is translated into a supported value. Returns untyped data; the
+ * caller's `x402PaymentRequiredSchema.safeParse` decides what may be emitted.
  */
 export function selectPayableRequirement(
   entry: WildX402Requirement,
@@ -320,9 +222,7 @@ export function selectPayableRequirement(
   if (entry.maxTimeoutSeconds === undefined) {
     return err("x402 requirement is missing maxTimeoutSeconds");
   }
-  // Exact spelling, no trim and no case fold: `Exact` is not `exact`, and a
-  // scheme Soko has not seen the settlement semantics of is not one it can
-  // charge credits against (see X402_SUPPORTED_SCHEMES).
+  // Exact spelling: `Exact` is not `exact` (see X402_SUPPORTED_SCHEMES).
   if (!X402_SUPPORTED_SCHEMES.some((supported) => supported === entry.scheme)) {
     return err(
       `Unsupported x402 scheme "${truncateEcho(entry.scheme)}"; expected one of: ${X402_SUPPORTED_SCHEMES.join(", ")}`,
@@ -338,10 +238,7 @@ export function selectPayableRequirement(
     );
   }
   if (entry.maxTimeoutSeconds > X402_MAX_TIMEOUT_SECONDS) {
-    // The signed authorization is a bearer instrument until
-    // `validBefore = now + maxTimeoutSeconds`, so an entry asking for a longer
-    // window is refused rather than clamped — clamping would sign a payment
-    // against terms the server never offered.
+    // Refused, not clamped: clamping would sign against terms never offered.
     return err(
       `x402 maxTimeoutSeconds ${entry.maxTimeoutSeconds} is above the ${X402_MAX_TIMEOUT_SECONDS}-second cap`,
     );
@@ -362,12 +259,8 @@ export function selectPayableRequirement(
   if (payTo.isErr()) {
     return err(payTo.error);
   }
-  // Split the recognized dialect fields from everything else so unknown
-  // keys (live Bazaar aliases like `currency`/`recipient`) are forwarded
-  // rather than stripped — see x402PaymentRequirementsSchema for why
-  // forwarding is the safe direction. Only keys a dialect translation
-  // consumes are dropped: `maxAmountRequired` (unified into `amount`) and
-  // the v1 per-entry `resource` (hoisted by the caller).
+  // Unknown keys are forwarded (see x402PaymentRequirementsSchema); only keys
+  // a translation consumes are dropped (`maxAmountRequired`, per-entry `resource`).
   const {
     scheme: _scheme,
     network: _network,
@@ -380,11 +273,7 @@ export function selectPayableRequirement(
     resource: _resource,
     ...unknownKeys
   } = entry;
-  // Shadow keys are FILTERED, not merely out-ordered: see dropShadowKeys.
-  // Key order here is NOT load-bearing — the recognized fields were just
-  // destructured out, so nothing in the spread can collide with them, and
-  // exact-case duplicates were already collapsed by JSON.parse (last
-  // occurrence wins) before the wild schema validated them.
+  // Key order is not load-bearing; shadow keys are filtered (see dropShadowKeys).
   return ok({
     ...dropShadowKeys(unknownKeys),
     scheme: entry.scheme,

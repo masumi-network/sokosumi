@@ -238,6 +238,62 @@ describe("SEO worker request compatibility before Task dispatch", () => {
     );
     expect(JSON.stringify(packet).length).toBeLessThan(SEO_MAX_PACKET_CHARS);
   });
+  it("forwards normalized project competitor seeds on full audits and trims them before hitting packet length", () => {
+    const base = {
+      ...request(),
+      kind: "audit_full" as const,
+      analyses: undefined,
+      devices: ["desktop", "mobile"] as ("desktop" | "mobile")[],
+      fullAuditCredits: 750 as const,
+    };
+    const packet = seoTaskPacket(
+      base,
+      [page],
+      "01951111-1111-7111-8111-111111111111",
+      undefined,
+      undefined,
+      [],
+      [
+        "https://www.example.test/about",
+        "not a url",
+        "ftp://rival.test/",
+        "https://alpha.test/pricing",
+        "https://alpha.test/pricing/",
+        "https://beta.test",
+      ],
+    );
+    expect(packet.competitors).toEqual([
+      "https://alpha.test/pricing",
+      "https://beta.test/",
+    ]);
+    // Focused analyses do not receive project seed competitors.
+    expect(
+      seoTaskPacket(
+        request(),
+        [page],
+        "01951111-1111-7111-8111-111111111111",
+        undefined,
+        undefined,
+        [],
+        ["https://alpha.test/pricing"],
+      ).competitors,
+    ).toBeUndefined();
+    // Oversized optional seeds are trimmed instead of failing the full audit packet.
+    const hugeSeed = `https://huge.test/${"a".repeat(SEO_MAX_PACKET_CHARS)}`;
+    const trimmed = seoTaskPacket(
+      base,
+      [page],
+      "01951111-1111-7111-8111-111111111111",
+      undefined,
+      undefined,
+      [],
+      ["https://alpha.test/pricing", hugeSeed],
+    );
+    expect(trimmed.competitors).toEqual(["https://alpha.test/pricing"]);
+    expect(JSON.stringify(trimmed).length).toBeLessThanOrEqual(
+      SEO_MAX_PACKET_CHARS,
+    );
+  });
 });
 
 it("retains approved same-origin sitemap hints and refuses off-site or private inputs before dispatch", () => {

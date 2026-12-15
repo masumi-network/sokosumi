@@ -181,6 +181,7 @@ describe("connected account statistics", () => {
       connected_account_id: "ca_1",
       parameters: [
         { name: "max_results", type: "query" },
+        { name: "start_time", type: "query" },
         { name: "post.fields", type: "query" },
         { name: "expansions", type: "query" },
         { name: "media.fields", type: "query" },
@@ -589,7 +590,7 @@ describe("connected account statistics", () => {
               data: [
                 {
                   id: "789",
-                  organic_metrics: { repost_count: 5 },
+                  organic_metrics: { repost_count: 5, url_link_clicks: 0 },
                 },
               ],
             },
@@ -618,7 +619,7 @@ describe("connected account statistics", () => {
     expect(result.posts).toHaveLength(1);
     expect(result.posts[0]).toMatchObject({
       externalId: "789",
-      metrics: { shares: 5 },
+      metrics: { shares: 5, clicks: 0 },
     });
     expect(
       requests.some((request) => request.endpoint?.endsWith("/2/tweets")),
@@ -1094,5 +1095,384 @@ describe("connected account statistics", () => {
     expect(result.nextCursor).toBe("1000");
     expect(result.historyError).toBeNull();
     expect(result.metricWarning).toContain("details");
+  });
+
+  it("caps initial X backfill to 90 days via start_time", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-14T12:00:00.000Z"));
+      const { requests } = stub(() => ({
+        status: 200,
+        data: { data: [], meta: { result_count: 0 } },
+      }));
+      await fetchSocialAccountStatisticsPage({
+        ...input,
+        includeProfile: false,
+      });
+      expect(requests).toHaveLength(1);
+      expect(requests[0]?.parameters).toContainEqual({
+        name: "start_time",
+        value: "2026-09-15T12:00:00.000Z",
+        type: "query",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("runs steady-state X head sync with since_id discovery and single-pass public+organic batch lookup without double-reading", async () => {
+    const { requests } = stub((request) => {
+      if (request.tool_slug === "TWITTER_USER_LOOKUP_ME") {
+        return {
+          id: "123",
+          public_metrics: { followers_count: 1450 },
+        };
+      }
+      if (request.endpoint?.endsWith("/2/users/123/tweets")) {
+        return {
+          status: 200,
+          data: {
+            data: [
+              {
+                id: "2002",
+                author_id: "123",
+                text: "Brand new tweet",
+                created_at: "2026-12-14T10:00:00Z",
+                public_metrics: {
+                  impression_count: 300,
+                  like_count: 12,
+                  reply_count: 2,
+                  repost_count: 1,
+                  bookmark_count: 4,
+                },
+              },
+            ],
+            meta: { result_count: 1 },
+          },
+        };
+      }
+      if (request.endpoint?.endsWith("/2/tweets")) {
+        return {
+          status: 200,
+          data: {
+            data: [
+              {
+                id: "1999",
+                author_id: "123",
+                text: "Due 2-day-old tweet",
+                created_at: "2026-12-12T10:00:00Z",
+                public_metrics: {
+                  impression_count: 1800,
+                  like_count: 45,
+                  reply_count: 6,
+                  repost_count: 5,
+                  bookmark_count: 10,
+                },
+                organic_metrics: {
+                  repost_count: 8,
+                  url_link_clicks: 24,
+                },
+              },
+            ],
+          },
+        };
+      }
+      throw new Error(`Unexpected request: ${JSON.stringify(request)}`);
+    });
+
+    const result = await fetchSocialAccountStatisticsPage({
+      ...input,
+      includeProfile: true,
+      xIncrementalSync: {
+        sinceId: "2001",
+        // Include 2002 to prove newly discovered IDs are excluded from batch refresh (zero double-read).
+        refreshIds: ["2002", "1999", "1999"],
+      },
+    });
+
+    expect(result.historyError).toBeNull();
+    expect(result.nextCursor).toBeNull();
+    expect(result.accountMetrics).toContainEqual({
+      key: "followers_count",
+      value: 1450,
+      period: "lifetime",
+      unit: "count",
+    });
+    expect(result.posts).toHaveLength(2);
+    expect(result.posts[0]).toMatchObject({
+      externalId: "2002",
+      metrics: {
+        impressions: 300,
+        likes: 12,
+        comments: 2,
+        shares: 1,
+        saves: 4,
+      },
+    });
+    expect(result.posts[1]).toMatchObject({
+      externalId: "1999",
+      metrics: {
+        impressions: 1800,
+        likes: 45,
+        comments: 6,
+        shares: 8,
+        saves: 10,
+        clicks: 24,
+      },
+    });
+
+    // Exactly 3 requests: 1 profile lookup + 1 since_id discovery + 1 single-pass batch lookup.
+    expect(requests).toHaveLength(3);
+    expect(requests[1]).toMatchObject({
+      endpoint: "https://api.x.com/2/users/123/tweets",
+      parameters: expect.arrayContaining([
+        { name: "max_results", value: "100", type: "query" },
+        { name: "since_id", value: "2001", type: "query" },
+      ]),
+    });
+    expect(requests[2]).toMatchObject({
+      endpoint: "https://api.x.com/2/tweets",
+      parameters: expect.arrayContaining([
+        { name: "ids", value: "1999", type: "query" },
+        {
+          name: "tweet.fields",
+          value: expect.stringContaining("public_metrics,organic_metrics"),
+          type: "query",
+        },
+      ]),
+    });
+  });
+
+  it("falls back to public_metrics when organic_metrics returns 403 during X batch refresh", async () => {
+    const { requests } = stub((request) => {
+      if (request.endpoint?.endsWith("/2/users/123/tweets")) {
+        return {
+          status: 200,
+          data: { meta: { result_count: 0 } },
+        };
+      }
+      if (request.endpoint?.endsWith("/2/tweets")) {
+        const fields = request.parameters?.find(
+          (param) => param.name === "tweet.fields",
+        )?.value;
+        if (fields?.includes("organic_metrics")) {
+          return {
+            status: 403,
+            data: {
+              error: { message: "Forbidden: organic_metrics not allowed" },
+            },
+          };
+        }
+        return {
+          status: 200,
+          data: {
+            data: [
+              {
+                id: "1999",
+                author_id: "123",
+                text: "Fallback tweet",
+                created_at: "2026-12-12T10:00:00Z",
+                public_metrics: {
+                  impression_count: 950,
+                  like_count: 20,
+                  reply_count: 3,
+                  repost_count: 4,
+                  bookmark_count: 2,
+                },
+              },
+            ],
+          },
+        };
+      }
+      throw new Error(`Unexpected request: ${JSON.stringify(request)}`);
+    });
+
+    const result = await fetchSocialAccountStatisticsPage({
+      ...input,
+      includeProfile: false,
+      xIncrementalSync: {
+        sinceId: "2001",
+        refreshIds: ["1999"],
+      },
+    });
+
+    expect(result.historyError).toBeNull();
+    expect(result.metricWarning).toBeNull();
+    expect(result.posts).toHaveLength(1);
+    expect(result.posts[0]).toMatchObject({
+      externalId: "1999",
+      metrics: {
+        impressions: 950,
+        likes: 20,
+        comments: 3,
+        shares: 4,
+        saves: 2,
+      },
+    });
+    expect(requests).toHaveLength(3);
+    expect(
+      requests[1]?.parameters?.find((param) => param.name === "tweet.fields")
+        ?.value,
+    ).toContain("organic_metrics");
+    expect(
+      requests[2]?.parameters?.find((param) => param.name === "tweet.fields")
+        ?.value,
+    ).not.toContain("organic_metrics");
+  });
+
+  it("paginates X since_id discovery across multiple pages via meta.next_token", async () => {
+    const { requests } = stub((request) => {
+      if (request.endpoint?.endsWith("/2/users/123/tweets")) {
+        const token = request.parameters?.find(
+          (param) => param.name === "pagination_token",
+        )?.value;
+        if (!token) {
+          return {
+            status: 200,
+            data: {
+              data: [
+                {
+                  id: "2003",
+                  author_id: "123",
+                  text: "Page 1 tweet",
+                  created_at: "2026-12-14T11:00:00Z",
+                  public_metrics: { impression_count: 100, like_count: 3 },
+                },
+              ],
+              meta: { result_count: 1, next_token: "page-2-token" },
+            },
+          };
+        }
+        return {
+          status: 200,
+          data: {
+            data: [
+              {
+                id: "2002",
+                author_id: "123",
+                text: "Page 2 tweet",
+                created_at: "2026-12-14T10:00:00Z",
+                public_metrics: { impression_count: 200, like_count: 7 },
+              },
+            ],
+            meta: { result_count: 1 },
+          },
+        };
+      }
+      throw new Error(`Unexpected request: ${JSON.stringify(request)}`);
+    });
+
+    const result = await fetchSocialAccountStatisticsPage({
+      ...input,
+      includeProfile: false,
+      xIncrementalSync: {
+        sinceId: "2001",
+        refreshIds: [],
+      },
+    });
+
+    expect(result.historyError).toBeNull();
+    expect(result.posts.map((p) => p.externalId)).toEqual(["2003", "2002"]);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.parameters).toEqual(
+      expect.arrayContaining([
+        { name: "max_results", value: "100", type: "query" },
+        { name: "since_id", value: "2001", type: "query" },
+        { name: "pagination_token", value: "page-2-token", type: "query" },
+      ]),
+    );
+  });
+
+  it("keeps surviving tweets with organic_metrics and avoids double-reading when a chunk includes a deleted tweet Not Found Error", async () => {
+    const { requests } = stub((request) => {
+      if (request.endpoint?.endsWith("/2/users/123/tweets")) {
+        return { status: 200, data: { meta: { result_count: 0 } } };
+      }
+      if (request.endpoint?.endsWith("/2/tweets")) {
+        return {
+          status: 200,
+          data: {
+            data: [
+              {
+                id: "1999",
+                author_id: "123",
+                text: "Surviving tweet",
+                created_at: "2026-12-12T10:00:00Z",
+                public_metrics: { impression_count: 1200, like_count: 30 },
+                organic_metrics: { repost_count: 5, url_link_clicks: 14 },
+              },
+            ],
+            errors: [
+              {
+                title: "Not Found Error",
+                type: "https://api.twitter.com/2/problems/resource-not-found",
+                resource_type: "tweet",
+                resource_id: "1998",
+                detail: "Could not find tweet with ids: [1998].",
+              },
+            ],
+          },
+        };
+      }
+      throw new Error(`Unexpected request: ${JSON.stringify(request)}`);
+    });
+
+    const result = await fetchSocialAccountStatisticsPage({
+      ...input,
+      includeProfile: false,
+      xIncrementalSync: {
+        sinceId: "2001",
+        refreshIds: ["1999", "1998"],
+      },
+    });
+
+    expect(result.historyError).toBeNull();
+    expect(result.metricWarning).toBeNull();
+    // Only 2 requests total: discovery + single organic batch lookup (NO public_metrics fallback retry).
+    expect(requests).toHaveLength(2);
+    expect(result.posts).toHaveLength(1);
+    expect(result.posts[0]).toMatchObject({
+      externalId: "1999",
+      metrics: { impressions: 1200, likes: 30, shares: 5, clicks: 14 },
+    });
+  });
+
+  it("treats an all-deleted X batch chunk (only Not Found Error, empty data) as non-fatal without fallback retry", async () => {
+    const { requests } = stub((request) => {
+      if (request.endpoint?.endsWith("/2/users/123/tweets")) {
+        return { status: 200, data: { meta: { result_count: 0 } } };
+      }
+      if (request.endpoint?.endsWith("/2/tweets")) {
+        return {
+          status: 200,
+          data: {
+            errors: [
+              {
+                title: "Not Found Error",
+                type: "https://api.twitter.com/2/problems/resource-not-found",
+                resource_type: "tweet",
+                resource_id: "1998",
+                detail: "Could not find tweet with ids: [1998].",
+              },
+            ],
+          },
+        };
+      }
+      throw new Error(`Unexpected request: ${JSON.stringify(request)}`);
+    });
+
+    const result = await fetchSocialAccountStatisticsPage({
+      ...input,
+      includeProfile: false,
+      xIncrementalSync: {
+        sinceId: "2001",
+        refreshIds: ["1998"],
+      },
+    });
+
+    expect(result.historyError).toBeNull();
+    expect(result.metricWarning).toBeNull();
+    expect(result.posts).toHaveLength(0);
+    expect(requests).toHaveLength(2);
   });
 });

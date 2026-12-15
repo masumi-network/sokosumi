@@ -401,6 +401,161 @@ describe("seoChartMarkers", () => {
       { date: "2026-10-09", kind: "verified", label: "Shorten the title" },
     ]);
   });
+
+  it("attaches comparable runDiff details to audit markers and emits fixed markers when issues were fixed", () => {
+    const issue = (title: string) => ({
+      rowId: title,
+      title,
+      pageUrl: "https://example.com/",
+      device: "mobile" as const,
+      severity: "major" as const,
+    });
+    const workspace = {
+      timeline: [
+        item("audit", "2026-10-08T12:00:00Z", "Full audit", "audit-1"),
+        item("audit", "2026-10-12T12:00:00Z", "Full audit", "audit-2"),
+      ],
+      observations: [
+        { id: "audit-1", observedAt: new Date("2026-10-07T02:00:00Z") },
+        { id: "check-2", observedAt: new Date("2026-10-10T12:00:00Z") },
+        { id: "audit-2", observedAt: new Date("2026-10-12T12:00:00Z") },
+      ],
+      actions: [],
+      runs: [
+        // Comparable audit run that fixed 2 issues and added 1: enriches audit AND emits fixed marker.
+        {
+          observationId: "audit-1",
+          kind: "full_audit",
+          observedAt: new Date("2026-10-07T02:00:00Z"),
+          issues: 5,
+          seconds: 30,
+          runDiff: {
+            from: new Date("2026-10-01T12:00:00Z"),
+            to: new Date("2026-10-07T02:00:00Z"),
+            comparable: true,
+            new: [issue("Duplicate H1")],
+            newCount: 1,
+            fixed: [
+              issue("Missing meta description"),
+              issue("Broken canonical"),
+            ],
+            fixedCount: 2,
+            stillOpen: [],
+            stillOpenCount: 4,
+            notCheckedAgain: 0,
+            notCheckedBefore: 0,
+            numbers: {
+              issues: { from: 6, to: 5 },
+              moves: [],
+              moveCount: 0,
+            },
+          },
+        },
+        // Routine page check that fixed 1 issue: emits fixed marker using the single issue title.
+        {
+          observationId: "check-2",
+          kind: "page_check",
+          observedAt: new Date("2026-10-10T12:00:00Z"),
+          issues: 4,
+          seconds: 12,
+          runDiff: {
+            from: new Date("2026-10-07T02:00:00Z"),
+            to: new Date("2026-10-10T12:00:00Z"),
+            comparable: true,
+            new: [],
+            newCount: 0,
+            fixed: [issue("Duplicate H1")],
+            fixedCount: 1,
+            stillOpen: [],
+            stillOpenCount: 4,
+            notCheckedAgain: 0,
+            notCheckedBefore: 0,
+            numbers: {
+              issues: { from: 5, to: 4 },
+              moves: [],
+              moveCount: 0,
+            },
+          },
+        },
+        // Non-comparable run: neither enriches audit nor emits fixed marker.
+        {
+          observationId: "audit-2",
+          kind: "full_audit",
+          observedAt: new Date("2026-10-12T12:00:00Z"),
+          issues: 4,
+          seconds: 25,
+          runDiff: {
+            from: new Date("2026-10-10T12:00:00Z"),
+            to: new Date("2026-10-12T12:00:00Z"),
+            comparable: false,
+            reason: "pages" as const,
+            new: [],
+            newCount: 0,
+            fixed: [issue("Ignored fix")],
+            fixedCount: 1,
+            stillOpen: [],
+            stillOpenCount: 4,
+            notCheckedAgain: 0,
+            notCheckedBefore: 0,
+            numbers: {
+              issues: { from: 4, to: 4 },
+              moves: [],
+              moveCount: 0,
+            },
+          },
+        },
+      ],
+    } as unknown as Parameters<typeof seoChartMarkers>[0];
+
+    expect(seoChartMarkers(workspace, "America/Los_Angeles")).toEqual([
+      {
+        date: "2026-10-06",
+        kind: "audit",
+        label: "",
+        detail: {
+          summary: "Full audit",
+          fixed: ["Missing meta description", "Broken canonical"],
+          fixedTotal: 2,
+          added: ["Duplicate H1"],
+          addedTotal: 1,
+          issueDelta: { from: 6, to: 5 },
+          observationId: "audit-1",
+        },
+      },
+      {
+        date: "2026-10-12",
+        kind: "audit",
+        label: "",
+      },
+      {
+        date: "2026-10-06",
+        kind: "fixed",
+        label: "2 fixed",
+        detail: {
+          summary: "Full audit",
+          fixed: ["Missing meta description", "Broken canonical"],
+          fixedTotal: 2,
+          added: ["Duplicate H1"],
+          addedTotal: 1,
+          issueDelta: { from: 6, to: 5 },
+          observationId: "audit-1",
+        },
+      },
+      {
+        date: "2026-10-10",
+        kind: "fixed",
+        label: "Duplicate H1",
+        detail: {
+          fixed: ["Duplicate H1"],
+          fixedTotal: 1,
+          added: [],
+          addedTotal: 0,
+          issueDelta: { from: 5, to: 4 },
+          observationId: "check-2",
+        },
+      },
+    ]);
+  });
 });
 
 describe("seoDatePreset", () => {

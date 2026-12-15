@@ -12,7 +12,7 @@ function legalLink(href: string) {
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="underline hover:text-foreground"
+      className="whitespace-nowrap underline hover:text-foreground"
     >
       {chunks}
     </Link>

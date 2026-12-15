@@ -4,7 +4,7 @@ import { Check, Copy, Gift, Mail, X } from "lucide-react";
 import { useState } from "react";
 import { useEventListener } from "../../hooks/effects/use-event-listener";
 import { AGENT_NAME } from "../../lib/agent";
-import { CusoVideo } from "../cuso";
+import { CusoVideo } from "../cuso-video";
 
 export interface ReferralInfo {
   referralCode: string;

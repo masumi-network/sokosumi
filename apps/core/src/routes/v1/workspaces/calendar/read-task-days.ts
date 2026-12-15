@@ -1,4 +1,11 @@
 import { z } from "@hono/zod-openapi";
+import type {
+  CalendarSourceType,
+  TaskScheduleRunState,
+  TaskScheduleState,
+  TaskStatus,
+  TaskVisibility,
+} from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 
@@ -25,10 +32,154 @@ function after(position: CalendarCursor | null | undefined) {
   return PrismaRaw.sql`AND r."effectiveScheduledAt" > ${at}`;
 }
 
-interface FoldedRunRow {
+interface HydratedFoldedRun {
+  id: string;
+  count: number;
+  originalScheduledAt: Date;
+  effectiveScheduledAt: Date;
+  state: TaskScheduleRunState;
+  sourceWorkspaceId: string;
+  sourceType: CalendarSourceType;
+  sourceProjectId: string | null;
+  schedule: {
+    id: string;
+    name: string;
+    ownerId: string | null;
+    visibility: TaskVisibility;
+    state: TaskScheduleState;
+    revision: number;
+    creatorCoworkerId: string | null;
+    assigneeId: string | null;
+    assigneeUserId: string | null;
+    assignee: { vendorId: string } | null;
+    owner: { id: string; name: string; image: string | null } | null;
+  } | null;
+  releasedTask: {
+    id: string;
+    name: string;
+    ownerId: string | null;
+    status: TaskStatus;
+    assigneeId: string | null;
+    assigneeUserId: string | null;
+    owner: { id: string; name: string; image: string | null } | null;
+    assigneeUser: { id: string; name: string; image: string | null } | null;
+  } | null;
+}
+
+interface FoldedRunSqlRow {
   id: string | null;
   count: number | null;
   total: number;
+  originalScheduledAt: Date | null;
+  effectiveScheduledAt: Date | null;
+  state: TaskScheduleRunState | null;
+  sourceWorkspaceId: string | null;
+  sourceType: CalendarSourceType | null;
+  sourceProjectId: string | null;
+  scheduleId: string | null;
+  scheduleName: string | null;
+  scheduleOwnerId: string | null;
+  scheduleVisibility: TaskVisibility | null;
+  scheduleState: TaskScheduleState | null;
+  scheduleRevision: number | null;
+  scheduleCreatorCoworkerId: string | null;
+  scheduleAssigneeId: string | null;
+  scheduleAssigneeUserId: string | null;
+  scheduleAssigneeVendorId: string | null;
+  scheduleOwnerAccountId: string | null;
+  scheduleOwnerName: string | null;
+  scheduleOwnerImage: string | null;
+  releasedTaskId: string | null;
+  releasedTaskName: string | null;
+  releasedTaskOwnerId: string | null;
+  releasedTaskStatus: TaskStatus | null;
+  releasedTaskAssigneeId: string | null;
+  releasedTaskAssigneeUserId: string | null;
+  releasedTaskOwnerAccountId: string | null;
+  releasedTaskOwnerName: string | null;
+  releasedTaskOwnerImage: string | null;
+  releasedTaskAssigneeAccountId: string | null;
+  releasedTaskAssigneeName: string | null;
+  releasedTaskAssigneeImage: string | null;
+}
+
+function hydrateFoldedRun(row: FoldedRunSqlRow): HydratedFoldedRun | null {
+  if (
+    !row.id ||
+    row.count === null ||
+    !row.originalScheduledAt ||
+    !row.effectiveScheduledAt ||
+    !row.state ||
+    !row.sourceWorkspaceId ||
+    !row.sourceType
+  ) {
+    return null;
+  }
+  return {
+    id: row.id,
+    count: row.count,
+    originalScheduledAt: row.originalScheduledAt,
+    effectiveScheduledAt: row.effectiveScheduledAt,
+    state: row.state,
+    sourceWorkspaceId: row.sourceWorkspaceId,
+    sourceType: row.sourceType,
+    sourceProjectId: row.sourceProjectId,
+    schedule:
+      row.scheduleId &&
+      row.scheduleName !== null &&
+      row.scheduleVisibility &&
+      row.scheduleState &&
+      row.scheduleRevision !== null
+        ? {
+            id: row.scheduleId,
+            name: row.scheduleName,
+            ownerId: row.scheduleOwnerId,
+            visibility: row.scheduleVisibility,
+            state: row.scheduleState,
+            revision: row.scheduleRevision,
+            creatorCoworkerId: row.scheduleCreatorCoworkerId,
+            assigneeId: row.scheduleAssigneeId,
+            assigneeUserId: row.scheduleAssigneeUserId,
+            assignee: row.scheduleAssigneeVendorId
+              ? { vendorId: row.scheduleAssigneeVendorId }
+              : null,
+            owner: row.scheduleOwnerAccountId
+              ? {
+                  id: row.scheduleOwnerAccountId,
+                  name: row.scheduleOwnerName ?? "",
+                  image: row.scheduleOwnerImage,
+                }
+              : null,
+          }
+        : null,
+    releasedTask:
+      row.releasedTaskId &&
+      row.releasedTaskName !== null &&
+      row.releasedTaskStatus
+        ? {
+            id: row.releasedTaskId,
+            name: row.releasedTaskName,
+            ownerId: row.releasedTaskOwnerId,
+            status: row.releasedTaskStatus,
+            assigneeId: row.releasedTaskAssigneeId,
+            assigneeUserId: row.releasedTaskAssigneeUserId,
+            owner: row.releasedTaskOwnerAccountId
+              ? {
+                  id: row.releasedTaskOwnerAccountId,
+                  name: row.releasedTaskOwnerName ?? "",
+                  image: row.releasedTaskOwnerImage,
+                }
+              : null,
+            assigneeUser: row.releasedTaskAssigneeAccountId
+              ? {
+                  id: row.releasedTaskAssigneeAccountId,
+                  name: row.releasedTaskAssigneeName ?? "",
+                  image: row.releasedTaskAssigneeImage,
+                }
+              : null,
+          }
+        : null,
+  };
 }
 
 export async function readTaskDays(ctx: CalendarReadContext) {
@@ -80,7 +231,14 @@ export async function readTaskDays(ctx: CalendarReadContext) {
   `
     : PrismaRaw.sql`SELECT 0 AS total`;
   function readWindows(windows: readonly CalendarDay[], limit: number) {
-    return prisma.$queryRaw<FoldedRunRow[]>`
+    const firstWindow = windows[0];
+    const lastWindow = windows[windows.length - 1];
+    if (!firstWindow || !lastWindow) {
+      return Promise.resolve([] as FoldedRunSqlRow[]);
+    }
+    const windowFromIso = firstWindow.from.toISOString();
+    const windowToIso = lastWindow.to.toISOString();
+    return prisma.$queryRaw<FoldedRunSqlRow[]>`
     WITH visible AS (
       SELECT r.id, r."scheduleId", r."effectiveScheduledAt", d.date
       FROM jsonb_to_recordset(${JSON.stringify(windows)}::jsonb) d(date text, "from" timestamptz, "to" timestamptz)
@@ -88,11 +246,14 @@ export async function readTaskDays(ctx: CalendarReadContext) {
         ON r."effectiveScheduledAt" >= (d."from" AT TIME ZONE 'UTC')
         AND r."effectiveScheduledAt" < (d."to" AT TIME ZONE 'UTC')
       WHERE r."sourceWorkspaceId" = ${workspaceId}::uuid
+        AND r."effectiveScheduledAt" >= (${windowFromIso}::timestamptz AT TIME ZONE 'UTC')
+        AND r."effectiveScheduledAt" < (${windowToIso}::timestamptz AT TIME ZONE 'UTC')
       ${source}
       AND (
         (r.state = 'RELEASED' AND EXISTS (
           SELECT 1 FROM ${sharedTable("task")} t
-          WHERE t.id = r."releasedTaskId" AND t."archivedAt" IS NULL
+          WHERE t.id = r."releasedTaskId"
+            AND t."archivedAt" IS NULL
           ${options.access?.taskSql ?? PrismaRaw.empty} ${assignee} ${status}
         ))
         ${planned}
@@ -108,8 +269,50 @@ export async function readTaskDays(ctx: CalendarReadContext) {
       WHERE TRUE ${after(query.cursor)}
       ORDER BY "effectiveScheduledAt", id LIMIT ${limit}
     )
-    SELECT page.id, page.count, totals.total
-    FROM (${total}) totals LEFT JOIN page ON TRUE
+    SELECT
+      page.id,
+      page.count,
+      totals.total,
+      run."originalScheduledAt",
+      run."effectiveScheduledAt",
+      run.state::text AS state,
+      run."sourceWorkspaceId",
+      run."sourceType"::text AS "sourceType",
+      run."sourceProjectId",
+      s.id AS "scheduleId",
+      s.name AS "scheduleName",
+      s."ownerId" AS "scheduleOwnerId",
+      s.visibility::text AS "scheduleVisibility",
+      s.state::text AS "scheduleState",
+      s.revision AS "scheduleRevision",
+      s."creatorCoworkerId" AS "scheduleCreatorCoworkerId",
+      s."assigneeId" AS "scheduleAssigneeId",
+      s."assigneeUserId" AS "scheduleAssigneeUserId",
+      cw."vendorId" AS "scheduleAssigneeVendorId",
+      su.id AS "scheduleOwnerAccountId",
+      su.name AS "scheduleOwnerName",
+      su.image AS "scheduleOwnerImage",
+      rt.id AS "releasedTaskId",
+      rt.name AS "releasedTaskName",
+      rt."ownerId" AS "releasedTaskOwnerId",
+      rt.status::text AS "releasedTaskStatus",
+      rt."assigneeId" AS "releasedTaskAssigneeId",
+      rt."assigneeUserId" AS "releasedTaskAssigneeUserId",
+      rtu.id AS "releasedTaskOwnerAccountId",
+      rtu.name AS "releasedTaskOwnerName",
+      rtu.image AS "releasedTaskOwnerImage",
+      rtau.id AS "releasedTaskAssigneeAccountId",
+      rtau.name AS "releasedTaskAssigneeName",
+      rtau.image AS "releasedTaskAssigneeImage"
+    FROM (${total}) totals
+    LEFT JOIN page ON TRUE
+    LEFT JOIN ${sharedTable("task_schedule_run")} run ON run.id = page.id
+    LEFT JOIN ${sharedTable("task_schedule")} s ON s.id = run."scheduleId"
+    LEFT JOIN ${sharedTable("coworker")} cw ON cw.id = s."assigneeId"
+    LEFT JOIN ${sharedTable("user")} su ON su.id = s."ownerId"
+    LEFT JOIN ${sharedTable("task")} rt ON rt.id = run."releasedTaskId"
+    LEFT JOIN ${sharedTable("user")} rtu ON rtu.id = rt."ownerId"
+    LEFT JOIN ${sharedTable("user")} rtau ON rtau.id = rt."assigneeUserId"
     ORDER BY page."effectiveScheduledAt", page.id
     `;
   }
@@ -136,12 +339,13 @@ export async function readTaskDays(ctx: CalendarReadContext) {
       batchSize *= 2;
     }
   }
+  const hydrated = rows.flatMap((row) => {
+    const item = hydrateFoldedRun(row);
+    return item ? [item] : [];
+  });
   return {
-    counts: new Map(
-      rows.flatMap(({ id, count }) =>
-        id && count !== null ? [[id, count]] : [],
-      ),
-    ),
+    runs: hydrated,
+    counts: new Map(hydrated.map((run) => [run.id, run.count])),
     total: rows[0]?.total ?? 0,
   };
 }

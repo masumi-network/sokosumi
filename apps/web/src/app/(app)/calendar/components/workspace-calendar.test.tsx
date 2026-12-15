@@ -1,13 +1,15 @@
 import type { WorkspaceCalendarEntry } from "@sokosumi/core-client";
 import {
+  act,
   fireEvent,
   render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
+import { useQueryState } from "nuqs";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CalendarSidebarSlot } from "@/app/components/sidebar/components/calendar-sidebar-slot";
 import { WorkspaceCalendar } from "./workspace-calendar";
 
@@ -19,6 +21,7 @@ const {
   postEventMock,
   deleteEventMock,
   patchEventMock,
+  openTaskMock,
 } = vi.hoisted(() => ({
   isMobileMock: vi.fn(() => false),
   urlUpdates: [] as URLSearchParams[],
@@ -27,6 +30,7 @@ const {
   postEventMock: vi.fn(),
   deleteEventMock: vi.fn(),
   patchEventMock: vi.fn(),
+  openTaskMock: vi.fn(),
 }));
 
 vi.mock("next-intl", async () => {
@@ -35,6 +39,7 @@ vi.mock("next-intl", async () => {
   return {
     useFormatter: () => formatter,
     useLocale: () => "en",
+    useNow: () => new Date(),
     useTranslations: () =>
       Object.assign(
         (key: string, values?: Record<string, string | number>) =>
@@ -53,7 +58,7 @@ vi.mock("@/lib/ably/calendar-realtime-bridge", () => ({
   CalendarRealtimeBridge: () => null,
 }));
 vi.mock("@/app/tasks/components/create-task-modal", () => ({
-  useCreateTaskModal: () => ({ handleOpenWithDefaults: vi.fn() }),
+  useCreateTaskModal: () => ({ handleOpenWithDefaults: openTaskMock }),
 }));
 vi.mock("@/lib/clients/core.browser.client", () => ({
   getBrowserCoreClient: () => ({}),
@@ -242,6 +247,14 @@ const ITEMS: WorkspaceCalendarEntry[] = [
   },
 ];
 
+/** Sets `entry` from inside the page, as a Search link does on an open Calendar. */
+let linkToEntry: (entry: string) => void = () => {};
+function LinkFromSearch() {
+  const [, setEntry] = useQueryState("entry");
+  linkToEntry = (entry) => void setEntry(entry);
+  return null;
+}
+
 function renderCalendar(
   search = "",
   props: Partial<React.ComponentProps<typeof WorkspaceCalendar>> = {},
@@ -253,6 +266,7 @@ function renderCalendar(
       searchParams={search}
     >
       <CalendarSidebarSlot />
+      <LinkFromSearch />
       <WorkspaceCalendar
         activeOrganizationId="org"
         canViewAs
@@ -265,6 +279,7 @@ function renderCalendar(
             hiddenEventCount: 0,
             status: "CONNECTED",
             connectedAt: null,
+            sync: null,
           },
         ]}
         currentUserId={PATRICK.id}
@@ -390,6 +405,31 @@ describe("WorkspaceCalendar", () => {
     await waitFor(() => expect(urlUpdates.at(-1)?.get("view")).toBe("day"));
   });
 
+  it("opens and focuses the search on Cmd+F or Ctrl+F, and leaves the browser's find alone otherwise", async () => {
+    renderCalendar("?view=week&timezone=UTC");
+    expect(
+      fireEvent.keyDown(document, { key: "f", altKey: true, metaKey: true }),
+    ).toBe(true);
+    expect(
+      screen.queryByRole("textbox", { name: "toolbar.search" }),
+    ).toBeNull();
+
+    expect(fireEvent.keyDown(document, { key: "f", ctrlKey: true })).toBe(
+      false,
+    );
+    const field = await screen.findByRole("textbox", {
+      name: "toolbar.search",
+    });
+    await waitFor(() => expect(field).toHaveFocus());
+
+    fireEvent.change(field, { target: { value: "standup" } });
+    field.blur();
+    expect(fireEvent.keyDown(document, { key: "f", metaKey: true })).toBe(
+      false,
+    );
+    await waitFor(() => expect(field).toHaveFocus());
+  });
+
   it("draws one column in Day view", () => {
     const { container } = renderCalendar(
       "?view=day&timezone=UTC&date=2026-12-01",
@@ -466,6 +506,177 @@ describe("WorkspaceCalendar", () => {
     expect(screen.queryByTestId("calendar-detail")).toBeNull();
     fireEvent.keyDown(document, { key: "?" });
     expect(screen.getByTestId("calendar-keys")).toBeInTheDocument();
+  });
+
+  it("opens a linked entry's details on arrival and drops the link on close", async () => {
+    renderCalendar(
+      `?view=week&timezone=UTC&date=2026-12-01&entry=${encodeURIComponent("meeting:c0:e2")}`,
+    );
+    const detail = screen.getByTestId("calendar-detail");
+    expect(detail).toHaveTextContent("Board call");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByTestId("calendar-detail")).toBeNull();
+    await waitFor(() => expect(urlUpdates.at(-1)?.has("entry")).toBe(false));
+  });
+
+  it("opens a linked entry's details when the Calendar is already open", async () => {
+    renderCalendar("?view=week&timezone=UTC&date=2026-12-01");
+    expect(screen.queryByTestId("calendar-detail")).toBeNull();
+    act(() => linkToEntry("meeting:c0:e2"));
+    expect(await screen.findByTestId("calendar-detail")).toHaveTextContent(
+      "Board call",
+    );
+  });
+
+  it("lets a link replace details the person opened on the same day", async () => {
+    renderCalendar("?view=week&timezone=UTC&date=2026-12-01", {
+      prefs: prefs(["tasks"]),
+    });
+    fireEvent.click(
+      screen
+        .getAllByTestId("calendar-entry")
+        .find((entry) => entry.dataset.kind === "RUN")!,
+    );
+    expect(screen.getByTestId("calendar-detail")).toHaveTextContent(
+      "Competitor report",
+    );
+    act(() => linkToEntry("meeting:c0:e2"));
+    expect(await screen.findByTestId("calendar-detail")).toHaveTextContent(
+      "Board call",
+    );
+  });
+
+  it("opens a linked entry from a calendar switched off in the sidebar", () => {
+    renderCalendar(
+      `?view=week&timezone=UTC&date=2026-12-01&hideCal=${CONNECTION}&entry=${encodeURIComponent("meeting:c0:e2")}`,
+    );
+    expect(
+      screen
+        .queryAllByTestId("calendar-entry")
+        .some((entry) => entry.textContent?.includes("Board call")),
+    ).toBe(false);
+    expect(screen.getByTestId("calendar-detail")).toHaveTextContent(
+      "Board call",
+    );
+  });
+
+  it("moves focus into a linked entry's details on arrival", async () => {
+    renderCalendar("?view=week&timezone=UTC&date=2026-12-01");
+    act(() => linkToEntry("meeting:c0:e2"));
+    const detail = await screen.findByTestId("calendar-detail");
+    await waitFor(() =>
+      expect(detail.contains(document.activeElement)).toBe(true),
+    );
+  });
+
+  it("returns focus to the linked block when its details close", async () => {
+    renderCalendar("?view=week&timezone=UTC&date=2026-12-01");
+    act(() => linkToEntry("meeting:c0:e2"));
+    const detail = await screen.findByTestId("calendar-detail");
+    await waitFor(() =>
+      expect(detail.contains(document.activeElement)).toBe(true),
+    );
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByTestId("calendar-detail")).toBeNull(),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.querySelector('[data-entry-id="meeting:c0:e2"]'),
+      ),
+    );
+  });
+
+  it("returns focus to the heading when the linked block is not shown", async () => {
+    renderCalendar(
+      `?view=week&timezone=UTC&date=2026-12-01&hideCal=${CONNECTION}&entry=${encodeURIComponent("meeting:c0:e2")}`,
+    );
+    fireEvent.keyDown(screen.getByTestId("calendar-detail"), {
+      key: "Escape",
+    });
+    await waitFor(() =>
+      expect(screen.queryByTestId("calendar-detail")).toBeNull(),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.querySelector("[data-calendar-heading]"),
+      ),
+    );
+  });
+
+  describe("follow up", () => {
+    // Board call runs 2026-12-01 14:00–15:00 UTC.
+    function at(iso: string) {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(iso));
+    }
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("follows up a started own meeting with a private Draft prefilled from it", () => {
+      at("2026-12-02T09:00:00.000Z");
+      openTaskMock.mockClear();
+      renderCalendar("?view=week&timezone=UTC");
+      fireEvent.click(
+        screen
+          .getAllByTestId("calendar-entry")
+          .find((entry) => entry.textContent?.includes("Board call"))!,
+      );
+      fireEvent.click(
+        within(screen.getByTestId("calendar-detail")).getByRole("button", {
+          name: "detail.followUp",
+        }),
+      );
+      expect(openTaskMock).toHaveBeenCalledTimes(1);
+      const [defaults] = openTaskMock.mock.calls[0];
+      // An unscoped Calendar starts the follow-up in the Workspace, no pick needed.
+      expect(defaults.projectId).toBeNull();
+      const { name, prompt } = defaults.followUp;
+      expect(name).toBe('followUp.name {"title":"Board call"}');
+      expect(prompt).toContain('"title":"Board call"');
+      expect(prompt).toContain("detail.guests: sascha@example.com");
+      expect(prompt).toContain("detail.notes:\nQ4 numbers");
+      expect(prompt).toContain(
+        "followUp.event: https://calendar.google.com/e/2",
+      );
+      // Focus goes back to the meeting when the detail is gone.
+      const entry = screen
+        .getAllByTestId("calendar-entry")
+        .find((el) => el.textContent?.includes("Board call"));
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(defaults.returnFocus()).toBe(entry);
+    });
+
+    it("offers a follow-up from the minute the meeting starts", () => {
+      at("2026-12-01T14:00:00.000Z");
+      renderCalendar("?view=week&timezone=UTC");
+      fireEvent.click(
+        screen
+          .getAllByTestId("calendar-entry")
+          .find((entry) => entry.textContent?.includes("Board call"))!,
+      );
+      expect(
+        within(screen.getByTestId("calendar-detail")).getByRole("button", {
+          name: "detail.followUp",
+        }),
+      ).toBeInTheDocument();
+    });
+
+    it("offers no follow-up before an own meeting has started", () => {
+      at("2026-12-01T13:59:00.000Z");
+      renderCalendar("?view=week&timezone=UTC");
+      fireEvent.click(
+        screen
+          .getAllByTestId("calendar-entry")
+          .find((entry) => entry.textContent?.includes("Board call"))!,
+      );
+      expect(
+        within(screen.getByTestId("calendar-detail")).queryByRole("button", {
+          name: "detail.followUp",
+        }),
+      ).toBeNull();
+    });
   });
 
   it("shows an own meeting with Join, Edit and a menu with Delete", async () => {
@@ -596,6 +807,30 @@ describe("WorkspaceCalendar", () => {
     renderCalendar("?view=week&timezone=UTC");
     expect(screen.getByText("offline")).toBeInTheDocument();
     online.mockRestore();
+  });
+
+  it("says while meetings load, and names whose calendar could not be read", () => {
+    const calendar = (name: string) => ({
+      connectionId: `connection-${name}`,
+      provider: "googlecalendar" as const,
+      person: { id: name, name, image: null },
+    });
+    const { unmount } = renderCalendar("?view=week&timezone=UTC", {
+      missingCalendars: { loading: [calendar("Ada")], unreadable: [] },
+    });
+    expect(screen.getByTestId("calendar-missing-meetings")).toHaveTextContent(
+      "meetingsLoading",
+    );
+    unmount();
+    renderCalendar("?view=week&timezone=UTC", {
+      missingCalendars: {
+        loading: [calendar("Ada")],
+        unreadable: [calendar("Albina"), calendar("Patrick")],
+      },
+    });
+    expect(screen.getByTestId("calendar-missing-meetings")).toHaveTextContent(
+      'meetingsUnreadable {"names":"Albina and Patrick"}',
+    );
   });
 
   it("cancels a drag on Escape and writes nothing", () => {
@@ -754,6 +989,7 @@ describe("WorkspaceCalendar", () => {
       hiddenEventCount: 0,
       status: "CONNECTED" as const,
       connectedAt: null,
+      sync: null,
     };
 
     it("lists the Sokosumi calendar switched on, with one quiet optional connect row", () => {

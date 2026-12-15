@@ -26,7 +26,8 @@ One rule: work done for an eval lane's turn never leaves the eval world.
 
 - **The mark.** `dispatch.ts` runs every tool of an eval-workspace turn inside `runInEvalWorld(workspaceId)` (`lib/evals/eval-world-context.ts`, an AsyncLocalStorage). `runCoreWebTool` does the same for `web_search`/`web_fetch`. Any client underneath can now tell it is serving an eval lane.
 - **Web fetch.** In a lane, `web_fetch` answers from `services/evals/eval-web-world.ts`.
-  - Fixed pages: sokosumi.com, cal.com/pricing, the owner's YouTube video, and each investor's notes page. The notes pages are generated from the same `investorLine` as the owner's notes file.
+  - The fixed pages include sokosumi.com, cal.com/pricing, the owner's YouTube video, the research brands' homepages and each investor's notes page. The notes pages use the same `investorLine` as the owner's notes file.
+  - Cuso's initial crawl and later fetches use the same frozen pages. Add a first-party homepage summary for each new research brand so the bot can find it without a live site, robots file or sitemap.
   - An address the world lacks is a 404. The network is never called.
 - **Web search.** `searchExa` answers from the same pages inside the mark: ranked by shared words, ties broken by address, cost 0. That covers `web_search`, `search_exa` and any Core Exa call made during a lane's turn.
 - **Composio.** `composio-integration-tools.service.ts` checks every call at its three entry points: list tools, describe a tool, execute a tool.
@@ -39,6 +40,12 @@ One rule: work done for an eval lane's turn never leaves the eval world.
 - **Link previews and social profiles.**
   - **Link previews:** a link posted in a lane's organization gets its preview from the same fixed pages: the title, the first paragraph, no image. An address the world lacks gets no preview, and nothing is fetched.
   - **`read_social_profile`:** in a lane it answers from fixed profiles of the owner's accounts: x.com, linkedin.com/company, youtube.com/@ and instagram.com, all `padierfind`, with followers, post count and recent posts. Any other profile is "could not be read". No HTML fetch, no headless browser.
+
+## Local picture checks
+
+Before starting a paid month run, set `EVAL_LOCAL_BLOB_DIR` for Files and `EVAL_LOCAL_STUDIO_STORE_DIR` for private artwork to separate scratch directories. With the local Blob stand-in installed, use a placeholder `BLOB_READ_WRITE_TOKEN=local-eval-fixture` for the Files configuration check and leave `IMAGE_STUDIO_BLOB_READ_WRITE_TOKEN` unset. Keep `EVAL_OUTBOUND_GUARD=enforce`.
+
+Check that the local reference library contains usable images of different kinds before testing picture variety. The media stand-in can attach an image without a style. An empty `reference_image` table makes both variety checks fail even when all eight posts have media.
 
 ## Not covered here
 

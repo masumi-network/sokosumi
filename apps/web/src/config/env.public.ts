@@ -84,11 +84,10 @@ function validateEnv() {
 
   const parsedConfig = envPublicConfigSchema.safeParse(rawEnv);
   if (!parsedConfig.success) {
-    console.error(
-      "❌ Invalid environment variables:",
-      JSON.stringify(parsedConfig.error.format(), null, 2),
+    // Throw, never process.exit: the Edge runtime and the browser import this.
+    throw new Error(
+      `❌ Invalid environment variables: ${JSON.stringify(parsedConfig.error.format(), null, 2)}`,
     );
-    process.exit(1);
   }
   envPublicConfig = parsedConfig.data;
 }

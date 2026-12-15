@@ -49,9 +49,12 @@ export function useTaskFormSubmission(
     description,
     knownSokoBotId,
     assigneeId,
+    coworkerTouched,
     initialRunAt,
     runAt,
     status,
+    openedStatus,
+    statusPicked,
     setIsSubmitting,
     setSubmittedTagReceipt,
     setCreatedTask,
@@ -197,6 +200,18 @@ export function useTaskFormSubmission(
         throw new Error("Task ID is required");
       }
 
+      const runAtWrite =
+        runAt !== initialRunAt &&
+        (runAt !== null ||
+          status === TaskStatus.DRAFT ||
+          !isAgentAssigneeFields(assigneeFields));
+      // An untouched status is the one the form opened with. Sending it would
+      // undo a status change made elsewhere while the form sat open.
+      const sendsStatus =
+        statusPicked ||
+        status !== openedStatus ||
+        runAtWrite ||
+        coworkerTouched;
       const result = await updateTask({
         taskId,
         ...(workspaceTagIds
@@ -209,13 +224,8 @@ export function useTaskFormSubmission(
         ...assigneeFields,
         ...(hasProjectSelection ? { projectId } : {}),
         context,
-        desiredStatus: status,
-        ...(runAt !== initialRunAt &&
-        (runAt !== null ||
-          status === TaskStatus.DRAFT ||
-          !isAgentAssigneeFields(assigneeFields))
-          ? { runAt }
-          : {}),
+        ...(sendsStatus ? { desiredStatus: status } : {}),
+        ...(runAtWrite ? { runAt } : {}),
       });
       if (!result.ok) {
         if (
@@ -262,6 +272,9 @@ export function useTaskFormSubmission(
     coworkerOptions,
     knownSokoBotId,
     initialValues?.assigneeUserId,
+    openedStatus,
+    statusPicked,
+    coworkerTouched,
     projectId,
     hasProjectSelection,
     shouldShowProjectSelect,

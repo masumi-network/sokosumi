@@ -185,6 +185,10 @@ interface SeoTrendPlotProps {
   model: TrendModel;
   updateColors: readonly SeoTrendUpdateColor[];
   activeUpdate: string | null;
+  interactiveUpdates: boolean;
+  onHoverUpdate: (name: string) => void;
+  onLeaveUpdate: (name: string) => void;
+  onTogglePinUpdate: (name: string) => void;
   active: number | null;
   variant: "default" | "area";
   drawBars: boolean;
@@ -201,6 +205,10 @@ export function SeoTrendPlot({
   model,
   updateColors,
   activeUpdate,
+  interactiveUpdates,
+  onHoverUpdate,
+  onLeaveUpdate,
+  onTogglePinUpdate,
   active,
   variant,
   drawBars,
@@ -501,7 +509,7 @@ export function SeoTrendPlot({
           ) : null}
         </svg>
 
-        {/* Quiet baseline start dots marking when each in-window Google update began (omitted when clipped before the window). */}
+        {/* Quiet baseline start dots marking when each in-window Google update began (hoverable/clickable; omitted when clipped before the window). */}
         {model.updates.map((update, index) => {
           if (update.clippedStart) return null;
           const color = updateColors[index] ?? "chart-2";
@@ -509,23 +517,53 @@ export function SeoTrendPlot({
           const highlighted = activeUpdate === update.name;
           const dimmed = Boolean(activeUpdate && !highlighted);
           const bounds = updateVisualBounds(update, drawBars);
+          const dotClass = cn(
+            "block rounded-full transition-[transform,opacity] duration-150 motion-reduce:transition-none",
+            swatchClass,
+            highlighted
+              ? "ring-background size-2 opacity-100 ring-2"
+              : dimmed
+                ? "size-1.5 opacity-20"
+                : "size-1.5 opacity-70",
+          );
+          if (!interactiveUpdates) {
+            return (
+              <span
+                key={`update-mark:${update.name}`}
+                aria-hidden
+                data-testid="seo-trend-update-mark"
+                data-highlighted={highlighted ? "true" : undefined}
+                className={cn(
+                  "pointer-events-none absolute bottom-0 -translate-x-1/2 translate-y-1/2",
+                  dotClass,
+                )}
+                style={{ left: `${bounds.left}%` }}
+              />
+            );
+          }
           return (
-            <span
+            <button
               key={`update-mark:${update.name}`}
+              type="button"
+              tabIndex={-1}
               aria-hidden
               data-testid="seo-trend-update-mark"
               data-highlighted={highlighted ? "true" : undefined}
-              className={cn(
-                "pointer-events-none absolute bottom-0 -translate-x-1/2 translate-y-1/2 rounded-full transition-[transform,opacity] duration-150 motion-reduce:transition-none",
-                swatchClass,
-                highlighted
-                  ? "ring-background size-2 opacity-100 ring-2"
-                  : dimmed
-                    ? "size-1.5 opacity-20"
-                    : "size-1.5 opacity-70",
-              )}
+              className="absolute bottom-0 z-10 flex size-5 -translate-x-1/2 translate-y-1/2 cursor-pointer items-center justify-center rounded-full outline-none"
               style={{ left: `${bounds.left}%` }}
-            />
+              onPointerMove={(event) => event.stopPropagation()}
+              onPointerDown={(event) => event.stopPropagation()}
+              onMouseDown={(event) => event.preventDefault()}
+              onMouseEnter={() => onHoverUpdate(update.name)}
+              onMouseLeave={() => onLeaveUpdate(update.name)}
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                onTogglePinUpdate(update.name);
+              }}
+            >
+              <span className={dotClass} />
+            </button>
           );
         })}
 

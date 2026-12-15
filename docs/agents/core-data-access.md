@@ -27,7 +27,11 @@ A read of the whole table before an `INSERT` inside `serializableTransaction()` 
 
 Interactive transactions hold a pool connection for the whole callback. Web pages that fire several Core GETs in parallel (e.g. chat room: room + messages + org members + coworkers) multiply that hold time → Prisma **P2028** (`Unable to start a transaction in the given time` / `maxWait`). Prior incidents: SOKOSUMI-Q9 (room GET), SOKOSUMI-Q7 (org members GET), SOKOSUMI-CORE-2J (workspace middleware).
 
+When a burst writes under one advisory lock, check `pg_locks` for waiters and distinguish `P2028` at transaction start from expiry after checkout. A PostgreSQL replay of the fal label-admission burst (SOKOSUMI-CORE-5N, 5P, 5S) showed the advisory wait occupying all ten pool connections and blocking later checkouts. Bound concurrent lock attempts per runtime, use `pg_try_advisory_xact_lock`, and back off after releasing the connection. Start each wait budget after the caller reaches the front of the local queue. Report exhausted lock waits separately from quota denials and rate-limit the warning per runtime. Keep the quota check and write under the same lock, in statements issued after acquisition at `READ COMMITTED` so they see the previous holder's commit.
+
 Keep interactive transactions when the path needs a shared snapshot across writes, multi-step mutations, or true read-your-writes isolation. Access check + display read on a GET almost never do.
+
+A GET may keep one when a later read needs an earlier read's result and both must see one snapshot, as `listAvailableAgents` (`apps/core/src/lib/agent-catalog/list.ts`) does: the page, then its relations in one SQL statement, at REPEATABLE READ. Do no work between the statements beyond deriving the next statement's input, so the connection waits on nothing else.
 
 **Never `Promise.all` Prisma queries inside an interactive transaction** — Prisma does not support concurrent queries on the same interactive tx client (see #2559). Use sequential awaits inside the tx, or drop the interactive tx and parallelize on the default client / use batch `$transaction([...])`.
 
@@ -70,7 +74,7 @@ Mainnet and Preprod get one schema each beside `shared`; a Network model is one 
 
   Inside a callback use `tx`, not `scope.networkDb` or `scope.sharedDb`: those run outside the transaction and take a second connection from the one pool while the first is held, which under load leaves every request waiting (`P2028`).
 
-  Independent reads that need one snapshot, as on a read-only GET, use `scope.netBatch((db) => [query, …], isolationLevel?)`: Prisma's batch form on the Network's client, no callback, no retry (`GET /v1/agents`).
+  Independent reads that need one snapshot, as on a read-only GET, use `scope.netBatch((db) => [query, …], isolationLevel?)`: Prisma's batch form on the Network's client, no callback, no retry (`GET /v1/admin/agents`). A later read that needs an earlier one's result takes an interactive transaction instead (`GET /v1/agents`, above).
 - **A helper takes `NetworkDb` or `SharedDb` whole**, not a `Pick` of it: the Network side is branded in its type, and a `Pick` lets the default client in again.
 - **Raw SQL in scoped code** names Network tables with `scope.networkTable("Job")` and shared ones with `sharedTable(…)`.
 - **Unit tests** pass a plain object with the members the code uses, cast once to `NetworkScope`, `NetworkDb` or `SharedDb`; no module mock. `scope.networkDb` throws under a `@/lib/db/prisma` mock that has only a default export.
@@ -79,10 +83,10 @@ Mainnet and Preprod get one schema each beside `shared`; a Network model is one 
 
 ## Raw SQL
 
-- Raw SQL names the schema of every table and enum type it uses: `sharedTable("task")`, `netTable(network, "Job")`, `sharedType("TaskStatus")` and `netType(network, "AgentStatus")` from `@sokosumi/database/sql-tables` ([database package rules](../../packages/database/AGENTS.md)). The clients share one pool and the tables leave `public`, so a bare name leans on the search path. New raw SQL uses the helpers.
+- Raw SQL names the schema of every table and enum type it uses: `sharedTable("task")`, `netTable(network, "Job")`, `sharedType("TaskStatus")` and `netType(network, "AgentStatus")` from `@sokosumi/database/sql-tables` ([database package rules](../../packages/database/database-reference.md#entry-points)). The clients share one pool and the tables leave `public`, so a bare name leans on the search path. New raw SQL uses the helpers.
 - `src/lib/db/prisma.ts` configures the helpers from `DATABASE_SCHEMA_*` and `NETWORK_PREPROD_ENABLED` when it loads, so they name the schemas the clients name.
 - The helpers' name arguments are typed from `packages/database/prisma/network-tables.json`, so a misspelled name, a name of the other side, or a table where an enum goes fails the caller's typecheck. A name held in a variable needs that type too (`SharedTableName`, `NetworkTableName`, `SharedEnumName`, `NetworkEnumName`).
 - `src/lib/db/__tests__/unqualified-raw-sql.test.ts` reports bare table names. It is advisory: it fails nothing.
-- The prepare step of CI's job `Test Core PostgreSQL split layout` fails on a bare table or type name in a raw SQL statement under the paths in `SOURCE_PATHS` ([`scripts/prepare-raw-sql.ts`](../../apps/core/scripts/prepare-raw-sql.ts)) that it can resolve and prepare. It resolves a statement whose `${…}` holes are the helpers above or bound values. Add a path there when its raw SQL is qualified.
+- The prepare step of CI's job `Test Core PostgreSQL` fails on a bare table or type name in a raw SQL statement under the paths in `SOURCE_PATHS` ([`scripts/prepare-raw-sql.ts`](../../apps/core/scripts/prepare-raw-sql.ts)) that it can resolve and prepare. It resolves a statement whose `${…}` holes are the helpers above or bound values. Add a path there when its raw SQL is qualified.
 - That step skips commands PostgreSQL cannot prepare (for example `LOCK TABLE`) and statements with a fragment it cannot resolve. A bare name there fails only in a test that runs that SQL on the split layout.
 - The job is not a required check today: a failure turns it red and does not block a merge.

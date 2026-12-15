@@ -1,5 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
 
+import { afterResponse } from "@/helpers/after-response";
 import {
   mapChatRoomInvitationFromRecord,
   normalizeInvitationEmail,
@@ -142,11 +143,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     });
 
     // The decliner's other tabs drop the pending row.
-    await publishChatRoomsChanged({
-      userIds: [userContext.userId],
-      collections: ["invitations"],
-      roomId: invitation.roomId,
-    });
+    afterResponse(() =>
+      publishChatRoomsChanged({
+        userIds: [userContext.userId],
+        collections: ["invitations"],
+        roomId: invitation.roomId,
+      }),
+    );
 
     return ok(c, invitation);
   });

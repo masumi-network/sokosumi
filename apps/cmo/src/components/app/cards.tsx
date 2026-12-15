@@ -342,10 +342,7 @@ export function ConnectCard({ actions }: { actions: CardActions }) {
         <span className="muted">Not connected</span>
       </div>
       <div className="cb">
-        <p>
-          I can't publish anything yet. Connect at least one social account and
-          I start.
-        </p>
+        <p>Connect a social account to schedule posts there.</p>
       </div>
       <div className="cf">
         <button
@@ -355,7 +352,7 @@ export function ConnectCard({ actions }: { actions: CardActions }) {
         >
           Connect a channel
         </button>
-        <span className="note">Until then I keep the posts as drafts.</span>
+        <span className="note">You can copy written drafts from Calendar.</span>
       </div>
     </div>
   );

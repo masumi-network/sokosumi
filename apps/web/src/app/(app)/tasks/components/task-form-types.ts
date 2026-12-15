@@ -122,7 +122,6 @@ export interface TaskFormProps {
   initialValues?: TaskFormInitialValues;
   initialDesignMdAttachment?: TaskFormInitialDesignMdAttachment | null;
   projectOptions?: ProjectFilterOption[];
-  lockProjectSelection?: boolean;
   defaultProjectId?: string | null;
   onCancel?: () => void;
   onSuccess?: (task: {

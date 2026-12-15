@@ -15,6 +15,7 @@ const {
 } = vi.hoisted(() => ({
   db: {
     sokoBotToolCall: { findMany: vi.fn(), findFirst: vi.fn() },
+    sokoBotTurn: { findMany: vi.fn() },
     sokoBot: { findUniqueOrThrow: vi.fn() },
     projectImageJob: { findMany: vi.fn() },
     task: { findMany: vi.fn(), findFirst: vi.fn() },
@@ -32,7 +33,21 @@ const {
   recordTable: vi.fn(),
 }));
 vi.mock("@/lib/db/prisma", () => ({ default: db }));
-vi.mock("@/lib/drive-blob", () => ({ publicDriveUrl: publicUrl }));
+vi.mock("@/lib/drive-blob", () => ({
+  publicDriveUrl: publicUrl,
+  isInDataRoom: (pathname: string) => shared.dataRoom(pathname),
+}));
+const shared = vi.hoisted(() => ({
+  store: new Map<string, string>(),
+  client: null as unknown,
+  dataRoom: vi.fn(async (_pathname: string) => false),
+  log: { set: vi.fn() },
+}));
+vi.mock("@/lib/redis", () => ({ getRedisClient: () => shared.client }));
+vi.mock("@/lib/evlog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/evlog")>()),
+  tryUseLiveLogger: () => shared.log,
+}));
 vi.mock("@/services/cmo-cuso.service", () => ({
   requireCuso: cuso,
   CmoNotFoundError: class CmoNotFoundError extends Error {},
@@ -93,6 +108,7 @@ const alone = {
   total: null,
   steps: [],
   turnId: null,
+  sourceTurnId: TURN,
 };
 
 function call(
@@ -190,6 +206,7 @@ function job(
 
 beforeEach(() => {
   vi.useFakeTimers({ now });
+  db.sokoBotTurn.findMany.mockResolvedValue([{ id: TURN }]);
   db.sokoBotToolCall.findMany.mockResolvedValue([]);
   cuso.mockResolvedValue({
     sokoBotId: "bot-1",
@@ -216,7 +233,14 @@ beforeEach(() => {
   );
 });
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  shared.client = null;
+  shared.store.clear();
+  shared.dataRoom.mockReset();
+  shared.dataRoom.mockResolvedValue(false);
+  shared.log.set.mockReset();
+});
 
 describe("listCmoChatWork", () => {
   it("reads only this Cuso's finished tool calls", async () => {
@@ -224,14 +248,67 @@ describe("listCmoChatWork", () => {
 
     await expect(listCmoChatWork(target)).resolves.toEqual([]);
     expect(cuso).toHaveBeenCalledWith(target);
+    expect(db.sokoBotTurn.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { sokoBotId: "bot-1", createdAt: { gte: expect.any(Date) } },
+      }),
+    );
     expect(db.sokoBotToolCall.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
           status: "COMPLETED",
-          turn: expect.objectContaining({ sokoBotId: "bot-1" }),
+          turnId: { in: [TURN] },
         }),
       }),
     );
+  });
+
+  it("reads no calls when Cuso has no turn in the window", async () => {
+    db.sokoBotTurn.findMany.mockResolvedValue([]);
+    await expect(listCmoChatWork(target)).resolves.toEqual([]);
+    expect(db.sokoBotToolCall.findMany).not.toHaveBeenCalled();
+  });
+
+  it("shows recurring draft videos without a chat turn and keeps requested edits distinct", async () => {
+    const weekly = job("weekly", "", "SUCCEEDED", {
+      key: "cmo-commercial:2026-11-16:1",
+    });
+    db.projectImageJob.findMany.mockResolvedValue([weekly]);
+    await expect(listCmoChatWork(target)).resolves.toMatchObject([
+      {
+        id: "weekly",
+        kind: "video",
+        state: "ready",
+        sourceTurnId: null,
+        title: "Weekly commercial draft",
+        url: "https://blob/drive/weekly.jpg",
+      },
+    ]);
+    expect(db.projectImageJob.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          projectId: "project-1",
+          OR: [
+            {
+              idempotencyKey: { startsWith: "cmo-commercial:" },
+              kind: "TALKING_VIDEO",
+              createdAt: { gte: expect.any(Date) },
+            },
+          ],
+        },
+      }),
+    );
+    db.sokoBotToolCall.findMany.mockResolvedValue([
+      call("owner", "generate_edited_video"),
+    ]);
+    db.projectImageJob.findMany.mockResolvedValue([
+      weekly,
+      job("other", "owner", "RUNNING"),
+    ]);
+    await expect(listCmoChatWork(target)).resolves.toMatchObject([
+      { id: "weekly", state: "ready" },
+      { id: "owner", kind: "video", state: "making", sourceTurnId: TURN },
+    ]);
   });
 
   it("shows a picture as being made until its job is done, then the file", async () => {
@@ -532,6 +609,208 @@ describe("listCmoChatWork", () => {
       },
     ]);
   });
+
+  describe("addresses", () => {
+    const HOUR = 60 * 60 * 1000;
+    const key = (name: string) => `cmo:chat-work:url:drive/${name}.md`;
+    const entry = (url: string, expiresAt = now.getTime() + HOUR) =>
+      JSON.stringify({ url, expiresAt });
+    const redis = {
+      get: vi.fn(async (k: string) => shared.store.get(k) ?? null),
+      set: vi.fn(async (k: string, value: string) => {
+        shared.store.set(k, value);
+        return "OK";
+      }),
+    };
+    /** One file Cuso wrote, at a pathname no other test caches. */
+    function oneFile(name: string) {
+      db.sokoBotToolCall.findMany.mockResolvedValue([
+        call(name, "upload_file", { targetId: `file-${name}` }),
+      ]);
+      liveResources.mockResolvedValue([
+        {
+          id: `file-${name}`,
+          displayName: `${name}.md`,
+          sourceId: `drive/${name}.md`,
+        },
+      ]);
+    }
+    const urlsOf = async () =>
+      (await listCmoChatWork(target)).map(({ url, state }) => ({
+        url,
+        state,
+      }));
+
+    beforeEach(() => {
+      redis.get.mockClear();
+      redis.set.mockClear();
+      shared.client = redis;
+    });
+
+    it("takes an address another instance looked up, and keeps it here", async () => {
+      shared.store.set(key("known"), entry("https://blob/known-elsewhere"));
+      oneFile("known");
+
+      await expect(urlsOf()).resolves.toEqual([
+        { url: "https://blob/known-elsewhere", state: "ready" },
+      ]);
+      await urlsOf();
+
+      expect(publicUrl).not.toHaveBeenCalled();
+      expect(redis.get).toHaveBeenCalledTimes(1);
+      expect(shared.log.set).toHaveBeenLastCalledWith({
+        cmoChatWork: {
+          calls: 1,
+          urls: { process: 1, shared: 0, blob: 0, missing: 0 },
+        },
+      });
+    });
+
+    it("looks a new address up once and shares it for an hour", async () => {
+      oneFile("fresh");
+
+      await expect(urlsOf()).resolves.toEqual([
+        { url: "https://blob/drive/fresh.md", state: "ready" },
+      ]);
+
+      expect(publicUrl).toHaveBeenCalledWith("drive/fresh.md");
+      expect(redis.set).toHaveBeenCalledWith(
+        key("fresh"),
+        entry("https://blob/drive/fresh.md"),
+        "PX",
+        HOUR,
+      );
+      expect(shared.log.set).toHaveBeenCalledWith({
+        cmoChatWork: {
+          calls: 1,
+          urls: { process: 0, shared: 0, blob: 1, missing: 0 },
+        },
+      });
+    });
+
+    it("looks an address up again once its hour is over, in either copy", async () => {
+      shared.store.set(
+        key("aging"),
+        entry("https://blob/old", now.getTime() + 1_000),
+      );
+      oneFile("aging");
+      await expect(urlsOf()).resolves.toEqual([
+        { url: "https://blob/old", state: "ready" },
+      ]);
+
+      vi.setSystemTime(now.getTime() + 1_001);
+      await expect(urlsOf()).resolves.toEqual([
+        { url: "https://blob/drive/aging.md", state: "ready" },
+      ]);
+      expect(publicUrl).toHaveBeenCalledTimes(1);
+    });
+
+    it("never shows a file moved into a Data Room at its cached address", async () => {
+      shared.store.set(key("room"), entry("https://blob/room-public"));
+      oneFile("room");
+      await urlsOf();
+
+      shared.dataRoom.mockResolvedValue(true);
+      await expect(urlsOf()).resolves.toEqual([{ url: null, state: "failed" }]);
+      expect(shared.dataRoom).toHaveBeenCalledWith("drive/room.md");
+      expect(shared.log.set).toHaveBeenLastCalledWith({
+        cmoChatWork: {
+          calls: 1,
+          urls: { process: 0, shared: 0, blob: 0, missing: 1 },
+        },
+      });
+    });
+
+    it("shares nothing for a file whose address cannot be found", async () => {
+      oneFile("lost");
+      publicUrl.mockResolvedValue(null);
+
+      await expect(urlsOf()).resolves.toEqual([{ url: null, state: "failed" }]);
+      expect(redis.set).not.toHaveBeenCalled();
+    });
+
+    it("works without Redis when it fails, and does not wait on it twice", async () => {
+      redis.get.mockRejectedValueOnce(new Error("down"));
+      oneFile("down");
+
+      await expect(urlsOf()).resolves.toEqual([
+        { url: "https://blob/drive/down.md", state: "ready" },
+      ]);
+      expect(redis.set).not.toHaveBeenCalled();
+
+      redis.set.mockRejectedValueOnce(new Error("down"));
+      oneFile("down-on-write");
+      await expect(urlsOf()).resolves.toEqual([
+        { url: "https://blob/drive/down-on-write.md", state: "ready" },
+      ]);
+    });
+
+    it("waits at most 250 ms for Redis", async () => {
+      redis.get.mockReturnValueOnce(new Promise(() => {}));
+      oneFile("hung");
+
+      const items = urlsOf();
+      await vi.advanceTimersByTimeAsync(249);
+      expect(publicUrl).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+
+      await expect(items).resolves.toEqual([
+        { url: "https://blob/drive/hung.md", state: "ready" },
+      ]);
+      expect(redis.set).not.toHaveBeenCalled();
+    });
+
+    it("says on the wide event when there was nothing to look up", async () => {
+      await listCmoChatWork(target);
+
+      expect(shared.log.set).toHaveBeenCalledWith({
+        cmoChatWork: {
+          calls: 0,
+          urls: { process: 0, shared: 0, blob: 0, missing: 0 },
+        },
+      });
+    });
+  });
+
+  it("runs tool calls, chat records, and SEO work subsystems in parallel", async () => {
+    let resolveCalls: ((value: unknown[]) => void) | undefined;
+    let resolveRecords: ((value: unknown[]) => void) | undefined;
+    let resolveSeo: ((value: unknown[]) => void) | undefined;
+    const started: string[] = [];
+
+    // The calls subsystem starts with its turn read.
+    db.sokoBotTurn.findMany.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          started.push("calls");
+          resolveCalls = resolve;
+        }),
+    );
+    records.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          started.push("records");
+          resolveRecords = resolve;
+        }),
+    );
+    seoWork.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          started.push("seo");
+          resolveSeo = resolve;
+        }),
+    );
+
+    const pending = listCmoChatWork(target);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(started).toEqual(["calls", "records", "seo"]);
+    resolveCalls?.([]);
+    resolveRecords?.([]);
+    resolveSeo?.([]);
+    await expect(pending).resolves.toEqual([]);
+  });
 });
 
 describe("readCmoChatWorkText", () => {
@@ -675,6 +954,8 @@ describe("records in the chat work list", () => {
 
     expect(seoWork).toHaveBeenCalledWith(
       expect.objectContaining({ sokoBotId: "bot-1", projectId: "project-1" }),
+      undefined,
+      false,
     );
     expect(items.map((item) => item.id)).toEqual([run.id, "s1", "audit-a1"]);
     expect(items[1]).toEqual({
@@ -708,5 +989,52 @@ describe("records in the chat work list", () => {
     await expect(
       readCmoChatWorkTable({ ...target, id: "call-1" }),
     ).rejects.toThrow("This table is no longer there");
+  });
+
+  it("shows a Creative Studio generate_image({ design }) job moving from making to ready", async () => {
+    const designCall = call("design-1", "generate_image", {
+      input: {
+        prompt: "Launch graphic for automated bookkeeping",
+        maxCredits: 25,
+        design: { kind: "launch_graphic", channel: "x", allowPhoto: true },
+      },
+      result: {
+        jobId: "job-design-1",
+        status: "RUNNING",
+        model: "studio-creative-harness",
+      },
+    });
+    db.sokoBotToolCall.findMany.mockResolvedValue([designCall]);
+    db.projectImageJob.findMany.mockResolvedValueOnce([
+      job("job-design-1", "design-1", "RUNNING", { referenceLibraryIds: [] }),
+    ]);
+
+    const makingItems = await listCmoChatWork(target);
+    expect(makingItems).toHaveLength(1);
+    expect(makingItems[0]).toMatchObject({
+      id: "design-1",
+      kind: "image",
+      state: "making",
+      url: null,
+    });
+
+    db.projectImageJob.findMany.mockResolvedValueOnce([
+      job("job-design-1", "design-1", "SUCCEEDED", { referenceLibraryIds: [] }),
+    ]);
+    ensureFile.mockResolvedValueOnce({
+      id: "file-design-1",
+      pathname: "drive/launch.png",
+      name: "launch.png",
+    });
+    publicUrl.mockResolvedValueOnce("https://blob.test/launch.png");
+
+    const readyItems = await listCmoChatWork(target);
+    expect(readyItems).toHaveLength(1);
+    expect(readyItems[0]).toMatchObject({
+      id: "design-1",
+      kind: "image",
+      state: "ready",
+      url: "https://blob.test/launch.png",
+    });
   });
 });

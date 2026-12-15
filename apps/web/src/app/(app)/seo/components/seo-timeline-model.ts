@@ -266,8 +266,9 @@ export type SeoStopNode =
     : never;
 
 /**
- * Actionable recommendations attached to a loaded audit observation (matching the Strategy brief and Actions tab).
- * Returns null when the observation has no loaded plan or waiting actions.
+ * The recommendations of a loaded audit observation: every step of its plan, shown and remaining. This is the plan's
+ * count, not the Actions tab's, which lists open actions across checks. Without a loaded plan it counts the
+ * observation's waiting actions. Returns null when the observation has no loaded plan or waiting actions.
  */
 export function seoObservationActionCount(
   workspace: Pick<ProjectSeoWorkspace, "actions" | "reviewDismissals">,

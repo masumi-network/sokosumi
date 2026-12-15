@@ -52,7 +52,11 @@ jobs:
       js: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.js }}
       web: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.web }}
       core: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.core }}
-      packages: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.packages }}
+      # Also on a `packages-database` match outside `packages` (Core's
+      # crossing keys). Falls back to the raw `packages` value, so an empty
+      # filter output still runs the leg.
+      packages: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.packages-database == 'true' || steps.filter.outputs.packages }}
+      packages-database: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.packages-database }}
       cli: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.cli }}
       local-env: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.local-env }}
       agent-db: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.agent-db }}
@@ -62,6 +66,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          # A pull request checks out a synthetic merge. Its first parent is the base.
+          fetch-depth: 2
 
       - name: Detect JS-relevant changes
         id: filter
@@ -94,9 +101,12 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - &checkout
-        name: Checkout repository
+      # Depth 2 fetches the PR merge commit's base parent, which the
+      # affected-test selection below diffs against.
+      - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
 
       - &setup
         name: Setup
@@ -104,27 +114,49 @@ jobs:
         with:
           turbo_team: ${{ vars.TURBO_TEAM }}
 
+      # Pull requests run only the Web tests their changes can reach, plus
+      # every test that reads files from disk (scripts/ci/web-affected-tests.mjs).
+      # Config and lockfile changes still run everything. The merge queue and
+      # manual runs leave this unset and run the whole suite.
+      - name: Select affected Web tests
+        if: github.event_name == 'pull_request'
+        run: echo "WEB_TESTS_CHANGED_SINCE=$(git rev-parse HEAD^1)" >> "$GITHUB_ENV"
+
       # CMO rides this leg: a small Next.js app, too small for a job of
       # its own. So does @sokosumi/mcp-ui: its token test compares its
       # fallback tokens with apps/web/src/app/globals.css, and the
-      # `packages` filter skips Web-only changes.
+      # `packages` filter skips Web-only changes. The CMO CLI rides it too.
       - name: Run Tests
-        run: pnpm exec turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi/mcp-ui --filter=cmo-website
+        run: pnpm exec turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi/mcp-ui --filter=cmo-website --filter=@cmo-xyz/cli
 
   # Core's PostgreSQL suites in a job of their own, beside the unit suite in
   # `Test Core` instead of after it: the unit suite no longer waits ~100s on
-  # them, and a failure in one does not hide the other. Migrations and the
-  # drift check come along, on a database that boots during checkout and
-  # Setup. Same `core` path filter and draft guard as `Test Core`.
+  # them, and a failure in one does not hide the other. The database is built
+  # from the two Network baselines while checkout and Setup run, so the suites
+  # run on the split layout: one database, its tables in `shared`, `mainnet`
+  # and `preprod`, and Core given those three names. Same `core` path filter
+  # and draft guard as `Test Core`.
+  #
+  # Most files cannot pass here until Core reads each Network's tables through
+  # that Network's client and raw SQL names its schema. They are listed, each
+  # with the ticket it waits for, in `apps/core/src/test/split-layout-pending.txt`.
+  # Every other file, a new one included, must pass; a listed file that starts
+  # passing fails the job until its line goes. Preprod tests run only on this
+  # layout (`onSplitLayout` in `apps/core/src/test/split-layout.ts`);
+  # `SPLIT_LAYOUT_RUN` refuses to start off the split layout, so they cannot
+  # skip here. One job: a second one ran the same command on the same layout.
   core-postgres:
     name: Test Core PostgreSQL
     needs: changes
     if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.core != 'false' }}
     runs-on: ubuntu-latest
     permissions: *turbo-permissions
-    env: &migrated-db
+    env: &baseline-db
       DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
       DATABASE_URL_UNPOOLED: "postgresql://user:password@localhost:5432/sokosumi"
+      DATABASE_SCHEMA_SHARED: shared
+      DATABASE_SCHEMA_MAINNET: mainnet
+      DATABASE_SCHEMA_PREPROD: preprod
       NODE_OPTIONS: --throw-deprecation
     steps:
       # A plain background container, not a `services:` entry: services
@@ -141,7 +173,9 @@ jobs:
           --env POSTGRES_USER=user --env POSTGRES_PASSWORD=password
           --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 -c jit=off -c fsync=off > /tmp/postgres.log 2>&1 &
 
-      - *checkout
+      - &checkout
+        name: Checkout repository
+        uses: actions/checkout@v7
       - *setup
 
       # Builds what the PostgreSQL suites need from their workspace
@@ -158,16 +192,12 @@ jobs:
         name: Wait for PostgreSQL
         run: timeout 120 bash -c 'until docker exec postgres pg_isready --host 127.0.0.1 --username user; do sleep 1; done' || { cat /tmp/postgres.log; exit 1; }
 
-      # Apply migrations so Calendar erasure also exercises the actual cascade
-      # and outbox triggers, which prisma db push does not install.
-      - &apply-migrations
-        name: Apply migrations to PostgreSQL
-        run: pnpm prisma:migrate:deploy
-
-      # Seconds, so it runs before the PostgreSQL suites. On drift it prints
-      # the SQL the next `prisma migrate dev` would generate and exits 2.
-      - name: Check Prisma schema matches migrations
-        run: pnpm prisma:check-drift
+      # The baselines install the cascade and outbox triggers Calendar erasure
+      # exercises, which prisma db push does not. The entry takes the URL of
+      # this throwaway container as its argument.
+      - &apply-baselines
+        name: Build the database from the Network baselines
+        run: pnpm --filter @sokosumi/database prisma:apply-baselines "postgresql://user:password@localhost:5432/sokosumi"
 
       - &sample-postgres-locks
         name: Sample PostgreSQL locks while tests run
@@ -175,11 +205,6 @@ jobs:
           nohup bash scripts/ci/sample-postgres-locks.sh "$RUNNER_TEMP/postgres-locks.json" \
             docker exec -i postgres psql --username user --dbname postgres \
             > "$RUNNER_TEMP/postgres-lock-sampler.log" 2>&1 < /dev/null &
-
-      - name: Test the Network rehearsal harness against PostgreSQL
-        env:
-          NETWORK_REHEARSAL_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
-        run: pnpm --filter @sokosumi/database exec vitest run scripts/network-rehearsal/runner.postgres.test.ts scripts/network-rehearsal/placement-destination.postgres.test.ts scripts/network-rehearsal/placement-bound.postgres.test.ts scripts/network-rehearsal/move-way-back.postgres.test.ts --passWithNoTests=false
 
       # `optInDbExclude` in apps/core/vitest.config.ts keeps every
       # `src/**/*.postgres.test.ts` out of `test:ci`, so these files run
@@ -238,83 +263,13 @@ jobs:
       # copies the migrated database once per Vitest worker
       # (`apps/core/src/test/postgres-worker-databases.ts`), so the files
       # run in parallel, each worker on its own copy.
+      #
+      # Every file not on `apps/core/src/test/split-layout-pending.txt`; the
+      # step after it runs the listed files and fails when one passes.
       - name: Test against PostgreSQL
         # No `if: ${{ !cancelled() }}`: this job holds no unit suite whose
-        # failure it would have to report past, so a failed migration or drift
-        # check stops it here.
-        run: |
-          RUN_DATABASE_INTEGRATION_TESTS=true POSTGRES_TEST_DATABASE_PER_WORKER=true \
-            pnpm --filter core --fail-if-no-match test .postgres.test.ts \
-            --passWithNoTests=false
-
-      - &dump-postgres-locks
-        name: Print live PostgreSQL lock sample and limits
-        if: ${{ failure() }}
-        run: |
-          if [ -s "$RUNNER_TEMP/postgres-locks.json" ]; then
-            echo 'Peak observed PostgreSQL lock count while tests ran:'
-            jq . "$RUNNER_TEMP/postgres-locks.json"
-          else
-            echo 'No PostgreSQL lock sample was captured.'
-            if [ -f "$RUNNER_TEMP/postgres-lock-sampler.log" ]; then
-              cat "$RUNNER_TEMP/postgres-lock-sampler.log"
-            fi
-            docker exec postgres psql -X --username user --dbname postgres \
-              -c 'SHOW max_locks_per_transaction' -c 'SHOW max_pred_locks_per_transaction' || true
-          fi
-
-  # The same PostgreSQL suites on the new layout: one database, its tables in
-  # `shared`, `mainnet` and `preprod`, and Core given those three names. Beside
-  # `Test Core PostgreSQL`, which keeps today's layout (every name `public`),
-  # so neither waits on the other. Not a required check yet.
-  #
-  # Most files cannot pass here until Core reads each Network's tables through
-  # that Network's client and raw SQL names its schema. They are listed, each
-  # with the ticket it waits for, in `apps/core/src/test/split-layout-pending.txt`.
-  # Every other file, a new one included, must pass here as on today's layout;
-  # a listed file that starts passing fails the job until its line goes.
-  # Preprod tests run only here (`onSplitLayout` in
-  # `apps/core/src/test/split-layout.ts`); `SPLIT_LAYOUT_RUN` refuses to start
-  # off the split layout, so they cannot skip here.
-  core-postgres-split:
-    name: Test Core PostgreSQL split layout
-    needs: changes
-    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.core != 'false' }}
-    runs-on: ubuntu-latest
-    permissions: *turbo-permissions
-    env: *migrated-db
-    steps:
-      - *start-postgres
-      - *checkout
-      - *setup
-      - *build-core-dependencies
-      - *wait-postgres
-      - *apply-migrations
-
-      # `first-rule.postgres.test.ts` compares today's layout with the split
-      # one in one process: it needs the migrated database as it is before the
-      # split, which the next step cannot give back.
-      - name: Copy the migrated database for the first-rule suite
-        run: docker exec postgres psql --username user --dbname postgres -c 'CREATE DATABASE sokosumi_today TEMPLATE sokosumi'
-
-      # Test only, never a production path. Runs psql and pg_dump in the
-      # container, whose versions match the server.
-      - name: Split the database into shared, mainnet and preprod
-        env:
-          PSQL: docker exec -i postgres psql
-          PG_DUMP: docker exec postgres pg_dump
-        run: packages/database/scripts/split-network-layout.sh "postgresql://user:password@localhost:5432/sokosumi"
-
-      - *sample-postgres-locks
-
-      # Every file not on the pending list, as `Test Core PostgreSQL` runs
-      # them: Vitest's exit code is the verdict.
-      - name: Test against PostgreSQL on the split layout
-        env: &split-layout
-          DATABASE_SCHEMA_SHARED: shared
-          DATABASE_SCHEMA_MAINNET: mainnet
-          DATABASE_SCHEMA_PREPROD: preprod
-          FIRST_RULE_TODAY_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi_today"
+        # failure it would have to report past, so a failed build of the
+        # database stops it here.
         run: |
           SPLIT_LAYOUT_RUN=must-pass RUN_DATABASE_INTEGRATION_TESTS=true POSTGRES_TEST_DATABASE_PER_WORKER=true \
             pnpm --filter core --fail-if-no-match test .postgres.test.ts \
@@ -326,7 +281,6 @@ jobs:
       # so one run reports both.
       - name: Check the pending files still fail on the split layout
         if: ${{ !cancelled() }}
-        env: *split-layout
         run: |
           report="$RUNNER_TEMP/split-layout-pending.json"
           log="$RUNNER_TEMP/split-layout-pending.log"
@@ -345,13 +299,26 @@ jobs:
       # PREPARE resolves converted SQL against the split schemas without executing it.
       - name: Prepare raw SQL on the split layout
         if: ${{ !cancelled() }}
-        env: *split-layout
         run: pnpm --filter core exec tsx scripts/prepare-raw-sql.ts
 
-      - *dump-postgres-locks
+      - &dump-postgres-locks
+        name: Print live PostgreSQL lock sample and limits
+        if: ${{ failure() }}
+        run: |
+          if [ -s "$RUNNER_TEMP/postgres-locks.json" ]; then
+            echo 'Peak observed PostgreSQL lock count while tests ran:'
+            jq . "$RUNNER_TEMP/postgres-locks.json"
+          else
+            echo 'No PostgreSQL lock sample was captured.'
+            if [ -f "$RUNNER_TEMP/postgres-lock-sampler.log" ]; then
+              cat "$RUNNER_TEMP/postgres-lock-sampler.log"
+            fi
+            docker exec postgres psql -X --username user --dbname postgres \
+              -c 'SHOW max_locks_per_transaction' -c 'SHOW max_pred_locks_per_transaction' || true
+          fi
 
   # One job for the same reason as `web`: the unit suite, behind the same
-  # `Setup`. Its PostgreSQL suites, migrations and drift check run beside it
+  # `Setup`. Its PostgreSQL suites run beside it
   # in `Test Core PostgreSQL`, so neither waits on the other.
   core:
     name: Test Core
@@ -370,16 +337,28 @@ jobs:
       - name: Run Tests
         run: pnpm exec turbo run test:ci --filter=@sokosumi/core
 
+  # The PostgreSQL and migration steps after the unit tests run on a pull
+  # request only when the `packages-database` filter matches; the merge
+  # queue and manual runs always run them.
   packages:
     name: Test Packages
+    env:
+      MIGRATION_UPGRADE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || 'origin/main' }}
+      DATABASE_STEPS: ${{ github.event_name != 'pull_request' || needs.changes.outputs.packages-database != 'false' }}
     needs: changes
     if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.packages != 'false' }}
     runs-on: ubuntu-latest
     permissions: *turbo-permissions
     steps:
       # Booted in the background, as in `core-postgres` above. The unit tests run
-      # first, so it is long up by the time the job sync test needs it.
-      - *start-postgres
+      # first, so it is long up by the time the job sync test needs it. Not
+      # started when the database steps below are skipped.
+      - name: Start PostgreSQL
+        if: env.DATABASE_STEPS == 'true'
+        run: >-
+          nohup docker run --name postgres --publish 5432:5432
+          --env POSTGRES_USER=user --env POSTGRES_PASSWORD=password
+          --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 -c jit=off -c fsync=off > /tmp/postgres.log 2>&1 &
 
       # Depth 2 also fetches the parents of the PR merge commit, which the
       # migration check below reads.
@@ -392,11 +371,22 @@ jobs:
       - name: Run Tests
         run: pnpm exec turbo run test:ci --filter="./packages/*"
 
-      - *wait-postgres
+      - name: Wait for PostgreSQL
+        if: env.DATABASE_STEPS == 'true'
+        run: timeout 120 bash -c 'until docker exec postgres pg_isready --host 127.0.0.1 --username user; do sleep 1; done' || { cat /tmp/postgres.log; exit 1; }
+
+      - name: Check both migration histories against Prisma
+        if: env.DATABASE_STEPS == 'true'
+        env:
+          MIGRATION_DATABASE_URL: "postgresql://user:password@127.0.0.1:5432/postgres"
+        run: |
+          pnpm prisma:check-drift shared
+          pnpm prisma:check-drift network
 
       # The fresh container's database is the empty, disposable one the
       # test asks for.
       - name: Test job sync against PostgreSQL
+        if: env.DATABASE_STEPS == 'true'
         env:
           JOB_SYNC_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
         run: pnpm --filter @sokosumi/database exec vitest run src/helpers/job-sync.postgres.test.ts
@@ -404,11 +394,24 @@ jobs:
       # Creates and drops its own uniquely named fixture databases; leaves
       # `sokosumi` untouched.
       - name: Test restricted Prisma client fixtures against PostgreSQL
+        if: env.DATABASE_STEPS == 'true'
         env:
           PRISMA_SUBSETS_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
         run: pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false src/helpers/prisma-subsets.postgres.test.ts
 
+      # The real-move case below deploys the legacy history of the commit the
+      # baselines record, and fails unless that commit is on the default branch.
+      - name: Fetch the commit the Network baselines record
+        if: env.DATABASE_STEPS == 'true'
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          source=$(node -p 'require("./packages/database/network-migrations/source.json").commit')
+          git fetch --no-tags --depth=1 origin "$source"
+          git fetch --no-tags --shallow-since="$(git show -s --format=%cI "$source")" origin "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH"
+
       - name: Test Network deploy child against PostgreSQL
+        if: env.DATABASE_STEPS == 'true'
         env:
           NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
         run: |
@@ -416,10 +419,15 @@ jobs:
           test -f packages/database/scripts/network-deploy/legacy.postgres.test.ts
           test -f packages/database/scripts/network-deploy/ledger.postgres.test.ts
           test -f packages/database/scripts/network-deploy/supervisor.postgres.test.ts
-          pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false scripts/network-deploy/child.postgres.test.ts scripts/network-deploy/legacy.postgres.test.ts scripts/network-deploy/ledger.postgres.test.ts scripts/network-deploy/supervisor.postgres.test.ts
+          test -f packages/database/scripts/network-deploy/recovery.postgres.test.ts
+          test -f packages/database/scripts/network-deploy/bootstrap.postgres.test.ts
+          test -f packages/database/scripts/network-deploy/resolve-move.postgres.test.ts
+          test -f packages/database/scripts/network-deploy/apply-baselines.postgres.test.ts
+          pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false scripts/network-deploy/child.postgres.test.ts scripts/network-deploy/legacy.postgres.test.ts scripts/network-deploy/ledger.postgres.test.ts scripts/network-deploy/supervisor.postgres.test.ts scripts/network-deploy/recovery.postgres.test.ts scripts/network-deploy/bootstrap.postgres.test.ts scripts/network-deploy/resolve-move.postgres.test.ts scripts/network-deploy/apply-baselines.postgres.test.ts
 
       # Migration PRs fail this proof when they add a schema feature the baselines cannot reproduce.
       - name: Test Network baselines against PostgreSQL
+        if: env.DATABASE_STEPS == 'true'
         env:
           NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
           PSQL: docker exec -i postgres psql
@@ -428,6 +436,29 @@ jobs:
           test -f packages/database/scripts/network-deploy/baseline-generator.postgres.test.ts
           test -f packages/database/scripts/network-deploy/drift.postgres.test.ts
           pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false scripts/network-deploy/baseline-generator.postgres.test.ts scripts/network-deploy/drift.postgres.test.ts
+
+      # Seeds the auth fixtures on databases it builds from the Network
+      # baselines and drops; it also checks out the old seed's commit.
+      # Runs after a failure above and fails on its own, so no step hides another.
+      - name: Test agent database fixtures against PostgreSQL
+        if: ${{ !cancelled() && env.DATABASE_STEPS == 'true' }}
+        env:
+          AGENT_DB_FIXTURES_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/agent_db_fixtures"
+        run: |
+          test -f scripts/agent-db/__tests__/seed-auth-fixtures.postgres.test.mjs
+          git fetch --no-tags --depth=1 origin "$(sed -n 's/^const OLD_SEED_BASE = "\([0-9a-f]*\)";$/\1/p' scripts/agent-db/__tests__/seed-auth-fixtures.postgres.test.mjs)"
+          pnpm exec vitest run --passWithNoTests=false scripts/agent-db/__tests__/seed-auth-fixtures.postgres.test.mjs
+
+      # The committed Network baselines record the git object id of each
+      # generator input. This fails and names every input that changed on the
+      # default branch since; regenerate-baselines.ts generates them again.
+      - name: Check Network baselines against their source
+        if: ${{ !cancelled() && env.DATABASE_STEPS == 'true' }}
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          git fetch --no-tags --depth=1 origin "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH"
+          pnpm --filter @sokosumi/database exec tsx scripts/network-deploy/check-baseline-source.ts "origin/$DEFAULT_BRANCH"
 
       # Prisma applies an older-dated pending folder without warning, so each
       # folder a PR adds must be stamped after the newest one on its base
@@ -440,7 +471,7 @@ jobs:
       # same head commit as the PR run's result and could replace a failure.
       # It also runs when the tests above fail, so one run reports both.
       - name: Check migration folders against the base branch
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.DATABASE_STEPS == 'true' }}
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
@@ -468,6 +499,10 @@ jobs:
 
       - name: Lint the CLI
         run: pnpm exec biome check apps/cli
+
+      # CLI-only PRs skip the Biome job, which runs these otherwise.
+      - name: Check repo conventions
+        run: pnpm exec vitest run scripts/ci/__tests__/repo-conventions.test.mjs
 
       # Build and launch the compiled binary: the Build job never runs it, and
       # skips it outright on a CLI-only PR, while the CLI test suite exercises
@@ -580,10 +615,16 @@ jobs:
           key: js-next-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
           restore-keys: js-next-${{ runner.os }}-${{ runner.arch }}-
 
+      # The baselines entry imports `@sokosumi/database`'s generated client.
+      - *build-core-dependencies
       - *wait-postgres
 
-      - name: Run Prisma Migrate
-        run: pnpm prisma:migrate:dev
+      - name: Build the database from the Network baselines
+        env:
+          DATABASE_SCHEMA_SHARED: shared
+          DATABASE_SCHEMA_MAINNET: mainnet
+          DATABASE_SCHEMA_PREPROD: preprod
+        run: pnpm --filter @sokosumi/database prisma:apply-baselines "postgresql://user:password@localhost:5432/sokosumi"
 
       - name: Run Build
         run: pnpm build
@@ -624,7 +665,9 @@ jobs:
       - name: Check for sparkle icons
         run: pnpm exec vitest run scripts/ci/__tests__/no-sparkles.test.mjs
 
-      - name: Check direct effect baseline
+      # repo-conventions.test.mjs compares scripts/ci/convention-baseline.json
+      # with the same base ref, so cast, enum and re-export debt only shrinks.
+      - name: Check direct effect and convention baselines
         env:
           MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
@@ -634,6 +677,7 @@ jobs:
               exit 1
             fi
             export EFFECT_BASELINE_BASE_REF="HEAD^1"
+            export CONVENTION_BASELINE_REQUIRE_BASE=1
           elif [ "$GITHUB_EVENT_NAME" = merge_group ]; then
             if [ -z "$MERGE_GROUP_BASE_SHA" ]; then
               echo "::error::MERGE_GROUP_BASE_SHA is empty on merge_group."
@@ -641,8 +685,9 @@ jobs:
             fi
             git fetch --no-tags --depth=1 origin "$MERGE_GROUP_BASE_SHA"
             export EFFECT_BASELINE_BASE_REF="$MERGE_GROUP_BASE_SHA"
+            export CONVENTION_BASELINE_REQUIRE_BASE=1
           fi
-          pnpm exec vitest run scripts/ci/__tests__/no-direct-effects.test.mjs
+          pnpm exec vitest run scripts/ci/__tests__/no-direct-effects.test.mjs scripts/ci/__tests__/repo-conventions.test.mjs
 
   typecheck:
     name: Typecheck

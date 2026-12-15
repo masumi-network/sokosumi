@@ -178,8 +178,9 @@ function computeFreeJobStatus(job: JobForStatusCompute): SokosumiJobStatus {
  * An X402 Job has no purchase: its events are its status, as a FREE Job's.
  * Core writes its only INITIATED event with the Job and a terminal event
  * right after the paid call, so an INITIATED Job older than
- * {@link X402_JOB_STALE_MS} was interrupted: it is FAILED, and its debit
- * stands. `compute_history_job_status` applies the same rule.
+ * {@link X402_JOB_STALE_MS} was interrupted: it is FAILED. Its debit stands
+ * until the x402 Job settlement sync refunds a payment the node reports as
+ * never settled. `compute_history_job_status` applies the same rule.
  */
 function computeX402JobStatus(
   job: JobForStatusCompute,

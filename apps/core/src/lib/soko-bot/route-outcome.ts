@@ -28,6 +28,8 @@ const ROUTE_OUTCOME_READ_CAPABILITIES: readonly SokoBotCapability[] = [
   "read_seo",
   "find_coworkers",
   "get_agent_input_schema",
+  "list_x402_resources",
+  "quote_x402_resource",
 ];
 const READS = new Set<string>(ROUTE_OUTCOME_READ_CAPABILITIES);
 

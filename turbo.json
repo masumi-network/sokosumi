@@ -1,5 +1,6 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
+  "agentGuidance": false,
   "globalDependencies": ["package.json", "pnpm-workspace.yaml"],
   "globalEnv": [
     "CI",
@@ -20,6 +21,9 @@
   ],
   "globalPassThroughEnv": [
     "BETTER_AUTH_SECRET",
+    "SOKOSUMI_OAUTH_CLIENT_ID",
+    "SOKOSUMI_OAUTH_CLIENT_SECRET",
+    "IMAGE_STUDIO_AGENT_SECRET",
     "TURNSTILE_SECRET_KEY",
     "APP_SIGNING_SECRET",
     "RESEND_API_KEY",
@@ -47,7 +51,8 @@
     "MICROSOFT_CLIENT_SECRET",
     "TURBO_TOKEN",
     "TURBO_TEAM",
-    "ENABLE_EXPERIMENTAL_COREPACK"
+    "ENABLE_EXPERIMENTAL_COREPACK",
+    "CONNECTED_CALENDAR_SYNC_ENABLED"
   ],
   "tasks": {
     "prisma:generate": {
@@ -81,6 +86,14 @@
     "@masumi_network/sokosumi#test": {
       "dependsOn": ["^build", "prisma:generate"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/core/agent-surface/**"]
+    },
+    "web#test:ci": {
+      "dependsOn": ["^build", "prisma:generate"],
+      "env": ["WEB_TESTS_CHANGED_SINCE"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/ci/web-affected-tests.mjs"
+      ]
     },
     "@masumi_network/sokosumi#test:ci": {
       "dependsOn": ["^build", "prisma:generate"],

@@ -12,6 +12,7 @@ import {
   hasValidSeoLightAuditScope,
   type RequestSeoAnalysis,
   SEO_LIGHT_AUDIT_SCOPE_MESSAGE,
+  SEO_MAX_COMPETITORS,
   SEO_MAX_PAGES,
 } from "@/schemas/project-seo.schema";
 import {
@@ -28,6 +29,55 @@ const PRICED_SEARCH_OPERATOR =
 const keywordIdentity = (value: string) =>
   value.normalize("NFC").toLowerCase().trim().replace(/\s+/g, " ");
 
+function normalizeSeedCompetitors(
+  seedUrls: readonly string[],
+  pageUrls: readonly string[],
+): string[] {
+  const ownHosts = new Set(
+    pageUrls.flatMap((url) => {
+      try {
+        return [
+          new URL(url).hostname
+            .toLowerCase()
+            .replace(/^www\./, "")
+            .replace(/\.$/, ""),
+        ];
+      } catch {
+        return [];
+      }
+    }),
+  );
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of seedUrls) {
+    try {
+      const normalized = normalizeSeoUrl(raw);
+      const host = new URL(normalized).hostname
+        .toLowerCase()
+        .replace(/^www\./, "")
+        .replace(/\.$/, "");
+      if (
+        !host ||
+        !host.includes(".") ||
+        /^\d+(?:\.\d+){3}$/.test(host) ||
+        host.endsWith(".local") ||
+        host.endsWith(".internal") ||
+        ownHosts.has(host) ||
+        [...ownHosts].some((own) => host.endsWith(`.${own}`)) ||
+        seen.has(host)
+      ) {
+        continue;
+      }
+      seen.add(host);
+      out.push(normalized);
+      if (out.length >= SEO_MAX_COMPETITORS) break;
+    } catch {
+      // Skip malformed or credential-bearing project competitor URLs cleanly.
+    }
+  }
+  return out;
+}
+
 /** The Task packet the SEO worker reads. Refuse it here when the worker would refuse it. */
 export function seoTaskPacket(
   input: RequestSeoAnalysis,
@@ -36,6 +86,7 @@ export function seoTaskPacket(
   context?: PublicPageGoals,
   lightAuditPrice: SeoLightAuditPrice = SEO_LIGHT_AUDIT_PRICE,
   excludePageUrls: string[] = [],
+  seedCompetitors: readonly string[] = [],
 ): Prisma.InputJsonObject {
   if (
     Boolean(input.sharedBrief) !== Boolean(context) ||
@@ -56,26 +107,32 @@ export function seoTaskPacket(
       "Select each audit page once, including equivalent URL encodings",
     );
   const autoPages = seoFullAuditAutoPages(pageUrls.length);
-  const packet: Prisma.InputJsonObject =
+  const normalizedSeeds =
+    input.kind === "audit_full" && seedCompetitors.length
+      ? normalizeSeedCompetitors(seedCompetitors, pageUrls)
+      : [];
+  const buildFullPacket = (competitors: string[]): Prisma.InputJsonObject => ({
+    version: context ? 2 : 1,
+    ...(context ? { context } : {}),
+    requestId,
+    pageUrls,
+    ...(price ? { price, inspectRelated: true } : {}),
+    // The worker adds pages only with this count. The stored request freezes it for the import.
+    ...(price && autoPages ? { autoPages } : {}),
+    // A page that a sibling audit of the batch reads is never added here too, so no page is paid for twice.
+    ...(price && autoPages && excludePageUrls.length
+      ? { excludePageUrls }
+      : {}),
+    ...auditSitemapInput(input, pageUrls),
+    ...(input.keywords[0] ? { keyword: input.keywords[0] } : {}),
+    ...(competitors.length ? { competitors } : {}),
+    countryCode: input.countryCode,
+    languageCode: input.languageCode,
+    ...(input.fullAuditLimits ? { limits: input.fullAuditLimits } : {}),
+  });
+  let packet: Prisma.InputJsonObject =
     input.kind === "audit_full"
-      ? {
-          version: context ? 2 : 1,
-          ...(context ? { context } : {}),
-          requestId,
-          pageUrls,
-          ...(price ? { price, inspectRelated: true } : {}),
-          // The worker adds pages only with this count. The stored request freezes it for the import.
-          ...(price && autoPages ? { autoPages } : {}),
-          // A page that a sibling audit of the batch reads is never added here too, so no page is paid for twice.
-          ...(price && autoPages && excludePageUrls.length
-            ? { excludePageUrls }
-            : {}),
-          ...auditSitemapInput(input, pageUrls),
-          ...(input.keywords[0] ? { keyword: input.keywords[0] } : {}),
-          countryCode: input.countryCode,
-          languageCode: input.languageCode,
-          ...(input.fullAuditLimits ? { limits: input.fullAuditLimits } : {}),
-        }
+      ? buildFullPacket(normalizedSeeds)
       : {
           version: 1,
           requestId,
@@ -95,6 +152,23 @@ export function seoTaskPacket(
             maxProviderCalls: input.maxProviderCalls,
           },
         };
+  // Trim optional seed competitors before failing the packet length guard so tracked competitors never block an audit.
+  if (
+    input.kind === "audit_full" &&
+    normalizedSeeds.length &&
+    JSON.stringify(packet).length > SEO_MAX_PACKET_CHARS
+  ) {
+    let trimmed = normalizedSeeds.slice(0, -1);
+    while (trimmed.length) {
+      const candidate = buildFullPacket(trimmed);
+      if (JSON.stringify(candidate).length <= SEO_MAX_PACKET_CHARS) {
+        packet = candidate;
+        break;
+      }
+      trimmed = trimmed.slice(0, -1);
+    }
+    if (!trimmed.length) packet = buildFullPacket([]);
+  }
   if (JSON.stringify(packet).length > SEO_MAX_PACKET_CHARS)
     throw badRequest(
       "The SEO request is too long for the worker. Use shorter URLs or fewer pages, keywords or competitors",

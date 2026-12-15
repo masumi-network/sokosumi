@@ -43,7 +43,7 @@ describe("ensureSystemSchedules", () => {
     scheduleCreateMock.mockResolvedValue({});
   });
 
-  it("gives an existing bot every rhythm it is missing, once", async () => {
+  it("gives an existing bot every rhythm it is missing, once, never a retired one", async () => {
     scheduleFindManyMock.mockResolvedValue([
       { systemKey: "standup" },
       { systemKey: "weekly-wrap" },
@@ -53,7 +53,6 @@ describe("ensureSystemSchedules", () => {
       (call) => call[0].data.systemKey,
     );
     expect(created).toEqual([
-      "meeting-prep",
       "end-of-day",
       "follow-ups",
       "monday-plan",

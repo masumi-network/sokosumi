@@ -73,6 +73,7 @@ export function getCoworkerOptions(coworkers: Coworker[]): CoworkerOption[] {
         image: coworker.image || COWORKER_FALLBACK_IMAGES[slug] || "",
         description: coworker.description || undefined,
         caption: coworker.caption || undefined,
+        capabilities: coworker.capabilities,
         vendor: {
           id: coworker.vendor.id,
           name: coworker.vendor.name,

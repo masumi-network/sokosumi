@@ -22,6 +22,7 @@ import {
   findUnpaidCusoHiredBy,
   isCmoSubscribed,
 } from "@/services/cmo-billing.service";
+import { nextCmoCommercial } from "@/services/cmo-commercial";
 import {
   recordSokoBotTurnUsage,
   requireSokoBotTurnFunding,
@@ -346,6 +347,57 @@ describe.skipIf(!enabled)(
       const cuso = await launchedCuso();
       await subscribe(cuso, null);
       await expectWorking(cuso);
+    });
+
+    it("keeps failed commercial attempts across approval and plan changes", async () => {
+      const cuso = await seedCuso();
+      const { projectId, workspaceId, sokoBotId, userId } = cuso;
+      const friday = new Date("2026-12-11T00:00:00Z");
+      const monday = new Date("2026-12-07T00:00:00Z");
+      const wednesday = new Date("2026-12-09T00:00:00Z");
+      const next = (date = monday) =>
+        nextCmoCommercial(prisma, projectId, date);
+      await prisma.sokoBot.update({
+        where: { id: sokoBotId },
+        data: { versionId: "cmo-v35" },
+      });
+      await subscribe(cuso, null);
+      expect(await next()).toBeNull();
+      await approveStrategy(cuso);
+      const first = await next();
+      expect(first?.index).toBe(0);
+      await prisma.projectImageJob.create({
+        data: {
+          projectId,
+          workspaceId,
+          requestedByUserId: userId,
+          kind: "TALKING_VIDEO",
+          idempotencyKey: first!.idempotencyKey,
+          model: "test",
+          status: "FAILED",
+          prompt: "Commercial",
+          settings: {},
+          referenceAssetIds: [],
+        },
+      });
+      expect(await next()).toBeNull();
+      await prisma.polarSubscription.updateMany({
+        where: { projectId },
+        data: { tier: "growth" },
+      });
+      expect(await next()).toBeNull();
+      expect((await next(wednesday))?.index).toBe(1);
+      expect(await next(friday)).toBeNull();
+      await prisma.polarSubscription.updateMany({
+        where: { projectId },
+        data: { tier: "scale" },
+      });
+      expect((await next(friday))?.index).toBe(2);
+      await prisma.sokoBot.update({
+        where: { id: sokoBotId },
+        data: { archivedAt: friday },
+      });
+      expect(await next(friday)).toBeNull();
     });
 
     it("counts a scheduled cancel until the period ends", async () => {

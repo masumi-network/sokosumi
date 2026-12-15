@@ -1,5 +1,10 @@
 import type { CmoOverview } from "@sokosumi/core-client";
 import { cmoMonthFloor } from "@sokosumi/utils";
+import {
+  parkedPostsNote,
+  rollingHorizonDays,
+  upcomingEntryIds,
+} from "./parked";
 import { calendarIsExamples, strategyApproved } from "./strategy";
 
 type Production = CmoOverview["production"];
@@ -45,10 +50,14 @@ export function monthGivenUp(production: Production): boolean {
 }
 
 /** Why a stopped month stopped and what happens next, in one sentence. */
-function stoppedReason(production: Production, timeZone: string): string {
+function stoppedReason(
+  production: Production,
+  timeZone: string,
+  now: Date = new Date(),
+): string {
   if (monthGivenUp(production))
     return "He couldn't finish this month's posts. Our team has been told, and he won't try again on his own.";
-  const when = retryWhen(production.retryAt, timeZone);
+  const when = retryWhen(production.retryAt, timeZone, now);
   return production.writerFailed
     ? `Something on our side stopped him. We're fixing it, and he tries again ${when}.`
     : `His last try made nothing new, so he tries the rest again ${when}.`;
@@ -139,11 +148,14 @@ function monthUnderWay(overview: CmoOverview): boolean {
  * Where the month stands while it is not made yet, live or stopped. Null once
  * it is made, or while Cuso is paused or out of credits.
  */
-export function monthStatus(overview: CmoOverview): MonthStatus | null {
-  return liveMonthGeneration(overview) ?? pausedMonth(overview);
+export function monthStatus(
+  overview: CmoOverview,
+  now: Date = new Date(),
+): MonthStatus | null {
+  return liveMonthGeneration(overview) ?? pausedMonth(overview, now);
 }
 
-function pausedMonth(overview: CmoOverview): PausedMonth | null {
+function pausedMonth(overview: CmoOverview, now: Date): PausedMonth | null {
   const { production } = overview;
   if (production.state !== "stuck" && production.state !== "blocked") {
     return null;
@@ -169,8 +181,8 @@ function pausedMonth(overview: CmoOverview): PausedMonth | null {
     title: givenUp ? "Month stopped" : "Month delayed",
     countLabel: givenUp
       ? "our team has been told"
-      : `tries again ${retryWhen(production.retryAt, overview.timeZone)}`,
-    detail: stoppedReason(production, overview.timeZone),
+      : `tries again ${retryWhen(production.retryAt, overview.timeZone, now)}`,
+    detail: stoppedReason(production, overview.timeZone, now),
     percent,
   };
 }
@@ -182,6 +194,11 @@ export interface LiveMonthGeneration {
   /** Determinate percent (0..100), or null while planning (indeterminate bar). */
   percent: number | null;
   countLabel: string | null;
+  /**
+   * Optional plain note when some planned posts are parked on unconnected
+   * channels, e.g. "+ 326 more when you connect LinkedIn, TikTok, and YouTube".
+   */
+  parkedNote?: string | null;
   /** Whether the month includes visual/video work (controls the Visuals stage indicator). */
   hasVisuals: boolean;
 }
@@ -222,8 +239,8 @@ export function liveMonthGeneration(
       title: "Planning your month, topic by topic",
       detail:
         floorTotal > 0
-          ? `Mapping out at least ${floorTotal.toLocaleString("en-US")} posts for your calendar. Posts appear automatically as they are ready.`
-          : "Mapping out your month for your calendar. Posts appear automatically as they are ready.",
+          ? `Mapping out at least ${floorTotal.toLocaleString("en-US")} posts for your calendar. You can close this tab; we'll email you as soon as all your posts are ready.`
+          : "Mapping out your month for your calendar. You can close this tab; we'll email you as soon as all your posts are ready.",
       percent: null,
       countLabel:
         floorTotal > 0
@@ -243,6 +260,13 @@ export function liveMonthGeneration(
   const readyCount = Math.min(total, production.ready);
   const writtenCount = Math.min(total, production.written);
   const countLabel = `${readyCount} of ${total} ready`;
+  const parkedNote = parkedPostsNote(overview);
+  const upcomingCount = upcomingEntryIds(overview).size;
+  const horizonDays = rollingHorizonDays(overview);
+  const rollingTail =
+    upcomingCount > 0
+      ? ` The remaining ${upcomingCount.toLocaleString("en-US")} planned posts generate automatically ${horizonDays} days ahead.`
+      : "";
   // Terminal withoutPicture pieces gave up on media: keep them out of readyCount
   // and out of remaining visual work so strip, stages, and detail always agree.
   const abandonedPictures = production.withoutPicture.length;
@@ -259,6 +283,10 @@ export function liveMonthGeneration(
       : abandonedPictures > 1
         ? ` · ${abandonedPictures} without pictures`
         : "";
+  const emailDone =
+    upcomingCount > 0
+      ? "and we'll email you once they're done."
+      : "and we'll email you once the whole month is done.";
   const liveSteps =
     pictureTotal > 0
       ? `Words ${writtenCount} of ${total} · Pictures ${production.pictured} of ${pictureTotal}${abandonedNote}`
@@ -267,15 +295,19 @@ export function liveMonthGeneration(
   if (production.written < total) {
     return {
       stage: "writing",
-      title: "Writing your posts",
+      title:
+        upcomingCount > 0
+          ? `Writing your next ${horizonDays} days`
+          : "Writing your posts",
       detail:
         production.state === "starting" && production.written === 0
           ? hasVisuals
-            ? "Starting now: writing every post first, then making visuals and scheduling. Posts appear on Calendar as they are ready."
-            : "Starting now: writing every post first, then scheduling them. Posts appear on Calendar as they are ready."
-          : `${liveSteps}. Posts appear on Calendar as they are ready.`,
+            ? `Starting now: writing every post first, then making visuals and scheduling. You can close this tab; we'll email you once all your posts are ready.${rollingTail}`
+            : `Starting now: writing every post first, then scheduling them. You can close this tab; we'll email you once all your posts are ready.${rollingTail}`
+          : `${liveSteps}. Posts appear on Calendar as they are ready, ${emailDone}${rollingTail}`,
       percent: share,
       countLabel,
+      ...(parkedNote ? { parkedNote } : {}),
       hasVisuals,
     };
   }
@@ -284,9 +316,10 @@ export function liveMonthGeneration(
     return {
       stage: "media",
       title: "Making visuals and videos",
-      detail: `${liveSteps}. Posts appear on Calendar as each visual finishes.`,
+      detail: `${liveSteps}. Posts appear on Calendar as each visual finishes, ${emailDone}${rollingTail}`,
       percent: share,
       countLabel,
+      ...(parkedNote ? { parkedNote } : {}),
       hasVisuals: true,
     };
   }
@@ -294,9 +327,10 @@ export function liveMonthGeneration(
   return {
     stage: "scheduling",
     title: "Scheduling your posts",
-    detail: `${readyCount} of ${total} ready${abandonedNote}. Posts are being scheduled on your connected accounts.`,
+    detail: `${readyCount} of ${total} ready${abandonedNote}. Scheduling on your connected accounts, and we'll email you as soon as everything is ready.${rollingTail}`,
     percent: share,
     countLabel,
+    ...(parkedNote ? { parkedNote } : {}),
     hasVisuals,
   };
 }

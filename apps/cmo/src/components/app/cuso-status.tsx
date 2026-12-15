@@ -1,22 +1,40 @@
 "use client";
 
 import type { CmoOverview } from "@sokosumi/core-client";
-import { useRef, useState } from "react";
-import { useCusoRig } from "../../hooks/effects/use-cuso-rig";
+import { useState } from "react";
 import { useTimeout } from "../../hooks/effects/use-timeout";
 import { useMediaQuery } from "../../hooks/use-media-query";
 
 import { AGENT_NAME } from "../../lib/agent";
 import { dayName, nextWeeklyReview } from "../../lib/page-lead";
-import { type CusoPose, cusoPose, cusoStatus } from "../../lib/thread";
-import { monthMade, needsYou } from "../../lib/today";
+import { pointAtNeeds } from "../../lib/point-at-needs";
+import { liveMonthGeneration } from "../../lib/production";
+import { strategyApproved } from "../../lib/strategy";
+import {
+  type CusoPose,
+  cusoPose,
+  cusoState,
+  cusoStatus,
+} from "../../lib/thread";
+import {
+  gapReason,
+  monthGap,
+  monthMade,
+  type NeedsYou,
+  postCount,
+  todayAttention,
+} from "../../lib/today";
 import type { View } from "../../lib/views";
-import { type CusoArt, cusoArt } from "../cuso";
-import { CusoWall } from "./cuso-scenery";
+import { ART_CLIP, type CusoArt, type CusoClip } from "../cuso";
+import { CusoVideo } from "../cuso-video";
+import { useHoverNote } from "./hover-note";
+import { cmoPause } from "./paused";
 import { ViewLink } from "./view-link";
 
-/** The drawing each state shows: he points at the owner when needed. */
-const ART: Record<CusoPose, CusoArt> = {
+type Entry = NonNullable<CmoOverview["strategy"]>["calendar"][number];
+
+/** Fallback drawing per fallback pose when a more specific mood does not apply. */
+const POSE_ART: Record<CusoPose, CusoArt> = {
   reading: "researching",
   thinking: "thinking",
   reporting: "friendly",
@@ -24,64 +42,330 @@ const ART: Record<CusoPose, CusoArt> = {
   "needs-you": "pointing",
 };
 
+/** What his pill means, shown when the owner hovers or focuses it. */
+export interface MoodNote {
+  title: string;
+  body?: string;
+  /** Each thing waiting on the owner, by its Today title. */
+  items?: string[];
+}
+
 interface Mood {
   pose: CusoPose;
   art: CusoArt;
+  clip: CusoClip;
   line: string;
   needs: number;
-  /** He is at work: reading, thinking or making the month. */
+  /** He is at work: reading, thinking, planning, writing, or making visuals. */
   busy: boolean;
-  /** The month stopped or could not start: no page line hides it. */
+  /** The month or setup stopped, paused, or could not start: no page line hides it. */
   alarm: boolean;
+  /** Why the pill says what it says; null while nothing is wrong. */
+  note: MoodNote | null;
 }
 
-/** "148 of 169 made": the month's posts, as Today and the Calendar count them. */
+/** "148 of 169 made": aligns with Core's live production counts when active so sidebar and banner agree. */
 function madeLine(overview: CmoOverview): string {
+  const { production } = overview;
+  if (production.total > 0) {
+    const ready = Math.min(production.total, production.ready);
+    return `${ready} of ${production.total} made`;
+  }
   const { ready, total } = monthMade(overview);
   return `${ready} of ${total} made`;
 }
 
-/** "Stopped at 67 of 171": the month stopped with posts missing. */
-function stoppedLine(overview: CmoOverview): string {
-  const { ready, total } = monthMade(overview);
-  return `Stopped at ${ready} of ${total}`;
+/** A Today row as his note: its title and what it says. */
+function itemNote(item: NeedsYou | undefined): MoodNote | null {
+  return item ? { title: item.title, body: item.detail } : null;
 }
 
-/** Pages where he is looking things up while nothing else is going on. */
-const LOOKING: ReadonlySet<View> = new Set(["seo", "competitors", "trends"]);
+/** "One thing needs you" or "3 things need you". */
+function needsLine(count: number): string {
+  return count === 1 ? "One thing needs you" : `${count} things need you`;
+}
 
-/** Cuso's state: his pose and the one line he says about it. */
+/** Everything waiting on the owner, the same rows Today shows. */
+function needsNote(needs: NeedsYou[], missing: Entry[]): MoodNote {
+  return {
+    title: needsLine(needs.length + missing.length),
+    items: [
+      ...needs.map((item) => item.title),
+      ...missing.map(
+        (entry) =>
+          `First ${entry.channel.toLowerCase() === "x" ? "reply" : "comment"} ${
+            entry.firstCommentStatus === "failed"
+              ? "not sent"
+              : entry.firstCommentStatus === "manual"
+                ? "missing"
+                : "unconfirmed"
+          }: ${entry.title}`,
+      ),
+    ],
+    body: "Today lists each one.",
+  };
+}
+
+/**
+ * A stopped month, said by how much of it is made. Most of it made, he names
+ * what is missing ("4 posts not created yet"); otherwise that it stopped.
+ */
+function stoppedMood(
+  overview: CmoOverview,
+  now: Date,
+  needs: number,
+): Omit<Mood, "needs"> {
+  const gap = monthGap(overview, now);
+  if (gap?.mostly) {
+    return {
+      pose: "reporting",
+      art: "friendly",
+      clip: ART_CLIP.friendly,
+      line: `${postCount(gap.missing)} ${gap.givenUp ? "couldn't be created" : "not created yet"}`,
+      busy: false,
+      alarm: true,
+      note: {
+        title: `${gap.ready} of ${gap.total} posts are created`,
+        body: `${gapReason(gap)} ${needs === 0 ? "Nothing for you to do." : `${needsLine(needs)} on Today.`}`,
+      },
+    };
+  }
+  const { ready, total } = gap ?? monthMade(overview, now);
+  return {
+    pose: "thinking",
+    art: "confused",
+    clip: "confused",
+    line: gap?.givenUp
+      ? "Month unfinished"
+      : `Month stopped at ${ready} of ${total}`,
+    busy: false,
+    alarm: true,
+    note: {
+      title: `Your month stopped at ${ready} of ${total} posts`,
+      body: gap ? gapReason(gap) : undefined,
+    },
+  };
+}
+
+/** Pick Cuso's stage art and clip for active month production. */
+function productionVisual(overview: CmoOverview): {
+  art: CusoArt;
+  clip: CusoClip;
+  line: string;
+} {
+  const live = liveMonthGeneration(overview);
+  if (live?.stage === "planning" || overview.production.state === "planning") {
+    return { art: "idea", clip: "idea", line: "Planning your month" };
+  }
+  if (live?.stage === "media") {
+    return { art: "creating", clip: "create", line: madeLine(overview) };
+  }
+  if (live?.stage === "scheduling") {
+    return { art: "correct", clip: "correct", line: madeLine(overview) };
+  }
+  return { art: "writing", clip: "write", line: madeLine(overview) };
+}
+
+/** Cuso's state: his pose, animation clip, and the one line he says about it. */
 export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
-  const needs = needsYou(overview).length;
+  const { needs: needItems, missing, count: needs } = todayAttention(overview);
+  const state = cusoState(overview);
   const { production } = overview;
+  const approved = strategyApproved(overview);
+  const pause = approved ? cmoPause(overview) : null;
+  const outOfCredits = approved && overview.billing.availableCredits <= 0;
+
+  if (overview.learning === "failed") {
+    return {
+      pose: "needs-you",
+      art: "confused",
+      clip: "confused",
+      line: cusoStatus(overview),
+      needs,
+      busy: false,
+      alarm: true,
+      note: itemNote(needItems.find((item) => item.id === "learning")),
+    };
+  }
+
+  if (pause !== null) {
+    return {
+      pose: "needs-you",
+      art: "confused",
+      clip: "confused",
+      line: pause === "fixPayment" ? "Payment failed" : "Paused",
+      needs,
+      busy: false,
+      alarm: true,
+      note:
+        pause === "fixPayment"
+          ? {
+              title: "I'm paused: the last payment failed",
+              body: "I start again once it goes through.",
+            }
+          : {
+              title: "I'm paused: there's no CMO plan yet",
+              body: "I start again once a plan is paid.",
+            },
+    };
+  }
+
+  if (outOfCredits) {
+    return {
+      pose: "needs-you",
+      art: "confused",
+      clip: "confused",
+      line: needs > 1 ? `${needs} things need you` : "Out of credits",
+      needs,
+      busy: false,
+      alarm: true,
+      note:
+        needs > 1
+          ? needsNote(needItems, missing)
+          : itemNote(needItems.find((item) => item.id === "credits")),
+    };
+  }
+
+  if (production.state === "stuck") {
+    return { ...stoppedMood(overview, now, needs), needs };
+  }
+
+  if (production.state === "blocked") {
+    const started = production.ready > 0 || production.written > 0;
+    return {
+      pose: "thinking",
+      art: "confused",
+      clip: "confused",
+      line: started ? "Couldn't resume" : cusoStatus(overview),
+      needs,
+      busy: false,
+      alarm: true,
+      note: {
+        title: started
+          ? "I couldn't resume this month's posts yet"
+          : "I couldn't start this month's posts yet",
+        body: `I keep trying every ten minutes. ${needs === 0 ? "Nothing for you to do." : `${needsLine(needs)} on Today.`}`,
+      },
+    };
+  }
+
+  if (
+    state === "waiting-channel" &&
+    (needs === 0 || (needs === 1 && needItems[0]?.id === "connect"))
+  ) {
+    return {
+      pose: "needs-you",
+      art: "watching",
+      clip: "watch",
+      line: cusoStatus(overview),
+      needs,
+      busy: false,
+      alarm: false,
+      note: itemNote(needItems.find((item) => item.id === "connect")) ?? {
+        title: "No social account connected yet",
+        body: "Connect one in Channels and I start posting your month.",
+      },
+    };
+  }
+
+  if (needs > 0) {
+    return {
+      pose: "needs-you",
+      art: "pointing",
+      clip: "point",
+      line: needsLine(needs),
+      needs,
+      busy: false,
+      alarm: false,
+      note:
+        needs === 1 && needItems[0]
+          ? itemNote(needItems[0])
+          : needsNote(needItems, missing),
+    };
+  }
+
+  if (state === "learning") {
+    return {
+      pose: "reading",
+      art: "researching",
+      clip: "research",
+      line: cusoStatus(overview),
+      needs: 0,
+      busy: true,
+      alarm: false,
+      note: null,
+    };
+  }
+
   const generating =
-    needs === 0 &&
-    (production.state === "planning" ||
-      production.state === "running" ||
-      production.state === "starting");
-  const pose: CusoPose =
-    needs > 0 ? "needs-you" : generating ? "reading" : cusoPose(overview, now);
-  const line =
-    needs === 1
-      ? "One thing needs you"
-      : needs > 1
-        ? `${needs} things need you`
-        : production.state === "planning"
-          ? "Planning your month"
-          : production.state === "running" || production.state === "starting"
-            ? madeLine(overview)
-            : production.state === "stuck"
-              ? stoppedLine(overview)
-              : cusoStatus(overview);
-  const busy =
-    pose === "reading" ||
-    pose === "thinking" ||
+    production.state === "planning" ||
     production.state === "running" ||
-    production.state === "starting" ||
-    production.state === "planning";
-  // A month that stopped or could not start is said on every page.
-  const alarm = production.state === "stuck" || production.state === "blocked";
-  return { pose, art: ART[pose], line, needs, busy, alarm };
+    production.state === "starting";
+  if (generating) {
+    const visual = productionVisual(overview);
+    return {
+      pose: "reading",
+      art: visual.art,
+      clip: visual.clip,
+      line: visual.line,
+      needs: 0,
+      busy: true,
+      alarm: false,
+      note: null,
+    };
+  }
+
+  if (state === "planning") {
+    return {
+      pose: "thinking",
+      art: "idea",
+      clip: "idea",
+      line: cusoStatus(overview),
+      needs: 0,
+      busy: true,
+      alarm: false,
+      note: null,
+    };
+  }
+
+  if (overview.work?.kind === "research") {
+    return {
+      pose: "reading",
+      art: "researching",
+      clip: "research",
+      line: cusoStatus(overview),
+      needs: 0,
+      busy: true,
+      alarm: false,
+      note: null,
+    };
+  }
+
+  if (state === "working" || overview.work?.status === "running") {
+    return {
+      pose: "thinking",
+      art: "thinking",
+      clip: "think",
+      line: cusoStatus(overview),
+      needs: 0,
+      busy: true,
+      alarm: false,
+      note: null,
+    };
+  }
+
+  const pose = cusoPose(overview, now);
+  const art = POSE_ART[pose];
+  return {
+    pose,
+    art,
+    clip: ART_CLIP[art],
+    line: cusoStatus(overview),
+    needs: 0,
+    busy: false,
+    alarm: false,
+    note: null,
+  };
 }
 
 /** What he says about the page the owner is on, while nothing needs them. */
@@ -119,8 +403,9 @@ function pageLine(view: View, overview: CmoOverview, now: Date): string | null {
 }
 
 /**
- * What the sidebar's Cuso shows on a page: pointing at whatever needs the
- * owner, at work while he works, else a word about the page they are on.
+ * What the sidebar's Cuso shows on a page: his animation stays driven by his
+ * actual state across page switches; when idle, his pill line speaks about
+ * the page the owner is on.
  */
 export function cusoBubble(
   overview: CmoOverview,
@@ -128,43 +413,63 @@ export function cusoBubble(
   now: Date = new Date(),
 ): Mood {
   const mood = cusoMood(overview, now);
-  if (mood.needs > 0 || mood.busy || mood.alarm) return mood;
+  if (
+    mood.needs > 0 ||
+    mood.busy ||
+    mood.alarm ||
+    cusoState(overview) === "waiting-channel"
+  ) {
+    return mood;
+  }
   return {
     ...mood,
-    art: LOOKING.has(view) ? "researching" : mood.art,
     line: pageLine(view, overview, now) ?? mood.line,
   };
 }
 
 /** How long a passing pose holds before he settles back. */
-export const MOMENT_MS = { walking: 1200, correct: 2600 } as const;
+export const MOMENT_MS = { correct: 2600 } as const;
 
 /**
- * A passing pose on top of his state: he walks for a moment when the owner
- * opens another page, and shows his check mark when his work just finished.
- * Without motion he keeps the pose of his state.
+ * A passing pose on top of his state: he shows his check mark briefly when
+ * active work just finished. Page switches never interrupt his animation, and
+ * without motion he keeps the pose of his state.
  */
 export function useCusoMoment(
   art: CusoArt,
-  view: View,
   busy: boolean,
-): { art: CusoArt; moving: boolean } {
+): { art: CusoArt; clip: CusoClip } {
   const still = useMediaQuery("(prefers-reduced-motion: reduce)", true);
-  const [seen, setSeen] = useState({ view, busy });
+  const [seenBusy, setSeenBusy] = useState(busy);
   const [moment, setMoment] = useState<keyof typeof MOMENT_MS | null>(null);
-  if (seen.view !== view || seen.busy !== busy) {
-    setSeen({ view, busy });
-    if (seen.view !== view) setMoment("walking");
-    else if (seen.busy && !busy) setMoment("correct");
+  if (seenBusy !== busy) {
+    setSeenBusy(busy);
+    setMoment(seenBusy && !busy ? "correct" : null);
   }
-  useTimeout(
-    () => setMoment(null),
-    moment ? MOMENT_MS[moment] : null,
-    `${moment}:${view}`,
+  useTimeout(() => setMoment(null), moment ? MOMENT_MS[moment] : null);
+  const activeArt = still || !moment ? art : moment;
+  return {
+    art: activeArt,
+    clip: ART_CLIP[activeArt],
+  };
+}
+
+/** His note: what the pill means, what waits, what happens next. */
+function NoteBody({ note }: { note: MoodNote }) {
+  return (
+    <>
+      <b>{note.title}</b>
+      {note.items && note.items.length > 0 ? (
+        <ul className="hover-note-items">
+          {note.items.map((item, index) => (
+            // Two rows can share a title: a video's copies per network.
+            <li key={index}>{item}</li>
+          ))}
+        </ul>
+      ) : null}
+      {note.body ? <span>{note.body}</span> : null}
+    </>
   );
-  return still || !moment
-    ? { art, moving: false }
-    : { art: moment, moving: true };
 }
 
 interface CusoStatusProps {
@@ -178,11 +483,9 @@ interface CusoStatusProps {
 }
 
 /**
- * Cuso at the foot of the sidebar on every page: large, on an Iris stage, in
- * a spotlight. His pill says what he is doing and links to Today. He is
- * animated (`cuso-rig.ts`) once his poses load; until then, or with motion
- * off, he is the still of his pose. The drawing never takes a press; the
- * words carry the state.
+ * Cuso at the foot of the sidebar on every page: compact animated character
+ * standing on the Iris stage. His pill says what he is doing and links to
+ * Today. Clicking only acts on the pill; hovering the stage makes him hop.
  */
 export function CusoStatus({
   overview,
@@ -192,13 +495,12 @@ export function CusoStatus({
 }: CusoStatusProps) {
   const mood = cusoBubble(overview, view, now);
   const { pose, line } = mood;
-  const { art, moving } = useCusoMoment(mood.art, view, mood.busy);
-  const host = useRef<HTMLSpanElement>(null);
+  const { art, clip } = useCusoMoment(mood.art, mood.busy);
+  const [hopping, setHopping] = useState(false);
   const still = useMediaQuery("(prefers-reduced-motion: reduce)", true);
-  // A phone hides the sidebar: no rig, no drawing to load.
-  const wide = useMediaQuery("(min-width: 861px)", false);
-  const { live, hop } = useCusoRig(host, art, wide && !still);
   const working = pose === "reading" || pose === "thinking";
+  const hover = useHoverNote();
+  const noteProps = mood.note ? hover.triggerProps : {};
   const words = (
     <>
       <span
@@ -208,36 +510,69 @@ export function CusoStatus({
       {line}
     </>
   );
+
   return (
-    // A pointer coming onto his stage makes him hop.
-    <div className="cuso-status" data-pose={pose} onPointerEnter={hop}>
-      {view === "today" ? (
-        <p className="cuso-says" role="status">
+    <div
+      className="cuso-status"
+      data-pose={pose}
+      data-art={art}
+      data-clip={clip}
+      data-alarm={mood.alarm ? "" : undefined}
+      onPointerEnter={() => {
+        if (!still) setHopping(true);
+      }}
+    >
+      {view === "today" && mood.needs > 0 ? (
+        // On Today his pill points at what needs the owner.
+        <button
+          type="button"
+          className="cuso-says"
+          aria-label={`${AGENT_NAME}: ${line}. Show it`}
+          {...noteProps}
+          onClick={() => pointAtNeeds()}
+        >
+          {words}
+        </button>
+      ) : view === "today" ? (
+        <p className="cuso-says" role="status" {...noteProps}>
           <span className="sr-only">{AGENT_NAME}: </span>
           {words}
         </p>
       ) : (
         <ViewLink
           view="today"
-          open={onOpen}
+          open={(next) => {
+            onOpen(next);
+            if (mood.needs > 0) pointAtNeeds();
+          }}
           className="cuso-says"
           aria-label={`${AGENT_NAME}: ${line}. Open Today`}
+          {...noteProps}
         >
           {words}
         </ViewLink>
       )}
-      <span
-        className="cuso-figure"
-        aria-hidden="true"
-        data-moving={moving ? "" : undefined}
-        data-live={live ? "" : undefined}
-      >
-        <CusoWall />
-        <span className="cuso-ground" />
-        {/* The rig adds his animated drawing here; React keeps these two. */}
-        <span className="cuso-poses" data-art={art} ref={host}>
-          <span className="cuso-shadow" />
-          <img className="cuso-still" src={cusoArt(art)} alt="" />
+      {mood.note ? hover.note(<NoteBody note={mood.note} />) : null}
+      <span className="cuso-figure" aria-hidden="true">
+        <span
+          className="cuso-figure-hop"
+          data-hop={hopping ? "" : undefined}
+          onAnimationEnd={() => setHopping(false)}
+        >
+          <span
+            key={clip}
+            className="cuso-figure-stage"
+            data-art={art}
+            data-clip={clip}
+          >
+            <CusoVideo
+              clip={clip}
+              fallback={art}
+              size={168}
+              fluid
+              className="cuso-stage-video"
+            />
+          </span>
         </span>
       </span>
     </div>

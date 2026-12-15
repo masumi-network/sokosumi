@@ -146,15 +146,18 @@ function allowedRealJev(
 
 localChatGptPlanEnabled();
 
+export function localChatGptPlanModelId(model: string): string | null {
+  if (!localChatGptPlanEnabled()) return null;
+  return model.startsWith("openai/") ? model : CHATGPT_PLAN_STANDIN_MODEL;
+}
+
 /**
  * The model a plan run actually uses in place of `model`, as stored results
  * name it (`chatgpt-plan:<slug>`), or null when plan mode is off.
  */
 export function chatGptPlanEffectiveModel(model: string): string | null {
-  if (!localChatGptPlanEnabled()) return null;
-  const planModel = model.startsWith("openai/")
-    ? model
-    : CHATGPT_PLAN_STANDIN_MODEL;
+  const planModel = localChatGptPlanModelId(model);
+  if (!planModel) return null;
   return `chatgpt-plan:${planModel.slice("openai/".length)}`;
 }
 
@@ -235,10 +238,8 @@ export function createChatGptPlanLanguageModel(
 export function localChatGptPlanModel(
   model: string,
 ): ReturnType<typeof wrapLanguageModel> | null {
-  if (!localChatGptPlanEnabled()) return null;
-  const planModel = model.startsWith("openai/")
-    ? model
-    : CHATGPT_PLAN_STANDIN_MODEL;
+  const planModel = localChatGptPlanModelId(model);
+  if (!planModel) return null;
   return createChatGptPlanLanguageModel(planModel);
 }
 

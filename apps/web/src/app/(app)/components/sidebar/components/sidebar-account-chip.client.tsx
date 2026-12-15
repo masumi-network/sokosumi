@@ -20,7 +20,9 @@ import {
 } from "@/components/ui/popover";
 import { useSidebar } from "@/components/ui/sidebar";
 import { SIDEBAR_CONTROL_INTERACTION_CLASS } from "@/components/ui/sidebar-classes";
+import { useCoreNetwork } from "@/contexts/core-network-context";
 import { useSelfPresence } from "@/hooks/effects/use-self-presence";
+import { PREPROD } from "@/lib/network/network-choice";
 import { cn } from "@/lib/utils";
 import { getInitials } from "@/lib/utils/text";
 import {
@@ -81,6 +83,7 @@ function SidebarAccountChipDesktop({
   const tPresence = useTranslations("App.Channels.Presence");
   const format = useFormatter();
   const presence = useSelfPresence();
+  const isPreprod = useCoreNetwork() === PREPROD;
   const { isOpen, menuInstance, handleOpenChange, closeMenu } =
     useAccountSummaryOpenState();
 
@@ -89,31 +92,33 @@ function SidebarAccountChipDesktop({
     sessionUser.email,
   );
   const presenceLabel = tPresence(presence);
-  const creditsLabel = resolveAccountCreditsLabel(totalCredits, (credits) =>
-    tBilling("balanceCreditsLabel", { credits }),
+  const credits = isPreprod ? null : totalCredits;
+  const creditsLabel = resolveAccountCreditsLabel(credits, (value) =>
+    tBilling("balanceCreditsLabel", { credits: value }),
   );
   // At a glance: "943.5K credits", cut rather than rounded up, so the chip
   // never shows more than the account holds. The exact figure stays in the
   // accessible name.
-  const compactCreditsLabel = resolveAccountCreditsLabel(
-    totalCredits,
-    (credits) =>
-      t("compactCredits", {
-        count: credits,
-        credits: format.number(credits, {
-          notation: "compact",
-          maximumFractionDigits: 1,
-          roundingMode: "trunc",
-        }),
+  const compactCreditsLabel = resolveAccountCreditsLabel(credits, (value) =>
+    t("compactCredits", {
+      count: value,
+      credits: format.number(value, {
+        notation: "compact",
+        maximumFractionDigits: 1,
+        roundingMode: "trunc",
       }),
+    }),
   );
-  const isLowCredits = isLowCreditsBalance(totalCredits, lowCreditsThreshold);
-  const summary = resolveAccountSummaryLabel({
-    planName,
-    creditsLabel,
-    planAndCredits: (plan, credits) => t("planAndCredits", { plan, credits }),
-    detailsUnavailable: t("detailsUnavailable"),
-  });
+  const isLowCredits = isLowCreditsBalance(credits, lowCreditsThreshold);
+  const summary = isPreprod
+    ? (planName ?? "Preprod")
+    : resolveAccountSummaryLabel({
+        planName,
+        creditsLabel,
+        planAndCredits: (plan, value) =>
+          t("planAndCredits", { plan, credits: value }),
+        detailsUnavailable: t("detailsUnavailable"),
+      });
 
   // The organization switcher's row, from the top of the sidebar: one 32 px
   // pill, a 20 px face, the name, then what is left of the account.
@@ -162,19 +167,21 @@ function SidebarAccountChipDesktop({
       >
         {displayName}
       </span>
-      <span
-        className={cn(
-          "flex shrink-0 items-center gap-1 text-xs md:sidebar-hidden:hidden",
-          isLowCredits ? "text-foreground" : "text-muted-foreground",
-        )}
-      >
-        {isLowCredits ? (
-          <AlertTriangle className="size-3 shrink-0" aria-hidden />
-        ) : null}
-        <span className="tabular-nums">
-          {compactCreditsLabel ?? t("detailsUnavailable")}
+      {!isPreprod ? (
+        <span
+          className={cn(
+            "flex shrink-0 items-center gap-1 text-xs md:sidebar-hidden:hidden",
+            isLowCredits ? "text-foreground" : "text-muted-foreground",
+          )}
+        >
+          {isLowCredits ? (
+            <AlertTriangle className="size-3 shrink-0" aria-hidden />
+          ) : null}
+          <span className="tabular-nums">
+            {compactCreditsLabel ?? t("detailsUnavailable")}
+          </span>
         </span>
-      </span>
+      ) : null}
       <span className="md:sidebar-hidden:hidden">
         <WorkspaceSwitcherArrows placement="sidebar" />
       </span>

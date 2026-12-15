@@ -2,7 +2,6 @@ import {
   Channel,
   CoworkerGrantStatus,
   CoworkerSpendPolicy,
-  type Prisma,
   TaskSpendApprovalRail,
   TaskSpendApprovalReason,
   TaskSpendApprovalStatus,
@@ -244,7 +243,7 @@ export async function assertCoworkerGrantNotBlocked(params: {
     return;
   }
   const now = params.now ?? new Date();
-  const db = (params.tx ?? prisma) as unknown as Prisma.TransactionClient;
+  const db: SharedDb = params.tx ?? prisma;
   const workspaceIds =
     params.billingWorkspaceId &&
     params.billingWorkspaceId !== params.workspaceId
@@ -281,7 +280,7 @@ export async function assertCoworkerGrantActiveForSpend(params: {
     return;
   }
   const now = params.now ?? new Date();
-  const db = (params.tx ?? prisma) as unknown as Prisma.TransactionClient;
+  const db: SharedDb = params.tx ?? prisma;
   const authoritativeWorkspaceId =
     params.billingWorkspaceId ?? params.workspaceId;
   const grant = await getCoworkerGrant(
@@ -410,7 +409,6 @@ export async function enforceCoworkerSpendGuard(params: {
 
   const now = params.now ?? new Date();
   const coworkerId = guard.authContext.coworkerId;
-  const txClient = tx as unknown as Prisma.TransactionClient;
 
   const initialTask = await tx.task.findUnique({
     where: { id: guard.taskId },
@@ -436,7 +434,7 @@ export async function enforceCoworkerSpendGuard(params: {
             organizationId: initialTask.organizationId ?? null,
             fallbackWorkspaceId: initialTask.workspaceId ?? guard.workspaceId,
           },
-          txClient,
+          tx,
         )
       : guard.workspaceId;
 
@@ -452,9 +450,9 @@ export async function enforceCoworkerSpendGuard(params: {
       coworkerId,
       workspaceIds: [billingWorkspaceId, initialPlacementWorkspaceId],
     },
-    txClient,
+    tx,
   );
-  await lockTaskSpendPolicy(guard.taskId, txClient);
+  await lockTaskSpendPolicy(guard.taskId, tx);
 
   const task =
     (await tx.task.findUnique({
@@ -476,13 +474,13 @@ export async function enforceCoworkerSpendGuard(params: {
   ) {
     await lockCoworkerGrantPolicy(
       { coworkerId, workspaceId: placementWorkspaceId },
-      txClient,
+      tx,
     );
   }
 
   const grant = await getCoworkerGrant(
     { coworkerId, workspaceId: billingWorkspaceId },
-    txClient,
+    tx,
   );
   const spendPolicy = assertGrantAllowsSpend(grant, now);
 
@@ -491,7 +489,7 @@ export async function enforceCoworkerSpendGuard(params: {
   if (placementWorkspaceId !== billingWorkspaceId) {
     const placementGrant = await getCoworkerGrant(
       { coworkerId, workspaceId: placementWorkspaceId },
-      txClient,
+      tx,
     );
     assertGrantNotBlocked(placementGrant, now);
   }
@@ -507,7 +505,7 @@ export async function enforceCoworkerSpendGuard(params: {
       networkScope: scope,
       now,
     },
-    txClient,
+    tx,
   );
 
   // Evaluate cap overages across per-charge, Task cap, rolling 24h, and rolling 30d.

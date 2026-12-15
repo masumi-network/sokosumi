@@ -214,6 +214,13 @@ describe("ProjectScopeMenu", () => {
     expect(screen.queryByRole("link", { name: "openProjectsPage" })).toBeNull();
   });
 
+  it("offers no Create row to a pick that only chooses a project", async () => {
+    setup({ onCreate: undefined });
+
+    await screen.findByText("Pinned One");
+    expect(screen.queryByTestId("project-scope-create")).toBeNull();
+  });
+
   it("hands back the chosen project and offers no All projects row without onSelectAll", async () => {
     const user = userEvent.setup();
     const { onSelect, onDone } = setup({ selectedProjectId: "active-1" });

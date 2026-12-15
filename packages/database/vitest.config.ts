@@ -5,6 +5,7 @@ export default defineConfig({
     environment: "node",
     include: [
       "src/**/*.test.ts",
+      "scripts/*.test.ts",
       "scripts/network-rehearsal/*.test.ts",
       "scripts/network-deploy/*.test.ts",
       "scripts/baseline-reference/*.test.ts",

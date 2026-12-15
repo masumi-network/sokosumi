@@ -1,19 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import prisma from "@/lib/db/prisma";
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   process.env.DATABASE_URL?.startsWith("postgres");
-
-const migrationSql = readFileSync(
-  new URL(
-    "../../../../packages/database/prisma/migrations/20261002085135_task_number/migration.sql",
-    import.meta.url,
-  ),
-  "utf8",
-);
 
 const userId = randomUUID();
 const workspaceId = randomUUID();
@@ -76,63 +67,6 @@ describe.skipIf(!enabled)("task numbers against PostgreSQL", () => {
     await prisma.project.deleteMany({ where: { workspaceId } });
     await prisma.user.deleteMany({ where: { id: userId } });
     await prisma.$disconnect();
-  });
-
-  it("backfills tasks per project in creation order and sets the counters", async () => {
-    await prisma.$transaction(
-      async (tx) => {
-        const schema = `number_test_${randomUUID().replaceAll("-", "")}`;
-        await tx.$executeRawUnsafe(`CREATE SCHEMA "${schema}"`);
-        await tx.$executeRawUnsafe(`SET LOCAL search_path TO "${schema}"`);
-        await tx.$executeRawUnsafe(
-          "CREATE TABLE project (id uuid PRIMARY KEY, name text)",
-        );
-        await tx.$executeRawUnsafe(
-          'CREATE TABLE task (id text PRIMARY KEY, "projectId" uuid REFERENCES project(id) ON DELETE SET NULL, "createdAt" timestamp NOT NULL)',
-        );
-        const one = randomUUID();
-        const two = randomUUID();
-        const empty = randomUUID();
-        await tx.$executeRaw`INSERT INTO project VALUES (${one}::uuid, 'one'), (${two}::uuid, 'two'), (${empty}::uuid, 'empty')`;
-        await tx.$executeRaw`INSERT INTO task VALUES
-          ('b', ${one}::uuid, '2026-01-02'),
-          ('a', ${one}::uuid, '2026-01-01'),
-          ('tie-2', ${one}::uuid, '2026-01-03'),
-          ('tie-1', ${one}::uuid, '2026-01-03'),
-          ('x', ${two}::uuid, '2026-01-05'),
-          ('loose', NULL, '2026-01-01')`;
-
-        await tx.$executeRawUnsafe(migrationSql);
-
-        const tasks = await tx.$queryRaw<
-          { id: string; number: number | null }[]
-        >`
-          SELECT id, number FROM task ORDER BY id`;
-        expect(Object.fromEntries(tasks.map((t) => [t.id, t.number]))).toEqual({
-          a: 1,
-          b: 2,
-          "tie-1": 3,
-          "tie-2": 4,
-          x: 1,
-          loose: null,
-        });
-        const counters = await tx.$queryRaw<
-          { name: string; taskCounter: number }[]
-        >`
-          SELECT name, "taskCounter" FROM project ORDER BY name`;
-        expect(
-          Object.fromEntries(counters.map((p) => [p.name, p.taskCounter])),
-        ).toEqual({ one: 4, two: 1, empty: 0 });
-
-        // The backfill did not consume counters: the next insert continues.
-        await tx.$executeRaw`INSERT INTO task VALUES ('next', ${one}::uuid, '2026-02-01')`;
-        const [next] = await tx.$queryRaw<{ number: number }[]>`
-          SELECT number FROM task WHERE id = 'next'`;
-        expect(next?.number).toBe(5);
-        await tx.$executeRawUnsafe(`DROP SCHEMA "${schema}" CASCADE`);
-      },
-      { timeout: 20000 },
-    );
   });
 
   it("numbers tasks 1, 2, 3 per project, independently, and leaves loose tasks unnumbered", async () => {

@@ -26,6 +26,8 @@ import { cn } from "@/lib/utils";
 
 import { FileChipWithMetadata } from "./file-chip-with-metadata";
 import { HashGroupRow } from "./hash-group-row";
+import { parseX402Request } from "./x402-request-summary";
+import X402RequestView from "./x402-request-view";
 
 interface JobDetailsInputsProps {
   input: string | null;
@@ -284,13 +286,20 @@ function JobDetailsInputsInner({
     },
   );
 
+  const x402Request = useMemo(
+    () => (jobType === "X402" ? parseX402Request(rawInput) : null),
+    [jobType, rawInput],
+  );
+
   const hasInputs = displayInputEntries.length > 0;
 
   const shouldFade = !open && isExpandable;
 
   return (
     <div className="flex flex-col gap-2">
-      {hasInputs ? (
+      {x402Request ? (
+        <X402RequestView summary={x402Request} />
+      ) : hasInputs ? (
         <Collapsible open={open} onOpenChange={setOpen}>
           <div className="relative">
             <CollapsibleContent forceMount>

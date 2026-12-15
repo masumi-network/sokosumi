@@ -11,6 +11,7 @@ import { cacheLife } from "next/cache";
 import { cache } from "react";
 import { getSession } from "@/lib/auth/auth.server";
 import { CoreApiRequestError, coreClient } from "@/lib/clients/core.client";
+import { shareRequestWorkspaces } from "@/lib/network/request-network.server";
 import {
   type WorkspaceAccess,
   workspaceAccessFrom,
@@ -168,8 +169,8 @@ export const userService = (() => {
     getMyMembersWithOrganizations,
     getMyMemberInOrganization,
     getOrganizationMembers,
-    getMyWorkspaces,
-    getRenderWorkspaces: readRenderWorkspaces,
+    getMyWorkspaces: () => shareRequestWorkspaces(getMyWorkspaces()),
+    getRenderWorkspaces: () => shareRequestWorkspaces(readRenderWorkspaces()),
     getWorkspaceAccess,
   };
 })();

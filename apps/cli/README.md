@@ -165,7 +165,7 @@ Or:
 pnpm --filter @masumi_network/sokosumi sokosumi
 ```
 
-In a terminal, bare `sokosumi` and `sokosumi status` open the Ink screen. Without a terminal, bare `sokosumi` prints the help overview, and `sokosumi status` prints the CLI version and sign-in state (`--json` for agents, the `auth status` fields plus `version`). Choose a sign-in method with Up and Down, then press Enter. Use Esc to go back and q to quit. Choose browser OAuth or a user API key. Signed-in home lists Vendors, Workspaces, and Sign out. Use the headless commands below to register or connect a Coworker. OAuth opens Core `/signin`. Stored OAuth credentials and user API keys use the OS vault. Linux persistent auth needs Secret Service. If no vault is available, use `SOKOSUMI_API_KEY` or stdin for the current run.
+In a terminal, bare `sokosumi` and `sokosumi status` open the Ink screen. Without a terminal, bare `sokosumi` prints the help overview, and `sokosumi status` prints the CLI version and sign-in state (`--json` for agents, the `auth status` fields plus `version`). Choose a sign-in method with Up and Down, then press Enter. Use Esc to go back and q to quit. Choose browser OAuth or a user API key. Signed-in home lists Vendors, Workspaces, and Sign out. Use the headless commands below to register or connect a Coworker. OAuth opens Core `/signin`. Stored OAuth credentials and user API keys use the OS vault. Linux persistent auth needs Secret Service. If no vault is available, use `SOKOSUMI_API_KEY` or stdin for the current run. Agents and scripts read credentials only through CLI commands: never read the vault directly (`security find-generic-password`, `secret-tool lookup`) or call Core with a copied token. Each vault read can open an OS prompt, and a copied token skips the CLI's refresh.
 
 Headless:
 
@@ -174,6 +174,7 @@ pnpm --filter @masumi_network/sokosumi sokosumi -- discover --json
 pnpm --filter @masumi_network/sokosumi sokosumi -- agents list --json
 pnpm --filter @masumi_network/sokosumi sokosumi -- agents input-schema AGENT_ID
 pnpm --filter @masumi_network/sokosumi sokosumi -- agents hire AGENT_ID --input-json '{"query":"hello"}' --json
+pnpm --filter @masumi_network/sokosumi sokosumi -- agents x402-hire AGENT_ID --resource https://api.example.com/search --input-json '{"query":"hello"}' --max-credits 20 --json
 pnpm --filter @masumi_network/sokosumi sokosumi -- coworkers list --json
 pnpm --filter @masumi_network/sokosumi sokosumi -- tasks list --json
 pnpm --filter @masumi_network/sokosumi sokosumi -- jobs list --json
@@ -262,7 +263,7 @@ and `tasks comment` also accept command options for JSON fields. Use
 one-time token only in JSON mode. `coworkers list-api-keys COWORKER_ID` lists a
 Coworker's keys (without tokens), and `coworkers revoke-api-key COWORKER_ID KEY_ID`
 revokes one at once. To replace a key, create the new one, switch the agent to it,
-then revoke the old one.
+then revoke the old one. There is no rotate command and no grace period.
 
 Use `jobs input JOB_ID --event-id EVENT_ID` with `--input-json` or `--input-file` to submit a pending job input request; the command also supports `--json`.
 

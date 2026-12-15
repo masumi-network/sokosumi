@@ -107,8 +107,7 @@ interface FinalizeProjectSocialConnectionParameters
   projectId: string;
   connectionId: string;
   callbackProof?: string;
-  pendingDataToken?: string;
-  connectToken?: string;
+  zernioConnectionId?: string;
   /** The `SocialAccountChoice.id` the person picked. */
   accountChoiceId?: string;
   /** Answer with the accounts to pick from instead of refusing several. */

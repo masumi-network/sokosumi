@@ -18,13 +18,13 @@ export const PREPROD_CREDIT_COSTS = [
 
 /**
  * Writes `PREPROD_CREDIT_COSTS` into Preprod's `CreditCost` table, and only
- * there. Meant to run after the Preprod schema has been rebuilt; nothing calls
- * it yet. It takes no scope: it builds Preprod's from the one factory, so no
- * caller can hand it another Network's client. The factory refuses while
- * Preprod is off (on today's layout Preprod's table is Mainnet's), before any
- * statement. Safe to run again: only rows that are missing are inserted (the
- * conflict handling stays for a concurrent run), so an admin's later edit
- * survives. The caller must have verified that the configured schema names
+ * there. Opening Preprod runs it (`PUT /v1/admin/networks/preprod/pause`), so
+ * a rebuilt Preprod gets its rates back on the next open. It takes no scope:
+ * it builds Preprod's from the one factory, so no caller can hand it another
+ * Network's client. The factory refuses while Preprod is off (on today's
+ * layout Preprod's table is Mainnet's), before any statement. Safe to run
+ * again: only rows that are missing are inserted (the conflict handling stays
+ * for a concurrent run), so an admin's later edit survives. The caller must have verified that the configured schema names
  * map to the physical schemas they are meant for: the factory trusts them.
  */
 export async function seedPreprodCreditCosts(): Promise<void> {

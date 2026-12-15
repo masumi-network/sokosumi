@@ -1,5 +1,11 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 
+/** Search Console's key for impressions it names no country for. */
+export const SEO_UNKNOWN_COUNTRY = "ZZZ";
+
+/** The alpha-2 region of a stored country key: Kosovo stays Google's XKX, as it has no ISO alpha-2 code (XK is user-assigned). */
+export const seoCountryRegion = (key: string) => (key === "XKX" ? "XK" : key);
+
 export function seoMarketEvidence(
   data: ProjectSeoWorkspace,
   pageId?: string | null,
@@ -45,18 +51,79 @@ export function seoMarketEvidence(
   const evidence = observation?.sourceTaskId
     ? captured.get(observation.sourceTaskId)
     : undefined;
+  const primaryCountryCode =
+    observation?.countryCode ??
+    site?.markets?.rows.find((row) => row.start)?.country ??
+    null;
+  const primaryRegion = observation?.countryCode
+    ? seoCountryRegion(observation.countryCode)
+    : null;
+  const primaryRow =
+    evidence?.countries?.rows.find(
+      (row) => seoCountryRegion(row.key) === primaryRegion,
+    ) ?? null;
   const foreign =
     evidence?.countries?.rows
       .filter(
         (row) =>
-          row.key !== observation?.countryCode &&
-          /^[A-Z]{2}$/.test(row.key) &&
-          row.key !== "ZZ" &&
+          seoCountryRegion(row.key) !== primaryRegion &&
+          row.key !== SEO_UNKNOWN_COUNTRY &&
           (row.impressions > 0 || row.clicks > 0),
       )
       .sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks) ??
     [];
+  const primaryImpressions = primaryRow?.impressions ?? 0;
+  const foreignImpressions = foreign.reduce(
+    (sum, row) => sum + row.impressions,
+    0,
+  );
+  // Rows Search Console names no country for (ZZZ) stay out of the shares; the card says how many impressions that leaves out.
+  const unidentifiedImpressions =
+    evidence?.countries?.rows
+      .filter((row) => row.key === SEO_UNKNOWN_COUNTRY)
+      .reduce((sum, row) => sum + row.impressions, 0) ?? 0;
+  const totalImpressions = primaryImpressions + foreignImpressions;
+  const internationalShare =
+    totalImpressions > 0 && primaryRow
+      ? foreignImpressions / totalImpressions
+      : null;
+  const primaryShare =
+    internationalShare !== null ? 1 - internationalShare : null;
+  const foreignWithShare = foreign.map((row) => ({
+    ...row,
+    share: totalImpressions > 0 ? row.impressions / totalImpressions : null,
+  }));
+  const candidates = site?.markets?.rows.filter((row) => row.candidate) ?? [];
+  const others = site?.markets?.rows.filter((row) => !row.candidate) ?? [];
+  const versions = page?.pageMarketEvidence?.regionalVersions ?? [];
   const pageUrl =
     page && data.pages.find(({ id }) => id === page.pageIds[0])?.url;
-  return { site, page, pageUrl, evidence, foreign };
+  return {
+    site,
+    page,
+    pageUrl,
+    evidence,
+    foreign: foreignWithShare,
+    primaryCountryCode,
+    primaryRow,
+    primaryImpressions,
+    foreignImpressions,
+    unidentifiedImpressions,
+    totalImpressions,
+    primaryShare,
+    internationalShare,
+    candidates,
+    others,
+    versions,
+  };
+}
+
+/** The markets section has something to show: page or site evidence, or the audit's countries. */
+export function seoMarketsShown(
+  market: Pick<
+    ReturnType<typeof seoMarketEvidence>,
+    "page" | "site" | "evidence"
+  >,
+) {
+  return Boolean(market.page || market.site || market.evidence?.countries);
 }

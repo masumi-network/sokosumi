@@ -200,6 +200,8 @@ const {
     access: vi.fn(),
     create: vi.fn(),
     createVideo: vi.fn(),
+    createCommercialVideo: vi.fn(),
+    createShortVideo: vi.fn(),
     createTalkingVideo: vi.fn(),
     getJob: vi.fn(),
     reconcile: vi.fn(),
@@ -521,6 +523,11 @@ vi.mock("@/lib/agent-catalog/bot", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/agent-catalog/bot")>()),
   searchForBot: marketplace.list,
 }));
+vi.mock("@/lib/agent-catalog/bot-x402", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/agent-catalog/bot-x402")>()),
+  searchX402ForBot: async () => [],
+  x402EnabledFor: async () => false,
+}));
 vi.mock("@/lib/soko-bot/agent-search", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/soko-bot/agent-search")>()),
   rateAgentFit: marketplace.rate,
@@ -628,8 +635,13 @@ vi.mock("@/services/cmo-cuso.service", async (importOriginal) => {
 });
 vi.mock("@/services/image-studio-jobs.service", () => ({
   CMO_MONTH_JOB_KEY_PREFIX: "cmo-media",
+  CREATIVE_HARNESS_MODEL: "studio-creative-harness",
+  creativeHarnessQuoteCredits: () => 25,
+  createCreativeHarnessJob: images.create,
   createImageJob: images.create,
   createVideoJob: images.createVideo,
+  createCommercialVideoJob: images.createCommercialVideo,
+  createShortVideoJob: images.createShortVideo,
   createTalkingVideoJob: images.createTalkingVideo,
   reconcileProjectJobs: images.reconcile,
   talkingVideoShowsSite: async () => false,
@@ -708,6 +720,7 @@ vi.mock("@/lib/db/prisma", () => ({
     project: {
       findFirst: social.postingInstructions,
       findMany: projectFindManyMock,
+      findUnique: async () => null,
     },
     $transaction: transactionMock,
     $executeRaw: hireAttachExecuteRawMock,
@@ -809,6 +822,7 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     member: { findFirst: memberFindFirstMock, findMany: memberFindManyMock },
     socialPost: { findMany: socialPostFindManyMock },
+    socialPostThreadPart: { findMany: async () => [] },
     marketingStrategyFile: { findMany: async () => [] },
   },
 }));
@@ -2038,6 +2052,25 @@ describe("SokoBotRuntimeService authorization", () => {
       };
     }
 
+    it.each([
+      ["low", "low"],
+      ["medium", "medium"],
+      ["high", "high"],
+      ["max", undefined],
+      [null, undefined],
+    ])(
+      "validates the persisted effort %s",
+      async (reasoningEffort, expected) => {
+        turnFindUniqueMock.mockResolvedValue({
+          ...ownerPacketTurn(SCOPE.userId),
+          classification: { reasoningEffort, confidence: 0.9 },
+        });
+        const authorized = await new SokoBotRuntimeService().authorize(SCOPE);
+        expect(authorized.reasoningEffort).toBe(expected);
+        expect(authorized.classificationConfidence).toBe(0.9);
+      },
+    );
+
     it("keeps the OWNER audience for a personal bot", async () => {
       turnFindUniqueMock.mockResolvedValue(ownerPacketTurn(SCOPE.userId));
       const authorized = await new SokoBotRuntimeService().authorize({
@@ -2164,7 +2197,7 @@ describe("SokoBotRuntimeService authorization", () => {
     });
   });
 
-  it("carries the turn's version and source into the action context", async () => {
+  it("carries the turn's version, source and preset system key into the action context", async () => {
     // Dropping these silently made every turn resolve the default version and
     // meant self-started turns could not be told apart from owner turns.
     turnFindUniqueMock.mockResolvedValue({
@@ -2182,6 +2215,8 @@ describe("SokoBotRuntimeService authorization", () => {
       status: "RUNNING",
       versionId: "inbox-tuned",
       source: "SCHEDULE",
+      classifierVersion: "soko-bot-system-route-v1",
+      classification: { systemKey: "cmo-brand-refresh" },
       createdAt: new Date(),
       deadlineAt: new Date(Date.now() + 60_000),
       leaseExpiresAt: new Date(Date.now() + 60_000),
@@ -2199,6 +2234,7 @@ describe("SokoBotRuntimeService authorization", () => {
 
     expect(authorized.turn.versionId).toBe("inbox-tuned");
     expect(authorized.turn.source).toBe("SCHEDULE");
+    expect(authorized.turn.presetSystemKey).toBe("cmo-brand-refresh");
   });
 
   it("denies Context reads while cancellation settles", async () => {
@@ -15906,6 +15942,46 @@ describe("Drive file tools", () => {
     expect(JSON.stringify(result)).not.toContain("blob.example");
   });
 
+  it.each([
+    ["page.html", "text/html"],
+    ["page.html", undefined],
+    ["page.html", "image/svg+xml"],
+    ["notes", "text/html"],
+    ["notes", "text/xml"],
+    ["notes", "text/css"],
+    ["script", "text/javascript"],
+    ["script", "text/javascript1.5"],
+    ["script", "text/livescript"],
+    ["script", "application/x-ecmascript"],
+  ])(
+    "stores direct-text uploadFile %s (%s) as plain text rather than an active or script MIME type",
+    async (filename, declared) => {
+      files.head.mockRejectedValue(new files.BlobNotFoundError("missing"));
+      files.list.mockResolvedValue({ blobs: [] });
+      files.put.mockResolvedValue({ url: `https://blob.example/${filename}` });
+      files.reserve.mockResolvedValue({
+        resourceId: "file-safe",
+        versionId: "v1",
+      });
+      files.activate.mockResolvedValue({ resourceId: "file-safe" });
+
+      await service["uploadFile"](authorized as never, {
+        filename,
+        content: "<script>alert(1)</script>",
+        ...(declared === undefined ? {} : { contentType: declared }),
+      });
+
+      expect(files.put).toHaveBeenCalledWith(
+        expect.stringContaining(filename),
+        "<script>alert(1)</script>",
+        expect.objectContaining({ contentType: "text/plain" }),
+      );
+      expect(files.activate).toHaveBeenCalledWith(
+        expect.objectContaining({ mimeType: "text/plain" }),
+      );
+    },
+  );
+
   it("replaces an existing text file only when asked to", async () => {
     const existing = {
       pathname: "",
@@ -16171,6 +16247,56 @@ describe("Drive file tools", () => {
         size: 4,
       });
       expect(JSON.stringify(result)).not.toContain("blob.vercel-storage");
+    });
+
+    it.each([
+      ["page.html", "text/html"],
+      ["invoice", "text/html"],
+      ["feed", "application/rss+xml"],
+      ["widget", "text/javascript"],
+      ["widget", "text/javascript1.5"],
+      ["widget", "text/livescript"],
+      ["widget", "application/x-ecmascript"],
+      ["diagram.svg", "image/svg+xml"],
+    ])(
+      "saves %s stored as %s into Files as plain text",
+      async (filename, stored) => {
+        files.head.mockImplementation(async (pathname: string) => {
+          if (pathname.startsWith("drive/"))
+            throw new files.BlobNotFoundError("missing");
+          return { url, size: bytes.byteLength, contentType: stored };
+        });
+        await service["uploadFile"](chatAuthorized as never, {
+          filename,
+          attachmentUrl: url,
+        });
+        expect(files.put).toHaveBeenCalledWith(
+          expect.stringContaining(filename),
+          Buffer.from(bytes),
+          expect.objectContaining({ contentType: "text/plain" }),
+        );
+      },
+    );
+
+    it("stores unrecognized non-text byte imports as application/octet-stream instead of raw MIME", async () => {
+      files.head.mockImplementation(async (pathname: string) => {
+        if (pathname.startsWith("drive/"))
+          throw new files.BlobNotFoundError("missing");
+        return {
+          url,
+          size: bytes.byteLength,
+          contentType: "application/x-custom-script",
+        };
+      });
+      await service["uploadFile"](chatAuthorized as never, {
+        filename: "payload.bin",
+        attachmentUrl: url,
+      });
+      expect(files.put).toHaveBeenCalledWith(
+        expect.stringContaining("payload.bin"),
+        Buffer.from(bytes),
+        expect.objectContaining({ contentType: "application/octet-stream" }),
+      );
     });
 
     it("refuses a link that is not a chat attachment", async () => {
@@ -16792,6 +16918,13 @@ describe("Content Studio image tools", () => {
     await expect(check()).rejects.toThrow("at most 4 images");
   });
 
+  it("does not tell the model a failed image started", async () => {
+    images.create.mockResolvedValue({ id: "job-failed", status: "FAILED" });
+    expect(await generate(ownerChat, request, "call-failed")).toMatchObject({
+      status: "FAILED",
+      note: expect.stringMatching(/^Failed.*get_image/),
+    });
+  });
   it("starts an image within the price and links to the studio", async () => {
     images.create.mockResolvedValue({ id: "job-1", status: "QUEUED" });
     const result = await generate(ownerChat, request, "call-1");
@@ -17003,6 +17136,27 @@ describe("Content Studio image tools", () => {
       images.libraryAvailable.mockReturnValue(false);
       images.findCuso.mockReset();
     });
+
+    it.each([
+      ["SUCCEEDED", /^Rendered.*get_image/],
+      ["FAILED", /^Failed.*retry/],
+    ] as const)(
+      "does not present a %s styled render as a finished file",
+      async (status, note) => {
+        images.create.mockResolvedValue({ id: "job-1", status });
+        await expect(
+          generate(
+            cusoChat,
+            {
+              ...request,
+              styleReferenceId: STYLE,
+              headline: "Fresh every week",
+            },
+            "call-s1",
+          ),
+        ).resolves.toMatchObject({ status, note: expect.stringMatching(note) });
+      },
+    );
 
     it("refuses a plain picture and says how to make it in a library style", async () => {
       await expect(generate(cusoChat, request, "call-s0")).rejects.toThrow(
@@ -17946,11 +18100,140 @@ describe("Content Studio video tools", () => {
   };
   beforeEach(() => {
     images.access.mockResolvedValue({ organizationId: null });
+    images.createCommercialVideo.mockReset();
+    images.createShortVideo.mockReset();
     images.createVideo.mockReset();
     images.getJob.mockReset();
     toolCallCountMock.mockResolvedValue(0);
   });
 
+  const cuso = {
+    ...ownerChat,
+    askedByKind: "TEAMMATE",
+    turn: {
+      ...ownerChat.turn,
+      sokoBotId: SCOPE.sokoBotId,
+      versionId: "cmo-v35",
+    },
+  };
+  const commercial = {
+    projectId: "project-1",
+    maxCredits: 1500,
+    edit: {
+      kind: "commercial",
+      prompt: "Show a designer freeing up her evening",
+      angle: "Fewer emails",
+      cta: "Book a slot",
+      durationSeconds: 30,
+      aspectRatio: "16:9",
+    },
+  };
+  const edited = (authorized: unknown, input: unknown) =>
+    service["generateEditedVideo"](authorized as never, input, "edit-1");
+
+  it("starts one commercial in a direct Cuso chat under the caller's credit cap", async () => {
+    images.createCommercialVideo.mockResolvedValue({
+      id: "ad-1",
+      status: "QUEUED",
+    });
+    const result = await edited(cuso, commercial);
+    expect(result).toMatchObject({
+      jobId: "ad-1",
+      status: "QUEUED",
+      projectId: "project-1",
+    });
+    expect(result.credits).toBeGreaterThan(0);
+    expect(result.credits).toBeLessThanOrEqual(commercial.maxCredits);
+    expect(images.createCommercialVideo).toHaveBeenCalledExactlyOnceWith({
+      userId: SCOPE.userId,
+      workspaceId: SCOPE.workspaceId,
+      projectId: commercial.projectId,
+      prompt: commercial.edit.prompt,
+      angle: commercial.edit.angle,
+      cta: commercial.edit.cta,
+      durationSeconds: 30,
+      aspectRatio: "16:9",
+      maxCredits: 1500,
+      idempotencyKey: `soko-bot:${SCOPE.turnId}:edit-1`,
+    });
+    expect(images.createVideo).not.toHaveBeenCalled();
+  });
+
+  it("routes a TikTok through the short edit with its hook and real imagery", async () => {
+    images.createShortVideo.mockResolvedValue({
+      id: "short-1",
+      status: "QUEUED",
+    });
+    const script =
+      "Three emails to book a table? One link shows every free time. Pick yours.";
+    const assetIds = ["11111111-1111-4111-8111-111111111111"];
+    const result = await edited(
+      {
+        ...ownerChat,
+        turn: {
+          ...ownerChat.turn,
+          versionId: "v45",
+          sokoBotId: SCOPE.sokoBotId,
+        },
+      },
+      {
+        projectId: "project-1",
+        maxCredits: 100,
+        edit: {
+          kind: "short",
+          format: "voiceover",
+          hookLine: "Three emails?",
+          script,
+          assetIds,
+        },
+      },
+    );
+    expect(result).toMatchObject({ jobId: "short-1", status: "QUEUED" });
+    expect(images.createShortVideo).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        script,
+        hookLine: "Three emails?",
+        format: "voiceover",
+        pictures: { assetIds, fileIds: [] },
+      }),
+    );
+    expect(images.createCommercialVideo).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { source: "SCHEDULE" },
+    { source: "EVENT" },
+    { parentTurnId: "parent" },
+    { chainDepth: 1 },
+  ])("does not buy extra videos on automated turns %#", async (patch) => {
+    await expect(
+      edited({ ...cuso, turn: { ...cuso.turn, ...patch } }, commercial),
+    ).rejects.toThrow("direct request");
+    expect(images.createCommercialVideo).not.toHaveBeenCalled();
+  });
+
+  it("refuses an over-budget edit or a third video before submitting", async () => {
+    await expect(
+      edited(cuso, { ...commercial, maxCredits: 1 }),
+    ).rejects.toThrow("more than the 1 allowed");
+    toolCallCountMock.mockResolvedValue(2);
+    await expect(edited(cuso, commercial)).rejects.toThrow("at most 2 videos");
+    expect(images.createCommercialVideo).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["FAILED", /^Failed.*get_video/],
+    ["SUCCEEDED", /^Ready.*get_video/],
+  ] as const)(
+    "reports synchronous video status %s without a polling loop",
+    async (status, note) => {
+      images.createVideo.mockResolvedValue({ id: "job-v", status });
+      expect(await generate(ownerChat, request, "call-v")).toMatchObject({
+        status,
+        note: expect.stringMatching(note),
+      });
+    },
+  );
   it("starts a 9:16 five second video on the default model, keyed to the call", async () => {
     images.createVideo.mockResolvedValue({ id: "job-v", status: "QUEUED" });
     const result = await generate(ownerChat, request, "call-v1");

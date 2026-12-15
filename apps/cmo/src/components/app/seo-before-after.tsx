@@ -1,31 +1,8 @@
 "use client";
 
 import type { CmoSeoSuggestion } from "@sokosumi/core-client";
-import { Check, Copy } from "lucide-react";
-import { useState } from "react";
+import { CopyButton } from "../copy-button";
 import { pagePath } from "./seo-research-format";
-
-export function CopyButton({ text, label }: { text: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <button
-      type="button"
-      className="button button-secondary button-small"
-      onClick={async () => {
-        await navigator.clipboard.writeText(text);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      }}
-    >
-      {copied ? (
-        <Check size={14} aria-hidden="true" />
-      ) : (
-        <Copy size={14} aria-hidden="true" />
-      )}
-      {copied ? "Copied" : label}
-    </button>
-  );
-}
 
 /** Google cuts a title near 60 characters and a description near 155. */
 const SNIPPET_LIMITS = { title: 60, description: 155 } as const;
@@ -34,12 +11,17 @@ function cut(text: string, limit: number): string {
   return text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text;
 }
 
+type BeforeAfterChange = Pick<
+  CmoSeoSuggestion,
+  "element" | "pageUrl" | "currentText"
+>;
+
 /** How the page shows in a Google result with this title or description. */
 function SearchResult({
   change,
   text,
 }: {
-  change: CmoSeoSuggestion;
+  change: BeforeAfterChange;
   text: string;
 }) {
   const title = change.element === "title";
@@ -63,7 +45,7 @@ export function BeforeAfter({
   change,
   newText,
 }: {
-  change: CmoSeoSuggestion;
+  change: BeforeAfterChange;
   newText: string;
 }) {
   const snippet =

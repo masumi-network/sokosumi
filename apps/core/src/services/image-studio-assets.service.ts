@@ -10,6 +10,7 @@ import {
   type ShortVideoFormat,
   type VideoShape,
 } from "@sokosumi/utils";
+import { BlobNotFoundError } from "@vercel/blob";
 import {
   internalServerError,
   notFound,
@@ -538,11 +539,31 @@ export async function readAssetBytes(
   blobPathname: string,
   maxBytes = Number.POSITIVE_INFINITY,
 ): Promise<Uint8Array> {
+  const bytes = await readStoredAssetBytes(blobPathname, maxBytes);
+  if (!bytes) {
+    throw internalServerError("Reference image bytes are unavailable");
+  }
+  return bytes;
+}
+
+/**
+ * `readAssetBytes`, or null when nothing is stored at the pathname. Any other
+ * failure (the store, the network) throws, so a caller can retry it instead
+ * of reading it as "not there".
+ */
+export async function readStoredAssetBytes(
+  blobPathname: string,
+  maxBytes = Number.POSITIVE_INFINITY,
+): Promise<Uint8Array | null> {
   const result = await studioGet(blobPathname, {
     access: "private",
     token: requireStudioBlobToken(),
+  }).catch((error: unknown) => {
+    if (error instanceof BlobNotFoundError) return null;
+    throw error;
   });
-  if (!result || result.statusCode !== 200) {
+  if (!result) return null;
+  if (result.statusCode !== 200) {
     throw internalServerError("Reference image bytes are unavailable");
   }
   const chunks: Uint8Array[] = [];

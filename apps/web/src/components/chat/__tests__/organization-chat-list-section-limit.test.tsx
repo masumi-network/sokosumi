@@ -1,5 +1,5 @@
 import type { ChatRoom } from "@sokosumi/core-client";
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -114,7 +114,7 @@ describe("OrganizationChatList section limit", () => {
     expect(screen.queryByText("ch-6")).not.toBeInTheDocument();
   });
 
-  it("groups recent channels in the preview and restores the full order on expansion", async () => {
+  it("keeps a muted channel out of the preview and the section order on expansion", async () => {
     const user = userEvent.setup();
     const rooms = channels({
       "ch-1": { mutedAt: new Date("2026-01-20") },
@@ -130,7 +130,7 @@ describe("OrganizationChatList section limit", () => {
     renderOrganizationChatList({ rooms });
     const visibleIds = () =>
       screen.getAllByTestId("room-row").map((row) => row.textContent);
-    const preview = ["ch-1", "ch-4", "ch-5", "ch-2", "ch-3", "ch-8"];
+    const preview = ["ch-4", "ch-5", "ch-6", "ch-2", "ch-3", "ch-8"];
 
     expect(visibleIds()).toEqual(preview);
     await user.click(screen.getByRole("button", { name: SHOW_MORE }));
@@ -147,6 +147,22 @@ describe("OrganizationChatList section limit", () => {
     ]);
     await user.click(screen.getByRole("button", { name: SHOW_LESS }));
     expect(visibleIds()).toEqual(preview);
+  });
+
+  it("lists an open muted channel where the full section lists it", async () => {
+    harnessPathname.current = "/chat/rooms/ch-1";
+    const rooms = channels({
+      "ch-1": { mutedAt: new Date("2026-01-20") },
+      "ch-2": { discoverability: "private" },
+      "ch-3": { discoverability: "private" },
+    });
+    listRoomsMock.mockResolvedValue(emptyListResult(rooms));
+    renderOrganizationChatList({ rooms });
+
+    await waitFor(() => expect(listRoomsMock).toHaveBeenCalled());
+    expect(
+      screen.getAllByTestId("room-row").map((row) => row.textContent),
+    ).toEqual(["ch-4", "ch-5", "ch-6", "ch-2", "ch-3", "ch-1"]);
   });
 
   it("shows every room on Show more, back to the limit on Show less, and remembers it", async () => {

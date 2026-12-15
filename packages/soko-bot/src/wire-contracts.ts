@@ -12,6 +12,7 @@ const sokoBotContextPacketTriggerSchema = z.object({
   requestedOutcome: z.string(),
   unsureRoute: z.enum(SOKO_BOT_ROUTES).optional(),
   hints: z.array(z.string()).optional(),
+  channel: z.literal("email").optional(),
   askedBy: z.object({
     kind: z.enum(["OWNER", "TEAMMATE", "ASSISTANT"]),
     name: z.string().nullable(),

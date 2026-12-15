@@ -1,8 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { errorHandler } from "@/helpers/error-handler";
+import prisma from "@/lib/db/prisma";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import type { AuthenticationContext } from "@/middleware/auth";
+import {
+  deleteDriveFolder as deleteFolderMock,
+  moveDriveFolder as moveFolderMock,
+} from "@/services/drive-folder.service";
+import { rebaseDriveFolderShares } from "@/services/drive-share.service";
+import { expectCoreLog } from "@/test/core-log";
 
 /**
  * Every route that mutates a Drive object must tell the catalog.
@@ -34,12 +41,17 @@ const { listMock, headMock, delMock, renameMock } = vi.hoisted(() => ({
   renameMock: vi.fn(),
 }));
 
-const { fileFindFirstMock } = vi.hoisted(() => ({
+const { fileFindFirstMock, executeRawMock } = vi.hoisted(() => ({
   fileFindFirstMock: vi.fn(),
+  executeRawMock: vi.fn(),
 }));
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
+    $executeRaw: executeRawMock,
+    driveFolder: { createMany: vi.fn() },
+    $queryRaw: async () => [],
+    $transaction: (run: (tx: typeof prisma) => Promise<void>) => run(prisma),
     fileResource: { findFirst: fileFindFirstMock },
     dataRoom: {
       findMany: vi.fn(async () => []),
@@ -74,6 +86,7 @@ const { tombstoneManyMock, reconcileMovesMock, tombstoneOneMock } = vi.hoisted(
 vi.mock("@/services/drive-share.service", () => ({
   rebaseDriveFolderShares: vi.fn(async () => undefined),
 }));
+vi.mock("@/services/drive-folder.service", { spy: true });
 vi.mock("@/services/file-catalog.service", () => ({
   tombstoneDriveUploadResources: tombstoneManyMock,
   tombstoneDriveUploadResource: tombstoneOneMock,
@@ -148,6 +161,23 @@ beforeEach(() => {
   delMock.mockResolvedValue(undefined);
 });
 
+const OUTAGES = ["none", "database", "listing"] as const;
+
+function simulateOutage(outage: (typeof OUTAGES)[number]) {
+  if (outage === "none") return;
+  if (outage === "database") {
+    expectCoreLog("warn", "Could not update Drive folder rows");
+    executeRawMock.mockRejectedValueOnce(new Error("Database unavailable"));
+    return;
+  }
+  expectCoreLog("warn", "Could not restore Drive folder rows");
+  executeRawMock.mockResolvedValueOnce(1); // Workspace lock before folder deletion.
+  executeRawMock.mockImplementationOnce(async () => {
+    listMock.mockRejectedValueOnce(new Error("Blob unavailable"));
+    return 1;
+  });
+}
+
 describe("folder delete", () => {
   it("refuses to delete a folder containing a file confirmed on a CMO Project", async () => {
     fileFindFirstMock.mockResolvedValue({ id: "cmo-file" });
@@ -191,7 +221,8 @@ describe("folder delete", () => {
     expect(delMock).not.toHaveBeenCalled();
   });
 
-  it("tombstones every pathname it removed", async () => {
+  it.each(OUTAGES)("removes rooms (outage %s)", async (outage) => {
+    simulateOutage(outage);
     listMock.mockResolvedValue({
       blobs: [{ pathname: `${PREFIX}q1.md` }, { pathname: `${PREFIX}q2.md` }],
       hasMore: false,
@@ -210,9 +241,37 @@ describe("folder delete", () => {
       scope: "user",
       pathnames: [`${PREFIX}q1.md`, `${PREFIX}q2.md`],
     });
+    expect(prisma.dataRoom.deleteMany).toHaveBeenCalledOnce();
+    // Rooms before rows, so the folder backfill cannot restore the row.
+    expect(
+      vi.mocked(prisma.dataRoom.deleteMany).mock.invocationCallOrder[0],
+    ).toBeLessThan(vi.mocked(deleteFolderMock).mock.invocationCallOrder[0]!);
+    expect(deleteFolderMock).toHaveBeenCalledExactlyOnceWith({
+      workspaceId: "workspace-1",
+      scope: "user",
+      ownerId: "user_123",
+      folderPath: "reports",
+    });
   });
 
-  it("does not reach the catalog when there was nothing to delete", async () => {
+  it("keeps the folder's rows when a delete fails part-way", async () => {
+    listMock.mockResolvedValue({
+      blobs: [{ pathname: `${PREFIX}q1.md` }],
+      hasMore: false,
+    });
+    delMock.mockRejectedValue(new Error("blob store 429"));
+
+    const response = await appWith(mountFolderDelete).request("/delete", {
+      method: "DELETE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ scope: "me", folderPath: "reports" }),
+    });
+
+    expect(response.status).toBeGreaterThanOrEqual(500);
+    expect(deleteFolderMock).not.toHaveBeenCalled();
+  });
+
+  it("preserves rooms and folder rows when Blob returns no objects", async () => {
     listMock.mockResolvedValue({ blobs: [], hasMore: false });
 
     const response = await appWith(mountFolderDelete).request("/delete", {
@@ -223,6 +282,60 @@ describe("folder delete", () => {
 
     expect(response.status).toBe(404);
     expect(tombstoneManyMock).not.toHaveBeenCalled();
+    expect(prisma.dataRoom.deleteMany).not.toHaveBeenCalled();
+    expect(deleteFolderMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("folder move", () => {
+  it.each(OUTAGES)("moves shares (outage %s)", async (outage) => {
+    simulateOutage(outage);
+    listMock.mockImplementation(({ prefix }: { prefix: string }) =>
+      prefix === PREFIX
+        ? Promise.resolve({
+            blobs: [{ pathname: `${PREFIX}2026/q1.md` }],
+            hasMore: false,
+          })
+        : Promise.resolve({ blobs: [], hasMore: false }),
+    );
+    headMock.mockImplementation((pathname: string) =>
+      pathname.startsWith("drive/users/user_123/archive")
+        ? Promise.reject(new BlobNotFoundError("gone"))
+        : Promise.resolve({ contentType: "text/markdown", cacheControl: "" }),
+    );
+
+    const response = await appWith(mountMove).request("/move", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        itemType: "folder",
+        sourcePathname: "reports",
+        targetFolderPath: "archive",
+        scope: "me",
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(reconcileMovesMock.mock.calls[0][0].moves).toEqual([
+      {
+        fromPathname: `${PREFIX}2026/q1.md`,
+        toPathname: "drive/users/user_123/archive/reports/2026/q1.md",
+      },
+    ]);
+    expect(rebaseDriveFolderShares).toHaveBeenCalledExactlyOnceWith(
+      vi.mocked(moveFolderMock).mock.calls[0][0],
+    );
+    expect(moveFolderMock).toHaveBeenCalledExactlyOnceWith({
+      workspaceId: "workspace-1",
+      scope: "user",
+      ownerId: "user_123",
+      fromFolderPath: "reports",
+      toFolderPath: "archive/reports",
+    });
+    // After the objects: the rows follow what Blob already shows.
+    expect(reconcileMovesMock.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(moveFolderMock).mock.invocationCallOrder[0],
+    );
   });
 });
 
@@ -300,7 +413,8 @@ describe("file move in an organization's Files", () => {
 });
 
 describe("folder rename", () => {
-  it("follows every file under the renamed prefix", async () => {
+  it.each(OUTAGES)("renames shares (outage %s)", async (outage) => {
+    simulateOutage(outage);
     listMock.mockImplementation(({ prefix }: { prefix: string }) =>
       prefix === PREFIX
         ? Promise.resolve({
@@ -339,6 +453,16 @@ describe("folder rename", () => {
         toPathname: "drive/users/user_123/archive/q1.md",
       },
     ]);
+    expect(rebaseDriveFolderShares).toHaveBeenCalledExactlyOnceWith(
+      vi.mocked(moveFolderMock).mock.calls[0][0],
+    );
+    expect(moveFolderMock).toHaveBeenCalledExactlyOnceWith({
+      workspaceId: "workspace-1",
+      scope: "user",
+      ownerId: "user_123",
+      fromFolderPath: "reports",
+      toFolderPath: "archive",
+    });
   });
 
   it("reconciles what moved when one file fails part-way", async () => {
@@ -394,6 +518,8 @@ describe("folder rename", () => {
       `${PREFIX}q1.md`,
       `${PREFIX}q3.md`,
     ]);
+    // The old folder still holds a file, so its rows stay where they are.
+    expect(moveFolderMock).not.toHaveBeenCalled();
   });
 
   it("reconciles a file that a previous attempt had already moved", async () => {

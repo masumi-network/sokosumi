@@ -636,6 +636,27 @@ describe("skillOccasions", () => {
     ).toEqual(["quiet", "onboarding"]);
   });
 
+  it("adds email for a turn whose message came by email", () => {
+    expect(
+      skillOccasions(
+        { clientTurnId: "chat:m1", source: "CHAT", route: "MANAGE_WORK" },
+        { ...packet("chat"), trigger: { channel: "email" } },
+      ),
+    ).toEqual(["chat", "email"]);
+    expect(
+      skillOccasions(
+        { clientTurnId: "chat:m1", source: "CHAT", route: "MANAGE_WORK" },
+        { workspace: {}, trigger: { channel: "email" } },
+      ),
+    ).toEqual(["MANAGE_WORK", "email"]);
+    expect(
+      skillOccasions(
+        { clientTurnId: "chat:m1", source: "CHAT", route: null },
+        packet("chat"),
+      ),
+    ).toEqual(["chat"]);
+  });
+
   it("takes a Soko Bot turn's route and source", () => {
     expect(
       skillOccasions(

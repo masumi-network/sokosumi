@@ -1,4 +1,5 @@
 import { Prisma } from "@sokosumi/database";
+import { seoSearchTypeHasQueries } from "@sokosumi/utils";
 import { getEnv } from "@/config/env";
 import { conflict } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
@@ -13,7 +14,6 @@ import {
   nativeSeoMetricsSchema,
 } from "@/schemas/project-seo-native-metrics.schema";
 import type { SyncProjectSeoStatistics } from "@/schemas/project-seo-statistics.schema";
-import { seoSearchTypeHasQueries } from "@/schemas/project-seo-traffic.schema";
 import { AUDIT_PERFORMANCE_KIND } from "@/schemas/seo-audit-performance.schema";
 import { auditPageDiscoveryComplete } from "@/schemas/seo-page-discovery.schema";
 import {

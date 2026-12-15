@@ -1,42 +1,138 @@
 "use client";
 
 import type { CmoOverview } from "@sokosumi/core-client";
-import { useState } from "react";
-import { AGENT_NAME } from "../../lib/agent";
-import { channelLabel, formatDay } from "../../lib/calendar";
-import { channelTone, formatName } from "../../lib/channels";
-import { type ParkedChannelSummary, parkedByChannel } from "../../lib/parked";
+import { lazyChunk, usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
+import { AnimatePresence } from "motion/react";
+import dynamic from "next/dynamic";
+import { useMemo, useState } from "react";
+import type {
+  LoadCommentsOptions,
+  LoadCommentsResult,
+} from "../../app/cmo-actions";
 import {
-  type LiveMonthStage,
-  type MonthStatus,
-  monthStatus,
-  planningLine,
-} from "../../lib/production";
+  channelLabel,
+  connectedNetworks,
+  pieceMade,
+  waitsForNetwork,
+  wholeWords,
+} from "../../lib/calendar";
+import {
+  parkedByChannel,
+  parkedPostsNote,
+  rollingHorizonDays,
+  upcomingEntryIds,
+  upcomingHorizonNote,
+} from "../../lib/parked";
+import { monthStatus, planningLine } from "../../lib/production";
 import {
   dayIn,
   greeting,
   mediaEntryIds,
   monthEntries,
-  monthProgress,
+  monthGap,
   type NeedsYou,
-  needsYou,
+  todayAttention,
   todayLine,
+  tomorrowPosts,
+  waitingPosts,
   weekOf,
+  withMonthGap,
 } from "../../lib/today";
 import type { View } from "../../lib/views";
 import { ChannelIcon } from "../channel-icon";
 import { MonthStatusLine } from "../month-progress-status";
+import { DailyAutopilotCard } from "./daily-autopilot-card";
+import type { DraftActions } from "./draft-post";
+import { FirstCommentAlert, type RetryComment } from "./first-comment-alert";
+import { PublishingStatus } from "./publishing-status";
+import { CommentsList } from "./today-comments";
+import { MonthBar } from "./today-month";
+import { WeekStrip } from "./today-week";
 import { viewIntent } from "./view-chunks";
 
-type Entry = ReturnType<typeof monthEntries>[number];
+// The post sheet loads on its own, so Today's chunk stays small; Today warms it.
+const entrySheet = lazyChunk(
+  dynamic(() => import("../entry-sheet").then((module) => module.EntrySheet), {
+    ssr: false,
+  }),
+  () => import("../entry-sheet").then((module) => module.EntrySheet),
+);
+
+interface UnconnectedChannelNeed {
+  channel: string;
+  written: number;
+  planned: number;
+}
+
+/** Merges written-and-waiting posts with parked planned posts per unconnected channel. */
+function unconnectedChannelNeeds(
+  overview: CmoOverview,
+  now: Date,
+): UnconnectedChannelNeed[] {
+  const connected = connectedNetworks(overview.channels);
+  const media = mediaEntryIds(overview);
+  const writtenByChannel = new Map<string, number>();
+
+  for (const entry of monthEntries(overview, now)) {
+    if (entry.status === "draft" && entry.notSent) continue;
+    if (!pieceMade(entry, media.has(entry.id))) continue;
+    const network = waitsForNetwork(entry, connected);
+    if (network) {
+      writtenByChannel.set(network, (writtenByChannel.get(network) ?? 0) + 1);
+    }
+  }
+
+  // Ensure every channel reported by Core's publishing summary appears even if
+  // individual calendar entries aren't counted in the current rolling window.
+  const waiting = waitingPosts(overview);
+  for (const ch of waiting.waitingChannels) {
+    const key = ch.toLowerCase();
+    if (!writtenByChannel.has(key)) {
+      writtenByChannel.set(key, 0);
+    }
+  }
+
+  const parked = parkedByChannel(overview);
+  const byChannel = new Map<string, UnconnectedChannelNeed>();
+  for (const [channel, written] of writtenByChannel) {
+    byChannel.set(channel, { channel, written, planned: 0 });
+  }
+  for (const item of parked) {
+    const existing = byChannel.get(item.channel);
+    if (existing) {
+      existing.planned += item.count;
+    } else {
+      byChannel.set(item.channel, {
+        channel: item.channel,
+        written: 0,
+        planned: item.count,
+      });
+    }
+  }
+
+  return [...byChannel.values()].sort(
+    (a, b) =>
+      b.written - a.written ||
+      b.planned - a.planned ||
+      a.channel.localeCompare(b.channel),
+  );
+}
 
 interface TodayPageProps {
+  approve?: DraftActions["approve"];
   overview: CmoOverview;
   firstName: string;
+  onRetryComment?: RetryComment;
   open: (view: View) => void;
   /** Opens one post of the month on the Calendar. */
   openEntry: (entryId: string) => void;
-  /** Starts OAuth for a parked channel (or opens Channels). */
+  /** Sends Cuso a quick-chat request scoped to a post opened from Today. */
+  onAsk?: (text: string) => Promise<void>;
+  /** The words of a piece kept in the owner's Files, for the post sheet. */
+  loadText?: (entryId: string) => Promise<string | null>;
+  /** Paginated handled comments across all connected channels. */
+  loadComments?: (options?: LoadCommentsOptions) => Promise<LoadCommentsResult>;
+  /** Starts OAuth for an unconnected channel (or opens Channels). */
   onConnectChannel?: (channel: string) => Promise<string | null>;
   /** Sets how an unconnected channel produces posts (manual, dismissed, parked). */
   onSetChannelMode?: (
@@ -48,28 +144,56 @@ interface TodayPageProps {
 }
 
 /**
- * Home: how far the month is, what goes out this week, urgent actions that
- * need the owner, parked channels, and recent comments.
+ * Home: what goes out this week right up top, unified Needs you (including
+ * unconnected channels), month progress, compact autopilot grid, and comments.
  */
 export function TodayPage({
+  approve,
   overview,
   firstName,
+  onRetryComment,
   open,
   openEntry,
+  onAsk,
+  loadText,
+  loadComments,
   onConnectChannel,
   onSetChannelMode,
   now = new Date(),
 }: TodayPageProps) {
-  const needs = needsYou(overview);
+  const [sheetId, setSheetId] = useState<string | null>(null);
+  usePreloadWhenIdle(entrySheet.preload);
+  const { needs, missing, count } = todayAttention(overview);
+  const [retried, setRetried] = useState<string | null>(null);
+  const calendar =
+    (overview.approvedStrategy ?? overview.strategy)?.calendar ?? [];
+  const sent = calendar.find(
+    (entry) => entry.id === retried && entry.firstCommentStatus === "sent",
+  );
   const entries = monthEntries(overview, now);
-  const parkedChannels = parkedByChannel(overview);
-  const month = monthStatus(overview);
+  const unconnectedChannels = useMemo(
+    () => unconnectedChannelNeeds(overview, now),
+    [overview, now],
+  );
+  const publishing = overview.production.publishing;
+  const parkedNote = parkedPostsNote(overview);
+  const upcomingCount = upcomingEntryIds(overview).size;
+  const upcomingNote = upcomingHorizonNote(overview);
+  const horizonDays = rollingHorizonDays(overview);
+  const month = monthStatus(overview, now);
+  const monthLine = withMonthGap(month, monthGap(overview, now), count === 0);
   const media = mediaEntryIds(overview);
   const livePlanning = month?.stage === "planning";
   // Planning live, the status line says it; otherwise the plain line does.
   const planning = livePlanning ? null : planningLine(overview.production);
   const showBar = !planning && !livePlanning && entries.length > 0;
   const today = dayIn(overview.timeZone, now);
+  // A week post opens here in the modal; its arrows step through its day.
+  const sheet = entries.find((entry) => entry.id === sheetId) ?? null;
+  const sheetDay = sheet
+    ? entries.filter((entry) => entry.date === sheet.date)
+    : [];
+  const sheetIndex = sheet ? sheetDay.indexOf(sheet) : -1;
   return (
     <div className="today">
       <header className="today-hello">
@@ -77,29 +201,32 @@ export function TodayPage({
           {greeting(overview.timeZone, now)}
           {firstName ? `, ${firstName}` : ""}.
         </h1>
-        <p className="today-says">{todayLine(overview, needs.length)}</p>
+        <p className="today-says">{todayLine(overview, count, now)}</p>
       </header>
+      {sent ? <FirstCommentAlert entry={sent} overview={overview} /> : null}
+      {missing.map((entry) => (
+        <FirstCommentAlert
+          key={entry.id}
+          entry={entry}
+          overview={overview}
+          retry={
+            onRetryComment
+              ? (id, revision) => {
+                  setRetried(id);
+                  return onRetryComment(id, revision);
+                }
+              : undefined
+          }
+          view={() => openEntry(entry.id)}
+        />
+      ))}
 
-      {month !== null || entries.length > 0 ? (
-        <section className="card today-month" aria-labelledby="today-month">
-          <div className="today-section-head">
-            <h2 id="today-month">This month</h2>
-            <button
-              type="button"
-              className="button button-ghost button-small"
-              {...viewIntent("results")}
-              onClick={() => open("results")}
-            >
-              Results
-            </button>
-          </div>
-          {planning ? <p className="month-lead muted">{planning}</p> : null}
-          {showBar ? (
-            <MonthBar entries={entries} media={media} month={month} />
-          ) : null}
-          {month ? <MonthStatusLine status={month} /> : null}
-        </section>
-      ) : null}
+      <TomorrowPreview
+        overview={overview}
+        posts={tomorrowPosts(overview, now, entries)}
+        openEntry={openEntry}
+        approve={approve}
+      />
 
       <section
         // An empty week keeps its own height instead of filling the screen.
@@ -124,35 +251,231 @@ export function TodayPage({
         <WeekStrip
           entries={entries}
           today={today}
-          openEntry={openEntry}
+          openEntry={setSheetId}
           generatingStage={
             month && month.stage !== "paused" ? month.stage : null
           }
         />
       </section>
 
-      <NeedsYouList items={needs} open={open} openEntry={openEntry} />
-
-      <ParkedChannelsCard
-        channels={parkedChannels}
+      <NeedsYouList
+        items={needs}
+        unconnectedChannels={unconnectedChannels}
         open={open}
+        openEntry={openEntry}
         onConnectChannel={onConnectChannel}
         onSetChannelMode={onSetChannelMode}
       />
 
-      <CommentsList comments={overview.comments} />
+      {publishing || month !== null || entries.length > 0 ? (
+        <section className="card today-month" aria-labelledby="today-month">
+          <div className="today-section-head">
+            <h2 id="today-month">
+              {publishing
+                ? "Upcoming social posts"
+                : upcomingCount > 0
+                  ? `Next ${horizonDays} days`
+                  : "This month"}
+            </h2>
+            <button
+              type="button"
+              className="button button-ghost button-small"
+              {...viewIntent("results")}
+              onClick={() => open("results")}
+            >
+              Results
+            </button>
+          </div>
+          {planning ? <p className="month-lead muted">{planning}</p> : null}
+          {publishing ? (
+            <>
+              <PublishingStatus
+                canApprove={overview.viewerCanApprove}
+                status={publishing}
+                connect={() => open("channels")}
+              />
+              {upcomingNote ? (
+                <p className="note month-upcoming-note">{upcomingNote}</p>
+              ) : null}
+            </>
+          ) : showBar ? (
+            <MonthBar
+              entries={entries}
+              media={media}
+              month={month}
+              parkedNote={parkedNote}
+              upcomingNote={upcomingNote}
+            />
+          ) : null}
+          {monthLine ? <MonthStatusLine status={monthLine} /> : null}
+        </section>
+      ) : null}
+
+      <DailyAutopilotCard overview={overview} open={open} />
+
+      <CommentsList
+        comments={overview.comments}
+        commentsTotal={overview.commentsTotal}
+        loadComments={loadComments}
+      />
+      <AnimatePresence>
+        {sheet ? (
+          <entrySheet.Component
+            key="sheet"
+            entry={sheet}
+            media={overview.media.find((item) => item.entryId === sheet.id)}
+            overview={overview}
+            loadText={loadText}
+            onAsk={onAsk}
+            onOpenChat={() => open("chat")}
+            onClose={() => setSheetId(null)}
+            openIn={{
+              label: "Open in Calendar",
+              onOpen: () => openEntry(sheet.id),
+            }}
+            position={{ index: sheetIndex, total: sheetDay.length }}
+            onPrev={
+              sheetIndex > 0
+                ? () => setSheetId(sheetDay[sheetIndex - 1]?.id ?? null)
+                : undefined
+            }
+            onNext={
+              sheetIndex < sheetDay.length - 1
+                ? () => setSheetId(sheetDay[sheetIndex + 1]?.id ?? null)
+                : undefined
+            }
+          />
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }
 
-function ParkedChannelsCard({
-  channels,
+function TomorrowPreview({
+  overview,
+  posts,
+  openEntry,
+  approve,
+}: Pick<TodayPageProps, "overview" | "openEntry" | "approve"> & {
+  posts: ReturnType<typeof tomorrowPosts>;
+}) {
+  const [saving, setSaving] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  if (!posts.length) return null;
+  return (
+    <section className="card today-month" aria-labelledby="tomorrow-title">
+      <div className="today-section-head setting-row">
+        <h2 id="tomorrow-title">Going live tomorrow</h2>
+        <span className="note muted">{overview.timeZone}</span>
+      </div>
+      <ul className="list">
+        {posts.map(({ entry, at, waiting, postId }) => {
+          const media = overview.media.find(
+            (item) => item.entryId === entry.id,
+          );
+          const revision = overview.postRevisions[postId];
+          return (
+            <li className="li tomorrow-row" key={postId}>
+              {media?.kind === "video" ? (
+                <video
+                  muted
+                  playsInline
+                  preload="metadata"
+                  src={media.url + "#t=0.1"}
+                />
+              ) : media ? (
+                <img
+                  alt=""
+                  src={media.slides?.[0] ?? media.url}
+                  loading="lazy"
+                />
+              ) : null}
+              <div className="grow">
+                <div className="tomorrow-meta">
+                  <ChannelIcon channel={entry.channel} size={16} />
+                  <b>{channelLabel(entry.channel)}</b>
+                  <time dateTime={at.toISOString()}>
+                    {at.toLocaleTimeString("en-US", {
+                      timeZone: overview.timeZone,
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}
+                  </time>
+                  <span className="note">
+                    {waiting ? "Needs approval" : "Scheduled"}
+                  </span>
+                </div>
+                <p>
+                  {wholeWords(
+                    entry.draft?.trim().split("\n")[0] || entry.title,
+                    100,
+                  )}
+                </p>
+              </div>
+              <div className="tomorrow-actions">
+                <button
+                  type="button"
+                  className="button button-secondary button-small"
+                  onClick={() => openEntry(entry.id)}
+                >
+                  Open
+                </button>
+                {waiting &&
+                approve &&
+                revision !== undefined &&
+                overview.viewerCanApprove ? (
+                  <button
+                    type="button"
+                    className="button button-small"
+                    disabled={saving !== null}
+                    onClick={async () => {
+                      setError(null);
+                      setSaving(postId);
+                      try {
+                        setError(await approve(postId, revision));
+                      } catch {
+                        setError("Could not approve this post. Try again.");
+                      } finally {
+                        setSaving(null);
+                      }
+                    }}
+                  >
+                    {saving === postId ? "Approving…" : "Approve"}
+                  </button>
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {error ? (
+        <p className="alert" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+function formatUnconnectedCounts(item: UnconnectedChannelNeed): string {
+  const parts: string[] = [];
+  if (item.written > 0) parts.push(`${item.written} written`);
+  if (item.planned > 0) parts.push(`${item.planned} planned`);
+  return parts.length > 0 ? parts.join(" · ") : "Waiting to connect";
+}
+
+function NeedsYouList({
+  items,
+  unconnectedChannels,
   open,
+  openEntry,
   onConnectChannel,
   onSetChannelMode,
 }: {
-  channels: ParkedChannelSummary[];
+  items: NeedsYou[];
+  unconnectedChannels: UnconnectedChannelNeed[];
   open: (view: View) => void;
+  openEntry: (entryId: string) => void;
   onConnectChannel?: (channel: string) => Promise<string | null>;
   onSetChannelMode?: (
     channel: string,
@@ -161,8 +484,17 @@ function ParkedChannelsCard({
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  if (channels.length === 0) return null;
-  const total = channels.reduce((sum, item) => sum + item.count, 0);
+
+  const nonChannelItems =
+    unconnectedChannels.length > 0
+      ? items.filter((item) => item.id !== "connect")
+      : items;
+  const badgeCount =
+    items.length > 0 ? items.length : unconnectedChannels.length;
+
+  if (nonChannelItems.length === 0 && unconnectedChannels.length === 0) {
+    return null;
+  }
 
   async function handleConnect(channel: string) {
     if (busy) return;
@@ -197,81 +529,16 @@ function ParkedChannelsCard({
   }
 
   return (
-    <section className="card today-parked" aria-labelledby="today-parked">
-      <div className="today-section-head">
-        <h2 id="today-parked">More channels planned</h2>
-        <span className="note num">
-          {total === 1 ? "1 post" : `${total} posts`} · 0 credits used
-        </span>
-      </div>
-      <p className="note">
-        Connect a channel whenever you are ready and {AGENT_NAME} generates its
-        planned posts on demand.
-      </p>
-      <ul className="today-parked-list">
-        {channels.map((item) => {
-          const name = channelLabel(item.channel);
-          return (
-            <li key={item.channel} className="today-parked-row">
-              <ChannelIcon channel={item.channel} size={18} />
-              <span className="today-parked-name">
-                <b>{name}</b>
-                <span className="note num">
-                  {item.count === 1 ? "1 planned" : `${item.count} planned`}
-                </span>
-              </span>
-              {onSetChannelMode ? (
-                <button
-                  type="button"
-                  className="button button-ghost button-small"
-                  disabled={busy !== null}
-                  onClick={() => void handleDismiss(item.channel)}
-                >
-                  {busy === `dismiss:${item.channel}` ? "Hiding…" : "Turn off"}
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className="button button-secondary button-small"
-                disabled={busy !== null}
-                onClick={() => void handleConnect(item.channel)}
-              >
-                {busy === `connect:${item.channel}` ? "Opening…" : "Connect"}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      {error ? (
-        <p className="alert" role="alert">
-          {error}
-        </p>
-      ) : null}
-    </section>
-  );
-}
-
-function NeedsYouList({
-  items,
-  open,
-  openEntry,
-}: {
-  items: NeedsYou[];
-  open: (view: View) => void;
-  openEntry: (entryId: string) => void;
-}) {
-  if (items.length === 0) return null;
-  return (
     <section
       className="today-section today-needs"
       aria-labelledby="today-needs"
     >
       <div className="today-section-head">
         <h2 id="today-needs">Needs you</h2>
-        <span className="count num">{items.length}</span>
+        <span className="count num">{badgeCount}</span>
       </div>
       <ul className="needs">
-        {items.map((item, index) => (
+        {nonChannelItems.map((item, index) => (
           <li key={item.id} className="needs-row">
             <span className="needs-mark" aria-hidden="true">
               !
@@ -295,310 +562,58 @@ function NeedsYouList({
             </button>
           </li>
         ))}
-      </ul>
-    </section>
-  );
-}
-
-/** Comments the list shows; the daily report carries the rest. */
-const COMMENTS_SHOWN = 4;
-
-/** What Cuso did with the latest comments: his reply, or left for the owner. */
-export function CommentsList({
-  comments,
-}: {
-  comments: CmoOverview["comments"];
-}) {
-  if (comments.length === 0) return null;
-  const replied = comments.filter(
-    (comment) => comment.status === "replied",
-  ).length;
-  return (
-    <section className="today-section today-cmts" aria-labelledby="today-cmts">
-      <div className="today-section-head">
-        <h2 id="today-cmts">Comments</h2>
-        <span className="note">
-          {replied === 1 ? "1 answered" : `${replied} answered`} in 3 days
-        </span>
-      </div>
-      <ul className="cmts">
-        {comments.slice(0, COMMENTS_SHOWN).map((comment) => (
-          <li key={comment.id} className="cmts-row">
-            <ChannelIcon channel={comment.network} size={14} />
-            <span className="cmts-text">
-              <span className="cmts-said">
-                <b>{comment.author ?? "Someone"}</b> on{" "}
-                {channelLabel(comment.network)}: {comment.text}
-              </span>
-              {comment.status === "replied" ? (
-                <span className="cmts-reply">
-                  {AGENT_NAME}: {comment.reply}
-                </span>
-              ) : (
-                <span className="cmts-reply cmts-owner">
-                  Left for you{comment.note ? `: ${comment.note}` : ""}
-                </span>
-              )}
-            </span>
-            {comment.postUrl ? (
-              <a
-                className="button button-ghost button-small"
-                href={comment.postUrl}
-                target="_blank"
-                rel="noreferrer"
-              >
-                View
-              </a>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-/** Posts a day shows before "+N more"; two on a short window. */
-const DAY_SHOWS = 3;
-const SHORT_SHOWS = 2;
-
-/**
- * Seven days, Monday first; today stands on Iris. A day counts its posts per
- * network and shows the first three; "+N more" or its date opens the rest.
- * On a phone the week is a row of dates over the open day (today at first).
- */
-export function WeekStrip({
-  entries,
-  today,
-  openEntry,
-  generatingStage = null,
-}: {
-  entries: Entry[];
-  today: string;
-  openEntry: (entryId: string) => void;
-  generatingStage?: LiveMonthStage | null;
-}) {
-  const [openDay, setOpenDay] = useState<string | null>(null);
-  const days = weekOf(today);
-  const shownDay = openDay ?? today;
-  return (
-    <ol className="week" aria-label="This week">
-      {days.map((day) => {
-        const posts = entries.filter((entry) => entry.date === day);
-        const isOpen = day === openDay;
-        const isToday = day === today;
-        const shown = isOpen ? posts : posts.slice(0, DAY_SHOWS);
-        const more = posts.length - shown.length;
-        const name = formatDay(day, { weekday: "long", day: "numeric" });
-        const upcomingEmpty = generatingStage !== null && day >= today;
-        return (
-          <li
-            key={day}
-            className={isToday ? "week-day week-today" : "week-day"}
-            aria-current={isToday ? "date" : undefined}
-            data-shown={day === shownDay ? "" : undefined}
-            data-empty={posts.length === 0 ? "" : undefined}
-          >
-            <button
-              type="button"
-              className="week-date"
-              aria-expanded={isOpen}
-              aria-label={`${name}${isToday ? ", today" : ""}: ${posts.length === 1 ? "1 post" : `${posts.length} posts`}`}
-              onClick={() => setOpenDay(isOpen ? null : day)}
+        {unconnectedChannels.map((item, index) => {
+          const name = channelLabel(item.channel);
+          const isPrimary = nonChannelItems.length === 0 && index === 0;
+          return (
+            <li
+              key={`channel-${item.channel}`}
+              className="needs-row needs-channel-row"
             >
-              <span>{formatDay(day, { weekday: "short" })}</span>
-              <b className="num">{formatDay(day, { day: "numeric" })}</b>
-              {isToday ? <span className="week-label">Today</span> : null}
-              <span className="week-total num" aria-hidden="true">
-                {posts.length || ""}
+              <span className="needs-channel-icon" aria-hidden="true">
+                <ChannelIcon channel={item.channel} size={16} />
               </span>
-            </button>
-            {posts.length === 0 ? (
-              <span
-                className={
-                  upcomingEmpty
-                    ? "week-none week-generating note"
-                    : "week-none note"
-                }
-              >
-                {upcomingEmpty
-                  ? generatingStage === "planning"
-                    ? "Being planned"
-                    : "Generating…"
-                  : "Nothing"}
-              </span>
-            ) : (
-              <>
-                <NetworkCounts posts={posts} />
-                <span className="week-posts">
-                  {shown.map((entry, index) => (
-                    <button
-                      key={entry.id}
-                      type="button"
-                      // A short window shows two a day; the third gives way.
-                      className={`week-post net-${channelTone(entry.channel)}${!isOpen && index === SHORT_SHOWS ? " week-post-extra" : ""}`}
-                      {...viewIntent("calendar")}
-                      onClick={() => openEntry(entry.id)}
-                      aria-label={`${channelLabel(entry.channel)} ${formatName(entry.channel, entry.format)}${entry.time ? ` at ${entry.time}` : ""}${entry.status === "published" ? ", out" : ""}: ${entry.title}`}
-                    >
-                      <ChannelIcon channel={entry.channel} size={12} />
-                      {entry.time ? (
-                        <span className="num">{entry.time}</span>
-                      ) : null}
-                      <span className="week-post-title">{entry.title}</span>
-                    </button>
-                  ))}
+              <span className="needs-text">
+                <b>Connect {name}</b>
+                <span className="note num">
+                  {formatUnconnectedCounts(item)}
                 </span>
-                {!isOpen && posts.length > SHORT_SHOWS ? (
+              </span>
+              <span className="needs-channel-actions">
+                {onSetChannelMode && item.planned > 0 ? (
                   <button
                     type="button"
-                    className={
-                      more > 0 ? "week-more" : "week-more week-more-short"
-                    }
-                    onClick={() => setOpenDay(day)}
+                    className="button button-ghost button-small"
+                    disabled={busy !== null}
+                    onClick={() => void handleDismiss(item.channel)}
                   >
-                    {more > 0 ? (
-                      <span className="more-wide">+{more} more</span>
-                    ) : null}
-                    <span className="more-short">
-                      +{posts.length - SHORT_SHOWS} more
-                    </span>
+                    {busy === `dismiss:${item.channel}`
+                      ? "Hiding…"
+                      : "Turn off"}
                   </button>
                 ) : null}
-              </>
-            )}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-/** How many posts a day holds on each network, as small chips on its fill. */
-function NetworkCounts({ posts }: { posts: Entry[] }) {
-  const counts = new Map<string, number>();
-  for (const post of posts) {
-    counts.set(post.channel, (counts.get(post.channel) ?? 0) + 1);
-  }
-  return (
-    <ul className="week-nets">
-      {[...counts].map(([channel, count]) => (
-        <li
-          key={channel}
-          className={`week-net net-${channelTone(channel)}`}
-          aria-label={`${channelLabel(channel)}: ${count}`}
-        >
-          <ChannelIcon channel={channel} size={11} />
-          <span className="num" aria-hidden="true">
-            {count}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/**
- * The month as one bar: out, scheduled, written, still to make. While the
- * month is not made yet it counts the posts ready, and the part still to make
- * pulses while Core makes it.
- */
-export function MonthBar({
-  entries,
-  media,
-  month,
-}: {
-  entries: Entry[];
-  media: ReadonlySet<string>;
-  month: MonthStatus | null;
-}) {
-  const progress = monthProgress(entries, media);
-  const ready = progress.total - progress.planned;
-  const making = month !== null && month.stage !== "paused";
-  const parts = [
-    ["out", "Out", progress.out],
-    ["scheduled", "Scheduled", progress.scheduled],
-    ["written", "Written", progress.written],
-    ["planned", "To make", progress.planned],
-    // Only when one did: the bar's usual four stay put.
-    ...(progress.notSent > 0
-      ? ([["not-sent", "Didn't go out", progress.notSent]] as const)
-      : []),
-  ] as const;
-  return (
-    <div className="month">
-      <p className="month-lead">
-        <span className="value num">{month ? ready : progress.out}</span>
-        <span className="muted">
-          of {progress.total} {progress.total === 1 ? "post" : "posts"}{" "}
-          {month ? "ready" : "out"}
-        </span>
-      </p>
-      <span
-        className="month-bar"
-        role="img"
-        aria-label={parts.map(([, label, n]) => `${label} ${n}`).join(", ")}
-      >
-        {parts.map(([key, , count]) =>
-          count > 0 ? (
-            <span
-              key={key}
-              className={`month-part month-${key}${making && key === "planned" ? " month-planned-live" : ""}`}
-              style={{ flexGrow: count }}
-            />
-          ) : null,
-        )}
-      </span>
-      <ul className="month-legend">
-        {parts.map(([key, label, count]) => (
-          <li key={key}>
-            <span className={`month-swatch month-${key}`} aria-hidden="true" />
-            {label} <b className="num">{count}</b>
-          </li>
-        ))}
+                <button
+                  type="button"
+                  className={
+                    isPrimary
+                      ? "button"
+                      : "button button-secondary button-small"
+                  }
+                  disabled={busy !== null}
+                  onClick={() => void handleConnect(item.channel)}
+                >
+                  {busy === `connect:${item.channel}` ? "Opening…" : "Connect"}
+                </button>
+              </span>
+            </li>
+          );
+        })}
       </ul>
-    </div>
-  );
-}
-
-/** Each network's posts this month: out on its colour, still to come outlined. */
-export function NetworkBars({ entries }: { entries: Entry[] }) {
-  const networks = [...new Set(entries.map((entry) => entry.channel))]
-    .map((channel) => {
-      const mine = entries.filter((entry) => entry.channel === channel);
-      return {
-        channel,
-        total: mine.length,
-        out: mine.filter((entry) => entry.status === "published").length,
-      };
-    })
-    .sort((a, b) => b.total - a.total);
-  const most = Math.max(1, ...networks.map((network) => network.total));
-  return (
-    <ul className="netbars">
-      {networks.map(({ channel, total, out }) => (
-        <li key={channel}>
-          <span className="netbars-name">
-            <ChannelIcon channel={channel} size={14} />
-            {channelLabel(channel)}
-          </span>
-          <span
-            className="netbars-track"
-            role="img"
-            aria-label={`${channelLabel(channel)}: ${out} of ${total} out`}
-            style={{ width: `${(total / most) * 100}%` }}
-          >
-            {out > 0 ? (
-              <span
-                className={`netbars-out net-${channelTone(channel)}`}
-                style={{ width: `${(out / total) * 100}%` }}
-              />
-            ) : null}
-          </span>
-          <span className="netbars-count num">
-            {out} of {total}
-          </span>
-        </li>
-      ))}
-    </ul>
+      {error ? (
+        <p className="alert" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </section>
   );
 }

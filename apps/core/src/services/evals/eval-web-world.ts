@@ -1,4 +1,5 @@
 import type { ExaSearchResult } from "@/lib/soko-bot/exa";
+import type { PreCrawlSiteOptions } from "@/services/cmo-site-pages.service";
 import { INVESTOR_FIXTURE, investorLine } from "./ownerbench/journeys";
 
 /**
@@ -16,6 +17,52 @@ export interface EvalWebPage {
 const YOUTUBE_VIDEO_ID = "omM89sE7Jpg";
 
 const PAGES: readonly EvalWebPage[] = [
+  // Frozen summaries of first-party pages, December 2026.
+  {
+    url: "https://cal.com/",
+    title: "Cal.com | Online scheduling",
+    text: "Connect your calendars and choose your hours. Send a booking link so visitors can pick an available time. Individuals can sign up for free. For group scheduling and routing, see https://cal.com/pricing.",
+  },
+  {
+    url: "https://hiltl.ch/",
+    title: "Hiltl | Zürich",
+    text: "Besuchen Sie das vegetarische Hiltl Buffet oder reservieren Sie einen Tisch im À-la-carte-Restaurant. Entdecken Sie unsere Standorte in Zürich, buchen Sie einen Kochkurs oder bestellen Sie Catering für Ihren Anlass.",
+  },
+  {
+    url: "https://www.freitag.ch/",
+    title: "FREITAG | Bags and accessories",
+    text: "Our first messenger bags came from used truck tarps in 1993. Browse around sixty designs in our online store, including the F306 HAZZARD backpack. Keep a bag in use with our repair and exchange services.",
+  },
+  {
+    url: "https://apple.com/",
+    title: "Apple | Store",
+    text: "Shop online for iPhone, Mac, iPad, Apple Watch, AirPods and accessories. Compare models, explore trade-in options or get help choosing a device. Visit Support for help with an existing purchase.",
+  },
+  {
+    url: "https://bluebottlecoffee.com/",
+    title: "Blue Bottle Coffee | Shop and find a cafe",
+    text: "Shop whole bean coffee, instant espresso, matcha and brewing equipment. Choose a specialty coffee subscription for home delivery with free shipping or send a gift subscription. Find a nearby cafe to try a cup in person.",
+  },
+  {
+    url: "https://utxo.ag/",
+    title: "utxo AG | Enterprise software",
+    text: "We develop custom software and AI agents for businesses modernizing complex systems. Book a 30-minute introductory call with our team to discuss your project.",
+  },
+  {
+    url: "https://begin.is/",
+    title: "Begin Wallet",
+    text: "Keep control of your keys in an open-source wallet for Bitcoin, Cardano and Solana. Explore staking, lending, voting and decentralized apps. Download for Android, add the Chrome extension or visit https://apps.apple.com/app/begin-bitcoin-cardano-wallet/id1642488837 for iOS.\n\nCommunity links\nhttps://twitter.com/BeginWallet",
+  },
+  {
+    url: "https://apps.apple.com/app/begin-bitcoin-cardano-wallet/id1642488837",
+    title: "Begin Wallet | App Store",
+    text: "Free download. Create a wallet and send or receive Bitcoin, Cardano and Solana assets. Designed for iPad.",
+  },
+  {
+    url: "https://entry.fyi/",
+    title: "Entry | A public page for people and agents",
+    text: "Start with a GitHub profile, website or X account. Entry drafts a page of your projects, writing and links. Claim your address and approve what gets published. Free accounts get monthly checks for changes, Pro accounts get weekly checks.",
+  },
   {
     url: "https://www.sokosumi.com",
     title: "Sokosumi: hire AI agents for real work",
@@ -206,6 +253,18 @@ export function evalWebFetch(input: { url: string; maxChars?: number }) {
     ...(truncated ? { truncated: true } : {}),
   };
 }
+
+export const EVAL_SITE_CRAWL = {
+  readRobots: async () => ({ allows: () => true, sitemaps: [] }),
+  readSitemapPages: async (origin: string) =>
+    PAGES.filter((page) => new URL(page.url).origin === origin).map(
+      (page) => page.url,
+    ),
+  fetchHtml: async (url: string) => {
+    const page = evalWebFetch({ url });
+    return page.status === 200 ? { url: page.url, html: page.text } : null;
+  },
+} satisfies PreCrawlSiteOptions;
 
 function words(text: string): Set<string> {
   return new Set(text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []);

@@ -162,15 +162,15 @@ body:has(.cookie-panel) .ob-hire {
     color 120ms;
 }
 
-.ob-who-button:hover,
+.ob-who-button:hover:not(:disabled),
 .ob-who-button[aria-expanded="true"] {
   border-color: var(--line);
   background: var(--surface);
   color: var(--foreground);
 }
 
-.ob-who-button:active {
-  background: var(--border);
+.ob-who-button:active:not(:disabled) {
+  background: var(--press);
 }
 
 .ob-who-button:focus-visible,
@@ -221,7 +221,7 @@ body:has(.cookie-panel) .ob-hire {
   padding: 8px 10px;
 }
 
-.ob-who-item:hover {
+.ob-who-item:hover:not(:disabled) {
   background: var(--surface);
 }
 
@@ -737,24 +737,6 @@ body:has(.cookie-panel) .ob-hire {
   }
 }
 
-.ob-skeleton {
-  display: grid;
-  gap: 8px;
-  padding: 12px;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius);
-}
-
-.ob-skeleton span {
-  height: 8px;
-  border-radius: var(--radius-mark);
-  background: var(--border);
-}
-
-.ob-skeleton span:last-child {
-  width: 60%;
-}
-
 /* The goal: an ink block that inverts again in dark. */
 .ob-goal {
   display: grid;
@@ -831,14 +813,6 @@ body:has(.cookie-panel) .ob-hire {
   justify-self: center;
 }
 
-/* Where: the networks as marks, named for screen readers and on hover. */
-.ob-goal-networks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding-top: 4px;
-}
-
 /* Tiles: one idea a row, in one group; the row opens its sheet. */
 .ob-tiles {
   display: grid;
@@ -865,14 +839,14 @@ body:has(.cookie-panel) .ob-hire {
   transition: background-color 150ms;
 }
 
-.ob-tile:hover,
+.ob-tile:hover:not(:disabled),
 .ob-tile.open {
   background: var(--card);
 }
 
 /* Pressed, the row answers before the sheet does. */
-.ob-tile:active {
-  background: var(--border);
+.ob-tile:active:not(:disabled) {
+  background: var(--press);
 }
 
 .ob-tile:focus-visible {
@@ -1002,20 +976,27 @@ body:has(.cookie-panel) .ob-hire {
   cursor: pointer;
 }
 
-.ob-side-close:hover {
+.ob-side-close:hover:not(:disabled) {
   border-color: var(--control-line-strong);
   background: var(--surface);
 }
 
-.ob-side-close:active {
+.ob-side-close:active:not(:disabled) {
   transform: translate(var(--offset), var(--offset));
   box-shadow: none;
-  background: var(--border);
+  background: var(--press);
 }
 
 .ob-side-close:focus-visible {
   outline: 2px solid var(--foreground);
   outline-offset: 3px;
+}
+
+.ob-side-close:disabled {
+  opacity: 0.35;
+  box-shadow: none;
+  transform: none;
+  cursor: not-allowed;
 }
 
 .ob-side-body {
@@ -1031,14 +1012,6 @@ body:has(.cookie-panel) .ob-hire {
   line-height: 0.875rem;
 }
 
-/* The assumption chip: panel fill, a yellow "!", Yes and the alternative. */
-.ob-chip {
-  display: grid;
-  gap: 8px;
-  padding: 14px 20px;
-  background: var(--surface);
-}
-
 /* A no the strategy does not show yet: what to do, beside the checks. */
 .ob-checks > .ob-unfitted {
   display: flex;
@@ -1049,24 +1022,6 @@ body:has(.cookie-panel) .ob-hire {
   padding: 14px 20px;
   background: var(--warn);
   color: var(--primary-foreground);
-}
-
-.ob-chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-}
-
-.ob-chip-question {
-  flex: 1;
-  min-width: 200px;
-}
-
-.ob-chip-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
 }
 
 .ob-change-row input,
@@ -1382,8 +1337,8 @@ body:has(.cookie-panel) .ob-hire {
   transform: rotate(-135deg);
 }
 
-.ob-fullplan-head button:active {
-  background: var(--border);
+.ob-fullplan-head button:active:not(:disabled) {
+  background: var(--press);
 }
 
 .ob-fullplan-head button:focus-visible {
@@ -2025,58 +1980,6 @@ body:has(.cookie-panel) .ob-hire {
   max-width: 640px;
 }
 
-.ob-checkout-foot {
-  display: grid;
-  justify-items: center;
-  gap: 24px;
-  width: 100%;
-  max-width: 640px;
-  margin-top: 16px;
-  padding-top: 32px;
-  border-top: 1px solid var(--border);
-}
-
-/* One customer in their own words: calm, below the action and guarantee. */
-.ob-quote {
-  display: grid;
-  gap: 12px;
-  width: 100%;
-  margin: 0;
-  padding: 0 0 0 16px;
-  border-left: 1px solid var(--line);
-}
-
-.ob-quote blockquote {
-  margin: 0;
-  font-size: 1rem;
-  line-height: 1.5rem;
-  text-wrap: pretty;
-}
-
-.ob-quote figcaption {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 0.875rem;
-}
-
-.ob-quote figcaption > span:last-child {
-  display: grid;
-}
-
-.ob-quote-name {
-  font-weight: 600;
-}
-
-.ob-quote-avatar {
-  flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--strip);
-  object-fit: cover;
-}
-
 .ob-start {
   width: 100%;
   max-width: 480px;
@@ -2125,14 +2028,19 @@ body:has(.cookie-panel) .ob-hire {
 }
 
 /* A plan is a picker: no shadow; hover and the picked one draw the strong line and the tint. */
-.ob-plan-option:hover {
+.ob-plan-option:hover:not(:disabled) {
   border-color: var(--control-line-strong);
   background: var(--surface);
 }
 
-.ob-plan-option:active {
+.ob-plan-option:active:not(:disabled) {
   transform: translate(1px, 1px);
-  background: var(--border);
+  background: var(--press);
+}
+
+.ob-plan-option:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .ob-plan-head {

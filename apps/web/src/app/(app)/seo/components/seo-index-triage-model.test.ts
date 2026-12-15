@@ -119,14 +119,16 @@ describe("indexing review selection", () => {
 describe("seoIndexEvidence", () => {
   it("keeps a state that is not fine, a verdict without a reason and every line it does not know", () => {
     expect(
-      seoIndexEvidence([
-        "Google URL Inspection: FAIL; no coverage reason returned.",
-        "Google did not return a last crawl time.",
-        "robotsTxtState: DISALLOWED",
-        "pageFetchState: PAGE_FETCH_STATE_UNSPECIFIED",
-        "Google's canonical: https://example.com/a.",
-        "Google last crawled this URL at not a date.",
-      ]),
+      seoIndexEvidence({
+        evidence: [
+          "Google URL Inspection: FAIL; no coverage reason returned.",
+          "Google did not return a last crawl time.",
+          "robotsTxtState: DISALLOWED",
+          "pageFetchState: PAGE_FETCH_STATE_UNSPECIFIED",
+          "Google's canonical: https://example.com/a.",
+          "Google last crawled this URL at not a date.",
+        ],
+      }),
     ).toEqual({
       reason: null,
       crawledAt: null,
@@ -137,6 +139,27 @@ describe("seoIndexEvidence", () => {
         "Google's canonical: https://example.com/a.",
         "Google last crawled this URL at not a date.",
       ],
+    });
+  });
+
+  it("reads the SEO bot's fields, not the evidence lines, once it sends them", () => {
+    expect(
+      seoIndexEvidence({
+        inspection: {
+          verdict: "NEUTRAL",
+          coverageState: "Excluded by 'noindex' tag",
+          lastCrawlTime: new Date("2026-12-01T10:00:00Z"),
+        },
+        details: ["robotsTxtState: DISALLOWED"],
+        evidence: [
+          "Google URL Inspection: FAIL; Crawled - currently not indexed.",
+          "Google last crawled this URL at 2020-01-01T00:00:00Z.",
+        ],
+      }),
+    ).toEqual({
+      reason: "Excluded by 'noindex' tag",
+      crawledAt: new Date("2026-12-01T10:00:00Z"),
+      more: ["robotsTxtState: DISALLOWED"],
     });
   });
 });

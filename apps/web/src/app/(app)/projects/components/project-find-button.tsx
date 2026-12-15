@@ -4,13 +4,21 @@ import { SearchIcon } from "lucide-react";
 import { useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { activeSearchField } from "@/hooks/effects/use-page-search-shortcut";
+import { cn } from "@/lib/utils";
 
 /**
  * Find on this page, as an icon in a project's title row below md: the page's
  * field stays out of sight there until this focuses it. Escape on an empty
  * field brings focus back here, while focus stays anywhere in the toolbar.
  */
-export function ProjectFindButton({ label }: { label: string }) {
+export function ProjectFindButton({
+  label,
+  className,
+}: {
+  label: string;
+  /** A page whose field is out of sight at every width shows the icon at every width too. */
+  className?: string;
+}) {
   const ref = useRef<HTMLButtonElement>(null);
 
   function open() {
@@ -44,7 +52,10 @@ export function ProjectFindButton({ label }: { label: string }) {
       aria-label={label}
       title={label}
       onClick={open}
-      className="text-muted-foreground hit-area size-8 md:hidden"
+      className={cn(
+        "text-muted-foreground hit-area size-8 md:hidden",
+        className,
+      )}
     >
       <SearchIcon className="size-4" aria-hidden />
     </Button>

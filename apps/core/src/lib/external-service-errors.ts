@@ -26,7 +26,7 @@ export function getErrorName(error: unknown): string {
   return "";
 }
 
-function getErrorStatusCode(error: unknown): number | null | undefined {
+export function getErrorStatusCode(error: unknown): number | null | undefined {
   if (error === null || typeof error !== "object" || !("statusCode" in error)) {
     return undefined;
   }
@@ -41,7 +41,7 @@ function getErrorStatusCode(error: unknown): number | null | undefined {
   return undefined;
 }
 
-function getPrismaErrorCode(error: unknown): string | null {
+export function getPrismaErrorCode(error: unknown): string | null {
   if (error === null || typeof error !== "object" || !("code" in error)) {
     return null;
   }

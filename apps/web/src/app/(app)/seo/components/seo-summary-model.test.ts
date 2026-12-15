@@ -234,6 +234,8 @@ describe("seoSummary", () => {
       read: 5,
       found: 2,
       depth: { min: 16, max: 16 },
+      // The Keywords tab title's pair: the keyword whose read failed is tracked too.
+      tracked: { found: 2, of: 6 },
     });
     // The counts are the rows of the keyword figure; only the sum counts the repeated keyword once.
     expect(summary.searches).toEqual({ total: 810, keywords: 3, of: 5 });
@@ -306,7 +308,13 @@ describe("seoKeywordDemand", () => {
         positionStatus: "ranked",
         pageUrl: "https://example.com/guide",
       }),
-      keyword("battery widget", { volume: 320 }),
+      keyword("battery widget", { volume: 320, checkedResults: 20 }),
+      // The mobile read saw fewer results: the miss holds for the top 14 only.
+      keyword("battery widget", {
+        volume: 320,
+        device: "mobile",
+        checkedResults: 14,
+      }),
       // No known count and no searches: no bar.
       keyword("battery test", { volume: null }),
       keyword("battery zero", { volume: 0 }),
@@ -316,9 +324,28 @@ describe("seoKeywordDemand", () => {
     expect(seoKeywordDemand(workspace, 5)).toEqual({
       rows: [
         // The page with the better position leads its keyword.
-        { keyword: "Macbook  Battery", ...market, volume: 720, best: 4 },
-        { keyword: "battery widget", ...market, volume: 320, best: null },
-        { keyword: "battery app", ...market, volume: 50, best: null },
+        {
+          keyword: "Macbook  Battery",
+          ...market,
+          volume: 720,
+          best: 4,
+          checkedDepth: null,
+        },
+        // A missed read says how deep the check looked for the page.
+        {
+          keyword: "battery widget",
+          ...market,
+          volume: 320,
+          best: null,
+          checkedDepth: 14,
+        },
+        {
+          keyword: "battery app",
+          ...market,
+          volume: 50,
+          best: null,
+          checkedDepth: 16,
+        },
       ],
       max: 720,
       manyMarkets: false,

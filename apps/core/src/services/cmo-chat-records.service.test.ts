@@ -7,6 +7,7 @@ const { db } = vi.hoisted(() => ({
     dataTable: { findMany: vi.fn() },
     contactList: { findMany: vi.fn() },
     chatRoomMessage: { findMany: vi.fn() },
+    $queryRaw: vi.fn(),
   },
 }));
 vi.mock("@/lib/db/prisma", () => ({ default: db }));
@@ -76,6 +77,7 @@ beforeEach(() => {
   db.dataTable.findMany.mockResolvedValue([]);
   db.contactList.findMany.mockResolvedValue([]);
   db.chatRoomMessage.findMany.mockResolvedValue([]);
+  db.$queryRaw.mockResolvedValue([]);
 });
 
 describe("tables", () => {
@@ -392,16 +394,24 @@ describe("background runs", () => {
 });
 
 describe("questions to a Coworker", () => {
+  const ROOM_A = "019a0000-0000-7000-8000-000000000001";
   const asked = call("ask", "ask_coworker", 10, {
     input: { coworkerIds: ["hannah"], question: "How long would it take?" },
-    result: { roomId: "room-ask", coworkers: [{ name: "Hannah" }] },
+    result: { roomId: ROOM_A, coworkers: [{ name: "Hannah" }] },
   });
-  const reply = (minute: number, content: string, metadata: unknown = {}) => ({
-    roomId: "room-ask",
+  const answerRow = (
+    callId: string,
+    roomId: string,
+    minute: number,
+    content: string,
+    coworkerName = "Hannah",
+  ) => ({
+    callId,
+    roomId,
     content,
     createdAt: at(minute),
-    metadata,
-    senderCoworker: { name: "Hannah" },
+    metadata: {},
+    coworkerName,
   });
 
   it("waits for the answer, then signs it with the Coworker's name", async () => {
@@ -418,25 +428,24 @@ describe("questions to a Coworker", () => {
       },
     ]);
 
-    db.chatRoomMessage.findMany.mockResolvedValue([
-      reply(9, "An older answer, before this question."),
-      reply(11, "About two", { streaming: true }),
-      reply(12, "About two hours."),
+    db.$queryRaw.mockResolvedValue([
+      answerRow("ask", ROOM_A, 12, "About two hours."),
     ]);
     await expect(listCmoChatRecords(cuso)).resolves.toMatchObject([
       { state: "ready", by: "Hannah", text: "About two hours." },
     ]);
-    expect(db.chatRoomMessage.findMany.mock.calls[0]?.[0].where).toMatchObject({
-      roomId: { in: ["room-ask"] },
-      senderCoworkerId: { not: null },
-      content: { not: "" },
-    });
+    expect(db.chatRoomMessage.findMany).not.toHaveBeenCalled();
   });
 
   it("reads the Coworker's whole answer", async () => {
     db.sokoBotToolCall.findMany.mockResolvedValue([asked]);
-    db.chatRoomMessage.findMany.mockResolvedValue([
-      reply(12, "About two hours, and I need your competitors."),
+    db.$queryRaw.mockResolvedValue([
+      answerRow(
+        "ask",
+        ROOM_A,
+        12,
+        "About two hours, and I need your competitors.",
+      ),
     ]);
 
     await expect(readCmoChatRecordText(cuso, "ask")).resolves.toBe(

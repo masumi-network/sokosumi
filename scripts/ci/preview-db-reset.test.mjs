@@ -358,7 +358,7 @@ describe("runPreviewDbResetComment", () => {
       [["sokosumi-core-mainnet", "feat/x", "deadbeef"]],
     );
     assert.deepEqual(posted, [
-      "Reset `preview/gh-99-pr-7` to its parent on mainnet and redeployed Core. The Core build ran `prisma migrate deploy` on the clean branch.",
+      "Reset `preview/gh-99-pr-7` to its parent on mainnet and redeployed Core. If the migration step failed in the build log, fix the migration first.",
     ]);
     assert.deepEqual(reactions, ["eyes", "rocket"]);
   });
@@ -570,7 +570,7 @@ describe("runPreviewDbResetComment", () => {
     const result = await runPreviewDbResetComment(options);
     assert.equal(result.kind, "reset");
     assert.deepEqual(posted, [
-      "Reset `preview/gh-99-pr-7` to its parent on mainnet and redeployed Core. The Core build ran `prisma migrate deploy` on the clean branch.",
+      "Reset `preview/gh-99-pr-7` to its parent on mainnet and redeployed Core. If the migration step failed in the build log, fix the migration first.",
     ]);
     assert.equal(warn.mock.calls.length, 1);
   });
@@ -605,7 +605,7 @@ describe("runPreviewDbResetComment", () => {
       /but the Core redeploy failed: sokosumi-core-mainnet \(ERROR\)/,
     );
     assert.deepEqual(posted, [
-      "`/reset-db` failed: `preview/gh-99-pr-7` was reset on mainnet, but the Core redeploy failed: sokosumi-core-mainnet (ERROR). If `prisma migrate deploy` failed in the build log, fix the migration first. Then comment `/deploy` to run the migrations.",
+      "`/reset-db` failed: `preview/gh-99-pr-7` was reset on mainnet, but the Core redeploy failed: sokosumi-core-mainnet (ERROR). If the migration step failed in the build log, fix the migration first. Then comment `/deploy` to run the migrations.",
     ]);
     assert.deepEqual(reactions, ["eyes"]);
   });
@@ -770,7 +770,7 @@ describe("runDeployWithResetComment", () => {
       ],
     );
     assert.deepEqual(posted, [
-      "Reset `preview/gh-99-pr-7` to its parent on mainnet and deployed the previews. The Core build ran `prisma migrate deploy` on the clean branch.",
+      "Reset `preview/gh-99-pr-7` to its parent on mainnet and deployed the previews. If the migration step failed in the build log, fix the migration first.",
     ]);
     assert.deepEqual(reactions, ["eyes", "rocket"]);
   });
@@ -813,7 +813,7 @@ describe("runDeployWithResetComment", () => {
       ["web", "Core ran the migrations. Comment `/deploy` to deploy again."],
       [
         "core",
-        "If `prisma migrate deploy` failed in the build log, fix the migration first. Then comment `/deploy` to run the migrations.",
+        "If the migration step failed in the build log, fix the migration first. Then comment `/deploy` to run the migrations.",
       ],
     ]) {
       const { options, posted } = deployReset({
@@ -1011,7 +1011,7 @@ describe("the reset state table without a Network word", () => {
         ["mainnet:web", "mainnet:core", "mainnet:cmo"],
       );
       assert.deepEqual(posted, [
-        "Reset `preview/gh-99-pr-7` to its parent on mainnet and deployed the previews. The Core build ran `prisma migrate deploy` on the clean branch.",
+        "Reset `preview/gh-99-pr-7` to its parent on mainnet and deployed the previews. If the migration step failed in the build log, fix the migration first.",
       ]);
       assert.deepEqual(reactions, ["eyes", "rocket"]);
     });
@@ -1038,7 +1038,7 @@ describe("the reset state table without a Network word", () => {
         ["mainnet:core"],
       );
       assert.deepEqual(posted, [
-        "Reset `preview/gh-99-pr-7` to its parent on mainnet and redeployed Core. The Core build ran `prisma migrate deploy` on the clean branch.",
+        "Reset `preview/gh-99-pr-7` to its parent on mainnet and redeployed Core. If the migration step failed in the build log, fix the migration first.",
       ]);
       assert.deepEqual(reactions, ["eyes", "rocket"]);
     });
@@ -1210,12 +1210,12 @@ describe("the reset state table without a Network word", () => {
       [
         "/reset-db",
         "core",
-        "If `prisma migrate deploy` failed in the build log, fix the migration first. Then comment `/deploy` to run the migrations.",
+        "If the migration step failed in the build log, fix the migration first. Then comment `/deploy` to run the migrations.",
       ],
       [
         "/deploy --reset-db",
         "core",
-        "If `prisma migrate deploy` failed in the build log, fix the migration first. Then comment `/deploy` to run the migrations.",
+        "If the migration step failed in the build log, fix the migration first. Then comment `/deploy` to run the migrations.",
       ],
       [
         "/deploy --reset-db",

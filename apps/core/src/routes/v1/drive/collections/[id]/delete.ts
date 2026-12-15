@@ -10,13 +10,7 @@ import {
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
 import { driveFileScopeSchema } from "@/schemas/drive-file.schema";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({ param: { name: "id", in: "path" } }),
-});
+import { driveIdParamsSchema } from "../../params";
 
 const querySchema = z.object({
   scope: driveFileScopeSchema,
@@ -32,7 +26,7 @@ const route = withCoworkerContextHeaderParameters(
       "This removes a saved view, never a file.",
     ].join("\n"),
     tags: ["Drive"],
-    request: { params: paramsSchema, query: querySchema },
+    request: { params: driveIdParamsSchema, query: querySchema },
     responses: {
       204: { description: "Collection deleted" },
       401: jsonErrorResponse("Unauthorized"),

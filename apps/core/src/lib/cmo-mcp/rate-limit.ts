@@ -59,7 +59,6 @@ export async function checkCmoMcpRateLimit(input: {
   max: number;
   windowSeconds: number;
   now?: number;
-  failClosedWhenUnavailable?: boolean;
 }): Promise<CmoMcpRateLimitResult> {
   const now = input.now ?? Date.now();
   const redisCount = await incrementRedisRateLimit(
@@ -74,9 +73,7 @@ export async function checkCmoMcpRateLimit(input: {
     };
   }
 
-  const failClosed =
-    input.failClosedWhenUnavailable ?? isProductionEnvironment(getEnv());
-  if (failClosed) {
+  if (isProductionEnvironment(getEnv())) {
     return {
       allowed: false,
       remaining: 0,

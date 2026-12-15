@@ -26,6 +26,7 @@ import {
 import {
   ACTION_CAPABILITIES,
   ACTION_RECEIPT_CAPABILITIES,
+  STUDIO_JOB_CAPABILITIES,
   verifyTaskArchiveReceipt,
 } from "./action-receipts";
 import {
@@ -1056,7 +1057,16 @@ export async function buildActionResponse(
   // One line per kind of miss, counting each target once: a model that
   // retried an archive three times still missed one Task, not three.
   const ranIds = new Set(
-    calls.filter((call) => call.status === "COMPLETED").map((call) => call.id),
+    calls
+      .filter(
+        (call) =>
+          call.status === "COMPLETED" &&
+          !(
+            STUDIO_JOB_CAPABILITIES.has(call.capability) &&
+            call.disposition === "REJECTED"
+          ),
+      )
+      .map((call) => call.id),
   );
   const unfulfilledGroups = new Map<
     string,
@@ -1078,6 +1088,21 @@ export async function buildActionResponse(
     unfulfilledGroups.set(key, group);
   }
   for (const { reason, action, ran, targets } of unfulfilledGroups.values()) {
+    if (STUDIO_JOB_CAPABILITIES.has(action)) {
+      const kind =
+        action === "generate_image"
+          ? "Image"
+          : action === "generate_video" || action === "generate_edited_video"
+            ? "Video"
+            : "Talking video";
+      const subject = countedLabel(`${kind} generation`, targets.size);
+      actionText.push(
+        reason === "UNKNOWN" || ran
+          ? `I couldn't confirm whether ${subject.toLowerCase()} started. Check before trying again.`
+          : `${subject} did not start.`,
+      );
+      continue;
+    }
     const label = countedLabel(
       (ACTION_LABELS[action] ?? action).toLowerCase(),
       targets.size,
@@ -1098,7 +1123,11 @@ export async function buildActionResponse(
       reason === "UNKNOWN"
         ? `I couldn't confirm whether this went through: ${label}. Check before trying again.`
         : !verbs
-          ? `Not confirmed: ${label}.`
+          ? ran
+            ? `Not confirmed: ${label}.`
+            : // Refused before it ran (a refused-unsent tool, a failed
+              // check): Core knows nothing went out.
+              `Not done, nothing was sent or changed: ${label}.`
           : ran
             ? `Couldn't confirm I ${verbs[1]} ${what()}.`
             : `Couldn't ${verbs[0]} ${what()}.`,

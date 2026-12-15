@@ -56,10 +56,14 @@ export function SubscriptionEnterprisePlanCard({
         <CardDescription>{t("Plans.enterprise.description")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        <p className="text-2xl font-medium md:text-3xl tabular-nums tracking-tight">
-          {t("customPrice")}
+        <p className="flex flex-wrap items-baseline gap-x-1.5">
+          <span className="text-2xl font-medium md:text-3xl tabular-nums tracking-tight">
+            {t("customPrice")}
+          </span>
+          <span className="text-muted-foreground text-sm">
+            {t("pricePerMonth")}
+          </span>
         </p>
-        <p className="text-muted-foreground text-sm">{t("pricePerMonth")}</p>
         <SubscriptionPlanFeatureList
           items={featureItems}
           title={t("Plans.enterprise.features.title")}

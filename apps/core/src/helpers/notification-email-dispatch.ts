@@ -15,6 +15,7 @@ import {
   hasCalendarWorkspaceAccess,
   lockCalendarWorkspaceMembership,
 } from "@/helpers/calendar-membership-fence";
+import { cusoRoomOf } from "@/helpers/cuso-room-chat-email";
 import {
   lockNotificationEmailSource,
   type NotificationEmailSource,
@@ -28,6 +29,7 @@ import {
   notificationEmailDelayMs,
   roomUnreadCountOf,
 } from "@/helpers/notification-email";
+import { readString } from "@/helpers/notification-email-link";
 import { readNotificationRowJson } from "@/helpers/notification-row-json";
 import { hasAppInFront } from "@/lib/ably/channel-occupancy";
 import prisma from "@/lib/db/prisma";
@@ -422,6 +424,14 @@ async function dispatchNotificationEmailRevision(
         ? withoutLostMessage(messageParams, metadata)
         : { messageParams, metadata };
     const email = await buildNotificationEmail({
+      // A Cuso's room sends CMO's email, about the message the row speaks for.
+      cusoRoom:
+        notification.kind === NotificationKind.CHAT
+          ? await cusoRoomOf(
+              notification.referenceId,
+              readString(spoken.metadata, "messageId"),
+            )
+          : null,
       kind: notification.kind,
       referenceId: notification.referenceId,
       messageKey: notification.messageKey,

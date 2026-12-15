@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { convertCentsToCredits } from "@sokosumi/utils";
 
 import {
@@ -25,13 +25,7 @@ import {
   getAuthorFromAgent,
 } from "@/schemas/agent.schema";
 import { mapCategoryForApi } from "@/schemas/category.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "cmaeygqwa000e8i0s9s7wif8i",
-  }),
-});
+import { agentParamsSchema } from "../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -40,7 +34,7 @@ const route = withOrganizationSlugHeaderParameter(
     description: "Get agent details by ID",
     tags: ["Agents"],
     request: {
-      params,
+      params: agentParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(agentDetailSchema, "Retrieve the agent by ID"),

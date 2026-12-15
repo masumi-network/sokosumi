@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
+import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -21,6 +22,8 @@ interface ErrorStateProps {
   onRetry: () => void;
   secondaryHref?: string;
   secondaryLabel?: string;
+  /** More ways out of the route, under the two buttons. */
+  children?: ReactNode;
 }
 
 export function ErrorState({
@@ -30,6 +33,7 @@ export function ErrorState({
   onRetry,
   secondaryHref,
   secondaryLabel,
+  children,
 }: ErrorStateProps) {
   const t = useTranslations("App.Error");
   const notified = shouldReportRouteError(error);
@@ -65,6 +69,7 @@ export function ErrorState({
               <Link href={secondaryHref}>{secondaryLabel}</Link>
             </Button>
           ) : null}
+          {children}
         </CardFooter>
       </Card>
     </div>

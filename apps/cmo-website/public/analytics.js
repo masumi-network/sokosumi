@@ -1,5 +1,6 @@
 // GA4 + GTM events for the marketing site. gtag and dataLayer load only after
-// consent (cookie-consent.js); early events queue and flush only if granted.
+// consent (cookie-consent.js). Early events queue and flush only if granted,
+// except for town clicks, which are discarded before consent.
 (() => {
   const APP = "app.cmo.xyz";
 
@@ -15,6 +16,13 @@
     if (window.cmoAnalyticsQueue.length < 50) {
       window.cmoAnalyticsQueue.push([name, params]);
     }
+  }
+
+  function townClick(action, business, channel, metric) {
+    if (typeof window.gtag !== "function") return;
+    const params = { town_action: action, business, channel };
+    if (metric) params.metric = metric;
+    track("cuso_town_click", params);
   }
 
   // What a link click means, or null for clicks GA's enhanced measurement already counts.
@@ -111,7 +119,7 @@
     trackScrollDepth();
   }
 
-  window.cmoAnalytics = { linkEvent, plans };
+  window.cmoAnalytics = { linkEvent, plans, townClick };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
 })();

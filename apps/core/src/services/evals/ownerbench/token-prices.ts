@@ -33,6 +33,12 @@ const TOKEN_PRICES: Readonly<Record<string, TokenPrice>> = {
     cacheWrite: 0.0000025,
     output: 0.00001,
   },
+  "deepseek/deepseek-v4.1-flash": {
+    input: 0.0000003,
+    cacheRead: 0.000000007,
+    cacheWrite: 0.0000003,
+    output: 0.0000012,
+  },
   "typesafe-ai/jev": {
     input: 0.000000042,
     cacheRead: 0.000000042,

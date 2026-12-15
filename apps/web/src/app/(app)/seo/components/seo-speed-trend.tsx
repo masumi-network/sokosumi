@@ -6,6 +6,8 @@ import {
   SEO_VITAL_LIMITS,
   SEO_VITALS,
   type SeoSpeedHistory,
+  type SeoTrendDirection,
+  type SeoVital,
   seoHistoryGap,
   seoSpeedValue,
   seoVitalTrend,
@@ -25,7 +27,14 @@ const y = (share: number) => PAD + share * (HEIGHT - 2 * PAD);
  * caption gives the direction, and a hidden list gives each week, with its value or "no data", so a week over the
  * limit or a gap is not lost. The list comes before the caption: a figcaption is the first or last child.
  */
-export function SeoSpeedTrend({ history }: { history: SeoSpeedHistory }) {
+export function SeoSpeedTrend({
+  history,
+  directions,
+}: {
+  history: SeoSpeedHistory;
+  /** The SEO bot's direction of each vital; absent in a report from before it. */
+  directions?: Partial<Record<SeoVital, SeoTrendDirection>>;
+}) {
   const t = useSeoResultTranslations("App.Seo");
   const format = useSeoResultFormatter();
   const gap = seoHistoryGap(history);
@@ -125,7 +134,13 @@ export function SeoSpeedTrend({ history }: { history: SeoSpeedHistory }) {
               </ul>
               <figcaption className="text-muted-foreground mt-1 text-xs tabular-nums">
                 <span className="text-foreground font-medium">
-                  {t(`siteSpeed.trend.${trend.direction}`)}
+                  {t(
+                    `siteSpeed.trend.${
+                      directions?.[metric] ??
+                      // Legacy: reports from before seo-bot trend (masumi-network/seo-bot#676). Remove when no shown report predates it.
+                      trend.direction
+                    }`,
+                  )}
                 </span>{" "}
                 {t("siteSpeed.trendText", {
                   metric: name,

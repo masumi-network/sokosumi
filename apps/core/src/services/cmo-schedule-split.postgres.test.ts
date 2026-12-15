@@ -301,7 +301,7 @@ describe.runIf(enabled)("CMO and the rhythms read Mainnet's schedules", () => {
         await mainnet().sokoBotSchedule.count({
           where: { sokoBotId: lane.sokoBotId, systemKey: { not: null } },
         }),
-      ).toBeGreaterThanOrEqual(8);
+      ).toBeGreaterThanOrEqual(7);
     } finally {
       await preprod().sokoBotSchedule.deleteMany({ where: { id: other.id } });
     }

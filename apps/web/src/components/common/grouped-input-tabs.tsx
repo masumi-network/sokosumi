@@ -1,7 +1,7 @@
 "use client";
 
 import type { InputGroupSchemaType } from "@sokosumi/masumi/schemas";
-import * as React from "react";
+import type * as React from "react";
 
 import {
   Tabs,
@@ -22,7 +22,6 @@ interface GroupedInputTabsProps {
     index: number,
     isLast: boolean,
   ) => React.ReactNode;
-  isValidating?: boolean;
   className?: string;
 }
 
@@ -32,17 +31,8 @@ export function GroupedInputTabs({
   maxUnlockedGroupIndex,
   onTabChange,
   renderGroup,
-  isValidating = false,
   className,
 }: GroupedInputTabsProps) {
-  const handleTabChange = React.useCallback(
-    (value: string) => {
-      if (isValidating) return;
-      onTabChange(value);
-    },
-    [isValidating, onTabChange],
-  );
-
   if (!groups || groups.length === 0) {
     return null;
   }
@@ -57,7 +47,7 @@ export function GroupedInputTabs({
   return (
     <Tabs
       value={activeValue}
-      onValueChange={handleTabChange}
+      onValueChange={onTabChange}
       className={cn("w-full min-w-0 gap-4", className)}
     >
       <div className="app-scrollbar w-full overflow-x-auto">
@@ -67,7 +57,7 @@ export function GroupedInputTabs({
           aria-label="Input groups"
         >
           {groups.map((group, index) => {
-            const isDisabled = index > maxUnlockedGroupIndex || isValidating;
+            const isDisabled = index > maxUnlockedGroupIndex;
             const isActive = groups[activeGroupIndex]?.id === group.id;
 
             return (

@@ -1,5 +1,6 @@
 import { createRoute } from "@hono/zod-openapi";
 
+import { afterResponse } from "@/helpers/after-response";
 import { ensureMatchedChannelParticipant } from "@/helpers/chat-room-matched-membership.js";
 import { publishChatRoomMembershipStatusMessagesBestEffort } from "@/helpers/chat-room-message-realtime.js";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -50,9 +51,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       ensureMatchedChannelParticipant(tx, { userId, roomId }),
     );
 
-    for (const message of statusMessages) {
-      await publishChatRoomMembershipStatusMessagesBestEffort([message]);
-    }
+    afterResponse(async () => {
+      for (const message of statusMessages) {
+        await publishChatRoomMembershipStatusMessagesBestEffort([message]);
+      }
+    });
 
     return ok(
       c,

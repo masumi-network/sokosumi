@@ -401,6 +401,42 @@ describe("CMO MCP zero-website browser callbacks", () => {
     });
   });
 
+  it.each([
+    "connection_status=awaiting_selection&profileId=other",
+    "connected=linkedin&accountId=a&profileId=other",
+    "error_message=denied",
+    "connection_status=failed",
+  ])("rejects invalid Zernio state with %s", async (query) => {
+    const state = signCmoSocialCallbackState({
+      userId: USER_ID,
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      provider: "linkedin",
+    });
+    const response = await createCmoMcpCallbacksRouter().request(
+      `https://mcp.cmo.xyz/social?state=${encodeURIComponent(state)}&connection=zernio:p1&proof=secret&${query}`,
+    );
+    expect(response.status).toBe(400);
+    expect(mocks.finalizeProjectSocialConnection).not.toHaveBeenCalled();
+  });
+
+  it.each(["youtube", "instagram", "facebook", "x"] as const)(
+    "never routes a %s handoff to the Zernio picker",
+    async (provider) => {
+      const state = signCmoSocialCallbackState({
+        userId: USER_ID,
+        projectId: PROJECT_ID,
+        workspaceId: WORKSPACE_ID,
+        provider,
+      });
+      const response = await createCmoMcpCallbacksRouter().request(
+        `https://mcp.cmo.xyz/social?state=${encodeURIComponent(state)}&connection=zernio:p1&proof=secret&connection_status=awaiting_selection&connectionId=conn_1`,
+      );
+      expect(response.status).toBe(400);
+      expect(mocks.finalizeProjectSocialConnection).not.toHaveBeenCalled();
+    },
+  );
+
   it("completes Zernio multi-page account picker via POST /social/choose without calling Composio redemption", async () => {
     mocks.finalizeProjectSocialConnection
       .mockRejectedValueOnce(
@@ -430,7 +466,7 @@ describe("CMO MCP zero-website browser callbacks", () => {
     const app = createCmoMcpCallbacksRouter();
 
     const pickerResponse = await app.request(
-      `https://mcp.cmo.xyz/social?state=${encodeURIComponent(state)}&connection=zernio:507f1f77bcf86cd799439011&proof=pf_1&pendingDataToken=pdt_1&connect_token=ct_1`,
+      `https://mcp.cmo.xyz/social?state=${encodeURIComponent(state)}&connection=zernio:507f1f77bcf86cd799439011&proof=pf_1&connectionId=conn_1&connection_status=awaiting_selection`,
     );
     const pickerHtml = await pickerResponse.text();
     expect(pickerResponse.status).toBe(200);
@@ -459,8 +495,7 @@ describe("CMO MCP zero-website browser callbacks", () => {
       userId: USER_ID,
       connectionId: "zernio:507f1f77bcf86cd799439011",
       callbackProof: "pf_1",
-      pendingDataToken: "pdt_1",
-      connectToken: "ct_1",
+      zernioConnectionId: "conn_1",
       accountChoiceId: "page-1",
       offerChoice: true,
     });

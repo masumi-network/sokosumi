@@ -157,6 +157,7 @@ header {
 }
 .nav-login[aria-current="page"] { border-color: var(--line-color); background: var(--tray); }
 .nav-login:hover { border-color: var(--line-color); background: var(--hover); }
+.nav-login:active { background: var(--press); }
 .nav-login:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 @media (max-width: 520px) {
   .nav { gap: 10px; }
@@ -165,7 +166,10 @@ header {
   .nav-login { padding: 0 10px; font-size: 13px; }
 }
 
-/* Action buttons (official Iris hard offset shadow) */
+/* Action buttons (official Iris hard offset shadow).
+ * Variants override --btn-bg / --btn-fg / --btn-border / --btn-shadow (and optional
+ * --btn-hover-bg / --btn-active-bg); omitting hover/active falls back to --btn-bg
+ * so a variant can never inherit the default card hover/press fill over inverted text. */
 .cmo-btn {
   display: inline-flex;
   align-items: center;
@@ -173,21 +177,28 @@ header {
   gap: 8px;
   min-height: 48px;
   padding: 0 22px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--btn-border, var(--border));
   border-radius: 6px;
-  background: var(--card);
-  color: var(--fg);
+  background: var(--btn-bg, var(--card));
+  color: var(--btn-fg, var(--fg));
   font: 700 14px/1 var(--font-ui);
   white-space: nowrap;
-  box-shadow: 3px 3px 0 var(--iris);
+  box-shadow: var(--btn-shadow, 3px 3px 0 var(--iris));
   background-clip: padding-box;
   cursor: pointer;
   transition: transform .08s ease, box-shadow .08s ease, background .08s ease;
 }
-.cmo-btn:hover { background: var(--hover); }
-.cmo-btn:active { transform: translate(3px, 3px); box-shadow: none; background: var(--press); }
+.cmo-btn:hover:not(:disabled) { background: var(--btn-hover-bg, var(--btn-bg, var(--hover))); }
+.cmo-btn:active:not(:disabled) { transform: translate(3px, 3px); box-shadow: none; background: var(--btn-active-bg, var(--btn-bg, var(--press))); }
 .cmo-btn:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
-.cmo-btn:disabled { opacity: .45; cursor: default; transform: none; box-shadow: none; }
+.cmo-btn:disabled { opacity: .45; cursor: not-allowed; transform: none; box-shadow: none; }
+
+.cmo-btn--quiet {
+  --btn-shadow: none;
+}
+.cmo-btn--quiet:active:not(:disabled) {
+  transform: translateY(1px);
+}
 
 .cmo-input {
   height: 48px;
@@ -267,7 +278,7 @@ header {
   transform-origin: 50% 88%;
 }
 .painter:focus-visible {
-  outline: 2px solid var(--iris);
+  outline: 2px solid var(--fg);
   outline-offset: 4px;
   border-radius: 12px;
 }
@@ -300,6 +311,63 @@ header {
 }
 .painter:not(.is-static) .cuso-fallback { display: none; }
 .painter.is-static .cuso-vid { display: none; }
+
+/* Animated greeting speech bubble above Hero Cuso */
+.cuso-speech {
+  position: absolute;
+  left: 56%;
+  top: 26px;
+  z-index: 9;
+  pointer-events: none;
+  opacity: 0;
+  transform-origin: 18% 100%;
+  transform: translate3d(-6px, 12px, 0) scale(.72) rotate(-3deg);
+  transition:
+    transform .44s cubic-bezier(.34, 1.56, .64, 1),
+    opacity .2s ease;
+  will-change: transform, opacity;
+}
+.cuso-speech.is-open {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+}
+.cuso-speech__pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 13px;
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--fg);
+  border: 1.5px solid var(--border);
+  box-shadow: 2.5px 2.5px 0 var(--iris);
+  font-family: var(--font-ui);
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -.015em;
+  white-space: nowrap;
+}
+.cuso-speech__pill::before {
+  content: "";
+  position: absolute;
+  left: 14px;
+  bottom: -6px;
+  width: 10px;
+  height: 10px;
+  background: var(--card);
+  border-right: 1.5px solid var(--border);
+  border-bottom: 1.5px solid var(--border);
+  transform: rotate(45deg);
+  border-bottom-right-radius: 2px;
+}
+.cuso-speech.is-open .cuso-speech__pill {
+  animation: cusoSpeechFloat 2.4s ease-in-out infinite;
+}
+@keyframes cusoSpeechFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
 
 /* Crisp 4-icon social fan-arc above stationary Hero Cuso */
 .cuso-fan {
@@ -579,6 +647,18 @@ header {
 .wl-stats strong { color: var(--fg); font-weight: 700; }
 .wl-sep { opacity: .4; }
 
+#founder-town {
+  width: 100%;
+  margin: 20px auto 0;
+  position: relative;
+  container-type: inline-size;
+  --town-filter: none;
+}
+[data-theme="dark"] #founder-town {
+  --town-filter: invert(.97) hue-rotate(180deg);
+}
+html:has(#founder-town[data-open]) { overflow: hidden; }
+
 .logos-5x2 {
   max-width: 820px;
   margin: 44px auto 0;
@@ -601,13 +681,25 @@ header {
   cursor: pointer;
   transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease, background .16s ease;
 }
-.logo-pill:hover,
-.logo-pill:focus-visible,
+.logo-pill:hover:not(:disabled),
 .logo-pill.is-active {
   transform: translateY(-2px);
   border-color: var(--border);
   box-shadow: 3px 3px 0 var(--iris);
-  outline: none;
+}
+.logo-pill:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  background: var(--press);
+}
+.logo-pill:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 3px;
+}
+.logo-pill:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
 }
 .logo-pill svg, .matrix-logo-box svg, .cal-post-top svg { flex-shrink: 0; }
 
@@ -766,22 +858,44 @@ header {
 /* 3. WHAT CUSO RUNS */
 .matrix-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 16px;
 }
 .matrix-card {
+  grid-column: span 2;
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 26px;
   background: var(--card);
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   gap: 18px;
 }
 .matrix-card--row {
-  flex-direction: row;
-  align-items: center;
+  grid-column: span 3;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto 1fr;
+  row-gap: 0;
+}
+.matrix-card--row :is(.matrix-portrait, .cuso-stage) {
+  grid-column: 2;
+  grid-row: 1 / -1;
+  align-self: center;
+}
+.matrix-portrait {
+  border: 1px solid var(--line-color);
+  border-radius: 50%;
+  object-fit: cover;
+}
+.matrix-card .matrix-logos {
+  min-height: 40px;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+.matrix-card .matrix-logo-box {
+  height: auto;
+  aspect-ratio: 1;
 }
 .matrix-logos { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .matrix-logo-box {
@@ -794,8 +908,8 @@ header {
   justify-content: center;
   background: var(--card);
 }
-.matrix-card h3 { font-size: 19px; font-weight: 700; margin-bottom: 6px; }
-.matrix-card p { font-size: 14.5px; color: var(--mute); line-height: 1.5; }
+.matrix-card h3 { text-wrap: balance; font-size: 19px; font-weight: 700; margin-bottom: 6px; }
+.matrix-card p { text-wrap: pretty; font-size: 14.5px; color: var(--mute); line-height: 1.5; }
 .pose-md { height: 104px; width: auto; flex-shrink: 0; }
 
 /* 3b. INTERACTIVE AGENT STAGE (Cuso interacting with Claude Code, Hermes, Grok Bot, OpenClaw, Cursor, Codex) */
@@ -826,11 +940,19 @@ header {
   text-align: left;
   transition: transform .15s ease, border-color .15s ease, box-shadow .15s ease, background .15s ease;
 }
-.agent-tile:hover { border-color: var(--border); background: var(--hover); }
+.agent-tile:hover:not(:disabled) { border-color: var(--border); background: var(--hover); }
+.agent-tile:active:not(:disabled) { transform: translate(1px, 1px); background: var(--press); }
+.agent-tile:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
 .agent-tile.is-active {
   border-color: var(--border);
   box-shadow: 3px 3px 0 var(--iris);
   transform: translateY(-1px);
+}
+.agent-tile:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
 }
 .agent-tile__left { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
 .agent-tile__ping {
@@ -940,7 +1062,50 @@ header {
 }
 .agent-stage-foot a { font-weight: 600; color: var(--fg); text-decoration: underline; text-underline-offset: 3px; }
 
-/* 4. CLOSING WAITLIST BAND */
+/* 4. BUILT BY A TEAM THAT CARES */
+.team-section { padding-top: 24px; padding-bottom: 32px; }
+.team-card {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.3fr);
+  align-items: center;
+  gap: 32px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 28px 32px;
+  background: var(--card);
+}
+.team-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.team-copy h2 {
+  font-size: clamp(1.5rem, 2.8vw, 2.1rem);
+  line-height: 1.1;
+}
+.team-copy p {
+  font-size: 15.5px;
+  line-height: 1.55;
+  color: var(--mute);
+  max-width: 44ch;
+}
+.team-figure {
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-color);
+  border-radius: 8px;
+  background: var(--tray);
+}
+.team-photo {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: center 45%;
+}
+
+/* 5. CLOSING WAITLIST BAND */
 .closing-section { padding-top: 16px; padding-bottom: 16px; }
 .closing-band {
   display: grid;
@@ -1036,7 +1201,10 @@ header {
   cursor: pointer;
   white-space: nowrap;
 }
-.theme-toggle:hover { border-color: var(--border); background: var(--hover); }
+.theme-toggle:hover:not(:disabled) { border-color: var(--border); background: var(--hover); }
+.theme-toggle:active:not(:disabled) { transform: translate(1px, 1px); background: var(--press); }
+.theme-toggle:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+.theme-toggle:disabled { opacity: .45; cursor: not-allowed; }
 
 /* Mobile & Tablet Responsive (verified 320 / 375 / 414 / 768) */
 @media (max-width: 1160px) {
@@ -1045,6 +1213,10 @@ header {
     top: -50px;
     width: 158px;
     height: 168px;
+  }
+  .cuso-speech {
+    top: 14px;
+    left: 54%;
   }
 }
 
@@ -1055,12 +1227,23 @@ header {
     width: 132px;
     height: 140px;
   }
+  .cuso-speech {
+    top: 6px;
+    left: 50%;
+  }
 }
 
 @media (max-width: 960px) {
+  .matrix-card { grid-column: span 3; padding: 20px; }
+  .matrix-card:nth-child(3) { grid-column: 1 / -1; }
+  .matrix-card--row { align-items: center; gap: 8px; }
+  .matrix-card--row h3 { margin: 0; }
+  .matrix-card--row p { grid-column: 1 / -1; align-self: start; }
+  .matrix-card--row :is(.matrix-portrait, .cuso-stage) { grid-row: 1; width: 64px; height: 64px; }
   .glance-grid { grid-template-columns: 1fr; }
   .agent-stage { grid-template-columns: 1fr; }
   .agent-col { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .team-card { grid-template-columns: 1fr; gap: 20px; padding: 22px; }
   .sec-head { flex-direction: column; align-items: flex-start; gap: 10px; }
   .sec-head p { text-align: left; max-width: 560px; }
   .logos-5x2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1084,6 +1267,23 @@ header {
   .painter.is-hop {
     animation: cusoHeroHopMobile .55s cubic-bezier(.34,1.5,.64,1);
   }
+  .cuso-speech {
+    left: 50%;
+    top: 2px;
+    transform-origin: 50% 100%;
+    transform: translate3d(-50%, 10px, 0) scale(.75);
+  }
+  .cuso-speech.is-open {
+    transform: translate3d(-50%, 0, 0) scale(1);
+  }
+  .cuso-speech__pill {
+    padding: 5px 11px;
+    font-size: 12px;
+  }
+  .cuso-speech__pill::before {
+    left: 50%;
+    margin-left: -5px;
+  }
   .cuso-fan { top: 20px; }
   .cuso-fan__orb { width: 30px; height: 30px; left: -15px; top: -15px; }
   .cuso-fan.is-open .cuso-fan__orb--1 { transform: translate3d(-62px, -6px, 0) scale(1) rotate(-7deg); }
@@ -1092,8 +1292,8 @@ header {
   .cuso-fan.is-open .cuso-fan__orb--4 { transform: translate3d(62px, -6px, 0) scale(1) rotate(7deg); }
   .hero-form { grid-template-columns: 1fr; width: 100%; }
   .u-tray { padding: 10px; border-radius: 10px; }
-  .matrix-grid { grid-template-columns: 1fr; }
-  .matrix-card--row { flex-direction: column; align-items: flex-start; }
+  .matrix-card { grid-column: 1 / -1; }
+  .matrix-card--row .matrix-portrait { width: clamp(48px, 16vw, 64px); height: auto; aspect-ratio: 1; }
   .agent-stage { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .agent-col { display: contents; }
   .agent-tile { padding: 11px 10px; gap: 7px; font-size: 12.5px; }
@@ -1128,6 +1328,7 @@ header {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .hl-bg { transform: scaleX(1) !important; }
   .painter .cuso-vid, .painter .cuso-fan, .cuso-stage .cuso-stage__vid { display: none !important; }
+  .painter .cuso-speech { opacity: 1 !important; transform: none !important; }
   .painter .cuso-fallback.pose--light,
   .cuso-stage .cuso-stage__fallback.pose--light { display: block; }
   [data-theme="dark"] .painter .cuso-fallback.pose--light,

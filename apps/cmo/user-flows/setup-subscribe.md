@@ -9,6 +9,8 @@
 
 **They expect**
 
+- Before paying, they can see that they may start with manual drafts on any network, require review, and leave accounts disconnected. Nothing posts without a connection.
+
 - The price matches what they get; no surprise charges.
 - Cancel any time before renewal without friction.
 - A bigger plan makes more of the same month, right after they upgrade.

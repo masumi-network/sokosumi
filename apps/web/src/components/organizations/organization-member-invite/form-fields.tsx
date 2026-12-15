@@ -37,6 +37,7 @@ export function FormFields<T extends FieldValues>({
         <FormField
           key={formDataItem.name.toString()}
           control={form.control}
+          // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
           name={formDataItem.name as unknown as Path<T>}
           render={({ field }) => (
             <FormItem>

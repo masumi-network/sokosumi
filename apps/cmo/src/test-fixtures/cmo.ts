@@ -114,6 +114,7 @@ export function cmoOverview(patch: Partial<CmoOverview> = {}): CmoOverview {
     upgrade: null,
     onboardingStep: "done",
     timeZone: "Europe/Berlin",
+    emailAsks: { available: true, enabled: false },
     routines: [
       {
         key: "cmo-daily-run",

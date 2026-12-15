@@ -13,6 +13,7 @@ import { SEO_FULL_AUDIT_CREDITS } from "@sokosumi/utils";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { getEnv } from "@/config/env";
 import { fetchKeywordIdeas, fetchKeywordOverview } from "@/lib/ads/dataforseo";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import { askCmoEditor, EDITORS } from "./cmo-keyword-editorial";
 import { failSeoAnalysesOfEndedTasks } from "./project-seo-import.service";
 
@@ -23,12 +24,12 @@ vi.mock("./cmo-keyword-editorial", async (original) => ({
 
 import prisma from "@/lib/db/prisma";
 import { parseSeoMonitorPlan } from "@/lib/seo/monitor-plan";
+import { searchCmoKeywords } from "@/services/cmo-seo-research.service";
 import { type Cuso, findCusoForBot } from "./cmo-cuso.service";
 import {
   readCmoSeo,
   requestCmoArticleIdeas,
   saveCmoSeoSuggestions,
-  searchCmoKeywords,
 } from "./cmo-seo.service";
 import {
   keepCmoSeoAudit,
@@ -109,6 +110,8 @@ vi.mock("@/lib/ably/publish", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ably/publish")>()),
   publishTaskEventData: vi.fn(async () => undefined),
 }));
+const mainnetDb = createNetworkScope("mainnet").networkDb;
+
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   process.env.DATABASE_URL?.startsWith("postgres");
@@ -133,13 +136,13 @@ const previous = {
 let cuso: Cuso;
 
 async function setCredits(credits: bigint) {
-  await prisma.creditBucket.deleteMany({ where: { organizationId } });
+  await mainnetDb.creditBucket.deleteMany({ where: { organizationId } });
   if (credits === 0n) return;
-  const topUp = await prisma.transaction.create({
+  const topUp = await mainnetDb.transaction.create({
     data: { amount: credits * CREDIT, organizationId },
     select: { id: true },
   });
-  await prisma.creditBucket.create({
+  await mainnetDb.creditBucket.create({
     data: {
       amount: credits * CREDIT,
       organizationId,
@@ -266,7 +269,7 @@ describe.skipIf(!enabled)("CMO SEO against PostgreSQL", () => {
     Object.assign(env, previous);
     await prisma.task.deleteMany({ where: { workspaceId } });
     await prisma.taskSchedule.deleteMany({ where: { workspaceId } });
-    await prisma.transaction.deleteMany({ where: { organizationId } });
+    await mainnetDb.transaction.deleteMany({ where: { organizationId } });
     await prisma.sokoBot.deleteMany({ where: { workspaceId } });
     await prisma.project.deleteMany({ where: { workspaceId } });
     await prisma.coworker.deleteMany({ where: { id: coworkerId } });
@@ -298,11 +301,11 @@ describe.skipIf(!enabled)("CMO SEO against PostgreSQL", () => {
     const copy = await findCusoForBot(copyBot.id);
     if (!copy) throw new Error("Copy fixture missing");
     // The copy is paid for, with credits for an audit of its own.
-    const grant = await prisma.transaction.create({
+    const grant = await mainnetDb.transaction.create({
       data: { amount: 10_000n * CREDIT, organizationId },
       select: { id: true },
     });
-    await prisma.creditBucket.create({
+    await mainnetDb.creditBucket.create({
       data: {
         amount: 10_000n * CREDIT,
         organizationId,
@@ -354,7 +357,7 @@ describe.skipIf(!enabled)("CMO SEO against PostgreSQL", () => {
     await prisma.taskSchedule.deleteMany({
       where: { projectId: copyProject.id },
     });
-    await prisma.transaction.deleteMany({ where: { id: grant.id } });
+    await mainnetDb.transaction.deleteMany({ where: { id: grant.id } });
     await prisma.sokoBot.delete({ where: { id: copyBot.id } });
     await prisma.project.delete({ where: { id: copyProject.id } });
   });
@@ -1786,11 +1789,11 @@ describe.skipIf(!enabled)("CMO SEO against PostgreSQL", () => {
     });
     const retrying = await findCusoForBot(bot.id);
     if (!retrying) throw new Error("Cuso fixture missing");
-    const grant = await prisma.transaction.create({
+    const grant = await mainnetDb.transaction.create({
       data: { amount: 10_000n * CREDIT, organizationId },
       select: { id: true },
     });
-    await prisma.creditBucket.create({
+    await mainnetDb.creditBucket.create({
       data: {
         amount: 10_000n * CREDIT,
         organizationId,
@@ -1895,7 +1898,7 @@ describe.skipIf(!enabled)("CMO SEO against PostgreSQL", () => {
     });
     await prisma.task.deleteMany({ where: { projectId: own.id } });
     await prisma.taskSchedule.deleteMany({ where: { projectId: own.id } });
-    await prisma.transaction.deleteMany({ where: { id: grant.id } });
+    await mainnetDb.transaction.deleteMany({ where: { id: grant.id } });
     await prisma.sokoBot.delete({ where: { id: bot.id } });
     await prisma.project.delete({ where: { id: own.id } });
   });

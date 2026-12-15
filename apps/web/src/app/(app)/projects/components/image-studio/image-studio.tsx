@@ -1582,12 +1582,13 @@ export function ImageStudio({
                   <h2 className="text-foreground text-3xl font-semibold text-balance">
                     {labels.emptyTitle}
                   </h2>
-                  <p className="text-muted-foreground text-sm text-pretty">
+                  <p className="text-muted-foreground text-sm text-pretty max-sm:mx-auto max-sm:max-w-xs">
                     {labels.emptyBody}
                   </p>
                 </>
               )}
-              <div className="pointer-events-auto inline-flex flex-wrap items-center justify-center gap-2">
+              {/* Phone: the stacked buttons share the body's measure, one width. */}
+              <div className="pointer-events-auto inline-flex flex-wrap items-center justify-center gap-2 max-sm:mx-auto max-sm:grid max-sm:w-full max-sm:max-w-xs max-sm:justify-stretch">
                 {projectScopePrompt}
                 {readOnly ? null : (
                   <StudioCreativeStart

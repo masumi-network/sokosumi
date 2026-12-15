@@ -78,9 +78,9 @@ weekly -> improves. Forever.
    of one to three, who wants to grow and has no budget for an agency or a
    full-time hire. The site describes plans by posts a month on all six
    networks, as the app's Subscribe page does without a strategy (the
-   floors of `cmoMonthFloor` in `packages/utils`: 356, 532, 896, rounded to
-   360, 530, 900; 2026-11-25). On Scale a person on our team checks every post before it goes
-   out. The app does not have that review step yet.
+   floors of `cmoMonthFloor` in `packages/utils`: 216, 324, 528, shown as
+   ~210, ~320, 528). Alexa-In-The-Loop is a bonus on every plan.
+   Our CMO reviews social posts before they go live, free for now.
 6. **Words match the app (Patrick, 2026-11-17).** Cuso's month of
    marketing is the **strategy**, never the "plan". "Plan" means only a
    paid tier (Starter, Growth, Scale). Other app words to use as they are:
@@ -124,20 +124,14 @@ weekly -> improves. Forever.
 11. **Company and logos (Patrick, 2026-11-17).** CMO.XYZ belongs to
     **Sumico, Inc.**, not utxo AG; name Sumico, Inc. wherever the page names
     its company. The logos are the approved files from the Masumi Family
-    Brand Guide (`logos/cmo-xyz/`), copied unchanged into `assets/logo/`:
-    the stacked-text lockup in the navbar, the primary lockup on the final
-    card, the monogram as the icon. Decision 12 lists every placement. A lockup
-    with the mascot is never narrower than 120px.
+    Brand Guide (`logos/cmo-xyz/`), copied unchanged into `assets/logo/`.
+    Decision 12 says which are used where.
 
 12. **Logos on the page (Patrick, 2026-11-20).** Only the approved set from
     `Masumi-Family-Brand-Guide/logos/cmo-xyz` (copied as is into
     `assets/logo/`), each on the background the brand guide lists for it,
     never recoloured, rotated, stretched or given a shadow, at least 120px
-    wide, with clear space around it. Where each one is used:
-    - Navbar: stacked wordmark (black on white, white on black in dark mode).
-    - Hero: no logo. The "30,000+ posts made by CMO.XYZ" proof is a speech
-      bubble beside Cuso.
-    - Pricing card (black): knockout block, white version.
-    - FAQ (Iris in both themes): framed panel, see-through version.
-    - Final card (white in both themes): the primary, outlined mascot on top.
-    - Footer (black): the Iris wordmark.
+    wide, with clear space around it. Since the 2026-12-03 redesign the
+    navbar and footer show the wordmark (`cmo-xyz-dela-black.svg` in light
+    mode, `cmo-xyz-dela-white.svg` in dark). `assets/logo/` holds only what is
+    shown; take any other lockup from the brand guide.

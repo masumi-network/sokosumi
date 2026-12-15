@@ -20,7 +20,11 @@ import {
   admittedTurnScope,
   DetachedNetworkRefusal,
 } from "@/lib/soko-bot/detached-network";
-import { isStoredMeetingPrep } from "@/lib/soko-bot/system-routes";
+import { reasoningEffortSchema } from "@/lib/soko-bot/reasoning-effort";
+import {
+  isStoredMeetingPrep,
+  storedSystemKey,
+} from "@/lib/soko-bot/system-routes";
 import {
   type SokoBotWriteTargets,
   sokoBotWriteScopeRefusal,
@@ -274,6 +278,7 @@ export async function authorize(
     scope,
     provenance: admittedTurnProvenance(turn),
     grant,
+    ...(turn.source === "CHAT" ? { ownerRequest: turn.userMessage } : {}),
     ...(meetingPrep ? { meetingPrep: true as const } : {}),
     toolCallLimit: sokoBotToolCallLimit(turn),
     askedByKind: sokoBotTurnAudience(turn),
@@ -292,6 +297,7 @@ export async function authorize(
       modelId: turn.modelId,
       source: turn.source,
       clientTurnId: turn.clientTurnId,
+      presetSystemKey: storedSystemKey(turn),
       chainDepth: turn.chainDepth,
       intentId: turn.intentId,
       intentRevision: turn.intentRevision,
@@ -303,21 +309,14 @@ export async function authorize(
       typeof turn.classification.confidence === "number"
         ? turn.classification.confidence
         : 1,
-    ...complexityOf(turn.classification),
+    reasoningEffort: reasoningEffortSchema.safeParse(
+      turn.classification &&
+        typeof turn.classification === "object" &&
+        "reasoningEffort" in turn.classification
+        ? turn.classification.reasoningEffort
+        : undefined,
+    ).data,
   };
-}
-
-function complexityOf(classification: unknown): { complexity?: string } {
-  const label =
-    typeof classification === "object" &&
-    classification !== null &&
-    "complexity" in classification &&
-    typeof classification.complexity === "object" &&
-    classification.complexity !== null &&
-    "label" in classification.complexity
-      ? classification.complexity.label
-      : undefined;
-  return typeof label === "string" ? { complexity: label } : {};
 }
 
 export async function requireMutationAuthority(

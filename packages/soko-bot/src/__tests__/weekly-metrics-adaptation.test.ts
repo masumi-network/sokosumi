@@ -1,15 +1,15 @@
 import { cmoJargonIn } from "@sokosumi/utils";
 import { describe, expect, it } from "vitest";
+import { CMO_EXPERIMENT_OUTCOMES } from "../cmo.js";
 import {
   applyVersionCapabilities,
-  availableWritingSkillIds,
   availableWritingSkills,
-  CMO_EXPERIMENT_OUTCOMES,
   cmoReportUpdateInputSchema,
   cmoUsesWeeklyMetricsAdaptation,
   cmoWritingSkills,
   composeSystemPrompt,
   composeTurnPreamble,
+  getSokoBotSkillForVersion,
   getSokoBotVersion,
   isWritingSkillEnabled,
   renderWritingSkill,
@@ -18,11 +18,14 @@ import {
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
   SOKO_BOT_VERSIONS,
   sokoBotToolInputSchema,
-  versionIntegrityProblems,
-  WEEKLY_ADAPTATION_SKILL_ID,
-  WEEKLY_ADAPTATION_WRITING_SKILL,
   WRITING_SKILLS,
 } from "../index.js";
+import {
+  availableWritingSkillIds,
+  WEEKLY_ADAPTATION_SKILL_ID,
+  WEEKLY_ADAPTATION_WRITING_SKILL,
+} from "../writing-skills/index.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 const ALL_VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
 
@@ -30,7 +33,18 @@ describe("weeklyMetricsAdaptation opt-in flag and playbook", () => {
   it("stays omitted on every shipped and frozen version (v1..v40 and cmo-v1..cmo-v29)", () => {
     for (const version of ALL_VERSIONS) {
       expect(version.weeklyMetricsAdaptation, version.id).toBe(
-        version.id === "cmo-v30" || version.id === "cmo-v31" ? true : undefined,
+        version.id === "cmo-v30" ||
+          version.id === "cmo-v31" ||
+          version.id === "cmo-v32" ||
+          version.id === "cmo-v33" ||
+          version.id === "cmo-v34" ||
+          version.id === "cmo-v35" ||
+          version.id === "cmo-v36" ||
+          version.id === "cmo-v37" ||
+          version.id === "cmo-v38" ||
+          version.id === "cmo-v39"
+          ? true
+          : undefined,
       );
     }
   });
@@ -253,4 +267,14 @@ describe("weeklyMetricsAdaptation opt-in flag and playbook", () => {
       }).success,
     ).toBe(false);
   });
+});
+
+it("joins exact placement tags in v36 without changing v35", () => {
+  const skill = (id: string) =>
+    getSokoBotSkillForVersion("cmo-measurement", getSokoBotVersion(id)).content;
+  expect(skill("cmo-v36")).toContain("sessionManualAdContent");
+  expect(skill("cmo-v37")).toContain("sessionManualAdContent");
+  expect(skill("cmo-v36")).toContain("positive measured clicks");
+  expect(skill("cmo-v37")).toContain("positive measured clicks");
+  expect(skill("cmo-v35")).not.toContain("sessionManualAdContent");
 });

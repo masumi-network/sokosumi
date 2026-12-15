@@ -128,6 +128,7 @@ export async function studioGet(
   if (!handle) return null;
   const contentType = await readFile(`${file}.type`, "utf8").catch(() => "");
   const { size } = await handle.stat();
+  // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
   return {
     statusCode: 200,
     stream: handle.readableWebStream({ autoClose: true }),

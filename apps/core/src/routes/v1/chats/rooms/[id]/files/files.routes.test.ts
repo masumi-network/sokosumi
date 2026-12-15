@@ -57,7 +57,10 @@ const UPLOAD_SESSION = {
   pathname: `users/${USER_ID}/chats/${ROOM_ID}/report.pdf`,
   access: "public" as const,
   method: "PUT" as const,
-  headers: { "Content-Type": "application/pdf" },
+  headers: {
+    "Content-Type": "application/pdf",
+    "x-content-type": "application/pdf",
+  },
   expiresAt: "2026-07-30T12:15:00.000Z",
   maxSizeBytes: CHAT_ROOM_FILE_MAX_SIZE_BYTES,
   addRandomSuffix: true,
@@ -176,7 +179,10 @@ describe("POST /chats/rooms/{id}/files", () => {
     createChatRoomFileUploadSessionMock.mockResolvedValueOnce({
       ...UPLOAD_SESSION,
       pathname: `coworkers/${COWORKER_ID}/chats/${ROOM_ID}/notes.txt`,
-      headers: { "Content-Type": "text/plain" },
+      headers: {
+        "Content-Type": "text/plain",
+        "x-content-type": "text/plain",
+      },
     });
 
     const app = createCoworkerApp();
@@ -299,7 +305,10 @@ describe("POST /chats/rooms/{id}/files", () => {
     createChatRoomFileUploadSessionMock.mockResolvedValueOnce({
       ...UPLOAD_SESSION,
       pathname: `soko-bots/${SOKO_BOT_ID}/chats/${ROOM_ID}/notes.txt`,
-      headers: { "Content-Type": "text/plain" },
+      headers: {
+        "Content-Type": "text/plain",
+        "x-content-type": "text/plain",
+      },
     });
 
     const response = await createSokoBotApp().request(
@@ -388,6 +397,47 @@ describe("POST /chats/rooms/{id}/files", () => {
     expect(response.status).toBe(503);
     expect(createChatRoomFileUploadSessionMock).not.toHaveBeenCalled();
   });
+
+  // The grant's type is what the public Blob URL serves the file as.
+  it.each([
+    ["page.html", "text/html"],
+    ["page.htm", "application/octet-stream"],
+    ["page.xhtml", "application/xhtml+xml"],
+    ["feed.xml", "text/xml"],
+    ["app.js", "text/javascript"],
+    ["page.html", "image/png"],
+    ["diagram.svg", "image/svg+xml"],
+  ])(
+    "grants %s declared as %s as plain text only",
+    async (filename, contentType) => {
+      roomFindFirstMock.mockResolvedValueOnce({
+        id: ROOM_ID,
+        organizationId: null,
+        kind: "channel",
+        directKey: null,
+        userMembers: [{ userId: USER_ID, access: "member" }],
+        coworkerMembers: [],
+        sokoBotMembers: [],
+      });
+
+      const response = await createUserApp().request(
+        `http://localhost/${ROOM_ID}/files`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ filename, contentType, size: 11 }),
+        },
+      );
+
+      expect(response.status).toBe(201);
+      expect(createChatRoomFileUploadSessionMock).toHaveBeenCalledWith(
+        { kind: "user", userId: USER_ID },
+        ROOM_ID,
+        expect.objectContaining({ filename, contentType: "text/plain" }),
+        "blob-token",
+      );
+    },
+  );
 
   it("rejects unsupported content types", async () => {
     roomFindFirstMock.mockResolvedValueOnce({

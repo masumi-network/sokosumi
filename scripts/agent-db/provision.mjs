@@ -18,6 +18,7 @@
  */
 
 import { spawnSync } from "node:child_process";
+import { access } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -38,11 +39,14 @@ import {
 } from "./names.mjs";
 import {
   assertBranchConnectionUrls,
+  branchPlaced,
   createBranch,
   deleteBranch,
   findBranchByName,
   getBranchConnectionUrls,
+  previewParentDigest,
   readNeonConfig,
+  readWriteEndpointHost,
   refreshBranchExpiration,
   resolveParentBranch,
 } from "./neon-api.mjs";
@@ -147,29 +151,52 @@ export async function provisionAgentBranch(config, branchName) {
 }
 
 /** @param {{ databaseUrl: string, databaseUrlUnpooled: string }} urls */
-export function runMigrations(urls, spawn = spawnSync) {
+export function runMigrations(urls, spawn = spawnSync, parentDigest) {
   if (process.env.CLOUD_AGENT_DB_SKIP_MIGRATE === "1") {
     log("Skipping migrations (CLOUD_AGENT_DB_SKIP_MIGRATE=1)");
     return;
   }
 
+  log("Generating Prisma client");
+  const generated = spawn("pnpm", ["prisma:generate"], {
+    cwd: REPO_ROOT,
+    env: { PATH: process.env.PATH },
+    stdio: "inherit",
+    shell: false,
+  });
+  if (generated.status !== 0) {
+    throw new Error(`prisma:generate exited with code ${generated.status}`);
+  }
+
   log("Applying pending Prisma migrations");
-  const result = spawn("pnpm", ["prisma:migrate:deploy"], {
+  const args = [
+    "exec",
+    "tsx",
+    "packages/database/scripts/network-deploy/migrate-deploy-network.ts",
+  ];
+  const result = spawn("pnpm", args, {
     cwd: REPO_ROOT,
     env: {
-      ...process.env,
       DATABASE_URL: urls.databaseUrl,
       DATABASE_URL_UNPOOLED: urls.databaseUrlUnpooled,
+      DATABASE_SCHEMA_SHARED: "shared",
+      DATABASE_SCHEMA_MAINNET: "mainnet",
+      DATABASE_SCHEMA_PREPROD: "preprod",
+      NETWORK_PREPROD_ENABLED: "false",
+      NETWORK_PREVIEW_PARENT_DIGEST: parentDigest,
+      PATH: process.env.PATH,
     },
     stdio: "inherit",
     shell: false,
   });
   if (result.status !== 0) {
-    throw new Error(`prisma migrate deploy exited with code ${result.status}`);
+    throw new Error(
+      `the guarded deploy (prisma:deploy:network) exited with code ${result.status}`,
+    );
   }
 }
 
-async function main() {
+export async function main() {
   if (!shouldProvision()) {
     log("Not a Cloud agent run (CURSOR_AGENT!=1); skipping provision");
     return;
@@ -207,6 +234,26 @@ async function main() {
   try {
     const { branchId, reused, urls, databaseUrlUnpooledHost } =
       await provisionAgentBranch(config, branchName);
+    // A branch copied before the Network switch holds the old layout, which nothing on this checkout builds on.
+    if (!(await branchPlaced(urls.databaseUrlUnpooled))) {
+      throw new Error(
+        "this Neon branch is a copy from before the Network switch. For an agent database run pnpm db:down --force, then pnpm db:up.",
+      );
+    }
+    await access(
+      path.join(REPO_ROOT, "packages/database/network-migrations/source.json"),
+    ).catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+      throw new Error(
+        "this Neon branch is a copy of production after the Network switch, and this checkout is older than the switch. Merge origin/main once the switch has merged, then run pnpm db:down --force and pnpm db:up. Until then, use the local database.",
+      );
+    });
+    const parentDigest = previewParentDigest(
+      await readWriteEndpointHost(
+        config,
+        await resolveParentBranch(config, isAgentBranchName),
+      ),
+    );
 
     const state = {
       agentId,
@@ -234,7 +281,7 @@ async function main() {
       await injectShellRc(path.join(home, ".profile"), REPO_ROOT);
     }
 
-    runMigrations(urls);
+    runMigrations(urls, spawnSync, parentDigest);
     await runAuthFixtures(urls.databaseUrlUnpooled);
 
     log(

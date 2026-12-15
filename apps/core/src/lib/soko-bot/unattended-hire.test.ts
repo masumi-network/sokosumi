@@ -38,7 +38,7 @@ describe("unattendedHireRefusal", () => {
     expect(sokoBotToolCall.count).toHaveBeenCalledWith({
       where: {
         turnId: "turn",
-        capability: "hire_agent",
+        capability: { in: ["hire_agent", "call_x402_resource"] },
         NOT: { toolCallId: "call" },
       },
     });

@@ -136,6 +136,28 @@ describe("OrganizationChatList All unreads filter", () => {
     ).not.toHaveAttribute("aria-labelledby");
   });
 
+  it("turns the filter off from the caught-up message", async () => {
+    listRoomsMock.mockResolvedValue(emptyListResult([readChannel, readDirect]));
+    renderOrganizationChatList({
+      organizationId: "org-1",
+      rooms: [readChannel, readDirect],
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "All unreads" }));
+    await userEvent.click(
+      within(screen.getByRole("status")).getByRole("button", {
+        name: "App.Channels.UnreadNav.showAll",
+      }),
+    );
+
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(rowLabels()).toEqual(["general", "room"]);
+    expect(screen.getByRole("button", { name: "All unreads" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
   // The open room stays listed so reading it never pulls it away, but it is
   // there because it is open, not because it holds anything unread.
   it("says caught up with only the open room left, and lists that room undimmed while open", async () => {

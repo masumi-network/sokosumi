@@ -120,6 +120,7 @@ describe("Settings", () => {
         email="ada@example.com"
         startOver={async () => null}
         setTimeZone={async () => null}
+        setEmailAsks={async () => null}
         signOut={async () => {}}
         topUp={topUp}
         plans={[]}

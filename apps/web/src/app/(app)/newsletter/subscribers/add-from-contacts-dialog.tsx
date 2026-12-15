@@ -19,6 +19,7 @@ import {
   matchesContactSearch,
   primaryEmail,
 } from "@/app/contacts/contacts-view";
+import { SearchFieldIcon } from "@/components/search-field-icon";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -65,6 +66,10 @@ export function AddFromContactsDialog({
     direction: "asc",
   });
   const lists = useContactLists();
+  const searching =
+    debouncedSearch !== search.trim() ||
+    rows.isPlaceholderData ||
+    (rows.isPending && debouncedSearch !== "");
   const contacts =
     rows.data?.pages
       .flatMap((page) => page.contacts)
@@ -180,13 +185,22 @@ export function AddFromContactsDialog({
                       <Label htmlFor="newsletter-contacts-search">
                         {t("FromContacts.search")}
                       </Label>
-                      <Input
-                        id="newsletter-contacts-search"
-                        type="search"
-                        value={search}
-                        maxLength={200}
-                        onChange={(event) => setSearch(event.target.value)}
-                      />
+                      <div className="relative">
+                        <Input
+                          id="newsletter-contacts-search"
+                          type="search"
+                          value={search}
+                          maxLength={200}
+                          aria-busy={searching}
+                          onChange={(event) => setSearch(event.target.value)}
+                        />
+                        {searching ? (
+                          <SearchFieldIcon
+                            loading
+                            className="text-muted-foreground pointer-events-none absolute right-8 top-1/2 size-4 -translate-y-1/2"
+                          />
+                        ) : null}
+                      </div>
                     </div>
                     {rows.isPending ? (
                       <p

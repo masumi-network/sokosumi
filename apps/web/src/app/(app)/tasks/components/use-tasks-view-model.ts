@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { useQueryState } from "nuqs";
 import {
   useCallback,
   useMemo,
@@ -31,8 +32,13 @@ import { effectiveTasksSort } from "@/app/tasks/utils/task-sort";
 import {
   getTasksFiltersFromSearchParams,
   getTasksFiltersResetKey,
+  normalizeTaskSearch,
   type TasksFilters,
 } from "@/app/tasks/utils/tasks-filters";
+import {
+  type TaskEventListeners,
+  useBoardCardReread,
+} from "@/hooks/effects/use-board-card-reread";
 import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 import { usePendingCreatedTasks } from "@/hooks/effects/use-pending-created-tasks";
 import { useRefreshWhenShown } from "@/hooks/effects/use-refresh-when-shown";
@@ -47,6 +53,7 @@ import {
   serializeTasksViewModeCookie,
   type TasksViewMode,
 } from "@/lib/ui-preferences/tasks-view-mode";
+import { previewSearchHits } from "@/lib/utils/page-search";
 import { useTasksSearchParams } from "./tasks-search-params";
 import type { TasksViewProps } from "./tasks-view";
 import { useTasksBoardDrag } from "./use-tasks-board-drag";
@@ -215,6 +222,8 @@ export interface TasksBoardModelProps
   viewMode: TasksViewMode;
   serverTasksFiltersResetKey: string;
   isTaskPaginationInSync: boolean;
+  /** Realtime Task events, so a loaded card past the first page is read again. */
+  taskEventListeners?: TaskEventListeners;
 }
 
 export function useTasksBoardModel({
@@ -232,6 +241,7 @@ export function useTasksBoardModel({
   viewMode,
   serverTasksFiltersResetKey,
   isTaskPaginationInSync,
+  taskEventListeners,
 }: TasksBoardModelProps) {
   const tTasks = useTranslations("App.Tasks");
   const aliveRef = useTasksBoardAlive();
@@ -278,13 +288,26 @@ export function useTasksBoardModel({
   // A pending row has no confirmed tags. Core supplies the matching row on save.
   // Needs me shows only Tasks that wait for a person, and a new Task does not.
   // Mentions shows only Tasks with a mention, and a new Task has none.
-  const shownItems =
+  const filteredItems =
     routeFilters.search ||
     routeFilters.tag ||
     routeFilters.needsMe ||
     routeFilters.mentions
       ? items
       : itemsWithPending;
+  // The field writes `q` at once; `initialFilters` holds the search the server
+  // answered. Until they agree, narrow the loaded rows to what was typed.
+  const [typedSearch] = useQueryState("q", { defaultValue: "" });
+  const searchStale =
+    normalizeTaskSearch(typedSearch) !== initialFilters.search;
+  const shownItems = useMemo(
+    () =>
+      previewSearchHits(filteredItems, typedSearch, searchStale, (task) => ({
+        primary: [task.name, task.identifier],
+        secondary: [task.descriptionPlain, task.project?.name],
+      })),
+    [filteredItems, typedSearch, searchStale],
+  );
   const columnCursorByIdRef = useRef(columnCursorById);
   columnCursorByIdRef.current = columnCursorById;
   // Every setListCursor / setIsLoadingListMore call writes these refs directly.
@@ -306,6 +329,7 @@ export function useTasksBoardModel({
     itemsRef,
     listCursorRef,
     isLoadingListMoreRef,
+    loadingColumnIdsRef,
     resetBoard: (board) => setBoardData(board),
     mergeBoard: (merge) => setBoardData(merge),
     resetListCursor: (cursor) => setListCursor(cursor),
@@ -342,6 +366,24 @@ export function useTasksBoardModel({
     [serverTasksFiltersResetKey, viewMode],
   );
   const pagingContextRef = useLatestRef(pagingContext);
+
+  useBoardCardReread({
+    boardData,
+    setBoardData,
+    // Where the server sync keeps loaded cards across refreshes.
+    enabled:
+      viewMode === "board" &&
+      isTaskPaginationInSync &&
+      !routeFilters.search &&
+      !routeFilters.tag &&
+      !routeFilters.needsMe &&
+      !routeFilters.mentions,
+    routeFilters,
+    archivedTaskIds,
+    pendingMoveByTaskIdRef,
+    pagingContextRef,
+    taskEventListeners,
+  });
 
   const handleLoadMoreColumn = useCallback(
     async (columnId: KanbanColumnId) => {
@@ -394,6 +436,10 @@ export function useTasksBoardModel({
               [columnId]: nextCursor,
             },
             loadedBoardColumnByTaskId: nextLoadedBoardColumnByTaskId,
+            loadedSinceRefreshIds: new Set([
+              ...(prev.loadedSinceRefreshIds ?? []),
+              ...appended.map((task) => task.id),
+            ]),
             pendingArchiveIdsByColumn: withoutPendingArchiveColumn(
               prev.pendingArchiveIdsByColumn,
               columnId,
@@ -486,6 +532,7 @@ export function useTasksBoardModel({
   return {
     tTasks,
     shownItems,
+    searchStale,
     columnCursorById,
     columnHiddenById,
     listCursor,

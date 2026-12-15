@@ -209,11 +209,13 @@ export function installEvalOutboundGuard(
 
   startLocalBlobServer();
   type Send = (...args: unknown[]) => http.ClientRequest;
+  // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
   const httpRequest = http.request as unknown as Send;
   for (const [name, module] of [
     ["http", http],
     ["https", https],
   ] as const) {
+    // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
     const request = module.request as unknown as Send;
     const wrapped: Send = (...args) => {
       const first = args[0] as
@@ -234,7 +236,9 @@ export function installEvalOutboundGuard(
       }
       return request(...args);
     };
+    // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
     module.request = wrapped as unknown as typeof module.request;
+    // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
     module.get = ((...args: unknown[]) => {
       const req = wrapped(...args);
       req.end();

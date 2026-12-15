@@ -10,7 +10,6 @@ import {
   TALKING_VIDEO_SCRIPT_MIN_LENGTH,
   type TalkingVideoExtras,
   type TalkingVideoPriceFigures,
-  VIDEO_SHAPE_FRAMES,
   VIDEO_SHAPES,
   type VideoShape,
 } from "@sokosumi/utils";
@@ -19,7 +18,13 @@ import {
   type SpokenWord,
   TALKING_VIDEO_HOOK_MAX_LENGTH,
 } from "./talking-video-edit";
+import {
+  pictureTopBelowHook,
+  VIDEO_LAYOUTS,
+  type VideoPicture,
+} from "./video-layout";
 import type { VideoSettings } from "./video-model";
+import { readVoiceoverStory, type VoiceoverStory } from "./voiceover-story";
 
 /**
  * A talking video: a presenter photo speaking a script, edited and captioned.
@@ -34,6 +39,9 @@ import type { VideoSettings } from "./video-model";
  * fal's catalog fetch keeps prompt-driven video models only, and these take a
  * photo and a voice instead.
  */
+
+export const VIDEO_REVIEW_FAILED =
+  "This video did not pass the final visual review.";
 
 /**
  * Times each spoken word of the voice. The voice model's own timings smear a
@@ -335,6 +343,12 @@ export function posesAsCustomerTestimonial(script: string): boolean {
 export const TALKING_VIDEO_TESTIMONIAL_MESSAGE =
   "A talking video shows a generated presenter, so it cannot speak as a customer. Write it in the brand's own voice.";
 
+const sentences = new Intl.Segmenter("und", { granularity: "sentence" });
+
+export function videoOpening(script: string): string {
+  return sentences.segment(script.trim()).containing(0)?.segment.trim() ?? "";
+}
+
 /** Credits (= cents) for one short of this script in this format. */
 export function creditsPerShortVideo(
   script: string,
@@ -370,6 +384,10 @@ export interface TalkingVideoSettings extends VideoSettings {
   musicRequestId: string | null;
   /** A short's format, or null for a video with a presenter. */
   format: ShortVideoFormat | null;
+  /** Only new reservations ask for a storyboard, before the music is ordered. */
+  storyboardPending?: true;
+  storyboard?: VoiceoverStory;
+  direction?: string;
   /** A launch's real date, shown on its card. */
   launchDate?: string;
   /** A short's pictures in the studio's store, once copied in. */
@@ -389,8 +407,15 @@ export interface TalkingVideoSettings extends VideoSettings {
   siteCaptureAttempts?: number;
   /** When Core's edit first threw: the clip ships without it once this is old. */
   editFailedAt?: string;
+  /**
+   * When Core's edit first started. An edit that runs the instance out of
+   * memory never throws, so this, not `editFailedAt`, starts its clock then.
+   */
+  editStartedAt?: string;
   /** The cut-out or caption request was attempted, so it is never sent again. */
   secondStepAttempted?: true;
+  /** When the optional second step (cut-out or captions) was submitted, to bound stalls. */
+  secondStepStartedAt?: string;
 }
 
 function readShape(value: unknown): VideoShape | null {
@@ -418,6 +443,11 @@ export function readTalkingVideoSettings(value: unknown): TalkingVideoSettings {
       ? (value as Record<string, unknown>)
       : {};
   const shape = readShape(raw.shape) ?? "9:16";
+  const verticalVoiceover = raw.format === "voiceover" && shape === "9:16";
+  const storyboard =
+    verticalVoiceover && raw.storyboard
+      ? readVoiceoverStory(raw.storyboard)
+      : undefined;
   return {
     aspectRatio: shape,
     durationSeconds:
@@ -444,6 +474,15 @@ export function readTalkingVideoSettings(value: unknown): TalkingVideoSettings {
     format: (SHORT_VIDEO_FORMATS as readonly unknown[]).includes(raw.format)
       ? (raw.format as ShortVideoFormat)
       : null,
+    ...(verticalVoiceover && raw.storyboardPending === true && !storyboard
+      ? { storyboardPending: true }
+      : {}),
+    ...(storyboard ? { storyboard } : {}),
+    ...(verticalVoiceover &&
+    typeof raw.direction === "string" &&
+    raw.direction.trim()
+      ? { direction: raw.direction.trim() }
+      : {}),
     ...(typeof raw.launchDate === "string" && raw.launchDate.trim()
       ? { launchDate: raw.launchDate.trim() }
       : {}),
@@ -472,8 +511,14 @@ export function readTalkingVideoSettings(value: unknown): TalkingVideoSettings {
     ...(typeof raw.editFailedAt === "string"
       ? { editFailedAt: raw.editFailedAt }
       : {}),
+    ...(typeof raw.editStartedAt === "string"
+      ? { editStartedAt: raw.editStartedAt }
+      : {}),
     ...(raw.secondStepAttempted === true || raw.secondStepRefused === true
       ? { secondStepAttempted: true }
+      : {}),
+    ...(typeof raw.secondStepStartedAt === "string"
+      ? { secondStepStartedAt: raw.secondStepStartedAt }
       : {}),
   };
 }
@@ -481,39 +526,95 @@ export function readTalkingVideoSettings(value: unknown): TalkingVideoSettings {
 /**
  * One of a short's pictures fitted to a shape's frame. A picture of about the
  * frame's shape, or any picture in a vertical frame, is cropped around what
- * draws the eye; one far off it (a portrait in a widescreen frame) is shown
+ * draws the eye, except when that would remove the sides of a wide photo
+ * in a vertical feed. One far off it (a portrait in a widescreen frame) is shown
  * whole over a blurred copy, so no head or product is cut away.
  */
 export async function fitVideoPicture(
   bytes: Uint8Array,
   shape: VideoShape,
-): Promise<Uint8Array> {
-  const { width, height } = VIDEO_SHAPE_FRAMES[shape];
+  voiceover?: { opening: boolean },
+): Promise<VideoPicture> {
+  const { frame, safe, text, picturePan } = VIDEO_LAYOUTS[shape];
+  const { width, height } = frame;
   const { default: sharp } = await import("sharp");
-  const source = sharp(bytes).rotate();
-  const meta = await sharp(await source.clone().toBuffer()).metadata();
-  const pictureAspect = (meta.width ?? width) / (meta.height ?? height);
+  const source = sharp(bytes).autoOrient();
+  const { autoOrient } = await source.metadata();
+  const pictureAspect = autoOrient.width / autoOrient.height;
   const ratio = pictureAspect / (width / height);
-  // Vertical keeps the crop shorts have always had.
-  if (shape === "9:16" || (ratio > 0.65 && ratio < 1.55)) {
-    return await source
-      .resize(width, height, { fit: "cover", position: "attention" })
+  // Vertical keeps the crop shorts have always had for pictures near the frame's shape.
+  const inset = shape === "9:16";
+  const retained = Math.min(ratio, 1 / ratio);
+  if (inset ? retained >= 0.94 : ratio > 0.65 && ratio < 1.55) {
+    return {
+      bytes: await source
+        .resize(width, height, { fit: "cover", position: "attention" })
+        .jpeg({ quality: 92 })
+        .toBuffer(),
+    };
+  }
+  // Invert the editor's centre crop and both limits of the moving vertical crop.
+  // Leave room for two lines plus the subtitle box and its vertical margin.
+  const top =
+    voiceover?.opening === false
+      ? safe.top
+      : pictureTopBelowHook(VIDEO_LAYOUTS[shape]);
+  const bottom = safe.bottom - 2 * text.caption - 48;
+  const panX = (picturePan.width - width) / 2;
+  const panY = picturePan.height - height;
+  const fit = inset
+    ? {
+        width: Math.floor(
+          ((safe.right - safe.left) * width) / picturePan.width,
+        ),
+        height: Math.floor(
+          ((bottom - top - panY) * height) / picturePan.height,
+        ),
+      }
+    : frame;
+  const viewport = { top, height: bottom - top };
+  // Read a tall screenshot from top to bottom instead of shrinking the type to fit.
+  if (inset && voiceover && fit.width / pictureAspect > viewport.height) {
+    const bytes = await source
+      .resize({
+        width: safe.right - safe.left,
+        height: Math.floor(viewport.height * 1.5),
+        fit: "inside",
+      })
       .jpeg({ quality: 92 })
       .toBuffer();
+    return { bytes, viewport };
   }
   const [backdrop, whole] = await Promise.all([
     source
       .clone()
       .resize(width, height, { fit: "cover" })
       .blur(40)
-      .modulate({ brightness: 0.8 })
+      .modulate({ brightness: inset ? 0.24 : 0.8 })
       .toBuffer(),
-    source.clone().resize(width, height, { fit: "inside" }).toBuffer(),
+    source
+      .clone()
+      .resize({ ...fit, fit: "inside" })
+      .toBuffer({ resolveWithObject: true }),
   ]);
-  return await sharp(backdrop)
-    .composite([{ input: whole, gravity: "centre" }])
-    .jpeg({ quality: 92 })
-    .toBuffer();
+  const centreX = inset
+    ? (((safe.left + safe.right) / 2 + panX) * width) / picturePan.width
+    : width / 2;
+  const centreY = inset
+    ? (((top + bottom + panY) / 2) * height) / picturePan.height
+    : height / 2;
+  return {
+    bytes: await sharp(backdrop)
+      .composite([
+        {
+          input: whole.data,
+          left: Math.round(centreX - whole.info.width / 2),
+          top: Math.round(centreY - whole.info.height / 2),
+        },
+      ])
+      .jpeg({ quality: 92 })
+      .toBuffer(),
+  };
 }
 
 /** A picture kept as it was taken, only made small enough for any frame. */

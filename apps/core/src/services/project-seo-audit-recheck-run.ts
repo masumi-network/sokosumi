@@ -158,23 +158,21 @@ async function cusoChanges(
   projectId: string,
   span: { gte: Date; lte: Date },
 ) {
-  const [verdicts, suggestions] = await Promise.all([
-    tx.projectSeoImpactVerdict.findMany({
-      where: { projectId, changeSource: "cuso_done", changedAt: span },
-      select: { pageUrl: true, changedAt: true },
-    }),
-    // A done suggestion the impact tick has not recorded yet.
-    tx.projectSeoSuggestion.findMany({
-      where: {
-        projectId,
-        kind: "page_change",
-        status: { in: CUSO_DONE },
-        pageUrl: { not: null },
-        doneAt: span,
-      },
-      select: { pageUrl: true, doneAt: true },
-    }),
-  ]);
+  const verdicts = await tx.projectSeoImpactVerdict.findMany({
+    where: { projectId, changeSource: "cuso_done", changedAt: span },
+    select: { pageUrl: true, changedAt: true },
+  });
+  // A done suggestion the impact tick has not recorded yet.
+  const suggestions = await tx.projectSeoSuggestion.findMany({
+    where: {
+      projectId,
+      kind: "page_change",
+      status: { in: CUSO_DONE },
+      pageUrl: { not: null },
+      doneAt: span,
+    },
+    select: { pageUrl: true, doneAt: true },
+  });
   return [
     ...verdicts,
     ...suggestions.flatMap((item) =>
@@ -273,6 +271,7 @@ async function recheckPendingAudit(
       // This job wrote both fields.
       {
         status: item.status as RecheckStatus,
+        // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
         pairs: item.pairs as unknown as RecheckPair[],
       } satisfies PriorRecheck,
     ]),

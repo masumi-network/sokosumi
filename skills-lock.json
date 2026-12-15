@@ -105,11 +105,6 @@
       "skillPath": "skills/engineering/improve-codebase-architecture/SKILL.md",
       "computedHash": "f0820b18426a7d9a6c823a890988ba0ac70bf0fd596d30d7ef07c88558728c23"
     },
-    "linear-requirement": {
-      "source": ".",
-      "sourceType": "local",
-      "computedHash": "c1e4e74588d39b0c5581d48005217806862fe9b286684146f18827b74a2ecffe"
-    },
     "modern-web-guidance": {
       "source": "GoogleChrome/modern-web-guidance",
       "commit": "2b4aa13a72dd47cd135b06ce5abfccd92e19b24f",

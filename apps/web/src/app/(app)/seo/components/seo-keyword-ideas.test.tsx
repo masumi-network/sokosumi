@@ -437,5 +437,233 @@ it("opens with the sort a shared link names, and restoring clears it from the li
   const link = onUrlUpdate.mock.lastCall?.[0].searchParams;
   expect(link.get("ideaSort")).toBe("volume:desc");
   // The sort names its section: a tracked idea must not turn the link into one for Keywords.
-  expect(link.get("rankings")).toBe("ideas");
+  expect(link.get("keywords")).toBe("ideas");
+  expect(link.get("rankings")).toBeNull();
+});
+
+describe("SEO keyword ideas toolbar, seasonal highlight, and Actions handoff", () => {
+  it("embeds the search filter inside the Ideas toolbar when at least 20 ideas exist", () => {
+    const many = keywordGroups(
+      Array.from({ length: 20 }, (_, index) =>
+        idea(`battery idea ${index}`, { volume: 100 + index }),
+      ),
+    ).ideas;
+    renderIdeas(many, {
+      ...model,
+      setKeywordSearch: vi.fn(),
+    } as unknown as SeoWorkspaceModel);
+    expect(screen.getByPlaceholderText("Filter keyword ideas")).toBeVisible();
+  });
+
+  it("keeps the inline search box and empty state visible when a search matches zero ideas", () => {
+    const many = keywordGroups(
+      Array.from({ length: 20 }, (_, index) =>
+        idea(`battery idea ${index}`, { volume: 100 + index }),
+      ),
+    ).ideas;
+    render(
+      <NuqsTestingAdapter>
+        <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+          <SeoKeywordIdeas
+            ideas={[]}
+            comparisonIdeas={many}
+            model={
+              {
+                ...model,
+                keywordSearch: "zzz-no-match",
+                setKeywordSearch: vi.fn(),
+              } as unknown as SeoWorkspaceModel
+            }
+          />
+        </NextIntlClientProvider>
+      </NuqsTestingAdapter>,
+    );
+    expect(screen.getByPlaceholderText("Filter keyword ideas")).toBeVisible();
+    expect(screen.getByText(messages.App.Seo.keywords.noMatch)).toBeVisible();
+  });
+
+  it("counts active seasonal ideas in Recommended, highlights them, and links moves to Actions", async () => {
+    const user = userEvent.setup();
+    const setFilters = vi.fn();
+    const data = seoTestWorkspace();
+    data.seasonalIdeas = [
+      {
+        keyword: "macbook winter battery",
+        audience: "mac users",
+        country: "US",
+        language: "en",
+        url: data.pages[0].url,
+        asOf: new Date("2026-11-01T00:00:00Z"),
+        pageQuote: "Prepare your MacBook battery for winter.",
+        action: "investigate_angle",
+        event: null,
+        limitations: [],
+        comparison: null,
+        windows: [
+          {
+            targetPeriod: "2026-11",
+            historicalPeriod: "2025-11",
+            historicalVolume: 1200,
+            baselineMedian: 300,
+          },
+        ],
+      },
+    ];
+    const moveIdeas = keywordGroups([
+      idea("macbook winter battery", {
+        volume: 1200,
+        difficulty: 45,
+        conversion: "medium",
+      }),
+      idea("macbook battery feature", {
+        volume: 800,
+        difficulty: 12,
+        conversion: "high",
+        feature: "Cycle count",
+        observationId: "obs-1",
+        clicks: clicks(15),
+      }),
+      idea("other low query", {
+        volume: 100,
+        difficulty: 70,
+        conversion: "low",
+      }),
+    ]).ideas;
+    render(
+      <NuqsTestingAdapter hasMemory>
+        <NextIntlClientProvider
+          locale="en"
+          messages={messages}
+          now={new Date("2026-11-10T12:00:00Z")}
+          timeZone="UTC"
+        >
+          <SeoKeywordIdeas
+            ideas={moveIdeas}
+            model={
+              {
+                ...model,
+                data,
+                setFilters,
+              } as unknown as SeoWorkspaceModel
+            }
+          />
+        </NextIntlClientProvider>
+      </NuqsTestingAdapter>,
+    );
+
+    // Content planning cards no longer sit above the Ideas table.
+    expect(screen.queryByText("Next content move")).toBeNull();
+    // Seasonal idea is counted inside Recommended alongside the standard recommended idea.
+    const filter = screen.getByRole("group", { name: "Filter keyword ideas" });
+    expect(
+      within(filter).getByRole("button", { name: "Recommended 2" }),
+    ).toBeVisible();
+    expect(screen.getByText("Includes 1 seasonal")).toBeVisible();
+
+    const seasonalRow = screen
+      .getByRole("button", { name: "macbook winter battery" })
+      .closest("tr")!;
+    expect(seasonalRow).toHaveAttribute("data-seasonal", "now");
+    await user.click(
+      within(seasonalRow).getByRole("button", {
+        name: "Seasonal · prepare now",
+      }),
+    );
+    expect(setFilters).toHaveBeenCalledWith({
+      tab: "actions",
+      actions: "content",
+    });
+
+    // The pill names the timing only; the row's details say why the idea is seasonal.
+    await user.click(
+      within(seasonalRow).getByRole("button", {
+        name: "macbook winter battery",
+      }),
+    );
+    expect(screen.getByText("Why this idea is seasonal")).toBeVisible();
+    expect(
+      screen.getByText("Start the brief now for November 2026"),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "Searches jumped 300% above typical months in November 2025 (based on 1 year of search data).",
+      ),
+    ).toBeVisible();
+
+    const contentRow = screen
+      .getByRole("button", { name: "macbook battery feature" })
+      .closest("tr")!;
+    await user.click(
+      within(contentRow).getByRole("button", { name: "Content move" }),
+    );
+    expect(setFilters).toHaveBeenCalledTimes(2);
+
+    const strip = screen.getByTestId("seo-ideas-moves-strip");
+    expect(strip).toHaveTextContent(
+      "2 content & seasonal moves ready to brief",
+    );
+    await user.click(
+      within(strip).getByRole("button", { name: "View in actions" }),
+    );
+    expect(setFilters).toHaveBeenCalledTimes(3);
+  });
+
+  it("explains a seasonal idea without a window month and names no month to prepare for", async () => {
+    const user = userEvent.setup();
+    const data = seoTestWorkspace();
+    data.seasonalIdeas = [
+      {
+        keyword: "macbook winter battery",
+        audience: "mac users",
+        country: "US",
+        language: "en",
+        url: data.pages[0].url,
+        asOf: new Date("2026-11-01T00:00:00Z"),
+        pageQuote: "Prepare your MacBook battery for winter.",
+        action: "investigate_angle",
+        event: null,
+        limitations: [],
+        comparison: null,
+        windows: [],
+        observedMonths: [
+          { period: "2025-12", volume: 40 },
+          { period: "2026-10", volume: 0 },
+        ],
+      },
+    ];
+    render(
+      <NuqsTestingAdapter hasMemory>
+        <NextIntlClientProvider
+          locale="en"
+          messages={messages}
+          now={new Date("2026-11-10T12:00:00Z")}
+          timeZone="UTC"
+        >
+          <SeoKeywordIdeas
+            ideas={
+              keywordGroups([
+                idea("macbook winter battery", {
+                  volume: 1200,
+                  difficulty: 45,
+                  conversion: "medium",
+                }),
+              ]).ideas
+            }
+            model={{ ...model, data } as unknown as SeoWorkspaceModel}
+          />
+        </NextIntlClientProvider>
+      </NuqsTestingAdapter>,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "macbook winter battery" }),
+    );
+    expect(screen.getByText("Why this idea is seasonal")).toBeVisible();
+    expect(
+      screen.getByText(
+        "Last year, local searches did not rise clearly in this month or the next three.",
+      ),
+    ).toBeVisible();
+    // No window month: "Prepare in November 2026 for ." would end on nothing.
+    expect(screen.queryByText(/^Prepare in /)).toBeNull();
+  });
 });

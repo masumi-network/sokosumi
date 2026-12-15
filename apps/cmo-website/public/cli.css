@@ -86,8 +86,12 @@
   transition: background .12s ease, color .12s ease, border-color .12s ease;
 }
 
-.cli-tab:hover {
+.cli-tab:hover:not(:disabled) {
   color: var(--fg);
+}
+
+.cli-tab:active:not(:disabled) {
+  background: var(--press);
 }
 
 .cli-tab[aria-selected="true"] {
@@ -96,11 +100,21 @@
   border-color: var(--border);
 }
 
+.cli-tab:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
 .cli-tab:focus-visible,
 .cli-copy-btn:focus-visible,
-.cli-term-tab:focus-visible,
-.cli-mcp-tab:focus-visible {
+.cli-term-tab:focus-visible {
   outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+
+.cli-copy-btn--term:focus-visible,
+.cli-mcp-tab:focus-visible {
+  outline: 2px solid #ffffff;
   outline-offset: 2px;
 }
 
@@ -155,8 +169,12 @@
   transition: background .12s ease, border-color .12s ease, color .12s ease;
 }
 
-.cli-copy-btn:hover {
+.cli-copy-btn:hover:not(:disabled):not(.is-copied) {
   background: var(--card);
+}
+
+.cli-copy-btn:active:not(:disabled):not(.is-copied) {
+  background: var(--press);
 }
 
 .cli-copy-btn--term {
@@ -165,15 +183,24 @@
   color: #f4f4f5;
 }
 
-.cli-copy-btn--term:hover {
+.cli-copy-btn--term:hover:not(:disabled):not(.is-copied) {
   background: #292932;
   border-color: #52525b;
+}
+
+.cli-copy-btn--term:active:not(:disabled):not(.is-copied) {
+  background: #34343f;
 }
 
 .cli-copy-btn.is-copied {
   background: var(--iris);
   border-color: #000000;
   color: #000000;
+}
+
+.cli-copy-btn:disabled {
+  opacity: .45;
+  cursor: not-allowed;
 }
 
 .cli-hero-sublinks {
@@ -222,15 +249,25 @@
   transition: border-color .12s ease, color .12s ease, box-shadow .12s ease;
 }
 
-.cli-term-tab:hover {
+.cli-term-tab:hover:not(:disabled) {
   color: var(--fg);
   border-color: var(--border);
+}
+
+.cli-term-tab:active:not(:disabled) {
+  background: var(--press);
 }
 
 .cli-term-tab[aria-selected="true"] {
   color: var(--fg);
   border-color: var(--border);
   box-shadow: 3px 3px 0 var(--iris);
+}
+
+.cli-term-tab:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+  box-shadow: none;
 }
 
 .cli-term-dot {
@@ -597,10 +634,24 @@
   cursor: pointer;
 }
 
+.cli-mcp-tab:hover:not(:disabled) {
+  color: #ffffff;
+  background: #1e1e26;
+}
+
+.cli-mcp-tab:active:not(:disabled) {
+  background: #272730;
+}
+
 .cli-mcp-tab[aria-selected="true"] {
   background: #272730;
   color: #ffffff;
   border-color: #3f3f4a;
+}
+
+.cli-mcp-tab:disabled {
+  opacity: .45;
+  cursor: not-allowed;
 }
 
 .cli-mcp-box__pre {

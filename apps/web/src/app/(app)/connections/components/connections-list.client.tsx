@@ -430,8 +430,14 @@ function ConnectionTile({
       onOpen={onOpen}
       avatar={
         c.logoUrl ? (
+          // Dark: a light plate, the recipe of the Soko Bot connectors, so a
+          // black mark on a transparent logo stays visible on the dark card.
           // biome-ignore lint/performance/noImgElement: small remote provider logo
-          <img src={c.logoUrl} alt="" className="size-10 rounded-lg" />
+          <img
+            src={c.logoUrl}
+            alt=""
+            className="dark:bg-foreground size-10 rounded-lg object-contain dark:rounded-md dark:p-1"
+          />
         ) : (
           <Plug aria-hidden className="text-muted-foreground size-6" />
         )

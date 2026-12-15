@@ -96,9 +96,21 @@ function tableResponse(columns = FULL_COLUMNS) {
   });
 }
 
-function queryResponse(rows = []) {
+function queryResponse(rows = [], nextCursor = null) {
   return new Response(
-    JSON.stringify({ data: rows, meta: { nextCursor: null } }),
+    JSON.stringify({
+      data: rows,
+      meta: {
+        timestamp: "2026-12-08T00:00:00.000Z",
+        requestId: "req-test",
+        pagination: {
+          cursor: null,
+          limit: 100,
+          total: rows.length,
+          nextCursor,
+        },
+      },
+    }),
     { status: 200, headers: { "Content-Type": "application/json" } },
   );
 }
@@ -629,4 +641,73 @@ test("Series 01 Cuso trading card catalog has 16 complete cards summing to 100% 
     );
     assert.ok(fs.existsSync(artFile), `missing card artwork: ${artFile}`);
   }
+});
+
+test("queryAllRows follows Core meta.pagination.nextCursor so signups past row 100 can draw cards and load status", async () => {
+  const waitlistHandler = loadFresh("../api/waitlist.js");
+  const actionHandler = loadFresh("../api/waitlist-action.js");
+
+  const page1Row = {
+    id: "row-100",
+    version: 1,
+    createdAt: "2026-12-01T10:00:00.000Z",
+    values: {
+      col_email: "early@acme.com",
+      col_status: "waitlist",
+      col_ref: "early100",
+    },
+  };
+  const page2Row = {
+    id: "row-101",
+    version: 1,
+    createdAt: "2026-12-08T00:11:00.000Z",
+    values: {
+      col_email: "late@acme.com",
+      col_status: "waitlist",
+      col_ref: "late0101",
+    },
+  };
+
+  const queryCursors = [];
+  const patchedPayloads = [];
+
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.endsWith("/query")) {
+      const body = JSON.parse(init.body || "{}");
+      queryCursors.push(body.cursor ?? null);
+      if (!body.cursor) return queryResponse([page1Row], "row-100");
+      if (body.cursor === "row-100") return queryResponse([page2Row], null);
+      return queryResponse([], null);
+    }
+    if (u.endsWith("/rows") && init.method === "POST") {
+      patchedPayloads.push(JSON.parse(init.body || "{}"));
+      return new Response(JSON.stringify({ data: { rows: [] } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return tableResponse();
+  };
+
+  // GET /api/waitlist?code=late0101 finds row on page 2
+  const getRes = mockRes();
+  await waitlistHandler({ method: "GET", query: { code: "late0101" } }, getRes);
+  assert.equal(getRes.statusCode, 200);
+  assert.equal(getRes.body.referralCode, "late0101");
+  assert.equal(getRes.body.totalWaitlist, 2);
+  assert.equal(getRes.body.position, 2);
+  assert.deepEqual(queryCursors, [null, "row-100"]);
+
+  // POST /api/waitlist-action draw finds row on page 2 instead of 404
+  const drawRes = mockRes();
+  await actionHandler(
+    { method: "POST", body: { action: "draw", code: "late0101" } },
+    drawRes,
+  );
+  assert.equal(drawRes.statusCode, 200);
+  assert.equal(drawRes.body.referralCode, "late0101");
+  assert.ok(drawRes.body.cusoCard?.id);
+  assert.equal(patchedPayloads.length, 1);
+  assert.equal(patchedPayloads[0].patch[0].id, "row-101");
 });

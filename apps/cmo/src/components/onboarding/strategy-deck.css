@@ -59,7 +59,7 @@
     color 80ms;
 }
 
-.ob-deck-tab:hover {
+.ob-deck-tab:hover:not(:disabled) {
   border-color: var(--control-line-strong);
   background: var(--card);
   color: var(--foreground);
@@ -72,8 +72,13 @@
   font-weight: 600;
 }
 
-.ob-deck-tab:active {
-  background: var(--border);
+.ob-deck-tab:active:not(:disabled) {
+  background: var(--press);
+}
+
+.ob-deck-tab:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .ob-deck-tab:focus-visible {
@@ -758,9 +763,13 @@
     border-color 80ms;
 }
 
-.ob-deck-example-btn:hover {
+.ob-deck-example-btn:hover:not(:disabled) {
   border-color: var(--control-line-strong);
   background: var(--card);
+}
+
+.ob-deck-example-btn:active:not(:disabled) {
+  background: var(--press);
 }
 
 .ob-deck-example-btn:focus-visible {

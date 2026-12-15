@@ -1,5 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { evaluateInviteLinkStatus } from "@sokosumi/utils";
+import { afterResponse } from "@/helpers/after-response";
 
 import { joinExternalChannelAsGuest } from "@/helpers/chat-room-guest-membership";
 import { publishChatRoomMembershipStatusMessagesBestEffort } from "@/helpers/chat-room-message-realtime";
@@ -95,9 +96,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       throw badRequest("This invite link has reached its usage limit.");
     }
 
-    for (const message of statusMessages) {
-      await publishChatRoomMembershipStatusMessagesBestEffort([message]);
-    }
+    afterResponse(async () => {
+      for (const message of statusMessages) {
+        await publishChatRoomMembershipStatusMessagesBestEffort([message]);
+      }
+    });
 
     return ok(
       c,

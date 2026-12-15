@@ -1,6 +1,7 @@
-import { experimental_evaluate, gateway } from "ai";
+import { experimental_evaluate } from "ai";
 import { z } from "zod";
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
+import { type AiGatewayPurpose, aiGateway } from "@/lib/ai-gateway-purpose";
 import { worldCheckJevAnswers, worldCheckMode } from "@/lib/evals/world-check";
 import { evaluateOnChatGptPlan } from "@/lib/local-chatgpt-plan-stand-ins";
 import {
@@ -59,8 +60,11 @@ export async function evaluateWithJev(options: {
   timeoutMs: number;
   /** Confidence-based suggestions require the model's reported probability for its choice. */
   requireChoiceProbability?: boolean;
+  /** Spend line / API key to charge on Vercel AI Gateway (defaults to "default"). */
+  purpose?: AiGatewayPurpose;
 }): Promise<{ answers: Map<string, JevAnswer>; costUsd: number }> {
   const mode = planJevMode();
+  const purpose = options.purpose ?? "default";
   const result: { answers?: unknown; providerMetadata?: unknown } =
     worldCheckMode()
       ? { answers: worldCheckJevAnswers("", options.questions) }
@@ -73,14 +77,14 @@ export async function evaluateWithJev(options: {
         : await recordedOnPlan(
             mode,
             experimental_evaluate({
-              model: gateway.evaluationModel(SOKO_BOT_JEV_MODEL),
+              model: aiGateway(purpose).evaluationModel(SOKO_BOT_JEV_MODEL),
               // Clipped text can end in half an emoji, which the Gateway refuses.
               state: wellFormed(options.state),
               questions: options.questions,
               abortSignal: AbortSignal.timeout(options.timeoutMs),
               maxRetries: 1,
               providerOptions: JEV_PROVIDER_OPTIONS,
-            }).catch(rethrowAiGatewayFailure),
+            }).catch((error) => rethrowAiGatewayFailure(error, purpose)),
           );
   const answers = new Map<string, JevAnswer>();
   for (const [key, raw] of Object.entries(

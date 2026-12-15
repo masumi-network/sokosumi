@@ -109,21 +109,6 @@ const COLOUR_SETS: [AvatarBackground, AvatarColour, AvatarColour][] =
     ),
   );
 
-/** How many distinct avatars the rules allow. */
-export const AVATAR_COMBINATIONS = AVATAR_ANIMALS.reduce((sum, animal) => {
-  const o = featureOptions(animal);
-  return (
-    sum +
-    COLOUR_SETS.length *
-      AVATAR_CORNERS.length *
-      Object.keys(AVATAR_SIZES).length *
-      AVATAR_EYES.length *
-      o.mouth.length *
-      o.cheeks.length *
-      AVATAR_HATS.length
-  );
-}, 0);
-
 const VERSION = "v1";
 const PARTS = [
   "animal",

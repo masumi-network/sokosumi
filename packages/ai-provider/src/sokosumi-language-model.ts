@@ -1,7 +1,6 @@
 import {
   APICallError,
   EmptyResponseBodyError,
-  InvalidPromptError,
   type LanguageModelV4,
   type LanguageModelV4CallOptions,
   type LanguageModelV4Content,
@@ -22,12 +21,10 @@ import {
   emptyUsage,
   finishStop,
 } from "./stream/responses-sse-to-v4-stream.js";
-import type { CreateSokosumiOptions } from "./types.js";
 
 const MAX_COWORKER_STREAM_RESPONSE_BYTES = 16 * 1024 * 1024;
 
-const OPENROUTER_RESPONSES_URL = "https://openrouter.ai/api/v1/responses";
-const DEFAULT_OPENROUTER_MODEL_ID = "openai/gpt-5.4";
+const DEFAULT_MODEL_ID = "openai/gpt-5.4";
 const SOKOSUMI_SUPPORTED_URL_PATTERNS: Record<string, RegExp[]> = {
   // The Responses API mapping forwards these as image_url/file_url or inline data.
   "*": [/^https?:\/\//i, /^data:/i],
@@ -39,12 +36,11 @@ export type SokosumiLanguageModel = LanguageModelV4 & {
 
 export function createSokosumiLanguageModel(
   modelId: string | null,
-  config: CreateSokosumiOptions,
 ): SokosumiLanguageModel {
   const modelIdForLanguageModel =
     typeof modelId === "string" && modelId.trim().length > 0
       ? modelId
-      : DEFAULT_OPENROUTER_MODEL_ID;
+      : DEFAULT_MODEL_ID;
   async function doGenerate(
     options: LanguageModelV4CallOptions,
   ): Promise<LanguageModelV4GenerateResult> {
@@ -119,52 +115,7 @@ export function createSokosumiLanguageModel(
     );
     const promptWarnings = buildResponsesApiWarnings(options.prompt);
 
-    if (sokosumiOpts.mode === "openrouter") {
-      const responsesInput = promptToResponsesInput(options.prompt);
-      if (responsesInput.length === 0) {
-        throw new APICallError({
-          message:
-            "Sokosumi provider: prompt produced an empty Responses API input (no supported content to send).",
-          url: OPENROUTER_RESPONSES_URL,
-          requestBodyValues: { responsesInput },
-          isRetryable: false,
-        });
-      }
-      return streamOpenRouter(
-        modelId,
-        config,
-        responsesInput,
-        promptWarnings,
-        sokosumiOpts,
-        options,
-      );
-    }
-
-    const coworkerWarnings = [
-      ...promptWarnings,
-      ...(sokosumiOpts.imageGenerationModel
-        ? [
-            {
-              type: "compatibility" as const,
-              feature: "openrouter:image_generation",
-              details:
-                "Image generation server tools are only forwarded in OpenRouter mode.",
-            },
-          ]
-        : []),
-      ...(sokosumiOpts.webSearchEnabled
-        ? [
-            {
-              type: "compatibility" as const,
-              feature: "openrouter:web_search",
-              details:
-                "Web search server tools are only forwarded in OpenRouter mode.",
-            },
-          ]
-        : []),
-    ];
-
-    return streamCoworkerWithRetry(coworkerWarnings, sokosumiOpts, options);
+    return streamCoworkerWithRetry(promptWarnings, sokosumiOpts, options);
   }
 
   return {
@@ -174,99 +125,6 @@ export function createSokosumiLanguageModel(
     supportedUrls: SOKOSUMI_SUPPORTED_URL_PATTERNS,
     doGenerate,
     doStream,
-  };
-}
-
-async function streamOpenRouter(
-  modelId: string | null,
-  config: CreateSokosumiOptions,
-  responsesInput: ReturnType<typeof promptToResponsesInput>,
-  promptWarnings: SharedV4Warning[],
-  sokosumiOpts: ReturnType<typeof parseSokosumiProviderOptions>,
-  options: LanguageModelV4CallOptions,
-): Promise<LanguageModelV4StreamResult> {
-  const apiKey = config.openRouterApiKey?.trim();
-  if (!apiKey) {
-    throw new InvalidPromptError({
-      prompt: options.providerOptions,
-      message:
-        "Sokosumi provider: openRouterApiKey is missing from createSokosumi options but mode is openrouter.",
-    });
-  }
-
-  const modelIdentifier = modelId || DEFAULT_OPENROUTER_MODEL_ID;
-  const tools: Array<Record<string, unknown>> = [];
-  if (sokosumiOpts.webSearchEnabled) {
-    tools.push({
-      type: "openrouter:web_search",
-    });
-  }
-  if (sokosumiOpts.imageGenerationModel) {
-    tools.push({
-      type: "openrouter:image_generation",
-      parameters: {
-        model: sokosumiOpts.imageGenerationModel,
-        quality: "high",
-      },
-    });
-  }
-
-  const requestBody = {
-    model: modelIdentifier,
-    input: responsesInput,
-    stream: true,
-    max_output_tokens: config.openRouterMaxOutputTokens ?? 4096,
-    ...(tools.length > 0 ? { tools } : {}),
-  };
-
-  const response = await fetch(OPENROUTER_RESPONSES_URL, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-      ...(config.openRouterHttpReferer
-        ? { "HTTP-Referer": config.openRouterHttpReferer }
-        : {}),
-      ...(config.openRouterAppTitle
-        ? { "X-Title": config.openRouterAppTitle }
-        : {}),
-      ...options.headers,
-    },
-    body: JSON.stringify(requestBody),
-    signal: options.abortSignal,
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text().catch(() => "Unknown error");
-    throw new APICallError({
-      message: `OpenRouter Responses API error: ${response.status} ${errorText}`,
-      url: OPENROUTER_RESPONSES_URL,
-      requestBodyValues: requestBody,
-      statusCode: response.status,
-      responseBody: errorText,
-      isRetryable: response.status >= 500,
-    });
-  }
-
-  if (!response.body) {
-    throw new EmptyResponseBodyError({
-      message: "OpenRouter Responses API returned no body",
-    });
-  }
-
-  return {
-    stream: createResponsesSseToV4Stream(response.body, {
-      warnings: promptWarnings,
-      onResponseStarted: sokosumiOpts.onResponseStarted,
-      onResponseCompleted: sokosumiOpts.onResponseCompleted,
-      stripReactImageGenerationEnvelope: Boolean(
-        sokosumiOpts.imageGenerationModel,
-      ),
-    }),
-    request: { body: requestBody },
-    response: {
-      headers: headersToRecord(response.headers),
-    },
   };
 }
 

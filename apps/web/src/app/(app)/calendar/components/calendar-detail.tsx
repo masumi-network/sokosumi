@@ -8,7 +8,7 @@ import type {
 } from "@sokosumi/core-client";
 import { Ellipsis } from "lucide-react";
 import Link from "next/link";
-import { useFormatter, useTranslations } from "next-intl";
+import { useFormatter, useNow, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import {
   entryDetail,
@@ -57,6 +57,8 @@ export interface DetailActions {
   onHideMeeting: (item: MeetingCalendarItem) => void;
   onEditMeeting: (item: MeetingCalendarItem) => void;
   onDuplicateMeeting: (item: MeetingCalendarItem) => void;
+  /** Opens New task prefilled from a meeting that has started. */
+  onFollowUpMeeting: (item: MeetingCalendarItem, when: string) => void;
   onDeleteMeeting: (item: MeetingCalendarItem) => void;
 }
 
@@ -138,6 +140,9 @@ export function CalendarDetail({
         : "",
   }[entry.kind];
   const ownMeeting = entry.kind === "meeting" && entry.own ? entry : null;
+  // A started meeting can be followed up; the clock ticks while details stay open.
+  const now = useNow({ updateInterval: 30_000 });
+  const started = entry.scheduledAt.getTime() <= now.getTime();
   const link = joinLink(entry);
 
   return (
@@ -254,10 +259,19 @@ export function CalendarDetail({
           <Button
             onClick={() => actions.onEditMeeting(ownMeeting)}
             size="sm"
-            variant={link ? "secondary" : "default"}
+            variant={link || started ? "secondary" : "default"}
           >
             {t("detail.edit")}
           </Button>
+          {started ? (
+            <Button
+              onClick={() => actions.onFollowUpMeeting(ownMeeting, when)}
+              size="sm"
+              variant={link ? "secondary" : "default"}
+            >
+              {t("detail.followUp")}
+            </Button>
+          ) : null}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button aria-label={t("detail.more")} size="icon" variant="ghost">

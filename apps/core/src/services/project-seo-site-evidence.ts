@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { ProjectSeoObservation } from "@sokosumi/database";
 import { isPublicSeoSitemapPage } from "@sokosumi/utils";
 import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
@@ -15,13 +16,19 @@ import {
   storedSiteEvidenceSchema,
 } from "@/schemas/seo-site-evidence.schema";
 import { matchesSeoPeriod } from "./project-seo-store";
-import { storedReceiptSchema } from "./seo-task-indexing-receipt";
+import type { SiteEvidenceDerivations } from "./seo-derived-reads";
+import {
+  type StoredReceipt,
+  storedReceiptSchema,
+} from "./seo-task-indexing-receipt";
 
-function cohort(urls: string[]) {
+/** The sampled pages of a reading: donor history compares readings of the same sample only. */
+export function cohort(urls: string[]) {
   return JSON.stringify(urls.map(key).sort());
 }
 
-function sources(evidence: SeoSiteEvidence, target: string) {
+/** The pages of the sample that link to the target, one per page, and the sitemaps that list it. */
+export function sources(evidence: SeoSiteEvidence, target: string) {
   const donors = new Map<string, string>();
   const content = new Map<string, string>();
   const sitemaps = new Map<string, string>();
@@ -42,7 +49,7 @@ function sources(evidence: SeoSiteEvidence, target: string) {
   };
 }
 
-function sameScope(a: ProjectSeoObservation, b: ProjectSeoObservation) {
+export function sameScope(a: ProjectSeoObservation, b: ProjectSeoObservation) {
   return (
     a.ownerId === b.ownerId &&
     a.projectId === b.projectId &&
@@ -53,6 +60,82 @@ function sameScope(a: ProjectSeoObservation, b: ProjectSeoObservation) {
   );
 }
 
+/**
+ * The Task's URL Inspection receipt for this evidence, only when its own audit
+ * made it for the same page group and audit page.
+ */
+export function siteEvidenceReceipt(
+  row: ProjectSeoObservation,
+  receiptRow: ProjectSeoObservation | undefined,
+  auditPageUrl: string,
+) {
+  const candidate =
+    receiptRow && sameScope(receiptRow, row) ? receiptRow : undefined;
+  const parsed = storedReceiptSchema.safeParse(candidate?.payload);
+  return parsed.success &&
+    parsed.data.receipt.taskId === row.sourceTaskId &&
+    parsed.data.receipt.receiptHash === candidate?.artifactHash &&
+    (parsed.data.receipt.auditPageUrl ??
+      parsed.data.receipt.pages[0]?.pageUrl) === auditPageUrl
+    ? parsed.data
+    : null;
+}
+
+/** The receipt's inspection of one target, and Google's reason only when Google answered. */
+export function targetInspection(
+  receipt: StoredReceipt | null,
+  targetUrl: string,
+) {
+  const inspection = receipt?.receipt.pages.find(
+    (page) => key(page.pageUrl) === key(targetUrl),
+  );
+  const googleReason =
+    receipt &&
+    inspection &&
+    (inspection.verdict !== "VERDICT_UNSPECIFIED" ||
+      googleReturnedUnknown(receipt, inspection))
+      ? (inspection.coverageState ?? inspection.verdict)
+      : undefined;
+  return { inspection, googleReason };
+}
+
+/**
+ * What seo-bot reads of one target besides its history: the target's links,
+ * the audit's HTTP read and Google's answer. A stored result shows only while
+ * these are what Core reads now.
+ */
+export function targetFacts(
+  evidence: SeoSiteEvidence,
+  receipt: StoredReceipt | null,
+  targetUrl: string,
+) {
+  const response = evidence.responses?.find(
+    (entry) => key(entry.pageUrl) === key(targetUrl),
+  );
+  const { inspection, googleReason } = targetInspection(receipt, targetUrl);
+  return {
+    ...sources(evidence, targetUrl),
+    ...(response && {
+      response: {
+        status: response.status,
+        ...(response.finalUrl && { finalUrl: response.finalUrl }),
+        ...(response.declaredCanonical && {
+          declaredCanonical: response.declaredCanonical,
+        }),
+      },
+    }),
+    ...(googleReason &&
+      inspection && {
+        google: {
+          verdict: inspection.verdict,
+          coverageState: inspection.coverageState ?? null,
+          googleCanonical: inspection.googleCanonical ?? null,
+        },
+      }),
+  };
+}
+
+// Legacy: reports from before seo-bot site_evidence (masumi-network/seo-bot#680). Remove when no shown report predates it.
 function recommendation(
   target: string,
   links: ReturnType<typeof sources>,
@@ -140,7 +223,11 @@ function recommendation(
 
 type SampledDonors = { at: string; donors: string[] };
 
-/** Only the newest complete reading per UTC day contributes to a sustained decline. */
+/**
+ * Only the newest complete reading per UTC day contributes to a sustained decline. Every reading adds to the
+ * history; only a reading without a derived result shows the trend computed here.
+ */
+// Legacy: reports from before seo-bot site_evidence (masumi-network/seo-bot#680). Remove when no shown report predates it.
 function compareDonors(
   history: Map<string, SampledDonors[]>,
   cohortKey: string,
@@ -187,8 +274,18 @@ function compareDonors(
   };
 }
 
+/**
+ * The site evidence of the selected audits. A reading seo-bot answered shows its stored status, action and trend;
+ * links, Google's provenance and sitemapEligible stay Core's.
+ */
 export function projectSiteEvidence(
-  rows: ProjectSeoObservation[],
+  {
+    observations: rows,
+    siteEvidenceDerivations,
+  }: {
+    observations: ProjectSeoObservation[];
+    siteEvidenceDerivations?: SiteEvidenceDerivations;
+  },
   selected: Set<string>,
   query: SeoWorkspaceQuery,
 ): Pick<ProjectSeoWorkspace, "siteEvidence" | "auditSiteEvidence"> {
@@ -237,18 +334,12 @@ export function projectSiteEvidence(
     NonNullable<ProjectSeoWorkspace["siteEvidence"]>
   >();
   for (const { row, taskId, data } of snapshots) {
-    const candidate = receipts.get(taskId);
-    const receiptRow =
-      candidate && sameScope(candidate, row) ? candidate : undefined;
-    const parsed = storedReceiptSchema.safeParse(receiptRow?.payload);
-    const receipt =
-      parsed.success &&
-      parsed.data.receipt.taskId === row.sourceTaskId &&
-      parsed.data.receipt.receiptHash === receiptRow?.artifactHash &&
-      (parsed.data.receipt.auditPageUrl ??
-        parsed.data.receipt.pages[0]?.pageUrl) === data.auditPageUrl
-        ? parsed.data
-        : null;
+    const receipt = siteEvidenceReceipt(
+      row,
+      receipts.get(taskId),
+      data.auditPageUrl,
+    );
+    const derived = siteEvidenceDerivations?.get(row.id);
     const { evidence } = data;
     const cohortKey =
       evidence.complete && evidence.sampledPages.length
@@ -274,43 +365,57 @@ export function projectSiteEvidence(
         suppliedSitemap: evidence.suppliedSitemap,
       }),
       ...(evidence.coverage && { coverage: evidence.coverage }),
-      targets: data.targetUrls.map((targetUrl) => {
+      targets: data.targetUrls.map((targetUrl, index) => {
         const links = sources(evidence, targetUrl);
-        const inspection = receipt?.receipt.pages.find(
-          (page) => key(page.pageUrl) === key(targetUrl),
+        const { inspection, googleReason } = targetInspection(
+          receipt,
+          targetUrl,
         );
         const examples = receipt?.discoverySources?.find(
           (entry) => inspection && entry.pageUrl === inspection.pageUrl,
         );
-        const googleReason =
-          receipt &&
-          inspection &&
-          (inspection.verdict !== "VERDICT_UNSPECIFIED" ||
-            googleReturnedUnknown(receipt, inspection))
-            ? (inspection.coverageState ?? inspection.verdict)
-            : undefined;
         const response = evidence.responses?.find(
           (entry) => key(entry.pageUrl) === key(targetUrl),
         );
         const baselineKey =
           cohortKey && JSON.stringify([cohortKey, key(targetUrl)]);
-        const trend = baselineKey
+        const computed = baselineKey
           ? compareDonors(baselines, baselineKey, observedAt, links.donorUrls)
           : undefined;
-        const advice = recommendation(
-          targetUrl,
-          links,
-          evidence.complete,
-          evidence.sampledPages,
-          response,
-          googleReason,
-          Boolean(
-            googleReason &&
-              inspection?.googleCanonical &&
-              key(inspection.googleCanonical) !== key(targetUrl),
-          ),
-        );
+        // One result target per stored target, in order, answering what Core
+        // reads now: a result of an earlier receipt or response reads the old way.
+        const stored = derived?.result.targets[index];
+        const sent = derived?.input.targets[index];
+        const { earlier: _, targetUrl: sentUrl, ...sentFacts } = sent ?? {};
+        const answer =
+          stored &&
+          sentUrl &&
+          key(stored.targetUrl) === key(targetUrl) &&
+          key(sentUrl) === key(targetUrl) &&
+          isDeepStrictEqual(
+            sentFacts,
+            targetFacts(evidence, receipt, targetUrl),
+          )
+            ? stored
+            : undefined;
+        const trend = answer ? answer.trend : computed;
+        const advice = answer
+          ? { status: answer.status, action: answer.action }
+          : recommendation(
+              targetUrl,
+              links,
+              evidence.complete,
+              evidence.sampledPages,
+              response,
+              googleReason,
+              Boolean(
+                googleReason &&
+                  inspection?.googleCanonical &&
+                  key(inspection.googleCanonical) !== key(targetUrl),
+              ),
+            );
         if (
+          !answer &&
           trend?.decline &&
           response?.status === 200 &&
           (advice.status === "observed" || advice.status === "strengthen_links")

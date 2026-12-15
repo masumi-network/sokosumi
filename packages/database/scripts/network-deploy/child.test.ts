@@ -64,6 +64,7 @@ function fixture() {
 it("refuses a missing release before reading the destination or starting Prisma", async () => {
   const result = runDeployChild({
     ...request,
+    artifact: null,
     destination: {
       ...destination,
       get prismaUrl(): string {

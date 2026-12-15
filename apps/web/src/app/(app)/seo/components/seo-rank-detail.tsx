@@ -8,13 +8,14 @@ import {
   useSeoResultFormatter,
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
+import { SeoDate } from "./seo-date";
 import {
   type SeoRankDetail,
   type SeoRankResult,
   seoRankAbsentOthers,
   seoRankShownTop,
 } from "./seo-rank-detail-model";
-import { SeoDate, SeoFoldSummary } from "./seo-shared";
+import { SeoFoldSummary } from "./seo-shared";
 
 /** A region or language code in the reader's words, e.g. "DE" as "Germany"; the code when the browser has no name. */
 function displayName(

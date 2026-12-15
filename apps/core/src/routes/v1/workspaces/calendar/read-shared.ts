@@ -9,9 +9,9 @@ import type { PrismaRaw } from "@sokosumi/database/client";
 
 import { getCalendarSourceId } from "@/helpers/calendar-source";
 import { toLocalDateKey } from "@/helpers/task-schedule";
-import prisma from "@/lib/db/prisma";
 import type {
   CalendarType,
+  ConnectedCalendarRef,
   calendarPersonSchema,
   workspaceCalendarEntrySchema,
 } from "@/schemas/workspace-calendar.schema";
@@ -76,19 +76,6 @@ export function calendarPerson(
     : null;
 }
 
-/** The users behind ids a row keeps without a relation, in one query. */
-export async function usersById(
-  ids: readonly (string | null | undefined)[],
-): Promise<Map<string, CalendarPerson>> {
-  const wanted = [...new Set(ids.filter((id): id is string => Boolean(id)))];
-  if (wanted.length === 0) return new Map();
-  const users = await prisma.user.findMany({
-    where: { id: { in: wanted } },
-    select: { id: true, name: true, image: true },
-  });
-  return new Map(users.map((user) => [user.id, calendarPerson(user)!]));
-}
-
 /**
  * `collapse=day`: the runs of one schedule on one day become the day's first
  * run with `count`. Only Task Schedule Runs and Soko Bot runs fold; every
@@ -136,6 +123,11 @@ export interface CalendarReaderResult {
   items: CalendarEntry[];
   hasMore: boolean;
   total: number;
+  /** Meetings only: the connected calendars this answer could not show. */
+  connectedCalendars?: {
+    loading: ConnectedCalendarRef[];
+    unreadable: ConnectedCalendarRef[];
+  };
 }
 
 export type CalendarReader = (

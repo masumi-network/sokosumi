@@ -3833,7 +3833,7 @@
               ]
             },
             {
-              "sql": "INSERT INTO \"public\".\"contact_people_search\" (\"id\",\"workspaceId\",\"listId\",\"query\",\"requested\",\"found\",\"chargedCents\",\"transactionId\",\"costUsdMicros\",\"createdByUserId\",\"createdAt\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING \"public\".\"contact_people_search\".\"id\"",
+              "sql": "INSERT INTO \"public\".\"contact_people_search\" (\"id\",\"workspaceId\",\"listId\",\"query\",\"requested\",\"found\",\"chargedCents\",\"transactionId\",\"costUsdMicros\",\"createdByUserId\",\"sokoBotId\",\"createdAt\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING \"public\".\"contact_people_search\".\"id\"",
               "values": [
                 "<id 4>",
                 "<contacts Organization's workspace>",
@@ -3845,6 +3845,7 @@
                 "<id 1>",
                 13000,
                 "<contacts Organization's member>",
+                null,
                 "<time>"
               ]
             },
@@ -8047,7 +8048,7 @@
               ]
             },
             {
-              "sql": "INSERT INTO \"shared\".\"contact_people_search\" (\"id\",\"workspaceId\",\"listId\",\"query\",\"requested\",\"found\",\"chargedCents\",\"transactionId\",\"costUsdMicros\",\"createdByUserId\",\"createdAt\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING \"shared\".\"contact_people_search\".\"id\"",
+              "sql": "INSERT INTO \"shared\".\"contact_people_search\" (\"id\",\"workspaceId\",\"listId\",\"query\",\"requested\",\"found\",\"chargedCents\",\"transactionId\",\"costUsdMicros\",\"createdByUserId\",\"sokoBotId\",\"createdAt\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING \"shared\".\"contact_people_search\".\"id\"",
               "values": [
                 "<id 4>",
                 "<contacts Organization's workspace>",
@@ -8059,6 +8060,7 @@
                 "<id 1>",
                 13000,
                 "<contacts Organization's member>",
+                null,
                 "<time>"
               ]
             },

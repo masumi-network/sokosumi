@@ -57,7 +57,7 @@ jobs:
           rm -f "$RUNNER_TEMP/review-db-url"
 
       - name: Upload the encrypted login
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: daily-review-db
           path: ${{ runner.temp }}/review-db-url.age

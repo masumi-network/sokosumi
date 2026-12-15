@@ -5,7 +5,10 @@ import { ImageStudio } from "@/app/projects/components/image-studio/image-studio
 import { buildStudioLabels } from "@/app/projects/components/image-studio/studio-labels";
 import { ProjectBrandProvider } from "@/app/projects/components/project-brand-card";
 import { CmoProjectBanner } from "@/components/cmo-project-banner";
+import { MainnetOnlyNotice } from "@/components/network/mainnet-only-notice";
 import { RefreshPrefetchedPage } from "@/components/refresh-prefetched-page.client";
+import { PREPROD } from "@/lib/network/network-choice";
+import { getRequestNetwork } from "@/lib/network/request-network.server";
 
 import { StudioPageShell } from "./components/studio-page-shell";
 import { StudioProjectScopePrompt } from "./components/studio-project-scope-prompt";
@@ -44,8 +47,15 @@ export async function generateMetadata(): Promise<Metadata> {
  * to; existing images are loaded only for a selected project.
  */
 export default async function StudioPage({ searchParams }: StudioPageProps) {
-  const query = await searchParams;
   const t = await getTranslations("App.Studio");
+  if ((await getRequestNetwork()).network === PREPROD) {
+    return (
+      <StudioPageShell title={t("title")}>
+        <MainnetOnlyNotice />
+      </StudioPageShell>
+    );
+  }
+  const query = await searchParams;
   const projectId = query.projectId?.trim();
   const { project, scopeId, state, catalog, recentProjects, now } =
     await loadStudioPageData({ projectId, assetId: query.v });

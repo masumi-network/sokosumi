@@ -24,7 +24,11 @@ const list = (overrides: Partial<ContactList>): ContactList => ({
   ...overrides,
 });
 
-function renderBar(view = "all", organization: string | null = null) {
+function renderBar(
+  view = "all",
+  organization: string | null = null,
+  companySearchLoading = false,
+) {
   const props = {
     view,
     onViewChange: vi.fn(),
@@ -39,6 +43,7 @@ function renderBar(view = "all", organization: string | null = null) {
     ],
     onOrganizationChange: vi.fn(),
     onCompanySearch: vi.fn(),
+    companySearchLoading,
   };
   render(
     <>
@@ -81,6 +86,18 @@ describe("ContactsPresetTabs and ContactsViewMenus", () => {
     await userEvent.click(screen.getByText("Draper University"));
     expect(props.onOrganizationChange).toHaveBeenCalledWith(
       "Draper University",
+    );
+  });
+
+  it("shows a spinner in the company search while Core's answer is pending", async () => {
+    renderBar("all", null, true);
+    await userEvent.click(
+      screen.getByRole("button", { name: /views.companies/ }),
+    );
+    expect(screen.getByTestId("search-field-loading")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("views.findCompany")).toHaveAttribute(
+      "aria-busy",
+      "true",
     );
   });
 

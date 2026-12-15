@@ -52,6 +52,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
     const { count, clearedRoomIds } = await markNotificationsRead(
       userContext.userId,
+      {},
+      c.var.authContext,
     );
 
     // Scheduled rather than awaited, for the same reason the single-row route

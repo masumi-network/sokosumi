@@ -264,12 +264,22 @@
         "button": "Credits aufladen"
       },
       "cusoLowCredits": {
-        "subject": "CMO - {cusoName} für {businessName} gehen die Credits aus",
+        "subject": "{cusoName} für {businessName} hat nur noch wenige Credits",
         "preview": "{cusoName} hat noch {credits} Credits.",
         "title": "Credits werden knapp",
         "body": "{cusoName} für {businessName} hat noch {credits} Credits. Er pausiert, wenn sie aufgebraucht sind.",
-        "nextGrant": "Seine nächsten Plan-Credits kommen am {date}.",
-        "button": "Aufladen oder Plan ändern"
+        "button": "Aufladen oder Plan ändern",
+        "creditsLeft": "Verbleibende Credits",
+        "nextPlanCredits": "Nächste Plan-Credits",
+        "footer": "Du bekommst diese E-Mail, weil du mit Cuso für {businessName} arbeitest."
+      },
+      "cmoMonthReady": {
+        "subject": "CMO - {cusoName} hat deinen Beitragsmonat für {businessName} fertiggestellt",
+        "preview": "{readyCount} Beiträge sind bereit für {businessName}.",
+        "title": "Dein Beitragsmonat ist bereit",
+        "body": "{cusoName} hat {readyCount} Beiträge für {businessName} erstellt. Öffne deinen Kalender, um vor der Veröffentlichung alles zu prüfen oder anzupassen.",
+        "button": "Kalender öffnen",
+        "footer": "Du erhältst diese E-Mail, weil du in CMO.XYZ einen monatlichen Marketingplan für {businessName} freigegeben hast."
       }
     }
   },
@@ -314,5 +324,88 @@
       "linkInstructions": "Oder kopiere diese URL in deinen Browser:",
       "footer": "Du bekommst diese Nachricht einmal pro Person. Abschalten kannst du sie in den Einstellungen des Raums."
     }
+  },
+  "cusoReply": {
+    "title": "Deine Nachricht an Cuso",
+    "openInApp": "In {product} öffnen",
+    "failure": {
+      "cancelled": "Die Antwort wurde abgebrochen, bevor sie fertig war.",
+      "usageLimit": "Dein Assistent hat sein Nutzungslimit erreicht. Er kann wieder antworten, sobald das Limit erhöht oder zurückgesetzt wird.",
+      "failed": "Bei uns ist etwas schiefgelaufen. Versuche es noch einmal. Wenn es weiter passiert, wende dich an den Support."
+    }
+  },
+  "cusoFixedReply": {
+    "chooseBusiness": {
+      "body": "Du arbeitest mit mir für mehr als ein Unternehmen. Um welches Unternehmen geht es?",
+      "after": "Antworte mit der Nummer oder dem Namen, dann beantworte ich deine Nachricht.",
+      "link": "{product} öffnen"
+    },
+    "unknownSender": {
+      "body": "Ich habe für diese Adresse kein {product}-Konto mit bestätigter E-Mail gefunden, deshalb kann ich per E-Mail noch nicht helfen. Melde dich mit dieser Adresse bei {product} an und schreib mir dann noch einmal.",
+      "link": "{product} öffnen"
+    },
+    "unverifiedMail": {
+      "body": "Ich konnte nicht prüfen, ob diese E-Mail von dir kommt, deshalb habe ich nichts unternommen. Bitte schreib mir stattdessen in {product}.",
+      "link": "{product} öffnen"
+    },
+    "noCuso": {
+      "body": "Du hast mich noch für kein Unternehmen eingestellt. Stell mich in {product} ein, dann beantworte ich auch deine E-Mails.",
+      "link": "Cuso in {product} einstellen"
+    },
+    "inviteOnly": {
+      "body": "{product} ist im Moment nur mit Einladung nutzbar. Sobald du eingeladen bist, stell mich in {product} ein, dann beantworte ich auch deine E-Mails.",
+      "link": "{product} öffnen"
+    }
+  },
+  "cusoAsk": {
+    "strategy": {
+      "subject": "Deine Strategie für {business} ist fertig",
+      "body": "Ich habe deine Strategie für {business} geschrieben. Gib sie frei, dann mache ich den Monat. Nichts geht raus, bevor du freigibst.",
+      "link": "Strategie ansehen"
+    },
+    "drafts": {
+      "subject": "{count, plural, one {# Beitrag für {business} wartet} other {# Beiträge für {business} warten}} auf dein OK",
+      "body": "{count, plural, one {# Beitrag, den ich für {business} gemacht habe, wartet} other {# Beiträge, die ich für {business} gemacht habe, warten}} auf dein OK. Nichts geht raus, bevor du freigibst.",
+      "link": "Beiträge ansehen"
+    },
+    "changes": "Soll vorher etwas geändert werden? Antworte auf diese E-Mail, und Cuso antwortet in deinem Chat."
+  },
+  "cmo": {
+    "pill": {
+      "yourCode": "Dein Code",
+      "needsYou": "Du bist dran",
+      "monthReady": "Monat fertig",
+      "newFromCuso": "Neu von Cuso"
+    },
+    "replyPanel": "<b>Antworte auf diese E-Mail</b>, um Cuso zu antworten. Deine Antwort erscheint in deinem Chat mit ihm."
+  },
+  "cusoChat": {
+    "pill": {
+      "one": "Neu im Chat",
+      "many": "{count} ungelesen"
+    },
+    "greeting": "Hallo {name},",
+    "greetingWithoutName": "Hallo,",
+    "cuso": {
+      "subject": "Cuso hat dir zu {business} geantwortet",
+      "title": "Cuso hat dir geantwortet",
+      "body": "Cuso hat dir in deinem Chat für {business} geantwortet."
+    },
+    "member": {
+      "subject": "{author} hat in deinem Chat für {business} geschrieben",
+      "title": "{author} hat in deinem Chat geschrieben",
+      "body": "{author} hat in deinem Chat mit Cuso für {business} geschrieben."
+    },
+    "many": {
+      "subject": "{count} neue Nachrichten in deinem Chat für {business}",
+      "title": "{count} neue Nachrichten",
+      "body": "in deinem Chat mit Cuso für {business} sind {count} Nachrichten, die du noch nicht gelesen hast.",
+      "latest": "Die neueste:"
+    },
+    "replyWithMember": "<b>Antworte auf diese E-Mail</b>, um in deinem Chat zu schreiben. Cuso und {author} sehen es dort.",
+    "orOpenChat": "Oder öffne den Chat",
+    "openChat": "Chat öffnen",
+    "replyNote": "Eine Antwort auf diese E-Mail erscheint in deinem Chat als deine Nachricht, also leite sie nicht weiter.",
+    "why": "Du bekommst diese E-Mail, weil du mit Cuso für {business} arbeitest."
   }
 }

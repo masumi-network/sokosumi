@@ -12,6 +12,7 @@ import { netType, sharedTable } from "@sokosumi/database/sql-tables";
 import {
   applyVersionCapabilities,
   CMO_PRODUCTION_TURN_PREFIX,
+  CMO_SOKO_BOT_VERSION_IDS,
   capabilitiesForClassification,
   composeSokoBotVersionNotice,
   createEmptySokoBotMemory,
@@ -73,6 +74,7 @@ import { isPersonalSokoBot, isSharedSokoBot } from "@/helpers/soko-bot-kind";
 import {
   assertSokoBotManagement,
   authorizeSokoBotTurnAction,
+  isMemberAskedSokoBotTurn,
   memberAnswerableIntentWhere,
 } from "@/helpers/soko-bot-management";
 import {
@@ -199,17 +201,24 @@ import {
   isSystemTurnRoute,
   matchesReservedTurnMessage,
   PERSON_SCHEDULE_CAPABILITIES,
+  presetRouteAllows,
   withOwnScheduleTools,
 } from "@/lib/soko-bot/system-routes";
-import { chooseTurnModel } from "@/lib/soko-bot/turn-model";
+import {
+  chooseTurnModel,
+  chooseTurnReasoningEffort,
+  type TurnModelInput,
+} from "@/lib/soko-bot/turn-model";
 import type {
   SokoBotTurnStartResult,
   StartSokoBotTurnInput,
 } from "@/lib/soko-bot/turn-start";
 import { ownerPrivateRoom } from "@/lib/soko-bot/x-inbox";
 import {
+  CMO_ADMIN_RESTART_MEMORY_SOURCE,
   LIVE_CUSO_WHERE,
   ONBOARDING_TURN_PREFIX,
+  requireNotCuso,
 } from "@/services/cmo-cuso.service";
 import { competitorChecksOnFor } from "@/services/competitors.service";
 import { STRATEGY_TURN_PREFIX } from "@/services/marketing-strategy.service";
@@ -531,6 +540,7 @@ interface SokoBotUsageBySource {
 }
 
 interface SokoBotTurnUsage {
+  reasoningTokens: number;
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
@@ -556,6 +566,7 @@ function parseTurnUsage(value: unknown): SokoBotTurnUsage {
       outputTokens: 0,
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
+      reasoningTokens: 0,
       costUsd: 0,
     };
   }
@@ -563,6 +574,10 @@ function parseTurnUsage(value: unknown): SokoBotTurnUsage {
   return {
     inputTokens: nonnegativeNumber(usage.inputTokens),
     outputTokens: nonnegativeNumber(usage.outputTokens),
+    reasoningTokens: Math.min(
+      nonnegativeNumber(usage.outputTokens),
+      nonnegativeNumber(usage.reasoningTokens),
+    ),
     cacheReadTokens: nonnegativeNumber(usage.cacheReadTokens),
     cacheWriteTokens: nonnegativeNumber(usage.cacheWriteTokens),
     costUsd: nonnegativeNumber(usage.costUsd),
@@ -604,6 +619,7 @@ function addTurnUsage(
     },
     inputTokens: current.inputTokens + increment.inputTokens,
     outputTokens: current.outputTokens + increment.outputTokens,
+    reasoningTokens: current.reasoningTokens + increment.reasoningTokens,
     cacheReadTokens: current.cacheReadTokens + increment.cacheReadTokens,
     cacheWriteTokens: current.cacheWriteTokens + increment.cacheWriteTokens,
     costUsd: current.costUsd + increment.costUsd,
@@ -872,6 +888,8 @@ function outOfCreditsNotice(
   if (
     !(error instanceof SokoBotBillingAccessError) ||
     error.reason === "cmo_paused" ||
+    // Not out of credits: the limit frees up within 24 hours.
+    error.reason === "daily_cap" ||
     source === "CHAT"
   )
     return undefined;
@@ -1142,7 +1160,15 @@ function storedContinuation(classification: unknown): string | null {
  */
 export async function fleetBotsToMove(
   fromVersionId?: string,
+  options?: { profile?: "cmo" | "soko_bot" },
 ): Promise<{ id: string; versionId: string | null }[]> {
+  const cmoIds = [...CMO_SOKO_BOT_VERSION_IDS];
+  const profileFilter =
+    options?.profile === "cmo"
+      ? PrismaRaw.sql`AND b."versionId" = ANY(${cmoIds}::text[])`
+      : options?.profile === "soko_bot"
+        ? PrismaRaw.sql`AND (b."versionId" IS NULL OR NOT (b."versionId" = ANY(${cmoIds}::text[])))`
+        : PrismaRaw.empty;
   return prisma.$queryRaw<{ id: string; versionId: string | null }[]>`
     SELECT b."id", b."versionId"
     FROM ${sharedTable("soko_bot")} b
@@ -1151,6 +1177,7 @@ export async function fleetBotsToMove(
         SELECT 1 FROM ${sharedTable("eval_lane")} e WHERE e."workspaceId" = b."workspaceId"
       )
       ${fromVersionId ? PrismaRaw.sql`AND b."versionId" = ${fromVersionId}` : PrismaRaw.empty}
+      ${profileFilter}
     ORDER BY b."id" ASC
   `;
 }
@@ -2404,6 +2431,58 @@ export class SokoBotControlPlane {
     });
   }
 
+  /**
+   * Preprod is switched off: an active Preprod turn can neither resume nor be
+   * charged, so it ends as a reset one does (failed stale, no charge, no
+   * answer), after its runtime is told to stop. Nothing while Preprod is on.
+   */
+  async endSwitchedOffPreprodTurn(turnId: string): Promise<boolean> {
+    if (isPreprodOn()) return false;
+    const turn = await prisma.sokoBotTurn.findFirst({
+      where: {
+        id: turnId,
+        network: "preprod",
+        status: { in: [...ACTIVE_TURN_STATUSES] },
+      },
+      select: {
+        id: true,
+        requestedByUserId: true,
+        sokoBotId: true,
+        workspaceId: true,
+        eveSessionId: true,
+        eveTurnId: true,
+      },
+    });
+    if (!turn) return false;
+    // The claim makes the cancel once-only: an overlapping scan, or a retry
+    // after a settlement that failed, finds it set and only settles.
+    const { count: claimed } = await prisma.sokoBotTurn.updateMany({
+      where: {
+        id: turn.id,
+        status: { in: [...ACTIVE_TURN_STATUSES] },
+        cancellationRequestedAt: null,
+      },
+      data: { cancellationRequestedAt: await databaseNow() },
+    });
+    if (claimed === 1) {
+      try {
+        await this.deliverRuntimeCancellation(turn);
+      } catch (error) {
+        recordCoreWarning(
+          TURN_LOG,
+          {
+            message:
+              "Could not cancel a switched-off Preprod Soko Bot turn at the runtime",
+            why: "The runtime refused the cancel",
+            fix: "The turn is still settled as failed; the runtime stops it at its own limit.",
+          },
+          { turn: { id: turnId }, failure: messageSafeErrorFields(error) },
+        );
+      }
+    }
+    return this.finishStaleTurn(turn.id);
+  }
+
   private async settleTurn(input: {
     turnId: string;
     status: TerminalSokoBotTurnStatus;
@@ -3598,6 +3677,10 @@ export class SokoBotControlPlane {
             }),
         );
         scheduleProbeFailed = complexityProbe.failed;
+        if (!scheduleProbeFailed) {
+          classification.creativeOrMultiStepProbability =
+            complexityProbe.creativeOrMultiStepProbability;
+        }
         if (
           !complexityProbe.failed &&
           complexityProbe.classification.complexity
@@ -3664,6 +3747,7 @@ export class SokoBotControlPlane {
     const isLabRun = clientTurnId.startsWith("lab:");
     const unpromptedWork =
       !isLabRun &&
+      !input.personStarted &&
       (input.chat?.askedByBot === true ||
         input.source === "SCHEDULE" ||
         input.source === "EVENT" ||
@@ -3725,10 +3809,11 @@ export class SokoBotControlPlane {
     ).filter(
       (capability) =>
         !input.presetRoute ||
-        input.presetRoute.sandbox === true ||
-        !(SOKO_BOT_SANDBOX_CAPABILITIES as readonly string[]).includes(
-          capability,
-        ),
+        ((input.presetRoute.sandbox === true ||
+          !(SOKO_BOT_SANDBOX_CAPABILITIES as readonly string[]).includes(
+            capability,
+          )) &&
+          presetRouteAllows(input.presetRoute, capability)),
     );
     // Core keeps a planLoop version's plan and shows it to every turn of the
     // request, so each of them can update it, with or without a sandbox.
@@ -3876,6 +3961,7 @@ export class SokoBotControlPlane {
         : {}),
       extraHints: accountQuestion ? [accountQuestionHint(accountQuestion)] : [],
       capturedPreference,
+      ...(input.chat?.viaEmail ? { viaEmail: true } : {}),
       turnMessage: input.chat?.said ?? input.chat?.classifyMessage ?? message,
       previousReply:
         previousTurn?.status === "COMPLETED" ? previousTurn.finalAnswer : null,
@@ -4044,10 +4130,22 @@ export class SokoBotControlPlane {
           ownerFollowUp &&
           source === "EVENT" &&
           input.delegationRequiresWakeModel === true;
-        const turnModel = chooseTurnModel({
+        const routing: TurnModelInput = {
+          eventNotification:
+            source === "EVENT" && unpromptedWork && !input.background,
+          recovery:
+            input.productionRecovery ||
+            source === "ADMIN_RETRY" ||
+            input.eventBatch?.some(
+              (event) =>
+                Boolean(event.followUpRetryOfTurnId) ||
+                event.status === "FAILED" ||
+                event.status === "DECLINED",
+            ),
           version,
           clientTurnId,
           preset: input.presetRoute !== undefined,
+          presetSystemKey: input.presetRoute?.systemKey ?? null,
           background: input.background !== undefined,
           ownerChat:
             personAsked &&
@@ -4057,10 +4155,17 @@ export class SokoBotControlPlane {
           ownerFollowUp,
           ownerWakeEligibleFollowUp,
           ownerSchedule,
+          creativeOrMultiStepProbability:
+            classification.creativeOrMultiStepProbability,
           classification: classification.classification,
           previous: previousTurn,
           now: reservedAt,
-        });
+        };
+        const turnModel = chooseTurnModel(routing);
+        const reasoningEffort = chooseTurnReasoningEffort(
+          routing,
+          turnModel.reason,
+        );
         // A reserved Preprod turn was admitted: it keeps the generation it
         // was saved under, and a pause since then passes.
         const stamp = await networkStamp(
@@ -4115,6 +4220,7 @@ export class SokoBotControlPlane {
           backgroundTitle: input.background?.title ?? null,
           classification: jsonInput({
             ...classification.classification,
+            reasoningEffort,
             budgetClass,
             ...(ownerSchedulePolicy
               ? { ownerSchedule: ownerSchedulePolicy }
@@ -4389,10 +4495,20 @@ export class SokoBotControlPlane {
         if (acquired.count === 0) {
           throw new SokoBotBusyError("Soko Bot is paused");
         }
-        return { turn: created, memoryRevision };
+        return { turn: created, memoryRevision, reasoningEffort };
       }, "Soko Bot turn collided with another request");
       turn = reservation.turn;
       admission.started = true;
+      createCoreLogger({
+        operation: "soko_bot_turn_start",
+        turn: {
+          id: turn.id,
+          modelId: turn.modelId,
+          modelReason: turn.modelReason,
+          reasoningEffort: reservation.reasoningEffort,
+        },
+        outcome: "admitted",
+      }).emit();
       if (classification.model)
         await recordModelCall({
           turnId: turn.id,
@@ -5290,6 +5406,9 @@ export class SokoBotControlPlane {
         : await authorizeSokoBotTurnAction(caller, turn, turn.sokoBot))
     )
       throw new SokoBotNotFoundError("Active turn not found");
+    // A member's chat with Cuso stays cancellable; his other runs are CMO's (ADR 0066).
+    if (typeof caller === "string" && !isMemberAskedSokoBotTurn(turn))
+      await requireNotCuso(turn.sokoBotId, turn.sokoBot.workspaceId);
     if (!["STARTING", "RUNNING", "CANCEL_REQUESTED"].includes(turn.status)) {
       return;
     }
@@ -5444,6 +5563,15 @@ export class SokoBotControlPlane {
       );
     }
     const target = await resolveSokoBotVersion(input.toVersionId);
+    const targetIsCmo = target.profile === "cmo";
+    if (input.fromVersionId) {
+      const fromIsCmo = CMO_SOKO_BOT_VERSION_IDS.includes(input.fromVersionId);
+      if (fromIsCmo !== targetIsCmo) {
+        throw new SokoBotValidationError(
+          `Cannot bulk-migrate ${input.fromVersionId} onto ${input.toVersionId} across CMO and Soko Bot profiles`,
+        );
+      }
+    }
     const notice = composeSokoBotVersionNotice(target);
     const euPinned = new Map<string | null, boolean>();
     // Moving a bot off EU-pinned inference changes where its owner's data is
@@ -5462,7 +5590,9 @@ export class SokoBotControlPlane {
       }
       return pinned;
     };
-    const bots = await fleetBotsToMove(input.fromVersionId);
+    const bots = await fleetBotsToMove(input.fromVersionId, {
+      profile: targetIsCmo ? "cmo" : "soko_bot",
+    });
     // One base per run, not one supplied by the caller. A caller-supplied id
     // would make a retry replay each bot's recorded outcome, which is exactly
     // backwards: the bots worth retrying are the ones that failed.
@@ -6965,6 +7095,198 @@ export class SokoBotControlPlane {
       );
     }
     return archived.canceledPosts;
+  }
+
+  /**
+   * Cancels all active turns, resets the runtime session, and clears memory for
+   * a live Soko Bot without archiving it or touching its version, room,
+   * schedules, billing, or connections. Used by CMO admin in-place restart.
+   *
+   * Fences the bot in `PAUSED` before cancelling turns or calling the runtime
+   * so neither `settleTurn` nor a concurrent `startTurn` can interleave before
+   * `onLockedReset` and the memory reset commit under `FOR UPDATE`.
+   */
+  async resetForInPlaceRestart<T = void>(
+    sokoBotId: string,
+    reason: string,
+    options?: {
+      onLockedReset?: (tx: Prisma.TransactionClient) => Promise<T>;
+    },
+  ): Promise<{ canceledTurns: number; resetResult: T }> {
+    const fenced = await serializableTransaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT "id"
+        FROM ${sharedTable("soko_bot")}
+        WHERE "id" = ${sokoBotId}::uuid
+        FOR UPDATE
+      `;
+      const current = await tx.sokoBot.findUnique({
+        where: { id: sokoBotId },
+        select: {
+          id: true,
+          status: true,
+          adminPausedAt: true,
+          eveSessionId: true,
+          archivedAt: true,
+          deletedAt: true,
+        },
+      });
+      if (!current || current.archivedAt || current.deletedAt) {
+        throw new SokoBotNotFoundError("Soko Bot not found");
+      }
+      const needsFence = current.status !== "PAUSED";
+      if (needsFence) {
+        await tx.sokoBot.update({
+          where: { id: current.id },
+          data: { status: "PAUSED" },
+        });
+      }
+      return {
+        eveSessionId: current.eveSessionId,
+        fencedToPaused: needsFence && current.adminPausedAt === null,
+      };
+    }, "Soko Bot in-place restart collided with active work");
+
+    try {
+      const activeTurns = await prisma.sokoBotTurn.findMany({
+        where: {
+          sokoBotId,
+          status: { in: [...ACTIVE_TURN_STATUSES] },
+        },
+        orderBy: { createdAt: "asc" },
+        select: {
+          id: true,
+          requestedByUserId: true,
+          sokoBotId: true,
+          workspaceId: true,
+          eveSessionId: true,
+          eveTurnId: true,
+        },
+      });
+
+      let canceledTurns = 0;
+      for (const turn of activeTurns) {
+        if (turn.eveSessionId && turn.eveTurnId) {
+          try {
+            await this.deliverRuntimeCancellation(turn);
+          } catch (error) {
+            recordCoreWarning(
+              TURN_LOG,
+              {
+                message:
+                  "Could not cancel a restarted Soko Bot's running turn at the runtime",
+                why: "The runtime refused the cancel",
+                fix: "The turn is still settled as cancelled and its session is cleared so the restart proceeds cleanly.",
+              },
+              {
+                sokoBot: { id: turn.sokoBotId },
+                turn: { id: turn.id },
+                failure: messageSafeErrorFields(error),
+              },
+            );
+          }
+        }
+        const settled = await this.settleTurn({
+          turnId: turn.id,
+          status: "CANCELLED",
+          errorKind: "admin_restart",
+          errorDetail: reason,
+          clearSession: true,
+        });
+        if (settled) canceledTurns += 1;
+      }
+
+      if (fenced.eveSessionId) {
+        try {
+          await this.runtime.resetSession({
+            sessionId: fenced.eveSessionId,
+            reason,
+          });
+        } catch (error) {
+          recordCoreWarning(
+            TURN_LOG,
+            {
+              message:
+                "Could not reset a restarted Soko Bot's session at the runtime",
+              why: "The runtime refused the session reset",
+              fix: "Core still clears eveSessionId so the next turn starts a fresh runtime session.",
+            },
+            {
+              sokoBot: { id: sokoBotId },
+              failure: messageSafeErrorFields(error),
+            },
+          );
+        }
+      }
+
+      const markdown = renderSokoBotMemory(createEmptySokoBotMemory());
+      const hash = memoryHash(markdown);
+      const resetResult = await serializableTransaction(async (tx) => {
+        await tx.$queryRaw`
+          SELECT "id"
+          FROM ${sharedTable("soko_bot")}
+          WHERE "id" = ${sokoBotId}::uuid
+          FOR UPDATE
+        `;
+        const current = await tx.sokoBot.findUnique({
+          where: { id: sokoBotId },
+        });
+        if (!current || current.archivedAt || current.deletedAt) {
+          throw new SokoBotNotFoundError("Soko Bot not found");
+        }
+        const remainingActive = await tx.sokoBotTurn.findFirst({
+          where: {
+            sokoBotId: current.id,
+            status: { in: [...ACTIVE_TURN_STATUSES] },
+          },
+          select: { id: true },
+        });
+        if (remainingActive) {
+          throw new SokoBotBusyError(
+            "Soko Bot has active work that could not be cleared for restart",
+          );
+        }
+        const callbackResult = (await options?.onLockedReset?.(tx)) as T;
+        const version = current.memoryVersion + 1;
+        await tx.sokoBotMemoryRevision.create({
+          data: {
+            sokoBotId: current.id,
+            version,
+            hash,
+            markdown,
+            source: CMO_ADMIN_RESTART_MEMORY_SOURCE,
+          },
+        });
+        await tx.sokoBot.update({
+          where: { id: current.id },
+          data: {
+            status: current.adminPausedAt ? "PAUSED" : "IDLE",
+            eveSessionId: null,
+            memoryVersion: version,
+            memoryHash: hash,
+          },
+        });
+        return callbackResult;
+      }, "Soko Bot in-place restart collided with active work");
+
+      return { canceledTurns, resetResult };
+    } catch (error) {
+      if (fenced.fencedToPaused) {
+        await prisma.sokoBot
+          .updateMany({
+            where: {
+              id: sokoBotId,
+              status: "PAUSED",
+              adminPausedAt: null,
+              archivedAt: null,
+              deletedAt: null,
+            },
+            data: { status: "IDLE" },
+          })
+          .catch(() => undefined);
+      }
+      throw error;
+    }
   }
 }
 

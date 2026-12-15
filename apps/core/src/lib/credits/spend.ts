@@ -18,8 +18,6 @@ import {
   type SpendKind,
 } from "./policy";
 
-export type { RecordedSpendKind, SpendKind } from "./policy";
-
 /** Whose credits a spend takes. */
 export interface CreditPayer {
   /**

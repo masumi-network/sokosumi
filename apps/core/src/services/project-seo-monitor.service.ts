@@ -36,10 +36,11 @@ import {
   requestProjectSeoAnalysisInTransaction,
 } from "./project-seo-operations.service";
 import { requireSeoOwner, resolveSeoScope } from "./project-seo-store";
+import { checkAuditGoogleAnalytics } from "./seo-audit-google-analytics";
 import { checkAuditSearchConsole } from "./seo-audit-search-console";
 import {
   type ManualSeoRunApproval,
-  readMonitorSearchConsoleApproval,
+  readMonitorApproval,
   saveMonitorSearchConsoleApproval,
 } from "./seo-monitor-search-console";
 import { createTaskSchedule } from "./task-schedule.service";
@@ -112,6 +113,7 @@ export async function createProjectSeoMonitor(
     );
   const {
     searchConsolePropertyId,
+    analyticsPropertyId,
     allowLimitedAudit,
     includeSitemaps,
     includePropertyTotals,
@@ -134,6 +136,9 @@ export async function createProjectSeoMonitor(
   if (access && includePageDiscovery) access.includePageDiscovery = true;
   if (access && includePropertyTotals) access.includePropertyTotals = true;
   if (access && includeSitemaps) access.includeSitemaps = true;
+  const analyticsAccess = access
+    ? await checkAuditGoogleAnalytics(actor, analyticsPropertyId)
+    : undefined;
   const analysis = requestSeoAnalysisSchema.parse({
     ...publicAnalysis,
     coworkerId: executor.coworkerId,
@@ -174,6 +179,7 @@ export async function createProjectSeoMonitor(
         requestIdentity: {
           searchConsolePropertyId,
           allowLimitedAudit,
+          ...(analyticsPropertyId && { analyticsPropertyId }),
           ...(includePageDiscovery && { includePageDiscovery }),
           ...(includePropertyTotals && { includePropertyTotals }),
           ...(includeSitemaps && { includeSitemaps }),
@@ -197,6 +203,7 @@ export async function createProjectSeoMonitor(
             scope.pageIds,
             scope.version,
             access,
+            analyticsAccess,
           );
         },
       }),
@@ -246,7 +253,11 @@ function monitorRunActor(
 /** A person approves only this extra Run. Background releases retain their existing plan. */
 export async function approveManualSeoRun(
   schedule: TaskSchedule,
-  { searchConsolePropertyId, allowLimitedAudit }: CreateTaskScheduleRunRequest,
+  {
+    searchConsolePropertyId,
+    analyticsPropertyId,
+    allowLimitedAudit,
+  }: CreateTaskScheduleRunRequest,
   origin: "interactive" | "cmo-subscription",
 ): Promise<ManualSeoRunApproval | undefined> {
   const packet = parsePacket(schedule.description);
@@ -264,12 +275,13 @@ export async function approveManualSeoRun(
   if (owner.projectId !== schedule.projectId)
     throw forbidden("The SEO monitor no longer matches its approved context");
   const { pages } = await resolveSeoScope(actor, packet.analysis);
-  const saved =
+  const approval =
     packet.requiresApprovalRecord &&
     !allowLimitedAudit &&
     !searchConsolePropertyId
-      ? await readMonitorSearchConsoleApproval(prisma, actor, schedule.id)
+      ? await readMonitorApproval(prisma, actor, schedule.id)
       : undefined;
+  const saved = approval?.searchConsoleAccess;
   // A fresh manual Run can verify the saved property on a new owner-authorized account. Its proof belongs to this Run only.
   const access =
     allowLimitedAudit || saved === null
@@ -289,7 +301,18 @@ export async function approveManualSeoRun(
     if (saved.includePageDiscovery) access.includePageDiscovery = true;
     if (saved.includePropertyTotals) access.includePropertyTotals = true;
   }
-  return { pages: pages.map(({ id, url }) => ({ id, url })), access };
+  // GA4 is optional: a failed check leaves this Run without Google Analytics reads.
+  const analyticsAccess = access
+    ? await checkAuditGoogleAnalytics(
+        actor,
+        analyticsPropertyId ?? approval?.analyticsAccess?.propertyId,
+      )
+    : undefined;
+  return {
+    pages: pages.map(({ id, url }) => ({ id, url })),
+    access,
+    ...(analyticsAccess && { analyticsAccess }),
+  };
 }
 
 /**
@@ -341,6 +364,10 @@ export async function releaseSeoMonitorRun(
     idempotencyKey: `seo-monitor:${schedule.id}:${runId}`,
   });
   const manualApproval = typeof approval === "object" ? approval : undefined;
+  const saved =
+    !manualApproval && packet.requiresApprovalRecord
+      ? await readMonitorApproval(tx, actor, schedule.id)
+      : undefined;
   const analysis = await requestProjectSeoAnalysisInTransaction(
     actor,
     input,
@@ -356,9 +383,10 @@ export async function releaseSeoMonitorRun(
       pages: manualApproval?.pages,
       searchConsoleAccess: manualApproval
         ? manualApproval.access
-        : packet.requiresApprovalRecord
-          ? await readMonitorSearchConsoleApproval(tx, actor, schedule.id)
-          : undefined,
+        : saved?.searchConsoleAccess,
+      analyticsAccess: manualApproval
+        ? manualApproval.analyticsAccess
+        : saved?.analyticsAccess,
     },
   );
   if (!analysis.taskId)

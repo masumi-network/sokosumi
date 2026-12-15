@@ -114,6 +114,11 @@ export const seoObservationSchema = z
     /** Critical, major and minor findings this run saved for the selected pages. */
     issues: z.number().int().nonnegative(),
     planCandidates: z.array(seoReportPlanCandidate).optional(),
+    /**
+     * "worker": planCandidates are the SEO worker's plan in its order, the lead first, to show as they come. Absent:
+     * Core gathered the candidates from the report, and the Web ranks them.
+     */
+    planOrder: z.literal("worker").optional(),
     planSignals: z.array(seoReportPlanSignal).optional(),
     /** The SEO worker's plan for this audit, when the view holds every page it names. */
     auditPlan: seoAuditPlanSchema.optional(),

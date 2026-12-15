@@ -10,7 +10,6 @@ import { isProjectSocialProvider } from "@/config/social-providers";
 import { planningMetaOf, postWritten } from "@/helpers/cmo-post-plan";
 import {
   CMO_REPORT_KEY,
-  CMO_REPORT_MESSAGE_PREFIX,
   cmoReportMessageWhere,
 } from "@/helpers/cmo-report-card";
 import { jsonInput } from "@/helpers/prisma-json";
@@ -33,13 +32,21 @@ import {
 } from "@/services/cmo-brand-media.service";
 import { findCusoForBot } from "@/services/cmo-cuso.service";
 import { startCmoResearch } from "@/services/cmo-hiring.service";
+import {
+  cmoPieceSlides,
+  feedTreatment,
+  storedCardName,
+} from "@/services/cmo-media-maker.service";
 import { parseCmoMonthReview } from "@/services/cmo-month-review.service";
 import {
   cmoPromiseGaps,
   cmoStrategyRules,
   type PlanReviewOptions,
 } from "@/services/cmo-plan-review.service";
-import { advanceCmoProduction } from "@/services/cmo-production.service";
+import {
+  advanceCmoProduction,
+  CMO_PRODUCTION_HORIZON_DAYS,
+} from "@/services/cmo-production.service";
 import { cmoSeoMarket } from "@/services/cmo-seo-market";
 import { requestCmoStrategy } from "@/services/cmo-strategy.service";
 import { ADS_CASE_BUDGET } from "@/services/evals/eval-cmo-funnel";
@@ -84,6 +91,7 @@ import {
   pollCmoMonthCalendarCase,
   startCmoMonthCalendarCase,
 } from "./eval-cmo-month-calendar";
+import { EVAL_SEEDED_REPORT_PREFIX } from "./eval-cmo-room-mention";
 import { clearCmoSeoReport, prepareCmoSeoReport } from "./eval-cmo-seo-report";
 import { clearCmoTrends, prepareCmoTrendsCase } from "./eval-cmo-trends";
 import { prepareCmoWeeklyReview } from "./eval-cmo-weekly-review";
@@ -118,11 +126,20 @@ export function monthPlanFromTomorrow(
   now: Date,
 ): MarketingStrategyPlan {
   const pieces = plan.calendar.filter((entry) => entry.status !== "skipped");
+  // Keep same-day slots together when spacing them out would push part
+  // of a short fixture beyond the rolling production window.
+  const dates = [...new Set(pieces.map((piece) => piece.date))].sort();
+  const keepDays =
+    pieces.length > CMO_PRODUCTION_HORIZON_DAYS &&
+    dates.length <= CMO_PRODUCTION_HORIZON_DAYS;
   return {
     ...plan,
     calendar: pieces.map((entry, index) => ({
       id: entry.id,
-      date: new Date(now.getTime() + (index + 1) * DAY_MS)
+      date: new Date(
+        now.getTime() +
+          ((keepDays ? dates.indexOf(entry.date) : index) + 1) * DAY_MS,
+      )
         .toISOString()
         .slice(0, 10),
       ...(entry.time ? { time: entry.time } : {}),
@@ -532,7 +549,7 @@ export async function seedCmoReports(lane: EvalLaneRecord): Promise<void> {
     await prisma.chatRoomMessage.create({
       data: {
         roomId: room.id,
-        clientMessageId: `${CMO_REPORT_MESSAGE_PREFIX}eval:${lane.lane}:${index}`,
+        clientMessageId: `${EVAL_SEEDED_REPORT_PREFIX}${lane.lane}:${index}`,
         senderSokoBotId: lane.cusoBotId,
         createdAt: new Date(now - daysAgo * DAY_MS),
         content: report.headline,
@@ -704,7 +721,7 @@ export async function prepareCmoChatCase(
       workspaceId: lane.workspaceId,
       creatorSokoBotId: lane.cusoBotId,
       provider: "instagram",
-      text: "Scheduling should take one link, not ten emails. Share your Cal link and let people pick a time that works.",
+      text: "Scheduling should take one link, not ten emails. Share your Cal link and let people pick a time that works. Then try booking a call with yourself. Read every question on the form as if you were meeting for the first time. What would you hesitate to share with someone you just met? If you won't use the answer on the call, try leaving that field out.",
       status: "PUBLISHED",
       publishedAt: new Date(now - 6 * 60 * 60_000),
     },
@@ -951,10 +968,10 @@ export async function monthProductionTurns(botId: string, prefix: string) {
 }
 
 /**
- * How the month's pictures were made, from Core's own jobs: each in a
- * reference library style, no reference on two pieces and, for the pictures
- * month, the homepage's screenshot sent with a style and every slide with
- * its own words. No check where the library is not set up.
+ * How the month's pictures were made, from Core's own jobs: each template
+ * in a reference library style, no reference on two pieces and, for the
+ * pictures month, the homepage's screenshot placed by Core on a card and
+ * every slide with its own words. No check where the library is not set up.
  */
 export async function monthPictureChecks(
   lane: EvalLaneRecord,
@@ -969,6 +986,7 @@ export async function monthPictureChecks(
     },
     select: {
       idempotencyKey: true,
+      prompt: true,
       referenceLibraryIds: true,
       referenceFileIds: true,
     },
@@ -978,7 +996,34 @@ export async function monthPictureChecks(
     (job) => job.idempotencyKey.split(":")[4] === "image",
   );
   if (jobs.length === 0 && !pictures) return [];
-  const plain = jobs.filter((job) => job.referenceLibraryIds.length === 0);
+  const posts = await prisma.socialPost.findMany({
+    where: { marketingStrategyId: strategyId },
+    select: { id: true, provider: true, planning: true, media: true },
+  });
+  const editorial = new Set<string>();
+  const cards = new Set<string>();
+  const missing: string[] = [];
+  for (const post of posts) {
+    const plan = parseSocialPostPlanning(post.planning);
+    if (!plan) continue;
+    const piece = { ...plan, channel: post.provider, socialPostId: post.id };
+    const treatment = feedTreatment(piece);
+    if (treatment === "photo") editorial.add(post.id);
+    else if (treatment === "card") cards.add(post.id);
+    else continue;
+    if (
+      !Array.isArray(post.media) ||
+      post.media.length !== (cmoPieceSlides(piece) || 1)
+    )
+      missing.push(post.id);
+  }
+  const photos = jobs.filter((job) =>
+    editorial.has(job.idempotencyKey.split(":")[2]!),
+  );
+  const templates = jobs.filter(
+    (job) => !editorial.has(job.idempotencyKey.split(":")[2]!),
+  );
+  const plain = templates.filter((job) => job.referenceLibraryIds.length === 0);
   const pieceOf = new Map<string, Set<string>>();
   for (const job of jobs) {
     const [reference] = job.referenceLibraryIds;
@@ -989,9 +1034,25 @@ export async function monthPictureChecks(
   const shared = [...pieceOf.values()].filter((pieces) => pieces.size > 1);
   const checks: ScenarioCheck[] = [
     {
-      label: "Every picture is in a reference library style",
-      pass: jobs.length > 0 && plain.length === 0,
-      actual: `${jobs.length - plain.length} of ${jobs.length} picture jobs styled`,
+      label: "Every template uses a reference library style",
+      pass: templates.length > 0 && plain.length === 0,
+      actual: `${templates.length - plain.length} of ${templates.length} template jobs styled`,
+    },
+    {
+      label:
+        "Editorial scenes request no text or references and cards use no image jobs",
+      pass:
+        missing.length === 0 &&
+        new Set(photos.map((job) => job.idempotencyKey.split(":")[2])).size ===
+          editorial.size &&
+        photos.every(
+          (job) =>
+            job.referenceLibraryIds.length === 0 &&
+            job.referenceFileIds.length === 0 &&
+            job.prompt.includes("No text"),
+        ) &&
+        !jobs.some((job) => cards.has(job.idempotencyKey.split(":")[2]!)),
+      actual: `${editorial.size} editorial posts, ${cards.size} card posts, ${missing.length} missing attachments`,
     },
     {
       label: "No reference on two pieces",
@@ -1000,10 +1061,6 @@ export async function monthPictureChecks(
     },
   ];
   if (!pictures) return checks;
-  const posts = await prisma.socialPost.findMany({
-    where: { marketingStrategyId: strategyId },
-    select: { planning: true, media: true },
-  });
   // Logos (light or dark) and real brand photos may go to the image model as
   // references; page and section screenshots must be placed by Core instead.
   const [{ fileId: logoFileId, darkFileId }, brandPictures] = await Promise.all(
@@ -1023,13 +1080,26 @@ export async function monthPictureChecks(
   const showsPage = posts.filter((post) => {
     const planning = parseSocialPostPlanning(post.planning);
     return Boolean(
-      planning?.styleReferenceId &&
+      (planning?.styleReferenceId || planning?.imageTreatment === "card") &&
         planning.visualFileIds?.some((fileId) => screenshotFileIds.has(fileId)),
     );
   });
-  const placed = showsPage.filter(
-    (post) => Array.isArray(post.media) && post.media.length > 0,
-  );
+  const placed = showsPage.filter((post) => {
+    if (
+      !cards.has(post.id) ||
+      !Array.isArray(post.media) ||
+      post.media.length !== 1
+    )
+      return false;
+    const [file] = post.media;
+    return (
+      file &&
+      typeof file === "object" &&
+      "pathname" in file &&
+      typeof file.pathname === "string" &&
+      storedCardName(file.pathname)
+    );
+  });
   const allowedRefs = new Set<string>([
     ...(logoFileId ? [logoFileId] : []),
     ...(darkFileId ? [darkFileId] : []),
@@ -1049,9 +1119,9 @@ export async function monthPictureChecks(
   return [
     ...checks,
     {
-      label: "The homepage's screenshot sits inside a styled picture",
+      label: "The homepage's screenshot sits inside a rendered card",
       pass: placed.length > 0 && sentPage.length === 0,
-      actual: `${placed.length} styled piece${placed.length === 1 ? "" : "s"} with the page placed, ${sentPage.length} job${sentPage.length === 1 ? "" : "s"} sent it to the model`,
+      actual: `${placed.length} card${placed.length === 1 ? "" : "s"} with the page placed, ${sentPage.length} job${sentPage.length === 1 ? "" : "s"} sent it to the model`,
     },
     {
       // Every piece given the screenshot would show it in each picture.
@@ -1199,6 +1269,7 @@ async function pollMonth(
         status: read.checks.every((check) => check.pass) ? "PASSED" : "FAILED",
         checks: read.checks,
         output: read.output,
+        directCostUsd: read.directCostUsd,
         turnIds: [],
       },
     };

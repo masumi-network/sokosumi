@@ -1,22 +1,16 @@
 # MCP UI Package Agent Guidelines
 
-> **Purpose**: Package-specific guidelines for `@sokosumi/mcp-ui`. For monorepo-wide guidance, see the [root AGENTS.md](../../AGENTS.md).
-
-## Package Overview
-
-**Package Name**: `@sokosumi/mcp-ui`
-**Purpose**: The MCP Apps views for Sokosumi's MCP server ([ADR 0083](../../docs/adr/0083-mcp-ui-is-an-optional-rendering-of-a-tool-result.md)). Each view renders one tool result inside a host (Claude, ChatGPT) in a sandboxed iframe.
-**Stack**: React 19, Tailwind v4, Vite, `@modelcontextprotocol/ext-apps`.
+The MCP Apps views for Sokosumi's MCP server ([ADR 0083](../../docs/adr/0083-mcp-ui-is-an-optional-rendering-of-a-tool-result.md)). Each view renders one tool result inside a host (Claude, ChatGPT) in a sandboxed iframe.
 
 ## Contract
 
-- `src/views/<id>/` holds one view: `index.html`, `main.tsx` (calls `mountView`) and its components.
+- `src/views/<id>/` holds one view: `index.html`, `main.tsx` (calls `mountView`) and its components. Add a view together with its show tool in Core's `ui-tools.ts`; `ui-tools.test.ts` fails on a view no tool shows.
 - `pnpm --filter @sokosumi/mcp-ui build` (`scripts/build.ts`) builds each view into one self-contained HTML file, `dist/views/<id>.html`: inline JS and CSS, nothing fetched at render time. It writes the registry Core imports:
 
   ```ts
   import { MCP_UI, type UiId } from "@sokosumi/mcp-ui";
-  MCP_UI.hello.uri; // "ui://sokosumi/hello.<hash8>.html", hashed from the HTML
-  MCP_UI.hello.html;
+  MCP_UI["tasks-board"].uri; // "ui://sokosumi/tasks-board.<hash8>.html", hashed from the HTML
+  MCP_UI["tasks-board"].html;
   ```
 
 - Every runtime dependency is bundled into the HTML, so the package has only dev dependencies. Core gets strings.
@@ -51,14 +45,6 @@
 - No approve, publish, send or resume control (ADR 0077). A view that spends credits has its own two-step confirm.
 - One Iris `PrimaryButton` per view; everything else is a neutral `Button`, and an irreversible confirm is `destructive`. Targets are at least 44px (`min-h-11`), focus is visible, and a view works from 320px.
 
-## Commands
+## Harness
 
-| Command                                      | Purpose                                                                                       |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `pnpm --filter @sokosumi/mcp-ui build`       | Build the views and the registry into `dist/`                                                 |
-| `pnpm --filter @sokosumi/mcp-ui test`        | Vitest: shell against a fake host, tokens, build                                              |
-| `pnpm --filter @sokosumi/mcp-ui typecheck`   | Typecheck                                                                                     |
-| `pnpm --filter @sokosumi/mcp-ui harness`     | Host harness at `http://localhost:5173/?view=hello&fixture=default&theme=dark`                |
-| `pnpm --filter @sokosumi/mcp-ui screenshots` | Playwright screenshots, light and dark, 320/402/768px and a theme switch, into `screenshots/` |
-
-The harness and the screenshots read `dist/`, so build first. Fixtures live in `harness/fixtures.ts`; add one per state a view has. A fixture's `host` sets host context such as `displayMode`; the `default` and `fullscreen` fixtures, and any with `allWidths`, are shot at every width. `calls` answers the view's `tools/call` by tool name (a result, `"pending"` or `"fail"`; `false` offers no `serverTools`), and `play` fills fields and clicks buttons before the shot, for states such as confirm and submitting. Set `PLAYWRIGHT_CHANNEL=chrome` when Playwright's own browser is not downloaded.
+`pnpm --filter @sokosumi/mcp-ui harness` serves the host harness at `http://localhost:5173/?view=tasks-board&fixture=default&theme=dark`; `pnpm --filter @sokosumi/mcp-ui screenshots` writes Playwright screenshots, light and dark, 320/402/768px and a theme switch, into `screenshots/`. Both read `dist/`, so build first. Fixtures live in `harness/fixtures.ts`; add one per state a view has. A fixture's `host` sets host context such as `displayMode`; the `default` and `fullscreen` fixtures, and any with `allWidths`, are shot at every width. `calls` answers the view's `tools/call` by tool name (a result, `"pending"` or `"fail"`; `false` offers no `serverTools`), and `play` fills fields and clicks buttons before the shot, for states such as confirm and submitting. Set `PLAYWRIGHT_CHANNEL=chrome` when Playwright's own browser is not downloaded.

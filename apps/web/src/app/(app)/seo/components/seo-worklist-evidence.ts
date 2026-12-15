@@ -35,6 +35,7 @@ export interface SeoEvidenceAction {
   review?: SeoReviewTarget;
 }
 
+// Legacy: reports from before seo-bot recommendation (masumi-network/seo-bot#676). Remove when no shown report predates it.
 // A generic not_checked status also covers captures with no field record. Only replay
 // a public lab recommendation when the audit explicitly recorded the CrUX skip.
 const PUBLIC_FIELD_SKIP =
@@ -43,6 +44,66 @@ const ACCESS_ROWS = new Set(["AC-01", "AC-03", "AC-05", "AC-06"]);
 /** One key per page for a join: a home page with and without its root slash is one page. A row shows the URL as written. */
 const page = (url?: string | null) =>
   url && URL.canParse(url) ? seoPageKey(url) : (url ?? "");
+
+type SeoSpeedObservation = ProjectSeoWorkspace["observations"][number];
+type SeoSpeedMeasurement = NonNullable<
+  SeoSpeedObservation["pageSpeed"]
+>[number];
+
+// Legacy: reports from before seo-bot recommendation (masumi-network/seo-bot#676). Remove when no shown report predates it.
+/** The lab recommendation of a device, read from the audit as the SEO bot did before it gave its own. */
+function legacySpeedRecommendation(
+  workspace: ProjectSeoWorkspace,
+  speed: SeoSpeedObservation | undefined,
+  measurement: SeoSpeedMeasurement,
+): SeoSpeedMeasurement["recommendation"] {
+  const { lab, device, pageUrl } = measurement;
+  const measured = page(pageUrl);
+  if (
+    workspace.findings.some(
+      (f) =>
+        f.observationId === speed?.id &&
+        page(f.pageUrl) === measured &&
+        ACCESS_ROWS.has(f.rowId),
+    ) ||
+    measurement.field.status !== "not_checked" ||
+    lab.status !== "measured" ||
+    lab.median.lcp == null ||
+    lab.median.lcp <= SEO_VITAL_LIMITS.lcp.good
+  )
+    return undefined;
+  const skipped = speed?.checklistBreakdown?.gaps.some(
+    (gap) =>
+      page(gap.pageUrl) === measured &&
+      gap.device === device &&
+      ["EX-01", "EX-02", "EX-14"].includes(gap.rowId) &&
+      PUBLIC_FIELD_SKIP.test(gap.reason),
+  );
+  const slowFinding = workspace.findings.some(
+    (f) =>
+      f.observationId === speed?.id &&
+      page(f.pageUrl) === measured &&
+      f.device === device &&
+      f.rowId === "EX-14" &&
+      f.evidence.some((line) => PUBLIC_FIELD_SKIP.test(line)),
+  );
+  const confirmed = Boolean(lab.pageSpeed && (skipped || slowFinding));
+  const insight = lab.pageSpeed?.insights.find(
+    (i) => i.id === "lcp-breakdown-insight",
+  );
+  return {
+    action: confirmed ? "fixLcp" : "retest",
+    priority: !confirmed
+      ? "suggestion"
+      : lab.median.lcp > SEO_VITAL_LIMITS.lcp.poor
+        ? "high"
+        : "low",
+    labLcpMs: lab.median.lcp,
+    insight: insight
+      ? { detail: insight.detail, action: insight.action }
+      : null,
+  };
+}
 
 /**
  * Every recommendation the checks saved that is not a saved action, each with the target a Dismiss names. The
@@ -54,6 +115,7 @@ function seoEvidenceRows(
   report: ReturnType<typeof currentDiscoveryResult>,
   saved: ProjectSeoAction[],
   t: ReturnType<typeof useSeoResultTranslations<"App.Seo">>,
+  options?: { includePlaces?: boolean },
 ) {
   const rows: SeoEvidenceAction[] = [];
   const keyOf = (title: string, url?: string) =>
@@ -76,40 +138,12 @@ function seoEvidenceRows(
   }
   const speed = workspace.observations.find((row) => row.kind === "audit_full");
   for (const measurement of speed?.pageSpeed ?? []) {
-    const { lab, device, pageUrl } = measurement;
+    const { device, pageUrl } = measurement;
     const measured = page(pageUrl);
-    if (
-      workspace.findings.some(
-        (f) =>
-          f.observationId === speed?.id &&
-          page(f.pageUrl) === measured &&
-          ACCESS_ROWS.has(f.rowId),
-      ) ||
-      measurement.field.status !== "not_checked" ||
-      lab.status !== "measured" ||
-      lab.median.lcp == null ||
-      lab.median.lcp <= SEO_VITAL_LIMITS.lcp.good
-    )
-      continue;
-    const skipped = speed?.checklistBreakdown?.gaps.some(
-      (gap) =>
-        page(gap.pageUrl) === measured &&
-        gap.device === device &&
-        ["EX-01", "EX-02", "EX-14"].includes(gap.rowId) &&
-        PUBLIC_FIELD_SKIP.test(gap.reason),
-    );
-    const slowFinding = workspace.findings.some(
-      (f) =>
-        f.observationId === speed?.id &&
-        page(f.pageUrl) === measured &&
-        f.device === device &&
-        f.rowId === "EX-14" &&
-        f.evidence.some((line) => PUBLIC_FIELD_SKIP.test(line)),
-    );
-    const confirmed = Boolean(lab.pageSpeed && (skipped || slowFinding));
-    const insight = lab.pageSpeed?.insights.find(
-      (i) => i.id === "lcp-breakdown-insight",
-    );
+    const recommendation = measurement.verdict
+      ? measurement.recommendation
+      : legacySpeedRecommendation(workspace, speed, measurement);
+    if (!recommendation) continue;
     const cited = new Set(
       saved
         .filter(
@@ -129,8 +163,9 @@ function seoEvidenceRows(
       )
     )
       continue;
+    const { action, priority, labLcpMs, insight } = recommendation;
     add(
-      confirmed
+      action === "fixLcp"
         ? t("planning.paint", { device: t(`breakdown.devices.${device}`) })
         : t(
             device === "mobile"
@@ -138,13 +173,9 @@ function seoEvidenceRows(
               : "planning.retestDesktop",
           ),
       pageUrl,
-      !confirmed
-        ? "suggestions"
-        : lab.median.lcp > SEO_VITAL_LIMITS.lcp.poor
-          ? "high"
-          : "low",
+      priority === "suggestion" ? "suggestions" : priority,
       [
-        t("planning.labLcp", { seconds: lab.median.lcp / 1000 }),
+        t("planning.labLcp", { seconds: labLcpMs / 1000 }),
         ...(insight ? [insight.detail, insight.action] : [t("planning.trace")]),
         t("planning.retest", { device: t(`breakdown.devices.${device}`) }),
       ],
@@ -219,20 +250,22 @@ function seoEvidenceRows(
         strategy?.actions.indexOf(action) ?? -1,
       ),
     });
-  for (const place of places)
-    add(
-      place.task
-        ? t(`strategy.links.task.${place.task}`, { site: place.name })
-        : place.name,
-      place.action.place?.url ?? place.action.targets[0]?.url,
-      "suggestions",
-      [],
-      {
-        strategy: place.action,
-        place,
-        review: seoStrategyReview(strategy, place.index, place.targetUrl),
-      },
-    );
+  if (options?.includePlaces ?? true) {
+    for (const place of places)
+      add(
+        place.task
+          ? t(`strategy.links.task.${place.task}`, { site: place.name })
+          : place.name,
+        place.action.place?.url ?? place.action.targets[0]?.url,
+        "suggestions",
+        [],
+        {
+          strategy: place.action,
+          place,
+          review: seoStrategyReview(strategy, place.index, place.targetUrl),
+        },
+      );
+  }
   return rows;
 }
 
@@ -246,8 +279,9 @@ export function seoWorklistEvidence(
   saved: ProjectSeoAction[],
   t: ReturnType<typeof useSeoResultTranslations<"App.Seo">>,
   dismissals?: SeoReviewDismissals,
+  options?: { includePlaces?: boolean },
 ) {
-  const rows = seoEvidenceRows(workspace, report, saved, t);
+  const rows = seoEvidenceRows(workspace, report, saved, t, options);
   return dismissals
     ? rows.filter((row) => !(row.review && dismissals.has(row.review)))
     : rows;
@@ -263,8 +297,9 @@ export function seoDismissedEvidence(
   saved: ProjectSeoAction[],
   t: ReturnType<typeof useSeoResultTranslations<"App.Seo">>,
   dismissals: SeoReviewDismissals,
+  options?: { includePlaces?: boolean },
 ) {
-  return seoEvidenceRows(workspace, report, saved, t).filter(
+  return seoEvidenceRows(workspace, report, saved, t, options).filter(
     (row) => row.review && dismissals.has(row.review),
   );
 }

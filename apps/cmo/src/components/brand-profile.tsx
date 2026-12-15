@@ -583,7 +583,7 @@ export function SectionEditor({
           </li>
         ))}
       </ul>
-      {findings.length < 6 ? (
+      {findings.length < 10 ? (
         <button
           type="button"
           className="button button-ghost button-small bp-add"

@@ -12,6 +12,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import {
+  PLACED_PREVIEW_CORE_FAILURE_HINT,
   preparePreviewResources,
   previewMetadata,
   vercelErrorDetail,
@@ -815,6 +816,17 @@ export async function runPullRequestCommand(options, command) {
     return parsed;
   }
 
+  const windowUntil = process.env.NETWORK_SWITCH_WINDOW_UNTIL;
+  if (windowUntil) {
+    const until = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/.test(windowUntil)
+      ? `until about ${windowUntil.slice(11, 16)} UTC`
+      : "until the switch is finished";
+    await comment(
+      `Previews are paused while the Sokosumi Network switch is in progress, ${until}. Nothing was created or changed for this pull request. Comment \`/deploy\` again after that time.`,
+    );
+    return { kind: "paused" };
+  }
+
   // The old Preprod is frozen: answer, deploy nothing there, and keep any
   // Mainnet part of the command (`mainnet preprod`).
   if (parsed.networks.includes("preprod")) {
@@ -979,7 +991,8 @@ export async function runPreviewDeployComment(options) {
           sha: pullRequest.head.sha,
         });
       }
-      await (options.prepareResources ?? preparePreviewResources)(
+      const prepare = options.prepareResources ?? preparePreviewResources;
+      const prepared = await prepare(
         {
           ...options,
           repoId: repoId ?? pullRequest.base.repo.id,
@@ -999,6 +1012,12 @@ export async function runPreviewDeployComment(options) {
         fetchImpl,
         createDeployment,
         pollDeployment,
+      }).catch((error) => {
+        if (!prepared?.placed || !error?.apps?.includes("core")) throw error;
+        throw Object.assign(
+          new Error(`${error.message}. ${PLACED_PREVIEW_CORE_FAILURE_HINT}`),
+          { networks: error.networks, apps: error.apps },
+        );
       });
       await react("rocket");
       // Vercel comments only on PRs whose branch it built; a fork builds ours.
@@ -1077,7 +1096,10 @@ function readGithubEvent(env) {
 
 /** The event, tokens, and repository fields every Actions entry point needs. */
 export async function readActionsContext(env = process.env) {
-  requireVercelToken(env);
+  const paused =
+    env.GITHUB_EVENT_NAME === "issue_comment" &&
+    Boolean(env.NETWORK_SWITCH_WINDOW_UNTIL);
+  if (!paused) requireVercelToken(env);
   if (!env.GITHUB_REPOSITORY) {
     throw new Error("GitHub Actions event context is required");
   }
@@ -1088,7 +1110,7 @@ export async function readActionsContext(env = process.env) {
     repoOwner,
     repoName,
     repoId: event.repository.id,
-    vercelToken: env.VERCEL_TOKEN,
+    vercelToken: paused ? undefined : env.VERCEL_TOKEN,
     githubToken: env.GITHUB_TOKEN,
     teamId: env.VERCEL_ORG_ID ?? VERCEL_TEAM_ID,
   };

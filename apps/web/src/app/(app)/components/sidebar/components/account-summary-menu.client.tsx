@@ -16,7 +16,10 @@ import { cn } from "@/lib/utils";
 import { getInitials } from "@/lib/utils/text";
 
 import { AccountPopoverDrill } from "./account-popover-drill.client";
-import { ACCOUNT_MENU_ROW_CLASS } from "./account-summary-labels";
+import {
+  ACCOUNT_MENU_ROW_CLASS,
+  ACCOUNT_MENU_ROWS_CLASS,
+} from "./account-summary-labels";
 import type {
   AccountAdminSettingsChrome,
   AccountPopoverPanel,
@@ -183,7 +186,7 @@ export function AccountSummaryMenu({
               <Coins className="size-4 shrink-0" aria-hidden />
               {buyCreditsLabel}
             </Button>
-            <div>
+            <div className={ACCOUNT_MENU_ROWS_CLASS}>
               <Button
                 type="button"
                 variant="ghost"

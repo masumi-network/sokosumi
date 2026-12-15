@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { MemberRole } from "@sokosumi/database";
 
 import { badRequest, notFound } from "@/helpers/error";
@@ -16,14 +16,7 @@ import {
   createVendorGrantRequestSchema,
   vendorGrantSchema,
 } from "@/schemas/vendor-grant.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Organization ID",
-    example: "org_123",
-  }),
-});
+import { organizationParamsSchema } from "../../params";
 
 const route = createRoute({
   method: "post",
@@ -32,7 +25,7 @@ const route = createRoute({
     "Proactively grant vendor workspace access for the organization (owner/admin). Creates or upgrades the grant to GRANTED and unparks tasks awaiting approval. Returns the resulting grant.",
   tags: ["Organizations"],
   request: {
-    params,
+    params: organizationParamsSchema,
     body: {
       content: {
         "application/json": {

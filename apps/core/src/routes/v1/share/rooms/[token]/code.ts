@@ -1,8 +1,8 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { getEmailLocale } from "@sokosumi/utils";
-
 import { gone, notFound } from "@/helpers/error";
 import { jsonErrorResponse } from "@/helpers/openapi";
+import { empty } from "@/helpers/response";
 import { dataRoomCodeRequestSchema } from "@/schemas/data-room.schema";
 import { requestDataRoomCode } from "@/services/data-room-access.service";
 import { sendDataRoomCode } from "@/services/data-room-email.service";
@@ -50,6 +50,6 @@ export default function mount(app: OpenAPIHono) {
         code: outcome.code,
         locale: getEmailLocale(c.req.raw),
       });
-    return c.body(null, 204);
+    return empty(c);
   });
 }

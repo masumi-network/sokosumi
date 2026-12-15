@@ -20,6 +20,7 @@ import {
   publicSeoPayloadSchema,
 } from "@/helpers/project-seo-report";
 import { SEO_SERPS_NOT_READ } from "@/helpers/project-seo-report-serps";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { seoChatContext } from "@/lib/seo/chat-context";
@@ -36,6 +37,7 @@ import {
 } from "@/schemas/project-seo.schema";
 import { type NativeSeoMetrics } from "@/schemas/project-seo-native-metrics.schema";
 import { AUDIT_PERFORMANCE_KIND } from "@/schemas/seo-audit-performance.schema";
+import { seoDerivedSearchConsoleResultSchema } from "@/schemas/seo-derived.schema";
 import { seoAuditSearchConsoleAccessSchema } from "@/schemas/seo-task-indexing.schema";
 import { expectCoreLog } from "@/test/core-log";
 import { testNetworkScope } from "@/test-fixtures/network-scope";
@@ -47,6 +49,7 @@ import {
   serpRead,
   siteStrategyReport,
 } from "@/test-fixtures/project-seo";
+import derivedFixture from "@/test-fixtures/seo-derived-search-console.json";
 import { searchConsoleToolDescriptors } from "@/test-fixtures/seo-search-console";
 import {
   createTaskScheduleTestApp,
@@ -93,6 +96,7 @@ import {
   connectionVersion,
   resolveSeoStatisticsIntegration,
 } from "./seo-connections.service";
+import { claimSeoDerived, recordSeoDerivedResult } from "./seo-derived-claims";
 import {
   readSeoReviewDismissals,
   setSeoReviewDismissed,
@@ -142,6 +146,8 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
   );
   return { ...actual, authMiddleware: stubAuthMiddleware };
 });
+
+const mainnetDb = createNetworkScope("mainnet").networkDb;
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -210,11 +216,11 @@ describe.skipIf(!enabled)(
       });
       // A paid check needs a balance that covers its ceiling (seo-credit-gate.postgres.test.ts).
       const credits = 10_000n * 10n ** 10n;
-      const topUp = await prisma.transaction.create({
+      const topUp = await mainnetDb.transaction.create({
         data: { amount: credits, userId },
         select: { id: true },
       });
-      await prisma.creditBucket.create({
+      await mainnetDb.creditBucket.create({
         data: { amount: credits, userId, sourceTransactionId: topUp.id },
       });
     });
@@ -238,8 +244,8 @@ describe.skipIf(!enabled)(
       getEnv().SEO_ANALYSIS_DISPATCH_ENABLED = previousDispatchEnabled;
       getEnv().SEO_ANALYSIS_EXECUTOR = previousExecutor;
       await prisma.task.deleteMany({ where: { workspaceId } });
-      await prisma.creditBucket.deleteMany({ where: { userId } });
-      await prisma.transaction.deleteMany({ where: { userId } });
+      await mainnetDb.creditBucket.deleteMany({ where: { userId } });
+      await mainnetDb.transaction.deleteMany({ where: { userId } });
       await prisma.workspace.deleteMany({
         where: { id: { in: [workspaceId, otherWorkspaceId] } },
       });
@@ -1056,6 +1062,73 @@ describe.skipIf(!enabled)(
       ).toBe(link.taskId);
     });
 
+    it("links seo-bot's folded opportunity once, by a variant's id or its own", async () => {
+      const env = getEnv();
+      const dispatch = env.SEO_DERIVED_DISPATCH_ENABLED;
+      env.SEO_DERIVED_DISPATCH_ENABLED = true;
+      onTestFinished(() => {
+        env.SEO_DERIVED_DISPATCH_ENABLED = dispatch;
+      });
+      const page = await addProjectSeoPage(actor, {
+        url: SEO_TEST_PAGE,
+        relationship: "primary",
+      });
+      await recordNativeSeoMetrics(actor, {
+        ...metrics([page.url]),
+        provider: "search_console",
+        propertyId: derivedFixture.input.property,
+        channel: "organic",
+        observedAt: "2026-11-03T12:00:00.000Z",
+        queries: {
+          rowLimit: 250,
+          truncated: false,
+          rows: derivedFixture.input.rows,
+        },
+      });
+      const claim = await claimSeoDerived(["search_console"]);
+      expect(claim).not.toBeNull();
+      if (!claim) return;
+      await recordSeoDerivedResult(
+        claim.claimId,
+        seoDerivedSearchConsoleResultSchema.parse({
+          ...derivedFixture.result,
+          derivationId: claim.input.derivationId,
+          observedAt: claim.input.observedAt,
+        }),
+      );
+      const [kettle] = derivedFixture.result.opportunities;
+      const workspace = await getProjectSeoWorkspace(actor, {
+        pageId: page.id,
+      });
+      const observationId = workspace.searchQueries?.observationId ?? "";
+      // An earlier test's linked opportunity stays listed beside seo-bot's.
+      expect(workspace.actions.map((row) => row.id)).toEqual(
+        expect.arrayContaining(
+          derivedFixture.result.opportunities.map((row) => row.id),
+        ),
+      );
+      const byAlias = {
+        observationId,
+        actionId: kettle.aliasIds[0],
+        idempotencyKey: "seo-derived-alias",
+      };
+      const link = await createProjectSeoActionTask(actor, byAlias);
+      // A retry with the same key gets the same Task.
+      expect((await createProjectSeoActionTask(actor, byAlias)).taskId).toBe(
+        link.taskId,
+      );
+      // The opportunity's own id is the same work: no second Task.
+      expect(
+        (
+          await createProjectSeoActionTask(actor, {
+            observationId,
+            actionId: kettle.id,
+            idempotencyKey: "seo-derived-canonical",
+          })
+        ).taskId,
+      ).toBe(link.taskId);
+    });
+
     it("refuses generic schedule creation, conversion and resume for a removed audit", async () => {
       const vars = {
         isAuthenticated: true,
@@ -1374,7 +1447,7 @@ describe.skipIf(!enabled)(
             }),
           );
         const transactions = () =>
-          prisma.transaction.count({ where: { userId } });
+          mainnetDb.transaction.count({ where: { userId } });
         const before = await transactions();
         read.mockResolvedValueOnce({ siteEntry: [] });
         const rejected = await start();
@@ -2922,6 +2995,62 @@ describe.skipIf(!enabled)(
       expect(
         workspace.observations.some((row) => row.kind === "settings"),
       ).toBe(false);
+    });
+
+    it("reads the newest shared audit's brand terms until the owner saves a list, an empty one too", async () => {
+      const page = await addProjectSeoPage(actor, {
+        url: "https://example.test/detected-brand",
+        relationship: "primary",
+      });
+      await prisma.projectSeoObservation.deleteMany({
+        where: { projectId, kind: "settings" },
+      });
+      const report = siteStrategyReport();
+      const audit = (
+        key: string,
+        brandTerms: string[] | undefined,
+        observedAt: string,
+        ownerId: string | null = null,
+      ) =>
+        prisma.projectSeoObservation.create({
+          data: {
+            projectId,
+            ownerId,
+            source: "seo_coworker",
+            kind: "audit_full",
+            sourceKey: `detected-brand:${key}`,
+            pageIds: [page.id],
+            artifactHash: `detected-brand:${key}`,
+            payload: parsePublicSeoArtifact({
+              ...report,
+              strategy: { ...report.strategy, brandTerms },
+            }),
+            observedAt: new Date(observedAt),
+          },
+        });
+      const read = async () => {
+        const workspace = await getProjectSeoWorkspace(actor, {
+          pageId: page.id,
+        });
+        return [workspace.brandTerms, workspace.brandTermsSource];
+      };
+      await audit("older", ["Older Brand"], "2026-11-01T00:00:00Z");
+      await audit("newest", ["Acme"], "2026-11-03T00:00:00Z");
+      // A newer audit without terms and a private audit do not hide the newest shared list.
+      await audit("no-terms", undefined, "2026-11-04T00:00:00Z");
+      await audit("private", ["Private"], "2026-11-05T00:00:00Z", userId);
+      expect(await read()).toEqual([["Acme"], "detected"]);
+      await saveProjectSeoBrandTerms(actor, { terms: ["Mine"] });
+      expect(await read()).toEqual([["Mine"], "saved"]);
+      // A saved empty list turns the split off: the detected terms stay away.
+      await saveProjectSeoBrandTerms(actor, { terms: [] });
+      expect(await read()).toEqual([[], "saved"]);
+      // A saved row this version cannot read may hold that empty list: the detected terms stay away too.
+      await prisma.projectSeoObservation.updateMany({
+        where: { projectId, kind: "settings" },
+        data: { payload: { brandTerms: "Mine" } },
+      });
+      expect(await read()).toEqual([undefined, undefined]);
     });
 
     it("drafts one Task for a supported seasonal page update and reuses it after a repeat audit", async () => {

@@ -93,3 +93,10 @@ export const betterAuthOrganizationAdditionalFields = {
  * the address was unproven. Core sets it, the sign-in page tells the person.
  */
 export const EMAIL_CODE_SIGN_IN_METHODS_REMOVED = "signInMethodsRemoved";
+
+/**
+ * Set to `true` on a `/sign-in/email-otp` response when the code created the
+ * account: no account had the address when the sign-in arrived. Core sets
+ * it, and the sign-up page sends only a new account on to setup.
+ */
+export const EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT = "accountCreated";

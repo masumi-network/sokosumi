@@ -99,7 +99,6 @@
       },
       "Rating": {
         "title": "Ratings",
-        "noRatings": "No ratings yet",
         "averageRating": "{average} out of 5 stars",
         "totalRatings": "{count} ratings",
         "submitRating": "Rate this agent",
@@ -107,21 +106,17 @@
         "updateRating": "Update rating",
         "commentLabel": "Comment (optional)",
         "commentPlaceholder": "Share your experience...",
-        "commentTooLong": "Comment must be 1000 characters or less",
         "submitButton": "Submit rating",
         "submitting": "Submitting...",
         "successMessage": "Thank you for your feedback!",
         "errorMessage": "Failed to submit rating",
         "selectRating": "Please select a rating",
-        "eligibilityMessage": "Complete a job to rate this agent",
         "star": "{count} star",
         "percentage": "{percentage}%"
       },
       "Reviews": {
         "customerReviews": "Customer reviews",
-        "noReviewsYet": "No reviews yet",
         "beFirstToReview": "Be the first to write a review!",
-        "signInToReview": "Log in to write a review",
         "signIn": "Log in",
         "readMore": "Read more",
         "showLess": "Show less",
@@ -167,8 +162,6 @@
       "acceptableUse": "Acceptable Use",
       "settings": "Settings",
       "logout": "Log out",
-      "lowCreditsLabel": "Low credits {credits, number}",
-      "creditsSummary": "Credits summary:",
       "monthlyUsageLimit": "Monthly usage limit",
       "additionalCreditsHero": "{credits, number}",
       "additionalCreditsLabel": "Additional credits",
@@ -186,13 +179,15 @@
       "personalAccount": "Personal account",
       "createWorkspace": "Create workspace",
       "organizationsHeading": "Organizations",
-      "createOrJoinOrganization": "Create or join organization",
       "userAvatarAlt": "User avatar",
       "inviteMembers": "Invite members",
       "organizationSettings": "Settings",
       "membersAndSettings": "Members",
       "roleAndMemberCount": "{role, select, owner {Owner} admin {Admin} other {Member}} · {count, plural, =1 {1 member} other {# members}}",
-      "justYou": "Just you"
+      "justYou": "Just you",
+      "networkHeading": "Network",
+      "mainnet": "Mainnet",
+      "preprod": "Preprod"
     },
     "DataTable": {
       "Data": {
@@ -315,8 +310,6 @@
         "paymentPending": "Payment pending",
         "paymentFailed": "Payment failed",
         "processing": "Working",
-        "agentConnectionFailed": "Agent connection failed",
-        "paymentNodeConnectionFailed": "Node connection failed",
         "inputRequired": "Input required",
         "disputeRequested": "Dispute pending",
         "disputeResolved": "Dispute resolved",
@@ -395,7 +388,9 @@
           "missing": "Missing",
           "started": "Started",
           "finished": "Finished",
-          "credits": "Credits"
+          "credits": "Credits",
+          "preprodNotCharged": "Preprod, not charged",
+          "preprodCredits": "{credits} (Preprod, not charged)"
         },
         "InitiatedSection": {
           "title": "What you sent to the agent for this job"
@@ -409,7 +404,6 @@
             "privateAccessTitle": "Private access",
             "privateAccessDescription": "Only you can view",
             "allowSearchIndexing": "Allow this result to be indexed by Search Engines",
-            "getLink": "Get the link",
             "copyLink": "Copy link",
             "close": "Close",
             "Success": {
@@ -425,7 +419,6 @@
               "unauthenticated": "You must be logged in.",
               "unauthenticatedAction": "Log in",
               "jobNotFound": "Job not found",
-              "jobShareNotFound": "Job Share not found",
               "unauthorized": "You are not the owner of this job."
             }
           }
@@ -439,6 +432,15 @@
         "Input": {
           "title": "Input",
           "failedToParseInput": "Failed to parse input",
+          "x402Endpoint": "Endpoint",
+          "x402Body": "Body",
+          "x402Paid": "Paid",
+          "x402PaidUsdcBase": "{amount} USDC on Base",
+          "x402PaidRaw": "{amount} ({asset})",
+          "x402Technical": "Technical details",
+          "x402PayTo": "Pay to",
+          "x402Asset": "Asset",
+          "x402Network": "Network",
           "none": "No input",
           "expand": "Expand",
           "collapse": "Show less",
@@ -448,6 +450,12 @@
         "Output": {
           "result": "Result",
           "failedToParseResult": "Failed to parse result",
+          "open": "Open",
+          "showAll": "Show all {count}",
+          "showLess": "Show less",
+          "rawResponse": "Raw response",
+          "listTruncated": "Showing the first {shown} of {total}. The raw response has all of them.",
+          "rawResponseSize": "{size} KB",
           "none": "No result available",
           "download": "Download",
           "copy": "Copy",
@@ -1162,6 +1170,163 @@
         "selected": "Selected {name}",
         "failed": "Could not send your choice. Please try again.",
         "selectedProject": "Selected project"
+      },
+      "cmoReport": {
+        "titles": {
+          "daily": "Daily update",
+          "weekly": "Weekly results",
+          "monthly": "Next month's strategy",
+          "brand": "Brand Brain refreshed",
+          "request": "Request update",
+          "production": "Your month"
+        },
+        "changeLabels": {
+          "daily": "What changed today",
+          "weekly": "What changed in the strategy",
+          "monthly": "What changes from this month",
+          "brand": "What changed in the Brand Brain"
+        },
+        "openCmo": {
+          "daily": "Open in CMO",
+          "weekly": "Open results in CMO",
+          "monthly": "Open strategy in CMO",
+          "brand": "Open Brand Brain in CMO",
+          "request": "Open in CMO",
+          "production": "See calendar in CMO"
+        },
+        "reverted": "Reverted",
+        "awaitsApproval": "Waiting for approval",
+        "resultsLabel": "Results",
+        "noResultsYet": "No numbers from the providers yet.",
+        "doneToday": "Done today",
+        "done": "Done",
+        "proposed": "Proposed",
+        "upNext": "Up next",
+        "changed": "Changed",
+        "revertedNote": "Reverted. The strategy is back to how it was.",
+        "replyToChange": "Reply to change anything.",
+        "openProject": "Open project",
+        "production": {
+          "readyTitle": "Your month is ready",
+          "planningTitle": "Cuso is planning your month",
+          "stuckTitle": "Making your month stopped",
+          "blockedResumeTitle": "Cuso couldn't resume your month",
+          "blockedStartTitle": "Cuso couldn't start your month",
+          "startingTitle": "Cuso is about to make your month",
+          "makingTitle": "Cuso is making your month",
+          "readyCount": "{ready} of {total} ready",
+          "stagesLabel": "Generation stages",
+          "progressLabel": "Month progress",
+          "stages": {
+            "planning": "Plan",
+            "writing": "Write",
+            "media": "Visuals",
+            "scheduling": "Schedule"
+          },
+          "stepsWithPictures": "Words {written} of {total}, pictures {pictured} of {needPictures}",
+          "stepsWordsOnly": "Words {written} of {total}",
+          "withoutPictures": "{count, plural, one {# post has no picture: none made fit your brand, so it stays a draft.} other {# posts have no picture: none made fit your brand, so they stay drafts.}}"
+        }
+      },
+      "cmoCompetitorWeek": {
+        "title": "What your competitors did this week",
+        "meaningLabel": "What this means for you:",
+        "moveLabel": "Suggested move:",
+        "footerNote": "Each move with what it means for you and what to do.",
+        "openCmo": "Open in CMO",
+        "seeAll": "See every move"
+      },
+      "cmoWork": {
+        "tableEmpty": "No rows yet.",
+        "tablePartial": "{shown} of {total} rows",
+        "tableTotal": "{count, plural, one {# row} other {# rows}}",
+        "loadFailed": "Could not open this item. Try again in a moment.",
+        "showAll": "Show all",
+        "showLess": "Show less",
+        "contactsEmpty": "Nobody on it yet.",
+        "andMore": "and {count} more",
+        "seoKeyword": "For the search \"{keyword}\".",
+        "seoWrittenReady": "Written, ready to copy.",
+        "openSeoInCmo": "Open SEO in CMO",
+        "seoNow": "Now",
+        "seoAfter": "After",
+        "copy": "Copy",
+        "copied": "Copied.",
+        "copyFailed": "Could not copy.",
+        "defaultHelper": "A helper",
+        "runReady": "Done",
+        "runStopped": "Stopped",
+        "runFailed": "This did not finish",
+        "runMaking": "Working on this in the background",
+        "questionAnswered": "{who} answered",
+        "questionAsked": "Asked {who}",
+        "helperWorking": "{who} is working on this",
+        "helperWaiting": "{who} needs an answer from you",
+        "helperDone": "{who} is done",
+        "helperFailed": "{who} could not finish this",
+        "waitingQuestion": "Cuso will post here when the answer is in.",
+        "waitingAudit": "It takes about ten minutes. Findings appear in SEO.",
+        "waitingDefault": "Cuso will post here when it is done.",
+        "readIt": "Read it",
+        "close": "Close"
+      },
+      "cmoStrip": {
+        "statusPaused": "Cuso is paused",
+        "statusOutOfCredits": "Out of credits",
+        "statusWaitingApproval": "Strategy waits for approval",
+        "statusConnectChannel": "Connect a channel to publish",
+        "statusPlanning": "Planning your month",
+        "statusMaking": "Making your month",
+        "statusStopped": "Making your month paused",
+        "statusReady": "Your month is ready",
+        "statusActive": "CMO active",
+        "readyCount": "{ready} of {total} ready",
+        "progressLabel": "Month progress",
+        "strategyButton": "Strategy",
+        "brandBrainButton": "Brand Brain",
+        "reviewStrategyInCmo": "Review in CMO",
+        "connectChannelInCmo": "Connect in CMO",
+        "openCmo": "Open in CMO",
+        "strategyTitle": "Your strategy",
+        "dateRange": "{start} to {end}",
+        "approved": "Approved",
+        "waitingApproval": "Waiting for approval",
+        "openFullStrategy": "Open full strategy in CMO",
+        "goalLabel": "Goal",
+        "audienceLabel": "Audience",
+        "positioningLabel": "Positioning",
+        "channelsLabel": "Channels",
+        "calendarLabel": "Calendar",
+        "examplesLabel": "Examples",
+        "weekdays": {
+          "mon": "M",
+          "tue": "T",
+          "wed": "W",
+          "thu": "T",
+          "fri": "F",
+          "sat": "S",
+          "sun": "S"
+        },
+        "calendarKinds": {
+          "post": "Post",
+          "ad": "Ad",
+          "article": "SEO article",
+          "newsletter": "Newsletter"
+        },
+        "previewKinds": {
+          "post": "Post",
+          "ad": "Ad",
+          "seo": "SEO article",
+          "newsletter": "Newsletter"
+        },
+        "brandBrainTitle": "Brand Brain",
+        "saved": "Saved",
+        "openBrandBrain": "Open in CMO",
+        "businessLabel": "Business",
+        "voiceLabel": "Voice",
+        "competitorsLabel": "Competitors",
+        "notFoundYet": "Not found yet",
+        "brandBrainFooter": "Something off? Tell Cuso in the chat to fix it."
       }
     },
     "ConnectLink": {
@@ -1210,6 +1375,7 @@
       "title": "Managed by CMO",
       "description": "CMO runs this Project, so changes happen in CMO. Here you can read it.",
       "open": "Open in CMO",
+      "openOnMainnet": "Open CMO on Mainnet",
       "newTab": "(opens in a new tab)"
     },
     "FilesArchive": {
@@ -1308,9 +1474,7 @@
     "title": "You've been invited",
     "invitedToJoin": "Join {organization} on Sokosumi.",
     "join": "Join {organization}",
-    "linkHintOwner": "Anyone with this link can join as a member.",
     "signedOutHint": "Log in or create an account to accept this invite.",
-    "haveAccount": "Already have an account?",
     "noAccount": "New to Sokosumi?",
     "signIn": "Log in to join",
     "register": "Create an account",
@@ -1747,31 +1911,19 @@
       "title": "Chat",
       "description": "Chat with your AI coworkers",
       "Chat": {
-        "newChat": "New chat",
-        "conversationSwitcher": "Conversations",
-        "noChats": "No chats yet",
-        "welcomeSendFailed": "Your message could not be sent. Please try again.",
         "emptyState": {
           "title": "Start a conversation",
-          "titleWithName": "Start a conversation with {name}",
           "description": "This chat is empty.{specialization} Send a message to get started!",
           "suggestionTitle": "Try asking:"
         },
-        "introducingCoworkers": "Introducing: agentic coworkers",
         "emptyTitle": "Start a conversation",
         "emptyDescription": "Ask me anything and I'll help you out. You can start a new chat or continue an existing one.",
-        "inputPlaceholder": "Type your message...",
-        "inputHint": "Press Enter to send, Shift+Enter for new line",
         "assistant": "Assistant",
         "filterAll": "All",
         "filterActive": "Active",
-        "filterAwaiting": "Awaiting",
         "statusActive": "Active",
-        "statusAwaiting": "Awaiting",
-        "statusResolved": "Resolved",
         "justNow": "Just now",
         "minutesAgo": "{count} mins ago",
-        "hoursAgo": "{count} hours ago",
         "daysAgo": "{count} days ago",
         "deleteDialog": {
           "title": "Delete chat",
@@ -1782,8 +1934,7 @@
         "comingSoon": "Coming soon",
         "attachmentMenu": {
           "trigger": "Add",
-          "uploadFile": "Upload file",
-          "createImage": "Create image"
+          "uploadFile": "Upload file"
         },
         "createImageChip": {
           "label": "Create image",
@@ -1794,9 +1945,6 @@
           "clearSearch": "Clear search",
           "resultsCount": "{found} of {total}",
           "noResults": "No matching conversations",
-          "noConversations": "No conversations yet",
-          "untitledChat": "Untitled chat",
-          "deleteChatAriaLabel": "Delete chat",
           "deleteDialog": {
             "title": "Delete chat",
             "description": "Are you sure you want to delete this chat? This action cannot be undone.",
@@ -1806,23 +1954,9 @@
         },
         "uploadFileError": "Failed to upload file",
         "uploadFileErrorRetry": "Failed to upload file, please try again!",
-        "uploadPastedImageError": "Failed to upload pasted image(s)",
-        "pendingResponseFailed": "Something went wrong on our side. Please try resending your last message again.",
-        "responseAlreadyInProgress": "A response is already being generated. Please wait.",
-        "coworkerWarmupThinking": "{name} is thinking…",
-        "coworkerWarmingUp": "{name} is getting ready…",
-        "coworkerWarmupSlow": "Still working — this can take a moment.",
-        "coworkerNameFallback": "Your coworker",
         "resend": "Resend",
-        "noResponseConnectionLost": "The connection was lost. Please refresh the browser and try again.",
-        "waitForResponses": "Please wait for other responses to finish (max 3 at a time).",
-        "imageAttachment": "An image attachment",
         "fileLabel": "File",
-        "coworkerAlt": "Coworker",
         "userAvatarAlt": "User avatar",
-        "downloadGeneratedImage": "Download generated image",
-        "expandPrompt": "Show full message",
-        "collapsePrompt": "Show less",
         "authorize": "Authorize",
         "typing": {
           "one": "{name} is typing…",
@@ -1832,20 +1966,15 @@
         "reasoning": {
           "processing": "Processing...",
           "thinking": "Thinking...",
-          "searchingFiles": "Searching files...",
-          "callingTools": "Calling tools...",
           "thoughtForDuration": "Thought for {duration}",
           "expandSteps": "Show thought"
         },
         "chatErrorTitle": "Chat error",
         "errorFallbackDescription": "Something went wrong with the chat interface. Please try refreshing or contact support if the issue persists.",
         "errorReference": "Reference: room {roomId}",
-        "pastedImage": "Pasted image",
         "errorTitle": "Error",
         "errorDescription": "An error occurred while processing your message. Please try again.",
-        "tryAgain": "Try again",
-        "networkErrorAfterRetry": "We couldn't reach the server after a few attempts. Please check your connection and try again.",
-        "sidebarNew": "New"
+        "tryAgain": "Try again"
       },
       "Landing": {
         "cta": {
@@ -1909,7 +2038,13 @@
           "openChat": "Open the chat",
           "failedWork": "{name} couldn't finish what it was working on",
           "openBot": "Open {name}'s page",
-          "welcome": "{name} sent you a welcome"
+          "welcome": "{name} sent you a welcome",
+          "continue": "Pick up where you left off",
+          "continueKind": {
+            "document": "Document",
+            "table": "Table",
+            "file": "File"
+          }
         },
         "SokoBotSetup": {
           "title": "Get your Soko Bot",
@@ -2093,7 +2228,6 @@
         "assignedToMe": "My tasks",
         "scopeWorkspace": "Workspace",
         "coworkerLabel": "Coworker",
-        "humanLabel": "Human",
         "statusLabel": "Status",
         "statusOptions": {
           "DRAFT": "Draft",
@@ -2208,8 +2342,7 @@
         "actionChargedCredits": "charged {credits, plural, =1 {# credit} other {# credits}}",
         "actionTriedChargedCredits": "tried to charge {credits, plural, =1 {# credit} other {# credits}}",
         "statusLabels": {
-          "outOfCredits": "Out of credits",
-          "creditsToppedUp": "Credits topped up"
+          "outOfCredits": "Out of credits"
         },
         "billingCta": {
           "upgradePlan": "Get more credits",
@@ -2428,6 +2561,14 @@
           "partial": "Saved {saved} of {total} rows. Press Save as table again to finish.",
           "failed": "Failed to save table. Try again.",
           "tooLarge": "This table is too big to save. A table holds up to 100 columns, column names up to 100 characters, cells up to 20,000 characters and rows up to 1 MB of text. Shorten the longest cells or rows and try again."
+        },
+        "saveDocument": {
+          "save": "Save as document",
+          "open": "Open document",
+          "source": "Saved from the task {link} on {date}.",
+          "saved": "Saved “{name}” to Files.",
+          "exists": "“{name}” is already in Files.",
+          "failed": "Couldn't save the document. Try again."
         },
         "attachingSeoReport": "Finalizing your SEO report and attaching files…",
         "SpendApproval": {
@@ -2928,6 +3069,40 @@
         "stuck": "Stuck",
         "since": "In this status since"
       },
+      "AgentBrief": {
+        "label": "About {agent}",
+        "loading": "Loading the agent",
+        "byAuthor": "by {author}",
+        "credits": "{credits, plural, one {# credit} other {# credits}} per run",
+        "free": "Free to run",
+        "usually": "usually {duration}",
+        "opensInNewTab": "(opens in a new tab)",
+        "expand": "Show agent details",
+        "collapse": "Hide agent details",
+        "describe": "Describe what you want.",
+        "attach": "Attach {kinds}.",
+        "attachOptional": "Optionally attach {kinds}.",
+        "fileKind": {
+          "image": "an image",
+          "video": "a video",
+          "audio": "an audio file",
+          "pdf": "a PDF",
+          "file": "a file",
+          "named": "the {name}"
+        },
+        "needs": "Tell it <inputs></inputs>.",
+        "optional": "Optionally add <inputs></inputs>.",
+        "moreInputs": "{count, plural, one {# more} other {# more}}",
+        "requiredInput": "{input} · needed",
+        "optionalInput": "{input} · optional",
+        "insertInput": "Add {input} to the description",
+        "insertHint": "Click to add it to the description.",
+        "goodAt": "Good at <items></items>.",
+        "startFrom": "Start from <items></items>.",
+        "useTemplate": "Use the template {title}",
+        "examplesTitle": "What you get back",
+        "openExample": "Open example {name}"
+      },
       "SimilarTasks": {
         "title": "Open tasks with similar titles",
         "hint": "Already asked for? Open the task instead of making a duplicate.",
@@ -3089,7 +3264,6 @@
           "websitePlaceholder": "example.com",
           "websiteHint": "Optional. Used to fetch the logo and brand guidelines.",
           "identifierLabel": "Identifier",
-          "identifierPlaceholder": "Auto",
           "identifierHint": "Used in task IDs, e.g. {example}",
           "identifierInvalid": "Use 2-7 letters or digits, starting with a letter.",
           "identifierTaken": "This identifier is already used in this workspace."
@@ -3128,8 +3302,6 @@
       },
       "EditProject": {
         "title": "Edit project",
-        "details": "Details",
-        "detailsDescription": "Update the project name, website, and briefing.",
         "name": "Project name",
         "namePlaceholder": "Enter a short title",
         "save": "Save",
@@ -3776,6 +3948,10 @@
           "viewPart": "View part {part} on X",
           "retryDescription": "Only the remaining parts will be posted."
         },
+        "humanReview": {
+          "approvedBadge": "{reviewer}-Approved",
+          "approvedTooltip": "{reviewer}-Approved · Reviewed by our CMO"
+        },
         "quote": {
           "label": "Quote",
           "choose": "Quote a post",
@@ -3879,24 +4055,12 @@
           "add": "Add job",
           "remove": "Remove job",
           "viewAll": "View all jobs",
-          "pickerTitle": "Add job",
-          "pickerDescription": "Choose an unassigned job to link to this project.",
-          "pickerSearchPlaceholder": "Search jobs...",
-          "pickerEmpty": "No unassigned jobs found.",
-          "pickerLoading": "Loading jobs...",
-          "pickerError": "Failed to load jobs.",
           "untitled": "Untitled job"
         },
         "tasks": {
           "title": "Tasks",
           "empty": "No tasks linked yet. Add one to keep it with this project.",
           "add": "Add task",
-          "pickerTitle": "Add task",
-          "pickerDescription": "Choose an unassigned task to link to this project.",
-          "pickerSearchPlaceholder": "Search tasks...",
-          "pickerEmpty": "No unassigned tasks found.",
-          "pickerLoading": "Loading tasks...",
-          "pickerError": "Failed to load tasks.",
           "viewAll": "View all"
         },
         "actions": {
@@ -4005,6 +4169,11 @@
           "stop": "Stop sharing",
           "stopped": "Sharing stopped. The link no longer works.",
           "stopError": "Couldn't stop sharing. Try again."
+        },
+        "tables": {
+          "title": "Tables",
+          "empty": "No tables on this project yet. Open a table and choose Project… in its menu.",
+          "open": "Open tables"
         }
       },
       "Newsletter": {
@@ -5143,10 +5312,8 @@
       "approvedHeadline": "Approved headline",
       "noHeadline": "No headline",
       "headlineHint": "Studio saves this headline to the ad and uses it in placement PNGs and ZIPs.",
-      "headlineLettering": "Headline lettering",
       "letteringOverlay": "Exact font overlay",
       "letteringIdeogram": "Ideogram lettering",
-      "letteringOverlayHint": "Adds the headline after generation. Use this for an exact font.",
       "letteringIdeogramHint": "Gemini Pro renders the scene, then Ideogram v3 letters the headline. Two paid generations. If lettering fails, the exact brand font is added as a fallback.",
       "letteringEditHint": "Edits the existing scene with Ideogram v3. One paid generation.",
       "letteringPlan": "Gemini Pro + Ideogram v3 · two generations per ad",
@@ -5364,6 +5531,7 @@
         "submission_uncertain": "The image provider did not confirm it received this request, so it may or may not have run.",
         "reference_not_sendable": "A reference image could not be sent to the image provider.",
         "invalid_vector_image": "Studio could not safely convert the generated artwork to PNG.",
+        "creative_harness_failed": "Studio could not finish designing this visual.",
         "product_cutout_unavailable": "The original product photo must be an accessible, still PNG with a transparent background.",
         "voice_unavailable": "The voice for this video could not be made, so nothing was sent.",
         "request_not_supported": "This model, or these settings, are no longer available from the image provider.",
@@ -6300,7 +6468,6 @@
           "search": "Search",
           "home": "Home",
           "exploreAgents": "Marketplace",
-          "filesAndOutputs": "Files and outputs",
           "taskManager": "Tasks",
           "history": "Credit history",
           "drive": "Files",
@@ -6318,11 +6485,16 @@
           "newsletter": "Newsletter",
           "contacts": "Contacts",
           "groups": {
-            "work": "Agents",
-            "records": "Records",
+            "work": "Work",
+            "records": "Files",
             "company": "Company",
             "marketing": "Marketing",
             "calendar": "Calendar"
+          },
+          "subGroups": {
+            "create": "Create",
+            "publish": "Publish",
+            "research": "Research"
           },
           "seo": "SEO",
           "companyOverview": "Overview",
@@ -6335,16 +6507,13 @@
           "calendarConnections": "Connected calendars",
           "tables": "Tables",
           "connections": "Connections",
-          "yourSokoBot": "Your Soko Bot",
-          "sokoBotsTeam": "Team",
           "sokoBotNav": "Soko Bot",
-          "agentsNav": "Agents"
+          "agentsNav": "Agents",
+          "omi": "Omi",
+          "beta": "Beta"
         },
         "ChatLists": {
-          "title": "Recent chats",
-          "noChats": "No chats yet",
-          "untitledChat": "Untitled chat",
-          "coworkerAlt": "Coworker"
+          "title": "Recent chats"
         },
         "SeatRequired": {
           "title": "Assigned seat required",
@@ -6361,12 +6530,11 @@
       },
       "show": "Show sidebar",
       "hide": "Hide sidebar",
-      "resize": "Resize sidebar",
-      "unreadChats": "Unread chats"
+      "resize": "Resize sidebar"
     },
     "HistorySearchDialog": {
       "title": "Search",
-      "description": "Search for tasks, tags, people, projects, channels, schedules, coworkers, jobs, job results, images or files",
+      "description": "Search for tasks, tags, people, events, projects, channels, schedules, coworkers, jobs, job results, images or files",
       "searchPlaceholder": "Search...",
       "empty": "No results found",
       "loading": "Loading...",
@@ -6377,6 +6545,8 @@
       "tasksSeeAll": "Search tasks and results for “{query}”",
       "filesFilenameMatch": "Filename match",
       "peopleGroup": "People",
+      "eventsGroup": "Events",
+      "eventAllDay": "All day",
       "copyEmail": "Copy {email}",
       "emailCopied": "Email copied",
       "emailCopyFailed": "Failed to copy email",
@@ -6406,8 +6576,6 @@
     "Header": {
       "Credit": {
         "extraCredits": "{credits, plural, =0 {0 available} =1 {1 available} other {# available}}",
-        "userBalance": "{credits, plural, =0 {No credits} =1 {1 credit} other {# credits}}",
-        "organizationBalance": "{credits, plural, =0 {No credits} =1 {1 credit} other {# credits}} ({organization})",
         "unavailable": "Credits unavailable"
       },
       "Plan": {
@@ -6455,6 +6623,39 @@
       "exit": "Exit",
       "stopError": "Failed to stop impersonation."
     },
+    "Network": {
+      "Notice": {
+        "unavailable": "Switched back to Mainnet. Preprod is not available here.",
+        "staleBody": "Preprod is not available here. Switch to Mainnet to continue.",
+        "outageTitle": "Preprod is unavailable",
+        "outageBody": "Preprod could not be reached. Try again, or switch to Mainnet.",
+        "retry": "Try again"
+      },
+      "Strip": {
+        "message": "Preprod: test data, nothing is charged, may be reset",
+        "switchToMainnet": "Switch to Mainnet",
+        "switchError": "Could not switch network. Try again."
+      },
+      "MainnetOnly": {
+        "title": "Only on Mainnet",
+        "description": "This feature is not available on Preprod. Switch to Mainnet to use it.",
+        "billingNotice": "Billing is only on Mainnet.",
+        "openMainnetBilling": "Open Mainnet billing"
+      },
+      "LinkPrompt": {
+        "title": "Switch to {network}?",
+        "description": "This link opens on {network}. Switch network to continue?",
+        "confirm": "Switch to {network}",
+        "cancel": "Stay here"
+      },
+      "NotFound": {
+        "agentTitle": "Agent not available on {network}",
+        "agentDescription": "This agent is not available on {network}. You can switch to {other} to check there.",
+        "jobTitle": "Job not available on {network}",
+        "jobDescription": "This job is not available on {network}. You can switch to {other} to check there.",
+        "openOn": "Open on {network}"
+      }
+    },
     "Subscriptions": {
       "statusSuccess": "Subscription updated successfully.",
       "statusCancel": "Subscription checkout was canceled.",
@@ -6463,21 +6664,16 @@
       "pricePerSeatPerMonth": "per seat / month",
       "seatTotal": "{total} a month for {seats, plural, =1 {# seat} other {# seats}}",
       "includedCredits": "{credits, plural, =0 {No credits} =1 {# credit included} other {# credits included}}",
-      "mostPopularBadge": "Most popular",
       "canceling": "Scheduling cancellation...",
       "currentPlanCta": "Current plan",
       "upgradePlanCta": "Choose plan",
-      "cancelSubscriptionCta": "Cancel subscription",
       "cancelsOnDate": "Cancels on {date}",
       "personalPlanNotice": "Your personal plan: {plan}",
       "personalPlanNoticeCancels": "Your personal plan: {plan}, cancels on {date}",
       "switchToPersonalWorkspace": "Switch to personal workspace",
       "switchToPersonalWorkspaceError": "Could not switch to your personal workspace. Try again.",
-      "statusCancellationScheduled": "Subscription cancellation scheduled.",
       "billingPortalTitle": "Billing portal",
       "billingPortalDescription": "Open Stripe Billing Portal to manage your subscriptions and invoices.",
-      "billingPortalDescriptionWithPlan": "You are currently on {plan}. Manage your subscriptions, billing details, and invoices in Stripe.",
-      "billingPortalCta": "Open billing portal",
       "freePrice": "Free",
       "customPrice": "Custom",
       "contactUsCta": "Contact us",
@@ -6881,6 +7077,10 @@
             "title": "Ad evals",
             "description": "Compare ad models, judge agreement and training exports."
           },
+          "cmoReview": {
+            "title": "CMO review (Alexa in the loop)",
+            "description": "Review, rewrite, or regenerate upcoming CMO social posts before they ship."
+          },
           "cmoWaitlist": {
             "title": "CMO waitlist",
             "description": "Track CMO.XYZ waitlist signups, referrals, Cuso cards, and VIP skip-the-waitlist invites."
@@ -7034,8 +7234,7 @@
           },
           "credits": {
             "title": "Organization credits",
-            "description": "Available credits in this organization's pool, including extras and the enterprise contract pool when present.",
-            "perMember": "Credits are listed per member below."
+            "description": "Available credits in this organization's pool, including extras and the enterprise contract pool when present."
           },
           "members": {
             "title": "Members",
@@ -7280,17 +7479,18 @@
           "filteredCount": "Showing {shown} of {total}",
           "empty": "No agents found.",
           "emptyFilter": "No agents match the selected filter.",
-          "displayName": "Display name",
-          "registryName": "Registry name",
-          "override": "Override",
           "hasOverride": "Customized",
-          "noOverride": "Registry only",
           "status": "Status",
           "created": "Created",
           "actions": "Actions",
           "manage": "Manage",
           "loadMore": "Load more",
-          "loadError": "Failed to load agents."
+          "loadError": "Failed to load agents.",
+          "agent": "Agent",
+          "type": "Type",
+          "registration": "Registration",
+          "override": "Override",
+          "registryNameHint": "Registry: {name}"
         },
         "AgentDetail": {
           "subtitle": "Registry fields are read-only. Override fields change marketplace display.",
@@ -7312,6 +7512,17 @@
           "examplesInvalid": "Each example line must be name|mimeType|url",
           "hasOverride": "Override row present",
           "noOverride": "Using registry values only",
+          "visibility": {
+            "label": "Show in catalog",
+            "shown": "Shown",
+            "hidden": "Hidden",
+            "saving": "Saving…",
+            "shownSuccess": "Agent marked as shown",
+            "hiddenSuccess": "Agent marked as hidden",
+            "notOnlineHint": "Not listed while the agent is {status, select, OFFLINE {offline} DEREGISTERED {deregistered} INVALID {invalid} other {not online}}.",
+            "preprodHint": "On Preprod, this switch does not affect x402 and OpenAPI agents.",
+            "error": "Failed to change agent visibility"
+          },
           "fields": {
             "name": "Name",
             "description": "Description",
@@ -7330,6 +7541,40 @@
             "tagsPlaceholder": "Comma-separated tag names",
             "examples": "Example outputs",
             "examplesPlaceholder": "One per line: name|mimeType|url"
+          },
+          "summary": {
+            "type": "Type",
+            "registration": "Registration",
+            "status": "Status",
+            "metadataVersion": "Metadata version",
+            "openApiSpecUrl": "OpenAPI spec URL",
+            "x402ResourcesUrl": "x402 resources URL",
+            "createdAt": "Created",
+            "updatedAt": "Updated",
+            "image": "Agent image",
+            "authorImage": "Author image",
+            "icon": "Icon",
+            "noImage": "No image"
+          }
+        },
+        "Registry": {
+          "type": {
+            "STANDARD": "Masumi",
+            "OPEN_API": "OpenAPI",
+            "X402": "x402",
+            "UNKNOWN": "Unknown"
+          },
+          "registration": {
+            "WEB3_CARDANO_V1": "Masumi V1",
+            "WEB3_CARDANO_V2": "Masumi V2",
+            "NONE": "Not registered",
+            "UNKNOWN": "Unknown"
+          },
+          "status": {
+            "ONLINE": "Online",
+            "OFFLINE": "Offline",
+            "DEREGISTERED": "Deregistered",
+            "INVALID": "Invalid"
           }
         }
       },
@@ -7393,7 +7638,6 @@
           "backToList": "Back to Soko Bots",
           "unnamed": "Unnamed",
           "archived": "Archived",
-          "sectionsNav": "Sections",
           "sections": {
             "overview": "Overview",
             "turns": "Turns",
@@ -8788,6 +9032,60 @@
           "retry": "Try again"
         }
       },
+      "CmoReview": {
+        "title": "Alexa-in-the-loop review queue",
+        "description": "Fast human quality check on upcoming CMO posts across every live workspace.",
+        "alexaAlt": "Alexa, CMO",
+        "loadFailed": "Could not load the CMO review queue. Try refreshing.",
+        "approveFailed": "Could not approve this post. Please try again.",
+        "rewriteFailed": "Could not save your rewrite. Please try again.",
+        "rewriteEmptyError": "Write some post text before saving.",
+        "rewriteSuccess": "Saved and marked Alexa-Approved.",
+        "regenerateFailed": "Could not queue regeneration. Please try again.",
+        "regenerateSuccess": "Sent back for regeneration.",
+        "remainingCount": "{count} left",
+        "pendingCount": "{count} pending review",
+        "allCaughtUpBadge": "All caught up",
+        "reviewedCount": "{count} reviewed this session",
+        "refresh": "Refresh",
+        "unscheduled": "Draft (unscheduled)",
+        "mediaAlt": "Post media preview {index}",
+        "rewriteLabel": "Rewrite post text",
+        "charCount": "{count} characters",
+        "cancel": "Cancel",
+        "saveAndApprove": "Save & approve",
+        "regeneratePrompt": "What should Cuso remake?",
+        "regenerateNotePlaceholder": "Optional 1-line note (for example: sharper hook, cleaner visual)",
+        "confirmRegenerate": "Send to regenerate",
+        "shortcutsHint": "Keyboard shortcuts: A or Right Arrow to approve · E to rewrite · R or Left Arrow to regenerate",
+        "emptyTitle": "All caught up. Every upcoming post is Alexa-Approved!",
+        "emptyDescription": "No unreviewed posts remain for the current filters.",
+        "checkAgain": "Check for new posts",
+        "filters": {
+          "workspaces": "Workspace:",
+          "allWorkspaces": "All workspaces",
+          "channels": "Channel:",
+          "allChannels": "All channels"
+        },
+        "actions": {
+          "approve": "Approve",
+          "rewrite": "Rewrite",
+          "regenerate": "Regenerate"
+        },
+        "targets": {
+          "copy": "Copy",
+          "visual": "Visual",
+          "both": "Both"
+        },
+        "providers": {
+          "linkedin": "LinkedIn",
+          "x": "X",
+          "instagram": "Instagram",
+          "facebook": "Facebook",
+          "tiktok": "TikTok",
+          "youtube": "YouTube"
+        }
+      },
       "CmoWaitlist": {
         "title": "CMO waitlist",
         "description": "Manage CMO.XYZ waitlist signups, referrals, Cuso card draws, and VIP skip-the-waitlist invites stored in the Sokosumi table.",
@@ -8887,8 +9185,6 @@
       "billingPortalDescription": "Update billing address, tax ID, payment methods, invoice email, and subscriptions in Stripe.",
       "manageYourBilling": "Manage in Stripe",
       "purchasedSeatsLabel": "Purchased seats",
-      "assignedSeatsLabel": "Assigned",
-      "unusedSeatsLabel": "Unused seats",
       "orgAccessRestrictedTitle": "Billing access restricted",
       "orgAccessRestrictedDescription": "Only organization owners and admins can view billing details for this organization.",
       "orgAccessRestrictedHint": "Switch to a personal context or contact an organization owner/admin if you need access.",
@@ -8917,8 +9213,7 @@
       },
       "Error": {
         "title": "Something went wrong",
-        "message": "We encountered an issue loading billing details. Please try again later.",
-        "retryButton": "Try again"
+        "message": "We encountered an issue loading billing details. Please try again later."
       },
       "PurchaseSuccess": {
         "creditsTitle": "You're all set!",
@@ -8933,7 +9228,6 @@
       }
     },
     "Credits": {
-      "billingPortalCta": "Manage purchases",
       "topUpTitle": "Top up your credits",
       "topUpDescription": "Choose an amount or enter a custom value",
       "paidSubscriptionRequiredDescription": "A paid subscription is required to buy additional credits.",
@@ -8954,13 +9248,9 @@
       "purchaseForOrganization": "{organization} (Organization)",
       "couponLabel": "Coupon code",
       "couponPlaceholder": "Enter coupon",
-      "creditsCleared": "Credits cleared for coupon entry",
-      "couponCleared": "Coupon cleared for credit entry",
-      "couponOrCreditsError": "Please enter either credits or a coupon code",
       "Error": {
         "title": "Something went wrong",
-        "message": "We encountered an issue processing your request. Please try again later.",
-        "retryButton": "Try again"
+        "message": "We encountered an issue processing your request. Please try again later."
       },
       "Cancel": {
         "title": "Payment cancelled",
@@ -9380,10 +9670,15 @@
         "Table": {
           "name": "Name",
           "key": "Key",
+          "network": "Network",
           "status": "Status",
           "actions": "Actions",
           "created": "Created",
           "lastUsed": "Last used"
+        },
+        "Network": {
+          "mainnet": "Mainnet",
+          "preprod": "Preprod"
         },
         "Status": {
           "enabled": "Enabled",
@@ -9397,6 +9692,7 @@
         "CreateDialog": {
           "title": "Create new API key",
           "description": "Give your API key a descriptive name to help you identify it later.",
+          "networkHint": "This API key will work on {network}.",
           "nameLabel": "Name",
           "namePlaceholder": "e.g., Production Server, Development App",
           "cancelButton": "Cancel",
@@ -9424,6 +9720,9 @@
           "updateError": "Failed to update API key",
           "deleteSuccess": "API key deleted successfully",
           "deleteError": "Failed to delete API key",
+          "preprodOff": "Preprod is switched off. Use Mainnet.",
+          "preprodAccessRequired": "You do not have Preprod access in this Workspace.",
+          "networkUnknown": "The Network choice is invalid. Choose Mainnet or Preprod.",
           "copySuccess": "Copied to clipboard",
           "copyError": "Failed to copy to clipboard",
           "confirmNameMismatch": "The confirmation name does not match"
@@ -9828,13 +10127,9 @@
           }
         },
         "Subscription": {
-          "currentPlanLabel": "Current plan",
-          "currentSeatsLabel": "Current seats",
-          "membersLabel": "Active members",
           "seatsInputLabel": "Purchased seats",
           "seatsInputHint": "Choose how many seats to buy with a paid plan. Organization has {members, plural, =1 {# member} other {# members}}. Members without a paid seat receive free monthly credits.",
           "includedCreditsPerSeat": "{credits, plural, =0 {No credits per seat} =1 {# credit per seat} other {# credits per seat}}",
-          "noActivePlan": "No active plan",
           "seatsUpdatedSuccess": "Seats updated.",
           "seatsScheduledSuccess": "Seat removal scheduled for your next renewal.",
           "currentPlanCta": "Current plan",
@@ -10174,8 +10469,6 @@
       "generateButton": "Generate",
       "regenerateButton": "Regenerate",
       "downloadButton": "Download",
-      "previewButton": "Preview",
-      "removeButton": "Remove",
       "autoLabel": "Auto",
       "autoDescription": "Generate from the website URL. Turn off to upload manually.",
       "actionsMenuLabel": "Open DESIGN.md actions",
@@ -10607,7 +10900,6 @@
         "showMore": "Show {count} more",
         "notConnected": "{name} did not connect. Try again, and accept every permission it asks for.",
         "connectedBy": "Connected by {name}",
-        "connectedAs": "Connected as {account}",
         "teammate": "A teammate",
         "showInCalendar": "Show in calendar",
         "useLines": {
@@ -10620,7 +10912,6 @@
           "seo": "Reads search and traffic data",
           "ads": "Runs and reports campaigns"
         },
-        "needsReconnectBy": "Needs reconnect · {name}",
         "projects": "Projects",
         "subtitle": "Accounts Sokosumi can use, and where each one is used.",
         "groupNotes": {
@@ -10672,8 +10963,7 @@
         "back": "Back",
         "backToYou": "Back to You",
         "goHome": "Go to home",
-        "home": "Home",
-        "searchAgents": "Search agents"
+        "home": "Home"
       },
       "Actions": {
         "more": "Message actions",
@@ -10729,8 +11019,6 @@
       "headerSelfDirect": "Only you",
       "headerVisitSwitch": "Switch to {workspace}",
       "headerMore": "More chat options",
-      "participantOverflowCount": "{count} more participants",
-      "chats": "Chats",
       "directMessages": "Direct messages",
       "pinned": "Pinned",
       "reorderPinned": "Reorder pinned chats",
@@ -10911,6 +11199,7 @@
         "markAllRead": "Mark all as read",
         "markAllReadError": "Could not mark everything as read.",
         "caughtUp": "All caught up",
+        "showAll": "Show all",
         "justRead": "Read just now",
         "elsewhereLabel": "Unread in other workspaces",
         "elsewhereMore": "{count} more in other workspaces"
@@ -11065,7 +11354,6 @@
         "loading": "Loading channels…",
         "empty": "No channels to join.",
         "join": "Join",
-        "joinAria": "Join {name}",
         "joinSuccess": "You joined {name}.",
         "joinError": "Could not join channel.",
         "loadError": "Could not load channels.",
@@ -11572,7 +11860,6 @@
       "downloadAction": "Download",
       "renameAction": "Rename",
       "deleteAction": "Delete",
-      "saveAction": "Save",
       "cancelAction": "Cancel",
       "deleteDialogTitle": "Delete file",
       "deleteDialogDescription": "Are you sure you want to delete {fileName}? This action cannot be undone.",
@@ -11581,10 +11868,8 @@
       "loadFilesError": "Failed to load files",
       "uploadError": "Failed to upload file",
       "renameError": "Failed to rename file",
-      "renameFileToFolderConflictError": "A folder with this name already exists",
       "renameFolderAction": "Rename “{name}”",
       "renameFolderButton": "Rename folder",
-      "renameFolderToFileConflictError": "A file with this name already exists",
       "renameConflictError": "A file or folder with this name already exists",
       "deleteError": "Failed to delete file",
       "organizationDriveFallback": "Organization",
@@ -11719,8 +12004,6 @@
         "filterSheetDescription": "Nothing is fetched until you apply.",
         "filterApply": "Apply",
         "filterClear": "Clear filters",
-        "filterFolder": "Folder",
-        "filterFolderAll": "All folders",
         "filterCategory": "Category",
         "filterTags": "Tags",
         "filterTagsAny": "Any of these",
@@ -11823,15 +12106,9 @@
         "collectionResave": "Save current filters here",
         "collectionRename": "Rename",
         "collectionDelete": "Delete",
-        "addTag": "Add tag",
-        "addTagSearch": "Search tags",
-        "addTagEmpty": "No tags to add",
-        "addTagUnavailable": "Tags could not be loaded",
-        "tagAdded": "Tag added. An earlier removal of it no longer applies.",
         "suggestionExcerpt": "From this document",
         "relatedNoText": "No related files. This document has no readable text.",
         "processingPartialCoverage": "Only part of this file is indexed. About {percent}% of the text was read.",
-        "sheetOpenAsPage": "Open as page",
         "sheetDescription": "Details for this file",
         "viewerDetails": "Details",
         "viewerClose": "Close",
@@ -12229,6 +12506,16 @@
         "manage": "Manage",
         "manageInConnections": "Manage in connections"
       },
+      "Meetings": {
+        "title": "Meetings",
+        "description": "How Soko Bot prepares you for meetings.",
+        "brief": "Prep in daily brief",
+        "briefDesc": "The 08:00 weekday stand-up adds a prep section for each meeting with outside guests.",
+        "research": "Research outside guests",
+        "researchDesc": "Before the brief, Soko Bot looks up outside guests you have not met lately and creates Contacts for new ones. People you meet often are skipped. It can use web research and paid x402 services, which spend credits.",
+        "budget": "Credit limit per brief",
+        "error": "Could not update meeting settings"
+      },
       "Schedules": {
         "builtIn": "Built-in",
         "title": "Schedules",
@@ -12272,6 +12559,9 @@
           "limitTitle": "Daily limit",
           "limitDescription": "Self-started turns per day.",
           "limitUsage": "{used} of {limit} self-started turns used today.",
+          "creditCapTitle": "Daily credit limit",
+          "creditCapDescription": "Most credits this bot may spend in any 24 hours: model use, x402 calls, hires, lookups and media. Empty: no limit.",
+          "creditCapPlaceholder": "No limit",
           "timezoneTitle": "Timezone",
           "timezoneDescription": "For the morning stand-up, the weekly wrap and \"today\" in briefings.",
           "error": "Could not save the setting.",
@@ -12368,10 +12658,7 @@
         "composer": {
           "label": "Message",
           "placeholder": "Message {bot}…",
-          "workingPlaceholder": "Your Soko Bot is working…",
-          "pausedPlaceholder": "Your Soko Bot is paused by an operator.",
           "hint": "Enter to send, Shift+Enter for a new line",
-          "workingHint": "Wait for this turn or stop it before sending more",
           "send": "Send",
           "stop": "Stop",
           "hints": {
@@ -12383,7 +12670,6 @@
         },
         "welcome": {
           "title": "Ready when you are",
-          "titleNamed": "Ready when you are, {name}",
           "hint": "{bot} manages work for you: it answers directly when it can, delegates Tasks to Coworkers, and hires Agents for Jobs. It asks before anything that costs credits.",
           "suggestions": {
             "0": "What's the status of my open Tasks?",
@@ -12636,8 +12922,6 @@
       "Skills": {
         "builtIn": "Included",
         "addTitle": "Add a skill from skills.sh",
-        "installedTitle": "Installed from skills.sh",
-        "installedEmpty": "No installed skills yet.",
         "sourcePlaceholder": "owner/repo/skill or skills.sh link",
         "sourceLabel": "Skill source",
         "install": "Install",
@@ -12874,6 +13158,16 @@
         "newEvent": "New event",
         "clearSearch": "Clear search"
       },
+      "freeTimes": {
+        "title": "Copy free times",
+        "hint": "First five weekdays with free time in the next two weeks, {from}–{to}. Uses calendars Sokosumi can see.",
+        "length": "{minutes, plural, =60 {1 hour} other {# min}}",
+        "zone": "Times in {zone}",
+        "copied": "Free times copied",
+        "copyFailed": "Couldn't copy your free times",
+        "none": "No free time in the next two weeks.",
+        "readFailed": "Couldn't read your calendar. Try again."
+      },
       "rail": {
         "manageCalendars": "Manage calendars",
         "people": "People",
@@ -12959,7 +13253,6 @@
         "reschedule": "Reschedule",
         "hideOne": "Hide this one",
         "hidden": "Hidden from teammates.",
-        "ownMeetingNote": "Synced with {provider}.",
         "busyNote": "{name} shares busy time only.",
         "sharedNote": "{name} shares title and time.",
         "where": "Where",
@@ -12967,6 +13260,7 @@
         "join": "Join",
         "edit": "Edit",
         "duplicate": "Duplicate",
+        "followUp": "Follow up",
         "delete": "Delete",
         "more": "More"
       },
@@ -13027,6 +13321,7 @@
       },
       "connections": {
         "title": "Connected calendars",
+        "back": "Back to calendar",
         "description": "Calendars you connected, here and for your Soko Bot. Choose what teammates see of each; guests, notes and links never leave you.",
         "none": "Optional: connect Google Calendar or Outlook for your Soko Bot and those meetings show here too.",
         "connect": "Open your Soko Bot",
@@ -13050,7 +13345,14 @@
         "connectFailed": "Could not start the sign-in.",
         "disconnectFailed": "Could not disconnect.",
         "disconnected": "Disconnected {name}.",
-        "ownNote": "Always on · your own events"
+        "ownNote": "Always on · your own events",
+        "lastSynced": "Last synced {when}",
+        "firstSync": "Syncing for the first time…",
+        "syncFailed": "Could not sync",
+        "refresh": "Refresh",
+        "refreshing": "Syncing now. The Calendar updates when it is done.",
+        "refreshWait": "Synced a moment ago. Try again in {seconds} s.",
+        "refreshFailed": "Could not start the sync."
       },
       "fold": {
         "label": "Folded runs",
@@ -13089,7 +13391,6 @@
         "create": "Create",
         "save": "Save",
         "cancel": "Cancel",
-        "writtenTo": "Written to {provider}.",
         "reconnect": "Reconnect {provider} to create events here. The connection can read your calendar but not write to it.",
         "created": "Created in {provider}.",
         "createdInvited": "Created in {provider} · invitations sent by {provider}.",
@@ -13121,7 +13422,15 @@
         "sokoBot": "What your Soko Bots run and when",
         "social": "Scheduled and published posts"
       },
-      "offline": "You're offline. Changes won't save until you're back."
+      "offline": "You're offline. Changes won't save until you're back.",
+      "meetingsLoading": "Loading meetings…",
+      "meetingsUnreadable": "Couldn't load meetings from {names}.",
+      "followUp": {
+        "untitled": "Meeting",
+        "name": "Follow up: {title}",
+        "from": "Follow-up from the meeting “{title}” on {when}.",
+        "event": "Event"
+      }
     },
     "You": {
       "Metadata": {
@@ -13148,6 +13457,8 @@
         "redo": "Redo",
         "pageLimit": "Paste stops at the end of this page. Go to the last page to add rows.",
         "pasteBlocked": "Allow clipboard access to paste from the menu, or press Ctrl+V.",
+        "pasteSkipped": "{count, plural, one {# value didn't fit its column and was left out.} other {# values didn't fit their columns and were left out.}}",
+        "pasteTooBig": "Paste up to {count} rows at a time.",
         "cut": "Cut",
         "copy": "Copy",
         "paste": "Paste",
@@ -13161,6 +13472,7 @@
         "redid": "Redone",
         "cleared": "Cleared",
         "rowsDeleted": "{count, plural, one {# row deleted} other {# rows deleted}}",
+        "rowDuplicated": "Row duplicated at the end",
         "compact": "Compact",
         "comfortable": "Comfortable",
         "tall": "Tall",
@@ -13197,6 +13509,7 @@
         "leaveView": "Leave view {name}",
         "insertAbove": "Insert row above",
         "insertBelow": "Insert row below",
+        "duplicateRow": "Duplicate row",
         "deleteRows": "Delete rows",
         "rowsWord": "{count, plural, one {row} other {rows}}",
         "colsWord": "{count, plural, one {col} other {cols}}",
@@ -13237,6 +13550,11 @@
       "columnName": "Column name",
       "type": "Type",
       "options": "Options (separated by semicolons)",
+      "defaultValue": "Default value",
+      "defaultValueNone": "None",
+      "defaultValueHint": "New rows start with this value. Rows already in the table stay as they are.",
+      "defaultValueInvalid": "This default does not fit the column's type or options. Pick another.",
+      "defaultValueMissing": "{value} (no longer an option)",
       "optionsFor": "Options for {column} (separated by semicolons)",
       "row": "Row",
       "importProgress": "{count, plural, one {# row imported} other {# rows imported}}. Completed batches are preserved if interrupted.",
@@ -13314,7 +13632,7 @@
       "undoBatch": "Undo batch",
       "appendCsv": {
         "title": "Add rows from CSV",
-        "description": "Adds the CSV's rows to the end of this table. Only text columns are filled, from CSV columns with the same name. Other columns stay empty.",
+        "description": "Adds the CSV's rows to the end of this table. Only text columns are filled, from CSV columns with the same name. Other columns stay empty or get their default value.",
         "file": "CSV file",
         "matched": "Fills: {columns}",
         "skipped": "Left out, no text column with this name: {columns}",
@@ -13404,9 +13722,6 @@
       "clearFilter": "Clear",
       "clearFilters": "Clear filters",
       "removeFilter": "Remove filter: {column}",
-      "contactsName": "Contacts",
-      "contactsPinned": "Pinned",
-      "contactsCount": "{count, plural, =1 {1 contact} other {# contacts}}",
       "searchPlaceholder": "Search tables",
       "noMatches": "No matching tables",
       "attach": {
@@ -13438,6 +13753,16 @@
         "colColumns": "Columns",
         "colUpdated": "Updated",
         "empty": "No tables yet. Paste from a spreadsheet or import a file."
+      },
+      "project": {
+        "menu": "Project…",
+        "title": "Put this table on a project",
+        "description": "The table shows on the project's Overview, so everyone on the project finds it there.",
+        "open": "Open {name}",
+        "chosen": "On {name}",
+        "none": "Not on a project",
+        "clear": "Remove from project",
+        "showAll": "Show tables from every project"
       }
     },
     "ProjectScope": {
@@ -14709,7 +15034,6 @@
         "pageLimit": "You can set a purpose for up to {count} pages. Clear another page to add this one.",
         "unset": "Unspecified",
         "save": "Save brief",
-        "empty": "Add a site goal to record what this audit is for.",
         "edit": "Edit brief",
         "add": "Add brief",
         "readFailed": "Your brief could not be loaded.",
@@ -14759,7 +15083,7 @@
           "configuredTitle": "Goal completions from organic search",
           "custom": "Configured completion",
           "title": "Purchases and signups from organic search",
-          "source": "Only you can see these GA4 counts. They cover organic search visits that started on this page.",
+          "source": "Members of this Workspace who open this report can see these GA4 counts. They cover organic search visits that started on this page.",
           "purchase": "Purchases",
           "sign_up": "Signups",
           "before": "Before the change",
@@ -14812,10 +15136,7 @@
       },
       "manageStatistics": "Google connections",
       "syncStatistics": "Sync statistics",
-      "noPages": "Add a page to start",
-      "noPagesBody": "Pages define what each check and statistic covers.",
       "all": "All",
-      "related": "Related page",
       "url": "Page URL",
       "label": "Page name",
       "relatedTo": "Related to",
@@ -14830,10 +15151,26 @@
         "actions": "Actions",
         "agent": "Agent",
         "traffic": "Traffic",
-        "rankings": "Rankings"
+        "rankings": "Rankings",
+        "keywords": "Keywords",
+        "competitors": "Competitors",
+        "health": "Advanced"
+      },
+      "health": {
+        "views": {
+          "label": "Advanced sections",
+          "crawl": "Crawl",
+          "speed": "Speed",
+          "indexing": "Indexing",
+          "pages": "Pages",
+          "content": "Content"
+        },
+        "empty": "No checks yet",
+        "emptyBody": "Run a check to see the crawl, speed and pages of the site.",
+        "emptyBodyOff": "No check has run for these pages yet."
       },
       "overview": {
-        "privateFinding": "Only you can see this finding.",
+        "privateFinding": "Members of this Workspace who open this report can see this finding. Public reports leave it out.",
         "relatedFindingPage": "Related page",
         "measurements": "Traffic",
         "not_connected": "No traffic statistics are saved for these pages yet. Choose an account to load them.",
@@ -14845,14 +15182,11 @@
         "findings": "Audit findings",
         "suggestedFix": "Suggested fix",
         "audits": "Captured results",
-        "findingsCount": "{count, plural, one {# finding} other {# findings}}",
         "auditsCount": "{count, plural, one {# captured result} other {# captured results}}",
         "coverageCounts": "Tests: {checked} with a result, {skipped} without a result, {failed} unavailable",
         "moduleCoverage": "Optional checks: {notRequested} not requested, {failed} unavailable",
-        "noFindings": "No findings for these pages",
         "noFindingsBody": "Run a check to inspect its evidence. Missing checks are not passing checks.",
         "manageConnections": "Set up statistics",
-        "dailyTrend": "Daily trend",
         "noDailyTrend": "This source did not include daily measurements for the selected period.",
         "measurementDetails": "About this data",
         "timeZone": "Reporting time zone: {timeZone}",
@@ -14889,12 +15223,11 @@
         "synced": "Last synced",
         "windowDays": "Last 7 days: {current}. Previous 7 days: {previous}. Both end on the newest day Google reported.",
         "noComparison": "Not enough days to compare",
-        "weekCompare": "{period}: {current} · week before: {previous}",
-        "weekBetter": "{period}: {current} · week before: {previous}, better",
-        "weekWorse": "{period}: {current} · week before: {previous}, worse",
+        "weekCompare": "{current} last 7 days, {previous} the week before",
+        "weekBetter": "{current} last 7 days, {previous} the week before, better",
+        "weekWorse": "{current} last 7 days, {previous} the week before, worse",
         "reportDelay": "Google reports search data a few days late.",
         "tooFewToCompareRates": "Too few impressions to compare weeks for {which, select, ctr {click-through rate} position {average position} other {click-through rate and average position}}.",
-        "pickTile": "Select a number above to chart it.",
         "tooFewToCompare": "{period}: {current, plural, one {# impression} other {# impressions}}. Week before: {previous}. Too few to compare weeks.",
         "fromCheck": "Checked on <date></date>",
         "pageMeasurements": "Measurements",
@@ -15020,7 +15353,7 @@
         "googleUpdatesAsOf": "Google updates known until {day}",
         "legendSingleDay": "Single day",
         "legendNoData": "No data (gap)",
-        "markerKind": "{kind, select, change {Page change} audit {Audit} task {Task done} verified {Fix confirmed} other {Event}}",
+        "markerKind": "{kind, select, change {Page change} audit {Audit} task {Task done} fixed {Issues fixed} verified {Fix confirmed} other {Event}}",
         "markerCount": "Number of event days close together",
         "markerEvent": "{kind}: {label}",
         "day": "Day",
@@ -15028,7 +15361,16 @@
         "markerLater": "{day} (no search data yet): {events}",
         "markerPending": "{events} · {days} (Google Search data pending)",
         "markerPendingTitle": "Why is Google Search data pending?",
-        "markerPendingHelp": "Recent audits completed normally. Google Search Console reports with a 2–3 day delay, so clicks and impressions for these days will appear automatically once Google publishes them."
+        "markerPendingHelp": "Recent audits completed normally. Google Search Console reports with a 2–3 day delay, so clicks and impressions for these days will appear automatically once Google publishes them.",
+        "markerDetails": {
+          "markerButton": "View details for {day}",
+          "markerGroupButton": "View details for {count} events ({from} – {to})",
+          "fixedHeading": "{count, plural, one {1 issue fixed} other {# issues fixed}}",
+          "addedHeading": "{count, plural, one {1 new issue} other {# new issues}}",
+          "issuesDelta": "{from} → {to} open",
+          "moreItems": "+{count} more",
+          "auditCheck": "Site check"
+        }
       },
       "keywords": {
         "title": "Keywords",
@@ -15074,7 +15416,7 @@
         "anyPage": "No target page",
         "help": "Track one to see its Google position after every check. Tracking is free.",
         "dialogHelp": "Tracking a keyword is free. It does not start paid position checks.",
-        "searchPlaceholder": "Filter queries and keywords",
+        "searchPlaceholder": "Filter keywords",
         "searchConsoleAverage": "{position} avg. · {count, plural, one {# impression} other {# impressions}}",
         "searchConsoleNote": "Search Console average, all countries",
         "notListed": "Not in Search Console's list",
@@ -15087,6 +15429,7 @@
         "trendTruncated": "A Search Console read reached its row limit. Some days can be missing.",
         "trendNoPosition": "No position reported",
         "summary": "{found} of {read, plural, one {# keyword} other {# keywords}} ranking",
+        "notCheckedYet": "{count, number} not checked yet",
         "firstPage": "{count} on the first page",
         "more": "{count, plural, one {Show # more keyword} other {Show # more keywords}}",
         "conversion": {
@@ -15113,7 +15456,7 @@
           "high": "High",
           "medium": "Medium",
           "low": "Low",
-          "short": "Conversion",
+          "short": "Chance to convert",
           "featureLabel": "Feature"
         },
         "recommendation": {
@@ -15128,12 +15471,10 @@
           "related": "Review these related searches in the same edit: {queries}.",
           "rising": "Relative interest in “{keyword}” rose over the period. Review the existing answer and confirm current demand before setting a publication date.",
           "falling": "Relative interest in “{keyword}” fell over the period. Check market demand alongside page impressions before attributing a decline to the content.",
-          "heading": "Next content move",
           "badge": {
             "gap": "Competitor gap",
             "idea": "Related search"
-          },
-          "morePlans": "{count, plural, one {Show # more content move} other {Show # more content moves}}"
+          }
         },
         "seasonal": {
           "draft": "Outline an answer for “{keyword}” and the decision a reader faces next. Test that outline against related queries before adding a section.",
@@ -15141,24 +15482,21 @@
           "clarify": "Clarify this task on the page: {task}",
           "inspect": "Check how the page answers this question: {task}",
           "inspectIntent": "Outline the reader’s question behind “{keyword}”. Compare it with the existing answer to choose a section to improve or a separate guide.",
-          "singleSignal": "Estimated searches in {month} were {rise, number}% above their comparison median in one observed cycle.",
-          "repeatSignal": "Estimated searches in {month} were {rise, number}% above their comparison median. A rise also appeared in the preceding annual cycle.",
-          "zeroSignal": "In {month}, the estimate reached {count, number} searches from a comparison median of zero.",
+          "singleSignal": "Searches jumped {rise, number}% above typical months in {month} (based on 1 year of search data).",
+          "repeatSignal": "Searches jumped {rise, number}% above typical months in {month}, repeating the same rise from the year before.",
+          "zeroSignal": "Searches rose to {count, number}/mo in {month} after almost no activity in typical months.",
           "trendsAgree": "Google Trends also showed high relative interest in {month}.",
           "trendsDiffer": "Google Trends did not identify {month} as a peak. Keep the publishing date flexible.",
           "prepareNow": "Start the brief now for {months}",
           "prepareFor": "Prepare in {start} for {months}",
           "keywordTest": "Keyword ideas to test: {queries}",
           "hypothesis": "Working hypothesis: {reason}",
-          "whyTest": "Why try this content idea?",
           "checkOutcome": "How to test it: {check}",
           "datedEvent": "{event} · {date}",
-          "evidence": "Page and demand evidence",
           "above_baseline": "Local searches exceeded the earlier median last year.",
           "no_observed_rise": "Local searches did not rise above the earlier median last year.",
           "windowOther": "For {target}, {prior} had {volume, number} estimated local searches. The median was {baseline, number} across the other observed months ({months}).",
           "incompleteComparison": "Available local search estimates from last year: {counts}. There is too little data to compare demand.",
-          "title": "Seasonal content planning",
           "audit": "{market} · Audit on {date}",
           "improve_existing_page": "Update the existing page for {audience}.",
           "window": "For {target}, review {prior}: {volume, number} estimated local searches. The earlier three-month median was {baseline, number}.",
@@ -15178,7 +15516,10 @@
             "now": "Prepare now",
             "upcoming": "Upcoming",
             "passed": "Passed"
-          }
+          },
+          "whyThisPage": "Why this page",
+          "lastYearsDemand": "Last year’s demand",
+          "peakVsTypical": "Peak: {peak, number}/mo · Typical: {typical, number}/mo"
         },
         "ideas": {
           "title": "{count, plural, one {# keyword idea} other {# keyword ideas}}",
@@ -15197,7 +15538,13 @@
             "hint": "No check has estimated the chance to convert for these ideas yet. Judge each one yourself: do its searchers want your product?",
             "other": "Other"
           },
-          "searchPlaceholder": "Filter keyword ideas"
+          "searchPlaceholder": "Filter keyword ideas",
+          "contentMoveTag": "Content move",
+          "seasonalNowTag": "Seasonal · prepare now",
+          "seasonalUpcomingTag": "Seasonal · upcoming",
+          "movesStrip": "{count, plural, one {# content or seasonal move ready to brief} other {# content & seasonal moves ready to brief}}",
+          "viewInActions": "View in actions",
+          "includesSeasonal": "{count, plural, one {Includes # seasonal} other {Includes # seasonal}}"
         },
         "addButton": "Add a keyword",
         "keywordAndPage": "Keyword and its page",
@@ -15215,8 +15562,6 @@
           "difficulty": "Difficulty {value} of 100",
           "top10": "{clicks, plural, =0 {Top 10: no extra clicks} one {Top 10: +# click a month} other {Top 10: +# clicks a month}}",
           "top3": "{clicks, plural, =0 {Top 3: no extra clicks} one {Top 3: +# click a month} other {Top 3: +# clicks a month}}",
-          "table": "Show as a table",
-          "source": "Clicks are estimates from monthly searches and the share of clicks per Google place (Advanced Web Ranking, July 2026). Difficulty comes from DataForSEO.",
           "zoomIn": "Zoom in",
           "zoomOut": "Zoom out",
           "zoomReset": "Show the whole map",
@@ -15224,12 +15569,22 @@
           "preview": "{volume, number} searches/mo · Difficulty {value, number}/100",
           "estimatedGain": "Estimated extra clicks/month",
           "rankGain": "Top {rank} {gain}",
-          "gainShort": "Extra clicks in top 3",
-          "contentTask": "Create content task",
+          "contentTask": "Create task",
           "ask": "Ask the SEO agent",
           "brief": "Write web content{site, select, none {} other { for {site}}} that can rank on Google for the search \"{keyword}\".{measured, select, yes { The keyword has {volume, number} searches a month (market: {market}), and its difficulty is {difficulty} ({value} of 100).} other { Market: {market}.}}{feature, select, none {} other { Lead with this product feature: {feature}.}}",
           "question": "How can {site, select, none {my site} other {{site}}} rank on Google for the search \"{keyword}\"?{measured, select, yes { The keyword has {volume, number} searches a month (market: {market}), and its difficulty is {difficulty} ({value} of 100).} other { Market: {market}.}}{feature, select, none {} other { The product feature it fits: {feature}.}}",
-          "noGain": "Unknown"
+          "noGain": "Unknown",
+          "mode": {
+            "label": "Map comparison mode",
+            "compare": "Compare",
+            "recommended": "Recommended",
+            "all": "All ({count, number})"
+          },
+          "legend": {
+            "recommended": "Recommended ({count, number})",
+            "seasonal": "Seasonal ({count, number})",
+            "otherShown": "Other ideas ({count, number} shown)"
+          }
         },
         "historyShow": "History",
         "historyPaidTitle": "Positions in paid checks",
@@ -15322,6 +15677,7 @@
           "difficultyUnknown": "Difficulty has not been measured.",
           "competition": "Competition is too high for a recommendation.",
           "gainUnknown": "There is no click estimate for position 3.",
+          "rankUnknown": "The current position is not known, so the gain at position 3 is not known.",
           "noGain": "Reaching position 3 would add no estimated clicks.",
           "smallGain": "Position 3 would add fewer than {min, number} clicks/month.",
           "gainCondition": "Estimated gains assume the page reaches the position shown.",
@@ -15335,7 +15691,8 @@
           },
           "why": {
             "recommended": "Why this idea is recommended",
-            "notRecommended": "Why this idea is not recommended"
+            "notRecommended": "Why this idea is not recommended",
+            "seasonal": "Why this idea is seasonal"
           }
         },
         "detailsShow": "Details",
@@ -15346,7 +15703,8 @@
           "ranked": "Ranked",
           "notFound": "Not found",
           "firstPage": "Page 1"
-        }
+        },
+        "trackedTab": "Tracked"
       },
       "competitors": {
         "title": "Competitors",
@@ -15363,31 +15721,82 @@
         "backlinks": "Backlinks",
         "excluded": "This candidate cannot be confirmed.",
         "noMatch": "No competitor matches this search",
-        "help": "Sites in Google's results for your keywords",
+        "help": "Sites ranking in Google for your keywords — including blogs and guides, not only product rivals.",
         "rowActions": "Actions for {url}",
         "yourPages": "{count, plural, one {Your page} other {Your pages}}",
         "compare": "Compare with my page",
         "compareDraft": "Compare my page with {url}. What does it do better for the same searches, and what should I change first?",
         "paidOff": "Rank and backlink numbers need paid search data, which is off in this workspace.",
-        "more": "{count, plural, one {Show # more site} other {Show # more sites}}",
+        "more": "{count, plural, one {Show # more competitor} other {Show # more competitors}}",
         "site": "Site",
-        "morePages": "{count, plural, one {# more page of this site} other {# more pages of this site}}",
         "positionOf": "Position {rank}",
+        "bestPositionOf": "Best position {rank}",
         "domainsOf": "{count, plural, one {# linking site} other {# linking sites}}",
-        "platforms": "{count, plural, one {# other site in the results} other {# other sites in the results}}",
-        "platformsHelp": "Video sites, forums, stores and help pages. They hold a place in the results, but they are not rivals of your site.",
+        "platforms": "{count, plural, one {# site that is not a competitor} other {# sites that are not competitors}}",
+        "platformsHelp": "Video sites, forums, download directories, stores, and help pages that also rank for your keywords. They are not rivals, but a mention there reaches the same searchers.",
         "dialogHelp": "Add a site you compete with. It stays on this list as your competitor.",
         "searchPlaceholder": "Filter sites",
-        "rankHint": "Best position: the highest place one page of this site holds for one of your keywords.",
         "domainsShort": "Linking sites",
-        "about": "About these numbers",
         "yourSiteSummary": "{count, plural, one {# linking site on {page}} other {# linking sites on {page}}}",
         "pageCount": "{count, plural, one {# page} other {# pages}}",
         "filter": {
           "label": "Filter competitor sites",
           "all": "All sites",
-          "confirmed": "Confirmed"
-        }
+          "confirmed": "Confirmed",
+          "keywordLabel": "Filter by keyword",
+          "allKeywords": "All keywords",
+          "pageLabel": "Filter by audited page",
+          "allPages": "All audited pages",
+          "rankLabel": "Filter by position",
+          "rank_all": "All positions",
+          "rank_top3": "Top 3",
+          "rank_top10": "Top 10",
+          "rank_beyond10": "Position 11+",
+          "linksLabel": "Filter by linking sites",
+          "links_all": "Any linking sites",
+          "links_linked": "With linking sites",
+          "sortLabel": "Sort search competitors",
+          "sort_rank": "Sort: best position",
+          "sort_pages": "Sort: most pages",
+          "sort_domains": "Sort: most linking sites",
+          "clear": "Clear filters",
+          "showingCount": "Showing {shown} of {total}",
+          "moreKeywords": "+{count} more",
+          "noFilterMatch": "No search competitor matches these filters",
+          "filtersButton": "Filters",
+          "scopeLabel": "Tracking status"
+        },
+        "searchTitle": "Search competitors",
+        "productTitle": "Product competitors",
+        "productHelp": "Direct product rivals found by the audit and linked with your competitors list.",
+        "manageProduct": "Manage competitors",
+        "openProduct": "Open competitors",
+        "productEmpty": "No direct product competitors detected yet. Run a full audit or add rivals in your competitors list to watch pricing, traffic, and rankings side by side.",
+        "productTrackInSeo": "Track in SEO",
+        "productTrackedInSeo": "Tracked in SEO",
+        "productPricing": "Pricing",
+        "productNoWebsite": "No website set",
+        "productSaveToCompetitors": "Save to competitors",
+        "productInCompetitors": "In competitors",
+        "productNotDirectRival": "Not a direct rival",
+        "productNotYetAudited": "Not yet audited",
+        "productVisitsPerMonth": "{count} est. visits/mo",
+        "productKeywordCount": "{count} keywords",
+        "productClickShare": "{share} click share",
+        "productCompareAction": "Compare with agent",
+        "productComparePrompt": "Compare our search market share, organic traffic, keywords, and pricing against our direct product competitors and recommend the highest-leverage moves.",
+        "productVisitShare": "{share} of visits",
+        "productMarketShareNote": "Based on estimated monthly organic visits across your site and verified product competitors.",
+        "productSitePricing": "Your pricing: {model}",
+        "productYourSite": "Your site",
+        "productSavedToast": "Saved {name} to competitors.",
+        "productSaveError": "Could not save this competitor.",
+        "priceModelFree": "Free",
+        "priceModelFreemium": "Freemium",
+        "priceModelSubscription": "Subscription",
+        "priceModelOneTime": "One-time",
+        "serpTab": "Ranking sites",
+        "productTab": "Product"
       },
       "actions": {
         "title": "Actions",
@@ -15396,7 +15805,7 @@
         "empty": "No recommended actions",
         "emptyBody": "Actions come from issues a check finds and from your Search Console searches. Run a check, or ask the SEO agent what to do next.",
         "emptyBodyOff": "Actions come from issues a check finds and from your Search Console searches. Ask the SEO agent what to do next.",
-        "createTask": "Create draft task",
+        "createTask": "Create task",
         "why": "Why this matters",
         "effect": "Expected effect",
         "effort": "Effort",
@@ -15486,8 +15895,6 @@
         "rankingEvidence": "Keywords this page ranked for",
         "change": "The change",
         "filter": {
-          "label": "Filter actions",
-          "all": "All",
           "high": "Serious issues",
           "low": "Other fixes",
           "suggestions": "Suggestions"
@@ -15517,7 +15924,6 @@
         "otherTitle": "All other recommendations",
         "firstWave": {
           "title": "First wave",
-          "subtitle": "Priority moves from the strategy brief",
           "progress": "{done} of {total} done"
         },
         "focusFilter": {
@@ -15525,7 +15931,59 @@
           "clear": "Clear filter",
           "emptyTitle": "No open {lever} actions",
           "emptyBody": "All recommendations in this category are already handled or dismissed.",
-          "showAll": "Show all actions"
+          "showAll": "Show all actions",
+          "openPromotion": "Open Promotion ({count})"
+        },
+        "contentMovesTitle": "Content & seasonal moves",
+        "contentMovesDescription": "Editorial opportunities and upcoming seasonal spikes found in your keyword research.",
+        "sections": {
+          "label": "Actions sections",
+          "fixes": "Fixes & actions",
+          "promotion": "Promotion",
+          "health": "Advanced"
+        },
+        "queue": {
+          "title": "What to fix & improve",
+          "filterLabel": "Filter actions by category",
+          "categoryLabel": "Category",
+          "categories": {
+            "all": "All",
+            "plan": "Priority plan",
+            "earlier": "Still open",
+            "content": "Content",
+            "site": "Site & crawl",
+            "other": "Page fixes"
+          },
+          "pageFilterLabel": "Filter actions by page",
+          "allPages": "All pages",
+          "stillOpenBadge": "Still open",
+          "furtherActions": "{count, plural, one {# more action} other {# more actions}}",
+          "crawlBadge": "Site crawl",
+          "researchBadge": "Audit research",
+          "viewInSiteHealth": "View in Advanced",
+          "openSiteHealth": "Open in Advanced",
+          "speedFailing": "Site speed: {count, plural, one {# page misses Google's limits} other {# pages miss Google's limits}}",
+          "speedPassing": "Site speed: {count, plural, one {# page Google measured passes} other {all # pages Google measured pass}}",
+          "noMatchForPage": "No actions match this page and filter.",
+          "showAllPages": "Show all pages",
+          "searchConsoleAction": "{count, plural, one {# Search Console action to review} other {# Search Console actions to review}}",
+          "partialResearch": "Incomplete research stage: {stage}"
+        },
+        "promotion": {
+          "title": "Where to promote",
+          "description": "Communities, forums, directories and product lists where your site can appear and earn links.",
+          "filterLabel": "Filter promotion places",
+          "all": "All",
+          "communities": "Communities & forums",
+          "listings": "Directories & lists",
+          "skippedTitle": "Skipped places ({count})",
+          "skippedHelp": "Sites found in search results that ban promotion or do not accept submissions.",
+          "emptyTitle": "No promotion places yet",
+          "emptyBody": "Run a full audit to find communities, forums and directories relevant to your site.",
+          "draftReady": "Draft ready",
+          "groupPages": "{count, plural, one {# page} other {# pages}}",
+          "seenInReads": "Seen in {seen} of {total} searches",
+          "effort": "{ease, select, easy {Effort: Low} medium {Effort: Medium} hard {Effort: High} other {}}"
         }
       },
       "pages": {
@@ -15533,18 +15991,11 @@
         "groups": "Saved page selections",
         "relationship": "Relationship",
         "selected": "Selected",
-        "chooseSelection": "View selection",
-        "version": "Version {version}",
         "count": "{count, plural, one {# page} other {# pages}}",
         "topPages": "Top pages",
         "topPagesHelp": "Clicks and impressions per page from the listed Search Console queries. Queries Google hides are not counted.",
         "queryCount": "Queries",
         "topQuery": "Top query",
-        "lastCheck": "Last check",
-        "issues": "{count, plural, =0 {no issues} one {# issue} other {# issues}}",
-        "notChecked": "Not checked yet",
-        "notCheckedInDates": "No check in these dates",
-        "checkIncomplete": "check incomplete",
         "home": "Home page"
       },
       "consoleExports": {
@@ -15560,7 +16011,7 @@
         "repeated": "Also present in the previous sample.",
         "newSample": "First seen in this pair of samples.",
         "title": "Private Search Console exports",
-        "help": "Optional: add an English CSV from the Links report or one Page indexing issue. Use the same property and report scope for each export. Import up to 1,000 rows. Only you can see the results.",
+        "help": "Optional: add an English CSV from the Links report or one Page indexing issue. Use the same property and report scope for each export. Import up to 1,000 rows. Members of this Workspace who open the report can see the results.",
         "report": "Export type",
         "linked_pages": "Top linked pages (external)",
         "indexing_examples": "Page indexing examples",
@@ -15605,15 +16056,13 @@
       },
       "planning": {
         "savedActions": "Saved audit actions",
-        "title": "Strategic planning",
         "paint": "Improve {device} loading speed",
         "retestMobile": "Retest mobile loading",
         "retestDesktop": "Retest desktop loading",
         "labLcp": "The largest item appeared after {seconds} s in the test.",
         "trace": "Find the largest image or text block. Check what delays it.",
         "retest": "Rerun the same {device} test and compare times.",
-        "inspectionHistory": "Inspection history",
-        "help": "Use the audit’s reasoning to choose what to work on next."
+        "inspectionHistory": "Inspection history"
       },
       "research": {
         "latest": "Latest",
@@ -15690,7 +16139,6 @@
         "partial": "Some page comparisons could not be loaded.",
         "queryUnavailable": "The search queries for this page could not be loaded.",
         "title": "Pages to review in Search Console",
-        "reviews": "Reviews from Google Search",
         "empty": "No pages met the review criteria in the returned results.",
         "lowCtr": "Frequent appearances with few clicks",
         "lostClicks": "Clicks decreased",
@@ -15964,7 +16412,6 @@
         "impressions": "Search impressions",
         "ctr": "Click-through rate",
         "average_position": "Average position",
-        "average_position_hint": "Lower is better · #1–#10 is page 1",
         "average_position_tooltip": "Average spot on Google across the searches where your site appeared. Lower is better: #1–#3 is top of page 1, #1–#10 is page 1, #11+ is page 2 or deeper. Read alongside impressions.",
         "position": "Average position"
       },
@@ -16150,7 +16597,8 @@
         "send": "Send question",
         "working": "Reading audit results",
         "replied": "The SEO agent replied.",
-        "failed": "The reply could not be completed. Try again.",
+        "failed": "This reply did not finish.",
+        "askAgain": "Ask again",
         "loadFailed": "Could not load this conversation. Try again.",
         "pages": "{count, plural, one {# page} other {# pages}}",
         "private": "This conversation and your connected statistics are visible only to you.",
@@ -16158,12 +16606,11 @@
         "you": "You",
         "member": "Member",
         "open": "Open {action}",
-        "auditRequired": "Open an audit to ask the SEO agent.",
         "dailyLimit": "You have reached today’s SEO chat limit. Try again tomorrow.",
         "insufficientCredits": "Not enough credits for this reply. Add credits and try again.",
         "usagePricing": "Replies use credits based on model usage.",
         "creditsCharged": "{credits, number, :: .##########} credits used",
-        "createTask": "Create draft task: {title}",
+        "createTask": "Create task: {title}",
         "showMore": "Show full question",
         "showLess": "Show less",
         "loadingHistory": "Loading the chat",
@@ -16179,7 +16626,9 @@
           "quip1": "Spotted a quick win",
           "quip2": "Crawling for clues",
           "quip3": "Ready to rank"
-        }
+        },
+        "tryAsking": "Try asking",
+        "openPdfShort": "Audit PDF"
       },
       "connections": {
         "connect": "Connect {provider}",
@@ -16267,7 +16716,7 @@
         "emptyBody": "Google showed no attributable searches for these pages in this period. Anonymized queries are never listed.",
         "hiddenImpressions": "Google shows the search words for only {listed, number} of your {total, number} impressions. It hides rare searches for privacy.",
         "buckets": {
-          "label": "Queries by average position",
+          "label": "Unique queries by average position",
           "top3": "Top 3",
           "top10": "4-10",
           "top20": "11-20",
@@ -16278,6 +16727,7 @@
         "sortLowest": "{column}, lowest first",
         "sortBest": "{column}, best first",
         "sortWorst": "{column}, worst first",
+        "showMore": "{count, plural, one {Show # more query} other {Show # more queries}}",
         "purpose": "See which searches led to clicks and which showed your pages without a click."
       },
       "planMessage": {
@@ -16344,46 +16794,38 @@
         "skippedForNow": "Skipped for now:",
         "revisitWhen": "Revisit when:",
         "evidence": {
-          "basedOn": "Based on the {day} full audit",
           "pages": "{count, plural, one {# page} other {# pages}}",
           "tests": "{count, plural, one {# test} other {# tests}}",
-          "competitors": "{count, plural, one {# competitor} other {# competitors}}"
+          "competitors": "{count, plural, one {# ranking site} other {# ranking sites}}"
         },
         "demand": {
-          "title": "Where search demand sits",
-          "sample": "Top tracked searches",
+          "title": "Search demand",
+          "context": "The {count} tracked keywords with the most monthly searches, and where your site shows for each.",
           "volumePerMonth": "{volume}/mo",
           "rank": "Rank #{rank}",
-          "notRanked": "Not ranked",
-          "contextRanked": "{volume} monthly searches across your top {count} tracked queries · {ranked, plural, one {# currently ranks} other {# currently rank}}",
-          "contextUnranked": "{volume} monthly searches across your top {count} tracked queries · none ranking yet"
+          "searchConsole": "Avg. position {position} in Search Console, all countries",
+          "pageNotInTop": "{depth, plural, one {Audited page not the top result} other {Audited page not in the top # results}}",
+          "pageNotFound": "Audited page not in the checked results",
+          "planStep": "Step {number}"
         },
         "posture": {
           "label": "Strategic focus",
-          "introActive": "What to tackle first across {active, plural, one {# focus area} other {# focus areas}} ({steps, plural, one {# priority step} other {# priority steps}}). Open any row for top steps and more actions.",
-          "introMixed": "What to tackle first across {active, plural, one {# focus area} other {# focus areas}} ({held, plural, one {# on hold} other {# on hold}}). Open any row for top steps and more actions.",
+          "introMixed": "{held, plural, one {# focus area on hold} other {# focus areas on hold}}",
           "pushNow": "Focus now",
           "hold": "On hold",
-          "holdShort": "Held for later",
           "stepCount": "{count, plural, one {# priority step} other {# priority steps}}",
-          "moreCount": "{count, number} more",
-          "compareToggle": "Compare with {date}",
+          "compareToggle": "Compare plan with {date}",
+          "compareShort": "Compare",
           "compareActive": "Comparing with {date}",
           "compareSummary": "{added} new · {carried} carried over · {resolved} resolved since {date}",
           "stepStatusNew": "New",
           "stepStatusCarried": "Carried over",
-          "moreInCategory": "See {count, plural, one {# more {lever} action} other {# more {lever} actions}}",
           "openCategory": "Open {lever} in actions",
-          "openInActions": "Open in actions",
           "viewDetails": "View details",
           "showInActions": "Show in actions",
           "askAbout": "Ask about {lever}",
           "askHold": "Ask why we are holding {lever}",
           "ask": "Ask",
-          "askStepOnPage": "How should we do “{step}” on {page}?",
-          "askStepGeneral": "How should we approach “{step}”?",
-          "askStepQuery": "How much traffic could “{query}” bring if we fix this?",
-          "askStepOrder": "Why does “{step}” come first here?",
           "askActiveLeverAria": "Ask about {lever}",
           "askActiveLeverDraft": "Walk me through the {lever} priorities and what to do first.",
           "askLeverAria": "Ask why {lever} is on hold",
@@ -16414,10 +16856,8 @@
         },
         "handoff": {
           "title": "{firstWave, plural, one {# priority step ready} other {# priority steps ready}}",
-          "titleWithMore": "{firstWave, plural, one {# priority step ready} other {# priority steps ready}} · {more, plural, one {# more recommendation} other {# more recommendations}}",
-          "progress": "{done} of {total} priority steps done",
-          "waitingOutside": "{breakdown} in backlog",
-          "openActions": "Open actions ({count})"
+          "progress": "{done} of {total} done",
+          "openActions": "Open actions"
         },
         "thesisKicker": "Strategy",
         "strategyOverviewKicker": "Strategy overview",
@@ -16425,8 +16865,7 @@
         "fallbackHeadlineLeversMore": "Focus on {levers} and {more, plural, one {# more area} other {# more areas}} first",
         "fallbackHeadlineSteps": "Focus on {steps, plural, one {# priority step} other {# priority steps}} first",
         "fallbackSummary": "Across {levers, plural, one {# focus area} other {# focus areas}}, this plan prioritizes {steps, plural, one {# ordered action} other {# ordered actions}} to address the strongest audit signals first and turn existing search demand into measurable results.",
-        "fallbackSummaryWithMore": "Across {levers, plural, one {# focus area} other {# focus areas}}, this plan prioritizes {steps, plural, one {# ordered action} other {# ordered actions}} ahead of {more, plural, one {# additional recommendation} other {# additional recommendations}} — tackling the highest-impact issues first so search visibility converts into results.",
-        "insightsIntro": "{count, plural, one {The strongest audit signal behind this strategy.} other {The # strongest audit signals behind this strategy.}}",
+        "fallbackSummaryWithMore": "{steps, plural, one {# step comes} other {# steps come}} first, across {levers, plural, one {# focus area} other {# focus areas}}. {more, plural, one {# more recommendation waits} other {# more recommendations wait}} after them.",
         "signalFocusLink": "Focus: {lever}"
       },
       "reportPlan": {
@@ -16448,7 +16887,6 @@
         "peaks": "Local search estimates exceeded their comparison baseline in {periods}.",
         "prepare": "Schedule the page brief for {prepare}, ahead of the expected {month} rise for “{query}”.",
         "publish": "Prepare the page now for the {month} demand window for “{query}”.",
-        "windowReason": "The preparation window for {month} is open. Earlier demand rose in multiple years and the report identified a gap.",
         "changed": "Since the previous report, the recommendation changed. {reason}",
         "exposure": "Search Console recorded {impressions} impressions for this page from {from} to {to}. Its measured visibility gives this traffic test priority among comparable edits.",
         "destination": "The brief names “{action}” as the visitor’s action on {url}.",
@@ -16502,33 +16940,17 @@
           "label": "Key figures",
           "rankings": "{depth, select, same {{found} of {read} {count, plural, one {keyword} other {keywords}} found · {max} results read per keyword} range {{found} of {read} {count, plural, one {keyword} other {keywords}} found · {min} to {max} results read per keyword} other {{found} of {read} {count, plural, one {keyword} other {keywords}} found}}",
           "rankingsDepth": "{depth, select, same {{max} results read per keyword} range {{min} to {max} results read per keyword} other {}}",
-          "searches": "{partial, select, yes {{total, plural, one {# search} other {# searches}} a month for {keywords, number} of {of, number} keywords} other {{total, plural, one {# search} other {# searches}} a month}}",
+          "searches": "{partial, select, yes {{total, plural, one {# search} other {# searches}} a month for {keywords, number} of {of, number} keywords} other {{total, plural, one {# search} other {# searches}} a month across {of, number} tracked keywords}}",
           "traffic": "{clicks, plural, one {# click} other {# clicks}} · {impressions, plural, one {# impression} other {# impressions}}"
         },
-        "searchPerformance": "Search performance",
-        "searchThrough": "Google Search data through {day}",
-        "searchWindow": "Google Search window {from} to {to}",
-        "selectMetricHint": "Click a metric to plot it below",
-        "periodWithDays": "{range} · {days, plural, one {# day} other {# days}}",
+        "periodLast": "{days, plural, one {Last day} other {Last # days}} to {date}",
+        "kpiSourceAudit": "All pages in this property",
+        "kpiSourcePages": "Pages in view",
         "dailyRangeWithDays": "Daily trend · {range} ({days, plural, one {# day} other {# days}})",
-        "ctrPointRatio": "{clicks} / {impressions} impr.",
-        "ctrPointLowVolume": "{ratio} · low volume",
-        "ctrHiddenLowVolume": "Hidden — low volume",
-        "ctrLowVolumeHidden": "{count, plural, one {# low-volume day} other {# low-volume days}} (<{min} impressions) hidden so small samples don’t skew CTR.",
-        "ctrLowVolumeShowing": "Showing all days, including {count, plural, one {# low-volume day} other {# low-volume days}} (<{min} impressions).",
-        "ctrLowVolumeWarning": "Low-volume data: daily CTR can jump sharply on days with fewer than {min} impressions.",
         "ctrShowAllDays": "Show all days",
-        "ctrHideLowVolume": "Hide low-volume days",
-        "positionPointImpressions": "{impressions} impr.",
-        "positionPointLowVolume": "{impressions} impr. · low volume",
-        "positionExplainer": "Average spot across every search where your site appeared on Google. Lower is better: #1–#3 gets most clicks, #1–#10 is page 1, and #11+ is page 2 or deeper. Days with fewer than {min} impressions reflect only a handful of searches.",
-        "positionRankingsPrompt": "Check individual target keywords",
-        "positionOpenRankings": "Open rankings",
-        "positionOpenRanked": "{count, plural, one {View # ranking keyword} other {View # ranking keywords}}",
         "nothingNext": "Nothing is waiting. Google statistics load automatically for the selected pages and refresh when needed.",
         "steps": {
           "refresh": {
-            "stale": "Google statistics refresh automatically when the saved data is older than a day.",
             "no_queries": "The agent loads the searches behind your Search Console totals automatically."
           },
           "connect": {
@@ -16584,7 +17006,11 @@
         "statisticsMissing": "Statistics are not set up",
         "analyticsNotice": {
           "title": "Google Analytics is not connected",
-          "impact": "Prioritize full audit findings with traffic and conversion data."
+          "impact": "Prioritize full audit findings with traffic and conversion data.",
+          "titleSearch": "Google Search Console is not connected",
+          "impactSearch": "Connect Search Console to track impressions, clicks, and rankings.",
+          "titleBoth": "Google Search Console and Analytics are not connected",
+          "impactBoth": "Connect Search Console and Google Analytics to prioritize fixes with live search and visit data."
         },
         "demand": {
           "title": "Checked keywords with the most searches",
@@ -16597,7 +17023,9 @@
         "fixState": {
           "failing": "Still failed in the check on {day}",
           "notTested": "Not tested again since {day}"
-        }
+        },
+        "openTraffic": "Open traffic trends",
+        "searchOverview": "Search overview"
       },
       "scopeFilters": "Filters",
       "unmeasuredColumns": "Not measured for these rows yet: {columns}.",
@@ -16629,10 +17057,15 @@
         "shownUntil": "Showing up to {day}.",
         "scheduled": "Scheduled",
         "next": "Next check",
-        "actionsToFix": "{count, plural, one {# to fix} other {# to fix}}",
-        "actionsToFixLong": "{count, plural, one {# action to fix} other {# actions to fix}}",
-        "deltaNew": "{count, plural, one {# new} other {# new}}",
-        "deltaFixed": "{count, plural, one {# fixed} other {# fixed}}",
+        "recommendations": "{count, plural, one {# recommendation} other {# recommendations}}",
+        "actionsNew": "{count, number} new",
+        "actionsNewLabel": "{count, plural, one {# new action} other {# new actions}}",
+        "actionsSolved": "{count, number} solved",
+        "actionsSolvedLabel": "{count, plural, one {# action solved} other {# actions solved}}",
+        "notComparable": "{reason, select, market {Not compared: other market} rulebook {Not compared: tests changed} pages {Not compared: different pages checked} other {Not compared with the check before}}",
+        "stopKind": "{kind, select, audit_full {Full audit} audit_lite {Quick check} page_check {Page check} serp {Rankings} metrics {Metrics sync} links {Links check} other {Update}}",
+        "deltaSince": "{change, number, ::sign-always} since {day}",
+        "timeline": "Timeline",
         "ruleIssues": "{count, plural, one {# rule issue} other {# rule issues}}",
         "pageCheckClean": "Page check · 0 rule issues",
         "pageCheckIssues": "{count, plural, one {Page check · # rule issue} other {Page check · # rule issues}}",
@@ -16693,7 +17126,6 @@
           "rulebook": "The tests changed between the two checks, so their issues are not compared.",
           "pages": "One of the two checks did not read every selected page, so their issues are not compared."
         },
-        "notComparableBadge": "Not comparable",
         "all": "Comparison details",
         "count": {
           "new": "New",
@@ -16735,6 +17167,7 @@
         "country": "Country",
         "device": "Device",
         "unknownCountry": "Unknown country",
+        "showMore": "{count, plural, one {Show # more country} other {Show # more countries}}",
         "devices": {
           "desktop": "Desktop",
           "mobile": "Mobile",
@@ -16771,7 +17204,11 @@
         },
         "lastCrawl": "Last crawl:",
         "otherCanonical": "Google chose another canonical page:",
-        "unanswered": "{count, plural, one {No index status yet for # page in view.} other {No index status yet for # pages in view.}}"
+        "unanswered": "{count, plural, one {No index status yet for # page in view.} other {No index status yet for # pages in view.}}",
+        "siteAction": {
+          "urls": "{count, plural, one {# URL} other {# URLs}}",
+          "reason": "Google: {reason}"
+        }
       },
       "setup": {
         "pausedStart": "Start audit",
@@ -16926,10 +17363,6 @@
           "article": "Article",
           "video": "Video"
         },
-        "places": {
-          "title": "Promotion places",
-          "help": "Why the audit has no action or no ready text for some places."
-        },
         "draft": {
           "title": "Suggested text",
           "help": "The audit wrote this text. Read it and the rules of the place before you post it.",
@@ -16965,9 +17398,7 @@
         }
       },
       "summary": {
-        "issues": "Issues in this check",
         "issuesInCheck": "{count, plural, one {# issue in this check} other {# issues in this check}}",
-        "issuesNone": "None found",
         "severityCount": "{count} {severity, select, critical {critical} major {high impact} other {low impact}}",
         "of": "of {total}",
         "totalsOnly": "This audit saved totals only. A breakdown by check is unavailable.",
@@ -17033,8 +17464,9 @@
         "loading": "Loading Search Console traffic.",
         "failed": "Could not read traffic for this selection.",
         "unavailable": "Live traffic requires a matching Search Console property for this website.",
-        "saved": "Traffic for selected pages",
+        "saved": "Traffic for tracked pages",
         "brandBuckets": {
+          "all": "All",
           "branded": "Branded",
           "nonBranded": "Non-branded",
           "unlisted": "No query listed"
@@ -17045,7 +17477,10 @@
         "brandUnavailable": "Could not read the queries for this period, so there is no brand split.",
         "brandLoading": "Reading the brand split…",
         "brandEmpty": "Add your brand terms to see how much traffic comes from searches for your name.",
-        "pagesHelp": "Find pages with many impressions and few clicks."
+        "pagesHelp": "Find pages with many impressions and few clicks.",
+        "savedBanner": "Live Google data is not available now. Showing saved data for tracked pages.",
+        "retryLive": "Retry live",
+        "brandDetected": "Detected from your site"
       },
       "traffic": {
         "periodInsight": {
@@ -17088,6 +17523,22 @@
         "sessions": "Sessions",
         "keyEventsShort": "Key events",
         "noAiData": "No AI Assistant channel data",
+        "views": {
+          "label": "Traffic sections",
+          "overview": "Overview",
+          "queries": "Queries",
+          "pages": "Pages",
+          "markets": "Markets"
+        },
+        "overview": {
+          "topQueries": "Top queries",
+          "viewAll": "View all",
+          "viewAllLabel": "View all: {section}",
+          "assistants": "{sessions, plural, one {# session} other {# sessions}} from {sources, plural, one {# assistant} other {# assistants}}. Most from {top}.",
+          "devicesByClicks": "Clicks by device: {devices}",
+          "devicesByImpressions": "Impressions by device: {devices}",
+          "topCountry": "Top country: {country}"
+        },
         "brandSplit": "Brand split",
         "brandViews": {
           "all": "All queries",
@@ -17106,8 +17557,7 @@
         "brandSaved": "Brand terms saved",
         "noQueryData": "This search type has no query data",
         "keyEventsNotRead": "Not read: shares a landing path with another selected page",
-        "keyEventsNotSelected": "Not in this read",
-        "brandSplitHelp": "Compare searches that mention your brand with searches that use other terms."
+        "keyEventsNotSelected": "Not in this read"
       },
       "export": {
         "menu": "Export: {table}",
@@ -17146,8 +17596,6 @@
           "workflow": "Workflow and automation"
         },
         "request": "Copy request",
-        "requestLabel": "Copy request: {title}",
-        "requestText": "Feature request for the SEO agent, item {id}: {title}. What is missing: {missing}",
         "copied": "Request copied. Send it to the Sokosumi team.",
         "copyFailed": "Could not copy the request.",
         "summary": {
@@ -17348,7 +17796,7 @@
           },
           "38": {
             "title": "Export and date presets",
-            "missing": "No comparison with the same period last year. Export is unavailable for “Countries and devices”, “AI assistants”, “What changed in organic visits”, and “Site speed”. The CSV separator follows the app language, not the computer's region."
+            "missing": "No comparison with the same period last year. Export is unavailable for “Countries and devices”, “AI assistants”, “What changed in organic visits”, “Site speed”, and “Markets and countries”. The CSV separator follows the app language, not the computer's region."
           },
           "39": {
             "title": "AI Overview citation history",
@@ -17391,10 +17839,11 @@
         "method": "Estimates use the usual click rate at each Google position (Advanced Web Ranking, July 2026).",
         "weekly": "Weekly values",
         "week": "Week of",
-        "siteShare": "Your pages' share"
+        "siteShare": "Your pages' share",
+        "productBadge": "Product"
       },
       "markets": {
-        "title": "Markets to investigate",
+        "title": "Markets and countries",
         "baseline": "Audit market",
         "unknown": "Unavailable",
         "next": "Check local queries in {markets}. Compare search volume, intent and ranking pages with the page you would localize.",
@@ -17404,19 +17853,16 @@
         "noCandidates": "No country and language pair met the investigation criteria in this comparison.",
         "other": "Other markets in the comparison ({count})",
         "outside": "Mean competitor share outside the compared markets: {share}.",
-        "sources": "Source domains, estimated monthly visits and read dates",
         "site": "Audited site",
         "product": "Competing product",
         "missing": "No competitor comparison.",
         "pageBasis": "Page checked",
-        "noVersions": "No regional versions in this audit.",
         "observed": "Observed search exposure by country",
         "selectedPages": "Google Search Console, selected pages, outside the audit country",
-        "measuredPages": "Audited pages in these totals",
         "countryNext": "Filter Search Console to {country} and these pages. Inspect the queries behind the impressions.",
-        "moreCountries": "More countries ({count})",
-        "exposure": "{impressions, plural, one {# impression} other {# impressions}}, {clicks, plural, one {# click} other {# clicks}}",
+        "moreCountries": "{count, plural, one {Show # more country} other {Show # more countries}}",
         "noExposure": "No other identified country had impressions or clicks in the returned rows.",
+        "unidentifiedImpressions": "{count, plural, one {1 impression has no country in Search Console and counts} other {{impressions} impressions have no country in Search Console and count}} in no share.",
         "truncated": "Search Console returned a limited set of countries.",
         "partial": "Search Console returned partial coverage for these pages.",
         "note": {
@@ -17436,8 +17882,24 @@
         "monthlyVisits": "Estimated monthly competitor visits",
         "rivalCount": "{count} of {total}",
         "regionalVersion": "Declared version: {tag}",
-        "summaryCandidates": "{count, plural, one {# candidate market} other {# candidate markets}}",
-        "summaryCountries": "{count, plural, one {# country outside primary market} other {# countries outside primary market}}"
+        "summaryCandidates": "{count, plural, one {# expansion market} other {# expansion markets}}",
+        "summaryInternationalShare": "{share} outside {country}",
+        "summaryCountries": "{count, plural, one {# country outside primary market} other {# countries outside primary market}}",
+        "verdictCandidates": "Competitors draw meaningful search traffic in {markets}. Consider localized pages or regional campaigns.",
+        "verdictPassive": "International impressions look like passive global reach. No localization candidate stood out yet.",
+        "primarySplit": "{country} · {share}",
+        "internationalSplit": "International · {share} ({count, plural, one {# country} other {# countries}})",
+        "countryColumn": "Country",
+        "impressionsColumn": "Impressions",
+        "clicksColumn": "Clicks",
+        "shareColumn": "Share",
+        "askButton": "Ask agent",
+        "askDraft": "Should I localize or run regional deals and community campaigns for {markets}? Outline the highest-impact steps.",
+        "askCountryButton": "Ask about {country}",
+        "askCountryDraft": "I get search impressions from {country}. Is it worth localizing or targeting regional deals and forums there?",
+        "detailsSummary": "{count, plural, =0 {Comparison methodology and source domains} one {Other compared market (#) and source domains} other {Other compared markets (#) and source domains}}",
+        "opportunityTitle": "{count, plural, one {International expansion opportunity} other {# international expansion opportunities}}",
+        "inspectInTraffic": "Inspect in traffic"
       },
       "keywordReach": {
         "searches": "{count, plural, one {# search} other {# searches}} a month",
@@ -17528,14 +17990,10 @@
         "auditedPage": "The audit tested {url}. That address leads to this page.",
         "noReadable": "No readable measurement.",
         "verdict": {
-          "pass": "Within all limits",
-          "passOn": "Within all limits on {devices}",
+          "pass": "Pass",
+          "passOn": "Pass on {devices}",
           "over": "Over a limit: {metrics}",
-          "unknown": "Not known",
-          "veryFast": "Very fast",
-          "veryFastOn": "Very fast on {devices}",
-          "fast": "Fast",
-          "fastOn": "Fast on {devices}"
+          "unknown": "Not known"
         },
         "metricShort": {
           "lcp": "loading (LCP)",
@@ -17627,7 +18085,7 @@
       },
       "siteCrawl": {
         "title": "Site crawl",
-        "read": "Pages read: {count}",
+        "read": "{count, plural, one {# page crawled on the site} other {# pages crawled on the site}}",
         "stop": {
           "pageCap": "Stopped at the page limit",
           "depthCap": "Stopped at the depth limit",
@@ -17722,7 +18180,106 @@
           "skipped": "Picked but not audited"
         }
       },
-      "runLightAudit": "Run light audit"
+      "runLightAudit": "Run light audit",
+      "tooltips": {
+        "rankTop3": "Best Google rank #{position} (top 3 result).",
+        "rankPage1": "Best Google rank #{position} (page 1, positions 4–10).",
+        "rankRest": "Best Google rank #{position} (beyond page 1).",
+        "rankProduct": "Best Google organic rank #{position} across your tracked keywords.",
+        "rankNotInTop": "Not found within the top {checked} Google results.",
+        "priceModel": "Detected pricing model: {model}.",
+        "priceModelWithQuote": "Detected pricing model: {model} ({quote}).",
+        "inCompetitors": "Saved in your project's competitors list.",
+        "trackedInSeo": "Confirmed in your SEO tracking and included in search checks.",
+        "notDirectRival": "Classified by the audit as not a direct product rival and excluded from market-share comparisons.",
+        "notYetAudited": "Tracked in your project list, waiting for the next SEO audit to analyze pricing and traffic.",
+        "productVisits": "Estimated monthly organic Google visits from market analysis.",
+        "productClickShare": "Estimated share of organic search clicks across your tracked keywords.",
+        "shareProductBadge": "Verified direct product competitor.",
+        "shareChangePoints": "Change in estimated click share in percentage points compared with the previous week.",
+        "serpPagesToggle": "This site ranks with {count, plural, one {# page} other {# pages}} across your keywords. Click to inspect.",
+        "serpKeywordFilter": "Ranks #{position} for \"{keyword}\". Click to filter sites by this keyword.",
+        "serpKeywordFilterUnranked": "Appears for \"{keyword}\". Click to filter sites by this keyword.",
+        "serpSuggested": "Auto-discovered in Google search results rather than manually confirmed.",
+        "difficultyScore": "Keyword difficulty {score}/100 ({level}). Lower scores are easier to rank for.",
+        "conversionHigh": "High likelihood of searcher intent converting into a customer.",
+        "conversionMedium": "Moderate likelihood of searcher intent converting into a customer.",
+        "conversionLow": "Lower commercial intent; primarily informational traffic.",
+        "recommended": "Meets high conversion fit, manageable difficulty, and meaningful estimated monthly clicks at position #3.",
+        "difficultTopic": "High-authority sites currently dominate page 1 for this topic.",
+        "estimatedGain": "Estimated extra monthly clicks if your page reaches Google position #10.",
+        "contentGap": "Direct or search competitors already rank for this search while your site does not.",
+        "contentRelated": "Related search opportunity closely connected to your tracked keywords.",
+        "seasonalPrepare": "Peak search season is approaching — publish or update content now to rank in time.",
+        "seasonalUpcoming": "Seasonal demand is further out; plan content ahead of the peak window.",
+        "mapTracked": "Keyword you are currently tracking in rankings.",
+        "mapIdea": "Suggested keyword opportunity not yet tracked.",
+        "postureFocus": "Active priority in the current strategy wave.",
+        "postureHold": "Held back for a later wave after higher-leverage fixes land.",
+        "postureDismissed": "Dismissed from your active strategy plan.",
+        "stepNew": "Newly added since the previous audit plan.",
+        "stepCarriedOver": "Carried over from the previous audit plan because it is still open.",
+        "actionsTabBadge": "{count, plural, one {# open action} other {# open actions}}",
+        "actionKindFix": "Fixes a concrete technical or on-page SEO issue found by checks.",
+        "actionKindOpportunity": "Growth opportunity to capture more search demand.",
+        "actionEffortLow": "Low effort — quick change that typically takes minutes.",
+        "actionEffortMedium": "Medium effort — requires focused copy, page, or technical work.",
+        "actionEffortHigh": "High effort — larger structural, content, or engineering investment.",
+        "actionStatusRecommended": "Open recommendation waiting for review or a task.",
+        "actionStatusTaskCreated": "Tracked as an active task.",
+        "actionStatusImplemented": "Marked as implemented; run a page check to verify.",
+        "actionStatusVerified": "Confirmed fixed by a subsequent check.",
+        "actionStatusDismissed": "Dismissed and hidden from active steps.",
+        "httpStatus2xx": "HTTP {code}: page responded successfully.",
+        "httpStatus3xx": "HTTP {code}: redirect to another URL.",
+        "httpStatus429": "HTTP {code}: rate-limited during the crawl — the page may still be live for visitors.",
+        "httpStatus4xx": "HTTP {code}: client error (for example, page missing or blocked).",
+        "httpStatus5xx": "HTTP {code}: server error when the crawler requested this URL.",
+        "httpStatusOther": "HTTP status code {code} returned during crawl.",
+        "indexReview": "Google did not index this page as expected — review canonicals, noindex, or content.",
+        "indexExpectedExclusion": "Excluded from Google's index as expected (for example, redirect or noindex).",
+        "indexUnknown": "Google indexing status has not been confirmed yet.",
+        "lcp": "Largest contentful paint (LCP): time until the main visible element finishes rendering. Good is 2.5s or less.",
+        "speedSourceField": "Measured from real Chrome visitors over the last 28 days (CrUX field data).",
+        "speedSourceLab": "Measured by a synthetic Lighthouse lab test on a simulated device.",
+        "speedSourceShared": "Estimated from a shared template benchmark across similar pages.",
+        "crawlSeverity": "{severity}: {count, plural, one {# finding} other {# findings}} in this crawl.",
+        "coveragePartial": "Some metrics or dates were unavailable for this period; expand below for details.",
+        "coverageUnavailable": "Data could not be fetched for this period; expand below for details.",
+        "kpiClicks": "Total organic clicks from Google search results during this period.",
+        "kpiImpressions": "How many times your pages appeared in Google search results during this period.",
+        "kpiCtr": "Click-through rate: percentage of Google search impressions that resulted in a click.",
+        "monitorActive": "Scheduled check is active and runs automatically.",
+        "monitorPaused": "Scheduled check is paused and will not run until resumed.",
+        "monitorEnded": "Scheduled check has finished all planned runs.",
+        "auditAttention": "This audit has open findings or a failed check that needs attention.",
+        "auditRunning": "An SEO check is currently running for this audit.",
+        "auditWaiting": "Waiting for the first check to start.",
+        "auditFailed": "The last check failed before completing.",
+        "auditLate": "The latest check is taking longer than usual."
+      },
+      "siteSearch": {
+        "refreshQueue": {
+          "title": "Content refresh queue",
+          "description": "Search Console clicks of {after} against {before} and against the same weeks a year before ({yearAfter}). An order to check, not a fault.",
+          "clicks": "Clicks: {before} before, {after} after, {yearAfter} a year before",
+          "cause": {
+            "fewerImpressions": "Fewer impressions",
+            "lowerPosition": "Lower position",
+            "fewerClicksPerImpression": "Fewer clicks per impression"
+          },
+          "explanations": "Other explanations",
+          "more": "{count, plural, one {Show # more page} other {Show # more pages}}"
+        },
+        "cannibalization": {
+          "title": "Queries that several pages share",
+          "description": "Search Console, {period}. Search context to pick one page per intent, not a fault.",
+          "impressions": "{count, plural, one {# impression} other {# impressions}}",
+          "share": "{share} of impressions",
+          "clicks": "{count, plural, one {# click} other {# clicks}}",
+          "more": "{count, plural, one {Show # more query} other {Show # more queries}}"
+        }
+      }
     },
     "AdDataConsent": {
       "title": "Ad data",
@@ -17789,6 +18346,76 @@
         "enabled": "Your week is in the stand-up.",
         "disabled": "Your week is left out of the stand-up.",
         "error": "Could not save. Try again."
+      }
+    },
+    "Omi": {
+      "Metadata": {
+        "title": "Omi",
+        "description": "Private Omi voice captures and daily summaries."
+      },
+      "title": "Omi",
+      "betaBadge": "Beta",
+      "subtitle": "Voice captures, concise summaries, and your daily brief.",
+      "today": "Today",
+      "lastSynced": "Last synced {time}",
+      "actions": {
+        "syncNow": "Sync now",
+        "refreshSummary": "Refresh summary",
+        "generateSummary": "Generate summary"
+      },
+      "webhookSetup": {
+        "toggle": "Webhook setup",
+        "title": "Omi webhook setup",
+        "description": "Paste this URL into Omi developer mode and replace YOUR_OMI_WEBHOOK_SECRET with your configured secret.",
+        "modesNote": "Supports raw PCM16 audio bytes, real-time transcript segments, and completed memory webhooks on the same endpoint.",
+        "copy": "Copy URL",
+        "copied": "Copied",
+        "webhookReady": "Webhook ready",
+        "webhookMissing": "Webhook secret missing",
+        "apiSyncReady": "API sync ready",
+        "apiSyncMissing": "API key missing",
+        "copyFailed": "Failed to copy webhook URL"
+      },
+      "days": {
+        "label": "Days"
+      },
+      "dailySummary": {
+        "title": "Summary of the day",
+        "highlights": "Key highlights",
+        "actionItems": "Action items",
+        "pendingTitle": "Daily summary not generated yet",
+        "pendingDescription": "Generate a summary of the day from the voice snippets captured on this date."
+      },
+      "stats": {
+        "summaryMeta": "{count, plural, one {# snippet} other {# snippets}} · {cost}"
+      },
+      "empty": {
+        "title": "No voice snippets for this day",
+        "description": "Configure your Omi developer mode webhook or click Sync now to pull recent conversations."
+      },
+      "snippets": {
+        "title": "Voice snippets",
+        "empty": "Voice captures for this date will appear here.",
+        "actionItems": "Action items",
+        "showTranscript": "Show transcript",
+        "hideTranscript": "Hide transcript"
+      },
+      "sources": {
+        "audioWebhook": "Live audio",
+        "transcriptWebhook": "Live transcript",
+        "memoryWebhook": "Memory",
+        "apiSync": "API sync"
+      },
+      "status": {
+        "pending": "Processing",
+        "failed": "Failed"
+      },
+      "toasts": {
+        "syncImported": "Synced {imported} new and summarized {summarized} snippets",
+        "syncUpToDate": "Omi is already up to date",
+        "syncFailed": "Failed to sync Omi conversations",
+        "summaryRefreshed": "Summary of the day refreshed",
+        "summaryFailed": "Failed to refresh summary of the day"
       }
     }
   },
@@ -18156,6 +18783,8 @@
     "unavailableDescription": "Sokosumi could not load your workspace status right now. This is temporary — you are not locked out for missing a workspace.",
     "unavailableBody": "Try again in a moment. If this keeps happening, sign out and log back in, or contact support. Sign out is always available here.",
     "retry": "Try again",
+    "loadingTitle": "Setting up your account",
+    "loadingDescription": "This takes a few seconds.",
     "Identity": {
       "choiceLabel": "How do you want to work?",
       "choiceHint": "You can add another workspace at any time.",
@@ -18184,7 +18813,7 @@
       "activateRetry": "Try switching again"
     },
     "Assistant": {
-      "metadataTitle": "Set up your assistant",
+      "metadataTitle": "Set up your Soko Bot",
       "later": "Later",
       "laterHint": "Set it up any time from Home.",
       "skip": "Skip",

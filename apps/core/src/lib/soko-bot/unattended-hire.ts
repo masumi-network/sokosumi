@@ -44,7 +44,8 @@ export async function unattendedHireRefusal(
     const priorHires = await prisma.sokoBotToolCall.count({
       where: {
         turnId: turn.id,
-        capability: "hire_agent",
+        // Paying an x402 resource buys from a seller too.
+        capability: { in: ["hire_agent", "call_x402_resource"] },
         NOT: { toolCallId: input.toolCallId },
       },
     });

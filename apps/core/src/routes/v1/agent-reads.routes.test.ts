@@ -291,6 +291,11 @@ const AGENT_GENERATIONS: [string, string, object][] = [
   ],
   [
     "POST",
+    `${P}/image-studio/commercial-video-jobs`,
+    { prompt: "Show a late diner finding a table", idempotencyKey: KEY },
+  ],
+  [
+    "POST",
     `${P}/image-studio/short-video-jobs`,
     { format: "voiceover", script: SCRIPT, idempotencyKey: KEY },
   ],

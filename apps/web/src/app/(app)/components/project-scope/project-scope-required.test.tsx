@@ -122,7 +122,7 @@ describe("ProjectScopeRequired", () => {
       expect(container.querySelector("svg")).toBeNull();
       const wrapper = screen.getByTestId("compact-project-action");
       expect(wrapper.tagName).toBe("DIV");
-      expect(wrapper).toHaveClass("flex", "justify-center");
+      expect(wrapper).toHaveClass("contents");
       expect(wrapper).not.toHaveClass(
         "py-10",
         "sm:py-16",

@@ -195,4 +195,19 @@ describe("Sidebar row geometry", () => {
     expect(slot).toContain("[:where(&>svg)]:size-4");
     expect(slot).toContain("md:[:where(&>svg)]:size-3.5");
   });
+
+  it("keeps an active row on the selected fill even when open and hovered", () => {
+    const { container } = renderSidebar({ open: true });
+    const button = tokens(
+      container.querySelector('[data-slot="sidebar-menu-button"]'),
+    );
+
+    expect(button).toContain("hover:bg-sidebar-hover");
+    expect(button).toContain("data-[active=true]:bg-sidebar-accent");
+    expect(button).toContain("data-[active=true]:hover:bg-sidebar-accent");
+    // A `data-[state=open]:hover:bg-sidebar-hover` rule matches at the same
+    // specificity as `data-[active=true]:hover:bg-sidebar-accent` and wins on
+    // stylesheet order, lightening an active open row on hover.
+    expect(button).not.toContain("data-[state=open]:hover:bg-sidebar-hover");
+  });
 });

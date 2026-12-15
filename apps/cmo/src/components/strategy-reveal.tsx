@@ -212,9 +212,6 @@ export function ChannelPlan({ strategy }: ChannelPlanProps) {
         !skipped.has(key),
     )
     .map((key) => CMO_CHANNELS[key].name);
-  const soon = (Object.keys(CMO_CHANNELS) as (keyof typeof CMO_CHANNELS)[])
-    .filter((key) => (CMO_CHANNELS[key].status as string) === "soon")
-    .map((key) => CMO_CHANNELS[key].name);
   return (
     <>
       <ul className="cw-grid">
@@ -304,14 +301,9 @@ export function ChannelPlan({ strategy }: ChannelPlanProps) {
           ))}
         </ul>
       ) : null}
-      {more.length > 0 || soon.length > 0 ? (
+      {more.length > 0 ? (
         <p className="note">
-          {more.length > 0
-            ? `${AGENT_NAME} can also run ${joinNames(more)}. Ask him to add one below.`
-            : ""}
-          {soon.length > 0
-            ? `${more.length > 0 ? " " : ""}${joinNames(soon)} is coming soon.`
-            : ""}
+          {`${AGENT_NAME} can also run ${joinNames(more)}. Ask him to add one below.`}
         </p>
       ) : null}
     </>

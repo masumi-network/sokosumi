@@ -1194,6 +1194,165 @@ describe("getConnectedSocialIdentity", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
+  it("logs sanitized failure diagnostics when YOUTUBE_LIST_CHANNELS fails with a provider error", async () => {
+    const secrets = [
+      "ya29.a0AfB_bySecretTokenValue",
+      "private-bearer-token",
+      "private-access-token",
+      "alice@example.com",
+      "https://www.googleapis.com/youtube/v3/channels?key=secret-key",
+    ];
+    stubIdentity({
+      successful: false,
+      error: null,
+      data: {
+        successful: false,
+        error: {
+          code: 403,
+          message: `YouTube Data API v3 rejected ${secrets[3]} Bearer ${secrets[1]} access_token=${secrets[2]} ${secrets[0]} at ${secrets[4]} ${"x".repeat(400)}`,
+          errors: [
+            {
+              domain: "usageLimits",
+              reason: "accessNotConfigured",
+              message: "YouTube Data API v3 has not been used",
+            },
+          ],
+        },
+      },
+    });
+    const { getConnectedSocialIdentity } = await import("./composio.client");
+    const failure = await getConnectedSocialIdentity({
+      provider: "youtube",
+      connectedAccountId: "ca_selected",
+      executorUserId: input.executorUserId,
+    }).catch((error: unknown) => error);
+
+    expect(failure).toMatchObject({
+      name: "ComposioApiError",
+      httpStatus: 403,
+      providerStatus: 403,
+      message: "YouTube identity lookup failed",
+      body: undefined,
+    });
+    expect(logSetMock).toHaveBeenCalledWith({
+      composio: expect.objectContaining({
+        operation: "look up Project YouTube identity",
+        failure: "tool_error",
+        upstreamStatus: 200,
+      }),
+    });
+    const socialIdentityCall = logSetMock.mock.calls.find(
+      ([entry]) =>
+        typeof entry === "object" &&
+        entry !== null &&
+        "socialIdentity" in entry,
+    );
+    expect(socialIdentityCall?.[0]).toEqual({
+      socialIdentity: expect.objectContaining({
+        provider: "youtube",
+        hasPayload: false,
+        hasItems: false,
+        itemCount: null,
+        hasNextPageToken: false,
+        payloadKeys: [],
+        successful: false,
+        providerStatus: 403,
+        providerReason: "accessNotConfigured",
+        resultKeys: ["successful", "error", "data"],
+      }),
+    });
+    const loggedMessage = (
+      socialIdentityCall?.[0] as {
+        socialIdentity: { providerMessage: string | null };
+      }
+    ).socialIdentity.providerMessage;
+    expect(loggedMessage).toContain("YouTube Data API v3 rejected");
+    expect(loggedMessage).toContain("[redacted-email]");
+    expect(loggedMessage).toContain("Bearer [redacted]");
+    expect(loggedMessage).toContain("access_token=[redacted]");
+    expect(loggedMessage).toContain("[redacted-token]");
+    expect(loggedMessage).toContain("[redacted-url]");
+    expect(loggedMessage?.length).toBeLessThanOrEqual(300);
+
+    const retained = JSON.stringify([failure, logSetMock.mock.calls]);
+    for (const secret of secrets) {
+      expect(retained).not.toContain(secret);
+    }
+  });
+
+  it.each([
+    {
+      label: "structured youtubeSignupRequired",
+      envelope: {
+        successful: false,
+        data: {
+          successful: false,
+          error: {
+            code: 401,
+            message: "Unauthorized",
+            errors: [
+              {
+                domain: "youtube.header",
+                reason: "youtubeSignupRequired",
+                message: "Unauthorized",
+              },
+            ],
+          },
+        },
+      },
+      expectedReason: "youtubeSignupRequired",
+      expectedStatus: 401,
+    },
+    {
+      label: "stringified channelNotFound",
+      envelope: {
+        successful: false,
+        error: JSON.stringify({
+          error: {
+            code: 404,
+            message: "The channel was not found.",
+            errors: [
+              {
+                domain: "youtube.channel",
+                reason: "channelNotFound",
+              },
+            ],
+          },
+        }),
+        data: {},
+      },
+      expectedReason: "channelNotFound",
+      expectedStatus: 404,
+    },
+  ])(
+    "maps YouTube $label tool errors to SOCIAL_YOUTUBE_CHANNEL_REQUIRED",
+    async ({ envelope, expectedReason, expectedStatus }) => {
+      stubIdentity(envelope);
+      const { getConnectedSocialIdentity } = await import("./composio.client");
+      await expect(
+        getConnectedSocialIdentity({
+          provider: "youtube",
+          connectedAccountId: "ca_selected",
+          executorUserId: input.executorUserId,
+        }),
+      ).rejects.toMatchObject({
+        name: "ComposioIdentityError",
+        kind: "social_youtube_channel_required",
+        message:
+          "This Google sign-in has no YouTube channel of its own. Sign in again and pick the channel's Brand Account on Google's screen.",
+      });
+      expect(logSetMock).toHaveBeenCalledWith({
+        socialIdentity: expect.objectContaining({
+          provider: "youtube",
+          hasPayload: false,
+          successful: false,
+          providerStatus: expectedStatus,
+          providerReason: expectedReason,
+        }),
+      });
+    },
+  );
+
   describe("a Facebook login that manages several Pages", () => {
     const pages = {
       data: [
@@ -1248,7 +1407,12 @@ describe("getConnectedSocialIdentity", () => {
     [],
     "invalid-json",
     { data: { id: "x_123" }, error: "access_token=private-token" },
-    { data: { error: { message: "private-token" }, data: { id: "x_123" } } },
+    {
+      data: {
+        error: { message: "Bearer private-token" },
+        data: { id: "x_123" },
+      },
+    },
   ])(
     "rejects invalid or failed envelopes without retaining payload: %j",
     async (payload) => {
@@ -1265,9 +1429,9 @@ describe("getConnectedSocialIdentity", () => {
         message: "X identity lookup failed",
         body: undefined,
       });
-      expect(JSON.stringify(logSetMock.mock.calls)).not.toContain(
-        "private-token",
-      );
+      const logged = JSON.stringify(logSetMock.mock.calls);
+      expect(logged).not.toContain("private-token");
+      expect(logged).not.toContain("x_123");
     },
   );
 

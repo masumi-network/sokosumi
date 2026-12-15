@@ -525,6 +525,8 @@ export function BrandStep({
         <div className="ob-lead">
           <CusoScene
             scene="brand"
+            clip={fixing ? "think" : undefined}
+            fallback={fixing ? "thinking" : undefined}
             now={fixing ? "Updating your Brand Brain" : null}
           />
           <h1 className="ob-h1">Here's {site} as I see it.</h1>

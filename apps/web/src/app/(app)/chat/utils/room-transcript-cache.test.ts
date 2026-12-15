@@ -105,6 +105,25 @@ describe("authoritative retained history reconciliation", () => {
     second.clear();
   });
   beforeEach(() => vi.mocked(fetchRoomMessages).mockReset());
+  it("advances the revision only when a write changes the transcript", () => {
+    const { cache, lifetime } = retained();
+    const revision = () => cache.get("room")?.revision;
+    const before = revision();
+
+    // A realtime update for a row this transcript has not loaded rebuilds
+    // the array with the same rows. A read in flight must not retry for it.
+    cache.setTranscript("room", lifetime, (transcript) => ({
+      ...transcript,
+      messages: [...transcript.messages],
+    }));
+    expect(revision()).toBe(before);
+
+    cache.setTranscript("room", lifetime, (transcript) => ({
+      ...transcript,
+      messages: transcript.messages.slice(1),
+    }));
+    expect(revision()).toBe((before ?? 0) + 1);
+  });
 
   it("follows older pagination before removing an absent historical message", async () => {
     const { cache, lifetime } = retained();
@@ -175,9 +194,10 @@ describe("authoritative retained history reconciliation", () => {
     cache.clear();
   });
 
-  it("replaces transcript identity when reconciliation writes", async () => {
+  it("advances the transcript revision when reconciliation writes", async () => {
     const { cache, lifetime } = retained();
     const before = cache.get("room")?.transcript;
+    const revision = cache.get("room")!.revision;
     const position = cache.getPosition("room");
     vi.mocked(fetchRoomMessages).mockResolvedValueOnce({
       messages: [message(90)],
@@ -185,6 +205,7 @@ describe("authoritative retained history reconciliation", () => {
     });
     await cache.refresh("room", lifetime, () => true);
     expect(cache.get("room")?.transcript).not.toBe(before);
+    expect(cache.get("room")?.revision).toBeGreaterThan(revision);
     expect(cache.getPosition("room")).toBe(position);
     cache.clear();
   });

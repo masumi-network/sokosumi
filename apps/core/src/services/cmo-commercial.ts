@@ -1,0 +1,190 @@
+import type { SharedDb } from "@sokosumi/database";
+import {
+  CMO_SOKO_BOT_VERSION_IDS,
+  getSokoBotVersion,
+} from "@sokosumi/soko-bot";
+import { type CmoVolumeLevel, cmoVolumeLevelForTier } from "@sokosumi/utils";
+import { conflict } from "@/helpers/error";
+import { databaseNow } from "@/lib/db/database-now";
+import { isEvalWorkspaceNow } from "@/lib/evals/eval-guard";
+import { liveCmoSubscriptionWhere } from "@/services/cmo-billing.service";
+import { LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
+
+export const CMO_COMMERCIAL_PREFIX = "cmo-commercial:";
+
+const COMMERCIAL_KEY_RE = /^cmo-commercial:(\d{4}-\d{2}-\d{2}):([123])$/;
+const DAY_MS = 86_400_000;
+
+export type CmoCommercialStatus =
+  | "QUEUED"
+  | "RUNNING"
+  | "COMPLETED"
+  | "FAILED"
+  | "CANCELLED";
+
+export interface ParsedCmoCommercialKey {
+  week: string;
+  slotIndex: 0 | 1 | 2;
+  /** YYYY-MM-DD in UTC: Monday (slot 0), Wednesday (slot 1), Friday (slot 2). */
+  scheduledDate: string;
+}
+
+/**
+ * Parses `cmo-commercial:YYYY-MM-DD:1|2|3` into its Monday week key,
+ * zero-based slot index, and Mon/Wed/Fri UTC scheduled date.
+ */
+export function parseCmoCommercialKey(
+  idempotencyKey: string,
+): ParsedCmoCommercialKey | null {
+  const match = COMMERCIAL_KEY_RE.exec(idempotencyKey);
+  if (!match) return null;
+  const week = match[1];
+  const slot = Number(match[2]);
+  const parsedWeek = Date.parse(`${week}T00:00:00Z`);
+  if (!Number.isFinite(parsedWeek)) return null;
+  const slotIndex = (slot - 1) as 0 | 1 | 2;
+  const scheduledDate = new Date(parsedWeek + slotIndex * 2 * DAY_MS)
+    .toISOString()
+    .slice(0, 10);
+  return { week, slotIndex, scheduledDate };
+}
+
+/** Extracts the pillar/focus, angle, duration, and aspect ratio from a commercial job. */
+export function summarizeCmoCommercialJob(job: {
+  prompt: string;
+  settings: unknown;
+  assetDurationSeconds?: number | null;
+}): {
+  title: string;
+  pillar: string | null;
+  angle: string | null;
+  durationSeconds: number | null;
+  aspectRatio: string | null;
+} {
+  const settings =
+    job.settings && typeof job.settings === "object"
+      ? (job.settings as Record<string, unknown>)
+      : null;
+  const brief =
+    settings?.commercialBrief && typeof settings.commercialBrief === "object"
+      ? (settings.commercialBrief as Record<string, unknown>)
+      : null;
+
+  const focusMatch = /(?:^|\n)Focus on ([^\n.]+)\.?/i.exec(job.prompt);
+  const pillar = focusMatch?.[1]?.trim() || null;
+  const angle =
+    typeof brief?.angle === "string" && brief.angle.trim().length > 0
+      ? brief.angle.trim()
+      : null;
+
+  const durationCandidate =
+    typeof job.assetDurationSeconds === "number" && job.assetDurationSeconds > 0
+      ? job.assetDurationSeconds
+      : typeof brief?.durationSeconds === "number" && brief.durationSeconds > 0
+        ? brief.durationSeconds
+        : typeof settings?.durationSeconds === "number" &&
+            settings.durationSeconds > 0
+          ? settings.durationSeconds
+          : null;
+
+  const aspectCandidate =
+    typeof brief?.aspectRatio === "string" &&
+    brief.aspectRatio.trim().length > 0
+      ? brief.aspectRatio.trim()
+      : typeof settings?.aspectRatio === "string" &&
+          settings.aspectRatio.trim().length > 0
+        ? settings.aspectRatio.trim()
+        : typeof settings?.shape === "string" &&
+            settings.shape.trim().length > 0
+          ? settings.shape.trim()
+          : null;
+
+  const title = pillar ? `Commercial: ${pillar}` : "Weekly commercial";
+  return {
+    title,
+    pillar,
+    angle,
+    durationSeconds:
+      durationCandidate !== null ? Math.round(durationCandidate) : null,
+    aspectRatio: aspectCandidate,
+  };
+}
+
+const WEEKLY_ADS: Record<CmoVolumeLevel, number> = {
+  steady: 1,
+  active: 2,
+  all_in: 3,
+};
+
+// Monday, Wednesday and Friday UTC. A strategy revision or plan upgrade
+// must never reopen an earlier slot, including one that failed or was stopped.
+export async function nextCmoCommercial(
+  db: SharedDb,
+  projectId: string,
+  now: Date,
+) {
+  const day = (now.getUTCDay() + 6) % 7;
+  const monday = new Date(now);
+  monday.setUTCDate(now.getUTCDate() - day);
+  const week = monday.toISOString().slice(0, 10);
+  // Only the current window can start. An upgrade never backfills older slots.
+  const index = day < 2 ? 0 : day < 4 ? 1 : 2;
+  const idempotencyKey = `${CMO_COMMERCIAL_PREFIX}${week}:${index + 1}`;
+  const versions = CMO_SOKO_BOT_VERSION_IDS.filter((id) =>
+    getSokoBotVersion(id).capabilities?.includes("generate_edited_video"),
+  );
+  const subscription = await db.polarSubscription.findFirst({
+    where: {
+      ...liveCmoSubscriptionWhere(projectId, now),
+      project: {
+        testCopyOfProjectId: null,
+        websiteUrl: { not: null },
+        marketingStrategies: { some: { approvedAt: { not: null } } },
+        sokoBots: {
+          some: {
+            ...LIVE_CUSO_WHERE,
+            versionId: { in: versions },
+            status: { in: ["IDLE", "RUNNING"] },
+          },
+        },
+      },
+    },
+    orderBy: [{ currentPeriodEnd: "desc" }, { id: "desc" }],
+    select: {
+      tier: true,
+      project: {
+        select: {
+          workspaceId: true,
+          imageJobs: {
+            where: { idempotencyKey },
+            select: { idempotencyKey: true },
+          },
+        },
+      },
+    },
+  });
+  if (!subscription?.project) return null;
+  const { workspaceId, imageJobs } = subscription.project;
+  const level = cmoVolumeLevelForTier(subscription.tier);
+  // Month production treats unknown tiers as Scale. Don't auto-buy on one.
+  if (level === "all_in" && subscription.tier.trim().toLowerCase() !== "scale")
+    return null;
+  if (
+    index >= WEEKLY_ADS[level] ||
+    imageJobs.some((job) => job.idempotencyKey === idempotencyKey) ||
+    (await isEvalWorkspaceNow(db, workspaceId))
+  )
+    return null;
+  return { idempotencyKey, index, week };
+}
+
+/** Recheck eligibility inside the serializable studio reservation. */
+export async function requireCmoCommercialSlot(
+  tx: SharedDb,
+  projectId: string,
+  idempotencyKey: string,
+): Promise<void> {
+  const next = await nextCmoCommercial(tx, projectId, await databaseNow(tx));
+  if (next?.idempotencyKey !== idempotencyKey)
+    throw conflict("This weekly commercial is no longer due.");
+}

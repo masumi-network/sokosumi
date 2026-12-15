@@ -43,7 +43,12 @@ function results(patch: Parameters<typeof cmoOverview>[0]) {
 }
 
 function withCalendar(
-  entries: { channel: string; status: "draft" | "scheduled"; date: string }[],
+  entries: {
+    channel: string;
+    status: "draft" | "scheduled";
+    date: string;
+    notSent?: string;
+  }[],
 ) {
   const base = cmoOverview().strategy;
   if (!base) throw new Error("The fixture has a strategy");
@@ -158,7 +163,6 @@ it("links directly to Newsletter from Channels, and lists TikTok once, only wher
       compose={() => {}}
       connect={async () => ({ url: null, error: null })}
       connectAds={async () => ({ url: null, error: null })}
-      addMailingList={async () => ({ overview: null, error: null })}
       onChange={() => {}}
       openSeo={() => {}}
       openNewsletter={() => {}}
@@ -175,7 +179,7 @@ it("links directly to Newsletter from Channels, and lists TikTok once, only wher
       compose={() => {}}
       connect={async () => ({ url: null, error: null })}
       connectAds={async () => ({ url: null, error: null })}
-      addMailingList={async () => ({ overview: null, error: null })}
+      openNewsletter={() => {}}
       onChange={() => {}}
       openSeo={() => {}}
       connectMeasurement={async () => ({ url: null, error: null })}
@@ -292,4 +296,23 @@ it("shows the month credit spend summary and breakdown link on Results", () => {
   expect(plain).toContain("482 of 10,000 credits used this month");
   expect(plain).toContain("28 pictures, 10 short videos");
   expect(plain).toContain("See breakdown");
+});
+
+it("only promises active schedules that can go out", () => {
+  const html = results({
+    channels: [linkedin],
+    ...withCalendar([
+      { channel: "linkedin", status: "scheduled", date: inDays(1) },
+      { channel: "x", status: "scheduled", date: inDays(1) },
+      {
+        channel: "linkedin",
+        status: "scheduled",
+        date: inDays(1),
+        notSent: "Paused",
+      },
+    ]),
+  });
+  expect(html).toContain("Going out in the next seven days: 1 post");
+  expect(html).toContain("Post 1");
+  expect(html).not.toMatch(/Post [23]/);
 });

@@ -1,5 +1,6 @@
 import {
   CHAT_ROOM_FILE_MAX_SIZE_BYTES,
+  isActiveContentType,
   resolveUserUploadContentType,
 } from "@sokosumi/utils";
 
@@ -33,15 +34,18 @@ export function requireChatRoomFileUpload(body: {
     );
   }
 
-  const contentType = resolveUserUploadContentType(
+  const resolved = resolveUserUploadContentType(
     body.filename,
     body.contentType,
   );
-  if (!contentType) {
+  if (!resolved) {
     throw badRequest(
       `Unsupported content type. Allowed types match user uploads (e.g. application/pdf, image/png, text/plain).`,
     );
   }
+  // Chat attachments live on a public Blob URL, so active types (including SVG)
+  // are stored as plain text rather than executing on open.
+  const contentType = isActiveContentType(resolved) ? "text/plain" : resolved;
 
   return {
     token,

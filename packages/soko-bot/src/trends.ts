@@ -62,7 +62,6 @@ export const trendFormatArchetypeSchema = z.enum(TREND_FORMAT_ARCHETYPES);
 /** Velocity classification for a clustered format and hook pattern. */
 export const TREND_STATUSES = ["rising", "steady", "emerging"] as const;
 export type TrendStatus = (typeof TREND_STATUSES)[number];
-export const trendStatusSchema = z.enum(TREND_STATUSES);
 
 /** Maximum tracked accounts/sources allowed on one Project's trend watchlist. */
 export const MAX_PROJECT_TREND_SOURCES = 15;

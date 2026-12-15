@@ -11,7 +11,6 @@ const { redirectMock } = vi.hoisted(() => ({
 }));
 
 const getChatRoomsMock = vi.fn();
-const getAgentsByIdInputSchemaMock = vi.fn();
 const getShareByTokenMock = vi.fn();
 const getHistoryMock = vi.fn();
 const getTransactionsMock = vi.fn();
@@ -22,10 +21,8 @@ const postUsersByIdNoticesByNoticeIdAcknowledgeMock = vi.fn();
 const putJobsByIdShareMock = vi.fn();
 const putTasksByIdShareMock = vi.fn();
 const getUsersByIdCreditsMock = vi.fn();
-const getUsersByIdOrganizationsMock = vi.fn();
 const deleteJobsByIdShareMock = vi.fn();
 const deleteTasksByIdShareMock = vi.fn();
-const postAgentsByIdJobsMock = vi.fn();
 const createClientMock = vi.fn();
 const headersMock = vi.fn();
 const mockClient = {
@@ -52,7 +49,6 @@ vi.mock("@sokosumi/core-client/client", () => ({
 vi.mock("@sokosumi/core-client", () => ({
   deleteJobsByIdShare: deleteJobsByIdShareMock,
   deleteTasksByIdShare: deleteTasksByIdShareMock,
-  getAgentsByIdInputSchema: getAgentsByIdInputSchemaMock,
   getChatsRooms: getChatRoomsMock,
   getHistory: getHistoryMock,
   getTransactions: getTransactionsMock,
@@ -63,8 +59,6 @@ vi.mock("@sokosumi/core-client", () => ({
   postUsersByIdNoticesByNoticeIdAcknowledge:
     postUsersByIdNoticesByNoticeIdAcknowledgeMock,
   getUsersByIdCredits: getUsersByIdCreditsMock,
-  getUsersByIdOrganizations: getUsersByIdOrganizationsMock,
-  postAgentsByIdJobs: postAgentsByIdJobsMock,
   putJobsByIdShare: putJobsByIdShareMock,
   putTasksByIdShare: putTasksByIdShareMock,
 }));
@@ -179,103 +173,8 @@ describe("core.client", () => {
     );
   });
 
-  it("fetches agent input schemas through the server transport", async () => {
-    getAgentsByIdInputSchemaMock.mockResolvedValue({
-      data: {
-        data: {
-          input_data: [
-            {
-              id: "prompt",
-              name: "Prompt",
-              type: "string",
-            },
-          ],
-        },
-      },
-      response: new Response("{}", { status: 200 }),
-    });
-
-    const { coreClient } = await import("./core.client");
-    const response = await coreClient.getAgentInputSchema("agent_1");
-
-    expect(createClientMock).toHaveBeenCalledTimes(1);
-    expect(getAgentsByIdInputSchemaMock).toHaveBeenCalledWith({
-      client: mockClient,
-      path: { id: "agent_1" },
-    });
-    expect("input_data" in response.data).toBe(true);
-    if (!("input_data" in response.data)) {
-      throw new Error("Expected flat input schema");
-    }
-    expect(response.data.input_data).toHaveLength(1);
-  });
-
-  it("creates agent jobs through the server transport", async () => {
-    postAgentsByIdJobsMock.mockResolvedValue({
-      data: {
-        data: {
-          id: "job_123",
-          createdAt: new Date("2026-02-19T12:00:00.000Z"),
-          updatedAt: new Date("2026-02-19T12:00:00.000Z"),
-          agentId: "agent_1",
-          ownerId: "user_1",
-          owner: {
-            id: "user_1",
-            name: "Ada Lovelace",
-            image: null,
-          },
-          userId: "user_1",
-          user: {
-            id: "user_1",
-            name: "Ada Lovelace",
-            image: null,
-          },
-          organizationId: null,
-          organization: null,
-          workspace: {
-            id: "workspace_1",
-            organizationId: null,
-            organization: null,
-          },
-          taskId: null,
-          name: null,
-          jobType: "PAID",
-          status: "started",
-          credits: 5,
-          onChainStatus: null,
-          onChainTransactionHash: null,
-          result: null,
-          resultHash: null,
-        },
-        meta: {
-          requestId: "req_123",
-          timestamp: new Date("2026-02-19T12:00:00.000Z"),
-        },
-      },
-      response: new Response("{}", { status: 201 }),
-    });
-
-    const { coreClient } = await import("./core.client");
-    const response = await coreClient.createAgentJob("agent_1", {
-      inputSchema: { input_data: [] },
-      inputData: { prompt: "hello" },
-      maxCredits: 5,
-    });
-
-    expect(postAgentsByIdJobsMock).toHaveBeenCalledWith({
-      body: {
-        inputSchema: { input_data: [] },
-        inputData: { prompt: "hello" },
-        maxCredits: 5,
-      },
-      client: mockClient,
-      path: { id: "agent_1" },
-    });
-    expect(response.data.id).toBe("job_123");
-  });
-
-  it("redirects to signin for unauthorized agent input schema requests", async () => {
-    getAgentsByIdInputSchemaMock.mockResolvedValue({
+  it("redirects to signin for unauthorized requests", async () => {
+    getUsersByIdCreditsMock.mockResolvedValue({
       error: {
         error: "Unauthorized",
         message: "Please sign in",
@@ -293,7 +192,7 @@ describe("core.client", () => {
 
     const { coreClient } = await import("./core.client");
 
-    await expect(coreClient.getAgentInputSchema("agent_1")).rejects.toThrow(
+    await expect(coreClient.getMyCredits()).rejects.toThrow(
       "REDIRECT:/signin?returnUrl=%2Fagents%2Fagent_1",
     );
     expect(redirectMock).toHaveBeenCalledWith(
@@ -301,7 +200,7 @@ describe("core.client", () => {
     );
   });
 
-  it("executes user credit and organization operations through the server transport", async () => {
+  it("executes user credit operations through the server transport", async () => {
     getUsersByIdCreditsMock.mockResolvedValue({
       data: {
         data: {
@@ -322,25 +221,12 @@ describe("core.client", () => {
       },
       response: new Response("{}", { status: 200 }),
     });
-    getUsersByIdOrganizationsMock.mockResolvedValue({
-      data: {
-        data: [{ id: "org_1", name: "Acme", slug: "acme" }],
-      },
-      response: new Response("{}", { status: 200 }),
-    });
-
     const { coreClient } = await import("./core.client");
 
     await coreClient.getMyCredits();
-    await coreClient.getMyOrganizations();
 
-    expect(createClientMock).toHaveBeenCalledTimes(2);
+    expect(createClientMock).toHaveBeenCalledTimes(1);
     expect(getUsersByIdCreditsMock).toHaveBeenCalledWith({
-      cache: "no-store",
-      client: mockClient,
-      path: { id: "me" },
-    });
-    expect(getUsersByIdOrganizationsMock).toHaveBeenCalledWith({
       cache: "no-store",
       client: mockClient,
       path: { id: "me" },

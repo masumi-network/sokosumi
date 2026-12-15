@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   renderAccessRequestEmail,
   renderChatRoomInvitationEmail,
+  renderCmoMonthReadyEmail,
   renderCusoLowCreditsEmail,
   renderEmailCodeEmail,
   renderJobFailureNotificationEmail,
@@ -207,9 +208,7 @@ describe("email renderers", () => {
       recipientName: "Sandro",
     });
 
-    expect(rendered.subject).toBe(
-      "CMO - Cuso for acme.com is running low on credits",
-    );
+    expect(rendered.subject).toBe("Cuso for acme.com is low on credits");
     expect(rendered.html).toContain("900");
     expect(rendered.html).toContain("December 1, 2026");
     expect(rendered.html).toContain("https://app.cmo.xyz/settings?project=p-1");
@@ -226,7 +225,26 @@ describe("email renderers", () => {
       nextGrantAt: null,
     });
 
-    expect(rendered.html).not.toContain("next plan credits");
+    expect(rendered.html).not.toContain("Next plan credits");
+  });
+
+  it("renders a CMO month-ready email branded for CMO.XYZ with calendar link", async () => {
+    const rendered = await renderCmoMonthReadyEmail({
+      actionUrl: "https://app.cmo.xyz/calendar?project=p-1",
+      businessName: "acme.com",
+      cusoName: "Cuso",
+      locale: "en",
+      readyCount: 142,
+      recipientName: "Patrick",
+    });
+
+    expect(rendered.subject).toBe(
+      "CMO - Cuso finished your month of posts for acme.com",
+    );
+    expect(rendered.html).toContain("142");
+    expect(rendered.html).toContain("CMO.XYZ");
+    expect(rendered.html).toContain("https://app.cmo.xyz/calendar?project=p-1");
+    expect(rendered.html).not.toContain("Sokosumi");
   });
 
   it("links the notification settings from the footer", async () => {

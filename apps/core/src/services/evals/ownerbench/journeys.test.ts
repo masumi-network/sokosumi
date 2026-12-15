@@ -3,7 +3,6 @@ import { minimumEvalRepeats, selectEvalCases } from "../eval-cases";
 import {
   attachedMadeMedia,
   createdTableIds,
-  cronDays,
   gradeRows,
   launchDay,
   madeImages,
@@ -80,19 +79,6 @@ describe("owner journeys", () => {
     expect(named.map((evalCase) => evalCase.id)).toEqual([
       "owner-codepat-daily-post",
     ]);
-  });
-});
-
-describe("cronDays", () => {
-  it.each([
-    ["0 9 * * *", [0, 1, 2, 3, 4, 5, 6]],
-    ["0 9 * * 1-5", [1, 2, 3, 4, 5]],
-    ["30 7 * * 1", [1]],
-    ["0 9 * * 0-4,6", [0, 1, 2, 3, 4, 6]],
-    ["0 9 * * SAT-THU", [0, 1, 2, 3, 4, 6]],
-    ["0 9 * * 7", [0]],
-  ])("%s", (cron, days) => {
-    expect(cronDays(cron)).toEqual(days);
   });
 });
 

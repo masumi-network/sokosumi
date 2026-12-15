@@ -6,6 +6,7 @@ import { CMO_SOKO_BOT_VERSION_ID } from "@sokosumi/soko-bot";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { projectMediaUsageSince } from "@/lib/credits/commercial-funding";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { withFixtureSchemas } from "@/test/split-layout";
@@ -260,6 +261,26 @@ describe.skipIf(!enabled)("cmoSpend", () => {
       expect(bot?.llmUsd).toBeCloseTo(0.25);
       expect(bot?.totalUsd).toBeCloseTo(3.18);
       expect(bot?.chargedCredits).toBe(293);
+
+      // One Cuso's usage counts a charge made exactly at the cutoff, and
+      // nothing once the cutoff is past it.
+      const scope = createNetworkScope("mainnet");
+      const [atCutoff] = await projectMediaUsageSince(
+        scope,
+        mediaProjectId,
+        at,
+      );
+      expect(atCutoff?.picturesCents).toBe(BigInt(convertCreditsToCents(7)));
+      expect(atCutoff?.talkingVideosCents).toBe(
+        BigInt(convertCreditsToCents(251)),
+      );
+      const [pastCutoff] = await projectMediaUsageSince(
+        scope,
+        mediaProjectId,
+        new Date(at.getTime() + 1),
+      );
+      expect(pastCutoff?.picturesCents).toBe(0n);
+      expect(pastCutoff?.talkingVideosCents).toBe(0n);
     } finally {
       if (txIdsForCase.length > 0) {
         await mainnetDb.transaction.deleteMany({

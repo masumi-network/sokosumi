@@ -72,7 +72,11 @@ vi.mock("next/navigation", async () => ({
 function mockChunks() {
   vi.doMock("./seo-rankings", async () => {
     await chunks.load("rankings");
-    return { SeoRankings: () => <p>Rankings content</p> };
+    return { SeoRankings: () => <p>Keywords content</p> };
+  });
+  vi.doMock("./seo-competitors-tab", async () => {
+    await chunks.load("competitors");
+    return { SeoCompetitorsTab: () => <p>Competitors content</p> };
   });
   vi.doMock("./seo-traffic", async () => {
     await chunks.load("traffic");
@@ -82,9 +86,9 @@ function mockChunks() {
     await chunks.load("actions");
     return { SeoActions: () => <p>Actions content</p> };
   });
-  vi.doMock("./seo-overview", async () => {
+  vi.doMock("./seo-site-health-tab", async () => {
     await chunks.load("health");
-    return { SeoHealth: () => null };
+    return { SeoSiteHealthTab: () => <p>Site health content</p> };
   });
   // The other dialogs, as light stubs: the reader's first reach for a control loads them all.
   vi.doMock("./seo-brief-dialog", () => ({ SeoBriefDialog: () => null }));
@@ -165,14 +169,14 @@ describe("SEO workspace chunks", () => {
     const user = userEvent.setup();
     await renderWorkspace();
 
-    await user.click(screen.getByRole("tab", { name: "Rankings" }));
+    await user.click(screen.getByRole("tab", { name: "Keywords" }));
 
     const panel = screen.getByRole("tabpanel");
     expect(within(panel).getByRole("status")).toHaveTextContent("Loading");
     expect(screen.getByRole("link", { name: "All audits" })).toBeVisible();
 
     release();
-    expect(await within(panel).findByText("Rankings content")).toBeVisible();
+    expect(await within(panel).findByText("Keywords content")).toBeVisible();
     expect(within(panel).queryByRole("status")).not.toBeInTheDocument();
   });
 

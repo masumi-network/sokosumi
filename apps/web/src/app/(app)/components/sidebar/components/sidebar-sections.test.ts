@@ -1,7 +1,13 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 
-import { documentOpenFromFiles, sidebarSection } from "./sidebar-sections";
+import en from "@/messages/en.json";
+import {
+  documentOpenFromFiles,
+  NAV_GROUPS,
+  sidebarSection,
+  visibleSidebarDestinations,
+} from "./sidebar-sections";
 
 describe("sidebarSection for a Document", () => {
   it("stays in Records, on Files, when opened from Files", () => {
@@ -17,4 +23,37 @@ describe("sidebarSection for a Document", () => {
     expect(sidebarSection("/chat/c1")).toBe("chats");
     expect(sidebarSection("/documents/abc")).toBe("chats");
   });
+});
+
+// No column row leads there, so the rail is what shows where the reader is.
+describe("sidebarSection for Connected calendars", () => {
+  it("keeps the Calendar rail icon current", () => {
+    expect(sidebarSection("/calendar/connections")).toBe("calendar");
+  });
+});
+
+// A desktop column row named like its rail icon only repeats the rail.
+describe("desktop sidebar rows", () => {
+  const labels = en.App.Sidebar.Content.MenuItems;
+  // The Files rail icon reopens the last Files page (Tables or Contacts, say),
+  // so its "Files" row is the way back to Files and stays.
+  const kept = { group: "records", key: "drive" };
+
+  it.each(NAV_GROUPS.map(({ id }) => id))(
+    "repeat no rail label in the %s column",
+    (group) => {
+      const repeats = visibleSidebarDestinations({
+        newsletterEnabled: true,
+        companyManage: true,
+      })
+        .filter(
+          (row) =>
+            row.group === group &&
+            !(row.group === kept.group && row.key === kept.key) &&
+            labels[row.labelKey] === labels.groups[group],
+        )
+        .map((row) => row.key);
+      expect(repeats).toEqual([]);
+    },
+  );
 });

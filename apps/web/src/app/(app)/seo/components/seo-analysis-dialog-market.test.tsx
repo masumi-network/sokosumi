@@ -23,7 +23,11 @@ import messages from "../../../../../messages/en.json";
 import { SeoAnalysisDialog } from "./seo-analysis-dialog";
 import type { SeoCheckKind } from "./seo-form-model";
 import { SeoSearchConsoleWarning } from "./seo-search-console-warning";
-import { openCheckOptions, seoTestWorkspace } from "./seo-test-fixture";
+import {
+  openCheckOptions,
+  seoTestMetric,
+  seoTestWorkspace,
+} from "./seo-test-fixture";
 import { useSeoWorkspace } from "./use-seo-workspace";
 
 const { mutate, toastError } = vi.hoisted(() => ({
@@ -228,6 +232,52 @@ describe("SEO check defaults", () => {
       devices: ["mobile", "desktop"],
     });
   });
+
+  it.each([false, true])(
+    "sends the saved GA4 property with the Google data of a full audit (monitor: %s), and none without it",
+    async (monitor) => {
+      const data = workspace();
+      data.metrics = [
+        seoTestMetric(),
+        {
+          ...seoTestMetric(),
+          id: "sync:sessions",
+          key: "sessions",
+          source: "ga4",
+          propertyId: "properties/123456",
+        },
+      ];
+      const user = userEvent.setup();
+      const dialog = showDialog(
+        data,
+        monitor,
+        monitor ? "audit_full" : undefined,
+      );
+      const start = within(dialog).getByRole("button", {
+        name: monitor
+          ? messages.App.Seo.monitor.schedule.audit_full
+          : "Run full audit",
+      });
+      await user.click(start);
+      await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
+      const sent = mutate.mock.calls[0][0].command.body;
+      expect((monitor ? sent.analysis : sent).analyticsPropertyId).toBe(
+        "properties/123456",
+      );
+      await openCheckOptions(user);
+      await user.click(
+        within(dialog).getByRole("checkbox", {
+          name: messages.App.Seo.analysis.includeGoogle,
+        }),
+      );
+      await user.click(start);
+      await waitFor(() => expect(mutate).toHaveBeenCalledTimes(2));
+      const without = mutate.mock.calls[1][0].command.body;
+      expect(monitor ? without.analysis : without).not.toHaveProperty(
+        "analyticsPropertyId",
+      );
+    },
+  );
 
   it("starts with a public sitemap and only the public page hints reviewed from a local XML file", async () => {
     const user = userEvent.setup();

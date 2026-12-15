@@ -5,12 +5,12 @@ import {
   CLI_COMMAND_CATALOG,
   type CliCommandCatalogEntry,
 } from "../../src/cli/commands/catalog.js";
+import { HELP_GROUPS } from "../../src/cli/help.js";
+import { type CliDependencies, runCli } from "../../src/cli/index.js";
 import {
   GLOBAL_BOOLEAN_FLAG_BY_TOKEN,
   GLOBAL_VALUE_OPTIONS,
-  HELP_GROUPS,
-} from "../../src/cli/help.js";
-import { type CliDependencies, runCli } from "../../src/cli/index.js";
+} from "../../src/cli/option-names.js";
 
 const noCore = {
   get: async () => {

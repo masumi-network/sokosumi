@@ -9,6 +9,7 @@ import {
 import { cn } from "@/lib/utils";
 import type { SeoKeywordTrend } from "./seo-search-model";
 import { SeoTrendChart } from "./seo-trend-chart";
+import type { SeoChartMarker } from "./seo-trend-model";
 
 /**
  * Under a tracked keyword: the toggle for its daily positions, or why there are none. With a history of paid
@@ -94,12 +95,14 @@ export function SeoKeywordTrendChart({
   points,
   truncated = false,
   domain,
+  markers,
 }: {
   keyword: string;
   points: Extract<SeoKeywordTrend, { state: "measured" }>["points"];
   /** The Search Console read stopped at its row limit: days can be missing. */
   truncated?: boolean;
   domain?: { from: string; to: string };
+  markers?: SeoChartMarker[];
 }) {
   const t = useSeoResultTranslations("App.Seo.keywords");
   const format = useSeoResultFormatter();
@@ -109,6 +112,7 @@ export function SeoKeywordTrendChart({
         points={points}
         unit="position"
         domain={domain}
+        markers={markers}
         series={{ source: "search_console", key: "position" }}
         label={t("trendLabel", { keyword })}
         formatValue={(value) =>

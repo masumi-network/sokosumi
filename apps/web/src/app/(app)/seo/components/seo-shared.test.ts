@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  seoFoldCount,
-  seoMarketName,
-  seoPageName,
-  seoPagePath,
-} from "./seo-shared";
+import { seoFoldCount } from "./seo-list-model";
+import { seoMarketName, seoPageName, seoPagePath } from "./seo-shared";
 
 describe("seoFoldCount", () => {
   it("folds a list only when the fold hides more than one row", () => {

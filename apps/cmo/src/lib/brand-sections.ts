@@ -51,6 +51,14 @@ export const BRAND_SECTIONS: Record<
 > = {
   company: { title: "Company basics", question: "Who are they?" },
   offer: { title: "Products and services", question: "What do they sell?" },
+  useCases: {
+    title: "Use cases and workflows",
+    question: "How do customers use it end to end?",
+  },
+  technology: {
+    title: "Architecture and integrations",
+    question: "How does it work under the hood?",
+  },
   problems: {
     title: "Customer problems",
     question: "What problem do they solve?",
@@ -87,6 +95,10 @@ export const BRAND_SECTIONS: Record<
     title: "Brand and reputation",
     question: "How are they seen?",
   },
+  team: {
+    title: "Founders and story",
+    question: "Who built it, and what do they believe?",
+  },
   momentum: {
     title: "Strategy and momentum",
     question: "Where are they heading?",
@@ -98,7 +110,18 @@ export const BRAND_SECTIONS: Record<
 };
 
 export const BRAND_GROUPS: { title: string; keys: BrandSectionKey[] }[] = [
-  { title: "The business", keys: ["company", "offer", "pricing", "momentum"] },
+  {
+    title: "The business",
+    keys: [
+      "company",
+      "offer",
+      "useCases",
+      "technology",
+      "pricing",
+      "team",
+      "momentum",
+    ],
+  },
   {
     title: "The customer",
     keys: ["problems", "customers", "buyers", "sales"],

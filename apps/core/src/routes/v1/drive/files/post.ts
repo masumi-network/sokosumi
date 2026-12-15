@@ -8,6 +8,7 @@ import {
   normalizeDriveFolderPath,
   resolveUserUploadContentType,
 } from "@sokosumi/utils";
+import { requireTaskReadForWorkspace } from "@/helpers/access-control";
 import { requireAuthorizedUserContext } from "@/helpers/coworker-user-context-binding";
 import {
   requireOrganizationDriveFileUploadAccess,
@@ -23,6 +24,7 @@ import {
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { created } from "@/helpers/response";
 import { createBlobUploadGrant } from "@/lib/blob-upload-grant";
+import prisma from "@/lib/db/prisma";
 import { driveExists, driveHasAny, driveWriteStore } from "@/lib/drive-blob";
 import {
   type OpenAPIHonoWithAuth,
@@ -48,7 +50,7 @@ const route = withCoworkerContextHeaderParameters(
       "",
       "Agent / REST:",
       "1. POST this endpoint with `filename`, `contentType`, `size`, and `scope` (+ `organizationId` if scope=org).",
-      "2. PUT raw bytes to `uploadUrl` with `Content-Type` from `headers`.",
+      "2. PUT raw bytes to `uploadUrl` with the headers in `headers` (`Content-Type` and `x-content-type`).",
       "3. Done — file is immediately available via pathname.",
       "",
       `Max size: ${FILE_UPLOAD_MAX_SIZE_BYTES} bytes. MIME allowlist matches user uploads (including SVG for drive).`,
@@ -160,6 +162,14 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       });
       await requireNotCmoProject(body.projectId, workspace.workspaceId);
     }
+    if (body.sourceTaskId) {
+      await requireTaskReadForWorkspace(
+        workspace,
+        body.sourceTaskId,
+        prisma,
+        userContext.userId,
+      );
+    }
 
     const store = await driveWriteStore(pathname);
     const grant = await createBlobUploadGrant({
@@ -188,6 +198,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       displayName,
       mimeType: resolvedContentType,
       sizeBytes: body.size,
+      ...(body.sourceTaskId ? { sourceTaskId: body.sourceTaskId } : {}),
     });
 
     const session = {
@@ -197,6 +208,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       method: "PUT" as const,
       headers: {
         "Content-Type": resolvedContentType,
+        "x-content-type": resolvedContentType,
       },
       expiresAt: grant.expiresAt,
       maxSizeBytes: FILE_UPLOAD_MAX_SIZE_BYTES,

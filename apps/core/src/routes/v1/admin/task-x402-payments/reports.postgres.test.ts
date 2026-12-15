@@ -556,10 +556,24 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
               },
             ]);
           }
+          const preprodSchema = schemas.DATABASE_SCHEMA_PREPROD;
+          const usage = async (grantee: string) =>
+            (
+              await writer.query<{ usage: boolean }>(
+                "SELECT has_schema_privilege($1, $2, 'USAGE') AS usage",
+                [grantee, preprodSchema],
+              )
+            ).rows[0]?.usage;
+          // The baselines grant USAGE to PUBLIC, so the role loses it only when PUBLIC does too.
+          const publicUsage = await usage("public");
           await writer.query(
-            `REVOKE USAGE ON SCHEMA "${schemas.DATABASE_SCHEMA_PREPROD}" FROM "${role}"`,
+            `REVOKE USAGE ON SCHEMA "${preprodSchema}" FROM "${role}"`,
+          );
+          await writer.query(
+            `REVOKE USAGE ON SCHEMA "${preprodSchema}" FROM PUBLIC`,
           );
           try {
+            expect(await usage(role)).toBe(false);
             for (const path of [list, aggregate]) {
               expect((await request(path, "preprod", preprodKey)).status).toBe(
                 500,
@@ -570,8 +584,13 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
             }
           } finally {
             await writer.query(
-              `GRANT USAGE ON SCHEMA "${schemas.DATABASE_SCHEMA_PREPROD}" TO "${role}"`,
+              `GRANT USAGE ON SCHEMA "${preprodSchema}" TO "${role}"`,
             );
+            if (publicUsage) {
+              await writer.query(
+                `GRANT USAGE ON SCHEMA "${preprodSchema}" TO PUBLIC`,
+              );
+            }
           }
         } finally {
           state.on = false;

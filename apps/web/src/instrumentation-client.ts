@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 import { getEnvPublicConfig } from "@/config/env.public";
+import { SENTRY_TUNNEL_PATH } from "@/config/sentry-tunnel";
 import { notifyNavigationStart } from "@/lib/navigation/navigation-start";
 import { ablyAuthSessionIgnoreErrors } from "@/lib/sentry/ably-auth-session-errors";
 import { ablyChannelLifecycleIgnoreErrors } from "@/lib/sentry/ably-channel-lifecycle-errors";
@@ -24,6 +25,8 @@ import { thirdPartyWalletIgnoreErrors } from "@/lib/sentry/third-party-wallet-er
 
 Sentry.init({
   dsn: getEnvPublicConfig().NEXT_PUBLIC_SENTRY_DSN,
+  // Same-origin, so ad-blockers keep reports: `app/relay/route.ts` forwards them.
+  tunnel: SENTRY_TUNNEL_PATH,
   dataCollection: webSentryDataCollection,
   enhanceFetchErrorMessages: "report-only",
 

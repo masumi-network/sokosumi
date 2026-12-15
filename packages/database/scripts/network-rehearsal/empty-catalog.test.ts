@@ -26,6 +26,7 @@ function snapshot(overrides: Partial<CatalogSnapshot> = {}): CatalogSnapshot {
       pg_shseclabel: 0,
     },
     preparedXacts: 0,
+    logicalReplicationSlots: 0,
     serverVersionNum: "170012",
     databaseName: "target_db",
     searchPath: "pg_catalog",
@@ -97,6 +98,30 @@ describe("empty catalog comparison", () => {
         sameEndpoint,
       ),
     ).toThrow("Template is not a clean twin: pg_prepared_xacts.");
+  });
+
+  it("refuses logical replication slots when present in target only or in both reference and target", () => {
+    const cleanTemplate = snapshot({
+      databaseName: "template_db",
+      lockHeld: false,
+      xid: null,
+    });
+    const targetWithSlot = snapshot({
+      databaseName: "target_db",
+      logicalReplicationSlots: 1,
+    });
+    const templateWithSlot = snapshot({
+      databaseName: "template_db",
+      logicalReplicationSlots: 1,
+      lockHeld: false,
+      xid: null,
+    });
+    expect(() =>
+      compareEmptyCatalog(targetWithSlot, cleanTemplate, sameEndpoint),
+    ).toThrow("Database is not empty: pg_replication_slots.");
+    expect(() =>
+      compareEmptyCatalog(targetWithSlot, templateWithSlot, sameEndpoint),
+    ).toThrow("Template is not a clean twin: pg_replication_slots.");
   });
 
   it("derives endpoint identity from host and port", () => {

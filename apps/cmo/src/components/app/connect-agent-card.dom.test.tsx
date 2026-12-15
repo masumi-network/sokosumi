@@ -5,7 +5,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CMO_MCP_ENDPOINT, CMO_MCP_GUIDE_URL } from "../../lib/mcp-connect";
-import { ConnectAgentCard } from "./connect-agent-card";
+import { ConnectAgentCard, ConnectAgentDialog } from "./connect-agent-card";
 
 let root: Root | null = null;
 let host: HTMLDivElement;
@@ -199,5 +199,32 @@ describe("<ConnectAgentCard />", () => {
     expect(host.querySelector(".mcp-prompt-text")?.textContent).toBe(
       "Check my Cuso status, show what is scheduled this week, and tell me what needs my approval.",
     );
+  });
+
+  it("opens ConnectAgentDialog with MCP setup instructions and closes on Escape or close click", async () => {
+    const onClose = vi.fn();
+    root = createRoot(host);
+    await act(() => {
+      root?.render(
+        <ConnectAgentDialog businessName="Moss & Kettle" onClose={onClose} />,
+      );
+    });
+    const dialog = host.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain("Connect Cuso to your own agent");
+    expect(dialog?.textContent).toContain(CMO_MCP_ENDPOINT);
+    expect(dialog?.textContent).toContain("Moss & Kettle");
+
+    await act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    await act(() => {
+      host
+        .querySelector<HTMLButtonElement>('button[aria-label="Close"]')
+        ?.click();
+    });
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });

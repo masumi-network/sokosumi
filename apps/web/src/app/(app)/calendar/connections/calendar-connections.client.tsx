@@ -3,12 +3,13 @@
 import {
   type CalendarConnection,
   patchWorkspacesCalendarConnectionsById,
+  postWorkspacesCalendarConnectionsByIdRefresh,
 } from "@sokosumi/core-client";
-import { CalendarDays, Ellipsis } from "lucide-react";
+import { ArrowLeft, CalendarDays, Ellipsis, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import {
   type CalendarPrefs,
@@ -25,6 +26,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useTimeout } from "@/hooks/effects/use-timeout";
 import { disconnectSokoBotIntegrationAction } from "@/lib/actions/soko-bot/action";
 import { getBrowserCoreClient } from "@/lib/clients/core.browser.client";
 import { startSokoBotConnect } from "@/lib/soko-bot/start-integration-connect";
@@ -71,6 +73,27 @@ export function CalendarConnections({
   const [hidden, setHidden] = useState(prefs.hidden);
   const [busy, setBusy] = useState<string | null>(null);
   const [leaving, setLeaving] = useState<CalendarConnection | null>(null);
+  /** When Core takes each connection's next press, as it last said. */
+  const [availableAt, setAvailableAt] = useState<Record<string, number>>(() =>
+    Object.fromEntries(
+      initial.flatMap((row) =>
+        row.sync?.refreshAvailableAt
+          ? [[row.id, new Date(row.sync.refreshAvailableAt).getTime()]]
+          : [],
+      ),
+    ),
+  );
+  const [now, setNow] = useState(Date.now);
+  const nextRefresh = Math.min(
+    ...Object.values(availableAt).filter((until) => until > now),
+  );
+  // Activity may reveal the page after the deadline, with its timer cancelled.
+  const refreshDelay = useCallback((): number | "immediate" | null => {
+    if (!Number.isFinite(nextRefresh)) return null;
+    const remaining = nextRefresh - Date.now();
+    return remaining > 0 ? remaining : "immediate";
+  }, [nextRefresh]);
+  useTimeout(() => setNow(Date.now()), refreshDelay);
   const connected = new Set(connections.map((row) => row.provider));
   const sokosumi = (row: CalendarConnection) => row.provider === "sokosumi";
 
@@ -101,6 +124,53 @@ export function CalendarConnections({
       setConnections(before);
       toast.error(t("visibility.failed"));
     }
+  }
+
+  /** Holds the Refresh button until Core takes another press. */
+  function coolDown(connection: CalendarConnection, until: number) {
+    setAvailableAt((times) => ({ ...times, [connection.id]: until }));
+  }
+
+  async function refresh(connection: CalendarConnection) {
+    // A press Core would refuse is not sent: the page may predate it.
+    const waitMs = (availableAt[connection.id] ?? 0) - Date.now();
+    if (waitMs > 0) {
+      toast.info(
+        t("connections.refreshWait", { seconds: Math.ceil(waitMs / 1000) }),
+      );
+      return;
+    }
+    setBusy(connection.id);
+    const { data, error, response } =
+      await postWorkspacesCalendarConnectionsByIdRefresh({
+        client: getBrowserCoreClient(),
+        path: { id: connection.id },
+      });
+    setBusy(null);
+    if (data) {
+      setConnections((rows) =>
+        rows.map((row) =>
+          row.id === connection.id ? { ...row, sync: data.data } : row,
+        ),
+      );
+      toast.success(t("connections.refreshing"));
+      coolDown(
+        connection,
+        data.data?.refreshAvailableAt
+          ? new Date(data.data.refreshAvailableAt).getTime()
+          : Date.now() + 60_000,
+      );
+      return;
+    }
+    if (response?.status === 429) {
+      const seconds =
+        (error as { retryAfterSeconds?: number } | undefined)
+          ?.retryAfterSeconds ?? 60;
+      toast.info(t("connections.refreshWait", { seconds }));
+      coolDown(connection, Date.now() + seconds * 1000);
+      return;
+    }
+    toast.error(t("connections.refreshFailed"));
   }
 
   function showInCalendar(connection: CalendarConnection, on: boolean) {
@@ -141,6 +211,14 @@ export function CalendarConnections({
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-8 py-6">
       <header>
+        {/* The sidebar has no row for this page: this link says where it sits. */}
+        <Link
+          className="text-muted-foreground hover:text-foreground mb-2 inline-flex min-h-8 items-center gap-1.5 text-sm"
+          href="/calendar"
+        >
+          <ArrowLeft aria-hidden className="size-4" />
+          {t("connections.back")}
+        </Link>
         <h1 className="text-lg font-semibold">{t("connections.title")}</h1>
         <p className="text-muted-foreground mt-1 text-sm">
           {t("connections.description")}
@@ -179,7 +257,41 @@ export function CalendarConnections({
                     : ""}
                   {sokosumi(connection) ? "" : ` · ${t("connections.usedBy")}`}
                 </p>
+                {connection.sync ? (
+                  <p
+                    className="text-muted-foreground truncate text-xs"
+                    data-testid="calendar-last-synced"
+                  >
+                    {connection.sync.syncedAt
+                      ? t("connections.lastSynced", {
+                          when: format.relativeTime(
+                            connection.sync.syncedAt,
+                            new Date(),
+                          ),
+                        })
+                      : connection.sync.state === "unreadable"
+                        ? t("connections.syncFailed")
+                        : t("connections.firstSync")}
+                    {connection.sync.syncedAt &&
+                    connection.sync.state === "unreadable"
+                      ? ` · ${t("connections.syncFailed")}`
+                      : ""}
+                  </p>
+                ) : null}
               </div>
+              {connection.sync ? (
+                <Button
+                  aria-label={t("connections.refresh")}
+                  disabled={(availableAt[connection.id] ?? 0) > now}
+                  loading={busy === connection.id}
+                  onClick={() => void refresh(connection)}
+                  size="icon"
+                  title={t("connections.refresh")}
+                  variant="ghost"
+                >
+                  <RefreshCw aria-hidden className="size-4" />
+                </Button>
+              ) : null}
               {connection.status === "NEEDS_RECONNECT" ? (
                 <Button
                   loading={busy === connection.provider}

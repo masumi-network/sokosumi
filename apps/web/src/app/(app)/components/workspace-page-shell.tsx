@@ -4,7 +4,8 @@ import { cn } from "@/lib/utils";
 /**
  * Top-level project-scoped destinations (Social, Ads, …) that open without a
  * visible page headline. The sidebar's active row and the project selector already name
- * the page; the `h1` is `sr-only` so the outline still starts at the page.
+ * the page; the `h1` is `sr-only` so the outline still starts at the page. A page whose content holds its own
+ * `h1` passes no title: two would compete.
  */
 export function WorkspacePageShell({
   children,
@@ -13,7 +14,7 @@ export function WorkspacePageShell({
 }: {
   children: React.ReactNode;
   className?: string;
-  title: string;
+  title?: string;
 }) {
   return (
     <div
@@ -23,7 +24,7 @@ export function WorkspacePageShell({
         className,
       )}
     >
-      <h1 className="sr-only">{title}</h1>
+      {title ? <h1 className="sr-only">{title}</h1> : null}
       {children}
     </div>
   );

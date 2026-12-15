@@ -56,10 +56,18 @@ export function JobMetaDetails({ job, projectName }: JobMetaDetailsProps) {
           </KeyValueRow>
         ) : null}
 
-        {job.credits > 0 ? (
+        {job.credits > 0 || !isMainnet ? (
           <KeyValueRow label={t("credits")}>
             <span className="text-muted-foreground text-sm">
-              {formatter.number(formatCreditsForDisplay(job.credits))}
+              {job.credits > 0
+                ? isMainnet
+                  ? formatter.number(formatCreditsForDisplay(job.credits))
+                  : t("preprodCredits", {
+                      credits: formatter.number(
+                        formatCreditsForDisplay(job.credits),
+                      ),
+                    })
+                : t("preprodNotCharged")}
             </span>
           </KeyValueRow>
         ) : null}

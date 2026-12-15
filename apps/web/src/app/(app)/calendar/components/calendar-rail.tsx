@@ -166,7 +166,7 @@ export function CalendarRail({
                 aria-current={today ? "date" : undefined}
                 aria-pressed={selected}
                 className={cn(
-                  "hover:bg-quinary relative h-5.5 w-full rounded-md text-xs",
+                  "hover:bg-sidebar-hover relative h-5.5 w-full rounded-md text-xs",
                   out && "text-muted-foreground",
                   today && !selected && "font-medium",
                   selected &&
@@ -187,7 +187,7 @@ export function CalendarRail({
         <Heading>{t("rail.calendars")}</Heading>
         {connections.map((connection) => (
           <div
-            className="hover:bg-quinary group flex min-h-8 items-center gap-2 rounded-md px-2 text-sm"
+            className="hover:bg-sidebar-hover group flex min-h-8 items-center gap-2 rounded-md px-2 text-sm"
             key={connection.id}
           >
             <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
@@ -234,7 +234,7 @@ export function CalendarRail({
           </div>
         ))}
         <Link
-          className="text-muted-foreground hover:text-foreground hover:bg-quinary flex min-h-8 items-center gap-2 rounded-md px-2 text-sm"
+          className="text-muted-foreground hover:text-foreground hover:bg-sidebar-hover flex min-h-8 items-center gap-2 rounded-md px-2 text-sm"
           href="/calendar/connections"
         >
           <Plus aria-hidden className="size-4" />
@@ -260,7 +260,7 @@ export function CalendarRail({
           ) : null}
           {listed.map((person) => (
             <label
-              className="hover:bg-quinary flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-sm"
+              className="hover:bg-sidebar-hover flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-sm"
               key={person.id}
             >
               <Checkbox

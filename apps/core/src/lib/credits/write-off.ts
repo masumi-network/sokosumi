@@ -3,7 +3,11 @@ import { PrismaRaw } from "@sokosumi/database/client";
 import { netTable } from "@sokosumi/database/sql-tables";
 import { v7 as uuidv7 } from "uuid";
 
-import { type MainnetScope, sharedTxAsNetworkDb } from "@/lib/db/network-scope";
+import {
+  type MainnetScope,
+  type NetworkDb,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import { requireChargingNetwork } from "./policy";
 
 /**
@@ -26,7 +30,7 @@ export async function writeOff(input: {
    * caller's legacy transaction, as a refund's are.
    */
   scope: MainnetScope;
-  tx: Prisma.TransactionClient;
+  tx: Prisma.TransactionClient | NetworkDb;
   /** A Project's credits, or the given buckets. */
   of: { projectId: string } | { bucketIds: string[] };
 }): Promise<void> {
@@ -53,7 +57,7 @@ export async function writeOff(input: {
 async function writeOffCreditBuckets(
   scope: MainnetScope,
   where: PrismaRaw.Sql,
-  tx: Prisma.TransactionClient,
+  tx: Prisma.TransactionClient | NetworkDb,
 ): Promise<void> {
   const now = new Date();
   const buckets = await tx.$queryRaw<
@@ -77,7 +81,7 @@ async function writeOffCreditBuckets(
     HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0
     ORDER BY cb."expiresAt" ASC NULLS LAST, cb."createdAt" ASC, cb.id ASC
   `);
-  const txNetworkDb = sharedTxAsNetworkDb(scope, tx);
+  const txNetworkDb = "sokoBot" in tx ? sharedTxAsNetworkDb(scope, tx) : null;
   // No note/type column on Transaction: a write-off reads as a plain spend.
   for (const bucket of buckets) {
     if (txNetworkDb) {

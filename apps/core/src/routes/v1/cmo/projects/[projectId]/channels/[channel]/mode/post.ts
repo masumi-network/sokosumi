@@ -2,7 +2,7 @@ import { createRoute } from "@hono/zod-openapi";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { requireUserAuthContext } from "@/middleware/auth";
+import { hasAdminRole, requireUserAuthContext } from "@/middleware/auth";
 import { requireOverview, rethrow } from "@/routes/v1/cmo/helpers";
 import {
   cmoChannelModeRequestSchema,
@@ -18,7 +18,7 @@ const route = createRoute({
   operationId: "setCmoChannelProductionModeForProject",
   tags: ["CMO"],
   description:
-    "Sets how an unconnected social channel is handled in the approved month: `manual` generates copy and visuals as drafts without OAuth, `dismissed` hides its placeholder cards, and `parked` returns to default connected-only placeholders.",
+    "Owners and admins can require review of strategy posts on a network always or for the next seven days, or auto-publish future posts. Waiting posts still need approval. Also sets how an unconnected social channel is handled in the approved month: `manual` generates copy and visuals as drafts without OAuth, `dismissed` hides its placeholder cards, and `parked` returns to default connected-only placeholders. These three take social networks only.",
   request: {
     params: cmoProjectParamsSchema.extend(cmoChannelParamsSchema.shape),
     body: {
@@ -40,15 +40,21 @@ const route = createRoute({
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
-    const { userId } = requireUserAuthContext(c.var.authContext);
+    const auth = requireUserAuthContext(c.var.authContext);
     const { projectId, channel } = c.req.valid("param");
     const { mode } = c.req.valid("json");
     await setCmoChannelProductionMode({
-      userId,
+      userId: auth.userId,
       projectId,
       channel,
       mode,
     }).catch(rethrow);
-    return ok(c, await requireOverview({ userId, projectId }));
+    return ok(
+      c,
+      await requireOverview(
+        { userId: auth.userId, projectId },
+        { canAdminRestart: hasAdminRole(auth.role) },
+      ),
+    );
   });
 }

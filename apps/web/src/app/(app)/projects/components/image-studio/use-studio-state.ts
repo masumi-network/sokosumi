@@ -174,7 +174,8 @@ export function useStudioState(options: {
           (job) => job.assetId === candidate.id,
         )?.createdAt;
         const jobStartedAt = startedAt
-          ? new Date(startedAt as unknown as string).getTime()
+          ? // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
+            new Date(startedAt as unknown as string).getTime()
           : null;
 
         const selectionIsUntouched =
@@ -303,6 +304,7 @@ export function useStudioState(options: {
       // Both halves of the cursor: versions settled in the same millisecond
       // are ordinary here, and a timestamp alone steps over every tie.
       const query = new URLSearchParams({
+        // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
         before: new Date(cursor.createdAt as unknown as string).toISOString(),
         beforeId: cursor.id,
         ...(requestedSort === "best" ? { sort: requestedSort } : {}),

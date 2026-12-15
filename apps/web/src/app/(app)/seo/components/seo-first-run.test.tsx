@@ -45,6 +45,9 @@ const { setupViewer } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/actions/seo/action", () => ({ mutateSeo: vi.fn() }));
+vi.mock("@/lib/actions/competitors/action", () => ({
+  addCompetitor: vi.fn(),
+}));
 vi.mock("@/lib/auth/auth.client", () => ({
   useSession: () => ({
     data: {
@@ -1346,12 +1349,11 @@ describe("SEO audit first run", () => {
       network(workspace);
       await renderWorkspace(workspace, "?tab=rankings");
       expect(screen.getByText(keywords)).toBeVisible();
-      await userEvent.click(
-        screen.getByRole("button", { name: "Competitors" }),
+      await userEvent.click(screen.getByRole("tab", { name: "Competitors" }));
+      expect(screen.getByRole("tab", { name: "Competitors" })).toHaveAttribute(
+        "aria-selected",
+        "true",
       );
-      expect(
-        screen.getByRole("button", { name: "Competitors" }),
-      ).toHaveAttribute("aria-pressed", "true");
       expect(screen.getByText(competitors)).toBeVisible();
     },
   );
@@ -1716,6 +1718,44 @@ describe("SEO agent chat", () => {
     expect(
       within(sheet).queryByRole("button", { name: copy.agent.prompts.howToDo }),
     ).toBeNull();
+  });
+
+  it("asks a failed question of the reader again from the turn, and leaves a teammate's failed question alone", async () => {
+    const user = userEvent.setup();
+    const workspace = chatWorkspace();
+    const failed = (question: string, authorId: string) => ({
+      ...turn(question, ""),
+      response: null,
+      status: "failed",
+      author: { id: authorId, name: authorId },
+    });
+    const turns: object[] = [
+      failed("Why did clicks fall?", setupViewer.id),
+      failed("Which page is slow?", "teammate"),
+    ];
+    const posts: string[] = [];
+    network(workspace, {
+      chat: (init) => {
+        if (init?.method !== "POST")
+          return Response.json({ sharing: "shared", turns });
+        posts.push(JSON.parse(String(init.body)).question);
+        const answered = turn(posts[0], "Clicks fell on the home page.");
+        turns.push(answered);
+        return Response.json(answered);
+      },
+    });
+    await renderWorkspace(workspace);
+    const sheet = await openChat(user);
+    expect(await within(sheet).findAllByText(copy.chat.failed)).toHaveLength(2);
+    // One button: a re-ask of the teammate's question would carry the reader's name.
+    const again = within(sheet).getByRole("button", {
+      name: copy.chat.askAgain,
+    });
+    await user.click(again);
+    expect(
+      await within(sheet).findByText("Clicks fell on the home page."),
+    ).toBeVisible();
+    expect(posts).toEqual(["Why did clicks fall?"]);
   });
 
   it("opens the sheet on a touch screen with focus on the thread, so no keyboard covers the answer", async () => {

@@ -1,5 +1,6 @@
 import { createRoute } from "@hono/zod-openapi";
 
+import { afterResponse } from "@/helpers/after-response";
 import { ensureMatchedChannelParticipant } from "@/helpers/chat-room-matched-membership.js";
 import { publishChatRoomMembershipStatusMessagesBestEffort } from "@/helpers/chat-room-message-realtime.js";
 import { badRequest, notFound } from "@/helpers/error";
@@ -99,15 +100,17 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       },
     );
 
-    const publishResults = await Promise.allSettled(
-      statusMessagesToPublish.map((message) =>
-        publishChatRoomMembershipStatusMessagesBestEffort([message]),
-      ),
-    );
-    recordMembershipPublishFailures(
-      { operation: "admin_matched_channel_add_organization", roomId },
-      publishResults.map((result) => ["status_messages", result] as const),
-    );
+    afterResponse(async () => {
+      const publishResults = await Promise.allSettled(
+        statusMessagesToPublish.map((message) =>
+          publishChatRoomMembershipStatusMessagesBestEffort([message]),
+        ),
+      );
+      recordMembershipPublishFailures(
+        { operation: "admin_matched_channel_add_organization", roomId },
+        publishResults.map((result) => ["status_messages", result] as const),
+      );
+    });
 
     return ok(
       c,

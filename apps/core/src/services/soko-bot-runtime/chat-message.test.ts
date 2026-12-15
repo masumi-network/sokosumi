@@ -62,11 +62,7 @@ vi.mock("../soko-bot-runtime.service", () => ({
 }));
 
 import { SokoBotRuntimeValidationError } from "../soko-bot-runtime.service";
-import {
-  resolveRecipient,
-  sendMessage,
-  unknownPersonRefusal,
-} from "./chat-message";
+import { sendMessage, unknownPersonRefusal } from "./chat-message";
 
 const runtime = {
   findCoworkers: vi.fn(),
@@ -285,37 +281,6 @@ describe("unknownPersonRefusal", () => {
   });
 });
 
-describe("resolveRecipient", () => {
-  it("finds a Coworker, a person, another person's assistant and a room by name", async () => {
-    const resolve = (to: string) =>
-      resolveRecipient(runtime as never, authorized(), to);
-    expect(await resolve("Mira")).toMatchObject({
-      kind: "coworker",
-      id: "mira",
-    });
-    expect(await resolve("@mira-research")).toMatchObject({ kind: "coworker" });
-    expect(await resolve("Hannah")).toMatchObject({
-      kind: "person",
-      userId: "hannah",
-    });
-    expect(await resolve("Hannah's assistant")).toMatchObject({
-      kind: "assistant",
-      id: "juno",
-    });
-    expect(await resolve("Juno")).toMatchObject({ kind: "assistant" });
-    expect(await resolve("#Launch team")).toMatchObject({
-      kind: "room",
-      roomId: "launch",
-    });
-  });
-
-  it("names who there is when nobody matches, and never a Coworker who cannot chat", async () => {
-    await expect(
-      resolveRecipient(runtime as never, authorized(), "Rex"),
-    ).rejects.toThrow(/Nobody here is called "Rex".*Mira \(Coworker\)/);
-  });
-});
-
 describe("sendMessage", () => {
   const send = (input: Record<string, unknown> = {}, who = authorized()) =>
     sendMessage(runtime as never, who, {
@@ -351,6 +316,20 @@ describe("sendMessage", () => {
     });
   });
 
+  it.each(["@mira-research", "Mira"])("finds a Coworker by %s", async (to) => {
+    await send({ to });
+    expect(runtime.askCoworker).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ coworkerIds: ["mira"] }),
+    );
+  });
+
+  it("names who there is when nobody matches, and never a Coworker who cannot chat", async () => {
+    await expect(send({ to: "Rex" })).rejects.toThrow(
+      /Nobody here is called "Rex".*Mira \(Coworker\)/,
+    );
+  });
+
   it("gives a hand-off's reply its status", async () => {
     watches.chatReplyOutcome.mockResolvedValueOnce(
       "- Mira: Done, table attached.",
@@ -365,21 +344,24 @@ describe("sendMessage", () => {
     expect(await send({ waitSeconds: 30 })).not.toHaveProperty("replyStatus");
   });
 
-  it("puts a question to another assistant in a room they share with a person, mentioning them", async () => {
-    db.chatRoom.findFirst.mockResolvedValue({
-      id: "launch",
-      name: "Launch team",
-    });
-    await send({ to: "Juno" });
-    expect(runtime.postChat).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        roomId: "launch",
-        content: "@Juno What does Langdock cost per seat?",
-      }),
-      expect.anything(),
-    );
-  });
+  it.each(["Juno", "Hannah's assistant"])(
+    "puts a question to another assistant, named as %s, in a room they share with a person, mentioning them",
+    async (to) => {
+      db.chatRoom.findFirst.mockResolvedValue({
+        id: "launch",
+        name: "Launch team",
+      });
+      await send({ to });
+      expect(runtime.postChat).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          roomId: "launch",
+          content: "@Juno What does Langdock cost per seat?",
+        }),
+        expect.anything(),
+      );
+    },
+  );
 
   it("waits in the background with `then` when the answer is not there yet", async () => {
     const result = await send({ then: "Tell Robin the price." });

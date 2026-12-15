@@ -13,6 +13,7 @@ import { replyBesideCards } from "@sokosumi/soko-bot";
 import {
   type ChannelLinkTarget,
   getExtensionFromUrl,
+  readCmoCompetitorWeek,
   unfurlCardHasPreviewContent,
 } from "@sokosumi/utils";
 import {
@@ -89,6 +90,8 @@ import {
   segmentRoomMessageContent,
 } from "@/app/chat/utils/room-message-segments";
 import { AuroraOrb } from "@/components/aurora-orb";
+import { CmoTurnWorkCards } from "@/components/chat/cmo-chat-work-card";
+import { CmoCompetitorWeekCard } from "@/components/chat/cmo-competitor-week-card";
 import type { ComposerChannelOption } from "@/components/chat/composer-suggestions";
 import { EmojiPicker } from "@/components/chat/emoji-picker";
 import {
@@ -642,6 +645,7 @@ function MessageUnfurlList({
 function ChannelMarkdownSegment({
   content,
   enableMermaid,
+  embedImageLinks,
   coworkersById,
   coworkersBySlug,
   sokoBotsById,
@@ -656,6 +660,7 @@ function ChannelMarkdownSegment({
 }: {
   content: string;
   enableMermaid: boolean;
+  embedImageLinks: boolean;
   coworkersById: Map<string, ChatRoomCoworkerParticipant>;
   coworkersBySlug: Map<string, ChatRoomCoworkerParticipant>;
   sokoBotsById?: Map<string, ChatRoomSokoBotParticipant>;
@@ -671,6 +676,7 @@ function ChannelMarkdownSegment({
   return (
     <RoomMessageMarkdown
       enableMermaid={enableMermaid}
+      embedImageLinks={embedImageLinks}
       content={content}
       markdownClassName={ROOM_MESSAGE_MARKDOWN_CLASSNAME}
       coworkersById={coworkersById}
@@ -691,6 +697,7 @@ function ChannelMarkdownSegment({
 export function ChannelMessageText({
   content,
   enableMermaid = true,
+  embedImageLinks = false,
   coworkersById,
   coworkersBySlug,
   sokoBotsById,
@@ -708,6 +715,8 @@ export function ChannelMessageText({
   /** Set when the viewer may edit the message: saves a voice transcript. */
   onSaveTranscript?: (transcript: string) => boolean;
   enableMermaid?: boolean;
+  /** Settled messages only: a streaming reply's URL may still be partial. */
+  embedImageLinks?: boolean;
   coworkersById: Map<string, ChatRoomCoworkerParticipant>;
   coworkersBySlug: Map<string, ChatRoomCoworkerParticipant>;
   sokoBotsById?: Map<string, ChatRoomSokoBotParticipant>;
@@ -737,6 +746,7 @@ export function ChannelMessageText({
       <ChannelMarkdownSegment
         content={segments[0].content}
         enableMermaid={enableMermaid}
+        embedImageLinks={embedImageLinks}
         coworkersById={coworkersById}
         coworkersBySlug={coworkersBySlug}
         sokoBotsById={sokoBotsById}
@@ -762,6 +772,7 @@ export function ChannelMessageText({
                 key={`text-${i}-${segment.start}`}
                 content={segment.content}
                 enableMermaid={enableMermaid}
+                embedImageLinks={embedImageLinks}
                 coworkersById={coworkersById}
                 coworkersBySlug={coworkersBySlug}
                 sokoBotsById={sokoBotsById}
@@ -838,6 +849,7 @@ export function ChannelMessageText({
 function ChannelMessageBody({
   messageId,
   content,
+  embedImageLinks,
   coworkersById,
   coworkersBySlug,
   sokoBotsById,
@@ -855,6 +867,7 @@ function ChannelMessageBody({
   messageId: string;
   onSaveTranscript?: (transcript: string) => boolean;
   content: string;
+  embedImageLinks: boolean;
   coworkersById: Map<string, ChatRoomCoworkerParticipant>;
   coworkersBySlug: Map<string, ChatRoomCoworkerParticipant>;
   sokoBotsById?: Map<string, ChatRoomSokoBotParticipant>;
@@ -919,6 +932,7 @@ function ChannelMessageBody({
       >
         <ChannelMessageText
           content={content}
+          embedImageLinks={embedImageLinks}
           coworkersById={coworkersById}
           coworkersBySlug={coworkersBySlug}
           sokoBotsById={sokoBotsById}
@@ -2740,6 +2754,10 @@ export const ChatMessageRow = memo(function ChatMessageRow({
     !isDeleted && isSokoBotBriefSource(message.metadata)
       ? parseSokoBotBrief(message.content)
       : null;
+  const competitorWeek =
+    !isDeleted && message.sender.type === "sokoBot"
+      ? readCmoCompetitorWeek(message.metadata)
+      : null;
   const keepsSeenByCornerClear = newestEndsInAttachment && attachmentEndsTheRow;
   const [sheetOpen, setSheetOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -3128,6 +3146,11 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                       />
                       {bodyEndsTheRow ? <SeenByInlineReserve /> : null}
                     </>
+                  ) : competitorWeek ? (
+                    <>
+                      <CmoCompetitorWeekCard week={competitorWeek} />
+                      {bodyEndsTheRow ? <SeenByInlineReserve /> : null}
+                    </>
                   ) : backgroundFailure ? (
                     <>
                       {noticeMention ? (
@@ -3164,6 +3187,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                   ) : (
                     <ChannelMessageBody
                       messageId={message.id}
+                      embedImageLinks={!isStreamOverlay}
                       content={
                         message.sender.type === "sokoBot"
                           ? replyBesideCards(
@@ -3233,6 +3257,9 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                       />
                     )}
                   />
+                  {message.sender.type === "sokoBot" ? (
+                    <CmoTurnWorkCards metadata={message.metadata} />
+                  ) : null}
                   {hasSignalRow ? (
                     <MessageSignalBar
                       message={message}

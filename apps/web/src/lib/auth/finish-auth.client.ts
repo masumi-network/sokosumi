@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/nextjs";
+import { EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT } from "@sokosumi/utils";
 
 import { authClient } from "@/lib/auth/auth.client";
 import {
@@ -8,6 +9,7 @@ import {
 } from "@/lib/auth/auth.utils";
 import { fireGTMEvent } from "@/lib/gtm-events";
 import type { AuthMethodId } from "@/lib/schemas/auth";
+import { WORKSPACE_GATE_PATH } from "@/lib/workspace-gate";
 
 interface FinishAuthInPlaceOptions {
   /** Which conversion to count. Matches SocialAuthCallback's prop. */
@@ -21,6 +23,16 @@ interface FinishAuthInPlaceOptions {
   result: unknown;
   /** Work that must be on its way before the page leaves. */
   beforeLeaving?: () => Promise<unknown>;
+}
+
+/** Core's word that the email code created this account. */
+function isCreatedAccount(result: unknown): boolean {
+  return (
+    typeof result === "object" &&
+    result !== null &&
+    EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT in result &&
+    result[EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT] === true
+  );
 }
 
 /**
@@ -111,5 +123,12 @@ export async function finishAuthInPlace({
   if (session) {
     countConversion(eventType, provider);
   }
-  window.location.replace(sanitizeAuthRedirectPath(returnUrl));
+  // An account Core just created, with nowhere else to go, starts at setup.
+  // Through `/` it waits on the whole app frame, which then sends it to setup
+  // anyway. An existing account the code signed in goes Home as before.
+  window.location.replace(
+    returnUrl === undefined && isCreatedAccount(result)
+      ? WORKSPACE_GATE_PATH
+      : sanitizeAuthRedirectPath(returnUrl),
+  );
 }

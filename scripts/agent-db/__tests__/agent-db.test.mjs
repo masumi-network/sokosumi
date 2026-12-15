@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { createRequire } from "node:module";
+import childProcess from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it, vi } from "vitest";
@@ -30,6 +31,7 @@ import {
 } from "../names.mjs";
 import {
   findBranchByName,
+  previewParentDigest,
   readNeonConfig,
   resetPreviewBranchToParent,
   resolveParentBranch,
@@ -38,13 +40,11 @@ import {
 import { provisionAgentBranch, runMigrations } from "../provision.mjs";
 import {
   clearUnwantedOrganizationMemberships,
-  networkSchemasFor,
   PREPROD_FIXTURE_REASON,
   resetUnwantedPersonalWorkspace,
   seedAuthFixtures,
   seedDatabase,
   setFixturePreprodAccess,
-  sharedTableFor,
   throwIfZeroWorkspaceResetFailed,
 } from "../seed-auth-fixtures.mjs";
 import { parseArgs, sameRepoPullRequestBodies } from "../teardown.mjs";
@@ -102,6 +102,7 @@ describe("readNeonConfig", () => {
         apiKey: "k",
         projectId: "proj",
         parentBranchName: "main",
+        parentBranchExplicit: false,
         databaseName: "neondb",
         roleName: "neondb_owner",
       },
@@ -138,11 +139,15 @@ it("gives the migration child both verified URLs even when the ambient URLs targ
   runMigrations(
     { databaseUrl: AGENT_POOLED_URL, databaseUrlUnpooled: AGENT_URL },
     spawn,
+    "parent-digest",
   );
-  assert.equal(spawn.mock.calls.length, 1);
-  const [command, args, { env }] = spawn.mock.calls[0];
+  const [command, args, { env }] = spawn.mock.lastCall;
   assert.equal(command, "pnpm");
-  assert.deepEqual(args, ["prisma:migrate:deploy"]);
+  assert.deepEqual(args, [
+    "exec",
+    "tsx",
+    "packages/database/scripts/network-deploy/migrate-deploy-network.ts",
+  ]);
   assert.equal(env.DATABASE_URL, AGENT_POOLED_URL);
   assert.equal(env.DATABASE_URL_UNPOOLED, AGENT_URL);
 });
@@ -161,14 +166,10 @@ describe("assertAgentFixtureSafety", () => {
   });
 
   it("blocks a manual seed whose ambient direct URL selects another branch", () => {
-    const { databaseUrl } = seedDatabase(
-      undefined,
-      {
-        DATABASE_URL: AGENT_POOLED_URL,
-        DATABASE_URL_UNPOOLED: AGENT_URL.replace("ep-agent", "ep-other"),
-      },
-      null,
-    );
+    const { databaseUrl } = seedDatabase(undefined, {
+      DATABASE_URL: AGENT_POOLED_URL,
+      DATABASE_URL_UNPOOLED: AGENT_URL.replace("ep-agent", "ep-other"),
+    });
     assert.throws(
       () =>
         assertAgentFixtureSafety({
@@ -310,6 +311,8 @@ const SPLIT_LAYOUT = {
   DATABASE_SCHEMA_MAINNET: "mainnet",
   DATABASE_SCHEMA_PREPROD: "preprod",
 };
+const SHARED = (table) => `"shared"."${table}"`;
+const NETWORKS = ["mainnet", "preprod"];
 
 /** A client that records each statement with its values. */
 function recordingClient(queries, onQuery = () => {}) {
@@ -322,51 +325,6 @@ function recordingClient(queries, onQuery = () => {}) {
   };
 }
 
-describe("sharedTableFor", () => {
-  it("names public when the names are blank or missing, as Core does", async () => {
-    assert.equal((await sharedTableFor({}))("user"), '"public"."user"');
-    assert.equal(
-      (
-        await sharedTableFor({
-          DATABASE_SCHEMA_SHARED: "",
-          DATABASE_SCHEMA_MAINNET: "",
-          DATABASE_SCHEMA_PREPROD: "",
-        })
-      )("user"),
-      '"public"."user"',
-    );
-  });
-
-  it("names the shared schema of a split layout", async () => {
-    assert.equal(
-      (await sharedTableFor(SPLIT_LAYOUT))("user"),
-      '"shared"."user"',
-    );
-  });
-
-  it("refuses a layout Core refuses", async () => {
-    const refused = [
-      // Only some of the three names: the rest would be public.
-      { DATABASE_SCHEMA_SHARED: "shared" },
-      {
-        DATABASE_SCHEMA_MAINNET: "mainnet",
-        DATABASE_SCHEMA_PREPROD: "preprod",
-      },
-      { ...SPLIT_LAYOUT, DATABASE_SCHEMA_SHARED: "pg_catalog" },
-      { ...SPLIT_LAYOUT, DATABASE_SCHEMA_SHARED: "information_schema" },
-      { ...SPLIT_LAYOUT, DATABASE_SCHEMA_SHARED: 'shared"; DROP TABLE x; --' },
-      { NETWORK_PREPROD_ENABLED: "true" },
-    ];
-    for (const env of refused) {
-      await assert.rejects(
-        sharedTableFor(env),
-        /^Error: Auth fixtures blocked: /,
-        JSON.stringify(env),
-      );
-    }
-  });
-});
-
 describe("seedDatabase", () => {
   const PROVISIONED = {
     databaseUrl: "postgresql://agent@pooled.test/db",
@@ -374,56 +332,40 @@ describe("seedDatabase", () => {
   };
   const OTHER = "postgresql://user@other.test/db";
 
-  it("takes the layout from the environment the URL comes from", () => {
-    const env = { DATABASE_URL: OTHER, ...SPLIT_LAYOUT };
-
-    assert.deepEqual(seedDatabase(undefined, env, PROVISIONED), {
-      databaseUrl: OTHER,
-      layoutEnv: env,
+  it("seeds the URL the caller passes, else the environment's direct URL, else its pooled URL", () => {
+    const env = {
+      DATABASE_URL: PROVISIONED.databaseUrl,
+      DATABASE_URL_UNPOOLED: OTHER,
+    };
+    assert.deepEqual(seedDatabase(PROVISIONED.databaseUrlUnpooled, env), {
+      databaseUrl: PROVISIONED.databaseUrlUnpooled,
     });
-    assert.deepEqual(seedDatabase("  ", env, null), {
+    assert.deepEqual(seedDatabase("  ", env), { databaseUrl: OTHER });
+    assert.deepEqual(seedDatabase(undefined, { DATABASE_URL: OTHER }), {
       databaseUrl: OTHER,
-      layoutEnv: env,
-    });
-  });
-
-  it("pairs a URL the caller passes with the public layout, whatever the shell exports", () => {
-    assert.deepEqual(seedDatabase(OTHER, { ...SPLIT_LAYOUT }, null), {
-      databaseUrl: OTHER,
-      layoutEnv: {},
     });
   });
 
-  it("pairs the provisioned URL with the public layout when with-db.mjs launches the seed", async (t) => {
+  it("with-db.mjs gives its command the provisioned URLs and the split schema names", async (t) => {
     const repoRoot = await mkdtemp(path.join(tmpdir(), "agent-db-seed-"));
     t.onTestFinished(() => rm(repoRoot, { recursive: true, force: true }));
     await writeEnvFile(repoRoot, PROVISIONED);
-    // What with-db.mjs does before it starts the command: the provisioned
-    // URLs replace the shell's, the shell's schema names stay.
-    const env = { DATABASE_URL: OTHER, ...SPLIT_LAYOUT };
-    const provisioned = await readUrlsFile(repoRoot);
-    applyUrlsToProcessEnv(provisioned, env);
+    const env = {
+      DATABASE_URL: OTHER,
+      DATABASE_SCHEMA_SHARED: "public",
+      DATABASE_SCHEMA_MAINNET: "public",
+      DATABASE_SCHEMA_PREPROD: "public",
+    };
+    applyUrlsToProcessEnv(await readUrlsFile(repoRoot), env);
 
-    const { databaseUrl, layoutEnv } = seedDatabase(
-      undefined,
-      env,
-      provisioned,
-    );
-
-    assert.equal(databaseUrl, PROVISIONED.databaseUrlUnpooled);
-    assert.equal((await sharedTableFor(layoutEnv))("user"), '"public"."user"');
-  });
-
-  it("a partial layout in the environment stops the seed of another database", async () => {
-    const { layoutEnv } = seedDatabase(
-      undefined,
-      { DATABASE_URL: OTHER, DATABASE_SCHEMA_SHARED: "shared" },
-      PROVISIONED,
-    );
-
-    await assert.rejects(
-      sharedTableFor(layoutEnv),
-      /^Error: Auth fixtures blocked: .*must be all public, or all different and none public/,
+    assert.deepEqual(env, {
+      DATABASE_URL: PROVISIONED.databaseUrl,
+      DATABASE_URL_UNPOOLED: PROVISIONED.databaseUrlUnpooled,
+      ...SPLIT_LAYOUT,
+    });
+    assert.equal(
+      seedDatabase(undefined, env).databaseUrl,
+      PROVISIONED.databaseUrlUnpooled,
     );
   });
 });
@@ -505,8 +447,8 @@ describe("resetUnwantedPersonalWorkspace", () => {
     const result = await resetUnwantedPersonalWorkspace(
       workspaceClient(queries),
       ZERO,
-      await sharedTableFor(SPLIT_LAYOUT),
-      await networkSchemasFor(SPLIT_LAYOUT),
+      SHARED,
+      NETWORKS,
     );
 
     assert.equal(result.reset, true);
@@ -518,25 +460,6 @@ describe("resetUnwantedPersonalWorkspace", () => {
       DELETE_WORKSPACE,
       "RELEASE SAVEPOINT zero_workspace_reset",
     ]);
-  });
-
-  it("reads today's one Network schema once", async () => {
-    const queries = [];
-    const networkSchemas = await networkSchemasFor({});
-
-    await resetUnwantedPersonalWorkspace(
-      workspaceClient(queries),
-      ZERO,
-      await sharedTableFor(SPLIT_LAYOUT),
-      networkSchemas,
-    );
-
-    assert.deepEqual(networkSchemas, ["public"]);
-    assert.equal(
-      queries.filter((query) => String(query[0]).startsWith("SELECT 1 FROM"))
-        .length,
-      OWNED_KEYS.length,
-    );
   });
 
   it("deletes nothing when a row of either Network points at the Workspace", async () => {
@@ -552,8 +475,8 @@ describe("resetUnwantedPersonalWorkspace", () => {
               sql.includes(`"${schema}"."${child}" WHERE "${column}"`),
           }),
           ZERO,
-          await sharedTableFor(SPLIT_LAYOUT),
-          await networkSchemasFor(SPLIT_LAYOUT),
+          SHARED,
+          NETWORKS,
         );
 
         assert.equal(result.reset, false, `${schema} ${child}.${column}`);
@@ -587,8 +510,8 @@ describe("resetUnwantedPersonalWorkspace", () => {
         },
       }),
       ZERO,
-      await sharedTableFor(SPLIT_LAYOUT),
-      await networkSchemasFor(SPLIT_LAYOUT),
+      SHARED,
+      NETWORKS,
     );
 
     assert.equal(result.reset, false);
@@ -613,8 +536,8 @@ describe("resetUnwantedPersonalWorkspace", () => {
           },
         }),
         ZERO,
-        await sharedTableFor(SPLIT_LAYOUT),
-        await networkSchemasFor(SPLIT_LAYOUT),
+        SHARED,
+        NETWORKS,
       );
       assert.equal(result.reset, false);
       assert.equal(
@@ -637,12 +560,7 @@ describe("resetUnwantedPersonalWorkspace", () => {
       },
     };
     assert.deepEqual(
-      await resetUnwantedPersonalWorkspace(
-        client,
-        ZERO,
-        await sharedTableFor(SPLIT_LAYOUT),
-        await networkSchemasFor(SPLIT_LAYOUT),
-      ),
+      await resetUnwantedPersonalWorkspace(client, ZERO, SHARED, NETWORKS),
       { reset: true },
     );
     assert.deepEqual(queries, [
@@ -672,8 +590,8 @@ describe("resetUnwantedPersonalWorkspace", () => {
       resetUnwantedPersonalWorkspace(
         workspaceClient(queries),
         ZERO,
-        await sharedTableFor(SPLIT_LAYOUT),
-        await networkSchemasFor(SPLIT_LAYOUT),
+        SHARED,
+        NETWORKS,
         unknown,
       ),
       /Job\(creatorCoworkerId\) to coworker/,
@@ -711,8 +629,8 @@ describe("resetUnwantedPersonalWorkspace", () => {
     const result = await resetUnwantedPersonalWorkspace(
       client,
       ZERO,
-      await sharedTableFor(SPLIT_LAYOUT),
-      await networkSchemasFor(SPLIT_LAYOUT),
+      SHARED,
+      NETWORKS,
     );
 
     assert.equal(result.reset, false);
@@ -759,7 +677,7 @@ describe("setFixturePreprodAccess", () => {
           { type, id: "target-1" },
           wanted,
           "admin-1",
-          await sharedTableFor(SPLIT_LAYOUT),
+          SHARED,
           () => NEW_ID,
         );
 
@@ -790,7 +708,7 @@ describe("setFixturePreprodAccess", () => {
           { type, id: "target-1" },
           wanted,
           "admin-1",
-          await sharedTableFor(SPLIT_LAYOUT),
+          SHARED,
           () => NEW_ID,
         );
 
@@ -814,7 +732,7 @@ describe("setFixturePreprodAccess", () => {
         { type: "user", id: "gone" },
         true,
         "admin-1",
-        await sharedTableFor(SPLIT_LAYOUT),
+        SHARED,
         () => NEW_ID,
       ),
       /the user row gone is gone/,
@@ -845,11 +763,11 @@ describe("seedAuthFixtures Preprod access", () => {
     vi.spyOn(Client.prototype, "query").mockImplementation(
       async (sql, values) => {
         queries.push([sql, values]);
-        if (sql.startsWith('SELECT id FROM "public"."user" WHERE email'))
+        if (sql.startsWith('SELECT id FROM "shared"."user" WHERE email'))
           return { rowCount: 1, rows: [{ id: values[0] }] };
-        if (sql.startsWith('SELECT id FROM "public"."organization" WHERE slug'))
+        if (sql.startsWith('SELECT id FROM "shared"."organization" WHERE slug'))
           return { rowCount: 1, rows: [{ id: values[0] }] };
-        if (sql.startsWith('SELECT id FROM "public"."account"'))
+        if (sql.startsWith('SELECT id FROM "shared"."account"'))
           return { rowCount: 1, rows: [{ id: `account-${values[0]}` }] };
         if (sql.includes('"preprodEnabled"'))
           return { rowCount: 1, rows: [{ id: values[0] }] };
@@ -869,7 +787,7 @@ describe("seedAuthFixtures Preprod access", () => {
     return queries;
   }
 
-  it("records every non-admin fixture's user and Organization flag with the admin as operator", async () => {
+  it("records every non-admin fixture's user and Organization flag with the admin as operator, on the split layout whatever the shell names", async () => {
     const queries = seedClient();
     await seedAuthFixtures({ localOnly: true, force: true });
     const updates = queries.filter(([sql]) =>
@@ -886,7 +804,7 @@ describe("seedAuthFixtures Preprod access", () => {
       ],
     );
     const changes = queries.filter(([sql]) =>
-      sql.startsWith('INSERT INTO "public"."preprod_access_change"'),
+      sql.startsWith('INSERT INTO "shared"."preprod_access_change"'),
     );
     assert.deepEqual(
       changes.map(([, values]) => values.slice(1)),
@@ -970,7 +888,7 @@ describe("clearUnwantedOrganizationMemberships", () => {
     await clearUnwantedOrganizationMemberships(
       recordingClient(queries),
       { userId: "user-zero" },
-      await sharedTableFor(SPLIT_LAYOUT),
+      SHARED,
     );
 
     assert.deepEqual(queries, [
@@ -1197,6 +1115,114 @@ describe("resolveParentBranch", () => {
     assert.equal(
       calls[0].url,
       "https://console.neon.tech/api/v2/projects/proj/branches?limit=10000",
+    );
+  });
+});
+
+describe("resolveParentBranch with NEON_PARENT_BRANCH", () => {
+  const main = { id: "br-main", name: "main", default: true };
+  const prod = { id: "br-prod", name: "production" };
+
+  it("marks an explicit NEON_PARENT_BRANCH", () => {
+    const config = readNeonConfig({
+      NEON_API_KEY: "k",
+      NEON_PROJECT_ID: "proj",
+      NEON_PARENT_BRANCH: " production ",
+    });
+    assert.equal(config.parentBranchName, "production");
+    assert.equal(config.parentBranchExplicit, true);
+  });
+
+  it("refuses a set name that does not exist and creates no branch", async () => {
+    const { config, calls } = queuedNeon([[200, { branches: [main, prod] }]]);
+    await assert.rejects(
+      () =>
+        resolveParentBranch(
+          {
+            ...config,
+            parentBranchName: "prodction",
+            parentBranchExplicit: true,
+          },
+          () => false,
+        ),
+      /parent branch "prodction" not found/,
+    );
+    assert.ok(!calls.some(({ method }) => method === "POST"));
+  });
+
+  it("falls back to the default branch when unset", async () => {
+    const trunk = { id: "br-trunk", name: "trunk", default: true };
+    const { config: neon } = queuedNeon([[200, { branches: [prod, trunk] }]]);
+    const config = readNeonConfig({
+      NEON_API_KEY: "k",
+      NEON_PROJECT_ID: "proj",
+    });
+    assert.equal(config.parentBranchExplicit, false);
+    assert.deepEqual(
+      await resolveParentBranch(
+        { ...config, fetchImpl: neon.fetchImpl },
+        () => false,
+      ),
+      trunk,
+    );
+  });
+
+  for (const [label, value] of [
+    ["blank", ""],
+    ["whitespace", " \t "],
+  ]) {
+    it(`refuses a set but ${label} name before any Neon call`, async () => {
+      const trunk = { id: "br-trunk", name: "trunk", default: true };
+      const { config: neon, calls } = queuedNeon([
+        [200, { branches: [prod, trunk] }],
+      ]);
+      const config = readNeonConfig({
+        NEON_API_KEY: "k",
+        NEON_PROJECT_ID: "proj",
+        NEON_PARENT_BRANCH: value,
+      });
+      assert.equal(config.parentBranchExplicit, true);
+      await assert.rejects(
+        () =>
+          resolveParentBranch(
+            { ...config, fetchImpl: neon.fetchImpl },
+            () => false,
+          ),
+        /NEON_PARENT_BRANCH is set but blank/,
+      );
+      assert.equal(calls.length, 0);
+    });
+  }
+
+  it("returns a set name that exists", async () => {
+    const { config } = queuedNeon([[200, { branches: [main, prod] }]]);
+    assert.deepEqual(
+      await resolveParentBranch(
+        {
+          ...config,
+          parentBranchName: "production",
+          parentBranchExplicit: true,
+        },
+        () => false,
+      ),
+      prod,
+    );
+  });
+
+  it("still refuses an agent-named parent", async () => {
+    const agent = { id: "br-a", name: "cloud-agent-bc-1" };
+    const { config } = queuedNeon([[200, { branches: [main, agent] }]]);
+    await assert.rejects(
+      () =>
+        resolveParentBranch(
+          {
+            ...config,
+            parentBranchName: agent.name,
+            parentBranchExplicit: true,
+          },
+          (name) => name.startsWith("cloud-agent-"),
+        ),
+      /Refusing to use agent branch/,
     );
   });
 });
@@ -1644,5 +1670,344 @@ describe("sameRepoPullRequestBodies", () => {
       fetchImpl,
     });
     assert.deepEqual(bodies, []);
+  });
+});
+
+describe("agent database migration placement", () => {
+  const parentHost = "ep-parent.c-5.us-east-2.aws.neon.tech";
+  const sourcePath = "packages/database/network-migrations/source.json";
+  const envFiles = [
+    ".agent-db/db.env",
+    "apps/core/.env",
+    "apps/web/.env",
+    "packages/database/.env",
+  ];
+  const refusal =
+    "this Neon branch is a copy of production after the Network switch, and this checkout is older than the switch. Merge origin/main once the switch has merged, then run pnpm db:down --force and pnpm db:up. Until then, use the local database.";
+  const unplacedRefusal =
+    "this Neon branch is a copy from before the Network switch. For an agent database run pnpm db:down --force, then pnpm db:up.";
+  // A password no argument list may carry: URLs reach children only through their environment.
+  const marker = "argv-marker-password-5c1e";
+  const directUrl = AGENT_URL.replace("u:p@", `u:${marker}@`);
+  const pooledUrl = AGENT_POOLED_URL.replace("u:p@", `u:${marker}@`);
+
+  async function provision(
+    t,
+    {
+      placed = true,
+      source = true,
+      skip = false,
+      apps = true,
+      sourceError,
+      parentError,
+      generationStatus = 0,
+      migrationStatus = 0,
+    } = {},
+  ) {
+    const repoRoot = await mkdtemp(path.join(tmpdir(), "agent-placement-"));
+    await mkdir(path.join(repoRoot, "packages/database"), { recursive: true });
+    // CI's preview-resources.test.ts pins this helper to database admission.
+    const expectedDigest = previewParentDigest(parentHost);
+    const exitCode = process.exitCode;
+    t.onTestFinished(async () => {
+      process.exitCode = exitCode;
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+      syncBuiltinESMExports();
+      await rm(repoRoot, { recursive: true, force: true });
+    });
+    if (apps) {
+      for (const file of envFiles.slice(1, 3)) {
+        await mkdir(path.dirname(path.join(repoRoot, file)), {
+          recursive: true,
+        });
+        await writeFile(
+          path.join(repoRoot, file),
+          "EXISTING=kept\nDATABASE_URL=old\n",
+        );
+      }
+    }
+    if (source) {
+      await mkdir(path.dirname(path.join(repoRoot, sourcePath)), {
+        recursive: true,
+      });
+      await writeFile(path.join(repoRoot, sourcePath), "{}");
+    }
+    for (const [name, value] of Object.entries({
+      CLOUD_AGENT_DB_FORCE: "1",
+      CLOUD_AGENT_RUN_ID: AGENT_BRANCH_NAME.slice("cloud-agent-".length),
+      CURSOR_AGENT: "0",
+      NEON_API_KEY: "synthetic-key",
+      NEON_PROJECT_ID: "proj",
+      NEON_PARENT_BRANCH: "main",
+      CLOUD_AGENT_DB_SKIP_MIGRATE: skip ? "1" : "0",
+      CLOUD_AGENT_DB_SKIP_FIXTURES: "1",
+      AGENT_ENV_CANARY: "synthetic-canary",
+      VERCEL_TOKEN: "synthetic-token",
+      PGOPTIONS: "synthetic-option",
+    }))
+      vi.stubEnv(name, value);
+    const errors = [];
+    vi.spyOn(console, "error").mockImplementation((line) => errors.push(line));
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    let placementRead = false;
+    let parentRead = false;
+    let migrated = false;
+    vi.stubGlobal("fetch", async (input, init = {}) => {
+      const url = new URL(input);
+      let body;
+      if (url.pathname === "/sql") {
+        assert.equal(init.headers["Neon-Connection-String"], directUrl);
+        placementRead = true;
+        if (placed instanceof Error) throw placed;
+        body = { rows: [{ placed }] };
+      } else if (url.pathname.endsWith("/branches/br-main/endpoints")) {
+        assert.equal(placed, true, "unplaced branches need no parent endpoint");
+        assert.equal(placementRead, true);
+        parentRead = true;
+        if (parentError) throw parentError;
+        body = {
+          endpoints: [
+            { branch_id: "br-main", type: "read_write", host: parentHost },
+          ],
+        };
+      } else if (url.pathname.endsWith("/branches/br-agent/endpoints")) {
+        body = {
+          endpoints: [
+            { branch_id: "br-agent", type: "read_write", host: AGENT_HOST },
+          ],
+        };
+      } else if (url.pathname.endsWith("/branches/br-agent")) {
+        assert.equal(init.method, "PATCH");
+        body = { branch: AGENT_BRANCH };
+      } else if (url.pathname.endsWith("/branches")) {
+        body = { branches: [AGENT_PARENT, AGENT_BRANCH] };
+      } else if (url.pathname.endsWith("/connection_uri")) {
+        body = {
+          uri:
+            url.searchParams.get("pooled") === "true" ? pooledUrl : directUrl,
+        };
+      } else {
+        throw new Error(`Unexpected local fake route: ${url.pathname}`);
+      }
+      return Response.json(body);
+    });
+    const argumentLists = [];
+    for (const name of [
+      "exec",
+      "execFile",
+      "execFileSync",
+      "execSync",
+      "fork",
+      "spawn",
+    ])
+      vi.spyOn(childProcess, name).mockImplementation((...call) => {
+        argumentLists.push(call.slice(0, 2));
+        throw new Error(`provision runs no ${name}`);
+      });
+    vi.spyOn(childProcess, "spawnSync").mockImplementation(
+      (command, args, options) => {
+        argumentLists.push([command, args]);
+        assert.equal(skip, false, "skipped migrations spawn nothing");
+        assert.equal(placementRead, true, "placement is known before spawning");
+        assert.equal(command, "pnpm");
+        assert.equal(placed, true, "an unplaced branch spawns nothing");
+        if (args[0] === "prisma:generate") {
+          assert.deepEqual(args, ["prisma:generate"]);
+          assert.equal(options.cwd, repoRoot);
+          assert.deepEqual(options.env, { PATH: process.env.PATH });
+          return { status: generationStatus };
+        }
+        const expectedOptions = {
+          cwd: repoRoot,
+          env: {
+            DATABASE_URL: pooledUrl,
+            DATABASE_URL_UNPOOLED: directUrl,
+            DATABASE_SCHEMA_SHARED: "shared",
+            DATABASE_SCHEMA_MAINNET: "mainnet",
+            DATABASE_SCHEMA_PREPROD: "preprod",
+            NETWORK_PREPROD_ENABLED: "false",
+            NETWORK_PREVIEW_PARENT_DIGEST: expectedDigest,
+            PATH: process.env.PATH,
+          },
+          stdio: "inherit",
+          shell: false,
+        };
+        assert.deepEqual(
+          Object.keys(options.env).sort(),
+          Object.keys(expectedOptions.env).sort(),
+        );
+        assert.deepEqual(options, expectedOptions);
+        assert.notEqual(
+          options.env.NETWORK_PREVIEW_PARENT_DIGEST,
+          previewParentDigest(AGENT_HOST),
+        );
+        assert.deepEqual(args, [
+          "exec",
+          "tsx",
+          "packages/database/scripts/network-deploy/migrate-deploy-network.ts",
+        ]);
+        assert.equal(parentRead, true);
+        migrated = true;
+        return { status: migrationStatus };
+      },
+    );
+    syncBuiltinESMExports();
+    vi.resetModules();
+    const resolve = path.resolve;
+    const resolveSpy = vi
+      .spyOn(path, "resolve")
+      .mockImplementation((...parts) =>
+        parts.length === 2 &&
+        parts[0] === path.join(process.cwd(), "scripts/agent-db") &&
+        parts[1] === "../.."
+          ? repoRoot
+          : resolve(...parts),
+      );
+    const { main } = await import("../provision.mjs");
+    resolveSpy.mockRestore();
+    if (sourceError) {
+      const fs = await import("node:fs/promises");
+      vi.spyOn(fs.default, "access").mockRejectedValue(sourceError);
+      syncBuiltinESMExports();
+    }
+    await main();
+    const files = {};
+    for (const file of envFiles) {
+      const contents = await readFile(path.join(repoRoot, file), "utf8").catch(
+        (error) => {
+          if (error.code !== "ENOENT") throw error;
+          return null;
+        },
+      );
+      files[file] = contents;
+      // A provision that succeeds writes the split names; a refused one writes nothing (checked by its case).
+      if (contents !== null && errors.length === 0) {
+        for (const [key, name] of Object.entries(SPLIT_LAYOUT))
+          assert.match(contents, new RegExp(`^${key}=${name}$`, "m"));
+        assert.doesNotMatch(
+          contents,
+          /NETWORK_PREPROD_ENABLED|NETWORK_PREVIEW_PARENT_DIGEST/,
+        );
+      }
+    }
+    for (const call of argumentLists)
+      assert.doesNotMatch(JSON.stringify(call), new RegExp(marker));
+    return { repoRoot, files, errors, migrated, argumentLists };
+  }
+
+  {
+    for (const apps of [false, true]) {
+      it(`placed branch uses its migration entry and writes the split schema names into the provision env files with ${apps ? "existing" : "absent"} app env files`, async (t) => {
+        const result = await provision(t, { apps });
+        assert.deepEqual(result.errors, []);
+        assert.equal(result.migrated, true);
+        assert.equal(result.argumentLists.length, 2);
+        assert.deepEqual(result.argumentLists[0], [
+          "pnpm",
+          ["prisma:generate"],
+        ]);
+        const expected = await mkdtemp(
+          path.join(tmpdir(), "agent-env-expected-"),
+        );
+        t.onTestFinished(() => rm(expected, { recursive: true, force: true }));
+        await mkdir(path.join(expected, "packages/database"), {
+          recursive: true,
+        });
+        if (apps) {
+          for (const file of envFiles.slice(1, 3)) {
+            await mkdir(path.dirname(path.join(expected, file)), {
+              recursive: true,
+            });
+            await writeFile(
+              path.join(expected, file),
+              "EXISTING=kept\nDATABASE_URL=old\n",
+            );
+          }
+        }
+        const { patchAppEnvFiles } = await import("../apply-env.mjs");
+        const urls = {
+          databaseUrl: pooledUrl,
+          databaseUrlUnpooled: directUrl,
+        };
+        await writeEnvFile(expected, urls);
+        await patchAppEnvFiles(expected, urls);
+        for (const [file, contents] of Object.entries(result.files)) {
+          assert.equal(
+            contents,
+            await readFile(path.join(expected, file), "utf8").catch(() => null),
+          );
+        }
+      });
+    }
+    it("skip-migrate spawns nothing on a placed branch and still writes the split schema names", async (t) => {
+      const result = await provision(t, { skip: true });
+      assert.deepEqual(result.errors, []);
+      assert.equal(result.migrated, false);
+      assert.ok(result.files[".agent-db/db.env"]);
+    });
+  }
+
+  for (const [label, options, expected] of [
+    ["unplaced branch", { placed: false }, unplacedRefusal],
+    [
+      "unplaced branch with skip-migrate",
+      { placed: false, skip: true },
+      unplacedRefusal,
+    ],
+    ["missing source", { placed: true, source: false }, refusal],
+    [
+      "placement read failure",
+      { placed: new Error("local read failure") },
+      "Placement read failed",
+    ],
+    [
+      "malformed placement",
+      { placed: "true" },
+      "Placement read returned an unexpected response",
+    ],
+    [
+      "source read failure",
+      {
+        placed: true,
+        sourceError: Object.assign(new Error("source unreadable"), {
+          code: "EACCES",
+        }),
+      },
+      "source unreadable",
+    ],
+    [
+      "parent lookup failure",
+      { placed: true, parentError: new Error("parent unavailable") },
+      "parent unavailable",
+    ],
+  ]) {
+    it(`${label} fails before spawning or writing provision files`, async (t) => {
+      const result = await provision(t, options);
+      assert.deepEqual(result.errors, [`[agent-db] error: ${expected}`]);
+      assert.equal(result.migrated, false);
+      assert.deepEqual(result.argumentLists, []);
+      for (const contents of Object.values(result.files))
+        assert.doesNotMatch(contents ?? "", /DATABASE_SCHEMA_|argv-marker/);
+      assert.equal(result.files[".agent-db/db.env"], null);
+      assert.equal(process.exitCode, 1);
+    });
+  }
+
+  it("stops before guarded deploy if Prisma client generation fails", async (t) => {
+    const result = await provision(t, { generationStatus: 1 });
+    assert.deepEqual(result.errors, [
+      "[agent-db] error: prisma:generate exited with code 1",
+    ]);
+    assert.deepEqual(result.argumentLists, [["pnpm", ["prisma:generate"]]]);
+    assert.equal(process.exitCode, 1);
+  });
+
+  it("guarded migration failure fails the provision", async (t) => {
+    const result = await provision(t, { placed: true, migrationStatus: 2 });
+    assert.deepEqual(result.errors, [
+      "[agent-db] error: the guarded deploy (prisma:deploy:network) exited with code 2",
+    ]);
+    assert.equal(process.exitCode, 1);
   });
 });

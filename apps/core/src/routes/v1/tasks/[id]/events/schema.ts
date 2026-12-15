@@ -159,13 +159,6 @@ const masumiPaymentPayloadSchema = z
   })
   .openapi("MasumiPayment");
 
-export const taskEventParamsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "tsk_123",
-  }),
-});
-
 export const seoSettlementFields = z.object({
   status: z.literal("COMPLETED"),
   credits: z.number().int().positive(),

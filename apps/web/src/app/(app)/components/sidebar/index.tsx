@@ -89,6 +89,7 @@ interface SidebarProps {
   chatList: ReactNode;
   newsletterEnabled: boolean;
   companyManage: boolean;
+  omiBetaEnabled?: boolean;
 }
 
 export default function Sidebar({
@@ -96,6 +97,7 @@ export default function Sidebar({
   chatList,
   newsletterEnabled,
   companyManage,
+  omiBetaEnabled = false,
 }: SidebarProps) {
   return (
     <ShadcnSidebar
@@ -109,7 +111,7 @@ export default function Sidebar({
         <div className="flex w-full flex-col gap-0">
           <SidebarContextPanel chats={chatList}>
             {/* The project scope titles the nav groups it scopes; the chat
-              area after them, under its own Chats heading, is outside it. */}
+              area after them is outside it. */}
             <Suspense fallback={null}>
               <SidebarProjectScope />
             </Suspense>
@@ -117,6 +119,7 @@ export default function Sidebar({
               <MenuItems
                 newsletterEnabled={newsletterEnabled}
                 companyManage={companyManage}
+                omiBetaEnabled={omiBetaEnabled}
               />
             </div>
           </SidebarContextPanel>

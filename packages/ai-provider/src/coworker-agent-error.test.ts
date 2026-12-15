@@ -70,9 +70,7 @@ describe("SokosumiLanguageModel coworker streaming", () => {
       );
     });
 
-    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet", {
-      openRouterApiKey: "sk-or-test",
-    });
+    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet");
 
     const { stream } = await model.doStream({
       prompt: [
@@ -83,7 +81,6 @@ describe("SokosumiLanguageModel coworker streaming", () => {
       ],
       providerOptions: {
         sokosumi: {
-          mode: "coworker",
           coworkerBaseUrl: "https://cow.example/api",
           coworkerSlug: "agent",
           sokosumiUserId: "user-1",

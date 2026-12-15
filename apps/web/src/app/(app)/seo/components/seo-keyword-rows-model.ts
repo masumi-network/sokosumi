@@ -221,7 +221,12 @@ export function keywordGroups(rows: Keyword[], broad = hasRankedIdeas(rows)) {
         return true;
       })
     : ordered;
-  return { checked: groups.filter(checked).toSorted(byReach), ideas };
+  return {
+    checked: groups.filter(checked).toSorted(byReach),
+    ideas,
+    /** The ideas before broad cross-page dedupe: content plans read the SEO bot's marked lead from here. */
+    planIdeas: ordered,
+  };
 }
 
 /** A keyword of a check whose position read failed: the check ran, so "not checked yet" would be wrong. */
@@ -293,13 +298,19 @@ export function keywordSummary(groups: SeoKeywordGroup[]) {
 /**
  * The position lines of one keyword: one line where every device reads the same, else one per device.
  * A null position means the page is not in the results the check read.
+ * Desktop comes before mobile on every row, so the eye reads one device down the column.
  */
 export function keywordPositions(reads: Keyword[]) {
-  const lines = reads.map((row) => ({
-    device: row.device,
-    position: row.positionStatus === "ranked" ? row.position : null,
-    checkedResults: row.checkedResults,
-  }));
+  const lines = reads
+    .map((row) => ({
+      device: row.device,
+      position: row.positionStatus === "ranked" ? row.position : null,
+      checkedResults: row.checkedResults,
+    }))
+    .toSorted(
+      (left, right) =>
+        Number(left.device === "mobile") - Number(right.device === "mobile"),
+    );
   const sameDepth = lines.every(
     (item) => item.checkedResults === lines[0]?.checkedResults,
   );

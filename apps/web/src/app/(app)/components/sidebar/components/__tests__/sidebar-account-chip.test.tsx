@@ -44,6 +44,7 @@ vi.mock("@/components/ui/popover", async (importOriginal) => {
 
 import type { MemberWithOrganization } from "@sokosumi/core-client";
 import { SidebarAccountChip } from "@/app/components/sidebar/components/sidebar-account-chip.client";
+import { CoreNetworkProvider } from "@/contexts/core-network-context";
 
 import {
   accountSummaryPopoverTestFlags,
@@ -453,5 +454,43 @@ describe("SidebarAccountChip", () => {
     expect(additional).toHaveTextContent("additionalCreditsHero 51162");
     expect(screen.getByText("additionalCreditsLabel")).toBeInTheDocument();
     expect(screen.getByText("creditsRemainingHero 750")).toBeInTheDocument();
+  });
+
+  it("hides credit balance, low-credits warning, and overview on Preprod", () => {
+    render(
+      <CoreNetworkProvider network="preprod">
+        <SidebarAccountChip
+          sessionUser={sessionUser}
+          planName="Pro"
+          totalCredits={42}
+          extraCredits={42}
+          creditUsage={{
+            percentageUsed: 25,
+            remaining: 750,
+            total: 1_000,
+            used: 250,
+          }}
+          subscriptionPeriodEndMs={null}
+          currentTimestampMs={1_700_000_000_000}
+          lowCreditsThreshold={100}
+          buyCreditsLabel="getMoreCredits"
+          buyCreditsPath="/billing?tab=credits"
+          adminSettingsChrome={defaultAdminSettingsChrome}
+        />
+      </CoreNetworkProvider>,
+    );
+
+    expect(screen.queryByText(/compactCredits/)).not.toBeInTheDocument();
+    expect(screen.queryByText("detailsUnavailable")).not.toBeInTheDocument();
+    expect(
+      screen
+        .getByRole("button", { name: /openSummary/ })
+        .getAttribute("aria-label"),
+    ).not.toContain("42");
+
+    openChip();
+    expect(
+      screen.queryByTestId("credits-cycle-overview"),
+    ).not.toBeInTheDocument();
   });
 });

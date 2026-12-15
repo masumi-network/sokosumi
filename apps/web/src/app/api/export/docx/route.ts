@@ -127,6 +127,7 @@ function createHeaderElements(
   const headerChildren: (ImageRun | TextRun)[] = [];
   if (logoBuffer) {
     headerChildren.push(
+      // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
       new ImageRun({
         data: logoBuffer,
         transformation: { width: 120, height: 20 },
@@ -138,6 +139,7 @@ function createHeaderElements(
   }
   if (kanjiLogoBuffer) {
     headerChildren.push(
+      // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
       new ImageRun({
         data: kanjiLogoBuffer,
         transformation: { width: 20, height: 40 },
@@ -249,6 +251,7 @@ export async function POST(request: NextRequest) {
           () =>
             toDocx(
               mdast,
+              // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
               {
                 title: docTitle,
                 author: docAuthor,

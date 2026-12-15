@@ -16,7 +16,10 @@ import { SeoPageText, SeoPriority, SeoSeverity } from "./seo-shared";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /** The state of a step whose actions the reader has started or finished, as the Actions tab names it. */
-const STATE_KEY = { done: "implemented", started: "task_created" } as const;
+export const STATE_KEY = {
+  done: "implemented",
+  started: "task_created",
+} as const;
 /** A label in front of the plan's own English text, in the reader's language. */
 const LABEL_CLASS = "text-foreground font-medium";
 /** Evidence lines that only name a record: the dialog resolves them, a plan has no room for them. */
@@ -188,13 +191,13 @@ export function SeoPlanStep({
               role="heading"
               aria-level={4}
               lang="en"
-              className="text-foreground block text-sm leading-snug font-semibold break-words sm:text-base"
+              className="text-foreground block text-sm leading-snug font-medium break-words"
             >
               {step.action}
             </span>
             <span className="text-muted-foreground flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs empty:hidden">
               {/* The rating is the worker's own, where it gave one: an unrated step shows none. The severity of the
-                  worst issue the step fixes is the check's own, and shows beside the rating, named apart. */}
+                  worst issue the step fixes is the check's own: it shows only on an unrated step, so a row has one mark. */}
               {step.priority ? (
                 <SeoPriority priority={step.priority} labelled />
               ) : null}
@@ -209,7 +212,7 @@ export function SeoPlanStep({
               {step.kind ? (
                 <span>{ui(`planMessage.kinds.${step.kind}`)}</span>
               ) : null}
-              {step.severity ? (
+              {step.severity && !step.priority ? (
                 <SeoSeverity severity={step.severity} labelled />
               ) : null}
               {step.dismissed ? (

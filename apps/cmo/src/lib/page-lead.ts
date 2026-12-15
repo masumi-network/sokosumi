@@ -9,7 +9,7 @@ import { connectedNetworks } from "./calendar";
 import { planningLine } from "./production";
 import { isSiteFix, trendLine } from "./seo-next";
 import { strategyApproved } from "./strategy";
-import { dayIn, monthMade, waitingByNetwork } from "./today";
+import { dayIn, monthMade, waitingPosts } from "./today";
 import { type TrendPlatform, trendPlatformLabel } from "./trends";
 import type { View } from "./views";
 
@@ -103,6 +103,7 @@ function calendarTitle(overview: CmoOverview): string {
   // The examples are not the month: say what is being planned.
   const planning = planningLine(overview.production);
   if (planning) return planning;
+  if (overview.production.publishing) return "Publishing schedule";
   const { total } = monthMade(overview);
   if (total > 0) return `${count(total, "post", "posts")} this month.`;
   if (strategyApproved(overview)) return "Your month is being made.";
@@ -112,15 +113,12 @@ function calendarTitle(overview: CmoOverview): string {
 }
 
 function channelsLead(overview: CmoOverview): PageLeadText {
-  const waiting = [...waitingByNetwork(overview).values()].reduce(
-    (sum, n) => sum + n,
-    0,
-  );
+  const waiting = waitingPosts(overview).written;
   if (waiting > 0) {
     return {
       kicker: "Channels",
       title: `${count(waiting, "post waits", "posts wait")} for you.`,
-      line: "Connect the networks below and they go out on their days.",
+      line: "Connect a network to schedule posts there, or copy a draft from Calendar.",
     };
   }
   const connected = connectedNetworks(overview.channels).length;
@@ -128,7 +126,7 @@ function channelsLead(overview: CmoOverview): PageLeadText {
     ? {
         kicker: "Channels",
         title: `${count(connected, "network", "networks")} connected.`,
-        line: "Every post goes out on its day.",
+        line: "Check Calendar to see which posts are scheduled.",
       }
     : {
         kicker: "Channels",

@@ -18,6 +18,9 @@ import {
   deleteAdminAgentMetadataOverrideAction,
   patchAdminAgentMetadataOverrideAction,
 } from "@/lib/actions/admin-agents/action";
+import { cn } from "@/lib/utils";
+
+import { AgentImage } from "./agent-registry-badges";
 
 interface AgentMetadataFormProps {
   agentId: string;
@@ -43,6 +46,9 @@ interface OverrideFormState {
 }
 
 type ScalarField = Exclude<keyof OverrideFormState, "tags" | "examples">;
+
+/** URL fields that get a live preview of the image they would resolve to. */
+const IMAGE_FIELDS = new Set<ScalarField>(["image", "authorImage"]);
 
 /** Two-column pairs keep the grid even; full-width fields use col-span-2. */
 const OVERRIDE_FIELD_LAYOUT: Array<
@@ -143,6 +149,27 @@ function buildPatchBody(
   };
 }
 
+function ResolvedImage({
+  src,
+  empty,
+  round,
+}: {
+  src: string | null;
+  empty: string;
+  round?: boolean;
+}) {
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      <AgentImage
+        src={src}
+        alt=""
+        className={cn("size-10", round && "rounded-full")}
+      />
+      <p className="min-w-0 break-all">{src ?? empty}</p>
+    </div>
+  );
+}
+
 export function AgentMetadataForm({ agentId, detail }: AgentMetadataFormProps) {
   const t = useTranslations("App.Admin.Agents.AgentDetail");
   const tExpand = useTranslations("App.Tasks.Detail");
@@ -210,6 +237,31 @@ export function AgentMetadataForm({ agentId, detail }: AgentMetadataFormProps) {
             disabled={isPending}
             rows={4}
           />
+        ) : IMAGE_FIELDS.has(field) ? (
+          <div className="flex items-center gap-2">
+            <AgentImage
+              // Preview what the field resolves to: the override, else the
+              // registry value.
+              src={
+                optionalField(form[field]) ??
+                detail.registry[field as "image" | "authorImage"]
+              }
+              alt=""
+              className={cn(
+                "size-9",
+                field === "authorImage" && "rounded-full",
+              )}
+            />
+            <Input
+              id={field}
+              value={form[field]}
+              placeholder={
+                detail.registry[field as "image" | "authorImage"] ?? undefined
+              }
+              onChange={(event) => updateField(field, event.target.value)}
+              disabled={isPending}
+            />
+          </div>
         ) : (
           <Input
             id={field}
@@ -224,36 +276,6 @@ export function AgentMetadataForm({ agentId, detail }: AgentMetadataFormProps) {
 
   return (
     <div className="space-y-8">
-      <section className="space-y-3">
-        <h2 className="text-lg font-semibold">{t("registryTitle")}</h2>
-        <div className="bg-card-background grid gap-4 rounded-md border p-4 text-sm sm:grid-cols-2">
-          <div className="space-y-1">
-            <p className="text-muted-foreground">{t("registryName")}</p>
-            <p>{detail.registry.name}</p>
-          </div>
-          <div className="space-y-1">
-            <p className="text-muted-foreground">{t("blockchainIdentifier")}</p>
-            <p className="break-all font-mono text-xs">
-              {detail.registry.blockchainIdentifier}
-            </p>
-          </div>
-          <div className="space-y-1 sm:col-span-2">
-            <p className="text-muted-foreground">{t("registryDescription")}</p>
-            {detail.registry.description ? (
-              <ExpandableMarkdown
-                content={detail.registry.description}
-                className="text-foreground"
-                expandLabel={tExpand("expand")}
-                collapseLabel={tExpand("collapse")}
-                fadeClassName="to-background"
-              />
-            ) : (
-              <p>{t("emptyValue")}</p>
-            )}
-          </div>
-        </div>
-      </section>
-
       <section className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="space-y-1">
@@ -347,7 +369,7 @@ export function AgentMetadataForm({ agentId, detail }: AgentMetadataFormProps) {
           </div>
           <div className="space-y-1">
             <p className="text-muted-foreground">{t("fields.image")}</p>
-            <p className="break-all">{resolved.image ?? t("emptyValue")}</p>
+            <ResolvedImage src={resolved.image} empty={t("emptyValue")} />
           </div>
           <div className="space-y-1">
             <p className="text-muted-foreground">{t("fields.tags")}</p>
@@ -376,9 +398,11 @@ export function AgentMetadataForm({ agentId, detail }: AgentMetadataFormProps) {
           </div>
           <div className="space-y-1">
             <p className="text-muted-foreground">{t("fields.authorImage")}</p>
-            <p className="break-all">
-              {resolved.authorImage ?? t("emptyValue")}
-            </p>
+            <ResolvedImage
+              src={resolved.authorImage}
+              empty={t("emptyValue")}
+              round
+            />
           </div>
           <div className="space-y-1">
             <p className="text-muted-foreground">

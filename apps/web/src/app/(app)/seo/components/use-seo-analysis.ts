@@ -38,6 +38,7 @@ import {
   seoMonitorTooOften,
   seoMonitorWhen,
 } from "./seo-monitor-model";
+import { savedSeoStatistics } from "./seo-statistics-model";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
@@ -237,6 +238,10 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
       ].filter((entry) => focus.includes(entry.pageId));
       if (focusProperty) setFocusProperties(chosen);
       const property = model.statisticsSync?.searchConsolePropertyId;
+      const analyticsProperty = savedSeoStatistics(
+        workspace.metrics,
+        "ga4",
+      )?.propertyId;
       const analysis = {
         ...request,
         idempotencyKey: analysisKey,
@@ -248,6 +253,10 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
           }),
         ...(kind === "audit_full" &&
           property && { searchConsolePropertyId: property }),
+        // Optional: Core adds Google Analytics reads only when this property still checks out.
+        ...(!allowLimited &&
+          includeGoogle &&
+          analyticsProperty && { analyticsPropertyId: analyticsProperty }),
         ...(!allowLimited &&
           sends &&
           chosen.length > 0 && { focusSearchConsoleProperties: chosen }),

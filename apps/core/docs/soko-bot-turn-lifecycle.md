@@ -194,7 +194,7 @@ Other PostgreSQL clock readers:
 
 - Eval case start and finish stamps, result elapsed-time checks, and the CMO month result's `createdAt >= context.startedAt` filter share PostgreSQL time. The month case's production-turn lookup also uses its approval id and parent chain.
 - Three CMO eval checks compare the PostgreSQL case start with host-stamped `createdAt`. The report headline and competitor update read chat messages in `services/evals/eval-cmo-report-headline.ts:42` and `services/evals/eval-cmo-competitors.ts:344`. The styled-picture check reads image jobs in `services/evals/eval-cmo-runner.ts`.
-- Mail triage's 24-hour published-post window and `latestExchange` in `lib/soko-bot/turn-model-context.ts` use a PostgreSQL cutoff. Meeting prep uses the invite evidence supplied in its message. The CMO activity feed selects reasoning by turn and session.
+- Mail triage's 24-hour published-post window and `latestExchangeParts` in `lib/soko-bot/turn-model-context.ts` use a PostgreSQL cutoff. Meeting prep uses the invite evidence supplied in its message. The CMO activity feed selects reasoning by turn and session.
 - Daily usage and quality, CMO spend, and the scheduled activity and dreaming context use PostgreSQL windows. `services/soko-bot-scheduled-beat.service.ts` keeps the scheduled slot for meeting prep. Chat Thought uses the stored start and completion, with PostgreSQL time for a legacy missing completion.
 
 ### Mixed clocks after the switch

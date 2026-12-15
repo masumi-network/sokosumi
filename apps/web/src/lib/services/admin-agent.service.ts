@@ -64,6 +64,11 @@ export const adminAgentService = {
     return result.data;
   },
 
+  async setShown(agentId: string, isShown: boolean): Promise<AdminAgentDetail> {
+    const result = await coreClient.setAdminAgentShown(agentId, isShown);
+    return result.data;
+  },
+
   async deleteMetadataOverride(agentId: string): Promise<AdminAgentDetail> {
     const result = await coreClient.deleteAdminAgentMetadataOverride(agentId);
     return result.data;

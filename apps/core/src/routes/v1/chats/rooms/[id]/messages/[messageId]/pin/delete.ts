@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 
 import { publishChatRoomPinnedMessageRealtime } from "@/helpers/chat-room-pinned-message-realtime";
 import { badRequest } from "@/helpers/error";
@@ -13,23 +13,7 @@ import { requireUserAuthContext } from "@/middleware/auth";
 import { chatRoomPinnedMessageMutationSchema } from "@/schemas/chat-room.schema";
 
 import { requireChatRoomUserMembership } from "../../../../helpers";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-  messageId: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "messageId", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
+import { roomMessageParamsSchema } from "../../../../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -39,7 +23,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Remove a message from a Channel's shared pin list. Idempotent if it was not pinned. Directs are rejected.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomMessageParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(
@@ -82,6 +66,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     });
 
     if (result.published) {
+      // awaited-publish: A pin then unpin in quick succession must reach clients in that order;
+      // awaited-publish: a detached pin that lands after the unpin shows a stale pinned count.
       await publishChatRoomPinnedMessageRealtime({
         action: "unpin",
         roomId: id,

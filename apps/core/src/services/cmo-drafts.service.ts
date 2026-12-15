@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   CMO_OWNER_CONFIRMED_CHANNELS,
   SOCIAL_POST_MIN_SCHEDULE_LEAD_MS,
@@ -8,22 +10,25 @@ import { z } from "zod";
 import type { TikTokPostSettings } from "@/clients/social-post-providers/types";
 import { getZernioTikTokCreatorInfo } from "@/clients/social-post-providers/zernio-tiktok";
 import { getZernioAccountId } from "@/clients/zernio.client";
+import { CMO_REPORT_MESSAGE_PREFIX } from "@/helpers/cmo-report-card";
+import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
 import prisma from "@/lib/db/prisma";
-import { publicDriveUrl } from "@/lib/drive-blob";
+import { cachedPublicDriveUrl } from "@/lib/drive-public-url";
 import {
   EVAL_TIKTOK_CREATOR_INFO,
   isEvalSocialAccount,
 } from "@/lib/evals/eval-social-account";
 import {
   CmoConflictError,
+  CmoForbiddenError,
   CmoNotFoundError,
   type CusoTarget,
+  findCusoOverviewForMember,
   requireCuso,
 } from "@/services/cmo-cuso.service";
 import { loadLiveResources } from "@/services/file-search.service";
 import {
-  isTestCopyProject,
   scheduleLeadMs,
   TEST_COPY_NOTHING_AT_ONCE,
 } from "@/services/project-test-copy";
@@ -94,6 +99,23 @@ function toDraft(row: DraftRow): CmoDraft {
 /** Most drafts the Calendar lists as waiting. */
 const CMO_DRAFTS_SHOWN = 20;
 
+/** The Project's Social posts that wait for the owner (see `listCmoDrafts`). */
+export function cmoDraftsWhere(projectId: string) {
+  return {
+    projectId,
+    status: "NEEDS_APPROVAL",
+    OR: [
+      { marketingStrategyId: null },
+      { provider: { in: [...CMO_OWNER_CONFIRMED_CHANNELS] } },
+      {
+        marketingStrategy: { approvedAt: { not: null } },
+        socialConnection: { status: "active" },
+        scheduledAt: { not: null },
+      },
+    ],
+  } satisfies Prisma.SocialPostWhereInput;
+}
+
 /**
  * The Project's Social posts that wait for the owner, newest first: what Cuso
  * made outside the month, and the month's posts on a network the owner
@@ -101,14 +123,7 @@ const CMO_DRAFTS_SHOWN = 20;
  */
 export async function listCmoDrafts(projectId: string): Promise<CmoDraft[]> {
   const rows = await prisma.socialPost.findMany({
-    where: {
-      projectId,
-      status: "NEEDS_APPROVAL",
-      OR: [
-        { marketingStrategyId: null },
-        { provider: { in: [...CMO_OWNER_CONFIRMED_CHANNELS] } },
-      ],
-    },
+    where: cmoDraftsWhere(projectId),
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: CMO_DRAFTS_SHOWN,
     select: DRAFT_SELECT,
@@ -124,6 +139,136 @@ const MADE_FILE = z.object({
   status: z.literal("SUCCEEDED"),
   file: z.object({ id: z.string() }),
 });
+
+/**
+ * Only a fetched file's `result` is read. A post call's `result` is the whole
+ * post (about 3 kB), and a busy Cuso has hundreds: reading them made every
+ * shell poll pull about 2 MB.
+ */
+async function reportAttachmentCalls(
+  where: Prisma.SokoBotToolCallWhereInput,
+  db: Prisma.TransactionClient = prisma,
+) {
+  const select = {
+    id: true,
+    turnId: true,
+    capability: true,
+    targetId: true,
+    createdAt: true,
+    updatedAt: true,
+  } as const;
+  const read = (capabilities: string[]) => ({
+    where: {
+      ...where,
+      status: "COMPLETED" as const,
+      capability: { in: capabilities },
+    },
+    orderBy: [{ createdAt: "asc" as const }, { id: "asc" as const }],
+  });
+  const [postCalls, fileCalls] = await Promise.all([
+    db.sokoBotToolCall.findMany({
+      ...read([...MADE_POST, ...DROPPED_POST]),
+      select,
+    }),
+    db.sokoBotToolCall.findMany({
+      ...read(FETCHED_FILE),
+      select: { ...select, result: true },
+    }),
+  ]);
+  // One (createdAt, id) order, as one read gave: the revision hashes it.
+  return [
+    ...postCalls.map((call) => ({ ...call, result: null as unknown })),
+    ...fileCalls,
+  ].sort(
+    (a, b) =>
+      a.createdAt.getTime() - b.createdAt.getTime() ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+}
+
+function reportFileId(call: { capability: string; result: unknown }) {
+  if (!FETCHED_FILE.includes(call.capability)) return [];
+  const made = MADE_FILE.safeParse(call.result);
+  return made.success ? [made.data.file.id] : [];
+}
+
+/** Track attachment sources without resolving public URLs on a shell poll. */
+/**
+ * The turns Cuso filed a report card from: the only turns whose calls
+ * `cmoReportAttachments` reads. Only the path is selected, never the whole
+ * report metadata.
+ */
+async function reportTurnIds(
+  sokoBotId: string,
+  db: Pick<Prisma.TransactionClient, "$queryRaw">,
+): Promise<string[]> {
+  const rows = await db.$queryRaw<{ turnId: string }[]>`
+    SELECT DISTINCT m.metadata -> 'soko_bot' ->> 'turn_id' AS "turnId"
+    FROM ${sharedTable("chat_room_message")} AS m
+    JOIN ${sharedTable("soko_bot")} AS b ON b."sharedRoomId" = m."roomId"
+    WHERE b.id = ${sokoBotId}::uuid
+      AND m."senderSokoBotId" = ${sokoBotId}::uuid
+      AND m."deletedAt" IS NULL
+      AND m."clientMessageId" LIKE ${`${CMO_REPORT_MESSAGE_PREFIX}%`}
+      AND m.metadata -> 'soko_bot' ->> 'turn_id' IS NOT NULL`;
+  return rows
+    .map((row) => row.turnId)
+    .filter((id) => z.uuid().safeParse(id).success)
+    .sort();
+}
+
+/**
+ * Hashes what `cmoReportAttachments` can show: the calls of report turns only.
+ * Reading every attachment call Cuso ever made scanned the whole tool-call
+ * table on each overview poll (105 to 178 ms in production), while a call
+ * outside a report turn never reaches a card.
+ */
+export async function readCmoReportAttachmentsRevision(
+  sokoBotId: string,
+  db: Prisma.TransactionClient,
+): Promise<string> {
+  const turnIds = await reportTurnIds(sokoBotId, db);
+  const calls = turnIds.length
+    ? await reportAttachmentCalls({ turnId: { in: turnIds } }, db)
+    : [];
+  const postIds = calls.flatMap((call) =>
+    MADE_POST.includes(call.capability) && call.targetId ? [call.targetId] : [],
+  );
+  const fileIds = calls
+    .flatMap(reportFileId)
+    .filter((id) => z.uuid().safeParse(id).success);
+  const [posts, files] = await Promise.all([
+    postIds.length
+      ? db.socialPost.findMany({
+          where: { id: { in: postIds }, marketingStrategyId: null },
+          orderBy: { id: "asc" },
+          select: { id: true, updatedAt: true, revision: true },
+        })
+      : [],
+    fileIds.length
+      ? db.fileResource.findMany({
+          where: { id: { in: fileIds } },
+          orderBy: { id: "asc" },
+          select: {
+            id: true,
+            updatedAt: true,
+            contentRevision: true,
+            metadataRevision: true,
+            aclRevision: true,
+          },
+        })
+      : [],
+  ]);
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        calls.map(({ id, updatedAt }) => [id, updatedAt]),
+        posts,
+        files,
+      ]),
+    )
+    .digest("hex");
+}
 
 /**
  * What each report's turn made, by report id: the Social posts it created
@@ -147,14 +292,8 @@ export async function cmoReportAttachments(input: {
   }
   const attachments = new Map<string, CmoReportAttachments>();
   if (reportOfTurn.size === 0) return attachments;
-  const calls = await prisma.sokoBotToolCall.findMany({
-    where: {
-      turnId: { in: [...reportOfTurn.keys()] },
-      status: "COMPLETED",
-      capability: { in: [...MADE_POST, ...DROPPED_POST, ...FETCHED_FILE] },
-    },
-    orderBy: { createdAt: "asc" },
-    select: { turnId: true, capability: true, targetId: true, result: true },
+  const calls = await reportAttachmentCalls({
+    turnId: { in: [...reportOfTurn.keys()] },
   });
   const targets = (capabilities: string[], turnId?: string) =>
     calls.flatMap((call) =>
@@ -178,12 +317,9 @@ export async function cmoReportAttachments(input: {
     : [];
   const fileIdsOf = (turnId: string) => [
     ...new Set(
-      calls.flatMap((call) => {
-        if (call.turnId !== turnId || !FETCHED_FILE.includes(call.capability))
-          return [];
-        const made = MADE_FILE.safeParse(call.result);
-        return made.success ? [made.data.file.id] : [];
-      }),
+      calls.flatMap((call) =>
+        call.turnId === turnId ? reportFileId(call) : [],
+      ),
     ),
   ];
   for (const [turnId, reportId] of reportOfTurn) {
@@ -230,7 +366,7 @@ async function cmoFileMedia(input: {
           ? "image"
           : null;
       if (!file || !kind) return null;
-      const url = await publicDriveUrl(file.sourceId).catch(() => null);
+      const url = await cachedPublicDriveUrl(file.sourceId);
       return url ? { kind, url, name: file.displayName } : null;
     }),
   );
@@ -253,7 +389,9 @@ export async function approveCmoDraft(
     tikTokSettings?: TikTokPostSettings | undefined;
   },
 ): Promise<void> {
-  const cuso = await requireCuso(input);
+  const found = await findCusoOverviewForMember(input);
+  if (!found) throw new CmoNotFoundError("Cuso is not hired yet");
+  const { cuso, project, memberRole } = found;
   const scope = {
     projectId: cuso.projectId,
     workspaceId: cuso.workspaceId,
@@ -265,7 +403,11 @@ export async function approveCmoDraft(
     throw new CmoConflictError("This post no longer waits for approval.");
   if (post.revision !== input.revision)
     throw new CmoConflictError("This post changed. Look at it again.");
-  const testCopy = await isTestCopyProject(cuso.projectId);
+  if (post.marketingStrategyId && !isOrganizationOwnerOrAdmin(memberRole))
+    throw new CmoForbiddenError(
+      "Only an owner or admin can approve a strategy post.",
+    );
+  const testCopy = Boolean(project.testCopyOfProjectId);
   if (post.provider === "tiktok") {
     await postToTikTok(scope, post.revision, testCopy, input.tikTokSettings);
     return;
@@ -273,11 +415,7 @@ export async function approveCmoDraft(
   const planned =
     post.scheduledAt !== null &&
     post.scheduledAt.getTime() >
-      Date.now() +
-        scheduleLeadMs(
-          { testCopyOfProjectId: testCopy ? cuso.projectId : null },
-          SOCIAL_POST_MIN_SCHEDULE_LEAD_MS,
-        );
+      Date.now() + scheduleLeadMs(project, SOCIAL_POST_MIN_SCHEDULE_LEAD_MS);
   // Approving a draft without a time sends it two minutes later.
   if (!planned && testCopy) {
     throw new CmoConflictError(
@@ -406,6 +544,7 @@ export async function editCmoDraft(
     select: { organizationId: true },
   });
   await updateSocialPost({
+    cmo: true,
     projectId: cuso.projectId,
     workspaceId: cuso.workspaceId,
     organizationId: workspace.organizationId,

@@ -7,6 +7,7 @@ import {
   getSokoBotVersion,
   type OwnerAuthority,
   parseOwnerAuthority,
+  sokoBotGenerateEditedVideoInputSchema,
 } from "@sokosumi/soko-bot";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
@@ -17,12 +18,14 @@ import {
   requireWorkspaceAccess,
 } from "@/lib/image-studio/access";
 import { resolveImageSettings } from "@/lib/image-studio/catalog";
+import { creditsPerCommercialVideo } from "@/lib/image-studio/commercial-board";
 import { ensureImageCatalogFresh } from "@/lib/image-studio/fal-catalog-refresh";
 import {
   creditsPerImage,
   IMAGE_ASPECT_RATIOS,
 } from "@/lib/image-studio/image-model";
 import {
+  creditsPerShortVideo,
   creditsPerTalkingVideo,
   findTalkingVideoPresenter,
   posesAsCustomerTestimonial,
@@ -67,6 +70,8 @@ import {
 } from "@/services/cmo-media-maker.service";
 import { getJob } from "@/services/image-studio-assets.service";
 import {
+  CREATIVE_HARNESS_MODEL,
+  creativeHarnessQuoteCredits,
   DEFAULT_SETTINGS,
   type ImageJobSettings,
   talkingVideoShowsSite,
@@ -77,7 +82,7 @@ import {
   SokoBotRuntimeAuthorizationError,
   SokoBotRuntimeValidationError,
 } from "../soko-bot-runtime.service";
-import { actingMemberOf } from "./acting-scope";
+import { actingMemberOf, actsForOwner } from "./acting-scope";
 import { MAX_IMAGES_PER_TURN, MAX_VIDEOS_PER_TURN } from "./execution-limits";
 import { botImageModel } from "./media-models";
 import { type RuntimeOperations } from "./operations";
@@ -1098,6 +1103,57 @@ export async function checkImageRequest(
     authorized,
     input.referenceFileIds ?? [],
   );
+  if (input.design) {
+    const cuso = getSokoBotVersion(authorized.turn.versionId).profile === "cmo";
+    if (!cuso) {
+      throw new SokoBotRuntimeValidationError(
+        "Leave design out: only Cuso can design custom graphics in Creative Studio.",
+      );
+    }
+    if (input.meme) {
+      throw new SokoBotRuntimeValidationError(
+        "design mode cannot be combined with meme. Pass either design or meme.",
+      );
+    }
+    if (input.styleReferenceId || input.headline) {
+      throw new SokoBotRuntimeValidationError(
+        "design mode builds its own custom layout: leave styleReferenceId and top-level headline out (use design.headline instead).",
+      );
+    }
+    if (input.model) {
+      throw new SokoBotRuntimeValidationError(
+        "design mode runs on its own creative harness: leave model out when passing design.",
+      );
+    }
+    const quote = creativeHarnessQuoteCredits();
+    if (quote > input.maxCredits) {
+      throw new SokoBotRuntimeValidationError(
+        `Creative design mode requires maxCredits of at least ${quote} credits (settled to actual usage), more than the ${input.maxCredits} allowed. Call generate_image again with maxCredits ${quote}.`,
+      );
+    }
+    const designAspectRatio =
+      aspectRatio.data ??
+      (input.design.channel === "x"
+        ? "16:9"
+        : input.design.channel
+          ? "4:5"
+          : "1:1");
+    const settings: ImageJobSettings = {
+      ...DEFAULT_SETTINGS,
+      outputFormat: "png",
+      aspectRatio: designAspectRatio,
+    };
+    return {
+      input,
+      model: { id: CREATIVE_HARNESS_MODEL },
+      settings,
+      credits: quote,
+      referenceFileIds,
+      style: null,
+      design: input.design,
+      authoritySpend,
+    };
+  }
   await ensureImageCatalogFresh();
   const style = await cmoPictureStyle(authorized, input, referenceFileIds);
   const model = style
@@ -1167,6 +1223,7 @@ export async function checkImageRequest(
     credits,
     referenceFileIds,
     style,
+    design: null,
     authoritySpend,
   };
 }
@@ -1218,6 +1275,13 @@ async function cmoPictureStyle(
   referenceFileIds: readonly string[],
 ): Promise<{ referenceId: string; headline: string | null } | null> {
   const cuso = getSokoBotVersion(authorized.turn.versionId).profile === "cmo";
+  if (input.meme) {
+    if (input.styleReferenceId || input.headline)
+      throw new SokoBotRuntimeValidationError(
+        "meme mode builds a text-free scene and composites meme captions itself: leave styleReferenceId and headline out when passing meme.",
+      );
+    return null;
+  }
   if (!input.styleReferenceId) {
     if (input.headline)
       throw new SokoBotRuntimeValidationError(
@@ -1254,6 +1318,95 @@ async function cmoPictureStyle(
       "No such style reference: use an id find_style_references returned.",
     );
   return { referenceId: reference.id, headline: input.headline ?? null };
+}
+
+async function requireVideoAccess(
+  runtime: RuntimeOperations,
+  authorized: AuthorizedSokoBotRuntime,
+  input: { projectId: string },
+  toolCallId: string,
+) {
+  const started = await prisma.sokoBotToolCall.count({
+    where: {
+      turnId: authorized.turn.id,
+      capability: {
+        in: [
+          "generate_video",
+          "generate_talking_video",
+          "generate_edited_video",
+        ],
+      },
+      replayedReceiptId: null,
+      OR: [
+        { disposition: null },
+        { disposition: { notIn: ["REJECTED", "ALREADY_SATISFIED"] } },
+      ],
+      NOT: { toolCallId },
+    },
+  });
+  const { videos } = await runtime.mediaPerTurn(authorized);
+  if (started >= videos)
+    throw new SokoBotRuntimeValidationError(
+      `One turn may start at most ${videos} videos. Show your owner these first.`,
+    );
+  runtime.requireImageProject(authorized, input.projectId);
+  const scope = {
+    projectId: input.projectId,
+    workspaceId: authorized.turn.workspaceId,
+    userId: actingMemberOf(authorized),
+  };
+  try {
+    await requireProjectAccess(scope);
+  } catch (error) {
+    if (error instanceof HTTPException)
+      throw new SokoBotRuntimeValidationError(
+        "That Project is not one your owner can open.",
+        { cause: error },
+      );
+    throw error;
+  }
+
+  return scope;
+}
+
+export async function checkEditedVideoRequest(
+  runtime: RuntimeOperations,
+  authorized: AuthorizedSokoBotRuntime,
+  raw: unknown,
+  toolCallId: string,
+) {
+  const input = sokoBotGenerateEditedVideoInputSchema.parse(raw);
+  const { turn } = authorized;
+  if (
+    turn.source !== "CHAT" ||
+    turn.chainDepth !== 0 ||
+    turn.parentTurnId ||
+    !actsForOwner(authorized) ||
+    isWatchClientTurnId(turn.clientTurnId) ||
+    !(await runtime.mayActForOwner(authorized))
+  )
+    throw new SokoBotRuntimeAuthorizationError(
+      "An extra video needs a direct request in chat.",
+    );
+  await requireVideoAccess(runtime, authorized, input, toolCallId);
+  const { edit } = input;
+  if (edit.kind === "short") {
+    if (posesAsCustomerTestimonial(edit.script))
+      throw new SokoBotRuntimeValidationError(
+        TALKING_VIDEO_TESTIMONIAL_MESSAGE,
+      );
+    if (edit.format === "launch" && !edit.launchDate)
+      throw new SokoBotRuntimeValidationError("A launch needs its real date.");
+  }
+  const credits =
+    edit.kind === "commercial"
+      ? creditsPerCommercialVideo(edit.durationSeconds)
+      : creditsPerShortVideo(edit.script, edit.format);
+  if (credits > input.maxCredits)
+    throw new SokoBotRuntimeValidationError(
+      `This video costs ${credits} credits, more than the ${input.maxCredits} allowed. Ask before spending more.`,
+    );
+  return { input, credits };
 }
 
 /**
@@ -1300,39 +1453,12 @@ export async function checkVideoRequest(
   if (authoritySpend) {
     await checkGrantSpendPreflight(prisma, authoritySpend);
   }
-  const started = await prisma.sokoBotToolCall.count({
-    where: {
-      turnId: authorized.turn.id,
-      capability: "generate_video",
-      replayedReceiptId: null,
-      OR: [
-        { disposition: null },
-        { disposition: { notIn: ["REJECTED", "ALREADY_SATISFIED"] } },
-      ],
-      NOT: { toolCallId },
-    },
-  });
-  const { videos } = await runtime.mediaPerTurn(authorized);
-  if (started >= videos)
-    throw new SokoBotRuntimeValidationError(
-      `One turn may start at most ${videos} videos. Show your owner these first.`,
-    );
-  runtime.requireImageProject(authorized, input.projectId);
-  const scope = {
-    projectId: input.projectId,
-    workspaceId: authorized.turn.workspaceId,
-    userId: actingMemberOf(authorized),
-  };
-  try {
-    await requireProjectAccess(scope);
-  } catch (error) {
-    if (error instanceof HTTPException)
-      throw new SokoBotRuntimeValidationError(
-        "That Project is not one your owner can open.",
-        { cause: error },
-      );
-    throw error;
-  }
+  const scope = await requireVideoAccess(
+    runtime,
+    authorized,
+    input,
+    toolCallId,
+  );
 
   let sourceAssetId: string | null = null;
   if (input.imageJobId) {
@@ -1434,34 +1560,7 @@ export async function checkTalkingVideoRequest(
   if (authoritySpend) {
     await checkGrantSpendPreflight(prisma, authoritySpend);
   }
-  const started = await prisma.sokoBotToolCall.count({
-    where: {
-      turnId: authorized.turn.id,
-      capability: { in: ["generate_video", "generate_talking_video"] },
-      OR: [{ disposition: null }, { disposition: { not: "REJECTED" } }],
-      NOT: { toolCallId },
-    },
-  });
-  const { videos } = await runtime.mediaPerTurn(authorized);
-  if (started >= videos)
-    throw new SokoBotRuntimeValidationError(
-      `One turn may start at most ${videos} videos. Show your owner these first.`,
-    );
-  runtime.requireImageProject(authorized, input.projectId);
-  try {
-    await requireProjectAccess({
-      projectId: input.projectId,
-      workspaceId: authorized.turn.workspaceId,
-      userId: actingMemberOf(authorized),
-    });
-  } catch (error) {
-    if (error instanceof HTTPException)
-      throw new SokoBotRuntimeValidationError(
-        "That Project is not one your owner can open.",
-        { cause: error },
-      );
-    throw error;
-  }
+  await requireVideoAccess(runtime, authorized, input, toolCallId);
   if (
     input.presenter !== "owner" &&
     !findTalkingVideoPresenter(input.presenter)

@@ -60,6 +60,12 @@ export function seoRunDiffOf(
   );
 }
 
+/** New and solved recommendations of a comparable check. Null where it has none to show. */
+export function seoRunActionChange(diff: ProjectSeoRunDiff | null) {
+  const change = diff?.comparable ? diff.actions : undefined;
+  return change && (change.newCount || change.solvedCount) ? change : null;
+}
+
 /** The failed test to fix first: the worst that is new or still failing, a new one before one that stays. */
 export function seoRunDiffPriority(
   diff: ProjectSeoRunDiff,

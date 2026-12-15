@@ -9,13 +9,13 @@ import {
   splitSeoTaskRequest,
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
-
 import { LIMITS } from "@/config/constants";
 import {
   requireMutableTaskWriteAccess,
   requireTaskAssignableCoworker,
   requireTaskAssignableUser,
 } from "@/helpers/access-control";
+import { afterResponse } from "@/helpers/after-response";
 import { deliverCalendarInvalidationsNow } from "@/helpers/calendar-invalidation";
 import { lockCalendarScope, lockTaskRows } from "@/helpers/calendar-locks";
 import {
@@ -98,13 +98,7 @@ import {
 } from "@/schemas/task.schema";
 import { requireNoHumanAssigneeOnPrivateTask } from "@/services/task-domain.service";
 import { buildTaskIncludeForViewer, taskEventApiInclude } from "@/types/task";
-
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "tsk_123",
-  }),
-});
+import { taskParamsSchema } from "../params";
 
 export const patchTaskRequestSchema = z
   .object({
@@ -222,7 +216,7 @@ const route = createRoute({
   description: "Update task metadata",
   tags: ["Tasks"],
   request: {
-    params: paramsSchema,
+    params: taskParamsSchema,
     body: {
       content: {
         "application/json": {
@@ -693,21 +687,23 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     // A Run at time move stays Queued, so it does not publish.
     const ownerId = result.task.ownerId;
     if ((result.statusChanged || editsTags) && ownerId) {
-      try {
-        await publishTaskEventData({
-          userId: ownerId,
-          taskId: result.task.id,
-          eventType: "task_event",
-        });
-      } catch (error) {
-        Sentry.captureException(error, {
-          tags: { error_type: "publish_task_event" },
-          extra: {
-            taskId: result.task.id,
+      afterResponse(async () => {
+        try {
+          await publishTaskEventData({
             userId: ownerId,
-          },
-        });
-      }
+            taskId: result.task.id,
+            eventType: "task_event",
+          });
+        } catch (error) {
+          Sentry.captureException(error, {
+            tags: { error_type: "publish_task_event" },
+            extra: {
+              taskId: result.task.id,
+              userId: ownerId,
+            },
+          });
+        }
+      });
     }
 
     const parkedEventId = result.parkedEventId;

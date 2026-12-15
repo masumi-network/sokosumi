@@ -1,10 +1,4 @@
-import {
-  agentMetadataOverrideScalarsInclude,
-  agentPricingInclude,
-  type CreditCost,
-  PricingType,
-  type Prisma,
-} from "@sokosumi/database";
+import { type Agent, type CreditCost, PricingType } from "@sokosumi/database";
 import { convertCentsToCredits } from "@sokosumi/utils";
 import {
   getAgentDescription,
@@ -13,25 +7,21 @@ import {
   getAgentName,
 } from "@/helpers/agent";
 import { getAgentCost } from "@/helpers/agent-cost";
-import { calculateAgentRatings } from "@/helpers/agent-rating";
-import type { NetworkDb } from "@/lib/db/network-scope";
+import type { AgentListRelations } from "@/lib/agent-catalog/list";
 import { recordCoreWarning } from "@/lib/evlog";
 import {
   getAgentLegalFromAgent,
   getAuthorFromAgent,
 } from "@/schemas/agent.schema";
 import { mapCategoryForApi } from "@/schemas/category.schema";
-import type { agentCategoriesInclude } from "@/types/agent";
 
 /**
  * Agent row shape required to build a catalog-style agent summary: pricing,
- * denormalized jobCount, ordered categories, and optional metadata overrides.
+ * denormalized jobCount, ordered categories, optional metadata overrides and
+ * rating metrics.
  */
-export type AgentSummaryRow = Prisma.AgentGetPayload<{
-  include: typeof agentPricingInclude &
-    typeof agentCategoriesInclude &
-    typeof agentMetadataOverrideScalarsInclude;
-}>;
+export type AgentSummaryRow = Agent &
+  Omit<AgentListRelations, "paymentSources">;
 
 /**
  * Maps already-fetched agent rows to the catalog summary shape returned by
@@ -41,10 +31,9 @@ export type AgentSummaryRow = Prisma.AgentGetPayload<{
  * List path skips average-execution SQL (`averageTime` is null); detail still
  * computes it. Execution count uses denormalized `Agent.jobCount`.
  */
-export async function buildAgentSummaries(
+export function buildAgentSummaries(
   agents: AgentSummaryRow[],
   creditCosts: CreditCost[],
-  db: NetworkDb,
 ) {
   const agentsWithCredits = agents
     .map((agent) => {
@@ -87,23 +76,14 @@ export async function buildAgentSummaries(
       categories: (agent.categories ?? []).map(mapCategoryForApi),
     }));
 
-  const agentIds = agentsWithCredits.map((agent) => agent.id);
-  const ratingsMap = await calculateAgentRatings(agentIds, db);
-
-  return agentsWithCredits.map((agent) => {
-    const ratingMetrics = ratingsMap.get(agent.id);
-    return {
-      ...agent,
-      metrics: {
-        executions: {
-          count: agent.jobCount,
-          averageTime: null,
-        },
-        ratings: {
-          total: ratingMetrics?.total ?? 0,
-          average: ratingMetrics?.average ?? null,
-        },
+  return agentsWithCredits.map((agent) => ({
+    ...agent,
+    metrics: {
+      executions: {
+        count: agent.jobCount,
+        averageTime: null,
       },
-    };
-  });
+      ratings: agent.ratings,
+    },
+  }));
 }

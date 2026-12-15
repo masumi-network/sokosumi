@@ -4,7 +4,7 @@ import { seoUrlSchema } from "./seo-page.schema";
 /** The limits sit a little above the SEO worker's own, so a small change there does not drop a plan here. */
 export const SEO_AUDIT_PLAN_LIMITS = {
   summary: 900,
-  strategy: 500,
+  strategy: 750,
   action: 200,
   why: 700,
   order: 400,
@@ -19,6 +19,7 @@ export const SEO_AUDIT_PLAN_LIMITS = {
   implication: 200,
   leverWhy: 200,
   queries: 8,
+  keywords: 8,
   ideas: 4,
   steps: 7,
   insights: 4,
@@ -93,6 +94,8 @@ export const seoAuditPlanStepSchema = z.object({
   /** Absent for a step that is not about one audited page. */
   pageUrl: seoUrlSchema.optional(),
   kind: z.enum(seoAuditPlanKinds).optional(),
+  /** The growth lever the SEO worker gives the step by its kind. Plans from before it have none. */
+  lever: z.enum(seoAuditPlanLevers).optional(),
   /** Estimated priority in this audit. Older plans and rule-based fallbacks can omit it. */
   priority: seoAuditPlanPriority.optional(),
   action: words(limits.action),
@@ -101,6 +104,8 @@ export const seoAuditPlanStepSchema = z.object({
   /** Why the step stands at this position of the plan. */
   order: words(limits.order).optional(),
   queries: z.array(words(limits.phrase)).max(limits.queries).optional(),
+  /** The keywords of the audit records the step cites. The worker's code writes them, never a model. */
+  keywords: z.array(words(limits.phrase)).max(limits.keywords).optional(),
   ideas: z.array(words(limits.phrase)).max(limits.ideas).optional(),
   wording: words(limits.wording).optional(),
   window: seoAuditPlanMonth.optional(),

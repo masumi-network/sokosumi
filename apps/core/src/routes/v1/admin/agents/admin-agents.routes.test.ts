@@ -230,6 +230,8 @@ describe("admin agents routes", () => {
       registryName: "Registry Name",
       hasOverride: false,
       displayName: "Registry Name",
+      type: "STANDARD",
+      paymentType: "WEB3_CARDANO_V1",
     });
     const query = agentFindManyMock.mock.lastCall?.[0];
     expect(query).not.toHaveProperty("where");

@@ -92,43 +92,6 @@ export const calculateAgentRating = async (
   };
 };
 
-export const calculateAgentRatings = async (
-  agentIds: string[],
-  db: NetworkDb,
-): Promise<Map<string, RatingMetrics>> => {
-  if (agentIds.length === 0) return new Map();
-
-  const ratings = await db.userAgentRating.groupBy({
-    by: ["agentId"],
-    where: {
-      agentId: { in: agentIds },
-      isHidden: false,
-    },
-    _count: { rating: true },
-    _avg: { rating: true },
-  });
-
-  const ratingsMap = new Map(
-    ratings.map((rating) => [
-      rating.agentId,
-      {
-        total: rating._count.rating,
-        average: rating._avg.rating,
-      },
-    ]),
-  );
-
-  for (const agentId of agentIds) {
-    if (!ratingsMap.has(agentId)) {
-      ratingsMap.set(agentId, {
-        total: 0,
-        average: null,
-      });
-    }
-  }
-  return ratingsMap;
-};
-
 export const getAgentRatingDistribution = async (
   agentId: string,
   tx: NetworkDb,

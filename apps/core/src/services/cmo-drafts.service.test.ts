@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   posts: vi.fn(),
   workspace: vi.fn(),
   requireCuso: vi.fn(),
+  findCusoOverviewForMember: vi.fn(),
   files: vi.fn(),
   getSocialPost: vi.fn(),
   scheduleSocialPost: vi.fn(),
@@ -23,11 +24,6 @@ vi.mock("@/clients/social-post-providers/zernio-tiktok", () => ({
   getZernioTikTokCreatorInfo: mocks.creatorInfo,
 }));
 
-const testCopy = vi.hoisted(() => ({ is: vi.fn(async () => false) }));
-vi.mock("@/services/project-test-copy", async (original) => ({
-  ...(await original<typeof import("@/services/project-test-copy")>()),
-  isTestCopyProject: testCopy.is,
-}));
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     sokoBotToolCall: { findMany: mocks.toolCalls },
@@ -40,6 +36,7 @@ vi.mock("@/lib/db/prisma", () => ({
   },
 }));
 vi.mock("@/lib/drive-blob", () => ({
+  isInDataRoom: async () => false,
   publicDriveUrl: async (sourceId: string) => `https://blob.test/${sourceId}`,
 }));
 vi.mock("@/services/file-search.service", () => ({
@@ -48,6 +45,7 @@ vi.mock("@/services/file-search.service", () => ({
 vi.mock("@/services/cmo-cuso.service", () => ({
   CmoConflictError: class CmoConflictError extends Error {},
   requireCuso: mocks.requireCuso,
+  findCusoOverviewForMember: mocks.findCusoOverviewForMember,
 }));
 vi.mock("@/services/social-posts.service", () => ({
   getSocialPost: mocks.getSocialPost,
@@ -103,21 +101,42 @@ const SCOPE = {
   userId: "user-1",
 };
 
+function membership(testCopyOfProjectId: string | null = null) {
+  return {
+    cuso: { projectId: "project-1", workspaceId: "ws-1" },
+    project: { testCopyOfProjectId },
+    memberRole: "owner",
+  };
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
   for (const mock of Object.values(mocks)) mock.mockReset();
-  mocks.requireCuso.mockResolvedValue({
-    projectId: "project-1",
-    workspaceId: "ws-1",
-  });
+  mocks.requireCuso.mockResolvedValue(membership().cuso);
+  mocks.findCusoOverviewForMember.mockResolvedValue(membership());
   mocks.workspace.mockResolvedValue({ organizationId: "org-1" });
   mocks.files.mockResolvedValue([]);
 });
 
+/** Each read gets the calls of the capabilities it names. */
+function toolCallsAre<T extends { capability: string }>(calls: T[]) {
+  mocks.toolCalls.mockImplementation(
+    async ({ where }: { where: { capability: { in: string[] } } }) =>
+      calls
+        // Listed in the order they were made.
+        .map((call, index) => ({
+          id: `call-${index}`,
+          createdAt: new Date(index),
+          ...call,
+        }))
+        .filter((call) => where.capability.in.includes(call.capability)),
+  );
+}
+
 describe("cmoReportAttachments", () => {
   it("puts the draft a turn made, with its video, on that turn's newest report alone", async () => {
-    mocks.toolCalls.mockResolvedValue([
+    toolCallsAre([
       {
         turnId: "turn-1",
         capability: "get_video",
@@ -158,6 +177,18 @@ describe("cmoReportAttachments", () => {
       // The video is on the draft, so it is not shown a second time.
       media: [],
     });
+    // A post call's result is the whole post: only a file call's is read.
+    const reads = mocks.toolCalls.mock.calls.map(([args]) => ({
+      capabilities: args.where.capability.in,
+      result: "result" in args.select,
+    }));
+    expect(reads).toEqual([
+      {
+        capabilities: ["create_social_post", "cancel_social_post"],
+        result: false,
+      },
+      { capabilities: ["get_video", "get_image"], result: true },
+    ]);
     expect(mocks.posts).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
@@ -170,7 +201,7 @@ describe("cmoReportAttachments", () => {
   });
 
   it("leaves out a duplicate draft Cuso dropped in the same turn", async () => {
-    mocks.toolCalls.mockResolvedValue([
+    toolCallsAre([
       {
         turnId: "turn-1",
         capability: "create_social_post",
@@ -203,7 +234,7 @@ describe("cmoReportAttachments", () => {
   });
 
   it("shows a video the turn made without a post as the report's own media", async () => {
-    mocks.toolCalls.mockResolvedValue([
+    toolCallsAre([
       {
         turnId: "turn-1",
         capability: "get_video",
@@ -339,7 +370,9 @@ describe("a TikTok video", () => {
   });
 
   it("is never posted from a test copy", async () => {
-    testCopy.is.mockResolvedValueOnce(true);
+    mocks.findCusoOverviewForMember.mockResolvedValueOnce(
+      membership("original"),
+    );
     await expect(
       approveCmoDraft({ ...target, tikTokSettings: consent }),
     ).rejects.toThrow("A test copy sends nothing at once");
@@ -392,7 +425,15 @@ describe("listCmoDrafts", () => {
         where: {
           projectId: "project-1",
           status: "NEEDS_APPROVAL",
-          OR: [{ marketingStrategyId: null }, { provider: { in: ["tiktok"] } }],
+          OR: [
+            { marketingStrategyId: null },
+            { provider: { in: ["tiktok"] } },
+            {
+              marketingStrategy: { approvedAt: { not: null } },
+              socialConnection: { status: "active" },
+              scheduledAt: { not: null },
+            },
+          ],
         },
       }),
     );
@@ -431,7 +472,9 @@ describe("approveCmoDraft", () => {
   });
 
   it("refuses to send a test copy's draft two minutes later, and changes nothing", async () => {
-    testCopy.is.mockResolvedValueOnce(true);
+    mocks.findCusoOverviewForMember.mockResolvedValueOnce(
+      membership("original"),
+    );
     mocks.getSocialPost.mockResolvedValue(post());
 
     await expect(approveCmoDraft(target)).rejects.toThrow(
@@ -442,7 +485,7 @@ describe("approveCmoDraft", () => {
   });
 
   it("refuses a test copy's draft planned sooner than 12 hours ahead, and approves one planned later", async () => {
-    testCopy.is.mockResolvedValue(true);
+    mocks.findCusoOverviewForMember.mockResolvedValue(membership("original"));
     mocks.getSocialPost.mockResolvedValue(
       post({ scheduledAt: new Date(NOW.getTime() + 11 * 60 * 60 * 1_000) }),
     );
@@ -460,7 +503,6 @@ describe("approveCmoDraft", () => {
       ...scope,
       revision: 0,
     });
-    testCopy.is.mockResolvedValue(false);
   });
 
   it("keeps a draft's own planned time", async () => {
@@ -517,6 +559,7 @@ describe("declineCmoDraft and editCmoDraft", () => {
   it("changes the words alone", async () => {
     await editCmoDraft({ ...target, text: "New words" });
     expect(mocks.updateSocialPost).toHaveBeenCalledWith({
+      cmo: true,
       projectId: "project-1",
       workspaceId: "ws-1",
       organizationId: "org-1",

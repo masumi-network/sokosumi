@@ -104,7 +104,8 @@ export function ProjectScopeRequired({
       aria-labelledby={variant === "prompt" && title ? headingId : undefined}
       className={
         variant === "action"
-          ? "flex flex-wrap justify-center gap-2"
+          ? // The host lays the buttons out with its own siblings (Studio hero).
+            "contents"
           : // A panel, so the tile and the backdrop's cards sit on a surface, not the page.
             cn(
               HOLDER_CLASS,

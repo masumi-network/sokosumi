@@ -7,10 +7,11 @@ import type {
   SokoBotVersion,
 } from "@sokosumi/core-client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Plus, Search, Trash2 } from "lucide-react";
+import { ExternalLink, Plus, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
+import { SearchFieldIcon } from "@/components/search-field-icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -50,6 +51,8 @@ export function SkillsSection({
   const [page, setPage] = useState(0);
   const pageRequestRef = useRef(0);
   const [isPending, startTransition] = useTransition();
+  // Own transition so installing or removing never spins the search field.
+  const [isSearching, startSearch] = useTransition();
   const installedNames = new Set(installed.map((skill) => skill.name));
 
   async function fetchBrowsePage(
@@ -136,7 +139,7 @@ export function SkillsSection({
       setResults(null);
       return;
     }
-    startTransition(async () => {
+    startSearch(async () => {
       const result = await searchSokoBotSkillsAction({ q });
       if (!result.ok) {
         toast.error(result.error.message ?? t("searchError"));
@@ -284,15 +287,16 @@ export function SkillsSection({
                 }}
                 placeholder={t("searchPlaceholder")}
                 aria-label={t("searchLabel")}
+                aria-busy={isSearching || undefined}
                 autoComplete="off"
               />
               <Button
                 type="submit"
                 size="sm"
                 variant="outline"
-                disabled={isPending || !query.trim()}
+                disabled={isPending || isSearching || !query.trim()}
               >
-                <Search aria-hidden className="size-3.5" />
+                <SearchFieldIcon loading={isSearching} className="size-3.5" />
                 {t("search")}
               </Button>
             </form>

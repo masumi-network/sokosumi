@@ -1,4 +1,5 @@
 import type { CmoOverview } from "@sokosumi/core-client";
+import { stripCmoInternalIds } from "@sokosumi/utils";
 
 import { channelInfo, formatMedia } from "./channels";
 
@@ -50,7 +51,7 @@ export function waitsForNetwork(
   connected: readonly string[],
 ): SocialProvider | null {
   const channel = entry.channel.toLowerCase();
-  return entry.status === "draft" &&
+  return (entry.status === "draft" || entry.status === "scheduled") &&
     isSocialProvider(channel) &&
     !connected.includes(channel)
     ? channel
@@ -186,4 +187,26 @@ export function foldCopies<
         ]),
       ],
     }));
+}
+
+/** The first words of a piece, without Markdown, for its card. */
+export function excerpt(entry: Pick<Entry, "draft" | "brief">): string {
+  const text =
+    entry.draft ?? (entry.brief ? stripCmoInternalIds(entry.brief) : "");
+  return wholeWords(
+    text
+      .replace(/[#*_>`[\]()]/g, "")
+      .replace(/\s+/g, " ")
+      .trim(),
+    320,
+  );
+}
+
+export function placementLabel(placement: string, provider: string): string {
+  if (placement === "comment")
+    return provider === "x" ? "First reply" : "First comment";
+  if (placement === "bio") return "Profile link";
+  if (placement.startsWith("thread"))
+    return `Thread reply ${placement.slice(6)}`;
+  return "Post";
 }

@@ -14,6 +14,7 @@ import {
   ProjectStatusStrip,
   projectTaskCounts,
 } from "@/app/projects/components/project-status-strip";
+import { ProjectTables } from "@/app/projects/components/project-tables";
 import {
   getProjectWorkspaceLabelsFor,
   ProjectWorkspaceShell,
@@ -59,7 +60,7 @@ export default async function ProjectDetailPage({
   if (!data) {
     notFound();
   }
-  const { project, closeStatus, stats, showBots, isHidden } = data;
+  const { project, closeStatus, stats, showBots, isHidden, tables } = data;
 
   // Started before the page's own awaits, awaited inside their panels'
   // boundaries, so a slow feed holds up nothing above it. Each waits for the
@@ -171,6 +172,21 @@ export default async function ProjectDetailPage({
             showMoreLabel={t("showMore")}
             showLessLabel={t("showLess")}
           />
+
+          {tables ? (
+            <ProjectTables
+              projectId={project.id}
+              tables={tables}
+              formatDate={(value) =>
+                formatter.dateTime(value, PROJECT_LINE_DATE)
+              }
+              labels={{
+                title: t("tables.title"),
+                empty: t("tables.empty"),
+                open: t("tables.open"),
+              }}
+            />
+          ) : null}
 
           <ProjectBrandCard
             readOnly={project.cmo}

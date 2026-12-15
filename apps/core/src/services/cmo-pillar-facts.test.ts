@@ -7,6 +7,7 @@ vi.mock("@/services/brand-brain.service", () => ({
 import {
   cmoPillarFactProblems,
   cmoPillarFacts,
+  cmoTopicPillarFacts,
 } from "./cmo-plan-review.service";
 
 describe("cmoPillarFactProblems", () => {
@@ -31,6 +32,16 @@ describe("cmoPillarFactProblems", () => {
     expect(problems[1]).toMatch(/"Page setup" holds 65% .* at most 60%/);
   });
 
+  it("flags both reassurance and missing evidence when no pillar has facts", () => {
+    const problems = cmoPillarFactProblems([
+      { name: "Trust", share: 40, facts: [], reassurance: true },
+      { name: "Growth", share: 60, facts: [] },
+    ]);
+    expect(problems).toEqual([
+      expect.stringContaining('"Trust" is a reassurance'),
+      expect.stringContaining('"Growth" rests on no fact'),
+    ]);
+  });
   it("passes pillars that each rest on enough facts", () => {
     expect(
       cmoPillarFactProblems([
@@ -100,6 +111,39 @@ describe("cmoPillarFacts", () => {
     ]);
   });
 
+  it("accepts real workshop evidence and flags a repeated job despite enough facts", async () => {
+    const facts = [
+      "Teams cut offcuts",
+      "Buyers ask about waste",
+      "The founder publishes patterns",
+    ];
+    const pillars = [
+      "Cutting Room Diaries",
+      "Offcut Diaries",
+      "Pattern Debate",
+    ].map((name) => ({ name, share: 33 }));
+    const ask = vi.fn().mockResolvedValue({
+      output: {
+        facts: facts.map((fact, i) => ({ id: String(i), fact })),
+        pillars: ["p1", "p1", "p99"].map((overlapWith, i) => ({
+          id: `p${i + 1}`,
+          overlapWith,
+          factIds: ["0", "1", "2"],
+          reassurance: false,
+        })),
+      },
+      costUsd: 0,
+    });
+    const result = await cmoPillarFacts({ pillars }, {} as never, ask, facts);
+    expect(ask.mock.calls[0]![0].system).toContain("team practices");
+    expect(result.pillars[0]?.facts).toEqual(facts);
+    expect(cmoPillarFactProblems(result.pillars)).toEqual([
+      expect.stringContaining(
+        '"Offcut Diaries" overlaps "Cutting Room Diaries"',
+      ),
+    ]);
+  });
+
   it("reads the site's page facts beside the Brand Brain", async () => {
     const ask = vi.fn().mockResolvedValue({
       output: { facts: [], pillars: [] },
@@ -114,5 +158,142 @@ describe("cmoPillarFacts", () => {
     expect(ask.mock.calls[0]![0].prompt).toContain(
       "- Pro is 9 USD a month with your own domain",
     );
+  });
+});
+
+describe("cmoTopicPillarFacts and supportChecklist rejection", () => {
+  it("rejects hyper-narrow support/billing QA checklist pillars with actionable altitude guidance", () => {
+    const problems = cmoPillarFactProblems(
+      [
+        {
+          name: "Mint Confirmation Checks",
+          share: 35,
+          facts: ["a", "b", "c"],
+          supportChecklist: true,
+        },
+        {
+          name: "Fee Floor Math",
+          share: 30,
+          facts: ["d", "e", "f"],
+          supportChecklist: true,
+        },
+        {
+          name: "Creator Launch Playbooks",
+          share: 35,
+          facts: ["g", "h", "i"],
+        },
+      ],
+      "industry",
+    );
+
+    expect(problems).toHaveLength(2);
+    expect(problems[0]).toMatch(
+      /"Mint Confirmation Checks" is a narrow support, billing, or QA checklist/,
+    );
+    expect(problems[1]).toMatch(
+      /"Fee Floor Math" is a narrow support, billing, or QA checklist/,
+    );
+  });
+
+  it("checks secondary feature overlap across different jobs in industry plans", async () => {
+    const pillars = [
+      "Coupon Lessons",
+      "Coupon Demos",
+      "Shop Floor Stories",
+    ].map((name) => ({ name, share: 33 }));
+    const ask = vi.fn().mockResolvedValue({
+      output: {
+        pillars: [null, "p1", null].map((overlapWith, i) => ({
+          id: `p${i + 1}`,
+          overlapWith,
+          itemIds: ["a", "b", "c"],
+          productStep: false,
+          supportChecklist: false,
+        })),
+      },
+      costUsd: 0,
+    });
+    const result = await cmoTopicPillarFacts(
+      { pillars },
+      ["a", "b", "c"].map((id) => ({ id, point: id })),
+      ask,
+    );
+    expect(ask.mock.calls[0]![0].system).toContain("sole core product");
+    expect(cmoPillarFactProblems(result.pillars, "industry")).toEqual([
+      expect.stringContaining('"Coupon Demos" overlaps "Coupon Lessons"'),
+    ]);
+  });
+
+  it("passes pillar.sourceIds and combines industry research with Brand Brain proof evidence", async () => {
+    const ask = vi.fn().mockResolvedValue({
+      output: {
+        pillars: [
+          {
+            id: "p1",
+            itemIds: ["i1", "b1", "b2"],
+            productStep: false,
+            supportChecklist: false,
+          },
+          {
+            id: "p2",
+            itemIds: ["i2", "i3"],
+            productStep: false,
+            supportChecklist: true,
+          },
+        ],
+      },
+      costUsd: 0.002,
+    });
+
+    const result = await cmoTopicPillarFacts(
+      {
+        pillars: [
+          {
+            name: "Builder Proof Stories",
+            share: 60,
+            why: "Real creator drops shipped on NMKR.",
+            sourceIds: ["i1"],
+          },
+          {
+            name: "Buyer Wallet Readiness",
+            share: 40,
+            why: "Wallet setup and recovery steps.",
+            sourceIds: ["i2", "i3"],
+          },
+        ],
+        offer: undefined,
+      } as never,
+      [
+        { id: "i1", point: "Creator launches with fiat checkout convert 2x." },
+        { id: "i2", point: "Wallet setup guide." },
+        { id: "i3", point: "Seed phrase recovery." },
+      ],
+      ask as never,
+      [
+        { id: "b1", point: "Over 2M NFTs minted through NMKR Studio." },
+        { id: "b2", point: "Used by Book.io and enterprise brands." },
+      ],
+    );
+
+    const prompt = ask.mock.calls[0]![0].prompt as string;
+    expect(prompt).toContain("[sourceIds: i1]");
+    expect(prompt).toContain("[sourceIds: i2, i3]");
+    expect(prompt).toContain("Brand Brain & site proof:");
+    expect(prompt).toContain("- b1: Over 2M NFTs minted through NMKR Studio.");
+
+    expect(result.pillars[0]).toEqual({
+      name: "Builder Proof Stories",
+      share: 60,
+      facts: [
+        "Creator launches with fiat checkout convert 2x.",
+        "Over 2M NFTs minted through NMKR Studio.",
+        "Used by Book.io and enterprise brands.",
+      ],
+    });
+    expect(result.pillars[1]?.supportChecklist).toBe(true);
+
+    const problems = cmoPillarFactProblems(result.pillars, "industry");
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/"Buyer Wallet Readiness"/);
   });
 });

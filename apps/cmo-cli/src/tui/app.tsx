@@ -6,8 +6,10 @@ import {
   useMemo,
   useState,
 } from "react";
+import { openExternalUrl } from "../auth/oauth.js";
 import {
   type CmoHarness,
+  redactInput,
   SLASH_COMMANDS,
   type SlashCommandSpec,
 } from "../harness/engine.js";
@@ -73,6 +75,8 @@ export interface CmoTuiAppProps {
   harness: CmoHarness;
   cwd: string;
   startInWizard?: boolean;
+  /** Automatically launch the onboarding wizard when signed out or mid-onboarding. Defaults to true. */
+  autoWizard?: boolean;
   initialUrl?: string;
   initialBrandName?: string;
   initialSelfiePath?: string;
@@ -95,6 +99,7 @@ export function CmoTuiApp({
   harness,
   cwd,
   startInWizard = false,
+  autoWizard = true,
   initialUrl,
   initialBrandName,
   initialSelfiePath,
@@ -102,7 +107,11 @@ export function CmoTuiApp({
   noOpen,
 }: CmoTuiAppProps): ReactElement {
   const { exit } = useApp();
-  const [wizardOpen, setWizardOpen] = useState(startInWizard);
+  const [wizardOpen, setWizardOpen] = useState(
+    startInWizard || (autoWizard && !harness.isAuthenticated),
+  );
+  const [wizardCompletedInSession, setWizardCompletedInSession] =
+    useState(false);
   const [wizardUrl, setWizardUrl] = useState<string | undefined>(initialUrl);
   const [wizardBrand, setWizardBrand] = useState<string | undefined>(
     initialBrandName,
@@ -129,7 +138,8 @@ export function CmoTuiApp({
     return () => clearInterval(timer);
   }, [busy]);
 
-  // Sync active brand & onboarding stage on mount when already authenticated
+  // Sync active brand & onboarding stage on mount when already authenticated;
+  // auto-resume the onboarding wizard if setup is still in progress.
   useEffect(() => {
     if (!harness.isAuthenticated || wizardOpen) return;
     void harness
@@ -147,13 +157,20 @@ export function CmoTuiApp({
             })
             .catch(() => null);
           const stage = ov?.data?.stage ?? null;
-          setPendingStage(stage && stage !== "active" ? stage : null);
+          const incomplete = Boolean(stage && stage !== "active");
+          setPendingStage(incomplete ? stage : null);
+          if (incomplete && autoWizard && !wizardCompletedInSession) {
+            setWizardOpen(true);
+          }
         } else if (cusos.length === 0) {
           setPendingStage("no_brand");
+          if (autoWizard && !wizardCompletedInSession) {
+            setWizardOpen(true);
+          }
         }
       })
       .catch(() => undefined);
-  }, [harness, wizardOpen]);
+  }, [autoWizard, harness, wizardCompletedInSession, wizardOpen]);
 
   const suggestions = useMemo(() => matchingSlashCommands(input), [input]);
 
@@ -173,9 +190,11 @@ export function CmoTuiApp({
       if (!trimmed || busy) return;
 
       setInput("");
-      setHistory((prev) => [trimmed, ...prev.slice(0, 49)]);
+      const shown = redactInput(trimmed);
+      if (shown === trimmed)
+        setHistory((prev) => [trimmed, ...prev.slice(0, 49)]);
       setHistoryIdx(-1);
-      pushEntry({ role: "user", text: trimmed });
+      pushEntry({ role: "user", text: shown });
       setBusy(true);
       setStatusText(
         trimmed.startsWith("/")
@@ -190,6 +209,7 @@ export function CmoTuiApp({
           onProgress: (ev) => {
             if (ev.message) setStatusText(ev.message);
           },
+          openUrl: noOpen ? undefined : (openUrl ?? openExternalUrl),
         });
 
         setAuthed(harness.isAuthenticated);
@@ -234,7 +254,7 @@ export function CmoTuiApp({
         setStatusText("");
       }
     },
-    [busy, exit, harness, pushEntry],
+    [busy, exit, harness, noOpen, openUrl, pushEntry],
   );
 
   useInput(
@@ -300,6 +320,7 @@ export function CmoTuiApp({
         noOpen={noOpen}
         onComplete={(completedOverview) => {
           setWizardOpen(false);
+          setWizardCompletedInSession(true);
           setWizardUrl(undefined);
           setWizardBrand(undefined);
           setAuthed(harness.isAuthenticated);
@@ -485,7 +506,7 @@ export function CmoTuiApp({
         <Text bold color={IRIS}>
           cmo&gt;{" "}
         </Text>
-        <Text>{input}</Text>
+        <Text>{redactInput(input)}</Text>
         {!busy ? <Text inverse> </Text> : null}
       </Box>
 

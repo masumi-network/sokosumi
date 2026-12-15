@@ -80,6 +80,19 @@ export function applyThreadUnreadReplyCounts(
 }
 
 /**
+ * Merge `update` of the loaded row `messageId`. Returns `rows` itself when
+ * that row is not loaded: a realtime change never invents a row.
+ */
+export function updateLoadedRoomMessage(
+  rows: ChatRoomMessage[],
+  messageId: string,
+  update: (message: ChatRoomMessage) => ChatRoomMessage,
+): ChatRoomMessage[] {
+  const existing = rows.find((message) => message.id === messageId);
+  return existing ? mergeRoomMessages(rows, [update(existing)]) : rows;
+}
+
+/**
  * Merge room message pages by id. Incoming rows win (fresh reactions /
  * mention status). Result is sorted oldest → newest for reading order.
  *

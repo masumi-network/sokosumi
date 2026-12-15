@@ -4,6 +4,9 @@ import { getTranslations } from "next-intl/server";
 import { ProjectScopeRequired } from "@/app/components/project-scope/project-scope-required";
 import { WorkspacePageShell } from "@/app/components/workspace-page-shell";
 import { CmoProjectBanner } from "@/components/cmo-project-banner";
+import { MainnetOnlyNotice } from "@/components/network/mainnet-only-notice";
+import { PREPROD } from "@/lib/network/network-choice";
+import { getRequestNetwork } from "@/lib/network/request-network.server";
 import { loadCompetitorsPage } from "./competitors-page-data";
 import { CompetitorsCheckBar } from "./components/competitors-check-bar";
 import { CompetitorsFindings } from "./components/competitors-findings";
@@ -39,6 +42,13 @@ export default async function CompetitorsPage({
   searchParams,
 }: CompetitorsPageProps) {
   const t = await getTranslations("App.Competitors");
+  if ((await getRequestNetwork()).network === PREPROD) {
+    return (
+      <WorkspacePageShell title={t("title")}>
+        <MainnetOnlyNotice />
+      </WorkspacePageShell>
+    );
+  }
   const { projectId: raw } = await searchParams;
   const projectId = (Array.isArray(raw) ? raw[0] : raw)?.trim();
   const page = projectId ? await loadCompetitorsPage(projectId) : null;

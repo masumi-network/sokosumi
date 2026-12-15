@@ -33,6 +33,8 @@ describe("ably rest client", () => {
     expect(RestMock).toHaveBeenCalledExactlyOnceWith({
       key: "admin-key",
       useBinaryProtocol: false,
+      httpRequestTimeout: 4_000,
+      httpMaxRetryDuration: 6_000,
     });
   });
 
@@ -53,10 +55,14 @@ describe("ably rest client", () => {
     expect(RestMock).toHaveBeenNthCalledWith(1, {
       key: "publish-key",
       useBinaryProtocol: false,
+      httpRequestTimeout: 4_000,
+      httpMaxRetryDuration: 6_000,
     });
     expect(RestMock).toHaveBeenNthCalledWith(2, {
       key: "subscribe-key",
       useBinaryProtocol: false,
+      httpRequestTimeout: 4_000,
+      httpMaxRetryDuration: 6_000,
     });
   });
 });

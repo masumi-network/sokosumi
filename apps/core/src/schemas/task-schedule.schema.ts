@@ -12,6 +12,7 @@ import {
 } from "@/schemas/domain-enums.schema";
 import { cursorPaginationQuerySchema } from "@/schemas/pagination.schema";
 import { seoAnalysisKindSchema } from "@/schemas/seo-analysis-enums.schema";
+import { ga4PropertyIdSchema } from "@/schemas/seo-page.schema";
 import {
   workCreatorField,
   workOwnerIdSchema,
@@ -391,6 +392,10 @@ export const createTaskScheduleRunRequestSchema = z
     ...runChangePrecondition,
     searchConsolePropertyId: z.string().trim().min(1).max(500).optional(),
     allowLimitedAudit: z.literal(true).optional(),
+    analyticsPropertyId: ga4PropertyIdSchema.optional().openapi({
+      description:
+        "The GA4 property this full-audit Run may also read. Optional: the Run never waits for Google Analytics.",
+    }),
   })
   .refine(
     (input) => !(input.searchConsolePropertyId && input.allowLimitedAudit),

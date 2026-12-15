@@ -14,7 +14,7 @@ import {
   SOKO_BOT_VERSIONS,
   type SokoBotVersion,
 } from "../versions/index.js";
-import { versionIntegrityProblems } from "../versions/integrity.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 const ALL_REGISTERED_VERSIONS: readonly SokoBotVersion[] = [
   ...SOKO_BOT_VERSIONS,
@@ -23,10 +23,22 @@ const ALL_REGISTERED_VERSIONS: readonly SokoBotVersion[] = [
 
 describe("Wave 2 opt-in flags (strongOwnerFollowUps, declineOptions, buildOnResult)", () => {
   it("keeps handoff flags disabled on all frozen versions (v1..v40, cmo-v1..cmo-v29) and enabled only on opt-in candidates", () => {
-    const selectiveWakes = new Set(["v41", "cmo-v30", "cmo-v31"]);
+    const selectiveWakes = new Set([
+      "v41",
+      "cmo-v30",
+      "cmo-v31",
+      "cmo-v32",
+      "cmo-v33",
+      "cmo-v34",
+      "cmo-v35",
+      "cmo-v36",
+      "cmo-v37",
+      "cmo-v38",
+      "cmo-v39",
+    ]);
     const v41Only = new Set(["v41"]);
-    const v42Only = new Set(["v42"]);
-    const buildOnResultSet = new Set(["v41", "v42"]);
+    const v42Only = new Set(["v42", "v43", "v44", "v45"]);
+    const buildOnResultSet = new Set(["v41", "v42", "v43", "v44", "v45"]);
     for (const version of ALL_REGISTERED_VERSIONS) {
       expect(
         version.strongOwnerFollowUps,

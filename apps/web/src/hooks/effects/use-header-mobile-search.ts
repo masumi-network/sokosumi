@@ -2,7 +2,13 @@
 
 import type { AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { usePathname, useRouter } from "next/navigation";
-import { type MouseEvent, useEffect, useRef, useState } from "react";
+import {
+  type MouseEvent,
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 
 import { useOptionalHistorySearch } from "@/app/components/history-search-dialog-provider";
 import {
@@ -68,6 +74,9 @@ export function useHeaderMobileSearch() {
   const [query, setQuery] = useState("");
   const router = useRouter();
   const pathname = usePathname();
+  const [isReplacing, startReplace] = useTransition();
+  // A typed query whose debounced URL replace has not run yet.
+  const [replaceDue, setReplaceDue] = useState(false);
   // Soft read: the Instant Nav shell mounts before HistorySearchDialogProvider.
   const historySearch = useOptionalHistorySearch();
   const previousPathnameRef = useRef(pathname);
@@ -87,6 +96,7 @@ export function useHeaderMobileSearch() {
       abortPendingHistoryNavigationRef.current = false;
       navigatedToHistoryRef.current = false;
       replaceHistoryTimeout.cancel();
+      setReplaceDue(false);
       setExpanded(false);
       setQuery("");
       router.back();
@@ -99,6 +109,7 @@ export function useHeaderMobileSearch() {
       !isHistoryPath(pathname)
     ) {
       replaceHistoryTimeout.cancel();
+      setReplaceDue(false);
       navigatedToHistoryRef.current = false;
       abortPendingHistoryNavigationRef.current = false;
       setExpanded(false);
@@ -115,9 +126,10 @@ export function useHeaderMobileSearch() {
       isHistoryPath(pathname)
     ) {
       replaceHistoryTimeout.cancel();
+      setReplaceDue(false);
       const trimmedQuery = queryRef.current.trim();
       if (trimmedQuery) {
-        replaceHistoryQuery(router, pathname, trimmedQuery);
+        startReplace(() => replaceHistoryQuery(router, pathname, trimmedQuery));
       }
     }
   }, [pathname, expanded, replaceHistoryTimeout, router]);
@@ -143,6 +155,7 @@ export function useHeaderMobileSearch() {
 
   function collapse() {
     replaceHistoryTimeout.cancel();
+    setReplaceDue(false);
     const shouldNavigateBack = navigatedToHistoryRef.current;
     const hadQuery =
       query.trim().length > 0 ||
@@ -171,15 +184,25 @@ export function useHeaderMobileSearch() {
     const capped = next.slice(0, HISTORY_SEARCH_MAX_LENGTH);
     setQuery(capped);
     const trimmed = capped.trim() || null;
+    setReplaceDue(true);
     replaceHistoryTimeout.schedule(
-      () => replaceHistoryQuery(router, pathname, trimmed),
+      () =>
+        startReplace(() => {
+          setReplaceDue(false);
+          replaceHistoryQuery(router, pathname, trimmed);
+        }),
       getEnvPublicConfig().NEXT_PUBLIC_KEYBOARD_INPUT_DEBOUNCE_TIME,
     );
   }
 
+  // Typed text whose replace is still due, or the replace still rendering.
+  const searching =
+    expanded && isHistoryPath(pathname) && (replaceDue || isReplacing);
+
   return {
     expanded,
     query,
+    searching,
     openSearch,
     collapse,
     handleInputChange,

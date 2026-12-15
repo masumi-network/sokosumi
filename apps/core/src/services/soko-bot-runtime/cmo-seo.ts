@@ -8,12 +8,9 @@ import {
 import type { CmoSeo } from "@/schemas/cmo-seo.schema";
 import { readCmoCompetitorKeywords } from "@/services/cmo-competitor-keywords.service";
 import { CmoError, findCusoForBot } from "@/services/cmo-cuso.service";
-import {
-  readCmoSeo,
-  saveCmoSeoSuggestions,
-  searchCmoKeywords,
-} from "@/services/cmo-seo.service";
+import { readCmoSeo, saveCmoSeoSuggestions } from "@/services/cmo-seo.service";
 import { checkCmoSearchRankings } from "@/services/cmo-seo-rankings.service";
+import { searchCmoKeywords } from "@/services/cmo-seo-research.service";
 import { registerSeoCheckWatch } from "@/services/soko-bot-watches.service";
 import {
   type AuthorizedSokoBotRuntime,

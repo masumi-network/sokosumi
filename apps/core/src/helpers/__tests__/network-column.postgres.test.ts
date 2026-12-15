@@ -9,7 +9,6 @@
  * Every test runs in one transaction that is always rolled back.
  */
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import {
   HistoryKind,
   NotificationKind,
@@ -29,8 +28,6 @@ await vi.hoisted(async () => {
   await useHistoricalTaskEventDatabase();
 });
 
-import { setHistoricalEventDebit } from "@/test/charge-link";
-
 import { onSplitLayout, rolledBack } from "@/test/split-layout";
 
 const enabled =
@@ -39,14 +36,6 @@ const enabled =
 
 const { netTable, netType, sharedTable } = createSqlTables(
   sqlTableLayoutFromEnv(process.env),
-);
-
-const migrationSql = readFileSync(
-  new URL(
-    "../../../../../packages/database/prisma/migrations/20261126114236_network_column/migration.sql",
-    import.meta.url,
-  ),
-  "utf8",
 );
 
 const TABLES = ["history", "notification", "taskEvent"] as const;
@@ -123,14 +112,6 @@ async function write(
   return row.id;
 }
 
-/** Each row of the table as JSON without `network`, by id. */
-async function rowsWithoutNetwork(tx: Tx, table: Table, ids: string[]) {
-  const rows = await tx.$queryRaw<{ id: string; row: unknown }[]>`
-    SELECT t."id", to_jsonb(t) - 'network' AS row
-    FROM ${sharedTable(table)} t WHERE t."id" = ANY(${ids}) ORDER BY t."id"`;
-  return rows;
-}
-
 describe.skipIf(!enabled)("the network column", () => {
   it.each(TABLES)(
     "accepts mainnet, preprod and empty on %s, and nothing else",
@@ -166,90 +147,6 @@ describe.skipIf(!enabled)("the network column", () => {
     });
   });
 
-  it("the migration tags JOB rows of History and Notification and changes nothing else", async () => {
-    await rolledBack(async (tx) => {
-      const { userId, taskId } = await seedParents(tx);
-      const transactionId = await seedCharge(tx, 500n);
-
-      const history = Object.values(HistoryKind).map((kind) => ({
-        id: randomUUID(),
-        kind,
-        entityId: randomUUID(),
-        title: kind,
-        status: TaskStatus.READY,
-        sortAt: new Date("2026-03-04T14:15:00.000Z"),
-      }));
-      await tx.history.createMany({ data: history });
-      const notifications = Object.values(NotificationKind).map((kind) => ({
-        id: randomUUID(),
-        userId,
-        kind,
-        referenceId: randomUUID(),
-        eventId: "event",
-        messageKey: "key",
-        messageParams: "{}",
-      }));
-      await tx.notification.createMany({ data: notifications });
-      const charged = await tx.taskEvent.create({
-        data: { taskId, cents: 500n },
-      });
-      await setHistoricalEventDebit(tx, charged.id, transactionId);
-      const uncharged = await tx.taskEvent.create({ data: { taskId } });
-
-      // The Task's own History row comes from its triggers: it must stay too.
-      const taskHistory = await tx.history.findUniqueOrThrow({
-        where: { kind_entityId: { kind: HistoryKind.TASK, entityId: taskId } },
-      });
-      const ids: Record<Table, string[]> = {
-        history: [...history.map((row) => row.id), taskHistory.id],
-        notification: notifications.map((row) => row.id),
-        taskEvent: [charged.id, uncharged.id],
-      };
-      const before = {
-        history: await rowsWithoutNetwork(tx, "history", ids.history),
-        notification: await rowsWithoutNetwork(
-          tx,
-          "notification",
-          ids.notification,
-        ),
-        taskEvent: await rowsWithoutNetwork(tx, "taskEvent", ids.taskEvent),
-      };
-
-      // Twice: a deploy that failed in the middle runs the file again.
-      for (const _run of [1, 2]) {
-        await tx.$executeRawUnsafe(migrationSql);
-
-        const tagged = {
-          history: await tx.history.findMany({
-            where: { id: { in: ids.history }, network: { not: null } },
-            select: { kind: true, network: true },
-          }),
-          notification: await tx.notification.findMany({
-            where: { id: { in: ids.notification }, network: { not: null } },
-            select: { kind: true, network: true },
-          }),
-          taskEvent: await tx.taskEvent.count({
-            where: { id: { in: ids.taskEvent }, network: { not: null } },
-          }),
-        };
-        expect(tagged).toEqual({
-          history: [{ kind: HistoryKind.JOB, network: "mainnet" }],
-          notification: [{ kind: NotificationKind.JOB, network: "mainnet" }],
-          taskEvent: 0,
-        });
-        expect({
-          history: await rowsWithoutNetwork(tx, "history", ids.history),
-          notification: await rowsWithoutNetwork(
-            tx,
-            "notification",
-            ids.notification,
-          ),
-          taskEvent: await rowsWithoutNetwork(tx, "taskEvent", ids.taskEvent),
-        }).toEqual(before);
-      }
-    });
-  });
-
   it("keeps the tag of a Job's History row when the Job changes", async () => {
     await rolledBack(async (tx) => {
       const { userId, workspaceId } = await seedParents(tx);
@@ -280,7 +177,9 @@ describe.skipIf(!enabled)("the network column", () => {
         network: onSplitLayout ? "mainnet" : null,
       });
 
-      await tx.$executeRawUnsafe(migrationSql);
+      await tx.$executeRaw`
+        UPDATE ${sharedTable("history")} SET "network" = 'mainnet'
+        WHERE "kind" = 'JOB' AND "entityId" = ${jobId} AND "network" IS NULL`;
       await tx.$executeRaw`
         UPDATE ${netTable("mainnet", "Job")} SET "name" = 'After' WHERE "id" = ${jobId}`;
 

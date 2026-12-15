@@ -6,9 +6,9 @@ import {
   withOrganizationSlugHeaderParameter,
 } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
+import { roomParamsSchema } from "@/routes/v1/chats/rooms/params";
 import { chatRoomCatchUpSchema } from "@/schemas/chat-signal.schema";
 import { getChatRoomCatchUp } from "@/services/chat-signal-views.service";
-import { roomParamsSchema } from "../../../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({

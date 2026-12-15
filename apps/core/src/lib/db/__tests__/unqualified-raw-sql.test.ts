@@ -47,24 +47,16 @@ const KEYWORDS = "FROM|JOIN|INTO|UPDATE|USING|TABLE|TRUNCATE|ONLY|REFERENCES";
  * ends in `/` is a folder; any other matches that one file.
  */
 const EXCLUDED: Record<string, string> = {
-  "packages/database/prisma/migrations/":
-    "applied migrations are fixed text; ticket 19 rewrites the trigger and function bodies",
+  "packages/database/network-migrations/":
+    "generated baselines; Prisma's per-schema search_path resolves their bare names",
   "packages/database/scripts/split-network-layout.sh":
     "moves the tables out of public by name, for the test layout only",
   "packages/database/prisma/tests/task-schedule-cutover-report.sql":
     "a psql report for one finished cutover; it cannot read the configuration",
-  "packages/database/src/repositories/curated-vocabulary-migration.test.ts":
-    "quotes migration text",
-  "packages/database/src/types/__tests__/calendar-collaboration-migration.test.ts":
-    "quotes migration text",
-  "packages/database/src/types/__tests__/soko-bot-control-plane-migration.test.ts":
-    "quotes migration text",
   "packages/database/src/types/__tests__/x402-migration-convergence.test.ts":
     "quotes migration text",
   "packages/database/src/types/__tests__/newsletter-sending-domain-migration.test.ts":
     "runs a migration on temporary tables, which have no schema to name",
-  "packages/database/src/helpers/remap-pa-shadow-coworkers.db.test.ts":
-    "replays the migrations into a database of its own",
   "apps/core/src/lib/db/__tests__/unqualified-raw-sql.test.ts":
     "this file's examples",
 };
@@ -234,14 +226,15 @@ describe("unqualified table names in raw SQL", () => {
 
   it("leaves out an excluded file, not every path that starts like it", () => {
     const excluded =
-      "packages/database/src/repositories/curated-vocabulary-migration.test.ts";
+      "packages/database/src/types/__tests__/x402-migration-convergence.test.ts";
     const included = `${excluded}.ts`;
     expect(withoutExcluded([excluded, included])).toEqual([included]);
 
+    // The legacy tree is gone: a folder planted there is scanned like any other.
+    const planted = "packages/database/prisma/migrations/x/migration.sql";
+    expect(withoutExcluded([planted])).toEqual([planted]);
+
     const files = sourceFiles();
-    expect(files.some((file) => file.includes("/prisma/migrations/"))).toBe(
-      false,
-    );
     expect(
       files.filter(
         (file) => !SCANNED.some((folder) => file.startsWith(folder)),

@@ -5,7 +5,7 @@ import type { TaskStatus } from "@sokosumi/core-client";
 import { makeUserTasksChannelName } from "@sokosumi/utils";
 import { ChannelProvider, useChannel } from "ably/react";
 import { useQueryState } from "nuqs";
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { LIST_MOBILE_CREATE_FAB_CLEARANCE } from "@/app/components/mobile-create-fab-geometry";
 import { TASKS_TOOLBAR_ROW_CLASS } from "@/app/tasks/constants";
 import {
@@ -27,9 +27,14 @@ import {
   type TasksFilters,
 } from "@/app/tasks/utils/tasks-filters";
 import { EmptyState } from "@/components/common/empty-state";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import { Button } from "@/components/ui/button";
 import LazyAblyProvider from "@/contexts/lazy-ably-provider";
 import { OrganizationSeatContext } from "@/contexts/organization-seat-context";
+import type { TaskEventListeners } from "@/hooks/effects/use-board-card-reread";
 import { getRealtimeChannelEnvironment } from "@/lib/ably/realtime-channel-environment";
 import { type TaskEventData, taskEventDataSchema } from "@/lib/ably/schema";
 import type { CoworkerOption } from "@/lib/types/coworker";
@@ -171,6 +176,7 @@ function TasksBoard(props: TasksBoardProps) {
   const {
     tTasks,
     shownItems,
+    searchStale,
     columnCursorById,
     columnHiddenById,
     listCursor,
@@ -272,15 +278,20 @@ function TasksBoard(props: TasksBoardProps) {
       <div
         className={cn(
           "content-in flex min-h-0 flex-1 flex-col gap-4",
-          viewMode === "board" ? "max-h-[calc(100dvh-150px)]" : "max-h-full",
+          viewMode === "board"
+            ? "max-h-[calc(100dvh-150px-var(--app-strip-height,0px))]"
+            : "max-h-full",
         )}
       >
         <div className="flex min-h-0 flex-1 flex-col gap-4">
           <div
             className={cn(
+              "relative",
               viewMode === "board" ? "flex min-h-0 min-w-0 flex-1" : "",
+              searchResultsClass(searchStale),
             )}
           >
+            <SearchResultsLoadingBar loading={searchStale} />
             {showFilteredEmpty ? (
               <div className="bg-card-background flex flex-1 items-center justify-center rounded-xl">
                 {emptySearch ? (
@@ -453,6 +464,7 @@ export function TasksView(props: TasksViewProps) {
   } = useTasksViewShell(props);
 
   const shownSort = effectiveTasksSort(routeFilters.sort, viewMode);
+  const [taskEventListeners] = useState<TaskEventListeners>(() => new Set());
   const replaceRouteFilters = (
     patch: Partial<TasksFilters>,
     navigator: { replace: (href: string) => void } = router,
@@ -544,6 +556,7 @@ export function TasksView(props: TasksViewProps) {
         shownSort={shownSort}
         serverTasksFiltersResetKey={serverTasksFiltersResetKey}
         isTaskPaginationInSync={isTaskPaginationInSync}
+        taskEventListeners={taskEventListeners}
         onClearFilters={handleClearFilters}
         onClearSearch={handleClearSearch}
       />
@@ -562,7 +575,12 @@ export function TasksView(props: TasksViewProps) {
           >
             <TasksRealtimeListener
               userId={userId}
-              onEvent={handleEventUpdate}
+              onEvent={(data) => {
+                handleEventUpdate(data);
+                for (const listener of taskEventListeners) {
+                  listener(data.taskId);
+                }
+              }}
             />
           </ChannelProvider>
         </LazyAblyProvider>

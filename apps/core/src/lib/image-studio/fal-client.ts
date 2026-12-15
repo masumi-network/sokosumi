@@ -26,6 +26,8 @@ const SUBMIT_TIMEOUT_MS = 20_000;
 const STATUS_TIMEOUT_MS = 15_000;
 const UPLOAD_TIMEOUT_MS = 60_000;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
+const LARGE_MEDIA_DOWNLOAD_THRESHOLD_BYTES = 64 * 1024 * 1024;
+const LARGE_MEDIA_DOWNLOAD_TIMEOUT_MS = 120_000;
 
 /**
  * What we learned from trying to submit.
@@ -192,6 +194,30 @@ export function queueRequestModel(model: string): string {
   return segments.length > 2 ? segments.slice(0, 2).join("/") : model;
 }
 
+/** The output frame shared by the submission payload and the offline cost meter. */
+export function falImageFrame(
+  model: ReturnType<typeof imageModel>,
+  endpoint: string,
+  input: Pick<FalGenerationInput, "aspectRatio" | "resolution">,
+): {
+  image_size?: { width: number; height: number };
+  aspect_ratio?: string;
+  resolution?: string;
+} {
+  // fal-ai/ideogram/v3/edit has no image_size: the output is the input size.
+  // Sending one is a 422. Remix and the generate endpoint do take it.
+  if (model.inpaintEndpoint === endpoint) return {};
+  if (model.dimensionMode === "image-size") {
+    return { image_size: imageDimensions(input.aspectRatio, input.resolution) };
+  }
+  return {
+    aspect_ratio: input.aspectRatio,
+    ...(model.providerFields.includes("resolution") && {
+      resolution: input.resolution,
+    }),
+  };
+}
+
 /**
  * The provider payload for one generation.
  *
@@ -226,14 +252,7 @@ export function buildFalInput(
     if (colors.length) body.colors = colors;
   }
   if (accepts("output_format")) body.output_format = input.outputFormat;
-  // fal-ai/ideogram/v3/edit has no image_size: the output is the input size.
-  // Sending one is a 422. Remix and the generate endpoint do take it.
-  if (!inpaint && model.dimensionMode === "image-size") {
-    body.image_size = imageDimensions(input.aspectRatio, input.resolution);
-  } else if (!inpaint) {
-    body.aspect_ratio = input.aspectRatio;
-    if (accepts("resolution")) body.resolution = input.resolution;
-  }
+  Object.assign(body, falImageFrame(model, endpoint, input));
   // One image per job, because one job is one charge. A model that cannot be
   // told this returns whatever its own default is, and settlement keeps the
   // first image either way.
@@ -615,6 +634,7 @@ async function uploadReferenceOnce(options: {
   const upload = await fetch(body.upload_url, {
     method: "PUT",
     headers: { "content-type": options.contentType },
+    // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
     body: options.bytes as unknown as BodyInit,
     signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
   });
@@ -654,6 +674,21 @@ export function isAllowedMediaUrl(candidate: string): boolean {
 }
 
 /**
+ * The host served a file over the size limit. Asking again returns the same
+ * file, so a settler treats this as a verdict, not an outage. Everything else
+ * (a redirect fault, an empty answer, a 5xx) can heal and stays a plain error.
+ */
+export class MediaRefusedError extends Error {
+  constructor(
+    message: string,
+    /** The size the host declared, when that was the refusal. */
+    readonly declaredBytes?: number,
+  ) {
+    super(message);
+  }
+}
+
+/**
  * Download a generated image or video.
  *
  * Redirects are followed by hand so every hop is re-checked against the
@@ -677,9 +712,13 @@ export async function downloadMedia<T = never>(
     if (!isAllowedMediaUrl(current)) {
       throw new Error("image URL is not an allowed provider host");
     }
+    const downloadTimeoutMs =
+      maxBytes > LARGE_MEDIA_DOWNLOAD_THRESHOLD_BYTES
+        ? LARGE_MEDIA_DOWNLOAD_TIMEOUT_MS
+        : DOWNLOAD_TIMEOUT_MS;
     const response = await fetch(current, {
       redirect: "manual",
-      signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+      signal: AbortSignal.timeout(downloadTimeoutMs),
     });
 
     if (response.status >= 300 && response.status < 400) {
@@ -700,7 +739,10 @@ export async function downloadMedia<T = never>(
     const declared = Number(response.headers.get("content-length") ?? "0");
     if (Number.isFinite(declared) && declared > maxBytes) {
       await response.body?.cancel().catch(() => {});
-      throw new Error(`image is larger than ${maxBytes} bytes`);
+      throw new MediaRefusedError(
+        `image is larger than ${maxBytes} bytes`,
+        declared,
+      );
     }
     if (!response.body) throw new Error("image response had no body");
 
@@ -715,7 +757,7 @@ export async function downloadMedia<T = never>(
       // Enforced per chunk: `content-length` is a claim, the body is the
       // fact, and waiting for the end to find out is the whole problem.
       if (total > maxBytes) {
-        throw new Error(`image is larger than ${maxBytes} bytes`);
+        throw new MediaRefusedError(`image is larger than ${maxBytes} bytes`);
       }
       return value;
     }

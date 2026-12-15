@@ -1,4 +1,4 @@
-import { MemberRole, type Prisma } from "@sokosumi/database";
+import { MemberRole, type SharedDb } from "@sokosumi/database";
 
 import { forbidden } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
@@ -15,7 +15,7 @@ export async function resolveBillingWorkspaceId(
     organizationId: string | null;
     fallbackWorkspaceId: string;
   },
-  tx?: Prisma.TransactionClient,
+  tx?: SharedDb,
 ): Promise<string>;
 export async function resolveBillingWorkspaceId(
   params: {
@@ -23,7 +23,7 @@ export async function resolveBillingWorkspaceId(
     organizationId: string | null;
     fallbackWorkspaceId: string | null;
   },
-  tx?: Prisma.TransactionClient,
+  tx?: SharedDb,
 ): Promise<string | null>;
 export async function resolveBillingWorkspaceId(
   params: {
@@ -31,7 +31,7 @@ export async function resolveBillingWorkspaceId(
     organizationId: string | null;
     fallbackWorkspaceId: string | null;
   },
-  tx: Prisma.TransactionClient = prisma,
+  tx: SharedDb = prisma,
 ): Promise<string | null> {
   if (params.organizationId) {
     const orgWorkspace = await tx.workspace.findFirst({
@@ -56,7 +56,7 @@ export async function resolveBillingWorkspaceId(
  */
 export async function isWorkspaceAdminForWorkspace(
   params: { workspaceId: string; userId: string },
-  tx: Prisma.TransactionClient = prisma,
+  tx: SharedDb = prisma,
 ): Promise<boolean> {
   const workspace = await tx.workspace.findUnique({
     where: { id: params.workspaceId },
@@ -96,7 +96,7 @@ export async function boundTaskCapForActor(
     maxCents: bigint | null;
     autoApproveSpendWithinCap: boolean;
   },
-  tx: Prisma.TransactionClient = prisma,
+  tx: SharedDb = prisma,
 ): Promise<bigint | null> {
   if (params.isWorkspaceAdmin || !params.coworkerId) {
     return params.maxCents;
@@ -134,7 +134,7 @@ export async function boundTaskCapForActor(
  */
 export async function lockCoworkerGrantPolicy(
   params: { coworkerId: string; workspaceId: string },
-  tx: Prisma.TransactionClient,
+  tx: SharedDb,
 ): Promise<void> {
   const key = `coworker_spend_guard:${params.coworkerId}:${params.workspaceId}`;
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}::TEXT, 0))`;
@@ -146,7 +146,7 @@ export async function lockCoworkerGrantPolicy(
  */
 export async function lockCoworkerGrantPolicies(
   params: { coworkerId: string; workspaceIds: readonly string[] },
-  tx: Prisma.TransactionClient,
+  tx: SharedDb,
 ): Promise<void> {
   const uniqueSorted = [...new Set(params.workspaceIds)].sort();
   for (const workspaceId of uniqueSorted) {
@@ -163,7 +163,7 @@ export async function lockCoworkerGrantPolicies(
  */
 export async function lockTaskSpendPolicy(
   taskId: string,
-  tx: Prisma.TransactionClient,
+  tx: SharedDb,
 ): Promise<void> {
   const key = `coworker_spend_guard_task:${taskId}`;
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}::TEXT, 0))`;

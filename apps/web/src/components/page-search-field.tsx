@@ -1,8 +1,9 @@
 "use client";
 
-import { SearchIcon, XIcon } from "lucide-react";
+import { XIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ComponentProps, useRef } from "react";
+import { SearchFieldIcon } from "@/components/search-field-icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
@@ -34,6 +35,8 @@ interface PageSearchFieldProps
   inHeader?: boolean;
   clearLabel?: string;
   inputClassName?: string;
+  /** A search for the current value is still running. */
+  loading?: boolean;
 }
 
 export function PageSearchField({
@@ -44,6 +47,7 @@ export function PageSearchField({
   className,
   clearLabel,
   inputClassName,
+  loading = false,
   onKeyDown,
   ...props
 }: PageSearchFieldProps) {
@@ -57,19 +61,23 @@ export function PageSearchField({
   return (
     <div
       className={cn(
-        "@container/page-search relative w-full min-w-0 sm:max-w-sm",
-        inHeader &&
-          "min-w-[min(9rem,100%)] flex-1 basis-36 @2xl/page-toolbar:w-64 @2xl/page-toolbar:flex-none",
+        "@container/page-search relative w-full min-w-0",
+        // In a toolbar the field fills the row until the toolbar reaches its
+        // header size, so it starts on the content edge on a tablet.
+        inHeader
+          ? "min-w-[min(9rem,100%)] flex-1 basis-36 @2xl/page-toolbar:w-64 @2xl/page-toolbar:flex-none"
+          : "sm:max-w-sm",
         className,
       )}
     >
-      <SearchIcon
-        aria-hidden="true"
+      <SearchFieldIcon
+        loading={loading}
         className="text-muted-foreground pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2"
       />
       <Input
         ref={ref}
         type="search"
+        aria-busy={loading || undefined}
         aria-label={placeholder}
         aria-keyshortcuts="Meta+F Control+F"
         className={cn(

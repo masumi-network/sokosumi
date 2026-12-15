@@ -37,8 +37,7 @@ export type ComposioConnectionOutcome<T> =
 /** What a Zernio return carries to finish its connection in Core. */
 export interface ZernioSignIn {
   callbackProof?: string;
-  pendingDataToken?: string;
-  connectToken?: string;
+  zernioConnectionId?: string;
 }
 
 interface ConnectOptions<T> {
@@ -114,8 +113,7 @@ export function useComposioConnection() {
 
             const finalization = await finalize(connectionId, {
               callbackProof: payload.callbackProof,
-              pendingDataToken: payload.pendingDataToken,
-              connectToken: payload.connectToken,
+              zernioConnectionId: payload.zernioConnectionId,
             });
             if (!finalization.ok) return failed("finalize", finalization.error);
 

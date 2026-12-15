@@ -187,9 +187,7 @@ describe("executeAdsTool profile-specific messages", () => {
         authorized,
       ),
     ).rejects.toThrow(
-      new SokoBotRefusedUnsentError(
-        "Meta campaigns are not created with this tool; manage them in Meta Ads Manager.",
-      ),
+      new SokoBotRefusedUnsentError("Only the owner can change an ad in CMO."),
     );
 
     await expect(
@@ -206,9 +204,7 @@ describe("executeAdsTool profile-specific messages", () => {
         authorized,
       ),
     ).rejects.toThrow(
-      new SokoBotRefusedUnsentError(
-        "Meta campaigns are not edited with this tool; manage them in Meta Ads Manager.",
-      ),
+      new SokoBotRefusedUnsentError("Only the owner can change an ad in CMO."),
     );
   });
 

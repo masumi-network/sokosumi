@@ -15,30 +15,34 @@ import {
   formatDay,
   SOCIAL_PROVIDERS,
 } from "../../lib/calendar";
-import { channelInfo, SOON_CHANNELS } from "../../lib/channels";
 import type { CusoMessage } from "../../lib/chat-messages";
 import { cusoSubscribed } from "../../lib/cuso-subscribed";
 import { nextWeeklyReview } from "../../lib/page-lead";
-import { dismissedChannelSet, manualChannelSet } from "../../lib/parked";
+import {
+  dismissedChannelSet,
+  manualChannelSet,
+  parkedPostsNote,
+} from "../../lib/parked";
 import { monthStatus, planningLine } from "../../lib/production";
 import { strategyApproved } from "../../lib/strategy";
 import { mediaEntryIds, monthEntries, waitingLine } from "../../lib/today";
-import type { View } from "../../lib/views";
+import { cusoPath, type View } from "../../lib/views";
 import { type AdActions, AdsPanel, ConnectAdsButton } from "../ads";
 import { hostOf } from "../brand-profile";
 import { ChannelIcon } from "../channel-icon";
+import { ChannelReview, type SetChannelMode } from "../channel-review";
 import type { WatchActions } from "../competitor-watch";
 import { LocalDay } from "../local-day";
 import { BrandStep } from "../onboarding/brand-step";
 import type { ConnectMeasurement } from "../onboarding/plan-tabs";
 import { SiteDisclosures } from "../site-disclosures";
-import { StartOver } from "../start-over";
+import { AdminRestart, StartOver } from "../start-over";
 import { StatusDisc, StatusText } from "../status";
 import { MeasureFunnel } from "../strategy-core";
-import { SubmitButton } from "../submit-button";
 import type { StartTopUp } from "../top-up";
 import { ConnectAgentCard } from "./connect-agent-card";
 import { CreditsCard, monthSpendSummary } from "./credits-card";
+import { EmailAsksSetting, type SetEmailAsks } from "./email-asks";
 import { ResultsRoiCard } from "./results-roi-card";
 import {
   type ChangePlan,
@@ -46,7 +50,7 @@ import {
   SubscriptionCard,
 } from "./subscription-card";
 import { type SetTimeZone, TimeZoneSetting } from "./time-zone";
-import { MonthBar, NetworkBars } from "./today-page";
+import { MonthBar, NetworkBars } from "./today-month";
 import {
   type VideoSettingsActions,
   VideoSettingsCard,
@@ -83,12 +87,17 @@ export function ResultsPage({
 }: PageProps & {
   openView: (view: View) => void;
   openUpdate: (id: string) => void;
-  loadResults?: () => Promise<CmoResults | null>;
+  loadResults?: (days?: 30 | 90) => Promise<CmoResults | null>;
   connectMeasurement: ConnectMeasurement;
   measureError?: string | null;
   ads: Pick<
     AdActions,
-    "loadAdCampaigns" | "setAdCampaignStatus" | "createMetaCampaign"
+    | "loadAdCampaigns"
+    | "setAdCampaignStatus"
+    | "createMetaCampaign"
+    | "loadAdReviews"
+    | "decideAdChange"
+    | "loadMetaPreview"
   >;
   onChange: (overview: CmoOverview) => void;
 }) {
@@ -137,6 +146,7 @@ export function ResultsPage({
                 entries={month}
                 media={mediaEntryIds(overview)}
                 month={monthStatus(overview)}
+                parkedNote={parkedPostsNote(overview)}
               />
               <h3>By network</h3>
               <NetworkBars entries={month} />
@@ -183,6 +193,12 @@ export function ResultsPage({
         openView={openView}
       />
       <ResultsRoiCard
+        trackingConnected={overview.measurement.some(
+          (source) =>
+            source.status === "connected" &&
+            (source.provider === "google_analytics" ||
+              source.provider === "shopify"),
+        )}
         projectId={overview.projectId}
         loadResults={loadResults}
         fallback={
@@ -269,12 +285,15 @@ function ComingUp({
 }) {
   const from = now.toISOString().slice(0, 10);
   const until = new Date(now.getTime() + WEEK_MS).toISOString().slice(0, 10);
+  const connected = connectedNetworks(overview.channels);
   const coming = (
     (overview.approvedStrategy ?? overview.strategy)?.calendar ?? []
   )
     .filter(
       (entry) =>
         entry.status === "scheduled" &&
+        !entry.notSent &&
+        connected.includes(entry.channel.toLowerCase()) &&
         entry.date >= from &&
         entry.date < until,
     )
@@ -390,7 +409,6 @@ export function ChannelsPage({
   overview,
   connect,
   connectAds,
-  addMailingList,
   onChange,
   connectError = null,
   adsError = null,
@@ -403,7 +421,6 @@ export function ChannelsPage({
   measureError = null,
 }: PageProps & {
   connect: ConnectChannel;
-  addMailingList: AddMailingList;
   onChange: (overview: CmoOverview) => void;
   connectAds: AdActions["connectAds"];
   /** Why the connection that sent the founder back did not finish. */
@@ -422,7 +439,7 @@ export function ChannelsPage({
   /** Opens the SEO tab, where search work and Search Console live. */
   openSeo: () => void;
   /** Opens the Newsletter tab, where list, sender and issues live. */
-  openNewsletter?: () => void;
+  openNewsletter: () => void;
   connectMeasurement: ConnectMeasurement;
   /** Why the measurement connection that sent the founder back did not finish. */
   measureError?: string | null;
@@ -719,19 +736,6 @@ export function ChannelsPage({
               </li>
             );
           })}
-          {SOON_CHANNELS.filter(
-            ({ key }) => channelInfo(key)?.group === "social",
-          ).map(({ key, name }) => (
-            <li key={key} className="crow">
-              <ChannelIcon channel={key} size={20} />
-              <span className="grow">
-                <b>{name}</b>
-                <br />
-                <span className="note">Not open yet.</span>
-              </span>
-              <span className="tag">Soon</span>
-            </li>
-          ))}
         </ul>
       </section>
       <section className="card">
@@ -764,8 +768,6 @@ export function ChannelsPage({
         <h3>Newsletter</h3>
         <MailingList
           size={overview.mailingListSize}
-          add={addMailingList}
-          onChange={onChange}
           openNewsletter={openNewsletter}
         />
       </section>
@@ -796,27 +798,13 @@ export function ChannelsPage({
   );
 }
 
-export type AddMailingList = (
-  text: string,
-) => Promise<{ overview: CmoOverview | null; error: string | null }>;
-
 interface MailingListProps {
   size: number;
-  add: AddMailingList;
-  onChange: (overview: CmoOverview) => void;
-  openNewsletter?: () => void;
+  openNewsletter: () => void;
 }
 
 /** The addresses Cuso writes the newsletter for; the owner sends each issue from CMO. */
-function MailingList({
-  size,
-  add,
-  onChange,
-  openNewsletter,
-}: MailingListProps) {
-  const [open, setOpen] = useState(false);
-  const [text, setText] = useState("");
-  const [error, setError] = useState<string | null>(null);
+function MailingList({ size, openNewsletter }: MailingListProps) {
   const count = new Intl.NumberFormat("en-GB").format(size);
   return (
     <>
@@ -835,7 +823,7 @@ function MailingList({
         </span>
         <ViewLink
           view="newsletter"
-          open={() => openNewsletter?.()}
+          open={openNewsletter}
           className="button button-secondary button-small"
         >
           Open Newsletter
@@ -851,77 +839,21 @@ function MailingList({
             <span className="muted">No list yet</span>
           )}
         </span>
-        {openNewsletter ? null : open ? null : (
-          <button
-            type="button"
-            className="button button-secondary button-small"
-            onClick={() => setOpen(true)}
-          >
-            {size > 0 ? "Add more" : "Add your list"}
-          </button>
-        )}
       </div>
-      {open ? (
-        <form
-          className="stack-sm"
-          action={async () => {
-            const value = text.trim();
-            if (!value) return;
-            setError(null);
-            try {
-              const result = await add(value);
-              if (result.error || !result.overview) {
-                setError(result.error ?? "Could not add the list.");
-                return;
-              }
-              onChange(result.overview);
-              setText("");
-              setOpen(false);
-            } catch {
-              setError("That didn't go through. Try again.");
-            }
-          }}
-        >
-          <label className="label" htmlFor="mailing-list">
-            Paste email addresses, one per line or separated by commas
-          </label>
-          <textarea
-            id="mailing-list"
-            rows={5}
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            required
-          />
-          {error ? (
-            <p className="note" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <div className="acts">
-            <SubmitButton className="button button-secondary button-small">
-              Add
-            </SubmitButton>
-            <button
-              type="button"
-              className="button button-ghost button-small"
-              onClick={() => setOpen(false)}
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
-      ) : null}
     </>
   );
 }
 
 export function SettingsPage({
+  setChannelMode,
   overview,
   name,
   email,
   startOver,
+  adminRestart,
   mayHire = false,
   setTimeZone,
+  setEmailAsks,
   signOut,
   topUp,
   plans,
@@ -935,9 +867,12 @@ export function SettingsPage({
   name: string;
   email: string;
   startOver: () => Promise<string | null>;
+  /** Platform admin in-place restart; rendered only when `overview.canAdminRestart` is true. */
+  adminRestart?: () => Promise<string | null>;
   /** The person may hire another Cuso; without it the offer is left out. */
   mayHire?: boolean;
   setTimeZone: SetTimeZone;
+  setEmailAsks: SetEmailAsks;
   signOut: () => Promise<void>;
   /** The top-up checkout, or null when this Cuso may not top up. */
   topUp: StartTopUp | null;
@@ -949,10 +884,14 @@ export function SettingsPage({
   subscribe: StartTopUp;
   /** Opens every picture Cuso made. */
   openPictures?: () => void;
+  setChannelMode?: SetChannelMode;
   /** Talking/short video and presenter photo controls. */
   videoSettings?: VideoSettingsActions;
   onChange?: (overview: CmoOverview) => void;
 }) {
+  const [saving, setSaving] = useState<string | null>(null);
+  const [reviewNotice, setReviewNotice] = useState<string | null>(null);
+  const connected = connectedNetworks(overview.channels);
   return (
     <div className="page-body">
       <SubscriptionCard
@@ -973,7 +912,7 @@ export function SettingsPage({
             </span>
             <a
               className="button button-secondary button-small"
-              href="/pictures"
+              href={cusoPath("pictures", overview.projectId)}
               onClick={(event) => {
                 if (event.metaKey || event.ctrlKey || event.shiftKey) return;
                 event.preventDefault();
@@ -993,10 +932,67 @@ export function SettingsPage({
         />
       ) : null}
       <section className="card">
-        <h3>Autonomy</h3>
+        <h3>Posting permissions</h3>
         <p className="muted">
-          Full autopilot. You approve the strategy; {AGENT_NAME} runs everything
-          inside it and tells you what he did.
+          Choose which strategy posts need your approval. Review includes
+          scheduled posts. Switching back to auto-publish leaves waiting drafts
+          for you to approve.
+        </p>
+        <ul className="list">
+          {SOCIAL_PROVIDERS.filter(
+            (provider) =>
+              provider !== "tiktok" ||
+              connected.includes(provider) ||
+              overview.tiktokEnabled,
+          ).map((provider) => {
+            const active = connected.includes(provider);
+            return (
+              <li key={provider} className="li setting-row">
+                <ChannelIcon channel={provider} size={18} />
+                <span className="grow">
+                  <b>{channelLabel(provider)}</b>
+                  {!active ? (
+                    <span className="note muted"> · Not connected</span>
+                  ) : null}
+                </span>
+                <ChannelReview
+                  provider={provider}
+                  overview={overview}
+                  busy={saving !== null}
+                  save={
+                    setChannelMode && onChange
+                      ? async (mode) => {
+                          setSaving(provider);
+                          setReviewNotice(null);
+                          try {
+                            const result = await setChannelMode(provider, mode);
+                            if (result.overview) {
+                              onChange(result.overview);
+                              setReviewNotice(
+                                `Saved for ${channelLabel(provider)}.`,
+                              );
+                            } else
+                              setReviewNotice(
+                                result.error ??
+                                  "Could not save your choice. Try again.",
+                              );
+                          } catch {
+                            setReviewNotice(
+                              "Could not save your choice. Try again.",
+                            );
+                          } finally {
+                            setSaving(null);
+                          }
+                        }
+                      : undefined
+                  }
+                />
+              </li>
+            );
+          })}
+        </ul>
+        <p className="note" role="status">
+          {saving ? "Saving…" : reviewNotice}
         </p>
       </section>
       <section className="card">
@@ -1040,6 +1036,16 @@ export function SettingsPage({
             ))}
         </ul>
       </section>
+      {overview.emailAsks.available ? (
+        <section className="card">
+          <h3>Email</h3>
+          <EmailAsksSetting
+            enabled={overview.emailAsks.enabled}
+            email={email}
+            setEmailAsks={setEmailAsks}
+          />
+        </section>
+      ) : null}
       <ConnectAgentCard businessName={overview.businessName} />
       {mayHire ? (
         <section className="card">
@@ -1072,6 +1078,20 @@ export function SettingsPage({
         </div>
       </section>
       <SiteDisclosures />
+      {overview.canAdminRestart && adminRestart ? (
+        <section className="card">
+          <h3>Restart from scratch (Admin)</h3>
+          <p className="muted">
+            Clears Brand Brain, strategy, and unsent posts, then restarts
+            onboarding from scratch. Keeps the subscription, credits, connected
+            accounts, and published posts.
+          </p>
+          <AdminRestart
+            className="button button-secondary button-small"
+            adminRestart={adminRestart}
+          />
+        </section>
+      ) : null}
       <section className="card">
         <h3>Stop this {AGENT_NAME}</h3>
         <p className="muted">

@@ -11,11 +11,11 @@ import {
   internalServerError,
   unprocessableEntity,
 } from "@/helpers/error";
+import { describeX402PaymentHeader } from "@/helpers/x402-settlement";
 import {
   findX402ReadySource,
   type X402ReadySource,
-} from "@/helpers/x402-readiness";
-import { describeX402PaymentHeader } from "@/helpers/x402-settlement";
+} from "@/lib/agent-catalog/x402";
 import {
   type MainnetScope,
   type NetworkScope,

@@ -114,4 +114,49 @@ describe("cmo-strategy-share.service", () => {
 
     await expect(readSharedCmoStrategy("bad.token")).resolves.toBeNull();
   });
+
+  it("strips leaked research citation IDs from shared pillar.why and calendar.brief", async () => {
+    findFirstMock.mockResolvedValueOnce({ id: STRATEGY_ID });
+    const { token } = await createCmoStrategyShare(PROJECT_ID);
+
+    findFirstMock.mockResolvedValueOnce({
+      id: STRATEGY_ID,
+      createdAt: new Date("2026-12-07T12:00:00.000Z"),
+      approvedAt: null,
+      plan: {
+        ...VALID_PLAN,
+        pillars: [
+          {
+            name: "Creator Launches",
+            why: "Separate project setup from confirmed delivery (i3, i7, i11).",
+            share: 100,
+          },
+        ],
+        calendar: [
+          {
+            id: "c1",
+            date: "2026-12-10",
+            channel: "x",
+            format: "post",
+            status: "idea",
+            title: "Launch breakdown",
+            brief: "Budget what a launch costs and keeps (i5, i8 and i9).",
+          },
+        ],
+      },
+      project: {
+        name: "CMO.xyz · nmkr.io",
+        websiteUrl: "https://www.nmkr.io",
+        brandBrain: null,
+      },
+    });
+
+    const shared = await readSharedCmoStrategy(token);
+    expect(shared?.strategy.pillars[0]?.why).toBe(
+      "Separate project setup from confirmed delivery.",
+    );
+    expect(shared?.strategy.calendar[0]?.brief).toBe(
+      "Budget what a launch costs and keeps.",
+    );
+  });
 });

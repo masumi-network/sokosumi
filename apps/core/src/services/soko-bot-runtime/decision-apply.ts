@@ -19,6 +19,7 @@ import { sokoBotWorkspaceAccessWhere } from "@/helpers/soko-bot-workspace-access
 import { networkUsesSharedSchema } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
+import { dailyCreditCapRefusalNow } from "@/lib/soko-bot/daily-credit-cap";
 import {
   decisionProposalTargets,
   parseHireAgentInput,
@@ -307,6 +308,13 @@ export async function applyDecision(
           "Agent hire is already processing",
         );
       }
+      // The owner's daily limit, again at accept: the bot may have spent it
+      // since it proposed the hire. Preprod hires charge no credits.
+      const overLimit =
+        scope.network === "mainnet"
+          ? await dailyCreditCapRefusalNow(decision.sokoBotId, 0n)
+          : null;
+      if (overLimit) throw new SokoBotRuntimeValidationError(overLimit);
       const job = await createAgentJobForUser({
         scope,
         expectedPreprodGeneration:

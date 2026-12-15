@@ -42,30 +42,10 @@ type SokoBotActorSummary = {
   } | null;
 };
 
-/**
- * Prefer nested `actor`. Fall back to deprecated flat FKs for older payloads.
- */
 export function resolveTaskEventActorKind(
   event: TaskEvent,
 ): TaskEventActorKind | null {
-  if (event.actor != null) {
-    return event.actor.type;
-  }
-
-  // Match Core prefer order: sokoBot → coworker → user.
-  if (event.sokoBotId) {
-    return "sokoBot";
-  }
-
-  if (event.coworkerId) {
-    return "coworker";
-  }
-
-  if (event.userId) {
-    return "user";
-  }
-
-  return null;
+  return event.actor?.type ?? null;
 }
 
 /**
@@ -76,15 +56,10 @@ export function getEventActorInfo(
   event: TaskEvent,
   userById?: Record<string, TaskActivityActorInfo>,
   coworkerById?: Record<string, TaskActivityActorInfo>,
-  sokoBotById?: Record<string, TaskActivityActorInfo>,
+  _sokoBotById?: Record<string, TaskActivityActorInfo>,
   taskOwnerId?: string | null,
 ): TaskActivityActorInfo | undefined {
-  const actor = resolveEventActorInfo(
-    event,
-    userById,
-    coworkerById,
-    sokoBotById,
-  );
+  const actor = resolveEventActorInfo(event, coworkerById);
   if (actor || event.status !== TaskEventStatus.CREATED || !taskOwnerId) {
     return actor;
   }
@@ -93,9 +68,7 @@ export function getEventActorInfo(
 
 function resolveEventActorInfo(
   event: TaskEvent,
-  userById?: Record<string, TaskActivityActorInfo>,
   coworkerById?: Record<string, TaskActivityActorInfo>,
-  sokoBotById?: Record<string, TaskActivityActorInfo>,
 ): TaskActivityActorInfo | undefined {
   if (event.actor != null) {
     switch (event.actor.type) {
@@ -123,38 +96,6 @@ function resolveEventActorInfo(
         return _exhaustive;
       }
     }
-  }
-
-  // Deprecated flat aliases — remove once clients always receive nested actor.
-  // Prefer order matches Core: sokoBot → coworker → user.
-  if (event.sokoBotId) {
-    if (event.sokoBot) {
-      return sokoBotActorInfo(event.sokoBot);
-    }
-
-    return sokoBotById?.[event.sokoBotId];
-  }
-
-  if (event.coworkerId) {
-    if (event.coworker) {
-      return {
-        name: event.coworker.name,
-        image: getCoworkerImage(event.coworker),
-      };
-    }
-
-    return coworkerById?.[event.coworkerId];
-  }
-
-  if (event.userId) {
-    if (event.user) {
-      return {
-        name: event.user.name,
-        image: event.user.image ? resolveIpfsOrHttpUrl(event.user.image) : null,
-      };
-    }
-
-    return userById?.[event.userId];
   }
 
   return undefined;
@@ -224,20 +165,6 @@ export function buildTaskActivityActors(
           void _exhaustive;
         }
       }
-      continue;
-    }
-
-    // Deprecated flat aliases for events without nested actor yet.
-    if (event.user) {
-      addUserActor(userById, event.user);
-    }
-
-    if (event.coworker) {
-      addCoworkerActor(coworkerById, event.coworker);
-    }
-
-    if (event.sokoBot) {
-      addSokoBotActor(sokoBotById, event.sokoBot);
     }
   }
 

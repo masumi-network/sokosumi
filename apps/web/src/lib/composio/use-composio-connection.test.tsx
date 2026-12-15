@@ -77,8 +77,7 @@ describe("useComposioConnection", () => {
     });
     expect(finalize).toHaveBeenCalledWith("ca_1", {
       callbackProof: undefined,
-      pendingDataToken: undefined,
-      connectToken: undefined,
+      zernioConnectionId: undefined,
     });
   });
 
@@ -105,8 +104,7 @@ describe("useComposioConnection", () => {
       if (kind === "connected")
         expect(finalize).toHaveBeenCalledExactlyOnceWith("zernio:p1", {
           callbackProof: "proof",
-          pendingDataToken: undefined,
-          connectToken: undefined,
+          zernioConnectionId: undefined,
         });
       else expect(finalize).not.toHaveBeenCalled();
     },

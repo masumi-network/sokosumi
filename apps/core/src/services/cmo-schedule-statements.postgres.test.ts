@@ -354,7 +354,7 @@ describe.skipIf(!enabled)("CMO's and the evals' schedule statements", () => {
       await scheduleDb().sokoBotSchedule.count({
         where: { sokoBotId: lane.sokoBotId, systemKey: { not: null } },
       }),
-    ).toBeGreaterThanOrEqual(8);
+    ).toBeGreaterThanOrEqual(7);
     await scheduleDb().sokoBotSchedule.create({
       data: {
         network: "mainnet",

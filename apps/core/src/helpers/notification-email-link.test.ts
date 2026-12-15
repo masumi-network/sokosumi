@@ -3,13 +3,28 @@ import {
   COWORKER_ACCESS_PENDING_MESSAGE_KEY,
   VENDOR_GRANT_PENDING_MESSAGE_KEY,
 } from "@sokosumi/utils";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notificationEmailLink, readString } from "./notification-email-link";
 
 const BASE = "https://example.com";
 
+const { getWebAppBaseUrlMock } = vi.hoisted(() => ({
+  getWebAppBaseUrlMock: vi.fn(),
+}));
+
+vi.mock("@/config/env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/config/env")>();
+  return {
+    ...actual,
+    getWebAppBaseUrl: getWebAppBaseUrlMock,
+  };
+});
+
 describe("notificationEmailLink", () => {
+  beforeEach(() => {
+    getWebAppBaseUrlMock.mockReturnValue(BASE);
+  });
   it("opens a task on its page", () => {
     expect(
       notificationEmailLink({
@@ -144,6 +159,18 @@ describe("notificationEmailLink", () => {
         network: "mainnet",
       }),
     ).toBe(`${BASE}/tasks/task-1`);
+  });
+
+  it("keeps an encoded query on a Job link when adding the Network", () => {
+    getWebAppBaseUrlMock.mockReturnValueOnce(`${BASE}?filter=a%20b`);
+    expect(
+      notificationEmailLink({
+        kind: NotificationKind.JOB,
+        referenceId: "job-1",
+        messageKey: "Notifications.Job.inputRequired",
+        network: "mainnet",
+      }),
+    ).toBe(`${BASE}?filter=a%20b/&network=mainnet`);
   });
 });
 

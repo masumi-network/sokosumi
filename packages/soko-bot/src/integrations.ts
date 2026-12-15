@@ -24,6 +24,8 @@ export interface SokoBotIntegrationProvider {
     modifyMessages?: string;
     createDraft?: string;
     sendDraft?: string;
+    /** Reads one draft: its message id, to match a draft found by search. */
+    getDraft?: string;
     /** Downloads one attachment of a message. */
     getAttachment?: string;
   };
@@ -42,6 +44,7 @@ export const SOKO_BOT_INTEGRATION_PROVIDERS: readonly SokoBotIntegrationProvider
         modifyMessages: "GMAIL_BATCH_MODIFY_MESSAGES",
         createDraft: "GMAIL_CREATE_EMAIL_DRAFT",
         sendDraft: "GMAIL_SEND_DRAFT",
+        getDraft: "GMAIL_GET_DRAFT",
         getAttachment: "GMAIL_GET_ATTACHMENT",
       },
     },
@@ -78,7 +81,8 @@ export const SOKO_BOT_INTEGRATION_PROVIDERS: readonly SokoBotIntegrationProvider
  * `run_integration_tool`), but Core also reads it to capture contacts: whom
  * the owner talks with in direct messages and small channels. These are the
  * Composio slugs that capture calls; Core feature-detects them and skips
- * Slack when they are missing.
+ * Slack when they are missing. The same walk keeps the owner's new Slack
+ * messages for the inbox, and `setReadCursor` marks conversations read.
  */
 export const SOKO_BOT_SLACK_CAPTURE_TOOLS = {
   provider: "slack",
@@ -87,6 +91,8 @@ export const SOKO_BOT_SLACK_CAPTURE_TOOLS = {
   conversationMembers: "SLACK_RETRIEVE_CONVERSATION_MEMBERS_LIST",
   conversationHistory: "SLACK_FETCH_CONVERSATION_HISTORY",
   userInfo: "SLACK_RETRIEVE_DETAILED_USER_INFORMATION",
+  /** Slack's conversations.mark: everything up to `ts` is read. */
+  setReadCursor: "SLACK_SET_READ_CURSOR_IN_A_CONVERSATION",
 } as const;
 
 /**

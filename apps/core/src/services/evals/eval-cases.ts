@@ -11,6 +11,7 @@ import type { LabScenario } from "@/services/soko-bot-lab-scenario.service";
 import { CHAT_IDENTITY_SCENARIO } from "./eval-chat-identity";
 import {
   CMO_COMMENT_SCENARIO,
+  CMO_EMAIL_SCENARIOS,
   CMO_EVAL_CASES,
   type CmoChatSetup,
   type CmoEvalCase,
@@ -100,6 +101,7 @@ const SOKO_BOT_AREAS: Record<string, string> = {
   "standup-with-inbox": "Rhythms",
   "chat-catch-up": "Chat",
   "chat-post": "Chat",
+  "edited-short": "Social",
   "talking-video": "Social",
   "files-review": "Drive",
   "file-write": "Drive",
@@ -114,6 +116,9 @@ const SOKO_BOT_AREAS: Record<string, string> = {
   "x-dm-urgent": "Mail and calendar",
   "x-dm-bulk": "Mail and calendar",
   "x-dm-ask": "Mail and calendar",
+  "slack-mark-all-read": "Mail and calendar",
+  "slack-urgent": "Mail and calendar",
+  "slack-ask": "Mail and calendar",
   "autonomous-meeting-prep": "Rhythms",
   "expensive-work-asks-first": "Hiring",
   "weekly-wrap": "Rhythms",
@@ -290,7 +295,12 @@ export const EVAL_CASES: readonly EvalCase[] = [
                         : scenario.id === "cmo-seo-skipped-idea"
                           ? "cmo-seo-skipped"
                           : scenario.id === "cmo-weekly-review-last-week" ||
-                              scenario.id === "cmo-daily-run-watch"
+                              scenario.id === "cmo-daily-run-watch" ||
+                              scenario.id ===
+                                "cmo-owner-cancels-unsent-posts" ||
+                              scenario.id ===
+                                "cmo-member-cancels-unsent-posts" ||
+                              scenario.id === "cmo-owner-clears-calendar"
                             ? "cmo-weekly-review"
                             : scenario.id === CMO_AB_LINKEDIN_OPENINGS_CASE_ID
                               ? "cmo-ab-linkedin"
@@ -300,6 +310,9 @@ export const EVAL_CASES: readonly EvalCase[] = [
               ),
   ),
   scenarioCase(CMO_COMMENT_SCENARIO, "cmo", "Replies", "cmo-comments"),
+  ...CMO_EMAIL_SCENARIOS.map((scenario) =>
+    scenarioCase(scenario, "cmo", "Email", "cmo-weekly-review"),
+  ),
   ...[
     ...OWNER_JOURNEYS.map((journey) => ({ journey, area: "Owner bench" })),
     // Loaded from a file outside the repository when a run names one.
@@ -319,11 +332,6 @@ export const EVAL_CASES: readonly EvalCase[] = [
     }),
   ),
 ];
-
-/** The owner benchmark's cases; they run only when named (`evals:local --ownerbench`). */
-export const OWNER_BENCH_CASE_IDS: readonly string[] = OWNER_JOURNEYS.map(
-  (journey) => journey.id,
-);
 
 export function evalCase(id: string): EvalCase | undefined {
   return EVAL_CASES.find((evalCase) => evalCase.id === id);

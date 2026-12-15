@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createNetworkScope } from "@/lib/db/network-scope";
 
 const readers = vi.hoisted(() => ({
   readCompetitorPage: vi.fn(),
@@ -49,6 +50,8 @@ import {
   seedCuso,
   seedProject,
 } from "@/test-fixtures/cmo-competitors-db";
+
+const mainnetDb = createNetworkScope("mainnet").networkDb;
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -128,7 +131,7 @@ describe.skipIf(!enabled)("a Project's own weekly check (PostgreSQL)", () => {
       competitorCount: 2,
       chargedCents: price * CREDIT,
     });
-    const debit = await prisma.transaction.findUniqueOrThrow({
+    const debit = await mainnetDb.transaction.findUniqueOrThrow({
       where: { id: check?.transactionId ?? "" },
     });
     expect(debit).toMatchObject({
@@ -246,7 +249,7 @@ describe.skipIf(!enabled)("the weekly competitor sync (PostgreSQL)", () => {
     expect(cusoChecks).toHaveLength(1);
     expect(cusoChecks[0]?.transactionId).toBeNull();
     expect(
-      await prisma.sokoBotUsage.count({
+      await mainnetDb.sokoBotUsage.count({
         where: {
           sokoBotId: cuso.sokoBotId,
           idempotencyKey: `cmo-competitor-check:${cusoChecks[0]?.id}`,

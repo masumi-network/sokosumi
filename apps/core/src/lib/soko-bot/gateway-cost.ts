@@ -23,10 +23,13 @@ function tokenCount(value: unknown): number {
   return 0;
 }
 
-function nestedCount(value: unknown, key: "cacheRead" | "cacheWrite"): number {
+function nestedTokenValue(
+  value: unknown,
+  key: "cacheRead" | "cacheWrite" | "reasoning",
+): unknown {
   return value && typeof value === "object" && key in value
-    ? tokenCount((value as Record<string, unknown>)[key])
-    : 0;
+    ? (value as Record<string, unknown>)[key]
+    : undefined;
 }
 
 /**
@@ -35,15 +38,30 @@ function nestedCount(value: unknown, key: "cacheRead" | "cacheWrite"): number {
  * spec version.
  */
 export function gatewayCallUsage(result: {
-  usage?: { inputTokens?: unknown; outputTokens?: unknown };
+  usage?: {
+    inputTokens?: unknown;
+    outputTokens?: unknown;
+    inputTokenDetails?: { cacheReadTokens?: number; cacheWriteTokens?: number };
+    outputTokenDetails?: { reasoningTokens?: number };
+  };
   providerMetadata?: unknown;
 }) {
   const input = result.usage?.inputTokens;
+  const details = result.usage?.inputTokenDetails;
+  const reasoningTokens = tokenCount(
+    result.usage?.outputTokenDetails?.reasoningTokens ??
+      nestedTokenValue(result.usage?.outputTokens, "reasoning"),
+  );
   return {
     inputTokens: tokenCount(input),
     outputTokens: tokenCount(result.usage?.outputTokens),
-    cacheReadTokens: nestedCount(input, "cacheRead"),
-    cacheWriteTokens: nestedCount(input, "cacheWrite"),
+    ...(reasoningTokens > 0 ? { reasoningTokens } : {}),
+    cacheReadTokens: tokenCount(
+      details?.cacheReadTokens ?? nestedTokenValue(input, "cacheRead"),
+    ),
+    cacheWriteTokens: tokenCount(
+      details?.cacheWriteTokens ?? nestedTokenValue(input, "cacheWrite"),
+    ),
     costUsd: gatewayCostUsd(result.providerMetadata),
   };
 }

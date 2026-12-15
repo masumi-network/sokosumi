@@ -85,7 +85,10 @@ const UPLOAD_SESSION = {
   pathname: "tasks/tsk_123/report.pdf",
   access: "public" as const,
   method: "PUT" as const,
-  headers: { "Content-Type": "application/pdf" },
+  headers: {
+    "Content-Type": "application/pdf",
+    "x-content-type": "application/pdf",
+  },
   expiresAt: "2026-07-30T12:15:00.000Z",
   maxSizeBytes: TASK_FILE_MAX_SIZE_BYTES,
   addRandomSuffix: true,

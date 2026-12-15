@@ -1,13 +1,23 @@
 // @vitest-environment happy-dom
 
+import { nextDynamicLoaded } from "@sokosumi/lazy-chunk/next-dynamic-test";
 import { cmoJargonIn } from "@sokosumi/utils";
 import { MotionGlobalConfig } from "motion/react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 import { FixtureApp } from "../../app/design-system/app/fixture-app";
 import { MARKETING_COUNCIL_STRATEGY_PROMPT } from "./cmo-app";
+import { preloadViewsInTurn } from "./view-chunks";
+
+// Strategy loads on its own chunk; load it before the first
+// render, or the test races its import() against act().
+vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
+beforeAll(async () => {
+  await nextDynamicLoaded();
+  await preloadViewsInTurn();
+});
 
 MotionGlobalConfig.skipAnimations = true;
 

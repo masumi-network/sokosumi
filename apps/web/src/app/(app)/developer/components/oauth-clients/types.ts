@@ -121,7 +121,6 @@ export interface OAuthClientsListProps {
 export interface CreateOAuthClientDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSuccess?: (result: OAuthClientSecretResult) => void;
   createClient: (
     data: CreateOAuthClientRequest,
   ) => Promise<OAuthClientSecretResult>;
@@ -147,7 +146,6 @@ export interface RotateOAuthClientDialogProps {
   client: OAuthClientRecord | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSuccess?: () => void;
   rotateSecret: (
     data: RotateOAuthClientRequest,
   ) => Promise<OAuthClientSecretResult>;

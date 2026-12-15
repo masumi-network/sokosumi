@@ -221,6 +221,40 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
   "POST /agents/{id}/jobs": {
     argv: [...API, "agents", "hire", "agent-1", "--input-json", "{}", "--json"],
   },
+  "POST /agents/{id}/x402-jobs": {
+    argv: [
+      ...API,
+      "agents",
+      "x402-hire",
+      "agent-1",
+      "--resource",
+      "https://agent.fixture.invalid/search",
+      "--max-credits",
+      "2",
+      "--idempotency-key",
+      "fixture-key",
+      "--json",
+    ],
+  },
+  "POST /tasks/{id}/x402-jobs": {
+    argv: [
+      "runtime",
+      "x402-hire",
+      "task-1",
+      "--coworker-id",
+      "cw-1",
+      "--api-key-stdin",
+      "--agent-id",
+      "agent-1",
+      "--resource",
+      "https://agent.fixture.invalid/search",
+      "--max-credits",
+      "2",
+      "--idempotency-key",
+      "fixture-key",
+    ],
+    stdin: "coworker_fixture_key",
+  },
   "GET /agents/{id}": { argv: [...API, "agents", "get", "agent-1"] },
   "GET /agents/{id}/jobs": {
     argv: [...API, "agents", "jobs", "agent-1", "--query", "scope=workspace"],
@@ -522,6 +556,12 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
   "GET /image-studio/recent-projects": {
     argv: [...API, "image-studio", "recent-projects"],
   },
+  "GET /cmo/projects/{projectId}/ads/tuning": {
+    argv: [...API, "projects", "ads-tuning", "p-1"],
+  },
+  "GET /cmo/projects/{projectId}/ads/meta": {
+    argv: [...API, "projects", "ads-meta", "p-1", "--query", "entryId=m1"],
+  },
   "GET /projects/{id}/ads/accounts": {
     argv: [...API, "projects", "ads-accounts", "p-1"],
   },
@@ -667,6 +707,23 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "11111111-1111-7111-8111-111111111111",
       "--input-json",
       '{"eventId":"evt_1"}',
+    ],
+  },
+  "POST /workspaces/calendar/connections/{id}/refresh": {
+    argv: [
+      ...API,
+      "workspaces",
+      "refresh-calendar",
+      "11111111-1111-7111-8111-111111111111",
+    ],
+  },
+  "GET /workspaces/calendar/events": {
+    argv: [
+      ...API,
+      "workspaces",
+      "search-calendar-events",
+      "--query",
+      "q=standup",
     ],
   },
   "POST /workspaces/calendar/events": {
@@ -1188,6 +1245,10 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
   "POST /projects/{id}/image-studio/video-jobs": studioStart(
     "image-studio-video",
     { prompt: "A red vase turning" },
+  ),
+  "POST /projects/{id}/image-studio/commercial-video-jobs": studioStart(
+    "image-studio-commercial-video",
+    { prompt: "Show a late diner finding a table", durationSeconds: 15 },
   ),
   "POST /projects/{id}/image-studio/short-video-jobs": studioStart(
     "image-studio-short-video",

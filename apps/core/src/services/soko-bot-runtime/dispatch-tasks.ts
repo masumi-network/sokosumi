@@ -38,6 +38,11 @@ import { findHireableAgents } from "./agents";
 import { latestEventAt, repeatedPollRefusal } from "./delegated-poll";
 import { type RuntimeOperations } from "./operations";
 import { setTaskParent } from "./task-parent";
+import {
+  callX402ResourceForBot,
+  listX402ResourcesForBot,
+  quoteX402ResourceForBot,
+} from "./x402-calls";
 
 export interface CoworkerFailureTask {
   status: string;
@@ -198,7 +203,11 @@ export async function dispatchTasksTools(
 
     case "find_agents": {
       const { query } = searchInputSchema.parse(input.input);
-      return findHireableAgents(authorized.scope, query);
+      return findHireableAgents(
+        authorized.scope,
+        query,
+        authorized.turn.workspaceId,
+      );
     }
 
     case "get_agent_input_schema": {
@@ -211,6 +220,10 @@ export async function dispatchTasksTools(
       // UUID could enumerate rows `find_agents` deliberately hides.
       const agent = await forBotTool(authorized.scope, agentId);
       if (!agent) throw new SokoBotRuntimeValidationError("Agent not found");
+      if (agent.type === "X402")
+        throw new SokoBotRuntimeValidationError(
+          "This is an x402 Agent: it has no input schema. Use list_x402_resources, then call_x402_resource.",
+        );
       // The same endpoint `toMasumiAgent` will use: an Agent reachable only
       // through its metadata override is hireable, and reporting it as
       // unavailable sends the bot looking for a different one.
@@ -239,6 +252,18 @@ export async function dispatchTasksTools(
       if (result.isErr()) throw new SokoBotRuntimeValidationError(result.error);
       return inputSchemaSchema.parse(result.value);
     }
+
+    case "list_x402_resources":
+      return listX402ResourcesForBot(authorized, input.input);
+
+    case "quote_x402_resource":
+      return quoteX402ResourceForBot(authorized, input.input);
+
+    case "call_x402_resource":
+      // Not decision-gated (ADR 0043): the listed-resource gate, the input
+      // schema, the 7-day reuse, the daily workspace cap and the one-hire
+      // rule for unattended turns bound it.
+      return callX402ResourceForBot(authorized, input);
 
     case "hire_agent": {
       const hire = parseHireAgentInput(input.input);

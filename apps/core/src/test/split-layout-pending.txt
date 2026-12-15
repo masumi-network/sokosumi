@@ -1,12 +1,11 @@
 # PostgreSQL test files that do not pass on the split layout yet, each with the
-# ticket it waits for. CI's `Test Core PostgreSQL split layout` job runs every
-# other file and fails when one fails; it then runs these and fails when one
-# of them passes: delete its line then.
+# ticket it waits for. CI's `Test Core PostgreSQL` job runs every other file
+# and fails when one fails; it then runs these and fails when one of them
+# passes: delete its line then.
 #
 # The list can grow. If a new test fails on the split layout only, and you
 # cannot make it pass there, add its line with the ticket it waits for; the
-# line shows in your diff for review. A file that fails on today's layout cannot be listed
-# away: `Test Core PostgreSQL` fails on it. Checked by
+# line shows in your diff for review. Checked by
 # `scripts/split-layout-pending.mts` and `src/test/split-layout-pending.test.ts`.
 #
 # Ticket numbers are the Network switch plan's issues. Each is the first
@@ -26,31 +25,4 @@
 #   17  unqualified raw SQL, or the test's own client or SQL on `public`
 #
 # <file from apps/core> <ticket>  # reason
-src/helpers/__tests__/task-parent-links-to-subtasks.postgres.test.ts 18  # replayed migration: SQL outside a trigger names bare task_link
-src/helpers/__tests__/task-subtask-reparent-migration.postgres.test.ts 18  # replayed migration: SQL outside a trigger names bare task (from the server log; the test reports AssertionError: expected PrismaClientKnownRequestError{ …(7))
-src/helpers/soko-bot-owner-scope-backfill.postgres.test.ts 18  # replayed migration: SQL outside a trigger names bare soko_bot
 src/helpers/task-visibility.postgres.test.ts 17  # SQL outside a trigger names bare task
-src/lib/files/evidence-scope.postgres.test.ts 17  # SQL outside a trigger names bare task
-src/routes/v1/chats/rooms/retire-org-directs.postgres.test.ts 18  # replayed migration: SQL outside a trigger names bare chat_room
-src/routes/v1/tasks/task-worker-context.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports a failed hook)
-src/schemas/default-coworker-chat-examples-migration.postgres.test.ts 18  # replayed migration: SQL outside a trigger names bare coworker
-src/services/chat-room-soko-bot-retry.postgres.test.ts 17  # SQL outside a trigger names bare chat_room_mention
-src/services/cmo-seo.postgres.test.ts 27  # the shared client reaches the Network table Transaction
-src/services/cmo-tester-credits.postgres.test.ts 18  # replayed migration: SQL outside a trigger names bare credit_bucket
-src/services/competitor-check-project.postgres.test.ts 27  # the shared client reaches the Network table Transaction
-src/services/competitor-feed.postgres.test.ts 27  # the shared client reaches the Network table Transaction
-src/services/competitors-overview.postgres.test.ts 27  # the shared client reaches the Network table Transaction
-src/services/competitors.postgres.test.ts 27  # the shared client reaches the Network table Transaction
-src/services/contact-suggestions.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports a failed hook)
-src/services/evals/eval-lanes.postgres.test.ts 27  # the shared client reaches the Network table credit_bucket (the test reads the lane's credit balance)
-src/services/file-table-index.postgres.test.ts 17  # SQL outside a trigger names bare data_table
-src/services/fts-cut-drops-newest.postgres.test.ts 17  # SQL outside a trigger names bare file_chunk (from the server log; the test reports a failed hook)
-src/services/fts-document-drop.postgres.test.ts 17  # SQL outside a trigger names bare file_chunk
-src/services/fts-tiebreak-both-sites.postgres.test.ts 17  # SQL outside a trigger names bare file_chunk (from the server log; the test reports a failed hook)
-src/services/project-seo-close.postgres.test.ts 27  # the shared client reaches the Network table Transaction
-src/services/project-seo.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports a failed hook)
-src/services/seo-analysis-concurrency.postgres.test.ts 17  # SQL outside a trigger names bare seo_audit
-src/services/seo-analysis-executor.postgres.test.ts 27  # the shared client reaches the Network table Transaction
-src/services/soko-bot-lease-clock.postgres.test.ts 17  # lock fixtures name bare soko_bot, soko_bot_intent and soko_bot_turn
-src/services/soko-bot-plan-loop.postgres.test.ts 17  # runtime authorize locks bare soko_bot
-src/services/studio-campaign.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports a failed hook)

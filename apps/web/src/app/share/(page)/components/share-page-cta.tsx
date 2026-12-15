@@ -4,17 +4,12 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 
-interface SharePageCTAProps {
-  className?: string;
-}
-
-export default function SharePageCTA({ className }: SharePageCTAProps) {
+export default function SharePageCTA() {
   const t = useTranslations("Share.CTA");
 
   return (
-    <div className={cn("relative overflow-hidden rounded-lg", className)}>
+    <div className="relative overflow-hidden rounded-lg">
       <div className="absolute inset-0">
         <Image
           src="/images/backgrounds/share-cta-background.png"

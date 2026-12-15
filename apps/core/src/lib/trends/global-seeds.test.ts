@@ -9,7 +9,6 @@ import {
   GLOBAL_TREND_GTM_MODEL,
   GLOBAL_TREND_NICHE_KEY,
   GLOBAL_TREND_SEED_ACCOUNTS,
-  globalTrendSeedAccountsForPlatforms,
 } from "./global-seeds.js";
 
 const CORE_ORGANIC_PLATFORMS: readonly TrendPlatform[] = [
@@ -53,18 +52,5 @@ describe("global-seeds", () => {
     for (const platform of CORE_ORGANIC_PLATFORMS) {
       expect(counts.get(platform) ?? 0).toBeGreaterThanOrEqual(6);
     }
-  });
-
-  it("filters global seed accounts by platform", () => {
-    const filtered = globalTrendSeedAccountsForPlatforms(["tiktok", "x"]);
-    expect(filtered.length).toBeGreaterThan(0);
-    expect(
-      filtered.every(
-        (seed) => seed.platform === "tiktok" || seed.platform === "x",
-      ),
-    ).toBe(true);
-    expect(globalTrendSeedAccountsForPlatforms()).toHaveLength(
-      GLOBAL_TREND_SEED_ACCOUNTS.length,
-    );
   });
 });

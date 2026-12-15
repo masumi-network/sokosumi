@@ -332,6 +332,13 @@ const LINK_DEFINITION_REGEX =
 const FENCE_DELIMITER_LINE_REGEX = /^ {0,3}(?:`{3,}[^`\n]*|~{3,}[^\n]*)$/gm;
 
 /**
+ * A list item's marker at the start of a line: `1.`, `2)`, `-`, `+` or `*`,
+ * followed by a space. The room draws it as a bullet or a number, so a
+ * preview that kept it would open a reply on "1." rather than its words.
+ */
+const LIST_MARKER_REGEX = /^[ \t]*(?:[-+*]|\d{1,9}[.)])[ \t]+/gm;
+
+/**
  * A run of backticks, which the cleaner below reads only one of.
  *
  * `` ```plan``` `` on one line is a code span, and the room shows the words
@@ -487,6 +494,7 @@ function readableChatMessageText(content: string): string {
     .replace(FENCE_DELIMITER_LINE_REGEX, "");
   const withoutMarkup = stripTags(withoutCode)
     .replace(MARKDOWN_IMAGE_BANG_REGEX, "")
+    .replace(LIST_MARKER_REGEX, "")
     .replace(BACKTICK_RUN_REGEX, "`");
 
   return cleanChatMessageText(withoutMarkup);

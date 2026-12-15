@@ -98,7 +98,7 @@ export const savedSections = (count: number) =>
       headline: HEADLINES[key] ?? `What Acme found on ${key}`,
     }));
 
-/** Cuso at work: one step done, seven of sixteen sections saved. */
+/** Cuso at work: one step done, seven of nineteen sections saved. */
 export const work = (
   kind: "research" | "strategy",
   patch: Partial<NonNullable<CmoOverview["work"]>> = {},
@@ -118,7 +118,7 @@ export const work = (
   ],
   sections: savedSections(patch.sectionsSaved ?? 7),
   sectionsSaved: 7,
-  sectionsTotal: 16,
+  sectionsTotal: 19,
   ...patch,
 });
 

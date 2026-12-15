@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { waitUntil } from "@vercel/functions";
 
 import { rewriteChatNotificationPreviews } from "@/helpers/chat-notification-fanout";
@@ -27,23 +27,7 @@ import {
   withChatRoomReplyCount,
 } from "../../../helpers";
 import { assertChatRoomContentMessage } from "../../../membership-status";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-  messageId: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "messageId", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
+import { roomMessageParamsSchema } from "../../../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -52,7 +36,7 @@ const route = withOrganizationSlugHeaderParameter(
     description: "Edit the content of a room message you authored.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomMessageParamsSchema,
       body: {
         content: {
           "application/json": {
@@ -125,6 +109,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       });
     });
 
+    // awaited-publish: Full-DTO events are incoming-wins on the client; a detached copy that lands after
+    // awaited-publish: a later edit or delete of this message would overwrite it. Keep them in request order.
     await publishChatRoomMessageRealtime(message, "update");
 
     if (contentChanged) {

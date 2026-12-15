@@ -11,6 +11,8 @@ const h = vi.hoisted(() => ({
   startCmoProductionForProject: vi.fn(),
   setCmoAdBudget: vi.fn(),
   setCmoChannelProductionMode: vi.fn(),
+  setCusoEmailAsks: vi.fn(),
+  readCusoEmailAsks: vi.fn(),
   requireCmoStrategyFitted: vi.fn(),
   approveMarketingStrategy: vi.fn(),
   mayApproveMarketingStrategy: vi.fn(),
@@ -22,6 +24,8 @@ const h = vi.hoisted(() => ({
   listUserCmoAgentTokens: vi.fn(),
   revokeUserCmoAgentTokens: vi.fn(),
   listCmoMcpChatHistory: vi.fn(),
+  postCusoMemberMessage: vi.fn(),
+  assertCmoMcpPaidForWork: vi.fn(),
   requireCmoMcpCuso: vi.fn(),
   requireCmoMcpOverview: vi.fn(),
   formatCmoMcpStatus: vi.fn(),
@@ -91,6 +95,11 @@ vi.mock("@/services/cmo-presenter.service", async (importOriginal) => {
   };
 });
 
+vi.mock("@/services/cuso-email-asks.service", () => ({
+  setCusoEmailAsks: h.setCusoEmailAsks,
+  readCusoEmailAsks: h.readCusoEmailAsks,
+}));
+
 vi.mock("./callbacks", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./callbacks")>();
   return {
@@ -116,6 +125,14 @@ vi.mock("./chat", async (importOriginal) => {
   };
 });
 
+vi.mock("@/services/cuso-room-message.service", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/services/cuso-room-message.service")
+    >();
+  return { ...actual, postCusoMemberMessage: h.postCusoMemberMessage };
+});
+
 vi.mock("./register", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./register")>();
   return {
@@ -128,6 +145,7 @@ vi.mock("./status", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./status")>();
   return {
     ...actual,
+    assertCmoMcpPaidForWork: h.assertCmoMcpPaidForWork,
     requireCmoMcpCuso: h.requireCmoMcpCuso,
     requireCmoMcpOverview: h.requireCmoMcpOverview,
     formatCmoMcpStatus: h.formatCmoMcpStatus,
@@ -162,7 +180,7 @@ const PENDING_PAYMENT_CALLER: CmoMcpCaller = {
   accessLevel: "pending_payment",
 };
 
-/** Exact set of 33 curated CMO.xyz MCP tools registered by `createCmoMcpServer`. */
+/** Exact set of 34 curated CMO.xyz MCP tools registered by `createCmoMcpServer`. */
 const EXPECTED_TOOL_NAMES = [
   "cuso_ads_budget",
   "cuso_agent_tokens_list",
@@ -176,6 +194,7 @@ const EXPECTED_TOOL_NAMES = [
   "cuso_competitors_read",
   "cuso_connect_channel",
   "cuso_draft_manage",
+  "cuso_email_asks",
   "cuso_get_checkout_link",
   "cuso_get_status",
   "cuso_hire",
@@ -230,6 +249,7 @@ const AUTHENTICATED_TOOL_SMOKE_ARGS: Record<string, Record<string, unknown>> = {
     action: "approve",
     expectedRevision: 1,
   },
+  cuso_email_asks: { projectId: PROJECT_ID, enabled: true },
   cuso_get_checkout_link: { projectId: PROJECT_ID, billingInterval: "month" },
   cuso_get_status: { projectId: PROJECT_ID, section: "overview" },
   cuso_hire: { websiteUrl: "https://acme.example" },
@@ -452,7 +472,7 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       ...EXPECTED_TOOL_NAMES,
     ]);
-    expect(tools).toHaveLength(33);
+    expect(tools).toHaveLength(34);
 
     for (const tool of tools) {
       expect(tool.title, `${tool.name} title`).toBeTruthy();
@@ -1015,5 +1035,108 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
     );
     expect(presenterClear.data.result?.isError).toBeFalsy();
     expect(h.clearCmoPresenter).toHaveBeenCalledTimes(1);
+
+    // cuso_chat_send: first-party CLI OAuth writes source="cmo_cli", external OAuth keeps source="mcp"
+    h.assertCmoMcpPaidForWork.mockResolvedValue(undefined);
+    h.postCusoMemberMessage.mockResolvedValue({
+      messageId: "msg-chat-1",
+      mentionId: "men-chat-1",
+      roomId: "room-1",
+      createdAt: "2026-12-08T10:00:00.000Z",
+      deduplicated: false,
+    });
+    const cliChat = await rpcCall<ToolCallRpcResponse>(firstPartyCliCaller, {
+      method: "tools/call",
+      params: {
+        name: "cuso_chat_send",
+        arguments: { projectId: PROJECT_ID, message: "Approve post 1" },
+      },
+    });
+    expect(cliChat.data.result?.isError).toBeFalsy();
+    expect(h.postCusoMemberMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ source: "cmo_cli" }),
+    );
+
+    const extChat = await rpcCall<ToolCallRpcResponse>(externalOAuthCaller, {
+      method: "tools/call",
+      params: {
+        name: "cuso_chat_send",
+        arguments: { projectId: PROJECT_ID, message: "Approve post 1" },
+      },
+    });
+    expect(extChat.data.result?.isError).toBeFalsy();
+    expect(h.postCusoMemberMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ source: "mcp" }),
+    );
+  });
+
+  it("reads and sets the member's asks by email for one Cuso", async () => {
+    h.readCusoEmailAsks.mockResolvedValue({ available: true, enabled: true });
+    h.setCusoEmailAsks.mockResolvedValue({ enabled: true });
+
+    const set = await rpcCall<ToolCallRpcResponse>(ACTIVE_AGENT_CALLER, {
+      method: "tools/call",
+      params: {
+        name: "cuso_email_asks",
+        arguments: { projectId: PROJECT_ID, enabled: true },
+      },
+    });
+    expect(set.data.result?.isError).toBeFalsy();
+    expect(h.setCusoEmailAsks).toHaveBeenCalledWith(
+      { userId: USER_ID, projectId: PROJECT_ID },
+      true,
+    );
+    expect(JSON.parse(set.data.result?.content[0]?.text ?? "{}")).toEqual({
+      projectId: PROJECT_ID,
+      available: true,
+      enabled: true,
+    });
+
+    h.setCusoEmailAsks.mockClear();
+    const read = await rpcCall<ToolCallRpcResponse>(ACTIVE_AGENT_CALLER, {
+      method: "tools/call",
+      params: { name: "cuso_email_asks", arguments: { projectId: PROJECT_ID } },
+    });
+    expect(read.data.result?.isError).toBeFalsy();
+    expect(h.setCusoEmailAsks).not.toHaveBeenCalled();
+  });
+
+  it("maps SokoBotBusyError to conflict with sanitized Cuso wording instead of internal_error", async () => {
+    const { SokoBotBusyError } = await import(
+      "@/services/soko-bot-control-plane.service"
+    );
+    const caller: CmoMcpCaller = {
+      userId: USER_ID,
+      authKind: "oauth",
+      boundProjectId: null,
+      accessLevel: "active",
+      agentKeyId: null,
+      isFirstPartyCli: true,
+      authContext: {
+        actor: "user",
+        userId: USER_ID,
+        organizationId: null,
+        role: "user",
+        authenticationMethod: "oauth",
+      },
+    };
+    h.setCmoAdBudget.mockRejectedValueOnce(
+      new SokoBotBusyError("This Soko Bot has reached its owner's daily limit"),
+    );
+    const res = await rpcCall<ToolCallRpcResponse>(caller, {
+      method: "tools/call",
+      params: {
+        name: "cuso_ads_budget",
+        arguments: { projectId: PROJECT_ID, monthly: 500, currency: "USD" },
+      },
+    });
+    expect(res.data.result?.isError).toBe(true);
+    const body = JSON.parse(res.data.result?.content?.[0]?.text ?? "{}") as {
+      error?: string;
+      message?: string;
+    };
+    expect(body.error).toBe("conflict");
+    expect(body.message).toContain("This Cuso");
+    expect(body.message).not.toMatch(/soko\s*bot/i);
   });
 });

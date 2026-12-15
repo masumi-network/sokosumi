@@ -11,6 +11,7 @@ import { agentSyncService } from "@/services/agent-sync.service";
 // service file sits at the size ceiling and the x402 readiness sync has no
 // other reason to pass through it.
 import { syncX402BuySideReadiness } from "@/services/agent-sync.x402-readiness";
+import { syncX402Specs } from "@/services/agent-sync.x402-spec";
 import { isNetworkSyncRefusal } from "@/services/network-sync-lease";
 
 import { handleSyncRequest } from "../handler.js";
@@ -26,6 +27,9 @@ export const AGENTS_SYNC_METADATA_KEY =
 // agent-sync.readiness.ts, 25s). Every second spent on this rail comes out
 // of the same cycle budget as the registry sync below.
 const X402_READINESS_SYNC_TIMEOUT_MS = 10_000;
+// The x402 spec copy runs last and stops at this ceiling; unread rows wait for
+// the next tick.
+const X402_SPEC_SYNC_TIMEOUT_MS = 10_000;
 //
 // Both come out of the cycle budget, which is
 // `max(LOCK_TIMEOUT - LOCK_TIMEOUT_BUFFER, MIN_SYNC_TIMEOUT_MS)` in
@@ -131,6 +135,30 @@ export default function mount(app: Hono) {
                 : {}),
             },
           );
+          // Soko Bot pays x402 resources on Mainnet only, so Preprod rows
+          // keep no spec copy. Isolated like the readiness sync: a throw here
+          // must not fail a tick whose registry sync already ran. A cancelled
+          // tick starts no new work.
+          if (network === "mainnet" && !context.abortSignal.aborted) {
+            try {
+              await syncX402Specs(context.scope, registry, {
+                signal: AbortSignal.any([
+                  context.abortSignal,
+                  AbortSignal.timeout(X402_SPEC_SYNC_TIMEOUT_MS),
+                ]),
+              });
+            } catch (error) {
+              logCoreWarning(context.log, {
+                message: "The x402 spec sync failed",
+                why: "Reading or storing a registry spec threw",
+                fix: "The last synced specs stay in use and the next run retries. If it repeats, check the registry's /registry-entry-spec endpoint; Sentry has the error.",
+                cause: error,
+              });
+              Sentry.captureException(error, {
+                tags: { x402_spec_sync: "sync_threw" },
+              });
+            }
+          }
         },
         {
           network,

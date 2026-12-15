@@ -14,6 +14,7 @@ import {
   pathWithSearch,
   toURLSearchParamsFromRecord,
 } from "../utils/chat-route-base";
+import { WideScreenHomeRedirect } from "./wide-screen-home-redirect.client";
 
 interface ChatPageProps {
   searchParams: Promise<NextSearchParamsRecord>;
@@ -21,7 +22,8 @@ interface ChatPageProps {
 
 /**
  * Mobile Chats tab at `/chat/rooms`: Personal Assistant (beta-gated) above
- * Channels + DMs (`md:hidden`).
+ * Channels + DMs (`md:hidden`). A wider window goes Home
+ * (`WideScreenHomeRedirect`), where the sidebar lists the same chats.
  * Notice query → Welcome `/chat?…` (server).
  *
  * Instant Nav uses `chat/rooms/loading.tsx` while this page streams after
@@ -55,6 +57,7 @@ export default async function ChatPage({ searchParams }: ChatPageProps) {
 
   return (
     <>
+      <WideScreenHomeRedirect />
       <Sheet open>
         {/*
           Shell class: top/side main-pad cancel only — see chat-chats-list-shell.ts.

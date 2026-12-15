@@ -123,6 +123,7 @@ function modelLabel(endpoint: string): string {
   if (endpoint.includes("muse-image")) return "Muse Image";
   if (endpoint.includes("mai-image")) return "MAI-Image 2.7";
   if (endpoint.includes("gpt-image")) return "GPT Image 2.6";
+  if (endpoint.includes("seedream")) return "Seedream 5 Pro";
   if (endpoint.includes("nano-banana")) return "Nano Banana 2.1";
   return endpoint.split("/")[1] ?? endpoint;
 }

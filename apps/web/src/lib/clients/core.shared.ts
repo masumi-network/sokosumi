@@ -3,6 +3,10 @@ import {
   findStudioWebsiteLogo as coreFindStudioWebsiteLogo,
   getChatRoomMessageResults as coreGetChatRoomMessageResults,
   getChatRoomMessageResultsBatch as coreGetChatRoomMessageResultsBatch,
+  getCmoChatWorkForProject as coreGetCmoChatWorkForProject,
+  getCmoChatWorkTableForProject as coreGetCmoChatWorkTableForProject,
+  getCmoChatWorkTextForProject as coreGetCmoChatWorkTextForProject,
+  getCmoOverviewForProject as coreGetCmoOverviewForProject,
   getStudioBrandKit as coreGetStudioBrandKit,
   getStudioComparePair as coreGetStudioComparePair,
   getStudioModelScoreboard as coreGetStudioModelScoreboard,
@@ -79,7 +83,6 @@ import type {
   GetEnterpriseContractsData,
   GetHistoryData,
   GetHistoryResponse,
-  GetImageStudioStateData,
   GetJobsData,
   GetNotificationsData,
   GetProjectsActivityData,
@@ -114,9 +117,11 @@ import type {
   GetTransactionsTotalData,
   GetWorkspacesCalendarConnectionsData,
   GetWorkspacesCalendarData,
+  GetWorkspacesCalendarEventsData,
   GetWorkspacesCalendarSourcesData,
   GetWorkspacesSocialPostsData,
   ImportNewsletterSubscribersRequest,
+  ListAdminCmoReviewQueueData,
   ListAdminTaskX402PaymentsData,
   ListChatPeopleData,
   NewsletterIssueRevisionRequest,
@@ -137,8 +142,6 @@ import type {
   PatchProjectsByIdSocialPostsByPostIdData,
   PatchTasksByIdData,
   PatchVendorData,
-  PostAgentsByIdJobsData,
-  PostAgentsByIdJobsError,
   PostAgentsByIdRatingsData,
   PostChatsRoomsByIdFilesData,
   PostChatsRoomsByIdInviteLinksData,
@@ -203,7 +206,9 @@ import type {
   PutTasksByIdShareError,
   PutUsersByIdDesignMdData,
   RefundAdminTaskX402PaymentData,
+  RegenerateAdminCmoReviewPostData,
   ResolveAdminTaskX402PaymentData,
+  RewriteAdminCmoReviewPostData,
   ScheduleNewsletterIssueRequest,
   SubscribeNewsletterRequest,
   UpdateAdminBadgeCampaignData,
@@ -217,9 +222,9 @@ import {
   addAdminOrganizationMember as coreAddAdminOrganizationMember,
   addProjectCompetitor as coreAddProjectCompetitor,
   aggregateAdminTaskX402PaymentsByAgent as coreAggregateAdminTaskX402PaymentsByAgent,
+  approveAdminCmoReviewPost as coreApproveAdminCmoReviewPost,
   archiveAdminMatchedChannel as coreArchiveAdminMatchedChannel,
   assignAdminOrganizationMemberSeat as coreAssignAdminOrganizationMemberSeat,
-  assignCoworkerDeveloper as coreAssignCoworkerDeveloper,
   claimCoupon as coreClaimCoupon,
   createAdminBadgeCampaign as coreCreateAdminBadgeCampaign,
   createAdminCmoWaitlistEntry as coreCreateAdminCmoWaitlistEntry,
@@ -283,6 +288,7 @@ import {
   getAdminUserPreprodAccess as coreGetAdminUserPreprodAccess,
   getAgents as coreGetAgents,
   getAgentsById as coreGetAgentsById,
+  getAgentsByIdInferableInputs as coreGetAgentsByIdInferableInputs,
   getAgentsByIdInputSchema as coreGetAgentsByIdInputSchema,
   getAgentsByIdJobs as coreGetAgentsByIdJobs,
   getAgentsByIdRatingsEligibility as coreGetAgentsByIdRatingsEligibility,
@@ -322,13 +328,13 @@ import {
   getCoworkersByIdApiKeys as coreGetCoworkersByIdApiKeys,
   getCreditTopUpPriceCatalog as coreGetCreditTopUpPriceCatalog,
   getDeveloperOwnedCoworkerTask as coreGetDeveloperOwnedCoworkerTask,
+  getDriveTables as coreGetDriveTables,
   getEnterpriseContracts as coreGetEnterpriseContracts,
   getEnterpriseContractsById as coreGetEnterpriseContractsById,
   getEnterpriseContractsByIdPeriodsPreview as coreGetEnterpriseContractsByIdPeriodsPreview,
   getHistory as coreGetHistory,
   getImageStudioCatalog as coreGetImageStudioCatalog,
   getImageStudioRecentProjects as coreGetImageStudioRecentProjects,
-  getImageStudioState as coreGetImageStudioState,
   getInvitationsById as coreGetInvitationsById,
   getJobs as coreGetJobs,
   getJobsById as coreGetJobsById,
@@ -372,7 +378,6 @@ import {
   getProjectsByIdHide as coreGetProjectsByIdHide,
   getProjectsByIdImageStudio as coreGetProjectsByIdImageStudio,
   getProjectsByIdImageStudioAssetsByAssetIdSocialMedia as coreGetProjectsByIdImageStudioAssetsByAssetIdSocialMedia,
-  getProjectsByIdNeedsAttention as coreGetProjectsByIdNeedsAttention,
   getProjectsByIdNewsletter as coreGetProjectsByIdNewsletter,
   getProjectsByIdNewsletterAnalytics as coreGetProjectsByIdNewsletterAnalytics,
   getProjectsByIdNewsletterIssues as coreGetProjectsByIdNewsletterIssues,
@@ -420,7 +425,6 @@ import {
   getUsersByIdDeletion as coreGetUsersByIdDeletion,
   getUsersByIdMembers as coreGetUsersByIdMembers,
   getUsersByIdNoticesPending as coreGetUsersByIdNoticesPending,
-  getUsersByIdOrganizations as coreGetUsersByIdOrganizations,
   getUsersByIdOrganizationsByOrganizationIdCredits as coreGetUsersByIdOrganizationsByOrganizationIdCredits,
   getUsersByIdOrganizationsByOrganizationIdMember as coreGetUsersByIdOrganizationsByOrganizationIdMember,
   getUsersByIdPendingOrganizationInvitations as coreGetUsersByIdPendingOrganizationInvitations,
@@ -432,11 +436,13 @@ import {
   getWorkspacesById as coreGetWorkspacesById,
   getWorkspacesCalendar as coreGetWorkspacesCalendar,
   getWorkspacesCalendarConnections as coreGetWorkspacesCalendarConnections,
+  getWorkspacesCalendarEvents as coreGetWorkspacesCalendarEvents,
   getWorkspacesCalendarSources as coreGetWorkspacesCalendarSources,
   getWorkspacesDesignMd as coreGetWorkspacesDesignMd,
   getWorkspacesSocialPosts as coreGetWorkspacesSocialPosts,
   listAdminAgents as coreListAdminAgents,
   listAdminBadgeCampaigns as coreListAdminBadgeCampaigns,
+  listAdminCmoReviewQueue as coreListAdminCmoReviewQueue,
   listAdminCmoWaitlist as coreListAdminCmoWaitlist,
   listAdminInvoices as coreListAdminInvoices,
   listAdminMatchedChannels as coreListAdminMatchedChannels,
@@ -447,12 +453,10 @@ import {
   listAdminUsers as coreListAdminUsers,
   listAdminVendors as coreListAdminVendors,
   listChatPeople as coreListChatPeople,
-  listCoworkerAssignments as coreListCoworkerAssignments,
   listCoworkerWorkspaceAccess as coreListCoworkerWorkspaceAccess,
   listCreditPrices as coreListCreditPrices,
   listDeveloperOwnedCoworkerTasks as coreListDeveloperOwnedCoworkerTasks,
   listMyVendorMemberships as coreListMyVendorMemberships,
-  listVendorMembers as coreListVendorMembers,
   listVendors as coreListVendors,
   markAdminInvoicePaid as coreMarkAdminInvoicePaid,
   markUserBadgeCampaignSeen as coreMarkUserBadgeCampaignSeen,
@@ -475,7 +479,6 @@ import {
   patchTasksSchedulesById as corePatchTasksSchedulesById,
   patchTasksSchedulesByIdRunsByRunId as corePatchTasksSchedulesByIdRunsByRunId,
   patchVendor as corePatchVendor,
-  postAgentsByIdJobs as corePostAgentsByIdJobs,
   postAgentsByIdRatings as corePostAgentsByIdRatings,
   postChatRoomInviteLinksByTokenAccept as corePostChatRoomInviteLinksByTokenAccept,
   postChatsInvitationsByIdAccept as corePostChatsInvitationsByIdAccept,
@@ -516,7 +519,6 @@ import {
   postOrganizationsByIdFiles as corePostOrganizationsByIdFiles,
   postOrganizationsByIdFilesCleanup as corePostOrganizationsByIdFilesCleanup,
   postOrganizationsByIdInviteLinks as corePostOrganizationsByIdInviteLinks,
-  postOrganizationsByIdStripeCustomer as corePostOrganizationsByIdStripeCustomer,
   postOrganizationsByIdVendorGrants as corePostOrganizationsByIdVendorGrants,
   postOrganizationsByIdVendorGrantsByGrantIdApprove as corePostOrganizationsByIdVendorGrantsByGrantIdApprove,
   postOrganizationsByIdVendorGrantsByGrantIdDeny as corePostOrganizationsByIdVendorGrantsByGrantIdDeny,
@@ -588,7 +590,6 @@ import {
   postUsersByIdCoworkerAccessByAccessIdRevoke as corePostUsersByIdCoworkerAccessByAccessIdRevoke,
   postUsersByIdFiles as corePostUsersByIdFiles,
   postUsersByIdNoticesByNoticeIdAcknowledge as corePostUsersByIdNoticesByNoticeIdAcknowledge,
-  postUsersByIdStripeCustomer as corePostUsersByIdStripeCustomer,
   postUsersByIdVendorGrants as corePostUsersByIdVendorGrants,
   postUsersByIdVendorGrantsByGrantIdApprove as corePostUsersByIdVendorGrantsByGrantIdApprove,
   postUsersByIdVendorGrantsByGrantIdDeny as corePostUsersByIdVendorGrantsByGrantIdDeny,
@@ -619,6 +620,7 @@ import {
   putUsersByIdDesignMd as corePutUsersByIdDesignMd,
   putUsersByIdWorkspacesPreferred as corePutUsersByIdWorkspacesPreferred,
   refundAdminTaskX402Payment as coreRefundAdminTaskX402Payment,
+  regenerateAdminCmoReviewPost as coreRegenerateAdminCmoReviewPost,
   removeAdminMatchedChannelParticipant as coreRemoveAdminMatchedChannelParticipant,
   removeAdminOrganizationMember as coreRemoveAdminOrganizationMember,
   removeProjectCompetitor as coreRemoveProjectCompetitor,
@@ -626,6 +628,7 @@ import {
   restoreAdminMatchedChannel as coreRestoreAdminMatchedChannel,
   restoreProjectCompetitor as coreRestoreProjectCompetitor,
   revokeCoworkerWorkspaceAccessAsPlatformAdmin as coreRevokeCoworkerWorkspaceAccessAsPlatformAdmin,
+  rewriteAdminCmoReviewPost as coreRewriteAdminCmoReviewPost,
   runProjectCompetitorCheck as coreRunProjectCompetitorCheck,
   searchAdminOrganizations as coreSearchAdminOrganizations,
   searchAdminUsers as coreSearchAdminUsers,
@@ -638,13 +641,14 @@ import {
   stopAdminImpersonation as coreStopAdminImpersonation,
   suggestProjectCompetitors as coreSuggestProjectCompetitors,
   unassignAdminOrganizationMemberSeat as coreUnassignAdminOrganizationMemberSeat,
-  unassignCoworkerDeveloper as coreUnassignCoworkerDeveloper,
   updateAdminBadgeCampaign as coreUpdateAdminBadgeCampaign,
   updateAdminCmoWaitlistEntry as coreUpdateAdminCmoWaitlistEntry,
   updateAdminOrganizationMemberRole as coreUpdateAdminOrganizationMemberRole,
   updateProjectCompetitor as coreUpdateProjectCompetitor,
   NoticeKind,
 } from "@sokosumi/core-client";
+import { createAdminAgentsClient } from "./core.admin-agents";
+import { createOmiClient } from "./core.omi";
 import {
   CoreApiRequestError,
   executeCoreOperation,
@@ -2088,6 +2092,58 @@ export function createCoreClient(getClient: GetCoreClient) {
       "Failed to fetch message results",
     );
   }
+  async function getCmoOverviewForProject(projectId: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetCmoOverviewForProject({
+          client,
+          path: { projectId },
+          cache: "no-store",
+        }),
+      "Failed to fetch CMO overview",
+    );
+  }
+  async function getCmoChatWorkForProject(
+    projectId: string,
+    projection?: "slim",
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetCmoChatWorkForProject({
+          client,
+          path: { projectId },
+          query: projection ? { projection } : undefined,
+          cache: "no-store",
+        }),
+      "Failed to fetch CMO chat work",
+    );
+  }
+  async function getCmoChatWorkTextForProject(projectId: string, id: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetCmoChatWorkTextForProject({
+          client,
+          path: { projectId, id },
+          cache: "no-store",
+        }),
+      "Failed to fetch CMO chat work text",
+    );
+  }
+  async function getCmoChatWorkTableForProject(projectId: string, id: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetCmoChatWorkTableForProject({
+          client,
+          path: { projectId, id },
+          cache: "no-store",
+        }),
+      "Failed to fetch CMO chat work table",
+    );
+  }
   async function getChatRoomMessage(id: string, messageId: string) {
     return executeCoreOperation(
       getClient,
@@ -3356,6 +3412,20 @@ export function createCoreClient(getClient: GetCoreClient) {
     );
   }
 
+  /** The Tables put on one Project, most recently changed first. */
+  async function getProjectTables(projectId: string, limit: number) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetDriveTables({
+          client,
+          query: { projectId, limit },
+          cache: "no-store",
+        }),
+      "Failed to fetch project tables",
+    );
+  }
+
   async function getProjectHide(id: string) {
     return executeCoreOperation(
       getClient,
@@ -3993,25 +4063,6 @@ export function createCoreClient(getClient: GetCoreClient) {
     );
   }
 
-  /**
-   * Ensures a Stripe customer exists for an organization (any-member):
-   * returns the existing customer id or creates the Stripe customer and
-   * returns the new id. Local persistence happens via the Stripe
-   * `customer.created` webhook.
-   */
-  async function createOrganizationStripeCustomer(organizationId: string) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        corePostOrganizationsByIdStripeCustomer({
-          client,
-          path: { id: organizationId },
-          cache: "no-store",
-        }),
-      "Failed to create organization Stripe customer",
-    );
-  }
-
   async function getOrganizationBillingDetails(organizationId: string) {
     return executeCoreOperation(
       getClient,
@@ -4126,24 +4177,6 @@ export function createCoreClient(getClient: GetCoreClient) {
           cache: "no-store",
         }),
       "Failed to fetch user Stripe customer",
-    );
-  }
-
-  /**
-   * Ensures a Stripe customer exists for the current user: returns the
-   * existing customer id or creates the Stripe customer and returns the new
-   * id. Local persistence happens via the Stripe `customer.created` webhook.
-   */
-  async function createMyStripeCustomer() {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        corePostUsersByIdStripeCustomer({
-          client,
-          path: { id: CURRENT_USER_PATH_ID },
-          cache: "no-store",
-        }),
-      "Failed to create user Stripe customer",
     );
   }
 
@@ -4284,19 +4317,6 @@ export function createCoreClient(getClient: GetCoreClient) {
     );
   }
 
-  async function getProjectsByIdNeedsAttention(id: string) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreGetProjectsByIdNeedsAttention({
-          client,
-          path: { id },
-          cache: "no-store",
-        }),
-      "Failed to fetch project needs-attention",
-    );
-  }
-
   async function getProjectsByIdSocialConnections(id: string) {
     return executeCoreOperation(
       getClient,
@@ -4367,20 +4387,6 @@ export function createCoreClient(getClient: GetCoreClient) {
       (client) =>
         coreGetImageStudioRecentProjects({ client, cache: "no-store" }),
       "Failed to fetch recent Studio projects",
-    );
-  }
-
-  /** The studio across every project in the session's workspace. */
-  async function getImageStudioState(query?: GetImageStudioStateData["query"]) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreGetImageStudioState({
-          client,
-          query,
-          cache: "no-store",
-        }),
-      "Failed to fetch the workspace image studio",
     );
   }
 
@@ -5764,6 +5770,30 @@ export function createCoreClient(getClient: GetCoreClient) {
     );
   }
 
+  async function getAgentInputSchema(id: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetAgentsByIdInputSchema({
+          client,
+          path: { id },
+        }),
+      "Failed to fetch agent input schema",
+    );
+  }
+
+  async function getAgentInferableInputs(id: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetAgentsByIdInferableInputs({
+          client,
+          path: { id },
+        }),
+      "Failed to fetch agent inferable inputs",
+    );
+  }
+
   async function getAgentRatingEligibility(id: string) {
     return executeCoreOperation(
       getClient,
@@ -5790,44 +5820,6 @@ export function createCoreClient(getClient: GetCoreClient) {
           body,
         }),
       "Failed to submit agent rating",
-    );
-  }
-
-  async function createAgentJob(
-    id: string,
-    body: NonNullable<PostAgentsByIdJobsData["body"]>,
-  ) {
-    return executeCoreOperation(
-      getClient,
-      async (client) => {
-        const result = await corePostAgentsByIdJobs({
-          client,
-          path: { id },
-          body,
-        });
-        if (result.error) {
-          return {
-            data: undefined,
-            error: result.error as PostAgentsByIdJobsError,
-            response: result.response,
-          };
-        }
-
-        return result;
-      },
-      "Failed to create agent job",
-    );
-  }
-
-  async function getAgentInputSchema(id: string) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreGetAgentsByIdInputSchema({
-          client,
-          path: { id },
-        }),
-      "Failed to fetch agent input schema",
     );
   }
 
@@ -5949,6 +5941,76 @@ export function createCoreClient(getClient: GetCoreClient) {
         }),
       "Failed to delete badge campaign",
     );
+  }
+
+  async function listAdminCmoReviewQueue(
+    query?: ListAdminCmoReviewQueueData["query"],
+  ) {
+    const response = await executeCoreOperation(
+      getClient,
+      (client) =>
+        coreListAdminCmoReviewQueue({
+          client,
+          query,
+          cache: "no-store",
+        }),
+      "Failed to fetch CMO review queue",
+    );
+
+    return response.data;
+  }
+
+  async function approveAdminCmoReviewPost(postId: string) {
+    const response = await executeCoreOperation(
+      getClient,
+      (client) =>
+        coreApproveAdminCmoReviewPost({
+          client,
+          path: { postId },
+          cache: "no-store",
+        }),
+      "Failed to approve CMO post",
+    );
+
+    return response.data;
+  }
+
+  async function rewriteAdminCmoReviewPost(
+    postId: string,
+    body: NonNullable<RewriteAdminCmoReviewPostData["body"]>,
+  ) {
+    const response = await executeCoreOperation(
+      getClient,
+      (client) =>
+        coreRewriteAdminCmoReviewPost({
+          client,
+          path: { postId },
+          body,
+          cache: "no-store",
+        }),
+      "Failed to rewrite CMO post",
+    );
+
+    return response.data;
+  }
+
+  async function regenerateAdminCmoReviewPost(
+    postId: string,
+    body: NonNullable<RegenerateAdminCmoReviewPostData["body"]>,
+  ) {
+    const response = await executeCoreOperation(
+      getClient,
+      (client) =>
+        coreRegenerateAdminCmoReviewPost({
+          client,
+          path: { postId },
+          body,
+          cache: "no-store",
+        }),
+      "Failed to regenerate CMO post",
+    );
+
+    return response.data;
   }
 
   async function listAdminCmoWaitlist() {
@@ -6084,67 +6146,6 @@ export function createCoreClient(getClient: GetCoreClient) {
           cache: "no-store",
         }),
       "Failed to update vendor",
-    );
-  }
-
-  async function listVendorMembers(id: string) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreListVendorMembers({
-          client,
-          path: { id },
-          cache: "no-store",
-        }),
-      "Failed to fetch vendor members",
-    );
-  }
-
-  async function listCoworkerAssignments(vendorId: string, coworkerId: string) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreListCoworkerAssignments({
-          client,
-          path: { id: vendorId, coworkerId },
-          cache: "no-store",
-        }),
-      "Failed to fetch coworker assignments",
-    );
-  }
-
-  async function assignCoworkerDeveloper(
-    vendorId: string,
-    coworkerId: string,
-    userId: string,
-  ) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreAssignCoworkerDeveloper({
-          client,
-          path: { id: vendorId, coworkerId },
-          body: { userId },
-          cache: "no-store",
-        }),
-      "Failed to assign developer to coworker",
-    );
-  }
-
-  async function unassignCoworkerDeveloper(
-    vendorId: string,
-    coworkerId: string,
-    userId: string,
-  ) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreUnassignCoworkerDeveloper({
-          client,
-          path: { id: vendorId, coworkerId, userId },
-          cache: "no-store",
-        }),
-      "Failed to unassign developer from coworker",
     );
   }
 
@@ -6697,19 +6698,6 @@ export function createCoreClient(getClient: GetCoreClient) {
     );
   }
 
-  async function getMyOrganizations() {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreGetUsersByIdOrganizations({
-          client,
-          path: { id: CURRENT_USER_PATH_ID },
-          cache: "no-store",
-        }),
-      "Failed to fetch user organizations",
-    );
-  }
-
   async function getMyMembersWithOrganizations() {
     return executeCoreOperation(
       getClient,
@@ -6819,6 +6807,22 @@ export function createCoreClient(getClient: GetCoreClient) {
           cache: "no-store",
         }),
       "Failed to fetch calendar connections",
+    );
+  }
+
+  /** The caller's own Calendar events whose title holds `q`, upcoming first. */
+  async function searchCalendarEvents(
+    query: GetWorkspacesCalendarEventsData["query"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetWorkspacesCalendarEvents({
+          client,
+          query,
+          cache: "no-store",
+        }),
+      "Failed to search calendar events",
     );
   }
 
@@ -7512,7 +7516,6 @@ export function createCoreClient(getClient: GetCoreClient) {
     joinChatRoom,
     assignOrganizationSeat,
     createChatRoom,
-    createAgentJob,
     createChatRoomFileUploadSession,
     getChatRoomInvitation,
     listChatRoomGuestInviteLinks,
@@ -7548,6 +7551,10 @@ export function createCoreClient(getClient: GetCoreClient) {
     getChatRoomMessage,
     getChatRoomMessageResults,
     getChatRoomMessageResultsBatch,
+    getCmoOverviewForProject,
+    getCmoChatWorkForProject,
+    getCmoChatWorkTextForProject,
+    getCmoChatWorkTableForProject,
     getChatRoomThread,
     getChatRoomThreadMessages,
     getChatRoomThreads,
@@ -7601,8 +7608,9 @@ export function createCoreClient(getClient: GetCoreClient) {
     patchNotificationRead,
     patchNotificationsReadAll,
     getAgentById,
-    getAgentJobs,
     getAgentInputSchema,
+    getAgentInferableInputs,
+    getAgentJobs,
     getAgentRatingEligibility,
     getAgentReviews,
     getMyAgentReview,
@@ -7687,11 +7695,8 @@ export function createCoreClient(getClient: GetCoreClient) {
     getMyWorkspaces,
     getMyPendingOrganizationInvitations,
     getMyOrganizationCredits,
-    getMyOrganizations,
-    createMyStripeCustomer,
     createMyWorkspace,
     deleteMyWorkspace,
-    createOrganizationStripeCustomer,
     getMyBillingDetails,
     getUserBillingDetails,
     getMyStripeCustomer,
@@ -7733,6 +7738,10 @@ export function createCoreClient(getClient: GetCoreClient) {
     startAdminBadgeCampaign,
     endAdminBadgeCampaign,
     deleteAdminBadgeCampaign,
+    listAdminCmoReviewQueue,
+    approveAdminCmoReviewPost,
+    rewriteAdminCmoReviewPost,
+    regenerateAdminCmoReviewPost,
     listAdminCmoWaitlist,
     createAdminCmoWaitlistEntry,
     updateAdminCmoWaitlistEntry,
@@ -7742,10 +7751,6 @@ export function createCoreClient(getClient: GetCoreClient) {
     patchAdminVendor,
     listMyVendorMemberships,
     patchVendor,
-    listVendorMembers,
-    listCoworkerAssignments,
-    assignCoworkerDeveloper,
-    unassignCoworkerDeveloper,
     getOrganizationCreditSpend,
     getOrganizationSeatSummary,
     getOrganizationStripeCustomer,
@@ -7753,6 +7758,7 @@ export function createCoreClient(getClient: GetCoreClient) {
     getWorkspaceCalendar,
     getWorkspaceCalendarSources,
     getWorkspaceCalendarConnections,
+    searchCalendarEvents,
     getWorkspaceOrganizationId,
     setMyDesignMd,
     setMyPreferredWorkspace,
@@ -7771,6 +7777,7 @@ export function createCoreClient(getClient: GetCoreClient) {
     getProjects,
     pinProject,
     unpinProject,
+    getProjectTables,
     getProjectHide,
     hideProject,
     getProjectShare,
@@ -7782,7 +7789,6 @@ export function createCoreClient(getClient: GetCoreClient) {
     getProjectsByIdCalendar,
     getProjectsByIdClose,
     getProjectsByIdContextMd,
-    getProjectsByIdNeedsAttention,
     getProjectCompetitors,
     addProjectCompetitor,
     updateProjectCompetitor,
@@ -7804,7 +7810,6 @@ export function createCoreClient(getClient: GetCoreClient) {
     getProjectsByIdSocialConnections,
     getImageStudioCatalog,
     getImageStudioRecentProjects,
-    getImageStudioState,
     attachStudioProductPhoto,
     getStudioProductCatalog,
     getStudioBrandKit,
@@ -7909,6 +7914,8 @@ export function createCoreClient(getClient: GetCoreClient) {
     getOrganizationSubscriptionSeats,
     getOrganizationSubscriptionSeatsPreview,
     updateOrganizationSubscriptionSeats,
+    ...createAdminAgentsClient(getClient),
+    ...createOmiClient(getClient),
     ...createSokoBotAvatarClient(getClient),
     ...createSokoBotClient(getClient),
     ...createStudioHistoryClient(getClient),

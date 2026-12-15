@@ -11,6 +11,7 @@ import { serializableTransaction } from "@/lib/db/transaction";
 import { createCoreLogger } from "@/lib/evlog";
 import { gatewayCostUsd } from "@/lib/soko-bot/gateway-cost";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
 
 /** Jev must be this sure a message states a lasting preference. */
 export const MIN_PREFERENCE_CONFIDENCE = 0.85;
@@ -42,10 +43,11 @@ const defaultDeps: PreferenceCaptureDeps = {
     const result = await generateText({
       ...request,
       telemetry: { functionId: "preference-capture" },
-      providerOptions: {
-        ...request.providerOptions,
-        google: { thinkingConfig: { thinkingLevel: "low" } },
-      },
+      providerOptions: reasoningOptions(
+        PREFERENCE_MODEL,
+        "low",
+        request.providerOptions,
+      ),
       system,
       prompt,
       maxOutputTokens: 600,

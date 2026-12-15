@@ -703,16 +703,16 @@ describe("cmoPlanProblemsSince", () => {
         fresh: true,
       }).filter((problem) => /at the top volume|pace is /.test(problem)),
     ).toContain(
-      'x has the cadence "2 a week"; at the top volume a main x takes 6 a day. Set it and plan its pieces, unless the owner asked for less.',
+      'x has the cadence "2 a week"; at the top volume a main x takes 4 a day. Set it and plan its pieces, unless the owner asked for less.',
     );
 
     // Contrast: a base strategy already running at full top volume still flags
     // an unrequested drop below top volume on a mid-month patch.
     const topBase = plan({
-      pace: { level: "all_in", why: "Top volume", perWeek: 49 },
+      pace: { level: "all_in", why: "Top volume", perWeek: 32 },
       channels: [
-        { channel: "x", cadence: "6 a day", role: "main" },
-        { channel: "linkedin", cadence: "1 a day", role: "main" },
+        { channel: "x", cadence: "4 a day", role: "main" },
+        { channel: "linkedin", cadence: "4 a week", role: "main" },
       ],
       leftOut: subTopBase.leftOut,
       calendar: subTopBase.calendar,
@@ -721,7 +721,7 @@ describe("cmoPlanProblemsSince", () => {
       ...topBase,
       channels: [
         { channel: "x", cadence: "2 a week", role: "main" },
-        { channel: "linkedin", cadence: "1 a day", role: "main" },
+        { channel: "linkedin", cadence: "4 a week", role: "main" },
       ],
     });
     expect(
@@ -729,7 +729,7 @@ describe("cmoPlanProblemsSince", () => {
         problem.includes("at the top volume"),
       ),
     ).toEqual([
-      'x has the cadence "2 a week"; at the top volume a main x takes 6 a day. Set it and plan its pieces, unless the owner asked for less.',
+      'x has the cadence "2 a week"; at the top volume a main x takes 4 a day. Set it and plan its pieces, unless the owner asked for less.',
     ]);
   });
 
@@ -742,9 +742,9 @@ describe("cmoPlanProblemsSince", () => {
       { channel: "tiktok", why: "Owner: skip for now" },
     ];
     const ownerLoweredBase = plan({
-      pace: { level: "all_in", why: "Top volume", perWeek: 44 },
+      pace: { level: "all_in", why: "Top volume", perWeek: 30 },
       channels: [
-        { channel: "x", cadence: "6 a day", role: "main" },
+        { channel: "x", cadence: "4 a day", role: "main" },
         {
           channel: "linkedin",
           cadence: "2 a week",
@@ -784,7 +784,7 @@ describe("cmoPlanProblemsSince", () => {
         /at the top volume|pace is /.test(problem),
       ),
     ).toEqual([
-      'x has the cadence "2 a week"; at the top volume a main x takes 6 a day. Set it and plan its pieces, unless the owner asked for less.',
+      'x has the cadence "2 a week"; at the top volume a main x takes 4 a day. Set it and plan its pieces, unless the owner asked for less.',
     ]);
 
     // Lowering the owner-lowered channel further (so cmoWithOwnerPace cleared
@@ -792,7 +792,7 @@ describe("cmoPlanProblemsSince", () => {
     const loweredOwnerChannelFurther = plan({
       ...ownerLoweredBase,
       channels: [
-        { channel: "x", cadence: "6 a day", role: "main" },
+        { channel: "x", cadence: "4 a day", role: "main" },
         { channel: "linkedin", cadence: "1 a week", role: "main" },
       ],
     });
@@ -803,7 +803,7 @@ describe("cmoPlanProblemsSince", () => {
         opts,
       ).filter((problem) => /at the top volume|pace is /.test(problem)),
     ).toEqual([
-      'linkedin has the cadence "1 a week"; at the top volume a main linkedin takes 1 a day. Set it and plan its pieces, unless the owner asked for less.',
+      'linkedin has the cadence "1 a week"; at the top volume a main linkedin takes 4 a week. Set it and plan its pieces, unless the owner asked for less.',
     ]);
 
     // Unrequested pace drop on an all_in base with an owner-lowered channel still flags.
@@ -833,7 +833,7 @@ describe("cmoPlanProblemsSince", () => {
         (problem) => /at the top volume|pace is /.test(problem),
       ),
     ).toEqual([
-      'instagram has the cadence "2 a week"; at the top volume a side instagram takes 2 picture posts or carousels and 7 Reels a day. Set it and plan its pieces, unless the owner asked for less.',
+      'instagram has the cadence "2 a week"; at the top volume a side instagram takes 8 picture posts or carousels a week and 4 Reels a day. Set it and plan its pieces, unless the owner asked for less.',
     ]);
   });
 
@@ -1336,6 +1336,41 @@ describe("the funnel strategy", () => {
     ).toBe(false);
   });
 
+  it("rejects a self-consistent wrong language even without titles or a judge", async () => {
+    for (const contentLanguage of ["German", undefined]) {
+      const result = await cmoCalendarLanguage(
+        plan({ contentLanguage, calendar: [] }),
+        null,
+        "English",
+      );
+      expect(result.costUsd).toBe(0);
+      expect(result.problems.join(" ")).toContain(
+        "set contentLanguage to English",
+      );
+    }
+  });
+
+  it("checks the actual titles and pillars when the model only fixes the language label", async () => {
+    const strategy = plan({
+      contentLanguage: "English",
+      pillars: [{ name: "Leichtere Buchhaltung", share: 100 }],
+      calendar: [{ ...entry("one", "x", "post"), title: "So sparen Sie Zeit" }],
+    });
+    jev.answer = async () => ({
+      answers: new Map([
+        ["inContentLanguage", { type: "boolean", probability: 0.01 }],
+      ]),
+      costUsd: 0.0001,
+    });
+    const result = await cmoCalendarLanguage(strategy, strategy, "English");
+    expect(result.problems).toHaveLength(1);
+    expect(jev.input?.state).toMatchObject({
+      contentLanguage: "English",
+      titles: ["So sparen Sie Zeit"],
+      pillars: ["Leichtere Buchhaltung"],
+    });
+  });
+
   it("reviews edited existing-id titles and contentLanguage switches in cmoCalendarLanguage", async () => {
     const before = plan({
       contentLanguage: "English",
@@ -1810,6 +1845,43 @@ describe("repeated phrases in drafts", () => {
       "fee-again says nearly what fee says; give it its own message from its pillar.",
     ]);
     expect(costUsd).toBeGreaterThan(0);
+  });
+
+  it("exempts cross-posted videoOf copies from comparing against their parent or sibling copies", async () => {
+    const { problems } = await cmoDraftProblems(
+      [
+        piece(
+          "vid-1",
+          "The Studio account has no monthly fee. Minting costs 3% per token.",
+        ),
+        {
+          ...piece(
+            "vid-1@tiktok",
+            "The Studio account has no monthly fee. Minting costs 3% per token.",
+          ),
+          channel: "tiktok",
+          format: "short",
+          videoOf: "vid-1",
+        },
+        {
+          ...piece(
+            "vid-1@youtube",
+            "The Studio account has no monthly fee. Minting costs 3% per token.",
+          ),
+          channel: "youtube",
+          format: "short",
+          videoOf: "vid-1",
+        },
+        piece(
+          "other-post",
+          "The Studio account has no monthly fee. Minting costs 3% per token.",
+        ),
+      ],
+      topicEmbed([/monthly fee/i]),
+    );
+    // Parent + its two videoOf copies never collide with each other, while unrelated other-post IS caught.
+    expect(problems.some((p) => p.startsWith("vid-1@"))).toBe(false);
+    expect(problems.some((p) => p.startsWith("other-post"))).toBe(true);
   });
 });
 
@@ -3868,7 +3940,7 @@ describe("each network at its own rate, for a Cuso on cmo-v14", () => {
     });
     expect(cmoLeftOutProblems(elsewhere, fit)).toEqual([
       expect.stringContaining(
-        'every live network is planned at its rate, 2 a day for facebook. Leave one out only when the owner asked, with a why that starts with "Owner:".',
+        'every live network is planned at its rate, 8 a week for facebook. Leave one out only when the owner asked, with a why that starts with "Owner:".',
       ),
     ]);
     // cmo-v13 keeps a buyer-fit reason.
@@ -3883,18 +3955,29 @@ describe("each network at its own rate, for a Cuso on cmo-v14", () => {
     expect(
       cmoTopVolumeProblems(
         plan({
-          pace: { level: "all_in", why: "w", perWeek: 70 },
+          pace: { level: "all_in", why: "w", perWeek: 60 },
           channels: [
             { channel: "x", cadence: "3 a day", why: "w", role: "main" },
-            { channel: "linkedin", cadence: "1 a day", why: "w", role: "main" },
+            {
+              channel: "linkedin",
+              cadence: "4 a week",
+              why: "w",
+              role: "main",
+            },
+            {
+              channel: "instagram",
+              cadence: "8 picture posts or carousels a week and 4 Reels a day",
+              why: "w",
+              role: "main",
+            },
             { channel: "tiktok", cadence: "1 a week", why: "w", role: "main" },
           ] as MarketingStrategyPlan["channels"],
         }),
         fit,
       ),
     ).toEqual([
-      'x has the cadence "3 a day"; at the top volume a main x takes 6 a day. Set it and plan its pieces, unless the owner asked for less.',
-      'tiktok has the cadence "1 a week"; at the top volume a main tiktok takes 7 TikToks a day. Set it and plan its pieces, unless the owner asked for less.',
+      'x has the cadence "3 a day"; at the top volume a main x takes 4 a day. Set it and plan its pieces, unless the owner asked for less.',
+      'tiktok has the cadence "1 a week"; at the top volume a main tiktok takes 4 TikToks a day. Set it and plan its pieces, unless the owner asked for less.',
     ]);
   });
 
@@ -3915,7 +3998,7 @@ describe("each network at its own rate, for a Cuso on cmo-v14", () => {
     ] as MarketingStrategyPlan["calendar"];
     const problems = cmoPlanProblems(plan({ calendar }), fit);
     expect(problems).toContain(
-      "linkedin has 56 pieces, more than 1 a day; spread the pace over every network in the strategy instead.",
+      "linkedin has 56 pieces, more than 4 a week; spread the pace over every network in the strategy instead.",
     );
     expect(problems.some((problem) => problem.startsWith("tiktok has"))).toBe(
       false,
@@ -3932,15 +4015,15 @@ describe("each network at its own rate, for a Cuso on cmo-v14", () => {
     ).toContainEqual(expect.stringContaining("plan at most 4 a month"));
   });
 
-  it("lets the whole top month through: 504 pieces, 196 of them videos", () => {
+  it("lets the whole top month through: 304 pieces, 112 of them videos", () => {
     const rates: [string, string, number][] = [
-      ["x", "image", 168],
-      ["linkedin", "image", 28],
-      ["instagram", "carousel", 56],
-      ["instagram", "reel", 56],
-      ["facebook", "image", 56],
-      ["tiktok", "video", 84],
-      ["youtube", "short", 56],
+      ["x", "image", 112],
+      ["linkedin", "image", 16],
+      ["instagram", "carousel", 32],
+      ["instagram", "reel", 32],
+      ["facebook", "image", 32],
+      ["tiktok", "video", 48],
+      ["youtube", "short", 32],
     ];
     const calendar = rates.flatMap(([network, format, count]) =>
       days(count, (date, index) => ({
@@ -3948,7 +4031,7 @@ describe("each network at its own rate, for a Cuso on cmo-v14", () => {
         date,
       })),
     ) as MarketingStrategyPlan["calendar"];
-    expect(calendar).toHaveLength(504);
+    expect(calendar).toHaveLength(304);
     const problems = cmoPlanProblems(plan({ calendar }), fit);
     expect(
       problems.filter((problem) => / has \d+ pieces, more than /.test(problem)),
@@ -4160,7 +4243,7 @@ describe("cmo-v22's example posts", () => {
         weekly: true,
       }).filter((problem) => problem.includes("at the top volume")),
     ).toEqual([
-      'tiktok has the cadence "2 a week"; at the top volume a syndicated tiktok takes 7 TikToks a day. Set it and plan its pieces, unless the owner asked for less.',
+      'tiktok has the cadence "2 a week"; at the top volume a syndicated tiktok takes 4 TikToks a day. Set it and plan its pieces, unless the owner asked for less.',
     ]);
 
     const missingRoleProblems = cmoPlanProblems(

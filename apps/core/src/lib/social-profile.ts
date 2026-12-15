@@ -119,16 +119,6 @@ function parseYoutubeUploads(html: string): {
   };
 }
 
-/**
- * A channel's latest uploads from its /videos page, newest first: titles and
- * how long ago each went up ("2 weeks ago").
- */
-export function youtubeUploads(
-  html: string,
-): { date?: string; title: string }[] {
-  return parseYoutubeUploads(html).recent;
-}
-
 async function readYouTube(url: string): Promise<SocialProfile> {
   const channel = url.replace(/\/(videos|featured|shorts|streams)\/?$/, "");
   const html = await fetchHtml(`${channel}/videos`, BROWSER_AGENT);

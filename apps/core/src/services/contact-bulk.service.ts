@@ -109,6 +109,7 @@ export async function bulkUpdateContacts(
       });
       const activities: Prisma.ContactActivityCreateManyInput[] = [];
       const changed: string[] = [];
+      // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
       for (const row of before as unknown as Record<string, unknown>[]) {
         const diff: Record<string, { before: unknown; after: unknown }> = {};
         for (const [field, after] of Object.entries(fields)) {

@@ -8,12 +8,11 @@ import { convertCentsToCredits } from "@sokosumi/utils";
 import { sendEmail } from "@/clients/email.client";
 import { masumiClients } from "@/clients/masumi";
 import { getWebAppBaseUrl } from "@/config/env";
+import { COMPENSATED_SPEND_CONSUMPTIONS_SELECT } from "@/helpers/compensating-refund";
 import { createNotification, resolveDelivery } from "@/helpers/notifications";
+import { refund } from "@/lib/credits/refund";
 import {
-  COMPENSATED_SPEND_CONSUMPTIONS_SELECT,
-  refund,
-} from "@/lib/credits/refund";
-import {
+  type NetworkDb,
   type NetworkScope,
   networkUsesSharedSchema,
 } from "@/lib/db/network-scope";
@@ -200,14 +199,11 @@ export async function sweepMasumiDisputesAndReminders(
       }
 
       const runNetworkTx = <T>(
-        work: (tx: Prisma.TransactionClient) => Promise<T>,
+        work: (tx: Prisma.TransactionClient | NetworkDb) => Promise<T>,
       ): Promise<T> =>
         networkUsesSharedSchema()
           ? prisma.$transaction(work)
-          : scope.netTransactionOnce(
-              (tx) => work(tx as unknown as Prisma.TransactionClient),
-              { timeout: 5_000 },
-            );
+          : scope.netTransactionOnce(work, { timeout: 5_000 });
 
       const refundedThisClaim = await runNetworkTx(async (tx) => {
         const claimed = await tx.taskPaymentClaim.updateMany({

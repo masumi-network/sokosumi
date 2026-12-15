@@ -105,6 +105,9 @@ export function zernioPostMetrics(
     ...(provider === "tiktok"
       ? { views: counter(values?.views) }
       : { impressions: counter(values?.impressions) }),
+    ...(counter(values?.linkClicks ?? values?.clicks) !== null
+      ? { clicks: counter(values?.linkClicks ?? values?.clicks) }
+      : {}),
     likes: counter(values?.likes),
     comments: counter(values?.comments),
     shares: counter(values?.shares),
@@ -130,17 +133,15 @@ export async function fetchSocialPostStatistics(
   let sessionId: string | undefined;
   try {
     if (zernioAccountId) {
-      const query = new URLSearchParams({
-        platform: context.provider,
-        accountId: zernioAccountId,
-        postId: context.externalId,
-      });
+      const query = new URLSearchParams({ postId: context.externalId });
       const result = record(
-        await zernioRequest(`/analytics?${query}`, { signal: context.signal }),
+        await zernioRequest(`/metrics/posts?${query}`, {
+          signal: context.signal,
+        }),
       );
-      const platform =
-        Array.isArray(result?.platformAnalytics) &&
-        result.platformAnalytics
+      const row =
+        Array.isArray(result?.data) &&
+        result.data
           .map(record)
           .find(
             (entry) =>
@@ -150,7 +151,7 @@ export async function fetchSocialPostStatistics(
           );
       const metrics = zernioPostMetrics(
         context.provider === "linkedin" ? "linkedin" : "tiktok",
-        platform && platform.analytics,
+        row && row.metrics,
       );
       if (Object.values(metrics).every((value) => value === null))
         throw new SocialPostStatisticsUnavailableError(unavailable);
@@ -180,12 +181,25 @@ export async function fetchSocialPostStatistics(
     const provider: keyof typeof STATISTICS_TOOLS = context.provider;
     switch (provider) {
       case "x": {
-        const post = await read("TWITTER_POST_LOOKUP_BY_POST_ID", {
-          id: context.externalId,
-          tweet_fields: ["public_metrics"],
-        });
+        const lookup = (fields: string[]) =>
+          read("TWITTER_POST_LOOKUP_BY_POST_ID", {
+            id: context.externalId,
+            tweet_fields: fields,
+          });
+        const post = await lookup(["public_metrics", "organic_metrics"]).catch(
+          (error: unknown) => {
+            if (!(error instanceof ComposioToolError)) throw error;
+            context.signal?.throwIfAborted();
+            return lookup(["public_metrics"]);
+          },
+        );
         const counts = record(post?.public_metrics);
         metrics.impressions = counter(counts?.impression_count);
+        const clicks = counter(
+          record(post?.organic_metrics)?.url_link_clicks ??
+            counts?.url_link_clicks,
+        );
+        if (clicks !== null) metrics.clicks = clicks;
         metrics.likes = counter(counts?.like_count);
         metrics.comments = counter(counts?.reply_count);
         metrics.shares = counter(

@@ -17,7 +17,7 @@ import {
   OWNER_CLOSEOUT_HYGIENE_RULE,
   sokoBotToolDescription,
 } from "../versions/index.js";
-import { versionIntegrityProblems } from "../versions/integrity.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 describe("cmo-v30", () => {
   const cmoV29 = getSokoBotVersion("cmo-v29");

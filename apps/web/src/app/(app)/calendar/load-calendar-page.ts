@@ -3,6 +3,7 @@ import "server-only";
 import type {
   CalendarConnection,
   CalendarTeamPerson,
+  ConnectedCalendarRef,
   Project,
   WorkspaceCalendarEntry,
   WorkspaceCalendarSource,
@@ -65,6 +66,8 @@ export interface CalendarPageSearchParams {
   fold?: string;
   auto?: string;
   hideCal?: string;
+  /** An entry whose details open on arrival. */
+  entry?: string;
 }
 
 export interface LoadedWorkspaceCalendarPage {
@@ -89,8 +92,8 @@ export interface LoadedWorkspaceCalendarPage {
   range: { fromDay: string; toDay: string };
   /**
    * The days Find a time may suggest in: the read's, up to the day Core's
-   * horizon cuts. Null when the read leaves out meetings or leave, or is
-   * someone else's: missing data would look free.
+   * horizon cuts. Null when the read leaves out meetings or leave, misses a
+   * connected calendar, or is someone else's: missing data would look free.
    */
   freeTimeRange: { fromDay: string; toDay: string } | null;
   renderedTimezone: string;
@@ -99,6 +102,13 @@ export interface LoadedWorkspaceCalendarPage {
   canViewAs: boolean;
   /** The viewer's own connected calendars; empty for an embed. */
   connections: CalendarConnection[];
+  /** Connected calendars whose meetings the read is missing: still loading, or unreadable. */
+  missingCalendars: MissingCalendars;
+}
+
+export interface MissingCalendars {
+  loading: ConnectedCalendarRef[];
+  unreadable: ConnectedCalendarRef[];
 }
 
 export function parseCalendarView(
@@ -243,12 +253,30 @@ export async function readWorkspaceCalendarPage(
             projectId: requested.projectId,
           });
     };
-    const firstPage = await read();
+    // Only the workspace Calendar reads meetings. Each page answers for itself:
+    // a calendar can start loading between pages, so every page's gaps count.
+    const missingCalendars: MissingCalendars = { loading: [], unreadable: [] };
+    const note = (page: Awaited<ReturnType<typeof read>>) => {
+      const missing =
+        page.pagination && "connectedCalendars" in page.pagination
+          ? page.pagination.connectedCalendars
+          : undefined;
+      for (const state of ["loading", "unreadable"] as const)
+        for (const calendar of missing?.[state] ?? [])
+          if (
+            !missingCalendars[state].some(
+              (seen) => seen.connectionId === calendar.connectionId,
+            )
+          )
+            missingCalendars[state].push(calendar);
+      return page;
+    };
+    const firstPage = note(await read());
     const items = await collectCursorPages(
       firstPage.items,
       firstPage.pagination?.nextCursor,
       async (cursor) => {
-        const page = await read(cursor);
+        const page = note(await read(cursor));
         return { items: page.items, nextCursor: page.pagination?.nextCursor };
       },
     );
@@ -258,6 +286,7 @@ export async function readWorkspaceCalendarPage(
       typesQuery,
       viewAs: calendarQuery.viewAs,
       items,
+      missingCalendars,
     };
   });
   const coworkerOptionsRead = listTaskAssigneeOptions(activeOrganizationId, {
@@ -318,12 +347,20 @@ export async function readWorkspaceCalendarPage(
   ]);
   if (!entries) return null;
   const { sources, people, canViewAs } = catalog;
-  const { newsletterEnabled, selectedTypes, typesQuery, items } = entries;
+  const {
+    newsletterEnabled,
+    selectedTypes,
+    typesQuery,
+    items,
+    missingCalendars,
+  } = entries;
   const horizonDay = dayKeyOf(horizon, calendarTimezone);
   const freeTimeRange =
     !project &&
     !requested.projectId &&
     !entries.viewAs &&
+    missingCalendars.loading.length === 0 &&
+    missingCalendars.unreadable.length === 0 &&
     selectedTypes.includes("meetings") &&
     selectedTypes.includes("leave")
       ? {
@@ -355,6 +392,7 @@ export async function readWorkspaceCalendarPage(
     people,
     canViewAs,
     connections,
+    missingCalendars,
   };
 
   if (project) {

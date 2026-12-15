@@ -426,6 +426,64 @@ describe("share of voice in the workspace", () => {
     expect(week?.others).toBeGreaterThan(0);
   });
 
+  it("includes verified and tracked productCompetitors in shareOfVoice without requiring manual SEO tracking", () => {
+    const base = input();
+    const serpPayload = result(1, [{ position: 2 }], {
+      serps: [
+        serpRead({
+          observedAt: at(1),
+          top: [
+            { rank: 1, domain: "getjuicy.app" },
+            { rank: 2, domain: "www.example.test" },
+            { rank: 3, domain: "ignored-blog.test" },
+          ],
+        }),
+      ],
+    });
+    const projected = workspaceOf([serpPayload], { ...base, competitors: [] });
+    const { shareOfVoice } = withSeoRankings(
+      {
+        ...projected,
+        productCompetitors: [
+          {
+            id: "audit:getjuicy.app",
+            name: "Juicy",
+            host: "getjuicy.app",
+            websiteUrl: "https://getjuicy.app/",
+            pricingUrl: null,
+            source: "audit",
+            priceModel: "freemium",
+            priceQuote: null,
+            estimatedMonthlyVisits: 500,
+            keywordCount: 40,
+            trackedCompetitorId: null,
+            auditStatus: "product",
+          },
+          {
+            id: "audit:ignored-blog.test",
+            name: "Blog",
+            host: "ignored-blog.test",
+            websiteUrl: "https://ignored-blog.test/",
+            pricingUrl: null,
+            source: "both",
+            priceModel: "free",
+            priceQuote: null,
+            estimatedMonthlyVisits: null,
+            keywordCount: null,
+            trackedCompetitorId: "tracked-blog",
+            auditStatus: "not_product",
+          },
+        ],
+      },
+      [observation(base, serpPayload)],
+    );
+    const week = shareOfVoice?.weeks[0];
+    expect(week?.competitors.map((row) => row.domain)).toEqual([
+      "getjuicy.app",
+    ]);
+    expect(week?.competitors[0]?.share).toBeGreaterThan(0);
+  });
+
   it("is null without SERP reads", () => {
     expect(workspaceOf([result(1, [{ position: 2 }])]).shareOfVoice).toBeNull();
   });

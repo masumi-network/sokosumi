@@ -15,6 +15,7 @@ import { toast } from "sonner";
 
 import { ensureCoworkerDirectRoomAction } from "@/app/chat/actions";
 import { notifyOrganizationChatRoomsChanged } from "@/components/chat/organization-chat-events";
+import { useOpenCoworkerRoomRouteReset } from "@/hooks/effects/use-open-coworker-room-route-reset";
 
 interface OpenCoworkerRoomApi {
   isPending: boolean;
@@ -43,6 +44,15 @@ export function OpenCoworkerRoomProvider({
   // startTransition(async …), so a second click must not re-enter.
   const inFlightRef = useRef(false);
 
+  // openingId stays set after router.push (see below). Next keeps the left
+  // route alive in <Activity>, so back navigation would restore a CTA that
+  // spins forever. Clear the lock when the route is shown again or the path
+  // changes.
+  useOpenCoworkerRoomRouteReset(() => {
+    inFlightRef.current = false;
+    setOpeningId(null);
+  });
+
   const value = useMemo<OpenCoworkerRoomApi>(() => {
     function openCoworkerRoom(coworkerId: string) {
       if (inFlightRef.current || isPending) {
@@ -52,7 +62,17 @@ export function OpenCoworkerRoomProvider({
       inFlightRef.current = true;
       setOpeningId(coworkerId);
       startTransition(async () => {
-        const result = await ensureCoworkerDirectRoomAction(coworkerId);
+        let result: Awaited<ReturnType<typeof ensureCoworkerDirectRoomAction>>;
+        try {
+          result = await ensureCoworkerDirectRoomAction(coworkerId);
+        } catch {
+          // A rejected action (offline, server error) would otherwise leave
+          // the CTA locked on its spinner.
+          toast.error(t("cta.error"));
+          inFlightRef.current = false;
+          setOpeningId(null);
+          return;
+        }
 
         if (!result.ok || !result.value) {
           toast.error(result.ok ? t("cta.error") : result.error.message);

@@ -165,6 +165,54 @@ function pinnedReadToolSlugs(providerId: string, query?: string): string[] {
   return pinned && query && pinned.subject.test(query) ? pinned.slugs : [];
 }
 
+const FILLER_WORDS = new Set([
+  "all",
+  "and",
+  "any",
+  "for",
+  "from",
+  "into",
+  "my",
+  "the",
+  "their",
+  "this",
+  "with",
+  "your",
+]);
+/** Words a per-word search runs, at most this many. */
+const MAX_SEARCH_WORDS = 4;
+
+/** The query's words worth searching alone: no filler, no duplicates. */
+export function searchWords(query?: string): string[] {
+  const words = (query ?? "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length > 2 && !FILLER_WORDS.has(word));
+  return [...new Set(words)].slice(0, MAX_SEARCH_WORDS);
+}
+
+/** One list from per-word searches: most words matched first, then search order. */
+export function rankByWords<T extends { slug: string }>(
+  results: readonly (readonly T[])[],
+): T[] {
+  const hits = new Map<string, { tool: T; words: number; first: number }>();
+  results.forEach((tools, wordIndex) => {
+    tools.forEach((tool, position) => {
+      const seen = hits.get(tool.slug);
+      if (seen) seen.words += 1;
+      else
+        hits.set(tool.slug, {
+          tool,
+          words: 1,
+          first: wordIndex * 1_000 + position,
+        });
+    });
+  });
+  return [...hits.values()]
+    .sort((a, b) => b.words - a.words || a.first - b.first)
+    .map((hit) => hit.tool);
+}
+
 /** Tool descriptors of one toolkit, optionally narrowed by intent words. */
 export async function listIntegrationTools(
   integration: ComposioIntegrationAccount,
@@ -177,7 +225,13 @@ export async function listIntegrationTools(
   const composio = await requireComposio();
   const query = options.query?.trim() || undefined;
   const pinnedSlugs = pinnedReadToolSlugs(integration.provider.id, query);
-  const [pinned, found] = await withComposio("list tools", () =>
+  const search = (words?: string) =>
+    composio.tools.getRawComposioTools({
+      toolkits: [integration.provider.id],
+      search: words,
+      limit: options.limit,
+    });
+  const [pinned, exact] = await withComposio("list tools", () =>
     Promise.all([
       pinnedSlugs.length
         ? // A slug Composio renamed must not take the search down with it.
@@ -185,13 +239,22 @@ export async function listIntegrationTools(
             .getRawComposioTools({ tools: pinnedSlugs })
             .catch(() => [])
         : [],
-      composio.tools.getRawComposioTools({
-        toolkits: [integration.provider.id],
-        search: query,
-        limit: options.limit,
-      }),
+      search(query),
     ]),
   );
+  // Composio returns a tool only when it has every word of the query, so the
+  // bot's own phrasing ("mark all read") found nothing and it searched again
+  // and again. A miss is searched word by word instead, the tools with the
+  // most of the words first.
+  const words = searchWords(query);
+  const found =
+    exact.length || words.length < 2
+      ? exact
+      : rankByWords(
+          await withComposio("list tools", () =>
+            Promise.all(words.map((word) => search(word))),
+          ),
+        );
   const first = pinnedSlugs.flatMap(
     (slug) =>
       pinned.find(
@@ -211,17 +274,39 @@ export async function listIntegrationTools(
   }));
 }
 
+/**
+ * Toolkit tools a Soko Bot tool replaces: it does the whole job in one call
+ * and its result is a receipt, where a generic run is never proof and the
+ * owner hears "I couldn't confirm".
+ */
+const NATIVE_REPLACEMENTS: Record<string, string> = {
+  SLACK_SET_READ_CURSOR_IN_A_CONVERSATION:
+    "Marking Slack read goes through update_emails with provider slack (find it with find_tool if it is not in your tools): all: true marks every conversation the owner is in read in one call and returns Slack's counts; messageIds from search_inbox mark only those conversations.",
+};
+const SLACK_MARK_READ_QUERY = /\b(mark|marks|marking|unread|read)\b/i;
+
+/** Why a toolkit tool must not run: a Soko Bot tool does it. Null otherwise. */
+export function nativeToolRefusal(tool: string): string | null {
+  return NATIVE_REPLACEMENTS[tool.trim().toUpperCase()] ?? null;
+}
+
 /** An empty search once read to a bot as "the account has no such tool". */
 export function integrationToolSearchResult(
   tools: SokoBotIntegrationTool[],
   query?: string,
+  provider?: string,
 ): { tools: SokoBotIntegrationTool[]; note?: string } {
-  return tools.length || !query?.trim()
-    ? { tools }
-    : {
-        tools,
-        note: "No tool has every word of this query. The account may still have the tool: search again with one or two words, or without a query.",
-      };
+  const native =
+    tools.map((tool) => NATIVE_REPLACEMENTS[tool.slug]).find(Boolean) ??
+    (provider === "slack" && query && SLACK_MARK_READ_QUERY.test(query)
+      ? NATIVE_REPLACEMENTS.SLACK_SET_READ_CURSOR_IN_A_CONVERSATION
+      : undefined);
+  const empty =
+    tools.length || !query?.trim()
+      ? undefined
+      : "No tool has every word of this query. The account may still have the tool: search again with one or two words, or without a query.";
+  const note = [native, empty].filter(Boolean).join(" ");
+  return note ? { tools, note } : { tools };
 }
 
 /** Runs one toolkit tool as the connected account; mailboxes and ad toolkits are refused. */

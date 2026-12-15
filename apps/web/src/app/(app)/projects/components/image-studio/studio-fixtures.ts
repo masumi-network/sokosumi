@@ -12,6 +12,7 @@ import type { StudioCatalog, StudioLabels } from "./types";
  */
 const echoKeys = new Proxy({}, { get: (_target, key: string) => key });
 
+// biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
 export const TEST_LABELS = new Proxy(
   {
     templateLabels: echoKeys,

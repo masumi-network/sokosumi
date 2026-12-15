@@ -23,6 +23,7 @@ test("tolerates null and unexpected agent values with safe defaults", () => {
     description: null,
     credits: null,
     tags: [],
+    kind: null,
   });
 
   assert.deepEqual(
@@ -38,6 +39,7 @@ test("tolerates null and unexpected agent values with safe defaults", () => {
       isNew: true,
       isShown: true,
       price: { credits: 99, includedFee: 2 },
+      kind: "x402",
     }),
     {
       id: "agent-1",
@@ -47,6 +49,7 @@ test("tolerates null and unexpected agent values with safe defaults", () => {
       description: "Finds facts",
       credits: 12,
       tags: ["research", "analysis"],
+      kind: "x402",
     },
   );
 });

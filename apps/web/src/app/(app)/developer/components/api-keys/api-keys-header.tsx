@@ -14,7 +14,8 @@ export function ApiKeysHeader({ onCreateClick }: ApiKeysHeaderProps) {
 
   return (
     <CardHeader>
-      <div className="flex items-center justify-between">
+      {/* Same as OAuth clients: phones stack the text above a full-width Create. */}
+      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div>
           <CardTitle>{t("title")}</CardTitle>
           <CardDescription className="space-y-1">
@@ -24,7 +25,7 @@ export function ApiKeysHeader({ onCreateClick }: ApiKeysHeaderProps) {
                 href="https://www.masumi.network/dev/sokosumi/api-reference"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-foreground inline-flex items-center gap-1 text-sm underline underline-offset-4"
+                className="text-foreground inline-flex min-h-6 items-center gap-1 text-sm underline underline-offset-4"
               >
                 {t("apiDocsLink")}
                 <ExternalLink className="size-3" />
@@ -32,7 +33,7 @@ export function ApiKeysHeader({ onCreateClick }: ApiKeysHeaderProps) {
             </div>
           </CardDescription>
         </div>
-        <Button onClick={onCreateClick}>
+        <Button onClick={onCreateClick} className="w-full md:w-auto">
           <Plus className="size-4" />
           {t("createButton")}
         </Button>

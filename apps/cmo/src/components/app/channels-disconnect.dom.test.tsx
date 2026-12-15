@@ -60,7 +60,7 @@ function ChannelsHarness({
       change={async () => ({ url: null, error: null })}
       disconnect={disconnect}
       connectAds={async () => ({ url: null, error: null })}
-      addMailingList={async () => ({ overview: null, error: null })}
+      openNewsletter={() => {}}
       openSeo={() => {}}
       connectMeasurement={async () => ({ url: null, error: null })}
       onChange={setOverview}

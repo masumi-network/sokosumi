@@ -3,7 +3,7 @@
 **Cuso does**
 
 1. After each weekly audit (cmo-v12 on): Core wakes him for one short SEO message in his chat: Google's last 28 days against the 28 before (clicks, seen, position), the one to three page changes worth most, saved with their before (read from the live page) and after, and one or two article ideas.
-2. Writes articles when asked, in chat or with "Write an article" on the SEO page: picks a search with real numbers, writes the whole article from the Brand Brain and the site, and saves it ready to copy.
+2. Writes articles when asked, in chat or with "Write an article" on the SEO page (picking a search with real numbers, writing the whole article from the Brand Brain and the site, and saving it ready to copy or download as Markdown/HTML) and drafts source-verified competitor comparison landing pages ("Pages for competitor searches") that tie into matching search ads once marked live.
 3. Checks whether last week's fixes landed (Core, against the next audit) and where the site ranks for a search when asked (the SEO specialist does the check).
 
 **The owner should see:** the weekly SEO message with its cards (each page change as before and after, each article by title and search) and an "Open SEO" link; the SEO page with the next three things to do.

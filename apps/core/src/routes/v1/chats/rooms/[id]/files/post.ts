@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { CHAT_ROOM_FILE_MAX_SIZE_BYTES } from "@sokosumi/utils";
 
 import { isRestrictedThirdPartyCoworker } from "@/helpers/coworker-credit-safety";
@@ -26,18 +26,9 @@ import {
   requireChatRoomCoworkerAccess,
   requireChatRoomSokoBotAccess,
 } from "../../helpers";
+import { roomParamsSchema } from "../../params";
 import { requireWritableChatRoom } from "../../writable-chat-room";
 import { requireChatRoomFileUpload } from "./upload-policy";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -55,14 +46,14 @@ const route = withOrganizationSlugHeaderParameter(
       "",
       "Flow:",
       "1. POST this endpoint with `filename`, `contentType`, and `size`.",
-      "2. PUT raw bytes to `data.uploadUrl` with `Content-Type` from `data.headers`.",
+      "2. PUT raw bytes to `data.uploadUrl` with the headers in `data.headers` (`Content-Type` and `x-content-type`).",
       "3. Insert the public URL into `POST …/messages` content.",
       "",
       `Max size: ${CHAT_ROOM_FILE_MAX_SIZE_BYTES} bytes. MIME allowlist matches user uploads.`,
     ].join("\n"),
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomParamsSchema,
       body: {
         required: true,
         content: {

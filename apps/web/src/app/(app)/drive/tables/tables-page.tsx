@@ -1,13 +1,17 @@
 "use client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { MoreHorizontal, Search, Table2 } from "lucide-react";
+import { FolderKanban, MoreHorizontal, Table2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
+import { useQueryState } from "nuqs";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useDebounce } from "use-debounce";
+import { useSelectedScopeProject } from "@/app/components/project-scope/use-scope-projects";
+import { SearchFieldIcon } from "@/components/search-field-icon";
 import { Button } from "@/components/ui/button";
+import { ChipRemoveButton } from "@/components/ui/chip-remove-button";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -39,21 +43,36 @@ export function TablesPage() {
   const workspaceId = session?.session.activeOrganizationId ?? null;
   const [value, setValue] = useState("");
   const [archived, setArchived] = useState(false);
+  // A Project's Overview links here with its id: only that Project's tables.
+  const [projectId, setProjectId] = useQueryState("projectId");
+  const project = useSelectedScopeProject(projectId);
   const [search] = useDebounce(
     value.trim(),
     getEnvPublicConfig().NEXT_PUBLIC_KEYBOARD_INPUT_DEBOUNCE_TIME,
   );
-  const [pages, setPages] = useState<string[]>([]);
+  // Cursors belong to the list they came from: a Project filter's cursor
+  // never pages the workspace list, however the filter changed.
+  const [paging, setPaging] = useState<{
+    projectId: string | null;
+    pages: string[];
+  }>({ projectId, pages: [] });
+  const pages = paging.projectId === projectId ? paging.pages : [];
+  const setPages = (next: string[]) => setPaging({ projectId, pages: next });
   const cursor = pages[pages.length - 1];
   const query = useQuery({
     enabled: !!session,
-    queryKey: ["data-tables", workspaceId, archived, search, cursor],
-    queryFn: () =>
-      dataTableService.list({
+    queryKey: ["data-tables", workspaceId, archived, search, cursor, projectId],
+    // The rows carry the search they answer, so paging or a filter change
+    // keeps the field still while the shown rows already match the search.
+    queryFn: async () => ({
+      ...(await dataTableService.list({
         archived: archived ? "true" : "false",
         cursor,
         search: search || undefined,
-      }),
+        projectId: projectId ?? undefined,
+      })),
+      search,
+    }),
     staleTime: 0,
     placeholderData: keepPreviousData,
   });
@@ -74,17 +93,25 @@ export function TablesPage() {
     }
   }
   const items = query.data?.items ?? [];
+  const searching =
+    search !== value.trim() ||
+    (query.isPlaceholderData && query.data?.search !== search) ||
+    (query.isPending && search !== "");
   return (
-    <div className="-m-4 flex h-[calc(100dvh-4rem)] min-w-0 flex-col">
+    <div className="-m-4 flex h-[calc(100dvh-4rem-var(--app-strip-height,0px))] min-w-0 flex-col">
       <div className="flex h-12 shrink-0 items-center gap-2 px-3.5">
         <h1 className="text-base font-semibold tracking-tight">
           {t("tables")}
         </h1>
         <div className="flex-1" />
         <label className="bg-accent flex h-7 w-40 items-center gap-1.5 rounded-md px-2 md:w-56">
-          <Search aria-hidden className="text-muted-foreground size-3.5" />
+          <SearchFieldIcon
+            loading={searching}
+            className="text-muted-foreground size-3.5"
+          />
           <input
             value={value}
+            aria-busy={searching}
             maxLength={200}
             onChange={(event) => {
               setValue(event.target.value);
@@ -131,6 +158,19 @@ export function TablesPage() {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      {/* Its own row: in the toolbar a phone squeezed the name away. */}
+      {projectId && (
+        <div className="flex shrink-0 px-3.5 pb-2">
+          <span className="bg-accent inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full ps-2.5 text-xs">
+            <FolderKanban aria-hidden className="size-3 shrink-0" />
+            <span className="min-w-0 truncate">{project?.name ?? "…"}</span>
+            <ChipRemoveButton
+              aria-label={t("project.showAll")}
+              onClick={() => void setProjectId(null)}
+            />
+          </span>
+        </div>
+      )}
       <div className="border-border min-h-0 flex-1 overflow-auto border-t">
         <div
           className={cn(
@@ -207,6 +247,8 @@ export function TablesPage() {
               <Button
                 size="sm"
                 variant="outline"
+                // A cursor from the list shown before this one would skip rows.
+                disabled={query.isPlaceholderData}
                 onClick={() =>
                   setPages([...pages, query.data?.nextCursor ?? ""])
                 }

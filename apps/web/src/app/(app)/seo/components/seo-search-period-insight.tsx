@@ -4,8 +4,8 @@ import type {
 } from "@sokosumi/core-client";
 import { seoResultFormat } from "@/i18n/seo-result-messages";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
+import { SeoPeriod } from "./seo-date";
 import { seoSearchPeriodInsight } from "./seo-search-period-insight-model";
-import { SeoPeriod } from "./seo-shared";
 
 export function SeoSearchPeriodInsight({
   sharing,

@@ -61,7 +61,11 @@ function readsWorkspaces(...rows: UserWorkspace[]) {
   });
 }
 
-async function run(input: { network: string; returnTo?: string }) {
+async function run(input: {
+  network: string;
+  returnTo?: string;
+  preserveDetail?: boolean;
+}) {
   const { setNetworkAction } = await import("./set-network-action");
   return setNetworkAction(input).then(
     (result) => ({ result, redirectedTo: null as string | null }),
@@ -214,6 +218,64 @@ describe("setNetworkAction", () => {
     });
 
     expect(redirectedTo).toBe("/tasks?x=1#top");
+  });
+
+  it("redirects agent and job detail routes to /agents and /billing to /history on Preprod", async () => {
+    readsWorkspaces(workspace({}));
+    expect(
+      (
+        await run({
+          network: "preprod",
+          returnTo: "/agents/agent-1/jobs/job-1",
+        })
+      ).redirectedTo,
+    ).toBe("/agents");
+    expect(
+      (await run({ network: "preprod", returnTo: "/billing" })).redirectedTo,
+    ).toBe("/history");
+  });
+
+  it("preserves Preprod detail path and strips network param when preserveDetail is set", async () => {
+    readsWorkspaces(workspace({}));
+    const { redirectedTo } = await run({
+      network: "preprod",
+      returnTo: "/agents/a/jobs/b?tab=output&network=preprod",
+      preserveDetail: true,
+    });
+    expect(redirectedTo).toBe("/agents/a/jobs/b?tab=output");
+  });
+
+  it("refuses Preprod with preserveDetail when active Workspace lacks Preprod access", async () => {
+    readsWorkspaces(workspace({ canUsePreprod: false }));
+    const { result, redirectedTo } = await run({
+      network: "preprod",
+      returnTo: "/agents/a/jobs/b?network=preprod",
+      preserveDetail: true,
+    });
+    expect(result).toEqual({ ok: false, error: { code: "UNAUTHORIZED" } });
+    expect(redirectedTo).toBeNull();
+    expect(storeSet).not.toHaveBeenCalled();
+  });
+
+  it("preserves Mainnet detail paths with query on a stale reset, while still sanitizing foreign targets", async () => {
+    expect(
+      (
+        await run({
+          network: "mainnet",
+          returnTo: "/agents/agent-1/jobs/job-1?tab=output",
+          preserveDetail: true,
+        })
+      ).redirectedTo,
+    ).toBe("/agents/agent-1/jobs/job-1?tab=output");
+    expect(
+      (
+        await run({
+          network: "mainnet",
+          returnTo: "https://elsewhere.example/agents/1",
+          preserveDetail: true,
+        })
+      ).redirectedTo,
+    ).toBe("/");
   });
 });
 

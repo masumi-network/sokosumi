@@ -15,7 +15,7 @@ import {
   sokoBotToolDescription,
   versionShowsResultCards,
 } from "../versions/index.js";
-import { versionIntegrityProblems } from "../versions/integrity.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 describe("v40", () => {
   const v34 = getSokoBotVersion("v34");
@@ -87,7 +87,7 @@ describe("v40", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
     expect(v34.strongModel).toBe("openai/gpt-6.1-terra");
     for (const version of SOKO_BOT_VERSIONS) {
-      if (version.id === "v40" || version.id === "v41" || version.id === "v42")
+      if (["v40", "v41", "v42", "v43", "v44", "v45"].includes(version.id))
         continue;
       expect(version.strongOwnerChat, version.id).toBeUndefined();
       expect(version.deferredTools, version.id).toBeUndefined();

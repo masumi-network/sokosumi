@@ -59,6 +59,24 @@ function unansweredBrandQuestions(overview: CmoOverview) {
 }
 
 /**
+ * Whether an onboarding failure can be explained by missing credits.
+ *
+ * Free hiring (ADR 0068) runs on Core's free-hiring grant before a strategy is
+ * approved, with no subscription and no Tester credits bucket, so
+ * `availableCredits === 0` is expected there and must not blame a failed read
+ * or strategy run on credits.
+ */
+export function onboardingOutOfCredits(overview: CmoOverview): boolean {
+  if (overview.billing.availableCredits > 0) return false;
+  const freeHiring =
+    overview.subscriptionActive &&
+    overview.billing.status === null &&
+    !overview.billing.hasTesterCredits &&
+    !strategyApproved(overview);
+  return !freeHiring;
+}
+
+/**
  * A no on the plan's checks that Cuso has not fitted the plan to yet.
  * A non-empty `changes` list means the last revision already fitted the
  * nos of that round; Core clears `changes` when a new or changed no lands

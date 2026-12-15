@@ -2,8 +2,11 @@
 
 import type {
   CmoAdCampaigns,
+  CmoAdReviews,
+  CmoMetaPreview,
   CmoOverview,
   CreateCmoMetaCampaignForProjectData,
+  DecideCmoAdChangeData,
 } from "@sokosumi/core-client";
 import { Loader2 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -13,6 +16,7 @@ import { channelKey } from "../lib/channels";
 import { adsReturnErrorFromCode } from "../lib/connect-return";
 import type { View } from "../lib/views";
 import { ViewLink } from "./app/view-link";
+import { SubmitButton } from "./submit-button";
 
 type Entry = NonNullable<CmoOverview["strategy"]>["calendar"][number];
 type AdAccounts = CmoAdCampaigns["accounts"];
@@ -20,19 +24,6 @@ type AdProvider = "google_ads" | "meta_ads";
 
 export type CreateMetaCampaignInput =
   CreateCmoMetaCampaignForProjectData["body"];
-export type MetaCampaignObjective = CreateMetaCampaignInput["objective"];
-
-export const META_OBJECTIVES: readonly {
-  value: MetaCampaignObjective;
-  label: string;
-}[] = [
-  { value: "OUTCOME_TRAFFIC", label: "Traffic" },
-  { value: "OUTCOME_AWARENESS", label: "Awareness" },
-  { value: "OUTCOME_ENGAGEMENT", label: "Engagement" },
-  { value: "OUTCOME_LEADS", label: "Leads" },
-  { value: "OUTCOME_SALES", label: "Sales" },
-];
-
 /** What CMO's server does for ads (Sokosumi's Ads beta). */
 export interface AdActions {
   connectAds: (
@@ -42,6 +33,14 @@ export interface AdActions {
   launchAd: (
     entryId: string,
   ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
+  loadAdReviews?: () => Promise<CmoAdReviews["reviews"] | null>;
+  decideAdChange?: (body: DecideCmoAdChangeData["body"]) => Promise<{
+    reviews: CmoAdReviews["reviews"] | null;
+    error: string | null;
+  }>;
+  loadMetaPreview?: (
+    entryId: string,
+  ) => Promise<{ data: CmoMetaPreview | null; error: string | null }>;
   createMetaCampaign?: (
     input: CreateMetaCampaignInput,
   ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
@@ -216,19 +215,17 @@ export function SearchAdControl({
   );
 }
 
-function defaultMetaDailyBudget(overview: CmoOverview): string {
-  const ads = (overview.approvedStrategy ?? overview.strategy)?.ads;
-  if (!ads || ads.monthly <= 0) return "10";
-  const perDay = Math.floor((ads.monthly / 30) * 100) / 100;
-  if (perDay <= 0) return "0.01";
-  const halfShare = Math.floor((perDay / 2) * 100) / 100;
-  return String(halfShare >= 1 ? halfShare : perDay);
+function defaultMetaDailyBudget(maxDaily: number, unit: number): number {
+  const scale = 1 / unit;
+  const half = Math.floor((maxDaily * scale) / 2) / scale;
+  return half >= 1 ? half : maxDaily;
 }
 
 /**
- * A Meta ad planned in Calendar: lets an owner create a PAUSED campaign shell
- * in their connected Meta Ads account within the approved plan's daily budget.
- * Targeting and creative are finished in Meta Ads Manager before turning it on.
+ * A Meta ad planned in Calendar lets an owner review the audience, Page and
+ * creative before creating a PAUSED campaign, ad set and ad in their connected
+ * Meta Ads account within the approved plan's daily budget. Launching the
+ * reviewed package requires a separate owner action.
  */
 export function MetaAdControl({
   entry,
@@ -238,129 +235,361 @@ export function MetaAdControl({
 }: {
   entry: Entry;
   overview: CmoOverview;
-  actions: Pick<AdActions, "createMetaCampaign">;
+  actions: Pick<
+    AdActions,
+    "createMetaCampaign" | "loadMetaPreview" | "setAdCampaignStatus"
+  >;
   onChange: (overview: CmoOverview) => void;
 }) {
-  const [objective, setObjective] =
-    useState<MetaCampaignObjective>("OUTCOME_TRAFFIC");
-  const [dailyBudget, setDailyBudget] = useState(() =>
-    defaultMetaDailyBudget(overview),
-  );
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  if (channelKey(entry.channel) !== "meta_ads") return null;
-  if (!actions.createMetaCampaign) return null;
-
-  const metaConnected = overview.adProviders.includes("meta_ads");
-  const planAds = (overview.approvedStrategy ?? overview.strategy)?.ads;
-  const currency = planAds?.currency?.toUpperCase() ?? "USD";
-
+  const connected = overview.adProviders.includes("meta_ads");
+  const isMeta = channelKey(entry.channel) === "meta_ads";
+  const { loadMetaPreview, createMetaCampaign } = actions;
+  const load = useMemo(
+    () =>
+      isMeta && connected && overview.viewerCanApprove && loadMetaPreview
+        ? () => loadMetaPreview(entry.id)
+        : null,
+    [isMeta, connected, overview.viewerCanApprove, loadMetaPreview, entry.id],
+  );
+  const { value, loading, failed, reload } = useLoaded(load, {
+    resetKey: entry.adCampaign?.campaignId,
+    resetOnChange: true,
+  });
+  if (!isMeta) return null;
+  if (!overview.viewerCanApprove)
+    return <p className="note">An owner or admin manages Meta ads.</p>;
+  if (!connected)
+    return (
+      <p className="note">Connect Meta Ads in Channels to review this ad.</p>
+    );
+  const data = value?.data;
+  if (!data)
+    return (
+      <div className="ads-actions">
+        <p className="note">
+          {loading
+            ? "Checking the audience and ad…"
+            : (value?.error ?? "Could not load this ad.")}
+        </p>
+        {failed || value?.error ? (
+          <button
+            className="button button-small"
+            type="button"
+            onClick={reload}
+          >
+            Retry
+          </button>
+        ) : null}
+        {entry.adCampaign ? (
+          <a
+            href="https://adsmanager.facebook.com/adsmanager/manage/campaigns"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Open Ads Manager
+          </a>
+        ) : null}
+      </div>
+    );
+  const { preview: ad, campaign } = data;
+  const active = campaign?.status === "ACTIVE";
+  const unit =
+    10 **
+    -(
+      new Intl.NumberFormat("en", {
+        style: "currency",
+        currency: ad.currency,
+      }).resolvedOptions().maximumFractionDigits ?? 2
+    );
+  const destination = new URL(ad.url);
+  const country = new Intl.DisplayNames(["en"], { type: "region" }).of(
+    ad.country,
+  );
+  const language = new Intl.DisplayNames(["en"], { type: "language" }).of(
+    ad.language,
+  );
+  async function run(
+    action: () => ReturnType<AdActions["setAdCampaignStatus"]>,
+  ) {
+    setPending(true);
+    setError(null);
+    try {
+      const result = await action();
+      if (result.overview) {
+        onChange(result.overview);
+        reload();
+      } else setError(result.error ?? "Could not update this ad.");
+    } catch {
+      setError("Could not reach Meta. Check Ads Manager before trying again.");
+    } finally {
+      setPending(false);
+    }
+  }
   return (
-    <div className="ads-panel">
-      <p className="label">Meta ad</p>
-      {!overview.viewerCanApprove ? (
-        <p className="note">An owner or admin creates Meta Ads campaigns.</p>
-      ) : !metaConnected ? (
-        <p className="note">
-          Connect Meta Ads in Channels to create a paused campaign shell.
-        </p>
-      ) : entry.adCampaign ? (
-        <p className="note">
-          Paused campaign created in Meta Ads. Finish targeting and creative in
-          Meta Ads Manager before turning it on.
-        </p>
+    <section className="ads-panel">
+      <h4>
+        Meta ad{" "}
+        {campaign
+          ? active
+            ? "· Running"
+            : campaign.status === "PAUSED"
+              ? "· Paused"
+              : "· Check status in Meta"
+          : ""}
+      </h4>
+      <p className="note">
+        {country} · {language} · Ages 18 to 65+ · Broad audience
+      </p>
+      <p className="note">
+        Meta aims for website clicks and charges each time it shows the ad.
+      </p>
+      {ad.media.kind === "image" ? (
+        <img className="ads-preview" src={ad.media.url} alt={ad.headline} />
       ) : (
+        <video
+          className="ads-preview"
+          src={ad.media.url}
+          controls
+          muted
+          playsInline
+        />
+      )}
+      <p>{ad.primary}</p>
+      <strong>{ad.headline}</strong>
+      {ad.description ? <p>{ad.description}</p> : null}
+      <a className="note" href={ad.url} target="_blank" rel="noreferrer">
+        {ad.button.replaceAll("_", " ").toLowerCase()} · {destination.host}
+        {destination.pathname}
+      </a>
+      {campaign ? (
+        <>
+          <p className="note">
+            {ad.pages.find((page) => page.id === campaign.pageId)?.name} ·{" "}
+            {money(campaign.dailyBudget, ad.currency)} a day
+          </p>
+          <div className="ads-actions">
+            {active || campaign.status === "PAUSED" ? (
+              <button
+                type="button"
+                className="button button-secondary button-small"
+                disabled={pending || loading}
+                onClick={() =>
+                  void run(() =>
+                    actions.setAdCampaignStatus({
+                      accountId: campaign.accountId,
+                      campaignId: campaign.campaignId,
+                      status: active ? "PAUSED" : "ACTIVE",
+                    }),
+                  )
+                }
+              >
+                {active ? "Pause" : "Launch / Resume"}
+              </button>
+            ) : null}
+            <a
+              className="note"
+              href={`https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=${ad.account.replace(/^act_/, "")}&selected_campaign_ids=${campaign.campaignId}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open in Meta Ads Manager
+            </a>
+          </div>
+          {campaign.status === "PAUSED" ? (
+            <p className="note">Launching starts paid delivery.</p>
+          ) : null}
+        </>
+      ) : createMetaCampaign ? (
         <form
+          key={ad.revision}
           className="ads-form"
-          onSubmit={async (event) => {
-            event.preventDefault();
-            const parsedBudget = Number(dailyBudget);
-            if (!Number.isFinite(parsedBudget) || parsedBudget <= 0) {
-              setError("Enter a daily budget above zero.");
-              return;
-            }
-            setPending(true);
-            setError(null);
-            try {
-              const result = await actions.createMetaCampaign?.({
+          action={async (form) => {
+            const dailyBudget = Number(form.get("budget"));
+            const pageId = String(form.get("page"));
+            await run(() =>
+              createMetaCampaign({
                 entryId: entry.id,
-                objective,
-                dailyBudget: parsedBudget,
-              });
-              if (!result || result.error || !result.overview) {
-                setError(
-                  result?.error ?? "Could not create the Meta campaign.",
-                );
-                return;
-              }
-              onChange(result.overview);
-            } catch {
-              setError("That didn't go through. Try again.");
-            } finally {
-              setPending(false);
-            }
+                pageId,
+                revision: ad.revision,
+                dailyBudget,
+              }),
+            );
           }}
         >
-          <div className="ads-form-field">
-            <label className="label" htmlFor={`meta-obj-${entry.id}`}>
-              Objective
-            </label>
+          <label className="ads-form-field">
+            Facebook Page
             <select
-              id={`meta-obj-${entry.id}`}
-              value={objective}
-              onChange={(event) =>
-                setObjective(event.target.value as MetaCampaignObjective)
-              }
-              disabled={pending}
+              name="page"
+              required
+              defaultValue={ad.pages.length === 1 ? ad.pages[0].id : ""}
             >
-              {META_OBJECTIVES.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
+              {ad.pages.length > 1 ? (
+                <option value="">Choose a Page</option>
+              ) : null}
+              {ad.pages.map((page) => (
+                <option key={page.id} value={page.id}>
+                  {page.name}
                 </option>
               ))}
             </select>
-          </div>
-          <div className="ads-form-field">
-            <label className="label" htmlFor={`meta-budget-${entry.id}`}>
-              Daily budget ({currency})
-            </label>
+          </label>
+          <label className="ads-form-field">
+            Daily budget ({ad.currency})
             <input
-              id={`meta-budget-${entry.id}`}
+              name="budget"
               type="number"
-              step="0.01"
-              min="0.01"
-              value={dailyBudget}
-              onChange={(event) => setDailyBudget(event.target.value)}
               required
-              disabled={pending}
+              min={unit}
+              step={unit}
+              max={ad.maxDaily}
+              defaultValue={defaultMetaDailyBudget(ad.maxDaily, unit)}
             />
-          </div>
+          </label>
+          <p className="note ads-form-full">
+            Your strategy allows {money(ad.maxDaily, ad.currency)} a day across
+            all ads. Nothing spends until you launch.
+          </p>
           <div className="ads-actions ads-form-full">
-            <button
-              type="submit"
-              className="button button-secondary button-small"
-              disabled={pending}
-            >
-              {pending ? (
-                <Loader2 size={14} className="spin" aria-hidden="true" />
-              ) : null}
-              Create paused campaign in Meta
-            </button>
-            <span className="note">
-              Creates a paused campaign shell. Finish targeting and creative in
-              Meta Ads Manager before turning it on; turning it on in Meta can
-              spend alongside your other ads.
-            </span>
+            <SubmitButton className="button button-secondary button-small">
+              Create paused Meta ad
+            </SubmitButton>
           </div>
         </form>
-      )}
+      ) : null}
       {error ? (
-        <p className="alert" role="alert">
+        <p role="alert" className="alert">
           {error}
         </p>
       ) : null}
-    </div>
+    </section>
+  );
+}
+
+export function WeeklySearch({
+  overview,
+  actions,
+  pendingOnly = false,
+}: {
+  overview: CmoOverview;
+  actions: Pick<AdActions, "loadAdReviews" | "decideAdChange">;
+  pendingOnly?: boolean;
+}) {
+  const { loadAdReviews, decideAdChange } = actions;
+  const { value, setValue, failed, reload } = useLoaded(
+    overview.adProviders.includes("google_ads") ? loadAdReviews : null,
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const canDecide = overview.viewerCanApprove && decideAdChange;
+  if (failed && !pendingOnly)
+    return (
+      <button type="button" className="button button-small" onClick={reload}>
+        Retry weekly Search review
+      </button>
+    );
+  const reviews = value?.filter(
+    (r) =>
+      !pendingOnly || (canDecide && r.proposals.length > r.decisions.length),
+  );
+  if (!reviews?.length) return null;
+  async function decide(body: DecideCmoAdChangeData["body"]) {
+    if (!decideAdChange) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await decideAdChange(body);
+      if (result.reviews) setValue(result.reviews);
+      else setError(result.error);
+    } catch {
+      setError("Could not confirm this change. Refresh to check.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className={pendingOnly ? "card ads-panel" : "ads-panel"}>
+      <h3>Weekly Google Search review</h3>
+      {reviews.map((r) => (
+        <div key={r.id} className="ads-panel">
+          <strong>{r.name}</strong>
+          <p className="note">
+            Week reviewed {r.reviewedAt.slice(0, 10)} ·{" "}
+            {money(r.spend, r.currency)} spent · {r.clicks} clicks ·{" "}
+            {r.conversions} {r.conversions === 1 ? "conversion" : "conversions"}
+            {r.costPerConversion !== null
+              ? ` · ${money(r.costPerConversion, r.currency)} per conversion`
+              : ""}
+          </p>
+          <p className="note">
+            {r.costPerQualifiedLead === null
+              ? "Google reported no qualified leads."
+              : `${r.qualifiedLeads} qualified ${r.qualifiedLeads === 1 ? "lead" : "leads"} · ${money(r.costPerQualifiedLead, r.currency)} each`}
+          </p>
+          {r.proposals.length === 0 ? (
+            <p className="note">No changes suggested this week.</p>
+          ) : null}
+          {r.proposals.map((p, index) => {
+            const decision = r.decisions.find((d) => d.index === index);
+            if (pendingOnly && decision) return null;
+            const label =
+              p.action === "exclude"
+                ? `Exclude the exact search “${p.text}”`
+                : p.action === "pause"
+                  ? `Pause the keyword “${p.text}”`
+                  : `Lower the limit per click from ${money((p.fromMicros ?? 0) / 1e6, r.currency)} to ${money((p.toMicros ?? 0) / 1e6, r.currency)}`;
+            return (
+              <div
+                className="ads-panel"
+                key={`${p.action}-${p.criterion ?? p.text}`}
+              >
+                <p>{label}</p>
+                <p className="note">
+                  {money(p.spend, r.currency)} spent · {p.clicks} clicks · No
+                  conversions
+                </p>
+                {decision ? (
+                  <span className="note">
+                    {decision.decision === "apply" ? "Applied" : "Dismissed"}
+                  </span>
+                ) : canDecide ? (
+                  <div className="ads-actions">
+                    {(["apply", "dismiss"] as const).map((choice) => (
+                      <button
+                        key={choice}
+                        type="button"
+                        disabled={busy}
+                        className={
+                          choice === "apply"
+                            ? "button button-small"
+                            : "button button-ghost button-small"
+                        }
+                        aria-label={`${choice === "apply" ? "Apply" : "Dismiss"} ${label}`}
+                        onClick={() =>
+                          void decide({
+                            reviewId: r.id,
+                            index,
+                            decision: choice,
+                          })
+                        }
+                      >
+                        {choice === "apply" ? "Apply" : "Dismiss"}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+      {error ? (
+        <p role="alert" className="alert">
+          {error}
+        </p>
+      ) : null}
+    </section>
   );
 }
 
@@ -368,7 +597,6 @@ function money(amount: number, currency: string): string {
   return new Intl.NumberFormat("en-GB", {
     style: "currency",
     currency,
-    maximumFractionDigits: 2,
   }).format(amount);
 }
 
@@ -382,25 +610,27 @@ export function AdsPanel({
   overview: CmoOverview;
   actions: Pick<
     AdActions,
-    "loadAdCampaigns" | "setAdCampaignStatus" | "createMetaCampaign"
+    | "loadAdCampaigns"
+    | "setAdCampaignStatus"
+    | "createMetaCampaign"
+    | "loadAdReviews"
+    | "decideAdChange"
+    | "loadMetaPreview"
   >;
   onChange: (overview: CmoOverview) => void;
   openView: (view: View) => void;
 }) {
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [metaOpen, setMetaOpen] = useState(false);
-  const [metaName, setMetaName] = useState("");
-  const [metaObjective, setMetaObjective] =
-    useState<MetaCampaignObjective>("OUTCOME_TRAFFIC");
-  const [metaBudget, setMetaBudget] = useState(() =>
-    defaultMetaDailyBudget(overview),
-  );
-  const [metaNotice, setMetaNotice] = useState<string | null>(null);
   const connected = overview.adProviders.length > 0;
   const metaConnected = overview.adProviders.includes("meta_ads");
-  const planAds = (overview.approvedStrategy ?? overview.strategy)?.ads;
-  const currency = planAds?.currency?.toUpperCase() ?? "USD";
+  const metaEntries =
+    (overview.approvedStrategy ?? overview.strategy)?.calendar.filter(
+      (entry) =>
+        channelKey(entry.channel) === "meta_ads" && entry.status !== "skipped",
+    ) ?? [];
+  const [selected, setSelected] = useState("");
+  const selectedEntry = metaEntries.find((entry) => entry.id === selected);
   const { loadAdCampaigns } = actions;
   const loadCampaigns = useMemo(
     () =>
@@ -412,6 +642,7 @@ export function AdsPanel({
   return (
     <section className="card">
       <h3>Ads</h3>
+      <WeeklySearch overview={overview} actions={actions} />
       {!connected ? (
         <p className="muted">
           Connect Google Ads or Meta Ads in{" "}
@@ -491,149 +722,46 @@ export function AdsPanel({
           An ad account didn't answer. Its campaigns show again once it does.
         </p>
       ) : null}
-      {metaConnected &&
-      overview.viewerCanApprove &&
-      actions.createMetaCampaign ? (
+      {metaConnected && overview.viewerCanApprove ? (
         <div className="ads-panel">
-          {metaOpen ? (
-            <form
-              className="ads-form"
-              onSubmit={async (event) => {
-                event.preventDefault();
-                const trimmedName = metaName.trim();
-                if (!trimmedName) {
-                  setError("Enter a campaign name.");
-                  return;
-                }
-                const parsedBudget = Number(metaBudget);
-                if (!Number.isFinite(parsedBudget) || parsedBudget <= 0) {
-                  setError("Enter a daily budget above zero.");
-                  return;
-                }
-                setPending("meta-create");
-                setError(null);
-                setMetaNotice(null);
-                try {
-                  const result = await actions.createMetaCampaign?.({
-                    name: trimmedName,
-                    objective: metaObjective,
-                    dailyBudget: parsedBudget,
-                  });
-                  if (!result || result.error || !result.overview) {
-                    setError(
-                      result?.error ?? "Could not create the Meta campaign.",
-                    );
-                    return;
-                  }
-                  onChange(result.overview);
-                  setAccounts(await loadAdCampaigns("LAST_7_DAYS"));
-                  setMetaName("");
-                  setMetaOpen(false);
-                  setMetaNotice(
-                    "Paused campaign created in Meta Ads. Finish targeting and creative in Meta Ads Manager before turning it on.",
-                  );
-                } catch {
-                  setError("That didn't go through. Try again.");
-                } finally {
-                  setPending(null);
-                }
-              }}
-            >
-              <div className="ads-form-field ads-form-full">
-                <label className="label" htmlFor="ads-meta-name">
-                  Meta campaign name
-                </label>
-                <input
-                  id="ads-meta-name"
-                  type="text"
-                  value={metaName}
-                  onChange={(event) => setMetaName(event.target.value)}
-                  required
-                  disabled={pending !== null}
-                />
-              </div>
-              <div className="ads-form-field">
-                <label className="label" htmlFor="ads-meta-obj">
-                  Objective
-                </label>
+          {metaEntries.length ? (
+            <>
+              <label className="ads-form-field ads-form">
+                Review a Meta ad
                 <select
-                  id="ads-meta-obj"
-                  value={metaObjective}
-                  onChange={(event) =>
-                    setMetaObjective(
-                      event.target.value as MetaCampaignObjective,
-                    )
-                  }
-                  disabled={pending !== null}
+                  value={selected}
+                  onChange={(event) => setSelected(event.target.value)}
                 >
-                  {META_OBJECTIVES.map((item) => (
-                    <option key={item.value} value={item.value}>
-                      {item.label}
+                  <option value="">Choose a Calendar ad</option>
+                  {metaEntries.map((entry) => (
+                    <option value={entry.id} key={entry.id}>
+                      {entry.title}
                     </option>
                   ))}
                 </select>
-              </div>
-              <div className="ads-form-field">
-                <label className="label" htmlFor="ads-meta-budget">
-                  Daily budget ({currency})
-                </label>
-                <input
-                  id="ads-meta-budget"
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  value={metaBudget}
-                  onChange={(event) => setMetaBudget(event.target.value)}
-                  required
-                  disabled={pending !== null}
+              </label>
+              {selectedEntry ? (
+                <MetaAdControl
+                  key={selectedEntry.id}
+                  entry={selectedEntry}
+                  overview={overview}
+                  actions={actions}
+                  onChange={(next) => {
+                    onChange(next);
+                    void loadAdCampaigns("LAST_7_DAYS")
+                      .then(setAccounts)
+                      .catch(() =>
+                        setError("Refresh to see the latest campaigns."),
+                      );
+                  }}
                 />
-              </div>
-              <p className="note ads-form-full">
-                Creates a paused campaign shell in Meta Ads. Finish targeting
-                and creative in Meta Ads Manager before turning it on; turning
-                it on in Meta can spend alongside your other ads.
-              </p>
-              <div className="ads-actions ads-form-full">
-                <button
-                  type="submit"
-                  className="button button-secondary button-small"
-                  disabled={pending !== null}
-                >
-                  {pending === "meta-create" ? (
-                    <Loader2 size={14} className="spin" aria-hidden="true" />
-                  ) : null}
-                  Create paused campaign in Meta
-                </button>
-                <button
-                  type="button"
-                  className="button button-ghost button-small"
-                  disabled={pending !== null}
-                  onClick={() => setMetaOpen(false)}
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
+              ) : null}
+            </>
           ) : (
-            <div className="ads-actions">
-              <button
-                type="button"
-                className="button button-secondary button-small"
-                onClick={() => {
-                  setError(null);
-                  setMetaNotice(null);
-                  setMetaOpen(true);
-                }}
-              >
-                Create paused campaign in Meta
-              </button>
-            </div>
-          )}
-          {metaNotice ? (
-            <p className="note" role="status">
-              {metaNotice}
+            <p className="note">
+              Ask {AGENT_NAME} for a Meta ad in Calendar to review it here.
             </p>
-          ) : null}
+          )}
         </div>
       ) : null}
       {error ? (

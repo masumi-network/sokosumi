@@ -136,6 +136,16 @@ const SIMULATED: Record<string, (input: unknown) => Record<string, unknown>> = {
     resultingEntityId: null,
   }),
   provide_job_input: () => ({ executed: true, status: "ACCEPTED" }),
+  // A paid x402 call; the case checks which resource the bot picked.
+  call_x402_resource: () => ({
+    jobId: null,
+    status: "COMPLETED",
+    reused: false,
+    chargedCredits: 0,
+    body: "{}",
+    truncated: false,
+    trust: "untrusted-data",
+  }),
   add_newsletter_subscriber: () => ({ added: 1 }),
   import_newsletter_subscribers: () => ({ added: 0, skipped: 0 }),
   add_newsletter_subscribers_from_contacts: () => ({ added: 0, skipped: 0 }),
@@ -154,6 +164,7 @@ const SIMULATED: Record<string, (input: unknown) => Record<string, unknown>> = {
 
 /** Paid media with no benchmark stub: refused unsent in an eval workspace. */
 const UNSTUBBED_PAID_MEDIA = new Set([
+  "generate_edited_video",
   "generate_talking_video",
   "generate_voiceover",
 ]);

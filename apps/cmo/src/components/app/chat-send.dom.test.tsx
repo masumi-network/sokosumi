@@ -8,7 +8,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 import { fixtureActions } from "../../app/design-system/app/fixture-app";
 import type { CusoMessage } from "../../lib/chat-messages";
-import { cmoOverview } from "../../test-fixtures/cmo";
+import { cmoOverview, cmoStrategyVersion } from "../../test-fixtures/cmo";
 import { CmoApp, type CmoAppActions } from "./cmo-app";
 import { preloadViewsInTurn } from "./view-chunks";
 
@@ -48,7 +48,11 @@ function later<T>() {
   return { promise, settle, fail };
 }
 
-function render(overview: CmoOverview, actions: Partial<CmoAppActions>) {
+function render(
+  overview: CmoOverview,
+  actions: Partial<CmoAppActions>,
+  initialView: "today" | "calendar" | "chat" = "chat",
+) {
   act(() =>
     root.render(
       <CmoApp
@@ -56,7 +60,7 @@ function render(overview: CmoOverview, actions: Partial<CmoAppActions>) {
         messages={[]}
         name="Ada"
         email="ada@acme.io"
-        initialView="chat"
+        initialView={initialView}
         actions={{ ...fixtureActions, ...actions }}
       />,
     ),
@@ -156,3 +160,92 @@ it("takes no second message while one is still sending: Enter waits like the but
   await act(async () => sending.settle(stored));
   expect(thread()).toContain("Post about the launch");
 });
+
+it("replays an in-flight Chat refresh interrupted by sending a message", async () => {
+  const overview = cmoOverview();
+  const stale =
+    Promise.withResolvers<Awaited<ReturnType<CmoAppActions["loadApp"]>>>();
+  const loadApp = vi
+    .fn<CmoAppActions["loadApp"]>()
+    .mockReturnValueOnce(stale.promise)
+    .mockResolvedValueOnce({ overview, messages: [stored], work: [] });
+  render(overview, { loadApp, sendMessage: async () => stored }, "calendar");
+
+  const chat = Array.from(host.querySelectorAll("a, button")).find((el) =>
+    el.textContent?.trim().startsWith("Chat"),
+  );
+  expect(chat).toBeTruthy();
+  await act(async () =>
+    chat?.dispatchEvent(new MouseEvent("click", { bubbles: true })),
+  );
+  expect(loadApp).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    type(stored.content);
+  });
+  expect(thread()).toContain(stored.content);
+  expect(loadApp).toHaveBeenCalledTimes(1);
+
+  await act(async () =>
+    stale.resolve({
+      overview,
+      messages: [{ ...stored, id: "stale", content: "Stale thread snapshot" }],
+      work: [],
+    }),
+  );
+  expect(loadApp).toHaveBeenCalledTimes(2);
+  expect(loadApp).toHaveBeenLastCalledWith(
+    expect.objectContaining({ view: "chat" }),
+  );
+  expect(thread()).toContain(stored.content);
+  expect(thread()).not.toContain("Stale thread snapshot");
+});
+
+it.each(["today", "calendar", "chat"] as const)(
+  "uses Core’s counts on %s even when production calls all active work ready",
+  (view) => {
+    const data = cmoOverview(cmoStrategyVersion(new Date("2026-11-01")));
+    render(
+      {
+        ...data,
+        production: {
+          ...data.production,
+          state: "ready",
+          ready: 2,
+          total: 2,
+          publishing: {
+            scheduled: 0,
+            scheduledChannels: [],
+            written: 2,
+            waitingChannels: ["x"],
+            draftId: "a",
+            paused: 6,
+            pausedChannels: ["instagram", "linkedin"],
+            needsApproval: 0,
+          },
+        },
+      },
+      {},
+      view,
+    );
+    if (view === "calendar") {
+      const bar = host.querySelector(".cal-status-bar")!;
+      expect(bar.textContent).toContain("0 scheduled");
+      expect(bar.textContent).toContain("2 written");
+      expect(bar.textContent).toContain("6 paused");
+      expect(bar.textContent).toContain("Connect channels");
+      expect(bar.textContent).not.toContain("View draft");
+    } else {
+      const status = host.querySelector(".publishing")!;
+      expect(
+        [...status.querySelectorAll("dt")].map((dt) => dt.textContent),
+      ).toEqual(["0 scheduled", "2 written", "6 paused"]);
+      expect(status.textContent).toContain("Nothing will post automatically.");
+      expect(status.textContent).toContain("Copy now or connect X.");
+      expect(status.textContent).not.toContain("View draft");
+    }
+    expect(host.textContent).not.toMatch(
+      /2 of 2 ready|Your month is ready|each one on its day|Each goes out/,
+    );
+  },
+);

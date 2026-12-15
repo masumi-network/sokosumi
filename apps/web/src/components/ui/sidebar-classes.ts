@@ -54,7 +54,7 @@ export const SIDEBAR_ROW_LABEL_CLASS = "min-w-0 flex-1 overflow-hidden";
  * Bots, Catch up and rooms all rest this way, so they read as one list.
  */
 export const SIDEBAR_ROW_LINK_CLASS =
-  "text-tertiary-foreground dark:text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground";
+  "text-tertiary-foreground dark:text-muted-foreground hover:bg-sidebar-hover hover:text-sidebar-accent-foreground dark:hover:text-sidebar-accent-foreground";
 
 /**
  * How a sidebar control that opens a menu answers pointer and keyboard: it
@@ -63,7 +63,7 @@ export const SIDEBAR_ROW_LINK_CLASS =
  * controls at either end of the sidebar read as one kind of thing.
  */
 export const SIDEBAR_CONTROL_INTERACTION_CLASS =
-  "ring-sidebar-ring outline-hidden hover:bg-sidebar-accent focus-visible:ring-2 data-[state=open]:bg-sidebar-accent";
+  "ring-sidebar-ring outline-hidden hover:bg-sidebar-hover focus-visible:ring-2 data-[state=open]:bg-sidebar-accent data-[state=open]:hover:bg-sidebar-accent";
 
 /**
  * What the project scope scopes: the nav groups under the project title, tied
@@ -87,4 +87,4 @@ export const SIDEBAR_ROW_HOVER_REVEAL_CLASS =
   "motion-safe:transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/menu-item:opacity-100 [@media(hover:hover)]:group-focus-within/menu-item:opacity-100";
 
 export const SIDEBAR_ICON_ACTION_CLASS =
-  "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground relative flex size-7 items-center justify-center rounded-md transition-colors before:absolute before:-inset-2 before:content-[''] md:before:-inset-0.5";
+  "text-muted-foreground hover:bg-sidebar-hover hover:text-sidebar-accent-foreground relative flex size-7 items-center justify-center rounded-md transition-colors before:absolute before:-inset-2 before:content-[''] md:before:-inset-0.5";

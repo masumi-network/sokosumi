@@ -1,0 +1,126 @@
+{
+  "input": {
+    "schema": "sokosumi.seo-derived-input/1",
+    "feed": "site_evidence",
+    "derivationId": "3a4b5c6d-7e8f-4901-a2b3-c4d5e6f70819",
+    "observedAt": "2026-12-10T09:00:00.000Z",
+    "complete": true,
+    "sampledPages": [
+      "https://shop.example/",
+      "https://shop.example/guides/descaling",
+      "https://shop.example/products/kettle"
+    ],
+    "targets": [
+      {
+        "targetUrl": "https://shop.example/products/old-kettle",
+        "donorUrls": ["https://shop.example/guides/descaling"],
+        "contentDonorUrls": ["https://shop.example/guides/descaling"],
+        "sitemapUrls": ["https://shop.example/sitemap.xml"],
+        "response": {
+          "status": 404
+        }
+      },
+      {
+        "targetUrl": "https://shop.example/products/kettle",
+        "donorUrls": ["https://shop.example/"],
+        "contentDonorUrls": [],
+        "sitemapUrls": [],
+        "response": {
+          "status": 200
+        },
+        "google": {
+          "verdict": "PASS",
+          "coverageState": "Submitted and indexed",
+          "googleCanonical": "https://shop.example/products/kettle"
+        },
+        "earlier": [
+          {
+            "at": "2026-12-07T09:00:00.000Z",
+            "donorUrls": [
+              "https://shop.example/",
+              "https://shop.example/guides/descaling",
+              "https://shop.example/guides/tea"
+            ]
+          },
+          {
+            "at": "2026-12-08T09:00:00.000Z",
+            "donorUrls": [
+              "https://shop.example/",
+              "https://shop.example/guides/descaling"
+            ]
+          },
+          {
+            "at": "2026-12-08T17:30:00.000Z",
+            "donorUrls": [
+              "https://shop.example/",
+              "https://shop.example/guides/descaling"
+            ]
+          }
+        ]
+      },
+      {
+        "targetUrl": "https://shop.example/products/kettle-2",
+        "donorUrls": [],
+        "contentDonorUrls": [],
+        "sitemapUrls": [],
+        "response": {
+          "status": 200
+        },
+        "google": {
+          "verdict": "NEUTRAL",
+          "coverageState": "Duplicate, Google chose different canonical than user",
+          "googleCanonical": "https://shop.example/products/kettle"
+        }
+      }
+    ]
+  },
+  "result": {
+    "schema": "sokosumi.seo-derived/1",
+    "feed": "site_evidence",
+    "rulesVersion": 1,
+    "derivationId": "3a4b5c6d-7e8f-4901-a2b3-c4d5e6f70819",
+    "observedAt": "2026-12-10T09:00:00.000Z",
+    "targets": [
+      {
+        "targetUrl": "https://shop.example/products/old-kettle",
+        "status": "fix_link",
+        "action": "Review https://shop.example/guides/descaling. Its link points to https://shop.example/products/old-kettle, which returned HTTP 404. Restore the page or update that source."
+      },
+      {
+        "targetUrl": "https://shop.example/products/kettle",
+        "status": "strengthen_links",
+        "action": "Review https://shop.example/guides/descaling. It previously linked to https://shop.example/products/kettle. If that link still helps readers, restore it.",
+        "trend": {
+          "previousAt": "2026-12-08T17:30:00.000Z",
+          "previousCount": 2,
+          "currentCount": 1,
+          "decline": {
+            "points": [
+              {
+                "at": "2026-12-07T09:00:00.000Z",
+                "count": 3
+              },
+              {
+                "at": "2026-12-08T17:30:00.000Z",
+                "count": 2
+              },
+              {
+                "at": "2026-12-10T09:00:00.000Z",
+                "count": 1
+              }
+            ],
+            "missingDonorUrls": [
+              "https://shop.example/guides/descaling",
+              "https://shop.example/guides/tea"
+            ]
+          }
+        }
+      },
+      {
+        "targetUrl": "https://shop.example/products/kettle-2",
+        "status": "review",
+        "action": "Google reported a duplicate or alternate page. Compare the declared and Google-selected canonicals before changing links to this URL."
+      }
+    ]
+  }
+}

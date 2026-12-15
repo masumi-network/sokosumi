@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import type { Prisma } from "@sokosumi/database";
 import { createPrismaClient } from "@sokosumi/database/client";
 import {
@@ -25,14 +24,6 @@ afterAll(async () => {
   await db?.$disconnect();
 });
 
-const migrationSql = readFileSync(
-  new URL(
-    "../../../../../../../packages/database/prisma/migrations/20261019090200_shared_soko_bot_room_survives_exit/migration.sql",
-    import.meta.url,
-  ),
-  "utf8",
-);
-
 const ORG = `org-${randomUUID()}`;
 const WS = randomUUID();
 const BOT_ROOM = randomUUID();
@@ -54,7 +45,6 @@ async function withSharedRoom(
   await db
     .$transaction(
       async (tx) => {
-        await tx.$executeRawUnsafe(migrationSql);
         await tx.$executeRawUnsafe(
           `ALTER TABLE ${sharedTable("soko_bot").sql} ALTER COLUMN "userId" DROP NOT NULL`,
         );

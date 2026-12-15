@@ -6,7 +6,7 @@ import {
   jsonSuccessResponse,
 } from "@/helpers/openapi";
 import { requireSeoWorkspaceRouteActor } from "@/helpers/project-seo-access";
-import { ok } from "@/helpers/response";
+import { empty, ok } from "@/helpers/response";
 import {
   OpenAPIHonoWithAuth,
   withOrganizationSlugHeaderParameter,
@@ -156,7 +156,7 @@ app.openapi(
       c.req.valid("param").id,
       c.req.valid("json").archived,
     );
-    return c.body(null, 204);
+    return empty(c);
   },
 );
 app.route("/:id", createSeoWorkspaceRouter("audit"));

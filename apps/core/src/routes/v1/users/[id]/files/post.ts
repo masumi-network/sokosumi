@@ -117,8 +117,8 @@ const route = createRoute({
     "",
     "Agent / REST:",
     "1. POST this endpoint with `filename`, `contentType`, and `size`.",
-    "2. PUT the raw file bytes to `data.uploadUrl` with header `Content-Type` from `data.headers`",
-    "   (or the resolved content type).",
+    "2. PUT the raw file bytes to `data.uploadUrl` with the headers in `data.headers`",
+    "   (`Content-Type` and `x-content-type`, so Blob stores the granted type).",
     "3. Use the final public Blob URL from the PUT response (or product field that stores it).",
     "   No `@vercel/blob` SDK required.",
     "",
@@ -146,7 +146,10 @@ const route = createRoute({
             "https://store.public.blob.vercel-storage.com/users/user_123/document.pdf?vercel-blob-delegation=…",
           access: "public",
           method: "PUT",
-          headers: { "Content-Type": "application/pdf" },
+          headers: {
+            "Content-Type": "application/pdf",
+            "x-content-type": "application/pdf",
+          },
           pathname: "users/user_123/document_abc.pdf",
           addRandomSuffix: true,
           maxSizeBytes: LIMITS.USER_UPLOAD_MAX_SIZE_BYTES,
@@ -181,27 +184,21 @@ export default function mount(app: OpenAPIHonoWithAuth<UserRouteVariables>) {
     const uploadRequest = c.req.valid("json");
     const maxSizeBytes =
       uploadRequest.maxSizeBytes ?? LIMITS.USER_UPLOAD_MAX_SIZE_BYTES;
-    const allowedContentTypes =
-      uploadRequest.allowedContentTypes?.map(normalizeContentType);
 
     const resolvedContentType = resolveUserUploadContentType(
       uploadRequest.filename,
       uploadRequest.contentType,
     )!;
 
-    const sessionInput: Parameters<typeof createUserFileUploadSession>[1] = {
-      filename: uploadRequest.filename,
-      contentType: resolvedContentType,
-      size: uploadRequest.size,
-      maxSizeBytes,
-    };
-    if (allowedContentTypes) {
-      sessionInput.allowedContentTypes = allowedContentTypes;
-    }
-
+    // Always pin the signed grant to the single resolved type, never a caller-supplied list.
     const uploadSession = await createUserFileUploadSession(
       resolvedUserId,
-      sessionInput,
+      {
+        filename: uploadRequest.filename,
+        contentType: resolvedContentType,
+        size: uploadRequest.size,
+        maxSizeBytes,
+      },
       token,
     );
 

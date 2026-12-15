@@ -15,6 +15,7 @@ import {
   getSokoBotVersion,
   SOKO_BOT_SLACK_CAPTURE_TOOLS,
   SOKO_BOT_X_CAPTURE_TOOLS,
+  sokoBotReadsSlack,
   sokoBotReadsXDms,
 } from "@sokosumi/soko-bot";
 import {
@@ -79,6 +80,7 @@ import {
   emitCoreWarning,
 } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { SLACK_INBOX, slackInboxEntries } from "@/lib/soko-bot/slack-inbox";
 import { keepXDms } from "@/lib/soko-bot/x-inbox";
 import {
   runIntegrationTool,
@@ -1494,7 +1496,14 @@ export class ContactCaptureService {
         "NOT_FOUND",
       );
     const profiles = new Map<string, SlackProfile | null>();
-    const walk = (from: Date, to: Date, token: string | null) =>
+    // A personal bot's owner reads their new Slack through it (slack-inbox),
+    // on a version that reads it; only the forward walk keeps messages.
+    const keepsInbox =
+      context.row.sokoBot.userId === context.teammateUserId &&
+      sokoBotReadsSlack(
+        getSokoBotVersion(context.row.sokoBot.versionId).skills,
+      );
+    const walk = (from: Date, to: Date, token: string | null, inbox: boolean) =>
       this.walkSlack(context, {
         budget,
         ownerSlackId,
@@ -1503,6 +1512,7 @@ export class ContactCaptureService {
         from,
         to,
         token,
+        inbox,
       });
 
     const now = context.now;
@@ -1512,6 +1522,7 @@ export class ContactCaptureService {
         new Date(since.getTime() - this.limits.overlapMs),
         now,
         cursor.forwardToken ?? null,
+        keepsInbox,
       );
       if (forward.done) {
         cursor.since = now.toISOString();
@@ -1524,6 +1535,7 @@ export class ContactCaptureService {
         floor,
         new Date(cursor.backfillUntil),
         cursor.pageToken,
+        false,
       );
       if (backfill.done) {
         cursor.backfillUntil = null;
@@ -1547,6 +1559,8 @@ export class ContactCaptureService {
       from: Date;
       to: Date;
       token: string | null;
+      /** Keep the owner's new messages for the inbox, from every channel. */
+      inbox: boolean;
     },
   ): Promise<{ done: boolean; token: string | null }> {
     const tools = SOKO_BOT_SLACK_CAPTURE_TOOLS;
@@ -1600,20 +1614,26 @@ export class ContactCaptureService {
       from: Date;
       to: Date;
       historyCursor: string | null;
+      inbox: boolean;
     },
   ): Promise<{ done: boolean; cursor: string | null }> {
     const tools = SOKO_BOT_SLACK_CAPTURE_TOOLS;
     const { conversation } = input;
-    if (!conversation.isDirect) {
-      if (input.budget.calls <= 0) return { done: false, cursor: null };
+    const isSmall = async () => {
+      if (conversation.isDirect) return true;
       const members = await this.call(
         context,
         input.budget,
         tools.conversationMembers,
         { channel: conversation.id, limit: this.limits.slackSmallChannel + 1 },
       );
-      if (listOf(members, "members").length > this.limits.slackSmallChannel)
-        return { done: true, cursor: null };
+      return listOf(members, "members").length <= this.limits.slackSmallChannel;
+    };
+    // Contacts come only from direct messages and small channels, so without
+    // the inbox a big channel is skipped before its history is read.
+    if (!input.inbox && !conversation.isDirect) {
+      if (input.budget.calls <= 0) return { done: false, cursor: null };
+      if (!(await isSmall())) return { done: true, cursor: null };
     }
     const messages: unknown[] = [];
     let cursor = input.historyCursor;
@@ -1641,9 +1661,44 @@ export class ContactCaptureService {
       cursor =
         textOf(field(history, "response_metadata"), "next_cursor") || null;
     } while (cursor);
+    const days = slackDays(messages);
+    if (input.inbox) {
+      // A direct message's sender is named even when Slack left the profile out.
+      if (conversation.dmUserId && messages.length > 0)
+        await this.slackProfile(context, input, conversation.dmUserId);
+      await SLACK_INBOX.keep(
+        context.integration.id,
+        slackInboxEntries({
+          conversation,
+          messages,
+          ownerSlackId: input.ownerSlackId,
+          names: new Map(
+            [...input.profiles].map(([id, profile]) => [
+              id,
+              profile?.name ?? null,
+            ]),
+          ),
+        }),
+        context.now,
+      );
+      // A channel the owner did not write in has no contacts to capture,
+      // so its size is only asked when they did.
+      const ownerWrote = [...days.values()].some((posters) =>
+        posters.has(input.ownerSlackId),
+      );
+      if (!conversation.isDirect) {
+        // Out of calls: come back to this conversation next run.
+        if (ownerWrote && input.budget.calls <= 0)
+          return { done: false, cursor: input.historyCursor };
+        if (!ownerWrote || !(await isSmall()))
+          return cursor
+            ? { done: false, cursor }
+            : { done: true, cursor: null };
+      }
+    }
     const talks = extractSlackConversation({
       conversation,
-      days: slackDays(messages),
+      days,
       ownerSlackId: input.ownerSlackId,
       teamId: input.teamId,
       teammateUserId: context.teammateUserId,

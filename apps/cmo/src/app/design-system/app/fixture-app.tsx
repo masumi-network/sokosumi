@@ -28,6 +28,24 @@ import {
 export const fixtureActions: CmoAppActions = {
   // The same data every time, so the app's polling never changes the screen.
   loadApp: async () => ({ overview, messages, work: [] }),
+  loadComments: async (options = {}) => {
+    const all = overview.comments;
+    const filtered = all.filter(
+      (comment) =>
+        (!options.network || comment.network === options.network) &&
+        (!options.status || comment.status === options.status),
+    );
+    return {
+      data: {
+        comments: filtered,
+        total: filtered.length,
+        hasMore: false,
+        nextCursor: null,
+        networks: [...new Set(all.map((comment) => comment.network))].sort(),
+      },
+      error: null,
+    };
+  },
   loadChatWorkText: async () =>
     "## Three trends\n\n- Loyalty passes replace one-off drops\n- Brands mint on their own site\n- Buyers pay by card",
   loadChatWorkTable: async () => ({
@@ -58,54 +76,126 @@ export const fixtureActions: CmoAppActions = {
     overview.strategy?.calendar.find((entry) => entry.id === id)?.draft ?? null,
   updatePieceText: async () => ({ overview, error: null }),
   regenerateVisual: async () => ({ overview, error: null }),
-  loadResults: async () => ({
-    windowDays: 28,
-    social: {
-      publishedPosts: 14,
-      measuredPosts: 12,
-      totalViews: 18420,
-      totalReactions: 642,
-      totalClicks: 215,
-      byNetwork: [
-        {
-          provider: "linkedin",
-          publishedPosts: 8,
-          measuredPosts: 7,
-          views: 11200,
-          reactions: 390,
-          clicks: 165,
+  generateEntry: async () => ({ overview, error: null }),
+  scheduleCommercial: async () => ({ overview, error: null }),
+  loadResults: async (days = 90) => {
+    const count = days === 30 ? 30 : 90;
+    const end = new Date("2026-10-21T00:00:00Z");
+    const cmoStart = "2026-09-21";
+    const series = Array.from({ length: count }, (_, idx) => {
+      const date = new Date(end.getTime() - (count - 1 - idx) * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+      const after = date >= cmoStart;
+      const postDay = after ? idx % 2 === 0 : idx % 5 === 0;
+      const step = after ? idx - (count - 31) : idx;
+      return {
+        date,
+        posts: postDay ? (after ? 2 : 1) : 0,
+        views: postDay
+          ? after
+            ? 1400 + Math.max(0, step) * 45
+            : 420 + (idx % 4) * 60
+          : null,
+        reactions: postDay
+          ? after
+            ? 52 + Math.max(0, step) * 2
+            : 14 + (idx % 3) * 4
+          : null,
+        clicks: postDay
+          ? after
+            ? 18 + (idx % 5) * 4
+            : 4 + (idx % 2) * 2
+          : null,
+        followers:
+          idx >= Math.max(0, count - 45)
+            ? 1120 + Math.round((idx - Math.max(0, count - 45)) * 6.5)
+            : null,
+      };
+    });
+    return {
+      windowDays: 28,
+      cmoStartedAt: new Date("2026-09-21T09:00:00Z"),
+      series,
+      followers: {
+        current: 1412,
+        delta: 292,
+        baseline: {
+          total: 1120,
+          observedAt: new Date("2026-09-20T00:00:00Z"),
+          basis: "measured" as const,
         },
-        {
-          provider: "x",
-          publishedPosts: 6,
-          measuredPosts: 5,
-          views: 7220,
-          reactions: 252,
-          clicks: 50,
-        },
-      ],
-      topPosts: [
-        {
-          id: "p1",
-          provider: "linkedin",
-          title: "How we cut onboarding time in half",
-          publishedAt: new Date("2026-10-18T09:00:00Z"),
-          views: 4200,
-          reactions: 148,
-          clicks: 62,
-        },
-      ],
-    },
-    search: {
-      from: "2026-09-23",
-      to: "2026-10-21",
-      clicks: 412,
-      views: 9850,
-      previousClicks: 310,
-      previousViews: 7400,
-      observedAt: new Date("2026-10-21T06:00:00Z"),
-    },
-  }),
+        byNetwork: [
+          { provider: "linkedin", current: 860, delta: 180 },
+          { provider: "x", current: 552, delta: 112 },
+        ],
+      },
+      beforeAfter:
+        count === 90
+          ? {
+              before: {
+                days: 59,
+                postsPerWeek: 1.4,
+                avgViewsPerPost: 510,
+                avgReactionsPerPost: 18,
+                clicksPerWeek: 7.2,
+              },
+              after: {
+                days: 31,
+                postsPerWeek: 6.5,
+                avgViewsPerPost: 2050,
+                avgReactionsPerPost: 76,
+                clicksPerWeek: 58.4,
+              },
+            }
+          : null,
+      social: {
+        publishedPosts: 14,
+        measuredPosts: 12,
+        totalViews: 18420,
+        totalReactions: 642,
+        totalClicks: 215,
+        byNetwork: [
+          {
+            provider: "linkedin",
+            publishedPosts: 8,
+            measuredPosts: 7,
+            views: 11200,
+            reactions: 390,
+            clicks: 165,
+          },
+          {
+            provider: "x",
+            publishedPosts: 6,
+            measuredPosts: 5,
+            views: 7220,
+            reactions: 252,
+            clicks: 50,
+          },
+        ],
+        topPosts: [
+          {
+            id: "p1",
+            provider: "linkedin",
+            title: "How we cut onboarding time in half",
+            publishedAt: new Date("2026-10-18T09:00:00Z"),
+            views: 4200,
+            reactions: 148,
+            clicks: 62,
+          },
+        ],
+      },
+      search: {
+        from: "2026-09-23",
+        to: "2026-10-21",
+        clicks: 412,
+        views: 9850,
+        previousClicks: 310,
+        previousViews: 7400,
+        observedAt: new Date("2026-10-21T06:00:00Z"),
+      },
+    };
+  },
   approveStrategy: async () => overview,
   requestStrategy: async () => ({ overview, error: null }),
   setAdBudget: async () => ({ overview, error: null }),
@@ -239,7 +329,6 @@ export const fixtureActions: CmoAppActions = {
     }),
   },
   connectChannel: async () => ({ url: null, error: null }),
-  addMailingList: async () => ({ overview, error: null }),
   connectMeasurement: async () => ({ url: null, error: null }),
   connectAds: async () => ({ url: null, error: null }),
   launchAd: async () => ({ overview, error: null }),
@@ -274,6 +363,7 @@ export const fixtureActions: CmoAppActions = {
   // Both would leave the preview.
   startOver: async () => null,
   setTimeZone: async () => null,
+  setEmailAsks: async () => null,
   setPresenter: async () => ({ error: null }),
   clearPresenter: async () => ({ error: null }),
   updateVideoSettings: async () => ({ overview, error: null }),
@@ -310,6 +400,7 @@ interface FixtureAppProps {
    * blocked: the month could not start, and a message does not send.
    * stuck: the day's runs ended with the month half made.
    * stopped: Core's writer used every try and does not try again.
+   * almost: stopped with all but one post made, in this month.
    * busy: a full month, five or six posts a day.
    * quiet: no posts yet, nothing that needs the owner, a long business name.
    * upgraded: Cuso was just moved onto a newer version.
@@ -320,6 +411,7 @@ interface FixtureAppProps {
     | "blocked"
     | "stuck"
     | "stopped"
+    | "almost"
     | "busy"
     | "quiet"
     | "upgraded"
@@ -327,6 +419,41 @@ interface FixtureAppProps {
 }
 
 const loadCompetitorsForever = () => new Promise<null>(() => {});
+
+/**
+ * The plan moved into this month with one more post: ten count, nine made,
+ * one still an idea due today.
+ */
+function almostMade(
+  overview: CmoOverview,
+): Pick<CmoOverview, "strategy" | "approvedStrategy"> {
+  const today = new Date().toISOString().slice(0, 10);
+  const month = today.slice(0, 7);
+  const move = (plan: CmoOverview["strategy"]) => {
+    if (!plan) return plan;
+    const calendar = plan.calendar.map((item) =>
+      item.id === "e20-linkedin"
+        ? { ...item, date: today, status: "idea" as const }
+        : {
+            ...item,
+            date: `${month}${item.date.slice(7)}`,
+            status: "scheduled" as const,
+          },
+    );
+    const first = calendar[0];
+    const extra = first && {
+      ...first,
+      id: "e3-linkedin",
+      socialPostId: "e3-linkedin",
+      date: `${month}-03`,
+    };
+    return { ...plan, calendar: extra ? [...calendar, extra] : calendar };
+  };
+  return {
+    strategy: move(overview.strategy),
+    approvedStrategy: move(overview.approvedStrategy),
+  };
+}
 const loadNoCompetitors = async () => noCompetitors;
 
 export function FixtureApp({ view, state }: FixtureAppProps) {
@@ -354,13 +481,14 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
             },
           },
         }
-      : state === "stuck" || state === "stopped"
+      : state === "stuck" || state === "stopped" || state === "almost"
         ? {
             ...shown,
             overview: {
               ...shown.overview,
               // Nothing else needs the owner, so the stopped month leads.
               drafts: [],
+              ...(state === "almost" ? almostMade(shown.overview) : {}),
               channels: [
                 ...shown.overview.channels,
                 ...shown.overview.channels.slice(0, 1).map((channel) => ({
@@ -394,7 +522,7 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
                   ready: 0,
                   written: 0,
                   pictured: 0,
-                  floor: { promised: 356, made: 0 },
+                  floor: { promised: 216, made: 0 },
                 },
               },
             }

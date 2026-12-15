@@ -8,6 +8,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFormats } from "@/i18n/time-format";
 import messages from "../../../../../messages/en.json";
 import { SeoCompetitors } from "./seo-competitors";
+import { SeoCompetitorsTab } from "./seo-competitors-tab";
+import { SeoProductCompetitors } from "./seo-product-competitors";
+import { SeoShareOfVoice } from "./seo-share-of-voice";
 import { seoTestStrategy, seoTestWorkspace } from "./seo-test-fixture";
 import { useSeoWorkspace } from "./use-seo-workspace";
 
@@ -20,6 +23,9 @@ vi.mock("@/lib/auth/auth.client", () => ({
   useSession: () => ({
     data: { session: { activeOrganizationId: "org" }, user: { id: "owner" } },
   }),
+}));
+vi.mock("@/lib/actions/competitors/action", () => ({
+  addCompetitor: vi.fn(),
 }));
 
 const clients: QueryClient[] = [];
@@ -285,16 +291,16 @@ describe("SEO competitor baselines", () => {
   it("shows the first ten pages of a long list and the rest on request", async () => {
     const user = userEvent.setup();
     const workspace = seoTestWorkspace();
-    workspace.competitors = Array.from({ length: 12 }, (_, index) => ({
+    workspace.competitors = Array.from({ length: 20 }, (_, index) => ({
       id: `competitor-${index}`,
       url: `https://rival-${index}.example/`,
       role: "competitor" as const,
       // Core lists a competitor the reader just added last.
-      confirmed: index === 11,
+      confirmed: index === 19,
       source: "search",
       // Only a row past the first ten has backlinks: its column still shows.
       rank: index + 1,
-      backlinks: index === 11 ? 40 : null,
+      backlinks: index === 19 ? 40 : null,
       referringDomains: null,
       observedAt: null,
       observationId: null,
@@ -304,13 +310,15 @@ describe("SEO competitor baselines", () => {
     }));
     renderWorkspace(workspace);
     // The chosen competitor leads, so it never hides behind "Show more".
-    expect(screen.getByText("rival-11.example")).toBeVisible();
+    expect(screen.getByText("rival-19.example")).toBeVisible();
     expect(screen.getByText("rival-8.example")).toBeVisible();
     expect(screen.queryByText("rival-9.example")).toBeNull();
     expect(
       screen.getByRole("columnheader", { name: "Backlinks" }),
     ).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Show 2 more sites" }));
+    await user.click(
+      screen.getByRole("button", { name: "Show 10 more competitors" }),
+    );
     expect(screen.getByText("rival-10.example")).toBeVisible();
     expect(screen.getByRole("button", { name: "Show less" })).toHaveFocus();
     // A search with no match does not say that there are no competitors.
@@ -326,7 +334,7 @@ describe("SEO competitor baselines", () => {
   it("keeps the date of the check over the list while a search matches no site", async () => {
     const user = userEvent.setup();
     const workspace = seoTestWorkspace();
-    workspace.competitors = Array.from({ length: 12 }, (_, index) => ({
+    workspace.competitors = Array.from({ length: 20 }, (_, index) => ({
       id: `competitor-${index}`,
       url: `https://rival-${index}.example/`,
       role: "competitor" as const,
@@ -497,20 +505,29 @@ describe("SEO competitor baselines", () => {
       found("https://other.example/", 3, 12),
     ];
     renderWorkspace(workspace);
-    // Two sites, not four pages; the best place of the site, and the page that holds it.
+    // Two sites, not four pages; both the site root and the exact ranking page are clickable.
     const rows = screen.getAllByRole("row").slice(1);
     expect(rows).toHaveLength(2);
-    expect(within(rows[0]).getByText("rival.example")).toBeVisible();
+    expect(
+      within(rows[0]).getByRole("link", { name: "rival.example" }),
+    ).toHaveAttribute("href", "https://rival.example");
     expect(within(rows[0]).getByRole("cell", { name: "2" })).toBeVisible();
     expect(
       within(rows[0]).getByRole("link", { name: "https://rival.example/a" }),
     ).toBeVisible();
-    // The other page of the site is one click away, with its own numbers.
-    const more = within(rows[0]).getByText("1 more page of this site");
-    const second = within(rows[0]).getByText("Position 5 · 37 linking sites");
-    expect(second).not.toBeVisible();
-    await user.click(more);
-    expect(second).toBeVisible();
+    // The inline page-count button expands the site's remaining pages on demand.
+    const pagesToggle = within(rows[0]).getByRole("button", {
+      name: "2 pages",
+    });
+    expect(pagesToggle).toHaveAttribute("aria-expanded", "false");
+    expect(
+      within(rows[0]).queryByText("Position 5 · 37 linking sites"),
+    ).toBeNull();
+    await user.click(pagesToggle);
+    expect(pagesToggle).toHaveAttribute("aria-expanded", "true");
+    expect(
+      within(rows[0]).getByText("Position 5 · 37 linking sites"),
+    ).toBeVisible();
     // One check found every row: the line above says so once, and no row repeats it.
     expect(screen.getByText(/^Last position check$/)).toBeVisible();
     expect(screen.queryByRole("columnheader", { name: "Source" })).toBeNull();
@@ -526,7 +543,7 @@ describe("SEO competitor baselines", () => {
     // A whole address may wrap after "." or "/", never inside "//".
     expect(platform.innerHTML).not.toContain("/<wbr>/");
     expect(platform.innerHTML).toContain("youtube.<wbr>com/");
-    await user.click(screen.getByText("1 other site in the results"));
+    await user.click(screen.getByText("1 site that is not a competitor"));
     expect(platform).toBeVisible();
     expect(screen.getByText("Position 1 · 900 linking sites")).toBeVisible();
     // Every site is in view, so there is nothing to filter: 12 pages of 2 sites show no filter box.
@@ -788,5 +805,534 @@ describe("SEO competitor baselines", () => {
     expect(
       screen.getByRole("link", { name: /^Last position check / }),
     ).toHaveAttribute("href", "/tasks/check-task");
+  });
+});
+
+function ProductCompetitorsHarness({
+  workspace,
+}: {
+  workspace: ProjectSeoWorkspace;
+}) {
+  return <SeoProductCompetitors model={useSeoWorkspace(workspace)} />;
+}
+
+describe("SEO product competitors", () => {
+  it("renders audit-detected and project-tracked product competitors with pricing, traffic, ranks, and actions", () => {
+    const workspace = seoTestWorkspace();
+    workspace.auditId = "audit-123";
+    workspace.projectId = "project-123";
+    workspace.productCompetitors = [
+      {
+        id: "prod-1",
+        name: "AlDente",
+        host: "apphousekitchen.com",
+        websiteUrl: "https://apphousekitchen.com/",
+        pricingUrl: "https://apphousekitchen.com/pricing",
+        source: "both",
+        priceModel: "freemium",
+        priceQuote: "Free & Pro",
+        estimatedMonthlyVisits: 10710,
+        keywordCount: 68,
+        trackedCompetitorId: "prod-1",
+        auditStatus: "product",
+      },
+      {
+        id: "audit:coconut-flavour.com",
+        name: "CoconutBattery",
+        host: "coconut-flavour.com",
+        websiteUrl: "https://coconut-flavour.com/",
+        pricingUrl: null,
+        source: "audit",
+        priceModel: "one-time",
+        priceQuote: null,
+        estimatedMonthlyVisits: 4072,
+        keywordCount: 179,
+        trackedCompetitorId: null,
+        auditStatus: "product",
+      },
+    ];
+    workspace.competitors = [
+      {
+        id: "seo-1",
+        url: "https://apphousekitchen.com/aldente/",
+        role: "competitor",
+        confirmed: true,
+        source: "saved",
+        rank: 4,
+        backlinks: null,
+        referringDomains: 12,
+        observedAt: null,
+        observationId: null,
+        version: 1,
+        canConfirm: true,
+        exclusionReason: null,
+      },
+    ];
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    clients.push(client);
+    render(
+      <QueryClientProvider client={client}>
+        <NextIntlClientProvider
+          locale="en"
+          timeZone="UTC"
+          formats={createFormats()}
+          messages={messages}
+        >
+          <NuqsTestingAdapter hasMemory>
+            <ProductCompetitorsHarness workspace={workspace} />
+          </NuqsTestingAdapter>
+        </NextIntlClientProvider>
+      </QueryClientProvider>,
+    );
+    expect(
+      screen.getByRole("link", { name: /Manage competitors/ }),
+    ).toHaveAttribute("href", "/competitors?projectId=project-123");
+    const list = screen.getByTestId("seo-product-competitors-list");
+    expect(within(list).getByText("AlDente")).toBeVisible();
+    expect(within(list).getByText("Freemium")).toBeVisible();
+    expect(within(list).getByText("In competitors")).toBeVisible();
+    expect(within(list).getByText("Best position 4")).toBeVisible();
+    expect(within(list).getByText("Tracked in SEO")).toBeVisible();
+    expect(within(list).getByRole("link", { name: "Pricing" })).toHaveAttribute(
+      "href",
+      "https://apphousekitchen.com/pricing",
+    );
+    expect(within(list).getByText("CoconutBattery")).toBeVisible();
+    expect(within(list).getByText("One-time")).toBeVisible();
+    expect(
+      within(list).getByRole("button", { name: "Save to competitors" }),
+    ).toBeEnabled();
+    expect(
+      within(list).getByRole("button", { name: "Track in SEO" }),
+    ).toBeEnabled();
+    // Each rival row carries its share of the compared organic visits; there is no separate chart.
+    expect(screen.queryByTestId("seo-product-market-comparison")).toBeNull();
+    expect(within(list).getByText("72.5% of visits")).toBeVisible();
+    expect(within(list).getByText("27.5% of visits")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: /Compare with agent/ }),
+    ).toBeEnabled();
+  });
+
+  it("hides Compare with agent without an auditId and shows pricing-only note without empty market-share chart", () => {
+    const workspace = seoTestWorkspace();
+    workspace.auditId = null;
+    workspace.projectId = "project-123";
+    workspace.productCompetitors = [
+      {
+        id: "prod-1",
+        name: "AlDente",
+        host: "apphousekitchen.com",
+        websiteUrl: "https://apphousekitchen.com/",
+        pricingUrl: null,
+        source: "project",
+        priceModel: "freemium",
+        priceQuote: null,
+        estimatedMonthlyVisits: null,
+        keywordCount: null,
+        trackedCompetitorId: "prod-1",
+        auditStatus: "unchecked",
+      },
+    ];
+    workspace.strategy = {
+      ...seoTestStrategy(),
+      business: {
+        site: { model: "one-time", quote: "$14" },
+        competitors: [],
+        conflict: null,
+      },
+    };
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    clients.push(client);
+    render(
+      <QueryClientProvider client={client}>
+        <NextIntlClientProvider
+          locale="en"
+          timeZone="UTC"
+          formats={createFormats()}
+          messages={messages}
+        >
+          <NuqsTestingAdapter hasMemory>
+            <ProductCompetitorsHarness workspace={workspace} />
+          </NuqsTestingAdapter>
+        </NextIntlClientProvider>
+      </QueryClientProvider>,
+    );
+    expect(
+      screen.queryByRole("button", { name: /Compare with agent/ }),
+    ).toBeNull();
+    expect(screen.queryByTestId("seo-product-market-comparison")).toBeNull();
+    expect(screen.getByTestId("seo-product-site-pricing")).toHaveTextContent(
+      "Your pricing: One-time",
+    );
+  });
+
+  it("badges verified product competitors in SeoShareOfVoice", () => {
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoShareOfVoice
+          shareOfVoice={{
+            ctrSource: "awr-2026-07",
+            weeks: [
+              {
+                weekStart: "2026-12-01",
+                reads: 5,
+                site: 0.2,
+                competitors: [
+                  { domain: "www.getjuicy.app", share: 0.35 },
+                  { domain: "generic-blog.example", share: 0.15 },
+                ],
+                others: 0.3,
+                unattributed: 0,
+              },
+            ],
+          }}
+          productHosts={new Set(["getjuicy.app"])}
+        />
+      </NextIntlClientProvider>,
+    );
+    const items = screen.getAllByRole("listitem");
+    const juicyItem = items.find((el) =>
+      el.textContent?.includes("www.getjuicy.app"),
+    );
+    const blogItem = items.find((el) =>
+      el.textContent?.includes("generic-blog.example"),
+    );
+    expect(juicyItem).toBeDefined();
+    expect(blogItem).toBeDefined();
+    expect(within(juicyItem!).getByText("Product")).toBeVisible();
+    expect(within(blogItem!).queryByText("Product")).toBeNull();
+  });
+
+  it("shows a compact empty nudge linking to Competitors when no product competitors are tracked", () => {
+    const workspace = seoTestWorkspace();
+    workspace.projectId = "project-123";
+    workspace.productCompetitors = [];
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    clients.push(client);
+    render(
+      <QueryClientProvider client={client}>
+        <NextIntlClientProvider
+          locale="en"
+          timeZone="UTC"
+          formats={createFormats()}
+          messages={messages}
+        >
+          <NuqsTestingAdapter hasMemory>
+            <ProductCompetitorsHarness workspace={workspace} />
+          </NuqsTestingAdapter>
+        </NextIntlClientProvider>
+      </QueryClientProvider>,
+    );
+    const empty = screen.getByTestId("seo-product-competitors-empty");
+    expect(
+      within(empty).getByRole("link", { name: /Open competitors/ }),
+    ).toHaveAttribute("href", "/competitors?projectId=project-123");
+  });
+
+  it("renders ranked keyword chips on Search competitors and lets clicking a keyword filter and update rank", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestWorkspace();
+    workspace.competitors = [
+      {
+        id: "comp-alpha",
+        url: "https://alpha.example/guide",
+        role: "competitor",
+        confirmed: false,
+        source: "search",
+        rank: 1,
+        backlinks: null,
+        referringDomains: 0,
+        observedAt: new Date("2026-12-06T12:00:00Z"),
+        observationId: "check",
+        version: 0,
+        canConfirm: true,
+        exclusionReason: null,
+        keywords: [
+          { keyword: "macbook battery health", position: 1 },
+          { keyword: "battery charge limit", position: 8 },
+        ],
+        scopePageUrls: ["https://site.example/"],
+      },
+      {
+        id: "comp-beta",
+        url: "https://beta.example/charge-limit",
+        role: "competitor",
+        confirmed: false,
+        source: "search",
+        rank: 2,
+        backlinks: null,
+        referringDomains: 5,
+        observedAt: new Date("2026-12-06T12:00:00Z"),
+        observationId: "check",
+        version: 0,
+        canConfirm: true,
+        exclusionReason: null,
+        keywords: [{ keyword: "battery charge limit", position: 2 }],
+        scopePageUrls: ["https://site.example/features/charge-limit"],
+      },
+    ];
+    renderWorkspace(workspace);
+    expect(screen.getByTestId("seo-search-competitors-filters")).toBeVisible();
+    // Click the keyword chip on alpha.example -> filters to "battery charge limit" and reorders beta (#2) above alpha (#8).
+    const chip = screen.getByRole("button", {
+      name: /battery charge limit #8/i,
+    });
+    await user.click(chip);
+    const filteredRows = screen.getAllByRole("row").slice(1);
+    expect(filteredRows).toHaveLength(2);
+    expect(
+      within(filteredRows[0]).getByRole("link", { name: "beta.example" }),
+    ).toBeVisible();
+    expect(
+      within(filteredRows[0]).getByRole("cell", { name: "2" }),
+    ).toBeVisible();
+    expect(
+      within(filteredRows[1]).getByRole("link", { name: "alpha.example" }),
+    ).toBeVisible();
+    expect(
+      within(filteredRows[1]).getByRole("cell", { name: "8" }),
+    ).toBeVisible();
+    expect(screen.getByText("Showing 2 of 2")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.queryByText("Showing 2 of 2")).toBeNull();
+  });
+
+  it("moves Tracking status into the Filters popover, sorts via desktop column headers, and shows tooltips on SERP rows", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestWorkspace();
+    workspace.competitors = [
+      {
+        id: "comp-confirmed",
+        url: "https://confirmed.example/guide",
+        role: "competitor",
+        confirmed: true,
+        source: "saved",
+        rank: 5,
+        backlinks: null,
+        referringDomains: 2,
+        observedAt: new Date("2026-12-06T12:00:00Z"),
+        observationId: "check",
+        version: 1,
+        canConfirm: true,
+        exclusionReason: null,
+        keywords: [{ keyword: "battery monitor", position: 5 }],
+        scopePageUrls: ["https://site.example/"],
+      },
+      {
+        id: "comp-found",
+        url: "https://found.example/a",
+        role: "competitor",
+        confirmed: false,
+        source: "search",
+        rank: 2,
+        backlinks: null,
+        referringDomains: 40,
+        observedAt: new Date("2026-12-06T12:00:00Z"),
+        observationId: "check",
+        version: 0,
+        canConfirm: true,
+        exclusionReason: null,
+        keywords: [{ keyword: "battery monitor", position: 2 }],
+        scopePageUrls: ["https://site.example/"],
+      },
+      {
+        id: "comp-found-2",
+        url: "https://found.example/b",
+        role: "competitor",
+        confirmed: false,
+        source: "search",
+        rank: 9,
+        backlinks: null,
+        referringDomains: 10,
+        observedAt: new Date("2026-12-06T12:00:00Z"),
+        observationId: "check",
+        version: 0,
+        canConfirm: true,
+        exclusionReason: null,
+        keywords: [{ keyword: "battery monitor", position: 9 }],
+        scopePageUrls: ["https://site.example/"],
+      },
+    ];
+    renderWorkspace(workspace);
+    // No nested segmented fieldset for All sites / Confirmed inside Search competitors.
+    expect(
+      screen.queryByRole("group", { name: "Filter competitor sites" }),
+    ).toBeNull();
+    // Desktop table headers sort by Best position (default) and Linking sites.
+    const domainsHeader = screen.getByRole("columnheader", {
+      name: "Linking sites",
+    });
+    const rankHeader = screen.getByRole("columnheader", {
+      name: "Best position",
+    });
+    expect(rankHeader).toHaveAttribute("aria-sort", "ascending");
+    await user.click(
+      within(domainsHeader).getByRole("button", { name: "Linking sites" }),
+    );
+    expect(domainsHeader).toHaveAttribute("aria-sort", "descending");
+    const sortedRows = screen.getAllByRole("row").slice(1);
+    expect(
+      within(sortedRows[0]).getByRole("link", { name: "found.example" }),
+    ).toBeVisible();
+    // Hover tooltip on inline keyword button explains the rank and click behavior.
+    const kwButton = within(sortedRows[0]).getByRole("button", {
+      name: /battery monitor #2/i,
+    });
+    await user.hover(kwButton);
+    expect(
+      await screen.findByRole("tooltip", {
+        name: /Ranks #2 for "battery monitor"/,
+      }),
+    ).toBeInTheDocument();
+    // Filters popover contains Tracking status and updates active badge count.
+    const filtersButton = screen.getByRole("button", { name: /^Filters/ });
+    await user.click(filtersButton);
+    const scopeTrigger = await screen.findByRole("combobox", {
+      name: "Tracking status",
+    });
+    await user.click(scopeTrigger);
+    await user.click(
+      await screen.findByRole("option", { name: /^Confirmed \(1\)$/ }),
+    );
+    expect(screen.getAllByRole("row").slice(1)).toHaveLength(1);
+    expect(screen.getByText("Showing 1 of 2")).toBeVisible();
+    expect(screen.getByRole("button", { name: /Filters\s*1/ })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getAllByRole("row").slice(1)).toHaveLength(2);
+  });
+
+  it("shows hover tooltips on product competitor badges, rank pill, and share of voice", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestWorkspace();
+    workspace.productCompetitors = [
+      {
+        id: "prod-1",
+        name: "AlDente",
+        host: "apphousekitchen.com",
+        websiteUrl: "https://apphousekitchen.com/",
+        pricingUrl: null,
+        source: "both",
+        priceModel: "freemium",
+        priceQuote: "Free & Pro",
+        estimatedMonthlyVisits: 10710,
+        keywordCount: 68,
+        trackedCompetitorId: "prod-1",
+        auditStatus: "product",
+      },
+    ];
+    workspace.competitors = [
+      {
+        id: "seo-1",
+        url: "https://apphousekitchen.com/aldente/",
+        role: "competitor",
+        confirmed: true,
+        source: "saved",
+        rank: 3,
+        backlinks: null,
+        referringDomains: 12,
+        observedAt: null,
+        observationId: null,
+        version: 1,
+        canConfirm: true,
+        exclusionReason: null,
+      },
+    ];
+    workspace.shareOfVoice = {
+      ctrSource: "awr-2026-07",
+      weeks: [
+        {
+          weekStart: "2026-11-24",
+          reads: 5,
+          site: 0.2,
+          competitors: [{ domain: "apphousekitchen.com", share: 0.3 }],
+          others: 0.5,
+          unattributed: 0,
+        },
+        {
+          weekStart: "2026-12-01",
+          reads: 5,
+          site: 0.2,
+          competitors: [{ domain: "apphousekitchen.com", share: 0.35 }],
+          others: 0.45,
+          unattributed: 0,
+        },
+      ],
+    };
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    clients.push(client);
+    function CompetitorsHarness() {
+      return <SeoCompetitorsTab model={useSeoWorkspace(workspace)} />;
+    }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(workspace)),
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <NextIntlClientProvider
+          locale="en"
+          timeZone="UTC"
+          formats={createFormats()}
+          messages={messages}
+        >
+          <NuqsTestingAdapter hasMemory>
+            <CompetitorsHarness />
+          </NuqsTestingAdapter>
+        </NextIntlClientProvider>
+      </QueryClientProvider>,
+    );
+    // Competitors tab opens on Product (Product competitors + Share of voice), while Ranking sites holds Search competitors.
+    const list = screen.getByTestId("seo-product-competitors-list");
+    expect(
+      screen
+        .getByRole("heading", { name: "Search competitors" })
+        .closest("section")?.parentElement,
+    ).toHaveClass("hidden");
+    await user.hover(within(list).getByText("Best position 3"));
+    expect(
+      await screen.findByRole("tooltip", {
+        name: "Best Google organic rank #3 across your tracked keywords.",
+      }),
+    ).toBeInTheDocument();
+    await user.hover(within(list).getByText("Freemium"));
+    expect(
+      await screen.findByRole("tooltip", {
+        name: "Detected pricing model: Freemium (Free & Pro).",
+      }),
+    ).toBeInTheDocument();
+    const sovItem = screen
+      .getAllByRole("listitem")
+      .find(
+        (el) =>
+          !list.contains(el) && within(el).queryByText("Product") !== null,
+      );
+    if (!sovItem) throw new Error("Share of voice item missing");
+    await user.hover(within(sovItem).getByText("Product"));
+    expect(
+      await screen.findByRole("tooltip", {
+        name: "Verified direct product competitor.",
+      }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Ranking sites/ }));
+    expect(
+      screen
+        .getByRole("heading", { name: "Search competitors" })
+        .closest("section")?.parentElement,
+    ).not.toHaveClass("hidden");
+    expect(screen.queryByTestId("seo-product-competitors-list")).toBeNull();
   });
 });

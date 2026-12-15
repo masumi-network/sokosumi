@@ -1,6 +1,6 @@
 import { z } from "@hono/zod-openapi";
-
-import { seoDeviceSchema, seoSeveritySchema } from "./project-seo.schema";
+import { seoSeveritySchema } from "@/schemas/seo-analysis-enums.schema";
+import { seoDeviceSchema } from "@/schemas/seo-audit-coverage.schema";
 import { seoDismissalReasonSchema } from "./project-seo-review-dismissal.schema";
 import { seoUrlSchema } from "./seo-page.schema";
 import { taskWorkerContextSchema } from "./task-worker-context.schema";

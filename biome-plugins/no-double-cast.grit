@@ -1,0 +1,24 @@
+language js
+
+pattern unknown_type() {
+  or {
+    TsUnknownType(),
+    TsParenthesizedType(ty=unknown_type())
+  }
+}
+
+// `x as unknown`, `<unknown>x`, and either inside any number of parentheses.
+pattern unknown_cast() {
+  or {
+    TsAsExpression(ty=unknown_type()),
+    TsTypeAssertionExpression(ty=unknown_type()),
+    JsParenthesizedExpression(expression=unknown_cast())
+  }
+}
+
+or {
+  TsAsExpression(expression=unknown_cast()),
+  TsTypeAssertionExpression(expression=unknown_cast())
+} as $cast where {
+  register_diagnostic(span=$cast, message="`as unknown as` discards type checking. Use a typed API, a type guard or schema validation.", severity="error")
+}

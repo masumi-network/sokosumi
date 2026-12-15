@@ -27,7 +27,7 @@ import prisma from "@/lib/db/prisma";
 import { worldCheckMode, worldCheckModel } from "@/lib/evals/world-check";
 import { recordCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
 import { DetachedNetworkRefusal } from "@/lib/soko-bot/detached-network";
-import { gatewayCostUsd } from "@/lib/soko-bot/gateway-cost";
+import { gatewayCallUsage } from "@/lib/soko-bot/gateway-cost";
 import { modelCallTelemetryFor } from "@/lib/soko-bot/model-call-roles";
 import { withModelCallTurn } from "@/lib/soko-bot/model-calls";
 import {
@@ -55,8 +55,10 @@ import {
   prepareEvaluationStep,
   withEvaluationTurn,
 } from "./evaluation-dispatch";
+import { reasoningOptions } from "./reasoning-effort";
 import { estimateInputTokens, turnTokenBudget } from "./turn-budget";
 import {
+  agentOutputLimit,
   announceTurn,
   changeTools,
   closeTurn,
@@ -252,17 +254,16 @@ async function runTurn(
           ...options,
           ...request,
           ...(scripted ? { model: scripted } : {}),
-          providerOptions: {
-            ...options.providerOptions,
-            ...request.providerOptions,
-            openai: {
-              ...options.providerOptions?.openai,
-              ...turn.reasoningEffort.openai,
-              ...(turn.parallelReads && turn.model.startsWith("openai/")
-                ? { parallelToolCalls: true }
-                : {}),
+          maxOutputTokens: agentOutputLimit(options.maxOutputTokens),
+          providerOptions: reasoningOptions(
+            turn.model,
+            turn.reasoningEffort,
+            {
+              ...options.providerOptions,
+              ...request.providerOptions,
             },
-          },
+            turn.parallelReads,
+          ),
           telemetry: modelCallTelemetryFor("soko-bot-agent"),
           prepareStep: (step) =>
             prepareEvaluationStep(step) ?? options.prepareStep?.(step) ?? {},
@@ -280,15 +281,7 @@ async function runTurn(
                 modelId: turn.model,
                 toolCallCount,
                 inference: sokoBotInferenceEvidence(step.providerMetadata),
-                usage: {
-                  inputTokens: step.usage?.inputTokens ?? 0,
-                  outputTokens: step.usage?.outputTokens ?? 0,
-                  cacheReadTokens:
-                    step.usage?.inputTokenDetails?.cacheReadTokens ?? 0,
-                  cacheWriteTokens:
-                    step.usage?.inputTokenDetails?.cacheWriteTokens ?? 0,
-                  costUsd: gatewayCostUsd(step.providerMetadata),
-                },
+                usage: gatewayCallUsage(step),
               }),
             );
           },
@@ -404,6 +397,7 @@ async function runTurn(
       log,
       turnId: input.turnId,
       text: result.text,
+      ownerRequest: turn.ownerRequest,
       finishReason: result.finishReason,
       requiresActionProof: turn.requiresActionProof,
     });

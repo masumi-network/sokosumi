@@ -2,6 +2,7 @@
 // modules loaded through the route's import graph (Stripe client via
 // lib/auth) read other env keys at module load.
 import "@/test-fixtures/preprod-env";
+import { configureSqlTables } from "@sokosumi/database/sql-tables";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 import {
@@ -12,6 +13,7 @@ import {
   createCardanoAgentRow,
   createCreditCostRow,
   createReadinessRow,
+  createRelationRows,
   NODE_DECIMALS,
   PAY_TO,
   type ReadinessPairFixture,
@@ -35,12 +37,14 @@ const {
   agentFindManyMock,
   creditCostFindManyMock,
   prismaTransactionMock,
+  queryRawMock,
   syncMetadataFindUniqueMock,
 } = vi.hoisted(() => ({
   agentCountMock: vi.fn(),
   agentFindManyMock: vi.fn(),
   creditCostFindManyMock: vi.fn(),
   prismaTransactionMock: vi.fn(),
+  queryRawMock: vi.fn(),
   syncMetadataFindUniqueMock: vi.fn(),
 }));
 
@@ -48,8 +52,9 @@ vi.mock("@/lib/db/prisma", () => {
   const network = {
     agent: { findMany: agentFindManyMock, count: agentCountMock },
     creditCost: { findMany: creditCostFindManyMock },
-    userAgentRating: { groupBy: () => Promise.resolve([]) },
-    $transaction: prismaTransactionMock,
+    $queryRaw: queryRawMock,
+    $transaction: (...args: unknown[]) =>
+      prismaTransactionMock(...args, network),
   };
   // The shared side holds no Network model: the list reads those through
   // its scope's Network client.
@@ -64,13 +69,31 @@ function seedReadiness(pairs: ReadinessPairFixture[]) {
 }
 
 describe("GET /agents?kind=x402", () => {
+  // The relation statement names Preprod's tables, which the mocked client
+  // module leaves unconfigured. The returned restore runs after each test.
+  beforeEach(() =>
+    configureSqlTables({
+      shared: "shared",
+      mainnet: "mainnet",
+      preprod: "preprod",
+      preprodOn: true,
+    }),
+  );
+
   beforeEach(() => {
     vi.clearAllMocks();
 
-    // Batch form: Prisma resolves the array of operations together, which is
-    // what gives the page and its count one snapshot.
-    prismaTransactionMock.mockImplementation(async (operations: unknown) =>
-      Array.isArray(operations) ? await Promise.all(operations) : operations,
+    // Interactive form: the callback runs against the transaction client,
+    // whose relation statement answers for the page findMany returned.
+    prismaTransactionMock.mockImplementation(
+      async (
+        callback: (tx: unknown) => Promise<unknown>,
+        _options: unknown,
+        tx: unknown,
+      ) => callback(tx),
+    );
+    queryRawMock.mockImplementation(async () =>
+      createRelationRows(await agentFindManyMock.mock.results.at(-1)?.value),
     );
     seedReadiness([
       {
@@ -464,7 +487,8 @@ describe("GET /agents?kind=x402", () => {
       },
     ]);
     expect(agentFindManyMock).toHaveBeenCalled();
-    expect(agentCountMock).toHaveBeenCalled();
+    // A first page holding every match is its own count.
+    expect(agentCountMock).not.toHaveBeenCalled();
     expect(body.meta.pagination.total).toBe(1);
   });
 

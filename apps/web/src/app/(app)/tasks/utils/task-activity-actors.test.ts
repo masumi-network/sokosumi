@@ -34,28 +34,6 @@ describe("resolveTaskEventActorKind", () => {
 
     expect(resolveTaskEventActorKind(event)).toBe("sokoBot");
   });
-
-  it("falls back to deprecated flat FKs when actor is null", () => {
-    expect(
-      resolveTaskEventActorKind({
-        actor: null,
-        coworkerId: "cow-1",
-        userId: "user-1",
-        sokoBotId: null,
-      } as TaskEvent),
-    ).toBe("coworker");
-  });
-
-  it("prefers soko bot over coworker/user on flat multi-FK fallback", () => {
-    expect(
-      resolveTaskEventActorKind({
-        actor: null,
-        coworkerId: "cow-1",
-        userId: "user-1",
-        sokoBotId: "orch-1",
-      } as TaskEvent),
-    ).toBe("sokoBot");
-  });
 });
 
 describe("getEventActorInfo", () => {

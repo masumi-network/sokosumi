@@ -450,13 +450,13 @@ pnpm approve-builds @sentry/profiling-node
 
 Core’s [`vercel.json`](./vercel.json) sets:
 
-- `installCommand` to `pnpm install --frozen-lockfile --filter @sokosumi/core...` so only Core and its workspace deps (including `@sokosumi/database`) are installed — not the web app or unrelated packages
+- `installCommand` to `node ../../scripts/ci/vercel-install.mjs @sokosumi/core`, which runs `pnpm install --frozen-lockfile --filter @sokosumi/core...` from the workspace root, so only Core and its workspace deps (including `@sokosumi/database`) are installed — not the web app or unrelated packages
 - `buildCommand` to `pnpm vercel-build`, which:
 
 1. Runs `@sokosumi/database` `prisma:generate`
 2. Runs `pnpm run build` (`tsup`, which inlines `@sokosumi/database` from source — see [ADR 0035](../../docs/adr/0035-database-consumed-from-source.md); other workspace packages emit `dist` via their `prepare` scripts during install)
 3. Fails if the schema names or `NETWORK_PREPROD_ENABLED` could mix the Networks (`scripts/check-network-layout.mts`), before any migration runs
-4. On success, runs `prisma migrate deploy` using `DATABASE_URL_UNPOOLED` or `DATABASE_URL`
+4. On success, runs the guarded deploy (`prisma:deploy:network`) on `DATABASE_URL_UNPOOLED`: the two Network histories, see [`packages/database/AGENTS.md`](../../packages/database/AGENTS.md#migrations)
 5. On migrate failure, the build exits non-zero and Vercel does not activate the new deployment
 
 **Order is intentional:** migrate runs only after a successful app build so a compile failure never touches the database. Schema still applies before Vercel activates the new deployment once migrate succeeds (unlike some Neon samples that migrate first).

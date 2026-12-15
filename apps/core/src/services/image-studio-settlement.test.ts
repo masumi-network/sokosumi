@@ -393,6 +393,10 @@ describe("automatic ad eval enqueue", () => {
   });
 
   it("does not enqueue a job that already has an asset", async () => {
+    expectCoreLog(
+      "warn",
+      "Repaired a live image job that already had an asset",
+    );
     jobFindUniqueMock.mockResolvedValue({
       ...JOB,
       asset: { id: "existing-asset" },
@@ -457,6 +461,7 @@ describe("ad eval placement", () => {
     jobUpdateManyMock.mockResolvedValue({ count: 1 });
     // Reservation recovery finds nothing; then the project's one live job.
     jobFindManyMock
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{ id: "job-1", idempotencyKey: "studio-key-1" }]);
     fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });

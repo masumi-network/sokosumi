@@ -348,7 +348,7 @@ describe("seoRunCountDays and seoRunDayDeltas", () => {
     expect(seoRunCountDays([day("2026-11-13", 3)]).size).toBe(1);
   });
 
-  it("computes non-zero signed deltas only where a count changed from the prior stop", () => {
+  it("computes non-zero signed deltas, with the day they count from, only where a count changed from the prior stop", () => {
     expect(
       seoRunDayDeltas([
         day("2026-11-13", 2),
@@ -357,14 +357,15 @@ describe("seoRunCountDays and seoRunDayDeltas", () => {
         day("2026-11-10", 7),
       ]),
     ).toEqual({
-      "2026-11-11": -2,
-      "2026-11-13": -3,
+      "2026-11-11": { delta: -2, since: "2026-11-10" },
+      "2026-11-13": { delta: -3, since: "2026-11-12" },
     });
   });
 
   it("keeps inline batch alerts strictly for needsAttention, multi-site running, late, or failed/partial batches", () => {
     const base = {
       id: "b1",
+      startedAt: new Date("2026-12-04T10:00:00Z"),
       day: "2026-12-04",
       days: ["2026-12-04"],
       failed: 0,
@@ -582,6 +583,7 @@ describe("seoRunBatches", () => {
     expect(rest).toEqual([]);
     expect(batch).toEqual({
       id: "batch-1",
+      startedAt: new Date("2026-11-20T23:50:00Z"),
       // The newest result is past midnight UTC: the runs row shows the batch on that day.
       day: "2026-11-21",
       // The page check saved before midnight: the batch shows on both days.

@@ -33,6 +33,7 @@ import {
   requireCuso,
   startCmoProduction,
 } from "@/services/cmo-cuso.service";
+import { readCmoReportAttachmentsRevision } from "@/services/cmo-drafts.service";
 import {
   approvedMarketingStrategy,
   approveMarketingStrategy,
@@ -75,14 +76,51 @@ export async function listCmoReports(
   sokoBotId: string,
   take: number,
   db: Prisma.TransactionClient = prisma,
+  options?: { before?: Date; beforeId?: string },
 ): Promise<CmoUpdateRecord[]> {
+  const beforeWhere = options?.before
+    ? options.beforeId
+      ? {
+          OR: [
+            { createdAt: { lt: options.before } },
+            { createdAt: options.before, id: { lt: options.beforeId } },
+          ],
+        }
+      : { createdAt: { lt: options.before } }
+    : {};
   const messages = await db.chatRoomMessage.findMany({
-    where: cmoReportMessageWhere(sokoBotId),
-    orderBy: { createdAt: "desc" },
+    where: {
+      ...cmoReportMessageWhere(sokoBotId),
+      ...beforeWhere,
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take,
     select: { id: true, createdAt: true, metadata: true },
   });
   return messages.flatMap((message) => toRecord(message) ?? []);
+}
+
+/** Cheap revision token for Cuso's report cards without loading attachments. */
+export async function readCmoUpdatesRevision(
+  sokoBotId: string,
+  db: Prisma.TransactionClient = prisma,
+): Promise<string> {
+  const where = cmoReportMessageWhere(sokoBotId);
+  const [count, latest, latestEdited, attachments] = await Promise.all([
+    db.chatRoomMessage.count({ where }),
+    db.chatRoomMessage.findFirst({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { id: true, createdAt: true },
+    }),
+    db.chatRoomMessage.findFirst({
+      where: { ...where, editedAt: { not: null } },
+      orderBy: [{ editedAt: "desc" }, { id: "desc" }],
+      select: { id: true, editedAt: true },
+    }),
+    readCmoReportAttachmentsRevision(sokoBotId, db),
+  ]);
+  return `${count}:${latest?.id ?? ""}:${latest?.createdAt.toISOString() ?? ""}:${latestEdited?.id ?? ""}:${latestEdited?.editedAt?.toISOString() ?? ""}:${attachments}`;
 }
 
 /**
@@ -228,7 +266,7 @@ export async function reportCmoUpdate(
   const message = earlier
     ? await db.chatRoomMessage.update({
         where: { id: earlier.id },
-        data: written,
+        data: { ...written, editedAt: at },
         select,
       })
     : await db.chatRoomMessage.upsert({
@@ -327,12 +365,14 @@ export async function revertCmoUpdate(
       strategyId: target.versionId,
     });
   }
+  const revertedAt = new Date();
   await prisma.chatRoomMessage.update({
     where: { id: message.id },
     data: {
+      editedAt: revertedAt,
       metadata: jsonInput({
         ...(message.metadata as Record<string, unknown>),
-        [CMO_REPORT_KEY]: { ...target, revertedAt: new Date().toISOString() },
+        [CMO_REPORT_KEY]: { ...target, revertedAt: revertedAt.toISOString() },
       }),
     },
   });

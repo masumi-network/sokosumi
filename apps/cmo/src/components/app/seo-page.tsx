@@ -30,13 +30,14 @@ import {
   seoSteps,
   siteFixes,
 } from "../../lib/seo-next";
+import { CopyButton } from "../copy-button";
 import { DraftText } from "../draft-text";
 import { LocalDay } from "../local-day";
 import { StatusText } from "../status";
 import { SubmitButton } from "../submit-button";
 import { PageLead } from "./page-lead";
 
-import { BeforeAfter, CopyButton } from "./seo-before-after";
+import { BeforeAfter } from "./seo-before-after";
 import { KeywordSearch, SearchConsoleCard } from "./seo-research";
 import {
   count,

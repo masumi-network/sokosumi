@@ -9,8 +9,9 @@ import {
 } from "@/components/ui/table";
 import { seoResultFormat } from "@/i18n/seo-result-messages";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
+import { SeoPeriod } from "./seo-date";
 import { landingEngagementTest } from "./seo-performance-model";
-import { SeoFoldSummary, SeoPeriod, SeoSection } from "./seo-shared";
+import { SeoFoldSummary, SeoSection } from "./seo-shared";
 
 type Comparison = NonNullable<ProjectSeoWorkspace["landingEngagementChange"]>;
 

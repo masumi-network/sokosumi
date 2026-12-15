@@ -26,6 +26,7 @@ export const projectFindUnique = vi.fn();
 export const projectFindFirst = vi.fn();
 export const projectUpdate = vi.fn();
 export const turnFindFirst = vi.fn();
+export const memoryRevisionFindFirst = vi.fn();
 /** Recent turns for the finish resume; none unless a test seeds them. */
 export const turnFindMany = vi.fn(async (): Promise<unknown[]> => []);
 /** The turn a save runs in; null unless a test gives its message. */
@@ -307,6 +308,7 @@ const client = {
     update: subscriptionUpdate,
   },
   workspace: { findUnique: workspaceFindUnique },
+  sokoBotMemoryRevision: { findFirst: memoryRevisionFindFirst },
   sokoBotTurn: {
     findFirst: turnFindFirst,
     findUnique: turnFindUnique,
@@ -322,8 +324,14 @@ const client = {
     createMany: postCreateMany,
     updateMany: postUpdateMany,
   },
+  // A post's thread parts: none unless a test says so.
+  socialPostThreadPart: { findMany: async (): Promise<unknown[]> => [] },
   referenceImage: { findMany: referenceFindMany },
-  socialComment: { findMany: vi.fn(async (): Promise<unknown[]> => []) },
+  socialComment: {
+    findMany: vi.fn(async (): Promise<unknown[]> => []),
+    count: vi.fn(async (): Promise<number> => 0),
+    groupBy: vi.fn(async (): Promise<unknown[]> => []),
+  },
   // No piece of the approved version is written to Files unless a test says so.
   marketingStrategyFile: { findMany: async () => [] },
   // Calendar times read in UTC unless a test gives Cuso's rhythms a zone.
@@ -435,6 +443,7 @@ export function resetCmoServiceMocks(): void {
   }
   envOverrides.CMO_HIRE_ALLOWLIST = ["lena@harborbikes.com"];
   expireTurn.mockResolvedValue(true);
+  memoryRevisionFindFirst.mockResolvedValue(null);
   polarSubscriptionFindFirst.mockResolvedValue(null);
   creditBucketFindFirst.mockResolvedValue(null);
   creditBucketFindMany.mockResolvedValue([]);

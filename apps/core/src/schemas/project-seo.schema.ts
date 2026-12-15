@@ -12,6 +12,7 @@ import {
 } from "@/helpers/seo-content-history";
 import { SEO_SHARING_SCOPES } from "@/lib/seo/data-visibility";
 import { SEO_STATS_MAX_DAYS } from "@/lib/seo/native-statistics";
+import { seoActionSchema } from "./project-seo-action.schema";
 import {
   seoJobSchema,
   seoRunSchema,
@@ -19,27 +20,9 @@ import {
   workspaceAnalysisFields,
 } from "./project-seo-history.schema";
 import {
-  seoAnalysisKindSchema,
-  seoSeveritySchema,
-} from "./seo-analysis-enums.schema";
-import { seoSnapshotIdSchema } from "./seo-site-crawl.schema";
-
-export { seoSeveritySchema } from "./seo-analysis-enums.schema";
-
-import {
-  seoDeviceSchema,
-  seoObservationSchema,
-} from "./seo-audit-coverage.schema";
-import { seoEditorialKeywordSchema } from "./seo-editorial-keyword.schema";
-import { publicSitemapInputFields } from "./seo-sitemap-evidence.schema";
-
-export {
-  seoDeviceSchema,
-  seoModuleCoverageSchema,
-  seoObservationSchema,
-} from "./seo-audit-coverage.schema";
-
-import { seoActionSchema } from "./project-seo-action.schema";
+  seoIndexStatusSchema,
+  seoIndexTriageSchema,
+} from "./project-seo-index.schema";
 import {
   seoConversionSchema,
   seoKeywordEstimateFields,
@@ -49,6 +32,10 @@ import {
   seoMonitorLastRunSchema,
   seoMonitorRuleSchema,
 } from "./project-seo-monitor.schema";
+import {
+  seoCompetitorKeywordSchema,
+  seoProductCompetitorSchema,
+} from "./project-seo-product-competitors.schema";
 import {
   SEO_RANK_HISTORY_POINTS,
   SEO_SERP_SERIES_MAX,
@@ -70,9 +57,17 @@ import {
   workspaceLandingFields,
 } from "./project-seo-traffic.schema";
 import {
+  seoAnalysisKindSchema,
+  seoSeveritySchema,
+} from "./seo-analysis-enums.schema";
+import {
   checkSeoAuditBatch,
   seoAuditBatchInputFields,
 } from "./seo-audit-batch.schema";
+import {
+  seoDeviceSchema,
+  seoObservationSchema,
+} from "./seo-audit-coverage.schema";
 import {
   auditSearchConsoleInputFields,
   seoAuditPerformanceSchema,
@@ -82,11 +77,19 @@ import {
   seoCostPlusPriceSchema,
   seoFullAuditLimitsSchema,
 } from "./seo-audit-price.schema";
+import { seoWorkspaceDerived } from "./seo-derived.schema";
+import { seoEditorialKeywordSchema } from "./seo-editorial-keyword.schema";
+import {
+  seoContentPlanSchema,
+  seoIdeaRecommendationSchema,
+} from "./seo-idea-decision.schema";
 import { seoLandingEngagementChange } from "./seo-landing-engagement.schema";
 import {
   hasValidSeoLightAuditScope,
   SEO_LIGHT_AUDIT_SCOPE_MESSAGE,
 } from "./seo-light-audit-scope.schema";
+import { seoSnapshotIdSchema } from "./seo-site-crawl.schema";
+import { publicSitemapInputFields } from "./seo-sitemap-evidence.schema";
 
 export {
   hasValidSeoLightAuditScope,
@@ -102,8 +105,17 @@ import {
   seoUrlSchema,
 } from "./seo-page.schema";
 import { workspaceSiteEvidenceFields } from "./seo-site-evidence.schema";
+import { workspaceSiteSearchConsoleFields } from "./seo-site-search-console.schema";
 import { workspaceSiteSpeedFields } from "./seo-site-speed.schema";
 
+export {
+  SEO_MAX_INDEX_ASSESSMENTS,
+  type SeoIndexedPage,
+  seoIndexAssessmentSchema,
+  seoIndexedPageSchema,
+  seoIndexStatusSchema,
+  seoIndexTriageSchema,
+} from "./project-seo-index.schema";
 export {
   SEO_SEARCH_QUERY_ROW_LIMIT,
   seoSearchQueryRowSchema,
@@ -116,7 +128,6 @@ export {
   seoUrlSchema,
 } from "./seo-page.schema";
 
-export const SEO_MAX_INDEX_ASSESSMENTS = SEO_MAX_PAGES * SEO_MAX_PAGES;
 export const SEO_MAX_KEYWORDS = 20;
 export const SEO_MAX_COMPETITORS = 10;
 export const SEO_MAX_PROVIDER_CALLS = 100;
@@ -439,6 +450,10 @@ export const seoKeywordSchema = z
     volume: z.number().nullable(),
     editorial: seoEditorialKeywordSchema.optional(),
     ideaRank: seoIdeaRankSchema,
+    /** The SEO bot's decision on an idea (gap or opportunity row); absent on other rows and in a Report from before. */
+    recommendation: seoIdeaRecommendationSchema.optional(),
+    /** Set by the SEO bot on the opportunity row that leads a content plan; absent otherwise. */
+    contentPlan: seoContentPlanSchema.optional(),
     /** DataForSEO keyword difficulty, 0 to 100: how hard a top 10 place is, from the link profiles of the top 10. */
     difficulty: z.number().nullable(),
     /**
@@ -490,6 +505,8 @@ export const seoCompetitorSchema = z
     version: z.number().int(),
     canConfirm: z.boolean(),
     exclusionReason: z.string().nullable(),
+    keywords: z.array(seoCompetitorKeywordSchema).max(50).optional(),
+    scopePageUrls: z.array(seoUrlSchema).max(SEO_MAX_PAGES).optional(),
   })
   .openapi("ProjectSeoCompetitor");
 /** The same read over the equal-length window just before the period. Absent when it failed or on older observations. */
@@ -524,6 +541,7 @@ export const seoMetricSchema = z
     previous: seoPreviousPeriodSchema.optional(),
     /** The Search Console search type. Absent for Google Analytics. */
     searchType: seoSearchTypeSchema.optional(),
+    ...seoWorkspaceDerived.metric,
   })
   .openapi("ProjectSeoMetric");
 export const SEO_KEYWORD_SERIES_ROW_LIMIT = 10_000;
@@ -566,69 +584,6 @@ export const seoKeywordSeriesSchema = z
   })
   .strict()
   .openapi("ProjectSeoKeywordSeries");
-/** Google's index verdict for one page from Search Console URL Inspection. */
-export const seoIndexedPageSchema = z
-  .object({
-    pageUrl: seoUrlSchema,
-    verdict: z.enum([
-      "PASS",
-      "PARTIAL",
-      "FAIL",
-      "NEUTRAL",
-      "VERDICT_UNSPECIFIED",
-    ]),
-    /** Google's own words, for example "Submitted and indexed". */
-    coverageState: z.string().max(500).nullable(),
-    robotsTxtState: z.string().max(100).nullable(),
-    lastCrawlTime: z.string().datetime({ offset: true }).nullable(),
-    googleCanonical: z.string().max(2048).nullable(),
-    userCanonical: z.string().max(2048).nullable(),
-    indexingState: z.string().max(100).nullable().optional(),
-  })
-  .strict()
-  .openapi("ProjectSeoIndexedPage");
-export const seoIndexStatusSchema = z
-  .object({
-    /** The newest verdict per selected page, each with the time its sync ran. */
-    pages: z
-      .array(seoIndexedPageSchema.extend({ checkedAt: dateTimeSchema }))
-      .max(SEO_MAX_PAGES),
-  })
-  .openapi("ProjectSeoIndexStatus");
-/** The SEO worker's private assessment, separate from the public audit artifact. */
-export const seoIndexAssessmentSchema = z
-  .object({
-    pageUrl: seoUrlSchema,
-    status: z.enum([
-      "indexed",
-      "issue",
-      "review",
-      "expected_exclusion",
-      "unavailable",
-    ]),
-    report: z.boolean(),
-    reason: z.string().min(1).max(2000),
-    suggestedFix: z.string().min(1).max(2000).nullable(),
-    evidence: z.array(z.string().max(2000)).max(20),
-  })
-  .strict()
-  .refine((value) => value.report === (value.status === "issue"));
-export const seoIndexTriageSchema = z
-  .object({
-    assessments: z
-      .array(
-        seoIndexAssessmentSchema
-          .safeExtend({
-            taskId: z.string(),
-            checkedAt: dateTimeSchema,
-            googleReturnedUnknown: z.literal(true).optional(),
-            auditPageUrl: seoUrlSchema.optional(),
-          })
-          .openapi("ProjectSeoIndexAssessedPage"),
-      )
-      .max(SEO_MAX_INDEX_ASSESSMENTS),
-  })
-  .openapi("ProjectSeoIndexTriage");
 export const seoSearchQueriesSchema = z
   .object({
     observationId: seoIdSchema,
@@ -675,6 +630,8 @@ export const projectSeoWorkspaceSchema = z
     }),
     keywords: z.array(seoKeywordSchema),
     competitors: z.array(seoCompetitorSchema),
+    /** Product competitors tracked on the linked project's Competitors page. Absent when no project is linked. */
+    productCompetitors: z.array(seoProductCompetitorSchema).optional(),
     findings: z.array(seoFindingSchema),
     actions: z.array(seoActionSchema),
     reviewDismissals: z.array(seoReviewDismissalSchema).optional(),
@@ -690,8 +647,13 @@ export const projectSeoWorkspaceSchema = z
     searchBreakdown: z
       .union([seoWorkspaceSearchBreakdownSchema, z.null()])
       .optional(),
-    /** Owner-chosen brand terms that split Search Console queries. Absent before any was saved. */
+    /**
+     * Brand terms that split Search Console queries: the owner's saved list, else the newest site audit's.
+     * Absent when neither has any. A saved empty list turns the split off.
+     */
     brandTerms: z.array(z.string()).optional(),
+    /** Where the brand terms come from. Present with them. */
+    brandTermsSource: z.enum(["saved", "detected"]).optional(),
     ...workspaceLandingFields,
     /** Google's index verdict per page from the newest Search Console sync that inspected them. */
     indexStatus: z.union([seoIndexStatusSchema, z.null()]).optional(),
@@ -701,6 +663,7 @@ export const projectSeoWorkspaceSchema = z
     /** The newest site audit's strategy results in the period: verdict, keyword groups, actions off the site. */
     strategy: z.union([seoStrategySchema, z.null()]).optional(),
     ...workspaceSiteSpeedFields,
+    ...workspaceSiteSearchConsoleFields,
     landingEngagementChange: seoLandingEngagementChange.optional(),
     articleDates: z.array(seoArticleDates).optional(),
     topicLaunches: z.array(seoTopicLaunch).optional(),
@@ -735,6 +698,5 @@ export const projectSeoWorkspaceSchema = z
 
 export type ProjectSeoWorkspace = z.infer<typeof projectSeoWorkspaceSchema>;
 export type { SeoActor, SeoOwner } from "./seo-actor";
-export type SeoIndexedPage = z.infer<typeof seoIndexedPageSchema>;
 export type SeoWorkspaceQuery = z.infer<typeof seoWorkspaceQuerySchema>;
 export type RequestSeoAnalysis = z.infer<typeof requestSeoAnalysisSchema>;

@@ -1,4 +1,5 @@
 import type { Prisma } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   getSokoBotIntegrationProvider,
   isSokoBotEmailProvider,
@@ -360,7 +361,7 @@ function normaliseMessage(
 
 const MAX_CALENDAR_ATTENDEES = 20;
 
-function normaliseEvent(
+export function normaliseEvent(
   providerId: string,
   raw: unknown,
 ): SokoBotCalendarEvent {
@@ -545,6 +546,38 @@ export async function sendInboxDraft(
   await execute(integration, requireMailTool(integration, "sendDraft"), {
     draft_id: draftId,
   });
+}
+
+/**
+ * The message id of a draft in the owner's mailbox: search lists a draft by
+ * its message id, while sending needs the draft id. Null when the provider
+ * cannot say, or the draft is gone.
+ */
+export async function inboxDraftMessageId(
+  integration: ActiveIntegration,
+  draftId: string,
+): Promise<string | null> {
+  const slug = integration.provider.tools.getDraft;
+  if (!slug) return null;
+  const data = await execute(integration, slug, {
+    draft_id: draftId,
+    format: "minimal",
+  }).catch(() => null);
+  return draftMessageIdIn(data);
+}
+
+/** A draft's message id wherever the toolkit put it: `message.id` or `message_id`, possibly wrapped. */
+export function draftMessageIdIn(value: unknown, depth = 0): string | null {
+  if (!value || typeof value !== "object" || depth > 3) return null;
+  const direct =
+    str(pick(pick(value, "message"), "id")) ||
+    str(pick(value, "message_id", "messageId"));
+  if (direct) return direct;
+  for (const nested of Object.values(value as Record<string, unknown>)) {
+    const found = draftMessageIdIn(nested, depth + 1);
+    if (found) return found;
+  }
+  return null;
 }
 
 export async function fetchInboxMessages(
@@ -813,20 +846,99 @@ export async function fetchInboxAttachment(
 
 export async function fetchCalendarEvents(
   integration: ActiveIntegration,
-  options: { from: Date; to: Date; limit: number },
+  options: {
+    from: Date;
+    to: Date;
+    limit: number;
+    /** Provider pages to follow; one unless asked. */
+    pages?: number;
+  },
 ): Promise<SokoBotCalendarEvent[]> {
-  const { events } = await fetchCalendarPage(integration, options);
+  return (await readCalendarPages(integration, options)).events;
+}
+
+/**
+ * Whether the provider said the grant itself is gone (revoked, expired past
+ * refresh, account deleted), as opposed to a one-off failure: a timeout, a
+ * rate limit, a 5xx. Composio's failed-tool envelope names the first with a
+ * fixed code (`connectionReason`); a status code alone never counts, so an
+ * unclear failure keeps the copy.
+ */
+export function isGrantRevoked(error: unknown): boolean {
+  return (
+    error instanceof SokoBotIntegrationError &&
+    error.details.connectionReason !== undefined
+  );
+}
+
+/**
+ * `fetchCalendarEvents` that also says whether it read every page: `complete`
+ * is false when a later page failed, the page cap came first or
+ * `shouldContinue` stopped it before a page, or a page held an item that is
+ * not an event. Only a complete read proves that an event missing from it is
+ * gone. A reply without an event list is not an empty calendar: it throws, as
+ * does a revoked grant on any page.
+ */
+export async function readCalendarPages(
+  integration: ActiveIntegration,
+  options: {
+    from: Date;
+    to: Date;
+    limit: number;
+    pages?: number;
+    shouldContinue?: () => boolean;
+  },
+): Promise<{ events: SokoBotCalendarEvent[]; complete: boolean }> {
+  const { pages = 1, shouldContinue = () => true, ...range } = options;
+  const events: SokoBotCalendarEvent[] = [];
+  let pageToken: string | undefined;
+  let malformed = false;
+  let complete = false;
+  for (let page = 0; page < pages; page++) {
+    if (page > 0 && !shouldContinue()) break;
+    let result: Awaited<ReturnType<typeof fetchCalendarPage>>;
+    try {
+      result = await fetchCalendarPage(integration, { ...range, pageToken });
+    } catch (error) {
+      // A later page failing keeps the pages already read, unless the grant
+      // itself is gone: that answers for the whole connection.
+      if (page === 0 || isGrantRevoked(error)) throw error;
+      break;
+    }
+    if (!result.listed)
+      throw new SokoBotIntegrationError(
+        "The calendar answered without an event list",
+        "UPSTREAM",
+        { operation: "calendar_events_page" },
+      );
+    events.push(...result.events);
+    // Live reads still need later pages, but a dropped item rules out sync deletes.
+    if (result.events.length < result.raw.length) malformed = true;
+    if (!result.nextPageToken) {
+      complete = !malformed;
+      break;
+    }
+    pageToken = result.nextPageToken;
+  }
   // A calendar is read inside the stand-up, meeting prep and briefings, not
   // by the hourly mail ingest, so the read itself records that it worked.
+  // Raw SQL leaves `updatedAt` untouched so read-meetings' cache key only
+  // invalidates on real connection or event writes.
   try {
-    await prisma.sokoBotIntegration.update({
-      where: { id: integration.id },
-      data: { lastIngestAt: new Date() },
-    });
+    await stampCalendarRead(integration.id);
   } catch {
     // A missed stamp only affects the console tile, never the read itself.
   }
-  return events;
+  return { events, complete };
+}
+
+/** Records a successful calendar read without touching `updatedAt`. */
+export async function stampCalendarRead(integrationId: string): Promise<void> {
+  await prisma.$executeRaw`
+    UPDATE ${sharedTable("soko_bot_integration")}
+    SET "lastIngestAt" = NOW() AT TIME ZONE 'UTC'
+    WHERE id = ${integrationId}::uuid
+  `;
 }
 
 /**
@@ -841,9 +953,11 @@ export async function fetchCalendarPage(
   events: SokoBotCalendarEvent[];
   raw: unknown[];
   nextPageToken: string | null;
+  /** Whether the reply held an event list at all; an empty one counts. */
+  listed: boolean;
 }> {
   const slug = integration.provider.tools.listEvents;
-  if (!slug) return { events: [], raw: [], nextPageToken: null };
+  if (!slug) return { events: [], raw: [], nextPageToken: null, listed: true };
   const google = integration.provider.id === "googlecalendar";
   const args: Record<string, unknown> = google
     ? {
@@ -862,15 +976,21 @@ export async function fetchCalendarPage(
         ...(options.pageToken ? { skip: Number(options.pageToken) || 0 } : {}),
       };
   const data = await execute(integration, slug, args);
-  const items = asList(pick(data, "event_data", "events", "items", "value"));
+  const list = pick(data, "event_data", "events", "items", "value");
+  const items = asList(list);
   const events = items
     .map((item) => normaliseEvent(integration.provider.id, item))
-    .filter((event) => event.id && event.startsAt);
+    .filter(
+      (event) =>
+        event.id &&
+        Number.isFinite(Date.parse(event.startsAt)) &&
+        (event.endsAt === null || Number.isFinite(Date.parse(event.endsAt))),
+    );
   events.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const nextPageToken = google
     ? str(pick(data, "nextPageToken", "next_page_token")) || null
     : items.length >= options.limit
       ? String((Number(options.pageToken) || 0) + items.length)
       : null;
-  return { events, raw: items, nextPageToken };
+  return { events, raw: items, nextPageToken, listed: Array.isArray(list) };
 }

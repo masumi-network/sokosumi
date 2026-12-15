@@ -409,8 +409,7 @@ describe("Project social connection routes", () => {
         body: JSON.stringify({
           connectionId: "zernio:0123456789abcdef01234567",
           callbackProof: "proof",
-          pendingDataToken: "pending",
-          connectToken: "connect",
+          zernioConnectionId: "conn_1",
           offerChoice: true,
         }),
       },
@@ -423,8 +422,7 @@ describe("Project social connection routes", () => {
       userId: USER_ID,
       connectionId: "zernio:0123456789abcdef01234567",
       callbackProof: "proof",
-      pendingDataToken: "pending",
-      connectToken: "connect",
+      zernioConnectionId: "conn_1",
       offerChoice: true,
     });
     expect(scheduleSocialAccountRefreshMock).not.toHaveBeenCalled();

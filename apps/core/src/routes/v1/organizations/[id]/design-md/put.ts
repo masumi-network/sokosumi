@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { MemberRole } from "@sokosumi/database";
 
 import { buildOrganizationDesignMdMetadata } from "@/helpers/design-md";
@@ -14,14 +14,7 @@ import {
   designMdWriteSchema,
   persistedDesignMdSchema,
 } from "@/schemas/design-md.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Organization ID",
-    example: "org_123",
-  }),
-});
+import { organizationParamsSchema } from "../../params";
 
 const route = createRoute({
   method: "put",
@@ -30,7 +23,7 @@ const route = createRoute({
     "Set or clear an organization's DESIGN.md. Only organization owners and admins may do this. Pass a null `content` to clear it.",
   tags: ["Organizations"],
   request: {
-    params,
+    params: organizationParamsSchema,
     body: {
       content: {
         "application/json": {

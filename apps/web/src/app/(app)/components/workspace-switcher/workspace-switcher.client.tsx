@@ -1,12 +1,24 @@
 "use client";
 
-import type { MemberRole, UserWorkspace } from "@sokosumi/core-client";
+import type {
+  MemberRole,
+  SokosumiNetwork,
+  UserWorkspace,
+} from "@sokosumi/core-client";
 import type { SessionUser } from "@sokosumi/utils";
 import { useTranslations } from "next-intl";
-import { createContext, type ReactNode, use, useMemo, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  use,
+  useMemo,
+  useState,
+  useTransition,
+} from "react";
 import { toast } from "sonner";
 import { useWorkspaceSwitcher } from "@/app/components/user-avatar/workspace-switcher";
 import { ContactLinkWorkspaceProvider } from "@/app/contacts/components/contact-link-workspace";
+import { runNetworkSwitch } from "@/components/network/preprod-strip.client";
 import { CreateOrganizationWizard } from "@/components/organizations/create-organization-wizard/create-organization-wizard";
 import OrganizationBulkInviteModal from "@/components/organizations/organization-bulk-invite/modal";
 import type { OrganizationLogoSource } from "@/components/organizations/organization-logo";
@@ -21,10 +33,12 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { useCoreNetwork } from "@/contexts/core-network-context";
 import useModal from "@/hooks/use-modal";
 import { WorkspaceGateErrorCode } from "@/lib/actions/errors/error-codes/workspace-gate";
 import { createPersonalWorkspaceAction } from "@/lib/actions/workspace-gate/action";
 import { useSession } from "@/lib/auth/auth.client";
+import { findPreprodWorkspace } from "@/lib/network/network-choice";
 import { cn } from "@/lib/utils";
 import { sweepWorkspace } from "@/lib/workspace-sweep";
 import type { WorkspaceSwitcherPlacement } from "./workspace-switcher-skeleton";
@@ -61,6 +75,10 @@ interface WorkspaceSwitcherState {
   openCreateWorkspace: () => void;
   /** Opens the invite dialog for the active organization. */
   openInviteMembers: () => void;
+  /** True only when the active Workspace permits Preprod. */
+  canUsePreprod: boolean;
+  network: SokosumiNetwork;
+  selectNetwork: (network: SokosumiNetwork) => void;
 }
 
 const WorkspaceSwitcherContext = createContext<WorkspaceSwitcherState | null>(
@@ -122,6 +140,9 @@ export function WorkspaceSwitcherProvider({
     "Components.OrganizationSwitcher",
   );
   const tIdentity = useTranslations("WorkspaceGate.Identity");
+  const tNetworkStrip = useTranslations("App.Network.Strip");
+  const network = useCoreNetwork();
+  const [isSwitchingNetwork, startNetworkTransition] = useTransition();
   const { data: clientSession } = useSession();
   const { isPending, handleSelectWorkspace, whenSettled } =
     useWorkspaceSwitcher();
@@ -194,6 +215,16 @@ export function WorkspaceSwitcherProvider({
       : (organizationWorkspaces.find(
           (workspace) => workspace.id === activeOrganizationId,
         ) ?? null);
+  const canUsePreprod =
+    findPreprodWorkspace(activeOrganizationId, workspaces) !== null;
+
+  function selectNetwork(target: SokosumiNetwork) {
+    if (!canUsePreprod || target === network) return;
+    setOpenPlacement(null);
+    startNetworkTransition(() =>
+      runNetworkSwitch(target, tNetworkStrip("switchError")),
+    );
+  }
 
   function openInviteMembers() {
     setOpenPlacement(null);
@@ -292,12 +323,15 @@ export function WorkspaceSwitcherProvider({
     activeOrganizationId,
     activeWorkspace,
     isPending,
-    isBusy: isPending || isCreatingPersonal,
+    isBusy: isPending || isCreatingPersonal || isSwitchingNetwork,
     openPlacement,
     setMenuOpen,
     selectWorkspace,
     openCreateWorkspace,
     openInviteMembers,
+    canUsePreprod,
+    network,
+    selectNetwork,
   };
 
   return (

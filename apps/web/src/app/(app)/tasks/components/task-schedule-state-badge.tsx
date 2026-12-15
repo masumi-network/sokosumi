@@ -16,9 +16,8 @@ export function TaskScheduleStateBadge({
     <span className="flex items-center gap-1.5">
       <Badge
         variant={
-          schedule.state === TaskScheduleState.ACTIVE ? "secondary" : "outline"
+          schedule.state === TaskScheduleState.ACTIVE ? "muted" : "outline"
         }
-        className="rounded-sm"
       >
         {label}
       </Badge>

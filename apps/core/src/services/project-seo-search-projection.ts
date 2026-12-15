@@ -3,22 +3,43 @@ import type {
   ProjectSeoObservation,
 } from "@sokosumi/database";
 import { SEO_STATS_MAX_DAYS } from "@/lib/seo/native-statistics";
-import { searchOpportunities } from "@/lib/seo/search-opportunities";
+import {
+  type SeoSearchOpportunity,
+  searchOpportunities,
+} from "@/lib/seo/search-opportunities";
 import type { ProjectSeoWorkspace } from "@/schemas/project-seo.schema";
 import type { NativeSeoMetrics } from "@/schemas/project-seo-native-metrics.schema";
+import {
+  derivedSearchOpportunity,
+  type SearchDerived,
+} from "./seo-derived-reads";
 
 export interface SearchEvidenceSource {
   row: ProjectSeoObservation;
   data: NativeSeoMetrics;
+  /** What seo-bot derived for this sync. Absent on a sync from before the bridge. */
+  derived?: SearchDerived;
 }
 
-function opportunitiesFor(source: SearchEvidenceSource) {
+/** An opportunity a sync shows, and the ids a Task can link it by. */
+interface ShownOpportunity {
+  item: SeoSearchOpportunity;
+  ids: string[];
+}
+
+function opportunitiesFor(source: SearchEvidenceSource): ShownOpportunity[] {
+  if (source.derived)
+    return (source.derived.result?.opportunities ?? []).map((row) => ({
+      item: derivedSearchOpportunity(row),
+      ids: [row.id, ...row.aliasIds],
+    }));
+  // Legacy: syncs from before seo-bot derived Search Console (masumi-network/seo-bot#679). Remove when no shown sync predates it.
   return searchOpportunities({
     propertyId: source.data.propertyId,
     from: source.data.from,
     to: source.data.to,
     rows: source.data.queries?.rows ?? [],
-  });
+  }).map((item) => ({ item, ids: [item.id] }));
 }
 
 /** The country and device split of a sync. Discover and Google News store it under the feed keys. */
@@ -127,7 +148,8 @@ export function mergedKeywordSeries(
 /**
  * Query rows come from the newest compatible Search Console sync. Opportunity IDs
  * hash query and page, so a linked Task stays attached across later syncs, scopes
- * and rule changes, and the same opportunity is never offered twice.
+ * and rule changes, and the same opportunity is never offered twice. seo-bot folds
+ * query variants into one opportunity; a Task linked by a variant's id stays on it.
  */
 export function projectSearchEvidence(
   sources: SearchEvidenceSource[],
@@ -146,11 +168,14 @@ export function projectSearchEvidence(
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   for (const link of links) {
     const source = byId.get(link.observationId);
-    const item = source
-      ? opportunitiesFor(source).find((row) => row.id === link.actionId)
+    const match = source
+      ? opportunitiesFor(source).find((row) => row.ids.includes(link.actionId))
       : undefined;
-    if (!source || !item || seen.has(item.id)) continue;
-    seen.add(item.id);
+    if (!source || !match || match.ids.some((id) => seen.has(id))) continue;
+    const { item } = match;
+    // seo-bot can name a folded opportunity after another variant in a later
+    // sync: every id of it is the same work, so it is listed once.
+    for (const id of match.ids) seen.add(id);
     actions.push({
       ...item,
       observationId: source.row.id,
@@ -186,12 +211,16 @@ export function projectSearchEvidence(
     (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
   ))
     if (!linkByAction.has(link.actionId)) linkByAction.set(link.actionId, link);
-  for (const item of opportunitiesFor(current)) {
-    if (seen.has(item.id)) continue;
-    const link = linkByAction.get(item.id);
+  for (const { item, ids } of opportunitiesFor(current)) {
+    if (ids.some((id) => seen.has(id))) continue;
+    const link = ids
+      .map((id) => linkByAction.get(id))
+      .find((found) => found !== undefined);
     actions.push({
       ...item,
-      observationId: link?.observationId ?? current.row.id,
+      // A pending sync shows an earlier sync's result: a Task is created from that sync.
+      observationId:
+        link?.observationId ?? current.derived?.observationId ?? current.row.id,
       taskId: link?.taskId ?? null,
       status: !link
         ? "recommended"

@@ -49,6 +49,7 @@ function landOf(atlas: Topology) {
   };
 }
 
+// biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
 const coarse = countries as unknown as Topology;
 const land = landOf(coarse);
 const WIDTH = 960;
@@ -85,6 +86,7 @@ let fine: Promise<Outline> | undefined;
 /** The sharper outline, fetched once, the first time someone zooms in. */
 function loadFine(): Promise<Outline> {
   fine ??= import("world-atlas/countries-50m.json").then((module) =>
+    // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
     outlineOf(module.default as unknown as Topology),
   );
   return fine;

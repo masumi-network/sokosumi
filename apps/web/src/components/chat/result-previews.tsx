@@ -74,6 +74,7 @@ import { SOKO_BOT_ROUTE, sokoBotConsoleRoute } from "@/lib/soko-bot/constants";
 import { cn } from "@/lib/utils";
 import { classifyFilePreview } from "@/lib/utils/file-preview";
 import { chatQueryKeys } from "@/queries/chat";
+import { CmoReportPreviewCard } from "./cmo-report-preview-card";
 import { ProjectSelectionMessage } from "./project-selection-message";
 import { loadRoomMessageResults } from "./room-message-results";
 import { selectChatProjectAction } from "./select-project-action";
@@ -150,6 +151,8 @@ export function ResultPreviewCard({
       : null;
   if (result.kind === "project_selection")
     return <ChatProjectSelection result={result} source={source} />;
+  if (result.kind === "cmo_report")
+    return <CmoReportPreviewCard result={result} />;
   if (result.decision)
     return (
       <DecisionCard

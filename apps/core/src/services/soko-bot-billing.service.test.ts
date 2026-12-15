@@ -16,6 +16,7 @@ const {
   turnFindFirstMock,
   turnFindManyMock,
   recordSpendMock,
+  dailyCapMock,
 } = vi.hoisted(() => ({
   balanceMock: vi.fn(),
   botFindUniqueMock: vi.fn(),
@@ -32,11 +33,15 @@ const {
   turnFindFirstMock: vi.fn(),
   turnFindManyMock: vi.fn(),
   recordSpendMock: vi.fn(),
+  dailyCapMock: vi.fn(),
 }));
 /** The transaction `serializableTransaction` last opened. */
 const opened = vi.hoisted(() => ({ tx: undefined as unknown }));
 
 vi.mock("@/config/env", () => ({ getEnv: getEnvMock }));
+vi.mock("@/lib/soko-bot/daily-credit-cap", () => ({
+  dailyCreditCapRefusalNow: dailyCapMock,
+}));
 vi.mock("@/lib/db/prisma", () => ({
   networkPrisma: () => ({
     sokoBotUsage: {
@@ -125,6 +130,7 @@ function transactionClient() {
 describe("Soko Bot billing", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    dailyCapMock.mockResolvedValue(null);
     getEnvMock.mockReturnValue({
       SOKO_BOT_CREDITS_PER_USD: 100,
       SOKO_BOT_MIN_TURN_CREDITS: 0.1,
@@ -147,6 +153,15 @@ describe("Soko Bot billing", () => {
     // Otherwise such a turn is free and never reaches the credit history.
     expect(sokoBotUsageCents(0n, true)).toBe(convertCreditsToCents(0.1));
     expect(sokoBotUsageCents(0n, false)).toBe(0n);
+  });
+
+  it("refuses a turn once the bot's daily credit limit is used up", async () => {
+    balanceMock.mockResolvedValue(convertCreditsToCents(50));
+    dailyCapMock.mockResolvedValue("This Soko Bot's daily credit limit is 10");
+    await expect(
+      requireSokoBotTurnFunding("user_1", SOKO_BOT_ID),
+    ).rejects.toMatchObject({ reason: "daily_cap" });
+    expect(dailyCapMock).toHaveBeenCalledWith(SOKO_BOT_ID, 0n);
   });
 
   it("lets a free user start a turn with enough personal credits", async () => {

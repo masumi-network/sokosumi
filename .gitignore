@@ -3,6 +3,8 @@
 # Packages 
 packages/*/dist
 packages/*/node_modules
+# Network baseline regeneration work folder left by a killed run
+packages/database/.regenerate-*/
 apps/cli/dist/
 *.tsbuildinfo
 
@@ -89,3 +91,4 @@ lint-report.json
 /evidence/recon/
 /evidence/v4/
 /apps/web/e2e/results/
+apps/core/.cmo-workbench-runs/

@@ -5,6 +5,7 @@ import { CMO_SOKO_BOT_VERSION_IDS } from "@sokosumi/soko-bot";
 import { writeOff } from "@/lib/credits/write-off";
 import {
   createNetworkScope,
+  type NetworkDb,
   networkUsesSharedSchema,
 } from "@/lib/db/network-scope";
 import { LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
@@ -63,9 +64,9 @@ export async function forfeitCusoProjectCreditsIfLeavingCmo(
  */
 export async function writeOffUnlessLiveCuso(
   projectId: string,
-  tx: Prisma.TransactionClient,
+  tx: Prisma.TransactionClient | NetworkDb,
 ): Promise<void> {
-  if (!networkUsesSharedSchema()) {
+  if (!networkUsesSharedSchema() || !("sokoBot" in tx)) {
     const count = await touchLiveCuso(projectId, tx);
     if (count === 0) await writeOffProjectCredits(projectId, tx);
     return;
@@ -99,7 +100,7 @@ async function touchLiveCuso(
  */
 async function writeOffProjectCredits(
   projectId: string,
-  tx: Prisma.TransactionClient,
+  tx: Prisma.TransactionClient | NetworkDb,
 ): Promise<void> {
   await writeOff({
     scope: createNetworkScope("mainnet"),

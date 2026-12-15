@@ -74,6 +74,7 @@ import type { AuthorizedSokoBotRuntime } from "../soko-bot-runtime.service";
 import {
   checkImageRequest,
   checkTalkingVideoRequest,
+  checkVideoRequest,
   mayMakeMediaForOwner,
   resolveImageProjectId,
 } from "./media-checks";
@@ -181,14 +182,43 @@ describe("checkTalkingVideoRequest", () => {
     );
   });
 
-  it("counts talking videos against the turn's video allowance", async () => {
-    countMock.mockResolvedValue(2);
+  it.each(["talking", "standard"])(
+    "counts unique starts of either kind against a %s video's allowance",
+    async (kind) => {
+      countMock.mockResolvedValue(2);
 
-    await expect(request()).rejects.toThrow("at most 2 videos");
-    expect(countMock.mock.calls[0]![0].where.capability).toEqual({
-      in: ["generate_video", "generate_talking_video"],
-    });
-  });
+      const pending =
+        kind === "talking"
+          ? request()
+          : checkVideoRequest(
+              runtime,
+              authorized,
+              {
+                projectId: "project-1",
+                prompt: "A product demo",
+                maxCredits: 250,
+              },
+              "call-1",
+            );
+      await expect(pending).rejects.toThrow("at most 2 videos");
+      expect(countMock.mock.calls[0]![0].where).toEqual({
+        turnId: "turn-1",
+        capability: {
+          in: [
+            "generate_video",
+            "generate_talking_video",
+            "generate_edited_video",
+          ],
+        },
+        replayedReceiptId: null,
+        OR: [
+          { disposition: null },
+          { disposition: { notIn: ["REJECTED", "ALREADY_SATISFIED"] } },
+        ],
+        NOT: { toolCallId: "call-1" },
+      });
+    },
+  );
 
   it("refuses outside an owner's chat", async () => {
     vi.mocked(runtime.mayActForOwner).mockResolvedValue(false);
@@ -1573,6 +1603,124 @@ describe("resolveImageProjectId and projectless generate_image ergonomics", () =
       projectId: "project-only",
       workspaceId: "workspace-1",
       userId: "user-1",
+    });
+  });
+
+  describe("Creative Studio design mode", () => {
+    const cusoTurn = () =>
+      ({
+        ...chatTurn(),
+        turn: {
+          ...chatTurn().turn,
+          versionId: "cmo-v37",
+        },
+      }) as AuthorizedSokoBotRuntime;
+
+    it("accepts Cuso design mode when maxCredits covers the creative harness quote", async () => {
+      const checked = await checkImageRequest(
+        runtime,
+        cusoTurn(),
+        {
+          projectId: "project-1",
+          prompt: "Launch graphic comparing old and new workflow",
+          maxCredits: 25,
+          design: {
+            kind: "comparison_diagram",
+            headline: "Two clicks instead of twelve",
+            channel: "x",
+            allowPhoto: false,
+          },
+        },
+        "call-design-ok",
+      );
+      expect(checked.model.id).toBe("studio-creative-harness");
+      expect(checked.credits).toBe(25);
+      expect(checked.settings.aspectRatio).toBe("16:9");
+      expect(checked.design).toEqual({
+        kind: "comparison_diagram",
+        headline: "Two clicks instead of twelve",
+        channel: "x",
+        allowPhoto: false,
+      });
+    });
+
+    it("refuses design mode when maxCredits is below the creative harness quote", async () => {
+      await expect(
+        checkImageRequest(
+          runtime,
+          cusoTurn(),
+          {
+            projectId: "project-1",
+            prompt: "Launch graphic",
+            maxCredits: 10,
+            design: { kind: "launch_graphic" },
+          },
+          "call-design-low-budget",
+        ),
+      ).rejects.toThrow(/requires maxCredits of at least 25/);
+    });
+
+    it("refuses design mode for non-Cuso bots", async () => {
+      await expect(
+        checkImageRequest(
+          runtime,
+          chatTurn(),
+          {
+            projectId: "project-1",
+            prompt: "Launch graphic",
+            maxCredits: 25,
+            design: { kind: "launch_graphic" },
+          },
+          "call-design-non-cuso",
+        ),
+      ).rejects.toThrow(/only Cuso/);
+    });
+
+    it("enforces mutual exclusivity with meme, styleReferenceId, headline, and model", async () => {
+      await expect(
+        checkImageRequest(
+          runtime,
+          cusoTurn(),
+          {
+            projectId: "project-1",
+            prompt: "Launch graphic",
+            maxCredits: 25,
+            design: { kind: "launch_graphic" },
+            meme: { layout: "top_bar", topText: "When prod ships" },
+          },
+          "call-design-meme",
+        ),
+      ).rejects.toThrow(/cannot be combined with meme/);
+
+      await expect(
+        checkImageRequest(
+          runtime,
+          cusoTurn(),
+          {
+            projectId: "project-1",
+            prompt: "Launch graphic",
+            maxCredits: 25,
+            design: { kind: "launch_graphic" },
+            styleReferenceId: "019a0000-0000-7000-8000-000000000001",
+          },
+          "call-design-style",
+        ),
+      ).rejects.toThrow(/leave styleReferenceId and top-level headline out/);
+
+      await expect(
+        checkImageRequest(
+          runtime,
+          cusoTurn(),
+          {
+            projectId: "project-1",
+            prompt: "Launch graphic",
+            maxCredits: 25,
+            design: { kind: "launch_graphic" },
+            model: "muse-image",
+          },
+          "call-design-model",
+        ),
+      ).rejects.toThrow(/leave model out when passing design/);
     });
   });
 });

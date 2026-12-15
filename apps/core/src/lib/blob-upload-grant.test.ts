@@ -69,7 +69,10 @@ describe("createBlobUploadGrant", () => {
       pathname: "users/user_123/report.pdf",
       access: "public",
       method: "PUT",
-      headers: { "Content-Type": "application/pdf" },
+      headers: {
+        "Content-Type": "application/pdf",
+        "x-content-type": "application/pdf",
+      },
       expiresAt: expect.any(String),
       maxSizeBytes: 104_857_600,
       addRandomSuffix: true,
@@ -142,5 +145,31 @@ describe("createBlobUploadGrant", () => {
         },
       }),
     );
+  });
+
+  it("includes x-content-type so raw PUT clients can upload demoted active files", async () => {
+    issueSignedTokenMock.mockResolvedValue({
+      delegationToken: "delegation",
+      clientSigningToken: "signing",
+      validUntil: Date.now() + 60_000,
+    });
+    presignUrlMock.mockResolvedValue({
+      presignedUrl: "https://blob.example/upload?sig=svg",
+    });
+
+    const result = await createBlobUploadGrant({
+      pathname: "users/u/chats/r/diagram.svg",
+      contentType: "text/plain",
+      maximumSizeInBytes: 64,
+      maxSizeBytes: 1024,
+      access: "public",
+      addRandomSuffix: true,
+      token: "rw-token",
+    });
+
+    expect(result.headers).toEqual({
+      "Content-Type": "text/plain",
+      "x-content-type": "text/plain",
+    });
   });
 });

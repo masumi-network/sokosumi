@@ -14,10 +14,12 @@ import {
   expect,
   it,
   onTestFinished,
+  vi,
 } from "vitest";
 import { quote } from "../network-rehearsal/catalog.js";
 import { buildArtifact, packageRoot, targetVariable } from "./artifact.js";
-import { childEnvironment, runDeployChild } from "./child.js";
+import { childEnvironment, runDeployChild, runResolveChild } from "./child.js";
+import { classifyLedger } from "./ledger.js";
 
 const base = process.env.NETWORK_DEPLOY_TEST_DATABASE_URL;
 const fixtures = join(import.meta.dirname, "__fixtures__");
@@ -623,6 +625,279 @@ describe.skipIf(!base)("pinned Prisma child on PostgreSQL 17", () => {
           output: "step=deploy role=shared exit=1 P1001",
           retryable: true,
         });
+      });
+    },
+    deadline,
+  );
+  async function freshLedger(target: string) {
+    const source = new URL(target);
+    source.search = "";
+    const db = new pg.Client({ connectionString: source.href });
+    await db.connect();
+    try {
+      return (
+        await db.query(`SELECT id,migration_name AS name,checksum,
+        pg_catalog.encode(pg_catalog.timestamptz_send(started_at),'hex') AS started,
+        pg_catalog.encode(pg_catalog.timestamptz_send(finished_at),'hex') AS finished,
+        pg_catalog.encode(pg_catalog.timestamptz_send(rolled_back_at),'hex') AS "rolledBack",
+        applied_steps_count AS steps FROM shared._prisma_migrations ORDER BY started_at,id COLLATE "C"`)
+      ).rows;
+    } finally {
+      await db.end();
+    }
+  }
+  function resolvingFixture() {
+    const directory = mkdtempSync(join(packageRoot, ".network-resolve-"));
+    onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+    cpSync(shared, directory, { recursive: true });
+    const artifact = buildArtifact(directory, join(fixtures, "network"));
+    const migration = artifact.roles.shared.migrations[0].name;
+    writeFileSync(
+      join(directory, "migrations", migration, "migration.sql"),
+      "SELECT missing_statement;",
+    );
+    vi.stubEnv("NETWORK_DEPLOY_CA_FILE", ca);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    return {
+      directory,
+      migration,
+      artifact: buildArtifact(directory, join(fixtures, "network")),
+    };
+  }
+  it.each(["applied", "rolled-back"] as const)(
+    "resolves a real unfinished attempt as %s and preserves its history",
+    async (resolution) => {
+      await mode("match");
+      const { artifact, migration } = resolvingFixture();
+      await database(tlsBase, async (_db, target) => {
+        const request = {
+          destination: {
+            transport: "tls",
+            role: "shared",
+            prismaUrl: target,
+          } as const,
+          artifact,
+          runId: "resolve",
+          timeoutMs: 30_000,
+        };
+        expect((await runDeployChild(request)).output).toMatch(/P3018$/);
+        const before = await freshLedger(target);
+        expect(before).toHaveLength(1);
+        expect(before[0].finished).toBeNull();
+        expect(before[0].rolledBack).toBeNull();
+        const result = await runResolveChild({
+          ...request,
+          mode: resolution,
+          migrationName: migration,
+        });
+        expect(result.code).toBe(0);
+        expect(result.output).toBe("step=resolve role=shared exit=0");
+        const after = await freshLedger(target);
+        expect(
+          classifyLedger(after, artifact.roles.shared.migrations),
+        ).toMatchObject({
+          state: resolution === "applied" ? "L-CURRENT" : "L-EMPTY",
+          prefixMatches: true,
+          unfinished: [],
+          applied: resolution === "applied" ? 1 : 0,
+        });
+        expect(after.find(({ id }) => id === before[0].id)).toMatchObject({
+          id: before[0].id,
+          checksum: before[0].checksum,
+          finished: null,
+          rolledBack: expect.any(String),
+        });
+        if (resolution === "applied") {
+          expect(
+            (
+              await runResolveChild({
+                ...request,
+                mode: "applied",
+                migrationName: migration,
+              })
+            ).output,
+          ).toMatch(/P3008$/);
+          expect(await freshLedger(target)).toEqual(after);
+        }
+      });
+    },
+    deadline,
+  );
+  it(
+    "refuses an applied name outside the artifact and malformed resolve names before starting a child",
+    async () => {
+      await mode("match");
+      const { artifact } = resolvingFixture();
+      await database(tlsBase, async (_db, target) => {
+        const request = {
+          destination: {
+            transport: "tls",
+            role: "shared",
+            prismaUrl: target,
+          } as const,
+          artifact,
+          runId: "resolve",
+          timeoutMs: 30_000,
+        };
+        expect((await runDeployChild(request)).code).toBe(1);
+        const before = await freshLedger(target);
+        for (const migrationName of [
+          "absent",
+          "",
+          "../migration",
+          "-migration",
+          "a b",
+          "a".repeat(201),
+        ])
+          await expect(
+            runResolveChild({ ...request, mode: "applied", migrationName }),
+          ).rejects.toThrow("migration resolution refused");
+        for (const migrationName of [
+          "",
+          "../migration",
+          "-migration",
+          "a b",
+          "a".repeat(201),
+          undefined,
+          null,
+          123,
+        ])
+          await expect(
+            runResolveChild({
+              ...request,
+              mode: "rolled-back",
+              migrationName: migrationName as string,
+            }),
+          ).rejects.toThrow("migration resolution refused");
+        expect(await freshLedger(target)).toEqual(before);
+      });
+    },
+    deadline,
+  );
+  it.each([
+    "PGHOST",
+    "NODE_EXTRA_CA_CERTS",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "NODE_OPTIONS",
+    "loopback",
+    "URL options",
+    "changed artifact",
+  ])(
+    "resolve and deploy refuse %s with unchanged database state",
+    async (refusal) => {
+      await mode("match");
+      const { artifact, directory, migration } = resolvingFixture();
+      await database(tlsBase, async (_db, target) => {
+        const destination =
+          refusal === "loopback"
+            ? ({ transport: "loopback", role: "shared" } as const)
+            : ({
+                transport: "tls",
+                role: "shared",
+                prismaUrl:
+                  target + (refusal === "URL options" ? "&options=unsafe" : ""),
+              } as const);
+        if (
+          [
+            "PGHOST",
+            "NODE_EXTRA_CA_CERTS",
+            "SSL_CERT_FILE",
+            "SSL_CERT_DIR",
+          ].includes(refusal)
+        )
+          vi.stubEnv(refusal, "private");
+        if (refusal === "NODE_OPTIONS") vi.stubEnv(refusal, "--use-system-ca");
+        if (refusal === "changed artifact")
+          writeFileSync(
+            join(directory, "migrations", migration, "migration.sql"),
+            "SELECT 1;",
+          );
+        const request = {
+          destination,
+          artifact,
+          runId: "resolve",
+          timeoutMs: 30_000,
+        };
+        const reason =
+          refusal === "changed artifact"
+            ? "deployment config refused"
+            : "deployment destination refused";
+        await expect(runDeployChild(request)).rejects.toThrow(reason);
+        await expect(
+          runResolveChild({
+            ...request,
+            mode: "applied",
+            migrationName: migration,
+          }),
+        ).rejects.toThrow(reason);
+        const source = new URL(target);
+        source.search = "";
+        const observer = new pg.Client({ connectionString: source.href });
+        await observer.connect();
+        try {
+          expect(
+            (await observer.query("SELECT to_regnamespace('shared') AS ns"))
+              .rows[0].ns,
+          ).toBeNull();
+        } finally {
+          await observer.end();
+        }
+      });
+    },
+    deadline,
+  );
+  it.each([false, true])(
+    "dispatch preserves the no-argument deployment and refuses an unknown argument (%s)",
+    async (unknown) => {
+      await mode("match");
+      await database(tlsBase, async (_db, target) => {
+        const source = new URL(target);
+        source.search = "";
+        const previousArgs = process.argv,
+          previousCode = process.exitCode;
+        process.argv = [
+          process.execPath,
+          "migrate-deploy-network.ts",
+          ...(unknown ? ["unknown"] : []),
+        ];
+        vi.resetModules();
+        vi.doMock("./supervisor.js", () => ({
+          runDeploySupervisor: async () => {
+            const db = new pg.Client({ connectionString: source.href });
+            await db.connect();
+            try {
+              await db.query("CREATE TABLE public.dispatched(id integer)");
+              return 0;
+            } finally {
+              await db.end();
+            }
+          },
+        }));
+        try {
+          await import("./migrate-deploy-network.js");
+          expect(process.exitCode).toBe(unknown ? 2 : 0);
+          const observer = new pg.Client({ connectionString: source.href });
+          await observer.connect();
+          try {
+            expect(
+              (
+                await observer.query(
+                  "SELECT to_regclass('public.dispatched') IS NOT NULL AS ran",
+                )
+              ).rows[0].ran,
+            ).toBe(!unknown);
+          } finally {
+            await observer.end();
+          }
+        } finally {
+          process.argv = previousArgs;
+          process.exitCode = previousCode;
+          vi.doUnmock("./supervisor.js");
+          vi.resetModules();
+        }
       });
     },
     deadline,

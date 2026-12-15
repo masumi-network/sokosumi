@@ -8,12 +8,10 @@
 import "@hono/zod-openapi";
 
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import prisma from "@/lib/db/prisma";
-import { rolledBack } from "@/test/split-layout";
 import {
   type Credential,
   createAdminCredentials,
@@ -542,69 +540,5 @@ describe.skipIf(!enabled)("Preprod access", () => {
         },
       ]);
     }
-  });
-
-  it("migrates without a rewrite, twice, under inserts of the previous release", async () => {
-    const migration = readFileSync(
-      new URL(
-        "../../../../../../packages/database/prisma/migrations/20261127063336_preprod_access_flag/migration.sql",
-        import.meta.url,
-      ),
-      "utf8",
-    );
-    await rolledBack(async (tx) => {
-      // The database before the migration. The rollback puts it back.
-      await tx.$executeRawUnsafe(`
-        ALTER TABLE "user" DROP COLUMN "preprodEnabled";
-        ALTER TABLE "organization" DROP COLUMN "preprodEnabled";
-        DROP TABLE "preprod_access_change";
-      `);
-      const fileNodes = () =>
-        tx.$queryRaw`
-          SELECT pg_relation_filenode('"user"')::text AS "user",
-                 pg_relation_filenode('"organization"')::text AS "organization"`;
-      const before = await fileNodes();
-      const userId = randomUUID();
-      const organizationId = randomUUID();
-      // What the previous release sends: no "preprodEnabled".
-      const insertAsBefore = async (id: string) => {
-        await tx.$executeRaw`
-          INSERT INTO "user" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt")
-          VALUES (${id}, 'Old release', ${`${id}@example.test`}, true, NOW(), NOW())`;
-        await tx.$executeRaw`
-          INSERT INTO "organization" ("id", "name", "slug")
-          VALUES (${id}, 'Old release', ${id})`;
-      };
-      await insertAsBefore(userId);
-
-      await tx.$executeRawUnsafe(migration);
-
-      expect(await fileNodes()).toEqual(before);
-      await insertAsBefore(organizationId);
-      await tx.preprodAccessChange.create({
-        data: {
-          targetType: "user",
-          targetId: userId,
-          enabled: true,
-          operatorId: userId,
-          reason: "kept by the second run",
-        },
-      });
-
-      await tx.$executeRawUnsafe(migration);
-
-      expect(await fileNodes()).toEqual(before);
-      for (const id of [userId, organizationId]) {
-        await expect(
-          tx.user.findUniqueOrThrow({ where: { id } }),
-        ).resolves.toMatchObject({ preprodEnabled: false });
-        await expect(
-          tx.organization.findUniqueOrThrow({ where: { id } }),
-        ).resolves.toMatchObject({ preprodEnabled: false });
-      }
-      await expect(
-        tx.preprodAccessChange.count({ where: { targetId: userId } }),
-      ).resolves.toBe(1);
-    });
   });
 });

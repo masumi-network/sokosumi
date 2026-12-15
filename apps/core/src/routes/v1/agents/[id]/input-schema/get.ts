@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { createAgentClient } from "@sokosumi/masumi";
 import { inputSchemaSchema } from "@sokosumi/masumi/schemas";
 import { toMasumiAgent } from "@/helpers/agent";
@@ -10,13 +10,7 @@ import {
   type OpenAPIHonoWithAuth,
   withOrganizationSlugHeaderParameter,
 } from "@/lib/hono";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "cmaeygqwa000e8i0s9s7wif8i",
-  }),
-});
+import { agentParamsSchema } from "../../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -25,7 +19,7 @@ const route = withOrganizationSlugHeaderParameter(
     description: "Get input schema for an agent",
     tags: ["Agents"],
     request: {
-      params,
+      params: agentParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(

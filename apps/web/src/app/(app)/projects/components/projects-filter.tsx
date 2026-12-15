@@ -15,6 +15,8 @@ interface ProjectsFilterProps {
   labels: ProjectsFilterLabels;
   /** `ProjectsView`'s transition, so the list shows it is loading. */
   startTransition: TransitionStartFunction;
+  /** That transition is pending. */
+  loading?: boolean;
 }
 
 /**
@@ -28,16 +30,15 @@ interface ProjectsFilterProps {
 export function ProjectsFilter({
   labels,
   startTransition,
+  loading,
 }: ProjectsFilterProps) {
   return (
     <PageQuerySearchField
       inHeader
-      // Fill the wrapped toolbar row next to New project on a tablet; from
-      // the toolbar's own breakpoint the field keeps its fixed width.
-      className="sm:max-w-none"
       placeholder={labels.placeholder}
       clearLabel={labels.clear}
       startTransition={startTransition}
+      loading={loading}
       maxLength={MAX_QUERY_LENGTH}
     />
   );

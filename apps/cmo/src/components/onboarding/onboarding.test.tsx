@@ -222,11 +222,11 @@ describe("Site while Cuso reads", () => {
 
   it("says what happens once every section is in, before the Brand Brain lands", () => {
     const html = site(
-      reading({ work: work("research", { sectionsSaved: 16 }) }),
+      reading({ work: work("research", { sectionsSaved: 19 }) }),
     );
-    expect(html).toContain("Now I&#x27;m putting your 16 sections together");
+    expect(html).toContain("Now I&#x27;m putting your 19 sections together");
     expect(html).not.toContain("What I found so far");
-    expect(html).not.toContain("All 16 sections are in.");
+    expect(html).not.toContain("All 19 sections are in.");
     expect(html).not.toContain("ob-skeleton");
     expect(html).not.toContain("questions come when the read lands");
   });
@@ -366,11 +366,30 @@ describe("Site while Cuso reads", () => {
     expect(html).toContain("Try again");
   });
 
+  it("does not blame free hiring failures on credits when availableCredits is 0", () => {
+    const html = site(
+      reading({
+        work: null,
+        learning: "failed",
+        subscriptionActive: true,
+        billing: cmoBilling({
+          status: null,
+          hasTesterCredits: false,
+          availableCredits: 0,
+        }),
+      }),
+    );
+    expect(html).not.toContain("out of credits");
+    expect(html).toContain("Nothing was lost. Try again");
+    expect(html).toContain("Try again");
+  });
+
   it("says when credits ran out", () => {
     const html = site(
       reading({
         work: null,
         learning: "failed",
+        subscriptionActive: false,
         billing: cmoBilling({ availableCredits: 0 }),
       }),
     );
@@ -385,7 +404,7 @@ describe("Site while Cuso reads", () => {
       reading({
         work: null,
         learning: "failed",
-        billing: cmoBilling({ availableCredits: 0 }),
+        billing: cmoBilling({ status: "active", availableCredits: 0 }),
       }),
       { topUp: async () => ({ url: null, error: null }) },
     );
@@ -777,6 +796,38 @@ describe("Plan", () => {
     expect(html).toContain("Try again");
   });
 
+  it("does not blame free hiring strategy failures on credits when availableCredits is 0", () => {
+    const html = plan(
+      draft({
+        strategy: null,
+        work: work("strategy", { status: "failed" }),
+        subscriptionActive: true,
+        billing: cmoBilling({
+          status: null,
+          hasTesterCredits: false,
+          availableCredits: 0,
+        }),
+      }),
+      "planning",
+    );
+    expect(html).toContain("Writing stopped");
+    expect(html).not.toContain("out of credits");
+    expect(html).toContain("Nothing was lost. Try again");
+  });
+
+  it("says when credits ran out during strategy writing for a subscribed Cuso", () => {
+    const html = plan(
+      draft({
+        strategy: null,
+        work: work("strategy", { status: "failed" }),
+        billing: cmoBilling({ status: "active", availableCredits: 0 }),
+      }),
+      "planning",
+    );
+    expect(html).toContain("Writing stopped");
+    expect(html).toContain("out of credits");
+  });
+
   it("makes the short goal the one H1, without the long sentence", () => {
     const sentence =
       "We'll reach marketing leads with recurring backlogs, show named specialists turning briefs into finished files, and invite them to try the Free plan.";
@@ -1166,7 +1217,7 @@ describe("Launch", () => {
     const html = render(approved());
     expect(html).toContain("One thing, then I start.");
     expect(html).toContain("LinkedIn");
-    expect(html).toContain("1 post parked until connected (0 credits)");
+    expect(html).toContain("1 post paused until connected (no credits spent)");
     // Either network unlocks Launch, so neither row claims to be needed.
     expect(html).not.toContain("Needed to start");
     // The chips say what each would add.

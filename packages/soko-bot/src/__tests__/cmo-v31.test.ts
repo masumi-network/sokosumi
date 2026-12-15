@@ -12,15 +12,15 @@ import {
   getSokoBotSkillForVersion,
   getSokoBotVersion,
 } from "../versions/index.js";
-import { versionIntegrityProblems } from "../versions/integrity.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 describe("cmo-v31", () => {
   const cmoV30 = getSokoBotVersion("cmo-v30");
   const cmoV31 = getSokoBotVersion("cmo-v31");
 
-  it("promotes cmo-v31 as the live CMO hire default alongside DEFAULT_SOKO_BOT_VERSION_ID on v42", () => {
+  it("keeps cmo-v31 intact and frozen after cmo-v38 becomes the live CMO hire default", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v31");
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v38");
     expect(CMO_SOKO_BOT_VERSION_IDS).toContain("cmo-v31");
     expect(cmoV31.id).toBe("cmo-v31");
     expect(cmoV31.profile).toBe("cmo");
@@ -71,7 +71,7 @@ describe("cmo-v31", () => {
     expect(promptA).toContain("cmo-meta-ads");
 
     expect(getSokoBotSkillForVersion("cmo-meta-ads", cmoV31).content).toContain(
-      "paused campaign shell in Meta",
+      "paused Meta ad",
     );
     expect(
       getSokoBotSkillForVersion("cmo-trend-watchlist", cmoV31).content,

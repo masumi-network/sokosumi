@@ -84,4 +84,64 @@ describe.runIf(token)("chat upload link on real Blob", () => {
 
     expect((await put(link.uploadUrl, "12345678")).status).toBe(403);
   }, 10_000);
+
+  it.each([
+    {
+      label: "demoted HTML",
+      filename: "probe.html",
+      activeType: "text/html",
+      body: "<script>alert(1)</script>",
+    },
+    {
+      label: "demoted SVG",
+      filename: "diagram.svg",
+      activeType: "image/svg+xml",
+      body: "<svg></svg>",
+    },
+  ])(
+    "enforces x-content-type precedence, signed MIME, and public text/plain headers for $label",
+    async ({ filename, activeType, body }) => {
+      const link = await createChatRoomFileUploadLink(
+        "sokd-511",
+        ROOM_ID,
+        {
+          filename,
+          contentType: "text/plain",
+          size: Buffer.byteLength(body),
+        },
+        live,
+      );
+
+      // Without x-content-type, Blob re-infers the active type from the extension and refuses the grant.
+      const withoutOverride = await fetch(link.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": "text/plain" },
+        body,
+      });
+      expect(withoutOverride.status).toBe(403);
+
+      // Signed MIME enforcement refuses an explicit active x-content-type.
+      const withActiveOverride = await put(link.uploadUrl, body, activeType);
+      expect(withActiveOverride.status).toBe(403);
+
+      // x-content-type takes precedence over HTTP Content-Type and stores/serves text/plain.
+      const withPrecedence = await fetch(link.uploadUrl, {
+        method: "PUT",
+        headers: {
+          "Content-Type": activeType,
+          "x-content-type": "text/plain",
+        },
+        body,
+      });
+      expect(withPrecedence.status).toBe(200);
+      uploaded.push(link.url);
+
+      const served = await fetch(link.url, { cache: "no-store" });
+      expect(served.status).toBe(200);
+      expect(served.headers.get("content-type")?.toLowerCase()).toMatch(
+        /^text\/plain(?:\s*;|$)/,
+      );
+      expect(await served.text()).toBe(body);
+    },
+  );
 });

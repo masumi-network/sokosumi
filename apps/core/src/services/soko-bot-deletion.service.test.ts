@@ -195,6 +195,37 @@ describe("deleteSokoBot", () => {
     expect(txBotDeleteMock).not.toHaveBeenCalled();
   });
 
+  it("refuses an admin's delete of a live Cuso under the row lock, before billing", async () => {
+    // The in-transaction lookup that asks for a live Cuso finds one.
+    txBotFindFirstMock.mockImplementation(
+      async (args: { where: { versionId?: unknown } }) =>
+        args.where.versionId
+          ? { id: BOT_ID }
+          : { id: BOT_ID, sharedRoomId: null },
+    );
+
+    const error = await deleteSokoBot(BOT_ID, { refuseLiveCuso: true }).catch(
+      (e) => e,
+    );
+
+    expect(error.status).toBe(409);
+    expect(revokeSubscriptionMock).not.toHaveBeenCalled();
+    expect(forfeitMock).not.toHaveBeenCalled();
+    expect(txBotDeleteMock).not.toHaveBeenCalled();
+  });
+
+  it("deletes another bot for an admin without a Cuso revoke", async () => {
+    txBotFindFirstMock.mockImplementation(
+      async (args: { where: { versionId?: unknown } }) =>
+        args.where.versionId ? null : { id: BOT_ID, sharedRoomId: null },
+    );
+
+    const result = await deleteSokoBot(BOT_ID, { refuseLiveCuso: true });
+
+    expect(result.outcome).toBe("deleted");
+    expect(revokeSubscriptionMock).not.toHaveBeenCalled();
+  });
+
   it("removes the row outright when nothing references the bot", async () => {
     const result = await deleteSokoBot(BOT_ID);
 

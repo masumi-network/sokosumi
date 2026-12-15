@@ -99,7 +99,6 @@
       },
       "Rating": {
         "title": "Bewertungen",
-        "noRatings": "Noch keine Bewertungen",
         "averageRating": "{average} von 5 Sternen",
         "totalRatings": "{count} Bewertungen",
         "submitRating": "Diesen Agent bewerten",
@@ -107,21 +106,17 @@
         "updateRating": "Bewertung aktualisieren",
         "commentLabel": "Kommentar (optional)",
         "commentPlaceholder": "Teile deine Erfahrung...",
-        "commentTooLong": "Der Kommentar darf maximal 1000 Zeichen enthalten",
         "submitButton": "Bewertung absenden",
         "submitting": "Wird gesendet...",
         "successMessage": "Danke für dein Feedback!",
         "errorMessage": "Bewertung konnte nicht übermittelt werden",
         "selectRating": "Bitte wähle eine Bewertung aus",
-        "eligibilityMessage": "Führe einen Job aus, um diesen Agent zu bewerten",
         "star": "{count} Stern",
         "percentage": "{percentage}%"
       },
       "Reviews": {
         "customerReviews": "Kundenbewertungen",
-        "noReviewsYet": "Noch keine Rezensionen",
         "beFirstToReview": "Schreib die erste Rezension!",
-        "signInToReview": "Melde dich an, um eine Rezension zu schreiben",
         "signIn": "Anmelden",
         "readMore": "Mehr lesen",
         "showLess": "Weniger anzeigen",
@@ -158,7 +153,6 @@
       "developer": "Entwickler",
       "support": "Support",
       "logout": "Abmelden",
-      "lowCreditsLabel": "Niedrige Credits {credits, number}",
       "help": "Hilfe",
       "legal": "Rechtliches",
       "documentation": "Dokumentation",
@@ -168,7 +162,6 @@
       "imprint": "Impressum",
       "acceptableUse": "Zulässige Nutzung",
       "settings": "Einstellungen",
-      "creditsSummary": "Credits-Übersicht:",
       "monthlyUsageLimit": "Monatliches Nutzungslimit",
       "additionalCreditsHero": "{credits, number}",
       "additionalCreditsLabel": "Zusätzliche Credits",
@@ -185,14 +178,16 @@
       "switchWorkspaceCurrent": "Arbeitsbereich wechseln (aktuell: {name})",
       "personalAccount": "Persönlicher Account",
       "organizationsHeading": "Organisationen",
-      "createOrJoinOrganization": "Organisation erstellen oder beitreten",
       "createWorkspace": "Workspace erstellen",
       "userAvatarAlt": "Nutzer-Avatar",
       "inviteMembers": "Mitglieder einladen",
       "organizationSettings": "Einstellungen",
       "membersAndSettings": "Mitglieder",
       "roleAndMemberCount": "{role, select, owner {Eigentümer} admin {Admin} other {Mitglied}} · {count, plural, =1 {1 Mitglied} other {# Mitglieder}}",
-      "justYou": "Nur du"
+      "justYou": "Nur du",
+      "networkHeading": "Netzwerk",
+      "mainnet": "Mainnet",
+      "preprod": "Preprod"
     },
     "DataTable": {
       "Data": {
@@ -299,8 +294,6 @@
         "paymentPending": "Zahlung ausstehend",
         "paymentFailed": "Zahlung fehlgeschlagen",
         "processing": "In Bearbeitung",
-        "agentConnectionFailed": "Agent-Verbindung fehlgeschlagen",
-        "paymentNodeConnectionFailed": "Knoten-Verbindung fehlgeschlagen",
         "inputRequired": "Input erforderlich",
         "disputeRequested": "Einspruch ausstehend",
         "disputeResolved": "Einspruch gelöst",
@@ -379,7 +372,9 @@
           "missing": "Fehlend",
           "started": "Gestartet",
           "finished": "Abgeschlossen",
-          "credits": "Credits"
+          "credits": "Credits",
+          "preprodNotCharged": "Preprod, nicht berechnet",
+          "preprodCredits": "{credits} (Preprod, nicht berechnet)"
         },
         "InitiatedSection": {
           "title": "Was du für diesen Job an den Agent gesendet hast"
@@ -393,7 +388,6 @@
             "privateAccessTitle": "Privater Zugriff",
             "privateAccessDescription": "Nur du kannst den Inhalt sehen",
             "allowSearchIndexing": "Dieses Ergebnis durch Suchmaschinen indexieren lassen",
-            "getLink": "Link abrufen",
             "copyLink": "Link kopieren",
             "close": "Schließen",
             "Success": {
@@ -409,7 +403,6 @@
               "unauthenticated": "Du musst angemeldet sein.",
               "unauthenticatedAction": "Anmelden",
               "jobNotFound": "Job nicht gefunden",
-              "jobShareNotFound": "Job-Freigabe nicht gefunden",
               "unauthorized": "Du bist nicht der Eigentümer dieses Jobs."
             }
           }
@@ -427,7 +420,16 @@
           "expand": "Ausklappen",
           "collapse": "Weniger anzeigen",
           "yes": "Ja",
-          "no": "Nein"
+          "no": "Nein",
+          "x402Endpoint": "Endpoint",
+          "x402Body": "Body",
+          "x402Paid": "Paid",
+          "x402PaidUsdcBase": "{amount} USDC on Base",
+          "x402PaidRaw": "{amount} ({asset})",
+          "x402Technical": "Technical details",
+          "x402PayTo": "Pay to",
+          "x402Asset": "Asset",
+          "x402Network": "Network"
         },
         "Output": {
           "result": "Ergebnis",
@@ -485,7 +487,13 @@
               "jobNotFound": "Job nicht gefunden",
               "unauthorized": "Nur der Job-Eigentümer kann eine Rückerstattung beantragen"
             }
-          }
+          },
+          "open": "Open",
+          "showAll": "Show all {count}",
+          "showLess": "Show less",
+          "rawResponse": "Raw response",
+          "listTruncated": "Showing the first {shown} of {total}. The raw response has all of them.",
+          "rawResponseSize": "{size} KB"
         },
         "AwaitingInput": {
           "title": "Input erforderlich",
@@ -1162,6 +1170,163 @@
         "selected": "{name} ausgewählt",
         "failed": "Deine Auswahl konnte nicht gesendet werden. Bitte versuche es erneut.",
         "selectedProject": "Ausgewähltes Projekt"
+      },
+      "cmoReport": {
+        "titles": {
+          "daily": "Tägliches Update",
+          "weekly": "Wöchentliche Ergebnisse",
+          "monthly": "Strategie für den nächsten Monat",
+          "brand": "Brand Brain aktualisiert",
+          "request": "Anfrage-Update",
+          "production": "Dein Monat"
+        },
+        "changeLabels": {
+          "daily": "Was sich heute geändert hat",
+          "weekly": "Was sich in der Strategie geändert hat",
+          "monthly": "Was sich aus diesem Monat ändert",
+          "brand": "Was sich im Brand Brain geändert hat"
+        },
+        "openCmo": {
+          "daily": "In CMO öffnen",
+          "weekly": "Ergebnisse in CMO öffnen",
+          "monthly": "Strategie in CMO öffnen",
+          "brand": "Brand Brain in CMO öffnen",
+          "request": "In CMO öffnen",
+          "production": "Kalender in CMO ansehen"
+        },
+        "reverted": "Zurückgesetzt",
+        "awaitsApproval": "Wartet auf Freigabe",
+        "resultsLabel": "Ergebnisse",
+        "noResultsYet": "Noch keine Zahlen von den Anbietern.",
+        "doneToday": "Heute erledigt",
+        "done": "Erledigt",
+        "proposed": "Vorgeschlagen",
+        "upNext": "Als Nächstes",
+        "changed": "Geändert",
+        "revertedNote": "Zurückgesetzt. Die Strategie ist wieder im vorherigen Stand.",
+        "replyToChange": "Antworte, um etwas anzupassen.",
+        "openProject": "Projekt öffnen",
+        "production": {
+          "readyTitle": "Dein Monat ist fertig",
+          "planningTitle": "Cuso plant deinen Monat",
+          "stuckTitle": "Monatserstellung gestoppt",
+          "blockedResumeTitle": "Cuso konnte deinen Monat nicht fortsetzen",
+          "blockedStartTitle": "Cuso konnte deinen Monat nicht starten",
+          "startingTitle": "Cuso startet gleich mit deinem Monat",
+          "makingTitle": "Cuso erstellt deinen Monat",
+          "readyCount": "{ready} von {total} fertig",
+          "stagesLabel": "Erstellungsphasen",
+          "progressLabel": "Monatsfortschritt",
+          "stages": {
+            "planning": "Planen",
+            "writing": "Texten",
+            "media": "Bilder",
+            "scheduling": "Einplanen"
+          },
+          "stepsWithPictures": "Texte {written} von {total} · Bilder {pictured} von {needPictures}",
+          "stepsWordsOnly": "Texte {written} von {total}",
+          "withoutPictures": "{count, plural, one {# Beitrag hat kein Bild: keines passte zur Marke, daher bleibt er ein Entwurf.} other {# Beiträge haben kein Bild: keines passte zur Marke, daher bleiben sie Entwürfe.}}"
+        }
+      },
+      "cmoCompetitorWeek": {
+        "title": "Was deine Wettbewerber diese Woche gemacht haben",
+        "meaningLabel": "Was das für dich bedeutet:",
+        "moveLabel": "Empfohlener Schritt:",
+        "footerNote": "Jeder Schritt mit Bedeutung und Empfehlung für dich.",
+        "openCmo": "In CMO öffnen",
+        "seeAll": "Alle Schritte ansehen"
+      },
+      "cmoWork": {
+        "tableEmpty": "Noch keine Zeilen.",
+        "tablePartial": "{shown} von {total} Zeilen",
+        "tableTotal": "{count, plural, one {# Zeile} other {# Zeilen}}",
+        "loadFailed": "Konnte nicht geöffnet werden. Versuch es gleich noch einmal.",
+        "showAll": "Alle anzeigen",
+        "showLess": "Weniger anzeigen",
+        "contactsEmpty": "Noch niemand auf der Liste.",
+        "andMore": "und {count} weitere",
+        "seoKeyword": "Für die Suche „{keyword}“.",
+        "seoWrittenReady": "Geschrieben, bereit zum Kopieren.",
+        "openSeoInCmo": "SEO in CMO öffnen",
+        "seoNow": "Jetzt",
+        "seoAfter": "Danach",
+        "copy": "Kopieren",
+        "copied": "Kopiert.",
+        "copyFailed": "Kopieren fehlgeschlagen.",
+        "defaultHelper": "Ein Helfer",
+        "runReady": "Fertig",
+        "runStopped": "Gestoppt",
+        "runFailed": "Konnte nicht abgeschlossen werden",
+        "runMaking": "Arbeitet im Hintergrund daran",
+        "questionAnswered": "{who} hat geantwortet",
+        "questionAsked": "{who} gefragt",
+        "helperWorking": "{who} arbeitet daran",
+        "helperWaiting": "{who} braucht eine Antwort von dir",
+        "helperDone": "{who} ist fertig",
+        "helperFailed": "{who} konnte das nicht abschließen",
+        "waitingQuestion": "Cuso meldet sich hier, sobald die Antwort da ist.",
+        "waitingAudit": "Dauert etwa zehn Minuten. Ergebnisse erscheinen unter SEO.",
+        "waitingDefault": "Cuso meldet sich hier, sobald es fertig ist.",
+        "readIt": "Lesen",
+        "close": "Schließen"
+      },
+      "cmoStrip": {
+        "statusPaused": "Cuso ist pausiert",
+        "statusOutOfCredits": "Keine Credits mehr",
+        "statusWaitingApproval": "Strategie wartet auf Freigabe",
+        "statusConnectChannel": "Kanal zum Veröffentlichen verbinden",
+        "statusPlanning": "Monat wird geplant",
+        "statusMaking": "Monat wird erstellt",
+        "statusStopped": "Monatserstellung pausiert",
+        "statusReady": "Dein Monat ist fertig",
+        "statusActive": "CMO aktiv",
+        "readyCount": "{ready} von {total} fertig",
+        "progressLabel": "Monatsfortschritt",
+        "strategyButton": "Strategie",
+        "brandBrainButton": "Brand Brain",
+        "reviewStrategyInCmo": "In CMO prüfen",
+        "connectChannelInCmo": "In CMO verbinden",
+        "openCmo": "In CMO öffnen",
+        "strategyTitle": "Deine Strategie",
+        "dateRange": "{start} bis {end}",
+        "approved": "Freigegeben",
+        "waitingApproval": "Wartet auf Freigabe",
+        "openFullStrategy": "Volle Strategie in CMO öffnen",
+        "goalLabel": "Ziel",
+        "audienceLabel": "Zielgruppe",
+        "positioningLabel": "Positionierung",
+        "channelsLabel": "Kanäle",
+        "calendarLabel": "Kalender",
+        "examplesLabel": "Beispiele",
+        "weekdays": {
+          "mon": "M",
+          "tue": "D",
+          "wed": "M",
+          "thu": "D",
+          "fri": "F",
+          "sat": "S",
+          "sun": "S"
+        },
+        "calendarKinds": {
+          "post": "Beitrag",
+          "ad": "Anzeige",
+          "article": "SEO-Artikel",
+          "newsletter": "Newsletter"
+        },
+        "previewKinds": {
+          "post": "Beitrag",
+          "ad": "Anzeige",
+          "seo": "SEO-Artikel",
+          "newsletter": "Newsletter"
+        },
+        "brandBrainTitle": "Brand Brain",
+        "saved": "Gespeichert",
+        "openBrandBrain": "In CMO öffnen",
+        "businessLabel": "Unternehmen",
+        "voiceLabel": "Tonalität",
+        "competitorsLabel": "Wettbewerber",
+        "notFoundYet": "Noch nicht gefunden",
+        "brandBrainFooter": "Stimmt etwas nicht? Sag es Cuso im Chat."
       }
     },
     "ConnectLink": {
@@ -1210,6 +1375,7 @@
       "title": "Von CMO verwaltet",
       "description": "CMO führt dieses Projekt, deshalb änderst du es in CMO. Hier kannst du es lesen.",
       "open": "In CMO öffnen",
+      "openOnMainnet": "CMO auf Mainnet öffnen",
       "newTab": "(öffnet in einem neuen Tab)"
     },
     "FilesArchive": {
@@ -1308,9 +1474,7 @@
     "title": "Du wurdest eingeladen",
     "invitedToJoin": "Tritt {organization} auf Sokosumi bei.",
     "join": "{organization} beitreten",
-    "linkHintOwner": "Jeder mit diesem Link kann als Mitglied beitreten.",
     "signedOutHint": "Melde dich an oder erstelle ein Konto, um die Einladung anzunehmen.",
-    "haveAccount": "Du hast bereits ein Konto?",
     "noAccount": "Neu bei Sokosumi?",
     "signIn": "Anmelden und beitreten",
     "register": "Konto erstellen",
@@ -1747,31 +1911,19 @@
       "title": "Chat",
       "description": "Chatte mit deinen KI-Coworkern",
       "Chat": {
-        "newChat": "Neuer Chat",
-        "conversationSwitcher": "Unterhaltungen",
-        "noChats": "Noch keine Chats",
-        "welcomeSendFailed": "Deine Nachricht konnte nicht gesendet werden. Bitte versuche es erneut.",
         "emptyState": {
           "title": "Gespräch starten",
-          "titleWithName": "Gespräch mit {name} starten",
           "description": "Dieser Chat ist leer.{specialization} Sende eine Nachricht, um loszulegen!",
           "suggestionTitle": "Probiere zum Beispiel:"
         },
-        "introducingCoworkers": "Neu: Agentische Coworker",
         "emptyTitle": "Gespräch starten",
         "emptyDescription": "Frag mich alles und ich helfe dir weiter. Du kannst einen neuen Chat starten oder einen bestehenden fortsetzen.",
-        "inputPlaceholder": "Nachricht eingeben...",
-        "inputHint": "Enter zum Senden, Shift+Enter für neue Zeile",
         "assistant": "Assistent",
         "filterAll": "Alle",
         "filterActive": "Aktiv",
-        "filterAwaiting": "Wartend",
         "statusActive": "Aktiv",
-        "statusAwaiting": "Wartend",
-        "statusResolved": "Erledigt",
         "justNow": "Gerade eben",
         "minutesAgo": "vor {count} Min.",
-        "hoursAgo": "vor {count} Std.",
         "daysAgo": "vor {count} Tagen",
         "deleteDialog": {
           "title": "Chat löschen",
@@ -1782,8 +1934,7 @@
         "comingSoon": "Demnächst verfügbar",
         "attachmentMenu": {
           "trigger": "Add",
-          "uploadFile": "Upload file",
-          "createImage": "Create image"
+          "uploadFile": "Upload file"
         },
         "createImageChip": {
           "label": "Create image",
@@ -1794,9 +1945,6 @@
           "clearSearch": "Suche zurücksetzen",
           "resultsCount": "{found} von {total}",
           "noResults": "Keine passenden Gespräche",
-          "noConversations": "Noch keine Gespräche",
-          "untitledChat": "Unbenannter Chat",
-          "deleteChatAriaLabel": "Chat löschen",
           "deleteDialog": {
             "title": "Chat löschen",
             "description": "Möchtest du diesen Chat wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
@@ -1806,15 +1954,8 @@
         },
         "uploadFileError": "Datei konnte nicht hochgeladen werden",
         "uploadFileErrorRetry": "Datei konnte nicht hochgeladen werden. Bitte versuche es erneut!",
-        "uploadPastedImageError": "Eingefügte(s) Bild(er) konnte(n) nicht hochgeladen werden",
-        "waitForResponses": "Bitte warte, bis die anderen Antworten abgeschlossen sind (max. 3 gleichzeitig).",
-        "imageAttachment": "Ein Bild-Anhang",
         "fileLabel": "Datei",
-        "coworkerAlt": "Coworker",
         "userAvatarAlt": "Nutzer-Avatar",
-        "downloadGeneratedImage": "Generiertes Bild herunterladen",
-        "expandPrompt": "Vollständige Nachricht anzeigen",
-        "collapsePrompt": "Weniger anzeigen",
         "typing": {
           "one": "{name} schreibt gerade …",
           "two": "{first} und {second} schreiben gerade …",
@@ -1823,29 +1964,17 @@
         "reasoning": {
           "processing": "Wird verarbeitet...",
           "thinking": "Denkt nach...",
-          "searchingFiles": "Dateien werden durchsucht...",
-          "callingTools": "Tools werden aufgerufen...",
           "thoughtForDuration": "Gedacht für {duration}",
           "expandSteps": "Überlegung anzeigen"
         },
         "chatErrorTitle": "Chat-Fehler",
         "errorFallbackDescription": "Bei der Chat-Oberfläche ist ein Problem aufgetreten. Bitte lade die Seite neu oder kontaktiere den Support, falls das Problem weiterhin besteht.",
         "errorReference": "Referenz: Raum {roomId}",
-        "pastedImage": "Eingefügtes Bild",
         "errorTitle": "Fehler",
         "errorDescription": "Bei der Verarbeitung deiner Nachricht ist ein Fehler aufgetreten. Bitte versuche es erneut.",
         "tryAgain": "Erneut versuchen",
-        "networkErrorAfterRetry": "Der Server konnte nach mehreren Versuchen nicht erreicht werden. Bitte prüfe deine Verbindung und versuche es erneut.",
-        "pendingResponseFailed": "Bei uns ist etwas schiefgelaufen. Bitte sende deine letzte Nachricht erneut.",
-        "responseAlreadyInProgress": "Es wird bereits eine Antwort erstellt. Bitte warte.",
-        "coworkerWarmupThinking": "{name} denkt nach…",
-        "coworkerWarmingUp": "{name} macht sich bereit…",
-        "coworkerWarmupSlow": "Wir arbeiten noch daran — das kann einen Moment dauern.",
-        "coworkerNameFallback": "Dein Coworker",
         "resend": "Erneut senden",
-        "noResponseConnectionLost": "Die Verbindung wurde unterbrochen. Bitte lade die Seite neu und versuche es erneut.",
-        "authorize": "Autorisieren",
-        "sidebarNew": "Neu"
+        "authorize": "Autorisieren"
       },
       "Landing": {
         "cta": {
@@ -1909,7 +2038,13 @@
           "openChat": "Chat öffnen",
           "failedWork": "{name} konnte die letzte Arbeit nicht abschließen",
           "openBot": "Seite von {name} öffnen",
-          "welcome": "{name} hat dir eine Begrüßung geschickt"
+          "welcome": "{name} hat dir eine Begrüßung geschickt",
+          "continue": "Weitermachen, wo du aufgehört hast",
+          "continueKind": {
+            "document": "Dokument",
+            "table": "Tabelle",
+            "file": "Datei"
+          }
         },
         "SokoBotSetup": {
           "title": "Hol dir deinen Soko Bot",
@@ -2093,7 +2228,6 @@
         "assignedToMe": "Meine Tasks",
         "scopeWorkspace": "Workspace",
         "coworkerLabel": "Coworker",
-        "humanLabel": "Mensch",
         "statusLabel": "Status",
         "statusOptions": {
           "DRAFT": "Entwurf",
@@ -2207,8 +2341,7 @@
         "actionChargedCredits": "{credits, plural, =1 {# Credit} other {# Credits}} berechnet",
         "actionTriedChargedCredits": "versucht, {credits, plural, =1 {# Credit} other {# Credits}} zu berechnen",
         "statusLabels": {
-          "outOfCredits": "Keine Credits mehr",
-          "creditsToppedUp": "Credits aufgeladen"
+          "outOfCredits": "Keine Credits mehr"
         },
         "billingCta": {
           "upgradePlan": "Mehr Credits erhalten",
@@ -2428,6 +2561,14 @@
           "partial": "{saved} von {total} Zeilen gespeichert. Tippe erneut auf „Als Tabelle speichern“, um den Rest zu speichern.",
           "failed": "Die Tabelle konnte nicht gespeichert werden. Versuch es noch einmal.",
           "tooLarge": "Diese Tabelle ist zu groß zum Speichern. Eine Tabelle fasst bis zu 100 Spalten, Spaltennamen mit bis zu 100 Zeichen, Zellen mit bis zu 20.000 Zeichen und Zeilen mit bis zu 1 MB Text. Kürze die längsten Zellen oder Zeilen und versuch es noch einmal."
+        },
+        "saveDocument": {
+          "save": "Als Dokument speichern",
+          "open": "Dokument öffnen",
+          "source": "Aus der Aufgabe {link} gespeichert am {date}.",
+          "saved": "„{name}“ in Dateien gespeichert.",
+          "exists": "„{name}“ ist bereits in Dateien.",
+          "failed": "Das Dokument konnte nicht gespeichert werden. Versuche es erneut."
         },
         "attachingSeoReport": "Dein SEO-Bericht wird fertiggestellt und Dateien werden angehängt…",
         "SpendApproval": {
@@ -2928,6 +3069,40 @@
         "stuck": "Hängt",
         "since": "In diesem Status seit"
       },
+      "AgentBrief": {
+        "label": "Über {agent}",
+        "loading": "Agent wird geladen",
+        "byAuthor": "von {author}",
+        "credits": "{credits, plural, one {# Credit} other {# Credits}} pro Lauf",
+        "free": "Kostenlos",
+        "usually": "meist {duration}",
+        "opensInNewTab": "(öffnet in einem neuen Tab)",
+        "expand": "Agent-Details zeigen",
+        "collapse": "Agent-Details ausblenden",
+        "describe": "Beschreib, was du willst.",
+        "attach": "Häng {kinds} an.",
+        "attachOptional": "Optional: Häng {kinds} an.",
+        "fileKind": {
+          "image": "ein Bild",
+          "video": "ein Video",
+          "audio": "eine Audiodatei",
+          "pdf": "ein PDF",
+          "file": "eine Datei",
+          "named": "die Datei „{name}“"
+        },
+        "needs": "Gib ihm <inputs></inputs>.",
+        "optional": "Optional: <inputs></inputs>.",
+        "moreInputs": "{count, plural, one {# weitere} other {# weitere}}",
+        "requiredInput": "{input} · nötig",
+        "optionalInput": "{input} · optional",
+        "insertInput": "{input} zur Beschreibung hinzufügen",
+        "insertHint": "Klicken, um es zur Beschreibung hinzuzufügen.",
+        "goodAt": "Stark in <items></items>.",
+        "startFrom": "Starte mit <items></items>.",
+        "useTemplate": "Vorlage {title} verwenden",
+        "examplesTitle": "Was du zurückbekommst",
+        "openExample": "Beispiel {name} öffnen"
+      },
       "SimilarTasks": {
         "title": "Offene Aufgaben mit ähnlichem Titel",
         "hint": "Schon angefragt? Öffne die Aufgabe, statt ein Duplikat anzulegen.",
@@ -3089,7 +3264,6 @@
           "websitePlaceholder": "example.com",
           "websiteHint": "Optional. Wird für Logo und Markenrichtlinien verwendet.",
           "identifierLabel": "Kennung",
-          "identifierPlaceholder": "Automatisch",
           "identifierHint": "Wird in Task-IDs verwendet, z. B. {example}",
           "identifierInvalid": "2-7 Buchstaben oder Ziffern, beginnend mit einem Buchstaben.",
           "identifierTaken": "Diese Kennung wird in diesem Workspace bereits verwendet."
@@ -3128,8 +3302,6 @@
       },
       "EditProject": {
         "title": "Projekt bearbeiten",
-        "details": "Details",
-        "detailsDescription": "Aktualisiere Name, Website und Briefing des Projekts.",
         "name": "Projektname",
         "namePlaceholder": "Kurzen Titel eingeben",
         "save": "Speichern",
@@ -3776,6 +3948,10 @@
           "viewPart": "Teil {part} auf X ansehen",
           "retryDescription": "Es werden nur die verbleibenden Teile veröffentlicht."
         },
+        "humanReview": {
+          "approvedBadge": "Von {reviewer} geprüft",
+          "approvedTooltip": "Von {reviewer} geprüft · Freigegeben durch unsere CMO"
+        },
         "quote": {
           "label": "Zitat",
           "choose": "Beitrag zitieren",
@@ -3879,24 +4055,12 @@
           "add": "Job hinzufügen",
           "remove": "Job entfernen",
           "viewAll": "Alle Jobs anzeigen",
-          "pickerTitle": "Job hinzufügen",
-          "pickerDescription": "Wähle einen nicht zugewiesenen Job aus, um ihn diesem Projekt zuzuordnen.",
-          "pickerSearchPlaceholder": "Jobs suchen...",
-          "pickerEmpty": "Keine nicht zugewiesenen Jobs gefunden.",
-          "pickerLoading": "Jobs werden geladen...",
-          "pickerError": "Jobs konnten nicht geladen werden.",
           "untitled": "Unbenannter Job"
         },
         "tasks": {
           "title": "Tasks",
           "empty": "Noch keine Tasks zugeordnet. Füge einen hinzu, um ihn diesem Projekt zuzuordnen.",
           "add": "Task hinzufügen",
-          "pickerTitle": "Task hinzufügen",
-          "pickerDescription": "Wähle einen nicht zugewiesenen Task aus, um ihn diesem Projekt zuzuordnen.",
-          "pickerSearchPlaceholder": "Tasks suchen...",
-          "pickerEmpty": "Keine nicht zugewiesenen Tasks gefunden.",
-          "pickerLoading": "Tasks werden geladen...",
-          "pickerError": "Tasks konnten nicht geladen werden.",
           "viewAll": "Alle anzeigen"
         },
         "actions": {
@@ -4005,6 +4169,11 @@
           "stop": "Teilen beenden",
           "stopped": "Teilen beendet. Der Link funktioniert nicht mehr.",
           "stopError": "Teilen konnte nicht beendet werden. Versuche es noch einmal."
+        },
+        "tables": {
+          "title": "Tabellen",
+          "empty": "Noch keine Tabellen in diesem Projekt. Öffne eine Tabelle und wähle Projekt… in ihrem Menü.",
+          "open": "Tabellen öffnen"
         }
       },
       "Newsletter": {
@@ -5143,10 +5312,8 @@
       "approvedHeadline": "Freigegebene Überschrift",
       "noHeadline": "Keine Überschrift",
       "headlineHint": "Studio speichert diese Überschrift für die Anzeige und verwendet sie in PNG- und ZIP-Exporten.",
-      "headlineLettering": "Schriftzug der Überschrift",
       "letteringOverlay": "Exakte Schrift als Overlay",
       "letteringIdeogram": "Ideogram-Schriftzug",
-      "letteringOverlayHint": "Fügt die Überschrift nach der Generierung hinzu. Für eine exakte Schrift.",
       "letteringIdeogramHint": "Gemini Pro erzeugt die Szene, danach setzt Ideogram v3 die Überschrift. Zwei kostenpflichtige Generierungen. Schlägt der Schriftzug fehl, wird die exakte Markenschrift ergänzt.",
       "letteringEditHint": "Bearbeitet die vorhandene Szene mit Ideogram v3. Eine kostenpflichtige Generierung.",
       "letteringPlan": "Gemini Pro + Ideogram v3 · zwei Generierungen pro Anzeige",
@@ -5364,6 +5531,7 @@
         "submission_uncertain": "Der Bildanbieter hat den Empfang dieser Anfrage nicht bestätigt, sie kann also gelaufen sein oder nicht.",
         "reference_not_sendable": "Ein Referenzbild konnte nicht an den Bildanbieter gesendet werden.",
         "invalid_vector_image": "Studio konnte die erstellte Grafik nicht sicher in ein PNG umwandeln.",
+        "creative_harness_failed": "Studio konnte das Design dieser Grafik nicht abschließen.",
         "product_cutout_unavailable": "Das Originalfoto muss ein zugängliches, statisches PNG mit transparentem Hintergrund sein.",
         "voice_unavailable": "Die Stimme für dieses Video konnte nicht erzeugt werden, daher wurde nichts gesendet.",
         "request_not_supported": "Dieses Modell oder diese Einstellungen sind beim Bildanbieter nicht mehr verfügbar.",
@@ -6300,7 +6468,6 @@
           "search": "Suche",
           "home": "Startseite",
           "exploreAgents": "Marktplatz",
-          "filesAndOutputs": "Dateien und Outputs",
           "taskManager": "Aufgaben",
           "history": "Kreditverlauf",
           "drive": "Dateien",
@@ -6318,11 +6485,16 @@
           "newsletter": "Newsletter",
           "contacts": "Kontakte",
           "groups": {
-            "work": "Agenten",
-            "records": "Unterlagen",
+            "work": "Arbeit",
+            "records": "Dateien",
             "company": "Unternehmen",
             "marketing": "Marketing",
             "calendar": "Kalender"
+          },
+          "subGroups": {
+            "create": "Erstellen",
+            "publish": "Veröffentlichen",
+            "research": "Recherche"
           },
           "seo": "SEO",
           "companyOverview": "Übersicht",
@@ -6335,16 +6507,13 @@
           "calendarConnections": "Verbundene Kalender",
           "tables": "Tabellen",
           "connections": "Verbindungen",
-          "yourSokoBot": "Dein Soko Bot",
-          "sokoBotsTeam": "Team",
           "sokoBotNav": "Soko Bot",
-          "agentsNav": "Agenten"
+          "agentsNav": "Agenten",
+          "omi": "Omi",
+          "beta": "Beta"
         },
         "ChatLists": {
-          "title": "Letzte Chats",
-          "noChats": "Noch keine Chats",
-          "untitledChat": "Unbenannter Chat",
-          "coworkerAlt": "Mitarbeiter"
+          "title": "Letzte Chats"
         },
         "SeatRequired": {
           "title": "Zugewiesener Seat erforderlich",
@@ -6361,12 +6530,11 @@
       },
       "show": "Seitenleiste einblenden",
       "hide": "Seitenleiste ausblenden",
-      "resize": "Größe der Seitenleiste ändern",
-      "unreadChats": "Ungelesene Chats"
+      "resize": "Größe der Seitenleiste ändern"
     },
     "HistorySearchDialog": {
       "title": "Suche",
-      "description": "Suche nach Aufgaben, Tags, Personen, Projekten, Kanälen, Zeitplänen, Coworkern, Jobs, Job-Ergebnissen, Bildern oder Dateien",
+      "description": "Suche nach Aufgaben, Tags, Personen, Terminen, Projekten, Kanälen, Zeitplänen, Coworkern, Jobs, Job-Ergebnissen, Bildern oder Dateien",
       "searchPlaceholder": "Suchen...",
       "empty": "Keine Ergebnisse gefunden",
       "loading": "Lädt...",
@@ -6377,6 +6545,8 @@
       "tasksSeeAll": "Aufgaben und Ergebnisse nach „{query}“ durchsuchen",
       "filesFilenameMatch": "Treffer im Dateinamen",
       "peopleGroup": "Personen",
+      "eventsGroup": "Termine",
+      "eventAllDay": "Ganztägig",
       "copyEmail": "{email} kopieren",
       "emailCopied": "E-Mail-Adresse kopiert",
       "emailCopyFailed": "E-Mail-Adresse konnte nicht kopiert werden",
@@ -6405,8 +6575,6 @@
     },
     "Header": {
       "Credit": {
-        "userBalance": "{credits, plural, =0 {Keine Credits} =1 {1 Credit} other {# Credits}}",
-        "organizationBalance": "{credits, plural, =0 {Keine Credits} =1 {1 Credit} other {# Credits}} ({organization})",
         "unavailable": "Credits nicht verfügbar",
         "extraCredits": "{credits, plural, =0 {0 verfügbar} =1 {1 verfügbar} other {# verfügbar}}"
       },
@@ -6427,21 +6595,16 @@
       "pricePerSeatPerMonth": "pro Seat / Monat",
       "seatTotal": "{total} pro Monat für {seats, plural, =1 {# Seat} other {# Seats}}",
       "includedCredits": "{credits, plural, =0 {Keine Credits} =1 {# Credit enthalten} other {# Credits enthalten}}",
-      "mostPopularBadge": "Am beliebtesten",
       "canceling": "Kündigung wird geplant...",
       "currentPlanCta": "Aktueller Plan",
       "upgradePlanCta": "Plan auswählen",
-      "cancelSubscriptionCta": "Abonnement kündigen",
       "cancelsOnDate": "Endet am {date}",
       "personalPlanNotice": "Dein persönlicher Plan: {plan}",
       "personalPlanNoticeCancels": "Dein persönlicher Plan: {plan}, endet am {date}",
       "switchToPersonalWorkspace": "Zum persönlichen Workspace wechseln",
       "switchToPersonalWorkspaceError": "Wechsel in deinen persönlichen Workspace fehlgeschlagen. Versuche es erneut.",
-      "statusCancellationScheduled": "Die Kündigung des Abonnements wurde geplant.",
       "billingPortalTitle": "Billing-Portal",
       "billingPortalDescription": "Öffne das Stripe-Billing-Portal, um deine Abonnements und Rechnungen zu verwalten.",
-      "billingPortalDescriptionWithPlan": "Du nutzt aktuell {plan}. Verwalte Abonnements, Zahlungsdetails und Rechnungen in Stripe.",
-      "billingPortalCta": "Billing-Portal öffnen",
       "freePrice": "Kostenlos",
       "customPrice": "Individuell",
       "contactUsCta": "Kontakt aufnehmen",
@@ -6702,6 +6865,10 @@
             "title": "Anzeigenbewertungen",
             "description": "Anzeigenmodelle, Bewertungsübereinstimmung und Trainingsexporte vergleichen."
           },
+          "cmoReview": {
+            "title": "CMO-Prüfung (Alexa-In-The-Loop)",
+            "description": "Anstehende CMO-Beiträge prüfen, umschreiben oder neu generieren lassen, bevor sie live gehen."
+          },
           "cmoWaitlist": {
             "title": "CMO-Warteliste",
             "description": "CMO.XYZ-Wartelisten-Anmeldungen, Empfehlungen, Cuso-Karten und VIP-Einladungen verwalten."
@@ -6855,8 +7022,7 @@
           },
           "credits": {
             "title": "Organisations-Guthaben",
-            "description": "Verfügbare Credits im Organisations-Pool, inklusive Extra-Credits und dem Enterprise-Vertrags-Pool, falls vorhanden.",
-            "perMember": "Guthaben sind unten pro Mitglied aufgeführt."
+            "description": "Verfügbare Credits im Organisations-Pool, inklusive Extra-Credits und dem Enterprise-Vertrags-Pool, falls vorhanden."
           },
           "members": {
             "title": "Mitglieder",
@@ -7196,17 +7362,18 @@
           "filteredCount": "{shown} von {total} angezeigt",
           "empty": "Keine Agenten gefunden.",
           "emptyFilter": "Keine Agenten entsprechen dem ausgewählten Filter.",
-          "displayName": "Anzeigename",
-          "registryName": "Registry-Name",
-          "override": "Überschreibung",
           "hasOverride": "Angepasst",
-          "noOverride": "Nur Registry",
           "status": "Status",
           "created": "Erstellt",
           "actions": "Aktionen",
           "manage": "Verwalten",
           "loadMore": "Mehr laden",
-          "loadError": "Agenten konnten nicht geladen werden."
+          "loadError": "Agenten konnten nicht geladen werden.",
+          "agent": "Agent",
+          "type": "Typ",
+          "registration": "Registrierung",
+          "override": "Anpassung",
+          "registryNameHint": "Registry: {name}"
         },
         "AgentDetail": {
           "subtitle": "Registry-Felder sind schreibgeschützt. Override-Felder ändern die Marketplace-Anzeige.",
@@ -7215,6 +7382,17 @@
           "registryName": "Registry-Name",
           "registryDescription": "Registry-Beschreibung",
           "blockchainIdentifier": "Blockchain-Kennung",
+          "visibility": {
+            "label": "Im Katalog anzeigen",
+            "shown": "Angezeigt",
+            "hidden": "Ausgeblendet",
+            "saving": "Wird gespeichert…",
+            "shownSuccess": "Agent als angezeigt markiert",
+            "hiddenSuccess": "Agent als ausgeblendet markiert",
+            "notOnlineHint": "Nicht gelistet, solange der Agent {status, select, OFFLINE {offline} DEREGISTERED {abgemeldet} INVALID {ungültig} other {nicht online}} ist.",
+            "preprodHint": "Auf Preprod wirkt dieser Schalter nicht auf x402- und OpenAPI-Agenten.",
+            "error": "Sichtbarkeit des Agenten konnte nicht geändert werden"
+          },
           "overrideTitle": "Sokosumi-Overrides",
           "overrideDescription": "Leeres Feld = Registry-Wert. Speichern wendet Overrides an; Alle löschen entfernt die Override-Zeile.",
           "resolvedTitle": "Aufgelöste Vorschau",
@@ -7246,7 +7424,41 @@
             "legalOther": "Sonstige Rechts-URL"
           },
           "hasOverride": "Überschreibungszeile vorhanden",
-          "noOverride": "Nur Registry-Werte"
+          "noOverride": "Nur Registry-Werte",
+          "summary": {
+            "type": "Typ",
+            "registration": "Registrierung",
+            "status": "Status",
+            "metadataVersion": "Metadatenversion",
+            "openApiSpecUrl": "OpenAPI-Spec-URL",
+            "x402ResourcesUrl": "x402-Ressourcen-URL",
+            "createdAt": "Erstellt",
+            "updatedAt": "Aktualisiert",
+            "image": "Agent-Bild",
+            "authorImage": "Autorenbild",
+            "icon": "Icon",
+            "noImage": "Kein Bild"
+          }
+        },
+        "Registry": {
+          "type": {
+            "STANDARD": "Masumi",
+            "OPEN_API": "OpenAPI",
+            "X402": "x402",
+            "UNKNOWN": "Unbekannt"
+          },
+          "registration": {
+            "WEB3_CARDANO_V1": "Masumi V1",
+            "WEB3_CARDANO_V2": "Masumi V2",
+            "NONE": "Nicht registriert",
+            "UNKNOWN": "Unbekannt"
+          },
+          "status": {
+            "ONLINE": "Online",
+            "OFFLINE": "Offline",
+            "DEREGISTERED": "Abgemeldet",
+            "INVALID": "Ungültig"
+          }
         }
       },
       "Vendors": {
@@ -7357,7 +7569,6 @@
           "backToList": "Zurück zu Soko Bots",
           "unnamed": "Unbenannt",
           "archived": "Archiviert",
-          "sectionsNav": "Abschnitte",
           "sections": {
             "overview": "Übersicht",
             "turns": "Turns",
@@ -8752,6 +8963,60 @@
           "retry": "Erneut versuchen"
         }
       },
+      "CmoReview": {
+        "title": "Alexa-In-The-Loop-Prüfwarteschlange",
+        "description": "Schnelle menschliche Qualitätsprüfung für anstehende CMO-Beiträge in allen aktiven Workspaces.",
+        "alexaAlt": "Alexa, CMO",
+        "loadFailed": "Die CMO-Prüfwarteschlange konnte nicht geladen werden. Bitte neu laden.",
+        "approveFailed": "Dieser Beitrag konnte nicht freigegeben werden. Bitte erneut versuchen.",
+        "rewriteFailed": "Die Überarbeitung konnte nicht gespeichert werden. Bitte erneut versuchen.",
+        "rewriteEmptyError": "Bitte gib vor dem Speichern einen Beitragstext ein.",
+        "rewriteSuccess": "Gespeichert und als von Alexa geprüft markiert.",
+        "regenerateFailed": "Neugenerierung konnte nicht gestartet werden. Bitte erneut versuchen.",
+        "regenerateSuccess": "Zur Neugenerierung zurückgegeben.",
+        "remainingCount": "{count} offen",
+        "pendingCount": "{count} zur Prüfung offen",
+        "allCaughtUpBadge": "Alles erledigt",
+        "reviewedCount": "{count} in dieser Sitzung geprüft",
+        "refresh": "Aktualisieren",
+        "unscheduled": "Entwurf (ungeplant)",
+        "mediaAlt": "Medienvorschau {index}",
+        "rewriteLabel": "Beitragstext umschreiben",
+        "charCount": "{count} Zeichen",
+        "cancel": "Abbrechen",
+        "saveAndApprove": "Speichern & freigeben",
+        "regeneratePrompt": "Was soll Cuso neu erstellen?",
+        "regenerateNotePlaceholder": "Optionaler Hinweis in einer Zeile (z. B. schärferer Einstieg, klareres Bild)",
+        "confirmRegenerate": "Neu generieren",
+        "shortcutsHint": "Tastenkürzel: A oder Pfeil rechts zum Freigeben · E zum Umschreiben · R oder Pfeil links zum Neu generieren",
+        "emptyTitle": "Alles erledigt. Jeder anstehende Beitrag ist von Alexa geprüft!",
+        "emptyDescription": "Für die aktuellen Filter stehen keine ungeprüften Beiträge mehr aus.",
+        "checkAgain": "Nach neuen Beiträgen suchen",
+        "filters": {
+          "workspaces": "Workspace:",
+          "allWorkspaces": "Alle Workspaces",
+          "channels": "Kanal:",
+          "allChannels": "Alle Kanäle"
+        },
+        "actions": {
+          "approve": "Freigeben",
+          "rewrite": "Umschreiben",
+          "regenerate": "Neu generieren"
+        },
+        "targets": {
+          "copy": "Text",
+          "visual": "Bild/Video",
+          "both": "Beides"
+        },
+        "providers": {
+          "linkedin": "LinkedIn",
+          "x": "X",
+          "instagram": "Instagram",
+          "facebook": "Facebook",
+          "tiktok": "TikTok",
+          "youtube": "YouTube"
+        }
+      },
       "CmoWaitlist": {
         "title": "CMO-Warteliste",
         "description": "Verwalte CMO.XYZ-Wartelisten-Anmeldungen, Empfehlungen, Cuso-Karten und VIP-Einladungen aus der Sokosumi-Tabelle.",
@@ -8878,12 +9143,9 @@
       },
       "Error": {
         "title": "Etwas ist schiefgelaufen",
-        "message": "Beim Laden der Billing-Details ist ein Problem aufgetreten. Bitte versuche es später erneut.",
-        "retryButton": "Erneut versuchen"
+        "message": "Beim Laden der Billing-Details ist ein Problem aufgetreten. Bitte versuche es später erneut."
       },
       "purchasedSeatsLabel": "Gekaufte Seats",
-      "assignedSeatsLabel": "Zugewiesen",
-      "unusedSeatsLabel": "Ungenutzte Seats",
       "PurchaseSuccess": {
         "creditsTitle": "Alles erledigt!",
         "creditsDescription": "Deine Credits wurden deinem Konto gutgeschrieben.",
@@ -8897,7 +9159,6 @@
       }
     },
     "Credits": {
-      "billingPortalCta": "Käufe verwalten",
       "topUpTitle": "Credits aufladen",
       "topUpDescription": "Wähle einen Betrag oder gib einen eigenen Wert ein",
       "paidSubscriptionRequiredDescription": "Du benötigst ein kostenpflichtiges Abonnement, um zusätzliche Credits zu kaufen.",
@@ -8918,13 +9179,9 @@
       "purchaseForOrganization": "{organization} (Organisation)",
       "couponLabel": "Coupon-Code",
       "couponPlaceholder": "Coupon eingeben",
-      "creditsCleared": "Credits für Coupon-Eingabe zurückgesetzt",
-      "couponCleared": "Coupon für Credit-Eingabe zurückgesetzt",
-      "couponOrCreditsError": "Bitte gib entweder Credits oder einen Coupon-Code ein",
       "Error": {
         "title": "Etwas ist schiefgelaufen",
-        "message": "Bei der Verarbeitung deiner Anfrage ist ein Problem aufgetreten. Bitte versuche es später erneut.",
-        "retryButton": "Erneut versuchen"
+        "message": "Bei der Verarbeitung deiner Anfrage ist ein Problem aufgetreten. Bitte versuche es später erneut."
       },
       "Cancel": {
         "title": "Zahlung abgebrochen",
@@ -9344,10 +9601,15 @@
         "Table": {
           "name": "Name",
           "key": "Key",
+          "network": "Netzwerk",
           "status": "Status",
           "actions": "Aktionen",
           "created": "Erstellt",
           "lastUsed": "Zuletzt verwendet"
+        },
+        "Network": {
+          "mainnet": "Mainnet",
+          "preprod": "Preprod"
         },
         "Status": {
           "enabled": "Aktiviert",
@@ -9361,6 +9623,7 @@
         "CreateDialog": {
           "title": "Neuen API-Key erstellen",
           "description": "Gib deinem API-Key einen aussagekräftigen Namen, damit du ihn später leicht identifizieren kannst.",
+          "networkHint": "Dieser API-Key gilt für {network}.",
           "nameLabel": "Name",
           "namePlaceholder": "z. B. Produktionsserver, Entwicklungs-App",
           "cancelButton": "Abbrechen",
@@ -9388,6 +9651,9 @@
           "updateError": "API-Key konnte nicht aktualisiert werden",
           "deleteSuccess": "API-Key erfolgreich gelöscht",
           "deleteError": "API-Key konnte nicht gelöscht werden",
+          "preprodOff": "Preprod ist ausgeschaltet. Nutze Mainnet.",
+          "preprodAccessRequired": "Du hast in diesem Workspace keinen Preprod-Zugang.",
+          "networkUnknown": "Die Network-Auswahl ist ungültig. Wähle Mainnet oder Preprod.",
           "copySuccess": "In Zwischenablage kopiert",
           "copyError": "Kopieren in Zwischenablage fehlgeschlagen",
           "confirmNameMismatch": "Der Bestätigungsname stimmt nicht überein"
@@ -9792,13 +10058,9 @@
           }
         },
         "Subscription": {
-          "currentPlanLabel": "Aktueller Plan",
-          "currentSeatsLabel": "Aktuelle Seats",
-          "membersLabel": "Aktive Mitglieder",
           "seatsInputLabel": "Gekaufte Seats",
           "seatsInputHint": "Wähle, wie viele Seats du mit einem bezahlten Plan kaufst. Die Organisation hat {members, plural, =1 {# Mitglied} other {# Mitglieder}}. Mitglieder ohne bezahlten Seat erhalten kostenlose monatliche Credits.",
           "includedCreditsPerSeat": "{credits, plural, =0 {Keine Credits pro Seat} =1 {# Credit pro Seat} other {# Credits pro Seat}}",
-          "noActivePlan": "Kein aktiver Plan",
           "seatsUpdatedSuccess": "Seats aktualisiert.",
           "seatsScheduledSuccess": "Seat-Entfernung für die nächste Verlängerung geplant.",
           "currentPlanCta": "Aktueller Plan",
@@ -10156,6 +10418,39 @@
       "exit": "Beenden",
       "stopError": "Impersonierung konnte nicht beendet werden."
     },
+    "Network": {
+      "Notice": {
+        "unavailable": "Zurück zu Mainnet gewechselt. Preprod ist hier nicht verfügbar.",
+        "staleBody": "Preprod ist hier nicht verfügbar. Wechsle zu Mainnet, um fortzufahren.",
+        "outageTitle": "Preprod ist nicht verfügbar",
+        "outageBody": "Preprod konnte nicht erreicht werden. Versuche es erneut oder wechsle zu Mainnet.",
+        "retry": "Erneut versuchen"
+      },
+      "Strip": {
+        "message": "Preprod: Testdaten, nichts wird berechnet, kann zurückgesetzt werden",
+        "switchToMainnet": "Zu Mainnet wechseln",
+        "switchError": "Netzwerk konnte nicht gewechselt werden. Versuche es erneut."
+      },
+      "MainnetOnly": {
+        "title": "Nur auf Mainnet",
+        "description": "Diese Funktion ist auf Preprod nicht verfügbar. Wechsle zu Mainnet, um sie zu nutzen.",
+        "billingNotice": "Die Abrechnung ist nur auf Mainnet verfügbar.",
+        "openMainnetBilling": "Mainnet-Abrechnung öffnen"
+      },
+      "LinkPrompt": {
+        "title": "Zu {network} wechseln?",
+        "description": "Dieser Link wird auf {network} geöffnet. Netzwerk wechseln, um fortzufahren?",
+        "confirm": "Zu {network} wechseln",
+        "cancel": "Hier bleiben"
+      },
+      "NotFound": {
+        "agentTitle": "Agent auf {network} nicht verfügbar",
+        "agentDescription": "Dieser Agent ist auf {network} nicht verfügbar. Du kannst zu {other} wechseln, um dort nachzusehen.",
+        "jobTitle": "Job auf {network} nicht verfügbar",
+        "jobDescription": "Dieser Job ist auf {network} nicht verfügbar. Du kannst zu {other} wechseln, um dort nachzusehen.",
+        "openOn": "Auf {network} öffnen"
+      }
+    },
     "DesignMd": {
       "adHocDialogTitle": "Eine andere Marke verwenden",
       "adHocDialogDescription": "Gib die Website eines anderen Unternehmens ein — Masumi erstellt daraus einen DESIGN.md-Markenleitfaden nur für diese Aufgabe. Es wird nichts in deinem Profil gespeichert.",
@@ -10174,8 +10469,6 @@
       "generateButton": "Generieren",
       "regenerateButton": "Neu generieren",
       "downloadButton": "Herunterladen",
-      "previewButton": "Vorschau",
-      "removeButton": "Entfernen",
       "autoLabel": "Automatisch",
       "autoDescription": "Aus der Website-URL generieren. Ausschalten, um manuell hochzuladen.",
       "actionsMenuLabel": "DESIGN.md-Aktionen öffnen",
@@ -10562,7 +10855,6 @@
         "showMore": "{count} weitere anzeigen",
         "notConnected": "{name} wurde nicht verbunden. Versuche es erneut und erlaube alle angefragten Berechtigungen.",
         "connectedBy": "Verbunden von {name}",
-        "connectedAs": "Verbunden als {account}",
         "teammate": "Ein Teammitglied",
         "showInCalendar": "Im Kalender zeigen",
         "useLines": {
@@ -10575,7 +10867,6 @@
           "seo": "Liest Such- und Trafficdaten",
           "ads": "Führt Kampagnen aus und berichtet"
         },
-        "needsReconnectBy": "Neu verbinden · {name}",
         "projects": "Projekte",
         "subtitle": "Konten, die Sokosumi nutzen kann, und wo sie verwendet werden.",
         "groupNotes": {
@@ -10672,8 +10963,7 @@
         "back": "Zurück",
         "backToYou": "Zurück zu „Du“",
         "goHome": "Zur Startseite",
-        "home": "Startseite",
-        "searchAgents": "Agenten suchen"
+        "home": "Startseite"
       },
       "Actions": {
         "more": "Nachrichtenaktionen",
@@ -10729,8 +11019,6 @@
       "headerSelfDirect": "Nur du",
       "headerVisitSwitch": "Zu {workspace} wechseln",
       "headerMore": "Weitere Chat-Optionen",
-      "participantOverflowCount": "{count} weitere Teilnehmer",
-      "chats": "Chats",
       "directMessages": "Direktnachrichten",
       "pinned": "Angeheftet",
       "reorderPinned": "Angeheftete Chats sortieren",
@@ -10911,6 +11199,7 @@
         "markAllRead": "Alle als gelesen markieren",
         "markAllReadError": "Nicht alles konnte als gelesen markiert werden.",
         "caughtUp": "Alles gelesen",
+        "showAll": "Alle anzeigen",
         "justRead": "Gerade gelesen",
         "elsewhereLabel": "Ungelesen in anderen Arbeitsbereichen",
         "elsewhereMore": "{count} weitere in anderen Arbeitsbereichen"
@@ -11065,7 +11354,6 @@
         "loading": "Kanäle werden geladen…",
         "empty": "Keine Kanäle zum Beitreten.",
         "join": "Beitreten",
-        "joinAria": "{name} beitreten",
         "joinSuccess": "Du bist {name} beigetreten.",
         "joinError": "Kanalbeitritt fehlgeschlagen.",
         "loadError": "Kanäle konnten nicht geladen werden.",
@@ -11572,7 +11860,6 @@
       "downloadAction": "Herunterladen",
       "renameAction": "Umbenennen",
       "deleteAction": "Löschen",
-      "saveAction": "Speichern",
       "cancelAction": "Abbrechen",
       "deleteDialogTitle": "Datei löschen",
       "deleteDialogDescription": "Möchtest du {fileName} wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
@@ -11581,10 +11868,8 @@
       "loadFilesError": "Dateien konnten nicht geladen werden",
       "uploadError": "Datei konnte nicht hochgeladen werden",
       "renameError": "Datei konnte nicht umbenannt werden",
-      "renameFileToFolderConflictError": "Ein Ordner mit diesem Namen existiert bereits",
       "renameFolderAction": "„{name}“ umbenennen",
       "renameFolderButton": "Ordner umbenennen",
-      "renameFolderToFileConflictError": "Eine Datei mit diesem Namen existiert bereits",
       "renameConflictError": "Eine Datei oder ein Ordner mit diesem Namen existiert bereits",
       "deleteError": "Datei konnte nicht gelöscht werden",
       "organizationDriveFallback": "Organisation",
@@ -11719,8 +12004,6 @@
         "filterSheetDescription": "Es wird erst beim Anwenden geladen.",
         "filterApply": "Anwenden",
         "filterClear": "Filter zurücksetzen",
-        "filterFolder": "Ordner",
-        "filterFolderAll": "Alle Ordner",
         "filterCategory": "Kategorie",
         "filterTags": "Tags",
         "filterTagsAny": "Eines davon",
@@ -11823,15 +12106,9 @@
         "collectionResave": "Aktuelle Filter hier speichern",
         "collectionRename": "Umbenennen",
         "collectionDelete": "Löschen",
-        "addTag": "Tag hinzufügen",
-        "addTagSearch": "Tags durchsuchen",
-        "addTagEmpty": "Keine Tags zum Hinzufügen",
-        "addTagUnavailable": "Tags konnten nicht geladen werden",
-        "tagAdded": "Tag hinzugefügt. Eine frühere Entfernung gilt nicht mehr.",
         "suggestionExcerpt": "Aus diesem Dokument",
         "relatedNoText": "Keine ähnlichen Dateien. Dieses Dokument enthält keinen lesbaren Text.",
         "processingPartialCoverage": "Nur ein Teil dieser Datei ist indexiert. Etwa {percent}% des Textes wurden gelesen.",
-        "sheetOpenAsPage": "Als Seite öffnen",
         "sheetDescription": "Details zu dieser Datei",
         "viewerDetails": "Details",
         "viewerClose": "Schließen",
@@ -12229,6 +12506,16 @@
         "manage": "Verwalten",
         "manageInConnections": "In Verbindungen verwalten"
       },
+      "Meetings": {
+        "title": "Meetings",
+        "description": "Wie Soko Bot dich auf Meetings vorbereitet.",
+        "brief": "Vorbereitung im Daily Brief",
+        "briefDesc": "Das Stand-up um 08:00 an Werktagen enthält einen Vorbereitungsteil für jedes Meeting mit externen Gästen.",
+        "research": "Externe Gäste recherchieren",
+        "researchDesc": "Vor dem Brief recherchiert Soko Bot externe Gäste, die du länger nicht getroffen hast, und legt Kontakte für neue an. Personen, die du oft triffst, werden übersprungen. Dafür nutzt er Webrecherche und kostenpflichtige x402-Dienste, die Credits verbrauchen.",
+        "budget": "Credit-Limit pro Brief",
+        "error": "Meeting-Einstellungen konnten nicht gespeichert werden"
+      },
       "Schedules": {
         "builtIn": "Eingebaut",
         "title": "Zeitpläne",
@@ -12272,6 +12559,9 @@
           "limitTitle": "Tageslimit",
           "limitDescription": "Eigenständig gestartete Turns pro Tag.",
           "limitUsage": "{used} von {limit} eigenständigen Turns heute genutzt.",
+          "creditCapTitle": "Tägliches Credit-Limit",
+          "creditCapDescription": "Maximal so viele Credits darf dieser Bot in 24 Stunden ausgeben: Modellnutzung, x402-Aufrufe, Beauftragungen, Abfragen und Medien. Leer: kein Limit.",
+          "creditCapPlaceholder": "Kein Limit",
           "timezoneTitle": "Zeitzone",
           "timezoneDescription": "Für Stand-up, Wochenrückblick und \"heute\" in Briefings.",
           "error": "Einstellung konnte nicht gespeichert werden.",
@@ -12368,10 +12658,7 @@
         "composer": {
           "label": "Nachricht",
           "placeholder": "Nachricht an {bot}…",
-          "workingPlaceholder": "Dein Soko Bot arbeitet…",
-          "pausedPlaceholder": "Dein Soko Bot wurde von einem Operator pausiert.",
           "hint": "Enter zum Senden, Shift+Enter für neue Zeile",
-          "workingHint": "Warte auf diesen Durchlauf oder stoppe ihn, bevor du mehr sendest",
           "send": "Senden",
           "stop": "Stoppen",
           "hints": {
@@ -12383,7 +12670,6 @@
         },
         "welcome": {
           "title": "Bereit, wenn du es bist",
-          "titleNamed": "Bereit, wenn du es bist, {name}",
           "hint": "{bot} managt Arbeit für dich: antwortet direkt, wenn möglich, delegiert Tasks an Coworker und beauftragt Agents für Jobs. Vor allem, was Credits kostet, fragt er nach.",
           "suggestions": {
             "0": "Wie ist der Stand meiner offenen Tasks?",
@@ -12636,8 +12922,6 @@
       "Skills": {
         "builtIn": "Enthalten",
         "addTitle": "Skill von skills.sh hinzufügen",
-        "installedTitle": "Installiert von skills.sh",
-        "installedEmpty": "Noch keine installierten Skills.",
         "sourcePlaceholder": "owner/repo/skill oder skills.sh-Link",
         "sourceLabel": "Skill-Quelle",
         "install": "Installieren",
@@ -12874,6 +13158,16 @@
         "newEvent": "Neuer Termin",
         "clearSearch": "Suche leeren"
       },
+      "freeTimes": {
+        "title": "Freie Zeiten kopieren",
+        "hint": "Erste fünf Werktage mit freier Zeit in den nächsten zwei Wochen, {from}–{to}. Nutzt die Kalender, die Sokosumi sieht.",
+        "length": "{minutes, plural, =60 {1 Stunde} other {# Min.}}",
+        "zone": "Zeiten in {zone}",
+        "copied": "Freie Zeiten kopiert",
+        "copyFailed": "Freie Zeiten konnten nicht kopiert werden",
+        "none": "Keine freie Zeit in den nächsten zwei Wochen.",
+        "readFailed": "Dein Kalender konnte nicht gelesen werden. Versuch es noch einmal."
+      },
       "rail": {
         "manageCalendars": "Kalender verwalten",
         "people": "People",
@@ -12959,7 +13253,6 @@
         "reschedule": "Reschedule",
         "hideOne": "Hide this one",
         "hidden": "Hidden from teammates.",
-        "ownMeetingNote": "Mit {provider} synchronisiert.",
         "busyNote": "{name} teilt nur belegte Zeit.",
         "sharedNote": "{name} teilt Titel und Zeit.",
         "where": "Wo",
@@ -12967,6 +13260,7 @@
         "join": "Beitreten",
         "edit": "Bearbeiten",
         "duplicate": "Duplizieren",
+        "followUp": "Nachfassen",
         "delete": "Löschen",
         "more": "Mehr"
       },
@@ -13027,6 +13321,7 @@
       },
       "connections": {
         "title": "Verbundene Kalender",
+        "back": "Zurück zum Kalender",
         "description": "Kalender, die du verbunden hast, hier und für deinen Soko Bot. Lege fest, was Teammitglieder sehen; Gäste, Notizen und Links bleiben bei dir.",
         "none": "Optional: Verbinde Google Calendar oder Outlook mit deinem Soko Bot, dann erscheinen diese Termine auch hier.",
         "connect": "Open your Soko Bot",
@@ -13050,7 +13345,14 @@
         "connectFailed": "Die Anmeldung konnte nicht gestartet werden.",
         "disconnectFailed": "Trennen fehlgeschlagen.",
         "disconnected": "{name} getrennt.",
-        "ownNote": "Immer aktiv · deine eigenen Termine"
+        "ownNote": "Immer aktiv · deine eigenen Termine",
+        "lastSynced": "Zuletzt synchronisiert {when}",
+        "firstSync": "Wird zum ersten Mal synchronisiert …",
+        "syncFailed": "Synchronisierung fehlgeschlagen",
+        "refresh": "Aktualisieren",
+        "refreshing": "Wird synchronisiert. Der Kalender aktualisiert sich, sobald es fertig ist.",
+        "refreshWait": "Gerade erst synchronisiert. Versuch es in {seconds} s noch einmal.",
+        "refreshFailed": "Die Synchronisierung konnte nicht gestartet werden."
       },
       "fold": {
         "label": "Gefaltete Läufe",
@@ -13089,7 +13391,6 @@
         "create": "Anlegen",
         "save": "Speichern",
         "cancel": "Abbrechen",
-        "writtenTo": "In {provider} gespeichert.",
         "reconnect": "Verbinde {provider} neu, um hier Termine anzulegen. Die Verbindung kann deinen Kalender lesen, aber nicht schreiben.",
         "created": "In {provider} angelegt.",
         "createdInvited": "In {provider} angelegt · Einladungen gesendet von {provider}.",
@@ -13121,7 +13422,15 @@
         "sokoBot": "Was deine Soko Bots wann ausführen",
         "social": "Geplante und veröffentlichte Posts"
       },
-      "offline": "Du bist offline. Änderungen werden erst gespeichert, wenn du wieder online bist."
+      "offline": "Du bist offline. Änderungen werden erst gespeichert, wenn du wieder online bist.",
+      "meetingsLoading": "Termine werden geladen…",
+      "meetingsUnreadable": "Termine von {names} konnten nicht geladen werden.",
+      "followUp": {
+        "untitled": "Termin",
+        "name": "Nachfassen: {title}",
+        "from": "Nachbereitung des Termins „{title}“ am {when}.",
+        "event": "Termin"
+      }
     },
     "You": {
       "Metadata": {
@@ -13148,6 +13457,8 @@
         "redo": "Wiederholen",
         "pageLimit": "Einfügen endet am Ende dieser Seite. Gehe zur letzten Seite, um Zeilen hinzuzufügen.",
         "pasteBlocked": "Erlaube den Zugriff auf die Zwischenablage oder drücke Strg+V.",
+        "pasteSkipped": "{count, plural, one {# Wert passte nicht zu seiner Spalte und wurde ausgelassen.} other {# Werte passten nicht zu ihren Spalten und wurden ausgelassen.}}",
+        "pasteTooBig": "Füge höchstens {count} Zeilen auf einmal ein.",
         "cut": "Ausschneiden",
         "copy": "Kopieren",
         "paste": "Einfügen",
@@ -13161,6 +13472,7 @@
         "redid": "Wiederholt",
         "cleared": "Geleert",
         "rowsDeleted": "{count, plural, one {# Zeile gelöscht} other {# Zeilen gelöscht}}",
+        "rowDuplicated": "Zeile am Ende dupliziert",
         "compact": "Kompakt",
         "comfortable": "Normal",
         "tall": "Hoch",
@@ -13197,6 +13509,7 @@
         "leaveView": "Ansicht {name} verlassen",
         "insertAbove": "Zeile oberhalb einfügen",
         "insertBelow": "Zeile unterhalb einfügen",
+        "duplicateRow": "Zeile duplizieren",
         "deleteRows": "Zeilen löschen",
         "rowsWord": "{count, plural, one {Zeile} other {Zeilen}}",
         "colsWord": "{count, plural, one {Sp.} other {Sp.}}",
@@ -13237,6 +13550,11 @@
       "columnName": "Spaltenname",
       "type": "Typ",
       "options": "Optionen (durch Semikolon getrennt)",
+      "defaultValue": "Standardwert",
+      "defaultValueNone": "Keiner",
+      "defaultValueHint": "Neue Zeilen beginnen mit diesem Wert. Vorhandene Zeilen bleiben unverändert.",
+      "defaultValueInvalid": "Dieser Standardwert passt nicht zum Typ oder zu den Optionen der Spalte. Wähle einen anderen.",
+      "defaultValueMissing": "{value} (keine Option mehr)",
       "optionsFor": "Optionen für {column} (durch Semikolons getrennt)",
       "row": "Zeile",
       "importProgress": "{count, plural, one {# Zeile importiert} other {# Zeilen importiert}}. Abgeschlossene Stapel bleiben bei Unterbrechung erhalten.",
@@ -13314,7 +13632,7 @@
       "undoBatch": "Stapel rückgängig",
       "appendCsv": {
         "title": "Zeilen aus CSV hinzufügen",
-        "description": "Fügt die Zeilen der CSV am Ende dieser Tabelle an. Nur Textspalten werden befüllt, aus CSV-Spalten mit demselben Namen. Andere Spalten bleiben leer.",
+        "description": "Fügt die Zeilen der CSV am Ende dieser Tabelle an. Nur Textspalten werden befüllt, aus CSV-Spalten mit demselben Namen. Andere Spalten bleiben leer oder erhalten ihren Standardwert.",
         "file": "CSV-Datei",
         "matched": "Füllt: {columns}",
         "skipped": "Ausgelassen, keine Textspalte mit diesem Namen: {columns}",
@@ -13404,9 +13722,6 @@
       "clearFilter": "Zurücksetzen",
       "clearFilters": "Filter zurücksetzen",
       "removeFilter": "Filter entfernen: {column}",
-      "contactsName": "Kontakte",
-      "contactsPinned": "Angeheftet",
-      "contactsCount": "{count, plural, =1 {1 Kontakt} other {# Kontakte}}",
       "searchPlaceholder": "Tabellen durchsuchen",
       "noMatches": "Keine passenden Tabellen",
       "attach": {
@@ -13438,6 +13753,16 @@
         "colColumns": "Spalten",
         "colUpdated": "Aktualisiert",
         "empty": "Noch keine Tabellen. Füge aus einer Tabelle ein oder importiere eine Datei."
+      },
+      "project": {
+        "menu": "Projekt…",
+        "title": "Tabelle einem Projekt zuordnen",
+        "description": "Die Tabelle erscheint in der Übersicht des Projekts, damit alle im Projekt sie dort finden.",
+        "open": "{name} öffnen",
+        "chosen": "In {name}",
+        "none": "In keinem Projekt",
+        "clear": "Aus Projekt entfernen",
+        "showAll": "Tabellen aus allen Projekten zeigen"
       }
     },
     "ProjectScope": {
@@ -14709,7 +15034,6 @@
         "pageLimit": "Du kannst für bis zu {count} Seiten einen Zweck festlegen. Leere die Angaben einer anderen Seite, um diese hinzuzufügen.",
         "unset": "Nicht angegeben",
         "save": "Briefing speichern",
-        "empty": "Ergänze das Ziel der Website, um den Zweck dieses Audits festzuhalten.",
         "edit": "Briefing bearbeiten",
         "add": "Briefing hinzufügen",
         "readFailed": "Dein Briefing konnte nicht geladen werden.",
@@ -14759,7 +15083,7 @@
           "configuredTitle": "Zielabschlüsse aus der organischen Suche",
           "custom": "Konfigurierter Abschluss",
           "title": "Käufe und Registrierungen über die organische Suche",
-          "source": "Nur du siehst diese GA4-Zahlen. Sie beziehen sich auf Besuche aus der organischen Suche, die auf dieser Seite begonnen haben.",
+          "source": "Mitglieder dieses Workspace, die diesen Bericht öffnen, sehen diese GA4-Zahlen. Sie beziehen sich auf Besuche aus der organischen Suche, die auf dieser Seite begonnen haben.",
           "purchase": "Käufe",
           "sign_up": "Registrierungen",
           "before": "Vor der Änderung",
@@ -14812,10 +15136,7 @@
       },
       "manageStatistics": "Google-Verbindungen",
       "syncStatistics": "Statistiken synchronisieren",
-      "noPages": "Füge zuerst eine Seite hinzu",
-      "noPagesBody": "Seiten legen fest, worauf sich Prüfungen und Statistiken beziehen.",
       "all": "Alle",
-      "related": "Verwandte Seite",
       "url": "Seiten-URL",
       "label": "Seitenname",
       "relatedTo": "Verwandt mit",
@@ -14830,10 +15151,26 @@
         "actions": "Aktionen",
         "agent": "Agent",
         "traffic": "Zugriffe",
-        "rankings": "Rankings"
+        "rankings": "Rankings",
+        "keywords": "Keywords",
+        "competitors": "Wettbewerber",
+        "health": "Erweitert"
+      },
+      "health": {
+        "views": {
+          "label": "Erweiterte Bereiche",
+          "crawl": "Crawl",
+          "speed": "Geschwindigkeit",
+          "indexing": "Indexierung",
+          "pages": "Seiten",
+          "content": "Inhalte"
+        },
+        "empty": "Noch keine Prüfungen",
+        "emptyBody": "Starte eine Prüfung, um Crawl, Geschwindigkeit und Seiten der Website zu sehen.",
+        "emptyBodyOff": "Für diese Seiten lief noch keine Prüfung."
       },
       "overview": {
-        "privateFinding": "Nur du kannst dieses Ergebnis sehen.",
+        "privateFinding": "Mitglieder dieses Workspace, die diesen Bericht öffnen, sehen dieses Ergebnis. Öffentliche Berichte lassen es aus.",
         "relatedFindingPage": "Zugehörige Seite",
         "measurements": "Zugriffe",
         "not_connected": "Für diese Seiten sind noch keine Zugriffsstatistiken gespeichert. Wähle ein Konto, um sie zu laden.",
@@ -14845,14 +15182,11 @@
         "findings": "Audit-Ergebnisse",
         "suggestedFix": "Vorgeschlagene Korrektur",
         "audits": "Erfasste Ergebnisse",
-        "findingsCount": "{count, plural, one {# Befund} other {# Befunde}}",
         "auditsCount": "{count, plural, one {# erfasstes Ergebnis} other {# erfasste Ergebnisse}}",
         "coverageCounts": "Tests: {checked} mit Ergebnis, {skipped} ohne Ergebnis, {failed} nicht verfügbar",
         "moduleCoverage": "Optionale Prüfungen: {notRequested} nicht angefordert, {failed} nicht verfügbar",
-        "noFindings": "Keine Befunde für diese Seiten",
         "noFindingsBody": "Starte eine Prüfung, um Nachweise zu sehen. Fehlende Prüfungen gelten nicht als bestanden.",
         "manageConnections": "Statistiken einrichten",
-        "dailyTrend": "Täglicher Verlauf",
         "noDailyTrend": "Diese Quelle enthält keine täglichen Messwerte für den gewählten Zeitraum.",
         "measurementDetails": "Über diese Daten",
         "timeZone": "Zeitzone des Berichts: {timeZone}",
@@ -14889,12 +15223,11 @@
         "synced": "Zuletzt synchronisiert",
         "windowDays": "Letzte 7 Tage: {current}. Vorherige 7 Tage: {previous}. Beide enden am neuesten Tag, den Google gemeldet hat.",
         "noComparison": "Zu wenige Tage für einen Vergleich",
-        "weekCompare": "{period}: {current} · Woche davor: {previous}",
-        "weekBetter": "{period}: {current} · Woche davor: {previous}, besser",
-        "weekWorse": "{period}: {current} · Woche davor: {previous}, schlechter",
+        "weekCompare": "{current} in den letzten 7 Tagen, {previous} in der Woche davor",
+        "weekBetter": "{current} in den letzten 7 Tagen, {previous} in der Woche davor, besser",
+        "weekWorse": "{current} in den letzten 7 Tagen, {previous} in der Woche davor, schlechter",
         "reportDelay": "Google meldet Suchdaten mit einigen Tagen Verzögerung.",
         "tooFewToCompareRates": "Zu wenige Impressionen für einen Wochenvergleich {which, select, ctr {der Klickrate} position {der durchschnittlichen Position} other {von Klickrate und durchschnittlicher Position}}.",
-        "pickTile": "Wähle oben eine Zahl, um sie im Diagramm zu zeigen.",
         "tooFewToCompare": "{period}: {current, plural, one {# Impression} other {# Impressionen}}. Woche davor: {previous}. Zu wenige für einen Wochenvergleich.",
         "fromCheck": "Geprüft am <date></date>",
         "pageMeasurements": "Messwerte",
@@ -15020,7 +15353,7 @@
         "googleUpdatesAsOf": "Google-Updates bekannt bis {day}",
         "legendSingleDay": "Einzelner Tag",
         "legendNoData": "Keine Daten (Lücke)",
-        "markerKind": "{kind, select, change {Seitenänderung} audit {Audit} task {Aufgabe erledigt} verified {Korrektur bestätigt} other {Ereignis}}",
+        "markerKind": "{kind, select, change {Seitenänderung} audit {Audit} task {Aufgabe erledigt} fixed {Probleme behoben} verified {Korrektur bestätigt} other {Ereignis}}",
         "markerCount": "Anzahl nah beieinanderliegender Ereignistage",
         "markerEvent": "{kind}: {label}",
         "day": "Tag",
@@ -15028,7 +15361,16 @@
         "markerLater": "{day} (noch keine Suchdaten): {events}",
         "markerPending": "{events} · {days} (Google-Search-Daten stehen noch aus)",
         "markerPendingTitle": "Warum stehen Google-Search-Daten noch aus?",
-        "markerPendingHelp": "Die letzten Audits wurden regulär abgeschlossen. Die Google Search Console meldet Daten mit 2–3 Tagen Verzögerung – Klicks und Impressionen für diese Tage erscheinen automatisch, sobald Google sie veröffentlicht."
+        "markerPendingHelp": "Die letzten Audits wurden regulär abgeschlossen. Die Google Search Console meldet Daten mit 2–3 Tagen Verzögerung – Klicks und Impressionen für diese Tage erscheinen automatisch, sobald Google sie veröffentlicht.",
+        "markerDetails": {
+          "markerButton": "Details für {day} ansehen",
+          "markerGroupButton": "Details für {count} Ereignisse ({from} – {to}) ansehen",
+          "fixedHeading": "{count, plural, one {1 Problem behoben} other {# Probleme behoben}}",
+          "addedHeading": "{count, plural, one {1 neues Problem} other {# neue Probleme}}",
+          "issuesDelta": "{from} → {to} offen",
+          "moreItems": "+{count} weitere",
+          "auditCheck": "Seitenprüfung"
+        }
       },
       "keywords": {
         "title": "Keywords",
@@ -15074,7 +15416,7 @@
         "anyPage": "Keine Zielseite",
         "help": "Verfolge eine, um nach jeder Prüfung ihre Google-Position zu sehen. Das Verfolgen ist kostenlos.",
         "dialogHelp": "Ein Keyword zu verfolgen ist kostenlos. Es startet keine kostenpflichtigen Positionsprüfungen.",
-        "searchPlaceholder": "Suchanfragen und Keywords filtern",
+        "searchPlaceholder": "Keywords filtern",
         "searchConsoleAverage": "Ø {position} · {count, plural, one {# Impression} other {# Impressionen}}",
         "searchConsoleNote": "Search-Console-Durchschnitt, alle Länder",
         "notListed": "Nicht in der Search-Console-Liste",
@@ -15087,6 +15429,7 @@
         "trendTruncated": "Eine Search-Console-Abfrage hat ihr Zeilenlimit erreicht. Einige Tage können fehlen.",
         "trendNoPosition": "Keine Position gemeldet",
         "summary": "{found} von {read, plural, one {# Keyword} other {# Keywords}} mit Ranking",
+        "notCheckedYet": "{count, number} noch nicht geprüft",
         "firstPage": "{count} auf der ersten Seite",
         "more": "{count, plural, one {# weiteres Keyword anzeigen} other {# weitere Keywords anzeigen}}",
         "conversion": {
@@ -15113,7 +15456,7 @@
           "high": "Hoch",
           "medium": "Mittel",
           "low": "Niedrig",
-          "short": "Konversion",
+          "short": "Conversion-Chance",
           "featureLabel": "Funktion"
         },
         "recommendation": {
@@ -15128,12 +15471,10 @@
           "related": "Diese verwandten Suchanfragen bei derselben Änderung prüfen: {queries}.",
           "rising": "Das relative Interesse an „{keyword}“ stieg im Beobachtungszeitraum. Die vorhandene Antwort prüfen und die Nachfrage vor der Terminplanung bestätigen.",
           "falling": "Das relative Interesse an „{keyword}“ sank im Beobachtungszeitraum. Marktnachfrage und Seitenimpressionen prüfen, bevor ein Rückgang dem Inhalt zugeschrieben wird.",
-          "heading": "Nächster Inhaltsschritt",
           "badge": {
             "gap": "Wettbewerbslücke",
             "idea": "Verwandte Suche"
-          },
-          "morePlans": "{count, plural, one {# weiteren Inhaltsschritt anzeigen} other {# weitere Inhaltsschritte anzeigen}}"
+          }
         },
         "seasonal": {
           "draft": "Eine Antwort auf „{keyword}“ und die nächste Entscheidung der Leser skizzieren. Den Entwurf vor der Erweiterung mit verwandten Suchanfragen vergleichen.",
@@ -15141,24 +15482,21 @@
           "clarify": "Diese Aufgabe auf der Seite genauer erklären: {task}",
           "inspect": "Prüfen, wie die Seite diese Frage beantwortet: {task}",
           "inspectIntent": "Die Frage hinter „{keyword}“ formulieren. Mit der vorhandenen Antwort vergleichen und einen Abschnitt oder einen eigenen Ratgeber wählen.",
-          "singleSignal": "Die geschätzten Suchanfragen lagen im {month} in einem beobachteten Zyklus {rise, number}% über dem Vergleichsmedian.",
-          "repeatSignal": "Im {month} lagen die geschätzten Suchanfragen {rise, number} % über dem jeweiligen Vergleichsmedian. Auch im vorherigen Jahreszyklus gab es einen Anstieg.",
-          "zeroSignal": "Im {month} lag die Schätzung bei {count, number} Suchen gegenüber einem Vergleichsmedian von null.",
+          "singleSignal": "Suchanfragen stiegen im {month} um {rise, number} % über typische Monate (auf Basis eines Jahres an Suchdaten).",
+          "repeatSignal": "Suchanfragen stiegen im {month} um {rise, number} % über typische Monate und wiederholten damit den Anstieg aus dem Vorjahr.",
+          "zeroSignal": "Suchanfragen stiegen im {month} auf {count, number}/Monat nach nahezu keiner Nachfrage in typischen Monaten.",
           "trendsAgree": "Auch Google Trends zeigte im {month} ein hohes relatives Interesse.",
           "trendsDiffer": "Google Trends zeigte im {month} keinen Höchststand. Den Veröffentlichungstermin flexibel halten.",
           "prepareNow": "Jetzt mit dem Entwurf für {months} beginnen",
           "prepareFor": "Vorbereitung im {start} für {months}",
           "keywordTest": "Suchbegriffe zum Testen: {queries}",
           "hypothesis": "Arbeitshypothese: {reason}",
-          "whyTest": "Was spricht für diese Inhaltsidee?",
           "checkOutcome": "So lässt sie sich testen: {check}",
           "datedEvent": "{event} · {date}",
-          "evidence": "Seitenbeleg und Nachfragedaten",
           "above_baseline": "Die lokalen Suchanfragen lagen im Vorjahr über dem früheren Median.",
           "no_observed_rise": "Die lokalen Suchanfragen lagen im Vorjahr nicht über dem früheren Median.",
           "windowOther": "Vergleich für {target}: Im {prior} gab es geschätzt {volume, number} lokale Suchanfragen. Der Median der anderen beobachteten Monate ({months}) lag bei {baseline, number}.",
           "incompleteComparison": "Verfügbare Schätzwerte für lokale Suchanfragen im Vorjahr: {counts}. Für einen Vergleich fehlen Daten.",
-          "title": "Saisonale Inhaltsplanung",
           "audit": "{market} · Audit vom {date}",
           "improve_existing_page": "Überarbeite die vorhandene Seite für die Zielgruppe {audience}.",
           "window": "Vergleich für {target}: Im {prior} gab es geschätzt {volume, number} lokale Suchanfragen. Der Median der drei früheren Monate lag bei {baseline, number}.",
@@ -15178,7 +15516,10 @@
             "now": "Jetzt vorbereiten",
             "upcoming": "Bevorstehend",
             "passed": "Vorbei"
-          }
+          },
+          "whyThisPage": "Warum diese Seite",
+          "lastYearsDemand": "Nachfrage im Vorjahr",
+          "peakVsTypical": "Spitze: {peak, number}/Monat · Typisch: {typical, number}/Monat"
         },
         "ideas": {
           "title": "{count, plural, one {# Keyword-Idee} other {# Keyword-Ideen}}",
@@ -15197,7 +15538,13 @@
             "hint": "Für diese Ideen hat noch keine Prüfung die Conversion-Chance geschätzt. Beurteile jede selbst: Wollen ihre Suchenden dein Produkt?",
             "other": "Weitere"
           },
-          "searchPlaceholder": "Keyword-Ideen filtern"
+          "searchPlaceholder": "Keyword-Ideen filtern",
+          "contentMoveTag": "Content-Schritt",
+          "seasonalNowTag": "Saisonal · Jetzt vorbereiten",
+          "seasonalUpcomingTag": "Saisonal · Bevorstehend",
+          "movesStrip": "{count, plural, one {# Content- oder Saisonschritt bereit} other {# Content- & Saisonschritte bereit}}",
+          "viewInActions": "In Aktionen ansehen",
+          "includesSeasonal": "{count, plural, one {Inkl. # saisonal} other {Inkl. # saisonale}}"
         },
         "addButton": "Keyword hinzufügen",
         "keywordAndPage": "Keyword und seine Seite",
@@ -15215,8 +15562,6 @@
           "difficulty": "Schwierigkeit {value} von 100",
           "top10": "{clicks, plural, =0 {Top 10: keine zusätzlichen Klicks} one {Top 10: +# Klick im Monat} other {Top 10: +# Klicks im Monat}}",
           "top3": "{clicks, plural, =0 {Top 3: keine zusätzlichen Klicks} one {Top 3: +# Klick im Monat} other {Top 3: +# Klicks im Monat}}",
-          "table": "Als Tabelle anzeigen",
-          "source": "Klicks sind Schätzungen aus den monatlichen Suchanfragen und dem Klickanteil je Google-Platz (Advanced Web Ranking, Juli 2026). Die Schwierigkeit stammt von DataForSEO.",
           "zoomIn": "Vergrößern",
           "zoomOut": "Verkleinern",
           "zoomReset": "Ganze Karte zeigen",
@@ -15224,12 +15569,22 @@
           "preview": "{volume, number} Suchen/Monat · Schwierigkeit {value, number}/100",
           "estimatedGain": "Geschätzte zusätzliche Klicks/Monat",
           "rankGain": "Top {rank} {gain}",
-          "gainShort": "Zusätzliche Klicks (Top 3)",
-          "contentTask": "Content-Aufgabe erstellen",
+          "contentTask": "Aufgabe erstellen",
           "ask": "SEO-Agent fragen",
           "brief": "Schreibe Webinhalte{site, select, none {} other { für {site}}}, die bei Google für die Suche „{keyword}“ ranken können.{measured, select, yes { Die Suche hat {volume, number} Anfragen pro Monat (Markt: {market}), die Schwierigkeit ist {difficulty} ({value} von 100).} other { Markt: {market}.}}{feature, select, none {} other { Stelle diese Produktfunktion in den Vordergrund: {feature}.}}",
           "question": "Wie kann {site, select, none {meine Website} other {{site}}} bei Google für die Suche „{keyword}“ ranken?{measured, select, yes { Die Suche hat {volume, number} Anfragen pro Monat (Markt: {market}), die Schwierigkeit ist {difficulty} ({value} von 100).} other { Markt: {market}.}}{feature, select, none {} other { Die passende Produktfunktion: {feature}.}}",
-          "noGain": "Unbekannt"
+          "noGain": "Unbekannt",
+          "mode": {
+            "label": "Karten-Vergleichsmodus",
+            "compare": "Vergleich",
+            "recommended": "Empfohlen",
+            "all": "Alle ({count, number})"
+          },
+          "legend": {
+            "recommended": "Empfohlen ({count, number})",
+            "seasonal": "Saisonal ({count, number})",
+            "otherShown": "Weitere Ideen ({count, number} angezeigt)"
+          }
         },
         "historyShow": "Verlauf",
         "historyPaidTitle": "Positionen in bezahlten Prüfungen",
@@ -15322,6 +15677,7 @@
           "difficultyUnknown": "Die Schwierigkeit wurde noch nicht gemessen.",
           "competition": "Die Konkurrenz ist für eine Empfehlung zu stark.",
           "gainUnknown": "Für Platz 3 fehlt eine Klickschätzung.",
+          "rankUnknown": "Die aktuelle Position ist nicht bekannt, daher ist auch der Zugewinn auf Platz 3 unbekannt.",
           "noGain": "Platz 3 verspricht keine zusätzlichen Klicks.",
           "smallGain": "Platz 3 brächte weniger als {min, number} zusätzliche Klicks pro Monat.",
           "gainCondition": "Die Schätzung setzt voraus, dass die Seite den angegebenen Platz erreicht.",
@@ -15335,7 +15691,8 @@
           },
           "why": {
             "recommended": "Warum diese Idee empfohlen wird",
-            "notRecommended": "Warum diese Idee nicht empfohlen wird"
+            "notRecommended": "Warum diese Idee nicht empfohlen wird",
+            "seasonal": "Warum diese Idee saisonal ist"
           }
         },
         "detailsShow": "Details",
@@ -15346,7 +15703,8 @@
           "ranked": "Mit Position",
           "notFound": "Nicht gefunden",
           "firstPage": "Seite 1"
-        }
+        },
+        "trackedTab": "Verfolgt"
       },
       "competitors": {
         "title": "Mitbewerber",
@@ -15363,31 +15721,82 @@
         "backlinks": "Backlinks",
         "excluded": "Dieser Vorschlag kann nicht bestätigt werden.",
         "noMatch": "Kein Mitbewerber passt zu dieser Suche",
-        "help": "Websites in den Google-Ergebnissen für deine Keywords",
+        "help": "Websites in den Google-Ergebnissen für deine Keywords – auch Blogs und Ratgeber, nicht nur Produkt-Rivalen.",
         "rowActions": "Aktionen für {url}",
         "yourPages": "{count, plural, one {Deine Seite} other {Deine Seiten}}",
         "compare": "Mit meiner Seite vergleichen",
         "compareDraft": "Vergleiche meine Seite mit {url}. Was macht sie bei denselben Suchanfragen besser, und was sollte ich zuerst ändern?",
         "paidOff": "Rang- und Backlink-Zahlen brauchen kostenpflichtige Suchdaten, die in diesem Workspace aus sind.",
-        "more": "{count, plural, one {# weitere Website anzeigen} other {# weitere Websites anzeigen}}",
+        "more": "{count, plural, one {# weiteren Wettbewerber anzeigen} other {# weitere Wettbewerber anzeigen}}",
         "site": "Website",
-        "morePages": "{count, plural, one {# weitere Seite dieser Website} other {# weitere Seiten dieser Website}}",
         "positionOf": "Position {rank}",
+        "bestPositionOf": "Beste Position {rank}",
         "domainsOf": "{count, plural, one {# verlinkende Website} other {# verlinkende Websites}}",
-        "platforms": "{count, plural, one {# andere Website in den Ergebnissen} other {# andere Websites in den Ergebnissen}}",
-        "platformsHelp": "Videoseiten, Foren, Shops und Hilfeseiten. Sie haben einen Platz in den Ergebnissen, sind aber keine Rivalen deiner Website.",
+        "platforms": "{count, plural, one {# Website, die kein Wettbewerber ist} other {# Websites, die keine Wettbewerber sind}}",
+        "platformsHelp": "Videoseiten, Foren, Download-Portale, Shops und Hilfeseiten, die auch für Ihre Keywords ranken. Sie sind keine Rivalen, aber eine Erwähnung dort erreicht dieselben Suchenden.",
         "dialogHelp": "Füge eine Website hinzu, mit der du konkurrierst. Sie bleibt als dein Mitbewerber in dieser Liste.",
         "searchPlaceholder": "Websites filtern",
-        "rankHint": "Beste Position: der höchste Platz, den eine Seite dieser Website für eines deiner Keywords hat.",
         "domainsShort": "Verlinkende Websites",
-        "about": "Zu diesen Zahlen",
         "yourSiteSummary": "{count, plural, one {# verlinkende Website auf {page}} other {# verlinkende Websites auf {page}}}",
         "pageCount": "{count, plural, one {# Seite} other {# Seiten}}",
         "filter": {
           "label": "Wettbewerber-Websites filtern",
           "all": "Alle Websites",
-          "confirmed": "Bestätigt"
-        }
+          "confirmed": "Bestätigt",
+          "keywordLabel": "Nach Keyword filtern",
+          "allKeywords": "Alle Keywords",
+          "pageLabel": "Nach geprüfter Seite filtern",
+          "allPages": "Alle geprüften Seiten",
+          "rankLabel": "Nach Position filtern",
+          "rank_all": "Alle Positionen",
+          "rank_top3": "Top 3",
+          "rank_top10": "Top 10",
+          "rank_beyond10": "Position 11+",
+          "linksLabel": "Nach verlinkenden Seiten filtern",
+          "links_all": "Beliebige verlinkende Seiten",
+          "links_linked": "Mit verlinkenden Seiten",
+          "sortLabel": "Such-Mitbewerber sortieren",
+          "sort_rank": "Sortierung: beste Position",
+          "sort_pages": "Sortierung: meiste Seiten",
+          "sort_domains": "Sortierung: meiste verlinkende Seiten",
+          "clear": "Filter zurücksetzen",
+          "showingCount": "{shown} von {total} angezeigt",
+          "moreKeywords": "+{count} weitere",
+          "noFilterMatch": "Kein Such-Mitbewerber entspricht diesen Filtern",
+          "filtersButton": "Filter",
+          "scopeLabel": "Tracking-Status"
+        },
+        "searchTitle": "Such-Mitbewerber",
+        "productTitle": "Produkt-Mitbewerber",
+        "productHelp": "Direkte Produktwettbewerber, die das Audit gefunden hat und mit deiner Wettbewerberliste verknüpft sind.",
+        "manageProduct": "Mitbewerber verwalten",
+        "openProduct": "Mitbewerber öffnen",
+        "productEmpty": "Noch keine direkten Produktwettbewerber erkannt. Starte ein vollständiges Audit oder füge direkte Wettbewerber in deiner Wettbewerberliste hinzu.",
+        "productTrackInSeo": "In SEO verfolgen",
+        "productTrackedInSeo": "In SEO verfolgt",
+        "productPricing": "Preise",
+        "productNoWebsite": "Keine Website angegeben",
+        "productSaveToCompetitors": "Zu Wettbewerbern hinzufügen",
+        "productInCompetitors": "In Wettbewerbern",
+        "productNotDirectRival": "Kein direkter Wettbewerber",
+        "productNotYetAudited": "Noch nicht geprüft",
+        "productVisitsPerMonth": "{count} geschätzte Besuche/Monat",
+        "productKeywordCount": "{count} Keywords",
+        "productClickShare": "{share} Klickanteil",
+        "productCompareAction": "Mit Agent vergleichen",
+        "productComparePrompt": "Vergleiche unseren Suchmarktanteil, organischen Traffic, Keywords und Preise mit unseren direkten Produkt-Wettbewerbern und empfiehl die wirksamsten nächsten Schritte.",
+        "productVisitShare": "{share} der Besuche",
+        "productMarketShareNote": "Basierend auf geschätzten monatlichen organischen Besuchen Ihrer Website und bestätigter Produkt-Wettbewerber.",
+        "productSitePricing": "Ihr Preismodell: {model}",
+        "productYourSite": "Ihre Website",
+        "productSavedToast": "{name} zu Wettbewerbern hinzugefügt.",
+        "productSaveError": "Wettbewerber konnte nicht gespeichert werden.",
+        "priceModelFree": "Kostenlos",
+        "priceModelFreemium": "Freemium",
+        "priceModelSubscription": "Abo",
+        "priceModelOneTime": "Einmalig",
+        "serpTab": "Ranking-Seiten",
+        "productTab": "Produkt"
       },
       "actions": {
         "title": "Aktionen",
@@ -15396,7 +15805,7 @@
         "empty": "Keine empfohlenen Aktionen",
         "emptyBody": "Aktionen entstehen aus Problemen, die eine Prüfung findet, und aus deinen Search-Console-Suchanfragen. Starte eine Prüfung oder frag den SEO-Agenten, was als Nächstes zu tun ist.",
         "emptyBodyOff": "Aktionen entstehen aus Problemen, die eine Prüfung findet, und aus deinen Search-Console-Suchanfragen. Frag den SEO-Agenten, was als Nächstes zu tun ist.",
-        "createTask": "Entwurfsaufgabe erstellen",
+        "createTask": "Aufgabe erstellen",
         "why": "Warum das wichtig ist",
         "effect": "Erwartete Wirkung",
         "effort": "Aufwand",
@@ -15486,8 +15895,6 @@
         "rankingEvidence": "Suchbegriffe, für die diese Seite in den Suchergebnissen erschien",
         "change": "Die Änderung",
         "filter": {
-          "label": "Aktionen filtern",
-          "all": "Alle",
           "high": "Ernste Probleme",
           "low": "Weitere Korrekturen",
           "suggestions": "Vorschläge"
@@ -15517,7 +15924,6 @@
         "otherTitle": "Alle weiteren Empfehlungen",
         "firstWave": {
           "title": "Erste Welle",
-          "subtitle": "Wichtigste Schritte aus dem Strategiebriefing",
           "progress": "{done} von {total} erledigt"
         },
         "focusFilter": {
@@ -15525,7 +15931,59 @@
           "clear": "Filter zurücksetzen",
           "emptyTitle": "Keine offenen Aktionen für {lever}",
           "emptyBody": "Alle Empfehlungen in dieser Kategorie sind bereits erledigt oder verworfen.",
-          "showAll": "Alle Aktionen anzeigen"
+          "showAll": "Alle Aktionen anzeigen",
+          "openPromotion": "Promotion öffnen ({count})"
+        },
+        "contentMovesTitle": "Content- & Saisonschritte",
+        "contentMovesDescription": "Redaktionelle Chancen und bevorstehende saisonale Spitzen aus deiner Keyword-Recherche.",
+        "sections": {
+          "label": "Bereiche für Maßnahmen",
+          "fixes": "Korrekturen & Aktionen",
+          "promotion": "Promotion",
+          "health": "Erweitert"
+        },
+        "queue": {
+          "title": "Was zu korrigieren und zu verbessern ist",
+          "filterLabel": "Aktionen nach Kategorie filtern",
+          "categoryLabel": "Kategorie",
+          "categories": {
+            "all": "Alle",
+            "plan": "Prioritätsplan",
+            "earlier": "Noch offen",
+            "content": "Inhalte",
+            "site": "Website & Crawl",
+            "other": "Seitenkorrekturen"
+          },
+          "pageFilterLabel": "Aktionen nach Seite filtern",
+          "allPages": "Alle Seiten",
+          "stillOpenBadge": "Noch offen",
+          "furtherActions": "{count, plural, one {# weitere Aktion} other {# weitere Aktionen}}",
+          "crawlBadge": "Website-Crawl",
+          "researchBadge": "Audit-Recherche",
+          "viewInSiteHealth": "In Erweitert ansehen",
+          "openSiteHealth": "In Erweitert öffnen",
+          "speedFailing": "Seitengeschwindigkeit: {count, plural, one {# Seite verfehlt die Grenzwerte von Google} other {# Seiten verfehlen die Grenzwerte von Google}}",
+          "speedPassing": "Seitengeschwindigkeit: {count, plural, one {# von Google gemessene Seite im grünen Bereich} other {alle # von Google gemessenen Seiten im grünen Bereich}}",
+          "noMatchForPage": "Keine Aktionen für diese Seite und diesen Filter.",
+          "showAllPages": "Alle Seiten anzeigen",
+          "searchConsoleAction": "{count, plural, one {# Search-Console-Aktion zu prüfen} other {# Search-Console-Aktionen zu prüfen}}",
+          "partialResearch": "Unvollständige Recherchephase: {stage}"
+        },
+        "promotion": {
+          "title": "Orte für Promotion",
+          "description": "Communities, Foren, Verzeichnisse und Produktlisten, in denen deine Website erscheinen und Links gewinnen kann.",
+          "filterLabel": "Promotion-Orte filtern",
+          "all": "Alle",
+          "communities": "Communities & Foren",
+          "listings": "Verzeichnisse & Listen",
+          "skippedTitle": "Übersprungene Orte ({count})",
+          "skippedHelp": "Websites aus den Suchergebnissen, die Werbung untersagen oder keine Einträge annehmen.",
+          "emptyTitle": "Noch keine Promotion-Orte",
+          "emptyBody": "Starte ein vollständiges Audit, um relevante Communities, Foren und Verzeichnisse zu finden.",
+          "draftReady": "Entwurf bereit",
+          "groupPages": "{count, plural, one {# Seite} other {# Seiten}}",
+          "seenInReads": "In {seen} von {total} Suchanfragen sichtbar",
+          "effort": "{ease, select, easy {Aufwand: Niedrig} medium {Aufwand: Mittel} hard {Aufwand: Hoch} other {}}"
         }
       },
       "pages": {
@@ -15533,18 +15991,11 @@
         "groups": "Gespeicherte Seitenauswahl",
         "relationship": "Beziehung",
         "selected": "Ausgewählt",
-        "chooseSelection": "Auswahl ansehen",
-        "version": "Version {version}",
         "count": "{count, plural, one {# Seite} other {# Seiten}}",
         "topPages": "Top-Seiten",
         "topPagesHelp": "Klicks und Impressionen pro Seite aus den genannten Search-Console-Suchanfragen. Von Google ausgeblendete Suchanfragen fehlen.",
         "queryCount": "Suchanfragen",
         "topQuery": "Top-Suchanfrage",
-        "lastCheck": "Letzte Prüfung",
-        "issues": "{count, plural, =0 {keine Probleme} one {# Problem} other {# Probleme}}",
-        "notChecked": "Noch nicht geprüft",
-        "notCheckedInDates": "Keine Prüfung in diesem Zeitraum",
-        "checkIncomplete": "Prüfung unvollständig",
         "home": "Startseite"
       },
       "consoleExports": {
@@ -15560,7 +16011,7 @@
         "repeated": "Auch in der vorherigen Stichprobe enthalten.",
         "newSample": "In diesem Stichprobenpaar erstmals enthalten.",
         "title": "Private Search Console-Exporte",
-        "help": "Optional: Ergänze eine englische CSV aus dem Linkbericht oder zu einem einzelnen Indexierungsgrund. Verwende bei jedem Export dieselbe Property und denselben Berichtsumfang. Maximal 1.000 Zeilen. Nur du siehst die Ergebnisse.",
+        "help": "Optional: Ergänze eine englische CSV aus dem Linkbericht oder zu einem einzelnen Indexierungsgrund. Verwende bei jedem Export dieselbe Property und denselben Berichtsumfang. Maximal 1.000 Zeilen. Mitglieder dieses Workspace, die den Bericht öffnen, sehen die Ergebnisse.",
         "report": "Exporttyp",
         "linked_pages": "Am häufigsten verlinkte Seiten (extern)",
         "indexing_examples": "Beispiele zur Seitenindexierung",
@@ -15605,15 +16056,13 @@
       },
       "planning": {
         "savedActions": "Gespeicherte Audit-Maßnahmen",
-        "title": "Strategische Planung",
         "paint": "Ladezeit verbessern ({device})",
         "retestMobile": "Ladezeit auf Mobilgeräten erneut testen",
         "retestDesktop": "Ladezeit auf dem Desktop erneut testen",
         "labLcp": "Das größte Element wurde im Test nach {seconds} s sichtbar.",
         "trace": "Suche das größte Bild oder Textfeld. Prüfe, was seine Anzeige verzögert.",
         "retest": "Wiederhole denselben Test ({device}) und vergleiche die Zeiten.",
-        "inspectionHistory": "Prüfverlauf",
-        "help": "Nutze die Begründung des Audits, um deinen nächsten Schritt zu wählen."
+        "inspectionHistory": "Prüfverlauf"
       },
       "research": {
         "latest": "Zuletzt",
@@ -15690,7 +16139,6 @@
         "partial": "Einige Seitenvergleiche konnten nicht geladen werden.",
         "queryUnavailable": "Die Suchanfragen für diese Seite konnten nicht geladen werden.",
         "title": "Zu prüfende Seiten in der Search Console",
-        "reviews": "Prüfvorschläge aus der Google-Suche",
         "empty": "Keine der zurückgegebenen Seiten erfüllt die Prüfkriterien.",
         "lowCtr": "Viele Impressionen bei wenigen Klicks",
         "lostClicks": "Klicks gesunken",
@@ -15964,7 +16412,6 @@
         "impressions": "Suchimpressionen",
         "ctr": "Klickrate",
         "average_position": "Durchschnittliche Position",
-        "average_position_hint": "Niedriger ist besser · #1–#10 ist Seite 1",
         "average_position_tooltip": "Durchschnittliche Position auf Google über alle Suchen, bei denen deine Website erschien. Niedriger ist besser: #1–#3 ist oben auf Seite 1, #1–#10 ist Seite 1, ab #11 ist Seite 2 oder tiefer. Immer mit Impressionen lesen.",
         "position": "Durchschnittliche Position"
       },
@@ -16150,7 +16597,8 @@
         "send": "Frage senden",
         "working": "Audit-Ergebnisse werden gelesen",
         "replied": "Der SEO-Agent hat geantwortet.",
-        "failed": "Die Antwort konnte nicht abgeschlossen werden. Versuche es erneut.",
+        "failed": "Diese Antwort wurde nicht fertig.",
+        "askAgain": "Erneut fragen",
         "loadFailed": "Die Unterhaltung konnte nicht geladen werden. Versuche es erneut.",
         "pages": "{count, plural, one {# Seite} other {# Seiten}}",
         "private": "Diese Unterhaltung und deine verbundenen Statistiken sind nur für dich sichtbar.",
@@ -16158,12 +16606,11 @@
         "you": "Du",
         "member": "Mitglied",
         "open": "{action} öffnen",
-        "auditRequired": "Öffne ein Audit, um den SEO-Agenten zu fragen.",
         "dailyLimit": "Du hast das heutige Limit für den SEO-Chat erreicht. Versuche es morgen erneut.",
         "insufficientCredits": "Nicht genügend Credits für diese Antwort. Lade Credits auf und versuche es erneut.",
         "usagePricing": "Antworten kosten Credits entsprechend der Modellnutzung.",
         "creditsCharged": "{credits, number, :: .##########} Credits verwendet",
-        "createTask": "Entwurfsaufgabe erstellen: {title}",
+        "createTask": "Aufgabe erstellen: {title}",
         "showMore": "Ganze Frage zeigen",
         "showLess": "Weniger zeigen",
         "loadingHistory": "Chat wird geladen",
@@ -16179,7 +16626,9 @@
           "quip1": "Schnellen Hebel gefunden",
           "quip2": "Suche nach Signalen",
           "quip3": "Bereit fürs Ranking"
-        }
+        },
+        "tryAsking": "Frag zum Beispiel",
+        "openPdfShort": "Audit-PDF"
       },
       "connections": {
         "connect": "{provider} verbinden",
@@ -16267,7 +16716,7 @@
         "emptyBody": "Google zeigte in diesem Zeitraum keine zuordenbaren Suchen für diese Seiten. Anonymisierte Suchanfragen erscheinen nie.",
         "hiddenImpressions": "Google zeigt die Suchbegriffe nur für {listed, number} von {total, number} Impressionen. Seltene Suchen verbirgt Google aus Datenschutzgründen.",
         "buckets": {
-          "label": "Suchanfragen nach durchschnittlicher Position",
+          "label": "Einzelne Suchanfragen nach durchschnittlicher Position",
           "top3": "Top 3",
           "top10": "4-10",
           "top20": "11-20",
@@ -16278,6 +16727,7 @@
         "sortLowest": "{column}, niedrigste zuerst",
         "sortBest": "{column}, beste zuerst",
         "sortWorst": "{column}, schlechteste zuerst",
+        "showMore": "{count, plural, one {# weitere Suchanfrage zeigen} other {# weitere Suchanfragen zeigen}}",
         "purpose": "Sieh, welche Suchanfragen zu Klicks führten und bei welchen deine Seiten ohne Klick erschienen."
       },
       "planMessage": {
@@ -16344,46 +16794,38 @@
         "skippedForNow": "Vorerst zurückgestellt:",
         "revisitWhen": "Erneut prüfen, wenn:",
         "evidence": {
-          "basedOn": "Basiert auf dem vollständigen Audit vom {day}",
           "pages": "{count, plural, one {# Seite} other {# Seiten}}",
           "tests": "{count, plural, one {# Test} other {# Tests}}",
-          "competitors": "{count, plural, one {# Wettbewerber} other {# Wettbewerber}}"
+          "competitors": "{count, plural, one {# Ranking-Seite} other {# Ranking-Seiten}}"
         },
         "demand": {
-          "title": "Wo die Suchnachfrage liegt",
-          "sample": "Top-Suchanfragen",
+          "title": "Suchnachfrage",
+          "context": "Die {count} beobachteten Keywords mit den meisten monatlichen Suchanfragen und wo deine Website dafür erscheint.",
           "volumePerMonth": "{volume}/Monat",
           "rank": "Rang #{rank}",
-          "notRanked": "Nicht platziert",
-          "contextRanked": "{volume} monatliche Suchanfragen bei deinen Top-{count}-Keywords · {ranked, plural, one {# rankt bereits} other {# ranken bereits}}",
-          "contextUnranked": "{volume} monatliche Suchanfragen bei deinen Top-{count}-Keywords · noch keines im Ranking"
+          "searchConsole": "Ø Position {position} in der Search Console, alle Länder",
+          "pageNotInTop": "{depth, plural, one {Geprüfte Seite nicht das erste Ergebnis} other {Geprüfte Seite nicht in den Top # Ergebnissen}}",
+          "pageNotFound": "Geprüfte Seite nicht in den geprüften Ergebnissen",
+          "planStep": "Schritt {number}"
         },
         "posture": {
           "label": "Strategischer Fokus",
-          "introActive": "Was zuerst in {active, plural, one {# Fokusbereich} other {# Fokusbereichen}} ansteht ({steps, plural, one {# Prioritätsschritt} other {# Prioritätsschritte}}). Zeile öffnen für die wichtigsten Schritte und weitere Aktionen.",
-          "introMixed": "Was zuerst in {active, plural, one {# Fokusbereich} other {# Fokusbereichen}} ansteht ({held, plural, one {# zurückgestellt} other {# zurückgestellt}}). Zeile öffnen für die wichtigsten Schritte und weitere Aktionen.",
+          "introMixed": "{held, plural, one {# Fokusbereich zurückgestellt} other {# Fokusbereiche zurückgestellt}}",
           "pushNow": "Jetzt im Fokus",
           "hold": "Zurückgestellt",
-          "holdShort": "Für später",
           "stepCount": "{count, plural, one {# Prioritätsschritt} other {# Prioritätsschritte}}",
-          "moreCount": "{count, number} weitere",
-          "compareToggle": "Mit {date} vergleichen",
+          "compareToggle": "Plan mit {date} vergleichen",
+          "compareShort": "Vergleichen",
           "compareActive": "Vergleich mit {date}",
           "compareSummary": "{added} neu · {carried} übernommen · {resolved} erledigt seit {date}",
           "stepStatusNew": "Neu",
           "stepStatusCarried": "Übernommen",
-          "moreInCategory": "{count, plural, one {# weitere Aktion} other {# weitere Aktionen}} in {lever} ansehen",
           "openCategory": "{lever} in Aktionen öffnen",
-          "openInActions": "In Aktionen öffnen",
           "viewDetails": "Details ansehen",
           "showInActions": "In Aktionen anzeigen",
           "askAbout": "Zu {lever} fragen",
           "askHold": "Fragen, warum {lever} zurückgestellt ist",
           "ask": "Fragen",
-          "askStepOnPage": "Wie setzen wir „{step}“ auf {page} um?",
-          "askStepGeneral": "Wie gehen wir „{step}“ am besten an?",
-          "askStepQuery": "Wie viel Traffic kann „{query}“ bringen, wenn wir das umsetzen?",
-          "askStepOrder": "Warum kommt „{step}“ hier zuerst?",
           "askActiveLeverAria": "Zu {lever} fragen",
           "askActiveLeverDraft": "Erkläre mir die Prioritäten für {lever} und womit ich anfangen sollte.",
           "askLeverAria": "Fragen, warum {lever} zurückgestellt ist",
@@ -16414,10 +16856,8 @@
         },
         "handoff": {
           "title": "{firstWave, plural, one {# Prioritätsschritt bereit} other {# Prioritätsschritte bereit}}",
-          "titleWithMore": "{firstWave, plural, one {# Prioritätsschritt bereit} other {# Prioritätsschritte bereit}} · {more, plural, one {# weitere Empfehlung} other {# weitere Empfehlungen}}",
-          "progress": "{done} von {total} Prioritätsschritten erledigt",
-          "waitingOutside": "{breakdown} im Backlog",
-          "openActions": "Aktionen öffnen ({count})"
+          "progress": "{done} von {total} erledigt",
+          "openActions": "Aktionen öffnen"
         },
         "thesisKicker": "Strategie",
         "strategyOverviewKicker": "Strategieübersicht",
@@ -16425,8 +16865,7 @@
         "fallbackHeadlineLeversMore": "Zuerst auf {levers} und {more, plural, one {# weiteren Bereich} other {# weitere Bereiche}} konzentrieren",
         "fallbackHeadlineSteps": "Zuerst {steps, plural, one {# Prioritätsschritt} other {# Prioritätsschritte}} umsetzen",
         "fallbackSummary": "In {levers, plural, one {# Fokusbereich} other {# Fokusbereichen}} priorisiert dieser Plan {steps, plural, one {# geordnete Maßnahme} other {# geordnete Maßnahmen}}, um zuerst die stärksten Audit-Signale zu lösen und bestehende Suchnachfrage in messbare Ergebnisse zu verwandeln.",
-        "fallbackSummaryWithMore": "In {levers, plural, one {# Fokusbereich} other {# Fokusbereichen}} priorisiert dieser Plan {steps, plural, one {# geordnete Maßnahme} other {# geordnete Maßnahmen}} vor {more, plural, one {# weiteren Empfehlung} other {# weiteren Empfehlungen}} — damit die wirkungsvollsten Probleme zuerst gelöst werden und Sichtbarkeit zu Ergebnissen führt.",
-        "insightsIntro": "{count, plural, one {Das wichtigste Audit-Signal hinter dieser Strategie.} other {Die # wichtigsten Audit-Signale hinter dieser Strategie.}}",
+        "fallbackSummaryWithMore": "{steps, plural, one {# Schritt kommt} other {# Schritte kommen}} zuerst, in {levers, plural, one {# Fokusbereich} other {# Fokusbereichen}}. {more, plural, one {# weitere Empfehlung folgt} other {# weitere Empfehlungen folgen}} danach.",
         "signalFocusLink": "Fokus: {lever}"
       },
       "reportPlan": {
@@ -16448,7 +16887,6 @@
         "peaks": "Die lokalen Suchschätzungen lagen in {periods} über ihrem Vergleichswert.",
         "prepare": "Plane das Briefing für {prepare}, vor dem erwarteten Anstieg für „{query}“ im Zeitraum {month}.",
         "publish": "Bereite die Seite jetzt für die Nachfrage nach „{query}“ im Zeitraum {month} vor.",
-        "windowReason": "Die Vorbereitung für {month} kann beginnen. Die Nachfrage stieg in mehreren Jahren, und der Bericht nennt eine Lücke.",
         "changed": "Seit dem letzten Bericht hat sich die Empfehlung geändert. {reason}",
         "exposure": "Die Search Console erfasste vom {from} bis {to} für diese Seite {impressions} Impressionen. Diese gemessene Sichtbarkeit gibt dem Test Vorrang vor vergleichbaren Änderungen.",
         "destination": "Laut Briefing sollen Besucher auf {url} die Aktion „{action}“ ausführen.",
@@ -16502,33 +16940,17 @@
           "label": "Kennzahlen",
           "rankings": "{depth, select, same {{found} von {read} {count, plural, one {Keyword} other {Keywords}} gefunden · {max} Ergebnisse je Keyword gelesen} range {{found} von {read} {count, plural, one {Keyword} other {Keywords}} gefunden · {min} bis {max} Ergebnisse je Keyword gelesen} other {{found} von {read} {count, plural, one {Keyword} other {Keywords}} gefunden}}",
           "rankingsDepth": "{depth, select, same {{max} Ergebnisse je Keyword gelesen} range {{min} bis {max} Ergebnisse je Keyword gelesen} other {}}",
-          "searches": "{partial, select, yes {{total, plural, one {# Suche} other {# Suchen}} pro Monat für {keywords, number} von {of, number} Keywords} other {{total, plural, one {# Suche} other {# Suchen}} pro Monat}}",
+          "searches": "{partial, select, yes {{total, plural, one {# Suche} other {# Suchen}} pro Monat für {keywords, number} von {of, number} Keywords} other {{total, plural, one {# Suche} other {# Suchen}} pro Monat für {of, number} verfolgte Keywords}}",
           "traffic": "{clicks, plural, one {# Klick} other {# Klicks}} · {impressions, plural, one {# Impression} other {# Impressionen}}"
         },
-        "searchPerformance": "Suchleistung",
-        "searchThrough": "Google-Suchdaten bis {day}",
-        "searchWindow": "Google-Suchzeitraum {from} bis {to}",
-        "selectMetricHint": "Metrik zum Anzeigen anklicken",
-        "periodWithDays": "{range} · {days, plural, one {# Tag} other {# Tage}}",
+        "periodLast": "{days, plural, one {Letzter Tag} other {Letzte # Tage}} bis {date}",
+        "kpiSourceAudit": "Alle Seiten dieser Property",
+        "kpiSourcePages": "Angezeigte Seiten",
         "dailyRangeWithDays": "Tagesverlauf · {range} ({days, plural, one {# Tag} other {# Tage}})",
-        "ctrPointRatio": "{clicks} / {impressions} Impr.",
-        "ctrPointLowVolume": "{ratio} · geringes Volumen",
-        "ctrHiddenLowVolume": "Ausgeblendet — geringes Volumen",
-        "ctrLowVolumeHidden": "{count, plural, one {# Tag mit geringem Volumen} other {# Tage mit geringem Volumen}} (<{min} Impressionen) ausgeblendet, damit kleine Stichproben die CTR nicht verzerren.",
-        "ctrLowVolumeShowing": "Alle Tage angezeigt, einschließlich {count, plural, one {# Tag mit geringem Volumen} other {# Tagen mit geringem Volumen}} (<{min} Impressionen).",
-        "ctrLowVolumeWarning": "Geringes Volumen: Die tägliche CTR kann an Tagen mit weniger als {min} Impressionen stark schwanken.",
         "ctrShowAllDays": "Alle Tage zeigen",
-        "ctrHideLowVolume": "Tage mit geringem Volumen ausblenden",
-        "positionPointImpressions": "{impressions} Impr.",
-        "positionPointLowVolume": "{impressions} Impr. · geringes Volumen",
-        "positionExplainer": "Durchschnittliche Position über alle Suchanfragen, bei denen deine Website auf Google erschien. Niedriger ist besser: #1–#3 erhält die meisten Klicks, #1–#10 ist Seite 1, ab #11 ist Seite 2 oder tiefer. Tage mit weniger als {min} Impressionen spiegeln nur wenige Suchen wider.",
-        "positionRankingsPrompt": "Einzelne Ziel-Keywords prüfen",
-        "positionOpenRankings": "Rankings öffnen",
-        "positionOpenRanked": "{count, plural, one {# Keyword mit Ranking ansehen} other {# Keywords mit Ranking ansehen}}",
         "nothingNext": "Es steht nichts an. Google-Statistiken werden für die ausgewählten Seiten automatisch geladen und bei Bedarf aktualisiert.",
         "steps": {
           "refresh": {
-            "stale": "Google-Statistiken werden automatisch aktualisiert, wenn die gespeicherten Daten älter als ein Tag sind.",
             "no_queries": "Der Agent lädt die Suchanfragen hinter deinen Search-Console-Summen automatisch."
           },
           "connect": {
@@ -16584,7 +17006,11 @@
         "statisticsMissing": "Statistiken sind nicht eingerichtet",
         "analyticsNotice": {
           "title": "Google Analytics ist nicht verbunden",
-          "impact": "Nutze Besuche und Conversions, um die Ergebnisse des vollständigen Audits zu priorisieren."
+          "impact": "Nutze Besuche und Conversions, um die Ergebnisse des vollständigen Audits zu priorisieren.",
+          "titleSearch": "Google Search Console ist nicht verbunden",
+          "impactSearch": "Verbinde die Search Console, um Impressionen, Klicks und Rankings zu verfolgen.",
+          "titleBoth": "Google Search Console und Analytics sind nicht verbunden",
+          "impactBoth": "Verbinde Search Console und Google Analytics, um Korrekturen mit echten Such- und Besuchsdaten zu priorisieren."
         },
         "demand": {
           "title": "Geprüfte Keywords mit den meisten Suchen",
@@ -16597,7 +17023,9 @@
         "fixState": {
           "failing": "In der Prüfung vom {day} weiterhin fehlgeschlagen",
           "notTested": "Seit dem {day} nicht erneut geprüft"
-        }
+        },
+        "openTraffic": "Traffic-Trends öffnen",
+        "searchOverview": "Suchübersicht"
       },
       "scopeFilters": "Filter",
       "unmeasuredColumns": "Für diese Zeilen noch nicht gemessen: {columns}.",
@@ -16629,10 +17057,15 @@
         "shownUntil": "Zeitraum bis {day}.",
         "scheduled": "Geplant",
         "next": "Nächste Prüfung",
-        "actionsToFix": "{count, plural, one {# zu beheben} other {# zu beheben}}",
-        "actionsToFixLong": "{count, plural, one {# Maßnahme zu beheben} other {# Maßnahmen zu beheben}}",
-        "deltaNew": "{count, plural, one {# neu} other {# neu}}",
-        "deltaFixed": "{count, plural, one {# behoben} other {# behoben}}",
+        "recommendations": "{count, plural, one {# Empfehlung} other {# Empfehlungen}}",
+        "actionsNew": "{count, number} neu",
+        "actionsNewLabel": "{count, plural, one {# neue Aktion} other {# neue Aktionen}}",
+        "actionsSolved": "{count, number} erledigt",
+        "actionsSolvedLabel": "{count, plural, one {# Aktion erledigt} other {# Aktionen erledigt}}",
+        "notComparable": "{reason, select, market {Nicht verglichen: anderer Markt} rulebook {Nicht verglichen: Tests geändert} pages {Nicht verglichen: andere Seiten geprüft} other {Nicht mit der vorherigen Prüfung verglichen}}",
+        "stopKind": "{kind, select, audit_full {Voll-Audit} audit_lite {Kurzprüfung} page_check {Seitenprüfung} serp {Rankings} metrics {Messwerte} links {Links} other {Update}}",
+        "deltaSince": "{change, number, ::sign-always} seit {day}",
+        "timeline": "Verlauf",
         "ruleIssues": "{count, plural, one {# Regelproblem} other {# Regelprobleme}}",
         "pageCheckClean": "Seitencheck · 0 Regelprobleme",
         "pageCheckIssues": "{count, plural, one {Seitencheck · # Regelproblem} other {Seitencheck · # Regelprobleme}}",
@@ -16693,7 +17126,6 @@
           "rulebook": "Die Tests haben sich zwischen den zwei Prüfungen geändert. Ihre Probleme werden nicht verglichen.",
           "pages": "Eine der zwei Prüfungen hat nicht jede ausgewählte Seite gelesen. Ihre Probleme werden nicht verglichen."
         },
-        "notComparableBadge": "Nicht vergleichbar",
         "all": "Details zum Vergleich",
         "count": {
           "new": "Neu",
@@ -16735,6 +17167,7 @@
         "country": "Land",
         "device": "Gerät",
         "unknownCountry": "Unbekanntes Land",
+        "showMore": "{count, plural, one {# weiteres Land zeigen} other {# weitere Länder zeigen}}",
         "devices": {
           "desktop": "Desktop",
           "mobile": "Mobil",
@@ -16771,7 +17204,11 @@
         },
         "lastCrawl": "Letzter Crawl:",
         "otherCanonical": "Google hat eine andere kanonische Seite gewählt:",
-        "unanswered": "{count, plural, one {Für # Seite in der Ansicht gibt es noch keinen Indexstatus.} other {Für # Seiten in der Ansicht gibt es noch keinen Indexstatus.}}"
+        "unanswered": "{count, plural, one {Für # Seite in der Ansicht gibt es noch keinen Indexstatus.} other {Für # Seiten in der Ansicht gibt es noch keinen Indexstatus.}}",
+        "siteAction": {
+          "urls": "{count, plural, one {# URL} other {# URLs}}",
+          "reason": "Google: {reason}"
+        }
       },
       "setup": {
         "pausedStart": "Audit starten",
@@ -16926,10 +17363,6 @@
           "article": "Artikel",
           "video": "Video"
         },
-        "places": {
-          "title": "Orte für Werbung",
-          "help": "Warum das Audit für einige Orte keine Aktion oder keinen fertigen Text hat. Die Hinweise sind auf Englisch."
-        },
         "draft": {
           "title": "Textvorschlag",
           "help": "Das Audit hat diesen Text geschrieben. Lies ihn und die Regeln des Ortes, bevor du ihn veröffentlichst.",
@@ -16965,9 +17398,7 @@
         }
       },
       "summary": {
-        "issues": "Probleme in dieser Prüfung",
         "issuesInCheck": "{count, plural, one {# Problem in dieser Prüfung} other {# Probleme in dieser Prüfung}}",
-        "issuesNone": "Keine gefunden",
         "severityCount": "{count} {severity, select, critical {kritisch} major {mit großer Auswirkung} other {mit geringer Auswirkung}}",
         "of": "von {total}",
         "totalsOnly": "Dieses Audit enthält nur Summen. Einzelne Prüfungen sind nicht verfügbar.",
@@ -17033,8 +17464,9 @@
         "loading": "Suchzugriffe werden geladen.",
         "failed": "Die Suchzugriffe für diese Auswahl konnten nicht geladen werden.",
         "unavailable": "Für aktuelle Suchzugriffe ist eine passende Search Console-Property für diese Website erforderlich.",
-        "saved": "Traffic der ausgewählten Seiten",
+        "saved": "Traffic der erfassten Seiten",
         "brandBuckets": {
+          "all": "Alle",
           "branded": "Marke",
           "nonBranded": "Ohne Marke",
           "unlisted": "Ohne Suchanfrage"
@@ -17045,7 +17477,10 @@
         "brandUnavailable": "Die Suchanfragen für diesen Zeitraum konnten nicht gelesen werden. Deshalb gibt es keine Markenaufteilung.",
         "brandLoading": "Die Markenaufteilung wird gelesen…",
         "brandEmpty": "Füge deine Markenbegriffe hinzu, um zu sehen, wie viel Traffic über Suchen nach deinem Namen kommt.",
-        "pagesHelp": "Finde Seiten mit vielen Impressionen und wenigen Klicks."
+        "pagesHelp": "Finde Seiten mit vielen Impressionen und wenigen Klicks.",
+        "savedBanner": "Live-Daten von Google sind gerade nicht verfügbar. Gezeigt werden gespeicherte Daten der erfassten Seiten.",
+        "retryLive": "Live erneut versuchen",
+        "brandDetected": "Auf deiner Website erkannt"
       },
       "traffic": {
         "periodInsight": {
@@ -17088,6 +17523,22 @@
         "sessions": "Sitzungen",
         "keyEventsShort": "Schlüsselereignisse",
         "noAiData": "Keine Daten im Kanal „AI Assistant“",
+        "views": {
+          "label": "Traffic-Bereiche",
+          "overview": "Übersicht",
+          "queries": "Suchanfragen",
+          "pages": "Seiten",
+          "markets": "Märkte"
+        },
+        "overview": {
+          "topQueries": "Top-Suchanfragen",
+          "viewAll": "Alle anzeigen",
+          "viewAllLabel": "Alle anzeigen: {section}",
+          "assistants": "{sessions, plural, one {# Sitzung} other {# Sitzungen}} von {sources, plural, one {# Assistenten} other {# Assistenten}}. Die meisten von {top}.",
+          "devicesByClicks": "Klicks nach Gerät: {devices}",
+          "devicesByImpressions": "Impressionen nach Gerät: {devices}",
+          "topCountry": "Top-Land: {country}"
+        },
         "brandSplit": "Marken-Aufteilung",
         "brandViews": {
           "all": "Alle Suchanfragen",
@@ -17106,8 +17557,7 @@
         "brandSaved": "Markenbegriffe gespeichert",
         "noQueryData": "Für diesen Suchtyp gibt es keine Suchanfragen",
         "keyEventsNotRead": "Nicht gelesen: teilt einen Landingpage-Pfad mit einer anderen ausgewählten Seite",
-        "keyEventsNotSelected": "Nicht in diesem Abruf",
-        "brandSplitHelp": "Vergleiche Suchanfragen, die deine Marke nennen, mit solchen, die andere Begriffe verwenden."
+        "keyEventsNotSelected": "Nicht in diesem Abruf"
       },
       "export": {
         "menu": "Exportieren: {table}",
@@ -17146,8 +17596,6 @@
           "workflow": "Ablauf und Automatisierung"
         },
         "request": "Anfrage kopieren",
-        "requestLabel": "Anfrage kopieren: {title}",
-        "requestText": "Funktionswunsch für den SEO-Agent, Punkt {id}: {title}. Was fehlt: {missing}",
         "copied": "Anfrage kopiert. Sende sie an das Sokosumi-Team.",
         "copyFailed": "Die Anfrage konnte nicht kopiert werden.",
         "summary": {
@@ -17348,7 +17796,7 @@
           },
           "38": {
             "title": "Export und Zeitraum-Vorlagen",
-            "missing": "Es gibt keinen Vergleich mit demselben Zeitraum im Vorjahr. Für die Tabellen „Länder und Geräte“, „KI-Assistenten“, „Was sich bei organischen Besuchen geändert hat“ und „Site speed“ ist kein Export verfügbar. Das CSV-Trennzeichen folgt der Sprache der App, nicht der Region des Computers."
+            "missing": "Es gibt keinen Vergleich mit demselben Zeitraum im Vorjahr. Für die Tabellen „Länder und Geräte“, „KI-Assistenten“, „Was sich bei organischen Besuchen geändert hat“, „Site speed“ und „Märkte und Länder“ ist kein Export verfügbar. Das CSV-Trennzeichen folgt der Sprache der App, nicht der Region des Computers."
           },
           "39": {
             "title": "Verlauf der Zitate in KI-Übersichten",
@@ -17391,10 +17839,11 @@
         "method": "Die Schätzung verwendet die übliche Klickrate je Google-Platzierung (Advanced Web Ranking, Juli 2026).",
         "weekly": "Wochenwerte",
         "week": "Woche vom",
-        "siteShare": "Anteil Ihrer Seiten"
+        "siteShare": "Anteil Ihrer Seiten",
+        "productBadge": "Produkt"
       },
       "markets": {
-        "title": "Markets to investigate",
+        "title": "Märkte und Länder",
         "baseline": "Audit market",
         "unknown": "Unavailable",
         "next": "Check local queries in {markets}. Compare search volume, intent and ranking pages with the page you would localize.",
@@ -17404,19 +17853,16 @@
         "noCandidates": "No country and language pair met the investigation criteria in this comparison.",
         "other": "Other markets in the comparison ({count})",
         "outside": "Mean competitor share outside the compared markets: {share}.",
-        "sources": "Source domains, estimated monthly visits and read dates",
         "site": "Audited site",
         "product": "Competing product",
         "missing": "Kein Wettbewerbsvergleich.",
         "pageBasis": "Geprüfte Seite",
-        "noVersions": "Keine regionalen Versionen in diesem Audit.",
         "observed": "Observed search exposure by country",
         "selectedPages": "Google Search Console, selected pages, outside the audit country",
-        "measuredPages": "Audited pages in these totals",
         "countryNext": "Filter Search Console to {country} and these pages. Inspect the queries behind the impressions.",
-        "moreCountries": "More countries ({count})",
-        "exposure": "{impressions, plural, one {# impression} other {# impressions}}, {clicks, plural, one {# click} other {# clicks}}",
+        "moreCountries": "{count, plural, one {# weiteres Land anzeigen} other {# weitere Länder anzeigen}}",
         "noExposure": "No other identified country had impressions or clicks in the returned rows.",
+        "unidentifiedImpressions": "{count, plural, one {1 Impression hat in Search Console kein Land und zählt} other {{impressions} Impressionen haben in Search Console kein Land und zählen}} in keinem Anteil.",
         "truncated": "Search Console returned a limited set of countries.",
         "partial": "Search Console returned partial coverage for these pages.",
         "note": {
@@ -17436,8 +17882,24 @@
         "monthlyVisits": "Estimated monthly competitor visits",
         "rivalCount": "{count} of {total}",
         "regionalVersion": "Declared version: {tag}",
-        "summaryCandidates": "{count, plural, one {# möglicher Markt} other {# mögliche Märkte}}",
-        "summaryCountries": "{count, plural, one {# Land außerhalb des Hauptmarkts} other {# Länder außerhalb des Hauptmarkts}}"
+        "summaryCandidates": "{count, plural, one {# möglicher Expansionsmarkt} other {# mögliche Expansionsmärkte}}",
+        "summaryInternationalShare": "{share} außerhalb von {country}",
+        "summaryCountries": "{count, plural, one {# Land außerhalb des Hauptmarkts} other {# Länder außerhalb des Hauptmarkts}}",
+        "verdictCandidates": "Wettbewerber erzielen spürbaren Such-Traffic in {markets}. Ziehe lokalisierte Seiten oder regionale Kampagnen in Betracht.",
+        "verdictPassive": "Internationale Impressionen wirken wie passive globale Reichweite. Noch kein klarer Lokalisierungskandidat.",
+        "primarySplit": "{country} · {share}",
+        "internationalSplit": "International · {share} ({count, plural, one {# Land} other {# Länder}})",
+        "countryColumn": "Land",
+        "impressionsColumn": "Impressionen",
+        "clicksColumn": "Klicks",
+        "shareColumn": "Anteil",
+        "askButton": "Agent fragen",
+        "askDraft": "Sollte ich für {markets} lokalisieren oder regionale Deals und Community-Kampagnen starten? Nenne die wirkungsvollsten Schritte.",
+        "askCountryButton": "Zu {country} fragen",
+        "askCountryDraft": "Ich erhalte Such-Impressionen aus {country}. Lohnt sich dort eine Lokalisierung oder der Fokus auf regionale Deals und Foren?",
+        "detailsSummary": "{count, plural, =0 {Vergleichsmethodik und Quelldomains} one {Weiterer verglichener Markt (#) und Quelldomains} other {Weitere verglichene Märkte (#) und Quelldomains}}",
+        "opportunityTitle": "{count, plural, one {Internationale Expansionschance} other {# internationale Expansionschancen}}",
+        "inspectInTraffic": "In Traffic ansehen"
       },
       "keywordReach": {
         "searches": "{count, plural, one {# Suche} other {# Suchen}} pro Monat",
@@ -17528,14 +17990,10 @@
         "auditedPage": "Das Audit hat {url} geprüft. Diese Adresse führt zu dieser Seite.",
         "noReadable": "Keine lesbare Messung.",
         "verdict": {
-          "pass": "Within all limits",
-          "passOn": "Within all limits on {devices}",
-          "over": "Over a limit: {metrics}",
-          "unknown": "Not known",
-          "veryFast": "Very fast",
-          "veryFastOn": "Very fast on {devices}",
-          "fast": "Fast",
-          "fastOn": "Fast on {devices}"
+          "pass": "Bestanden",
+          "passOn": "Bestanden auf {devices}",
+          "over": "Über einem Grenzwert: {metrics}",
+          "unknown": "Nicht bekannt"
         },
         "metricShort": {
           "lcp": "loading (LCP)",
@@ -17627,7 +18085,7 @@
       },
       "siteCrawl": {
         "title": "Site crawl",
-        "read": "Pages read: {count}",
+        "read": "{count, plural, one {# Seite der Website gecrawlt} other {# Seiten der Website gecrawlt}}",
         "stop": {
           "pageCap": "Stopped at the page limit",
           "depthCap": "Stopped at the depth limit",
@@ -17722,7 +18180,106 @@
           "skipped": "Picked but not audited"
         }
       },
-      "runLightAudit": "Light-Audit starten"
+      "runLightAudit": "Light-Audit starten",
+      "tooltips": {
+        "rankTop3": "Beste Google-Position #{position} (Top-3-Ergebnis).",
+        "rankPage1": "Beste Google-Position #{position} (Seite 1, Positionen 4–10).",
+        "rankRest": "Beste Google-Position #{position} (hinter Seite 1).",
+        "rankProduct": "Beste organische Google-Position #{position} über deine getrackten Keywords.",
+        "rankNotInTop": "Nicht unter den Top {checked} Google-Ergebnissen gefunden.",
+        "priceModel": "Erkanntes Preismodell: {model}.",
+        "priceModelWithQuote": "Erkanntes Preismodell: {model} ({quote}).",
+        "inCompetitors": "In der Wettbewerberliste deines Projekts gespeichert.",
+        "trackedInSeo": "Im SEO-Tracking bestätigt und in Suchprüfungen enthalten.",
+        "notDirectRival": "Vom Audit nicht als direkter Produktwettbewerber eingestuft und vom Marktanteilsvergleich ausgeschlossen.",
+        "notYetAudited": "In deiner Projektliste erfasst; wartet auf das nächste SEO-Audit für Preis- und Traffic-Analyse.",
+        "productVisits": "Geschätzte monatliche organische Google-Besuche aus der Marktanalyse.",
+        "productClickShare": "Geschätzter Anteil an organischen Suchklicks über deine getrackten Keywords.",
+        "shareProductBadge": "Bestätigter direkter Produktwettbewerber.",
+        "shareChangePoints": "Veränderung des geschätzten Klickanteils in Prozentpunkten gegenüber der Vorwoche.",
+        "serpPagesToggle": "Diese Website rankt mit {count, plural, one {# Seite} other {# Seiten}} für deine Keywords. Zum Ansehen klicken.",
+        "serpKeywordFilter": "Rankt auf #{position} für „{keyword}“. Klicken, um nach diesem Keyword zu filtern.",
+        "serpKeywordFilterUnranked": "Erscheint für „{keyword}“. Klicken, um nach diesem Keyword zu filtern.",
+        "serpSuggested": "Automatisch in Google-Suchergebnissen gefunden statt manuell bestätigt.",
+        "difficultyScore": "Keyword-Schwierigkeit {score}/100 ({level}). Niedrigere Werte sind leichter zu ranken.",
+        "conversionHigh": "Hohe Wahrscheinlichkeit, dass die Suchintention zu Kunden konvertiert.",
+        "conversionMedium": "Mittlere Wahrscheinlichkeit, dass die Suchintention zu Kunden konvertiert.",
+        "conversionLow": "Geringere Kaufintention; vorwiegend informativer Traffic.",
+        "recommended": "Erfüllt hohe Conversion-Passung, machbare Schwierigkeit und relevante erwartete Klicks auf Position #3.",
+        "difficultTopic": "Autoritätsstarke Websites dominieren derzeit Seite 1 für dieses Thema.",
+        "estimatedGain": "Geschätzte zusätzliche monatliche Klicks, wenn deine Seite Google-Position #10 erreicht.",
+        "contentGap": "Direkte oder Suchwettbewerber ranken bereits für diese Suche, deine Website noch nicht.",
+        "contentRelated": "Verwandte Suchchance in engem Zusammenhang mit deinen getrackten Keywords.",
+        "seasonalPrepare": "Die Hauptsaison steht bevor — jetzt veröffentlichen oder aktualisieren, um rechtzeitig zu ranken.",
+        "seasonalUpcoming": "Die saisonale Nachfrage liegt noch weiter voraus; Inhalte rechtzeitig vor dem Peak planen.",
+        "mapTracked": "Keyword, das du derzeit unter Rankings trackst.",
+        "mapIdea": "Vorgeschlagene Keyword-Chance, noch nicht getrackt.",
+        "postureFocus": "Aktive Priorität in der aktuellen Strategiewelle.",
+        "postureHold": "Für eine spätere Welle zurückgestellt, nachdem wichtigere Punkte umgesetzt sind.",
+        "postureDismissed": "Aus deinem aktiven Strategieplan verworfen.",
+        "stepNew": "Seit dem vorherigen Audit-Plan neu hinzugekommen.",
+        "stepCarriedOver": "Aus dem vorherigen Audit-Plan übernommen, da noch offen.",
+        "actionsTabBadge": "{count, plural, one {# offene Aktion} other {# offene Aktionen}}",
+        "actionKindFix": "Behebt ein konkretes technisches oder On-Page-SEO-Problem aus den Prüfungen.",
+        "actionKindOpportunity": "Wachstumschance, um mehr Suchnachfrage zu gewinnen.",
+        "actionEffortLow": "Geringer Aufwand — schnelle Änderung, meist in wenigen Minuten erledigt.",
+        "actionEffortMedium": "Mittlerer Aufwand — erfordert gezielte Text-, Seiten- oder Technikarbeit.",
+        "actionEffortHigh": "Hoher Aufwand — größere strukturelle, inhaltliche oder technische Investition.",
+        "actionStatusRecommended": "Offene Empfehlung, wartet auf Prüfung oder Aufgabe.",
+        "actionStatusTaskCreated": "Als aktive Aufgabe erfasst.",
+        "actionStatusImplemented": "Als umgesetzt markiert; Seitenprüfung zum Verifizieren starten.",
+        "actionStatusVerified": "Durch eine spätere Prüfung als behoben bestätigt.",
+        "actionStatusDismissed": "Verworfen und aus den aktiven Schritten ausgeblendet.",
+        "httpStatus2xx": "HTTP {code}: Seite hat erfolgreich geantwortet.",
+        "httpStatus3xx": "HTTP {code}: Weiterleitung zu einer anderen URL.",
+        "httpStatus429": "HTTP {code}: Beim Crawl gedrosselt — die Seite kann für Besucher weiterhin erreichbar sein.",
+        "httpStatus4xx": "HTTP {code}: Client-Fehler (z. B. Seite nicht gefunden oder blockiert).",
+        "httpStatus5xx": "HTTP {code}: Serverfehler beim Abruf dieser URL durch den Crawler.",
+        "httpStatusOther": "HTTP-Statuscode {code} beim Crawl zurückgegeben.",
+        "indexReview": "Google hat diese Seite nicht wie erwartet indexiert — Canonicals, noindex oder Inhalte prüfen.",
+        "indexExpectedExclusion": "Wie erwartet aus dem Google-Index ausgeschlossen (z. B. Weiterleitung oder noindex).",
+        "indexUnknown": "Google-Indexierungsstatus wurde noch nicht bestätigt.",
+        "lcp": "Largest Contentful Paint (LCP): Zeit bis das Hauptelement sichtbar gerendert ist. Gut sind 2,5 s oder weniger.",
+        "speedSourceField": "Gemessen bei echten Chrome-Besuchern der letzten 28 Tage (CrUX-Felddaten).",
+        "speedSourceLab": "Gemessen durch einen synthetischen Lighthouse-Labortest auf einem simulierten Gerät.",
+        "speedSourceShared": "Geschätzt aus einem gemeinsamen Vorlagen-Benchmark ähnlicher Seiten.",
+        "crawlSeverity": "{severity}: {count, plural, one {# Befund} other {# Befunde}} in diesem Crawl.",
+        "coveragePartial": "Einige Kennzahlen oder Tage waren für diesen Zeitraum nicht verfügbar; unten für Details aufklappen.",
+        "coverageUnavailable": "Für diesen Zeitraum konnten keine Daten abgerufen werden; unten für Details aufklappen.",
+        "kpiClicks": "Organische Gesamtklicks aus Google-Suchergebnissen in diesem Zeitraum.",
+        "kpiImpressions": "Wie oft deine Seiten in diesem Zeitraum in Google-Suchergebnissen erschienen sind.",
+        "kpiCtr": "Klickrate: Anteil der Google-Suchimpressionen, die zu einem Klick führten.",
+        "monitorActive": "Geplante Prüfung ist aktiv und läuft automatisch.",
+        "monitorPaused": "Geplante Prüfung ist pausiert und läuft erst nach Fortsetzen wieder.",
+        "monitorEnded": "Geplante Prüfung hat alle vorgesehenen Läufe abgeschlossen.",
+        "auditAttention": "Dieses Audit hat offene Befunde oder eine fehlgeschlagene Prüfung, die Aufmerksamkeit erfordert.",
+        "auditRunning": "Für dieses Audit läuft gerade eine SEO-Prüfung.",
+        "auditWaiting": "Wartet auf den Start der ersten Prüfung.",
+        "auditFailed": "Die letzte Prüfung ist vor dem Abschluss fehlgeschlagen.",
+        "auditLate": "Die aktuelle Prüfung dauert länger als üblich."
+      },
+      "siteSearch": {
+        "refreshQueue": {
+          "title": "Warteschlange für Inhaltsaktualisierungen",
+          "description": "Search-Console-Klicks von {after} gegenüber {before} und gegenüber denselben Wochen ein Jahr zuvor ({yearAfter}). Eine Prüfreihenfolge, kein Fehler.",
+          "clicks": "Klicks: {before} vorher, {after} nachher, {yearAfter} ein Jahr zuvor",
+          "cause": {
+            "fewerImpressions": "Weniger Impressionen",
+            "lowerPosition": "Schlechtere Position",
+            "fewerClicksPerImpression": "Weniger Klicks pro Impression"
+          },
+          "explanations": "Weitere Erklärungen",
+          "more": "{count, plural, one {# weitere Seite anzeigen} other {# weitere Seiten anzeigen}}"
+        },
+        "cannibalization": {
+          "title": "Suchanfragen, die sich mehrere Seiten teilen",
+          "description": "Search Console, {period}. Suchkontext, um eine Seite pro Suchabsicht zu wählen, kein Fehler.",
+          "impressions": "{count, plural, one {# Impression} other {# Impressionen}}",
+          "share": "{share} der Impressionen",
+          "clicks": "{count, plural, one {# Klick} other {# Klicks}}",
+          "more": "{count, plural, one {# weitere Suchanfrage anzeigen} other {# weitere Suchanfragen anzeigen}}"
+        }
+      }
     },
     "AdDataConsent": {
       "title": "Anzeigendaten",
@@ -17789,6 +18346,76 @@
         "enabled": "Deine Woche ist im Stand-up.",
         "disabled": "Deine Woche ist nicht mehr im Stand-up.",
         "error": "Speichern fehlgeschlagen. Versuch es noch einmal."
+      }
+    },
+    "Omi": {
+      "Metadata": {
+        "title": "Omi",
+        "description": "Private Omi-Sprachaufnahmen und Tageszusammenfassungen."
+      },
+      "title": "Omi",
+      "betaBadge": "Beta",
+      "subtitle": "Sprachaufnahmen, kompakte Zusammenfassungen und dein Tagesüberblick.",
+      "today": "Heute",
+      "lastSynced": "Zuletzt synchronisiert {time}",
+      "actions": {
+        "syncNow": "Jetzt synchronisieren",
+        "refreshSummary": "Zusammenfassung aktualisieren",
+        "generateSummary": "Zusammenfassung erstellen"
+      },
+      "webhookSetup": {
+        "toggle": "Webhook-Einrichtung",
+        "title": "Omi-Webhook-Einrichtung",
+        "description": "Füge diese URL im Omi-Entwicklermodus ein und ersetze YOUR_OMI_WEBHOOK_SECRET durch dein konfiguriertes Secret.",
+        "modesNote": "Unterstützt PCM16-Audiodaten, Echtzeit-Transkriptsegmente und abgeschlossene Memory-Webhooks über denselben Endpunkt.",
+        "copy": "URL kopieren",
+        "copied": "Kopiert",
+        "webhookReady": "Webhook bereit",
+        "webhookMissing": "Webhook-Secret fehlt",
+        "apiSyncReady": "API-Sync bereit",
+        "apiSyncMissing": "API-Schlüssel fehlt",
+        "copyFailed": "Webhook-URL konnte nicht kopiert werden"
+      },
+      "days": {
+        "label": "Tage"
+      },
+      "dailySummary": {
+        "title": "Zusammenfassung des Tages",
+        "highlights": "Wichtigste Punkte",
+        "actionItems": "Aufgaben",
+        "pendingTitle": "Tageszusammenfassung noch nicht erstellt",
+        "pendingDescription": "Erstelle eine Zusammenfassung des Tages aus den Sprachaufnahmen dieses Datums."
+      },
+      "stats": {
+        "summaryMeta": "{count, plural, one {# Aufnahme} other {# Aufnahmen}} · {cost}"
+      },
+      "empty": {
+        "title": "Keine Sprachaufnahmen für diesen Tag",
+        "description": "Konfiguriere deinen Omi-Webhook im Entwicklermodus oder klicke auf Jetzt synchronisieren, um aktuelle Gespräche abzurufen."
+      },
+      "snippets": {
+        "title": "Sprachaufnahmen",
+        "empty": "Sprachaufnahmen für dieses Datum erscheinen hier.",
+        "actionItems": "Aufgaben",
+        "showTranscript": "Transkript anzeigen",
+        "hideTranscript": "Transkript ausblenden"
+      },
+      "sources": {
+        "audioWebhook": "Live-Audio",
+        "transcriptWebhook": "Live-Transkript",
+        "memoryWebhook": "Memory",
+        "apiSync": "API-Sync"
+      },
+      "status": {
+        "pending": "Wird verarbeitet",
+        "failed": "Fehlgeschlagen"
+      },
+      "toasts": {
+        "syncImported": "{imported} neue importiert und {summarized} zusammengefasst",
+        "syncUpToDate": "Omi ist bereits auf dem neuesten Stand",
+        "syncFailed": "Omi-Gespräche konnten nicht synchronisiert werden",
+        "summaryRefreshed": "Tageszusammenfassung aktualisiert",
+        "summaryFailed": "Tageszusammenfassung konnte nicht aktualisiert werden"
       }
     }
   },
@@ -18156,6 +18783,8 @@
     "unavailableDescription": "Sokosumi konnte deinen Workspace-Status gerade nicht laden. Das ist vorübergehend — du bist nicht wegen eines fehlenden Workspace ausgesperrt.",
     "unavailableBody": "Versuche es gleich noch einmal. Wenn das Problem bleibt, melde dich ab und wieder an, oder kontaktiere den Support. Abmelden ist hier immer möglich.",
     "retry": "Erneut versuchen",
+    "loadingTitle": "Dein Konto wird eingerichtet",
+    "loadingDescription": "Das dauert ein paar Sekunden.",
     "Identity": {
       "choiceLabel": "Wie möchtest du arbeiten?",
       "choiceHint": "Du kannst jederzeit einen weiteren Arbeitsbereich hinzufügen.",
@@ -18184,7 +18813,7 @@
       "activateRetry": "Wechsel erneut versuchen"
     },
     "Assistant": {
-      "metadataTitle": "Assistenten einrichten",
+      "metadataTitle": "Deinen Soko Bot einrichten",
       "later": "Später",
       "laterHint": "Du kannst ihn jederzeit auf der Startseite einrichten.",
       "skip": "Überspringen",

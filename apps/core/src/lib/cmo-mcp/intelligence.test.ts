@@ -126,6 +126,14 @@ vi.mock("@/services/competitors.service", async (importOriginal) => {
   };
 });
 
+vi.mock("@/services/cmo-seo-research.service", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/services/cmo-seo-research.service")
+    >();
+  return { ...actual, searchCmoKeywords: h.searchCmoKeywords };
+});
+
 vi.mock("@/services/cmo-seo.service", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@/services/cmo-seo.service")>();
@@ -135,7 +143,6 @@ vi.mock("@/services/cmo-seo.service", async (importOriginal) => {
     requestCmoArticleIdeas: h.requestCmoArticleIdeas,
     requestCmoArticle: h.requestCmoArticle,
     requestCmoArticleDraft: h.requestCmoArticleDraft,
-    searchCmoKeywords: h.searchCmoKeywords,
   };
 });
 
@@ -1389,7 +1396,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     const byName = new Map(
       toolsRes.data.result.tools.map((tool) => [tool.name, tool.annotations]),
     );
-    expect(byName.size).toBe(33);
+    expect(byName.size).toBe(34);
 
     const pureReadTools = [
       "cuso_plans",

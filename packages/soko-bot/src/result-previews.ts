@@ -134,6 +134,7 @@ export const ACTION_RESULT_CARD_KINDS: Readonly<
 
   // Hired Agent Jobs
   hire_agent: "job",
+  call_x402_resource: "job",
   provide_job_input: "job",
 
   // Connected integrations and MCP servers
@@ -159,6 +160,7 @@ export const ACTION_RESULT_CARD_KINDS: Readonly<
   // Content Studio
   generate_image: "studio_job",
   generate_video: "studio_job",
+  generate_edited_video: "studio_job",
   generate_talking_video: "studio_job",
 
   // Social posts (batch `update_social_posts` commits per-post `update_social_post` receipts)

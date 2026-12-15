@@ -100,6 +100,7 @@ model ProjectSeoObservation {
   needsAuditRecheck Boolean @default(false)
   rankPoints   ProjectSeoRankPoint[]
   actionStatuses ProjectSeoAuditActionStatus[]
+  derivations  ProjectSeoDerivation[]
 
   @@unique([projectId, sourceKey])
   @@unique([auditId, sourceKey])
@@ -315,6 +316,40 @@ model ProjectSeoImpactVerdict {
   @@unique([pageUrl, recheckAuditId])
   @@index([state])
   @@map("project_seo_impact_verdict")
+}
+
+/// What seo-bot derived from one stored Google sync (masumi-network/seo-bot#679): for the search_console feed, the
+/// opportunities and the clicks insight of one Search Console sync. Core queues a row after each sync while
+/// SEO_DERIVED_DISPATCH_ENABLED is on; the global SEO worker claims it and posts the result. Reads show `result` and
+/// never call seo-bot. A sync with no row is from before the bridge: reads compute it the old way.
+model ProjectSeoDerivation {
+  id            String                @id @default(uuid(7)) @db.Uuid
+  observationId String                @db.Uuid
+  observation   ProjectSeoObservation @relation(fields: [observationId], references: [id], onDelete: Cascade)
+  /// search_console | audit_discovery | site_evidence | index_inspection, or ga4_followup:<pageId> for one page of a
+  /// GA4 sync
+  feed          String
+  /// pending | derived | failed. A sync changed in place goes back to pending and keeps its last result meanwhile.
+  state         String                @default("pending")
+  /// Why the row failed, as a code: worker_failed | input_invalid.
+  reason        String?
+  /// Claims of the current input: after the last one ends without a result, the row fails.
+  attempts      Int                   @default(0)
+  /// The worker's current claim, and when it ends. A changed input clears claimedUntil, so its result gets 409.
+  claimId       String?               @unique @db.Uuid
+  claimedUntil  DateTime?
+  /// The "sokosumi.seo-derived-input/1" document the worker answers. Null when Core could not build a valid one.
+  input         Json?
+  /// The worker's "sokosumi.seo-derived/1" result, as posted.
+  result        Json?
+  resultAt      DateTime?
+  rulesVersion  Int?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+
+  @@unique([observationId, feed])
+  @@index([state, feed])
+  @@map("project_seo_derivation")
 }
 
 /// What a newer audit's checks say about one action of an earlier audit. A done action stays done.

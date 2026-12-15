@@ -4,6 +4,7 @@ import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { MEDIUM_DIFFICULTY_FROM } from "./seo-keyword-recommendations";
 import { MIN_GAIN_AT_3 } from "./seo-keyword-shortlist";
 import { SeoFoldSummary } from "./seo-shared";
+import { SeoTooltip } from "./seo-tooltip";
 
 /**
  * The one place that says how ideas are recommended and ordered. A row's own details give its reason only, so
@@ -37,11 +38,19 @@ export function SeoKeywordRecommendationHelp() {
 
 /** Marks a recommended idea where it stands: in the list and in the map. Grey text alone was missed. */
 export function SeoRecommendedBadge() {
-  const t = useTranslations("App.Seo.keywords.shortlist");
+  const t = useTranslations("App.Seo");
+  const locale = useLocale();
   // The label follows the app language inside English result text.
   return (
-    <Badge variant="muted" lang={useLocale()}>
-      {t("label")}
-    </Badge>
+    <SeoTooltip content={t("tooltips.recommended")} lang={locale}>
+      <Badge
+        data-slot="badge"
+        variant="muted"
+        lang={locale}
+        className="cursor-default"
+      >
+        {t("keywords.shortlist.label")}
+      </Badge>
+    </SeoTooltip>
   );
 }

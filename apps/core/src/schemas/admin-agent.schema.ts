@@ -127,6 +127,8 @@ export const adminAgentListItemSchema = z
     hasOverride: z.boolean(),
     displayName: z.string(),
     displayImage: z.string().nullable(),
+    type: agentEntryTypeSchema,
+    paymentType: paymentTypeSchema,
     status: agentStatusSchema,
     isShown: z.boolean(),
     createdAt: dateTimeSchema,
@@ -237,3 +239,13 @@ export const patchAdminAgentMetadataOverrideBodySchema = z
     exampleOutputs: z.array(adminAgentMetadataOverrideExampleSchema).optional(),
   })
   .openapi("PatchAdminAgentMetadataOverrideBody");
+
+export const patchAdminAgentBodySchema = z
+  .object({
+    isShown: z.boolean().openapi({
+      description:
+        "Whether the catalog may list the agent. Sync sets it to false again when the agent's endpoint or discovery URL changes.",
+      example: true,
+    }),
+  })
+  .openapi("PatchAdminAgentBody");

@@ -161,31 +161,6 @@ export async function managesCompany(
   return count > 0;
 }
 
-/**
- * The leave rows a user may see in a workspace: all of them for the
- * organization's owner or an admin; for a member, the leave of everyone who
- * is still a member of the organization, so teammates know who is away. The caller hides the
- * kind of someone else's leave from a member. The Calendar reads with this.
- */
-export function leaveVisibleWhere(
-  workspaceId: string,
-  manage: boolean,
-): Prisma.CompanyLeaveWhereInput {
-  return manage
-    ? { workspaceId }
-    : {
-        workspaceId,
-        // Still a member: someone who left the organization keeps no dates.
-        person: {
-          user: {
-            members: {
-              some: { organization: { workspace: { id: workspaceId } } },
-            },
-          },
-        },
-      };
-}
-
 // ---------------------------------------------------------------------------
 // Pure maths
 // ---------------------------------------------------------------------------

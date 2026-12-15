@@ -4,15 +4,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createTranslator, NextIntlClientProvider } from "next-intl";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
-import {
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFormats } from "@/i18n/time-format";
 import german from "../../../../messages/de.json";
 import messages from "../../../../messages/en.json";
@@ -27,7 +19,8 @@ import SeoPage from "./page";
 
 // The workspace loads its tabs and dialogs on their own chunks; these tests read them in the first render.
 vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
-beforeAll(nextDynamicLoaded);
+// Waited for at collection: a cold load here would spend a hook timeout.
+await nextDynamicLoaded();
 
 const m = vi.hoisted(() => ({
   listAudits: vi.fn(),
@@ -61,6 +54,21 @@ vi.mock("@/lib/services/coworker.service", () => ({
 }));
 vi.mock("@/lib/actions/seo/create-audit", () => ({
   createSeoAuditAction: m.createAudit,
+}));
+vi.mock("@/lib/actions/competitors/action", () => ({
+  addCompetitor: vi.fn(),
+}));
+vi.mock("@/lib/actions/seo/action", () => ({
+  mutateSeo: vi.fn(),
+}));
+vi.mock("@/lib/actions/seo/set-audit-archived", () => ({
+  setSeoAuditArchivedAction: vi.fn(),
+}));
+vi.mock("@/lib/actions/seo/save-brief", () => ({
+  saveSeoBriefAction: vi.fn(),
+}));
+vi.mock("@/app/chat/actions", () => ({
+  ensureSokoBotDirectRoomAction: vi.fn(),
 }));
 vi.mock("@/lib/auth/auth.client", () => ({
   useSession: () => ({
@@ -342,18 +350,18 @@ describe("native SEO audit entry", () => {
       "de",
     );
     expect(
-      screen.getByRole("heading", { name: "Pièces détachées" }),
+      screen.getByRole("button", { name: german.App.Seo.keywords.ideas.short }),
     ).toBeVisible();
-    await userEvent
-      .setup()
-      .click(screen.getByText(german.App.Seo.keywords.seasonal.evidence));
+    const user = userEvent.setup();
+    await user.click(
+      screen.getByRole("tab", { name: german.App.Seo.tabs.actions }),
+    );
+    expect(screen.getByText("Pièces détachées")).toBeVisible();
+    await user.click(screen.getByText("Pièces détachées"));
     expect(
       screen.getByText(
         /Outline the reader’s question behind “Pièces détachées”/,
       ),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: german.App.Seo.keywords.ideas.short }),
     ).toBeVisible();
   });
 
@@ -370,6 +378,10 @@ describe("native SEO audit entry", () => {
     );
     await show({ auditId: SEO_TEST_AUDIT, projectId: SEO_TEST_PROJECT });
     expect(screen.getByRole("heading", { name: "Launch pages" })).toBeVisible();
+    // The audit name is the page's one h1: the shell adds no second.
+    expect(
+      screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent),
+    ).toEqual(["Launch pages"]);
     expect(m.coworkers).not.toHaveBeenCalled();
   });
 

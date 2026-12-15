@@ -5,40 +5,113 @@ import "../../components/onboarding/onboarding.css";
 import { CusoStatus } from "../../components/app/cuso-status";
 import { Sidebar } from "../../components/app/sidebar";
 import { CusoFace } from "../../components/cuso";
-import { Checklist, SkeletonTile } from "../../components/onboarding/checklist";
-import {
-  AssumptionChip,
-  QuestionCard,
-} from "../../components/onboarding/questions";
+import { Checklist } from "../../components/onboarding/checklist";
+import { QuestionCard } from "../../components/onboarding/questions";
 import { StepMarkers } from "../../components/onboarding/step-markers";
 import { GoalBlock, SidePanel, Tile } from "../../components/onboarding/tiles";
 import { AGENT_NAME } from "../../lib/agent";
+import { cmoStrategyVersion } from "../../test-fixtures/cmo";
 import { overview } from "./app/fixtures";
 
 const noop = async () => {};
 
 const AT = new Date("2026-11-05T08:00:00Z");
 
-/** Cuso's status card in each pose, over the app fixture. */
+/** Cuso's status card in each pose, over a clean base fixture. */
+const approved = cmoStrategyVersion(AT);
+const allChannels = ["linkedin", "x", "instagram", "facebook"].map(
+  (provider) => ({
+    id: `c-${provider}`,
+    provider,
+    handle: "acme",
+    displayName: "Acme",
+    status: "ACTIVE",
+    personalProfile: false,
+  }),
+);
+const cleanBase = {
+  ...overview,
+  ...approved,
+  drafts: [],
+  channels: allChannels,
+  production: {
+    ...overview.production,
+    state: "ready" as const,
+    parkedForChannel: [],
+  },
+};
+
 const STATUS_CARDS = [
-  { label: "Reading", overview: { ...overview, learning: "running" as const } },
-  { label: "Thinking", overview },
+  {
+    label: "Reading",
+    overview: { ...cleanBase, learning: "running" as const },
+  },
+  {
+    label: "Planning month",
+    overview: {
+      ...cleanBase,
+      production: { ...cleanBase.production, state: "planning" as const },
+    },
+  },
+  {
+    label: "Writing posts",
+    overview: {
+      ...cleanBase,
+      production: {
+        ...cleanBase.production,
+        state: "running" as const,
+        written: 2,
+        total: 10,
+      },
+    },
+  },
+  {
+    label: "Making visuals",
+    overview: {
+      ...cleanBase,
+      production: {
+        ...cleanBase.production,
+        state: "running" as const,
+        written: 10,
+        total: 10,
+        pictured: 1,
+        needPictures: 5,
+      },
+    },
+  },
+  {
+    label: "Thinking",
+    overview: { ...cleanBase, botStatus: "RUNNING" as const },
+  },
+  {
+    label: "Waiting channel",
+    overview: {
+      ...cleanBase,
+      channels: [],
+    },
+  },
   {
     label: "Needs you",
     overview: { ...overview, brandBrain: null, strategy: null },
   },
   {
+    label: "Paused",
+    overview: {
+      ...cleanBase,
+      production: { ...cleanBase.production, state: "stuck" as const },
+    },
+  },
+  {
     label: "Reporting",
     overview: {
-      ...overview,
-      production: { ...overview.production, state: "ready" as const },
+      ...cleanBase,
+      updates: [{ ...cleanBase.updates[0], at: AT }],
     },
   },
   {
     label: "Done",
     overview: {
-      ...overview,
-      production: { ...overview.production, state: "ready" as const },
+      ...cleanBase,
       updates: [],
     },
   },
@@ -57,7 +130,7 @@ export function PartsPreview() {
       </div>
 
       <div className="ds-part">
-        <p className="ds-t-small muted">Checklist and skeleton tile</p>
+        <p className="ds-t-small muted">Checklist</p>
         <Checklist
           items={[
             { label: "Your website", state: "done" },
@@ -65,7 +138,6 @@ export function PartsPreview() {
             { label: "Your Brand Brain", state: "next" },
           ]}
         />
-        <SkeletonTile />
       </div>
 
       <div className="ds-part">
@@ -104,15 +176,6 @@ export function PartsPreview() {
         <SidePanel title="Who buys" onClose={() => {}} source="Source: acme.io">
           <p>Teams of ten to fifty who ship a product every month.</p>
         </SidePanel>
-      </div>
-
-      <div className="ds-part">
-        <p className="ds-t-small muted">Assumption chip</p>
-        <AssumptionChip
-          question="Is €200 a month OK for ads?"
-          yes={{ onClick: () => {} }}
-          other={{ label: "Change", onClick: () => {} }}
-        />
       </div>
 
       <div className="ds-part">

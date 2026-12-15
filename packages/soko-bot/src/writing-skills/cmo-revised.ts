@@ -17,7 +17,9 @@ function replaceOnce(text: string, from: string, to: string): string {
   return text.replace(from, to);
 }
 
+const baseBrandVoice = baseSkill(FOUNDATION_WRITING_SKILLS, "brand-voice");
 const baseHooks = baseSkill(FOUNDATION_WRITING_SKILLS, "hooks-and-endings");
+const baseX = baseSkill(SOCIAL_WRITING_SKILLS, "x");
 const baseInstagram = baseSkill(SOCIAL_WRITING_SKILLS, "instagram");
 const baseFacebook = baseSkill(SOCIAL_WRITING_SKILLS, "facebook");
 const baseYoutube = baseSkill(SOCIAL_WRITING_SKILLS, "youtube");
@@ -216,6 +218,148 @@ export function cmoV23RevisedWritingSkills(
     CMO_V23_HOOKS_SKILL,
     {
       ...reviseCmoLinkedinSkill(baseLinkedin),
+      ...(linkedinAudience ? { audience: linkedinAudience } : {}),
+    },
+    CMO_V23_INSTAGRAM_SKILL,
+    CMO_V23_FACEBOOK_SKILL,
+    CMO_V23_YOUTUBE_SKILL,
+    CMO_V23_TIKTOK_SKILL,
+  ];
+}
+
+const CMO_V32_BRAND_VOICE_SKILL: WritingSkill = {
+  ...baseBrandVoice,
+  checklist: baseBrandVoice.checklist.map((item) =>
+    item.rule.startsWith("It names at least one thing only this business has")
+      ? {
+          ...item,
+          rule: "Product, proof, and promotional posts name a concrete product, price, customer, or number from this business; educational, contrarian, and news-reaction posts speak from this brand's real point of view and buyer stakes (never generic advice any company could copy-paste).",
+        }
+      : item,
+  ),
+};
+
+const CMO_V32_X_SKILL: WritingSkill = {
+  ...baseX,
+  description:
+    "Read before any X post: one sharp founder-grade thought, contrarian take, teardown, or receipt in 1-3 punchy lines, no forced reply links.",
+  content: `# X
+
+X is fast, opinionated, and conversational. People read line 1 and decide in half a second. Write like a sharp founder or operator posting in public, never like a corporate support FAQ or checklist.
+
+## What works
+
+- **One sharp thought per post.** A contrarian take, a specific cost or failure teardown, a myth-buster, a concrete receipt, a founder observation, or a timely reaction to industry news.
+- **Short and punchy:** 1 to 3 crisp lines, well under the account limit (280 chars standard). Cut filler, preamble, and tidy closing morals.
+- **Concrete stakes beat vague advice:** use a real number, a named customer moment, a sharp tradeoff, or an exact buyer pain. Never tack a random product disclaimer or "budget fees separately" line onto an industry take.
+- **No forced reply-link tax:** only put a URL in firstComment (and point to it) on an explicit offer piece or when citing a verified breaking news source. On every other post, end on the punchline or a real peer question.
+- **A native image beats a link preview.** Keep links out of the post body.
+- **At most 2 hashtags**, usually none.
+
+## Formats
+
+**post**: 1 to 3 punchy lines. A blank line between the hook and the payoff is fine. Never a generic advice list.
+
+**reply** (only on offer pieces or verified news reactions): the post stands completely on its own; firstComment carries the link.
+
+**image**: the text carries the tension or takeaway; never narrate what the picture literally shows.
+
+## Example shapes
+
+Made-up businesses, structure only:
+
+\`\`\`
+We raised our prices 20% and lost 3 clients out of 60.
+
+The 57 who stayed now get a reply within an hour. That was the whole point.
+\`\`\`
+
+\`\`\`
+Most teams blame slow deployments on CI.
+
+Nine times out of ten it is one 40-minute flaky test nobody wants to own.
+\`\`\`
+
+## Never
+
+- "Thread:" or "1/" openings, emoji pointers, or "Let that sink in."
+- Forced "Our pricing is in the reply" / "Link below." on non-offer posts
+- Checklist or compliance endings ("Always verify current rates", "Remember to double-check...")
+- More than one question, hashtags inside sentences, or a link in the post body`,
+  checklist: [
+    {
+      rule: "One idea: a sharp take, teardown, receipt, or observation in 1 to 3 punchy lines.",
+    },
+    {
+      rule: "Concrete stakes, number, name, or clear point of view (not generic textbook advice or a robotic disclaimer).",
+    },
+    {
+      rule: "No 'Thread:', '1/', forced reply-link plugs on non-offer posts, or checklist endings.",
+    },
+    {
+      rule: "Reply format: the post works on its own and firstComment carries the link.",
+      formats: ["reply"],
+    },
+    {
+      rule: "Within the account's character limit; no link in the post body; at most 2 hashtags.",
+      counted: true,
+    },
+  ],
+};
+
+function reviseCmoV32LinkedinSkill(
+  baseLinkedin: Omit<WritingSkill, "audience">,
+): Omit<WritingSkill, "audience"> {
+  const v23 = reviseCmoLinkedinSkill(baseLinkedin);
+  return {
+    ...v23,
+    description:
+      "Read before any LinkedIn post: a scroll-stopping hook before 'see more' (story, contrarian take, teardown, or number with stakes), crisp paragraphs, clean close.",
+    content: replaceOnce(
+      replaceOnce(
+        replaceOnce(
+          v23.content,
+          '2. **A number and what it means**, worked out for the reader ("50 tokens at the 2 ADA minimum is 100 ADA before you sell one.").',
+          '2. **A sharp contrarian take, myth-buster, or teardown**: something buyers in this market assume that costs them real time or money, backed by a concrete number or tradeoff ("50 tokens at the 2 ADA minimum is 100 ADA before you sell one.").',
+        ),
+        "- **Length**: 600 to 1,300 characters. A post under 400 characters is too thin here: tell more of the story or work the example through, never add filler.",
+        "- **Length**: 300 to 1,300 characters. Match the weight of the idea: sharp contrarian takes and observations land best at 300 to 650 characters; deeper teardowns and customer stories earn 700 to 1,300 characters. Never pad a punchy thought with filler or checklist bullets.",
+      ),
+      '- **First line**: the specific thing, with its name or number, at most about 140 characters. Advice, a definition, a feature description or company history is not a first line ("Entry connects GitHub, X and your site" describes a feature; "Francis\'s about.me page sat unchanged for 13 years" makes people tap).',
+      '- **First line**: the scroll-stopper, at most about 140 characters: a sharp contrarian take, concrete failure teardown, surprising decision, named customer moment, or real number with stakes. Generic advice, a textbook definition, a feature description, or company history is not a first line ("Entry connects GitHub, X and your site" describes a feature; "Francis\'s about.me page sat unchanged for 13 years" makes people tap).',
+    ),
+    checklist: v23.checklist.map((item) =>
+      item.rule.startsWith("It is built on one real experience")
+        ? {
+            ...item,
+            rule: "It is built on one sharp contrarian take, teardown, real experience, craft decision, result, or number with stakes (not generic B2B advice or a checklist of things to check).",
+          }
+        : item,
+    ),
+  };
+}
+
+/**
+ * Editorial-craft platform writing skills for `cmo-v32+`, keeping
+ * `cmoV23RevisedWritingSkills` untouched for frozen `cmo-v23..cmo-v31` versions.
+ */
+export function cmoV32RevisedWritingSkills(
+  shared: readonly WritingSkill[],
+  baseLinkedin: Omit<WritingSkill, "audience">,
+): WritingSkill[] {
+  const linkedinAudience = shared.find(
+    (skill) => skill.id === "linkedin",
+  )?.audience;
+  const xAudience = shared.find((skill) => skill.id === "x")?.audience;
+  return [
+    CMO_V32_BRAND_VOICE_SKILL,
+    CMO_V23_HOOKS_SKILL,
+    {
+      ...CMO_V32_X_SKILL,
+      ...(xAudience ? { audience: xAudience } : {}),
+    },
+    {
+      ...reviseCmoV32LinkedinSkill(baseLinkedin),
       ...(linkedinAudience ? { audience: linkedinAudience } : {}),
     },
     CMO_V23_INSTAGRAM_SKILL,

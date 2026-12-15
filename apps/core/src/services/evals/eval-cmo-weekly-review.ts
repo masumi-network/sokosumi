@@ -60,6 +60,7 @@ export async function prepareCmoWeeklyReview(
             comments: 1,
             shares: null,
             saves: null,
+            clicks: daysAgo === 4 ? 12 : 0,
           },
           fetchedAt,
           refreshAttemptedAt: fetchedAt,

@@ -3,6 +3,7 @@
 import {
   type CalendarConnection,
   type CalendarTeamPerson,
+  type ConnectedCalendarRef,
   deleteWorkspacesCalendarEventsById,
   type MeetingCalendarItem,
   patchWorkspacesCalendarConnectionsById,
@@ -13,7 +14,14 @@ import {
   type WorkspaceCalendarEntry,
   type WorkspaceCalendarSource,
 } from "@sokosumi/core-client";
-import { ChevronLeft, ChevronRight, Plus, Search, X } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  Plus,
+  Search,
+  X,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
   type DateTimeFormatOptions,
@@ -21,7 +29,13 @@ import {
   useTranslations,
 } from "next-intl";
 import { useQueryStates } from "nuqs";
-import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  useDeferredValue,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
@@ -63,11 +77,16 @@ import {
   DEFAULT_FOLD,
   type FoldableType,
 } from "@/app/calendar/calendar-types";
+import { followUpTask } from "@/app/calendar/follow-up-task";
 import type { QuickAddParse } from "@/app/calendar/quick-add-parser";
 import { repeatCron } from "@/app/calendar/quick-add-parser";
 import { ConfirmRemove } from "@/app/company/components/confirm-remove";
 import { useCalendarSidebarSlot } from "@/app/components/sidebar/components/calendar-sidebar-slot";
 import { useCreateTaskModal } from "@/app/tasks/components/create-task-modal";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -78,6 +97,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useCalendarMobileAgendaDefault } from "@/hooks/effects/use-calendar-mobile-agenda-default";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
+import { activeSearchField } from "@/hooks/effects/use-page-search-shortcut";
 import { useUrlTimezone } from "@/hooks/effects/use-url-timezone";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { CalendarRealtimeBridge } from "@/lib/ably/calendar-realtime-bridge";
@@ -91,7 +111,9 @@ import {
 import { companyService } from "@/lib/services/company.client";
 import { contactsService } from "@/lib/services/contacts.client";
 import { cn } from "@/lib/utils";
+import { OPEN_SURFACE_SELECTOR } from "@/lib/utils/is-editable-keyboard-target";
 import { CalendarAgenda } from "./calendar-agenda";
+import { CalendarCopyFreeTimes } from "./calendar-copy-free-times";
 import { CalendarDetail, type DetailActions } from "./calendar-detail";
 import { CalendarEventForm, type EventFormValues } from "./calendar-event-form";
 import { CalendarFoldPanel } from "./calendar-fold-panel";
@@ -134,6 +156,11 @@ export interface WorkspaceCalendarProps {
   people: CalendarTeamPerson[];
   canViewAs: boolean;
   connections?: CalendarConnection[];
+  /** Connected calendars whose meetings the read is missing. */
+  missingCalendars?: {
+    loading: ConnectedCalendarRef[];
+    unreadable: ConnectedCalendarRef[];
+  };
   lockedProjectId?: string;
   /** Social's tab and the Holidays embed: one layer, no rail. */
   preset?: CalendarEmbed;
@@ -228,6 +255,7 @@ function WorkspaceCalendarView({
   people,
   canViewAs,
   connections = [],
+  missingCalendars,
   lockedProjectId,
   preset: embed,
   prefs = NO_PREFS,
@@ -301,7 +329,21 @@ function WorkspaceCalendarView({
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [panel, setPanel] = useState<Panel | null>(null);
+  const [chosenPanel, setChosenPanel] = useState<Panel | null>(null);
+  // A link from Search names an entry: its details show, also when the
+  // Calendar is already open, until the person picks or closes a panel.
+  const linked: Panel | null = state.entry
+    ? { type: "entry", id: state.entry }
+    : null;
+  const panel = linked ?? chosenPanel;
+  /** Any panel the person picks or closes ends the link's entry. */
+  function setPanel(next: Panel | null) {
+    setChosenPanel(next);
+    if (!state.entry) return;
+    // Closing a link's details sends focus back to its block, as a pick does.
+    if (next === null) lastEntryId.current = state.entry;
+    void setState({ entry: null });
+  }
   const [formBusy, setFormBusy] = useState(false);
   const [draft, setDraft] = useState<{
     date: string;
@@ -325,6 +367,8 @@ function WorkspaceCalendarView({
     start: number;
     end: number;
   } | null>(null);
+  /** This Calendar's root: focus never goes back to another one's block. */
+  const root = useRef<HTMLDivElement>(null);
   /** The entry the popover last described: where focus goes when it closes. */
   const lastEntryId = useRef<string | null>(null);
   /** A typed title survives a click on the grid; Esc or Cancel ends it. */
@@ -351,6 +395,20 @@ function WorkspaceCalendarView({
   const wheelX = useRef(0);
   const wheelLock = useRef(false);
   const online = useOnline();
+  const unreadableOwners = [
+    ...new Set(
+      missingCalendars?.unreadable.map((calendar) => calendar.person.name),
+    ),
+  ];
+  const missingMeetingsLine = !shownTypes.includes("meetings")
+    ? null
+    : unreadableOwners.length > 0
+      ? t("meetingsUnreadable", {
+          names: format.list(unreadableOwners, { type: "conjunction" }),
+        })
+      : missingCalendars?.loading.length
+        ? t("meetingsLoading")
+        : null;
   const [shownItems, changeShownRun] = useRunChanges(items);
   // A moved meeting shows at its new time at once; the refresh confirms it.
   // Deleted meetings leave the grid at once; Core's cache catches up.
@@ -376,49 +434,57 @@ function WorkspaceCalendarView({
   }
   const { moveBotRun, restoreBotRun, skipBotRun } = useBotRunChanges();
 
-  const needle = query.trim().toLowerCase();
-  const visible = [
+  // Typing stays instant; the filter catches up, and the field shows it is still working.
+  const deferredQuery = useDeferredValue(query);
+  const searching = query !== deferredQuery;
+  const needle = deferredQuery.trim().toLowerCase();
+  const entries = [
     ...shownItems,
     ...createdMeetings.filter(
       (created) => !items.some((item) => item.id === created.id),
     ),
-  ]
-    .map((entry) => {
-      const to = entry.kind === "meeting" ? movedMeetings[entry.id] : undefined;
-      return to
-        ? { ...entry, scheduledAt: to.startsAt, endsAt: to.endsAt }
-        : entry;
-    })
-    .filter((entry) => {
-      if (deletedIds.includes(entry.id)) return false;
-      if (!shownTypes.includes(calendarTypeOf(entry))) return false;
-      if (entry.person && !shownPeople.includes(entry.person.id)) return false;
+  ].map((entry) => {
+    const to = entry.kind === "meeting" ? movedMeetings[entry.id] : undefined;
+    return to
+      ? { ...entry, scheduledAt: to.startsAt, endsAt: to.endsAt }
+      : entry;
+  });
+  const visible = entries.filter((entry) => {
+    if (deletedIds.includes(entry.id)) return false;
+    if (!shownTypes.includes(calendarTypeOf(entry))) return false;
+    if (entry.person && !shownPeople.includes(entry.person.id)) return false;
+    if (
+      entry.kind === "meeting" &&
+      hiddenCalendars.includes(entry.connectionId)
+    )
+      return false;
+    if (entry.kind === "socialPost") {
+      // A canceled post is history; it shows only when asked for by status.
       if (
-        entry.kind === "meeting" &&
-        hiddenCalendars.includes(entry.connectionId)
+        state.postStatus
+          ? entry.status !== state.postStatus
+          : entry.status === "CANCELED"
       )
         return false;
-      if (entry.kind === "socialPost") {
-        // A canceled post is history; it shows only when asked for by status.
-        if (
-          state.postStatus
-            ? entry.status !== state.postStatus
-            : entry.status === "CANCELED"
-        )
-          return false;
-      }
-      if (
-        needle &&
-        !`${entryTitle(entry)} ${entryDetail(entry) ?? ""} ${entry.person?.name ?? ""}`
-          .toLowerCase()
-          .includes(needle)
-      )
-        return false;
-      return true;
-    });
+    }
+    if (
+      needle &&
+      !`${entryTitle(entry)} ${entryDetail(entry) ?? ""} ${entry.person?.name ?? ""}`
+        .toLowerCase()
+        .includes(needle)
+    )
+      return false;
+    return true;
+  });
   const loops = loopIds(visible);
   const selectedId = panel?.type === "entry" ? panel.id : null;
-  const selected = visible.find((entry) => entry.id === selectedId) ?? null;
+  // A linked entry opens even when a layer, person or calendar is switched off.
+  const selected =
+    selectedId && !deletedIds.includes(selectedId)
+      ? ((linked ? entries : visible).find(
+          (entry) => entry.id === selectedId,
+        ) ?? null)
+      : null;
 
   const weekStart = weekStartOf(cursor);
   const days =
@@ -467,7 +533,10 @@ function WorkspaceCalendarView({
 
   function openSearch() {
     setSearchOpen(true);
-    requestAnimationFrame(() => searchRef.current?.focus());
+    requestAnimationFrame(() => {
+      searchRef.current?.focus();
+      searchRef.current?.select();
+    });
   }
 
   function go(next: Partial<typeof state>) {
@@ -598,6 +667,25 @@ function WorkspaceCalendarView({
     ) {
       event.preventDefault();
       undoMove();
+      return;
+    }
+    // Cmd+F on a Mac, Ctrl+F elsewhere, opens the search. A page search field outside the
+    // calendar keeps the key, and so does the browser on a phone, where the search is hidden.
+    if (
+      event.key.toLowerCase() === "f" &&
+      event.metaKey !== event.ctrlKey &&
+      !event.altKey &&
+      !event.shiftKey &&
+      !event.repeat &&
+      !event.isComposing &&
+      !event.defaultPrevented &&
+      !isMobile &&
+      (!isTypingTarget(event.target) || event.target === searchRef.current) &&
+      !document.activeElement?.closest(OPEN_SURFACE_SELECTOR) &&
+      !activeSearchField()
+    ) {
+      event.preventDefault();
+      openSearch();
       return;
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -862,6 +950,32 @@ function WorkspaceCalendarView({
     onHideMeeting: (item) => void hideMeeting(item),
     onEditMeeting: (item) => openForm(null, item),
     onDuplicateMeeting: (item) => openForm(null, item, true),
+    // A follow-up belongs to no Calendar slot: the Calendar's project, else the Workspace.
+    onFollowUpMeeting: (item, when) => {
+      // The detail may close under the modal; then focus returns to the entry.
+      const opener =
+        document.activeElement instanceof HTMLElement &&
+        document.activeElement !== document.body
+          ? document.activeElement
+          : null;
+      handleOpenWithDefaults({
+        projectId,
+        followUp: followUpTask(item, when, {
+          untitled: t("followUp.untitled"),
+          name: (title) => t("followUp.name", { title }),
+          from: (title, at) => t("followUp.from", { title, when: at }),
+          guests: t("detail.guests"),
+          notes: t("detail.notes"),
+          event: t("followUp.event"),
+        }),
+        returnFocus: () =>
+          opener?.isConnected
+            ? opener
+            : document.querySelector<HTMLElement>(
+                `[data-entry-id="${CSS.escape(item.id)}"]`,
+              ),
+      });
+    },
     onDeleteMeeting: setDeleting,
   };
 
@@ -1260,13 +1374,14 @@ function WorkspaceCalendarView({
 
   return (
     <div
+      ref={root}
       className={cn(
         "bg-background relative flex min-h-[560px] overflow-hidden",
         // An embed is a card on its page; the tab fills the content area edge
         // to edge, out of the app's single gutter, under the header.
         embed
           ? "border-border h-[70dvh] w-full rounded-xl border"
-          : "-mx-4 -mb-4 h-[calc(100dvh-10rem-env(safe-area-inset-bottom))] md:-mt-4 md:h-[calc(100dvh-4rem)]",
+          : "-mx-4 -mb-4 h-[calc(100dvh-10rem-var(--app-strip-height,0px)-env(safe-area-inset-bottom))] md:-mt-4 md:h-[calc(100dvh-4rem-var(--app-strip-height,0px))]",
       )}
       data-testid="workspace-calendar"
       data-view={view}
@@ -1274,9 +1389,7 @@ function WorkspaceCalendarView({
       {currentUserId ? (
         <CalendarRealtimeBridge
           currentUserId={currentUserId}
-          onAccessRevoked={() => router.refresh()}
           onInvalidated={() => undefined}
-          onResync={() => router.refresh()}
           workspaceId={workspaceId}
         />
       ) : null}
@@ -1317,8 +1430,14 @@ function WorkspaceCalendarView({
         : null}
 
       <section className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-13 shrink-0 items-center gap-2 px-3 md:px-4">
-          <h1 className="min-w-0 text-lg font-semibold whitespace-nowrap max-md:truncate">
+        {/* Narrower than the full row (tablet, or desktop beside the sidebar):
+            the title takes its own line instead of being cut by the controls. */}
+        <div className="@container/calendar-toolbar flex min-h-13 shrink-0 items-center gap-2 px-3 py-1 md:flex-wrap md:px-4">
+          <h1
+            className="min-w-0 truncate text-lg font-semibold outline-none md:@max-3xl/calendar-toolbar:basis-full"
+            data-calendar-heading
+            tabIndex={-1}
+          >
             {title}
             {titleYear ? (
               <span className="text-muted-foreground ms-1.5 font-normal max-md:hidden">
@@ -1407,8 +1526,17 @@ function WorkspaceCalendarView({
           </ToggleGroup>
           {searchOpen ? (
             <label className="bg-muted text-muted-foreground flex h-8 shrink-0 items-center gap-1.5 rounded-lg ps-2.5 pe-1 max-md:hidden">
-              <Search aria-hidden className="size-4 shrink-0" />
+              {searching ? (
+                <Loader2
+                  aria-hidden
+                  className="size-4 shrink-0 animate-spin motion-reduce:animate-none"
+                  data-testid="calendar-search-loading"
+                />
+              ) : (
+                <Search aria-hidden className="size-4 shrink-0" />
+              )}
               <input
+                aria-busy={searching}
                 aria-label={t("toolbar.search")}
                 className="text-foreground w-36 min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
                 onBlur={() => {
@@ -1450,6 +1578,14 @@ function WorkspaceCalendarView({
               <Search aria-hidden className="size-4" />
             </Button>
           )}
+          {!embed && !state.viewAs && currentUserId ? (
+            <CalendarCopyFreeTimes
+              // A phone's date navigation leaves no room; Agenda has none.
+              className={view === "agenda" ? undefined : "max-md:hidden"}
+              timeZone={timeZone}
+              viewerId={currentUserId}
+            />
+          ) : null}
           {!embed ? (
             <CalendarShow
               agenda={view === "agenda"}
@@ -1542,6 +1678,15 @@ function WorkspaceCalendarView({
               {t("offline")}
             </p>
           ) : null}
+          {missingMeetingsLine ? (
+            <p
+              className="bg-muted text-muted-foreground px-4 py-1.5 text-center text-xs"
+              data-testid="calendar-missing-meetings"
+              role="status"
+            >
+              {missingMeetingsLine}
+            </p>
+          ) : null}
           {gridEmpty ? (
             <div
               className="text-muted-foreground pointer-events-none absolute inset-x-0 top-24 z-[5] flex flex-col items-center gap-3 text-center text-sm"
@@ -1551,7 +1696,10 @@ function WorkspaceCalendarView({
             </div>
           ) : null}
           <div
-            className="calendar-in flex min-h-0 flex-1 flex-col"
+            className={cn(
+              "calendar-in relative flex min-h-0 flex-1 flex-col",
+              searchResultsClass(searching),
+            )}
             key={view}
             onWheel={(event) => {
               // A sideways two-finger swipe turns the page; vertical scroll is left alone.
@@ -1583,6 +1731,7 @@ function WorkspaceCalendarView({
                 : null;
             }}
           >
+            <SearchResultsLoadingBar loading={searching} />
             {viewNode}
           </div>
           {helpOpen ? <CalendarKeysHelp /> : null}
@@ -1598,7 +1747,11 @@ function WorkspaceCalendarView({
         >
           <PopoverAnchor
             virtualRef={
-              anchor as React.RefObject<{ getBoundingClientRect(): DOMRect }>
+              linked?.type === "entry"
+                ? { current: linkedEntryAnchor(linked.id) }
+                : (anchor as React.RefObject<{
+                    getBoundingClientRect(): DOMRect;
+                  }>)
             }
           />
           <PopoverContent
@@ -1607,23 +1760,30 @@ function WorkspaceCalendarView({
             className="calendar-popover max-h-[min(640px,calc(100dvh-32px))] w-80 overflow-y-auto p-0"
             collisionPadding={16}
             onCloseAutoFocus={(event) => {
-              // Back to the block it described, not the top of the page.
+              // Back to the block it described, not the top of the page; to
+              // the Calendar's heading when that block is not shown.
               event.preventDefault();
               const id = lastEntryId.current;
-              if (id)
-                document
-                  .querySelector<HTMLElement>(
+              const block = id
+                ? root.current?.querySelector<HTMLElement>(
                     `[data-entry-id="${CSS.escape(id)}"]`,
                   )
-                  ?.focus();
+                : null;
+              (
+                block ??
+                root.current?.querySelector<HTMLElement>(
+                  "[data-calendar-heading]",
+                )
+              )?.focus();
             }}
             onInteractOutside={(event) => {
               if (panel?.type === "form" && formDirty.current)
                 event.preventDefault();
             }}
             onOpenAutoFocus={(event) => {
-              // A title field takes focus itself; a details card does not need a ring.
-              if (panel?.type !== "form") event.preventDefault();
+              // A title field takes focus itself; a details card does not need a
+              // ring, unless a link opened it and focus has nowhere else to be.
+              if (panel?.type !== "form" && !linked) event.preventDefault();
             }}
             side="right"
             sideOffset={10}
@@ -1706,4 +1866,15 @@ function WorkspaceCalendarView({
       ) : null}
     </div>
   );
+}
+
+/** The block a linked entry shows as, once drawn; the middle of the screen until then. */
+function linkedEntryAnchor(id: string) {
+  return {
+    getBoundingClientRect: () =>
+      document
+        .querySelector(`[data-entry-id="${CSS.escape(id)}"]`)
+        ?.getBoundingClientRect() ??
+      new DOMRect(window.innerWidth / 2 - 1, window.innerHeight / 3, 2, 2),
+  };
 }

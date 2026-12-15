@@ -9,6 +9,11 @@ const UNREACHABLE = {
   code: 1,
   output: "Error: P1001: Can't reach database server at `ep-x.neon.tech:5432`",
 };
+const UNREACHABLE_EXECUTE = {
+  code: 1,
+  output:
+    "Loaded Prisma config from prisma.config.ts.\n\nError: P1001\n\nCan't reach database server at `ep-x.neon.tech:5432`",
+};
 const APPLIED = { code: 0, output: "All migrations have been applied." };
 
 function harness(runs: { code: number; output: string }[]) {
@@ -39,6 +44,22 @@ describe("migrateDeployWithRetry", () => {
     );
   });
 
+  it("retries standalone P1001 lines from prisma db execute", async () => {
+    const coloured = {
+      code: 1,
+      output:
+        "\u001b[1m\u001b[31mError: \u001b[39m\u001b[22mP1001\n\nCan't reach database server",
+    };
+    const h = harness([UNREACHABLE_EXECUTE, coloured, APPLIED]);
+
+    await expect(migrateDeployWithRetry(h)).resolves.toBe(0);
+
+    expect(h.run).toHaveBeenCalledTimes(3);
+    expect(h.wait.mock.calls.map(([ms]) => ms)).toEqual(
+      MIGRATE_DEPLOY_RETRY_DELAYS_MS.slice(0, 2),
+    );
+  });
+
   it("does not retry a failure that reached the database", async () => {
     const h = harness([
       {
@@ -52,6 +73,18 @@ describe("migrateDeployWithRetry", () => {
 
     expect(h.run).toHaveBeenCalledTimes(1);
     expect(h.wait).not.toHaveBeenCalled();
+  });
+
+  it("does not retry non-P1001 Prisma codes or prefix matches", async () => {
+    for (const output of [
+      "Error: P1003\n\nDatabase `app` does not exist",
+      "Error: P10010\n",
+    ]) {
+      const h = harness([{ code: 1, output }]);
+      await expect(migrateDeployWithRetry(h)).resolves.toBe(1);
+      expect(h.run).toHaveBeenCalledTimes(1);
+      expect(h.wait).not.toHaveBeenCalled();
+    }
   });
 
   it("does not run again after a success whose output names P1001", async () => {

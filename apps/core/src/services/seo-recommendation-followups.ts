@@ -24,7 +24,12 @@ type Measurement = {
   inPeriod: boolean;
 };
 
-function seasonalPeriods(idea: Idea) {
+/** The months a seasonal idea's demand should return in, and the volume that counts as its return. */
+function seasonalPeriods(
+  idea: Idea,
+): { period: string; baseline: number; threshold?: number }[] {
+  if (idea.seasonalDecisions) return idea.seasonalDecisions.followUpTargets;
+  // Legacy: reports from before seo-bot seasonalDecisions. Remove when no shown report predates it.
   if (
     idea.event &&
     idea.comparison?.status === "above_baseline" &&
@@ -207,7 +212,9 @@ export class SeoRecommendationFollowups {
             const amount = [...values][0],
               rises =
                 values.size === 1 &&
-                hasSeasonalDemandRise(amount, target.baseline);
+                (target.threshold === undefined
+                  ? hasSeasonalDemandRise(amount, target.baseline)
+                  : amount >= target.threshold);
             if (!latestChecked && !rises) break;
             latestChecked = true;
             if (rises) {

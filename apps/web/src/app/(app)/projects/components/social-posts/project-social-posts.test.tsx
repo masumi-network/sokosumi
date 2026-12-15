@@ -134,6 +134,7 @@ const MESSAGES: Record<string, string> = {
       ([key, value]) => [`quote.${key}`, value],
     ),
   ),
+  ...enMessages.App.Projects.SocialPosts.humanReview,
   ...enMessages.App.Projects.SocialPosts.thread,
   ...Object.fromEntries(
     Object.entries(enMessages.App.Projects.SocialPosts.thread).map(
@@ -6661,8 +6662,7 @@ describe("ProjectSocialPosts", () => {
           projectId: PROJECT_ID,
           connectionId: "ca-1",
           callbackProof: undefined,
-          pendingDataToken: undefined,
-          connectToken: undefined,
+          zernioConnectionId: undefined,
           offerChoice: true,
         });
         expect(within(dialog).getByLabelText("Text")).toHaveValue("Fixed copy");
@@ -10562,5 +10562,39 @@ describe("ProjectSocialPosts", () => {
     });
     expect(payload).not.toHaveProperty("socialConnectionId");
     expect(payload).not.toHaveProperty("text");
+  });
+
+  it("renders the Alexa-Approved badge on a single DRAFT post when humanReview is approved", () => {
+    const alexaApprovedDraft = buildPost({
+      id: "draft-alexa-approved",
+      status: "DRAFT",
+      scheduledAt: null,
+      threadPartCount: 1,
+      quotedPostId: null,
+      planning: {
+        id: "entry-alexa-1",
+        title: "Alexa reviewed draft",
+        format: "post",
+        humanReview: {
+          status: "approved",
+          reviewerName: "Alexa",
+          reviewedAt: "2026-12-14T12:00:00.000Z",
+        },
+      },
+    });
+
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[alexaApprovedDraft]}
+        projectId={PROJECT_ID}
+      />,
+      "?tab=drafts",
+    );
+
+    const row = screen.getByTestId("social-post-draft-alexa-approved");
+    expect(
+      within(row).getByTestId("social-post-alexa-approved"),
+    ).toHaveTextContent("Alexa-Approved");
   });
 });

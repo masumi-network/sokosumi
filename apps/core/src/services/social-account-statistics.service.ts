@@ -1,5 +1,8 @@
 import { Prisma } from "@sokosumi/database";
-import { fetchSocialAccountStatisticsPage } from "@/clients/social-post-providers/account-statistics";
+import {
+  fetchSocialAccountStatisticsPage,
+  type XIncrementalSyncPlan,
+} from "@/clients/social-post-providers/account-statistics";
 import {
   isProjectSocialProvider,
   type ProjectSocialProvider,
@@ -140,6 +143,9 @@ function mergePostMetrics(
   previous: SocialPostMetrics | null,
 ): Prisma.InputJsonObject {
   return {
+    ...(incoming.clicks != null || previous?.clicks != null
+      ? { clicks: incoming.clicks ?? previous?.clicks }
+      : {}),
     views: incoming.views ?? previous?.views ?? null,
     impressions: incoming.impressions ?? previous?.impressions ?? null,
     likes: incoming.likes ?? previous?.likes ?? null,
@@ -441,6 +447,76 @@ export async function exportSocialAccountStatistics(
   };
 }
 
+const HOUR_MS = 3_600_000;
+const DAY_MS = 86_400_000;
+const X_REFRESH_MAX_AGE_DAYS = 30;
+const X_NUMERIC_ID = /^\d{1,19}$/;
+
+/**
+ * Picks stored X posts due for age-decayed single-pass metric refresh:
+ * - 0-3d old: refresh on every daily head sync (>= 18h since last fetch, or fresh)
+ * - 4-14d old: refresh every 3 days (>= 72h since last fetch)
+ * - 15-30d old: refresh every 7 days (>= 168h since last fetch)
+ * - >30d old or reposts: frozen (0 reads)
+ */
+export function selectDueXPostIdsForRefresh(
+  posts: ReadonlyArray<{
+    externalId: string;
+    publishedAt: Date | null;
+    fetchedAt: Date;
+    postKind?: string;
+  }>,
+  now: Date = new Date(),
+): string[] {
+  const nowMs = now.getTime();
+  const due: string[] = [];
+  const seen = new Set<string>();
+  for (const post of posts) {
+    if (
+      post.postKind === "repost" ||
+      !post.publishedAt ||
+      !X_NUMERIC_ID.test(post.externalId) ||
+      seen.has(post.externalId)
+    ) {
+      continue;
+    }
+    const ageMs = nowMs - post.publishedAt.getTime();
+    if (ageMs > X_REFRESH_MAX_AGE_DAYS * DAY_MS) continue;
+    const sinceFetchMs = nowMs - post.fetchedAt.getTime();
+    let minIntervalMs: number;
+    if (ageMs <= 3 * DAY_MS) {
+      // Fresh posts fetched before or right at publish time still qualify on first sync.
+      if (post.fetchedAt.getTime() <= post.publishedAt.getTime()) {
+        seen.add(post.externalId);
+        due.push(post.externalId);
+        continue;
+      }
+      minIntervalMs = 18 * HOUR_MS;
+    } else if (ageMs <= 14 * DAY_MS) {
+      minIntervalMs = 72 * HOUR_MS;
+    } else {
+      minIntervalMs = 168 * HOUR_MS;
+    }
+    if (sinceFetchMs >= minIntervalMs) {
+      seen.add(post.externalId);
+      due.push(post.externalId);
+    }
+  }
+  return due;
+}
+
+function latestNumericSnowflakeId(
+  ids: ReadonlyArray<{ externalId: string }>,
+): string | null {
+  let latest: bigint | null = null;
+  for (const row of ids) {
+    if (!X_NUMERIC_ID.test(row.externalId)) continue;
+    const value = BigInt(row.externalId);
+    if (latest === null || value > latest) latest = value;
+  }
+  return latest !== null ? latest.toString() : null;
+}
+
 /** One provider page per request; continuations use only the server's cached cursor. */
 export async function refreshSocialAccountStatistics(
   input: AccountStatisticsScope & {
@@ -475,7 +551,51 @@ export async function refreshSocialAccountStatistics(
     !previous.historyNextCursor
   )
     throw badRequest("Refresh the account before continuing its history");
-  const attemptedAt = new Date().toISOString();
+  const now = new Date();
+  const attemptedAt = now.toISOString();
+  let xIncrementalSync: XIncrementalSyncPlan | undefined;
+  if (
+    record.provider === "x" &&
+    Boolean(input.refreshHead) &&
+    !input.continueHistory &&
+    previous.historyFetchedAt !== null
+  ) {
+    const recentCutoff = new Date(
+      now.getTime() - X_REFRESH_MAX_AGE_DAYS * DAY_MS,
+    );
+    const [latestRows, recentRows] = await Promise.all([
+      prisma.socialAccountPost.findMany({
+        where: { connectionId: record.id },
+        orderBy: [
+          { publishedAt: { sort: "desc", nulls: "last" } },
+          { id: "desc" },
+        ],
+        take: 25,
+        select: { externalId: true },
+      }),
+      prisma.socialAccountPost.findMany({
+        where: {
+          connectionId: record.id,
+          postKind: { not: "repost" },
+          publishedAt: { gte: recentCutoff },
+        },
+        orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
+        select: {
+          externalId: true,
+          publishedAt: true,
+          fetchedAt: true,
+          postKind: true,
+        },
+      }),
+    ]);
+    const sinceId = latestNumericSnowflakeId(latestRows);
+    if (sinceId !== null) {
+      xIncrementalSync = {
+        sinceId,
+        refreshIds: selectDueXPostIdsForRefresh(recentRows, now),
+      };
+    }
+  }
   let snapshot: SocialAccountStatistics;
   const preservePostMetrics = new Set<string>();
   let profileMeasured = false;
@@ -494,6 +614,7 @@ export async function refreshSocialAccountStatistics(
         externalHandle: record.externalHandle,
         cursor: input.continueHistory ? previous.historyNextCursor : null,
         includeProfile: !input.continueHistory || Boolean(input.refreshHead),
+        ...(xIncrementalSync ? { xIncrementalSync } : {}),
         ...(input.signal ? { signal: input.signal } : {}),
       }),
     );
@@ -605,7 +726,8 @@ export async function refreshSocialAccountStatistics(
       throw conflict(
         "Account statistics changed during refresh. Reload the account.",
       );
-    const fetchedAt = new Date(snapshot.historyFetchedAt ?? attemptedAt);
+    const fetchedAt =
+      headFetchedAt ?? new Date(snapshot.historyFetchedAt ?? attemptedAt);
     const storedPosts =
       posts.length === 0
         ? []
@@ -698,7 +820,7 @@ export async function refreshSocialAccountStatistics(
           profileMeasured && snapshot.fetchedAt
             ? new Date(snapshot.fetchedAt)
             : null,
-        fetchedAt: new Date(snapshot.historyFetchedAt ?? attemptedAt),
+        fetchedAt,
       });
     }
     const postCount = await tx.socialAccountPost.count({

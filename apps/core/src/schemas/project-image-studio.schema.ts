@@ -1,10 +1,16 @@
 import { z } from "@hono/zod-openapi";
-import { SOKO_BOT_VOICEOVER_VOICES } from "@sokosumi/soko-bot";
+import {
+  commercialVideoBriefSchema,
+  SOKO_BOT_VOICEOVER_VOICES,
+} from "@sokosumi/soko-bot";
 import {
   MAX_STUDIO_HEADLINE_LENGTH,
   SHORT_VIDEO_FORMATS,
   SHORT_VIDEO_LAUNCH_DATE_MAX_LENGTH,
   SHORT_VIDEO_MAX_PICTURES,
+  studioImageIntentSchema,
+  studioPlacementRatios,
+  studioPlacementSchema,
   TALKING_VIDEO_SCRIPT_MAX_LENGTH,
   TALKING_VIDEO_SCRIPT_MIN_LENGTH,
   VIDEO_SHAPES,
@@ -470,6 +476,14 @@ export const createTalkingVideoJobRequestSchema = z
   })
   .openapi("CreateProjectTalkingVideoJobRequest");
 
+export const createCommercialVideoJobRequestSchema = z
+  .strictObject({
+    ...commercialVideoBriefSchema.shape,
+    maxCredits: z.number().positive().max(10_000).optional(),
+    idempotencyKey: z.string().trim().min(8).max(180),
+  })
+  .openapi("CreateProjectCommercialVideoJobRequest");
+
 export const createShortVideoJobRequestSchema = z
   .object({
     /**
@@ -887,18 +901,54 @@ export const createAgentImageJobSchema = createImageJobRequestSchema
   .omit({
     brandReferenceCount: true,
     exportHeadline: true,
-    useProductCutout: true,
     letterExistingBackdrop: true,
   })
   .extend({
     route: imageStudioRouteSchema.optional(),
     experimentArm: studioRouterArmSchema.optional(),
+    placementId: studioPlacementSchema.nullish(),
+    intent: studioImageIntentSchema.optional(),
+    settings: imageStudioSettingsSchema
+      .extend({ aspectRatio: z.enum(IMAGE_ASPECT_RATIOS).optional() })
+      .optional(),
     brandAssetIds: z
       .array(z.uuid())
       .max(LIMITS.IMAGE_STUDIO_MAX_REFERENCES_PER_JOB)
       .optional(),
     catalogProductId: z.string().uuid().optional(),
+    groundedProduct: z.boolean().optional(),
+    backdropPrompt: z
+      .string()
+      .trim()
+      .min(1)
+      .max(IMAGE_PROMPT_MAX_LENGTH)
+      .optional(),
     modelId: z
-      .enum(["gemini-pro", "ideogram-v3", "recraft-v4-1-text-to-vector"])
+      .enum([
+        "gemini-pro",
+        "ideogram-v3",
+        "muse-image",
+        "recraft-v4-1-text-to-vector",
+      ])
       .default("gemini-pro"),
+  })
+  .transform((input, ctx) => {
+    const placed =
+      input.placementId && studioPlacementRatios[input.placementId];
+    const explicit = input.settings?.aspectRatio;
+    if (placed && explicit && placed !== explicit) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["placementId"],
+        message: `Placement ${input.placementId} requires ${placed}, but the requested canvas is ${explicit}.`,
+      });
+      return z.NEVER;
+    }
+    return {
+      ...input,
+      settings: {
+        ...input.settings,
+        aspectRatio: explicit ?? (placed || "1:1"),
+      },
+    };
   });

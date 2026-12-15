@@ -39,6 +39,7 @@ function createDatabaseProject(
     presenterFileId: null,
     presenterConsentAt: null,
     cmoVideoSettings: null,
+    cmoChannelReviews: null,
     cmoPendingAdBudget: null,
     testCopyOfProjectId: null,
     testCopyTornDownAt: null,

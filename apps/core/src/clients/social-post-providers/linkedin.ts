@@ -238,7 +238,7 @@ async function publishZernioLinkedInPost(
         {
           platform: "linkedin",
           accountId,
-          ...(firstComment && { platformSpecificData: { firstComment } }),
+          ...(firstComment && { platformOptions: { firstComment } }),
         },
       ],
     },

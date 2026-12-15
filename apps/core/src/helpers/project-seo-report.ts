@@ -1,10 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import { badRequest } from "@/helpers/error";
-import {
-  seoDeviceSchema,
-  seoModuleCoverageSchema,
-  seoUrlSchema,
-} from "@/schemas/project-seo.schema";
+import { seoUrlSchema } from "@/schemas/project-seo.schema";
 import {
   OPEN_STRATEGY,
   publicDecisionSourceSchema,
@@ -14,6 +10,8 @@ import {
 import { seoSeasonalIdeaSchema } from "@/schemas/project-seo-seasonal.schema";
 import { seoStrategyPayloadSchema } from "@/schemas/project-seo-strategy.schema";
 import {
+  seoDeviceSchema,
+  seoModuleCoverageSchema,
   seoPageMarketEvidence,
   seoResearchCoverage,
   storedSeoChecklist,
@@ -50,6 +48,7 @@ import {
   seoSerpReadsSchema,
 } from "./project-seo-report-serps";
 import { readSeasonalInsight } from "./project-seo-seasonal";
+import { siteActionRanks } from "./project-seo-site-actions";
 import {
   auditedSeoPageKey,
   publicSiteFindings,
@@ -283,6 +282,8 @@ const partial = z
           ...ESTIMATE_KEYS,
           editorial: true,
           ideaRank: true,
+          recommendation: true,
+          contentPlan: true,
         }),
       )
       .max(5000),
@@ -344,6 +345,7 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
       }),
     );
     const ranks = pages.flatMap((p) => p.reviewSources ?? []);
+    const siteRanks = siteActionRanks(raw, pages);
     const pageSpeed = pages.flatMap((page) => page.pageSpeed ?? []);
     const decisions = seoDecisions.readWorkerDecisions(
       raw,
@@ -408,6 +410,7 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
         page.actions.map((row) => ({
           ...row,
           id: `${index}:${row.id}`,
+          siteRank: siteRanks.get(`${index}:${row.id}`),
           findingIds: row.findingIds.map((id) => `${index}:${id}`),
         })),
       ),
@@ -505,6 +508,17 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
     role: "competitor" as const,
     scopePageUrls: [pageUrl],
     rank: row.rank,
+    ...(row.keywords?.length
+      ? {
+          keywords: row.keywords
+            .filter((entry) => entry.keyword.trim().length > 0)
+            .slice(0, 30)
+            .map((entry) => ({
+              keyword: entry.keyword.trim(),
+              position: entry.position,
+            })),
+        }
+      : {}),
     backlinks: null,
     referringDomains: row.referringDomains ?? null,
     source: row.source,
@@ -581,6 +595,8 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
       expectedEffect: row.whatToExpect,
       edit: row.edit ? { ...row.edit, before: row.edit.before ?? null } : null,
       ...(row.bodyDraft && { bodyDraft: row.bodyDraft }),
+      ...(row.priority && { priority: row.priority }),
+      ...(row.lever && { lever: row.lever }),
     })),
     coverage: {
       checked: result.checklist.filter(

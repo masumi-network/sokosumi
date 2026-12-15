@@ -177,6 +177,7 @@ it("accounts for each SDK payment method and each fresh readiness method", async
       "getCardanoV2RailReadiness",
       "getPurchaseByBlockchainIdentifier",
       "getPurchasesDiff",
+      "listX402OutboundAttempts",
       "resolveMasumiTaskPaymentPurchase",
     ].sort(),
   );

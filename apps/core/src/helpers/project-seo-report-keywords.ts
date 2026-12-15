@@ -2,13 +2,13 @@ import { z } from "@hono/zod-openapi";
 import {
   SEO_AUDIT_IDEA_LIMIT,
   seoConversionSchema,
-  seoDeviceSchema,
 } from "@/schemas/project-seo.schema";
 import {
   seoEstimateReasonFields,
   seoFitSchema,
   seoIntentClassSchema,
 } from "@/schemas/project-seo-keyword-estimate.schema";
+import { seoDeviceSchema } from "@/schemas/seo-audit-coverage.schema";
 import type { LegacySeoReport } from "./project-seo-legacy-report";
 import { omitUndefinedProperties } from "./project-seo-public-report";
 import type { PublicSeoPayload } from "./project-seo-report";
@@ -141,6 +141,7 @@ export function legacyReportKeywords(
       intent: null,
       // The SEO bot labels a gap since its combined rank call; an older Report's gap has no estimate.
       ...estimateOf(row),
+      ...(row.recommendation && { recommendation: row.recommendation }),
       source: "gap",
       ...(broad && { ideaRank: null }),
       sourceRef: result.snapshotId,
@@ -161,6 +162,8 @@ export function legacyReportKeywords(
       intent: row.intent,
       ...estimateOf(row),
       ...(row.editorial && { editorial: row.editorial }),
+      ...(row.recommendation && { recommendation: row.recommendation }),
+      ...(row.contentPlan && { contentPlan: row.contentPlan }),
       source: "opportunity",
       ...(broad && { ideaRank: index + 1 }),
       sourceRef: result.snapshotId,

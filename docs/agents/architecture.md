@@ -6,9 +6,9 @@ Commands and backticked paths are relative to the repository root unless stated 
 ## Tech Stack & Architecture
 
 **Core Stack**: Next.js 16 (App Router), React 19.3, TypeScript, pnpm workspace, Node.js 26.x  
-**Task runner**: Turborepo (`turbo.json`) orchestrates `build` / `typecheck` / `test`. pnpm remains the package manager. Do not restore app-level `prebuild` or Core `build:workspace-deps` — the graph is `dependsOn` in `turbo.json`. Per-package `prepare` still emits `dist` for Vercel filtered installs, except `@sokosumi/database`, which has no build at all — Core consumes its source and bundles it ([ADR 0035](../../docs/adr/0035-database-consumed-from-source.md)); its Prisma client comes from turbo `prisma:generate` on local machines and in CI, and from Core `vercel-build` on Vercel. `dev` and Biome stay outside turbo. See [ADR 0008](../../docs/adr/0008-turbo-task-runner-on-pnpm.md).
+**Task runner**: Turborepo (`turbo.json`) orchestrates `build` / `typecheck` / `test`. pnpm remains the package manager. Do not restore app-level `prebuild` or Core `build:workspace-deps` — the graph is `dependsOn` in `turbo.json`. Per-package `prepare` still emits `dist` for Vercel filtered installs, except `@sokosumi/database`, which has no build at all — Core consumes its source and bundles it ([ADR 0035](../../docs/adr/0035-database-consumed-from-source.md)); its Prisma client comes from turbo `prisma:generate` on local machines and in CI, and from Core `vercel-build` on Vercel. `dev` and Biome stay outside turbo. See [ADR 0008](../../docs/adr/0008-turbo-task-runner-on-pnpm.md). Before changing `turbo.json` or a turbo command, read `docs/README.md` in the installed `turbo` package (`node -p "require.resolve('turbo/package.json')"` from a workspace that depends on it); it matches the pinned version.
 **Web Architecture**: Three-layer pattern with services (`apps/web/src/lib/services/`) coordinating domain flows and actions (`apps/web/src/lib/actions/`) exposing typed server mutations. Web reaches data **only through the Core API** — it never touches Prisma/Postgres directly (see [Database Access](#database-access)).
-**API Architecture**: Hono with OpenAPI validation and standardized response helpers. Core owns all database access via Prisma (`@sokosumi/database`). New Core data access uses direct Prisma; Network models are reached only through a Network scope ([Core](../../apps/core/AGENTS.md#network-scope), [ADR 0081](../adr/0081-network-models-are-reached-through-a-network-scope.md)). Repositories remain for some legacy Core services. Web never touches the DB.
+**API Architecture**: Hono with OpenAPI validation and standardized response helpers. Core owns all database access via Prisma (`@sokosumi/database`). New Core data access uses direct Prisma; Network models are reached only through a Network scope ([Core](../../apps/core/AGENTS.md#network-scope), [ADR 0081](../adr/0081-network-models-are-reached-through-a-network-scope.md)). Repositories remain for some legacy Core services.
 **Styling**: Tailwind CSS + shadcn/ui + Radix UI primitives
 **Auth**: Better Auth with organization-aware sessions
 **i18n**: next-intl for internationalization
@@ -23,29 +23,11 @@ Build the smallest thing that satisfies the current requirement. No knobs or ext
 
 Put logic at the right layer. Web UI, actions, and services. Core routes. Shared packages. Do not smuggle domain rules across those boundaries to save a file.
 
-**Reuse existing.** Before adding a helper, module, wrapper, package, or parallel path, search this repository for an existing implementation that already does the job: a package, SDK, service, UI primitive, helper, or env/config pattern. State the candidates you considered and why each fits or does not before writing the new path.
-
-Use the existing API. If it almost fits, extend it in place. If the change would create a second copy, extract or share from the existing one. Write new only when those named candidates do not fit because they are absent, sit at the wrong layer, or extending them would break the existing seam.
-
-Pin registry versions ([pinned-dependencies](../../.cursor/rules/pinned-dependencies.mdc)). Use `workspace:*` instead of copying logic.
-
-Keep a design you would still want in six months. A stopgap needs an explicit hotfix scope and a tracked follow-up.
-
-If two keepable options remain, pick the one that matches existing patterns, names things for what they mean today, and does not leave dead parameters, branches, or comments.
-
-| Short-term win                                     | Maintainable choice                                   |
-| -------------------------------------------------- | ----------------------------------------------------- |
-| Reuse a positional arg slot for a new meaning      | Named options object or explicit parameter            |
-| Copy-paste to ship faster                          | Shared helper or package when logic is duplicated     |
-| Leave a stub, TODO, or partial removal "for later" | Finish the removal or scope the PR honestly           |
-| One-off hack around architecture                   | Fix at the right layer (Core, shared package, schema) |
-| Skip renaming because the diff is bigger           | Rename when the old name is now misleading            |
-
-A shortcut is fine when the user asked for the smallest change, when a hotfix has a tracked follow-up, or when expanding a bugfix would balloon into a refactor. Removing a feature means removing its types, routes, UI, migrations, and tests. If you touch a misleading API, rename it in the same change.
+Reuse or extend an implementation when it fits the owning layer. Share code with `workspace:*`. Keep fixes scoped. Remove obsolete callers and dead parameters when retiring a feature, preserving migration history and supported APIs.
 
 - Follow the three-layer architecture pattern
 - Minimize `'use client'` usage; prefer Server Components and server actions
-- At the end of every sequence of changes, run a review pass, fix any issues found, and repeat until no issues remain
+- Follow [Verify changes](../../AGENTS.md#verification-and-delivery) for affected checks, blocking findings and retry limits.
 
 ### Generated Files
 
@@ -61,10 +43,9 @@ A shortcut is fine when the user asked for the smallest change, when a hotfix ha
 
 ### Database Access
 
-> [!IMPORTANT]
-> **Direct database access from `apps/web` is forbidden.** All database reads and writes MUST be implemented in `apps/core` and exposed as Core API endpoints. The web app consumes data exclusively through the generated Core API client — never through Prisma, Postgres, or `@sokosumi/database` repositories.
-- **Forbidden in `apps/web`**: importing `@sokosumi/database` repositories/helpers, instantiating or calling the Prisma client, or issuing raw SQL. Web services (`apps/web/src/lib/services/`) and actions (`apps/web/src/lib/actions/`) coordinate domain flows but obtain their data by calling Core endpoints.
+All database reads and writes live in `apps/core` behind Core API endpoints; Web services and actions call them through the generated client. `repo-conventions.test.mjs` lints every tracked Web source file (`generated/` and oversized files included; a skipped file fails) with `biome-plugins/web-db-imports.grit`, suppressions disabled, and rejects any whole string literal, parentheses unwrapped, in an import, `import()`, `require()`, `typeof import()` type or re-export (comments and escapes included) of `@sokosumi/database`, a `packages/database` path segment, Prisma and Postgres drivers (subpaths included), a Web `biome-ignore` of `noRestrictedImports`, and those packages in `apps/web/package.json`; `apps/web/biome.json` reports static imports in the editor. pnpm hoists `pg` and `@prisma/client`, so an import resolves without a manifest entry. Review covers a computed specifier (`import(name)`) and a SQL client under another name.
+
 - **Required in `apps/core`**: every new data-access need is implemented as a versioned route under `apps/core/src/routes/v1/`, using direct Prisma, with Network models reached only through a Network scope (legacy services may still use `@sokosumi/database/repositories`), validated with the Core Zod/OpenAPI schemas (`apps/core/src/schemas/`).
 - **Web → Core wiring**: after adding/changing a Core endpoint, regenerate the Core API client (`pnpm --filter @sokosumi/core-client generate:snapshot`), then run `pnpm exec turbo run typecheck --filter=web` to catch DTO drift. That command builds `dist` dependencies and generates Prisma first; bare `pnpm --filter` skips both and reads stale types. Do not chain typecheck into the generate script. Call regenerated endpoints from the web service layer. Do not hand-edit the generated client—see [Generated Files](#generated-files).
-- **Web DTO boundary**: do not import `@sokosumi/database` or domain enum **values** from `@sokosumi/utils` in web — use the generated Core client. Details and approved utils exceptions live in `apps/web/AGENTS.md` (Core DTO boundary).
+- **Web DTO boundary**: do not import `@sokosumi/database` or domain enum **values** from `@sokosumi/utils` in web — use the generated Core client. Details and approved utils exceptions live in [Web DTO boundary](../../apps/web/web-reference.md#core-dto-boundary).
 - **Why**: a single owner for data access keeps authorization, validation, and schema invariants in one place, lets the web app stay a thin client, and removes Prisma/Postgres credentials from the web runtime.

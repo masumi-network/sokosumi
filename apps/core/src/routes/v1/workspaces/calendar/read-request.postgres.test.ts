@@ -485,9 +485,15 @@ describe.runIf(enabled)("Calendar request checks on both routes", () => {
         );
         expect(project.status).toBe(200);
         expect(await project.json()).toMatchObject({ data: [] });
-        // Both requests check the seat. A verified role needs no second membership read.
+        // Both requests check the seat. A verified role needs no second
+        // membership read. The connected calendars' filter on members who
+        // left is part of reading them, not a seat check.
         expect(
-          sql.texts.filter((text) => /\bFROM "[^"]+"\."member"/.test(text)),
+          sql.texts.filter(
+            (text) =>
+              /\bFROM "[^"]+"\."member"/.test(text) &&
+              !/"soko_bot_integration"/.test(text),
+          ),
         ).toHaveLength(verified ? 2 : 4);
       } finally {
         sql.restore();

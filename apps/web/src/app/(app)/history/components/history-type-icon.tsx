@@ -15,7 +15,6 @@ import type { TransactionHistoryItem } from "@/lib/services/history.service";
 
 interface HistoryTypeIconProps {
   item: TransactionHistoryItem;
-  className?: string;
 }
 
 /**
@@ -25,26 +24,23 @@ interface HistoryTypeIconProps {
  * is recognisable as "one of those". A job carries the agent that ran it,
  * because which agent it was is the useful fact about a job and there are many.
  */
-export function HistoryTypeIcon({
-  item,
-  className = "size-4",
-}: HistoryTypeIconProps) {
+export function HistoryTypeIcon({ item }: HistoryTypeIconProps) {
   switch (item.kind) {
     case "task":
-      return <ListTodo className={className} aria-hidden />;
+      return <ListTodo className="size-4" aria-hidden />;
     case "image":
-      return <ImagePlus className={className} aria-hidden />;
+      return <ImagePlus className="size-4" aria-hidden />;
     case "coworker":
-      return <Users className={className} aria-hidden />;
+      return <Users className="size-4" aria-hidden />;
     case "seoChat":
     case "sokoBot":
-      return <Bot className={className} aria-hidden />;
+      return <Bot className="size-4" aria-hidden />;
     case "contacts":
-      return <UserSearch className={className} aria-hidden />;
+      return <UserSearch className="size-4" aria-hidden />;
     case "topUp":
-      return <Plus className={className} aria-hidden />;
+      return <Plus className="size-4" aria-hidden />;
     case "unattributed":
-      return <Receipt className={className} aria-hidden />;
+      return <Receipt className="size-4" aria-hidden />;
     default:
       return (
         <AgentIcon
@@ -52,7 +48,7 @@ export function HistoryTypeIcon({
             name: item.agentName ?? item.title,
             icon: item.agentIcon ?? null,
           }}
-          className={className}
+          className="size-4"
         />
       );
   }

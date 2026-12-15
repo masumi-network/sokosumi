@@ -1,16 +1,26 @@
 "use client";
+import { Layers, SearchIcon, XIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { SeoField, SeoSelect } from "./seo-form-fields";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { SEO_MAX_PAGES } from "./seo-form-model";
+import { SEO_SEARCH_INPUT_CLASS } from "./seo-query-filter";
+import { SeoTooltip } from "./seo-shared";
 
 const scopes = ["site", "selected"] as const;
 type Scope = (typeof scopes)[number];
@@ -30,6 +40,7 @@ export function SeoTrafficPageFilter({
   onApply: (urls: string[]) => void;
 }) {
   const t = useTranslations("App.Seo");
+  const tSearch = useTranslations("App.PageSearch");
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<string[]>([]);
   const [search, setSearch] = useState("");
@@ -37,23 +48,38 @@ export function SeoTrafficPageFilter({
     url.toLowerCase().includes(search.trim().toLowerCase()),
   );
   return (
-    <div className="flex flex-wrap items-end gap-3">
-      <SeoField id="traffic-pages-scope" label={t("siteTraffic.filter")}>
-        <SeoSelect
-          id="traffic-pages-scope"
-          value={scope}
-          options={scopes.map((value) => ({
-            value,
-            label:
-              value === "site" &&
-              propertyId &&
-              !propertyId.startsWith("sc-domain:")
-                ? t("siteTraffic.propertyPages")
-                : t(`siteTraffic.${value}`),
-          }))}
-          onValueChange={(v) => onScope(v === "selected" ? "selected" : "site")}
-        />
-      </SeoField>
+    <div className="flex flex-wrap items-center gap-2">
+      <Label htmlFor="traffic-pages-scope" className="sr-only">
+        {t("siteTraffic.filter")}
+      </Label>
+      <Select
+        value={scope}
+        onValueChange={(v) => onScope(v === "selected" ? "selected" : "site")}
+      >
+        <SeoTooltip content={t("siteTraffic.filter")}>
+          <SelectTrigger
+            id="traffic-pages-scope"
+            size="sm"
+            className="bg-card-background border-border h-8 gap-1.5 rounded-lg px-2.5 text-xs font-medium shadow-none"
+          >
+            <Layers aria-hidden className="text-muted-foreground size-3.5" />
+            <SelectValue />
+          </SelectTrigger>
+        </SeoTooltip>
+        <SelectContent>
+          {scopes.map((value) => (
+            <SelectItem key={value} value={value}>
+              <bdi>
+                {value === "site" &&
+                propertyId &&
+                !propertyId.startsWith("sc-domain:")
+                  ? t("siteTraffic.propertyPages")
+                  : t(`siteTraffic.${value}`)}
+              </bdi>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
       {scope === "selected" && (
         <Popover
           open={open}
@@ -66,7 +92,11 @@ export function SeoTrafficPageFilter({
           }}
         >
           <PopoverTrigger asChild>
-            <Button variant="outline">
+            <Button
+              size="sm"
+              variant="outline"
+              className="bg-card-background border-border h-8 rounded-lg px-2.5 text-xs font-medium shadow-none"
+            >
               {t("siteTraffic.choose", { count: selected.length })}
             </Button>
           </PopoverTrigger>
@@ -74,12 +104,32 @@ export function SeoTrafficPageFilter({
             align="start"
             className="w-80 max-w-[calc(100vw-2rem)] space-y-3"
           >
-            <Input
-              aria-label={t("siteTraffic.find")}
-              placeholder={t("siteTraffic.find")}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
+            <div className="relative">
+              <SearchIcon
+                aria-hidden="true"
+                className="text-muted-foreground pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2"
+              />
+              <Input
+                type="search"
+                aria-label={t("siteTraffic.find")}
+                placeholder={t("siteTraffic.find")}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className={`${SEO_SEARCH_INPUT_CLASS} ps-9 pe-8 [&::-webkit-search-cancel-button]:hidden`}
+              />
+              {search ? (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  aria-label={tSearch("clear")}
+                  className="absolute end-0 top-1/2 size-10 -translate-y-1/2 md:end-1 md:size-8"
+                  onClick={() => setSearch("")}
+                >
+                  <XIcon aria-hidden="true" />
+                </Button>
+              ) : null}
+            </div>
             <fieldset className="max-h-56 space-y-1 overflow-y-auto">
               <legend className="sr-only">{t("siteTraffic.selected")}</legend>
               {!matches.length && (

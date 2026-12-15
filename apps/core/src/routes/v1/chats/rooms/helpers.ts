@@ -172,13 +172,15 @@ export const chatRoomInclude = {
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   },
   /**
-   * Room read receipts. Loaded on every room-returning route, including the
-   * paginated list that does not render them: one include, one mapper, one
-   * test, and Prisma fetches it in the same query as the roster. `markedUnread`
-   * is deliberately not read here — a reader's private reminder does not rewind
-   * their Room last-read, so it must not rewind what others see.
+   * Room read receipts (plus `markedUnreadAt` so callers that already loaded
+   * the room can read the viewer's private sidebar flag without a second
+   * `chatRoomReadState` query). `mapChatRoom` only reads `lastReadAt` for room
+   * read receipts — a reader's private `markedUnreadAt` is never exposed to
+   * other members.
    */
-  readStates: { select: { userId: true, lastReadAt: true } },
+  readStates: {
+    select: { userId: true, lastReadAt: true, markedUnreadAt: true },
+  },
 } as const satisfies Prisma.ChatRoomInclude;
 
 /** Faces on a thread parent's reply bar. */
@@ -512,6 +514,10 @@ export async function getChatRoomSidebarFlags(
     ChatRoomWithMembers["userMembers"][number],
     "roomId" | "starredAt" | "mutedAt"
   >[],
+  viewerReadStates?: readonly {
+    roomId: string;
+    markedUnreadAt: Date | null;
+  }[],
 ): Promise<Map<string, ChatRoomSidebarFlags>> {
   const uniqueRoomIds = normalizeUniqueStrings(roomIds);
   if (uniqueRoomIds.length === 0) {
@@ -531,16 +537,17 @@ export async function getChatRoomSidebarFlags(
           mutedAt: true,
         },
       }),
-    tx.chatRoomReadState.findMany({
-      where: {
-        userId,
-        roomId: { in: uniqueRoomIds },
-      },
-      select: {
-        roomId: true,
-        markedUnreadAt: true,
-      },
-    }),
+    viewerReadStates ??
+      tx.chatRoomReadState.findMany({
+        where: {
+          userId,
+          roomId: { in: uniqueRoomIds },
+        },
+        select: {
+          roomId: true,
+          markedUnreadAt: true,
+        },
+      }),
   ]);
 
   const flagged = new Map<string, ChatRoomSidebarFlags>(
@@ -649,6 +656,26 @@ export async function getPeerInActiveOrganizationFlags(
   return flags;
 }
 
+/** Extract the viewer's sidebar flags from an already-loaded room. */
+export function viewerSidebarFlagsFromRoom(
+  room: ChatRoomWithMembers,
+  userId: string,
+  markedUnreadOverride?: boolean,
+): ChatRoomSidebarFlags {
+  const membership = room.userMembers.find(
+    (member) => member.userId === userId,
+  );
+  const readState = room.readStates.find((state) => state.userId === userId);
+  return {
+    starredAt: membership?.starredAt ?? null,
+    mutedAt: membership?.mutedAt ?? null,
+    markedUnread:
+      markedUnreadOverride !== undefined
+        ? markedUnreadOverride
+        : readState?.markedUnreadAt != null,
+  };
+}
+
 /** mapChatRoom with per-user pin/mute/markedUnread loaded for the viewer. */
 export async function mapChatRoomWithSidebarFlags(
   room: ChatRoomWithMembers,
@@ -663,20 +690,27 @@ export async function mapChatRoomWithSidebarFlags(
     unreadNeedsYouCount?: number;
     activeOrganizationId?: string | null;
     organizationName?: string | null;
+    sidebarFlags?: ChatRoomSidebarFlags;
   } = {},
 ) {
-  const flagsByRoom = await getChatRoomSidebarFlags([room.id], userId, tx);
-  const pinnedMessageCounts = await getChatRoomPinnedMessageCounts(
-    [room.id],
-    tx,
-  );
-  const formerUserMembers = await loadFormerDirectUserMembers([room], tx);
-  const peerInActiveOrganization = await resolvePeerInActiveOrganization(
-    room,
-    userId,
-    attention.activeOrganizationId ?? null,
-    tx,
-  );
+  const [
+    flagsByRoom,
+    pinnedMessageCounts,
+    formerUserMembers,
+    peerInActiveOrganization,
+  ] = await Promise.all([
+    attention.sidebarFlags
+      ? Promise.resolve(new Map([[room.id, attention.sidebarFlags]]))
+      : getChatRoomSidebarFlags([room.id], userId, tx),
+    getChatRoomPinnedMessageCounts([room.id], tx),
+    loadFormerDirectUserMembers([room], tx),
+    resolvePeerInActiveOrganization(
+      room,
+      userId,
+      attention.activeOrganizationId ?? null,
+      tx,
+    ),
+  ]);
   const flags = flagsByRoom.get(room.id);
 
   return mapChatRoom(room, userId, {
@@ -1466,6 +1500,7 @@ export async function requireChatRoomUserAccess(
   roomId: string,
   userId: string,
   tx: Prisma.TransactionClient,
+  options?: { verifiedOrganizationId?: string | null },
 ): Promise<ChatRoomWithMembers> {
   const room = await tx.chatRoom.findFirst({
     where: {
@@ -1482,12 +1517,19 @@ export async function requireChatRoomUserAccess(
     throw notFound("Room not found");
   }
 
-  await assertRoomOrganizationAccessUnlessGuest(
-    room.organizationId,
-    userId,
-    membershipAccessForUser(room.userMembers, userId),
-    tx,
-  );
+  // Skip the organization membership round trip when authMiddleware already
+  // proved membership in this exact organization during the current request.
+  if (
+    !room.organizationId ||
+    options?.verifiedOrganizationId !== room.organizationId
+  ) {
+    await assertRoomOrganizationAccessUnlessGuest(
+      room.organizationId,
+      userId,
+      membershipAccessForUser(room.userMembers, userId),
+      tx,
+    );
+  }
 
   return room;
 }

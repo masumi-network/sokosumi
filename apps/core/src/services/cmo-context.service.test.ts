@@ -39,6 +39,16 @@ const buildMonthlyTrendPacket = vi.hoisted(() =>
 const buildWeeklyTrendPacket = vi.hoisted(() =>
   vi.fn(async () => ({ markdown: "", breakoutCount: 0, risingFormatCount: 0 })),
 );
+const buildDailySignalsPacket = vi.hoisted(() =>
+  vi.fn(async () => ({
+    markdown: null as string | null,
+    winners: [] as unknown[],
+    adAlerts: [] as unknown[],
+  })),
+);
+const buildDailyNewsPacket = vi.hoisted(() =>
+  vi.fn(async () => ({ markdown: "", itemCount: 0, refreshed: false })),
+);
 vi.mock("@/services/competitor-feed.service", () => ({
   recentCompetitorMoves,
 }));
@@ -46,6 +56,12 @@ vi.mock("@/services/cmo-trend-packet.service", () => ({
   buildDailyTrendPacket,
   buildMonthlyTrendPacket,
   buildWeeklyTrendPacket,
+}));
+vi.mock("@/services/cmo-daily-news.service", () => ({
+  buildDailyNewsPacket,
+}));
+vi.mock("@/services/cmo-daily-signals.service", () => ({
+  buildDailySignalsPacket,
 }));
 vi.mock("@/lib/design-md-blob", () => ({
   readDesignMdContent: readDesignMd,
@@ -115,6 +131,7 @@ vi.mock("@/config/env", async (importOriginal) =>
 import {
   CMO_CONTEXT_BUDGET_BYTES,
   fitCmoMarketingContext,
+  fullCmoMarketingContext,
   loadCmoMarketingContext,
 } from "./cmo-context.service";
 
@@ -328,6 +345,56 @@ describe("buildCmoBeatPacket", () => {
     expect(skip).toBe(false);
     expect(packet).toContain("workspace.marketing");
     expect(packet.length).toBeLessThan(5_000);
+  });
+
+  it("includes Search recommendations in the paid weekly review only", async () => {
+    const { buildCmoBeatPacket } = await import("./cmo-context.service");
+    const billing = await import("./cmo-billing.service");
+    const tuning = await import("./cmo-ad-tuning.service");
+    const paid = vi.spyOn(billing, "isCmoSubscribed").mockResolvedValue(true);
+    const review = vi
+      .spyOn(tuning, "weeklySearchPacket")
+      .mockResolvedValue("Exclude the exact search trial jobs");
+    try {
+      cusoFind.mockResolvedValue({
+        userId: "user-1",
+        workspaceId: "ws-1",
+        projectId: "project-1",
+        businessName: "Acme",
+        websiteUrl: "https://acme.io",
+        goals: "More leads",
+        brandBrain: { summary: "Acme" },
+        updates: [],
+      });
+      seedStrategy(
+        {
+          ...strategy,
+          ads: {
+            monthly: 300,
+            currency: "EUR",
+            expect: "Orders",
+            without: "Organic",
+          },
+        },
+        { approvedAt: new Date("2026-10-02T08:00:00Z") },
+      );
+      connectionFindMany.mockResolvedValue([]);
+      postFindMany.mockResolvedValue([]);
+      const now = new Date("2026-10-12T08:00:00Z");
+      await buildCmoBeatPacket("bot-1", now, "cmo-daily-run");
+      const { packet } = await buildCmoBeatPacket(
+        "bot-1",
+        now,
+        "cmo-weekly-review",
+      );
+      expect(packet).toContain("Exclude the exact search trial jobs");
+      paid.mockResolvedValue(false);
+      await buildCmoBeatPacket("bot-1", now, "cmo-weekly-review");
+      expect(review).toHaveBeenCalledTimes(1);
+    } finally {
+      paid.mockRestore();
+      review.mockRestore();
+    }
   });
 
   it("dates the weekly review and lists only what went out last week", async () => {
@@ -564,6 +631,82 @@ describe("buildCmoBeatPacket", () => {
       expect(onDaily.packet).not.toContain(
         CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST,
       );
+    } finally {
+      versionOverride.current = null;
+    }
+  });
+
+  it("injects daily signals ONLY on cmo-daily-run when dailySignals is enabled (cmo-v39) and adds nothing when quiet or throwing", async () => {
+    const { getSokoBotVersion } = await import("@sokosumi/soko-bot");
+    const { buildCmoBeatPacket } = await import("./cmo-context.service");
+    const now = new Date("2026-12-14T08:00:00Z");
+
+    cusoFind.mockResolvedValue({
+      userId: "user-1",
+      workspaceId: "ws-1",
+      projectId: "project-1",
+      businessName: "Acme",
+      websiteUrl: "https://acme.io",
+      goals: "More leads",
+      brandBrain: { summary: "Acme" },
+      updates: [],
+    });
+    seedStrategy(strategy, { approvedAt: new Date("2026-12-01T09:00:00Z") });
+    subscriptionFindFirst.mockResolvedValue(null);
+    connectionFindMany.mockResolvedValue([]);
+    postFindMany.mockResolvedValue([]);
+    buildDailySignalsPacket.mockClear();
+
+    const v38 = getSokoBotVersion("cmo-v38");
+    const v39 = getSokoBotVersion("cmo-v39");
+    try {
+      // cmo-v38: zero daily signal calls.
+      versionOverride.current = v38;
+      const v38Daily = await buildCmoBeatPacket("bot-1", now, "cmo-daily-run");
+      expect(buildDailySignalsPacket).not.toHaveBeenCalled();
+      expect(v38Daily.packet).not.toContain("## 24h-72h Breakout Winners");
+
+      // cmo-v39 weekly review: zero daily signal calls.
+      versionOverride.current = v39;
+      await buildCmoBeatPacket("bot-1", now, "cmo-weekly-review");
+      expect(buildDailySignalsPacket).not.toHaveBeenCalled();
+
+      // cmo-v39 daily run when quiet (markdown: null): zero extra prompt text.
+      buildDailySignalsPacket.mockResolvedValueOnce({
+        markdown: null,
+        winners: [],
+        adAlerts: [],
+      });
+      const quietDaily = await buildCmoBeatPacket(
+        "bot-1",
+        now,
+        "cmo-daily-run",
+      );
+      expect(buildDailySignalsPacket).toHaveBeenCalledTimes(1);
+      expect(quietDaily.packet).not.toContain("## 24h-72h Breakout Winners");
+      expect(quietDaily.packet).not.toContain("## Ad-Spend & CPC Alerts");
+
+      // cmo-v39 daily run when signals fire: appends packet.
+      buildDailySignalsPacket.mockResolvedValueOnce({
+        markdown:
+          "## 24h-72h Breakout Winners\n- [x] postId=p-1 | 3.8x median clicks",
+        winners: [{ postId: "p-1" }],
+        adAlerts: [],
+      });
+      const activeDaily = await buildCmoBeatPacket(
+        "bot-1",
+        now,
+        "cmo-daily-run",
+      );
+      expect(activeDaily.packet).toContain("## 24h-72h Breakout Winners");
+      expect(activeDaily.packet).toContain("3.8x median clicks");
+
+      // Fail-open when buildDailySignalsPacket throws.
+      expectCoreLog("warn", "Could not build daily signals packet");
+      buildDailySignalsPacket.mockRejectedValueOnce(new Error("boom"));
+      const failOpen = await buildCmoBeatPacket("bot-1", now, "cmo-daily-run");
+      expect(failOpen.skip).toBe(false);
+      expect(failOpen.packet).not.toContain("## 24h-72h Breakout Winners");
     } finally {
       versionOverride.current = null;
     }
@@ -881,5 +1024,246 @@ describe("fitCmoMarketingContext", () => {
     expect(fitted.brandBrain.questions).toBeUndefined();
     expect(fitted.brandBrain.marketingToday).toBeDefined();
     expect(fitted.brandBrain.profile.buyers).toEqual({ headline: "Teams" });
+  });
+
+  it("omits Core-only applyLog and monthWriter in fullCmoMarketingContext so large undo logs never blow the packet budget", () => {
+    const built = fullCmoMarketingContext(
+      {
+        cuso: {
+          sokoBotId: "bot-1",
+          projectId: "project-1",
+          workspaceId: "ws-1",
+          businessName: "NMKR",
+          websiteUrl: "https://nmkr.io",
+          brandBrain: null,
+          brandBrainUpdatedAt: null,
+          brandBrainConfirmedAt: null,
+          createdAt: now,
+        },
+        versionId: null,
+        strategyVersion: null,
+        strategy: {
+          month: "2026-12",
+          summary: "Main strategy",
+          goals: ["Grow signups"],
+          pillars: [],
+          channels: [],
+          calendar: [],
+          previews: [],
+          changes: [],
+          patched: [],
+          alternatives: [],
+          beforeAfter: [],
+          improvements: [],
+          mix: [],
+          campaigns: [],
+          funnel: [],
+          questions: [],
+          leftOut: [],
+          proposals: [],
+          journey: [],
+          weeks: [],
+          openQuestions: [],
+          monthWriter: { state: "written", attempts: 2, costUsd: 1.5 },
+          applyLog: {
+            baseVersionId: "v-1",
+            baseUpdatedAt: "2026-12-09T00:00:00Z",
+            state: "applied",
+            startedAt: "2026-12-09T00:00:00Z",
+            updatedAt: "2026-12-09T00:05:00Z",
+            ops: Array.from({ length: 50 }, (_, i) => ({
+              opId: `op-${i}`,
+              entryId: `entry-${i}`,
+              kind: "cancel" as const,
+              state: "done" as const,
+              postId: `post-${i}`,
+              prior: {
+                status: "SCHEDULED",
+                scheduledAt: "2026-12-10T07:00:00Z",
+                text: "x".repeat(4_000),
+                planning: null,
+                socialConnectionId: "conn-1",
+                revision: 1,
+              },
+            })),
+          },
+        },
+        brandBrain: null,
+        project: null,
+        designMd: null,
+        brandPictures: [],
+        reports: [],
+        competitorMoves: [],
+        channels: [],
+        existingAccounts: [],
+        subscriptionActive: true,
+        sitePages: null,
+        industry: null,
+      },
+      now,
+    ) as { strategy: Record<string, unknown> };
+
+    expect(built.strategy.applyLog).toBeUndefined();
+    expect(built.strategy.monthWriter).toBeUndefined();
+    expect(Buffer.byteLength(JSON.stringify(built))).toBeLessThan(10_000);
+  });
+
+  it("strips applyLog and monthWriter before other fields when passed directly to fitCmoMarketingContext", () => {
+    const raw = {
+      brandBrain: { summary: "A shop", profile: {} },
+      strategy: {
+        summary: "Plan",
+        monthWriter: { state: "written", attempts: 1 },
+        applyLog: { ops: Array.from({ length: 10 }, () => "x".repeat(5_000)) },
+        calendar: [entry("soon", "2026-11-02")],
+      },
+    };
+    const fitted = fitCmoMarketingContext(raw, now, 3_000) as {
+      strategy: {
+        applyLog?: unknown;
+        monthWriter?: unknown;
+        calendar?: unknown[];
+        storedNotShown?: string[];
+      };
+    };
+    expect(fitted.strategy.applyLog).toBeUndefined();
+    expect(fitted.strategy.monthWriter).toBeUndefined();
+    expect(fitted.strategy.calendar).toHaveLength(1);
+    expect(fitted.strategy.storedNotShown).toBeUndefined();
+    expect(Buffer.byteLength(JSON.stringify(fitted))).toBeLessThanOrEqual(
+      3_000,
+    );
+  });
+
+  it("sheds secondary top-level sections as last resort when a context still exceeds budget without calendar", () => {
+    expectCoreLog(
+      "warn",
+      "CMO marketing context required last-resort shedding to fit",
+    );
+    const oversized = {
+      brandBrain: { summary: "A shop", profile: {} },
+      brandPictures: Array.from({ length: 200 }, (_, i) => ({
+        fileId: `file-${i}`,
+        alt: "a".repeat(80),
+      })),
+      recentUpdates: [{ text: "u".repeat(10_000) }],
+      sitePages: {
+        complete: true,
+        pages: Array.from({ length: 10 }, () => "p".repeat(1_000)),
+      },
+      strategy: {
+        summary: "Plan",
+        calendar: [entry("soon", "2026-11-02")],
+      },
+    };
+    const fitted = fitCmoMarketingContext(oversized, now, 1_000) as Record<
+      string,
+      unknown
+    >;
+    expect(Buffer.byteLength(JSON.stringify(fitted))).toBeLessThanOrEqual(
+      1_000,
+    );
+    expect(fitted.brandPictures).toBeUndefined();
+    expect(fitted.recentUpdates).toBeUndefined();
+    expect(fitted.sitePages).toBeUndefined();
+    expect(fitted.storedNotShown).toEqual(
+      expect.arrayContaining(["brandPictures", "recentUpdates", "sitePages"]),
+    );
+  });
+
+  it("fits a project whose oversized fields no shedding step names (SOKOSUMI-CORE-5Y)", () => {
+    expectCoreLog(
+      "warn",
+      "CMO marketing context required last-resort shedding to fit",
+    );
+    // Brand Brain profile, offers and voice, and the plan's goals and journey,
+    // are never in a named step; together they once kept the context over
+    // budget and failed every strategy request for that project.
+    const oversized = {
+      brandBrain: {
+        summary: "A shop",
+        voice: "v".repeat(12_000),
+        offers: Array.from(
+          { length: 40 },
+          (_, i) => `offer-${i} ${"o".repeat(400)}`,
+        ),
+        profile: {
+          buyers: { headline: "Teams", answer: "b".repeat(20_000) },
+        },
+      },
+      strategy: {
+        summary: "Plan",
+        goals: Array.from({ length: 30 }, () => "g".repeat(600)),
+        journey: Array.from({ length: 30 }, () => "j".repeat(600)),
+        calendar: [entry("soon", "2026-11-02")],
+      },
+    };
+    const fitted = fitCmoMarketingContext(oversized, now) as {
+      brandBrain: Record<string, unknown>;
+      strategy: Record<string, unknown>;
+      storedNotShown?: string[];
+    };
+    expect(Buffer.byteLength(JSON.stringify(fitted))).toBeLessThanOrEqual(
+      CMO_CONTEXT_BUDGET_BYTES,
+    );
+    // Small facts stay; only what had to go is gone, and it says so.
+    expect(fitted.brandBrain.summary).toBe("A shop");
+    expect(fitted.strategy.summary).toBe("Plan");
+    expect(fitted.brandBrain.profile).toEqual({
+      buyers: { headline: "Teams" },
+    });
+    expect(fitted.storedNotShown).toEqual([
+      "strategy.goals",
+      "strategy.journey",
+    ]);
+  });
+
+  it("keeps 24 bucket-balanced industry items and re-scopes structured topics to visible IDs when tight", () => {
+    const items = Array.from(
+      { length: 36 },
+      (_, index) =>
+        `i${index + 1} · trend · 2026-12-01 · Industry point ${index + 1} ${"x".repeat(40)}`,
+    );
+    const tight = {
+      brandBrain: { summary: "NMKR", profile: {} },
+      industryResearch: {
+        researchedAt: "2026-12-01",
+        industry: "Token launches",
+        buyer: "Creators and teams",
+        items,
+        topics: [
+          {
+            name: "Creator Launch Playbooks",
+            why: "How launches convert demand",
+            itemIds: ["i1", "i18", "i35"],
+          },
+          {
+            name: "Out-of-window Topic",
+            why: "Only past 24",
+            itemIds: ["i30", "i36"],
+          },
+        ],
+      },
+      strategy: {
+        summary: "Plan",
+        calendar: [entry("soon", "2026-11-02")],
+      },
+    };
+    const rawBytes = Buffer.byteLength(JSON.stringify(tight));
+    const fitted = fitCmoMarketingContext(tight, now, rawBytes - 400) as {
+      industryResearch: {
+        items: string[];
+        topics: { name: string; why: string; itemIds: string[] }[];
+      };
+    };
+
+    expect(fitted.industryResearch.items).toHaveLength(24);
+    expect(fitted.industryResearch.topics).toEqual([
+      {
+        name: "Creator Launch Playbooks",
+        why: "How launches convert demand",
+        itemIds: ["i1", "i18"],
+      },
+    ]);
   });
 });

@@ -12,6 +12,50 @@ export async function until(observed: () => Promise<boolean>) {
   }
 }
 
+export async function samplerPolled(admin: Client, database: string) {
+  const {
+    rows: [{ now }],
+  } = await admin.query<{ now: string }>(
+    "SELECT pg_catalog.clock_timestamp()::text AS now",
+  );
+  let firstQueryStart: string | null = null;
+  await until(async () => {
+    const {
+      rows: [row],
+    } = await admin.query<{ query_start: string | null }>(
+      `SELECT query_start::text FROM pg_catalog.pg_stat_activity
+       WHERE datname = $1 AND application_name = 'network-rehearsal-lock-sampler'
+         AND query_start >= $2::timestamptz`,
+      [database, now],
+    );
+    if (!row?.query_start) return false;
+    firstQueryStart ??= row.query_start;
+    return row.query_start !== firstQueryStart;
+  });
+}
+
+export interface RecordedLockObservation {
+  key: string;
+  relation: string;
+  mode: string;
+  granted: boolean;
+  wait_event: string | null;
+  first: number;
+  last: number;
+  samples: number;
+}
+
+export function lockTableRows(report: string): string[][] {
+  const section = report
+    .split("## Longest observed locks")[1]
+    ?.split("\n## ")[0];
+  if (!section) return [];
+  const lines = section
+    .split("\n")
+    .filter((line) => line.startsWith("| ") && line.endsWith(" |"));
+  return lines.slice(2).map((line) => line.slice(2, -2).split(" | "));
+}
+
 export function interruptionCauses(
   getAdmin: () => Client,
   within: (

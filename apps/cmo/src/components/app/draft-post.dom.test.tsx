@@ -45,6 +45,23 @@ function draft(patch: Partial<Draft> = {}): Draft {
   };
 }
 
+it("shows the same Berlin posting time on the approval card as Today", async () => {
+  const scheduledAt = new Date("2035-12-13T15:00:00Z");
+  await act(async () =>
+    root.render(
+      <DraftPost
+        actions={actions()}
+        draft={draft({ scheduledAt })}
+        timeZone="Europe/Berlin"
+      />,
+    ),
+  );
+  const planned = host.querySelector("time")?.textContent;
+  expect(planned).toContain("4:00 PM");
+  await press("Approve");
+  expect(host.querySelector(".draft-done time")?.textContent).toBe(planned);
+});
+
 function actions(patch: Partial<DraftActions> = {}): DraftActions {
   return {
     approve: vi.fn(async () => null),
@@ -363,6 +380,24 @@ describe("a report that made a video", () => {
 });
 
 describe("Calendar", () => {
+  it("shows members the held post without an approval action", async () => {
+    await act(async () =>
+      root.render(
+        <CalendarPage
+          overview={cmoOverview({ viewerCanApprove: false, drafts: [draft()] })}
+          drafts={actions()}
+          onAsk={async () => {}}
+        />,
+      ),
+    );
+    const waiting = host.querySelector(".cal-waiting");
+    expect(waiting?.textContent).toContain(
+      "An owner or admin must approve this post.",
+    );
+    expect(host.textContent).not.toContain("Waiting for you");
+    expect(waiting?.querySelector("button")).toBeNull();
+  });
+
   it("leads with the posts that wait for the owner", async () => {
     await act(async () =>
       root.render(

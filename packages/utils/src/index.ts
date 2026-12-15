@@ -35,6 +35,7 @@ export {
 export {
   betterAuthOrganizationAdditionalFields,
   betterAuthUserAdditionalFields,
+  EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT,
   EMAIL_CODE_SIGN_IN_METHODS_REMOVED,
 } from "./better-auth-client-schema.js";
 export {
@@ -196,6 +197,8 @@ export {
   CMO_PLAIN_WORDS,
   cmoJargonIn,
   cmoPlainWordsLine,
+  extractCmoResearchIds,
+  stripCmoInternalIds,
 } from "./cmo-plain-words.js";
 export {
   CMO_NETWORK_VOLUME,
@@ -258,7 +261,11 @@ export {
   isCoworkerImageAllowedContentType,
   isOwnedCoworkerImageUrl,
 } from "./coworker-image-upload.js";
-export { convertCentsToCredits, convertCreditsToCents } from "./credit.js";
+export {
+  convertCentsToCredits,
+  convertCreditsToCents,
+  floorCentsToCreditHundredths,
+} from "./credit.js";
 export {
   BASE_CREDIT_TOPUP_LOOKUP_KEY,
   type CreditTopUpLookupKey,
@@ -271,13 +278,17 @@ export {
 } from "./credit-topup-pricing.js";
 export {
   createDataTableSchema,
+  createDataTableWithDefaultsSchema,
   TABLE_COLUMN_WIDTH,
   tableBatchSchema,
   tableColumnInputSchema,
+  tableColumnWithDefaultInputSchema,
   tableEvidenceSchema,
   tableInsertRowSchema,
   tableMutationSchema,
+  tableMutationWithDefaultsSchema,
   tableQuerySchema,
+  tableValueSchema,
   tableValuesSchema,
   tableViewDefinitionSchema,
 } from "./data-table.js";
@@ -351,6 +362,7 @@ export {
   IMAGE_PRICE_UNITS,
   type ImagePriceFigures,
   type ImagePriceUnit,
+  imageListPriceUsd,
   imageOutputDimensions,
   isAreaPricedUnit,
 } from "./image-credits.js";
@@ -465,10 +477,7 @@ export {
   OAUTH_SCOPE_OFFLINE_ACCESS,
   OAUTH_SCOPE_OPENID,
 } from "./oauth-scopes.js";
-export {
-  isReactJsonFencePrefixCandidate,
-  parseReactEnvelopeBuffer,
-} from "./openrouter-react-image-envelope.js";
+export { isOmiBetaUserEmail, OMI_BETA_ALLOWED_EMAIL } from "./omi.js";
 export {
   FREE_SUBSCRIPTION_MONTHLY_CREDITS,
   type OrganizationBillingPlanName,
@@ -577,10 +586,25 @@ export { SokosumiJobStatus } from "./sokosumi-job-status.js";
 export { strictBody } from "./strict-body.js";
 export { hasStripeBillingAddressWithCountry } from "./stripe-billing-address.js";
 export {
+  enrichStudioAdBrief,
   studioAdBrief,
   studioAdCopyPrompts,
   studioAdVariationIndex,
+  withStudioAdCta,
 } from "./studio-ad-prompts.js";
+export {
+  chooseStudioHeadlineBand,
+  type StudioHeadlineBand,
+  studioHeadlineArea,
+  studioHeadlineRect,
+} from "./studio-headline-layout.js";
+export {
+  type StudioImageIntent,
+  studioBriefExcludesText,
+  studioImageIntentSchema,
+  studioPlacementRatios,
+  studioPlacementSchema,
+} from "./studio-image-intent.js";
 export {
   MAX_STUDIO_BATCH_IMAGES,
   MAX_STUDIO_HEADLINE_LENGTH,
@@ -591,7 +615,10 @@ export {
 } from "./studio-logo-upload.js";
 export { productBrief } from "./studio-product-brief.js";
 export { encodeTableCsv, parseTableCsv, readCsvRows } from "./table-csv.js";
-export { validateTableValues } from "./table-value-validation.js";
+export {
+  validateTableValues,
+  withColumnDefaults,
+} from "./table-value-validation.js";
 export {
   CMO_WRITTEN_SHORT_VIDEO_FORMATS,
   creditsPerShortVideoCents,
@@ -683,6 +710,9 @@ export {
 } from "./user-name.js";
 export { hasAdminRole } from "./user-role.js";
 export {
+  isActiveContentType,
+  isPlainSourceFilename,
+  normalizeUserUploadContentType,
   resolveUserUploadContentType,
   USER_UPLOAD_ALLOWED_CONTENT_TYPES,
 } from "./user-upload-content-type.js";
@@ -716,3 +746,4 @@ export {
   isValidHttpUrl,
   normalizeWebsiteUrl,
 } from "./website-url.js";
+export { isValidZernioCallback } from "./zernio-callback.js";

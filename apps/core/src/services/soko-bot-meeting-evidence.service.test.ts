@@ -33,12 +33,12 @@ vi.mock("@/lib/db/prisma", () => ({
     task: { findMany: taskFindManyMock },
     user: { findUnique: userFindUniqueMock },
     member: { findMany: memberFindManyMock },
-    sokoBotIntegration: { update: sokoBotIntegrationUpdateMock },
   },
 }));
 vi.mock("@/services/soko-bot-integrations.service", () => ({
   activeIntegrationsForBot: integrationsMock,
   fetchCalendarEvents: calendarMock,
+  stampCalendarRead: async () => undefined,
   fetchCalendarPage: async (...args: unknown[]) => {
     const events = await calendarMock(...args);
     return {
@@ -67,12 +67,13 @@ vi.mock("@/services/contacts-context.service", () => ({
   meetingParticipantContacts: confirmedContactsMock,
 }));
 
+import {
+  meetingEvidence,
+  meetingsInWindow,
+} from "./soko-bot-meeting-evidence.service";
 import { buildRhythmPacket } from "./soko-bot-rhythms.service";
 
-const sokoBotIntegrationUpdateMock = vi.hoisted(() => vi.fn());
-
 beforeEach(() => {
-  sokoBotIntegrationUpdateMock.mockResolvedValue({});
   vi.clearAllMocks();
   taskFindManyMock.mockResolvedValue([]);
   memberFindManyMock.mockResolvedValue([]);
@@ -916,5 +917,35 @@ describe("meeting prep", () => {
       dayStart: slotAt,
     });
     expect(packet.skip).toBe(true);
+  });
+});
+
+describe("brief prep with regulars", () => {
+  const now = new Date("2026-10-01T08:00:00.000Z");
+  const until = new Date("2026-10-01T22:00:00.000Z");
+
+  it("leaves out a meeting whose outside guests the owner met lately, and keeps one with a new guest", async () => {
+    calendarMock.mockResolvedValue([
+      event({
+        id: "daily",
+        title: "Daily",
+        attendees: ["andreas@partner.com"],
+      }),
+      event({
+        id: "intro",
+        title: "Intro",
+        attendees: ["andreas@partner.com", "new@else.com"],
+      }),
+    ]);
+    const window = await meetingsInWindow(bot, now, until, 25);
+    if (!window) throw new Error("expected meetings");
+    const { lines } = await meetingEvidence(
+      bot,
+      { ...window, regulars: new Set(["andreas@partner.com"]) },
+      now,
+    );
+    const text = lines.join("\n");
+    expect(text).not.toContain("Daily");
+    expect(text).toContain("Intro");
   });
 });

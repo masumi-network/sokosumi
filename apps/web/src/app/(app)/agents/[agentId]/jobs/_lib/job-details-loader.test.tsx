@@ -8,6 +8,38 @@ const getMyMembersWithOrganizationsMock = vi.fn();
 const getTranslationsMock = vi.fn();
 const autoContextSwitchMock = vi.fn();
 const presentationMock = vi.fn();
+const modalMock = vi.fn();
+
+vi.mock("@/app/agents/[agentId]/jobs/components/job-details-modal", () => ({
+  JobDetailsModal: ({
+    agentId,
+    jobId,
+    children,
+  }: {
+    agentId: string;
+    jobId?: string;
+    children?: React.ReactNode;
+  }) => {
+    modalMock({ agentId, jobId });
+    return <div data-testid="job-not-found-modal">{children}</div>;
+  },
+}));
+
+vi.mock("@/components/network/network-not-found-offer.client", () => ({
+  NetworkNotFoundOffer: ({
+    kind,
+    network,
+  }: {
+    kind: string;
+    network: string;
+  }) => (
+    <div
+      data-testid="network-not-found-offer"
+      data-kind={kind}
+      data-network={network}
+    />
+  ),
+}));
 
 vi.mock("@tanstack/react-query", () => ({
   HydrationBoundary: ({ children }: { children: React.ReactNode }) => (
@@ -42,12 +74,17 @@ function Presentation(props: JobDetailsPresentationProps) {
   return <div data-testid="job-details-presentation" />;
 }
 
-async function renderJobDetailsLoader(agentId = "agent-1", jobId = "job-1") {
+async function renderJobDetailsLoader(
+  agentId = "agent-1",
+  jobId = "job-1",
+  modal = false,
+) {
   const { JobDetailsLoader } = await import("./job-details-loader");
   return render(
     await JobDetailsLoader({
       agentId,
       jobId,
+      modal,
       children: (props) => <Presentation {...props} />,
     }),
   );
@@ -151,5 +188,43 @@ describe("JobDetailsLoader", () => {
         readOnly: true,
       }),
     );
+  });
+
+  it("renders the cross-Network offer directly in the right slot when job is missing on current Network", async () => {
+    loadJobDetailsMock.mockResolvedValue({
+      notFoundOnNetwork: true,
+      network: "mainnet",
+    });
+
+    await renderJobDetailsLoader("agent-1", "job-1", false);
+
+    const offer = screen.getByTestId("network-not-found-offer");
+    expect(offer).toHaveAttribute("data-kind", "job");
+    expect(offer).toHaveAttribute("data-network", "mainnet");
+    expect(screen.queryByTestId("job-not-found-modal")).not.toBeInTheDocument();
+    expect(autoContextSwitchMock).not.toHaveBeenCalled();
+    expect(presentationMock).not.toHaveBeenCalled();
+  });
+
+  it("wraps the cross-Network offer in JobDetailsModal for the modal slot", async () => {
+    loadJobDetailsMock.mockResolvedValue({
+      notFoundOnNetwork: true,
+      network: "preprod",
+    });
+
+    await renderJobDetailsLoader("agent-1", "job-1", true);
+
+    expect(screen.getByTestId("job-not-found-modal")).toContainElement(
+      screen.getByTestId("network-not-found-offer"),
+    );
+    expect(screen.getByTestId("network-not-found-offer")).toHaveAttribute(
+      "data-network",
+      "preprod",
+    );
+    expect(modalMock).toHaveBeenCalledWith({
+      agentId: "agent-1",
+      jobId: "job-1",
+    });
+    expect(presentationMock).not.toHaveBeenCalled();
   });
 });

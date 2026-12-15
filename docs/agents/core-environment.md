@@ -40,7 +40,20 @@ Buckets use `referenceType: SIGNUP_BONUS` and `referenceId: user:{userId}`. Gran
 
 **Operations:**
 
-- Schema for free credits (`FREE` reference type, `credit_bucket.referenceNote`) is applied automatically by Core’s Vercel build (`pnpm vercel-build` → `prisma migrate deploy` after a successful app build). Ensure pending migrations are committed before deploying Core.
+- Schema for free credits (`FREE` reference type, `credit_bucket.referenceNote`) is applied automatically by Core’s Vercel build (`pnpm vercel-build` → the guarded deploy `prisma:deploy:network` after a successful app build). Ensure pending migrations are committed before deploying Core.
+
+**Cuso email** ([ADR 0093](../adr/0093-cuso-answers-email-through-his-chat-room.md), [ADR 0094](../adr/0094-cuso-email-threads-live-in-resend-inboxes.md)). All optional. The email channel needs all three; leave them unset to keep it off.
+
+- `RESEND_INBOUND_WEBHOOK_SECRET` — signing secret (`whsec_…`) of the Resend webhook that sends `inbox.email.received` to `POST /v1/webhooks/resend/inbound`. Separate from `RESEND_NEWSLETTER_WEBHOOK_SECRET`.
+- `CUSO_EMAIL_FROM` — the bare address of Cuso's Resend Inbox, which members write to and Cuso replies from: `cuso@cmo.xyz` in production. Its domain must be verified for sending in the Resend account of `RESEND_API_KEY`.
+- `CUSO_EMAIL_INBOX_ID` — the id of that inbox (`GET /inboxes`, or the inbox's page in Resend). The webhook names the inbox by id, and Core handles only events for this one.
+
+`CUSO_EMAIL_REPLY_DOMAIN` and `CUSO_EMAIL_REPLY_SECRET` are gone (SOKD-735): Resend threads replies itself, so there is no Reply-To token. Remove them from Vercel where they are still set.
+
+**Operations:**
+
+- Production: `cmo.xyz` is a Resend domain verified for sending, with receiving on (Resend's MX). `cuso@` there is a Resend Inbox with `from_name` "Cuso"; its built-in agent stays off. Resend keeps every email and threads replies itself; Core keeps one row per thread and marks outcomes as labels on the thread (ADR 0094). `cuso@sandbox.cmo.xyz`, the inbox Cuso used before launch, still exists in Resend; Core ignores it.
+- Previews have no inbox of their own for now, so leave the three unset there: Cuso email is off on previews. Local Core never uses production's webhook secret. A Resend webhook receives the events of every inbox of its Resend team, so Core ignores events for any inbox other than `CUSO_EMAIL_INBOX_ID`.
 
 ## App-Specific Commands
 
@@ -50,9 +63,27 @@ Buckets use `referenceType: SIGNUP_BONUS` and `referenceId: user:{userId}`. Gran
 | `pnpm portless:dev`                                     | Web + Core via portless (repo root; named `https://core.sokosumi.localhost`)                                                                                                 |
 | `pnpm portless:core`                                    | Core only via portless (still injects Web's named URL)                                                                                                                       |
 | `pnpm core:build`                                       | Build for production                                                                                                                                                         |
-| `pnpm --filter @sokosumi/core vercel-build`             | Vercel: `prisma:generate`, build, the bundle check, the schema layout check (`scripts/check-network-layout.mts`), then `prisma migrate deploy`                               |
+| `pnpm --filter @sokosumi/core vercel-build`             | Vercel: `prisma:generate`, build, the bundle check, the schema layout check (`scripts/check-network-layout.mts`), then the guarded deploy (`prisma:deploy:network`)          |
 | `pnpm core:start`                                       | Run production build                                                                                                                                                         |
 | `pnpm --filter core lint`                               | Lint core app                                                                                                                                                                |
 | `pnpm --filter core write-openapi-snapshot`             | Builds Core's workspace dependencies through turbo, then writes `packages/core-client/openapi-core.snapshot.json` (gitignored) from the in-memory v1 router for `openapi-ts` |
 | `pnpm --filter @sokosumi/core-client generate:snapshot` | Runs the snapshot script + regenerates `packages/core-client/src/generated` (no running Core server)                                                                         |
 | `pnpm --filter @sokosumi/core-client generate`          | Regenerates the Core client from `http://localhost:8787/v1/openapi.json` (Core must be running)                                                                              |
+
+## Hono CLI
+
+`@hono/cli` is a Core dev dependency. It runs the app in process through `app.request()` and prints JSON, so it needs no server and no port. From `apps/core`:
+
+```bash
+pnpm hono routes scripts/hono-cli-app.ts
+pnpm hono request /health scripts/hono-cli-app.ts
+pnpm hono snapshot scripts/hono-cli-app.ts > /tmp/before.jsonl
+pnpm hono batch - scripts/hono-cli-app.ts < /tmp/before.jsonl
+```
+
+- **Always pass `scripts/hono-cli-app.ts`.** `src/index.ts` only starts the Node server, and `src/api.ts` default-exports `{ fetch }` for Vercel, not the Hono app. Without the file argument the CLI fails with `INVALID_APP`.
+- **Keep the `pnpm hono` script.** It adds `--import tsx`. The CLI bundles its file argument into one ESM module, and Core's CommonJS dependencies (`dotenv`, `@vercel/oidc`) fail in that bundle with `Dynamic require of "fs" is not supported`. The entry imports `src/api.ts` by a runtime path so tsx loads Core unbundled. Do not chase `-e <package>` externals instead.
+- **It runs on test values only.** The entry clears the inherited environment down to process plumbing (`PATH`, `HOME`, `TMPDIR`, locale, terminal), sets `src/test/env-defaults.ts`, points `DOTENV_CONFIG_PATH` at `/dev/null` so no `.env` file loads, and pins the database to a closed loopback port. Add a variable Core needs to `envDefaults`, never to the inherited list: an inherited or `.env` service setting (Redis, Blob, Sentry DSN) would reach the real service. `src/test/hono-cli-app.test.ts` loads the entry under a hostile `.env` and environment and fails on any non-loopback connection. Database routes answer as they do without a database (401, 503), so use it for routing, auth, validation and error shapes, not data.
+- **Logs share stdout.** evlog writes to stdout before the CLI's JSON. Read from the first line that starts with `{`.
+- **Check numeric destinations at the socket boundary.** Node's `net.connect()` passes a normalized `[options, callback]` array to `Socket.prototype.connect`, and numeric IPs bypass DNS. Unwrap the options before checking the host. Exercise the guard through `net.connect()` with a reserved non-loopback IP and an invalid port so a broken guard still sends no traffic.
+- **To check a dependency upgrade, snapshot and replay.** `hono diff` runs both sides on the same `node_modules`, so it cannot see a package bump. Run `hono snapshot` on one version, install the other, run `hono batch -` with the lines, and compare the step results after removing `meta.timestamp` and `meta.requestId`. Batch steps carry no response headers; check headers with `hono request -i --plain`. For the OpenAPI document, compare `packages/core-client/openapi-core.snapshot.json` from `generate:snapshot` before and after.

@@ -119,10 +119,6 @@ vi.mock("ai", () => ({
   UI_MESSAGE_STREAM_HEADERS: {},
 }));
 
-vi.mock("@/lib/sokosumi-ai-provider", () => ({
-  getSokosumiProvider: vi.fn(),
-}));
-
 vi.mock("@/helpers/access-control", () => ({
   requireCoworkerChatCapabilityInWorkspace: vi.fn(),
 }));
@@ -576,6 +572,7 @@ const membershipCasesWithoutInteractiveTx = new Set([
   "GET /{id}/messages/{messageId}",
   "GET /{id}/stream/messages",
   "GET /{id}/stream/active",
+  "POST /{id}/read",
   "POST /{id}/stream",
 ]);
 

@@ -181,16 +181,18 @@ type VersionModels = {
   model: string;
   strongModel?: string;
   wakeModel?: string;
+  postWriterModel?: string;
   inferenceRegion?: string | null;
 };
 
-/** The version's default, stronger, and wake models must all pass the policy. */
+/** The version's default, stronger, wake, and post-writer models must all pass the policy. */
 export function isApprovedVersion(version: VersionModels): boolean {
   try {
     for (const model of [
       version.model,
       version.strongModel ?? version.model,
       version.wakeModel ?? version.model,
+      version.postWriterModel ?? version.model,
     ])
       assertSokoBotModelPolicy({
         role: "agent",

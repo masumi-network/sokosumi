@@ -8,6 +8,8 @@ export interface Agent {
   description: string | null;
   credits: number | null;
   tags: string[];
+  /** Hire rail: `cardano` (agents hire) or `x402` (agents x402-hire). */
+  kind: string | null;
 }
 
 function parseDisplayTag(input: unknown): string | null {
@@ -35,5 +37,6 @@ export function parseAgent(input: unknown): Agent {
     description: nullableString(record.description),
     credits: nullableNumber(record.credits),
     tags: parseDisplayTags(record.categories),
+    kind: nullableString(record.kind),
   };
 }

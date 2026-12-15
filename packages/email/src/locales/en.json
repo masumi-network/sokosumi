@@ -264,12 +264,22 @@
         "button": "Add credits"
       },
       "cusoLowCredits": {
-        "subject": "CMO - {cusoName} for {businessName} is running low on credits",
+        "subject": "{cusoName} for {businessName} is low on credits",
         "preview": "{cusoName} has {credits} credits left.",
         "title": "Credits running low",
         "body": "{cusoName} for {businessName} has {credits} credits left. He pauses when they run out.",
-        "nextGrant": "His next plan credits arrive on {date}.",
-        "button": "Top up or change plan"
+        "button": "Top up or change plan",
+        "creditsLeft": "Credits left",
+        "nextPlanCredits": "Next plan credits",
+        "footer": "You get this because you work with Cuso for {businessName}."
+      },
+      "cmoMonthReady": {
+        "subject": "CMO - {cusoName} finished your month of posts for {businessName}",
+        "preview": "{readyCount} posts are ready for {businessName}.",
+        "title": "Your month of posts is ready",
+        "body": "{cusoName} finished generating {readyCount} posts for {businessName}. Open your calendar to review or tweak anything before it goes out.",
+        "button": "Open calendar",
+        "footer": "You're receiving this email because you approved a monthly marketing plan for {businessName} in CMO.XYZ."
       }
     }
   },
@@ -314,5 +324,88 @@
       "linkInstructions": "Or copy and paste this URL into your browser:",
       "footer": "You get this once per person. Turn it off in the room's settings."
     }
+  },
+  "cusoReply": {
+    "title": "Your message to Cuso",
+    "openInApp": "Open in {product}",
+    "failure": {
+      "cancelled": "The reply stopped before it finished.",
+      "usageLimit": "Your assistant has reached its usage limit. It can respond again when the limit is raised or resets.",
+      "failed": "Something went wrong on our side. Try again. If it keeps happening, contact support."
+    }
+  },
+  "cusoFixedReply": {
+    "chooseBusiness": {
+      "body": "You work with me for more than one business. Which business is this about?",
+      "after": "Reply with its number or its name, and I'll answer your message.",
+      "link": "Open {product}"
+    },
+    "unknownSender": {
+      "body": "I couldn't find a {product} account with a confirmed email for this address, so I can't help by email yet. Sign in to {product} with this address, then write to me again.",
+      "link": "Open {product}"
+    },
+    "unverifiedMail": {
+      "body": "I couldn't verify that this email came from you, so I didn't act on it. Please write to me in {product} instead.",
+      "link": "Open {product}"
+    },
+    "noCuso": {
+      "body": "You haven't hired me for a business yet. Hire me in {product}, and I'll answer your emails too.",
+      "link": "Hire Cuso in {product}"
+    },
+    "inviteOnly": {
+      "body": "{product} is invite-only for now. Once you're invited, hire me in {product}, and I'll answer your emails too.",
+      "link": "Open {product}"
+    }
+  },
+  "cusoAsk": {
+    "strategy": {
+      "subject": "Your strategy for {business} is ready",
+      "body": "I wrote your strategy for {business}. Approve it and I make the month. Nothing goes out until you approve.",
+      "link": "Review strategy"
+    },
+    "drafts": {
+      "subject": "{count, plural, one {# post for {business} waits} other {# posts for {business} wait}} for your OK",
+      "body": "{count, plural, one {# post I made for {business} waits} other {# posts I made for {business} wait}} for your OK. Nothing goes out until you approve.",
+      "link": "Review posts"
+    },
+    "changes": "Want something changed first? Reply to this email and Cuso answers in your chat."
+  },
+  "cmo": {
+    "pill": {
+      "yourCode": "Your code",
+      "needsYou": "Needs you",
+      "monthReady": "Month ready",
+      "newFromCuso": "New from Cuso"
+    },
+    "replyPanel": "<b>Reply to this email</b> to answer Cuso. Your reply shows up in your chat with him."
+  },
+  "cusoChat": {
+    "pill": {
+      "one": "New in chat",
+      "many": "{count} unread"
+    },
+    "greeting": "Hi {name},",
+    "greetingWithoutName": "Hi,",
+    "cuso": {
+      "subject": "Cuso answered you about {business}",
+      "title": "Cuso answered you",
+      "body": "Cuso answered you in your chat for {business}."
+    },
+    "member": {
+      "subject": "{author} wrote in your chat for {business}",
+      "title": "{author} wrote in your chat",
+      "body": "{author} wrote in your chat with Cuso for {business}."
+    },
+    "many": {
+      "subject": "{count} new messages in your chat for {business}",
+      "title": "{count} new messages",
+      "body": "your chat with Cuso for {business} has {count} messages you haven't read.",
+      "latest": "The latest:"
+    },
+    "replyWithMember": "<b>Reply to this email</b> to write in your chat. Cuso and {author} see it there.",
+    "orOpenChat": "Or open the chat",
+    "openChat": "Open the chat",
+    "replyNote": "A reply to this email posts in your chat as you, so don't forward it.",
+    "why": "You get this because you work with Cuso for {business}."
   }
 }

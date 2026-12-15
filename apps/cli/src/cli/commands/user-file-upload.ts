@@ -3,7 +3,7 @@ import { basename } from "node:path";
 import type { CoreHttpClient } from "../../api/http-client.js";
 import { parseApiResponse } from "../../api/models/api-response.js";
 import { asRecord, nullableString } from "../../api/models/parse-helpers.js";
-import { type CliOptions, GLOBAL_VALUE_OPTIONS } from "../help.js";
+import { type CliOptions, GLOBAL_VALUE_OPTIONS } from "../option-names.js";
 import {
   type CommandOutput,
   optionString,
@@ -87,7 +87,12 @@ export async function runUserFileUpload({
   const bytes = await readFile(path);
   const response = await fetch(uploadUrl, {
     method: "PUT",
-    headers: { "Content-Type": contentType },
+    // Blob reads the type from x-content-type; without it, it guesses from the
+    // extension (.html as text/html) and refuses a grant for text/plain.
+    headers: {
+      "Content-Type": contentType,
+      "x-content-type": contentType,
+    },
     body: bytes,
     signal,
   });

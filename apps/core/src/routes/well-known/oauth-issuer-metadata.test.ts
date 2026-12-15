@@ -1,14 +1,14 @@
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 
+import authRouter from "../auth/index.js";
+import wellKnownRouter from "./index.js";
+
 /**
  * Integration smoke against real Better Auth metadata (no mocked oauthProvider* helpers).
  */
 describe("well-known oauth issuer metadata integration", () => {
   it("returns issuer and /auth/oauth2 endpoints at the RFC 8414 path", async () => {
-    const { default: wellKnownRouter } = await import("./index.js");
-    const { default: authRouter } = await import("../auth/index.js");
-
     const app = new Hono();
     app.route("/", wellKnownRouter);
     app.route("/auth", authRouter);
@@ -51,10 +51,10 @@ describe("well-known oauth issuer metadata integration", () => {
     // handler, and that cold start exceeds 5s under full-suite parallel load
     // even though the test takes ~1.5s in isolation. Observed failing at
     // exactly 5007ms while this branch's added tests were in the run.
+    // The route graphs now load during collection.
   }, 10_000);
 
   it("describes the MCP server as a resource of that issuer (RFC 9728)", async () => {
-    const { default: wellKnownRouter } = await import("./index.js");
     const app = new Hono();
     app.route("/", wellKnownRouter);
 

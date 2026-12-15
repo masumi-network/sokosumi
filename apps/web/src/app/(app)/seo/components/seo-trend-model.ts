@@ -25,14 +25,33 @@ export const SEO_MARKER_KINDS = [
   "audit",
   "change",
   "task",
+  "fixed",
   "verified",
 ] as const;
 export type SeoMarkerKind = (typeof SEO_MARKER_KINDS)[number];
+/** Rich details attached to a chart marker so clicking the marker reveals what changed on that check. */
+export interface SeoChartMarkerDetail {
+  /** Check kind or short title (e.g. "Full audit", "Page check"). */
+  summary?: string;
+  /** Titles of issues confirmed fixed compared with the previous check. */
+  fixed?: string[];
+  /** Total count of issues fixed (may exceed `fixed.length` when Core truncates long lists). */
+  fixedTotal?: number;
+  /** Titles of new issues found compared with the previous check. */
+  added?: string[];
+  /** Total count of new issues found. */
+  addedTotal?: number;
+  /** Open issue total before and after this check. */
+  issueDelta?: { from: number | null; to: number };
+  /** Observation id of the check that produced this marker, if applicable. */
+  observationId?: string;
+}
 /** One event on the site that a chart marks on its day. */
 export interface SeoChartMarker {
   date: string;
   kind: SeoMarkerKind;
   label: string;
+  detail?: SeoChartMarkerDetail;
 }
 
 /**

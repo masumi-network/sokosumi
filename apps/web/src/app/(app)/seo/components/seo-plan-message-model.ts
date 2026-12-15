@@ -58,10 +58,13 @@ const MEASUREMENT_ROW_PREFIXES = new Set(["ME", "GA", "SC"]);
 const AUTHORITY_STRATEGY_KIND =
   /offsite|promote|outreach|director|list|backlink/i;
 
-/** Returns the strategic focus lever owning a plan step kind, if any. */
+/** The strategic focus lever of a plan step: the SEO worker's, else the one owning its kind. */
 export function seoPlanStepLever(
-  kind: PlanStep["kind"] | undefined,
+  step: Pick<PlanStep, "kind" | "lever">,
 ): SeoPlanLeverKey | null {
+  if (step.lever) return step.lever;
+  // Legacy: reports from before seo-bot lever (masumi-network/seo-bot#675). Remove when no shown report predates it.
+  const kind = step.kind;
   if (!kind) return null;
   return (
     SEO_PLAN_LEVERS.find((lever) =>
@@ -71,14 +74,16 @@ export function seoPlanStepLever(
 }
 
 /**
- * Classifies a saved action into one of the 5 strategic focus levers using
- * its plan-step link (when present), decision kind, linked finding rule prefix, and action kind.
+ * Classifies a saved action into one of the 5 strategic focus levers: the SEO worker's lever when the action has
+ * one, else its plan-step link (when present), decision kind, linked finding rule prefix, and action kind.
  */
 export function seoActionLever(
   action: ProjectSeoAction,
   findings: readonly ProjectSeoFinding[],
   stepLeverByActionKey?: ReadonlyMap<string, SeoPlanLeverKey>,
 ): SeoPlanLeverKey {
+  if (action.lever) return action.lever;
+  // Legacy: reports from before seo-bot lever (masumi-network/seo-bot#675). Remove when no shown report predates it.
   const fromPlan = stepLeverByActionKey?.get(seoActionKey(action));
   if (fromPlan) return fromPlan;
   if (action.decision?.kind === "content_opportunity") return "content";
@@ -107,6 +112,8 @@ export function seoActionLever(
 
 /** Classifies a worklist evidence recommendation into one of the 5 strategic focus levers. */
 export function seoEvidenceLever(action: SeoEvidenceAction): SeoPlanLeverKey {
+  if (action.strategy?.lever) return action.strategy.lever;
+  // Legacy: reports from before seo-bot lever (masumi-network/seo-bot#675). Remove when no shown report predates it.
   if (
     action.place ||
     action.strategy?.place ||
@@ -132,7 +139,7 @@ export function seoStepLeverMap(
   const map = new Map<string, SeoPlanLeverKey>();
   if (!planMessage) return map;
   for (const step of [...planMessage.steps, ...planMessage.dismissedSteps]) {
-    const lever = seoPlanStepLever(step.kind);
+    const lever = seoPlanStepLever(step);
     if (!lever) continue;
     for (const action of step.actions) {
       map.set(seoActionKey(action), lever);

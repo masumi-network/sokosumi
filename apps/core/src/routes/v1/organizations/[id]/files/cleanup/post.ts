@@ -9,14 +9,7 @@ import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireOwnerUserContext } from "@/middleware/auth";
 import { organizationLogoCleanupRequestSchema } from "@/schemas/organization-logo-upload.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Organization ID",
-    example: "org_123",
-  }),
-});
+import { organizationParamsSchema } from "../../../params";
 
 const cleanupResultSchema = z
   .object({
@@ -34,7 +27,7 @@ const route = createRoute({
   ].join(" "),
   tags: ["Organizations"],
   request: {
-    params,
+    params: organizationParamsSchema,
     body: {
       required: true,
       content: {

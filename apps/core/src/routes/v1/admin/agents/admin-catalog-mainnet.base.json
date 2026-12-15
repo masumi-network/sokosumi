@@ -109,7 +109,7 @@
   "results": [
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-a\",\"blockchainIdentifier\":\"adm-chain-a\",\"registryName\":\"adm Zeta\",\"hasOverride\":true,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-d\",\"blockchainIdentifier\":\"adm-chain-d\",\"registryName\":\"adm Alpha\",\"hasOverride\":false,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":2,\"total\":5,\"nextCursor\":\"adm-d\"}}}",
+      "body": "{\"data\":[{\"id\":\"adm-a\",\"blockchainIdentifier\":\"adm-chain-a\",\"registryName\":\"adm Zeta\",\"hasOverride\":true,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-d\",\"blockchainIdentifier\":\"adm-chain-d\",\"registryName\":\"adm Alpha\",\"hasOverride\":false,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":2,\"total\":5,\"nextCursor\":\"adm-d\"}}}",
       "count": 8,
       "transactions": [],
       "outside": [
@@ -125,7 +125,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-b\",\"blockchainIdentifier\":\"adm-chain-b\",\"registryName\":\"adm Beta\",\"hasOverride\":false,\"displayName\":\"adm Beta\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-c\",\"blockchainIdentifier\":\"adm-chain-c\",\"registryName\":\"adm Gamma\",\"hasOverride\":true,\"displayName\":\"adm Delta\",\"displayImage\":null,\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-d\",\"limit\":2,\"total\":5,\"nextCursor\":\"adm-c\"}}}",
+      "body": "{\"data\":[{\"id\":\"adm-b\",\"blockchainIdentifier\":\"adm-chain-b\",\"registryName\":\"adm Beta\",\"hasOverride\":false,\"displayName\":\"adm Beta\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-c\",\"blockchainIdentifier\":\"adm-chain-c\",\"registryName\":\"adm Gamma\",\"hasOverride\":true,\"displayName\":\"adm Delta\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-d\",\"limit\":2,\"total\":5,\"nextCursor\":\"adm-c\"}}}",
       "count": 8,
       "transactions": [],
       "outside": [
@@ -141,7 +141,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-e\",\"blockchainIdentifier\":\"adm-chain-e\",\"registryName\":\"adm Epsilon\",\"hasOverride\":false,\"displayName\":\"adm Epsilon\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-c\",\"limit\":2,\"total\":5,\"nextCursor\":null}}}",
+      "body": "{\"data\":[{\"id\":\"adm-e\",\"blockchainIdentifier\":\"adm-chain-e\",\"registryName\":\"adm Epsilon\",\"hasOverride\":false,\"displayName\":\"adm Epsilon\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-c\",\"limit\":2,\"total\":5,\"nextCursor\":null}}}",
       "count": 8,
       "transactions": [],
       "outside": [
@@ -157,7 +157,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-e\",\"blockchainIdentifier\":\"adm-chain-e\",\"registryName\":\"adm Epsilon\",\"hasOverride\":false,\"displayName\":\"adm Epsilon\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-c\",\"blockchainIdentifier\":\"adm-chain-c\",\"registryName\":\"adm Gamma\",\"hasOverride\":true,\"displayName\":\"adm Delta\",\"displayImage\":null,\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":2,\"total\":5,\"nextCursor\":\"adm-c\"}}}",
+      "body": "{\"data\":[{\"id\":\"adm-e\",\"blockchainIdentifier\":\"adm-chain-e\",\"registryName\":\"adm Epsilon\",\"hasOverride\":false,\"displayName\":\"adm Epsilon\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-c\",\"blockchainIdentifier\":\"adm-chain-c\",\"registryName\":\"adm Gamma\",\"hasOverride\":true,\"displayName\":\"adm Delta\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":2,\"total\":5,\"nextCursor\":\"adm-c\"}}}",
       "count": 8,
       "transactions": [],
       "outside": [
@@ -173,7 +173,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-b\",\"blockchainIdentifier\":\"adm-chain-b\",\"registryName\":\"adm Beta\",\"hasOverride\":false,\"displayName\":\"adm Beta\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-d\",\"blockchainIdentifier\":\"adm-chain-d\",\"registryName\":\"adm Alpha\",\"hasOverride\":false,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-c\",\"limit\":2,\"total\":5,\"nextCursor\":\"adm-d\"}}}",
+      "body": "{\"data\":[{\"id\":\"adm-b\",\"blockchainIdentifier\":\"adm-chain-b\",\"registryName\":\"adm Beta\",\"hasOverride\":false,\"displayName\":\"adm Beta\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-d\",\"blockchainIdentifier\":\"adm-chain-d\",\"registryName\":\"adm Alpha\",\"hasOverride\":false,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-c\",\"limit\":2,\"total\":5,\"nextCursor\":\"adm-d\"}}}",
       "count": 8,
       "transactions": [],
       "outside": [
@@ -189,7 +189,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-a\",\"blockchainIdentifier\":\"adm-chain-a\",\"registryName\":\"adm Zeta\",\"hasOverride\":true,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-d\",\"limit\":2,\"total\":5,\"nextCursor\":null}}}",
+      "body": "{\"data\":[{\"id\":\"adm-a\",\"blockchainIdentifier\":\"adm-chain-a\",\"registryName\":\"adm Zeta\",\"hasOverride\":true,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-d\",\"limit\":2,\"total\":5,\"nextCursor\":null}}}",
       "count": 8,
       "transactions": [],
       "outside": [
@@ -205,7 +205,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-d\",\"blockchainIdentifier\":\"adm-chain-d\",\"registryName\":\"adm Alpha\",\"hasOverride\":false,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-b\",\"blockchainIdentifier\":\"adm-chain-b\",\"registryName\":\"adm Beta\",\"hasOverride\":false,\"displayName\":\"adm Beta\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":2,\"total\":5,\"nextCursor\":\"adm-b\"}}}",
+      "body": "{\"data\":[{\"id\":\"adm-d\",\"blockchainIdentifier\":\"adm-chain-d\",\"registryName\":\"adm Alpha\",\"hasOverride\":false,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-b\",\"blockchainIdentifier\":\"adm-chain-b\",\"registryName\":\"adm Beta\",\"hasOverride\":false,\"displayName\":\"adm Beta\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":2,\"total\":5,\"nextCursor\":\"adm-b\"}}}",
       "count": 9,
       "transactions": [
         [
@@ -225,7 +225,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-e\",\"blockchainIdentifier\":\"adm-chain-e\",\"registryName\":\"adm Epsilon\",\"hasOverride\":false,\"displayName\":\"adm Epsilon\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-c\",\"blockchainIdentifier\":\"adm-chain-c\",\"registryName\":\"adm Gamma\",\"hasOverride\":true,\"displayName\":\"adm Delta\",\"displayImage\":null,\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-b\",\"limit\":2,\"total\":5,\"nextCursor\":\"adm-c\"}}}",
+      "body": "{\"data\":[{\"id\":\"adm-e\",\"blockchainIdentifier\":\"adm-chain-e\",\"registryName\":\"adm Epsilon\",\"hasOverride\":false,\"displayName\":\"adm Epsilon\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-c\",\"blockchainIdentifier\":\"adm-chain-c\",\"registryName\":\"adm Gamma\",\"hasOverride\":true,\"displayName\":\"adm Delta\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-b\",\"limit\":2,\"total\":5,\"nextCursor\":\"adm-c\"}}}",
       "count": 9,
       "transactions": [
         [
@@ -245,7 +245,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-a\",\"blockchainIdentifier\":\"adm-chain-a\",\"registryName\":\"adm Zeta\",\"hasOverride\":true,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-c\",\"limit\":2,\"total\":5,\"nextCursor\":null}}}",
+      "body": "{\"data\":[{\"id\":\"adm-a\",\"blockchainIdentifier\":\"adm-chain-a\",\"registryName\":\"adm Zeta\",\"hasOverride\":true,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-c\",\"limit\":2,\"total\":5,\"nextCursor\":null}}}",
       "count": 9,
       "transactions": [
         [
@@ -265,7 +265,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-a\",\"blockchainIdentifier\":\"adm-chain-a\",\"registryName\":\"adm Zeta\",\"hasOverride\":true,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-c\",\"blockchainIdentifier\":\"adm-chain-c\",\"registryName\":\"adm Gamma\",\"hasOverride\":true,\"displayName\":\"adm Delta\",\"displayImage\":null,\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":2,\"total\":5,\"nextCursor\":\"adm-c\"}}}",
+      "body": "{\"data\":[{\"id\":\"adm-a\",\"blockchainIdentifier\":\"adm-chain-a\",\"registryName\":\"adm Zeta\",\"hasOverride\":true,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-c\",\"blockchainIdentifier\":\"adm-chain-c\",\"registryName\":\"adm Gamma\",\"hasOverride\":true,\"displayName\":\"adm Delta\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":2,\"total\":5,\"nextCursor\":\"adm-c\"}}}",
       "count": 9,
       "transactions": [
         [
@@ -285,7 +285,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-e\",\"blockchainIdentifier\":\"adm-chain-e\",\"registryName\":\"adm Epsilon\",\"hasOverride\":false,\"displayName\":\"adm Epsilon\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-b\",\"blockchainIdentifier\":\"adm-chain-b\",\"registryName\":\"adm Beta\",\"hasOverride\":false,\"displayName\":\"adm Beta\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-c\",\"limit\":2,\"total\":5,\"nextCursor\":\"adm-b\"}}}",
+      "body": "{\"data\":[{\"id\":\"adm-e\",\"blockchainIdentifier\":\"adm-chain-e\",\"registryName\":\"adm Epsilon\",\"hasOverride\":false,\"displayName\":\"adm Epsilon\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-b\",\"blockchainIdentifier\":\"adm-chain-b\",\"registryName\":\"adm Beta\",\"hasOverride\":false,\"displayName\":\"adm Beta\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-c\",\"limit\":2,\"total\":5,\"nextCursor\":\"adm-b\"}}}",
       "count": 9,
       "transactions": [
         [
@@ -305,7 +305,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-d\",\"blockchainIdentifier\":\"adm-chain-d\",\"registryName\":\"adm Alpha\",\"hasOverride\":false,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-b\",\"limit\":2,\"total\":5,\"nextCursor\":null}}}",
+      "body": "{\"data\":[{\"id\":\"adm-d\",\"blockchainIdentifier\":\"adm-chain-d\",\"registryName\":\"adm Alpha\",\"hasOverride\":false,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-b\",\"limit\":2,\"total\":5,\"nextCursor\":null}}}",
       "count": 9,
       "transactions": [
         [
@@ -325,7 +325,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-a\",\"blockchainIdentifier\":\"adm-chain-a\",\"registryName\":\"adm Zeta\",\"hasOverride\":true,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-c\",\"blockchainIdentifier\":\"adm-chain-c\",\"registryName\":\"adm Gamma\",\"hasOverride\":true,\"displayName\":\"adm Delta\",\"displayImage\":null,\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":2,\"total\":5,\"nextCursor\":\"adm-c\"}}}",
+      "body": "{\"data\":[{\"id\":\"adm-a\",\"blockchainIdentifier\":\"adm-chain-a\",\"registryName\":\"adm Zeta\",\"hasOverride\":true,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-c\",\"blockchainIdentifier\":\"adm-chain-c\",\"registryName\":\"adm Gamma\",\"hasOverride\":true,\"displayName\":\"adm Delta\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":2,\"total\":5,\"nextCursor\":\"adm-c\"}}}",
       "count": 9,
       "transactions": [
         [
@@ -365,7 +365,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-e\",\"blockchainIdentifier\":\"adm-chain-e\",\"registryName\":\"adm Epsilon\",\"hasOverride\":false,\"displayName\":\"adm Epsilon\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-d\",\"blockchainIdentifier\":\"adm-chain-d\",\"registryName\":\"adm Alpha\",\"hasOverride\":false,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":2,\"total\":5,\"nextCursor\":\"adm-d\"}}}",
+      "body": "{\"data\":[{\"id\":\"adm-e\",\"blockchainIdentifier\":\"adm-chain-e\",\"registryName\":\"adm Epsilon\",\"hasOverride\":false,\"displayName\":\"adm Epsilon\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-d\",\"blockchainIdentifier\":\"adm-chain-d\",\"registryName\":\"adm Alpha\",\"hasOverride\":false,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":2,\"total\":5,\"nextCursor\":\"adm-d\"}}}",
       "count": 9,
       "transactions": [
         [
@@ -405,7 +405,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-a\",\"blockchainIdentifier\":\"adm-chain-a\",\"registryName\":\"adm Zeta\",\"hasOverride\":true,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-b\",\"blockchainIdentifier\":\"adm-chain-b\",\"registryName\":\"adm Beta\",\"hasOverride\":false,\"displayName\":\"adm Beta\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":2,\"total\":5,\"nextCursor\":\"adm-b\"}}}",
+      "body": "{\"data\":[{\"id\":\"adm-a\",\"blockchainIdentifier\":\"adm-chain-a\",\"registryName\":\"adm Zeta\",\"hasOverride\":true,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-b\",\"blockchainIdentifier\":\"adm-chain-b\",\"registryName\":\"adm Beta\",\"hasOverride\":false,\"displayName\":\"adm Beta\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":2,\"total\":5,\"nextCursor\":\"adm-b\"}}}",
       "count": 9,
       "transactions": [
         [
@@ -425,7 +425,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-e\",\"blockchainIdentifier\":\"adm-chain-e\",\"registryName\":\"adm Epsilon\",\"hasOverride\":false,\"displayName\":\"adm Epsilon\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-c\",\"blockchainIdentifier\":\"adm-chain-c\",\"registryName\":\"adm Gamma\",\"hasOverride\":true,\"displayName\":\"adm Delta\",\"displayImage\":null,\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-b\",\"limit\":2,\"total\":5,\"nextCursor\":\"adm-c\"}}}",
+      "body": "{\"data\":[{\"id\":\"adm-e\",\"blockchainIdentifier\":\"adm-chain-e\",\"registryName\":\"adm Epsilon\",\"hasOverride\":false,\"displayName\":\"adm Epsilon\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-c\",\"blockchainIdentifier\":\"adm-chain-c\",\"registryName\":\"adm Gamma\",\"hasOverride\":true,\"displayName\":\"adm Delta\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-b\",\"limit\":2,\"total\":5,\"nextCursor\":\"adm-c\"}}}",
       "count": 9,
       "transactions": [
         [
@@ -445,7 +445,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-d\",\"blockchainIdentifier\":\"adm-chain-d\",\"registryName\":\"adm Alpha\",\"hasOverride\":false,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-c\",\"limit\":2,\"total\":5,\"nextCursor\":null}}}",
+      "body": "{\"data\":[{\"id\":\"adm-d\",\"blockchainIdentifier\":\"adm-chain-d\",\"registryName\":\"adm Alpha\",\"hasOverride\":false,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-c\",\"limit\":2,\"total\":5,\"nextCursor\":null}}}",
       "count": 9,
       "transactions": [
         [
@@ -465,7 +465,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-d\",\"blockchainIdentifier\":\"adm-chain-d\",\"registryName\":\"adm Alpha\",\"hasOverride\":false,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-c\",\"blockchainIdentifier\":\"adm-chain-c\",\"registryName\":\"adm Gamma\",\"hasOverride\":true,\"displayName\":\"adm Delta\",\"displayImage\":null,\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":2,\"total\":5,\"nextCursor\":\"adm-c\"}}}",
+      "body": "{\"data\":[{\"id\":\"adm-d\",\"blockchainIdentifier\":\"adm-chain-d\",\"registryName\":\"adm Alpha\",\"hasOverride\":false,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-c\",\"blockchainIdentifier\":\"adm-chain-c\",\"registryName\":\"adm Gamma\",\"hasOverride\":true,\"displayName\":\"adm Delta\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":2,\"total\":5,\"nextCursor\":\"adm-c\"}}}",
       "count": 9,
       "transactions": [
         [
@@ -485,7 +485,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-e\",\"blockchainIdentifier\":\"adm-chain-e\",\"registryName\":\"adm Epsilon\",\"hasOverride\":false,\"displayName\":\"adm Epsilon\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-b\",\"blockchainIdentifier\":\"adm-chain-b\",\"registryName\":\"adm Beta\",\"hasOverride\":false,\"displayName\":\"adm Beta\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-c\",\"limit\":2,\"total\":5,\"nextCursor\":\"adm-b\"}}}",
+      "body": "{\"data\":[{\"id\":\"adm-e\",\"blockchainIdentifier\":\"adm-chain-e\",\"registryName\":\"adm Epsilon\",\"hasOverride\":false,\"displayName\":\"adm Epsilon\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-b\",\"blockchainIdentifier\":\"adm-chain-b\",\"registryName\":\"adm Beta\",\"hasOverride\":false,\"displayName\":\"adm Beta\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-c\",\"limit\":2,\"total\":5,\"nextCursor\":\"adm-b\"}}}",
       "count": 9,
       "transactions": [
         [
@@ -505,7 +505,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-a\",\"blockchainIdentifier\":\"adm-chain-a\",\"registryName\":\"adm Zeta\",\"hasOverride\":true,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-b\",\"limit\":2,\"total\":5,\"nextCursor\":null}}}",
+      "body": "{\"data\":[{\"id\":\"adm-a\",\"blockchainIdentifier\":\"adm-chain-a\",\"registryName\":\"adm Zeta\",\"hasOverride\":true,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-b\",\"limit\":2,\"total\":5,\"nextCursor\":null}}}",
       "count": 9,
       "transactions": [
         [
@@ -525,7 +525,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-a\",\"blockchainIdentifier\":\"adm-chain-a\",\"registryName\":\"adm Zeta\",\"hasOverride\":true,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-b\",\"blockchainIdentifier\":\"adm-chain-b\",\"registryName\":\"adm Beta\",\"hasOverride\":false,\"displayName\":\"adm Beta\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":2,\"total\":5,\"nextCursor\":\"adm-b\"}}}",
+      "body": "{\"data\":[{\"id\":\"adm-a\",\"blockchainIdentifier\":\"adm-chain-a\",\"registryName\":\"adm Zeta\",\"hasOverride\":true,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-b\",\"blockchainIdentifier\":\"adm-chain-b\",\"registryName\":\"adm Beta\",\"hasOverride\":false,\"displayName\":\"adm Beta\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":2,\"total\":5,\"nextCursor\":\"adm-b\"}}}",
       "count": 9,
       "transactions": [
         [
@@ -545,7 +545,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-c\",\"blockchainIdentifier\":\"adm-chain-c\",\"registryName\":\"adm Gamma\",\"hasOverride\":true,\"displayName\":\"adm Delta\",\"displayImage\":null,\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-d\",\"blockchainIdentifier\":\"adm-chain-d\",\"registryName\":\"adm Alpha\",\"hasOverride\":false,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-b\",\"limit\":2,\"total\":5,\"nextCursor\":\"adm-d\"}}}",
+      "body": "{\"data\":[{\"id\":\"adm-c\",\"blockchainIdentifier\":\"adm-chain-c\",\"registryName\":\"adm Gamma\",\"hasOverride\":true,\"displayName\":\"adm Delta\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-d\",\"blockchainIdentifier\":\"adm-chain-d\",\"registryName\":\"adm Alpha\",\"hasOverride\":false,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-b\",\"limit\":2,\"total\":5,\"nextCursor\":\"adm-d\"}}}",
       "count": 9,
       "transactions": [
         [
@@ -565,7 +565,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-e\",\"blockchainIdentifier\":\"adm-chain-e\",\"registryName\":\"adm Epsilon\",\"hasOverride\":false,\"displayName\":\"adm Epsilon\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-d\",\"limit\":2,\"total\":5,\"nextCursor\":null}}}",
+      "body": "{\"data\":[{\"id\":\"adm-e\",\"blockchainIdentifier\":\"adm-chain-e\",\"registryName\":\"adm Epsilon\",\"hasOverride\":false,\"displayName\":\"adm Epsilon\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-d\",\"limit\":2,\"total\":5,\"nextCursor\":null}}}",
       "count": 9,
       "transactions": [
         [
@@ -585,7 +585,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-e\",\"blockchainIdentifier\":\"adm-chain-e\",\"registryName\":\"adm Epsilon\",\"hasOverride\":false,\"displayName\":\"adm Epsilon\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-d\",\"blockchainIdentifier\":\"adm-chain-d\",\"registryName\":\"adm Alpha\",\"hasOverride\":false,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":2,\"total\":5,\"nextCursor\":\"adm-d\"}}}",
+      "body": "{\"data\":[{\"id\":\"adm-e\",\"blockchainIdentifier\":\"adm-chain-e\",\"registryName\":\"adm Epsilon\",\"hasOverride\":false,\"displayName\":\"adm Epsilon\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-d\",\"blockchainIdentifier\":\"adm-chain-d\",\"registryName\":\"adm Alpha\",\"hasOverride\":false,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":2,\"total\":5,\"nextCursor\":\"adm-d\"}}}",
       "count": 9,
       "transactions": [
         [
@@ -605,7 +605,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-c\",\"blockchainIdentifier\":\"adm-chain-c\",\"registryName\":\"adm Gamma\",\"hasOverride\":true,\"displayName\":\"adm Delta\",\"displayImage\":null,\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-b\",\"blockchainIdentifier\":\"adm-chain-b\",\"registryName\":\"adm Beta\",\"hasOverride\":false,\"displayName\":\"adm Beta\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-d\",\"limit\":2,\"total\":5,\"nextCursor\":\"adm-b\"}}}",
+      "body": "{\"data\":[{\"id\":\"adm-c\",\"blockchainIdentifier\":\"adm-chain-c\",\"registryName\":\"adm Gamma\",\"hasOverride\":true,\"displayName\":\"adm Delta\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-b\",\"blockchainIdentifier\":\"adm-chain-b\",\"registryName\":\"adm Beta\",\"hasOverride\":false,\"displayName\":\"adm Beta\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-d\",\"limit\":2,\"total\":5,\"nextCursor\":\"adm-b\"}}}",
       "count": 9,
       "transactions": [
         [
@@ -625,7 +625,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-a\",\"blockchainIdentifier\":\"adm-chain-a\",\"registryName\":\"adm Zeta\",\"hasOverride\":true,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-b\",\"limit\":2,\"total\":5,\"nextCursor\":null}}}",
+      "body": "{\"data\":[{\"id\":\"adm-a\",\"blockchainIdentifier\":\"adm-chain-a\",\"registryName\":\"adm Zeta\",\"hasOverride\":true,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":\"adm-b\",\"limit\":2,\"total\":5,\"nextCursor\":null}}}",
       "count": 9,
       "transactions": [
         [
@@ -645,7 +645,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-a\",\"blockchainIdentifier\":\"adm-chain-a\",\"registryName\":\"adm Zeta\",\"hasOverride\":true,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-b\",\"blockchainIdentifier\":\"adm-chain-b\",\"registryName\":\"adm Beta\",\"hasOverride\":false,\"displayName\":\"adm Beta\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-e\",\"blockchainIdentifier\":\"adm-chain-e\",\"registryName\":\"adm Epsilon\",\"hasOverride\":false,\"displayName\":\"adm Epsilon\",\"displayImage\":null,\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":20,\"total\":3,\"nextCursor\":null}}}",
+      "body": "{\"data\":[{\"id\":\"adm-a\",\"blockchainIdentifier\":\"adm-chain-a\",\"registryName\":\"adm Zeta\",\"hasOverride\":true,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-b\",\"blockchainIdentifier\":\"adm-chain-b\",\"registryName\":\"adm Beta\",\"hasOverride\":false,\"displayName\":\"adm Beta\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-e\",\"blockchainIdentifier\":\"adm-chain-e\",\"registryName\":\"adm Epsilon\",\"hasOverride\":false,\"displayName\":\"adm Epsilon\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"ONLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":20,\"total\":3,\"nextCursor\":null}}}",
       "count": 8,
       "transactions": [],
       "outside": [
@@ -661,7 +661,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-d\",\"blockchainIdentifier\":\"adm-chain-d\",\"registryName\":\"adm Alpha\",\"hasOverride\":false,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-c\",\"blockchainIdentifier\":\"adm-chain-c\",\"registryName\":\"adm Gamma\",\"hasOverride\":true,\"displayName\":\"adm Delta\",\"displayImage\":null,\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":20,\"total\":2,\"nextCursor\":null}}}",
+      "body": "{\"data\":[{\"id\":\"adm-d\",\"blockchainIdentifier\":\"adm-chain-d\",\"registryName\":\"adm Alpha\",\"hasOverride\":false,\"displayName\":\"adm Alpha\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T09:00:00.000Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"},{\"id\":\"adm-c\",\"blockchainIdentifier\":\"adm-chain-c\",\"registryName\":\"adm Gamma\",\"hasOverride\":true,\"displayName\":\"adm Delta\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":20,\"total\":2,\"nextCursor\":null}}}",
       "count": 9,
       "transactions": [
         [
@@ -681,7 +681,7 @@
     },
     {
       "status": 200,
-      "body": "{\"data\":[{\"id\":\"adm-c\",\"blockchainIdentifier\":\"adm-chain-c\",\"registryName\":\"adm Gamma\",\"hasOverride\":true,\"displayName\":\"adm Delta\",\"displayImage\":null,\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":20,\"total\":1,\"nextCursor\":null}}}",
+      "body": "{\"data\":[{\"id\":\"adm-c\",\"blockchainIdentifier\":\"adm-chain-c\",\"registryName\":\"adm Gamma\",\"hasOverride\":true,\"displayName\":\"adm Delta\",\"displayImage\":null,\"type\":\"STANDARD\",\"paymentType\":\"WEB3_CARDANO_V1\",\"status\":\"OFFLINE\",\"isShown\":true,\"createdAt\":\"2026-11-25T01:02:03.456Z\",\"updatedAt\":\"2026-11-26T04:05:06.789Z\"}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"pagination\":{\"cursor\":null,\"limit\":20,\"total\":1,\"nextCursor\":null}}}",
       "count": 8,
       "transactions": [],
       "outside": [

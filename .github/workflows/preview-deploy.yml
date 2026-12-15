@@ -49,6 +49,8 @@ jobs:
       issues: write
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      NETWORK_SWITCH_WINDOW_UNTIL: ${{ vars.NETWORK_SWITCH_WINDOW_UNTIL }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -107,6 +109,8 @@ jobs:
     # `/deploy --reset-db`) are polled together and add up to 15 minutes.
     # Vercel and GitHub requests have no time limit of their own.
     timeout-minutes: 40
+    env:
+      NETWORK_SWITCH_WINDOW_UNTIL: ${{ vars.NETWORK_SWITCH_WINDOW_UNTIL }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { CORE_API_ERROR_KINDS, seoFullAuditPrice } from "@sokosumi/utils";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { getEnv } from "@/config/env";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { findSeoAnalysisExecutor } from "@/lib/seo/analysis-dispatch";
 import { requireSeoTaskStartBalance } from "@/lib/seo/analysis-price";
@@ -20,6 +21,8 @@ import {
   releaseSeoMonitorRun,
 } from "./project-seo-monitor.service";
 import { requestProjectSeoAnalysis } from "./project-seo-operations.service";
+
+const mainnetDb = createNetworkScope("mainnet").networkDb;
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -233,7 +236,7 @@ describe.skipIf(!enabled)("Native SEO trusted executor with PostgreSQL", () => {
     await prisma.task.deleteMany({
       where: { workspaceId: { in: [workspaceId, organizationWorkspaceId] } },
     });
-    await prisma.creditBucket.deleteMany({
+    await mainnetDb.creditBucket.deleteMany({
       where: {
         OR: [
           { userId: { in: [userId, organizationUserId] } },
@@ -241,7 +244,7 @@ describe.skipIf(!enabled)("Native SEO trusted executor with PostgreSQL", () => {
         ],
       },
     });
-    await prisma.transaction.deleteMany({
+    await mainnetDb.transaction.deleteMany({
       where: {
         OR: [
           { userId: { in: [userId, organizationUserId] } },
@@ -493,11 +496,11 @@ describe.skipIf(!enabled)("Native SEO trusted executor with PostgreSQL", () => {
       canSchedule: false,
     };
     const credits = 10_000n * 10n ** 10n;
-    const personalTopUp = await prisma.transaction.create({
+    const personalTopUp = await mainnetDb.transaction.create({
       data: { amount: credits, userId },
       select: { id: true },
     });
-    const personalBucket = await prisma.creditBucket.create({
+    const personalBucket = await mainnetDb.creditBucket.create({
       data: { amount: credits, userId, sourceTransactionId: personalTopUp.id },
       select: { id: true },
     });
@@ -531,13 +534,13 @@ describe.skipIf(!enabled)("Native SEO trusted executor with PostgreSQL", () => {
         canUsePaidSearchData: true,
         canCreateMonitor: false,
       });
-      const orgTopUp = await prisma.transaction.create({
+      const orgTopUp = await mainnetDb.transaction.create({
         data: { amount: credits, userId: organizationUserId, organizationId },
         select: { id: true },
       });
       organizationTransaction = orgTopUp.id;
       organizationBucket = (
-        await prisma.creditBucket.create({
+        await mainnetDb.creditBucket.create({
           data: {
             amount: credits,
             organizationId,
@@ -564,12 +567,14 @@ describe.skipIf(!enabled)("Native SEO trusted executor with PostgreSQL", () => {
       ).rejects.toMatchObject({ status: 409 });
     } finally {
       env.SEO_ANALYSIS_EXECUTOR = trusted;
-      await prisma.creditBucket.delete({ where: { id: personalBucket.id } });
-      await prisma.transaction.delete({ where: { id: personalTopUp.id } });
+      await mainnetDb.creditBucket.delete({ where: { id: personalBucket.id } });
+      await mainnetDb.transaction.delete({ where: { id: personalTopUp.id } });
       if (organizationBucket)
-        await prisma.creditBucket.delete({ where: { id: organizationBucket } });
+        await mainnetDb.creditBucket.delete({
+          where: { id: organizationBucket },
+        });
       if (organizationTransaction)
-        await prisma.transaction.delete({
+        await mainnetDb.transaction.delete({
           where: { id: organizationTransaction },
         });
     }
@@ -674,11 +679,11 @@ describe.skipIf(!enabled)("Native SEO trusted executor with PostgreSQL", () => {
     env.SEO_ANALYSIS_EXECUTOR = { ...trusted, canUsePaidSearchData: true };
     // A paid check needs a balance that covers its ceiling (seo-credit-gate.postgres.test.ts).
     const credits = 10_000n * 10n ** 10n;
-    const topUp = await prisma.transaction.create({
+    const topUp = await mainnetDb.transaction.create({
       data: { amount: credits, userId },
       select: { id: true },
     });
-    await prisma.creditBucket.create({
+    await mainnetDb.creditBucket.create({
       data: { amount: credits, userId, sourceTransactionId: topUp.id },
     });
     try {

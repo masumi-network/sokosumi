@@ -13,7 +13,9 @@ import {
   readDelegationReservation,
   withDelegationJobIds,
 } from "@/helpers/soko-bot-delegation-job";
+import { sokoBotTurnReader } from "@/helpers/task-visibility";
 import prisma from "@/lib/db/prisma";
+import { buildSokoBotReaderJobVisibilitySql } from "@/lib/soko-bot/job-visibility";
 import { sokoBotWriteScopeRefusal } from "@/lib/soko-bot/write-scope";
 import { sokoBotControlPlane } from "@/services/soko-bot-control-plane.service";
 import { loadLabScenarioTurn } from "@/services/soko-bot-lab-scenario.service";
@@ -21,11 +23,15 @@ import { repeatedPollRefusal } from "@/services/soko-bot-runtime/delegated-poll"
 import { networkStatementInspector } from "@/test/network-statement-invariants";
 import { recordStatements } from "@/test/record-statements";
 import { onSplitLayout } from "@/test/split-layout";
-import { seedDecisionJob } from "@/test-fixtures/decision-job";
+import {
+  decisionOrganization,
+  seedDecisionJob,
+} from "@/test-fixtures/decision-job";
 import { delegation, link, net } from "@/test-fixtures/delegation-job";
 import { checkDelegationReader } from "@/test-fixtures/delegation-job-reader";
 import { readSplitDelegationPage } from "./soko-bot-events-sync.service";
 import { saveChatAttachment } from "./soko-bot-runtime/drive-writes";
+import type { RuntimeOperations } from "./soko-bot-runtime/operations";
 import { purgeSokoBotSchedules } from "./soko-bot-schedule.service";
 import { sokoBotUsageTotals } from "./soko-bot-usage.service";
 
@@ -349,6 +355,271 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         } finally {
           gate.mockRestore();
           if (!committed) await db.query("ROLLBACK");
+        }
+      },
+    );
+
+    it.each([
+      {
+        rule: "copies a ready file of a personal bot owner's visible Job",
+        kind: "personal",
+        audience: "OWNER",
+        visibility: "PUBLIC",
+        otherJob: false,
+        otherTask: false,
+        visible: true,
+      },
+      {
+        rule: "copies a personal owner's Job file without a parent Task",
+        kind: "personal",
+        audience: "OWNER",
+        visibility: null,
+        otherJob: false,
+        otherTask: false,
+        visible: true,
+      },
+      {
+        rule: "copies a personal owner's private Task Job file for OWNER",
+        kind: "personal",
+        audience: "OWNER",
+        visibility: "PRIVATE",
+        otherJob: false,
+        otherTask: false,
+        visible: true,
+      },
+      {
+        rule: "refuses another member's private Task Job file for OWNER",
+        kind: "personal",
+        audience: "OWNER",
+        visibility: "PRIVATE",
+        otherJob: false,
+        otherTask: true,
+        visible: false,
+      },
+      {
+        rule: "refuses another member's Job file for a personal bot",
+        kind: "personal",
+        audience: "OWNER",
+        visibility: "PUBLIC",
+        otherJob: true,
+        otherTask: false,
+        visible: false,
+      },
+      {
+        rule: "refuses a personal owner's private Task Job file for TEAMMATE",
+        kind: "personal",
+        audience: "TEAMMATE",
+        visibility: "PRIVATE",
+        otherJob: false,
+        otherTask: false,
+        visible: false,
+      },
+      {
+        rule: "refuses a personal owner's private Task Job file for ASSISTANT",
+        kind: "personal",
+        audience: "ASSISTANT",
+        visibility: "PRIVATE",
+        otherJob: false,
+        otherTask: false,
+        visible: false,
+      },
+      {
+        rule: "refuses a personal owner's private Task Job file without an audience",
+        kind: "personal",
+        audience: undefined,
+        visibility: "PRIVATE",
+        otherJob: false,
+        otherTask: false,
+        visible: false,
+      },
+      {
+        rule: "copies a personal owner's public Task Job file for TEAMMATE",
+        kind: "personal",
+        audience: "TEAMMATE",
+        visibility: "PUBLIC",
+        otherJob: false,
+        otherTask: false,
+        visible: true,
+      },
+      {
+        rule: "copies a personal owner's public Task Job file for ASSISTANT",
+        kind: "personal",
+        audience: "ASSISTANT",
+        visibility: "PUBLIC",
+        otherJob: false,
+        otherTask: false,
+        visible: true,
+      },
+      {
+        rule: "copies a personal owner's public Task Job file without an audience",
+        kind: "personal",
+        audience: undefined,
+        visibility: "PUBLIC",
+        otherJob: false,
+        otherTask: false,
+        visible: true,
+      },
+      {
+        rule: "copies a shared bot's own delegated Job file without a parent Task",
+        kind: "shared",
+        audience: "TEAMMATE",
+        visibility: null,
+        otherJob: false,
+        otherTask: false,
+        visible: true,
+      },
+      {
+        rule: "copies a shared bot's public Task Job file",
+        kind: "shared",
+        audience: "TEAMMATE",
+        visibility: "PUBLIC",
+        otherJob: false,
+        otherTask: false,
+        visible: true,
+      },
+      {
+        rule: "refuses another member's private Job file for a shared bot",
+        kind: "shared",
+        audience: "TEAMMATE",
+        visibility: "PRIVATE",
+        otherJob: true,
+        otherTask: true,
+        visible: false,
+      },
+      {
+        rule: "refuses a private Task Job file outside a shared bot's audience",
+        kind: "shared",
+        audience: "TEAMMATE",
+        visibility: "PRIVATE",
+        otherJob: false,
+        otherTask: false,
+        visible: false,
+      },
+      {
+        rule: "copies another member's public Task Job file for a shared bot",
+        kind: "shared",
+        audience: "TEAMMATE",
+        visibility: "PUBLIC",
+        otherJob: true,
+        otherTask: true,
+        visible: true,
+      },
+    ] as const)(
+      "$rule",
+      async ({ kind, audience, visibility, otherJob, otherTask, visible }) => {
+        const { ids, scope } = world;
+        const org = await decisionOrganization(ids);
+        const memberId = randomUUID();
+        try {
+          await prisma.user.create({
+            data: {
+              id: memberId,
+              name: "Member",
+              email: `${memberId}@example.invalid`,
+              emailVerified: false,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+              members: { create: { organizationId: org.id, role: "member" } },
+            },
+          });
+          if (kind === "shared")
+            await prisma.sokoBot.update({
+              where: { id: ids.bot },
+              data: { userId: null },
+            });
+          const task =
+            visibility === null
+              ? null
+              : await prisma.task.create({
+                  data: {
+                    workspaceId: ids.workspace,
+                    name: "Document",
+                    ownerId: otherTask ? memberId : ids.user,
+                    visibility,
+                  },
+                });
+          await scope.networkDb.job.update({
+            where: { id: ids.job },
+            data: {
+              taskId: task?.id ?? null,
+              ownerId: otherJob ? memberId : ids.user,
+            },
+          });
+          if (kind === "shared" && visibility === null)
+            await db.query(
+              `INSERT INTO ${link("mainnet")} ("delegationId", network, "jobId") VALUES ($1,'mainnet',$2)`,
+              [ids.mainnet, ids.job],
+            );
+          const url =
+            "https://fixture.public.blob.vercel-storage.com/jobs/personal-report.txt";
+          await scope.networkDb.blob.create({
+            data: {
+              sourceUrl: "fixture",
+              fileUrl: url,
+              status: "READY",
+              eventId: world.eventId,
+            },
+          });
+          await prisma.sokoBotToolCall.create({
+            data: {
+              turnId: ids.turn,
+              toolCallId: "personal-file",
+              capability: "get_job_status",
+              inputHash: "personal-file",
+              input: { jobId: ids.job },
+              status: "COMPLETED",
+              result: { id: ids.job },
+            },
+          });
+          const reader = sokoBotTurnReader(
+            ids.user,
+            audience,
+            kind === "shared"
+              ? {
+                  workspaceId: ids.workspace,
+                  sokoBotId: ids.bot,
+                  projectId: null,
+                }
+              : null,
+          );
+          const runtime: Partial<RuntimeOperations> = {
+            ownerDrive: vi
+              .fn()
+              .mockResolvedValue({ key: { workspaceId: ids.workspace } }),
+            saveFileBytes: vi.fn().mockResolvedValue({ id: "copy" }),
+          };
+          const copy = saveChatAttachment(
+            runtime as RuntimeOperations,
+            {
+              scope,
+              turn: { id: ids.turn, workspaceId: ids.workspace },
+              reader,
+            } as Parameters<typeof saveChatAttachment>[1],
+            { filename: "report.txt", folder: "", url },
+          );
+          if (visible) await expect(copy).resolves.toEqual({ id: "copy" });
+          else {
+            await expect(copy).rejects.toThrow(
+              "That link is not a file attached",
+            );
+            expect(runtime.saveFileBytes).not.toHaveBeenCalled();
+          }
+          const rows = await scope.networkDb.$queryRaw<{ id: string }[]>`
+            SELECT j.id FROM ${scope.networkTable("Job")} j
+            WHERE j.id = ${ids.job}
+            ${buildSokoBotReaderJobVisibilitySql(reader, scope.network)}
+          `;
+          expect(rows).toEqual(visible ? [{ id: ids.job }] : []);
+        } finally {
+          await prisma.task.deleteMany({
+            where: { workspaceId: ids.workspace },
+          });
+          await prisma.workspace.update({
+            where: { id: ids.workspace },
+            data: { organizationId: null, userId: ids.user },
+          });
+          await prisma.organization.delete({ where: { id: org.id } });
+          await prisma.user.deleteMany({ where: { id: memberId } });
         }
       },
     );

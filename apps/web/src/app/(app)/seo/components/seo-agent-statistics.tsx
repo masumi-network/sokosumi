@@ -19,7 +19,7 @@ import type { SeoWorkspaceModel } from "./use-seo-workspace";
  */
 export function SeoAgentStatistics({
   model,
-  line: { analytics, count, property, action, hidden },
+  line: { analytics, missingProviders, count, property, action, hidden },
 }: {
   model: SeoWorkspaceModel;
   line: SeoAnalyticsLine;
@@ -36,12 +36,28 @@ export function SeoAgentStatistics({
   );
   // A status that is not read yet gets the connect button, which shows its wait and its own Try again.
   const control = hidden ? null : action === "connect" ? (
-    <SeoConnectionButton
-      provider="ga4"
-      onError={setConnectError}
-      connectLabel={t("connections.connectShort")}
-      compact
-    />
+    missingProviders === "both" ? (
+      <Button
+        size="sm"
+        variant="secondary"
+        onClick={() => {
+          arm();
+          model.setDialog("statistics");
+        }}
+      >
+        <Settings2 />
+        {t("connections.connectShort")}
+      </Button>
+    ) : (
+      <SeoConnectionButton
+        provider={
+          missingProviders === "search_console" ? "search_console" : "ga4"
+        }
+        onError={setConnectError}
+        connectLabel={t("connections.connectShort")}
+        compact
+      />
+    )
   ) : action ? (
     <Button
       size="sm"
@@ -111,7 +127,13 @@ export function SeoAgentStatistics({
           {/* Before the holder's own h2, so a heading of the same level: no level is skipped or inverted. */}
           {notice ? (
             <h2 className="text-sm font-semibold break-words">
-              {t("agent.analyticsNotice.title")}
+              {t(
+                missingProviders === "both"
+                  ? "agent.analyticsNotice.titleBoth"
+                  : missingProviders === "search_console"
+                    ? "agent.analyticsNotice.titleSearch"
+                    : "agent.analyticsNotice.title",
+              )}
             </h2>
           ) : null}
           {/* The cause changes on its own: a screen reader hears the new one. The status node stays in place, so
@@ -129,7 +151,13 @@ export function SeoAgentStatistics({
             {hidden || connectError
               ? null
               : notice
-                ? t("agent.analyticsNotice.impact")
+                ? t(
+                    missingProviders === "both"
+                      ? "agent.analyticsNotice.impactBoth"
+                      : missingProviders === "search_console"
+                        ? "agent.analyticsNotice.impactSearch"
+                        : "agent.analyticsNotice.impact",
+                  )
                 : t("agent.statistics", {
                     analytics,
                     count,

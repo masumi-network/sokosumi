@@ -1,0 +1,191 @@
+"use client";
+
+import { ArrowUpRight, ChevronLeft, Eye, Info } from "lucide-react";
+import Link from "next/link";
+import { useTranslations } from "next-intl";
+import type { ReactNode } from "react";
+import { ProjectFindButton } from "@/app/projects/components/project-find-button";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { seoIndexHref } from "../seo-href";
+import { seoAuditNameIsHome } from "./seo-audit-name";
+import { SeoPagePicker } from "./seo-scope-bar";
+import { SeoPageLink } from "./seo-shared";
+import { savedSeoStatistics } from "./seo-statistics-model";
+import { SeoWorkspaceMenu } from "./seo-workspace-menu";
+import type { SeoReportFileProps } from "./use-seo-report-files";
+import type { SeoWorkspaceModel } from "./use-seo-workspace";
+
+/**
+ * The header over the tabs: the way back, the audit name with Find and the "..." menu, the pages line, and the
+ * notices that hold on every tab. The checks card and the tabs follow it.
+ */
+export function SeoWorkspaceHeader({
+  model,
+  listProjectId,
+  versions,
+  unavailable,
+  pagePicker,
+  datesButton,
+  checksCard,
+}: {
+  model: SeoWorkspaceModel;
+  listProjectId: string | null;
+  versions: SeoReportFileProps["versions"];
+  unavailable: boolean;
+  /** The page picker stands in the header line of every tab. */
+  pagePicker: boolean;
+  /** The closed date filter beside the page picker, when the timeline does not hold it. */
+  datesButton: ReactNode;
+  /** The checks card follows: the header keeps its room over it. */
+  checksCard: boolean;
+}) {
+  const t = useTranslations("App.Seo");
+  const tSearch = useTranslations("App.PageSearch");
+  // The notices under the header; any of them keeps the full room over the timeline.
+  const historyNotice = !unavailable && model.data.history.limited;
+  const readOnlyNotice = !model.data.availableActions.canEdit;
+  const noticeShown =
+    historyNotice ||
+    readOnlyNotice ||
+    (model.filters.tab !== "agent" &&
+      (model.statisticsSync.state === "loading" ||
+        model.statisticsSync.state === "failed"));
+  const scopePage =
+    model.data.scope.pageIds.length === 1
+      ? model.data.pages.find((page) => page.id === model.data.scope.pageIds[0])
+      : undefined;
+  const homeTitle = Boolean(
+    scopePage &&
+      model.data.auditName &&
+      seoAuditNameIsHome(model.data.auditName, scopePage.url),
+  );
+  return (
+    <>
+      {/* The actions sit on the title row, centred to it, and the pages line has its own row under both: the
+          header is as tall on every tab, on every screen. */}
+      {/* The checks card stands as far under the header as the tabs stand under the card: 20 px, 16 px on a phone,
+          where the room pushed the tabs down on every tab. A notice or an alert under the header keeps the full
+          room. */}
+      <div
+        className={cn(
+          "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1",
+          checksCard &&
+            !noticeShown &&
+            !model.result.isError &&
+            "mb-5 max-sm:mb-4",
+        )}
+      >
+        <div className="contents">
+          <Link
+            href={seoIndexHref(listProjectId)}
+            // A way back, not a link in a sentence: a chevron and quiet words, no underline. The chevron hangs
+            // left, so the words start where the title starts.
+            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring hit-area -ms-1 col-span-2 mb-1 inline-flex w-fit items-center gap-0.5 justify-self-start rounded-sm text-sm transition-colors outline-none focus-visible:ring-2 max-sm:mb-1.5"
+          >
+            <ChevronLeft aria-hidden className="size-4" />
+            {t("audits.all")}
+          </Link>
+          {model.data.auditName ? (
+            // The one h1 of the page: the checks card and each section of a tab are h2 under it.
+            <h1 className="col-start-1 min-w-0 text-xl font-semibold break-words">
+              {/* A name that is the host of the one page links that page itself: a line with its address under
+                  it said the same thing twice. */}
+              {homeTitle && scopePage ? (
+                <Link
+                  href={scopePage.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="group/title inline-flex max-w-full items-center gap-1 underline-offset-4 hover:underline"
+                >
+                  <bdi className="min-w-0 [overflow-wrap:anywhere]">
+                    {model.data.auditName}
+                  </bdi>
+                  <ArrowUpRight
+                    aria-hidden
+                    className="text-muted-foreground group-hover/title:text-foreground size-4 shrink-0"
+                  />
+                </Link>
+              ) : (
+                model.data.auditName
+              )}
+            </h1>
+          ) : (
+            // A workspace without a name still opens with the page's one h1.
+            <h1 className="sr-only">{t("title")}</h1>
+          )}
+          {/* One page in view: its URL says more than a count. */}
+          <div className="col-span-2 row-start-3 min-w-0 empty:hidden">
+            {pagePicker ? (
+              // Both narrow the view, so they stand on one line.
+              <div className="flex flex-wrap items-center gap-x-4">
+                <SeoPagePicker model={model} />
+                {datesButton}
+              </div>
+            ) : null}
+            {homeTitle ? null : scopePage ? (
+              <SeoPageLink url={scopePage.url} />
+            ) : pagePicker ? null : (
+              <p className="text-muted-foreground text-sm">
+                {t("pages.count", { count: model.data.scope.pageIds.length })}
+              </p>
+            )}
+          </div>
+        </div>
+        {/* Find on this page has no row of its own: its field opens from here. */}
+        <div className="col-start-2 row-start-2 flex flex-nowrap items-center gap-1">
+          <ProjectFindButton
+            label={tSearch("find")}
+            className="md:inline-flex"
+          />
+          <SeoWorkspaceMenu
+            listProjectId={listProjectId}
+            versions={versions}
+            key={model.viewerKey}
+            model={model}
+            unavailable={unavailable}
+          />
+        </div>
+      </div>
+      {/* One group of notices; it takes no room when none shows. */}
+      <div className="space-y-2 empty:hidden">
+        {model.filters.tab !== "agent" &&
+        model.statisticsSync.state === "loading" ? (
+          <p role="status" className="text-muted-foreground text-sm">
+            {/* With saved figures in view a read brings new ones: it refreshes, and the saved figures stay. */}
+            {savedSeoStatistics(model.data.metrics)
+              ? t("agent.refreshingAgain")
+              : t("agent.refreshing")}
+          </p>
+        ) : model.filters.tab !== "agent" &&
+          model.statisticsSync.state === "failed" ? (
+          <div role="alert" className="space-y-2 text-sm">
+            <p className="text-destructive">{t("agent.refreshFailed")}</p>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={model.statisticsSync.retry}
+            >
+              {t("retry")}
+            </Button>
+          </div>
+        ) : null}
+        {historyNotice ? (
+          <p
+            role="status"
+            className="text-muted-foreground flex items-start gap-2 text-sm"
+          >
+            <Info className="mt-0.5 size-4 shrink-0" />
+            {t("historyLimited", { limit: model.data.history.limit })}
+          </p>
+        ) : null}
+        {readOnlyNotice ? (
+          <p className="text-muted-foreground flex items-start gap-2 text-sm">
+            <Eye className="mt-0.5 size-4 shrink-0" />
+            {t("readOnly")}
+          </p>
+        ) : null}
+      </div>
+    </>
+  );
+}

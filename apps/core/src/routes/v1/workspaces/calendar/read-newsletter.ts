@@ -1,4 +1,6 @@
-import { NewsletterIssueStatus } from "@sokosumi/database";
+import type { NewsletterIssueStatus } from "@sokosumi/database";
+import { PrismaRaw } from "@sokosumi/database/client";
+import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 
 import prisma from "@/lib/db/prisma";
 import { isNewsletterWorkspaceEnabled } from "@/lib/newsletter/feature";
@@ -7,10 +9,24 @@ import { newsletterIssueCalendarItemSchema } from "@/schemas/workspace-calendar.
 import {
   type CalendarReader,
   calendarEntrySource,
+  calendarPerson,
   NO_ENTRIES,
   pageInMemory,
-  usersById,
 } from "./read-shared.js";
+
+interface NewsletterIssueCalendarRow {
+  id: string;
+  subject: string;
+  status: NewsletterIssueStatus;
+  scheduledAt: Date | null;
+  sentAt: Date | null;
+  projectId: string;
+  workspaceId: string;
+  projectName: string;
+  creatorId: string | null;
+  creatorName: string | null;
+  creatorImage: string | null;
+}
 
 /** Newsletter issues at their scheduled time, else their sent time. */
 export const readNewsletter: CalendarReader = async (ctx) => {
@@ -18,44 +34,67 @@ export const readNewsletter: CalendarReader = async (ctx) => {
   if (!(await isNewsletterWorkspaceEnabled(workspaceId))) {
     return NO_ENTRIES;
   }
-  const range = { gte: query.from, lt: query.to };
-  const issues = await prisma.newsletterIssue.findMany({
-    where: {
-      workspaceId,
-      ...(options.projectId ? { projectId: options.projectId } : {}),
-      ...(query.scope === "owned" ? { creatorUserId: userId } : {}),
-      status: query.agendaOnly
-        ? {
-            in: [
-              NewsletterIssueStatus.NEEDS_APPROVAL,
-              NewsletterIssueStatus.SCHEDULED,
-              NewsletterIssueStatus.SENDING,
-            ],
-          }
-        : {
-            notIn: [
-              NewsletterIssueStatus.DRAFT,
-              NewsletterIssueStatus.CANCELED,
-            ],
-          },
-      OR: [{ scheduledAt: range }, { scheduledAt: null, sentAt: range }],
-    },
-    select: {
-      id: true,
-      subject: true,
-      status: true,
-      scheduledAt: true,
-      sentAt: true,
-      projectId: true,
-      workspaceId: true,
-      creatorUserId: true,
-      project: { select: { name: true } },
-    },
-  });
-  const creators = await usersById(issues.map((issue) => issue.creatorUserId));
+  const projectFilter = options.projectId
+    ? PrismaRaw.sql`AND ni."projectId" = ${options.projectId}::uuid`
+    : PrismaRaw.empty;
+  const ownerFilter =
+    query.scope === "owned"
+      ? PrismaRaw.sql`AND ni."creatorUserId" = ${userId}`
+      : PrismaRaw.empty;
+  const statusFilter = query.agendaOnly
+    ? PrismaRaw.sql`AND ni.status IN (
+        'NEEDS_APPROVAL'::${sharedType("NewsletterIssueStatus")},
+        'SCHEDULED'::${sharedType("NewsletterIssueStatus")},
+        'SENDING'::${sharedType("NewsletterIssueStatus")}
+      )`
+    : PrismaRaw.sql`AND ni.status NOT IN (
+        'DRAFT'::${sharedType("NewsletterIssueStatus")},
+        'CANCELED'::${sharedType("NewsletterIssueStatus")}
+      )`;
+  const fromIso = query.from.toISOString();
+  const toIso = query.to.toISOString();
+  const issues = await prisma.$queryRaw<NewsletterIssueCalendarRow[]>`
+    SELECT
+      ni.id,
+      ni.subject,
+      ni.status::text AS status,
+      ni."scheduledAt",
+      ni."sentAt",
+      ni."projectId",
+      ni."workspaceId",
+      p.name AS "projectName",
+      u.id AS "creatorId",
+      u.name AS "creatorName",
+      u.image AS "creatorImage"
+    FROM ${sharedTable("newsletter_issue")} ni
+    JOIN ${sharedTable("project")} p ON p.id = ni."projectId"
+    LEFT JOIN ${sharedTable("user")} u ON u.id = ni."creatorUserId"
+    WHERE ni."workspaceId" = ${workspaceId}::uuid
+      ${projectFilter}
+      ${ownerFilter}
+      ${statusFilter}
+      AND (
+        (
+          ni."scheduledAt" >= (${fromIso}::timestamptz AT TIME ZONE 'UTC')
+          AND ni."scheduledAt" < (${toIso}::timestamptz AT TIME ZONE 'UTC')
+        )
+        OR (
+          ni."scheduledAt" IS NULL
+          AND ni."sentAt" >= (${fromIso}::timestamptz AT TIME ZONE 'UTC')
+          AND ni."sentAt" < (${toIso}::timestamptz AT TIME ZONE 'UTC')
+        )
+      )
+  `;
   return pageInMemory(
     issues.flatMap((issue) => {
       const scheduledAt = issue.scheduledAt ?? issue.sentAt;
+      const creator = issue.creatorId
+        ? {
+            id: issue.creatorId,
+            name: issue.creatorName ?? "",
+            image: issue.creatorImage,
+          }
+        : null;
       return scheduledAt
         ? [
             newsletterIssueCalendarItemSchema.parse({
@@ -65,14 +104,12 @@ export const readNewsletter: CalendarReader = async (ctx) => {
               issueId: issue.id,
               subject: issue.subject,
               status: issue.status,
-              projectName: issue.project.name,
+              projectName: issue.projectName,
               ...calendarEntrySource({
                 workspaceId: issue.workspaceId,
                 projectId: issue.projectId,
               }),
-              person:
-                (issue.creatorUserId && creators.get(issue.creatorUserId)) ||
-                null,
+              person: calendarPerson(creator),
             }),
           ]
         : [];

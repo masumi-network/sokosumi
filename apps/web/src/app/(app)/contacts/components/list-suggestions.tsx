@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 import { coreErrorOf } from "@/app/contacts/contacts-view";
+import { MainnetOnlyNotice } from "@/components/network/mainnet-only-notice";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -22,6 +23,8 @@ import {
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useCoreNetwork } from "@/contexts/core-network-context";
+import { PREPROD } from "@/lib/network/network-choice";
 import { contactsService } from "@/lib/services/contacts.client";
 import { cn } from "@/lib/utils";
 import { ContactAvatar } from "./contact-visuals";
@@ -45,6 +48,7 @@ export function ListSuggestions({ list }: { list: ContactList }) {
   const t = useTranslations("App.Contacts.suggestions");
   const cache = useQueryClient();
   const [finding, setFinding] = useState(false);
+  const isPreprod = useCoreNetwork() === PREPROD;
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState<string[]>([]);
   const suggestions = useQuery({
@@ -120,6 +124,7 @@ export function ListSuggestions({ list }: { list: ContactList }) {
           </Button>
         </div>
       </div>
+      {finding && isPreprod ? <MainnetOnlyNotice announce /> : null}
       {rows.length ? (
         <ul className={cn(HOLDER_ITEM_CLASS, "divide-border divide-y")}>
           {shown.map((row) => (
@@ -147,7 +152,7 @@ export function ListSuggestions({ list }: { list: ContactList }) {
           ) : null}
         </ul>
       ) : null}
-      {finding ? (
+      {finding && !isPreprod ? (
         <FindPeopleDialog
           list={list}
           onClose={() => setFinding(false)}

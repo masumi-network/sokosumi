@@ -164,4 +164,28 @@ describe("JobDetailsModal", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
   });
+
+  it("renders a cross-Network fallback child in single-pane mode", async () => {
+    panes = installJobsPanesRow(ONE_PANE);
+    render(
+      <JobDetailsModal agentId="agent-1" jobId="job-1">
+        <div data-testid="not-found-offer">Offer</div>
+      </JobDetailsModal>,
+    );
+
+    expect(await screen.findByTestId("not-found-offer")).toBeInTheDocument();
+  });
+
+  it("does not render a cross-Network fallback child when two panes fit", async () => {
+    panes = installJobsPanesRow(TWO_PANES);
+    render(
+      <JobDetailsModal agentId="agent-1" jobId="job-1">
+        <div data-testid="not-found-offer">Offer</div>
+      </JobDetailsModal>,
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("not-found-offer")).not.toBeInTheDocument();
+    });
+  });
 });

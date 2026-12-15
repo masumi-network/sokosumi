@@ -7,8 +7,10 @@ import mountGetChatMessageSignalsSync from "./chat-message-signals/get.js";
 import mountGetChatRoomGuestInvitationsExpireSync from "./chat-room-guest-invitations-expire/get.js";
 import mountGetCmoProductionSync from "./cmo-production/get.js";
 import mountGetCompetitorsSync from "./competitors/get.js";
+import mountGetConnectedCalendarsSync from "./connected-calendars/get.js";
 import mountGetContactCaptureSync from "./contact-capture/get.js";
 import mountGetCoworkerLateResponsesSync from "./coworker-late-responses/get.js";
+import mountGetCusoEmailInboundSync from "./cuso-email-inbound/get.js";
 import mountGetDataRoomsSync from "./data-rooms/get.js";
 import mountGetDriveGoogleSheetsSync from "./drive-google-sheets/get.js";
 import mountGetDriveIndexSync from "./drive-index/get.js";
@@ -39,6 +41,7 @@ import mountGetTaskSchedulesSync from "./task-schedules/get.js";
 import mountTaskTagsSync from "./task-tags/get.js";
 import mountGetTaskX402PaymentHeadersPurgeSync from "./task-x402-payment-headers-purge/get.js";
 import mountGetTrendRadarSync from "./trend-radar/get.js";
+import mountGetX402JobSettlementsSync from "./x402-job-settlements/get.js";
 
 const app = new Hono();
 
@@ -50,9 +53,11 @@ mountGetChatMessageSignalsSync(app);
 mountGetContactCaptureSync(app);
 mountGetChatRoomGuestInvitationsExpireSync(app);
 mountGetCompetitorsSync(app);
+mountGetConnectedCalendarsSync(app);
 mountGetCmoProductionSync(app);
 mountGetPolarYearlyGrantsSync(app);
 mountGetCoworkerLateResponsesSync(app);
+mountGetCusoEmailInboundSync(app);
 mountGetDriveGoogleSheetsSync(app);
 mountGetDriveIndexSync(app);
 mountGetEnterpriseContractsRenewalSync(app);
@@ -82,5 +87,6 @@ mountGetTaskSchedulesSync(app);
 mountTaskTagsSync(app);
 mountGetTaskX402PaymentHeadersPurgeSync(app);
 mountGetTrendRadarSync(app);
+mountGetX402JobSettlementsSync(app);
 
 export default app;

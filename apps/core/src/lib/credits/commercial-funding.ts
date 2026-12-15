@@ -213,10 +213,14 @@ export function projectMediaUsageSince(
           END
         )::bigint AS "talkingVideosCount"
       FROM ${sharedTable("project_image_job")} j
-      JOIN ${scope.networkTable("Transaction")} t ON t.id = j."transactionId"
       WHERE j."projectId" = ${projectId}::uuid
         AND j."refundTransactionId" IS NULL
-        AND t."createdAt" >= ${since}`;
+        -- A per-row key lookup: a JOIN let the planner hash-join a scan of
+        -- every Transaction in the period (73 ms vs 8 ms on a busy Project).
+        AND (
+          SELECT t."createdAt" FROM ${scope.networkTable("Transaction")} t
+          WHERE t.id = j."transactionId"
+        ) >= ${since}`;
 }
 
 /**

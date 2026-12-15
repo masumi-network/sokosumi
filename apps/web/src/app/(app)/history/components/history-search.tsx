@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useDebouncedCallback } from "use-debounce";
 
 import {
@@ -39,6 +39,7 @@ export function HistorySearch({
       ),
     [activeOrganizationId, projectOptions, searchParams],
   );
+  const [isPending, startTransition] = useTransition();
   const [prevQuery, setPrevQuery] = useState(filters.q);
   const [searchValue, setSearchValue] = useState(filters.q ?? "");
 
@@ -69,9 +70,11 @@ export function HistorySearch({
     );
     const nextQueryString = nextSearchParams.toString();
 
-    router.replace(
-      nextQueryString ? `${pathname}?${nextQueryString}` : pathname,
-    );
+    startTransition(() => {
+      router.replace(
+        nextQueryString ? `${pathname}?${nextQueryString}` : pathname,
+      );
+    });
   }
 
   const debouncedReplaceWithQuery = useDebouncedCallback(
@@ -94,12 +97,11 @@ export function HistorySearch({
   return (
     <PageSearchField
       inHeader
-      // Fill the row up to Export CSV on a tablet, as Projects and Drive do.
-      className="sm:max-w-none"
       maxLength={HISTORY_SEARCH_MAX_LENGTH}
       placeholder={labels.placeholder}
       clearLabel={labels.clear}
       value={searchValue}
+      loading={isPending || searchValue.trim() !== (filters.q ?? "").trim()}
       onValueChange={(next) => (next ? handleInputChange(next) : handleClear())}
     />
   );

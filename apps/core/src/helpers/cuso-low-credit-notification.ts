@@ -11,6 +11,7 @@ import { createNotification } from "@/helpers/notifications";
 import { cusoFunding } from "@/lib/credits/balance";
 import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { isEvalWorkspaceNow } from "@/lib/evals/eval-guard";
 import { getCmoCatalog } from "@/services/cmo-catalog.service";
 import {
   cmoBusinessNameFromUrl,
@@ -99,6 +100,8 @@ export async function notifyCusoLowCreditsAfterCharge(
       );
     if (balance >= convertCreditsToCents(await thresholdCredits(subscription)))
       return;
+
+    if (await isEvalWorkspaceNow(prisma, cuso.workspaceId)) return;
 
     const [newest] = [...buckets].sort(
       (a, b) =>

@@ -18,7 +18,7 @@ const running = (kind: Work["kind"], status: Work["status"] = "running") => ({
   steps: [],
   sections: [],
   sectionsSaved: 0,
-  sectionsTotal: 16,
+  sectionsTotal: 19,
 });
 
 const brain = cmoOverview().brandBrain as NonNullable<

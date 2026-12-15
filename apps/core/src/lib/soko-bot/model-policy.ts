@@ -49,6 +49,10 @@ const GLOBAL_AGENT_MODELS: ReadonlySet<string> = new Set([
   // Added 2026-11-21 for the owner's review in the routing PR.
   "openai/gpt-6.1-terra",
   "openai/gpt-6.2-sol",
+  // Owner-approved 2026-12-09 as a global agent model (added for CMO month
+  // post writing on `cmo-v32+`): zero retention and no training enforced via
+  // the Gateway (verified live on `baseten`).
+  "deepseek/deepseek-v4.1-flash",
 ]);
 
 /** Whether the agent may run on `model` without EU pinning. */

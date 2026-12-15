@@ -2,6 +2,7 @@
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { ChevronDown } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import {
@@ -17,14 +18,15 @@ import {
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import { SeoDate } from "./seo-date";
 import { seoFoldCount } from "./seo-list-model";
 import { SeoSpeedDetail } from "./seo-page-speed";
 import {
   SEO_STACKED_TABLE_CLASS,
-  SeoDate,
   SeoPageLink,
   SeoSection,
   SeoShowMore,
+  SeoTooltip,
   seoPageName,
   seoSiteUrl,
 } from "./seo-shared";
@@ -44,6 +46,7 @@ export function SeoSiteSpeed({
   workspace: ProjectSeoWorkspace;
 }) {
   const t = useSeoResultTranslations("App.Seo");
+  const tooltips = useTranslations("App.Seo.tooltips");
   const format = useSeoResultFormatter();
   const id = useId();
   const [open, setOpen] = useState<string | null>(null);
@@ -124,6 +127,17 @@ export function SeoSiteSpeed({
                     : unmeasured.kind === "no_visitor_data"
                       ? t("siteSpeed.source.notMeasured")
                       : null;
+                const sourceTooltip =
+                  verdict.source === "field" ||
+                  verdict.source === "fieldOrigin" ||
+                  verdict.source === "fieldGroup"
+                    ? tooltips("speedSourceField")
+                    : verdict.source === "lab"
+                      ? tooltips("speedSourceLab")
+                      : !verdict.source &&
+                          unmeasured.kind === "template_covered"
+                        ? tooltips("speedSourceShared")
+                        : undefined;
                 return [
                   <TableRow key={row.url}>
                     <TableCell className="whitespace-normal">
@@ -162,11 +176,13 @@ export function SeoSiteSpeed({
                       <SeoSpeedMark status={verdict.worst}>
                         <span>{statusLabel}</span>
                         {verdict.worstLcp != null ? (
-                          <span className="text-muted-foreground ms-1.5 text-xs whitespace-nowrap tabular-nums">
-                            {t("siteSpeed.lcpReadout", {
-                              value: seoSpeedValue("lcp", verdict.worstLcp),
-                            })}
-                          </span>
+                          <SeoTooltip content={tooltips("lcp")}>
+                            <span className="text-muted-foreground ms-1.5 text-xs whitespace-nowrap tabular-nums">
+                              {t("siteSpeed.lcpReadout", {
+                                value: seoSpeedValue("lcp", verdict.worstLcp),
+                              })}
+                            </span>
+                          </SeoTooltip>
                         ) : null}
                       </SeoSpeedMark>
                     </TableCell>
@@ -175,13 +191,17 @@ export function SeoSiteSpeed({
                       className="whitespace-normal"
                     >
                       {sourceLabel ? (
-                        <span
-                          className={
-                            verdict.source ? undefined : "text-muted-foreground"
-                          }
-                        >
-                          {sourceLabel}
-                        </span>
+                        <SeoTooltip content={sourceTooltip}>
+                          <span
+                            className={
+                              verdict.source
+                                ? undefined
+                                : "text-muted-foreground"
+                            }
+                          >
+                            {sourceLabel}
+                          </span>
+                        </SeoTooltip>
                       ) : null}
                     </TableCell>
                     {columns.includes("trend") && (

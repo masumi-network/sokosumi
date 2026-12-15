@@ -361,11 +361,14 @@ model ContactPeopleSearch {
   transactionId   String?             @unique
   costUsdMicros   Int                 @default(0)
   createdByUserId String?
+  /// The Soko Bot that ran the lookup; null when a member ran it by hand.
+  sokoBotId       String?             @db.Uuid
   createdAt       DateTime            @default(now())
   suggestions     ContactSuggestion[]
 
   @@index([listId, createdAt])
   @@index([contactId])
+  @@index([sokoBotId, createdAt])
   @@map("contact_people_search")
 }
 

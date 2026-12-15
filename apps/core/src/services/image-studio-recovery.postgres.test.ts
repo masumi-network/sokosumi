@@ -96,6 +96,7 @@ vi.mock("@/lib/image-studio/talking-video-edit", async (importOriginal) => ({
     typeof import("@/lib/image-studio/talking-video-edit")
   >()),
   editTalkingVideo: editTalkingVideoMock,
+  reviewPresenterFallback: vi.fn(),
 }));
 vi.mock("@/lib/image-studio/talking-video-brand", async (importOriginal) => ({
   ...(await importOriginal<
@@ -113,6 +114,7 @@ vi.mock("@/services/image-studio-assets.service", async (importOriginal) => ({
 import type { MainnetScope } from "@/lib/db/network-scope";
 import type { EnvVariables } from "@/lib/hono";
 import { RECRAFT_VECTOR_ENDPOINT } from "@/lib/image-studio/catalog-overrides";
+import { MediaRefusedError } from "@/lib/image-studio/fal-client";
 import { readTalkingVideoSettings } from "@/lib/image-studio/talking-video";
 import { expectCoreLog } from "@/test/core-log";
 import { pngBytes } from "@/test/image-bytes";
@@ -135,6 +137,10 @@ let getAsset: Assets["getAsset"];
 let openAssetStream: Assets["openAssetStream"];
 let sweepStalledSubmissions: Recovery["sweepStalledSubmissions"];
 let otherInstance: Recovery;
+/** How long a poll trusts a job's stored status (`POLL_PROVIDER_READ_AFTER_MS`). */
+let quietMs: number;
+/** An `updatedAt` a poll treats as quiet: the webhook never came. */
+const quiet = () => ({ updatedAt: new Date(Date.now() - quietMs - 1_000) });
 let otherScope: MainnetScope;
 let userId: string;
 let workspaceId: string;
@@ -148,7 +154,11 @@ function pauseSettlement() {
 }
 
 let leaseClaimGate:
-  | (ReturnType<typeof pauseSettlement> & { jobId: string })
+  | (ReturnType<typeof pauseSettlement> & {
+      jobId: string;
+      settingsWrite?: boolean;
+      submission?: boolean;
+    })
   | undefined;
 
 beforeAll(async () => {
@@ -166,6 +176,7 @@ beforeAll(async () => {
     reconcileStaleJobs,
     settleWithMedia,
     sweepStalledSubmissions,
+    POLL_PROVIDER_READ_AFTER_MS: quietMs,
   } = await import("@/services/image-studio-jobs.service"));
   ({ getAsset, openAssetStream } = await import(
     "@/services/image-studio-assets.service"
@@ -202,7 +213,11 @@ beforeAll(async () => {
                 args.where &&
                 "id" in args.where &&
                 args.where.id === gate.jobId &&
-                typeof args.data.settleLeaseOwner === "string"
+                (gate.submission
+                  ? args.data.submittedAt instanceof Date
+                  : gate.settingsWrite
+                    ? args.data.settings !== undefined
+                    : typeof args.data.settleLeaseOwner === "string")
               ) {
                 leaseClaimGate = undefined;
                 gate.reached.resolve();
@@ -293,10 +308,174 @@ beforeEach(() => {
   });
 });
 
+describe.skipIf(!enabled)("stalled submissions", () => {
+  it.each(["sweeper", "sender"])(
+    "only buys the job when the sender wins (%s first)",
+    async (winner) => {
+      const job = await makeJob({
+        status: "PENDING",
+        submitAttempts: 0,
+        submittedAt: null,
+        falRequestId: null,
+        createdAt: new Date(Date.now() - 120_000),
+        settings: {
+          aspectRatio: "1:1",
+          resolution: "1K",
+          outputFormat: "png",
+          seed: null,
+        },
+      });
+      const gate = pauseSettlement();
+      leaseClaimGate = { ...gate, jobId: job.id, submission: true };
+      const provider = pauseSettlement();
+      submitToQueueMock.mockImplementation(async () => {
+        provider.reached.resolve();
+        await provider.resume.promise;
+        return { kind: "queued", requestId: job.id };
+      });
+      const sending = otherInstance.recoverUnclaimedReservations({ projectId });
+      try {
+        await Promise.race([
+          gate.reached.promise,
+          sending.then(() => {
+            throw new Error("Sender stopped before the marker");
+          }),
+        ]);
+        await prisma.projectImageJob.update({
+          where: { id: job.id },
+          data: { submitLeaseAt: new Date(0) },
+        });
+        if (winner === "sender") {
+          gate.resume.resolve();
+          await Promise.race([
+            provider.reached.promise,
+            sending.then(() => {
+              throw new Error("Provider never called");
+            }),
+          ]);
+        }
+        await sweepStalledSubmissions(new Date(), { projectId });
+        const current = await prisma.projectImageJob.findUniqueOrThrow({
+          where: { id: job.id },
+        });
+        if (winner === "sender") {
+          expect(current).toMatchObject({
+            status: "SUBMITTING",
+            submittedAt: expect.any(Date),
+            submitLeaseAt: current.submittedAt,
+          });
+        } else {
+          expect(current).toMatchObject({
+            status: "FAILED",
+            failureReason: "abandoned_before_send",
+            submittedAt: null,
+          });
+        }
+      } finally {
+        gate.resume.resolve();
+        provider.resume.resolve();
+        await sending;
+      }
+      expect(submitToQueueMock).toHaveBeenCalledTimes(
+        winner === "sender" ? 1 : 0,
+      );
+      const final = await prisma.projectImageJob.findUniqueOrThrow({
+        where: { id: job.id },
+      });
+      expect(final.status).toBe(winner === "sender" ? "QUEUED" : "FAILED");
+      await prisma.projectImageJob.delete({ where: { id: job.id } });
+    },
+  );
+
+  it("settles a definitive rejection after a sweep marked the send uncertain", async () => {
+    const job = await makeJob({
+      status: "PENDING",
+      submitAttempts: 0,
+      submittedAt: null,
+      falRequestId: null,
+      createdAt: new Date(Date.now() - 120_000),
+      settings: {
+        aspectRatio: "1:1",
+        resolution: "1K",
+        outputFormat: "png",
+        seed: null,
+      },
+    });
+    expectCoreLog("warn", "The image provider refused a generation", 1);
+    submitToQueueMock.mockImplementationOnce(async () => {
+      await sweepStalledSubmissions(new Date(Date.now() + 120_000), {
+        projectId,
+      });
+      expect(
+        await prisma.projectImageJob.findUniqueOrThrow({
+          where: { id: job.id },
+        }),
+      ).toMatchObject({ status: "SUBMISSION_UNCERTAIN" });
+      return { kind: "rejected", status: 422 };
+    });
+    await otherInstance.recoverUnclaimedReservations({ projectId });
+    expect(
+      await prisma.projectImageJob.findUniqueOrThrow({ where: { id: job.id } }),
+    ).toMatchObject({
+      status: "FAILED",
+      failureReason: "provider_rejected",
+      settledAt: expect.any(Date),
+      transactionId: null,
+    });
+    expect(submitToQueueMock).toHaveBeenCalledOnce();
+  });
+
+  it("releases only an expired preparation and keeps a possible send uncertain", async () => {
+    const now = new Date();
+    const stalled = {
+      status: "SUBMITTING",
+      falRequestId: null,
+      submitLeaseAt: new Date(now.getTime() - 600_000),
+      chargedCents: convertCreditsToCents(1),
+    };
+    const legacy = await makeJob({ ...stalled, submittedAt: null });
+    const preparing = await makeJob({
+      ...stalled,
+      status: "PENDING",
+      submittedAt: null,
+    });
+    const sending = await makeJob(stalled);
+    const fresh = await makeJob({
+      ...stalled,
+      status: "PENDING",
+      submittedAt: null,
+      submitLeaseAt: now,
+    });
+    const read = (id: string) =>
+      prisma.projectImageJob.findUniqueOrThrow({ where: { id } });
+
+    expect(await sweepStalledSubmissions(now, { projectId })).toBe(3);
+    expect((await read(legacy.id)).status).toBe("SUBMISSION_UNCERTAIN");
+    expect(await read(preparing.id)).toMatchObject({
+      status: "FAILED",
+      failureReason: "abandoned_before_send",
+      submitLeaseAt: null,
+      transactionId: null,
+      settledAt: now,
+    });
+    expect(await read(sending.id)).toMatchObject({
+      status: "SUBMISSION_UNCERTAIN",
+      submitLeaseAt: null,
+      settledAt: null,
+    });
+    expect((await read(fresh.id)).status).toBe("PENDING");
+    expect(await sweepStalledSubmissions(now, { projectId })).toBe(0);
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+    await prisma.projectImageJob.deleteMany({
+      where: { id: { in: [legacy.id, preparing.id, sending.id, fresh.id] } },
+    });
+  });
+});
+
 describe.skipIf(!enabled)(
   "make_realistic settlement racing a failure callback",
   () => {
-    it.each(["failure", "delivery"] as const)(
+    it.each(["failure", "delivery", "abandonment"] as const)(
       "keeps only the %s when it finishes first",
       async (winner) => {
         const cents = convertCreditsToCents(15);
@@ -349,6 +528,25 @@ describe.skipIf(!enabled)(
           settings: { route: "make_realistic" },
           idempotencyKey: `studio-realistic:${first.id}`,
         });
+        if (winner === "abandonment") {
+          await prisma.projectImageJob.update({
+            where: { id: render.id },
+            data: {
+              status: "PENDING",
+              submitLeaseAt: new Date(0),
+              submittedAt: null,
+              falRequestId: null,
+            },
+          });
+          await sweepStalledSubmissions(new Date(), { projectId });
+          expect(
+            await prisma.projectImageAsset.findUniqueOrThrow({
+              where: { id: layout.id },
+            }),
+          ).toMatchObject({ hiddenAt: null });
+          expect(ensureStudioAssetDriveFileMock).toHaveBeenCalledOnce();
+          return;
+        }
         const bytes = await sharp({
           create: { width: 32, height: 32, channels: 3, background: "red" },
         })
@@ -620,6 +818,99 @@ describe.skipIf(!enabled)("a talking video whose edit keeps failing", () => {
     }
   }
 
+  it("ships the presenter once when a capacity-refused captioned video is oversized", async () => {
+    const job = await fundedJob();
+    const before = new Set((await payerDebits()).map(({ id }) => id));
+    const url = "https://v3b.fal.media/files/captioned.mp4";
+    await prisma.projectImageJob.update({
+      where: { id: job.id },
+      data: {
+        pendingMediaUrl: AVATAR_URL,
+        settings: {
+          refusedMedia: { requestId: job.falRequestId, url },
+        },
+      },
+    });
+    const refusal = new MediaRefusedError(
+      "video is larger than 134217728 bytes",
+    );
+    downloadMediaMock
+      .mockRejectedValueOnce(refusal)
+      .mockRejectedValueOnce(new Error("clip download failed (503)"))
+      .mockRejectedValueOnce(refusal);
+    expectCoreLog("warn", "Deferred settling an image job");
+
+    await reconcileJob(scope, job.id);
+
+    expect(
+      await prisma.projectImageJob.findUniqueOrThrow({ where: { id: job.id } }),
+    ).toMatchObject({
+      status: "RUNNING",
+      resultUnreachableSince: expect.any(Date),
+      settleLeaseOwner: null,
+      transactionId: null,
+      chargedCents: QUOTED,
+    });
+
+    await reconcileJob(scope, job.id);
+    await reconcileJob(scope, job.id);
+
+    expect(downloadMediaMock.mock.calls.map(([url]) => url)).toEqual([
+      url,
+      AVATAR_URL,
+      url,
+      AVATAR_URL,
+    ]);
+    await expectShippedOnce(job.id, before);
+  });
+
+  it.each([true, false])(
+    "preserves both delivery and edit clock when refusal writes first = %s",
+    async (refusalFirst) => {
+      expectCoreLog("warn", "Will retry a talking video's edit", 2);
+      const busy = await fundedJob();
+      const job = await fundedJob();
+      const downloading = pauseSettlement();
+      downloadMediaMock.mockImplementationOnce(async () => {
+        downloading.reached.resolve();
+        await downloading.resume.promise;
+        return { bytes: new Uint8Array([9]), contentType: "video/mp4" };
+      });
+      // The second instance pauses after reading settings, just before writing.
+      await whilePaused(
+        downloading,
+        settle("the webhook", busy, !refusalFirst),
+        async () => {
+          const writing = {
+            ...pauseSettlement(),
+            jobId: job.id,
+            settingsWrite: true,
+          };
+          leaseClaimGate = writing;
+          const refuse = async () => {
+            await expect(
+              settle("the webhook", job, !refusalFirst),
+            ).rejects.toMatchObject({ status: 503 });
+          };
+          const edit = () => settle("the webhook", job, refusalFirst);
+          await whilePaused(
+            writing,
+            refusalFirst ? edit() : refuse(),
+            refusalFirst ? refuse : edit,
+          );
+        },
+      );
+      const row = await prisma.projectImageJob.findUniqueOrThrow({
+        where: { id: job.id },
+      });
+      expect(row.settings).toMatchObject({
+        refusedMedia: { requestId: job.falRequestId, url: AVATAR_URL },
+        editStartedAt: expect.any(String),
+        editFailedAt: expect.any(String),
+      });
+    },
+  );
+
   it.each(orderings)(
     "retries when %s meets the failure, then %s ships the clip for the presenter and voice only",
     async (first, second) => {
@@ -656,7 +947,9 @@ describe.skipIf(!enabled)("a talking video whose edit keeps failing", () => {
       await settle(second, job);
 
       await expectShippedOnce(job.id, before);
-      expect(editTalkingVideoMock).toHaveBeenCalledTimes(3);
+      // Past the deadline the edit never runs again: one that runs the
+      // instance out of memory would never reach the give-up (SOKOSUMI-CORE-5Z).
+      expect(editTalkingVideoMock).toHaveBeenCalledTimes(2);
     },
   );
 
@@ -665,6 +958,10 @@ describe.skipIf(!enabled)("a talking video whose edit keeps failing", () => {
     async (winner, other) => {
       expectCoreLog("warn", "Will retry a talking video's edit", 2);
       expectCoreLog("warn", "Delivered a talking video without its edit");
+      const deferred =
+        other === "the cron"
+          ? expectCoreLog("warn", "Deferred settling an image job")
+          : null;
       const job = await fundedJob();
       const before = new Set((await payerDebits()).map(({ id }) => id));
       const readJob = () =>
@@ -703,6 +1000,12 @@ describe.skipIf(!enabled)("a talking video whose edit keeps failing", () => {
 
       await expectShippedOnce(job.id, before);
       expect(putMock).toHaveBeenCalledTimes(1);
+      if (deferred) {
+        expect(deferred[0]?.event).toMatchObject({
+          operation: "image_job_settle",
+          imageJobs: [{ id: job.id, reason: "lease_busy" }],
+        });
+      }
     },
   );
 
@@ -1165,7 +1468,7 @@ describe.skipIf(!enabled)("bounded recovery sweeps make progress", () => {
         },
       });
     }
-    const recoverable = await makeJob();
+    const recoverable = await makeJob(quiet());
     fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
 
     await reconcileProjectJobs(scope, projectId);
@@ -1194,7 +1497,12 @@ describe.skipIf(!enabled)("bounded recovery sweeps make progress", () => {
     fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
 
     expect(
-      await reconcileStaleJobs({ scope, olderThanMs: 60_000, limit: 3 }),
+      await reconcileStaleJobs({
+        scope,
+        olderThanMs: 60_000,
+        limit: 3,
+        shouldContinue: () => true,
+      }),
     ).toMatchObject({ reconciled: 1, recovered: 0 });
 
     const row = await prisma.projectImageJob.findUniqueOrThrow({
@@ -1286,6 +1594,7 @@ describe.skipIf(!enabled)(
           scope,
           olderThanMs: 60 * 60 * 1000,
           limit: 10,
+          shouldContinue: () => true,
         });
         expect(await statusOf(other.id)).toBe("SUBMISSION_UNCERTAIN");
       } finally {
@@ -1297,3 +1606,254 @@ describe.skipIf(!enabled)(
     });
   },
 );
+
+describe.skipIf(!enabled)("a delivery that cannot settle", () => {
+  beforeEach(async () => {
+    if (!enabled) return;
+    await prisma.projectImageAsset.deleteMany({ where: { projectId } });
+    await prisma.projectImageJob.deleteMany({ where: { projectId } });
+    fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
+  });
+
+  it("fails a job whose media Core refuses, and charges nothing", async () => {
+    // Production, December 2026: three jobs whose file fal served with HTTP
+    // 200 stayed live for days, and every 3 s page poll redid their status
+    // read, result read and download, one after another.
+    expectCoreLog("warn", "Failed an image job whose media Core refuses");
+    const debits = () =>
+      scope.networkDb.transaction.count({ where: { userId } });
+    const before = await debits();
+    const job = await makeJob({
+      chargedCents: convertCreditsToCents(1),
+      ...quiet(),
+    });
+    downloadMediaMock.mockRejectedValue(
+      new MediaRefusedError("image is larger than 25165824 bytes", 30_000_000),
+    );
+
+    await reconcileProjectJobs(scope, projectId);
+    await reconcileProjectJobs(scope, projectId);
+
+    const row = await prisma.projectImageJob.findUniqueOrThrow({
+      where: { id: job.id },
+      include: { asset: true },
+    });
+    expect(row.status).toBe("FAILED");
+    expect(row.failureReason).toBe("storage_unavailable");
+    expect(row.asset).toBeNull();
+    expect(downloadMediaMock).toHaveBeenCalledTimes(1);
+    expect(putMock).not.toHaveBeenCalled();
+    expect(await debits()).toBe(before);
+  });
+
+  it("puts a make_realistic render's paid layout back when its file is refused", async () => {
+    expectCoreLog("warn", "Failed an image job whose media Core refuses");
+    const first = await makeJob({
+      status: "SUCCEEDED",
+      model: RECRAFT_VECTOR_ENDPOINT,
+    });
+    const layout = await prisma.projectImageAsset.create({
+      data: {
+        projectId,
+        workspaceId,
+        jobId: first.id,
+        rootId: randomUUID(),
+        version: 1,
+        model: first.model,
+        prompt: first.prompt,
+        settings: {},
+        hiddenAt: new Date(),
+        blobPathname: `projects/${projectId}/${first.id}.png`,
+        contentType: "image/png",
+        width: 32,
+        height: 32,
+        bytes: 42,
+        checksum: first.id,
+      },
+    });
+    const render = await makeJob({
+      kind: "EDIT",
+      parentAssetId: layout.id,
+      settings: { route: "make_realistic" },
+      idempotencyKey: `studio-realistic:${first.id}`,
+    });
+    downloadMediaMock.mockRejectedValue(
+      new MediaRefusedError("image is larger than 25165824 bytes", 30_000_000),
+    );
+
+    await reconcileJob(scope, render.id);
+
+    expect(
+      (
+        await prisma.projectImageJob.findUniqueOrThrow({
+          where: { id: render.id },
+        })
+      ).status,
+    ).toBe("FAILED");
+    expect(
+      (
+        await prisma.projectImageAsset.findUniqueOrThrow({
+          where: { id: layout.id },
+        })
+      ).hiddenAt,
+    ).toBeNull();
+  });
+
+  it("does not fail a job another settler took over meanwhile", async () => {
+    const job = await makeJob();
+    downloadMediaMock.mockImplementation(async () => {
+      // This settler's lease ran out and a webhook took the job over.
+      await prisma.projectImageJob.update({
+        where: { id: job.id },
+        data: { settleLeaseOwner: "webhook", settleLeaseAt: new Date() },
+      });
+      throw new MediaRefusedError("image is larger than 25165824 bytes");
+    });
+
+    await reconcileJob(scope, job.id);
+
+    const row = await prisma.projectImageJob.findUniqueOrThrow({
+      where: { id: job.id },
+    });
+    expect(row.status).toBe("QUEUED");
+    expect(row.settleLeaseOwner).toBe("webhook");
+  });
+
+  it("keeps a job live when its download did not get through", async () => {
+    expectCoreLog("warn", "Deferred settling an image job");
+    downloadMediaMock.mockRejectedValue(
+      new Error("image download failed (503)"),
+    );
+    const job = await makeJob(quiet());
+
+    await reconcileProjectJobs(scope, projectId);
+
+    const row = await prisma.projectImageJob.findUniqueOrThrow({
+      where: { id: job.id },
+    });
+    expect(row.status).toBe("QUEUED");
+    expect(row.resultUnreachableSince).not.toBeNull();
+  });
+
+  it("leaves a job whose last read failed to the sweep until its retry is due", async () => {
+    const failed = await makeJob({
+      resultUnreachableSince: new Date(Date.now() - 60 * 60 * 1000),
+      polledAt: new Date(),
+      ...quiet(),
+    });
+
+    await reconcileProjectJobs(scope, projectId);
+    expect(fetchQueueStatusMock).not.toHaveBeenCalled();
+
+    await prisma.projectImageJob.update({
+      where: { id: failed.id },
+      data: { polledAt: new Date(Date.now() - 6 * 60 * 1000), ...quiet() },
+    });
+    await reconcileProjectJobs(scope, projectId);
+    expect(fetchQueueStatusMock).toHaveBeenCalledTimes(1);
+    expect(
+      (
+        await prisma.projectImageJob.findUniqueOrThrow({
+          where: { id: failed.id },
+        })
+      ).status,
+    ).toBe("SUCCEEDED");
+  });
+
+  it("reads a quiet healthy job once per interval, not on every poll", async () => {
+    fetchQueueStatusMock.mockResolvedValue({ kind: "in_progress" });
+    const job = await makeJob({ polledAt: new Date(), ...quiet() });
+
+    await reconcileProjectJobs(scope, projectId);
+    await reconcileProjectJobs(scope, projectId);
+
+    // The first read wrote `polledAt`, which made the job recent again.
+    expect(fetchQueueStatusMock).toHaveBeenCalledTimes(1);
+    expect(
+      (
+        await prisma.projectImageJob.findUniqueOrThrow({
+          where: { id: job.id },
+        })
+      ).status,
+    ).toBe("RUNNING");
+  });
+});
+
+describe.skipIf(!enabled)("jobs finishing in the same poll", () => {
+  beforeEach(async () => {
+    if (!enabled) return;
+    await prisma.projectImageAsset.deleteMany({ where: { projectId } });
+    await prisma.projectImageJob.deleteMany({ where: { projectId } });
+  });
+
+  it("settles every one, though the instance stores one image at a time", async () => {
+    // Reconciling whole jobs side by side let siblings meet in the single media
+    // slot (IMAGE_STUDIO_SETTLEMENTS_PER_INSTANCE), and the loser was refused
+    // until a later poll. Only the status reads may overlap.
+    fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
+    const first = await makeJob(quiet());
+    const second = await makeJob(quiet());
+
+    await reconcileProjectJobs(scope, projectId);
+
+    const rows = await prisma.projectImageJob.findMany({
+      where: { id: { in: [first.id, second.id] } },
+      include: { asset: true },
+    });
+    expect(rows.map((row) => row.status)).toEqual(["SUCCEEDED", "SUCCEEDED"]);
+    expect(rows.every((row) => row.asset !== null)).toBe(true);
+    expect(fetchQueueStatusMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe.skipIf(!enabled)("a poll of a generating job", () => {
+  beforeEach(async () => {
+    if (!enabled) return;
+    await prisma.projectImageAsset.deleteMany({ where: { projectId } });
+    await prisma.projectImageJob.deleteMany({ where: { projectId } });
+    fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
+  });
+
+  it("answers a recently written job from its stored status, without asking the provider", async () => {
+    // Just inside the interval: the webhook or the sync sweep still owns it.
+    const job = await makeJob({
+      status: "RUNNING",
+      updatedAt: new Date(Date.now() - quietMs + 5_000),
+    });
+
+    await reconcileProjectJobs(scope, projectId);
+
+    expect(fetchQueueStatusMock).not.toHaveBeenCalled();
+    expect(fetchQueueResultMock).not.toHaveBeenCalled();
+    const row = await prisma.projectImageJob.findUniqueOrThrow({
+      where: { id: job.id },
+      include: { asset: true },
+    });
+    expect(row.status).toBe("RUNNING");
+    expect(row.asset).toBeNull();
+  });
+
+  it("asks the provider for a job quiet past the interval, and settles it once", async () => {
+    // A webhook that never arrived: the poll is the backstop.
+    const debits = () =>
+      scope.networkDb.transaction.count({ where: { userId } });
+    const before = await debits();
+    const job = await makeJob({
+      status: "RUNNING",
+      chargedCents: convertCreditsToCents(1),
+      ...quiet(),
+    });
+
+    await reconcileProjectJobs(scope, projectId);
+    await reconcileProjectJobs(scope, projectId);
+
+    expect(fetchQueueStatusMock).toHaveBeenCalledTimes(1);
+    const row = await prisma.projectImageJob.findUniqueOrThrow({
+      where: { id: job.id },
+      include: { asset: true },
+    });
+    expect(row.status).toBe("SUCCEEDED");
+    expect(row.asset).not.toBeNull();
+    expect(await debits()).toBe(before + 1);
+  });
+});

@@ -43,6 +43,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       removeMatchedChannelParticipant(tx, { userId, roomId }),
     );
 
+    // awaited-publish: Revocation notice: the removed member's open tabs must drop the room
+    // awaited-publish: before this answer says the removal happened.
     const [statusResults, revokeResult] = await Promise.allSettled([
       Promise.all(
         statusMessages.map((message) =>
