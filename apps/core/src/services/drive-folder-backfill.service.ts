@@ -19,6 +19,7 @@ import {
 } from "@/lib/drive-blob";
 import {
   compareFolderPaths,
+  lockDriveFolderStores,
   withAncestors,
 } from "@/services/drive-folder.service";
 
@@ -376,8 +377,9 @@ export interface DriveFolderBackfillResult {
 /**
  * Inserts the plan's folders, `rowsPerBatch` per statement, in lock order.
  * Each statement inserts a folder only while the file or room that showed it
- * is still live at the same path; a Blob-only folder's object is looked up
- * again right before. A dry run counts instead. Never deletes.
+ * is still live at the same path, under the store locks a folder delete or
+ * move takes; a Blob-only folder's object is looked up again right before,
+ * once per object. A dry run counts instead. Never deletes.
  */
 export async function applyDriveFolderPlan(
   plan: DriveFolderPlan,
@@ -412,28 +414,46 @@ export async function applyDriveFolderPlan(
     start += options.rowsPerBatch
   ) {
     result.batches += 1;
-    const batch: DriveFolderPlan["missing"] = [];
-    for (const folder of plan.missing.slice(
-      start,
-      start + options.rowsPerBatch,
-    )) {
-      if (
-        folder.evidence.kind === "blob" &&
-        !(await blobStillThere(folder.evidence, options.blobStores ?? []))
-      ) {
-        result.skipped += 1;
-        continue;
-      }
-      batch.push(folder);
+    const slice = plan.missing.slice(start, start + options.rowsPerBatch);
+    // One `head` per object: a folder and its ancestors often share one.
+    const blobEvidence = new Map<string, Extract<Evidence, { kind: "blob" }>>();
+    for (const folder of slice) {
+      if (folder.evidence.kind === "blob")
+        blobEvidence.set(
+          `${folder.evidence.access}:${folder.evidence.pathname}`,
+          folder.evidence,
+        );
     }
+    const stillThere = new Map(
+      await Promise.all(
+        [...blobEvidence].map(
+          async ([key, evidence]) =>
+            [
+              key,
+              await blobStillThere(evidence, options.blobStores ?? []),
+            ] as const,
+        ),
+      ),
+    );
+    const batch = slice.filter(
+      (folder) =>
+        folder.evidence.kind !== "blob" ||
+        stillThere.get(`${folder.evidence.access}:${folder.evidence.pathname}`),
+    );
+    result.skipped += slice.length - batch.length;
     if (batch.length === 0) continue;
     const file = (f: FolderCandidate) =>
       f.evidence.kind === "file" ? f.evidence : null;
     const room = (f: FolderCandidate) =>
       f.evidence.kind === "room" ? f.evidence : null;
-    const inserted = await prisma.$queryRaw<
-      { sourceScope: Scope; ownerId: string; path: string }[]
-    >`
+    // Under the store locks a folder delete or move takes to remove rows,
+    // so the source check below runs on a snapshot taken after any such
+    // removal committed (`lockDriveFolderStores`).
+    const inserted = await prisma.$transaction(async (tx) => {
+      await lockDriveFolderStores(tx, batch);
+      return tx.$queryRaw<
+        { sourceScope: Scope; ownerId: string; path: string }[]
+      >`
       INSERT INTO ${sharedTable("drive_folder")}
         ("id", "createdAt", "updatedAt", "workspaceId", "sourceScope", "ownerId", "path", "createdByUserId")
       SELECT gen_random_uuid(), c."createdAt"::timestamptz AT TIME ZONE 'UTC', NOW() AT TIME ZONE 'UTC',
@@ -469,6 +489,7 @@ export async function applyDriveFolderPlan(
       ORDER BY c.ord
       ON CONFLICT ("sourceScope", "ownerId", "path") DO NOTHING
       RETURNING "sourceScope", "ownerId", "path"`;
+    });
     const landed = new Set(
       inserted.map((row) => folderKey(row.sourceScope, row.ownerId, row.path)),
     );

@@ -159,6 +159,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       }
     }
 
+    // Rooms before rows: a row goes last, under the store lock, so the
+    // folder backfill cannot put it back from a room that is still there.
+    if (foundAnyBlobs) {
+      await deleteDataRoomsUnder({ scope, ownerId, folderPath });
+    }
+
     // Nothing is left under the prefix, whether this request deleted it or
     // not, so no row for it or under it is a folder any more.
     await deleteDriveFolder({
@@ -174,8 +180,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     if (!foundAnyBlobs) {
       throw notFound("Folder not found");
     }
-
-    await deleteDataRoomsUnder({ scope, ownerId, folderPath });
 
     return empty(c);
   });

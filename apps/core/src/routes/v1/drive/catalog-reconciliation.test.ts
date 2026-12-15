@@ -241,6 +241,10 @@ describe("folder delete", () => {
       pathnames: [`${PREFIX}q1.md`, `${PREFIX}q2.md`],
     });
     expect(prisma.dataRoom.deleteMany).toHaveBeenCalledOnce();
+    // Rooms before rows, so the folder backfill cannot restore the row.
+    expect(
+      vi.mocked(prisma.dataRoom.deleteMany).mock.invocationCallOrder[0],
+    ).toBeLessThan(vi.mocked(deleteFolderMock).mock.invocationCallOrder[0]!);
     expect(deleteFolderMock).toHaveBeenCalledExactlyOnceWith({
       workspaceId: "workspace-1",
       scope: "user",

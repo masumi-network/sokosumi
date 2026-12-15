@@ -58,6 +58,31 @@ export function compareFolderPaths(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+/**
+ * Serializes, per store, the writers that remove rows (folder delete, move)
+ * with the backfill that inserts them (`drive-folder-backfill.service.ts`).
+ * Held to the end of the caller's transaction. A remover deletes a folder's
+ * sources (files, rooms) first and its rows last under this lock, and the
+ * backfill checks the sources in a statement that starts after it took the
+ * lock: so the backfill either inserts before the rows are deleted, or sees
+ * the sources gone. Several stores are locked in `compareFolderPaths` order
+ * of their keys, so two holders never wait on each other crosswise.
+ */
+export async function lockDriveFolderStores(
+  tx: Prisma.TransactionClient,
+  stores: Iterable<{ sourceScope: FileSourceScope; ownerId: string }>,
+): Promise<void> {
+  const keys = [
+    ...new Set(
+      [...stores].map((store) => `${store.sourceScope}:${store.ownerId}`),
+    ),
+  ].sort(compareFolderPaths);
+  for (const key of keys) {
+    await tx.$queryRaw`
+      SELECT pg_advisory_xact_lock(hashtextextended(${`drive_folder:${key}`}, 0))::text`;
+  }
+}
+
 function toSourceScope(scope: "user" | "organization"): FileSourceScope {
   return scope === "user" ? FileSourceScope.USER : FileSourceScope.ORGANIZATION;
 }
@@ -224,6 +249,7 @@ export async function moveDriveFolder(input: {
   };
 
   await prisma.$transaction(async (tx) => {
+    await lockDriveFolderStores(tx, [store]);
     const rows = await tx.$queryRaw<
       { path: string; createdAt: Date; createdByUserId: string | null }[]
     >`
@@ -293,10 +319,14 @@ export async function deleteDriveFolder(input: {
 }): Promise<void> {
   const folderPath = normalizeDriveFolderPath(input.folderPath);
   if (!folderPath) return;
-  const removed = await prisma.$executeRaw`
-    DELETE FROM ${sharedTable("drive_folder")}
-    WHERE "sourceScope" = ${toSourceScope(input.scope)}::${sharedType("FileSourceScope")}
-      AND "ownerId" = ${input.ownerId}
-      AND ("path" = ${folderPath} OR starts_with("path", ${`${folderPath}/`}))`;
+  const sourceScope = toSourceScope(input.scope);
+  const removed = await prisma.$transaction(async (tx) => {
+    await lockDriveFolderStores(tx, [{ sourceScope, ownerId: input.ownerId }]);
+    return tx.$executeRaw`
+      DELETE FROM ${sharedTable("drive_folder")}
+      WHERE "sourceScope" = ${sourceScope}::${sharedType("FileSourceScope")}
+        AND "ownerId" = ${input.ownerId}
+        AND ("path" = ${folderPath} OR starts_with("path", ${`${folderPath}/`}))`;
+  });
   if (removed > 0) await restoreFoldersBlobStillShows({ ...input, folderPath });
 }
