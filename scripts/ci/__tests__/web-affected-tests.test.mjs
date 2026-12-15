@@ -17,7 +17,6 @@ import {
   alwaysRuns,
   changedSince,
   classify,
-  isWebSource,
   MAX_SOURCE_CHECKS,
   parseNameStatus,
   relatedModules,
@@ -144,15 +143,14 @@ describe("Web affected-test selection", () => {
     assert.equal(kind({ status: "D", path: "apps/core/src/a.ts" }), "ignore");
   });
 
-  it("treats Markdown in Web's reach as a test input, not as source", () => {
+  it("runs everything for Markdown anywhere in Web's reach", () => {
     // agent.test.ts reads this file from disk.
     const input = modified(
       "apps/web/agents/image-studio/agent/instructions.md",
     );
-    assert.equal(kind(input), "select");
-    assert.equal(isWebSource(input, dirs), false);
-    assert.equal(kind(modified("apps/web/AGENTS.md")), "select");
-    assert.equal(kind(modified("packages/net/README.md")), "select");
+    assert.equal(kind(input), "all");
+    assert.equal(kind(modified("apps/web/AGENTS.md")), "all");
+    assert.equal(kind(modified("packages/net/README.md")), "all");
     assert.ok(
       readFileSync(
         path.join(repoRoot, "apps/web/agents/image-studio/agent/agent.test.ts"),
@@ -202,14 +200,10 @@ describe("Web affected-test selection", () => {
     }
   });
 
-  it("keeps package tests in the graph but does not require them to select", () => {
+  it("runs everything when a package test selects nothing", async () => {
     const change = modified("packages/net/src/ssrf-fetch.test.ts");
-    assert.equal(kind(change), "select");
-    assert.equal(isWebSource(change, dirs), false);
-    assert.equal(
-      isWebSource(modified("packages/net/src/ssrf-fetch.ts"), dirs),
-      true,
-    );
+    const result = await select(fakeInput([change], {}));
+    assert.match(result.reason, /selected no test/);
   });
 
   it("maps a package change to the built dist Web imports", () => {
@@ -240,7 +234,6 @@ describe("Web affected-test selection", () => {
       fakeInput(
         [
           modified("apps/web/src/lib/a.ts"),
-          modified("apps/web/AGENTS.md"),
           modified("docs/agents/delivery.md"),
           modified("apps/core/src/index.ts"),
           modified("apps/web/messages/en.json"),
@@ -290,20 +283,54 @@ describe("Web affected-test selection", () => {
     assert.match(result.reason, /orphan\.ts selected no test/);
   });
 
-  it("runs everything past the per-file check limit", async () => {
+  it("closes Vitest when a changed test is missing from the graph", async () => {
+    let closes = 0;
+    const result = await select(
+      fakeInput(
+        [modified("apps/web/src/missing.test.ts")],
+        { "apps/web/src/a.ts": ["a.test.ts"] },
+        {
+          probes: [["web", [modified("apps/web/src/a.ts")]]],
+          close() {
+            closes++;
+          },
+        },
+      ),
+    );
+    assert.equal(result.files, undefined);
+    assert.match(result.reason, /missing.test.ts selected no test/);
+    assert.equal(closes, 1);
+  });
+
+  it("closes Vitest after probing when past the per-file check limit", async () => {
     const many = Array.from({ length: MAX_SOURCE_CHECKS + 1 }, (_, index) =>
       modified(`apps/web/src/lib/f${index}.ts`),
     );
-    const result = await select(fakeInput(many, {}));
+    let closes = 0;
+    const result = await select(
+      fakeInput(
+        many,
+        { "apps/web/src/a.ts": ["a.test.ts"] },
+        {
+          probes: [["web", [modified("apps/web/src/a.ts")]]],
+          close() {
+            closes++;
+          },
+        },
+      ),
+    );
+    assert.equal(closes, 1);
     assert.equal(result.files, undefined);
     assert.match(result.reason, /more than/);
   });
 
   it("runs everything when closing Vitest fails", async () => {
+    let closes = 0;
     const graph = { "apps/web/src/lib/a.ts": ["a.test.ts"] };
     const result = await select(
       fakeInput([modified("apps/web/src/lib/a.ts")], graph, {
         close: async () => {
+          closes++;
           throw new Error("close failed");
         },
       }),
@@ -311,6 +338,7 @@ describe("Web affected-test selection", () => {
     assert.equal(result.files, undefined);
     assert.equal(result.level, "warning");
     assert.match(result.reason, /close failed/);
+    assert.equal(closes, 1);
   });
 
   it("runs everything, with a warning, when selecting throws", async () => {
@@ -335,22 +363,28 @@ describe("Web affected-test selection", () => {
     }
   });
 
-  it("fails the self-check, after a full run, when a package selects no test", async () => {
-    const result = await select(
-      fakeInput(
-        [modified("apps/web/src/lib/a.ts")],
-        { "apps/web/src/lib/a.ts": ["a.test.ts"] },
-        {
-          probes: [
-            ["packages/net", [modified("packages/net/src/ssrf-fetch.ts")]],
-          ],
-        },
-      ),
-    );
-    assert.equal(result.files, undefined);
-    assert.equal(result.level, "error");
-    assert.match(result.reason, /packages\/net/);
-  });
+  it.each([false, true])(
+    "fails an empty package probe even if cleanup fails (close error %s)",
+    async (failClose) => {
+      const result = await select(
+        fakeInput(
+          [modified("apps/web/src/lib/a.ts")],
+          { "apps/web/src/lib/a.ts": ["a.test.ts"] },
+          {
+            close() {
+              if (failClose) throw new Error("close failed");
+            },
+            probes: [
+              ["packages/net", [modified("packages/net/src/ssrf-fetch.ts")]],
+            ],
+          },
+        ),
+      );
+      assert.equal(result.files, undefined);
+      assert.equal(result.level, "error");
+      assert.match(result.reason, /packages\/net/);
+    },
+  );
 
   it("reads quoted, uncommitted and untracked paths from git", () => {
     const repo = mkdtempSync(path.join(tmpdir(), "web-affected-git-"));
@@ -371,7 +405,7 @@ describe("Web affected-test selection", () => {
     git("add", ".");
     git("commit", "-qm", "change");
     writeFileSync(path.join(repo, "apps/web/src/a.ts"), "uncommitted");
-    writeFileSync(path.join(repo, "apps/web/src/untracked.ts"), "1");
+    writeFileSync(path.join(repo, "apps/web/src/untracked.test.ts"), "1");
     // Byte order, so `ü` sorts after ASCII names.
     const changes = changedSince(base, repo).sort((a, b) =>
       a.path < b.path ? -1 : 1,
@@ -383,9 +417,10 @@ describe("Web affected-test selection", () => {
         from: "apps/web/src/old.ts",
         path: "apps/web/src/new name.ts",
       },
-      { status: "A", path: "apps/web/src/untracked.ts" },
+      { status: "?", path: "apps/web/src/untracked.test.ts" },
       { status: "A", path: "apps/web/src/ü b.ts" },
     ]);
+    assert.equal(kind(changes[2]), "all");
     assert.equal(kind(changes[3]), "select");
     assert.match(runAllReason(changes, dirs), /old\.ts was R/);
   });
@@ -402,6 +437,20 @@ describe("Web affected-test selection", () => {
       ) !== null,
       true,
     );
+  });
+
+  it.each([
+    "import /* @vite-ignore */ (route)",
+    "// import(route)",
+    'await vi.importActual<typeof import("./x")>("./x");',
+    "require // comment\n(name)",
+    'obj["import"](name)',
+    'vi["importActual"](name)',
+    'vi["mock"](name, factory)',
+    'require["resolve"](name)',
+    'import.meta["resolve"](name)',
+  ])("always runs ambiguous load %s", (source) => {
+    assert.equal(alwaysRuns(source), true);
   });
 
   it("treats disk reads and computed imports as always-run, in every import form", () => {
@@ -434,7 +483,6 @@ describe("Web affected-test selection", () => {
       'const m = await import("./x");',
       'const m = await import(\n  "@/lib/x"\n);',
       'type M = typeof import("./x");',
-      'await vi.importActual<typeof import("./x")>("./x");',
       'vi.mock("./x", () => ({}));',
       'vi.mock(\n  "@/lib/x",\n  async () => ({}),\n);',
       'readFileSync(new URL("./instructions.md", import.meta.url));',
