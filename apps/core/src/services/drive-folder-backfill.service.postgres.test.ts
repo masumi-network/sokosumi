@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 
-import { FileSourceKind, FileSourceScope } from "@sokosumi/database";
+import {
+  FileSourceKind,
+  FileSourceScope,
+  type Prisma,
+} from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   afterAll,
@@ -32,6 +36,7 @@ import { deleteDataRoomsUnder } from "@/services/data-room-paths.service";
 import {
   deleteDriveFolder,
   lockDriveFolderStores,
+  moveDriveFolder,
 } from "@/services/drive-folder.service";
 import {
   describeDriveFoldersError,
@@ -552,6 +557,85 @@ describe.skipIf(!enabled)("Drive folder backfill", () => {
     expect(await pathsOf(userId)).toEqual(["Emptied", "Media"]);
   });
 
+  // Observe the actual lock queue before releasing the transaction at its head.
+  async function waitForStoreWaiters(
+    tx: Prisma.TransactionClient,
+    count: number,
+  ) {
+    await vi.waitFor(
+      async () => {
+        const waiting = await tx.$queryRaw<{ pid: number }[]>`
+        SELECT waiter.pid FROM pg_locks holder
+        JOIN pg_locks waiter USING (locktype, database, classid, objid, objsubid)
+        WHERE holder.pid = pg_backend_pid() AND holder.locktype = 'advisory'
+          AND holder.granted AND NOT waiter.granted`;
+        expect(waiting).toHaveLength(count);
+      },
+      { timeout: 3000 },
+    );
+  }
+
+  it("locks the smaller hash first in the reserved two-int Drive namespace", async () => {
+    const stores = ["1", "2"].map((ownerId) => ({
+      sourceScope: FileSourceScope.USER,
+      ownerId,
+    }));
+    const { locking } = await prisma.$transaction(async (tx) => {
+      // USER:1 sorts first as text, but USER:2 has the smaller signed hash.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(1146246725, hashtext('USER:1'))`;
+      const locking = prisma.$transaction((other) =>
+        lockDriveFolderStores(other, stores),
+      );
+      await waitForStoreWaiters(tx, 1);
+      const [row] = await tx.$queryRaw<{ available: boolean }[]>`
+        SELECT pg_try_advisory_xact_lock(1146246725, hashtext('USER:2')) AS available`;
+      expect(row?.available).toBe(false);
+      return { locking };
+    });
+    await locking;
+  });
+
+  it.each(["delete", "move"])(
+    "rechecks Blob after a queued %s commits",
+    async (operation) => {
+      blobHolds([userPath("Source/Child/__drive_folder__")]);
+      const plan = await planDriveFolderBackfill({ blobStores: PUBLIC });
+      const store = {
+        workspaceId: userWorkspaceId,
+        ownerId: userId,
+        scope: "user" as const,
+      };
+      const { writer, backfill } = await prisma.$transaction(async (tx) => {
+        await lockDriveFolderStores(tx, [
+          { ownerId: userId, sourceScope: FileSourceScope.USER },
+        ]);
+        const writer =
+          operation === "delete"
+            ? deleteDriveFolder({ ...store, folderPath: "Source" })
+            : moveDriveFolder({
+                ...store,
+                fromFolderPath: "Source",
+                toFolderPath: "Target",
+              });
+        await waitForStoreWaiters(tx, 1);
+        const backfill = applyDriveFolderPlan(plan, {
+          dryRun: false,
+          rowsPerBatch: 50,
+          blobStores: PUBLIC,
+        });
+        await waitForStoreWaiters(tx, 2);
+        blobHolds([]);
+        blob.head.mockRejectedValue(new blob.BlobNotFoundError());
+        return { writer, backfill };
+      });
+      await Promise.all([writer, backfill]);
+      expect(await pathsOf(userId)).toEqual(
+        operation === "delete" ? [] : ["Target"],
+      );
+      expect(blob.head).toHaveBeenCalledOnce();
+    },
+  );
+
   describe("beside a live folder delete", () => {
     const orgStore = () => ({
       sourceScope: FileSourceScope.ORGANIZATION,
@@ -571,17 +655,6 @@ describe.skipIf(!enabled)("Drive folder backfill", () => {
         folderPath: "Rooms",
       });
     };
-    /** Settles a promise into a flag, to see whether it is still waiting. */
-    const watch = <T>(promise: Promise<T>) => {
-      const state = { settled: false, promise };
-      // The test awaits this promise, so a rejection still fails it.
-      state.promise = promise.finally(() => {
-        state.settled = true;
-      });
-      return state;
-    };
-    const pause = () => new Promise((resolve) => setTimeout(resolve, 300));
-
     it("does not put back a folder whose room the delete removed before its rows", async () => {
       await seedCatalog();
       const plan = await planDriveFolderBackfill({ blobStores: null });
@@ -603,81 +676,55 @@ describe.skipIf(!enabled)("Drive folder backfill", () => {
 
     it("deletes the rows only after an insert already under way commits", async () => {
       await seedCatalog();
-      let release = () => {};
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      let locked = () => {};
-      const isLocked = new Promise<void>((resolve) => {
-        locked = resolve;
-      });
       // A backfill batch that checked the room before the delete started
       // and is still inserting.
-      const batch = prisma.$transaction(
-        async (tx) => {
-          await lockDriveFolderStores(tx, [orgStore()]);
-          locked();
-          await held;
-          await tx.driveFolder.createMany({
-            data: ["Rooms", "Rooms/Seed"].map((path) => ({
-              ...orgStore(),
-              workspaceId: orgWorkspaceId,
-              path,
-            })),
-            skipDuplicates: true,
-          });
-        },
-        { timeout: 20_000 },
-      );
-      await isLocked;
-
-      const remover = watch(deleteRoomFolder());
-      await pause();
-      expect(remover.settled).toBe(false);
-
-      release();
-      await batch;
-      await remover.promise;
+      const { remover } = await prisma.$transaction(async (tx) => {
+        await lockDriveFolderStores(tx, [orgStore()]);
+        const remover = deleteRoomFolder();
+        await waitForStoreWaiters(tx, 1);
+        await tx.driveFolder.createMany({
+          data: ["Rooms", "Rooms/Seed"].map((path) => ({
+            ...orgStore(),
+            workspaceId: orgWorkspaceId,
+            path,
+          })),
+          skipDuplicates: true,
+        });
+        return { remover };
+      });
+      await remover;
       expect(await pathsOf(organizationId)).toEqual([]);
     });
 
     it("waits for a delete holding the store, then sees the room gone", async () => {
       await seedCatalog();
       const plan = await planDriveFolderBackfill({ blobStores: null });
-      let release = () => {};
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      let locked = () => {};
-      const isLocked = new Promise<void>((resolve) => {
-        locked = resolve;
-      });
       // A delete that holds the store while it removes the room and rows.
-      const remover = prisma.$transaction(
-        async (tx) => {
-          await lockDriveFolderStores(tx, [orgStore()]);
-          await tx.dataRoom.deleteMany({ where: { ownerId: organizationId } });
-          locked();
-          await held;
-        },
-        { timeout: 20_000 },
-      );
-      await isLocked;
-
-      const backfill = watch(
-        applyDriveFolderPlan(plan, {
+      const { backfill } = await prisma.$transaction(async (tx) => {
+        await lockDriveFolderStores(tx, [orgStore()]);
+        await tx.dataRoom.deleteMany({ where: { ownerId: organizationId } });
+        const backfill = applyDriveFolderPlan(plan, {
           dryRun: false,
           rowsPerBatch: 50,
           blobStores: null,
-        }),
-      );
-      await pause();
-      expect(backfill.settled).toBe(false);
-
-      release();
-      await remover;
-      await backfill.promise;
+        });
+        await waitForStoreWaiters(tx, 1);
+        return { backfill };
+      });
+      await backfill;
       expect(await pathsOf(organizationId)).toEqual(["Deals", "Deals/2026"]);
+    });
+
+    it("does not reuse a successful Blob lookup across batches", async () => {
+      blobHolds([userPath("A/B/__drive_folder__")]);
+      blob.head
+        .mockResolvedValueOnce({})
+        .mockRejectedValueOnce(new blob.BlobNotFoundError());
+
+      await apply(1);
+
+      expect(await pathsOf(userId)).toEqual(["A"]);
+      expect(blob.head).toHaveBeenCalledTimes(2);
     });
 
     it("looks up a Blob object once for a folder and its ancestors", async () => {

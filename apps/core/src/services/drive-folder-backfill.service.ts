@@ -379,7 +379,7 @@ export interface DriveFolderBackfillResult {
  * Each statement inserts a folder only while the file or room that showed it
  * is still live at the same path, under the store locks a folder delete or
  * move takes; a Blob-only folder's object is looked up again right before,
- * once per object. A dry run counts instead. Never deletes.
+ * once per object per batch under those locks. A dry run counts instead. Never deletes.
  */
 export async function applyDriveFolderPlan(
   plan: DriveFolderPlan,
@@ -424,24 +424,6 @@ export async function applyDriveFolderPlan(
           folder.evidence,
         );
     }
-    const stillThere = new Map(
-      await Promise.all(
-        [...blobEvidence].map(
-          async ([key, evidence]) =>
-            [
-              key,
-              await blobStillThere(evidence, options.blobStores ?? []),
-            ] as const,
-        ),
-      ),
-    );
-    const batch = slice.filter(
-      (folder) =>
-        folder.evidence.kind !== "blob" ||
-        stillThere.get(`${folder.evidence.access}:${folder.evidence.pathname}`),
-    );
-    result.skipped += slice.length - batch.length;
-    if (batch.length === 0) continue;
     const file = (f: FolderCandidate) =>
       f.evidence.kind === "file" ? f.evidence : null;
     const room = (f: FolderCandidate) =>
@@ -450,7 +432,26 @@ export async function applyDriveFolderPlan(
     // so the source check below runs on a snapshot taken after any such
     // removal committed (`lockDriveFolderStores`).
     const inserted = await prisma.$transaction(async (tx) => {
-      await lockDriveFolderStores(tx, batch);
+      await lockDriveFolderStores(tx, slice);
+      const stillThere = new Map(
+        await Promise.all(
+          [...blobEvidence].map(
+            async ([key, evidence]) =>
+              [
+                key,
+                await blobStillThere(evidence, options.blobStores ?? []),
+              ] as const,
+          ),
+        ),
+      );
+      const batch = slice.filter(
+        (folder) =>
+          folder.evidence.kind !== "blob" ||
+          stillThere.get(
+            `${folder.evidence.access}:${folder.evidence.pathname}`,
+          ),
+      );
+      if (batch.length === 0) return [];
       return tx.$queryRaw<
         { sourceScope: Scope; ownerId: string; path: string }[]
       >`
@@ -493,7 +494,7 @@ export async function applyDriveFolderPlan(
     const landed = new Set(
       inserted.map((row) => folderKey(row.sourceScope, row.ownerId, row.path)),
     );
-    for (const folder of batch) {
+    for (const folder of slice) {
       if (
         landed.has(folderKey(folder.sourceScope, folder.ownerId, folder.path))
       )
@@ -504,7 +505,7 @@ export async function applyDriveFolderPlan(
   return result;
 }
 
-/** Plans, then inserts or counts: every read, Blob included, precedes the first write. */
+/** Plans, then inserts or counts: every source scan, Blob included, precedes the first write. */
 export async function runDriveFolderBackfill(options: {
   dryRun: boolean;
   rowsPerBatch: number;

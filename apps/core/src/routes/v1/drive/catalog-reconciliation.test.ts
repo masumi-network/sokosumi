@@ -270,7 +270,7 @@ describe("folder delete", () => {
     expect(deleteFolderMock).not.toHaveBeenCalled();
   });
 
-  it("does not reach the catalog when there was nothing to delete", async () => {
+  it("preserves rooms and folder rows when Blob returns no objects", async () => {
     listMock.mockResolvedValue({ blobs: [], hasMore: false });
 
     const response = await appWith(mountFolderDelete).request("/delete", {
@@ -281,13 +281,8 @@ describe("folder delete", () => {
 
     expect(response.status).toBe(404);
     expect(tombstoneManyMock).not.toHaveBeenCalled();
-    // Blob holds nothing there, so a row left by an emptied folder goes too.
-    expect(deleteFolderMock).toHaveBeenCalledExactlyOnceWith({
-      workspaceId: "workspace-1",
-      scope: "user",
-      ownerId: "user_123",
-      folderPath: "reports",
-    });
+    expect(prisma.dataRoom.deleteMany).not.toHaveBeenCalled();
+    expect(deleteFolderMock).not.toHaveBeenCalled();
   });
 });
 

@@ -159,14 +159,14 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       }
     }
 
-    // Rooms before rows: a row goes last, under the store lock, so the
-    // folder backfill cannot put it back from a room that is still there.
-    if (foundAnyBlobs) {
-      await deleteDataRoomsUnder({ scope, ownerId, folderPath });
+    // A Blob 404 leaves room and file evidence live, so keep its rows too.
+    if (!foundAnyBlobs) {
+      throw notFound("Folder not found");
     }
 
-    // Nothing is left under the prefix, whether this request deleted it or
-    // not, so no row for it or under it is a folder any more.
+    // Rooms before rows: a row goes last, under the store lock, so the
+    // folder backfill cannot put it back from a room that is still there.
+    await deleteDataRoomsUnder({ scope, ownerId, folderPath });
     await deleteDriveFolder({
       workspaceId: workspace.workspaceId,
       scope,
@@ -175,11 +175,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     }).catch((cause) =>
       recordDriveFolderWriteFailure(workspace.workspaceId, cause),
     );
-
-    // 404 if no blobs exist under this prefix
-    if (!foundAnyBlobs) {
-      throw notFound("Folder not found");
-    }
 
     return empty(c);
   });

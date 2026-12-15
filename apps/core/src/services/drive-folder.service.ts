@@ -58,6 +58,9 @@ export function compareFolderPaths(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+// Reserve the two-int advisory lock namespace "DRVE" for Drive folder stores.
+const DRIVE_FOLDER_LOCK_NAMESPACE = 0x44525645;
+
 /**
  * Serializes, per store, the writers that remove rows (folder delete, move)
  * with the backfill that inserts them (`drive-folder-backfill.service.ts`).
@@ -65,22 +68,23 @@ export function compareFolderPaths(a: string, b: string): number {
  * sources (files, rooms) first and its rows last under this lock, and the
  * backfill checks the sources in a statement that starts after it took the
  * lock: so the backfill either inserts before the rows are deleted, or sees
- * the sources gone. Several stores are locked in `compareFolderPaths` order
- * of their keys, so two holders never wait on each other crosswise.
+ * the sources gone. Order by the actual signed lock keys so even
+ * colliding store hashes cannot invert the order between transactions.
  */
 export async function lockDriveFolderStores(
   tx: Prisma.TransactionClient,
   stores: Iterable<{ sourceScope: FileSourceScope; ownerId: string }>,
 ): Promise<void> {
-  const keys = [
-    ...new Set(
-      [...stores].map((store) => `${store.sourceScope}:${store.ownerId}`),
-    ),
-  ].sort(compareFolderPaths);
-  for (const key of keys) {
-    await tx.$queryRaw`
-      SELECT pg_advisory_xact_lock(hashtextextended(${`drive_folder:${key}`}, 0))::text`;
-  }
+  const storesToLock = [...stores].map(
+    ({ sourceScope, ownerId }) => `${sourceScope}:${ownerId}`,
+  );
+  await tx.$executeRaw`
+    SELECT pg_advisory_xact_lock(${DRIVE_FOLDER_LOCK_NAMESPACE}::int, key)
+    FROM (
+      SELECT DISTINCT hashtext(store) AS key
+      FROM unnest(${storesToLock}::text[]) AS stores(store)
+      ORDER BY key
+    ) AS locks`;
 }
 
 function toSourceScope(scope: "user" | "organization"): FileSourceScope {
