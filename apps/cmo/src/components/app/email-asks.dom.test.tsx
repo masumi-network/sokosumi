@@ -87,6 +87,18 @@ describe("EmailAsksSetting", () => {
       "Could not save that",
     );
   });
+  it("stays as it was and says so when the save throws", async () => {
+    const { on, off } = await render(true, async () => {
+      throw new Error("session gone");
+    });
+
+    await act(async () => off.click());
+
+    expect(pressed(on)).toBe(true);
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+      "That did not save. Try again.",
+    );
+  });
 });
 
 describe("RecoveryEmailsSetting", () => {
@@ -107,6 +119,8 @@ describe("RecoveryEmailsSetting", () => {
     if (!group || !on || !off) throw new Error("no On/Off chips");
     expect(pressed(on)).toBe(true);
     expect(host.textContent).toContain("ada@acme.io");
+    expect(host.textContent).toContain("For every business where you hired");
+    expect(host.textContent).toContain("For every business where you hired");
     expect(
       host.querySelector(`#${group.getAttribute("aria-labelledby")}`)
         ?.textContent,

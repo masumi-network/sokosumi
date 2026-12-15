@@ -26,7 +26,10 @@ function EmailSwitch({
     if (next === on) return;
     setOn(next);
     startSaving(async () => {
-      const refused = await saveChoice(next);
+      // A refusal comes back as text; a lost session or network throws.
+      const refused = await saveChoice(next).catch(
+        () => "That did not save. Try again.",
+      );
       setError(refused);
       if (refused) setOn(!next);
     });
@@ -115,7 +118,7 @@ export function RecoveryEmailsSetting({
   return (
     <EmailSwitch
       title="Reminders about unfinished steps"
-      note={`If you hired ${AGENT_NAME} and a step waits, like a plan to choose or an account to connect, he emails ${email} about it. At most one a day.`}
+      note={`For every business where you hired ${AGENT_NAME}: when a step waits, like a plan to choose or an account to connect, he emails ${email} about it. At most one a day.`}
       enabled={enabled}
       save={setRecoveryEmails}
     />

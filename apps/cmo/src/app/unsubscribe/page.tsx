@@ -5,10 +5,11 @@ import { SubmitButton } from "../../components/submit-button";
 import { AGENT_NAME } from "../../lib/agent";
 import { turnRemindersOff, undoUnsubscribe } from "./actions";
 
-/** Kept out of search. */
+/** Kept out of search; its token never leaves in a Referer header. */
 export const metadata: Metadata = {
   title: "Email reminders | CMO.XYZ",
   robots: { index: false, follow: false },
+  referrer: "no-referrer",
 };
 
 type Param = string | string[] | undefined;
