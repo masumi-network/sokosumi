@@ -18,9 +18,10 @@ import { recordCoreWarning } from "@/lib/evlog";
  * blob for an empty one. Every Drive write that puts a file or a folder at a
  * path now records the folder and its ancestors here too.
  *
- * Nothing reads these rows yet: Blob still answers whether a folder exists.
- * So a folder emptied by deleting or moving its files keeps its row while
- * Blob no longer shows it. A row is never missing for a folder Blob shows:
+ * The folder facet (`GET /v1/drive/folders`) lists these rows; the Drive
+ * browser still lists Blob. A folder emptied by deleting or moving its files
+ * keeps its row, so the facet keeps it while the browser no longer shows it
+ * (the owner's choice). A row is never missing for a folder Blob shows:
  * a writer records its rows after its object is written (again, when it also
  * recorded them before), and a delete or move looks at Blob once more after
  * it removed rows.

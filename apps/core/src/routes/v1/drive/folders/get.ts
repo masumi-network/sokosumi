@@ -1,9 +1,8 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { sharedTable } from "@sokosumi/database/sql-tables";
+import { FileSourceScope } from "@sokosumi/database";
 import {
   buildOrganizationDriveFilePrefix,
   buildUserDriveFilePrefix,
-  DRIVE_OWNER_PREFIX_PATTERN,
   isDriveFolderMarker,
 } from "@sokosumi/utils";
 import { resolveFileRequestContext } from "@/helpers/file-workspace";
@@ -21,6 +20,7 @@ import {
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
 import { driveFileScopeSchema } from "@/schemas/drive-file.schema";
+import { withAncestors } from "@/services/drive-folder.service";
 
 const querySchema = z.object({
   scope: driveFileScopeSchema,
@@ -42,11 +42,9 @@ const route = withCoworkerContextHeaderParameters(
     method: "get",
     path: "/",
     description: [
-      "The folders files are filed under in this workspace, deepest paths and",
-      "their ancestors, for the catalog's folder facet.",
-      "",
-      "Derived from the stored blob pathnames, so it lists folders that hold a",
-      "file. An empty folder has no catalog entry and is not returned here.",
+      "The folders of this Drive store and their ancestors, for the catalog's",
+      "folder facet. Includes empty folders: one made with New folder, and one",
+      "whose files were deleted or moved away.",
     ].join("\n"),
     tags: ["Drive"],
     request: { query: querySchema },
@@ -70,49 +68,37 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     });
 
     /**
-     * `sourceId` is the blob pathname. The first three segments are
-     * `drive/<users|organizations>/<ownerId>`, which say nothing a reader
-     * filed, and the last is the filename; what is left is the folder.
-     *
-     * Scoped to the workspace, like the vocabulary endpoint beside it. A
-     * folder name is not evidence about a document's contents, and the
-     * catalog's own metadata filters do not join the evidence scope either.
+     * The store's folder rows (`drive_folder`), kept by every Drive writer, so
+     * a folder emptied by deleting its files stays, as one made with "New
+     * folder" does. Read by store, as Blob keys its pathnames, on the
+     * `(sourceScope, ownerId, path)` key.
      */
-    const rows = await prisma.$queryRaw<{ folder: string }[]>`
-      SELECT DISTINCT substring(rel FROM '^(.*)/[^/]*$') AS folder
-      FROM (
-        SELECT regexp_replace(fr."sourceId", ${DRIVE_OWNER_PREFIX_PATTERN}, '')
-          AS rel
-        FROM ${sharedTable("file_resource")} fr
-        WHERE fr."workspaceId" = ${context.workspaceId}::uuid
-          AND fr."tombstonedAt" IS NULL
-          AND fr."sourceId" ~ ${DRIVE_OWNER_PREFIX_PATTERN}
-      ) stripped
-      WHERE rel LIKE '%/%'
-      ORDER BY folder
-      LIMIT ${FOLDER_FACET_LIMIT}
-    `;
+    const rows = await prisma.driveFolder.findMany({
+      where: {
+        sourceScope:
+          context.scope === "user"
+            ? FileSourceScope.USER
+            : FileSourceScope.ORGANIZATION,
+        ownerId: context.ownerId,
+      },
+      select: { path: true },
+      orderBy: { path: "asc" },
+      take: FOLDER_FACET_LIMIT,
+    });
+
+    // shortcut: a store with no row at all still lists its Blob markers, for
+    // the stores the backfill skipped because their owner had no workspace
+    // yet. Drop with marker retirement, after a backfill rerun.
+    const paths =
+      rows.length > 0
+        ? rows.map((row) => row.path)
+        : await emptyFolderMarkers(context);
 
     /**
-     * Ancestors too. Only leaf folders hold files, so a workspace whose only
-     * document is in `Media/Youtube/Shorts` would otherwise offer no way to
-     * ask for everything under `Media` — and the filter matches by prefix, so
-     * that narrowing already works.
+     * Ancestors too, so a truncated list still offers each parent: the filter
+     * matches by prefix, so asking for `Media` covers `Media/Youtube`.
      */
-    const folders = new Set<string>();
-    for (const row of rows) {
-      const segments = row.folder.split("/");
-      for (let depth = 1; depth <= segments.length; depth += 1) {
-        folders.add(segments.slice(0, depth).join("/"));
-      }
-    }
-
-    for (const folder of await emptyFolderMarkers(context)) {
-      const segments = folder.split("/");
-      for (let depth = 1; depth <= segments.length; depth += 1) {
-        folders.add(segments.slice(0, depth).join("/"));
-      }
-    }
+    const folders = new Set(paths.flatMap((path) => withAncestors(path)));
 
     const hidden =
       context.scope === "organization"
@@ -129,9 +115,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 const MARKER_LIST_PAGES = 5;
 
 /**
- * Folders created with "New folder" and still empty. They exist only as a
- * marker blob, never in the catalog, so the reader made a folder and could
- * not see it. A storage failure leaves the catalog's folders as they are.
+ * Folders created with "New folder", read from their marker blobs. Only for a
+ * store without folder rows; a storage failure lists none.
  */
 async function emptyFolderMarkers(context: {
   scope: "user" | "organization";
