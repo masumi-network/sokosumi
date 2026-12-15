@@ -462,6 +462,7 @@ describe("ad eval placement", () => {
     // Reservation recovery finds nothing; then the project's one live job.
     jobFindManyMock
       .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{ id: "job-1", idempotencyKey: "studio-key-1" }]);
     fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
     fetchQueueResultMock.mockResolvedValue({
