@@ -226,3 +226,5 @@ export function ProjectForm({
     </form>
   );
 }
+
+// CI timing probe for #9608; do not merge.
