@@ -171,6 +171,7 @@ function simulateOutage(outage: (typeof OUTAGES)[number]) {
     return;
   }
   expectCoreLog("warn", "Could not restore Drive folder rows");
+  executeRawMock.mockResolvedValueOnce(1); // Workspace lock before folder deletion.
   executeRawMock.mockImplementationOnce(async () => {
     listMock.mockRejectedValueOnce(new Error("Blob unavailable"));
     return 1;

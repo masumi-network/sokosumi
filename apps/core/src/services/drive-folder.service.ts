@@ -242,18 +242,23 @@ async function restoreFoldersBlobStillShows(input: {
   }
 }
 
-// A legacy folder may have no rows. Advance the workspace tuple's xmin even
-// then, without changing its values, to invalidate in-flight Blob lookups.
+// Match workspace deletion's parent-first lock order. Advance xmin even for
+// a legacy folder with no rows, invalidating in-flight Blob lookups.
+function lockFolderWorkspace(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+) {
+  return tx.$executeRaw`
+    UPDATE ${sharedTable("workspace")} SET "updatedAt" = "updatedAt"
+    WHERE id = ${workspaceId}::uuid`;
+}
+
 function removeFolderRows(
   tx: Prisma.TransactionClient,
   store: DriveFolderStore,
   path: string,
 ) {
   return tx.$executeRaw`
-    WITH invalidate AS (
-      UPDATE ${sharedTable("workspace")} SET "updatedAt" = "updatedAt"
-      WHERE id = ${store.workspaceId}::uuid
-    )
     DELETE FROM ${sharedTable("drive_folder")}
     WHERE "sourceScope" = ${store.sourceScope}::${sharedType("FileSourceScope")}
       AND "ownerId" = ${store.ownerId}
@@ -284,6 +289,7 @@ export async function moveDriveFolder(input: {
   };
 
   await withLockedDriveFolderStores([store], async (tx) => {
+    await lockFolderWorkspace(tx, store.workspaceId);
     const rows = await tx.$queryRaw<
       { path: string; createdAt: Date; createdByUserId: string | null }[]
     >`
@@ -354,8 +360,9 @@ export async function deleteDriveFolder(input: {
     sourceScope: toSourceScope(input.scope),
     ownerId: input.ownerId,
   };
-  const removed = await withLockedDriveFolderStores([store], (tx) =>
-    removeFolderRows(tx, store, folderPath),
-  );
+  const removed = await withLockedDriveFolderStores([store], async (tx) => {
+    await lockFolderWorkspace(tx, store.workspaceId);
+    return removeFolderRows(tx, store, folderPath);
+  });
   if (removed > 0) await restoreFoldersBlobStillShows({ ...input, folderPath });
 }
