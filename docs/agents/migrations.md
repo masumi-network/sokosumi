@@ -22,7 +22,7 @@ Test Packages compares a fresh build with a guarded upgrade from the base revisi
 
 - Keep existing table names and identities. Renaming a table or dropping and recreating it under the same name in one deploy prevents placement resealing after SQL commits. Add a new table under a new name, migrate callers and data, then retire the old table in a later release.
 - Remove incoming Network foreign keys in an earlier release before changing their shared targets. Keep tables and columns required by the frozen Network baseline even after removing a key. Fresh builds still need them when they replay that baseline.
-- The Network move only meets databases built before the switch, so it checks placement against `network-migrations/switch-placement.json`, not `prisma/network-tables.json`. Never edit the frozen copy: a test pins its hash to `source.json`. Code that requires every placement object to exist belongs to the move. Use the frozen sets (`switchDay` in `scripts/network-rehearsal/catalog.ts`) there.
+- The Network move only meets databases built before the switch. Its tooling (`scripts/network-rehearsal/catalog.ts` and everything reading placement through it) reads `network-migrations/switch-placement.json`, never `prisma/network-tables.json`. Never edit the frozen copy: a test pins its hash to `source.json`.
 
 ### Cross-schema foreign keys
 

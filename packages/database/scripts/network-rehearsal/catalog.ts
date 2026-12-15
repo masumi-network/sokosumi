@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
 import type { Client } from "pg";
-import switchPlacement from "../../network-migrations/switch-placement.json" with {
+// Everything here serves the Network move, which only meets databases built before the
+// switch: placement is the copy frozen on switch day (source.json pins its hash), never
+// prisma/network-tables.json, which later per-set migrations change.
+import placement from "../../network-migrations/switch-placement.json" with {
   type: "json",
 };
-import placement from "../../prisma/network-tables.json" with { type: "json" };
 
 import type {
   Prisma,
@@ -27,31 +29,16 @@ const viewNames = new Set<string>(
   ),
 );
 
-const placementSets = (source: {
-  network: Record<string, string>;
-  networkJoinTables: string[];
-  shared: Record<string, string>;
-  sharedSqlOnly: string[];
-  networkEnums: string[];
-  networkFunctions: string[];
-}) => ({
-  networkTables: new Set([
-    ...Object.values(source.network),
-    ...source.networkJoinTables,
-  ]),
-  sharedObjects: new Set([
-    ...Object.values(source.shared),
-    ...source.sharedSqlOnly,
-  ]),
-  networkEnums: new Set(source.networkEnums),
-  networkFunctions: new Set(source.networkFunctions),
-});
-
-export const { networkTables, sharedObjects, networkEnums, networkFunctions } =
-  placementSets(placement);
-// The move only meets databases built before the Network switch, so it expects the placement
-// frozen on switch day (source.json pins its hash), not tables later per-set migrations add.
-export const switchDay = placementSets(switchPlacement);
+export const networkTables = new Set([
+  ...Object.values(placement.network),
+  ...placement.networkJoinTables,
+]);
+export const sharedObjects = new Set([
+  ...Object.values(placement.shared),
+  ...placement.sharedSqlOnly,
+]);
+export const networkEnums = new Set(placement.networkEnums);
+export const networkFunctions = new Set(placement.networkFunctions);
 
 export const quote = (name: string) => '"' + name.replaceAll('"', '""') + '"';
 export const qualified = (schema: string, name: string) =>
