@@ -115,14 +115,19 @@ export interface CalendarEventsAdapter {
     range: EventRange,
   ): Promise<SokoBotCalendarEvent[]>;
   /**
-   * The sync window, saying whether every page was read. Stops before a page
-   * once `shouldContinue` says the run is out of time, incomplete.
+   * The sync window, saying whether every page was read. Stops before any
+   * page, the first too, once `shouldContinue` says the run is out of time:
+   * incomplete and `deferred`, which no other stop is.
    */
   readWindow(
     connection: ActiveIntegration,
     range: EventRange,
     shouldContinue: () => boolean,
-  ): Promise<{ events: SokoBotCalendarEvent[]; complete: boolean }>;
+  ): Promise<{
+    events: SokoBotCalendarEvent[];
+    complete: boolean;
+    deferred: boolean;
+  }>;
 }
 
 /** Composio, paged to `PROVIDER_PAGES` of `EVENTS_PER_READ`, or `SYNC_PAGES` for a sync. */
@@ -573,8 +578,10 @@ export function createConnectedCalendarEvents(
       };
     }
     if (!read.complete) {
-      // Out of time: the next run reads it again, no failure counted.
-      if (!shouldContinue()) {
+      // Out of time before a page: the next run reads it again, no failure
+      // counted. Never inferred from the clock: a page that failed after the
+      // deadline passed is still a failure.
+      if (read.deferred) {
         await releaseLease(connection);
         return { changed: false, outcome: "deferred" };
       }
@@ -679,42 +686,54 @@ export function createConnectedCalendarEvents(
   };
 
   /**
-   * The rows the stored copy answers for, and the first syncs started for
-   * rows never synced. A row left out reads live.
+   * The rows to answer for and the copy's answers among them. A listed
+   * owner's row is re-read with the copy in one statement: one the viewer may
+   * no longer see (made private, owner left or taken off the list) is dropped,
+   * never read live with the earlier settings; the rest carry their settings
+   * as of now, and those whose copy is not current read live with them. A row
+   * never synced starts its first sync.
    */
   async function readStored(
     rows: CalendarConnectionRow[],
     range: EventRange,
     scope: ConnectedCalendarScope,
-  ): Promise<{ answers: Map<string, StoredRead>; firsts: Promise<boolean>[] }> {
+  ): Promise<{
+    rows: CalendarConnectionRow[];
+    answers: Map<string, StoredRead>;
+    firsts: Promise<boolean>[];
+  }> {
     const answers = new Map<string, StoredRead>();
     const firsts: Promise<boolean>[] = [];
     const owners = syncOwners();
-    const synced = rows.filter((row) => owners.includes(row.ownerId));
-    if (synced.length === 0) return { answers, firsts };
-    // The copy's state and its events in one statement (`readStoredEvents`),
-    // with visibility and membership as of this read, not of the rows.
+    const listed = rows.filter((row) => owners.includes(row.ownerId));
+    if (listed.length === 0) return { rows, answers, firsts };
     const stored = await readStoredEvents(
-      synced.map((row) => row.id),
+      listed.map((row) => row.id),
       range,
       scope,
       { since: new Date(Date.now() - STORED_FRESH_MS), owners },
     );
-    for (const [id, events] of stored)
-      answers.set(id, {
-        state: "read",
-        events: events.filter(isMeeting),
-        landing: null,
-      });
-    // The rest read live; one never synced and never failed is synced now,
-    // a failure the cron retries.
-    const rest = synced.filter((row) => !stored.has(row.id));
-    const syncs = await readSyncStates(rest.map((row) => row.id));
-    for (const row of rest) {
-      const sync = syncs.get(row.id);
-      if (!sync?.syncedAt && !sync?.failures) firsts.push(syncFirst(row.id));
-    }
-    return { answers, firsts };
+    const kept = rows.flatMap((row) => {
+      if (!owners.includes(row.ownerId)) return [row];
+      const now = stored.get(row.id);
+      if (!now) return [];
+      if (now.events)
+        answers.set(row.id, {
+          state: "read",
+          events: now.events.filter(isMeeting),
+          landing: null,
+        });
+      else if (now.neverSynced) firsts.push(syncFirst(row.id));
+      return [
+        {
+          ...row,
+          updatedAt: now.updatedAt,
+          calendarVisibility: now.calendarVisibility,
+          hiddenCalendarEventIds: now.hiddenCalendarEventIds,
+        },
+      ];
+    });
+    return { rows: kept, answers, firsts };
   }
 
   async function readOne(
@@ -792,8 +811,11 @@ export function createConnectedCalendarEvents(
       range: EventRange,
       { wait }: ReadConnectedCalendarsOptions,
     ): Promise<ConnectedCalendar[]> {
-      const rows = await findConnections(scope);
-      const { answers: stored, firsts } = await readStored(rows, range, scope);
+      const {
+        rows,
+        answers: stored,
+        firsts,
+      } = await readStored(await findConnections(scope), range, scope);
       const calendars = await Promise.all(
         rows.flatMap((row) => {
           const provider = row.provider;

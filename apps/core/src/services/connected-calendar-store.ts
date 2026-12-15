@@ -1,3 +1,4 @@
+import type { CalendarVisibility } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 import type { SokoBotCalendarEvent } from "@sokosumi/soko-bot";
@@ -550,7 +551,13 @@ export async function readSyncStates(
 interface StoredEventRow {
   integrationId: string;
   provider: string;
-  /** Null on the one row of a current copy with no event in the range. */
+  updatedAt: Date;
+  calendarVisibility: CalendarVisibility;
+  hiddenCalendarEventIds: string[];
+  syncedAt: Date | null;
+  failures: number | null;
+  current: boolean;
+  /** Null on the one row of a connection with no current event in the range. */
   providerEventId: string | null;
   title: string;
   startsAt: string;
@@ -573,24 +580,35 @@ const isoText = (column: string) =>
     `to_char(e."${column}", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "${column}"`,
   );
 
+/** A listed connection the viewer may see, as of the statement that read it. */
+export interface StoredConnection {
+  /** The connection's settings now, not as an earlier statement saw them. */
+  updatedAt: Date;
+  calendarVisibility: CalendarVisibility;
+  hiddenCalendarEventIds: string[];
+  /** Never synced and never failed: due a first sync. */
+  neverSynced: boolean;
+  /** The current copy's events in the range; `null` when the copy is not current. */
+  events: SokoBotCalendarEvent[] | null;
+}
+
 /**
- * The stored events overlapping the range of each connection whose copy is
- * current, as the event model: its last sync complete at or after
- * `fresh.since`, no failure since, its window covering the range, its owner
- * among `fresh.owners`. Only connections the viewer may see as the statement
- * runs: still storable, in the workspace, and the viewer's own or not
- * private. One statement, so the copy's state and its events are one
- * snapshot: a failure or revocation that commits meanwhile is either wholly
- * seen or not at all. A current copy with no event in the range is in the
- * map with no events; a connection left out reads live.
+ * Each of the connections the viewer may see as the statement runs (still
+ * storable, in the workspace, owner among `fresh.owners`, the viewer's own or
+ * not private), with its settings and, when its copy is current, the stored
+ * events overlapping the range: last sync complete at or after `fresh.since`,
+ * no failure since, window covering the range. One statement, so who may see
+ * it, its settings, the copy's state and its events are one snapshot. A
+ * connection missing from the map may no longer be shown at all: it is not
+ * read live either.
  */
 export async function readStoredEvents(
   integrationIds: string[],
   range: EventRange,
   scope: { workspaceId: string; viewerId: string; ownOnly?: boolean },
   fresh: { since: Date; owners: readonly string[] },
-): Promise<Map<string, SokoBotCalendarEvent[]>> {
-  const byId = new Map<string, SokoBotCalendarEvent[]>();
+): Promise<Map<string, StoredConnection>> {
+  const byId = new Map<string, StoredConnection>();
   if (integrationIds.length === 0 || fresh.owners.length === 0) return byId;
   const visible = scope.ownOnly
     ? PrismaRaw.sql`b."userId" = ${scope.viewerId}`
@@ -598,10 +616,23 @@ export async function readStoredEvents(
         b."userId" = ${scope.viewerId}
         OR i."calendarVisibility" != 'PRIVATE'::${sharedType("CalendarVisibility")}
       )`;
+  const current = PrismaRaw.sql`COALESCE(
+    s."syncedAt" >= ${utc(fresh.since)}
+    AND s.failures = 0
+    AND s."windowFrom" <= ${utc(range.from)}
+    AND s."windowTo" >= ${utc(range.to)},
+    false
+  )`;
   const rows = await prisma.$queryRaw<StoredEventRow[]>`
     SELECT
-      s."integrationId",
+      i.id AS "integrationId",
       i.provider,
+      i."updatedAt",
+      i."calendarVisibility"::text AS "calendarVisibility",
+      i."hiddenCalendarEventIds",
+      s."syncedAt",
+      s.failures,
+      ${current} AS current,
       e."providerEventId",
       e.title,
       ${isoText("startsAt")},
@@ -617,22 +648,20 @@ export async function readStoredEvents(
       e.visibility,
       e.status,
       e.declined
-    FROM ${sharedTable("connected_calendar_sync")} s
-    JOIN ${sharedTable("soko_bot_integration")} i ON i.id = s."integrationId"
+    FROM ${sharedTable("soko_bot_integration")} i
     ${connectionJoin()}
+    LEFT JOIN ${sharedTable("connected_calendar_sync")} s
+      ON s."integrationId" = i.id
     LEFT JOIN ${sharedTable("connected_calendar_event")} e
-      ON e."integrationId" = s."integrationId"
+      ON e."integrationId" = i.id
+      AND ${current}
       AND e."deletedAt" IS NULL
       AND e."startsAt" < ${utc(range.to)}
       AND (
         e."endsAt" > ${utc(range.from)}
         OR (e."endsAt" IS NULL AND e."startsAt" >= ${utc(range.from)})
       )
-    WHERE s."integrationId" = ANY(${integrationIds}::uuid[])
-      AND s."syncedAt" >= ${utc(fresh.since)}
-      AND s.failures = 0
-      AND s."windowFrom" <= ${utc(range.from)}
-      AND s."windowTo" >= ${utc(range.to)}
+    WHERE i.id = ANY(${integrationIds}::uuid[])
       AND b."workspaceId" = ${scope.workspaceId}::uuid
       AND ${storable()}
       AND ${ownedBy(fresh.owners)}
@@ -640,10 +669,19 @@ export async function readStoredEvents(
     ORDER BY e."startsAt", e."providerEventId"
   `;
   for (const row of rows) {
-    const events = byId.get(row.integrationId) ?? [];
-    byId.set(row.integrationId, events);
-    if (row.providerEventId === null) continue;
-    events.push({
+    let connection = byId.get(row.integrationId);
+    if (!connection) {
+      connection = {
+        updatedAt: row.updatedAt,
+        calendarVisibility: row.calendarVisibility,
+        hiddenCalendarEventIds: row.hiddenCalendarEventIds,
+        neverSynced: row.syncedAt === null && !row.failures,
+        events: row.current ? [] : null,
+      };
+      byId.set(row.integrationId, connection);
+    }
+    if (row.providerEventId === null || !connection.events) continue;
+    connection.events.push({
       provider: row.provider,
       id: row.providerEventId,
       title: row.title,

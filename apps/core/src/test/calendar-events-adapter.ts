@@ -27,13 +27,15 @@ export function memoryCalendarEvents() {
       return answer;
     },
     async readWindow(connection, range, shouldContinue) {
+      // A run out of time stops before the first page and before the next.
+      if (!shouldContinue())
+        return { events: [], complete: false, deferred: true };
       const events = await adapter.listEvents(connection, range);
       await heldWindows;
-      // A run out of time stops before the next page.
-      return {
-        events,
-        complete: !short.has(connection.id) && shouldContinue(),
-      };
+      if (short.has(connection.id))
+        return { events, complete: false, deferred: false };
+      const deferred = !shouldContinue();
+      return { events, complete: !deferred, deferred };
     },
   };
   return {

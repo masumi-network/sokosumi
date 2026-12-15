@@ -494,7 +494,7 @@ describe.runIf(enabled).each(["UTC", "Europe/Berlin", "America/New_York"])(
           { workspaceId, viewerId: userId },
           { since: new Date(0), owners: [userId] },
         );
-        expect(read.get(id)?.[0]?.startsAt).toBe(startsAt);
+        expect(read.get(id)?.events?.[0]?.startsAt).toBe(startsAt);
 
         await dropOwnEvent(ownWrite, "evt-1", [userId]);
         const deleted = await tx.connectedCalendarEvent.findFirstOrThrow({

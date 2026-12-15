@@ -888,14 +888,23 @@ export async function readCalendarPages(
     pages?: number;
     shouldContinue?: () => boolean;
   },
-): Promise<{ events: SokoBotCalendarEvent[]; complete: boolean }> {
+): Promise<{
+  events: SokoBotCalendarEvent[];
+  complete: boolean;
+  /** Stopped before a page because the run was out of time, page zero too: nothing failed. */
+  deferred: boolean;
+}> {
   const { pages = 1, shouldContinue = () => true, ...range } = options;
   const events: SokoBotCalendarEvent[] = [];
   let pageToken: string | undefined;
   let malformed = false;
   let complete = false;
+  let deferred = false;
   for (let page = 0; page < pages; page++) {
-    if (page > 0 && !shouldContinue()) break;
+    if (!shouldContinue()) {
+      deferred = true;
+      break;
+    }
     let result: Awaited<ReturnType<typeof fetchCalendarPage>>;
     try {
       result = await fetchCalendarPage(integration, { ...range, pageToken });
@@ -929,7 +938,7 @@ export async function readCalendarPages(
   } catch {
     // A missed stamp only affects the console tile, never the read itself.
   }
-  return { events, complete };
+  return { events, complete, deferred };
 }
 
 /** Records a successful calendar read without touching `updatedAt`. */

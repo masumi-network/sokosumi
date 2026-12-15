@@ -208,6 +208,7 @@ describe("calendar sync reads", () => {
     await expect(readCalendarPages(integration, range)).resolves.toEqual({
       events: [],
       complete: true,
+      deferred: false,
     });
   });
 
@@ -215,13 +216,24 @@ describe("calendar sync reads", () => {
     const fetch = reply({ items: [item], nextPageToken: "more" });
     vi.stubGlobal("fetch", fetch);
     const [integration] = await activeIntegrationsForBot("bot", "calendar");
+    let checks = 0;
     const read = await readCalendarPages(integration, {
       ...range,
-      shouldContinue: () => false,
+      shouldContinue: () => checks++ < 1,
     });
-    expect(read).toMatchObject({ complete: false });
+    expect(read).toMatchObject({ complete: false, deferred: true });
     expect(read.events.map((event) => event.id)).toEqual(["a"]);
     expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("reads no page at all when the run ran out of time during the claim, deferred", async () => {
+    const fetch = reply({ items: [item] });
+    vi.stubGlobal("fetch", fetch);
+    const [integration] = await activeIntegrationsForBot("bot", "calendar");
+    await expect(
+      readCalendarPages(integration, { ...range, shouldContinue: () => false }),
+    ).resolves.toEqual({ events: [], complete: false, deferred: true });
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("reads a page holding an item that is not an event as incomplete", async () => {
@@ -241,6 +253,7 @@ describe("calendar sync reads", () => {
       await expect(readCalendarPages(integration, range)).resolves.toEqual({
         events: [],
         complete: false,
+        deferred: false,
       });
     },
   );
@@ -289,9 +302,15 @@ describe("calendar sync reads", () => {
         }),
     );
     const [integration] = await activeIntegrationsForBot("bot", "calendar");
-    await expect(readCalendarPages(integration, range)).resolves.toMatchObject({
-      complete: false,
-    });
+    // The deadline passes while the failing page is in flight: still a
+    // failure, never a deferral.
+    let checks = 0;
+    await expect(
+      readCalendarPages(integration, {
+        ...range,
+        shouldContinue: () => checks++ < 2,
+      }),
+    ).resolves.toMatchObject({ complete: false, deferred: false });
   });
 });
 
