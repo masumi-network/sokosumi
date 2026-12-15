@@ -26,7 +26,7 @@ import {
   resolveLabelIds,
   resolveOrganizationId,
 } from "../../api/services/workspace-label-service.js";
-import { CliError } from "../errors.js";
+import { CliError, classifyError } from "../errors.js";
 import {
   asArray,
   type CommandContext,
@@ -123,6 +123,22 @@ function shellSingleQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
+function taskRecoveryCommand(
+  options: CommandOptions | undefined,
+  ...args: string[]
+): string[] {
+  const parts = ["sokosumi"];
+  if (optionBoolean(options, "preprod")) parts.push("--preprod");
+  else {
+    const apiUrl = optionString(options, "api-url");
+    if (apiUrl !== undefined) parts.push("--api-url", shellSingleQuote(apiUrl));
+  }
+  const slug = optionString(options, "organization-slug");
+  parts.push("tasks", ...args);
+  if (slug !== undefined) parts.push("--organization-slug", slug);
+  return parts;
+}
+
 /** Rebuild the failed `tasks link` with the same target and Workspace the relink used. */
 function restoreLinkCommand(
   options: CommandOptions | undefined,
@@ -131,23 +147,14 @@ function restoreLinkCommand(
   peerId: string,
   note: string | undefined,
 ): string {
-  const parts = ["sokosumi"];
-  if (optionBoolean(options, "preprod")) parts.push("--preprod");
-  else {
-    const apiUrl = optionString(options, "api-url");
-    if (apiUrl !== undefined) parts.push("--api-url", shellSingleQuote(apiUrl));
-  }
-  const slug = optionString(options, "organization-slug");
-  const workspace = slug === undefined ? [] : ["--organization-slug", slug];
-  parts.push(
-    "tasks",
+  const parts = taskRecoveryCommand(
+    options,
     "link",
     id,
     "--relation",
     shellSingleQuote(relation),
     "--to",
     peerId,
-    ...workspace,
   );
   if (note !== undefined) parts.push("--note", shellSingleQuote(note));
   return parts.join(" ");
@@ -570,18 +577,37 @@ export async function runTasksCommand({
     }
     // Labels go on only after Core has accepted the Task: a missing name is
     // created for good, so a refused create must not leave one behind.
-    if (labels.length && task.id) {
+    if (labels.length) {
+      const createdId = task.id;
+      if (!createdId?.trim())
+        throw new CliError(
+          "API_ERROR",
+          "Core returned no Task ID, so labels were not attached. Creation may have succeeded. Inspect your Tasks before retrying.",
+        );
       try {
         ({ task } = await updateTask(
           client,
-          task.id,
+          createdId,
           await labelUpdate(client, task, response.data, labels, [], signal),
           signal,
         ));
       } catch (error) {
-        throw new Error(
-          `Task ${task.identifier ?? task.id} was created, but its labels were not attached: ${error instanceof Error ? error.message : String(error)}. Add them with tasks update ${task.id} --label NAME.`,
+        const retry = taskRecoveryCommand(
+          options,
+          "update",
+          /^[a-zA-Z0-9_-]+$/.test(createdId)
+            ? createdId
+            : shellSingleQuote(createdId),
         );
+        for (const label of labels)
+          retry.push("--label", shellSingleQuote(label));
+        const message = `Task ${task.identifier ?? createdId} was created, but its labels were not attached: ${error instanceof Error ? error.message : String(error)}. Add them with: ${retry.join(" ")}`;
+        const { code, status } = classifyError(error);
+        if (status === undefined) throw new CliError(code, message);
+        throw Object.assign(new Error(message, { cause: error }), {
+          status,
+          body: record(error).body,
+        });
       }
     }
     const id = record(task).id;

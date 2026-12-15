@@ -1292,9 +1292,84 @@ test("tasks create names the created Task when its labels cannot be attached", a
         error.message,
         /^Task SOK-7 was created, but its labels were not attached: Forbidden/,
       );
-      assert.notEqual(classifyError(error).exitCode, 0);
+      assert.deepEqual(classifyError(error), {
+        code: "PERMISSION_DENIED",
+        status: 403,
+        exitCode: 4,
+      });
       return true;
     },
+  );
+});
+
+test("tasks create keeps the organization and target when the label PATCH fails", async () => {
+  for (const [target, flags] of [
+    [{ preprod: true }, "--preprod"],
+    [
+      { "api-url": "https://core.example.test" },
+      "--api-url 'https://core.example.test'",
+    ],
+  ] as const) {
+    const client = recordingClient([], (call) => {
+      if (call.method === "POST" && call.path === "/v1/tasks")
+        return {
+          data: {
+            id: TASK_UUID,
+            workspace: { id: "ws-1", organizationId: "org-1" },
+          },
+        };
+      if (
+        call.path === "/v1/drive/labels?scope=org&organizationId=org-1&kind=TAG"
+      )
+        return { data: [{ id: LABEL_BACKEND, displayName: "Backend" }] };
+      assert.equal(call.method, "PATCH");
+      assert.equal(call.path, `/v1/tasks/${TASK_UUID}`);
+      throw Object.assign(new Error("Forbidden"), { status: 403 });
+    });
+    await assert.rejects(
+      runTasksCommand({
+        client,
+        stdout: { write() {} },
+        subcommand: "create",
+        options: {
+          ...target,
+          "organization-slug": "acme",
+          description: "Brief",
+          label: "Backend",
+        },
+      }),
+      (error: Error) => {
+        assert.ok(
+          error.message.includes(
+            `sokosumi ${flags} tasks update ${TASK_UUID} --organization-slug acme --label 'Backend'`,
+          ),
+          error.message,
+        );
+        assert.deepEqual(classifyError(error), {
+          code: "PERMISSION_DENIED",
+          status: 403,
+          exitCode: 4,
+        });
+        return true;
+      },
+    );
+  }
+});
+
+test("tasks create refuses to silently skip labels when Core returns no Task ID", async () => {
+  const calls: Call[] = [];
+  await assert.rejects(
+    runTasksCommand({
+      client: recordingClient(calls),
+      stdout: { write() {} },
+      subcommand: "create",
+      options: { description: "Brief", label: "Backend" },
+    }),
+    /no Task ID.*labels were not attached.*before retrying/,
+  );
+  assert.deepEqual(
+    calls.map((call) => call.path),
+    ["/v1/tasks"],
   );
 });
 
