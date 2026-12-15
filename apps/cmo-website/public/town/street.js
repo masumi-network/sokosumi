@@ -356,7 +356,9 @@ export function animateStreet({ find, scene, row, viewport, modal, shops, showCa
     }
   }
   function tick(time) {
-    update(clamp((time - last) / 1000, 0, 0.06));
+    const dt = Math.max(0, (time - last) / 1000);
+    const traveling = visit !== -1 || state === "approaching";
+    update(traveling ? dt : Math.min(dt, 0.06));
     last = time;
     frameId = requestAnimationFrame(tick);
   }
@@ -448,8 +450,8 @@ export function animateStreet({ find, scene, row, viewport, modal, shops, showCa
   document.addEventListener("visibilitychange", sync);
   viewport.addEventListener("scroll", measureStreet, { passive: true });
   new ResizeObserver(measureStreet).observe(row);
-  new IntersectionObserver(([entry]) => {
-    visible = entry.isIntersecting;
+  new IntersectionObserver((entries) => {
+    visible = entries.at(-1).isIntersecting;
     sync();
   }).observe(viewport);
   const monitor = new MutationObserver(sync);
