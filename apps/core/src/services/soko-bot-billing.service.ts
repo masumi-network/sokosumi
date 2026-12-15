@@ -8,6 +8,7 @@ import { getEnv } from "@/config/env";
 import { isPersonalSokoBot, isSharedSokoBot } from "@/helpers/soko-bot-kind";
 import { getBalance, getOrganizationPoolBalance } from "@/lib/credits/balance";
 import { spend } from "@/lib/credits/spend";
+import { CMO_RECOVERY_EMAIL_EVENT } from "@/lib/cuso-email/recovery";
 import { createNetworkScope, type MainnetScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
@@ -159,6 +160,26 @@ async function cusoMayWork(
   return cmoSubscriptionAllowsWork(scope, projectId, new Date());
 }
 
+/**
+ * A recovery email turn of a Cuso at checkout counts as free hiring
+ * (docs/features/cmo-recovery-emails.md, decision 6). Only Core writes the
+ * brief event, so no request can claim it.
+ */
+async function isCmoRecoveryTurnAtCheckout(
+  scope: MainnetScope,
+  turnId: string,
+  projectId: string,
+  tx: Prisma.TransactionClient,
+): Promise<boolean> {
+  const brief = await tx.sokoBotRuntimeEvent.findFirst({
+    where: { turnId, type: CMO_RECOVERY_EMAIL_EVENT },
+    select: { id: true },
+  });
+  if (!brief) return false;
+  const { isCmoAtCheckout } = await import("@/services/cmo-billing.service");
+  return isCmoAtCheckout(scope, projectId, tx);
+}
+
 /** A shared bot's payer is its organization alone, whoever asked. */
 export function sokoBotPayerKey(payer: SokoBotPayer): string {
   return isPersonalSokoBot(payer)
@@ -284,6 +305,13 @@ export async function requireSokoBotTurnFunding(
   /** Null: a shared bot acting on its own, paid by the Organization pool. */
   userId: string | null,
   sokoBotId: string,
+  options: {
+    /**
+     * Core's recovery email turn: at checkout it runs past the pause and
+     * counts as free hiring (docs/features/cmo-recovery-emails.md).
+     */
+    cmoRecoveryEmail?: boolean;
+  } = {},
 ): Promise<void> {
   const scope = createNetworkScope("mainnet");
   // The owner's daily limit, before the balance: a turn that starts past it
@@ -291,11 +319,19 @@ export async function requireSokoBotTurnFunding(
   const capped = await dailyCreditCapRefusalNow(sokoBotId, 0n);
   if (capped) throw new SokoBotBillingAccessError(capped, "daily_cap");
   const payer = await sokoBotPayer(scope, sokoBotId, scope.sharedDb);
-  if (payer?.freeHiring) {
-    // Nothing is charged, so only a member's Seat still gates the turn.
-    if (userId !== null && payer.organizationId !== null) {
-      await requireMemberSeat(userId, payer.organizationId);
+  const freeAtCheckout = async (projectId: string) => {
+    if (!options.cmoRecoveryEmail) return false;
+    const { isCmoAtCheckout } = await import("@/services/cmo-billing.service");
+    return isCmoAtCheckout(scope, projectId);
+  };
+  // Nothing is charged, so only a member's Seat still gates the turn.
+  const requireFreeTurnSeat = async (organizationId: string | null) => {
+    if (userId !== null && organizationId !== null) {
+      await requireMemberSeat(userId, organizationId);
     }
+  };
+  if (payer?.freeHiring) {
+    await requireFreeTurnSeat(payer.organizationId);
     return;
   }
   // Pool credits alone never pay for a Cuso's turn (ADR 0068).
@@ -304,6 +340,10 @@ export async function requireSokoBotTurnFunding(
     payer.projectId &&
     !(await cusoMayWork(scope, payer.projectId))
   ) {
+    if (await freeAtCheckout(payer.projectId)) {
+      await requireFreeTurnSeat(payer.organizationId);
+      return;
+    }
     throw new SokoBotBillingAccessError(
       "Cuso is paused: his Project has no active CMO subscription.",
       "cmo_paused",
@@ -437,6 +477,7 @@ export async function recordSokoBotTurnUsage(
     scope,
     {
       sokoBotId: input.sokoBotId,
+      turnId: input.turnId,
       userId: input.userId,
       idempotencyKey: sokoBotTurnUsageIdempotencyKey(input.turnId),
       referenceId: input.turnId,
@@ -497,6 +538,8 @@ export async function chargeSokoBotCredits(input: {
 async function chargeSokoBotUsage(
   scope: MainnetScope,
   input: {
+    /** The turn this charge pays for; none for work outside a turn. */
+    turnId?: string;
     sokoBotId: string;
     userId: string | null;
     idempotencyKey: string;
@@ -534,7 +577,18 @@ async function chargeSokoBotUsage(
   }
 
   // No usage row: a shortfall would make the next turn pay the remainder.
-  if (payer?.freeHiring) {
+  if (
+    payer?.freeHiring ||
+    (payer?.cuso &&
+      payer.projectId &&
+      input.turnId &&
+      (await isCmoRecoveryTurnAtCheckout(
+        scope,
+        input.turnId,
+        payer.projectId,
+        tx,
+      )))
+  ) {
     // Nothing drawn, so no wallet for the low-balance check.
     return {
       chargedCents: 0n,

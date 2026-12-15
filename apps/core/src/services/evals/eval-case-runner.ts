@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   applyVersionCapabilities,
   CMO_AB_LINKEDIN_OPENINGS_CASE_ID,
@@ -259,6 +260,39 @@ async function startFollowUp(
   return started.turnId;
 }
 
+/**
+ * Core's recovery email turn on the lane's Cuso, from the case's brief, as
+ * the recovery pass starts one. No thread row exists, so nothing is sent.
+ */
+async function startRecoveryEmail(
+  trigger: Extract<SokoBotScenario["trigger"], { kind: "recovery_email" }>,
+  lane: EvalLaneRecord,
+  clientTurnId: string,
+): Promise<string> {
+  const { cmoRecoveryTurn } = await import(
+    "@/services/cuso-email-asks.service"
+  );
+  const started = await sokoBotControlPlane.startTurn({
+    network: "mainnet",
+    userId: lane.userId,
+    workspaceId: lane.workspaceId,
+    sokoBotId: lane.cusoBotId,
+    clientTurnId,
+    ...cmoRecoveryTurn(
+      {
+        threadId: randomUUID(),
+        userId: lane.userId,
+        stage: trigger.stage,
+        number: trigger.number,
+        stepStartId: `eval:${clientTurnId}`,
+        facts: trigger.facts,
+      },
+      trigger.earlierSubjects ?? [],
+    ),
+  });
+  return started.turnId;
+}
+
 /** Pure check for whether `version` lacks any playbook required by `readsSkills`. */
 export function versionLacksPlaybooks(
   readsSkills: readonly string[] | undefined,
@@ -426,25 +460,27 @@ async function startScenario(
     bot === "cuso"
       ? scenario.trigger?.kind === "follow_up"
         ? await startFollowUp(scenario.trigger, lane, clientTurnId)
-        : scenario.cusoRhythm
-          ? await startCusoRhythmTurn(lane, scenario.cusoRhythm)
-          : scenario.askedInRoomBy
-            ? await startCusoRoomMention(lane, {
-                asker: scenario.askedInRoomBy,
-                content: scenario.prompt,
-                clientMessageId: clientTurnId,
-                ...(scenario.viaEmail ? { viaEmail: true } : {}),
-              })
-            : (
-                await sokoBotControlPlane.startTurn({
-                  network: "mainnet",
-                  userId: lane.userId,
-                  workspaceId: lane.workspaceId,
-                  sokoBotId,
-                  clientTurnId,
-                  message: scenario.prompt,
+        : scenario.trigger?.kind === "recovery_email"
+          ? await startRecoveryEmail(scenario.trigger, lane, clientTurnId)
+          : scenario.cusoRhythm
+            ? await startCusoRhythmTurn(lane, scenario.cusoRhythm)
+            : scenario.askedInRoomBy
+              ? await startCusoRoomMention(lane, {
+                  asker: scenario.askedInRoomBy,
+                  content: scenario.prompt,
+                  clientMessageId: clientTurnId,
+                  ...(scenario.viaEmail ? { viaEmail: true } : {}),
                 })
-              ).turnId
+              : (
+                  await sokoBotControlPlane.startTurn({
+                    network: "mainnet",
+                    userId: lane.userId,
+                    workspaceId: lane.workspaceId,
+                    sokoBotId,
+                    clientTurnId,
+                    message: scenario.prompt,
+                  })
+                ).turnId
       : await startLabScenarioTurn(
           scenario,
           {

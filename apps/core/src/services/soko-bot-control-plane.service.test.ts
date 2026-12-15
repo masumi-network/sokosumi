@@ -700,6 +700,81 @@ describe("SokoBotControlPlane lifecycle", () => {
   );
 
   it.each([true, false])(
+    "gives write_owner_email to Core's recovery email turn only, alone and on the email channel: %s",
+    async (recovery) => {
+      const bot = adminBot({
+        userId: null,
+        projectId: "project_1",
+        sharedRoomId: "room-shared",
+        versionId: "cmo-v40",
+        workspace: { organizationId: "org_1" },
+      });
+      botFindFirstMock.mockResolvedValue(bot);
+      botFindUniqueMock.mockResolvedValue(bot);
+      turnFindUniqueMock.mockResolvedValue(null);
+      turnFindFirstMock.mockResolvedValue(null);
+      turnCreateMock.mockResolvedValue({
+        id: "recovery-turn",
+        leaseToken: "recovery-lease",
+      });
+      const runtime = runtimeWithReset(vi.fn());
+      runtime.createSession = vi.fn().mockResolvedValue({
+        sessionId: "recovery-session",
+        runtimeVersion: "test",
+        acceptedAt: new Date().toISOString(),
+      });
+      chatRoomFindFirstMock.mockResolvedValue({ id: "room-shared" });
+      const build = vi.fn().mockResolvedValue(builtContext());
+      const versionSpy = vi
+        .spyOn(versionService, "resolveRunnableSokoBotVersion")
+        .mockResolvedValue(getSokoBotVersion("cmo-v40"));
+      try {
+        await new SokoBotControlPlane(
+          runtime,
+          { build } as ContextPacketBuilder,
+          new JevTurnClassifier(),
+        ).startTurn({
+          network: "mainnet",
+          // Cuso acting on his own; the runner's member is not under test.
+          userId: null,
+          workspaceId: "workspace_1",
+          sokoBotId: BOT_ID,
+          clientTurnId: recovery ? "cmo:recovery:thread-1" : "chat-client",
+          message: recovery ? "Write recovery email 1 of 3." : "Hi Cuso",
+          source: recovery ? "EVENT" : "CHAT",
+          ...(recovery
+            ? {
+                cmoRecoveryEmail: true,
+                presetRoute: {
+                  route: "DIRECT_RESPONSE" as const,
+                  reason: "CMO recovery email",
+                  sandbox: false,
+                  capabilities: ["write_owner_email" as const],
+                },
+              }
+            : {}),
+        });
+      } finally {
+        versionSpy.mockRestore();
+      }
+      const granted = turnCreateMock.mock.calls[0]?.[0]?.data
+        ?.capabilityNames as string[];
+      if (recovery) {
+        expect(granted).toEqual(["write_owner_email"]);
+        expect(build).toHaveBeenCalledWith(
+          expect.objectContaining({ viaEmail: true }),
+        );
+      } else {
+        expect(granted).not.toContain("write_owner_email");
+        expect(granted.length).toBeGreaterThan(0);
+      }
+      expect(requireFundingMock).toHaveBeenCalledWith(null, BOT_ID, {
+        cmoRecoveryEmail: recovery,
+      });
+    },
+  );
+
+  it.each([true, false])(
     "offers the competitor tools only while a Project's weekly check is on: %s",
     async (available) => {
       competitorChecksOnForMock.mockResolvedValue(available);

@@ -440,6 +440,7 @@ describe("versions", () => {
       "cmo-v37",
       "cmo-v38",
       "cmo-v39",
+      "cmo-v40",
     ]);
   });
 });

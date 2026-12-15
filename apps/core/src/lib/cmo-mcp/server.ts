@@ -1216,10 +1216,11 @@ export function createCmoMcpServer(
     {
       title: "Read or set asks by email",
       description:
-        "Whether Cuso also emails the signed-in member when something waits for them (a strategy to approve, posts waiting for their OK), at most 3 emails a day. Pass enabled to turn it on or off; omit it to read. Off by default. available is false while Cuso cannot send email.",
+        "Whether Cuso also emails the signed-in member when something waits for them (a strategy to approve, posts waiting for their OK), at most 3 emails a day, and whether he reminds the person who hired him about an unfinished hiring step. Pass enabled (asks, off by default) or recoveryEmails (reminders, on by default, for every Cuso they hired) to change one; omit both to read. available is false while Cuso cannot send email.",
       inputSchema: z.object({
         projectId: z.string().uuid(),
         enabled: z.boolean().optional(),
+        recoveryEmails: z.boolean().optional(),
       }),
       annotations: {
         readOnlyHint: false,
@@ -1235,10 +1236,15 @@ export function createCmoMcpServer(
         const { readCusoEmailAsks, setCusoEmailAsks } = await import(
           "@/services/cuso-email-asks.service"
         );
-        if (args.enabled !== undefined)
+        if (args.enabled !== undefined || args.recoveryEmails !== undefined)
           await setCusoEmailAsks(
             { userId: caller.userId, projectId: cuso.projectId },
-            args.enabled,
+            {
+              ...(args.enabled !== undefined ? { enabled: args.enabled } : {}),
+              ...(args.recoveryEmails !== undefined
+                ? { recoveryEmails: args.recoveryEmails }
+                : {}),
+            },
           );
         return jsonToolResult({
           projectId: cuso.projectId,

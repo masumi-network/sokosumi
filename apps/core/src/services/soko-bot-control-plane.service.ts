@@ -3415,7 +3415,9 @@ export class SokoBotControlPlane {
       throw new DetachedNetworkRefusal(CORE_API_ERROR_KINDS.PREPROD_OFF);
     if (input.network === "mainnet") {
       try {
-        await requireSokoBotTurnFunding(input.userId, bot.id);
+        await requireSokoBotTurnFunding(input.userId, bot.id, {
+          cmoRecoveryEmail: input.cmoRecoveryEmail === true,
+        });
       } catch (error) {
         const notice = outOfCreditsNotice(error, source, bot.id);
         if (notice) await notice;
@@ -3846,6 +3848,11 @@ export class SokoBotControlPlane {
         // A Preprod turn talks, reads and hires; nothing else (morning 5).
         (input.network === "mainnet" ||
           isSokoBotPreprodCapability(capability)) &&
+        // A recovery email turn writes its email and nothing else, and no
+        // other turn writes to the owner on its own.
+        (input.cmoRecoveryEmail
+          ? (input.presetRoute?.capabilities ?? []).includes(capability)
+          : capability !== "write_owner_email") &&
         input.presetRoute?.systemKey !== "meeting-prep" &&
         (!isSokoBotNewsletterCapability(capability) || newsletterAvailable) &&
         (!isSokoBotCompetitorCapability(capability) || competitorsAvailable) &&
@@ -3961,7 +3968,9 @@ export class SokoBotControlPlane {
         : {}),
       extraHints: accountQuestion ? [accountQuestionHint(accountQuestion)] : [],
       capturedPreference,
-      ...(input.chat?.viaEmail ? { viaEmail: true } : {}),
+      ...(input.chat?.viaEmail || input.cmoRecoveryEmail
+        ? { viaEmail: true }
+        : {}),
       turnMessage: input.chat?.said ?? input.chat?.classifyMessage ?? message,
       previousReply:
         previousTurn?.status === "COMPLETED" ? previousTurn.finalAnswer : null,

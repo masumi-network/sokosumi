@@ -9243,6 +9243,9 @@ model User {
   // Notifications
   notificationsOptIn Boolean @default(true) // Whether the user wants to receive notifications
   pushOptIn          Boolean @default(false) // Whether the user wants OS banners while Sokosumi is closed
+  /// CMO recovery emails: Cuso's reminders about an unfinished hiring step,
+  /// sent to the person who hired him. On by default; one click turns them off.
+  cmoRecoveryEmailsOptIn Boolean @default(true)
 
   pushDeviceConsents      PushDeviceConsent[]
   cusoEmailThreads        CusoEmailThread[]

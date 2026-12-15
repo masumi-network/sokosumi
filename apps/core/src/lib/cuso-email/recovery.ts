@@ -1,0 +1,209 @@
+/**
+ * When a recovery email is due (docs/features/cmo-recovery-emails.md): a
+ * founder who stopped partway through hiring Cuso gets a few emails from
+ * him, each naming the one step that waits. Every timing rule lives here;
+ * the runner in `cuso-email-asks.service.ts` reads the state and sends.
+ */
+
+import { CMO_RECOVERY_STAGES, type CmoRecoveryStage } from "@sokosumi/utils";
+
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+
+/** Each email's delay after the step started; the list's length is how many. */
+export const CMO_RECOVERY_DELAYS_MS: Record<
+  CmoRecoveryStage,
+  readonly number[]
+> = {
+  // Strategy written, not approved.
+  c: [1 * HOUR_MS, 2 * DAY_MS],
+  // Strategy approved, not paid.
+  d: [2 * HOUR_MS, 1 * DAY_MS, 3 * DAY_MS],
+  // Paid, no social network connected.
+  e: [1 * DAY_MS, 3 * DAY_MS, 7 * DAY_MS],
+};
+
+/** Local hours an email may go out: from 09:00 to before 18:00. */
+const DAY_STARTS_AT = 9;
+const DAY_ENDS_AT = 18;
+
+/** Why a Cuso gets no recovery email at all. */
+export type CmoRecoveryExclusion =
+  | "test_copy"
+  | "archived"
+  | "paused_for_payment"
+  | "unverified_email"
+  | "turned_off";
+
+/** Where one of the person's Cusos stands, as the runner read it. */
+export interface CmoRecoveryState {
+  sokoBotId: string;
+  /** The step he waits at, or null for a step with no recovery email. */
+  stage: CmoRecoveryStage | null;
+  /** When Core moved into the step: the strategy version, the approval, the payment. */
+  stepStartedAt: Date;
+  /** What started the step, so a Cuso that goes back a step and stops again is asked again. */
+  stepStartId: string;
+  /** The Cuso's `ingestTimezone`. */
+  timeZone: string;
+  exclusion: CmoRecoveryExclusion | null;
+}
+
+/** A recovery email already claimed for the person, sent or dropped. */
+export interface CmoRecoverySent {
+  askKey: string;
+  createdAt: Date;
+}
+
+export interface CmoRecoveryEmailDue {
+  sokoBotId: string;
+  stage: CmoRecoveryStage;
+  /** 1 for the first email of the step. */
+  number: number;
+  askKey: string;
+}
+
+export function cmoRecoveryAskKey(
+  stage: CmoRecoveryStage,
+  number: number,
+  stepStartId: string,
+): string {
+  return `recovery:${stage}:${number}:${stepStartId}`;
+}
+
+export function parseCmoRecoveryAskKey(
+  key: string,
+): { stage: CmoRecoveryStage; number: number; stepStartId: string } | null {
+  const match = /^recovery:([a-z]):([1-9]\d*):(.+)$/.exec(key);
+  if (!match) return null;
+  const [, stage, number, stepStartId] = match;
+  if (!isRecoveryStage(stage) || !number || !stepStartId) return null;
+  return { stage, number: Number(number), stepStartId };
+}
+
+function isRecoveryStage(value: string | undefined): value is CmoRecoveryStage {
+  return (CMO_RECOVERY_STAGES as readonly string[]).includes(value ?? "");
+}
+
+const localFormatters = new Map<string, Intl.DateTimeFormat>();
+
+/** One formatter per zone: building one costs ten times a format. */
+function localFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = localFormatters.get(timeZone);
+  if (!formatter) {
+    try {
+      formatter = new Intl.DateTimeFormat("en-CA", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        hourCycle: "h23",
+      });
+    } catch {
+      // An unknown zone reads as UTC rather than stopping the sweep.
+      formatter = localFormatter("UTC");
+    }
+    if (localFormatters.size > 500) localFormatters.clear();
+    localFormatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
+/** Whether `now` is daytime (09:00 to 18:00) in the zone: when an email may go out. */
+export function isCmoRecoveryDaytime(now: Date, timeZone: string): boolean {
+  const { hour } = localDayAndHour(now, timeZone);
+  return hour >= DAY_STARTS_AT && hour < DAY_ENDS_AT;
+}
+
+function localDayAndHour(at: Date, timeZone: string) {
+  const parts = localFormatter(timeZone).formatToParts(at);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? "";
+  return {
+    day: `${part("year")}-${part("month")}-${part("day")}`,
+    hour: Number(part("hour")),
+  };
+}
+
+/**
+ * The email the Cuso's step is due for now: the latest one whose time has
+ * passed after the last one sent, so a step that waited past several sends
+ * only the newest, never a burst. Null when none is due.
+ */
+function dueEmail(
+  state: CmoRecoveryState & { stage: CmoRecoveryStage },
+  sent: readonly CmoRecoverySent[],
+  now: Date,
+): number | null {
+  let last = 0;
+  for (const row of sent) {
+    const key = parseCmoRecoveryAskKey(row.askKey);
+    if (key?.stage === state.stage && key.stepStartId === state.stepStartId)
+      last = Math.max(last, key.number);
+  }
+  const delays = CMO_RECOVERY_DELAYS_MS[state.stage];
+  let due: number | null = null;
+  for (let number = last + 1; number <= delays.length; number += 1) {
+    const delay = delays[number - 1] ?? Number.POSITIVE_INFINITY;
+    if (state.stepStartedAt.getTime() + delay <= now.getTime()) due = number;
+  }
+  return due;
+}
+
+/**
+ * The recovery email due now for one person, across all the Cusos they
+ * hired, or null. One a person a local day; the earliest step wins, then
+ * the step that started first. An email due at night waits for 09:00, and
+ * a step that waited past several emails gets only the latest.
+ */
+export function cmoRecoveryEmailDue(
+  states: readonly CmoRecoveryState[],
+  sent: readonly CmoRecoverySent[],
+  now: Date,
+): CmoRecoveryEmailDue | null {
+  const due = states.flatMap((state) => {
+    if (state.exclusion !== null || state.stage === null) return [];
+    const stage = state.stage;
+    const number = dueEmail({ ...state, stage }, sent, now);
+    if (number === null) return [];
+    if (!isCmoRecoveryDaytime(now, state.timeZone)) return [];
+    const local = localDayAndHour(now, state.timeZone);
+    const sentToday = sent.some(
+      (row) =>
+        parseCmoRecoveryAskKey(row.askKey) !== null &&
+        localDayAndHour(row.createdAt, state.timeZone).day === local.day,
+    );
+    if (sentToday) return [];
+    return [{ state, stage, number }];
+  });
+  due.sort(
+    (a, b) =>
+      CMO_RECOVERY_STAGES.indexOf(a.stage) -
+        CMO_RECOVERY_STAGES.indexOf(b.stage) ||
+      a.state.stepStartedAt.getTime() - b.state.stepStartedAt.getTime() ||
+      a.state.sokoBotId.localeCompare(b.state.sokoBotId),
+  );
+  const [first] = due;
+  if (!first) return null;
+  return {
+    sokoBotId: first.state.sokoBotId,
+    stage: first.stage,
+    number: first.number,
+    askKey: cmoRecoveryAskKey(
+      first.stage,
+      first.number,
+      first.state.stepStartId,
+    ),
+  };
+}
+
+/** `clientTurnId` prefix of the Cuso turn that writes one recovery email. */
+export const CMO_RECOVERY_TURN_PREFIX = "cmo:recovery:";
+
+/**
+ * The runtime event Core writes with a recovery turn: what the email is
+ * about. Only Core starts a turn with it, so it is also what lets the turn
+ * run past a checkout pause for free.
+ */
+export const CMO_RECOVERY_EMAIL_EVENT = "cmo.recovery_email.brief";

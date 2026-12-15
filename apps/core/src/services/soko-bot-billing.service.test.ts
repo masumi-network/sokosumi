@@ -17,8 +17,12 @@ const {
   turnFindManyMock,
   recordSpendMock,
   dailyCapMock,
+  atCheckoutMock,
+  runtimeEventMock,
 } = vi.hoisted(() => ({
   balanceMock: vi.fn(),
+  atCheckoutMock: vi.fn(),
+  runtimeEventMock: vi.fn(),
   botFindUniqueMock: vi.fn(),
   freeHiringMock: vi.fn(),
   subscribedMock: vi.fn(),
@@ -70,6 +74,7 @@ vi.mock("@/lib/db/transaction", () => ({
 vi.mock("@/services/cmo-billing.service", () => ({
   isCusoInFreeHiring: freeHiringMock,
   cmoSubscriptionAllowsWork: subscribedMock,
+  isCmoAtCheckout: atCheckoutMock,
 }));
 vi.mock("@/services/soko-bot-chat.service", () => ({
   postSokoBotOwnerNotice: postNoticeMock,
@@ -119,6 +124,7 @@ function expectDebitOn(tx: unknown) {
 function transactionClient() {
   return {
     sokoBot: { findUnique: botFindUniqueMock },
+    sokoBotRuntimeEvent: { findFirst: runtimeEventMock },
     $queryRaw: async () => {
       const existing = await usageFindUniqueMock();
       return existing ? [existing] : [];
@@ -851,6 +857,81 @@ describe("Soko Bot billing", () => {
         PROJECT_ID,
         expect.any(Date),
       );
+    });
+
+    describe("a recovery email turn (docs/features/cmo-recovery-emails.md)", () => {
+      beforeEach(() => {
+        freeHiringMock.mockResolvedValue(false);
+        subscribedMock.mockResolvedValue(false);
+        balanceMock.mockResolvedValue(0n);
+        hasSeatMock.mockResolvedValue(true);
+      });
+
+      it("runs at checkout past the pause, while any other turn of his stays refused", async () => {
+        atCheckoutMock.mockResolvedValue(true);
+        await expect(
+          requireSokoBotTurnFunding("user_2", SOKO_BOT_ID, {
+            cmoRecoveryEmail: true,
+          }),
+        ).resolves.toBeUndefined();
+        expect(atCheckoutMock).toHaveBeenCalledWith(
+          expect.objectContaining({ network: "mainnet" }),
+          PROJECT_ID,
+        );
+        await expect(
+          requireSokoBotTurnFunding("user_2", SOKO_BOT_ID),
+        ).rejects.toMatchObject({ reason: "cmo_paused" });
+      });
+
+      it("stays refused when the pause is not checkout (a failed payment)", async () => {
+        atCheckoutMock.mockResolvedValue(false);
+        await expect(
+          requireSokoBotTurnFunding("user_2", SOKO_BOT_ID, {
+            cmoRecoveryEmail: true,
+          }),
+        ).rejects.toMatchObject({ reason: "cmo_paused" });
+      });
+
+      it("still needs the member's Seat", async () => {
+        atCheckoutMock.mockResolvedValue(true);
+        hasSeatMock.mockResolvedValue(false);
+        await expect(
+          requireSokoBotTurnFunding("user_2", SOKO_BOT_ID, {
+            cmoRecoveryEmail: true,
+          }),
+        ).rejects.toMatchObject({ reason: "seat" });
+      });
+
+      it("charges nothing at checkout when Core wrote its brief, and charges a turn without one", async () => {
+        atCheckoutMock.mockResolvedValue(true);
+        runtimeEventMock.mockResolvedValue({ id: "event_1" });
+        const charge = () =>
+          recordSokoBotTurnUsage(
+            {
+              turnId: "turn_1",
+              sokoBotId: SOKO_BOT_ID,
+              userId: null,
+              costUsdMicros: 1_000_000n,
+            },
+            transactionClient() as never,
+            createNetworkScope("mainnet"),
+          );
+
+        await expect(charge()).resolves.toMatchObject({
+          chargedCents: 0n,
+          shortfall: false,
+        });
+        expect(runtimeEventMock).toHaveBeenCalledWith({
+          where: { turnId: "turn_1", type: "cmo.recovery_email.brief" },
+          select: { id: true },
+        });
+        expect(recordSpendMock).not.toHaveBeenCalled();
+
+        runtimeEventMock.mockResolvedValue(null);
+        balanceMock.mockResolvedValue(convertCreditsToCents(1_000));
+        const paid = await charge();
+        expect(paid.chargedCents).toBeGreaterThan(0n);
+      });
     });
 
     it("names his Project on a charge, so the pool's low-credit notice skips it", async () => {

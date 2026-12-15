@@ -164,6 +164,40 @@ export async function isCmoFreeHiring(
   return rows.length > 0;
 }
 
+/**
+ * Hiring's checkout step (`cmoOnboardingStep`): a strategy is approved and
+ * the Project has neither a CMO subscription that has not ended nor Tester
+ * credits. Cuso is paused here; only his recovery email turn runs past it
+ * (docs/features/cmo-recovery-emails.md, decision 6).
+ */
+export async function isCmoAtCheckout(
+  scope: MainnetScope,
+  projectId: string,
+  db: Pick<
+    Prisma.TransactionClient,
+    "marketingStrategy" | "polarSubscription"
+  > = scope.sharedDb,
+): Promise<boolean> {
+  const approved = await db.marketingStrategy.findFirst({
+    where: { projectId, approvedAt: { not: null } },
+    select: { id: true },
+  });
+  if (!approved) return false;
+  const subscription = await db.polarSubscription.findFirst({
+    where: { projectId, endedAt: null },
+    select: { id: true },
+  });
+  if (subscription) return false;
+  const tester = await scope.networkDb.creditBucket.findFirst({
+    where: {
+      projectId,
+      referenceType: CreditBucketReferenceType.CMO_TESTER_CREDITS,
+    },
+    select: { id: true },
+  });
+  return tester === null;
+}
+
 export async function cmoSubscriptionAllowsWork(
   scope: MainnetScope,
   projectId: string,

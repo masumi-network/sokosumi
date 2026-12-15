@@ -370,6 +370,15 @@
     },
     "changes": "Soll vorher etwas geändert werden? Antworte auf diese E-Mail, und Cuso antwortet in deinem Chat."
   },
+  "cusoRecovery": {
+    "button": {
+      "c": "Strategie ansehen",
+      "d": "Plan wählen",
+      "e": "Konto verbinden"
+    },
+    "off": "Keine Erinnerungen wie diese mehr?",
+    "offLink": "Erinnerungen ausschalten"
+  },
   "cmo": {
     "pill": {
       "yourCode": "Dein Code",

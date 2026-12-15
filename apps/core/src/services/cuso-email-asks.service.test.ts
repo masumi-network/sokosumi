@@ -5,6 +5,9 @@ import { expectCoreLog } from "@/test/core-log";
 import {
   readCusoEmailAsks,
   sendCusoEmailAsks,
+  sendCusoRecoveryEmails,
+  sendOwnerEmail,
+  setCmoRecoveryEmailsByToken,
   setCusoEmailAsks,
 } from "./cuso-email-asks.service";
 
@@ -33,6 +36,22 @@ const m = vi.hoisted(() => ({
   listCusosForUser: vi.fn(),
   requireCuso: vi.fn(),
   newestMarketingStrategy: vi.fn(),
+  approvedMarketingStrategy: vi.fn(),
+  userFind: vi.fn(),
+  userUpdate: vi.fn(),
+  userUpdateMany: vi.fn(),
+  botFindMany: vi.fn(),
+  threadFindMany: vi.fn(),
+  threadDelete: vi.fn(),
+  eventFind: vi.fn(),
+  toolCallCount: vi.fn(),
+  toolCallFindMany: vi.fn(),
+  turnFindMany: vi.fn(),
+  connectionCount: vi.fn(),
+  subscriptionFind: vi.fn(),
+  billing: vi.fn(),
+  isEvalCusoProject: vi.fn(),
+  startTurn: vi.fn(),
   claims: 0,
   redisDown: false,
 }));
@@ -63,17 +82,45 @@ vi.mock("@/lib/db/prisma", () => ({
       upsert: m.optInUpsert,
       deleteMany: m.optInDeleteMany,
     },
-    sokoBot: { findUnique: m.botFind },
+    sokoBot: { findUnique: m.botFind, findMany: m.botFindMany },
     socialPost: { findMany: m.postFindMany },
     project: { findUnique: m.projectFind },
+    user: {
+      findUnique: m.userFind,
+      update: m.userUpdate,
+      updateMany: m.userUpdateMany,
+    },
     cusoEmailThread: {
       findUnique: m.threadFind,
+      findMany: m.threadFindMany,
       create: m.threadCreate,
       update: m.threadUpdate,
+      delete: m.threadDelete,
     },
+    sokoBotRuntimeEvent: { findFirst: m.eventFind },
+    sokoBotToolCall: { count: m.toolCallCount, findMany: m.toolCallFindMany },
+    sokoBotTurn: { findMany: m.turnFindMany },
+    projectSocialConnection: { count: m.connectionCount },
   },
 }));
+vi.mock("@/lib/db/network-scope", () => ({
+  createNetworkScope: () => ({
+    sharedDb: { polarSubscription: { findFirst: m.subscriptionFind } },
+  }),
+}));
+vi.mock("@/lib/evals/eval-guard", () => ({
+  isEvalCusoProject: m.isEvalCusoProject,
+}));
+vi.mock("@/services/cmo-billing.service", () => ({
+  readCmoBillingAndPaid: m.billing,
+}));
+vi.mock("@/services/soko-bot-control-plane.service", () => ({
+  sokoBotControlPlane: { startTurn: m.startTurn },
+}));
 vi.mock("@/services/cmo-cuso.service", () => ({
+  CUSO_BOT_WHERE: { userId: null },
+  cmoBusinessNameFromUrl: (url: string) =>
+    url.replace(/^https?:\/\//, "").split(".")[0] ?? url,
   listCusosForUser: m.listCusosForUser,
   requireCuso: m.requireCuso,
 }));
@@ -82,7 +129,9 @@ vi.mock("@/services/cmo-drafts.service", () => ({
 }));
 vi.mock("@/services/marketing-strategy.service", () => ({
   newestMarketingStrategy: m.newestMarketingStrategy,
+  approvedMarketingStrategy: m.approvedMarketingStrategy,
   mayApproveMarketingStrategy: m.mayApproveMarketingStrategy,
+  parseMarketingPlan: (plan: unknown) => plan,
 }));
 vi.mock("@/services/cmo-strategy.service", () => ({
   cmoStrategyAnnouncedReady: m.announcedReady,
@@ -351,8 +400,11 @@ describe("setCusoEmailAsks", () => {
   it("turns the member's asks by email on and off for that Cuso", async () => {
     m.requireCuso.mockResolvedValue({ sokoBotId: "bot-harbor" });
 
-    await expect(setCusoEmailAsks(target, true)).resolves.toEqual({
+    m.optInFindUnique.mockResolvedValue({ userId: "user-ada" });
+    m.userFind.mockResolvedValue({ cmoRecoveryEmailsOptIn: true });
+    await expect(setCusoEmailAsks(target, { enabled: true })).resolves.toEqual({
       enabled: true,
+      recoveryEmails: true,
     });
     expect(m.optInUpsert).toHaveBeenCalledWith({
       where: {
@@ -362,28 +414,442 @@ describe("setCusoEmailAsks", () => {
       update: {},
     });
 
-    await expect(setCusoEmailAsks(target, false)).resolves.toEqual({
-      enabled: false,
-    });
+    m.optInFindUnique.mockResolvedValue(null);
+    await expect(setCusoEmailAsks(target, { enabled: false })).resolves.toEqual(
+      { enabled: false, recoveryEmails: true },
+    );
     expect(m.optInDeleteMany).toHaveBeenCalledWith({
       where: { userId: "user-ada", sokoBotId: "bot-harbor" },
     });
+    expect(m.userUpdate).not.toHaveBeenCalled();
+  });
+
+  it("turns the person's recovery emails off without touching the asks", async () => {
+    m.requireCuso.mockResolvedValue({ sokoBotId: "bot-harbor" });
+    m.optInFindUnique.mockResolvedValue(null);
+    m.userFind.mockResolvedValue({ cmoRecoveryEmailsOptIn: false });
+
+    await expect(
+      setCusoEmailAsks(target, { recoveryEmails: false }),
+    ).resolves.toEqual({ enabled: false, recoveryEmails: false });
+    expect(m.userUpdate).toHaveBeenCalledWith({
+      where: { id: "user-ada" },
+      data: { cmoRecoveryEmailsOptIn: false },
+      select: { id: true },
+    });
+    expect(m.optInUpsert).not.toHaveBeenCalled();
+    expect(m.optInDeleteMany).not.toHaveBeenCalled();
   });
 });
 
 describe("readCusoEmailAsks", () => {
   it("is off by default and offered only while the channel is on", async () => {
     m.optInFindUnique.mockResolvedValue(null);
+    m.userFind.mockResolvedValue({ cmoRecoveryEmailsOptIn: true });
     await expect(readCusoEmailAsks("user-ada", "bot-harbor")).resolves.toEqual({
       available: true,
       enabled: false,
+      recoveryEmails: true,
     });
 
     m.optInFindUnique.mockResolvedValue({ userId: "user-ada" });
+    m.userFind.mockResolvedValue({ cmoRecoveryEmailsOptIn: false });
     m.env.CUSO_EMAIL_FROM = undefined;
     await expect(readCusoEmailAsks("user-ada", "bot-harbor")).resolves.toEqual({
       available: false,
       enabled: true,
+      recoveryEmails: false,
     });
+  });
+});
+
+describe("recovery emails", () => {
+  /** Approved three hours before the sweep (13:00 in Berlin): D's 1st is due. */
+  const APPROVED = new Date("2026-12-10T09:00:00Z");
+  const plan = {
+    summary: "Show riders how Harbor Bikes fixes a flat in ten minutes.",
+    goals: ["More bookings"],
+    channels: [{ channel: "linkedin", cadence: "3 posts a week" }],
+    calendar: [
+      {
+        id: "b",
+        date: "2026-12-16",
+        channel: "linkedin",
+        title: "Second post",
+        status: "planned",
+      },
+      {
+        id: "a",
+        date: "2026-12-15",
+        channel: "linkedin",
+        title: "First post",
+        status: "planned",
+      },
+    ],
+  };
+  const approved = {
+    id: "strategy-1",
+    approvedAt: APPROVED,
+    createdAt: APPROVED,
+    plan,
+  };
+  const botRow = {
+    id: "bot-harbor",
+    versionId: "cmo-v40",
+    sharedRoomId: "room-harbor",
+    ingestTimezone: "Europe/Berlin",
+    archivedAt: null,
+    project: {
+      id: "project-harbor",
+      workspaceId: "ws-harbor",
+      websiteUrl: "https://harbor.example",
+      testCopyOfProjectId: null,
+      brandBrain: { confirmedAt: new Date("2026-12-01T00:00:00Z") },
+    },
+  };
+  const brief = {
+    threadId: THREAD_ID,
+    userId: "user-ada",
+    stage: "d",
+    number: 1,
+    stepStartId: "strategy-1",
+    facts: {
+      business: "harbor",
+      networks: ["LinkedIn"],
+      firstPieces: ["First post", "Second post"],
+      postsPerWeek: 3,
+    },
+  };
+  const draft = {
+    subject: "Your first month for harbor is ready",
+    body: "Hi,\n\nI planned 3 posts a week for LinkedIn. Pick a plan and I start.\n\nCuso",
+  };
+
+  beforeEach(() => {
+    m.env.BETTER_AUTH_SECRET = "test-secret-that-is-long-enough";
+    m.botFindMany.mockImplementation(async (args: { distinct?: unknown }) =>
+      args.distinct ? [{ createdByUserId: "user-ada" }] : [botRow],
+    );
+    m.userFind.mockResolvedValue({
+      email: "ada@acme.com",
+      emailVerified: true,
+      cmoRecoveryEmailsOptIn: true,
+    });
+    m.approvedMarketingStrategy.mockResolvedValue(approved);
+    m.newestMarketingStrategy.mockResolvedValue(approved);
+    m.billing.mockResolvedValue({
+      billing: { status: null, hasTesterCredits: false },
+      paid: { subscribed: false, testerCreditsLeft: false },
+    });
+    m.connectionCount.mockResolvedValue(0);
+    m.isEvalCusoProject.mockResolvedValue(false);
+    m.threadFindMany.mockResolvedValue([]);
+    m.startTurn.mockResolvedValue({ turnId: "turn-1" });
+    m.threadDelete.mockResolvedValue({});
+  });
+
+  it("starts one Cuso turn for a hirer at checkout, and nothing on the next sweep", async () => {
+    const run = { shouldContinue: () => true, now: NOW };
+    await expect(sendCusoRecoveryEmails(run)).resolves.toEqual({
+      started: 1,
+      capped: 0,
+      failed: 0,
+    });
+    expect(m.threadCreate).toHaveBeenCalledWith({
+      data: {
+        resendInboxId: INBOX_ID,
+        userId: "user-ada",
+        sokoBotId: "bot-harbor",
+        state: "ROUTED",
+        askKey: "recovery:d:1:strategy-1",
+      },
+      select: { id: true },
+    });
+    const [turn] = m.startTurn.mock.calls[0] ?? [];
+    expect(turn).toMatchObject({
+      network: "mainnet",
+      userId: "user-ada",
+      workspaceId: "ws-harbor",
+      sokoBotId: "bot-harbor",
+      clientTurnId: `cmo:recovery:${THREAD_ID}`,
+      source: "EVENT",
+      cmoRecoveryEmail: true,
+      presetRoute: { capabilities: ["write_owner_email"], sandbox: false },
+      initialRuntimeEvents: [
+        {
+          type: "cmo.recovery_email.brief",
+          data: {
+            threadId: THREAD_ID,
+            stage: "d",
+            number: 1,
+            stepStartId: "strategy-1",
+            facts: {
+              business: "harbor",
+              networks: ["LinkedIn"],
+              firstPieces: ["First post", "Second post"],
+            },
+          },
+        },
+      ],
+    });
+    expect(turn.message).toContain("recovery email 1 of 3");
+    expect(turn.message).toContain("This is the first email for this step.");
+
+    // The row is written: the next sweep finds it and starts nothing.
+    m.threadFindMany.mockResolvedValue([
+      { askKey: "recovery:d:1:strategy-1", createdAt: NOW },
+    ]);
+    m.startTurn.mockClear();
+    await expect(sendCusoRecoveryEmails(run)).resolves.toMatchObject({
+      started: 0,
+    });
+    expect(m.startTurn).not.toHaveBeenCalled();
+  });
+
+  describe("the sync deadline", () => {
+    beforeEach(() => {
+      m.botFindMany.mockImplementation(async (args: { distinct?: unknown }) =>
+        args.distinct
+          ? [{ createdByUserId: "user-ada" }, { createdByUserId: "user-bo" }]
+          : [botRow],
+      );
+      m.userFind.mockResolvedValue({
+        email: "x@acme.com",
+        emailVerified: true,
+        cmoRecoveryEmailsOptIn: false,
+      });
+    });
+
+    const firstHirer = () => m.userFind.mock.calls[0]?.[0]?.where?.id;
+
+    it("stops after the person where shouldContinue turns false", async () => {
+      const shouldContinue = vi
+        .fn()
+        .mockReturnValueOnce(true)
+        .mockReturnValue(false);
+      await sendCusoRecoveryEmails({ shouldContinue, now: NOW });
+      expect(m.userFind).toHaveBeenCalledOnce();
+    });
+
+    it("leads with another person on the next run, so a cut run keeps nobody waiting", async () => {
+      const once = () =>
+        vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+      await sendCusoRecoveryEmails({ shouldContinue: once(), now: NOW });
+      const first = firstHirer();
+      m.userFind.mockClear();
+      await sendCusoRecoveryEmails({
+        shouldContinue: once(),
+        now: new Date(NOW.getTime() + 10 * 60_000),
+      });
+      const second = firstHirer();
+      expect(new Set([first, second])).toEqual(
+        new Set(["user-ada", "user-bo"]),
+      );
+    });
+  });
+
+  it("reads no step at night in every Cuso's time zone", async () => {
+    await sendCusoRecoveryEmails({
+      shouldContinue: () => true,
+      now: new Date("2026-12-10T02:00:00Z"),
+    });
+    expect(m.approvedMarketingStrategy).not.toHaveBeenCalled();
+    expect(m.threadCreate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["turned off", { cmoRecoveryEmailsOptIn: false }],
+    ["unverified", { emailVerified: false }],
+  ])("starts nothing for a person whose email is %s", async (_, person) => {
+    m.userFind.mockResolvedValue({
+      email: "ada@acme.com",
+      emailVerified: true,
+      cmoRecoveryEmailsOptIn: true,
+      ...person,
+    });
+    await sendCusoRecoveryEmails({ shouldContinue: () => true, now: NOW });
+    expect(m.threadCreate).not.toHaveBeenCalled();
+    expect(m.billing).not.toHaveBeenCalled();
+  });
+
+  it("skips a Cuso on a version without recovery emails", async () => {
+    m.botFindMany.mockImplementation(async (args: { distinct?: unknown }) =>
+      args.distinct
+        ? [{ createdByUserId: "user-ada" }]
+        : [{ ...botRow, versionId: "cmo-v39" }],
+    );
+    await sendCusoRecoveryEmails({ shouldContinue: () => true, now: NOW });
+    expect(m.threadCreate).not.toHaveBeenCalled();
+  });
+
+  it("frees the claim when the turn cannot start, so a later sweep tries again", async () => {
+    expectCoreLog("warn", "Could not start a recovery email");
+    m.startTurn.mockRejectedValue(new Error("Cuso is busy"));
+    await expect(
+      sendCusoRecoveryEmails({ shouldContinue: () => true, now: NOW }),
+    ).resolves.toEqual({ started: 0, capped: 0, failed: 1 });
+    expect(m.threadDelete).toHaveBeenCalledWith({ where: { id: THREAD_ID } });
+  });
+
+  it("holds a due email back once the day's asks are used", async () => {
+    m.claims = 3;
+    await expect(
+      sendCusoRecoveryEmails({ shouldContinue: () => true, now: NOW }),
+    ).resolves.toEqual({ started: 0, capped: 1, failed: 0 });
+    expect(m.threadCreate).not.toHaveBeenCalled();
+  });
+
+  describe("the hirer does not also get the opt-in strategy ask", () => {
+    beforeEach(() => {
+      m.optInFindMany.mockResolvedValue([
+        {
+          ...optIn(),
+          user: { ...optIn().user, cmoRecoveryEmailsOptIn: true },
+        },
+      ]);
+      m.newestMarketingStrategy.mockResolvedValue({
+        id: "strategy-1",
+        approvedAt: null,
+      });
+    });
+
+    it("skips it while recovery emails are on", async () => {
+      await expect(sendCusoEmailAsks({ now: NOW })).resolves.toMatchObject({
+        sent: 0,
+      });
+      expect(m.draftCreate).not.toHaveBeenCalled();
+    });
+
+    it("sends it to a member who did not hire this Cuso", async () => {
+      m.botFindMany.mockResolvedValue([]);
+      await expect(sendCusoEmailAsks({ now: NOW })).resolves.toMatchObject({
+        sent: 1,
+      });
+    });
+  });
+
+  describe("sendOwnerEmail", () => {
+    beforeEach(() => {
+      m.eventFind.mockResolvedValue({ data: brief });
+      m.threadFind.mockResolvedValue({
+        askEmailId: null,
+        sokoBotId: "bot-harbor",
+      });
+      m.toolCallCount.mockResolvedValue(1);
+    });
+
+    const send = () =>
+      sendOwnerEmail({
+        turnId: "turn-1",
+        sokoBotId: "bot-harbor",
+        draft,
+        now: NOW,
+      });
+
+    it("sends the checked email from Cuso's inbox with one button and the unsubscribe headers", async () => {
+      await expect(send()).resolves.toEqual({ kind: "sent" });
+      const { payload, sendPayload, options } = sent();
+      expect(payload).toMatchObject({
+        inboxId: INBOX_ID,
+        to: "ada@acme.com",
+        subject: "Your first month for harbor is ready",
+      });
+      expect(payload.html).toContain(
+        "https://app.cmo.example/?project=project-harbor&amp;utm_source=email&amp;utm_campaign=cmo-recovery&amp;utm_content=d-1",
+      );
+      expect(payload.html).toContain(
+        "https://app.cmo.example/unsubscribe?token=",
+      );
+      expect(options).toEqual({
+        idempotencyKey: `cuso-recovery:${THREAD_ID}:draft`,
+      });
+      expect(sendPayload.headers).toMatchObject({
+        "List-Unsubscribe": expect.stringMatching(
+          /^<https:\/\/.+\/v1\/public\/cmo-recovery-emails\/unsubscribe\?token=.+>$/,
+        ),
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      });
+      expect(m.threadUpdate).toHaveBeenCalledWith({
+        where: { id: THREAD_ID },
+        data: { askEmailId: "re_out_1" },
+      });
+    });
+
+    it("refuses the first failed check with its reason, and drops the second", async () => {
+      const long = { ...draft, body: "See https://harbor.example now." };
+      await expect(
+        sendOwnerEmail({
+          turnId: "turn-1",
+          sokoBotId: "bot-harbor",
+          draft: long,
+        }),
+      ).resolves.toEqual({
+        kind: "refused",
+        reason: expect.stringContaining("link"),
+      });
+      m.toolCallCount.mockResolvedValue(2);
+      await expect(
+        sendOwnerEmail({
+          turnId: "turn-1",
+          sokoBotId: "bot-harbor",
+          draft: long,
+        }),
+      ).resolves.toMatchObject({ kind: "dropped" });
+      expect(m.draftCreate).not.toHaveBeenCalled();
+    });
+
+    it("drops the email when the step moved before it went out", async () => {
+      m.billing.mockResolvedValue({
+        billing: { status: "active", hasTesterCredits: false },
+        paid: { subscribed: true, testerCreditsLeft: false },
+      });
+      m.subscriptionFind.mockResolvedValue({
+        id: "sub-1",
+        createdAt: NOW,
+      });
+      await expect(send()).resolves.toEqual({
+        kind: "dropped",
+        reason: "step_moved",
+      });
+      expect(m.draftCreate).not.toHaveBeenCalled();
+    });
+
+    it("drops it when the person turned the emails off meanwhile", async () => {
+      m.userFind.mockResolvedValue({
+        email: "ada@acme.com",
+        emailVerified: true,
+        cmoRecoveryEmailsOptIn: false,
+      });
+      await expect(send()).resolves.toEqual({
+        kind: "dropped",
+        reason: "turned_off",
+      });
+    });
+
+    it("refuses on any turn without Core's brief", async () => {
+      m.eventFind.mockResolvedValue(null);
+      await expect(send()).resolves.toMatchObject({ kind: "refused" });
+      expect(m.threadFind).not.toHaveBeenCalled();
+    });
+  });
+
+  it("turns the person's recovery emails off and back on from a signed token", async () => {
+    const { signCmoRecoveryUnsubscribeToken } = await import(
+      "@/lib/cuso-email/unsubscribe-token"
+    );
+    const token = signCmoRecoveryUnsubscribeToken(
+      "user-ada",
+      m.env.BETTER_AUTH_SECRET ?? "",
+    );
+    await expect(setCmoRecoveryEmailsByToken(token, false)).resolves.toEqual({
+      enabled: false,
+    });
+    expect(m.userUpdateMany).toHaveBeenCalledWith({
+      where: { id: "user-ada" },
+      data: { cmoRecoveryEmailsOptIn: false },
+    });
+    await expect(
+      setCmoRecoveryEmailsByToken(`${token}x`, true),
+    ).resolves.toBeNull();
   });
 });
