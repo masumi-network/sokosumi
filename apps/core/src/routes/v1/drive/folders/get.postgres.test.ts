@@ -134,15 +134,10 @@ describe.skipIf(!enabled)("GET /v1/drive/folders on PostgreSQL", () => {
     expect(listMock).not.toHaveBeenCalled();
   });
 
-  it("lists the markers of a store the backfill left without rows", async () => {
-    listMock.mockResolvedValue({
-      blobs: [
-        { pathname: `drive/users/${userId}/Plans/__drive_folder__` },
-        { pathname: `drive/users/${userId}/notes.md` },
-      ],
-      hasMore: false,
-    });
+  it("lists nothing for a store without rows, without Blob", async () => {
+    await seed(["Elsewhere"], otherOwnerId);
 
-    expect(await listFolders()).toEqual(["Plans"]);
+    expect(await listFolders()).toEqual([]);
+    expect(listMock).not.toHaveBeenCalled();
   });
 });

@@ -1,10 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { FileSourceScope } from "@sokosumi/database";
-import {
-  buildOrganizationDriveFilePrefix,
-  buildUserDriveFilePrefix,
-  isDriveFolderMarker,
-} from "@sokosumi/utils";
 import { resolveFileRequestContext } from "@/helpers/file-workspace";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
@@ -13,8 +8,6 @@ import {
   insideHiddenRoom,
 } from "@/lib/data-room-visibility";
 import prisma from "@/lib/db/prisma";
-import { driveList } from "@/lib/drive-blob";
-import { recordCoreWarning } from "@/lib/evlog";
 import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
@@ -86,19 +79,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       take: FOLDER_FACET_LIMIT,
     });
 
-    // shortcut: a store with no row at all still lists its Blob markers, for
-    // the stores the backfill skipped because their owner had no workspace
-    // yet. Drop with marker retirement, after a backfill rerun.
-    const paths =
-      rows.length > 0
-        ? rows.map((row) => row.path)
-        : await emptyFolderMarkers(context);
-
     /**
      * Ancestors too, so a truncated list still offers each parent: the filter
      * matches by prefix, so asking for `Media` covers `Media/Youtube`.
      */
-    const folders = new Set(paths.flatMap((path) => withAncestors(path)));
+    const folders = new Set(rows.flatMap((row) => withAncestors(row.path)));
 
     const hidden =
       context.scope === "organization"
@@ -109,48 +94,4 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       [...folders].filter((folder) => !insideHiddenRoom(hidden, folder)).sort(),
     );
   });
-}
-
-/** Listing pages read for folder markers; a store this large is rare. */
-const MARKER_LIST_PAGES = 5;
-
-/**
- * Folders created with "New folder", read from their marker blobs. Only for a
- * store without folder rows; a storage failure lists none.
- */
-async function emptyFolderMarkers(context: {
-  scope: "user" | "organization";
-  ownerId: string;
-}): Promise<string[]> {
-  const prefix =
-    context.scope === "user"
-      ? buildUserDriveFilePrefix(context.ownerId)
-      : buildOrganizationDriveFilePrefix(context.ownerId);
-  const folders: string[] = [];
-  try {
-    let cursor: string | undefined;
-    for (let page = 0; page < MARKER_LIST_PAGES; page += 1) {
-      const result = await driveList({ prefix, cursor, limit: 1_000 });
-      for (const blob of result.blobs) {
-        if (!isDriveFolderMarker(blob.pathname)) continue;
-        const folder = blob.pathname
-          .slice(prefix.length)
-          .replace(/\/[^/]*$/, "");
-        if (folder) folders.push(folder);
-      }
-      if (!result.hasMore || !result.cursor) break;
-      cursor = result.cursor;
-    }
-  } catch (error) {
-    recordCoreWarning(
-      { operation: "drive_folders_list" },
-      {
-        message: "Listed drive folders without the empty ones",
-        why: "Blob storage could not list the folder markers",
-        fix: "Empty folders reappear once storage answers again. If it persists, check the drive Blob store's status and token.",
-        cause: error,
-      },
-    );
-  }
-  return folders;
 }

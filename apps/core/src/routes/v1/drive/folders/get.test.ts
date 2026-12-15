@@ -30,7 +30,6 @@ vi.mock("@/config/env", async (importOriginal) => {
 });
 
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { expectCoreLogWhys } from "@/test/core-log";
 import mountGet from "./get.js";
 
 const resolveFileRequestContextMock = vi.hoisted(() => vi.fn());
@@ -78,35 +77,11 @@ describe("GET /v1/drive/folders", () => {
     expect(listMock).not.toHaveBeenCalled();
   });
 
-  it("lists the markers of a store without folder rows", async () => {
+  it("lists nothing for a store without rows, without Blob", async () => {
     findManyMock.mockResolvedValue([]);
-    listMock.mockResolvedValue({
-      blobs: [
-        { pathname: "drive/organizations/org_1/Marketing/Q4/plan.md" },
-        {
-          pathname:
-            "drive/organizations/org_1/Masumi Fundraising/__drive_folder__",
-        },
-      ],
-      hasMore: false,
-    });
-
-    const response = await app().request("/?scope=org&organizationId=org_1");
-    const body = (await response.json()) as { data: string[] };
-    expect(body.data).toEqual(["Masumi Fundraising"]);
-  });
-
-  it("lists nothing when a store without rows cannot be listed", async () => {
-    expectCoreLogWhys(
-      "warn",
-      "Listed drive folders without the empty ones",
-      ["Blob storage could not list the folder markers"],
-      ["down"],
-    );
-    findManyMock.mockResolvedValue([]);
-    listMock.mockRejectedValue(new Error("down"));
     const response = await app().request("/?scope=org&organizationId=org_1");
     const body = (await response.json()) as { data: string[] };
     expect(body.data).toEqual([]);
+    expect(listMock).not.toHaveBeenCalled();
   });
 });
