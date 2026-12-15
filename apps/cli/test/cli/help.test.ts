@@ -126,6 +126,8 @@ test("help GROUP and GROUP --help list that group's commands and notes", async (
   assert.doesNotMatch(tasks, /sokosumi chats /);
   assert.match(tasks, /--organization-slug WORKSPACE_SLUG/);
   assert.match(tasks, /sokosumi help tasks COMMAND/);
+  assert.match(tasks, /--label NAME \(repeatable\)/);
+  assert.match(tasks, /--remove-label NAME/);
 
   const skills = await run(["skills", "--help"]);
   assert.match(skills, /^  sokosumi skills install /m);
@@ -295,4 +297,34 @@ test("sokosumi status prints the status without a terminal, for agents", async (
 test("sokosumi status takes no arguments", async () => {
   const { message } = await fail(["status", "now"]);
   assert.match(message, /Unexpected argument: now/);
+});
+
+test("the label flags show in each command's help and in help --json", async () => {
+  assert.equal(
+    await run(["tasks", "update", "--help"]),
+    "Usage: sokosumi tasks update TASK_ID [--organization-slug WORKSPACE_SLUG] [--label NAME]... [--remove-label NAME]...\nRun sokosumi help tasks for the options it takes.\n",
+  );
+  assert.match(
+    await run(["tasks", "create", "--help"]),
+    /^Usage: sokosumi tasks create .*\[--label NAME\]\.\.\.\n/,
+  );
+  assert.match(
+    await run(["tasks", "list", "--help"]),
+    /^Usage: sokosumi tasks list \[--label NAME\] /,
+  );
+  const usage = new Map(
+    (
+      JSON.parse(await run(["help", "--json"])) as {
+        groups: { commands: { command: string; usage: string }[] }[];
+      }
+    ).groups.flatMap((group) =>
+      group.commands.map((row) => [row.command, row.usage] as const),
+    ),
+  );
+  assert.match(usage.get("tasks list") ?? "", /--label NAME/);
+  assert.match(usage.get("tasks create") ?? "", /--label NAME/);
+  assert.match(
+    usage.get("tasks update") ?? "",
+    /--label NAME\]\.\.\. \[--remove-label NAME\]/,
+  );
 });

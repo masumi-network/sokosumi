@@ -117,6 +117,8 @@ export const HELP_GROUPS: readonly HelpGroup[] = [
       "  --priority URGENT|HIGH|MEDIUM|LOW|NONE, --project-id ID, and one assignee: --coworker-id ID",
       "  or --assignee-user-id ID. tasks create and tasks update also take --due YYYY-MM-DD.",
       "  tasks update also takes --unassign and --clear-project to remove the assignee or project.",
+      "Labels: --label NAME (repeatable) on tasks create and update adds a Workspace tag, creating a new name.",
+      "  tasks update --remove-label NAME (repeatable) removes one. tasks list --label NAME filters by one label.",
       "Status and progress: tasks comment TASK_ID --status STATUS --comment TEXT",
       "Links: tasks link TASK_ID --to OTHER_TASK_ID --relation related|blocks|blocked_by|duplicate [--note TEXT]",
       "  The relation describes TASK_ID: --relation blocked_by --to OTHER makes TASK_ID wait on OTHER.",
