@@ -73,6 +73,8 @@ SQL invariants are not enough: also read back what the app will parse. Any id a 
 
 Do not propose an index or a query rewrite from `schema.prisma` alone. The schema shows which indexes exist, not which the planner uses: PostgreSQL can use a non-leading index column, and a small table makes any plan fast. Read row counts from `pg_stat_user_tables` first, then run `EXPLAIN (ANALYZE, BUFFERS)` for each claim.
 
+Judge an index by the `Buffers` line, not by the scan node. When the rows an index finds are spread over the whole table, the bitmap heap scan still reads almost every page: on soko_bot_tool_call an index on `(capability, status, turnId)` replaced the sequential scan yet cut a big Cuso's report-attachment read only from 4,927 to 4,157 buffers. Carrying every selected column turns it into an index-only scan (204 buffers). Prisma cannot declare `INCLUDE`, so add the extra columns as trailing key columns, which keeps the drift check clean. A read that selects a large column such as `result` still visits the table.
+
 ## A failed migration stays half-applied
 
 A migration file is not one transaction. When a statement fails, the statements before it stay applied and `_prisma_migrations` records a failed row (`P3018`), so a retry does nothing until someone runs `prisma migrate resolve`. Order statements so that no later one can fail on data an earlier one changed. For example, add a CHECK constraint as `NOT VALID` first, convert the data, then `VALIDATE CONSTRAINT` last.
