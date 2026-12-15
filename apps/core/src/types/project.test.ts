@@ -116,7 +116,11 @@ describe("resolveProjectReaderAccess", () => {
     vi.mocked(hasGrantedWorkspaceAccess).mockResolvedValue(true);
 
     const access = await resolveProjectReaderAccess(
-      { ...COWORKER_AUTH, legacyUnrestricted: true },
+      {
+        ...COWORKER_AUTH,
+        legacyUnrestricted: true,
+        requestNetwork: "mainnet",
+      },
       WORKSPACE_ID,
     );
 

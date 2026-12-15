@@ -369,6 +369,7 @@ describe("workspaceMiddleware", () => {
         vendorId: TEST_VENDOR_ID,
         trustTier: "FIRST_PARTY",
         legacyUnrestricted: false,
+        requestNetwork: "mainnet",
       },
       workspaceContext: null,
     });
@@ -439,6 +440,7 @@ describe("workspaceMiddleware", () => {
         vendorId: TEST_VENDOR_ID,
         trustTier: "FIRST_PARTY",
         legacyUnrestricted: false,
+        requestNetwork: "mainnet",
         context: {
           userId: "user_delegate",
           organizationId: null,

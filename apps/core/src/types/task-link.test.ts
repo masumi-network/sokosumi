@@ -101,6 +101,7 @@ describe("buildVisibleTaskLinksInclude", () => {
         coworkerId: "cow_agent",
         vendorId: VENDOR_ID,
         legacyUnrestricted: true,
+        requestNetwork: "mainnet",
       },
       "ws_should_be_ignored",
     );
