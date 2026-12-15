@@ -1,3 +1,3 @@
 {
-  "excluded": "Public, unauthenticated reads."
+  "excluded": "Public, unauthenticated routes: reads, and email unsubscribe links signed per person."
 }

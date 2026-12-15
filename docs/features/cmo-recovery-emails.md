@@ -56,7 +56,7 @@ Core decides where each Cuso stands (`cmoOnboardingStep` in `apps/core/src/servi
 - **Who gets it:** the person who hired the Cuso. For A, the person who signed up through CMO.
 - **One button, added by Core,** to that Cuso's step in CMO (`/?project=<id>`), tagged `utm_source=email&utm_campaign=cmo-recovery&utm_content=<stage>-<n>`. Cuso writes the subject and words only.
 - **CMO's words.** Never names Sokosumi or its features. Plain words for a founder who is not a marketer (`apps/cmo/DESIGN.md`). Under 150 words, no em dashes, in the owner's language.
-- **Turning it off.** A one-click link and `List-Unsubscribe` / `List-Unsubscribe-Post` headers, plus a switch beside "Email me when Cuso needs me" in Settings → Email.
+- **Turning it off.** A link in the email opens a page whose one button turns them off; `List-Unsubscribe` / `List-Unsubscribe-Post` headers give mail apps one-click unsubscribe. A switch sits beside "Email me when Cuso needs me" in Settings → Email.
 
 ## What each email says
 
