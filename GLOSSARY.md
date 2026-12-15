@@ -233,7 +233,7 @@ _Avoid_: Meetings cache
 **Stored copy**: The events of one connected calendar kept in Sokosumi, three months back to twelve ahead, with only the fields its owner agreed to (ADR 0096). Deleted with the connection, when the owner leaves the workspace and when the provider revokes the grant.
 _Avoid_: Import, mirror, cache
 
-**Calendar sync**: Bringing a stored copy up to date from the provider: every 15 minutes, on first open and on Refresh. "Last synced" is when the last complete sync ended.
+**Calendar sync**: Bringing a stored copy up to date from the provider: every 15 minutes, on first open and on Refresh. "Last synced" is when the last complete sync started reading: the copy is never newer than that.
 _Avoid_: Import, refresh (Refresh is the button that asks for one)
 
 **Folded day**: A schedule's runs on one day shown as one entry with a count ("12 runs"). Core always counts the whole day; a folded day is never split across pages.

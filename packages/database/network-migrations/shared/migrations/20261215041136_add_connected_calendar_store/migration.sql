@@ -18,6 +18,7 @@ CREATE TABLE "connected_calendar_event" (
     "declined" BOOLEAN NOT NULL,
     "visibility" TEXT,
     "syncedAt" TIMESTAMP(3) NOT NULL,
+    "deletedAt" TIMESTAMP(3),
 
     CONSTRAINT "connected_calendar_event_pkey" PRIMARY KEY ("id")
 );
@@ -33,7 +34,7 @@ CREATE TABLE "connected_calendar_sync" (
     "failures" INTEGER NOT NULL DEFAULT 0,
     "nextAttemptAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "leasedUntil" TIMESTAMP(3),
-    "truncated" BOOLEAN NOT NULL DEFAULT false,
+    "leaseId" UUID,
     "refreshRequestedAt" TIMESTAMP(3),
 
     CONSTRAINT "connected_calendar_sync_pkey" PRIMARY KEY ("integrationId")
@@ -53,9 +54,9 @@ CREATE INDEX "connected_calendar_sync_nextAttemptAt_idx" ON "connected_calendar_
 SET lock_timeout = '5s';
 
 -- AddForeignKey
-ALTER TABLE "connected_calendar_event" ADD CONSTRAINT "connected_calendar_event_integrationId_fkey" FOREIGN KEY ("integrationId") REFERENCES "soko_bot_integration"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "connected_calendar_sync" ADD CONSTRAINT "connected_calendar_sync_integrationId_fkey" FOREIGN KEY ("integrationId") REFERENCES "soko_bot_integration"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "connected_calendar_sync" ADD CONSTRAINT "connected_calendar_sync_integrationId_fkey" FOREIGN KEY ("integrationId") REFERENCES "soko_bot_integration"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "connected_calendar_event" ADD CONSTRAINT "connected_calendar_event_integrationId_fkey" FOREIGN KEY ("integrationId") REFERENCES "connected_calendar_sync"("integrationId") ON DELETE CASCADE ON UPDATE CASCADE;
 
 RESET lock_timeout;

@@ -14,7 +14,10 @@ import {
   SokoBotIntegrationError,
 } from "@/services/composio-integration-tools.service";
 import { connectedCalendarEvents } from "@/services/connected-calendar-events";
-import { resolveProvider } from "@/services/soko-bot-integrations.service";
+import {
+  normaliseEvent,
+  resolveProvider,
+} from "@/services/soko-bot-integrations.service";
 
 type CreateInput = z.infer<typeof createCalendarEventRequestSchema>;
 type UpdateInput = z.infer<typeof updateCalendarEventRequestSchema>;
@@ -62,34 +65,48 @@ async function forget(row: CalendarConnectionForWrite) {
 }
 
 /**
- * Puts the write into the stored copy so the editor sees it at once. The
- * provider already took it, so a failure here only waits for the next sync.
+ * Puts the write into the stored copy so the editor sees it at once: the
+ * provider's own reply when it carries the event (with its join link and
+ * privacy), else what was sent. The copy keeps a join link or privacy flag
+ * the event already had. The provider already took the write, so a failure
+ * here only waits for the next sync.
  */
 async function storeOwnWrite(
   row: CalendarConnectionForWrite,
   write:
-    | { eventId: string; link: string | null; input: CreateInput | UpdateInput }
+    | {
+        eventId: string;
+        link: string | null;
+        reply: unknown;
+        input: CreateInput | UpdateInput;
+      }
     | { deletedId: string },
 ) {
   try {
     if ("deletedId" in write) {
-      await connectedCalendarEvents.recordOwnDelete(row.id, write.deletedId);
+      await connectedCalendarEvents.recordOwnDelete(row, write.deletedId);
       return;
     }
-    const { eventId, link, input } = write;
-    await connectedCalendarEvents.recordOwnWrite(row.id, {
-      provider: row.provider,
-      id: eventId,
-      title: input.title,
-      startsAt: new Date(input.startsAt).toISOString(),
-      endsAt: new Date(input.endsAt).toISOString(),
-      allDay: input.allDay ?? false,
-      location: input.location ?? null,
-      attendees: input.guests,
-      organizer: null,
-      description: input.description ?? null,
-      link,
-    });
+    const { eventId, link, reply, input } = write;
+    const replied = normaliseEvent(row.provider, reply);
+    await connectedCalendarEvents.recordOwnWrite(
+      row,
+      replied.id === eventId && replied.startsAt
+        ? replied
+        : {
+            provider: row.provider,
+            id: eventId,
+            title: input.title,
+            startsAt: new Date(input.startsAt).toISOString(),
+            endsAt: new Date(input.endsAt).toISOString(),
+            allDay: input.allDay ?? false,
+            location: input.location ?? null,
+            attendees: input.guests,
+            organizer: null,
+            description: input.description ?? null,
+            link,
+          },
+    );
   } catch (error) {
     recordCoreWarning(
       { operation: "calendar_own_write_store", connectionId: row.id },
@@ -170,6 +187,7 @@ function resultOf(data: Record<string, unknown>, fallbackId?: string) {
     eventId:
       str(pick(payload, "id")) || str(pick(data, "id")) || fallbackId || "",
     link: str(pick(payload, "htmlLink", "webLink")) || null,
+    reply: payload,
   };
 }
 
@@ -210,10 +228,10 @@ export async function createCalendarEvent(
   try {
     const data = await executeIntegrationTool(integration, slug, args);
     await forget(row);
-    const result = resultOf(data);
+    const { reply, ...result } = resultOf(data);
     if (!result.eventId)
       throw badRequest("The calendar did not return the new event");
-    await storeOwnWrite(row, { ...result, input });
+    await storeOwnWrite(row, { ...result, reply, input });
     return result;
   } catch (error) {
     rethrow(error);
@@ -246,8 +264,8 @@ export async function updateCalendarEvent(
   try {
     const data = await executeIntegrationTool(integration, slug, args);
     await forget(row);
-    const result = resultOf(data, eventId);
-    await storeOwnWrite(row, { ...result, input });
+    const { reply, ...result } = resultOf(data, eventId);
+    await storeOwnWrite(row, { ...result, reply, input });
     return result;
   } catch (error) {
     rethrow(error);

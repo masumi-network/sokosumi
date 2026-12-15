@@ -36,6 +36,7 @@ import {
   RETRY_AFTER_MS,
   STALE_MAX_MS,
 } from "./connected-calendar-events";
+import { nextSyncAt } from "./connected-calendar-store";
 
 const WORKSPACE = "11111111-1111-7111-8111-111111111111";
 const CONNECTION = "22222222-2222-7222-8222-222222222222";
@@ -527,5 +528,20 @@ describe("a revoked grant", () => {
     ["any other error", new Error("socket hang up")],
   ])("is never %s: the stored copy stays", (_, error) => {
     expect(isGrantRevoked(error)).toBe(false);
+  });
+});
+
+describe("the sync schedule", () => {
+  const at = (time: string) => new Date(`2026-12-15T${time}Z`);
+
+  it.each([
+    // Just after a run: due at the next run, not a second after it.
+    ["12:00:05", "12:15:00"],
+    ["12:03:00", "12:15:00"],
+    // Late in a slot: at least five minutes on, so the run after next.
+    ["12:14:59", "12:19:59"],
+    ["12:11:00", "12:16:00"],
+  ])("a sync at %s is due at %s", (synced, due) => {
+    expect(nextSyncAt(at(synced))).toEqual(at(due));
   });
 });

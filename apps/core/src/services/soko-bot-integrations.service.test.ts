@@ -95,6 +95,7 @@ import {
   fetchInboxMessages,
   fetchInboxPage,
   modifyInboxMessages,
+  readCalendarPages,
   revokeSokoBotIntegrationAccounts,
   searchSokoBotIntegrationCatalog,
   withOwnerReplies,
@@ -170,6 +171,57 @@ beforeEach(() => {
   mocks.remove.mockResolvedValue({});
   mocks.toolkitGet.mockResolvedValue({ name: "Gmail", meta: {} });
   mocks.getRawComposioTools.mockResolvedValue([]);
+});
+
+describe("calendar sync reads", () => {
+  const range = {
+    from: new Date("2026-11-19T00:00:00Z"),
+    to: new Date("2026-11-20T00:00:00Z"),
+    limit: 10,
+    pages: 5,
+  };
+  const reply = (data: unknown) =>
+    vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ successful: true, data }),
+    });
+  const item = { id: "a", start: { dateTime: "2026-11-19T15:00:00Z" } };
+
+  beforeEach(() => {
+    mocks.findMany.mockResolvedValue([
+      { ...existing, provider: "googlecalendar" },
+    ]);
+  });
+
+  it("throws on a reply without an event list instead of reading an empty calendar", async () => {
+    vi.stubGlobal("fetch", reply({}));
+    const [integration] = await activeIntegrationsForBot("bot", "calendar");
+    await expect(readCalendarPages(integration, range)).rejects.toThrow(
+      "The calendar answered without an event list",
+    );
+  });
+
+  it("reads an empty event list as an empty, complete calendar", async () => {
+    vi.stubGlobal("fetch", reply({ items: [] }));
+    const [integration] = await activeIntegrationsForBot("bot", "calendar");
+    await expect(readCalendarPages(integration, range)).resolves.toEqual({
+      events: [],
+      complete: true,
+    });
+  });
+
+  it("stops before the next page once the run is out of time, incomplete", async () => {
+    const fetch = reply({ items: [item], nextPageToken: "more" });
+    vi.stubGlobal("fetch", fetch);
+    const [integration] = await activeIntegrationsForBot("bot", "calendar");
+    const read = await readCalendarPages(integration, {
+      ...range,
+      shouldContinue: () => false,
+    });
+    expect(read).toMatchObject({ complete: false });
+    expect(read.events.map((event) => event.id)).toEqual(["a"]);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
 });
 
 describe("ordinary calendar reads", () => {

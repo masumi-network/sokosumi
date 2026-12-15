@@ -2,11 +2,11 @@ import { z } from "@hono/zod-openapi";
 import { notFound } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import { calendarConnectionSchema } from "@/schemas/workspace-calendar.schema";
+import type { CalendarSyncStatus } from "@/services/connected-calendar-events";
 import {
   CALENDAR_PROVIDERS,
-  type CalendarSyncStatus,
   isCalendarProvider,
-} from "@/services/connected-calendar-events";
+} from "@/services/connected-calendar-store";
 
 export const connectionParamsSchema = z.object({
   id: z.uuid().openapi({ param: { name: "id", in: "path" } }),

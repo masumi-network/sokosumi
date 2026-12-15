@@ -9,8 +9,10 @@ import mountTaskSummary from "@/routes/v1/tasks/summary/get";
 import { calendarInvalidationOutboxService } from "@/services/calendar-invalidation-outbox.service";
 import {
   claimConnections,
+  dropOwnEvent,
   ensureSyncRows,
   putOwnEvent,
+  readStoredEvents,
 } from "@/services/connected-calendar-store";
 import { breakDownContacts } from "@/services/contact-breakdown.service";
 import {
@@ -422,7 +424,7 @@ describe.runIf(enabled).each(["UTC", "Europe/Berlin", "America/New_York"])(
       await inSession(async (tx, now) => {
         const { workspaceId, userId } = await owner(tx, now);
         const bot = await tx.sokoBot.create({ data: { workspaceId, userId } });
-        const { id } = await tx.sokoBotIntegration.create({
+        const connection = await tx.sokoBotIntegration.create({
           data: {
             sokoBotId: bot.id,
             provider: "googlecalendar",
@@ -430,11 +432,18 @@ describe.runIf(enabled).each(["UTC", "Europe/Berlin", "America/New_York"])(
             composioAccountId: randomUUID(),
           },
         });
+        const { id } = connection;
         const before = Date.now();
         await ensureSyncRows(id);
         const claimedAt = new Date();
+        // Only this test's connection: others in the database stay unclaimed.
         expect(
-          await claimConnections({ now: claimedAt, limit: 1, force: true }),
+          await claimConnections({
+            now: claimedAt,
+            limit: 1,
+            force: true,
+            integrationId: id,
+          }),
         ).toHaveLength(1);
         const sync = await tx.connectedCalendarSync.findUniqueOrThrow({
           where: { integrationId: id },
@@ -448,7 +457,7 @@ describe.runIf(enabled).each(["UTC", "Europe/Berlin", "America/New_York"])(
           data: { syncedAt: now },
         });
         const startsAt = "2026-12-20T10:00:00.000Z";
-        await putOwnEvent(id, {
+        await putOwnEvent(connection, {
           provider: "googlecalendar",
           id: "evt-1",
           title: "Standup",
@@ -466,6 +475,23 @@ describe.runIf(enabled).each(["UTC", "Europe/Berlin", "America/New_York"])(
         });
         expect(stored.startsAt.toISOString()).toBe(startsAt);
         expect(Math.abs(+stored.syncedAt - Date.now())).toBeLessThan(60_000);
+        const read = await readStoredEvents(
+          [id],
+          {
+            from: new Date("2026-12-20T00:00:00.000Z"),
+            to: new Date("2026-12-21T00:00:00.000Z"),
+          },
+          { workspaceId, viewerId: userId },
+        );
+        expect(read.get(id)?.[0]?.startsAt).toBe(startsAt);
+
+        await dropOwnEvent(connection, "evt-1");
+        const deleted = await tx.connectedCalendarEvent.findFirstOrThrow({
+          where: { integrationId: id },
+        });
+        expect(Math.abs(Number(deleted.deletedAt) - Date.now())).toBeLessThan(
+          60_000,
+        );
       });
     });
   },

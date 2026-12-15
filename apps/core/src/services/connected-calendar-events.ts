@@ -11,22 +11,25 @@ import { recordCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
 import { getRedisClient } from "@/lib/redis";
 import { SokoBotIntegrationError } from "@/services/composio-integration-tools.service";
 import {
-  CALENDAR_PROVIDERS,
   type CalendarProvider,
   type ClaimedConnection,
   claimConnections,
+  connectionJoin,
   dropOwnEvent,
   type EventRange,
   ensureSyncRows,
   isCalendarProvider,
+  type OwnWriteConnection,
   pressRefresh,
   putOwnEvent,
   REFRESH_EVERY_MS,
   readStoredEvents,
   readSyncStates,
   recordSyncFailure,
+  releaseLease,
   type SyncState,
   saveSync,
+  storable,
   sweepUnstorable,
   syncWindow,
 } from "@/services/connected-calendar-store";
@@ -36,13 +39,6 @@ import {
   readCalendarPages,
   resolveProvider,
 } from "@/services/soko-bot-integrations.service";
-
-export {
-  CALENDAR_PROVIDERS,
-  type CalendarProvider,
-  type EventRange,
-  isCalendarProvider,
-};
 
 /**
  * Connected calendar events: the events of members' connected Google
@@ -101,10 +97,14 @@ export interface CalendarEventsAdapter {
     connection: ActiveIntegration,
     range: EventRange,
   ): Promise<SokoBotCalendarEvent[]>;
-  /** The sync window, saying whether every page was read. */
+  /**
+   * The sync window, saying whether every page was read. Stops before a page
+   * once `shouldContinue` says the run is out of time, incomplete.
+   */
   readWindow(
     connection: ActiveIntegration,
     range: EventRange,
+    shouldContinue: () => boolean,
   ): Promise<{ events: SokoBotCalendarEvent[]; complete: boolean }>;
 }
 
@@ -116,11 +116,12 @@ export const composioCalendarEvents: CalendarEventsAdapter = {
       limit: EVENTS_PER_READ,
       pages: PROVIDER_PAGES,
     }),
-  readWindow: (connection, range) =>
+  readWindow: (connection, range, shouldContinue) =>
     readCalendarPages(connection, {
       ...range,
       limit: EVENTS_PER_READ,
       pages: SYNC_PAGES,
+      shouldContinue,
     }),
 };
 
@@ -370,8 +371,8 @@ async function findConnections({
   viewerId,
   ownOnly,
 }: ConnectedCalendarScope): Promise<CalendarConnectionRow[]> {
-  const providers = [...CALENDAR_PROVIDERS];
-  // A private calendar is not even read for a teammate.
+  // A private calendar is not even read for a teammate, nor the calendar of
+  // a member who left the workspace.
   const whose = ownOnly
     ? PrismaRaw.sql`AND b."userId" = ${viewerId}`
     : PrismaRaw.sql`AND (
@@ -393,13 +394,10 @@ async function findConnections({
       u.name AS "ownerName",
       u.image AS "ownerImage"
     FROM ${sharedTable("soko_bot_integration")} i
-    JOIN ${sharedTable("soko_bot")} b ON b.id = i."sokoBotId"
+    ${connectionJoin()}
     JOIN ${sharedTable("user")} u ON u.id = b."userId"
-    WHERE i.status = 'ACTIVE'::${sharedType("SokoBotIntegrationStatus")}
-      AND i.provider = ANY(${providers}::text[])
-      AND b."workspaceId" = ${workspaceId}::uuid
-      AND b."archivedAt" IS NULL
-      AND b."deletedAt" IS NULL
+    WHERE b."workspaceId" = ${workspaceId}::uuid
+      AND ${storable()}
       ${whose}
   `;
 }
@@ -547,25 +545,46 @@ export function createConnectedCalendarEvents(
     }
   }
 
-  /** Syncs one claimed connection: whether what a Calendar shows of it changed. */
-  async function syncClaimed(connection: ClaimedConnection): Promise<boolean> {
+  /**
+   * Syncs one claimed connection: whether what a Calendar shows of it
+   * changed. Writes nothing once the run lost the connection's lease.
+   */
+  async function syncClaimed(
+    connection: ClaimedConnection,
+    shouldContinue: () => boolean = () => true,
+  ): Promise<boolean> {
     const startedAt = new Date();
     const window = syncWindow(startedAt);
     let read: Awaited<ReturnType<CalendarEventsAdapter["readWindow"]>>;
     try {
-      read = await adapter.readWindow(connection, window);
+      read = await adapter.readWindow(connection, window, shouldContinue);
     } catch (error) {
       // One warning per failure streak.
       if (connection.failures === 0) warnCalendarUnread(connection.id, error);
       const revoked = isGrantRevoked(error);
-      await recordSyncFailure(connection, {
+      const recorded = await recordSyncFailure(connection, {
         code: failureCode(error),
         revoked,
       });
       // A revoked copy is gone; a first read that failed is now unreadable.
-      return revoked || connection.syncedAt === null;
+      return recorded && (revoked || connection.syncedAt === null);
     }
-    return saveSync(connection, read, window, startedAt);
+    if (!read.complete) {
+      // Out of time: the next run reads it again, no failure counted.
+      if (!shouldContinue()) {
+        await releaseLease(connection);
+        return false;
+      }
+      // A page cap or a later page failing: nothing proven gone or fresh.
+      const recorded = await recordSyncFailure(connection, {
+        code: "incomplete",
+        revoked: false,
+      });
+      return recorded && connection.syncedAt === null;
+    }
+    return (
+      (await saveSync(connection, read.events, window, startedAt)) ?? false
+    );
   }
 
   /** Syncs one connection now unless a run holds it; `null` when one does. */
@@ -639,6 +658,7 @@ export function createConnectedCalendarEvents(
     rows: CalendarConnectionRow[],
     range: EventRange,
     wait: boolean,
+    scope: ConnectedCalendarScope,
   ): Promise<Map<string, StoredRead>> {
     const now = new Date();
     const syncs = await readSyncStates(rows.map((row) => row.id));
@@ -658,9 +678,12 @@ export function createConnectedCalendarEvents(
         stateOf.set(id, storedState(after.get(id), range, now) ?? "unreadable");
       firsts.clear();
     }
+    // Visibility and membership as of this read, not of the rows: a wait
+    // for first syncs gives them time to change.
     const events = await readStoredEvents(
-      rows.filter((row) => stateOf.get(row.id) === "read"),
+      rows.filter((row) => stateOf.get(row.id) === "read").map((row) => row.id),
       range,
+      scope,
     );
     const answers = new Map<string, StoredRead>();
     for (const row of rows) {
@@ -755,7 +778,7 @@ export function createConnectedCalendarEvents(
     ): Promise<ConnectedCalendar[]> {
       const rows = await findConnections(scope);
       const stored = syncEnabled()
-        ? await readStored(rows, range, wait)
+        ? await readStored(rows, range, wait, scope)
         : new Map<string, StoredRead>();
       const calendars = await Promise.all(
         rows.flatMap((row) => {
@@ -825,7 +848,7 @@ export function createConnectedCalendarEvents(
         await Promise.all(
           batch.map(async (connection) => {
             try {
-              if (await syncClaimed(connection))
+              if (await syncClaimed(connection, shouldContinue))
                 changed.add(connection.workspaceId);
               synced++;
             } catch (error) {
@@ -897,17 +920,17 @@ export function createConnectedCalendarEvents(
 
     /** An event Sokosumi wrote to the provider: the copy shows it before the next sync. */
     async recordOwnWrite(
-      integrationId: string,
+      connection: OwnWriteConnection,
       event: SokoBotCalendarEvent,
     ): Promise<void> {
-      if (syncEnabled()) await putOwnEvent(integrationId, event);
+      if (syncEnabled()) await putOwnEvent(connection, event);
     },
 
     async recordOwnDelete(
-      integrationId: string,
+      connection: OwnWriteConnection,
       providerEventId: string,
     ): Promise<void> {
-      if (syncEnabled()) await dropOwnEvent(integrationId, providerEventId);
+      if (syncEnabled()) await dropOwnEvent(connection, providerEventId);
     },
   };
 }

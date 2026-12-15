@@ -361,7 +361,7 @@ function normaliseMessage(
 
 const MAX_CALENDAR_ATTENDEES = 20;
 
-function normaliseEvent(
+export function normaliseEvent(
   providerId: string,
   raw: unknown,
 ): SokoBotCalendarEvent {
@@ -859,18 +859,27 @@ export async function fetchCalendarEvents(
 
 /**
  * `fetchCalendarEvents` that also says whether it read every page: `complete`
- * is false when a later page failed or the page cap came first. Only a
- * complete read proves that an event missing from it is gone.
+ * is false when a later page failed, the page cap came first or
+ * `shouldContinue` stopped it before a page. Only a complete read proves that
+ * an event missing from it is gone. A reply without an event list is not an
+ * empty calendar: it throws.
  */
 export async function readCalendarPages(
   integration: ActiveIntegration,
-  options: { from: Date; to: Date; limit: number; pages?: number },
+  options: {
+    from: Date;
+    to: Date;
+    limit: number;
+    pages?: number;
+    shouldContinue?: () => boolean;
+  },
 ): Promise<{ events: SokoBotCalendarEvent[]; complete: boolean }> {
-  const { pages = 1, ...range } = options;
+  const { pages = 1, shouldContinue = () => true, ...range } = options;
   const events: SokoBotCalendarEvent[] = [];
   let pageToken: string | undefined;
   let complete = false;
   for (let page = 0; page < pages; page++) {
+    if (page > 0 && !shouldContinue()) break;
     let result: Awaited<ReturnType<typeof fetchCalendarPage>>;
     try {
       result = await fetchCalendarPage(integration, { ...range, pageToken });
@@ -879,6 +888,12 @@ export async function readCalendarPages(
       if (page === 0) throw error;
       break;
     }
+    if (!result.listed)
+      throw new SokoBotIntegrationError(
+        "The calendar answered without an event list",
+        "UPSTREAM",
+        { operation: "calendar_events_page" },
+      );
     events.push(...result.events);
     if (!result.nextPageToken) {
       complete = true;
@@ -919,9 +934,11 @@ export async function fetchCalendarPage(
   events: SokoBotCalendarEvent[];
   raw: unknown[];
   nextPageToken: string | null;
+  /** Whether the reply held an event list at all; an empty one counts. */
+  listed: boolean;
 }> {
   const slug = integration.provider.tools.listEvents;
-  if (!slug) return { events: [], raw: [], nextPageToken: null };
+  if (!slug) return { events: [], raw: [], nextPageToken: null, listed: true };
   const google = integration.provider.id === "googlecalendar";
   const args: Record<string, unknown> = google
     ? {
@@ -940,7 +957,8 @@ export async function fetchCalendarPage(
         ...(options.pageToken ? { skip: Number(options.pageToken) || 0 } : {}),
       };
   const data = await execute(integration, slug, args);
-  const items = asList(pick(data, "event_data", "events", "items", "value"));
+  const list = pick(data, "event_data", "events", "items", "value");
+  const items = asList(list);
   const events = items
     .map((item) => normaliseEvent(integration.provider.id, item))
     .filter((event) => event.id && event.startsAt);
@@ -950,5 +968,5 @@ export async function fetchCalendarPage(
     : items.length >= options.limit
       ? String((Number(options.pageToken) || 0) + items.length)
       : null;
-  return { events, raw: items, nextPageToken };
+  return { events, raw: items, nextPageToken, listed: Array.isArray(list) };
 }

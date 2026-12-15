@@ -106,8 +106,9 @@ describe("createCalendarEvent", () => {
       calendar_id: "primary",
     });
     expect(forgetCalendarEvents).toHaveBeenCalledWith("conn-1");
-    // The stored copy shows it before the next sync.
-    expect(recordOwnWrite).toHaveBeenCalledWith("conn-1", {
+    // The stored copy shows it before the next sync, written through the
+    // account the provider took it on.
+    expect(recordOwnWrite).toHaveBeenCalledWith(google, {
       provider: "googlecalendar",
       id: "evt_1",
       title: "Standup",
@@ -120,6 +121,50 @@ describe("createCalendarEvent", () => {
       description: null,
       link: "https://calendar.google.com/x",
     });
+  });
+
+  it("stores the provider's own event, with its Meet link and privacy, when the reply carries it", async () => {
+    executeIntegrationTool.mockResolvedValue({
+      response_data: {
+        id: "evt_1",
+        summary: "Standup",
+        htmlLink: "https://calendar.google.com/x",
+        hangoutLink: "https://meet.google.com/abc",
+        visibility: "private",
+        start: { dateTime: "2026-12-01T08:00:00Z" },
+        end: { dateTime: "2026-12-01T09:30:00Z" },
+      },
+    });
+    await createCalendarEvent(google, input);
+    expect(recordOwnWrite).toHaveBeenCalledWith(
+      google,
+      expect.objectContaining({
+        id: "evt_1",
+        startsAt: "2026-12-01T08:00:00.000Z",
+        joinUrl: "https://meet.google.com/abc",
+        visibility: "private",
+      }),
+    );
+  });
+
+  it("stores an Outlook event's Teams link from the reply", async () => {
+    executeIntegrationTool.mockResolvedValue({
+      data: {
+        id: "AAMk",
+        subject: "Standup",
+        start: { dateTime: "2026-12-01T08:00:00Z" },
+        end: { dateTime: "2026-12-01T09:30:00Z" },
+        onlineMeeting: { joinUrl: "https://teams.microsoft.com/l/x" },
+      },
+    });
+    await updateCalendarEvent(outlook, "AAMk", input);
+    expect(recordOwnWrite).toHaveBeenCalledWith(
+      outlook,
+      expect.objectContaining({
+        id: "AAMk",
+        joinUrl: "https://teams.microsoft.com/l/x",
+      }),
+    );
   });
 
   it("still answers the write when the stored copy cannot take it", async () => {
@@ -201,7 +246,7 @@ describe("updateCalendarEvent and deleteCalendarEvent", () => {
       end_time: "2026-12-01T10:30:00",
     });
     expect(recordOwnWrite).toHaveBeenCalledWith(
-      "conn-1",
+      google,
       expect.objectContaining({ id: "evt_9", title: "Standup" }),
     );
   });
@@ -215,7 +260,7 @@ describe("updateCalendarEvent and deleteCalendarEvent", () => {
       { event_id: "AAMk" },
     );
     expect(forgetCalendarEvents).toHaveBeenCalledWith("conn-2");
-    expect(recordOwnDelete).toHaveBeenCalledWith("conn-2", "AAMk");
+    expect(recordOwnDelete).toHaveBeenCalledWith(outlook, "AAMk");
   });
 });
 
