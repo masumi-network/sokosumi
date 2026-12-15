@@ -426,8 +426,9 @@ async function upsertRegistryAgent(
           tags: { connect: tagReferences },
           riskClassification: RiskClassification.MINIMAL,
           // Preprod lists every new agent so testers can hire it; Mainnet
-          // waits for an admin unless SHOW_AGENTS_BY_DEFAULT is on. Only the
-          // insert sets this, so a re-sync never undoes an admin's choice.
+          // waits for an admin unless SHOW_AGENTS_BY_DEFAULT is on. This
+          // default applies only on insert: a re-sync keeps an admin's choice,
+          // but the exposure guard below still hides a moved endpoint.
           isShown:
             scope.network === "preprod" || getEnv().SHOW_AGENTS_BY_DEFAULT,
           pricing: {
