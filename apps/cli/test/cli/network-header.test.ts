@@ -83,6 +83,10 @@ const DISPATCH_CASES: Readonly<Record<string, DispatchCase>> = {
     argv: ["tasks", "subtasks", TASK, "--json"],
     reachesCore: true,
   },
+  "tasks wait": {
+    argv: ["tasks", "wait", "--task", TASK, "--timeout", "1ms", "--json"],
+    reachesCore: true,
+  },
 };
 
 /** Coworker runtime commands: the Coworker client, never a Network. */

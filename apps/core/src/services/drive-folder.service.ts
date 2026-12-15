@@ -43,9 +43,61 @@ export function recordDriveFolderWriteFailure(
 }
 
 /** A folder path and every ancestor of it, shallowest first. */
-function withAncestors(folderPath: string): string[] {
+export function withAncestors(folderPath: string): string[] {
   const segments = folderPath.split("/");
   return segments.map((_, depth) => segments.slice(0, depth + 1).join("/"));
+}
+
+/**
+ * The order every writer inserts a store's folder rows in: JavaScript string
+ * order (UTF-16 code units), not the database collation. Two writers of
+ * overlapping folders then take row locks in one order and cannot wait on
+ * each other crosswise. The backfill sorts with this too.
+ */
+export function compareFolderPaths(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+// Reserve the two-int advisory lock namespace "DRVE" for Drive folder stores.
+const DRIVE_FOLDER_LOCK_NAMESPACE = 0x44525645;
+
+/**
+ * Serializes, per store, the writers that remove rows (folder delete, move)
+ * with the backfill that inserts them (`drive-folder-backfill.service.ts`).
+ * Held to the end of the caller's transaction. A remover deletes a folder's
+ * sources (files, rooms) first and its rows last under this lock, and the
+ * backfill checks the sources in a statement that starts after it took the
+ * lock: so the backfill either inserts before the rows are deleted, or sees
+ * the sources gone. Order by the actual signed lock keys so even
+ * colliding store hashes cannot invert the order between transactions.
+ */
+export async function lockDriveFolderStores(
+  tx: Prisma.TransactionClient,
+  stores: Iterable<{ sourceScope: FileSourceScope; ownerId: string }>,
+): Promise<void> {
+  const storesToLock = [...stores].map(
+    ({ sourceScope, ownerId }) => `${sourceScope}:${ownerId}`,
+  );
+  await tx.$queryRaw`
+    SELECT pg_advisory_xact_lock(${DRIVE_FOLDER_LOCK_NAMESPACE}::int, key)::text
+    FROM (
+      SELECT DISTINCT hashtext(store) AS key
+      FROM unnest(${storesToLock}::text[]) AS stores(store)
+      ORDER BY key
+    ) AS locks`;
+}
+
+export function withLockedDriveFolderStores<T>(
+  stores: Iterable<Pick<DriveFolderStore, "sourceScope" | "ownerId">>,
+  write: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> {
+  return prisma.$transaction(
+    async (tx) => {
+      await lockDriveFolderStores(tx, stores);
+      return write(tx);
+    },
+    { maxWait: 5_000, timeout: 10_000 },
+  );
 }
 
 function toSourceScope(scope: "user" | "organization"): FileSourceScope {
@@ -68,7 +120,7 @@ async function insertFolders(
   // cannot wait on each other's rows crosswise.
   const paths = [
     ...new Set([...folderPaths].flatMap((path) => withAncestors(path))),
-  ].sort();
+  ].sort(compareFolderPaths);
   if (paths.length === 0) return;
   await client.driveFolder.createMany({
     data: paths.map((path) => ({ ...store, path, createdByUserId })),
@@ -190,6 +242,29 @@ async function restoreFoldersBlobStillShows(input: {
   }
 }
 
+// Match workspace deletion's parent-first lock order. Advance xmin even for
+// a legacy folder with no rows, invalidating in-flight Blob lookups.
+function lockFolderWorkspace(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+) {
+  return tx.$executeRaw`
+    UPDATE ${sharedTable("workspace")} SET "updatedAt" = "updatedAt"
+    WHERE id = ${workspaceId}::uuid`;
+}
+
+function removeFolderRows(
+  tx: Prisma.TransactionClient,
+  store: DriveFolderStore,
+  path: string,
+) {
+  return tx.$executeRaw`
+    DELETE FROM ${sharedTable("drive_folder")}
+    WHERE "sourceScope" = ${store.sourceScope}::${sharedType("FileSourceScope")}
+      AND "ownerId" = ${store.ownerId}
+      AND ("path" = ${path} OR starts_with("path", ${`${path}/`}))`;
+}
+
 /**
  * Follows a folder that was renamed or moved, its subfolders included, once
  * its objects are at the new path. Rows already at the target stay: the ones
@@ -213,7 +288,8 @@ export async function moveDriveFolder(input: {
     ownerId: input.ownerId,
   };
 
-  await prisma.$transaction(async (tx) => {
+  await withLockedDriveFolderStores([store], async (tx) => {
+    await lockFolderWorkspace(tx, store.workspaceId);
     const rows = await tx.$queryRaw<
       { path: string; createdAt: Date; createdByUserId: string | null }[]
     >`
@@ -239,7 +315,7 @@ export async function moveDriveFolder(input: {
     // `insertFolders`.
     await tx.driveFolder.createMany({
       data: [...moved, ...added].sort((a, b) =>
-        a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
+        compareFolderPaths(a.path, b.path),
       ),
       skipDuplicates: true,
     });
@@ -262,11 +338,7 @@ export async function moveDriveFolder(input: {
           AND (target."createdAt", target."createdByUserId")
               IS DISTINCT FROM (source."createdAt", source."createdByUserId")`;
     }
-    await tx.$executeRaw`
-      DELETE FROM ${sharedTable("drive_folder")}
-      WHERE "sourceScope" = ${sourceScope}::${sharedType("FileSourceScope")}
-        AND "ownerId" = ${input.ownerId}
-        AND ("path" = ${from} OR starts_with("path", ${`${from}/`}))`;
+    await removeFolderRows(tx, store, from);
   });
   await restoreFoldersBlobStillShows({ ...input, folderPath: from });
 }
@@ -283,10 +355,14 @@ export async function deleteDriveFolder(input: {
 }): Promise<void> {
   const folderPath = normalizeDriveFolderPath(input.folderPath);
   if (!folderPath) return;
-  const removed = await prisma.$executeRaw`
-    DELETE FROM ${sharedTable("drive_folder")}
-    WHERE "sourceScope" = ${toSourceScope(input.scope)}::${sharedType("FileSourceScope")}
-      AND "ownerId" = ${input.ownerId}
-      AND ("path" = ${folderPath} OR starts_with("path", ${`${folderPath}/`}))`;
+  const store = {
+    workspaceId: input.workspaceId,
+    sourceScope: toSourceScope(input.scope),
+    ownerId: input.ownerId,
+  };
+  const removed = await withLockedDriveFolderStores([store], async (tx) => {
+    await lockFolderWorkspace(tx, store.workspaceId);
+    return removeFolderRows(tx, store, folderPath);
+  });
   if (removed > 0) await restoreFoldersBlobStillShows({ ...input, folderPath });
 }

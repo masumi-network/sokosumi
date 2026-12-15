@@ -87,6 +87,14 @@
       "dependsOn": ["^build", "prisma:generate"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/core/agent-surface/**"]
     },
+    "web#test:ci": {
+      "dependsOn": ["^build", "prisma:generate"],
+      "env": ["WEB_TESTS_CHANGED_SINCE"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/ci/web-affected-tests.mjs"
+      ]
+    },
     "@masumi_network/sokosumi#test:ci": {
       "dependsOn": ["^build", "prisma:generate"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/core/agent-surface/**"]

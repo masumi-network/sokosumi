@@ -169,9 +169,13 @@ export function useSheet({
       }
       undo.push(step);
       bump();
+      // The toast undoes this write only while it is still the newest step.
       if (label)
         toast(label, {
-          action: { label: t("undo"), onClick: () => revert("undo") },
+          action: {
+            label: t("undo"),
+            onClick: () => undo.last() === step && revert("undo"),
+          },
         });
     }, slot);
   }

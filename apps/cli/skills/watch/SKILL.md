@@ -28,6 +28,15 @@ For each linked job, poll details:
 sokosumi jobs get JOB_ID --details --json
 ```
 
+To block until the Task changes instead of polling yourself, run the wait (it returns the new events and a `cursor`):
+
+```bash
+sokosumi tasks wait --task TASK_ID --organization-slug WORKSPACE_SLUG --timeout 10m --json
+sokosumi tasks wait --task TASK_ID --organization-slug WORKSPACE_SLUG --cursor CURSOR --json
+```
+
+On timeout it exits 8 and its error carries `cursor`; pass it back with `--cursor` so no event is missed. Any author counts, your own writes included, so start the wait after your own comment.
+
 Use a background runner when available. Do not busy-loop or start a second watcher for the same resource. Compare event IDs with the last poll and report each event once.
 
 ## Pending task input
@@ -66,4 +75,4 @@ Pause when the task status is `INPUT_REQUIRED` or a job reports a pending input 
 
 Use existing user authorization for writes. If it does not cover the intended change, ask before that change. Inspect state before repeating an uncertain write.
 
-`watch` is a Skill, not a `sokosumi watch` command.
+`watch` is a Skill; the blocking command it uses is `sokosumi tasks wait`.

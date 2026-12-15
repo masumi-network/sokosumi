@@ -171,6 +171,7 @@ function simulateOutage(outage: (typeof OUTAGES)[number]) {
     return;
   }
   expectCoreLog("warn", "Could not restore Drive folder rows");
+  executeRawMock.mockResolvedValueOnce(1); // Workspace lock before folder deletion.
   executeRawMock.mockImplementationOnce(async () => {
     listMock.mockRejectedValueOnce(new Error("Blob unavailable"));
     return 1;
@@ -241,6 +242,10 @@ describe("folder delete", () => {
       pathnames: [`${PREFIX}q1.md`, `${PREFIX}q2.md`],
     });
     expect(prisma.dataRoom.deleteMany).toHaveBeenCalledOnce();
+    // Rooms before rows, so the folder backfill cannot restore the row.
+    expect(
+      vi.mocked(prisma.dataRoom.deleteMany).mock.invocationCallOrder[0],
+    ).toBeLessThan(vi.mocked(deleteFolderMock).mock.invocationCallOrder[0]!);
     expect(deleteFolderMock).toHaveBeenCalledExactlyOnceWith({
       workspaceId: "workspace-1",
       scope: "user",
@@ -266,7 +271,7 @@ describe("folder delete", () => {
     expect(deleteFolderMock).not.toHaveBeenCalled();
   });
 
-  it("does not reach the catalog when there was nothing to delete", async () => {
+  it("preserves rooms and folder rows when Blob returns no objects", async () => {
     listMock.mockResolvedValue({ blobs: [], hasMore: false });
 
     const response = await appWith(mountFolderDelete).request("/delete", {
@@ -277,13 +282,8 @@ describe("folder delete", () => {
 
     expect(response.status).toBe(404);
     expect(tombstoneManyMock).not.toHaveBeenCalled();
-    // Blob holds nothing there, so a row left by an emptied folder goes too.
-    expect(deleteFolderMock).toHaveBeenCalledExactlyOnceWith({
-      workspaceId: "workspace-1",
-      scope: "user",
-      ownerId: "user_123",
-      folderPath: "reports",
-    });
+    expect(prisma.dataRoom.deleteMany).not.toHaveBeenCalled();
+    expect(deleteFolderMock).not.toHaveBeenCalled();
   });
 });
 

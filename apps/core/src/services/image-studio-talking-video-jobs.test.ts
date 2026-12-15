@@ -730,6 +730,30 @@ describe("the presenter model's video arriving", () => {
     expect(submitToQueueMock).not.toHaveBeenCalled();
   });
 
+  it("warns with the request id when the lease is lost after the caption request", async () => {
+    jobFindUniqueMock.mockResolvedValue(waiting);
+    submitToQueueMock.mockResolvedValue({ kind: "queued", requestId: "fal-2" });
+    jobUpdateManyMock
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+    const lost = expectCoreLog(
+      "warn",
+      "Lost the settlement lease after a paid fal request",
+    );
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(submitToQueueMock).toHaveBeenCalledOnce();
+    expect(downloadMediaMock).not.toHaveBeenCalled();
+    expect(lost[0]!.event.imageJobs).toEqual([
+      {
+        id: "job-1",
+        lostLease: { step: "second_step", falRequestId: "fal-2" },
+      },
+    ]);
+  });
+
   it("sends no caption request when another settler holds the lease", async () => {
     jobFindUniqueMock.mockResolvedValue(waiting);
     jobUpdateManyMock.mockResolvedValue({ count: 0 });

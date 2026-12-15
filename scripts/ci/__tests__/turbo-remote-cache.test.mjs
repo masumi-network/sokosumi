@@ -212,6 +212,7 @@ describe("GitHub OIDC remote cache wiring", () => {
       steps.includes(
         [
           "name: Test Network deploy child against PostgreSQL",
+          "        if: env.DATABASE_STEPS == 'true'",
           "        env:",
           '          NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"',
           "        run: |",
@@ -234,6 +235,7 @@ describe("GitHub OIDC remote cache wiring", () => {
       steps.includes(
         [
           "name: Test Network baselines against PostgreSQL",
+          "        if: env.DATABASE_STEPS == 'true'",
           "        env:",
           '          NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"',
           "          PSQL: docker exec -i postgres psql",
@@ -398,7 +400,8 @@ describe("GitHub OIDC remote cache wiring", () => {
       assert.match(
         jobBlock(ci, "changes"),
         new RegExp(
-          `\\n      ${output}: \\$\\{\\{ github\\.event_name == 'workflow_dispatch' \\|\\| steps\\.filter\\.outputs\\.${output} \\}\\}\\n`,
+          // `packages` also starts on a `packages-database` match.
+          `\\n      ${output}: \\$\\{\\{ github\\.event_name == 'workflow_dispatch' \\|\\| ${output === "packages" ? "steps\\.filter\\.outputs\\.packages-database == 'true' \\|\\| " : ""}steps\\.filter\\.outputs\\.${output} \\}\\}\\n`,
         ),
         `changes must run ${output} on workflow_dispatch`,
       );
@@ -464,7 +467,12 @@ describe("GitHub OIDC remote cache wiring", () => {
 
   it("per-leg filters only drop what the leg cannot reach", async () => {
     const filter = await readRepoFile(".github", "js-paths-filter.yml");
-    assert.match(filter, /^web:\n  - \*js\n  - "!apps\/core\/\*\*"\n\n/m);
+    // `web` is `js` minus Core, except that Markdown under apps/web and
+    // packages stays in (web-affected-tests.test.mjs checks it by matching).
+    assert.match(
+      filter,
+      /^web:\n  - "\*\*"\n  - "!apps\/apple\/\*\*"\n  - "!docs\/\*\*"\n  - "!apps\/cli\/\*\*"\n  - "!apps\/core\/\*\*"\n  - "!\{\*\.md,[^"]+\}"\n\n/m,
+    );
     assert.match(
       filter,
       /^core:\n  - \*js\n  - "!apps\/web\/\*\*"\n  - "!apps\/cmo\/\*\*"\n\n/m,
