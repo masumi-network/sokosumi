@@ -13199,7 +13199,14 @@
         "connectFailed": "No se pudo iniciar el inicio de sesión.",
         "disconnectFailed": "No se pudo desconectar.",
         "disconnected": "{name} desconectado.",
-        "ownNote": "Siempre activo · tus propios eventos"
+        "ownNote": "Siempre activo · tus propios eventos",
+        "lastSynced": "Última sincronización {when}",
+        "firstSync": "Sincronizando por primera vez…",
+        "syncFailed": "No se pudo sincronizar",
+        "refresh": "Actualizar",
+        "refreshing": "Sincronizando. El calendario se actualiza cuando termine.",
+        "refreshWait": "Se sincronizó hace un momento. Vuelve a intentarlo en {seconds} s.",
+        "refreshFailed": "No se pudo iniciar la sincronización."
       },
       "fold": {
         "label": "Ejecuciones plegadas",

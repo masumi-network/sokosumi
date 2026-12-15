@@ -94,7 +94,9 @@ import {
   fetchInboxMessage,
   fetchInboxMessages,
   fetchInboxPage,
+  isGrantRevoked,
   modifyInboxMessages,
+  readCalendarPages,
   revokeSokoBotIntegrationAccounts,
   searchSokoBotIntegrationCatalog,
   withOwnerReplies,
@@ -140,7 +142,14 @@ beforeEach(() => {
     operation({
       $queryRaw: mocks.lockIntegration,
       sokoBot: { update: mocks.botUpdate },
-      sokoBotIntegration: { upsert: mocks.upsert, findUnique: mocks.find },
+      sokoBotIntegration: {
+        upsert: mocks.upsert,
+        findUnique: mocks.find,
+        updateMany: mocks.updateMany,
+      },
+      // A replaced account's stored calendar copy is cleared in the switch.
+      connectedCalendarEvent: { deleteMany: vi.fn() },
+      connectedCalendarSync: { deleteMany: vi.fn() },
     }),
   );
   mocks.deleteRow.mockResolvedValue(existing);
@@ -163,6 +172,127 @@ beforeEach(() => {
   mocks.remove.mockResolvedValue({});
   mocks.toolkitGet.mockResolvedValue({ name: "Gmail", meta: {} });
   mocks.getRawComposioTools.mockResolvedValue([]);
+});
+
+describe("calendar sync reads", () => {
+  const range = {
+    from: new Date("2026-11-19T00:00:00Z"),
+    to: new Date("2026-11-20T00:00:00Z"),
+    limit: 10,
+    pages: 5,
+  };
+  const reply = (data: unknown) =>
+    vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ successful: true, data }),
+    });
+  const item = { id: "a", start: { dateTime: "2026-11-19T15:00:00Z" } };
+
+  beforeEach(() => {
+    mocks.findMany.mockResolvedValue([
+      { ...existing, provider: "googlecalendar" },
+    ]);
+  });
+
+  it("throws on a reply without an event list instead of reading an empty calendar", async () => {
+    vi.stubGlobal("fetch", reply({}));
+    const [integration] = await activeIntegrationsForBot("bot", "calendar");
+    await expect(readCalendarPages(integration, range)).rejects.toThrow(
+      "The calendar answered without an event list",
+    );
+  });
+
+  it("reads an empty event list as an empty, complete calendar", async () => {
+    vi.stubGlobal("fetch", reply({ items: [] }));
+    const [integration] = await activeIntegrationsForBot("bot", "calendar");
+    await expect(readCalendarPages(integration, range)).resolves.toEqual({
+      events: [],
+      complete: true,
+    });
+  });
+
+  it("stops before the next page once the run is out of time, incomplete", async () => {
+    const fetch = reply({ items: [item], nextPageToken: "more" });
+    vi.stubGlobal("fetch", fetch);
+    const [integration] = await activeIntegrationsForBot("bot", "calendar");
+    const read = await readCalendarPages(integration, {
+      ...range,
+      shouldContinue: () => false,
+    });
+    expect(read).toMatchObject({ complete: false });
+    expect(read.events.map((event) => event.id)).toEqual(["a"]);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("reads a page holding an item that is not an event as incomplete", async () => {
+    vi.stubGlobal("fetch", reply({ items: [item, { summary: "no id" }] }));
+    const [integration] = await activeIntegrationsForBot("bot", "calendar");
+    const read = await readCalendarPages(integration, range);
+    expect(read).toMatchObject({ complete: false });
+    expect(read.events.map((event) => event.id)).toEqual(["a"]);
+  });
+
+  it.each(["start", "end"])(
+    "rejects an unparseable %s as incomplete",
+    async (field) => {
+      const invalid = { ...item, [field]: { dateTime: "not-a-date" } };
+      vi.stubGlobal("fetch", reply({ items: [invalid] }));
+      const [integration] = await activeIntegrationsForBot("bot", "calendar");
+      await expect(readCalendarPages(integration, range)).resolves.toEqual({
+        events: [],
+        complete: false,
+      });
+    },
+  );
+
+  it("throws a grant revoked on a later page instead of keeping the first", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            successful: true,
+            data: { items: [item], nextPageToken: "more" },
+          }),
+        })
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 400,
+          json: async () => ({ successful: false, error: "invalid_grant" }),
+        }),
+    );
+    const [integration] = await activeIntegrationsForBot("bot", "calendar");
+    const failure = await readCalendarPages(integration, range).catch(
+      (error: unknown) => error,
+    );
+    expect(isGrantRevoked(failure)).toBe(true);
+  });
+
+  it("keeps the pages read when a later page fails for another reason", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            successful: true,
+            data: { items: [item], nextPageToken: "more" },
+          }),
+        })
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 503,
+          json: async () => ({ successful: false, error: "unavailable" }),
+        }),
+    );
+    const [integration] = await activeIntegrationsForBot("bot", "calendar");
+    await expect(readCalendarPages(integration, range)).resolves.toMatchObject({
+      complete: false,
+    });
+  });
 });
 
 describe("ordinary calendar reads", () => {
@@ -426,6 +556,18 @@ describe("calendar reads across provider pages", () => {
     expect(events.map((event) => event.id)).toEqual(["first", "second"]);
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(String(fetch.mock.calls[1]![1].body)).toContain("page-2");
+  });
+
+  it("keeps later events after a malformed item without authorizing sync deletes", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(page([""], "page-2"))
+      .mockResolvedValueOnce(page(["second"]));
+    vi.stubGlobal("fetch", fetch);
+    const [integration] = await activeIntegrationsForBot("bot", "calendar");
+    const read = await readCalendarPages(integration, { ...range, pages: 2 });
+    expect(read.events.map((event) => event.id)).toEqual(["second"]);
+    expect(read.complete).toBe(false);
   });
 
   it("keeps the pages already read when a later page fails", async () => {

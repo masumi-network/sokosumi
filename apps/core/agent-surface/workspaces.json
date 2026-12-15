@@ -43,6 +43,10 @@
       "mcp": false,
       "reason": "Hiding one of a person's own events is that person's own choice."
     },
+    "POST /workspaces/calendar/connections/{id}/refresh": {
+      "cli": "workspaces refresh-calendar",
+      "mcp": "workspaces_refresh_calendar"
+    },
     "GET /workspaces/calendar/events": {
       "cli": "workspaces search-calendar-events",
       "mcp": "workspaces_search_calendar_events"

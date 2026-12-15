@@ -23324,7 +23324,26 @@ export type CalendarConnection = {
      * When the account was last connected
      */
     connectedAt: Date | null;
+    sync: CalendarSync;
 };
+
+/**
+ * The stored copy's sync, for the owner's connected calendars; null while calendar sync is off, for the Sokosumi calendar and for one that needs reconnecting
+ */
+export type CalendarSync = {
+    /**
+     * read: the stored copy is current; loading: never synced yet; unreadable: the provider failed and there is no copy under a day old
+     */
+    state: 'read' | 'loading' | 'unreadable';
+    /**
+     * The last complete sync ("Last synced"); null when never
+     */
+    syncedAt: Date | null;
+    /**
+     * Refresh is refused before this; null when it can be pressed now
+     */
+    refreshAvailableAt: Date | null;
+} | null;
 
 export type UpdateCalendarConnectionRequest = {
     /**
@@ -134773,6 +134792,96 @@ export type PostWorkspacesCalendarConnectionsByIdHideResponses = {
 };
 
 export type PostWorkspacesCalendarConnectionsByIdHideResponse = PostWorkspacesCalendarConnectionsByIdHideResponses[keyof PostWorkspacesCalendarConnectionsByIdHideResponses];
+
+export type PostWorkspacesCalendarConnectionsByIdRefreshData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/workspaces/calendar/connections/{id}/refresh';
+};
+
+export type PostWorkspacesCalendarConnectionsByIdRefreshErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostWorkspacesCalendarConnectionsByIdRefreshError = PostWorkspacesCalendarConnectionsByIdRefreshErrors[keyof PostWorkspacesCalendarConnectionsByIdRefreshErrors];
+
+export type PostWorkspacesCalendarConnectionsByIdRefreshResponses = {
+    /**
+     * The sync started
+     */
+    200: {
+        data: CalendarSync;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostWorkspacesCalendarConnectionsByIdRefreshResponse = PostWorkspacesCalendarConnectionsByIdRefreshResponses[keyof PostWorkspacesCalendarConnectionsByIdRefreshResponses];
 
 export type GetWorkspacesCalendarEventsData = {
     body?: never;

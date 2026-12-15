@@ -97365,6 +97365,9 @@ export const CalendarConnectionSchema = {
             format: 'date-time',
             example: '2021-01-01T00:00:00.000Z',
             description: 'When the account was last connected'
+        },
+        sync: {
+            $ref: '#/components/schemas/CalendarSync'
         }
     },
     required: [
@@ -97374,8 +97377,51 @@ export const CalendarConnectionSchema = {
         'calendarVisibility',
         'hiddenEventCount',
         'status',
-        'connectedAt'
+        'connectedAt',
+        'sync'
     ]
+} as const;
+
+export const CalendarSyncSchema = {
+    type: [
+        'object',
+        'null'
+    ],
+    properties: {
+        state: {
+            type: 'string',
+            enum: [
+                'read',
+                'loading',
+                'unreadable'
+            ],
+            description: 'read: the stored copy is current; loading: never synced yet; unreadable: the provider failed and there is no copy under a day old'
+        },
+        syncedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'The last complete sync ("Last synced"); null when never'
+        },
+        refreshAvailableAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'Refresh is refused before this; null when it can be pressed now'
+        }
+    },
+    required: [
+        'state',
+        'syncedAt',
+        'refreshAvailableAt'
+    ],
+    description: 'The stored copy\'s sync, for the owner\'s connected calendars; null while calendar sync is off, for the Sokosumi calendar and for one that needs reconnecting'
 } as const;
 
 export const UpdateCalendarConnectionRequestSchema = {

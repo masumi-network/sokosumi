@@ -28,6 +28,7 @@ import {
   SokoBotIntegrationError,
   withComposio,
 } from "@/services/composio-integration-tools.service";
+import { clearStoredCalendar } from "@/services/connected-calendar-store";
 import { scheduleContactCapture } from "@/services/contact-capture.service";
 import type { SokoBotIntegrationView } from "@/services/soko-bot-integration-list.service";
 import { resolveProvider } from "@/services/soko-bot-integrations.service";
@@ -281,32 +282,39 @@ export async function finalizeSokoBotIntegration(input: {
           : "FAILED";
   // A failed/pending replacement must not disable the working selection.
   if (row.pendingComposioAccountId && status !== "ACTIVE") return status;
-  const updated = await prisma.sokoBotIntegration.updateMany({
-    where: {
-      id: row.id,
-      composioAccountId: row.composioAccountId,
-      pendingComposioAccountId: row.pendingComposioAccountId,
-    },
-    data: {
-      status,
-      ...(status === "ACTIVE" ? { connectedAt: new Date() } : {}),
-      lastError:
-        status === "FAILED" || status === "REVOKED"
-          ? (account.statusReason ?? account.status)
-          : null,
-      ...(status === "ACTIVE" ? { lastErrorAt: null } : {}),
-      ...(abandoned ? { pendingComposioAccountId: null } : {}),
-      ...(replacing
-        ? {
-            composioAccountId: accountId,
-            pendingComposioAccountId: null,
-            // The replacement is the finalizing member's account now.
-            connectorUserId: input.userId,
-            cursor: Prisma.DbNull,
-            lastIngestAt: null,
-          }
-        : {}),
-    },
+  // A calendar reconnected to another account starts its stored copy over:
+  // the old account's events go in the same transaction as the switch.
+  const updated = await prisma.$transaction(async (tx) => {
+    const switched = await tx.sokoBotIntegration.updateMany({
+      where: {
+        id: row.id,
+        composioAccountId: row.composioAccountId,
+        pendingComposioAccountId: row.pendingComposioAccountId,
+      },
+      data: {
+        status,
+        ...(status === "ACTIVE" ? { connectedAt: new Date() } : {}),
+        lastError:
+          status === "FAILED" || status === "REVOKED"
+            ? (account.statusReason ?? account.status)
+            : null,
+        ...(status === "ACTIVE" ? { lastErrorAt: null } : {}),
+        ...(abandoned ? { pendingComposioAccountId: null } : {}),
+        ...(replacing
+          ? {
+              composioAccountId: accountId,
+              pendingComposioAccountId: null,
+              // The replacement is the finalizing member's account now.
+              connectorUserId: input.userId,
+              cursor: Prisma.DbNull,
+              lastIngestAt: null,
+            }
+          : {}),
+      },
+    });
+    if (replacing && switched.count > 0)
+      await clearStoredCalendar([row.id], tx);
+    return switched;
   });
   if (updated.count === 0) {
     throw new SokoBotIntegrationError(

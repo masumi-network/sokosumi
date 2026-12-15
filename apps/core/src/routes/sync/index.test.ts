@@ -9,6 +9,7 @@ const {
   acquireLockMock,
   syncCardanoV2RailReadinessMock,
   syncCalendarInvalidationsMock,
+  syncConnectedCalendarsMock,
   syncEnterpriseContractRenewalMock,
   syncFreeSubscriptionRenewalMock,
   releaseLockMock,
@@ -36,6 +37,7 @@ const {
   acquireLockMock: vi.fn(),
   syncCardanoV2RailReadinessMock: vi.fn(),
   syncCalendarInvalidationsMock: vi.fn(),
+  syncConnectedCalendarsMock: vi.fn(),
   syncPolarYearlyGrantsMock: vi.fn(),
   retryOwedPolarRevokesMock: vi.fn(),
   syncEnterpriseContractRenewalMock: vi.fn(),
@@ -67,12 +69,15 @@ const LOCK_TIMEOUT_BUFFER_MS = 1000;
  */
 const SYNC_DEADLINE_MS = LOCK_TIMEOUT_MS - LOCK_TIMEOUT_BUFFER_MS;
 
+const calendarSync = vi.hoisted(() => ({ on: true }));
+
 vi.mock("@/config/env", async (load) => {
   const actual = await load<typeof import("@/config/env")>();
   return {
     ...actual,
     getEnv: () => ({
       ...actual.getEnv(),
+      CONNECTED_CALENDAR_SYNC_ENABLED: calendarSync.on,
       CRON_SECRET: "test-cron-secret",
       LOCK_TIMEOUT: LOCK_TIMEOUT_MS,
       LOCK_TIMEOUT_BUFFER: LOCK_TIMEOUT_BUFFER_MS,
@@ -256,6 +261,10 @@ vi.mock("@/services/calendar-invalidation-outbox.service", () => ({
   calendarInvalidationOutboxService: {
     syncInvalidations: syncCalendarInvalidationsMock,
   },
+}));
+
+vi.mock("@/services/connected-calendar-events", () => ({
+  connectedCalendarEvents: { sync: syncConnectedCalendarsMock },
 }));
 
 vi.mock("@/services/project-seo-import.service", () => ({
@@ -594,6 +603,47 @@ describe("sync routes", () => {
     expect(response.status).toBe(200);
     await flushMicrotasks();
     expect(syncCalendarInvalidationsMock).toHaveBeenCalledWith({
+      shouldContinue: expect.any(Function),
+    });
+    expect(releaseLockMock).toHaveBeenCalledWith("lock-key", "owner-token");
+  });
+
+  it("answers the connected calendar sync as disabled while it is off", async () => {
+    calendarSync.on = false;
+    try {
+      const app = await createApp();
+      const response = await app.request(
+        "http://localhost/sync/connected-calendars",
+        { headers: { Authorization: "Bearer test-cron-secret" } },
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ message: "Sync disabled" });
+      expect(acquireLockMock).not.toHaveBeenCalled();
+      expect(syncConnectedCalendarsMock).not.toHaveBeenCalled();
+    } finally {
+      calendarSync.on = true;
+    }
+  });
+
+  it("runs the connected calendar sync under its own lock", async () => {
+    syncConnectedCalendarsMock.mockResolvedValue({
+      enabled: true,
+      cleared: 0,
+      synced: 2,
+      failed: 0,
+      announced: 1,
+    });
+    const app = await createApp();
+
+    const response = await app.request(
+      "http://localhost/sync/connected-calendars",
+      { headers: { Authorization: "Bearer test-cron-secret" } },
+    );
+
+    expect(response.status).toBe(200);
+    expect(acquireLockMock).toHaveBeenCalledWith("connected-calendars-sync");
+    await flushMicrotasks();
+    expect(syncConnectedCalendarsMock).toHaveBeenCalledWith({
       shouldContinue: expect.any(Function),
     });
     expect(releaseLockMock).toHaveBeenCalledWith("lock-key", "owner-token");

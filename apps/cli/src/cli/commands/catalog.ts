@@ -619,6 +619,12 @@ export const CLI_COMMAND_CATALOG = [
     operation: "POST /workspaces/calendar/connections/{id}/hide",
   },
   {
+    command: "workspaces refresh-calendar",
+    usage: "CONNECTION_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "POST /workspaces/calendar/connections/{id}/refresh",
+    noBody: true,
+  },
+  {
     command: "workspaces search-calendar-events",
     usage:
       "--query q=TEXT [--query limit=5] [--organization-slug WORKSPACE_SLUG]",

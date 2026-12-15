@@ -9,6 +9,7 @@ import {
   calendarConnectionSchema,
   SOKOSUMI_CALENDAR_ID,
 } from "@/schemas/workspace-calendar.schema";
+import { connectedCalendarEvents } from "@/services/connected-calendar-events";
 import {
   CONNECTION_SELECT,
   connectionDto,
@@ -19,7 +20,7 @@ const route = createRoute({
   method: "get",
   path: "/calendar/connections",
   description:
-    "The caller's calendars in the active workspace: their own Sokosumi calendar first, then the connected Google and Outlook ones, with what teammates see of each (private, busy, shared) and how many events are hidden one by one",
+    "The caller's calendars in the active workspace: their own Sokosumi calendar first, then the connected Google and Outlook ones, with what teammates see of each (private, busy, shared), how many events are hidden one by one and, while calendar sync is on, when each was last synced",
   tags: ["Workspaces"],
   responses: {
     200: jsonSuccessResponse(
@@ -40,6 +41,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       orderBy: [{ provider: "asc" }, { id: "asc" }],
       select: CONNECTION_SELECT,
     });
+    const syncs = await connectedCalendarEvents.syncStatus(
+      rows.filter((row) => row.status === "ACTIVE").map((row) => row.id),
+    );
     return ok(c, [
       // The caller's own Sokosumi calendar is always the first row; each of
       // its events carries its own visibility.
@@ -51,9 +55,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         hiddenEventCount: 0,
         status: "CONNECTED",
         connectedAt: null,
+        sync: null,
       }),
       ...rows.flatMap((row) => {
-        const dto = connectionDto(row);
+        const dto = connectionDto(row, syncs.get(row.id));
         return dto ? [dto] : [];
       }),
     ]);

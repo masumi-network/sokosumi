@@ -13199,7 +13199,14 @@
         "connectFailed": "Could not start the sign-in.",
         "disconnectFailed": "Could not disconnect.",
         "disconnected": "Disconnected {name}.",
-        "ownNote": "Always on · your own events"
+        "ownNote": "Always on · your own events",
+        "lastSynced": "Last synced {when}",
+        "firstSync": "Syncing for the first time…",
+        "syncFailed": "Could not sync",
+        "refresh": "Refresh",
+        "refreshing": "Syncing now. The Calendar updates when it is done.",
+        "refreshWait": "Synced a moment ago. Try again in {seconds} s.",
+        "refreshFailed": "Could not start the sync."
       },
       "fold": {
         "label": "Folded runs",
