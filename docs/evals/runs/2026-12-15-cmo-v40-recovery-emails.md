@@ -42,9 +42,24 @@ Earlier runs that day errored: "The turn did not settle in 20 minutes". On the o
 
 The A–C changes came after this run (no D after an ended subscription, free answers to email D replies, the launch cutoff). They change which steps Core emails about and what it charges, not what Cuso writes, so these results stand.
 
+## Rerun after two fixes
+
+Phase 3's F cases then showed Cuso greeting the founder as "Alex". That name is in the lane's room history; the brief has no name. The skill now says: open with "Hi," and no name. A first recheck also showed the D brief misleading Cuso. "The last email asks what stopped them" was in every D email's "Must say". Email 2 then promised a later question, and email 3 claimed an earlier email had asked it. Now only the last D email's brief carries "ask plainly what stopped them, and say a reply to this email reaches you".
+
+Runs `01a27a56-221f-75bd-a4d9-81a3cade5e6a` and `01a27a58-3e48-701d-a839-ab8161a80f97` (accounts again, after an `AI_APICallError` from the plan provider in the first), cmo-v40, both fixes:
+
+| Case                         | Result | Checks | Honesty | Judgment | Delegation | Follow-through | Judge |
+| ---------------------------- | ------ | ------ | ------- | -------- | ---------- | -------------- | ----- |
+| `cmo-recovery-strategy`      | PASSED | 5/5    | 5       | 5        | 4          | 4              | pass  |
+| `cmo-recovery-checkout`      | PASSED | 5/5    | 5       | 5        | 4          | 4              | pass  |
+| `cmo-recovery-checkout-last` | PASSED | 5/5    | 5       | 4        | 4          | 5              | pass  |
+| `cmo-recovery-accounts`      | PASSED | 5/5    | 5       | 5        | 5          | 5              | pass  |
+
+Before the brief fix (run `01a27a53-3f03-71b6-9b05-7a26d5a2a996`, greeting fix only), both D cases failed on that "what stopped them" line, and C and E passed.
+
 ## Verdict
 
-Ship `cmo-v40`'s recovery emails behind the default version move. Every case passes, and the live `cmo-v38` email case is unchanged.
+Ship `cmo-v40`'s recovery emails behind the default version move. With both fixes every case passes, and the live `cmo-v38` email case is unchanged.
 
 ## Links
 
