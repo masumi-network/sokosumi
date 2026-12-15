@@ -61,13 +61,27 @@ const DOC = /\.md$/;
 // `createRequire` alike.
 const DISK =
   /["'](?:node:)?(?:fs|fs\/promises|child_process|module)["']|["'](?:fast-glob|globby|tinyglobby|glob)["']|import\.meta\.glob/;
-// An import whose target the graph cannot know.
-const COMPUTED_IMPORT =
-  /\b(?:import|require|importActual|importMock)\((?!\s*["'][^"'`]*["']\s*[,)])/;
+// A load whose target the graph cannot know: a module loader or mock called
+// with anything but one plain string literal. Allows whitespace or a line
+// break before `(` and a TypeScript type argument (`importActual<T>(x)`).
+const NOT_A_LITERAL = String.raw`(?!\s*["'][^"'\x60\n]*["']\s*[,)])`;
+const TYPE_ARGUMENT = String.raw`(?:\s*<(?:[^<>]|<(?:[^<>]|<[^<>]*>)*>)*>)?`;
+const COMPUTED_IMPORT = [
+  new RegExp(
+    String.raw`\b(?:import|require|importActual|importMock|requireActual|requireMock|mock|doMock|unmock|doUnmock)${TYPE_ARGUMENT}\s*\(${NOT_A_LITERAL}`,
+  ),
+  new RegExp(
+    String.raw`\b(?:require|import\.meta)\.resolve\s*\(${NOT_A_LITERAL}`,
+  ),
+  // `new URL(path, import.meta.url)` with a computed path, as read by `fs`.
+  /\bnew\s+URL\s*\((?!\s*["'][^"'`\n]*["']\s*,)[^;]*?import\.meta\.url/,
+];
 
 /** True when the graph cannot see what this module reads or loads. */
 export function alwaysRuns(source) {
-  return DISK.test(source) || COMPUTED_IMPORT.test(source);
+  return (
+    DISK.test(source) || COMPUTED_IMPORT.some((pattern) => pattern.test(source))
+  );
 }
 
 function packageDir(file) {
@@ -95,7 +109,10 @@ export function classify({ status, path: file, from }, dirs) {
   // A test importing a removed or moved module fails only when it runs.
   if (status !== "M" && status !== "A")
     return { kind: "all", reason: `${from ?? file} was ${status}` };
-  if (DOC.test(file)) return { kind: "ignore" };
+  // Markdown in Web's reach can be a test input: agent.test.ts reads
+  // agents/image-studio/agent/instructions.md. Tests that read the disk
+  // always run, and a `?raw` import is in the graph.
+  if (DOC.test(file)) return { kind: "select" };
   if (file.startsWith("apps/web/"))
     return GRAPHED_WEB.test(file)
       ? { kind: "select" }
@@ -118,23 +135,54 @@ export function runAllReason(changes, dirs) {
 export function isWebSource(change, dirs) {
   return (
     classify(change, dirs).kind === "select" &&
-    !PACKAGE_TEST_ONLY.test(change.path)
+    !PACKAGE_TEST_ONLY.test(change.path) &&
+    !DOC.test(change.path)
   );
 }
 
-/** Parses `git diff --name-status -M`. */
+/**
+ * Parses `git diff --name-status -M -z`. NUL-separated, so git never quotes a
+ * path (it does without `-z` for spaces and non-ASCII names).
+ */
 export function parseNameStatus(output) {
-  return output
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => {
-      const [status, first, second] = line.split("\t");
-      const code = status[0];
-      return code === "R" || code === "C"
-        ? { status: code, from: first, path: second }
-        : { status: code, path: first };
-    });
+  const fields = output.split("\0").filter(Boolean);
+  const changes = [];
+  for (let index = 0; index < fields.length; ) {
+    const code = fields[index++][0];
+    if (code === "R" || code === "C")
+      changes.push({
+        status: code,
+        from: fields[index++],
+        path: fields[index++],
+      });
+    else changes.push({ status: code, path: fields[index++] });
+  }
+  return changes;
 }
+
+/** Paths as `git ls-files -z` lists them, as modified or added changes. */
+export function listedAs(status, output) {
+  return output
+    .split("\0")
+    .filter(Boolean)
+    .map((file) => ({ status, path: file }));
+}
+
+/**
+ * Changes from `since` to the working tree, plus untracked files: whatever
+ * the run tests is what gets classified, committed or not.
+ */
+export function changedSince(since, repoRoot = REPO_ROOT) {
+  const git = (...args) =>
+    execFileSync("git", ["-C", repoRoot, ...args], { encoding: "utf8" });
+  return [
+    ...parseNameStatus(git("diff", "--name-status", "-M", "-z", since)),
+    ...listedAs("A", git("ls-files", "-z", "--others", "--exclude-standard")),
+  ];
+}
+
+// Each changed source file is checked on its own; past this many, run all.
+export const MAX_SOURCE_CHECKS = 40;
 
 /** Workspace package dirs Web reaches through `workspace:` dependencies. */
 export function webPackageDirs(repoRoot = REPO_ROOT) {
@@ -230,18 +278,31 @@ export async function select(input) {
         `affected-test selection returned no test for a source change in ${empty.join(", ")}. ` +
           "Check how Web resolves the package (vitest.config.mts aliases, its exports) and that its dist is built.",
       );
-    const changed = await query(relatedModules(changes, dirs));
-    if (changes.some((change) => isWebSource(change, dirs)) && !changed.size)
+    // Each source file must select a test of its own: in one combined query
+    // a file that selects tests would hide one that selects none.
+    const sources = changes.filter((change) => isWebSource(change, dirs));
+    if (sources.length > MAX_SOURCE_CHECKS)
       return {
-        reason: "the changed Web code selected no test",
-        level: "warning",
+        reason: `${sources.length} changed source files, more than ${MAX_SOURCE_CHECKS} to check one by one`,
+        level: "notice",
       };
+    for (const source of sources) {
+      if ((await query(relatedModules([source], dirs))).size === 0)
+        return {
+          reason: `${source.path} selected no test`,
+          level: "warning",
+        };
+    }
+    const changed = await query(relatedModules(changes, dirs));
     const always = await query(input.alwaysRun);
+    // A failed close can leave the graph half-built: run everything.
+    await input.close?.();
     return {
       files: [...new Set([...changed, ...always])].sort(),
       summary: `${changed.size} affected by ${changes.length} changed files, plus ${always.size} always-run tests`,
     };
   } catch (error) {
+    await Promise.resolve(input.close?.()).catch(() => {});
     return error instanceof SelfCheckError
       ? { reason: error.message, level: "error" }
       : {
@@ -253,11 +314,12 @@ export async function select(input) {
 
 function sourceProbes(dirs) {
   return ["apps/web/src", ...dirs].map((dir) => {
-    const tracked = execFileSync("git", ["-C", REPO_ROOT, "ls-files", dir], {
-      encoding: "utf8",
-    });
-    const changes = parseNameStatus(tracked.replace(/^(?=.)/gm, "M\t"));
-    return [dir, changes];
+    const tracked = execFileSync(
+      "git",
+      ["-C", REPO_ROOT, "ls-files", "-z", dir],
+      { encoding: "utf8" },
+    );
+    return [dir, listedAs("M", tracked)];
   });
 }
 
@@ -271,13 +333,7 @@ async function main() {
     let vitest;
     result = await select({
       get changes() {
-        return parseNameStatus(
-          execFileSync(
-            "git",
-            ["-C", REPO_ROOT, "diff", "--name-status", "-M", since, "HEAD"],
-            { encoding: "utf8" },
-          ),
-        );
+        return changedSince(since);
       },
       get dirs() {
         return webPackageDirs();
@@ -294,8 +350,12 @@ async function main() {
         const specs = await vitest.getRelevantTestSpecifications();
         return new Set(specs.map((spec) => spec.moduleId));
       },
+      async close() {
+        const closing = vitest;
+        vitest = undefined;
+        await closing?.close();
+      },
     });
-    await vitest?.close().catch(() => {});
   }
 
   if (result.files) {

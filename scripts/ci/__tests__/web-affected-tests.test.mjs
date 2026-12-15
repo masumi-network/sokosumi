@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -6,6 +7,7 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "vitest";
@@ -13,8 +15,10 @@ import { describe, it } from "vitest";
 import {
   alwaysRunModules,
   alwaysRuns,
+  changedSince,
   classify,
   isWebSource,
+  MAX_SOURCE_CHECKS,
   parseNameStatus,
   relatedModules,
   runAllReason,
@@ -23,6 +27,22 @@ import {
 } from "../web-affected-tests.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
+// The matcher dorny/paths-filter uses, with its options.
+const picomatch = createRequire(import.meta.resolve("vitest"))("picomatch");
+
+/** Whether `.github/js-paths-filter.yml`'s `name` filter matches `file`, the
+ * way dorny/paths-filter evaluates it with `predicate-quantifier: every`. */
+function filterMatches(name, file) {
+  const text = readFileSync(
+    path.join(repoRoot, ".github/js-paths-filter.yml"),
+    "utf8",
+  );
+  const block = text.match(new RegExp(`^${name}:\\n((?:  - .*\\n)+)`, "m"));
+  assert.ok(block, `filter ${name}`);
+  const patterns = [...block[1].matchAll(/^  - "(.*)"$/gm)].map((m) => m[1]);
+  assert.ok(!block[1].includes("*js"), `${name} must list its own patterns`);
+  return patterns.every((pattern) => picomatch(pattern, { dot: true })(file));
+}
 const dirs = new Set(["packages/net", "packages/utils"]);
 const modified = (file) => ({ status: "M", path: file });
 const kind = (change) => classify(change, dirs).kind;
@@ -124,9 +144,55 @@ describe("Web affected-test selection", () => {
     assert.equal(kind({ status: "D", path: "apps/core/src/a.ts" }), "ignore");
   });
 
+  it("treats Markdown in Web's reach as a test input, not as source", () => {
+    // agent.test.ts reads this file from disk.
+    const input = modified(
+      "apps/web/agents/image-studio/agent/instructions.md",
+    );
+    assert.equal(kind(input), "select");
+    assert.equal(isWebSource(input, dirs), false);
+    assert.equal(kind(modified("apps/web/AGENTS.md")), "select");
+    assert.equal(kind(modified("packages/net/README.md")), "select");
+    assert.ok(
+      readFileSync(
+        path.join(repoRoot, "apps/web/agents/image-studio/agent/agent.test.ts"),
+        "utf8",
+      ).includes("./instructions.md"),
+      "the probe file is still a test input",
+    );
+  });
+
+  it("starts Test Web for every tracked file in Web's reach", () => {
+    const reach = ["apps/web", ...webPackageDirs()];
+    const tracked = execFileSync(
+      "git",
+      ["-C", repoRoot, "ls-files", "-z", ...reach],
+      {
+        encoding: "utf8",
+      },
+    )
+      .split("\0")
+      .filter(Boolean);
+    const missed = tracked.filter((file) => !filterMatches("web", file));
+    assert.deepEqual(missed, []);
+    for (const file of [
+      "apps/web/src/ü b.ts",
+      'apps/web/agents/a "quoted".md',
+      "packages/net/src/ä.ts",
+    ])
+      assert.equal(filterMatches("web", file), true, file);
+    for (const file of [
+      "README.md",
+      "docs/agents/delivery.md",
+      ".agents/skills/x/SKILL.md",
+      "apps/cmo/AGENTS.md",
+      "apps/core/src/a.ts",
+    ])
+      assert.equal(filterMatches("web", file), false, file);
+  });
+
   it("ignores docs and code Web cannot reach", () => {
     for (const file of [
-      "apps/web/AGENTS.md",
       "docs/agents/delivery.md",
       "apps/core/src/index.ts",
       "packages/database/src/index.ts",
@@ -209,6 +275,44 @@ describe("Web affected-test selection", () => {
     assert.equal(result.level, "warning");
   });
 
+  it("runs everything when one source file selects no test beside one that does", async () => {
+    const graph = { "apps/web/src/lib/a.ts": ["a.test.ts"] };
+    const result = await select(
+      fakeInput(
+        [
+          modified("apps/web/src/lib/a.ts"),
+          modified("apps/web/src/lib/orphan.ts"),
+        ],
+        graph,
+      ),
+    );
+    assert.equal(result.files, undefined);
+    assert.match(result.reason, /orphan\.ts selected no test/);
+  });
+
+  it("runs everything past the per-file check limit", async () => {
+    const many = Array.from({ length: MAX_SOURCE_CHECKS + 1 }, (_, index) =>
+      modified(`apps/web/src/lib/f${index}.ts`),
+    );
+    const result = await select(fakeInput(many, {}));
+    assert.equal(result.files, undefined);
+    assert.match(result.reason, /more than/);
+  });
+
+  it("runs everything when closing Vitest fails", async () => {
+    const graph = { "apps/web/src/lib/a.ts": ["a.test.ts"] };
+    const result = await select(
+      fakeInput([modified("apps/web/src/lib/a.ts")], graph, {
+        close: async () => {
+          throw new Error("close failed");
+        },
+      }),
+    );
+    assert.equal(result.files, undefined);
+    assert.equal(result.level, "warning");
+    assert.match(result.reason, /close failed/);
+  });
+
   it("runs everything, with a warning, when selecting throws", async () => {
     for (const overrides of [
       {
@@ -248,14 +352,52 @@ describe("Web affected-test selection", () => {
     assert.match(result.reason, /packages\/net/);
   });
 
+  it("reads quoted, uncommitted and untracked paths from git", () => {
+    const repo = mkdtempSync(path.join(tmpdir(), "web-affected-git-"));
+    const git = (...args) =>
+      execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+    git("init", "-q");
+    git("config", "user.email", "test@example.com");
+    git("config", "user.name", "test");
+    mkdirSync(path.join(repo, "apps/web/src"), { recursive: true });
+    writeFileSync(path.join(repo, "apps/web/src/a.ts"), "1");
+    writeFileSync(path.join(repo, "apps/web/src/old.ts"), "1\n2\n3\n");
+    git("add", ".");
+    git("commit", "-qm", "base");
+    const base = git("rev-parse", "HEAD").trim();
+    // Without -z git prints this one quoted: "apps/web/src/\303\274 b.ts".
+    writeFileSync(path.join(repo, "apps/web/src/ü b.ts"), "1");
+    git("mv", "apps/web/src/old.ts", "apps/web/src/new name.ts");
+    git("add", ".");
+    git("commit", "-qm", "change");
+    writeFileSync(path.join(repo, "apps/web/src/a.ts"), "uncommitted");
+    writeFileSync(path.join(repo, "apps/web/src/untracked.ts"), "1");
+    // Byte order, so `ü` sorts after ASCII names.
+    const changes = changedSince(base, repo).sort((a, b) =>
+      a.path < b.path ? -1 : 1,
+    );
+    assert.deepEqual(changes, [
+      { status: "M", path: "apps/web/src/a.ts" },
+      {
+        status: "R",
+        from: "apps/web/src/old.ts",
+        path: "apps/web/src/new name.ts",
+      },
+      { status: "A", path: "apps/web/src/untracked.ts" },
+      { status: "A", path: "apps/web/src/ü b.ts" },
+    ]);
+    assert.equal(kind(changes[3]), "select");
+    assert.match(runAllReason(changes, dirs), /old\.ts was R/);
+  });
+
   it("parses renames from git name-status", () => {
-    assert.deepEqual(parseNameStatus("M\ta.ts\nR087\told.ts\tnew.ts\n"), [
+    assert.deepEqual(parseNameStatus("M\0a.ts\0R087\0old.ts\0new.ts\0"), [
       { status: "M", path: "a.ts" },
       { status: "R", from: "old.ts", path: "new.ts" },
     ]);
     assert.equal(
       runAllReason(
-        parseNameStatus("R100\tapps/web/src/a.ts\tapps/web/src/b.ts\n"),
+        parseNameStatus("R100\0apps/web/src/a.ts\0apps/web/src/b.ts\0"),
         dirs,
       ) !== null,
       true,
@@ -275,6 +417,16 @@ describe("Web affected-test selection", () => {
       "const page = await import(route);",
       "const page = await import(`./${name}`);",
       "await vi.importActual(modulePath);",
+      // Forms the first pattern missed.
+      "await import (route);",
+      "const m = await import\n(route);",
+      'await vi.importActual<typeof import("./x")>(modulePath);',
+      "vi.doMock(modulePath);",
+      "vi.mock(modulePath, () => ({}));",
+      "const real = jest.requireActual(name);",
+      "require.resolve(name);",
+      "import.meta.resolve(name);",
+      "readFileSync(new URL(name, import.meta.url));",
     ]) {
       assert.equal(alwaysRuns(source), true, source);
     }
@@ -283,6 +435,11 @@ describe("Web affected-test selection", () => {
       'const m = await import(\n  "@/lib/x"\n);',
       'type M = typeof import("./x");',
       'await vi.importActual<typeof import("./x")>("./x");',
+      'vi.mock("./x", () => ({}));',
+      'vi.mock(\n  "@/lib/x",\n  async () => ({}),\n);',
+      'readFileSync(new URL("./instructions.md", import.meta.url));',
+      "const url = new URL(request.url);",
+      "fn.mockReturnValue(value);",
     ]) {
       assert.equal(alwaysRuns(source), false, source);
     }

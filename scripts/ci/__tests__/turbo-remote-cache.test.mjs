@@ -467,7 +467,12 @@ describe("GitHub OIDC remote cache wiring", () => {
 
   it("per-leg filters only drop what the leg cannot reach", async () => {
     const filter = await readRepoFile(".github", "js-paths-filter.yml");
-    assert.match(filter, /^web:\n  - \*js\n  - "!apps\/core\/\*\*"\n\n/m);
+    // `web` is `js` minus Core, except that Markdown under apps/web and
+    // packages stays in (web-affected-tests.test.mjs checks it by matching).
+    assert.match(
+      filter,
+      /^web:\n  - "\*\*"\n  - "!apps\/apple\/\*\*"\n  - "!docs\/\*\*"\n  - "!apps\/cli\/\*\*"\n  - "!apps\/core\/\*\*"\n  - "!\{\*\.md,[^"]+\}"\n\n/m,
+    );
     assert.match(
       filter,
       /^core:\n  - \*js\n  - "!apps\/web\/\*\*"\n  - "!apps\/cmo\/\*\*"\n\n/m,
