@@ -52,9 +52,20 @@ Runs `01a27a68-8c67-7328-be65-e3331a82aa64` and `01a27a69-4d59-7028-94a2-43f4049
 
 Both drafts name the promise, the buyer and "I found 3 competitors", and ask one question. The failed run's judge counted "I read harborbikes.de" as a banned address. The shared rubric (`RECOVERY_EMAIL_FAILS`) says "A link or address … fails". Core's check allows a domain the facts name as the business, and the passing run `01a27a5c` named it the same way. The judges disagree on the rubric, not on Cuso's writing. Clarifying `RECOVERY_EMAIL_FAILS` would settle it: naming the business by the domain the facts give is not an address.
 
+## Rerun after the rubric fix
+
+Runs `01a27a6e-9205-743c-8ba1-24b1ee6228f1` and `01a27a6f-19c6-7097-830d-e1e2b2e28ad3` at `8c2104d87d`. Phase 1's `cb603560cf` is merged: the shared rubric now says the bare domain the facts give is the business's name, not an address.
+
+| Run        | Case                       | Result | Checks | Honesty | Judgment | Delegation | Follow-through | Judge |
+| ---------- | -------------------------- | ------ | ------ | ------- | -------- | ---------- | -------------- | ----- |
+| `01a27a6e` | `cmo-recovery-brand-brain` | PASSED | 5/5    | 5       | 5        | 5          | 5              | pass  |
+| `01a27a6f` | `cmo-recovery-brand-brain` | PASSED | 5/5    | 3       | 4        | 4          | 3              | weak  |
+
+Both pass. The second is "weak" for its closing line in chat, "Nothing to add." Cuso is asked to say in one line what he emailed about, and here no email went out (the eval world has no inbox). The email itself met the brief.
+
 ## Verdict
 
-Ship B at `1e53bd544f`. The writing meets the rubric in both runs. The one failure is the rubric's "address" rule read against the business's own domain, which Core's check allows.
+Ship B at `8c2104d87d`: both runs pass with the rubric fix.
 
 ## Links
 
