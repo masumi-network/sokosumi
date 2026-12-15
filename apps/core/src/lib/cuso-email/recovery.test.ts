@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  CMO_RECOVERY_LAUNCH_AT,
   type CmoRecoveryState,
   cmoRecoveryAskKey,
   cmoRecoveryEmailDue,
@@ -8,8 +9,8 @@ import {
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-/** 2026-12-15 10:00 in Berlin (UTC+1): inside the 09:00 to 18:00 window. */
-const START = new Date("2026-12-15T09:00:00Z");
+/** 2027-01-19 10:00 in Berlin (UTC+1): inside the 09:00 to 18:00 window. */
+const START = new Date("2027-01-19T09:00:00Z");
 
 function state(overrides: Partial<CmoRecoveryState> = {}): CmoRecoveryState {
   return {
@@ -144,7 +145,7 @@ describe("cmoRecoveryEmailDue: one a person a day", () => {
     expect(cmoRecoveryEmailDue([state()], history, at(1 * DAY))).toBeNull();
     // The next local morning it goes.
     expect(
-      cmoRecoveryEmailDue([state()], history, new Date("2026-12-17T08:00:00Z")),
+      cmoRecoveryEmailDue([state()], history, new Date("2027-01-21T08:00:00Z")),
     ).toMatchObject({ number: 2 });
   });
 
@@ -182,24 +183,24 @@ describe("cmoRecoveryEmailDue: one a person a day", () => {
 describe("cmoRecoveryEmailDue: daytime in the Cuso's time zone", () => {
   it("holds an email due at night until 09:00", () => {
     // Step started 00:00 Berlin; D's 1st is due at 02:00 local.
-    const night = state({ stepStartedAt: new Date("2026-12-14T23:00:00Z") });
+    const night = state({ stepStartedAt: new Date("2027-01-18T23:00:00Z") });
     expect(
-      cmoRecoveryEmailDue([night], [], new Date("2026-12-15T01:00:00Z")),
+      cmoRecoveryEmailDue([night], [], new Date("2027-01-19T01:00:00Z")),
     ).toBeNull();
     expect(
-      cmoRecoveryEmailDue([night], [], new Date("2026-12-15T07:59:00Z")),
+      cmoRecoveryEmailDue([night], [], new Date("2027-01-19T07:59:00Z")),
     ).toBeNull();
     expect(
-      cmoRecoveryEmailDue([night], [], new Date("2026-12-15T08:00:00Z")),
+      cmoRecoveryEmailDue([night], [], new Date("2027-01-19T08:00:00Z")),
     ).toMatchObject({ number: 1 });
   });
 
   it("sends nothing from 18:00", () => {
     expect(
-      cmoRecoveryEmailDue([state()], [], new Date("2026-12-15T17:00:00Z")),
+      cmoRecoveryEmailDue([state()], [], new Date("2027-01-19T17:00:00Z")),
     ).toBeNull();
     expect(
-      cmoRecoveryEmailDue([state()], [], new Date("2026-12-15T16:59:00Z")),
+      cmoRecoveryEmailDue([state()], [], new Date("2027-01-19T16:59:00Z")),
     ).toMatchObject({ number: 1 });
   });
 
@@ -207,20 +208,20 @@ describe("cmoRecoveryEmailDue: daytime in the Cuso's time zone", () => {
     // 16:00 UTC is 08:00 in Los Angeles.
     const west = state({ timeZone: "America/Los_Angeles" });
     expect(
-      cmoRecoveryEmailDue([west], [], new Date("2026-12-15T16:00:00Z")),
+      cmoRecoveryEmailDue([west], [], new Date("2027-01-19T16:00:00Z")),
     ).toBeNull();
     expect(
-      cmoRecoveryEmailDue([west], [], new Date("2026-12-15T17:00:00Z")),
+      cmoRecoveryEmailDue([west], [], new Date("2027-01-19T17:00:00Z")),
     ).toMatchObject({ number: 1 });
   });
 
   it("reads an unknown time zone as UTC", () => {
     const broken = state({ timeZone: "Mars/Olympus" });
     expect(
-      cmoRecoveryEmailDue([broken], [], new Date("2026-12-15T12:00:00Z")),
+      cmoRecoveryEmailDue([broken], [], new Date("2027-01-19T12:00:00Z")),
     ).toMatchObject({ number: 1 });
     expect(
-      cmoRecoveryEmailDue([broken], [], new Date("2026-12-15T19:00:00Z")),
+      cmoRecoveryEmailDue([broken], [], new Date("2027-01-19T19:00:00Z")),
     ).toBeNull();
   });
 });
@@ -264,5 +265,25 @@ describe("recovery ask keys", () => {
     "recovery:d:1:",
   ])("reads %s as no recovery key", (key) => {
     expect(parseCmoRecoveryAskKey(key)).toBeNull();
+  });
+});
+
+describe("cmoRecoveryEmailDue: launch", () => {
+  it("never emails about a step that started before launch, however long it waits", () => {
+    const before = new Date(CMO_RECOVERY_LAUNCH_AT.getTime() - 60_000);
+    // Ten days on, at 11:00 in Berlin.
+    const later = new Date(
+      CMO_RECOVERY_LAUNCH_AT.getTime() + 10 * DAY + 10 * HOUR,
+    );
+    expect(
+      cmoRecoveryEmailDue([state({ stepStartedAt: before })], [], later),
+    ).toBeNull();
+    expect(
+      cmoRecoveryEmailDue(
+        [state({ stepStartedAt: CMO_RECOVERY_LAUNCH_AT })],
+        [],
+        later,
+      ),
+    ).toMatchObject({ stage: "d" });
   });
 });

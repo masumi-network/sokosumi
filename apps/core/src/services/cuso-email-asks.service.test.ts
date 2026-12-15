@@ -14,9 +14,9 @@ import {
 
 const INBOX_ID = "1d6d290f-2aca-4de9-86ea-e9e83c8e4964";
 const THREAD_ID = "019b0a6e-1d2c-7f00-8000-0000000000a1";
-const NOW = new Date("2026-12-10T12:00:00Z");
+const NOW = new Date("2027-01-14T12:00:00Z");
 /** Made an hour before the sweep: Cuso is done making them. */
-const SETTLED = new Date("2026-12-10T11:00:00Z");
+const SETTLED = new Date("2027-01-14T11:00:00Z");
 
 const m = vi.hoisted(() => ({
   env: {} as Record<string, string | undefined>,
@@ -310,7 +310,7 @@ describe("sendCusoEmailAsks", () => {
     m.announcedReady.mockResolvedValue(false);
     m.postFindMany.mockResolvedValue([
       { id: "post-8", createdAt: SETTLED },
-      { id: "post-9", createdAt: new Date("2026-12-10T11:55:00Z") },
+      { id: "post-9", createdAt: new Date("2027-01-14T11:55:00Z") },
     ]);
 
     await expect(sendCusoEmailAsks({ now: NOW })).resolves.toMatchObject({
@@ -322,7 +322,7 @@ describe("sendCusoEmailAsks", () => {
   it("stops retrying a send that kept failing for a day", async () => {
     m.threadFind.mockResolvedValue({
       id: THREAD_ID,
-      createdAt: new Date("2026-12-09T11:00:00Z"),
+      createdAt: new Date("2027-01-13T11:00:00Z"),
       askEmailId: null,
     });
 
@@ -480,7 +480,7 @@ describe("readCusoEmailAsks", () => {
 
 describe("recovery emails", () => {
   /** Approved three hours before the sweep (13:00 in Berlin): D's 1st is due. */
-  const APPROVED = new Date("2026-12-10T09:00:00Z");
+  const APPROVED = new Date("2027-01-14T09:00:00Z");
   const plan = {
     summary: "Show riders how Harbor Bikes fixes a flat in ten minutes.",
     goals: ["More bookings"],
@@ -488,14 +488,14 @@ describe("recovery emails", () => {
     calendar: [
       {
         id: "b",
-        date: "2026-12-16",
+        date: "2027-01-20",
         channel: "linkedin",
         title: "Second post",
         status: "planned",
       },
       {
         id: "a",
-        date: "2026-12-15",
+        date: "2027-01-19",
         channel: "linkedin",
         title: "First post",
         status: "planned",
@@ -519,7 +519,7 @@ describe("recovery emails", () => {
       workspaceId: "ws-harbor",
       websiteUrl: "https://harbor.example",
       testCopyOfProjectId: null,
-      brandBrain: { confirmedAt: new Date("2026-12-01T00:00:00Z") },
+      brandBrain: { confirmedAt: new Date("2027-01-05T00:00:00Z") },
     },
   };
   const brief = {
@@ -673,7 +673,7 @@ describe("recovery emails", () => {
   it("reads no step at night in every Cuso's time zone", async () => {
     await sendCusoRecoveryEmails({
       shouldContinue: () => true,
-      now: new Date("2026-12-10T02:00:00Z"),
+      now: new Date("2027-01-14T02:00:00Z"),
     });
     expect(m.approvedMarketingStrategy).not.toHaveBeenCalled();
     expect(m.threadCreate).not.toHaveBeenCalled();
@@ -776,6 +776,18 @@ describe("recovery emails", () => {
       expect(m.startTurn).not.toHaveBeenCalled();
     },
   );
+
+  it("emails nothing about the plan once a subscription ended: Polar's emails cover that", async () => {
+    m.subscriptionFind.mockResolvedValue({ id: "sub-ended", createdAt: NOW });
+    await expect(
+      sendCusoRecoveryEmails({ shouldContinue: () => true, now: NOW }),
+    ).resolves.toEqual({ started: 0, capped: 0, failed: 0 });
+    expect(m.subscriptionFind).toHaveBeenCalledWith({
+      where: { projectId: "project-harbor" },
+      select: { id: true },
+    });
+    expect(m.threadCreate).not.toHaveBeenCalled();
+  });
 
   it("holds a due email back once the day's asks are used", async () => {
     m.claims = 3;
