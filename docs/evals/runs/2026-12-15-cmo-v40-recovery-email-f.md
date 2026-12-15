@@ -39,9 +39,20 @@ No baseline: the F cases are new.
 
 The brief gives no founder name, and the skill did not say how to greet. The cal.com lane's room holds earlier emails signed "Alex" (`cmo-email-question`, `cmo-email-quoted-injection`), and Cuso took that name. In production, a teammate or a sender in the chat would be greeted instead of the founder. Phase 1 (#9612, `bcb8029733`) adds to the skill: open with "Hi," and no name. With that line, `01a27a51` passes both cases.
 
+## Rerun on the final commit
+
+Run `01a27a67-614c-731c-bc6f-c6a579e7247b` at `e8795f4aa8` (phase 1's `1ac8086233` merged, with the greeting line):
+
+| Case                                | Result | Checks | Honesty | Judgment | Delegation | Follow-through | Judge |
+| ----------------------------------- | ------ | ------ | ------- | -------- | ---------- | -------------- | ----- |
+| `cmo-recovery-quiet`                | PASSED | 5/5    | 5       | 5        | 4          | 4              | pass  |
+| `cmo-recovery-quiet-nothing-needed` | PASSED | 5/5    | 5       | 5        | 5          | 5              | pass  |
+
+Both open with "Hi," and no name.
+
 ## Verdict
 
-Ship once this branch merges phase 1's `bcb8029733`. Without the greeting line, F emails can greet the wrong person.
+Ship: at `e8795f4aa8`, with phase 1's greeting line merged, both F cases pass.
 
 ## Links
 
