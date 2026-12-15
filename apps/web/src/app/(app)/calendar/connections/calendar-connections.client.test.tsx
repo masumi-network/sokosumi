@@ -146,21 +146,30 @@ describe("CalendarConnections", () => {
     expect(button).toBeDisabled();
   });
 
-  it("sends no press Core would refuse when the page loads inside the limit", async () => {
-    const pressed = {
-      ...SYNCED,
-      sync: {
-        ...SYNCED.sync,
-        refreshAvailableAt: new Date(Date.now() + 30_000),
-      },
-    };
-    render(<CalendarConnections connections={[pressed]} prefs={PREFS} />);
-    const button = screen.getByRole("button", { name: "connections.refresh" });
-    fireEvent.click(button);
-    await waitFor(() => expect(toastMock.info).toHaveBeenCalled());
-    expect(toastMock.info.mock.calls[0]![0]).toBe("connections.refreshWait");
-    expect(refreshMock).not.toHaveBeenCalled();
-    expect(button).toBeDisabled();
+  it("holds Refresh from the first paint when the page loads inside the limit, until Core's time", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const pressed = {
+        ...SYNCED,
+        sync: {
+          ...SYNCED.sync,
+          refreshAvailableAt: new Date(Date.now() + 30_000),
+        },
+      };
+      render(<CalendarConnections connections={[pressed]} prefs={PREFS} />);
+      const button = screen.getByRole("button", {
+        name: "connections.refresh",
+      });
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+      expect(refreshMock).not.toHaveBeenCalled();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(button).not.toBeDisabled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("takes presses again at the time Core names", async () => {

@@ -27,6 +27,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useScheduledTimeoutMap } from "@/hooks/effects/use-scheduled-timeout";
+import { useTimeout } from "@/hooks/effects/use-timeout";
 import { disconnectSokoBotIntegrationAction } from "@/lib/actions/soko-bot/action";
 import { getBrowserCoreClient } from "@/lib/clients/core.browser.client";
 import { startSokoBotConnect } from "@/lib/soko-bot/start-integration-connect";
@@ -73,8 +74,6 @@ export function CalendarConnections({
   const [hidden, setHidden] = useState(prefs.hidden);
   const [busy, setBusy] = useState<string | null>(null);
   const [leaving, setLeaving] = useState<CalendarConnection | null>(null);
-  /** Connections whose Refresh waits out the press limit. */
-  const [cooling, setCooling] = useState<string[]>([]);
   /** When Core takes each connection's next press, as it last said. */
   const [availableAt, setAvailableAt] = useState<Record<string, number>>(() =>
     Object.fromEntries(
@@ -85,7 +84,20 @@ export function CalendarConnections({
       ),
     ),
   );
+  /** Connections whose Refresh waits out the press limit, from the first paint. */
+  const [cooling, setCooling] = useState<string[]>(() =>
+    Object.entries(availableAt)
+      .filter(([, until]) => until > Date.now())
+      .map(([id]) => id),
+  );
   const coolingTimers = useScheduledTimeoutMap();
+  // Re-enable the presses the page loaded inside the limit when Core takes them.
+  useTimeout(() => {
+    for (const row of initial) {
+      const until = availableAt[row.id];
+      if (until !== undefined && until > Date.now()) coolDown(row, until);
+    }
+  }, "immediate");
   const connected = new Set(connections.map((row) => row.provider));
   const sokosumi = (row: CalendarConnection) => row.provider === "sokosumi";
 
