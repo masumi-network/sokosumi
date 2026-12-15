@@ -463,6 +463,33 @@ const NOT_HANDED = {
 };
 
 /**
+ * The newest finished work calls of Cuso's turns since `since`. The turns are
+ * read first: joined in one statement, PostgreSQL hash-joined a scan of every
+ * tool call of every Cuso for a busy one (4,987 buffers on a production-sized
+ * set), while the turn ids reach the calls through their `turnId` index.
+ */
+async function recentWorkCalls(
+  sokoBotId: string,
+  since: Date,
+): Promise<WorkCall[]> {
+  const turns = await prisma.sokoBotTurn.findMany({
+    where: { sokoBotId, createdAt: { gte: since } },
+    select: { id: true },
+  });
+  if (turns.length === 0) return [];
+  return (await prisma.sokoBotToolCall.findMany({
+    where: {
+      status: "COMPLETED",
+      capability: { in: CAPABILITIES },
+      turnId: { in: turns.map((turn) => turn.id) },
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: CMO_CHAT_WORK_SHOWN,
+    select: CALL_SELECT,
+  })) as WorkCall[];
+}
+
+/**
  * What Cuso made, or is making, for the owner in chat, newest first: the
  * pictures, videos, voice-overs and files his chat turns made, and the work
  * he handed to a Coworker or a hired Agent, each with where it stands now.
@@ -476,19 +503,7 @@ export async function listCmoChatWork(
   const cuso = await requireCuso(input);
   const since = new Date(Date.now() - CMO_CHAT_WORK_DAYS * 24 * 60 * 60 * 1000);
   const [calls, chatRecords, seoWork] = await Promise.all([
-    prisma.sokoBotToolCall.findMany({
-      where: {
-        status: "COMPLETED",
-        capability: { in: CAPABILITIES },
-        turn: {
-          sokoBotId: cuso.sokoBotId,
-          createdAt: { gte: since },
-        },
-      },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: CMO_CHAT_WORK_SHOWN,
-      select: CALL_SELECT,
-    }) as Promise<WorkCall[]>,
+    recentWorkCalls(cuso.sokoBotId, since),
     listCmoChatRecords(cuso),
     listCmoChatSeoWork(cuso, undefined, slim),
   ]);
