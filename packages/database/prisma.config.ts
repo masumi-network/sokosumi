@@ -35,12 +35,12 @@ if (!preflight.ok) {
   );
 }
 
-// The legacy history is gone: refuse before connecting, as the closed package scripts do.
+// The legacy history is gone: refuse before connecting, use the per-set scripts instead.
 const closed = process.argv.includes("migrate")
   ? ["dev", "deploy", "reset"].find((command) => process.argv.includes(command))
   : undefined;
 if (closed) {
-  const text = `prisma migrate ${closed} is closed after the Network switch until the new migration workflow lands; see packages/database/AGENTS.md.`;
+  const text = `prisma migrate ${closed} is closed for the legacy history; see packages/database/AGENTS.md.`;
   console.error(`[prisma] error: ${text}`);
   throw new Error(text);
 }

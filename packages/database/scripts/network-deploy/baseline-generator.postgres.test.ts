@@ -42,6 +42,7 @@ import {
   roles,
   verifyArtifact,
 } from "./artifact.js";
+import { copyBaselines } from "./baseline-fixture.js";
 import { generateBaselines } from "./baseline-generator.js";
 import { childEnvironment } from "./child.js";
 
@@ -170,7 +171,7 @@ describe.skipIf(!source)("Network baselines", () => {
   async function reference() {
     // A round trip: the reference is built from the committed baselines.
     const url = await create();
-    deployAll(url, join(packageRoot, "network-migrations"));
+    deployAll(url, copyBaselines(work));
     // The split layout the generator reads has no ledger in its schemas.
     await withClient(url, async (db) => {
       for (const role of roles)
@@ -567,7 +568,7 @@ describe.skipIf(!source)("Network baselines", () => {
   it("the committed baselines are the PostgreSQL 17 output of this tree", async (context) => {
     const reference17 = major === 17 ? ref : opposite && new URL(opposite);
     if (!reference17) return context.skip();
-    const committed = join(packageRoot, "network-migrations");
+    const committed = copyBaselines(work);
     const [name, ...others] = (
       await readdir(join(committed, "shared", "migrations"))
     ).filter((entry) => entry !== "migration_lock.toml");

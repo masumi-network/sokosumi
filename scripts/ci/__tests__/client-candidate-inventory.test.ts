@@ -295,7 +295,10 @@ function deployToolingFixture(files: Record<string, string>) {
 const ALLOWED_DEPLOY_TOOLING_CROSSINGS: string[] = [];
 const ALLOWED_DEPLOY_TOOLING_SCRIPTS: string[] = [
   "packages/database/package.json#prisma:apply-baselines",
+  "packages/database/package.json#prisma:check-drift",
   "packages/database/package.json#prisma:deploy:network",
+  "packages/database/package.json#prisma:migrate:dev",
+  "packages/database/package.json#prisma:migrate:reset",
 ];
 
 it("pins deploy tooling imports and package scripts to their exact lists", () => {

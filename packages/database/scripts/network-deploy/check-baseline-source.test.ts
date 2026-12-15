@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import {
   baselineDirectory,
+  baselineName,
   checkBaselineSource,
   sourceInputs,
 } from "./check-baseline-source.js";
@@ -158,14 +159,12 @@ it("still compares every input while the base holds the tree", async () => {
   expect(lines).toContain(`changed since generation: ${sourceInputs[1]}`);
 });
 
-it("applies only the must-not-exist rule when the base holds no tree", async () => {
+it("ignores later generator changes when the base holds no tree", async () => {
   await record({ ...generated, [sourceInputs[1]]: "0".repeat(40) });
   await baseWithoutTree();
   expect(check()).toEqual({
     code: 0,
-    lines: [
-      `HEAD holds no ${legacyTree}: only the must-not-exist rule applies`,
-    ],
+    lines: [`HEAD holds no ${legacyTree}: historical inputs are frozen`],
   });
 });
 
@@ -187,7 +186,37 @@ it("fails on a planted legacy folder when the base holds no tree", async () => {
     code: 1,
     lines: [
       mustNotExist,
-      `HEAD holds no ${legacyTree}: only the must-not-exist rule applies`,
+      `HEAD holds no ${legacyTree}: historical inputs are frozen`,
     ],
   });
+});
+
+it("freezes the cutover files while each history grows", async () => {
+  await record(generated);
+  await baseWithoutTree();
+  const roots = ["network", "shared"].map((side) =>
+    join(root, baselineDirectory, side, "migrations"),
+  );
+  for (const dir of roots) {
+    await mkdir(join(dir, baselineName), { recursive: true });
+    await writeFile(join(dir, baselineName, "migration.sql"), "SELECT 1;");
+  }
+  git("add", ".");
+  git("commit", "-qm", "cutover");
+  for (const dir of roots) {
+    await mkdir(join(dir, "20261214120000_next"));
+    await writeFile(
+      join(dir, "20261214120000_next", "migration.sql"),
+      "SELECT 2;",
+    );
+  }
+  expect(check().code).toBe(0);
+  for (const dir of roots) {
+    const file = join(dir, baselineName, "migration.sql");
+    await writeFile(file, "SELECT 3;");
+    expect(check().code).toBe(1);
+    await writeFile(file, "SELECT 1;");
+  }
+  await rm(join(root, baselineDirectory, "source.json"));
+  expect(check().code).toBe(1);
 });
