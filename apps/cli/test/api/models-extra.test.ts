@@ -86,6 +86,14 @@ test("parseTask maps live Core Task fields onto CLI names", () => {
       archivedAt: null,
       jobs: [{ id: "job-1", agentId: "agent-1" }],
       events: [{ id: "evt-1" }],
+      workspaceTags: [
+        {
+          id: "tag-1",
+          displayName: "Backend",
+          color: null,
+          source: "manual",
+        },
+      ],
     }),
     {
       id: "tsk-1",
@@ -118,6 +126,7 @@ test("parseTask maps live Core Task fields onto CLI names", () => {
       ],
       totalCredits: 5,
       events: [{ id: "evt-1" }],
+      workspaceTags: [{ id: "tag-1", displayName: "Backend" }],
     },
   );
   assert.equal(
