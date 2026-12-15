@@ -3163,6 +3163,9 @@ model SokoBotToolCall {
 
   @@unique([turnId, toolCallId])
   @@index([turnId, createdAt])
+  /// Serves the CMO report-attachment reads (`reportAttachmentCalls`) from the
+  /// index alone: a busy Cuso's completed post calls without a table scan.
+  @@index([capability, status, turnId, createdAt, id, targetId, updatedAt], map: "soko_bot_tool_call_capability_status_turnId_idx")
   @@map("soko_bot_tool_call")
 }
 
