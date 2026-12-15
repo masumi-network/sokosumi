@@ -23,7 +23,7 @@
     "messages:parity:write": "node ./scripts/check-message-key-parity.mjs --write",
     "test": "pnpm messages:parity && vitest run",
     "test:quick": "pnpm messages:parity && vitest run --since-last-run",
-    "test:ci": "pnpm messages:parity && vitest run",
+    "test:ci": "pnpm messages:parity && node ../../scripts/ci/web-affected-tests.mjs",
     "test:watch": "vitest",
     "e2e": "vitest run --config vitest.e2e.config.mts",
     "test:webkit": "vitest run --config vitest.webkit.config.mts"
