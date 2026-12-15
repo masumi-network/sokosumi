@@ -15,7 +15,7 @@ import { getBetterAuthPublicBaseUrl, getEnv } from "@/config/env";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { CMO_MCP_API_KEY_CONFIG_ID } from "@/lib/cmo-mcp/token-prefix";
 import { type CusoEmailConfig, cusoEmailConfig } from "@/lib/cuso-email/config";
-import { claimAskEmail } from "@/lib/cuso-email/limits";
+import { claimAskEmail, releaseAskEmail } from "@/lib/cuso-email/limits";
 import {
   checkOwnerEmail,
   type OwnerEmailDraft,
@@ -544,12 +544,14 @@ async function readRecoveryStep(
   postsOut?: number;
   lastMcpUse?: { id: string; at: Date } | null;
 } | null> {
-  if (!cuso.brandBrainConfirmed) return null;
   const [approved, newest] = await Promise.all([
     approvedMarketingStrategy(cuso.projectId),
     newestMarketingStrategy(cuso.projectId),
   ]);
   if (!approved) {
+    // Before approval the step is the Brand Brain until it is confirmed;
+    // approval itself never needs it (`cmoOnboardingStep`).
+    if (!cuso.brandBrainConfirmed) return null;
     if (!newest || newest.approvedAt || !cuso.sharedRoomId) return null;
     const { cmoStrategyAnnouncedReady } = await import(
       "@/services/cmo-strategy.service"
@@ -1042,6 +1044,7 @@ async function recoverHirer(
       select: { id: true },
     }));
   } catch (error) {
+    await releaseAskEmail(userId);
     // Another sweep claimed it first.
     if (isPrismaUniqueViolation(error)) return "already";
     throw error;
@@ -1071,10 +1074,12 @@ async function recoverHirer(
       ...cmoRecoveryTurn(brief, earlier),
     });
   } catch (error) {
-    // Not started (Cuso busy, paused): a later sweep claims it again.
+    // Not started (Cuso busy, out of credits): a later sweep claims it
+    // again, so neither the row nor the day's ask stays taken.
     await prisma.cusoEmailThread
       .delete({ where: { id: threadId } })
       .catch(() => undefined);
+    await releaseAskEmail(userId);
     throw error;
   }
   return "started";

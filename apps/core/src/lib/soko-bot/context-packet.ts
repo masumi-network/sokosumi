@@ -1115,6 +1115,9 @@ export class ContextPacketBuilder {
                   clientTurnId: input.clientTurnId ?? null,
                   message: input.turnMessage ?? "",
                   previousReply: input.previousReply ?? null,
+                  ...(input.grantedCapabilities
+                    ? { tools: input.grantedCapabilities }
+                    : {}),
                 },
               }),
             )
