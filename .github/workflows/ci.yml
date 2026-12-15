@@ -300,24 +300,6 @@ jobs:
               -c 'SHOW max_locks_per_transaction' -c 'SHOW max_pred_locks_per_transaction' || true
           fi
 
-  # The ruleset `Default Branch` still requires this name. The suites, the
-  # pending check and the raw SQL prepare all run in `Test Core PostgreSQL`
-  # above; this job only repeats its verdict under the old name, so a failure
-  # there fails here too. Delete it once the ruleset no longer requires
-  # `Test Core PostgreSQL split layout` (docs/agents/delivery.md).
-  core-postgres-split:
-    name: Test Core PostgreSQL split layout
-    needs: [changes, core-postgres]
-    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.core != 'false' }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Repeat the verdict of Test Core PostgreSQL
-        env:
-          RESULT: ${{ needs.core-postgres.result }}
-        run: |
-          echo "Test Core PostgreSQL: $RESULT"
-          test "$RESULT" = success
-
   # One job for the same reason as `web`: the unit suite, behind the same
   # `Setup`. Its PostgreSQL suites run beside it
   # in `Test Core PostgreSQL`, so neither waits on the other.

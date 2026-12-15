@@ -379,7 +379,6 @@ describe("GitHub OIDC remote cache wiring", () => {
       ["web", "web"],
       ["core", "core"],
       ["core-postgres", "core"],
-      ["core-postgres-split", "core"],
       ["packages", "packages"],
       ["cli", "cli"],
       ["local-env", "local-env"],
@@ -411,7 +410,6 @@ describe("GitHub OIDC remote cache wiring", () => {
       ["web", "Test Web"],
       ["core", "Test Core"],
       ["core-postgres", "Test Core PostgreSQL"],
-      ["core-postgres-split", "Test Core PostgreSQL split layout"],
       ["packages", "Test Packages"],
       ["cli", "Test CLI"],
       ["ci-config", "Test CI config"],
@@ -461,26 +459,6 @@ describe("GitHub OIDC remote cache wiring", () => {
         /POSTGRES_TEST_DATABASE_PER_WORKER=true|--no-file-parallelism/,
       );
     }
-  });
-
-  it("Test Core PostgreSQL split layout only repeats Test Core PostgreSQL's verdict", async () => {
-    // The ruleset still requires both names. One job runs the suites, the
-    // pending check and the prepare step; a second run of the same command
-    // on the same layout cost a runner and found nothing new.
-    const ci = await readRepoFile(".github", "workflows", "ci.yml");
-    const real = jobBlock(ci, "core-postgres");
-    for (const step of [
-      "Test against PostgreSQL",
-      "Check the pending files still fail on the split layout",
-      "Prepare raw SQL on the split layout",
-    ]) {
-      assert.ok(real.includes(`- name: ${step}\n`), `core-postgres: ${step}`);
-    }
-    const stub = jobBlock(ci, "core-postgres-split");
-    assert.match(stub, /\n    needs: \[changes, core-postgres\]\n/);
-    assert.match(stub, /RESULT: \$\{\{ needs\.core-postgres\.result \}\}/);
-    assert.match(stub, /test "\$RESULT" = success/);
-    assert.doesNotMatch(stub, /pnpm|docker|uses:/);
   });
 
   it("per-leg filters only drop what the leg cannot reach", async () => {
