@@ -66,13 +66,13 @@ beforeEach(() => {
 });
 
 describe("POST /workspaces/calendar/connections/{id}/refresh", () => {
-  it("starts a sync of the caller's own calendar and answers 202 with its state", async () => {
+  it("starts a sync of the caller's own calendar and answers with its state", async () => {
     refresh.mockResolvedValue({
       refreshed: true,
       status: { state: "read", syncedAt: SYNCED_AT, refreshAvailableAt: null },
     });
     const response = await press();
-    expect(response.status).toBe(202);
+    expect(response.status).toBe(200);
     expect((await response.json()).data).toEqual({
       state: "read",
       syncedAt: SYNCED_AT.toISOString(),

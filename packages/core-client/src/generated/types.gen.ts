@@ -134871,7 +134871,7 @@ export type PostWorkspacesCalendarConnectionsByIdRefreshResponses = {
     /**
      * The sync started
      */
-    202: {
+    200: {
         data: CalendarSync;
         meta: {
             timestamp: Date;

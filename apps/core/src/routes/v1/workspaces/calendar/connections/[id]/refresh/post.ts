@@ -1,6 +1,7 @@
 import { createRoute } from "@hono/zod-openapi";
 import { notFound, tooManyRequests } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
+import { ok } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { requireWorkspaceContext } from "@/middleware/workspace";
@@ -20,7 +21,7 @@ const route = createRoute({
   tags: ["Workspaces"],
   request: { params: connectionParamsSchema },
   responses: {
-    202: jsonSuccessResponse(calendarSyncSchema, "The sync started"),
+    200: jsonSuccessResponse(calendarSyncSchema, "The sync started"),
     401: jsonErrorResponse("Unauthorized"),
     403: jsonErrorResponse("Forbidden"),
     404: jsonErrorResponse("Not Found"),
@@ -41,15 +42,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       throw tooManyRequests("This calendar was refreshed a moment ago", {
         retryAfterSeconds: result.retryAfterSeconds,
       });
-    return c.json(
-      {
-        data: syncDto(result.status),
-        meta: {
-          timestamp: new Date().toISOString(),
-          requestId: c.var.requestId,
-        },
-      },
-      202,
-    );
+    return ok(c, syncDto(result.status));
   });
 }
