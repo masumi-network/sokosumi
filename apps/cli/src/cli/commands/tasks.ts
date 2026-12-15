@@ -44,7 +44,7 @@ import {
   writeJson,
   writeText,
 } from "./command-helpers.js";
-import { runTasksWait } from "./tasks-wait.js";
+import { eventByline, projectEvent, runTasksWait } from "./tasks-wait.js";
 
 const PRIORITIES = ["URGENT", "HIGH", "MEDIUM", "LOW", "NONE"] as const;
 const LINK_RELATIONS = [
@@ -318,6 +318,8 @@ function printEvents(
   for (const raw of events) {
     const event = record(raw);
     lines.push(String(event.id || "(event)"));
+    const author = eventByline(projectEvent(event));
+    if (author) lines.push(`  author: ${author}`);
     if (event.createdAt)
       lines.push(`  created: ${formatDate(event.createdAt) || ""}`);
     if (event.status) lines.push(`  status: ${String(event.status)}`);
@@ -657,6 +659,7 @@ export async function runTasksCommand({
     else
       writeText(stdout, [
         `Created task event ${String(record(event).id || "")}`.trim(),
+        eventByline(projectEvent(record(event))) || undefined,
         status ? `status: ${status}` : undefined,
         comment ? `comment: ${truncate(comment, 220)}` : undefined,
       ]);

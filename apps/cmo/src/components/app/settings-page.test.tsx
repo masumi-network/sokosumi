@@ -44,6 +44,7 @@ function markup(
       startOver={async () => null}
       setTimeZone={async () => null}
       setEmailAsks={async () => null}
+      setRecoveryEmails={async () => null}
       signOut={async () => {}}
       topUp={null}
       plans={cmoPlans}
@@ -89,6 +90,7 @@ describe("Settings: another website and starting over", () => {
         adminRestart={async () => null}
         setTimeZone={async () => null}
         setEmailAsks={async () => null}
+        setRecoveryEmails={async () => null}
         signOut={async () => {}}
         topUp={null}
         plans={cmoPlans}
@@ -109,6 +111,7 @@ describe("Settings: another website and starting over", () => {
         adminRestart={async () => null}
         setTimeZone={async () => null}
         setEmailAsks={async () => null}
+        setRecoveryEmails={async () => null}
         signOut={async () => {}}
         topUp={null}
         plans={cmoPlans}
@@ -136,6 +139,7 @@ describe("Settings: the time zone", () => {
         startOver={async () => null}
         setTimeZone={async () => null}
         setEmailAsks={async () => null}
+        setRecoveryEmails={async () => null}
         signOut={async () => {}}
         topUp={null}
         plans={cmoPlans}
@@ -160,6 +164,7 @@ describe("Settings: asks by email", () => {
         startOver={async () => null}
         setTimeZone={async () => null}
         setEmailAsks={async () => null}
+        setRecoveryEmails={async () => null}
         signOut={async () => {}}
         topUp={null}
         plans={cmoPlans}
@@ -178,6 +183,26 @@ describe("Settings: asks by email", () => {
     });
     expect(html).toContain(`Email me when ${AGENT_NAME} needs me`);
     expect(html).toMatch(/aria-pressed="true"[^>]*>Off</);
+  });
+
+  it("offers the reminders about unfinished steps beside the asks, on as the person left them", () => {
+    const on = emailCard({
+      available: true,
+      enabled: false,
+      recoveryEmails: true,
+    });
+    expect(on).toContain("Reminders about unfinished steps");
+    expect(on).toMatch(
+      /Reminders about unfinished steps[\s\S]*aria-pressed="true"[^>]*>On</,
+    );
+    const off = emailCard({
+      available: true,
+      enabled: false,
+      recoveryEmails: false,
+    });
+    expect(off).toMatch(
+      /Reminders about unfinished steps[\s\S]*aria-pressed="false"[^>]*>On</,
+    );
   });
 
   it("leaves the card out while the email channel is off", () => {

@@ -2229,6 +2229,7 @@
         "actorCoworker": "Coworker",
         "actorUser": "Usuario",
         "actorSokoBot": "Asistente",
+        "actorViaAgent": "{author}, a través de {agent}",
         "actorSokoBotWithOwner": "{assistant} · asistente de {owner}",
         "actorSystem": "Sistema",
         "originFromApp": "de {appName}",

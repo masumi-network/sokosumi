@@ -1236,19 +1236,34 @@ export async function setTimeZone(
   return null;
 }
 
+async function saveEmailChoice(
+  projectId: string,
+  body: { enabled: boolean } | { recoveryEmails: boolean },
+): Promise<string | null> {
+  const { error } = await setCmoEmailAsksForProject({
+    ...(await requireCore()),
+    path: { projectId },
+    body,
+  });
+  if (error) return errorText(error, "Could not change your emails");
+  revalidatePath("/");
+  return null;
+}
+
 /** Turns this member's asks by email from Cuso on or off; a refusal comes back as text. */
 export async function setEmailAsks(
   projectId: string,
   enabled: boolean,
 ): Promise<string | null> {
-  const { error } = await setCmoEmailAsksForProject({
-    ...(await requireCore()),
-    path: { projectId },
-    body: { enabled },
-  });
-  if (error) return errorText(error, "Could not change your emails");
-  revalidatePath("/");
-  return null;
+  return saveEmailChoice(projectId, { enabled });
+}
+
+/** Turns this person's reminders about unfinished steps on or off; a refusal comes back as text. */
+export async function setRecoveryEmails(
+  projectId: string,
+  enabled: boolean,
+): Promise<string | null> {
+  return saveEmailChoice(projectId, { recoveryEmails: enabled });
 }
 
 /** The member closed the dialog about Cuso's newer version; it stays closed. */

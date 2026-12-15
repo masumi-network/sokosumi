@@ -9,240 +9,67 @@
     return `/assets/cuso/${pose}-gs${isDark() ? "-dark" : ""}.svg`;
   }
 
-  // ---- Stationary Hero Cuso (Calm Idle + Social Fan-Arc + Backflip) ----
   function initHeroCuso() {
-    const bg = document.getElementById("hlBg");
     const painter = document.getElementById("painter");
-    const vidIdle = document.getElementById("heroCusoIdle");
-    const vidFlip = document.getElementById("heroCusoFlip");
-    const fan = document.getElementById("heroCusoFan");
-    const speech = document.getElementById("heroCusoSpeech");
-    if (!bg || !painter) return;
+    const figure = painter?.querySelector(".cuso-figure");
+    if (!figure) return;
+    const motion = matchMedia("(prefers-reduced-motion: no-preference)");
+    let greeting;
+    let hop;
+    let waving;
 
-    const bumpWaitlistCount = () => {
-      const countEl = document.getElementById("wlCount");
-      if (countEl) {
-        const n = Number.parseInt(countEl.textContent || "", 10);
-        if (Number.isFinite(n)) countEl.textContent = String(n + 1);
-      }
-    };
+    const welcome = setTimeout(() => {
+      if (!document.hidden && motion.matches) greet();
+    }, 950);
 
-    if (reducedMotion) {
-      bg.classList.add("painted");
-      painter.classList.add("is-static");
-      document.addEventListener("waitlist:joined", bumpWaitlistCount);
-      return;
+    function wave() {
+      clearTimeout(welcome);
+      if (!motion.matches) return;
+      const hand = figure.querySelector('[data-part="wave"]');
+      if (!hand) return;
+      const start = getComputedStyle(hand).rotate;
+      waving?.cancel();
+      waving = hand.animate(
+        { rotate: [start, "-16deg", "10deg", "-13deg", "7deg", "0deg"] },
+        { duration: 670, easing: "ease-in-out" },
+      );
     }
 
-    // Smooth Electric Iris sweep behind "AI CMO." while Cuso stays cleanly parked
-    setTimeout(() => {
-      bg.style.transition = "transform .85s cubic-bezier(.22,1,.36,1)";
-      bg.classList.add("painted");
-    }, 120);
-
-    let trickTimer = null;
-    let fanTimer = null;
-    let speechTimer = null;
-    let flipSafety = null;
-    let busy = false;
-    let hovering = false;
-    let nextTrick = 0; // 0 = fan-arc, 1 = backflip, 2 = speech greeting
-
-    function hideSpeech() {
-      if (speechTimer) {
-        clearTimeout(speechTimer);
-        speechTimer = null;
-      }
-      speech?.classList.remove("is-open");
+    function greet() {
+      clearTimeout(welcome);
+      clearTimeout(greeting);
+      painter.classList.add("greeting");
+      greeting = setTimeout(() => painter.classList.remove("greeting"), 1600);
+      if (!motion.matches) return;
+      const start = getComputedStyle(figure).transform;
+      hop?.cancel();
+      hop = figure.animate(
+        [
+          { transform: start },
+          { transform: "scale(1.04, .94)", offset: 0.16, easing: "ease-out" },
+          { transform: "translateY(-9%) rotate(-4deg)", offset: 0.48, easing: "ease-in" },
+          { transform: "scale(1.03, .96)", offset: 0.8 },
+          { transform: "none" },
+        ],
+        { duration: 460 },
+      );
+      wave();
     }
 
-    function showSpeech(durationMs) {
-      if (!speech || busy) return;
-      if (speechTimer) {
-        clearTimeout(speechTimer);
-        speechTimer = null;
-      }
-      speech.classList.add("is-open");
-      if (durationMs > 0) {
-        speechTimer = setTimeout(() => {
-          speechTimer = null;
-          if (!hovering) speech.classList.remove("is-open");
-        }, durationMs);
-      }
-    }
-
-    function clearTimers() {
-      if (trickTimer) {
-        clearTimeout(trickTimer);
-        trickTimer = null;
-      }
-      if (fanTimer) {
-        clearTimeout(fanTimer);
-        fanTimer = null;
-      }
-      if (speechTimer) {
-        clearTimeout(speechTimer);
-        speechTimer = null;
-      }
-      if (flipSafety) {
-        clearTimeout(flipSafety);
-        flipSafety = null;
-      }
-    }
-
-    function showIdle() {
-      fan?.classList.remove("is-open");
-      if (vidFlip) {
-        vidFlip.classList.remove("is-active");
-        vidFlip.pause();
-      }
-      if (vidIdle && !painter.classList.contains("is-static")) {
-        vidIdle.classList.add("is-active");
-        vidIdle.play().catch(() => {
-          painter.classList.add("is-static");
-        });
-      }
-    }
-
-    function scheduleNext(delayMs) {
-      clearTimeout(trickTimer);
-      if (document.hidden) return;
-      trickTimer = setTimeout(() => {
-        if (document.hidden || busy) return;
-        runNextTrick();
-      }, delayMs);
-    }
-
-    function triggerHop() {
-      painter.classList.remove("is-hop");
-      void painter.offsetWidth;
-      painter.classList.add("is-hop");
-    }
-
-    function playFanArc() {
-      if (!fan) return;
-      clearTimers();
-      hideSpeech();
-      busy = true;
-      showIdle();
-      triggerHop();
-      fan.classList.add("is-open");
-      fanTimer = setTimeout(() => {
-        fan.classList.remove("is-open");
-        busy = false;
-        scheduleNext(9500);
-      }, 3000);
-    }
-
-    function playSpeechGreeting() {
-      if (!speech) {
-        playFanArc();
-        return;
-      }
-      clearTimers();
-      busy = true;
-      showIdle();
-      triggerHop();
-      speech.classList.add("is-open");
-      speechTimer = setTimeout(() => {
-        speechTimer = null;
-        if (!hovering) speech.classList.remove("is-open");
-        busy = false;
-        scheduleNext(7500);
-      }, 3800);
-    }
-
-    function playBackflip() {
-      if (!vidFlip || painter.classList.contains("is-static")) {
-        playFanArc();
-        return;
-      }
-      clearTimers();
-      hideSpeech();
-      busy = true;
-      fan?.classList.remove("is-open");
-      vidFlip.currentTime = 0;
-
-      const finish = () => {
-        clearTimeout(flipSafety);
-        flipSafety = null;
-        vidFlip.onended = null;
-        showIdle();
-        busy = false;
-        scheduleNext(9500);
-      };
-
-      vidFlip.onended = finish;
-      vidFlip.play().then(() => {
-        vidIdle?.classList.remove("is-active");
-        vidFlip.classList.add("is-active");
-        flipSafety = setTimeout(finish, 6500);
-      }).catch(() => {
-        busy = false;
-        playFanArc();
-      });
-    }
-
-    function runNextTrick() {
-      const idx = nextTrick;
-      nextTrick = (nextTrick + 1) % 3;
-      if (idx === 0) playFanArc();
-      else if (idx === 1) playBackflip();
-      else playSpeechGreeting();
-    }
-
-    if (vidIdle) {
-      vidIdle.addEventListener("error", () => painter.classList.add("is-static"));
-      vidIdle.play().catch(() => painter.classList.add("is-static"));
-    } else {
-      painter.classList.add("is-static");
-    }
-
-    painter.addEventListener("click", () => {
-      if (busy) return;
-      runNextTrick();
+    motion.addEventListener("change", () => {
+      hop?.cancel();
+      waving?.cancel();
     });
-    painter.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" && event.key !== " ") return;
-      event.preventDefault();
-      if (!busy) runNextTrick();
+    painter.addEventListener("pointerenter", (event) => {
+      if (event.pointerType === "mouse") wave();
     });
-
-    painter.addEventListener("mouseenter", () => {
-      hovering = true;
-      if (!busy) showSpeech(0);
-    });
-    painter.addEventListener("mouseleave", () => {
-      hovering = false;
-      if (!busy && !speechTimer) speech?.classList.remove("is-open");
-    });
-
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) {
-        clearTimers();
-        hideSpeech();
-        busy = false;
-        showIdle();
-      } else {
-        scheduleNext(6500);
-      }
-    });
-
+    painter.addEventListener("click", greet);
     document.addEventListener("waitlist:joined", () => {
-      bumpWaitlistCount();
-      playBackflip();
+      const count = document.getElementById("wlCount");
+      const n = Number.parseInt(count?.textContent || "", 10);
+      if (Number.isFinite(n)) count.textContent = String(n + 1);
+      greet();
     });
-
-    // Greet the visitor right after "AI CMO." finishes highlighting, then tuck
-    // cleanly away before the first social fan-arc opens at 6.5s.
-    setTimeout(() => {
-      if (!document.hidden && !busy) {
-        triggerHop();
-        showSpeech(4200);
-      }
-    }, 650);
-
-    scheduleNext(6500);
   }
 
   // ---- Copy MCP Endpoint ----
