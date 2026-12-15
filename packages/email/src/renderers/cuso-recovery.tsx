@@ -19,6 +19,24 @@ const SCOPE = "cusoRecovery";
  * to turn the reminders off. It starts an Email thread, so a reply reaches
  * Cuso. Nothing in it names or links Sokosumi.
  */
+/** The footer of every recovery email: the way to turn them off. */
+export function RecoveryOffNote({
+  href,
+  t,
+}: {
+  href: string;
+  t: (key: string) => string;
+}) {
+  return (
+    <CmoText margin="24px 0 0" muted size="small">
+      {t(`${SCOPE}.off`)}{" "}
+      <Link href={href} style={{ color: "inherit" }}>
+        {t(`${SCOPE}.offLink`)}
+      </Link>
+    </CmoText>
+  );
+}
+
 export async function renderCusoRecoveryEmail(
   props: CusoRecoveryEmailProps,
 ): Promise<RenderedEmailWithText> {
@@ -49,12 +67,7 @@ export async function renderCusoRecoveryEmail(
         href={props.buttonUrl}
         label={t(`${SCOPE}.button.${props.stage}`)}
       />
-      <CmoText margin="24px 0 0" muted size="small">
-        {t(`${SCOPE}.off`)}{" "}
-        <Link href={props.unsubscribeUrl} style={{ color: "inherit" }}>
-          {t(`${SCOPE}.offLink`)}
-        </Link>
-      </CmoText>
+      <RecoveryOffNote href={props.unsubscribeUrl} t={t} />
     </CmoShell>,
   );
 

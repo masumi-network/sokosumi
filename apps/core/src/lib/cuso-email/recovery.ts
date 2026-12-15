@@ -1,8 +1,9 @@
 /**
  * When a recovery email is due (docs/features/cmo-recovery-emails.md): a
  * founder who stopped partway through hiring Cuso gets a few emails from
- * him, each naming the one step that waits. Every timing rule lives here;
- * the runner in `cuso-email-asks.service.ts` reads the state and sends.
+ * him, each naming the one step that waits, and a person who signed up and
+ * never hired gets a fixed one. Every timing rule lives here; the runner in
+ * `cuso-email-asks.service.ts` reads the state and sends.
  */
 
 import { CMO_RECOVERY_STAGES, type CmoRecoveryStage } from "@sokosumi/utils";
@@ -15,6 +16,10 @@ export const CMO_RECOVERY_DELAYS_MS: Record<
   CmoRecoveryStage,
   readonly number[]
 > = {
+  // Signed up through CMO, never hired.
+  a: [2 * HOUR_MS, 3 * DAY_MS],
+  // Brand Brain read, not confirmed.
+  b: [1 * DAY_MS, 3 * DAY_MS],
   // Strategy written, not approved.
   c: [1 * HOUR_MS, 2 * DAY_MS],
   // Strategy approved, not paid.
@@ -37,14 +42,15 @@ export type CmoRecoveryExclusion =
 
 /** Where one of the person's Cusos stands, as the runner read it. */
 export interface CmoRecoveryState {
-  sokoBotId: string;
+  /** Null for stage A: the person has no Cuso yet. */
+  sokoBotId: string | null;
   /** The step he waits at, or null for a step with no recovery email. */
   stage: CmoRecoveryStage | null;
   /** When Core moved into the step: the strategy version, the approval, the payment. */
   stepStartedAt: Date;
   /** What started the step, so a Cuso that goes back a step and stops again is asked again. */
   stepStartId: string;
-  /** The Cuso's `ingestTimezone`. */
+  /** The Cuso's `ingestTimezone`; UTC for stage A. */
   timeZone: string;
   exclusion: CmoRecoveryExclusion | null;
 }
@@ -56,7 +62,7 @@ export interface CmoRecoverySent {
 }
 
 export interface CmoRecoveryEmailDue {
-  sokoBotId: string;
+  sokoBotId: string | null;
   stage: CmoRecoveryStage;
   /** 1 for the first email of the step. */
   number: number;
@@ -190,7 +196,7 @@ export function cmoRecoveryEmailDue(
       CMO_RECOVERY_STAGES.indexOf(a.stage) -
         CMO_RECOVERY_STAGES.indexOf(b.stage) ||
       a.state.stepStartedAt.getTime() - b.state.stepStartedAt.getTime() ||
-      a.state.sokoBotId.localeCompare(b.state.sokoBotId),
+      (a.state.sokoBotId ?? "").localeCompare(b.state.sokoBotId ?? ""),
   );
   const [first] = due;
   if (!first) return null;
@@ -203,6 +209,48 @@ export function cmoRecoveryEmailDue(
       first.number,
       first.state.stepStartId,
     ),
+  };
+}
+
+/**
+ * What the runner reads of a person who signed up through CMO's own clients
+ * (sign-up origin `cmo`, ADR 0052) to decide stage A.
+ */
+export interface CmoSignupRecoveryInput {
+  /** The person's sign-up context row: A's clock and key. */
+  signUpId: string;
+  signedUpAt: Date;
+  /** `mayHireCuso`: false while CMO is invite-only for them. */
+  mayHire: boolean;
+  /** They created a Cuso, archived ones included. */
+  hiredCuso: boolean;
+  /** They can open a live Cuso, someone else's included. */
+  worksWithCuso: boolean;
+  emailVerified: boolean;
+  recoveryEmailsOn: boolean;
+}
+
+/**
+ * Stage A for a person who signed up through CMO and never hired Cuso, or
+ * no stage. A CMO sign-up through a third-party MCP client records origin
+ * `unknown`, so it never gets here. Core keeps no time zone before a hire,
+ * so A goes out in UTC daytime.
+ */
+export function cmoSignupRecoveryState(
+  input: CmoSignupRecoveryInput,
+): CmoRecoveryState {
+  const neverHired = input.mayHire && !input.hiredCuso && !input.worksWithCuso;
+  return {
+    sokoBotId: null,
+    stage: neverHired ? "a" : null,
+    stepStartedAt: input.signedUpAt,
+    stepStartId: input.signUpId,
+    timeZone: "UTC",
+    exclusion: !input.emailVerified
+      ? "unverified_email"
+      : !input.recoveryEmailsOn
+        ? "turned_off"
+        : null,
   };
 }
 
