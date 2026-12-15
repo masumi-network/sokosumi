@@ -37,6 +37,8 @@ import {
   optionString,
   parsePositiveInteger,
   record,
+  shellSingleQuote,
+  targetFlags,
   truncate,
   validateChoice,
   writeJson,
@@ -119,21 +121,11 @@ function taskRef(task: Record<string, unknown>): string {
   return String(task.identifier || task.id || "unknown");
 }
 
-/** POSIX single-quote so a pasted restore command cannot expand `$`, backticks, or `$(...)`. */
-function shellSingleQuote(value: string): string {
-  return `'${value.replace(/'/g, `'\\''`)}'`;
-}
-
 function taskRecoveryCommand(
   options: CommandOptions | undefined,
   ...args: string[]
 ): string[] {
-  const parts = ["sokosumi"];
-  if (optionBoolean(options, "preprod")) parts.push("--preprod");
-  else {
-    const apiUrl = optionString(options, "api-url");
-    if (apiUrl !== undefined) parts.push("--api-url", shellSingleQuote(apiUrl));
-  }
+  const parts = ["sokosumi", ...targetFlags(options)];
   const slug = optionString(options, "organization-slug");
   parts.push("tasks", ...args);
   if (slug !== undefined) parts.push("--organization-slug", slug);
