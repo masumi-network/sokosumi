@@ -377,3 +377,5 @@ export async function ssrfSafeStreamFetch(
     request.end();
   });
 }
+
+// CI timing probe for #9608; do not merge.
