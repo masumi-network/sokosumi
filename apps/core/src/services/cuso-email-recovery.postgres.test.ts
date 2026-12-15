@@ -400,9 +400,11 @@ describe.skipIf(!enabled)("recovery emails against PostgreSQL", () => {
     ).resolves.toBe(false);
   });
   it("answers 3 replies on email D's thread free, and pauses the 4th", async () => {
-    const { requireSokoBotTurnFunding } = await import(
-      "@/services/soko-bot-billing.service"
-    );
+    const {
+      recordSokoBotTurnUsage,
+      requireCmoCheckoutReplyLeft,
+      requireSokoBotTurnFunding,
+    } = await import("@/services/soko-bot-billing.service");
     // Its own Cuso at checkout: an earlier test gave D's Tester credits.
     const d = await seedCuso("replies");
     const { id: strategyId } = await strategy(
@@ -425,14 +427,30 @@ describe.skipIf(!enabled)("recovery emails against PostgreSQL", () => {
       },
       select: { id: true },
     });
-    /** A reply by email to that thread, as a mention of Cuso in his room. */
-    const reply = async () => {
+    // Another of his email threads: its replies are no D replies.
+    const otherThread = await prisma.cusoEmailThread.create({
+      data: {
+        resendInboxId: m.inboxId,
+        userId: d.userId,
+        sokoBotId: d.sokoBotId,
+        state: "ROUTED",
+        askKey: `strategy:${strategyId}`,
+      },
+      select: { id: true },
+    });
+    /**
+     * A mention of Cuso in his room: a reply by email to `threadId`, or a
+     * plain chat message when it is null.
+     */
+    const reply = async (threadId: string | null = thread.id) => {
       const message = await prisma.chatRoomMessage.create({
         data: {
           roomId,
           senderUserId: d.userId,
           content: "What does the plan include?",
-          metadata: { source: "email", email_thread_id: thread.id },
+          ...(threadId
+            ? { metadata: { source: "email", email_thread_id: threadId } }
+            : {}),
         },
       });
       const response = await prisma.chatRoomMessage.create({
@@ -448,16 +466,16 @@ describe.skipIf(!enabled)("recovery emails against PostgreSQL", () => {
         select: { id: true, responseMessageId: true },
       });
     };
-    const answered = async (mention: {
-      id: string;
-      responseMessageId: string | null;
-    }) =>
+    const answered = async (
+      mention: { id: string; responseMessageId: string | null },
+      status: "COMPLETED" | "FAILED" = "COMPLETED",
+    ) =>
       prisma.sokoBotTurn.create({
         data: {
           sokoBotId: d.sokoBotId,
           workspaceId: d.workspaceId,
           source: "CHAT",
-          status: "COMPLETED",
+          status,
           clientTurnId: `chat:${mention.id}`,
           userMessage: "What does the plan include?",
           chatMentionId: mention.id,
@@ -474,12 +492,57 @@ describe.skipIf(!enabled)("recovery emails against PostgreSQL", () => {
       });
 
     for (let n = 0; n < 2; n += 1) await answered(await reply());
+    // None of these uses up a free answer on the D thread: a failed answer
+    // on it, plain chat, and a reply on another email thread.
+    await answered(await reply(), "FAILED");
+    await answered(await reply(null));
+    await answered(await reply(otherThread.id));
+
     const third = await reply();
-    await expect(fund(third.id)).resolves.toBeUndefined();
-    await answered(third);
+    await expect(fund(third.id)).resolves.toEqual({
+      checkoutReplyThreadId: thread.id,
+    });
+    const thirdTurn = await answered(third);
     const fourth = await reply();
     await expect(fund(fourth.id)).rejects.toMatchObject({
       reason: "cmo_paused",
+    });
+    // Two replies that passed the gate together: the bot lock's recount
+    // leaves out the turn being reserved, so the 3rd still fits, and a
+    // 4th that waited for the lock does not.
+    await expect(
+      prisma.$transaction((tx) =>
+        requireCmoCheckoutReplyLeft(tx, d.sokoBotId, thread.id, thirdTurn.id),
+      ),
+    ).resolves.toBeUndefined();
+    await expect(
+      prisma.$transaction((tx) =>
+        requireCmoCheckoutReplyLeft(tx, d.sokoBotId, thread.id),
+      ),
+    ).rejects.toMatchObject({ reason: "cmo_paused" });
+
+    // The charge counts only answers before the turn: the 3rd stays free
+    // with a 4th after it, and the 4th is charged.
+    const fourthTurn = await answered(fourth);
+    const charge = (turnId: string) =>
+      prisma.$transaction((tx) =>
+        recordSokoBotTurnUsage(
+          {
+            turnId,
+            sokoBotId: d.sokoBotId,
+            userId: null,
+            costUsdMicros: 1_000_000n,
+          },
+          tx,
+          createNetworkScope("mainnet"),
+        ),
+      );
+    await expect(charge(thirdTurn.id)).resolves.toMatchObject({
+      shortfall: false,
+      chargedCents: 0n,
+    });
+    await expect(charge(fourthTurn.id)).resolves.toMatchObject({
+      shortfall: true,
     });
   });
 });

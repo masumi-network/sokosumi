@@ -57,6 +57,8 @@ describe("cmo-v40", () => {
     expect(content).not.toMatch(/https?:\/\//);
     expect(content).toContain("write_owner_email");
     // The brief has no name; a name from the chat greeted the wrong person.
-    expect(content).toContain('Open with "Hi," and no name');
+    expect(content).toContain(
+      'Open with a plain greeting in the founder\'s language ("Hi," in English) and no name',
+    );
   });
 });
