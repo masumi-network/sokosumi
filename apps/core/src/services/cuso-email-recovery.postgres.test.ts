@@ -12,7 +12,9 @@
  * stubbed. Fixtures are committed and deleted after the test.
  */
 import { randomUUID } from "node:crypto";
+import { CreditBucketReferenceType } from "@sokosumi/database";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 
 const enabled =
@@ -261,6 +263,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const row of seeded.splice(0)) {
+    await createNetworkScope("mainnet").networkDb.transaction.deleteMany({
+      where: { organizationId: row.organizationId },
+    });
     await prisma.cusoEmailThread.deleteMany({ where: { userId: row.userId } });
     await prisma.cusoEmailAskOptIn.deleteMany({
       where: { sokoBotId: row.sokoBotId },
@@ -333,5 +338,30 @@ describe.skipIf(!enabled)("recovery emails against PostgreSQL", () => {
     const askedTo = m.draftCreate.mock.calls.map(([draft]) => draft.to);
     expect(askedTo).toContain(`${admin}@example.test`);
     expect(askedTo).not.toContain(`${c.userId}@example.test`);
+  });
+  it("reads checkout, Tester credits included, inside the settling turn's transaction", async () => {
+    const { isCmoAtCheckout } = await import("@/services/cmo-billing.service");
+    const scope = createNetworkScope("mainnet");
+    const atCheckout = () =>
+      prisma.$transaction((tx) => isCmoAtCheckout(scope, d.projectId, tx), {
+        timeout: 5_000,
+      });
+    await expect(atCheckout()).resolves.toBe(true);
+
+    await scope.networkDb.transaction.create({
+      data: {
+        amount: 10n,
+        organizationId: d.organizationId,
+        sourceCreditBucket: {
+          create: {
+            amount: 10n,
+            organizationId: d.organizationId,
+            projectId: d.projectId,
+            referenceType: CreditBucketReferenceType.CMO_TESTER_CREDITS,
+          },
+        },
+      },
+    });
+    await expect(atCheckout()).resolves.toBe(false);
   });
 });
