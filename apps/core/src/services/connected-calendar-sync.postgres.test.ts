@@ -425,12 +425,15 @@ describe.runIf(enabled)("connected calendar sync", () => {
     expect(row).toMatchObject({ failures: 1 });
     expect(row?.syncedAt).not.toBeNull();
     expect(row?.nextAttemptAt.getTime()).toBeGreaterThan(Date.now() + 60_000);
-    const [read] = await calendars.read(scope(), RANGE, { wait: false });
-    expect(read?.state).toBe("read");
+    // Until the next complete sync the calendar reads live, not from the copy.
+    provider.set(connection, [event("b")]);
+    const [read] = await calendars.read(scope(), RANGE, { wait: true });
+    expect(read?.events.map((e) => e.id)).toEqual(["b"]);
   });
 
   it("deletes the copy at once when the provider says the grant is revoked", async () => {
-    expectCoreLog("warn", "A connected calendar could not be read");
+    // The failed sync, then the live read that still fails.
+    expectCoreLog("warn", "A connected calendar could not be read", 2);
     provider.set(connection, [event("a")]);
     await calendars.sync(UNTIMED);
     provider.set(connection, upstream(400, "invalid_grant"));
@@ -444,7 +447,7 @@ describe.runIf(enabled)("connected calendar sync", () => {
       lastError: "invalid_grant",
     });
     expect(announceMeetingsChanged).toHaveBeenCalledOnce();
-    const [read] = await calendars.read(scope(), RANGE, { wait: false });
+    const [read] = await calendars.read(scope(), RANGE, { wait: true });
     expect(read?.state).toBe("unreadable");
   });
 
@@ -749,7 +752,10 @@ describe.runIf(enabled)("connected calendar sync", () => {
     });
     const id = await connect(bot.id);
     provider.set(id, [event("a")]);
-    await calendars.sync(UNTIMED);
+    await createConnectedCalendarEvents(provider.adapter, {
+      syncEnabled: () => true,
+      syncUserIds: () => [leaverId],
+    }).sync(UNTIMED);
     expect(await stored(id)).toHaveLength(1);
     // Account deletion hard-deletes the user (user-deletion-tasks.ts).
     await prisma.user.delete({ where: { id: leaverId } });
