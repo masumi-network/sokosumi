@@ -5,6 +5,7 @@ import {
   type CmoSignupRecoveryInput,
   cmoRecoveryAskKey,
   cmoRecoveryEmailDue,
+  cmoRecoveryStepStart,
   cmoSignupRecoveryState,
   parseCmoRecoveryAskKey,
 } from "./recovery";
@@ -269,6 +270,127 @@ describe("cmoRecoveryEmailDue: never", () => {
   });
 });
 
+describe("cmoRecoveryEmailDue: F, a running Cuso the founder stopped opening", () => {
+  /** Hired and running; the founder last opened CMO at START (token visit-1). */
+  const idle = (overrides: Partial<CmoRecoveryState> = {}) =>
+    state({
+      stage: "f",
+      stepStartId: "visit-1",
+      postsOut: 9,
+      ...overrides,
+    });
+
+  it("is due nothing before 14 days without a visit", () => {
+    expect(cmoRecoveryEmailDue([idle()], [], at(14 * DAY - 60_000))).toBeNull();
+  });
+
+  it("sends the 1st at day 14 and the 2nd at day 28", () => {
+    expect(cmoRecoveryEmailDue([idle()], [], at(14 * DAY))).toEqual({
+      sokoBotId: "bot-1",
+      stage: "f",
+      number: 1,
+      askKey: "recovery:f:1:visit-1",
+    });
+    const history = [sent("f", 1, at(14 * DAY), "visit-1")];
+    expect(cmoRecoveryEmailDue([idle()], history, at(20 * DAY))).toBeNull();
+    expect(cmoRecoveryEmailDue([idle()], history, at(28 * DAY))).toMatchObject({
+      number: 2,
+      askKey: "recovery:f:2:visit-1",
+    });
+  });
+
+  it("stops after day 28", () => {
+    const history = [
+      sent("f", 1, at(14 * DAY), "visit-1"),
+      sent("f", 2, at(28 * DAY), "visit-1"),
+    ];
+    expect(cmoRecoveryEmailDue([idle()], history, at(60 * DAY))).toBeNull();
+  });
+
+  it("still sends the 2nd at day 28 after a 1st that went out late", () => {
+    // No posts went out from day 14 to 20, so the 1st waited until day 20.
+    const history = [sent("f", 1, at(20 * DAY), "visit-1")];
+    expect(cmoRecoveryEmailDue([idle()], history, at(28 * DAY))).toMatchObject({
+      number: 2,
+    });
+  });
+
+  it.each([0, undefined])(
+    "is due nothing while no posts go out (%s in 14 days)",
+    (postsOut) => {
+      expect(
+        cmoRecoveryEmailDue([idle({ postsOut })], [], at(14 * DAY)),
+      ).toBeNull();
+    },
+  );
+
+  it("starts again from the 1st after a visit", () => {
+    const history = [sent("f", 1, at(14 * DAY), "visit-1")];
+    const back = idle({ stepStartId: "visit-2", stepStartedAt: at(15 * DAY) });
+    expect(cmoRecoveryEmailDue([back], history, at(28 * DAY))).toBeNull();
+    expect(cmoRecoveryEmailDue([back], history, at(29 * DAY))).toMatchObject({
+      number: 1,
+      askKey: "recovery:f:1:visit-2",
+    });
+  });
+
+  it("counts using Cuso through a CMO MCP client as a visit", () => {
+    // Worked with Cuso from Claude on day 10: nothing until day 24.
+    const mcp = idle({ lastMcpUse: { id: "mcp-1", at: at(10 * DAY) } });
+    expect(cmoRecoveryEmailDue([mcp], [], at(14 * DAY))).toBeNull();
+    expect(cmoRecoveryEmailDue([mcp], [], at(24 * DAY))).toMatchObject({
+      number: 1,
+      askKey: "recovery:f:1:mcp-1",
+    });
+    // An MCP use older than the last CMO visit changes nothing.
+    const older = idle({ lastMcpUse: { id: "mcp-0", at: at(-3 * DAY) } });
+    expect(cmoRecoveryEmailDue([older], [], at(14 * DAY))).toMatchObject({
+      askKey: "recovery:f:1:visit-1",
+    });
+    expect(cmoRecoveryStepStart(mcp)).toEqual({
+      stepStartedAt: at(10 * DAY),
+      stepStartId: "mcp-1",
+    });
+  });
+
+  it("reads MCP use for F only", () => {
+    const checkout = state({ lastMcpUse: { id: "mcp-1", at: at(1 * HOUR) } });
+    expect(cmoRecoveryEmailDue([checkout], [], at(2 * HOUR))).toMatchObject({
+      stage: "d",
+      askKey: "recovery:d:1:approved-1",
+    });
+  });
+
+  it("gives way to a Cuso stuck at an earlier step on the same day", () => {
+    const hiring = state({ sokoBotId: "bot-2", stepStartId: "approved-2" });
+    expect(
+      cmoRecoveryEmailDue([idle(), hiring], [], at(14 * DAY)),
+    ).toMatchObject({ sokoBotId: "bot-2", stage: "d" });
+  });
+
+  it("holds an F email due at night until 09:00", () => {
+    // Day 14 at 02:00 in Berlin: nothing until 09:00.
+    const night = new Date(START.getTime() + 14 * DAY - 8 * HOUR);
+    const idleAtNight = idle({ stepStartedAt: at(-8 * HOUR) });
+    expect(cmoRecoveryEmailDue([idleAtNight], [], night)).toBeNull();
+    expect(
+      cmoRecoveryEmailDue([idleAtNight], [], at(14 * DAY - 1 * HOUR)),
+    ).toMatchObject({ stage: "f", number: 1 });
+  });
+
+  it.each([
+    "test_copy",
+    "archived",
+    "paused_for_payment",
+    "unverified_email",
+    "turned_off",
+  ] as const)("sends no F for %s", (exclusion) => {
+    expect(
+      cmoRecoveryEmailDue([idle({ exclusion })], [], at(14 * DAY)),
+    ).toBeNull();
+  });
+});
+
 describe("recovery ask keys", () => {
   it("round-trips a key", () => {
     expect(parseCmoRecoveryAskKey(cmoRecoveryAskKey("e", 3, "sub-1"))).toEqual({
@@ -306,6 +428,85 @@ describe("cmoRecoveryEmailDue: launch", () => {
         later,
       ),
     ).toMatchObject({ stage: "d" });
+  });
+
+  /** Launch plus `ms`; plus 10 hours is 11:00 in Berlin. */
+  const fromLaunch = (ms: number) =>
+    new Date(CMO_RECOVERY_LAUNCH_AT.getTime() + ms);
+  const idleSinceBefore = state({
+    stage: "f",
+    stepStartId: "visit-1",
+    postsOut: 9,
+    stepStartedAt: fromLaunch(-60 * DAY),
+  });
+
+  it("counts F for a founder idle since before launch from launch, so the 1st comes 14 days after it", () => {
+    expect(
+      cmoRecoveryEmailDue([idleSinceBefore], [], fromLaunch(10 * HOUR)),
+    ).toBeNull();
+    expect(
+      cmoRecoveryEmailDue(
+        [idleSinceBefore],
+        [],
+        fromLaunch(13 * DAY + 10 * HOUR),
+      ),
+    ).toBeNull();
+    expect(
+      cmoRecoveryEmailDue(
+        [idleSinceBefore],
+        [],
+        fromLaunch(14 * DAY + 10 * HOUR),
+      ),
+    ).toMatchObject({
+      stage: "f",
+      number: 1,
+      askKey: "recovery:f:1:visit-1@launch",
+    });
+    const history = [
+      sent("f", 1, fromLaunch(14 * DAY + 10 * HOUR), "visit-1@launch"),
+    ];
+    expect(
+      cmoRecoveryEmailDue(
+        [idleSinceBefore],
+        history,
+        fromLaunch(28 * DAY + 10 * HOUR),
+      ),
+    ).toMatchObject({ number: 2, askKey: "recovery:f:2:visit-1@launch" });
+  });
+
+  it("counts F from a visit or MCP use after launch, and from launch for an MCP use before it", () => {
+    expect(
+      cmoRecoveryStepStart({
+        ...idleSinceBefore,
+        lastMcpUse: { id: "mcp-1", at: fromLaunch(-DAY) },
+      }),
+    ).toEqual({
+      stepStartedAt: CMO_RECOVERY_LAUNCH_AT,
+      stepStartId: "mcp-1@launch",
+    });
+    expect(
+      cmoRecoveryStepStart({
+        ...idleSinceBefore,
+        lastMcpUse: { id: "mcp-1", at: fromLaunch(3 * DAY) },
+      }),
+    ).toEqual({ stepStartedAt: fromLaunch(3 * DAY), stepStartId: "mcp-1" });
+    const visited = { ...idleSinceBefore, stepStartedAt: fromLaunch(5 * DAY) };
+    expect(
+      cmoRecoveryEmailDue([visited], [], fromLaunch(14 * DAY + 10 * HOUR)),
+    ).toBeNull();
+    expect(
+      cmoRecoveryEmailDue([visited], [], fromLaunch(19 * DAY + 10 * HOUR)),
+    ).toMatchObject({ askKey: "recovery:f:1:visit-1" });
+  });
+
+  it("leaves steps other than F before launch as they started", () => {
+    expect(
+      cmoRecoveryStepStart({
+        ...idleSinceBefore,
+        stage: "e",
+        lastMcpUse: { id: "mcp-1", at: fromLaunch(3 * DAY) },
+      }),
+    ).toEqual({ stepStartedAt: fromLaunch(-60 * DAY), stepStartId: "visit-1" });
   });
 
   it("never sends B for a Brand Brain last saved before launch", () => {
