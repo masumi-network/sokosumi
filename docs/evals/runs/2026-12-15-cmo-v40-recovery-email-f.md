@@ -54,9 +54,13 @@ Both open with "Hi," and no name.
 
 Run `01a27a6f-ca85-73a8-8b5f-7c0a4ff655a1` at `3807735f6e` (phase 1's `cb603560cf` merged): `cmo-recovery-quiet` PASSED, 5/5 checks, 5/5/4/5, judge pass. The rubric change did not shift F.
 
+## Check after the greeting rewording
+
+Run `01a27a82-b0a6-71a8-926d-aa72da259799` at `a6d24c898b`, with phase 1's `7b2a158fc2` merged. The skill now asks for "a plain greeting in the founder's language ("Hi," in English) and no name". `cmo-recovery-quiet` PASSED: 5/5 checks, scores 5/4/5/5, judge pass. The email opens "Hi,".
+
 ## Verdict
 
-Ship: at `e8795f4aa8`, with phase 1's greeting line merged, both F cases pass, and `cmo-recovery-quiet` still passes at `3807735f6e`.
+Ship: at `e8795f4aa8`, with phase 1's greeting line merged, both F cases pass, and `cmo-recovery-quiet` still passes at `3807735f6e` and `a6d24c898b`.
 
 ## Links
 
