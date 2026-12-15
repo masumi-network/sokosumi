@@ -3118,7 +3118,6 @@
           "websitePlaceholder": "example.com",
           "websiteHint": "Opcional. Se usa para el logo y la guía de marca.",
           "identifierLabel": "Identificador",
-          "identifierPlaceholder": "Automático",
           "identifierHint": "Se usa en los ID de tareas, p. ej. {example}",
           "identifierInvalid": "Usa de 2 a 7 letras o dígitos, empezando por una letra.",
           "identifierTaken": "Este identificador ya se usa en este espacio de trabajo."
@@ -3157,8 +3156,6 @@
       },
       "EditProject": {
         "title": "Editar proyecto",
-        "details": "Detalles",
-        "detailsDescription": "Actualiza el nombre, el sitio web y el briefing del proyecto.",
         "name": "Nombre del proyecto",
         "namePlaceholder": "Introduce un título corto",
         "save": "Guardar",
