@@ -555,7 +555,6 @@ header {
   width: calc(100% + 2 * var(--gutter));
   margin: 20px calc(-1 * var(--gutter)) 0;
   position: relative;
-  container-type: inline-size;
   --town-filter: none;
 }
 [data-theme="dark"] #founder-town {
