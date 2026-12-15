@@ -207,6 +207,7 @@ export function parseArgv(argv: string[]): ParsedArgv {
 function getCoreClient(
   session: CliSession,
   dependencies: CliDependencies,
+  agentName: string | undefined,
   organizationSlug?: string,
 ): CoreHttpClient {
   return (
@@ -218,6 +219,7 @@ function getCoreClient(
       clientId: session.config.clientId,
       clientSecret: session.config.clientSecret,
       environment: session.env,
+      agentName,
       organizationSlug,
       network: session.network,
     })
@@ -530,6 +532,13 @@ export async function runCli(
     throw error;
   }
   const { env, config, targetExplicit, authManager } = session;
+  const clientFor = (slug?: string) =>
+    getCoreClient(
+      session,
+      dependencies,
+      options["agent-name"] ?? env.SOKOSUMI_AGENT_NAME,
+      slug,
+    );
   const networkSelectionLocked = isNetworkSelectionLocked(config, {
     preprod: options.preprod,
     apiUrl: options["api-url"],
@@ -581,7 +590,7 @@ export async function runCli(
     if (genericRow?.command === "users file-upload") {
       await requireAuthenticatedSession(session);
       await runUserFileUpload({
-        client: getCoreClient(session, dependencies, organizationSlug),
+        client: clientFor(organizationSlug),
         stdout,
         json: options.json,
         args: positionals.slice(2),
@@ -592,7 +601,7 @@ export async function runCli(
     if (genericRow) {
       await requireAuthenticatedSession(session);
       await runGenericCommand({
-        client: getCoreClient(session, dependencies, organizationSlug),
+        client: clientFor(organizationSlug),
         stdout,
         row: genericRow,
         args: positionals.slice(2),
@@ -622,7 +631,7 @@ export async function runCli(
     }
     if (section === "discover" && command === undefined) {
       await runDiscoverCommand({
-        client: getCoreClient(session, dependencies),
+        client: clientFor(),
         config,
         stdout,
         json: options.json,
@@ -631,7 +640,7 @@ export async function runCli(
     }
     if (section === "admin") {
       await runAdminCommand({
-        client: getCoreClient(session, dependencies),
+        client: clientFor(),
         stdout,
         json: options.json,
         target: config.target,
@@ -643,7 +652,7 @@ export async function runCli(
     }
     if (section === "evals") {
       await runEvalsCommand({
-        client: getCoreClient(session, dependencies),
+        client: clientFor(),
         stdout,
         json: options.json,
         subcommand: command,
@@ -655,7 +664,7 @@ export async function runCli(
     }
     if (section === "agents") {
       await runAgentsCommand({
-        client: getCoreClient(session, dependencies),
+        client: clientFor(),
         stdout,
         json: options.json,
         subcommand: command,
@@ -666,7 +675,7 @@ export async function runCli(
     }
     if (section === "coworkers") {
       await runCoworkersCommand({
-        client: getCoreClient(session, dependencies),
+        client: clientFor(),
         stdout,
         json: options.json,
         target: config.target,
@@ -678,7 +687,7 @@ export async function runCli(
     }
     if (section === "vendors") {
       await runVendorsCommand({
-        client: getCoreClient(session, dependencies),
+        client: clientFor(),
         stdout,
         json: options.json,
         subcommand: command,
@@ -689,7 +698,7 @@ export async function runCli(
     }
     if (section === "workspaces") {
       await runWorkspacesCommand({
-        client: getCoreClient(session, dependencies),
+        client: clientFor(),
         stdout,
         json: options.json,
         subcommand: command,
@@ -700,7 +709,7 @@ export async function runCli(
     }
     if (section === "tasks") {
       await runTasksCommand({
-        client: getCoreClient(session, dependencies, organizationSlug),
+        client: clientFor(organizationSlug),
         stdout,
         json: options.json,
         subcommand: command,
@@ -711,7 +720,7 @@ export async function runCli(
     }
     if (section === "jobs") {
       await runJobsCommand({
-        client: getCoreClient(session, dependencies, organizationSlug),
+        client: clientFor(organizationSlug),
         stdout,
         json: options.json,
         subcommand: command,
@@ -726,7 +735,7 @@ export async function runCli(
       positionalId === undefined
     ) {
       return await runAuthWhoami({
-        client: getCoreClient(session, dependencies),
+        client: clientFor(),
         config,
         stdout,
         json: options.json,

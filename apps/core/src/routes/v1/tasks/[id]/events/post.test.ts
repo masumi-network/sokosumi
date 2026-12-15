@@ -251,6 +251,7 @@ const validV2MasumiPaymentBody = {
 } as const;
 
 interface TaskEventRecord {
+  agentName?: string | null;
   id: string;
   taskId: string;
   createdAt: Date;
@@ -4178,44 +4179,63 @@ describe("POST /{id}/events", () => {
       });
     });
 
-    it("accepts a comment without touching the Task", async () => {
-      requireTaskCommentAccessMock.mockResolvedValue(
-        createTask(QUEUED_WITH_RUN_AT),
-      );
-      const tx: TransactionMock = {
-        taskEvent: {
-          create: vi.fn().mockResolvedValue(
-            createTaskEvent({
-              status: null,
-              comment: "Queued note",
-              userId: USER_ID,
-              coworkerId: null,
-            }),
-          ),
-        },
-        task: { updateMany: vi.fn() },
-      };
-      mockTransaction(tx);
+    it.each([undefined, "Claude Code"])(
+      "accepts a comment from optional agent %s without touching the Task",
+      async (agentName) => {
+        requireTaskCommentAccessMock.mockResolvedValue(
+          createTask(QUEUED_WITH_RUN_AT),
+        );
+        const tx: TransactionMock = {
+          taskEvent: {
+            create: vi.fn().mockResolvedValue(
+              createTaskEvent({
+                status: null,
+                comment: "Queued note",
+                agentName: agentName ?? null,
+                userId: USER_ID,
+                coworkerId: null,
+              }),
+            ),
+          },
+          task: { updateMany: vi.fn() },
+        };
+        mockTransaction(tx);
 
-      const response = await createPersonApp().request(
-        `http://localhost/${TASK_ID}/events`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ comment: "Queued note" }),
-        },
-      );
+        const response = await createPersonApp().request(
+          `http://localhost/${TASK_ID}/events`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...(agentName && { "X-Sokosumi-Agent-Name": agentName }),
+            },
+            body: JSON.stringify({ comment: "Queued note" }),
+          },
+        );
 
-      expect(response.status).toBe(201);
-      expect(tx.taskEvent.create).toHaveBeenCalledWith({
-        data: expect.objectContaining({
-          taskId: TASK_ID,
-          status: null,
-          comment: "Queued note",
-        }),
-      });
-      expect(tx.task.updateMany).not.toHaveBeenCalled();
-    });
+        expect(response.status).toBe(201);
+        expect(await response.json()).toMatchObject({
+          data: {
+            agentName: agentName ?? null,
+            actor: { type: "user", user: { id: USER_ID } },
+          },
+        });
+        expect(tx.taskEvent.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({
+            taskId: TASK_ID,
+            ...(agentName && { agentName }),
+            userId: USER_ID,
+            status: null,
+            comment: "Queued note",
+          }),
+        });
+        if (!agentName)
+          expect(tx.taskEvent.create.mock.calls[0]![0].data).not.toHaveProperty(
+            "agentName",
+          );
+        expect(tx.task.updateMany).not.toHaveBeenCalled();
+      },
+    );
   });
 
   it("cancels a Task created by a Task Schedule like any other Task", async () => {

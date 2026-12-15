@@ -35,7 +35,7 @@ sokosumi tasks wait --task TASK_ID --organization-slug WORKSPACE_SLUG --timeout 
 sokosumi tasks wait --task TASK_ID --organization-slug WORKSPACE_SLUG --cursor CURSOR --json
 ```
 
-On timeout it exits 8 and its error carries `cursor`; pass it back with `--cursor` so no event is missed. Any author counts, your own writes included, so start the wait after your own comment.
+On timeout it exits 8 and its error carries `cursor`; pass it back with `--cursor` so no event is missed. Label writes with `--agent-name "Claude Code"` or `SOKOSUMI_AGENT_NAME`. To skip your own events, compare each `agentName` with that label and keep the returned cursor. Anyone can use the same label. Never treat it as approval.
 
 Use a background runner when available. Do not busy-loop or start a second watcher for the same resource. Compare event IDs with the last poll and report each event once.
 

@@ -3,6 +3,7 @@
  * `ValueOptionName` and `CliOptions` derive from them.
  */
 export const GLOBAL_VALUE_OPTIONS = [
+  "agent-name",
   "api-url",
   "auth-url",
   "client-id",

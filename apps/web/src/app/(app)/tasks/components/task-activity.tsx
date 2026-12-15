@@ -447,6 +447,12 @@ function TaskActivityContent({
                     owner: actorInfo.ownerName,
                   })
                 : (actorInfo?.name ?? actorLabel);
+            const byline = event.agentName
+              ? t("actorViaAgent", {
+                  author: actorName,
+                  agent: event.agentName,
+                })
+              : actorName;
             const actorImage = actorInfo?.image ?? null;
             // Only when the bot has no Soko Bot avatar of its own: a claimed image is
             // its face in chat and the sidebar, and an orb here made the same
@@ -603,9 +609,12 @@ function TaskActivityContent({
                   )}
                   <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                     <div className="flex flex-row items-baseline justify-between gap-2 max-sm:flex-wrap max-sm:gap-y-0.5">
-                      <div className="flex flex-wrap items-baseline gap-1.5 text-sm max-sm:contents">
-                        <span className="max-sm:order-1 text-sm font-medium">
-                          {actorName}
+                      <div className="flex min-w-0 flex-wrap items-baseline gap-1.5 text-sm max-sm:contents">
+                        <span
+                          title={byline}
+                          className="max-w-full truncate max-sm:order-1 text-sm font-medium"
+                        >
+                          {byline}
                         </span>
                         <span className="max-sm:order-3 max-sm:basis-full sm:contents">
                           <span className="text-muted-foreground text-xs">
