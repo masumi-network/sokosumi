@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useScheduledTimeoutMap } from "@/hooks/effects/use-scheduled-timeout";
 import { disconnectSokoBotIntegrationAction } from "@/lib/actions/soko-bot/action";
 import { getBrowserCoreClient } from "@/lib/clients/core.browser.client";
 import { startSokoBotConnect } from "@/lib/soko-bot/start-integration-connect";
@@ -74,6 +75,17 @@ export function CalendarConnections({
   const [leaving, setLeaving] = useState<CalendarConnection | null>(null);
   /** Connections whose Refresh waits out the press limit. */
   const [cooling, setCooling] = useState<string[]>([]);
+  /** When Core takes each connection's next press, as it last said. */
+  const [availableAt, setAvailableAt] = useState<Record<string, number>>(() =>
+    Object.fromEntries(
+      initial.flatMap((row) =>
+        row.sync?.refreshAvailableAt
+          ? [[row.id, new Date(row.sync.refreshAvailableAt).getTime()]]
+          : [],
+      ),
+    ),
+  );
+  const coolingTimers = useScheduledTimeoutMap();
   const connected = new Set(connections.map((row) => row.provider));
   const sokosumi = (row: CalendarConnection) => row.provider === "sokosumi";
 
@@ -107,15 +119,28 @@ export function CalendarConnections({
   }
 
   /** Holds the Refresh button until Core takes another press. */
-  function coolDown(connection: CalendarConnection, until: Date) {
-    setCooling((ids) => [...ids, connection.id]);
-    setTimeout(
+  function coolDown(connection: CalendarConnection, until: number) {
+    setAvailableAt((times) => ({ ...times, [connection.id]: until }));
+    setCooling((ids) =>
+      ids.includes(connection.id) ? ids : [...ids, connection.id],
+    );
+    coolingTimers.schedule(
+      connection.id,
       () => setCooling((ids) => ids.filter((id) => id !== connection.id)),
-      Math.max(0, until.getTime() - Date.now()),
+      Math.max(0, until - Date.now()),
     );
   }
 
   async function refresh(connection: CalendarConnection) {
+    // A press Core would refuse is not sent: the page may predate it.
+    const waitMs = (availableAt[connection.id] ?? 0) - Date.now();
+    if (waitMs > 0) {
+      toast.info(
+        t("connections.refreshWait", { seconds: Math.ceil(waitMs / 1000) }),
+      );
+      coolDown(connection, availableAt[connection.id] ?? 0);
+      return;
+    }
     setBusy(connection.id);
     const { data, error, response } =
       await postWorkspacesCalendarConnectionsByIdRefresh({
@@ -130,7 +155,12 @@ export function CalendarConnections({
         ),
       );
       toast.success(t("connections.refreshing"));
-      coolDown(connection, new Date(Date.now() + 60_000));
+      coolDown(
+        connection,
+        data.data?.refreshAvailableAt
+          ? new Date(data.data.refreshAvailableAt).getTime()
+          : Date.now() + 60_000,
+      );
       return;
     }
     if (response?.status === 429) {
@@ -138,7 +168,7 @@ export function CalendarConnections({
         (error as { retryAfterSeconds?: number } | undefined)
           ?.retryAfterSeconds ?? 60;
       toast.info(t("connections.refreshWait", { seconds }));
-      coolDown(connection, new Date(Date.now() + seconds * 1000));
+      coolDown(connection, Date.now() + seconds * 1000);
       return;
     }
     toast.error(t("connections.refreshFailed"));

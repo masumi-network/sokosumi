@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CalendarConnections } from "./calendar-connections.client";
 
@@ -125,7 +131,7 @@ describe("CalendarConnections", () => {
   it("shows when the calendar was last synced and refreshes it once a minute", async () => {
     refreshMock.mockResolvedValue({
       data: { data: SYNCED.sync },
-      response: { status: 202 },
+      response: { status: 200 },
     });
     render(<CalendarConnections connections={[SYNCED]} prefs={PREFS} />);
     expect(screen.getByTestId("calendar-last-synced")).toHaveTextContent(
@@ -138,6 +144,50 @@ describe("CalendarConnections", () => {
       path: { id: GOOGLE.id },
     });
     expect(button).toBeDisabled();
+  });
+
+  it("sends no press Core would refuse when the page loads inside the limit", async () => {
+    const pressed = {
+      ...SYNCED,
+      sync: {
+        ...SYNCED.sync,
+        refreshAvailableAt: new Date(Date.now() + 30_000),
+      },
+    };
+    render(<CalendarConnections connections={[pressed]} prefs={PREFS} />);
+    const button = screen.getByRole("button", { name: "connections.refresh" });
+    fireEvent.click(button);
+    await waitFor(() => expect(toastMock.info).toHaveBeenCalled());
+    expect(toastMock.info.mock.calls[0]![0]).toBe("connections.refreshWait");
+    expect(refreshMock).not.toHaveBeenCalled();
+    expect(button).toBeDisabled();
+  });
+
+  it("takes presses again at the time Core names", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      refreshMock.mockResolvedValue({
+        data: {
+          data: {
+            ...SYNCED.sync,
+            refreshAvailableAt: new Date(Date.now() + 10_000),
+          },
+        },
+        response: { status: 200 },
+      });
+      render(<CalendarConnections connections={[SYNCED]} prefs={PREFS} />);
+      const button = screen.getByRole("button", {
+        name: "connections.refresh",
+      });
+      fireEvent.click(button);
+      await waitFor(() => expect(button).toBeDisabled());
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(button).not.toBeDisabled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("waits out the press limit Core names", async () => {
