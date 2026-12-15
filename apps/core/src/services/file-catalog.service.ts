@@ -13,7 +13,10 @@ import { normalizeFileResourceName } from "@sokosumi/utils";
 import prisma from "@/lib/db/prisma";
 import { ensureEvidenceScope } from "@/lib/files/evidence-scope";
 import { enqueueFileIndexJob } from "@/lib/files/index-jobs";
-import { ensureDriveFoldersHolding } from "@/services/drive-folder.service";
+import {
+  ensureDriveFoldersHolding,
+  recordDriveFolderWriteFailure,
+} from "@/services/drive-folder.service";
 
 /**
  * The catalog is what turns "an object at a pathname" into a document with a
@@ -484,7 +487,7 @@ export async function reconcileDriveUploadMoves(input: {
   await ensureDriveFoldersHolding(
     input.workspaceId,
     input.moves.map((move) => move.toPathname),
-  );
+  ).catch((cause) => recordDriveFolderWriteFailure(input.workspaceId, cause));
   for (const move of input.moves) {
     // A move changes the folder, not the filename, so the display name is
     // the destination's last segment — which for a pure relocation is the

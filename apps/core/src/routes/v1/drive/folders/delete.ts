@@ -19,7 +19,10 @@ import {
 import { deleteDriveFolderRequestSchema } from "@/schemas/drive-file.schema";
 import { requireNotCmoDriveFile } from "@/services/cmo-cuso.service";
 import { deleteDataRoomsUnder } from "@/services/data-room-paths.service";
-import { deleteDriveFolder } from "@/services/drive-folder.service";
+import {
+  deleteDriveFolder,
+  recordDriveFolderWriteFailure,
+} from "@/services/drive-folder.service";
 import { tombstoneDriveUploadResources } from "@/services/file-catalog.service";
 
 const route = withCoworkerContextHeaderParameters(
@@ -163,7 +166,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       scope,
       ownerId,
       folderPath,
-    });
+    }).catch((cause) =>
+      recordDriveFolderWriteFailure(workspace.workspaceId, cause),
+    );
 
     // 404 if no blobs exist under this prefix
     if (!foundAnyBlobs) {

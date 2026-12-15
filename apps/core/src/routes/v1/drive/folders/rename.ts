@@ -37,7 +37,10 @@ import {
   assertDataRoomMoveAllowed,
   rebaseDataRooms,
 } from "@/services/data-room-paths.service";
-import { moveDriveFolder } from "@/services/drive-folder.service";
+import {
+  moveDriveFolder,
+  recordDriveFolderWriteFailure,
+} from "@/services/drive-folder.service";
 import { rebaseDriveFolderShares } from "@/services/drive-share.service";
 import { reconcileDriveUploadMoves } from "@/services/file-catalog.service";
 
@@ -279,7 +282,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       ownerId,
       fromFolderPath: oldFolderPath,
       toFolderPath: newFolderPath,
-    });
+    }).catch((cause) =>
+      recordDriveFolderWriteFailure(workspace.workspaceId, cause),
+    );
 
     // A link to this folder, or one inside it, follows it to its new name.
     await rebaseDriveFolderShares({

@@ -26,6 +26,22 @@ import { recordCoreWarning } from "@/lib/evlog";
  * it removed rows.
  */
 
+/** Blob has already changed. A row failure must not block shares or rooms. */
+export function recordDriveFolderWriteFailure(
+  workspaceId: string,
+  cause: unknown,
+) {
+  recordCoreWarning(
+    { operation: "drive_folder_write", workspaceId },
+    {
+      message: "Could not update Drive folder rows",
+      why: "The folder write failed after the objects changed in Blob.",
+      fix: "Check database availability and reconcile the folder rows against Blob.",
+      cause,
+    },
+  );
+}
+
 /** A folder path and every ancestor of it, shallowest first. */
 function withAncestors(folderPath: string): string[] {
   const segments = folderPath.split("/");
@@ -227,6 +243,25 @@ export async function moveDriveFolder(input: {
       ),
       skipDuplicates: true,
     });
+    // Reconciliation already inserted the destinations of moved objects.
+    // Fill those placeholders without replacing an explicit target creator.
+    if (rows.length) {
+      await tx.$executeRaw`
+        UPDATE ${sharedTable("drive_folder")} AS target
+        SET "createdAt" = source."createdAt",
+            "createdByUserId" = source."createdByUserId",
+            "updatedAt" = CURRENT_TIMESTAMP
+        FROM ${sharedTable("drive_folder")} AS source
+        WHERE source."sourceScope" = ${sourceScope}::${sharedType("FileSourceScope")}
+          AND source."ownerId" = ${input.ownerId}
+          AND (source."path" = ${from} OR starts_with(source."path", ${`${from}/`}))
+          AND target."sourceScope" = source."sourceScope"
+          AND target."ownerId" = source."ownerId"
+          AND target."path" = ${to} || substr(source."path", length(${from}) + 1)
+          AND target."createdByUserId" IS NULL
+          AND (target."createdAt", target."createdByUserId")
+              IS DISTINCT FROM (source."createdAt", source."createdByUserId")`;
+    }
     await tx.$executeRaw`
       DELETE FROM ${sharedTable("drive_folder")}
       WHERE "sourceScope" = ${sourceScope}::${sharedType("FileSourceScope")}
@@ -248,10 +283,10 @@ export async function deleteDriveFolder(input: {
 }): Promise<void> {
   const folderPath = normalizeDriveFolderPath(input.folderPath);
   if (!folderPath) return;
-  await prisma.$executeRaw`
+  const removed = await prisma.$executeRaw`
     DELETE FROM ${sharedTable("drive_folder")}
     WHERE "sourceScope" = ${toSourceScope(input.scope)}::${sharedType("FileSourceScope")}
       AND "ownerId" = ${input.ownerId}
       AND ("path" = ${folderPath} OR starts_with("path", ${`${folderPath}/`}))`;
-  await restoreFoldersBlobStillShows({ ...input, folderPath });
+  if (removed > 0) await restoreFoldersBlobStillShows({ ...input, folderPath });
 }

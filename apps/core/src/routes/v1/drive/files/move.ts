@@ -47,7 +47,10 @@ import {
   assertDataRoomMoveAllowed,
   rebaseDataRooms,
 } from "@/services/data-room-paths.service";
-import { moveDriveFolder } from "@/services/drive-folder.service";
+import {
+  moveDriveFolder,
+  recordDriveFolderWriteFailure,
+} from "@/services/drive-folder.service";
 import { rebaseDriveFolderShares } from "@/services/drive-share.service";
 import { reconcileDriveUploadMoves } from "@/services/file-catalog.service";
 
@@ -358,16 +361,16 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       if (failed) throw failed.reason;
 
       await moveDriveFolder({
-        workspaceId: await workspaceIdFor(scope),
+        workspaceId,
         scope,
         ownerId,
         fromFolderPath: sourceFolderPath,
         toFolderPath: newFolderPath,
-      });
+      }).catch((cause) => recordDriveFolderWriteFailure(workspaceId, cause));
 
       // A link to this folder, or one inside it, follows it to its new place.
       await rebaseDriveFolderShares({
-        workspaceId: await workspaceIdFor(scope),
+        workspaceId,
         scope,
         ownerId,
         fromFolderPath: sourceFolderPath,

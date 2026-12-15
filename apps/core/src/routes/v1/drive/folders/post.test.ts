@@ -114,6 +114,17 @@ describe("POST /v1/drive/folders", () => {
     );
   });
 
+  it("rejects a folder path too large for the index before writing", async () => {
+    const response = await create({
+      ...NEW_FOLDER,
+      folderPath: "界".repeat(950),
+    });
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain("Folder path is too long");
+    expect(ensureFolderMock).not.toHaveBeenCalled();
+    expect(putMock).not.toHaveBeenCalled();
+  });
+
   it("records nothing for a folder that already exists", async () => {
     listMock.mockResolvedValue({
       blobs: [{ pathname: "drive/organizations/org_1/Marketing/Q4/plan.md" }],

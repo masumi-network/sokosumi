@@ -106,6 +106,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       throw badRequest("Invalid scope. Must be 'me' or 'org'.");
     }
 
+    // Leave room for the scope, tuple header and alignment in the B-tree key.
+    if (Buffer.byteLength(ownerId) + Buffer.byteLength(folderPath) > 2_600) {
+      throw badRequest(
+        "Folder path is too long. Use a shorter folder name or path.",
+      );
+    }
+
     if (await driveHasAny(prefix)) {
       throw conflict("Folder already exists");
     }

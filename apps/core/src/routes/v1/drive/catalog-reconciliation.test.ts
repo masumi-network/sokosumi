@@ -161,7 +161,15 @@ beforeEach(() => {
   delMock.mockResolvedValue(undefined);
 });
 
-function failRepairListing() {
+const OUTAGES = ["none", "database", "listing"] as const;
+
+function simulateOutage(outage: (typeof OUTAGES)[number]) {
+  if (outage === "none") return;
+  if (outage === "database") {
+    expectCoreLog("warn", "Could not update Drive folder rows");
+    executeRawMock.mockRejectedValueOnce(new Error("Database unavailable"));
+    return;
+  }
   expectCoreLog("warn", "Could not restore Drive folder rows");
   executeRawMock.mockImplementationOnce(async () => {
     listMock.mockRejectedValueOnce(new Error("Blob unavailable"));
@@ -212,8 +220,8 @@ describe("folder delete", () => {
     expect(delMock).not.toHaveBeenCalled();
   });
 
-  it.each([false, true])("removes rooms (outage %s)", async (outage) => {
-    if (outage) failRepairListing();
+  it.each(OUTAGES)("removes rooms (outage %s)", async (outage) => {
+    simulateOutage(outage);
     listMock.mockResolvedValue({
       blobs: [{ pathname: `${PREFIX}q1.md` }, { pathname: `${PREFIX}q2.md` }],
       hasMore: false,
@@ -280,8 +288,8 @@ describe("folder delete", () => {
 });
 
 describe("folder move", () => {
-  it.each([false, true])("moves shares (outage %s)", async (outage) => {
-    if (outage) failRepairListing();
+  it.each(OUTAGES)("moves shares (outage %s)", async (outage) => {
+    simulateOutage(outage);
     listMock.mockImplementation(({ prefix }: { prefix: string }) =>
       prefix === PREFIX
         ? Promise.resolve({
@@ -405,8 +413,8 @@ describe("file move in an organization's Files", () => {
 });
 
 describe("folder rename", () => {
-  it.each([false, true])("renames shares (outage %s)", async (outage) => {
-    if (outage) failRepairListing();
+  it.each(OUTAGES)("renames shares (outage %s)", async (outage) => {
+    simulateOutage(outage);
     listMock.mockImplementation(({ prefix }: { prefix: string }) =>
       prefix === PREFIX
         ? Promise.resolve({

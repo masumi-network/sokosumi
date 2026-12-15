@@ -281,7 +281,7 @@ describe.skipIf(!enabled)("Drive folder rows", () => {
       expect(await folders(otherOwnerId)).toEqual(["a_b", "a_b/x"]);
     });
 
-    it("cuts the old path by characters, not UTF-16 units", async () => {
+    it("keeps emoji intact when slicing the old path", async () => {
       await seed(["📁 Docs", "📁 Docs/sub"]);
 
       await moveDriveFolder({
@@ -344,6 +344,22 @@ describe.skipIf(!enabled)("Drive folder rows", () => {
         createdByUserId: userId,
       });
 
+      const createdAt = new Date("2024-01-02T03:04:05Z");
+      await prisma.driveFolder.updateMany({
+        where: { ownerId: userId, path: "plans" },
+        data: { createdAt },
+      });
+      await reconcileDriveUploadMoves({
+        workspaceId,
+        scope: "user",
+        moves: [
+          {
+            fromPathname: key("plans/__drive_folder__").pathname,
+            toPathname: key("archive/plans/__drive_folder__").pathname,
+          },
+        ],
+      });
+
       await moveDriveFolder({
         ...store(),
         fromFolderPath: "plans",
@@ -353,9 +369,34 @@ describe.skipIf(!enabled)("Drive folder rows", () => {
       expect(
         await prisma.driveFolder.findMany({
           where: { ownerId: userId, path: "archive/plans" },
-          select: { createdByUserId: true },
+          select: { createdByUserId: true, createdAt: true },
         }),
-      ).toEqual([{ createdByUserId: userId }]);
+      ).toEqual([{ createdByUserId: userId, createdAt }]);
+    });
+
+    it("preserves an explicit creator already at the target", async () => {
+      await ensureDriveFolder({
+        ...store(),
+        folderPath: "old",
+        createdByUserId: userId,
+      });
+      await ensureDriveFolder({
+        ...store(),
+        folderPath: "new",
+        createdByUserId: "another-user",
+      });
+      await moveDriveFolder({
+        ...store(),
+        fromFolderPath: "old",
+        toFolderPath: "new",
+      });
+
+      expect(
+        await prisma.driveFolder.findMany({
+          where: { ownerId: userId },
+          select: { path: true, createdByUserId: true },
+        }),
+      ).toEqual([{ path: "new", createdByUserId: "another-user" }]);
     });
 
     it("keeps the rows of an upload that landed in the old folder during the move", async () => {
@@ -383,6 +424,12 @@ describe.skipIf(!enabled)("Drive folder rows", () => {
   });
 
   describe("folder delete", () => {
+    it("skips the repair listing when no rows were deleted", async () => {
+      listMock.mockClear();
+      await deleteDriveFolder({ ...store(), folderPath: "missing" });
+      expect(listMock).not.toHaveBeenCalled();
+    });
+
     it("forgets the folder and its subfolders only", async () => {
       await seed(["a_b", "a_b/x", "aXb", "aXb/x", "a_b2"]);
       await seed(["a_b"], otherOwnerId);
