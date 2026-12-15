@@ -1104,7 +1104,14 @@ describe("recovery email A: signed up through CMO, never hired", () => {
     expect(payload.headers["List-Unsubscribe"]).toMatch(
       /cmo-recovery-emails\/unsubscribe\?token=/,
     );
-    expect(options).toEqual({ idempotencyKey: `cmo-recovery:${THREAD_ID}` });
+    expect(options).toEqual({
+      idempotencyKey: "cmo-recovery:user-ada:recovery:a:1:signup-ada",
+    });
+    // Hiring once is enough: archived and deleted Cusos count, so no
+    // `deletedAt` filter. (`userId: null` is the mocked `CUSO_BOT_WHERE`.)
+    expect(m.botCount).toHaveBeenCalledWith({
+      where: { userId: null, createdByUserId: "user-ada" },
+    });
     expect(m.threadUpdate).toHaveBeenCalledWith({
       where: { id: THREAD_ID },
       data: { askEmailId: "re_a_1" },
@@ -1140,6 +1147,15 @@ describe("recovery email A: signed up through CMO, never hired", () => {
     [
       "works with someone else's Cuso",
       () => m.listCusosForUser.mockResolvedValue([harbor]),
+    ],
+    [
+      "has not verified the email",
+      () =>
+        m.userFind.mockResolvedValue({
+          email: "ada@acme.com",
+          emailVerified: false,
+          cmoRecoveryEmailsOptIn: true,
+        }),
     ],
     [
       "turned the reminders off",
@@ -1189,6 +1205,23 @@ describe("recovery email A: signed up through CMO, never hired", () => {
     expect(m.threadDelete).toHaveBeenCalledWith({ where: { id: THREAD_ID } });
     // Nor does the day's ask stay taken.
     expect(m.claims).toBe(0);
+  });
+
+  it("retries under the same key, so a send Resend took is not sent twice", async () => {
+    expectCoreLog("warn", "Could not send recovery email A");
+    // Resend took the email, but its answer was lost.
+    m.emailSend.mockRejectedValueOnce(new Error("socket hang up"));
+    await sendCmoSignupRecoveryEmails(run);
+    // The next sweep writes a new row.
+    m.threadCreate.mockResolvedValueOnce({ id: "thread-retry" });
+    await expect(sendCmoSignupRecoveryEmails(run)).resolves.toMatchObject({
+      sent: 1,
+    });
+    const keys = m.emailSend.mock.calls.map(([, options]) => options);
+    expect(keys).toEqual([
+      { idempotencyKey: "cmo-recovery:user-ada:recovery:a:1:signup-ada" },
+      { idempotencyKey: "cmo-recovery:user-ada:recovery:a:1:signup-ada" },
+    ]);
   });
 
   it("does nothing while the email channel is off", async () => {

@@ -1202,7 +1202,9 @@ async function recoverSignUp(
       html: rendered.html,
       text: rendered.text,
       headers: { "Auto-Submitted": "auto-generated", ...off.headers },
-      idempotencyKey: `cmo-recovery:${rowId}`,
+      // Keyed on the email, not the row: if Resend took it but the answer was
+      // lost, the next sweep's new row sends under the same key, not twice.
+      idempotencyKey: `cmo-recovery:${userId}:${due.askKey}`,
     });
     await prisma.cusoEmailThread.update({
       where: { id: rowId },

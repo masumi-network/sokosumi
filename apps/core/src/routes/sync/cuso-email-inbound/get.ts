@@ -19,10 +19,13 @@ export default function mount(app: Hono) {
         const asks = await sendCusoEmailAsks({
           shouldContinue: context.shouldContinue,
         });
-        const recovery = await sendCusoRecoveryEmails({
+        // A first: it reads sign-ups oldest first and never rotates, while
+        // the hirer pass turns its order from run to run, so the deadline
+        // cuts the pass that can bear it.
+        const signUpRecovery = await sendCmoSignupRecoveryEmails({
           shouldContinue: context.shouldContinue,
         });
-        const signUpRecovery = await sendCmoSignupRecoveryEmails({
+        const recovery = await sendCusoRecoveryEmails({
           shouldContinue: context.shouldContinue,
         });
         context.log.set({ asks, recovery, signUpRecovery });

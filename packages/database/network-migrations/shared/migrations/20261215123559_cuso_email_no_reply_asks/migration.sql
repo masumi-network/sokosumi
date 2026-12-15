@@ -4,7 +4,7 @@
 SET lock_timeout = '5s';
 
 -- AlterEnum
-ALTER TYPE "CusoEmailThreadState" ADD VALUE 'NO_REPLY';
+ALTER TYPE "CusoEmailThreadState" ADD VALUE IF NOT EXISTS 'NO_REPLY';
 
 -- AlterTable
 ALTER TABLE "cuso_email_thread" ALTER COLUMN "resendInboxId" DROP NOT NULL;
