@@ -606,6 +606,35 @@ describe("several failing jobs in one request", () => {
     );
   });
 
+  it("reads a poll's jobs side by side, at most the project's job limit at once", async () => {
+    const prisma = (await import("@/lib/db/prisma")).default;
+    prisma.projectImageJob.findFirst = vi
+      .fn()
+      .mockResolvedValueOnce({ id: "shape-1" })
+      .mockResolvedValue(null);
+    jobFindManyMock
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { id: "job-a" },
+        { id: "job-b" },
+        { id: "job-c" },
+      ]);
+    const release = Promise.withResolvers<null>();
+    jobFindUniqueMock.mockReturnValue(release.promise);
+
+    const poll = inRequest(() => reconcileProjectJobs(scope, "project-1"));
+
+    // In sequence only job-a would have started.
+    await vi.waitFor(() => expect(jobFindUniqueMock).toHaveBeenCalledTimes(3));
+    expect(jobFindUniqueMock).toHaveBeenCalledTimes(3);
+    release.resolve(null);
+    await poll;
+    expect(jobFindUniqueMock.mock.calls.map(([args]) => args.where.id)).toEqual(
+      ["job-a", "job-b", "job-c", "shape-1"],
+    );
+  });
+
   it("keeps each job's id and failure when a poll fails to reconcile two", async () => {
     const warnings = expectCoreLog(
       "warn",

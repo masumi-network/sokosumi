@@ -32,6 +32,7 @@ import {
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import { HTTPException } from "hono/http-exception";
+import pLimit from "p-limit";
 import type { z } from "zod";
 import { LIMITS } from "@/config/constants";
 import { getBetterAuthPublicBaseUrl, getEnv } from "@/config/env";
@@ -7360,28 +7361,37 @@ export async function reconcileProjectJobs(
     select: { id: true },
   });
   const shape = await nextVideoShape({ projectId }, { createdAt: "asc" });
-  // Sequential: these are the same small set the project is limited to, and a
-  // burst of provider reads from one page load buys nothing.
-  for (const job of [...pending, ...shape]) {
-    try {
-      await reconcileJob(scope, job.id);
-    } catch (error) {
-      // Provider reads and settlement errors can quote the prompt.
-      // An array: evlog appends it, so each failed job keeps its own entry
-      // when one poll fails several on the request's event.
-      recordCoreWarning(
-        {
-          operation: "image_job_reconcile",
-          imageJobs: [{ id: job.id, failure: messageSafeErrorFields(error) }],
-        },
-        {
-          message: "Could not reconcile an image job",
-          why: "Asking the provider for the job's outcome or settling it threw",
-          fix: "The job stays live; the next poll or the image-jobs sync tries again.",
-        },
-      );
-    }
-  }
+  // Side by side: a provider status read takes about 350 ms, so in sequence a
+  // poll with three generating jobs took over a second. Each job still settles
+  // under its own lease, as concurrent webhooks already do. Bounded by the
+  // project's job limit, so a poll makes at most that many provider calls at once.
+  const limit = pLimit(LIMITS.IMAGE_STUDIO_CONCURRENT_JOBS_PER_PROJECT);
+  await Promise.all(
+    [...pending, ...shape].map((job) =>
+      limit(async () => {
+        try {
+          await reconcileJob(scope, job.id);
+        } catch (error) {
+          // Provider reads and settlement errors can quote the prompt.
+          // An array: evlog appends it, so each failed job keeps its own entry
+          // when one poll fails several on the request's event.
+          recordCoreWarning(
+            {
+              operation: "image_job_reconcile",
+              imageJobs: [
+                { id: job.id, failure: messageSafeErrorFields(error) },
+              ],
+            },
+            {
+              message: "Could not reconcile an image job",
+              why: "Asking the provider for the job's outcome or settling it threw",
+              fix: "The job stays live; the next poll or the image-jobs sync tries again.",
+            },
+          );
+        }
+      }),
+    ),
+  );
 }
 
 /**
