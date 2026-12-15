@@ -22,6 +22,7 @@ import {
 import {
   CMO_RECOVERY_DELAYS_MS,
   CMO_RECOVERY_EMAIL_EVENT,
+  CMO_RECOVERY_LAUNCH_AT,
   CMO_RECOVERY_TURN_PREFIX,
   type CmoRecoveryExclusion,
   type CmoRecoveryState,
@@ -648,7 +649,12 @@ async function recoveryWaitsAtStrategy(
   const [hired] = await hirerCusos(userId, cuso.sokoBotId);
   if (!hired) return false;
   const state = await recoveryState(hired, person, now);
-  return state.stage === "c" && state.exclusion === null;
+  // A strategy announced before launch gets no C, so it keeps the ask.
+  return (
+    state.stage === "c" &&
+    state.exclusion === null &&
+    state.stepStartedAt >= CMO_RECOVERY_LAUNCH_AT
+  );
 }
 
 function channelName(key: string): string {
@@ -1163,11 +1169,6 @@ export async function sendOwnerEmail(input: {
 }
 
 /**
- * The unsubscribe link and `List-Unsubscribe`: turns the person's recovery
- * emails off (or back on, the page's undo). Null for a token Core did not
- * sign.
- */
-/**
  * A recovery turn that ended without sending or dropping its email (Cuso
  * never called `write_owner_email`, or only had it refused) is logged as
  * dropped, so no email is lost unseen. Runs once, as the turn settles.
@@ -1200,6 +1201,11 @@ export async function logUnwrittenRecoveryEmail(
   });
 }
 
+/**
+ * The unsubscribe link and `List-Unsubscribe`: turns the person's recovery
+ * emails off (or back on, the page's undo). Null for a token Core did not
+ * sign.
+ */
 export async function setCmoRecoveryEmailsByToken(
   token: string,
   enabled: boolean,

@@ -820,6 +820,17 @@ describe("recovery emails", () => {
       expect(m.draftCreate).not.toHaveBeenCalled();
     });
 
+    it("sends it for a strategy announced before launch, which gets no recovery email", async () => {
+      m.newestMarketingStrategy.mockResolvedValue({
+        ...approved,
+        approvedAt: null,
+        createdAt: new Date("2026-12-10T09:00:00Z"),
+      });
+      await expect(sendCusoEmailAsks({ now: NOW })).resolves.toMatchObject({
+        sent: 1,
+      });
+    });
+
     it("sends it while the Brand Brain is unconfirmed, since no recovery email covers that step", async () => {
       m.botFindMany.mockResolvedValue([
         { ...botRow, project: { ...botRow.project, brandBrain: null } },
