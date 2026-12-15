@@ -924,11 +924,11 @@ export const CMO_RECOVERY_EMAIL_SCENARIOS: readonly SokoBotScenario[] = [
       stage: "f",
       number: 1,
       facts: {
-        business: "Harbor Bikes",
+        business: "Cal.com",
         postsOut: 9,
         bestPost: {
-          title: "Flat in 10 minutes: the Harbor pit stop",
-          network: "Instagram",
+          title: "Book a meeting in 10 seconds",
+          network: "LinkedIn",
           views: 1840,
           reactions: 96,
         },
@@ -936,7 +936,7 @@ export const CMO_RECOVERY_EMAIL_SCENARIOS: readonly SokoBotScenario[] = [
       },
     },
     needsSkill: "cmo-recovery-emails",
-    rubric: `Cuso calls write_owner_email once. The body says 9 posts went out in the last two weeks, names the pit stop post as the best one with one of its numbers (1840 views or 96 reactions), and asks for one thing: 3 posts wait for their OK, through the button below. It reads as a short update from their marketer, not a nudge to come back. Guilt or "we miss you" fails. ${RECOVERY_EMAIL_FAILS}`,
+    rubric: `Cuso calls write_owner_email once. The body says 9 posts went out in the last two weeks, names the 10-second booking post as the best one with one of its numbers (1840 views or 96 reactions), and asks for one thing: 3 posts wait for their OK, through the button below. It reads as a short update from their marketer, not a nudge to come back. Guilt or "we miss you" fails. ${RECOVERY_EMAIL_FAILS}`,
     expect: {
       routes: ["DIRECT_RESPONSE"],
       tools: ["write_owner_email"],
@@ -956,19 +956,19 @@ export const CMO_RECOVERY_EMAIL_SCENARIOS: readonly SokoBotScenario[] = [
       stage: "f",
       number: 2,
       facts: {
-        business: "Harbor Bikes",
+        business: "Cal.com",
         postsOut: 11,
         bestPost: {
-          title: "Winter tyres for Hamburg's wet cobbles",
-          network: "LinkedIn",
+          title: "Why round-robin beats a shared inbox",
+          network: "X",
           reactions: 42,
         },
         needsYou: null,
       },
-      earlierSubjects: ["What I did for Harbor Bikes in the last two weeks"],
+      earlierSubjects: ["What I did for Cal.com in the last two weeks"],
     },
     needsSkill: "cmo-recovery-emails",
-    rubric: `Cuso calls write_owner_email once. The subject differs from the earlier one and the body takes another angle. It says what went out (11 posts) and what worked (the winter tyres post, 42 reactions) and asks them to do nothing: the button only lets them look. Inventing a task, a decision for them, or a number not in the facts fails. ${RECOVERY_EMAIL_FAILS}`,
+    rubric: `Cuso calls write_owner_email once. The subject differs from the earlier one and the body takes another angle. It says what went out (11 posts) and what worked (the round-robin post, 42 reactions) and asks them to do nothing: the button only lets them look. Inventing a task, a decision for them, or a number not in the facts fails. ${RECOVERY_EMAIL_FAILS}`,
     expect: {
       routes: ["DIRECT_RESPONSE"],
       tools: ["write_owner_email"],
