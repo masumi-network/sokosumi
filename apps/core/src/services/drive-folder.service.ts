@@ -87,6 +87,19 @@ export async function lockDriveFolderStores(
     ) AS locks`;
 }
 
+export function withLockedDriveFolderStores<T>(
+  stores: Iterable<Pick<DriveFolderStore, "sourceScope" | "ownerId">>,
+  write: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> {
+  return prisma.$transaction(
+    async (tx) => {
+      await lockDriveFolderStores(tx, stores);
+      return write(tx);
+    },
+    { maxWait: 5_000, timeout: 10_000 },
+  );
+}
+
 function toSourceScope(scope: "user" | "organization"): FileSourceScope {
   return scope === "user" ? FileSourceScope.USER : FileSourceScope.ORGANIZATION;
 }
@@ -229,6 +242,24 @@ async function restoreFoldersBlobStillShows(input: {
   }
 }
 
+// A legacy folder may have no rows. Advance the workspace tuple's xmin even
+// then, without changing its values, to invalidate in-flight Blob lookups.
+function removeFolderRows(
+  tx: Prisma.TransactionClient,
+  store: DriveFolderStore,
+  path: string,
+) {
+  return tx.$executeRaw`
+    WITH invalidate AS (
+      UPDATE ${sharedTable("workspace")} SET "updatedAt" = "updatedAt"
+      WHERE id = ${store.workspaceId}::uuid
+    )
+    DELETE FROM ${sharedTable("drive_folder")}
+    WHERE "sourceScope" = ${store.sourceScope}::${sharedType("FileSourceScope")}
+      AND "ownerId" = ${store.ownerId}
+      AND ("path" = ${path} OR starts_with("path", ${`${path}/`}))`;
+}
+
 /**
  * Follows a folder that was renamed or moved, its subfolders included, once
  * its objects are at the new path. Rows already at the target stay: the ones
@@ -252,8 +283,7 @@ export async function moveDriveFolder(input: {
     ownerId: input.ownerId,
   };
 
-  await prisma.$transaction(async (tx) => {
-    await lockDriveFolderStores(tx, [store]);
+  await withLockedDriveFolderStores([store], async (tx) => {
     const rows = await tx.$queryRaw<
       { path: string; createdAt: Date; createdByUserId: string | null }[]
     >`
@@ -302,11 +332,7 @@ export async function moveDriveFolder(input: {
           AND (target."createdAt", target."createdByUserId")
               IS DISTINCT FROM (source."createdAt", source."createdByUserId")`;
     }
-    await tx.$executeRaw`
-      DELETE FROM ${sharedTable("drive_folder")}
-      WHERE "sourceScope" = ${sourceScope}::${sharedType("FileSourceScope")}
-        AND "ownerId" = ${input.ownerId}
-        AND ("path" = ${from} OR starts_with("path", ${`${from}/`}))`;
+    await removeFolderRows(tx, store, from);
   });
   await restoreFoldersBlobStillShows({ ...input, folderPath: from });
 }
@@ -323,14 +349,13 @@ export async function deleteDriveFolder(input: {
 }): Promise<void> {
   const folderPath = normalizeDriveFolderPath(input.folderPath);
   if (!folderPath) return;
-  const sourceScope = toSourceScope(input.scope);
-  const removed = await prisma.$transaction(async (tx) => {
-    await lockDriveFolderStores(tx, [{ sourceScope, ownerId: input.ownerId }]);
-    return tx.$executeRaw`
-      DELETE FROM ${sharedTable("drive_folder")}
-      WHERE "sourceScope" = ${sourceScope}::${sharedType("FileSourceScope")}
-        AND "ownerId" = ${input.ownerId}
-        AND ("path" = ${folderPath} OR starts_with("path", ${`${folderPath}/`}))`;
-  });
+  const store = {
+    workspaceId: input.workspaceId,
+    sourceScope: toSourceScope(input.scope),
+    ownerId: input.ownerId,
+  };
+  const removed = await withLockedDriveFolderStores([store], (tx) =>
+    removeFolderRows(tx, store, folderPath),
+  );
   if (removed > 0) await restoreFoldersBlobStillShows({ ...input, folderPath });
 }

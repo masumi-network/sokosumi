@@ -595,8 +595,46 @@ describe.skipIf(!enabled)("Drive folder backfill", () => {
     await locking;
   });
 
+  it("leaves the store unlocked during Blob I/O and checks each workspace independently", async () => {
+    const workspace = await prisma.workspace.findUniqueOrThrow({
+      where: { id: userWorkspaceId },
+    });
+    await seedFile(userPath("Live/file.pdf"));
+    blobHolds([
+      userPath("Old/__drive_folder__"),
+      orgPath("Keep/__drive_folder__"),
+    ]);
+    const plan = await planDriveFolderBackfill({ blobStores: PUBLIC });
+    blob.head.mockImplementation(async (pathname: string) => {
+      if (pathname === userPath("Old/__drive_folder__")) {
+        // A successful response already in flight can arrive after the delete.
+        await deleteDriveFolder({
+          workspaceId: userWorkspaceId,
+          scope: "user",
+          ownerId: userId,
+          folderPath: "Old",
+        });
+      }
+      return {};
+    });
+
+    const result = await applyDriveFolderPlan(plan, {
+      dryRun: false,
+      rowsPerBatch: 50,
+      blobStores: PUBLIC,
+    });
+    expect(await pathsOf(userId)).toEqual(["Live"]);
+    expect(await pathsOf(organizationId)).toEqual(["Keep"]);
+    expect(
+      await prisma.workspace.findUniqueOrThrow({
+        where: { id: userWorkspaceId },
+      }),
+    ).toEqual(workspace);
+    expect(result.skipped).toBeGreaterThanOrEqual(1);
+  });
+
   it.each(["delete", "move"])(
-    "rechecks Blob after a queued %s commits",
+    "discards a successful Blob lookup when a queued %s commits",
     async (operation) => {
       blobHolds([userPath("Source/Child/__drive_folder__")]);
       const plan = await planDriveFolderBackfill({ blobStores: PUBLIC });
@@ -624,6 +662,7 @@ describe.skipIf(!enabled)("Drive folder backfill", () => {
           blobStores: PUBLIC,
         });
         await waitForStoreWaiters(tx, 2);
+        expect(blob.head).toHaveBeenCalledOnce();
         blobHolds([]);
         blob.head.mockRejectedValue(new blob.BlobNotFoundError());
         return { writer, backfill };

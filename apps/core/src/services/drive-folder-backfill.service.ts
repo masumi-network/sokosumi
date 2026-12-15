@@ -9,6 +9,7 @@ import {
   normalizeDriveFolderPath,
 } from "@sokosumi/utils";
 import { BlobNotFoundError, head, list } from "@vercel/blob";
+import pLimit from "p-limit";
 
 import prisma from "@/lib/db/prisma";
 import {
@@ -19,8 +20,8 @@ import {
 } from "@/lib/drive-blob";
 import {
   compareFolderPaths,
-  lockDriveFolderStores,
   withAncestors,
+  withLockedDriveFolderStores,
 } from "@/services/drive-folder.service";
 
 /**
@@ -38,7 +39,7 @@ import {
  * disagree on a name. The backfill only inserts, skipping rows already there,
  * and inserts a folder only while the source that showed it still exists.
  * Blob is only read: `list`, then `head` of a Blob-only folder's object right
- * before its insert.
+ * before locking. The insert checks that no removal invalidated that lookup.
  *
  * Output names folders by ids only: an owner id, a file, room or row id, or a
  * hash of the path. Folder names are user content.
@@ -366,7 +367,7 @@ export interface DriveFolderBackfillResult {
   markers: ScopeCounts;
   /**
    * Not inserted on apply: the file, room or blob that showed the folder
-   * went away after the plan read it, or a live write made the row first.
+   * disappeared, its workspace changed during Blob I/O, or a live write won.
    */
   skipped: number;
   ownerless: DriveFolderPlan["ownerless"];
@@ -378,8 +379,8 @@ export interface DriveFolderBackfillResult {
  * Inserts the plan's folders, `rowsPerBatch` per statement, in lock order.
  * Each statement inserts a folder only while the file or room that showed it
  * is still live at the same path, under the store locks a folder delete or
- * move takes; a Blob-only folder's object is looked up again right before,
- * once per object per batch under those locks. A dry run counts instead. Never deletes.
+ * move takes. Check each Blob object once per batch before locking and
+ * validate its workspace version inside the insert. A dry run counts instead.
  */
 export async function applyDriveFolderPlan(
   plan: DriveFolderPlan,
@@ -408,6 +409,7 @@ export async function applyDriveFolderPlan(
     return result;
   }
 
+  const limit = pLimit(8);
   for (
     let start = 0;
     start < plan.missing.length;
@@ -424,6 +426,34 @@ export async function applyDriveFolderPlan(
           folder.evidence,
         );
     }
+    // A delete or move advances xmin even if it removes zero folder rows.
+    // Other workspace updates conservatively skip Blob-only rows until a rerun.
+    const versions = new Map<string, string>();
+    if (blobEvidence.size) {
+      const rows = await prisma.$queryRaw<{ id: string; version: string }[]>`
+        SELECT id, xmin::text AS version FROM ${sharedTable("workspace")}
+        WHERE id = ANY(${slice.map((f) => f.workspaceId)}::uuid[])`;
+      for (const row of rows) versions.set(row.id, row.version);
+    }
+    const stillThere = new Map(
+      await limit.map(
+        blobEvidence,
+        async ([key, evidence]) =>
+          [
+            key,
+            await blobStillThere(evidence, options.blobStores ?? []),
+          ] as const,
+      ),
+    );
+    const batch = slice.filter(
+      (folder) =>
+        folder.evidence.kind !== "blob" ||
+        stillThere.get(`${folder.evidence.access}:${folder.evidence.pathname}`),
+    );
+    if (!batch.length) {
+      result.skipped += slice.length;
+      continue;
+    }
     const file = (f: FolderCandidate) =>
       f.evidence.kind === "file" ? f.evidence : null;
     const room = (f: FolderCandidate) =>
@@ -431,27 +461,7 @@ export async function applyDriveFolderPlan(
     // Under the store locks a folder delete or move takes to remove rows,
     // so the source check below runs on a snapshot taken after any such
     // removal committed (`lockDriveFolderStores`).
-    const inserted = await prisma.$transaction(async (tx) => {
-      await lockDriveFolderStores(tx, slice);
-      const stillThere = new Map(
-        await Promise.all(
-          [...blobEvidence].map(
-            async ([key, evidence]) =>
-              [
-                key,
-                await blobStillThere(evidence, options.blobStores ?? []),
-              ] as const,
-          ),
-        ),
-      );
-      const batch = slice.filter(
-        (folder) =>
-          folder.evidence.kind !== "blob" ||
-          stillThere.get(
-            `${folder.evidence.access}:${folder.evidence.pathname}`,
-          ),
-      );
-      if (batch.length === 0) return [];
+    const inserted = await withLockedDriveFolderStores(batch, async (tx) => {
       return tx.$queryRaw<
         { sourceScope: Scope; ownerId: string; path: string }[]
       >`
@@ -476,9 +486,10 @@ export async function applyDriveFolderPlan(
         ${batch.map((f) => file(f)?.id ?? null)}::uuid[],
         ${batch.map((f) => file(f)?.sourceId ?? null)}::text[],
         ${batch.map((f) => room(f)?.id ?? null)}::uuid[],
-        ${batch.map((f) => room(f)?.folderPath ?? null)}::text[]
+        ${batch.map((f) => room(f)?.folderPath ?? null)}::text[],
+        ${batch.map((f) => versions.get(f.workspaceId) ?? null)}::text[]
       ) WITH ORDINALITY AS c("workspaceId", "sourceScope", "ownerId", "path", "createdAt",
-        "createdByUserId", "fileId", "fileSourceId", "roomId", "roomFolderPath", ord)
+        "createdByUserId", "fileId", "fileSourceId", "roomId", "roomFolderPath", "workspaceVersion", ord)
       WHERE (c."fileId" IS NULL OR EXISTS (
           SELECT 1 FROM ${sharedTable("file_resource")} fr
           WHERE fr."id" = c."fileId" AND fr."sourceId" = c."fileSourceId"
@@ -486,6 +497,9 @@ export async function applyDriveFolderPlan(
         AND (c."roomId" IS NULL OR EXISTS (
           SELECT 1 FROM ${sharedTable("data_room")} dr
           WHERE dr."id" = c."roomId" AND dr."folderPath" = c."roomFolderPath"))
+        AND (c."fileId" IS NOT NULL OR c."roomId" IS NOT NULL OR EXISTS (
+          SELECT 1 FROM ${sharedTable("workspace")} w
+          WHERE w.id = c."workspaceId"::uuid AND w.xmin::text = c."workspaceVersion"))
       -- The live writers' lock order (compareLockOrder), not the collation.
       ORDER BY c.ord
       ON CONFLICT ("sourceScope", "ownerId", "path") DO NOTHING
