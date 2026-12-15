@@ -286,6 +286,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const row of seeded.splice(0)) {
+    await prisma.sokoBotTurn.deleteMany({
+      where: { sokoBotId: row.sokoBotId },
+    });
     await createNetworkScope("mainnet").networkDb.transaction.deleteMany({
       where: { organizationId: row.organizationId },
     });
@@ -395,5 +398,88 @@ describe.skipIf(!enabled)("recovery emails against PostgreSQL", () => {
         isCmoAtCheckout(scope, churned.projectId, tx),
       ),
     ).resolves.toBe(false);
+  });
+  it("answers 3 replies on email D's thread free, and pauses the 4th", async () => {
+    const { requireSokoBotTurnFunding } = await import(
+      "@/services/soko-bot-billing.service"
+    );
+    // Its own Cuso at checkout: an earlier test gave D's Tester credits.
+    const d = await seedCuso("replies");
+    const { id: strategyId } = await strategy(
+      d,
+      new Date(NOW.getTime() - 3 * HOUR),
+      true,
+    );
+    const bot = await prisma.sokoBot.findUniqueOrThrow({
+      where: { id: d.sokoBotId },
+      select: { sharedRoomId: true },
+    });
+    const roomId = bot.sharedRoomId ?? "";
+    const thread = await prisma.cusoEmailThread.create({
+      data: {
+        resendInboxId: m.inboxId,
+        userId: d.userId,
+        sokoBotId: d.sokoBotId,
+        state: "ROUTED",
+        askKey: `recovery:d:1:${strategyId}`,
+      },
+      select: { id: true },
+    });
+    /** A reply by email to that thread, as a mention of Cuso in his room. */
+    const reply = async () => {
+      const message = await prisma.chatRoomMessage.create({
+        data: {
+          roomId,
+          senderUserId: d.userId,
+          content: "What does the plan include?",
+          metadata: { source: "email", email_thread_id: thread.id },
+        },
+      });
+      const response = await prisma.chatRoomMessage.create({
+        data: { roomId, senderSokoBotId: d.sokoBotId, content: "" },
+      });
+      return prisma.chatRoomMention.create({
+        data: {
+          messageId: message.id,
+          sokoBotId: d.sokoBotId,
+          responseMessageId: response.id,
+          status: "sent",
+        },
+        select: { id: true, responseMessageId: true },
+      });
+    };
+    const answered = async (mention: {
+      id: string;
+      responseMessageId: string | null;
+    }) =>
+      prisma.sokoBotTurn.create({
+        data: {
+          sokoBotId: d.sokoBotId,
+          workspaceId: d.workspaceId,
+          source: "CHAT",
+          status: "COMPLETED",
+          clientTurnId: `chat:${mention.id}`,
+          userMessage: "What does the plan include?",
+          chatMentionId: mention.id,
+          chatResponseMessageId: mention.responseMessageId,
+          capabilityNames: [],
+          deadlineAt: new Date(Date.now() + 60_000),
+          destinationRoomId: roomId,
+          destinationAudience: { userIds: [], coworkerIds: [], botIds: [] },
+        },
+      });
+    const fund = (mentionId: string) =>
+      requireSokoBotTurnFunding(null, d.sokoBotId, {
+        chatMentionId: mentionId,
+      });
+
+    for (let n = 0; n < 2; n += 1) await answered(await reply());
+    const third = await reply();
+    await expect(fund(third.id)).resolves.toBeUndefined();
+    await answered(third);
+    const fourth = await reply();
+    await expect(fund(fourth.id)).rejects.toMatchObject({
+      reason: "cmo_paused",
+    });
   });
 });
