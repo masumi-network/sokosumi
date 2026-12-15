@@ -7,6 +7,12 @@ if count == 1 then redis.call("expire", KEYS[1], ARGV[1]) end
 return count
 `;
 
+const DECREMENT_RATE_LIMIT_SCRIPT = `
+local count = tonumber(redis.call("get", KEYS[1]) or "0")
+if count > 0 then return redis.call("decr", KEYS[1]) end
+return 0
+`;
+
 // The Redis clock keeps concurrent replicas on the same rolling window.
 const CONSUME_ROLLING_WINDOW_SCRIPT = `
 local window = tonumber(ARGV[1])
@@ -46,6 +52,11 @@ export async function evalRedisRateLimit(
 
 export function incrementRedisRateLimit(key: string, ttl: number) {
   return evalRedisRateLimit(INCREMENT_RATE_LIMIT_SCRIPT, key, ttl);
+}
+
+/** Gives back one count taken with `incrementRedisRateLimit`; never below zero. */
+export function decrementRedisRateLimit(key: string) {
+  return evalRedisRateLimit(DECREMENT_RATE_LIMIT_SCRIPT, key);
 }
 
 /** Milliseconds until an existing slot expires, or zero when a slot was taken. */

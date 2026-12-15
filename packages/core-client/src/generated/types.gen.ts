@@ -2782,6 +2782,10 @@ export type TaskEvent = {
     taskId: string;
     createdAt: Date;
     updatedAt: Date;
+    /**
+     * Self-reported display name of the agent used by the actor.
+     */
+    agentName?: string | null;
     actor: TaskEventActor;
     /**
      * Deprecated. Use actor when type is user.
@@ -17098,6 +17102,10 @@ export type SeoImpactResult = {
     [key: string]: unknown;
 };
 
+export type CmoRecoveryEmailsChoice = {
+    enabled: boolean;
+};
+
 export type PublicNewsletter = {
     name: string;
     senderName: string;
@@ -18181,6 +18189,7 @@ export type PublicSharedTaskMilestone = {
     comment: string | null;
     credits: number | null;
     transactionId: string | null;
+    agentName?: string | null;
     actorName: string | null;
     actorImage: string | null;
 };
@@ -18851,6 +18860,10 @@ export type CmoOverview = {
          * This member gets Cuso's asks by email too.
          */
         enabled: boolean;
+        /**
+         * This person gets Cuso's reminders about an unfinished hiring step, for every Cuso they hired. On by default.
+         */
+        recoveryEmails: boolean;
     };
     /**
      * TikTok may be connected to this Cuso's Project. Cuso plans no TikTok posts yet.
@@ -19703,6 +19716,10 @@ export type CmoOverviewShell = {
          * This member gets Cuso's asks by email too.
          */
         enabled: boolean;
+        /**
+         * This person gets Cuso's reminders about an unfinished hiring step, for every Cuso they hired. On by default.
+         */
+        recoveryEmails: boolean;
     };
     /**
      * TikTok may be connected to this Cuso's Project. Cuso plans no TikTok posts yet.
@@ -20322,11 +20339,20 @@ export type CmoTestCopyTeardown = {
     check: CmoTestCopyCheck;
 };
 
+export type CmoEmailAsksSaved = {
+    enabled: boolean;
+    recoveryEmails: boolean;
+};
+
 export type CmoEmailAsks = {
     /**
      * Whether Cuso also emails this member his asks that need them.
      */
-    enabled: boolean;
+    enabled?: boolean;
+    /**
+     * Whether this person gets Cuso's reminders about an unfinished hiring step, for every Cuso they hired. On by default.
+     */
+    recoveryEmails?: boolean;
 };
 
 export type CmoTimeZone = {
@@ -99869,6 +99895,155 @@ export type GetPublicChatUploadResponses = {
 
 export type GetPublicChatUploadResponse = GetPublicChatUploadResponses[keyof GetPublicChatUploadResponses];
 
+export type GetPublicCmoRecoveryEmailsUnsubscribeData = {
+    body?: never;
+    path?: never;
+    query: {
+        token: string;
+    };
+    url: '/public/cmo-recovery-emails/unsubscribe';
+};
+
+export type GetPublicCmoRecoveryEmailsUnsubscribeErrors = {
+    /**
+     * No token
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetPublicCmoRecoveryEmailsUnsubscribeError = GetPublicCmoRecoveryEmailsUnsubscribeErrors[keyof GetPublicCmoRecoveryEmailsUnsubscribeErrors];
+
+export type UnsubscribeCmoRecoveryEmailsData = {
+    body?: never;
+    path?: never;
+    query: {
+        token: string;
+    };
+    url: '/public/cmo-recovery-emails/unsubscribe';
+};
+
+export type UnsubscribeCmoRecoveryEmailsErrors = {
+    /**
+     * Invalid token
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * No token
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type UnsubscribeCmoRecoveryEmailsError = UnsubscribeCmoRecoveryEmailsErrors[keyof UnsubscribeCmoRecoveryEmailsErrors];
+
+export type UnsubscribeCmoRecoveryEmailsResponses = {
+    /**
+     * The person's recovery emails
+     */
+    200: {
+        data: CmoRecoveryEmailsChoice;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type UnsubscribeCmoRecoveryEmailsResponse = UnsubscribeCmoRecoveryEmailsResponses[keyof UnsubscribeCmoRecoveryEmailsResponses];
+
+export type ResubscribeCmoRecoveryEmailsData = {
+    body?: never;
+    path?: never;
+    query: {
+        token: string;
+    };
+    url: '/public/cmo-recovery-emails/resubscribe';
+};
+
+export type ResubscribeCmoRecoveryEmailsErrors = {
+    /**
+     * Invalid token
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * No token
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ResubscribeCmoRecoveryEmailsError = ResubscribeCmoRecoveryEmailsErrors[keyof ResubscribeCmoRecoveryEmailsErrors];
+
+export type ResubscribeCmoRecoveryEmailsResponses = {
+    /**
+     * The person's recovery emails
+     */
+    200: {
+        data: CmoRecoveryEmailsChoice;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ResubscribeCmoRecoveryEmailsResponse = ResubscribeCmoRecoveryEmailsResponses[keyof ResubscribeCmoRecoveryEmailsResponses];
+
 export type GetPublicNewsletterUnsubscribeData = {
     body?: never;
     path?: never;
@@ -110699,10 +110874,10 @@ export type SetCmoEmailAsksForProjectError = SetCmoEmailAsksForProjectErrors[key
 
 export type SetCmoEmailAsksForProjectResponses = {
     /**
-     * The member's choice
+     * The member's choices
      */
     200: {
-        data: CmoEmailAsks;
+        data: CmoEmailAsksSaved;
         meta: {
             timestamp: Date;
             requestId: string;
@@ -122889,6 +123064,10 @@ export type PostTasksData = {
          * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
          */
         'X-Context-Organization-Id'?: string;
+        /**
+         * Self-reported display name only, 1–80 characters. For Unicode use UTF-8'' followed by percent-encoded UTF-8.
+         */
+        'x-sokosumi-agent-name'?: string;
     };
     path?: never;
     query?: never;
@@ -125898,6 +126077,12 @@ export type PatchTasksByIdData = {
          */
         autoApproveSpendWithinCap?: boolean;
     };
+    headers?: {
+        /**
+         * Self-reported display name only, 1–80 characters. For Unicode use UTF-8'' followed by percent-encoded UTF-8.
+         */
+        'x-sokosumi-agent-name'?: string;
+    };
     path: {
         id: string;
     };
@@ -127858,6 +128043,12 @@ export type PutTasksByIdWorkspaceResponse = PutTasksByIdWorkspaceResponses[keyof
 
 export type PostTasksByIdRestoreData = {
     body?: never;
+    headers?: {
+        /**
+         * Self-reported display name only, 1–80 characters. For Unicode use UTF-8'' followed by percent-encoded UTF-8.
+         */
+        'x-sokosumi-agent-name'?: string;
+    };
     path: {
         id: string;
     };
@@ -127915,6 +128106,21 @@ export type PostTasksByIdRestoreErrors = {
      * Conflict
      */
     409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
         error: string;
         message: string;
         kind?: string;
@@ -128190,6 +128396,12 @@ export type PostTasksByIdEventsData = {
          */
         approvalId?: string;
     };
+    headers?: {
+        /**
+         * Self-reported display name only, 1–80 characters. For Unicode use UTF-8'' followed by percent-encoded UTF-8.
+         */
+        'x-sokosumi-agent-name'?: string;
+    };
     path: {
         id: string;
     };
@@ -128368,6 +128580,12 @@ export type PostTasksByIdEventsContextV1Data = {
     } & {
         expectedContext: TaskWorkerContext;
     };
+    headers?: {
+        /**
+         * Self-reported display name only, 1–80 characters. For Unicode use UTF-8'' followed by percent-encoded UTF-8.
+         */
+        'x-sokosumi-agent-name'?: string;
+    };
     path: {
         id: string;
     };
@@ -128528,6 +128746,12 @@ export type PostTasksByIdEventsFailedAdmissionV1Data = {
         expectedLatestEventId?: string;
         comment: string;
     };
+    headers?: {
+        /**
+         * Self-reported display name only, 1–80 characters. For Unicode use UTF-8'' followed by percent-encoded UTF-8.
+         */
+        'x-sokosumi-agent-name'?: string;
+    };
     path: {
         id: string;
     };
@@ -128685,6 +128909,12 @@ export type PostTasksByIdEventsStartAdmissionV1Data = {
             eventId: string;
             inputFingerprint: string;
         };
+    };
+    headers?: {
+        /**
+         * Self-reported display name only, 1–80 characters. For Unicode use UTF-8'' followed by percent-encoded UTF-8.
+         */
+        'x-sokosumi-agent-name'?: string;
     };
     path: {
         id: string;
@@ -128873,6 +129103,12 @@ export type PostTasksByIdEventsSeoSettlementV1Data = {
          * Optional display-only cost breakdown (SeoFullAuditCostDetail). An invalid detail is not stored and does not change the charge.
          */
         fullAuditCostDetail?: unknown;
+    };
+    headers?: {
+        /**
+         * Self-reported display name only, 1–80 characters. For Unicode use UTF-8'' followed by percent-encoded UTF-8.
+         */
+        'x-sokosumi-agent-name'?: string;
     };
     path: {
         id: string;

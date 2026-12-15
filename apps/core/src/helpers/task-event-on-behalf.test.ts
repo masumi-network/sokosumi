@@ -22,6 +22,7 @@ function event(
     updatedAt: new Date("2026-10-01T00:00:00.000Z"),
     status: TaskStatus.READY,
     comment: "Proceed within 100 credits.",
+    agentName: null,
     authenticationUrl: null,
     channel: Channel.SOKOSUMI,
     userId: null,

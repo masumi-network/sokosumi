@@ -364,6 +364,7 @@ export const fixtureActions: CmoAppActions = {
   startOver: async () => null,
   setTimeZone: async () => null,
   setEmailAsks: async () => null,
+  setRecoveryEmails: async () => null,
   setPresenter: async () => ({ error: null }),
   clearPresenter: async () => ({ error: null }),
   updateVideoSettings: async () => ({ overview, error: null }),

@@ -176,6 +176,7 @@ export const SOKO_BOT_CAPABILITIES = [
   "find_style_references",
   "write_month_pieces",
   "write_strategy",
+  "write_owner_email",
   "read_calendar",
   "read_strategy",
   "read_brand_brain",

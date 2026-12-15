@@ -1764,12 +1764,15 @@ describe("PATCH /tasks/{id} Run at and workspace tags", () => {
     });
   }
 
-  function patch(body: Record<string, unknown>) {
+  function patch(body: Record<string, unknown>, agentName?: string) {
     const app = createApp();
     app.onError(errorHandler);
     return app.request("http://localhost/tsk_123", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(agentName && { "X-Sokosumi-Agent-Name": agentName }),
+      },
       body: JSON.stringify(body),
     });
   }
@@ -1903,50 +1906,57 @@ describe("PATCH /tasks/{id} Run at and workspace tags", () => {
     expect(taskUpdateMock).not.toHaveBeenCalled();
   });
 
-  it("queues a Draft Task at its Run at", async () => {
-    const queuedEvent = createdStatusEvent(TaskStatus.QUEUED);
-    taskEventCreateMock.mockResolvedValue(queuedEvent);
+  it.each([undefined, "Claude Code"])(
+    "queues a Draft Task at its Run at with optional agent %s",
+    async (agentName) => {
+      const queuedEvent = createdStatusEvent(TaskStatus.QUEUED);
+      taskEventCreateMock.mockResolvedValue(queuedEvent);
 
-    const response = await patch({ runAt: RUN_AT });
+      const response = await patch({ runAt: RUN_AT }, agentName);
 
-    expect(response.status).toBe(200);
-    expect(taskUpdateMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          status: TaskStatus.QUEUED,
-          runAt: new Date(RUN_AT),
-        }),
-      }),
-    );
-    expect(taskEventCreateMock).toHaveBeenCalledWith({
-      data: {
-        taskId: "tsk_123",
-        status: TaskStatus.QUEUED,
-        channel: Channel.SOKOSUMI,
-        userId: "user_123",
-        coworkerId: null,
-        sokoBotId: null,
-      },
-      include: taskEventApiInclude,
-    });
-    expect(mapTaskMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        events: expect.arrayContaining([
-          expect.objectContaining({
-            id: queuedEvent.id,
+      expect(response.status).toBe(200);
+      const event = taskEventCreateMock.mock.calls[0]![0].data;
+      if (agentName) expect(event).toHaveProperty("agentName", agentName);
+      else expect(event).not.toHaveProperty("agentName");
+      expect(taskUpdateMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
             status: TaskStatus.QUEUED,
-            user: queuedEvent.user,
+            runAt: new Date(RUN_AT),
           }),
-        ]),
-      }),
-      expect.anything(),
-    );
-    expect(publishTaskEventDataMock).toHaveBeenCalledWith({
-      userId: "user_123",
-      taskId: "tsk_123",
-      eventType: "task_event",
-    });
-  });
+        }),
+      );
+      expect(taskEventCreateMock).toHaveBeenCalledWith({
+        data: {
+          ...(agentName && { agentName }),
+          taskId: "tsk_123",
+          status: TaskStatus.QUEUED,
+          channel: Channel.SOKOSUMI,
+          userId: "user_123",
+          coworkerId: null,
+          sokoBotId: null,
+        },
+        include: taskEventApiInclude,
+      });
+      expect(mapTaskMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          events: expect.arrayContaining([
+            expect.objectContaining({
+              id: queuedEvent.id,
+              status: TaskStatus.QUEUED,
+              user: queuedEvent.user,
+            }),
+          ]),
+        }),
+        expect.anything(),
+      );
+      expect(publishTaskEventDataMock).toHaveBeenCalledWith({
+        userId: "user_123",
+        taskId: "tsk_123",
+        eventType: "task_event",
+      });
+    },
+  );
 
   it.each([
     ["its Owner", "user_owner"],

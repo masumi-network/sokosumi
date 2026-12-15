@@ -509,19 +509,17 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
           ]),
         ),
       );
-      // SHA-256 of each complete response body from the column-reading release.
+      // SHA-256 of the complete normalized response, including agentName: null.
+      // Set CREATED_EVENT_RESPONSES_OUT to inspect bodies and SQL separately.
       const baseBodies = {
-        paid: "9c7354e7a035eef2fce25255c07a2c91a22a66d120bfe336d844fa4612ce8c9e",
+        paid: "2c6dd28b9590838b3387ebbf8c1d9797ee4ec99dfedb96fbce5b9caef856f219",
         comment:
-          "0c1038ed2574f84d3a8d3ee7fb72dd03ae97aa1f024da6cb737f295c7347b302",
+          "0a451baa2fe30d3d05473a5db23eac62b01044e6dec1ad70c1bd5f88c687ee54",
         pause:
-          "195cdf3dd5327b6dea365e2ed2174b5c3efd9cdc812877639c8bba7fd59b7231",
+          "a9429e4a47f07a3e2e8a41b0ea4a71a97959d7b57bde9196e6c568ebc9f741a0",
         settlement:
-          "01b2dd2559ee8577dfc8080e5e8066d48f5ec377a36ce0a03b3d5ffac014f533",
+          "9509cc3fdeedcb17e836406d6870a00f1bb4146404fc60b857d12449096aea29",
       };
-      expect(createHash("sha256").update(bodyBytes).digest("hex")).toBe(
-        baseBodies[kind],
-      );
       const directory = process.env.CREATED_EVENT_RESPONSES_OUT;
       if (directory) {
         mkdirSync(directory, { recursive: true });
@@ -535,6 +533,9 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
           ),
         );
       }
+      expect(createHash("sha256").update(bodyBytes).digest("hex")).toBe(
+        baseBodies[kind],
+      );
       const base = onSplitLayout
         ? { comment: 17, pause: 20, paid: 24, settlement: 37 }
         : { comment: 17, pause: 21, paid: 25, settlement: 37 };

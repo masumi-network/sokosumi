@@ -370,6 +370,28 @@
     },
     "changes": "Soll vorher etwas geändert werden? Antworte auf diese E-Mail, und Cuso antwortet in deinem Chat."
   },
+  "cusoRecovery": {
+    "button": {
+      "b": "Brand Brain prüfen",
+      "c": "Strategie ansehen",
+      "d": "Plan wählen",
+      "e": "Konto verbinden"
+    },
+    "off": "Keine Erinnerungen wie diese mehr?",
+    "offLink": "Erinnerungen ausschalten"
+  },
+  "cmoSignupRecovery": {
+    "first": {
+      "subject": "Nenn mir deine Website, und ich lege los",
+      "body": "Du hast dich bei {product} angemeldet, mir aber noch keine Website genannt. Gib mir die Adresse, dann lese ich sie, finde deine Käufer und Wettbewerber und schreibe einen Monat Marketing für dein Unternehmen. Du zahlst nichts, bis du die Strategie freigibst.",
+      "button": "Website an Cuso geben"
+    },
+    "second": {
+      "subject": "Noch Lust auf eine Marketingstrategie?",
+      "body": "Eine Adresse ist alles, was ich zum Start brauche.",
+      "button": "Mit deiner Website starten"
+    }
+  },
   "cmo": {
     "pill": {
       "yourCode": "Dein Code",

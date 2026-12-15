@@ -145,9 +145,13 @@ export function skillOccasions(
         ...(turn.source === "SCHEDULE" ? ["schedule"] : []),
       ];
   // The answer to an emailed message goes back as an email (ADR 0093).
-  return fields?.trigger?.channel === "email"
-    ? [...occasions, "email"]
-    : occasions;
+  const emailed =
+    fields?.trigger?.channel === "email" ? [...occasions, "email"] : occasions;
+  // Emailed messages are chat turns; an EVENT turn on the email channel is
+  // Core's recovery email turn, which writes one email to the founder.
+  return turn.source === "EVENT" && fields?.trigger?.channel === "email"
+    ? [...emailed, "recovery"]
+    : emailed;
 }
 
 export async function getContext(

@@ -161,6 +161,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/sync/connected-calendars",
+      "schedule": "*/15 * * * *"
+    },
+    {
       "path": "/sync/cuso-email-inbound",
       "schedule": "*/10 * * * *"
     },

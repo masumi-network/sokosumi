@@ -11,24 +11,34 @@ import {
   vi,
 } from "vitest";
 
-const { announceMeetingsChanged } = vi.hoisted(() => ({
+const { announceMeetingsChanged, waitUntil } = vi.hoisted(() => ({
   announceMeetingsChanged: vi.fn(async () => {}),
+  waitUntil: vi.fn((_: Promise<unknown>) => {}),
 }));
 vi.mock("@/helpers/calendar-invalidation", () => ({ announceMeetingsChanged }));
+vi.mock("@vercel/functions", async (load) => ({
+  ...(await load<typeof import("@vercel/functions")>()),
+  waitUntil,
+}));
 
 import prisma from "@/lib/db/prisma";
-import { SokoBotIntegrationError } from "@/services/composio-integration-tools.service";
+import {
+  COMPOSIO_TIMEOUT_MS,
+  SokoBotIntegrationError,
+} from "@/services/composio-integration-tools.service";
 import { memoryCalendarEvents } from "@/test/calendar-events-adapter";
 import { expectCoreLog } from "@/test/core-log";
 
 import {
   createConnectedCalendarEvents,
-  STALE_MAX_MS,
+  STORED_FRESH_MS,
+  SYNC_CALL_RESERVE_MS,
 } from "./connected-calendar-events";
 import {
   clearStoredCalendar,
   clearStoredCalendarsOf,
   ensureSyncRows,
+  putOwnEvent,
   syncWindow,
 } from "./connected-calendar-store";
 
@@ -38,7 +48,7 @@ const enabled =
 
 const DAY = 24 * 60 * 60 * 1000;
 /** A sync run with no deadline. */
-const UNTIMED = { shouldContinue: () => true };
+const UNTIMED = { msRemaining: () => Number.POSITIVE_INFINITY };
 const NOW = Date.now();
 /** A week from tomorrow: inside every window this file uses. */
 const RANGE = {
@@ -79,6 +89,7 @@ describe.runIf(enabled)("connected calendar sync", () => {
   const provider = memoryCalendarEvents();
   let calendars = createConnectedCalendarEvents(provider.adapter, {
     syncEnabled: () => true,
+    syncUserIds: () => [ownerId, teammateId],
   });
   const ownerId = randomUUID();
   const teammateId = randomUUID();
@@ -103,11 +114,21 @@ describe.runIf(enabled)("connected calendar sync", () => {
       title,
     ]);
   /** The connection an own write goes through. */
-  const account = (id = connection) =>
-    prisma.sokoBotIntegration.findUniqueOrThrow({
+  const account = async (id = connection) => {
+    const row = await prisma.sokoBotIntegration.findUniqueOrThrow({
       where: { id },
-      select: { id: true, composioAccountId: true },
+      select: {
+        id: true,
+        composioAccountId: true,
+        sokoBot: { select: { userId: true } },
+      },
     });
+    return {
+      id: row.id,
+      composioAccountId: row.composioAccountId,
+      ownerId: row.sokoBot.userId ?? "",
+    };
+  };
   /** Reconnects to another account the way finalizing does, then lets a run see it. */
   async function reconnect(id = connection) {
     await prisma.$transaction(async (tx) => {
@@ -117,7 +138,7 @@ describe.runIf(enabled)("connected calendar sync", () => {
       });
       await clearStoredCalendar([id], tx);
     });
-    await ensureSyncRows(id);
+    await ensureSyncRows([ownerId, teammateId], id);
   }
   /** A second instance with its own provider, never held. */
   function otherInstance() {
@@ -126,6 +147,7 @@ describe.runIf(enabled)("connected calendar sync", () => {
       provider: other,
       calendars: createConnectedCalendarEvents(other.adapter, {
         syncEnabled: () => true,
+        syncUserIds: () => [ownerId, teammateId],
       }),
     };
   }
@@ -201,6 +223,7 @@ describe.runIf(enabled)("connected calendar sync", () => {
     announceMeetingsChanged.mockClear();
     calendars = createConnectedCalendarEvents(provider.adapter, {
       syncEnabled: () => true,
+      syncUserIds: () => [ownerId, teammateId],
     });
     connection = await connect(ownerBot);
     teammateConnection = await connect(teammateBot, "SHARED");
@@ -240,11 +263,11 @@ describe.runIf(enabled)("connected calendar sync", () => {
     const [first] = await calendars.read(scope(), RANGE, { wait: false });
     expect(first).toMatchObject({ id: connection, state: "loading" });
     release();
-    await vi.waitFor(() =>
-      expect(announceMeetingsChanged).toHaveBeenCalledExactlyOnceWith(
-        workspaceId,
-      ),
-    );
+    // The live read and the first sync are each told when they land.
+    await vi.waitFor(async () => {
+      expect(announceMeetingsChanged).toHaveBeenCalledWith(workspaceId);
+      expect((await syncRow())?.syncedAt).not.toBeNull();
+    });
 
     const readsBefore = provider.reads.length;
     const [second] = await calendars.read(scope(), RANGE, { wait: false });
@@ -269,11 +292,15 @@ describe.runIf(enabled)("connected calendar sync", () => {
     ]);
   });
 
-  it("waits for the first sync on a full read", async () => {
+  it("answers a full read live before the first sync lands", async () => {
     provider.set(connection, [event("a")]);
     const [read] = await calendars.read(scope(), RANGE, { wait: true });
     expect(read).toMatchObject({ state: "read" });
     expect(read?.events.map((e) => e.id)).toEqual(["a"]);
+    expect(provider.reads).toContainEqual({
+      connectionId: connection,
+      range: RANGE,
+    });
   });
 
   it("reads a range outside the stored window live and stores none of it", async () => {
@@ -329,9 +356,9 @@ describe.runIf(enabled)("connected calendar sync", () => {
 
   it("claims nothing once the sync deadline has passed", async () => {
     provider.set(connection, [event("a")]);
-    expect(await calendars.sync({ shouldContinue: () => false })).toMatchObject(
-      { synced: 0 },
-    );
+    expect(
+      await calendars.sync({ msRemaining: () => SYNC_CALL_RESERVE_MS }),
+    ).toMatchObject({ synced: 0 });
     expect(provider.reads).toEqual([]);
     expect((await syncRow())?.leasedUntil).toBeNull();
   });
@@ -385,8 +412,11 @@ describe.runIf(enabled)("connected calendar sync", () => {
   it("hands a connection back untouched when the run runs out of time mid-read", async () => {
     provider.set(connection, [event("a")]);
     let calls = 0;
-    // Time for the claim, then out before the next page.
-    const result = await calendars.sync({ shouldContinue: () => calls++ < 1 });
+    // Time for the claim, then too little for another provider call.
+    const result = await calendars.sync({
+      msRemaining: () =>
+        calls++ < 1 ? Number.POSITIVE_INFINITY : SYNC_CALL_RESERVE_MS,
+    });
     expect(result).toMatchObject({ synced: 0, failed: 0 });
     expect(await stored()).toEqual([]);
     expect(await syncRow()).toMatchObject({
@@ -418,12 +448,15 @@ describe.runIf(enabled)("connected calendar sync", () => {
     expect(row).toMatchObject({ failures: 1 });
     expect(row?.syncedAt).not.toBeNull();
     expect(row?.nextAttemptAt.getTime()).toBeGreaterThan(Date.now() + 60_000);
-    const [read] = await calendars.read(scope(), RANGE, { wait: false });
-    expect(read?.state).toBe("read");
+    // Until the next complete sync the calendar reads live, not from the copy.
+    provider.set(connection, [event("b")]);
+    const [read] = await calendars.read(scope(), RANGE, { wait: true });
+    expect(read?.events.map((e) => e.id)).toEqual(["b"]);
   });
 
   it("deletes the copy at once when the provider says the grant is revoked", async () => {
-    expectCoreLog("warn", "A connected calendar could not be read");
+    // The failed sync, then the live read that still fails.
+    expectCoreLog("warn", "A connected calendar could not be read", 2);
     provider.set(connection, [event("a")]);
     await calendars.sync(UNTIMED);
     provider.set(connection, upstream(400, "invalid_grant"));
@@ -437,27 +470,314 @@ describe.runIf(enabled)("connected calendar sync", () => {
       lastError: "invalid_grant",
     });
     expect(announceMeetingsChanged).toHaveBeenCalledOnce();
-    const [read] = await calendars.read(scope(), RANGE, { wait: false });
+    const [read] = await calendars.read(scope(), RANGE, { wait: true });
     expect(read?.state).toBe("unreadable");
   });
 
-  it("calls a calendar whose first sync failed unreadable, never free", async () => {
-    expectCoreLog("warn", "A connected calendar could not be read");
+  it("reads live while the sync has failed, and is unreadable, never free, when live fails too", async () => {
+    expectCoreLog("warn", "A connected calendar could not be read", 2);
+    provider.set(connection, [event("a")]);
+    await calendars.sync(UNTIMED);
+    await due();
     provider.set(connection, upstream(503));
     await calendars.sync(UNTIMED);
-    const [read] = await calendars.read(scope(), RANGE, { wait: false });
-    expect(read).toMatchObject({ state: "unreadable", events: [] });
+    expect((await syncRow())?.failures).toBe(1);
+    // The copy still holds "a", but a failed sync is not read from.
+    const [failing] = await calendars.read(scope(), RANGE, { wait: true });
+    expect(failing).toMatchObject({ state: "unreadable", events: [] });
+    calendars.forget();
+    provider.set(connection, [event("b")]);
+    const [live] = await calendars.read(scope(), RANGE, { wait: true });
+    expect(live).toMatchObject({ state: "read" });
+    expect(live?.events.map((e) => e.id)).toEqual(["b"]);
   });
 
-  it("does not show a copy a day old", async () => {
+  it("reads a stale copy's calendar live, not from the copy", async () => {
     provider.set(connection, [event("a")]);
     await calendars.sync(UNTIMED);
     await prisma.connectedCalendarSync.update({
       where: { integrationId: connection },
-      data: { syncedAt: new Date(Date.now() - STALE_MAX_MS - 1000) },
+      data: { syncedAt: new Date(Date.now() - STORED_FRESH_MS - 1000) },
     });
+    provider.set(connection, [event("b")]);
+    const readsBefore = provider.reads.length;
+    const [read] = await calendars.read(scope(), RANGE, { wait: true });
+    expect(provider.reads.slice(readsBefore)).toEqual([
+      { connectionId: connection, range: RANGE },
+    ]);
+    expect(read).toMatchObject({ state: "read" });
+    expect(read?.events.map((e) => e.id)).toEqual(["b"]);
+  });
+
+  it("answers a current copy with nothing in the range as read and empty, without the provider", async () => {
+    provider.set(connection, []);
+    await calendars.sync(UNTIMED);
+    const readsBefore = provider.reads.length;
     const [read] = await calendars.read(scope(), RANGE, { wait: false });
-    expect(read).toMatchObject({ state: "unreadable", events: [] });
+    expect(provider.reads).toHaveLength(readsBefore);
+    expect(read).toMatchObject({ state: "read", events: [] });
+  });
+
+  it("never answers read with the events a revocation deleted between a state check and the event read", async () => {
+    provider.set(connection, [event("a")]);
+    await calendars.sync(UNTIMED);
+    provider.set(connection, [event("live")]);
+    // The revocation commits right after any read of the sync state that is
+    // not the event read itself: where a two-step read checked freshness.
+    const findMany = prisma.connectedCalendarSync.findMany.bind(
+      prisma.connectedCalendarSync,
+    );
+    const between = vi
+      .spyOn(prisma.connectedCalendarSync, "findMany")
+      .mockImplementationOnce((async (args: Parameters<typeof findMany>[0]) => {
+        const states = await findMany(args);
+        await prisma.$transaction([
+          prisma.connectedCalendarEvent.deleteMany({
+            where: { integrationId: connection },
+          }),
+          prisma.connectedCalendarSync.update({
+            where: { integrationId: connection },
+            data: { syncedAt: null, failures: 1 },
+          }),
+        ]);
+        return states;
+      }) as unknown as typeof findMany);
+    try {
+      const [read] = await calendars.read(scope(), RANGE, { wait: true });
+      // The whole copy as it was, or live: never "read" and empty.
+      expect([["a"], ["live"]]).toContainEqual(read?.events.map((e) => e.id));
+    } finally {
+      between.mockRestore();
+    }
+  });
+
+  it("drops a calendar made private between listing and the copy read, and never reads it live with the old settings", async () => {
+    provider.set(connection, [event("a")]);
+    provider.set(teammateConnection, [event("t")]);
+    await calendars.sync(UNTIMED);
+    // A stale copy: the teammate's calendar is read live and the cache warmed.
+    await prisma.connectedCalendarSync.update({
+      where: { integrationId: teammateConnection },
+      data: { syncedAt: new Date(Date.now() - STORED_FRESH_MS - 1000) },
+    });
+    const ownerView = { workspaceId, viewerId: ownerId };
+    const warm = await calendars.read(ownerView, RANGE, { wait: true });
+    expect(warm.map(({ id }) => id)).toContain(teammateConnection);
+    // The teammate goes private just after the Calendar listed the
+    // connections, before the copy is read.
+    const queryRaw = prisma.$queryRaw.bind(prisma);
+    const after = vi.spyOn(prisma, "$queryRaw").mockImplementationOnce((async (
+      ...args: Parameters<typeof queryRaw>
+    ) => {
+      const rows = await queryRaw(...args);
+      await prisma.sokoBotIntegration.update({
+        where: { id: teammateConnection },
+        data: { calendarVisibility: "PRIVATE" },
+      });
+      return rows;
+    }) as typeof queryRaw);
+    const readsBefore = provider.reads.length;
+    try {
+      const read = await calendars.read(ownerView, RANGE, { wait: true });
+      expect(read.map(({ id }) => id)).toEqual([connection]);
+    } finally {
+      after.mockRestore();
+    }
+    expect(provider.reads.slice(readsBefore)).toEqual([]);
+  });
+
+  it("reads a stale copy live with the sharing settings as the copy read saw them", async () => {
+    provider.set(teammateConnection, [event("t")]);
+    await calendars.sync(UNTIMED);
+    await prisma.connectedCalendarSync.update({
+      where: { integrationId: teammateConnection },
+      data: { syncedAt: new Date(Date.now() - STORED_FRESH_MS - 1000) },
+    });
+    const queryRaw = prisma.$queryRaw.bind(prisma);
+    const after = vi.spyOn(prisma, "$queryRaw").mockImplementationOnce((async (
+      ...args: Parameters<typeof queryRaw>
+    ) => {
+      const rows = await queryRaw(...args);
+      await prisma.sokoBotIntegration.update({
+        where: { id: teammateConnection },
+        data: { calendarVisibility: "BUSY", hiddenCalendarEventIds: ["t"] },
+      });
+      return rows;
+    }) as typeof queryRaw);
+    try {
+      const read = await calendars.read(
+        { workspaceId, viewerId: ownerId },
+        RANGE,
+        { wait: false },
+      );
+      expect(read.find(({ id }) => id === teammateConnection)).toMatchObject({
+        calendarVisibility: "BUSY",
+        hiddenCalendarEventIds: ["t"],
+      });
+    } finally {
+      after.mockRestore();
+    }
+  });
+
+  it("reads a listed owner's calendar from the copy for a teammate, and an unlisted teammate's live for the owner", async () => {
+    provider.set(connection, [event("a")]);
+    provider.set(teammateConnection, [event("t")]);
+    const ownerOnly = createConnectedCalendarEvents(provider.adapter, {
+      syncEnabled: () => true,
+      syncUserIds: () => [ownerId],
+    });
+    await ownerOnly.sync(UNTIMED);
+    expect(await syncRow(teammateConnection)).toBeNull();
+    provider.set(connection, [event("changed")]);
+    provider.set(teammateConnection, [event("t2")]);
+
+    const readsBefore = provider.reads.length;
+    const asTeammate = await ownerOnly.read(
+      { workspaceId, viewerId: teammateId },
+      RANGE,
+      { wait: true },
+    );
+    const asOwner = await ownerOnly.read(
+      { workspaceId, viewerId: ownerId },
+      RANGE,
+      { wait: true },
+    );
+    const ids = (read: typeof asOwner, id: string) =>
+      read.find((calendar) => calendar.id === id)?.events.map((e) => e.id);
+    // The owner's calendar is the copy for both viewers.
+    expect(ids(asTeammate, connection)).toEqual(["a"]);
+    expect(ids(asOwner, connection)).toEqual(["a"]);
+    // The teammate's calendar is live for both, read from the provider only.
+    expect(ids(asTeammate, teammateConnection)).toEqual(["t2"]);
+    expect(ids(asOwner, teammateConnection)).toEqual(["t2"]);
+    expect(
+      provider.reads
+        .slice(readsBefore)
+        .every((read) => read.connectionId === teammateConnection),
+    ).toBe(true);
+  });
+
+  it("tells open Calendars again when a first sync lands while the live read's telling is under way", async () => {
+    provider.set(connection, [event("a")]);
+    let announced = () => {};
+    announceMeetingsChanged.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          announced = resolve;
+        }),
+    );
+    // Each telling is handed to waitUntil: the live reads' first, then the first sync's.
+    vi.stubEnv("VERCEL", "1");
+    waitUntil.mockClear();
+    try {
+      const releaseSync = provider.holdWindows();
+      const [first] = await calendars.read(scope(), RANGE, { wait: false });
+      expect(first?.state).toBe("loading");
+      const [live, firstSync] = waitUntil.mock.calls.map(([run]) => run);
+      if (!live || !firstSync) throw new Error("expected two tellings");
+      // The live read landed and its telling is in flight.
+      await vi.waitFor(() =>
+        expect(announceMeetingsChanged).toHaveBeenCalledOnce(),
+      );
+      releaseSync();
+      // The first sync's telling found the live one under way and left.
+      await firstSync;
+      expect(announceMeetingsChanged).toHaveBeenCalledOnce();
+      announced();
+      await live;
+      // The open Calendars may have re-read before the copy landed: told again.
+      expect(announceMeetingsChanged).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("starts no provider call with less than one call's time left, and keeps the reserve above the call's timeout", async () => {
+    expect(SYNC_CALL_RESERVE_MS).toBeGreaterThan(COMPOSIO_TIMEOUT_MS);
+    provider.set(connection, [event("a")]);
+    expect(
+      await calendars.sync({ msRemaining: () => SYNC_CALL_RESERVE_MS }),
+    ).toMatchObject({ synced: 0 });
+    expect(provider.reads).toEqual([]);
+  });
+
+  it("hands back a connection whose call is in flight when the run reaches its reserve", async () => {
+    provider.set(connection, [event("a")]);
+    let remaining = Number.POSITIVE_INFINITY;
+    const { release, run } = await heldSync({ msRemaining: () => remaining });
+    remaining = SYNC_CALL_RESERVE_MS;
+    release();
+    expect(await run).toMatchObject({ synced: 0, failed: 0 });
+    expect(await stored()).toEqual([]);
+    expect(await syncRow()).toMatchObject({ failures: 0, leaseId: null });
+  });
+
+  it("records a read that stopped short after the reserve passed as a failure, not a deferral", async () => {
+    provider.set(connection, [event("a")]);
+    await calendars.sync(UNTIMED);
+    await due();
+    provider.incomplete(connection);
+    let remaining = Number.POSITIVE_INFINITY;
+    const { release, run } = await heldSync({ msRemaining: () => remaining });
+    remaining = SYNC_CALL_RESERVE_MS;
+    release();
+    expect(await run).toMatchObject({ synced: 0, failed: 1 });
+    expect(await syncRow()).toMatchObject({
+      failures: 1,
+      lastError: "incomplete",
+    });
+    // A failed copy is not read: the calendar reads live.
+    const readsBefore = provider.reads.length;
+    await calendars.read(scope(), RANGE, { wait: true });
+    expect(provider.reads.length).toBeGreaterThan(readsBefore);
+  });
+
+  it("writes no own event for an account off the list, without a transaction", async () => {
+    provider.set(connection, [event("a")]);
+    await calendars.sync(UNTIMED);
+    const teammateOnly = createConnectedCalendarEvents(provider.adapter, {
+      syncEnabled: () => true,
+      syncUserIds: () => [teammateId],
+    });
+    const transactions = vi.spyOn(prisma, "$transaction");
+    try {
+      await teammateOnly.recordOwnWrite(await account(), event("mine"));
+      await teammateOnly.recordOwnDelete(await account(), "a");
+      expect(transactions).not.toHaveBeenCalled();
+    } finally {
+      transactions.mockRestore();
+    }
+    expect(await titles()).toEqual([["a", "Event a"]]);
+    // The store checks the list inside its lock as well.
+    expect(
+      await putOwnEvent(await account(), event("mine"), [teammateId]),
+    ).toBe(false);
+    expect(await titles()).toEqual([["a", "Event a"]]);
+  });
+
+  it("saves nothing from a run whose account left the list while it read", async () => {
+    provider.set(connection, [event("a")]);
+    let owners = [ownerId, teammateId];
+    calendars = createConnectedCalendarEvents(provider.adapter, {
+      syncEnabled: () => true,
+      syncUserIds: () => owners,
+    });
+    const { release, run } = await heldSync();
+    owners = [teammateId];
+    release();
+    await run;
+    expect(await stored()).toEqual([]);
+    expect((await syncRow())?.syncedAt ?? null).toBeNull();
+  });
+
+  it("reads a healthy, fresh copy without asking the provider", async () => {
+    provider.set(connection, [event("a")]);
+    await calendars.sync(UNTIMED);
+    provider.set(connection, [event("b")]);
+    const readsBefore = provider.reads.length;
+    const [read] = await calendars.read(scope(), RANGE, { wait: true });
+    expect(provider.reads).toHaveLength(readsBefore);
+    expect(read?.events.map((e) => e.id)).toEqual(["a"]);
   });
 
   it("moves the window forward and drops events that left it", async () => {
@@ -514,6 +834,7 @@ describe.runIf(enabled)("connected calendar sync", () => {
     provider.set(teammateConnection, [event("t")]);
     const other = createConnectedCalendarEvents(provider.adapter, {
       syncEnabled: () => true,
+      syncUserIds: () => [ownerId, teammateId],
     });
     const release = provider.hold();
     const runs = Promise.all([calendars.sync(UNTIMED), other.sync(UNTIMED)]);
@@ -591,12 +912,13 @@ describe.runIf(enabled)("connected calendar sync", () => {
 
   it("takes one Refresh press a minute, across instances", async () => {
     provider.set(connection, [event("a")]);
-    const first = await calendars.refresh(connection);
+    const first = await calendars.refresh(connection, ownerId);
     expect(first).toMatchObject({ refreshed: true });
     const other = createConnectedCalendarEvents(provider.adapter, {
       syncEnabled: () => true,
+      syncUserIds: () => [ownerId, teammateId],
     });
-    const second = await other.refresh(connection);
+    const second = await other.refresh(connection, ownerId);
     expect(second).toMatchObject({ refreshed: false });
     if (second?.refreshed !== false) throw new Error("expected a refusal");
     expect(second.retryAfterSeconds).toBeGreaterThan(0);
@@ -604,7 +926,9 @@ describe.runIf(enabled)("connected calendar sync", () => {
     await vi.waitFor(async () =>
       expect((await syncRow())?.syncedAt).not.toBeNull(),
     );
-    const status = (await calendars.syncStatus([connection])).get(connection);
+    const status = (await calendars.syncStatus(ownerId, [connection])).get(
+      connection,
+    );
     expect(status?.state).toBe("read");
     expect(status?.refreshAvailableAt?.getTime()).toBeGreaterThan(Date.now());
   });
@@ -612,9 +936,42 @@ describe.runIf(enabled)("connected calendar sync", () => {
   it("does nothing while the sync is off", async () => {
     const off = createConnectedCalendarEvents(provider.adapter);
     expect(await off.sync(UNTIMED)).toEqual({ enabled: false });
-    expect(await off.refresh(connection)).toBeNull();
-    expect((await off.syncStatus([connection])).size).toBe(0);
-    await off.read(scope(), RANGE, { wait: true });
+    expect(await off.refresh(connection, ownerId)).toBeNull();
+    expect((await off.syncStatus(ownerId, [connection])).size).toBe(0);
+    const readsBefore = provider.reads.length;
+    const [read] = await off.read(scope(), RANGE, { wait: true });
+    expect(read).toMatchObject({ state: "read" });
+    expect(provider.reads.slice(readsBefore)).toEqual([
+      { connectionId: connection, range: RANGE },
+    ]);
+    expect(await syncRow()).toBeNull();
+  });
+
+  it("leaves an account not in CONNECTED_CALENDAR_SYNC_USER_IDS as it was, and clears its copy once taken off", async () => {
+    provider.set(connection, [event("a")]);
+    provider.set(teammateConnection, [event("t")]);
+    let owners = [ownerId, teammateId];
+    const gated = createConnectedCalendarEvents(provider.adapter, {
+      syncEnabled: () => true,
+      syncUserIds: () => owners,
+    });
+    await gated.sync(UNTIMED);
+    expect(await titles()).toEqual([["a", "Event a"]]);
+
+    owners = [teammateId];
+    expect(await gated.sync(UNTIMED)).toMatchObject({ cleared: 1 });
+    expect(await syncRow()).toBeNull();
+    expect(await syncRow(teammateConnection)).not.toBeNull();
+    expect(await gated.refresh(connection, ownerId)).toBeNull();
+    expect((await gated.syncStatus(ownerId, [connection])).size).toBe(0);
+    const readsBefore = provider.reads.length;
+    const [read] = await gated.read(scope(), RANGE, { wait: false });
+    // Live, as with the sync off, and no first sync started for it.
+    expect(provider.reads.slice(readsBefore)).toEqual([
+      { connectionId: connection, range: RANGE },
+    ]);
+    expect(read?.state).toBe("loading");
+    await vi.waitFor(() => expect(announceMeetingsChanged).toHaveBeenCalled());
     expect(await syncRow()).toBeNull();
   });
 
@@ -679,7 +1036,10 @@ describe.runIf(enabled)("connected calendar sync", () => {
     });
     const id = await connect(bot.id);
     provider.set(id, [event("a")]);
-    await calendars.sync(UNTIMED);
+    await createConnectedCalendarEvents(provider.adapter, {
+      syncEnabled: () => true,
+      syncUserIds: () => [leaverId],
+    }).sync(UNTIMED);
     expect(await stored(id)).toHaveLength(1);
     // Account deletion hard-deletes the user (user-deletion-tasks.ts).
     await prisma.user.delete({ where: { id: leaverId } });
@@ -798,7 +1158,7 @@ describe.runIf(enabled)("connected calendar sync", () => {
       }
     });
 
-    it("shows nothing of a calendar made private while a full read waited for its first sync", async () => {
+    it("shows nothing of a calendar made private while a full read waited for the provider", async () => {
       provider.set(connection, [event("a")]);
       provider.set(teammateConnection, [event("t")]);
       const readsBefore = provider.reads.length;
@@ -821,7 +1181,7 @@ describe.runIf(enabled)("connected calendar sync", () => {
       expect(read[0]?.events).toHaveLength(1);
     });
 
-    it("answers with the settings as they are after a full read waited for its first sync", async () => {
+    it("answers with the settings as they are after a full read waited for the provider", async () => {
       provider.set(teammateConnection, [event("t"), event("u")]);
       const readsBefore = provider.reads.length;
       const release = provider.hold();

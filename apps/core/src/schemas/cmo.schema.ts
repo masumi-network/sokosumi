@@ -1333,6 +1333,11 @@ export const cmoOverviewSchema = z
         enabled: z
           .boolean()
           .describe("This member gets Cuso's asks by email too."),
+        recoveryEmails: z
+          .boolean()
+          .describe(
+            "This person gets Cuso's reminders about an unfinished hiring step, for every Cuso they hired. On by default.",
+          ),
       })
       .describe(
         "Cuso's asks that need this member (a strategy to approve, posts waiting for an OK), also sent by email when the member turned it on.",

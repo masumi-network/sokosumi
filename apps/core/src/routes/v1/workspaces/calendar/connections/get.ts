@@ -42,6 +42,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       select: CONNECTION_SELECT,
     });
     const syncs = await connectedCalendarEvents.syncStatus(
+      user.userId,
       rows.filter((row) => row.status === "ACTIVE").map((row) => row.id),
     );
     return ok(c, [

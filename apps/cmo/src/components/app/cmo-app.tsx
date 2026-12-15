@@ -220,6 +220,8 @@ export interface CmoAppActions
   setTimeZone: (timeZone: string) => Promise<string | null>;
   /** Turns this member's asks by email on or off; a refusal comes back as text. */
   setEmailAsks: (enabled: boolean) => Promise<string | null>;
+  /** Turns this person's reminders about unfinished steps on or off; a refusal comes back as text. */
+  setRecoveryEmails: (enabled: boolean) => Promise<string | null>;
   /** Uploads the owner's consented selfie to front talking videos. */
   setPresenter?: (photo: string) => Promise<{ error: string | null }>;
   /** Removes the owner's presenter photo so stock presenters speak again. */
@@ -1214,6 +1216,7 @@ export function CmoApp({
                       mayHire={mayHire}
                       setTimeZone={actions.setTimeZone}
                       setEmailAsks={actions.setEmailAsks}
+                      setRecoveryEmails={actions.setRecoveryEmails}
                       signOut={actions.signOut}
                       topUp={topUp}
                       plans={plans}

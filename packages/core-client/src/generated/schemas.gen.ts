@@ -11207,6 +11207,14 @@ export const TaskEventSchema = {
             format: 'date-time',
             example: '2021-01-01T00:00:00.000Z'
         },
+        agentName: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Self-reported display name of the agent used by the actor.',
+            example: 'Claude Code'
+        },
         actor: {
             $ref: '#/components/schemas/TaskEventActor'
         },
@@ -72500,6 +72508,18 @@ export const SeoImpactResultSchema = {
     additionalProperties: {}
 } as const;
 
+export const CmoRecoveryEmailsChoiceSchema = {
+    type: 'object',
+    properties: {
+        enabled: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'enabled'
+    ]
+} as const;
+
 export const PublicNewsletterSchema = {
     type: 'object',
     properties: {
@@ -77756,6 +77776,12 @@ export const PublicSharedTaskMilestoneSchema = {
             ],
             example: 'txn_123'
         },
+        agentName: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
         actorName: {
             type: [
                 'string',
@@ -80998,11 +81024,16 @@ export const CmoOverviewSchema = {
                 enabled: {
                     type: 'boolean',
                     description: 'This member gets Cuso\'s asks by email too.'
+                },
+                recoveryEmails: {
+                    type: 'boolean',
+                    description: 'This person gets Cuso\'s reminders about an unfinished hiring step, for every Cuso they hired. On by default.'
                 }
             },
             required: [
                 'available',
-                'enabled'
+                'enabled',
+                'recoveryEmails'
             ],
             description: 'Cuso\'s asks that need this member (a strategy to approve, posts waiting for an OK), also sent by email when the member turned it on.'
         },
@@ -84156,11 +84187,16 @@ export const CmoOverviewShellSchema = {
                 enabled: {
                     type: 'boolean',
                     description: 'This member gets Cuso\'s asks by email too.'
+                },
+                recoveryEmails: {
+                    type: 'boolean',
+                    description: 'This person gets Cuso\'s reminders about an unfinished hiring step, for every Cuso they hired. On by default.'
                 }
             },
             required: [
                 'available',
-                'enabled'
+                'enabled',
+                'recoveryEmails'
             ],
             description: 'Cuso\'s asks that need this member (a strategy to approve, posts waiting for an OK), also sent by email when the member turned it on.'
         },
@@ -86190,17 +86226,34 @@ export const CmoTestCopyTeardownSchema = {
     ]
 } as const;
 
+export const CmoEmailAsksSavedSchema = {
+    type: 'object',
+    properties: {
+        enabled: {
+            type: 'boolean'
+        },
+        recoveryEmails: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'enabled',
+        'recoveryEmails'
+    ]
+} as const;
+
 export const CmoEmailAsksSchema = {
     type: 'object',
     properties: {
         enabled: {
             type: 'boolean',
             description: 'Whether Cuso also emails this member his asks that need them.'
+        },
+        recoveryEmails: {
+            type: 'boolean',
+            description: 'Whether this person gets Cuso\'s reminders about an unfinished hiring step, for every Cuso they hired. On by default.'
         }
-    },
-    required: [
-        'enabled'
-    ]
+    }
 } as const;
 
 export const CmoTimeZoneSchema = {

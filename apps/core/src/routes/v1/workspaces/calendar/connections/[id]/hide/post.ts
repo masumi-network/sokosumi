@@ -62,7 +62,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       select: CONNECTION_SELECT,
     });
     connectedCalendarEvents.forget();
-    const sync = await connectedCalendarEvents.syncStatus([row.id]);
+    const sync = await connectedCalendarEvents.syncStatus(user.userId, [
+      row.id,
+    ]);
     return ok(c, connectionDto(row, sync.get(row.id)));
   });
 }

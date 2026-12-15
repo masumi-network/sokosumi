@@ -25,7 +25,9 @@ export type SkillOccasion =
   | "mail"
   | "schedule"
   /** A member's message that came by email (`trigger.channel`, ADR 0093). */
-  | "email";
+  | "email"
+  /** An email Cuso writes to the founder about a step that waits (cmo-v40). */
+  | "recovery";
 
 export interface SkillIndexEntry {
   /** One line the model chooses by: the work that needs this skill. */
@@ -237,6 +239,12 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
     useWhen:
       "answering a message that came by email: the answer goes back as an email reply, so it stands alone and links only to app.cmo.xyz pages.",
     preloadOn: ["email"],
+  },
+  "cmo-recovery-emails": {
+    useWhen:
+      "a brief asks you to email the founder about a step of hiring that waits: one short email in your words, sent with write_owner_email.",
+    preloadOn: ["recovery"],
+    requiresTools: ["write_owner_email"],
   },
   "cmo-read-links": {
     useWhen:

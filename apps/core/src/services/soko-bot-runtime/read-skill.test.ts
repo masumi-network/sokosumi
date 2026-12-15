@@ -657,6 +657,21 @@ describe("skillOccasions", () => {
     ).toEqual(["chat"]);
   });
 
+  it("adds recovery for Core's recovery email turn: an EVENT turn on the email channel", () => {
+    expect(
+      skillOccasions(
+        { clientTurnId: "cmo:recovery:t-1", source: "EVENT", route: null },
+        { ...packet("event"), trigger: { channel: "email" } },
+      ),
+    ).toEqual(["event", "email", "recovery"]);
+    expect(
+      skillOccasions(
+        { clientTurnId: "cmo:recovery:t-1", source: "EVENT", route: null },
+        packet("event"),
+      ),
+    ).toEqual(["event"]);
+  });
+
   it("takes a Soko Bot turn's route and source", () => {
     expect(
       skillOccasions(

@@ -19,31 +19,34 @@ Recovery emails are new asks in an existing system, not a new system.
 
 ## Decisions (2026-12-15)
 
-| #   | Decision                                                                                                                                                                    |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | B to F come from Cuso (`cuso@cmo.xyz`), each starting a thread in his inbox, and replies go to him. A comes from `noreply@cmo.xyz`, as there is no Cuso yet. No team inbox. |
-| 2   | Cuso writes B to F. A is one fixed text.                                                                                                                                    |
-| 3   | Each email is a `cusoEmailThread` row (one per ask), not a Notification: it already sends each ask once and routes a reply to Cuso.                                         |
-| 4   | Only the person who signed up for CMO and hired the Cuso gets them. Other members of the organization don't.                                                                |
-| 5   | The timing in the table below stands.                                                                                                                                       |
-| 6   | A recovery turn for a Cuso at checkout (D) runs past the pause and counts as free hiring.                                                                                   |
-| 7   | Recovery emails are on by default for the hirer, with one click to turn them off. Asks stay opt-in.                                                                         |
-| -   | No trial drip: CMO has no trial. Hiring is free until the strategy is approved, then the owner pays (ADR 0068).                                                             |
+| #   | Decision                                                                                                                                                                                                                                          |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | B to F come from Cuso (`cuso@cmo.xyz`), each starting a thread in his inbox, and replies go to him. A comes from `noreply@cmo.xyz`, as there is no Cuso yet. No team inbox.                                                                       |
+| 2   | Cuso writes B to F. A is one fixed text.                                                                                                                                                                                                          |
+| 3   | Each email is a `cusoEmailThread` row (one per ask), not a Notification: it already sends each ask once and routes a reply to Cuso.                                                                                                               |
+| 4   | Only the person who signed up for CMO and hired the Cuso gets them. Other members of the organization don't.                                                                                                                                      |
+| 5   | The timing in the table below stands.                                                                                                                                                                                                             |
+| 6   | A recovery turn for a Cuso at checkout (D) runs past the pause and counts as free hiring.                                                                                                                                                         |
+| 7   | Recovery emails are on by default for the hirer. The email's link and the mail app's one-click unsubscribe turn them off. Asks stay opt-in.                                                                                                       |
+| 8   | No recovery email after a subscription ended (churned, or a failed payment): D is only for a Project that never had a `polarSubscription` row, and the free checkout exception never covers such a Cuso. Polar's emails handle those.             |
+| 9   | Cuso answers a reply to email D for free while he is still at checkout, in that email's thread only (`askKey` starting `recovery:d:`), and for its first 3 replies only. A 4th reply, and any other turn of a paused Cuso, stays `cmo_paused`.    |
+| 10  | Only steps that start after launch: a step that started before `CMO_RECOVERY_LAUNCH_AT` (`apps/core/src/lib/cuso-email/recovery.ts`, the release date) is never due, so nobody stuck before launch is emailed. Phases 2 and 3 share the constant. |
+| -   | No trial drip: CMO has no trial. Hiring is free until the strategy is approved, then the owner pays (ADR 0068).                                                                                                                                   |
 
 ## Where people stop
 
 Core decides where each Cuso stands (`cmoOnboardingStep` in `apps/core/src/services/cmo-overview.service.ts`): `brandBrain`, `strategy`, `checkout`, `accounts`, `done`. Two more stops sit outside it: signed up with no Cuso, and stopped opening CMO.
 
-| #   | Stuck at                               | Read from                                                | Emails, after the step started |
-| --- | -------------------------------------- | -------------------------------------------------------- | ------------------------------ |
-| A   | Signed up, never hired                 | Person with a CMO OAuth consent, `mayHire`, no live Cuso | 2 hours, 3 days                |
-| B   | Brand Brain read, not confirmed        | step `brandBrain`, research finished                     | 24 hours, 3 days               |
-| C   | Strategy written, not approved         | step `strategy`, a version waiting for approval          | 1 hour, 2 days                 |
-| D   | Strategy approved, not paid (the cart) | step `checkout`                                          | 2 hours, 24 hours, 3 days      |
-| E   | Paid, no social network connected      | step `accounts` (also after "Skip for now")              | 24 hours, 3 days, 7 days       |
-| F   | Hired and running, has not opened CMO  | step `done`, subscribed, no CMO sign-in for 14 days      | day 14, day 28, then stop      |
+| #   | Stuck at                               | Read from                                           | Emails, after the step started |
+| --- | -------------------------------------- | --------------------------------------------------- | ------------------------------ |
+| A   | Signed up, never hired                 | Sign-up origin `cmo`, `mayHire`, never hired a Cuso | 2 hours, 3 days                |
+| B   | Brand Brain read, not confirmed        | step `brandBrain`, essentials saved                 | 24 hours, 3 days               |
+| C   | Strategy written, not approved         | step `strategy`, a version waiting for approval     | 1 hour, 2 days                 |
+| D   | Strategy approved, not paid (the cart) | step `checkout`                                     | 2 hours, 24 hours, 3 days      |
+| E   | Paid, no social network connected      | step `accounts` (also after "Skip for now")         | 24 hours, 3 days, 7 days       |
+| F   | Hired and running, has not opened CMO  | step `done`, subscribed, no CMO sign-in for 14 days | day 14, day 28, then stop      |
 
-"After the step started" is when Core moved into that step: the research's end, the strategy version's creation, the approval, the payment. For F it is the last activity.
+"After the step started" is when Core moved into that step: the sign-up, the research's end (the last save of the Brand Brain's essentials, `BrandBrain.updatedAt`), the strategy version's creation, the approval, the payment. For F it is the last activity.
 
 **C overlaps an existing ask.** "Your strategy is ready" already goes to members who opted in. Recovery C replaces it for the hirer, so nobody gets both.
 
@@ -56,25 +59,25 @@ Core decides where each Cuso stands (`cmoOnboardingStep` in `apps/core/src/servi
 - **Who gets it:** the person who hired the Cuso. For A, the person who signed up through CMO.
 - **One button, added by Core,** to that Cuso's step in CMO (`/?project=<id>`), tagged `utm_source=email&utm_campaign=cmo-recovery&utm_content=<stage>-<n>`. Cuso writes the subject and words only.
 - **CMO's words.** Never names Sokosumi or its features. Plain words for a founder who is not a marketer (`apps/cmo/DESIGN.md`). Under 150 words, no em dashes, in the owner's language.
-- **Turning it off.** A one-click link and `List-Unsubscribe` / `List-Unsubscribe-Post` headers, plus a switch beside "Email me when Cuso needs me" in Settings → Email.
+- **Turning it off.** A link in the email opens a page whose one button turns them off; `List-Unsubscribe` / `List-Unsubscribe-Post` headers give mail apps one-click unsubscribe. A switch sits beside "Email me when Cuso needs me" in Settings → Email.
 
 ## What each email says
 
 Cuso gets a brief per email: the stage, the number (1st, 2nd, 3rd), what the button does, and the facts below. He writes the subject and body from them. A later email takes another angle and never repeats an earlier one (the brief carries the earlier subjects). The examples show the intent, not text to copy.
 
-| Stage | Facts Core gives him                                                                                               | Must say                                                              | Example subject                                 |
-| ----- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- | ----------------------------------------------- |
-| B     | site, Brand Brain promise, buyer, competitor count, open questions                                                 | what he found; the strategy comes next once they check it             | I read {site}. Is this you?                     |
-| C     | strategy sentence, posts a month per network, the funnel's goals                                                   | the strategy in one sentence; nothing goes out until they approve     | Your marketing strategy for {business} is ready |
-| D     | approved month (posts, pictures, videos, networks), smallest plan that makes all of it, first three pieces' titles | choosing a plan starts the month; the last one asks what stopped them | Your first month is ready to make               |
-| E     | network with the most waiting posts, its count, the first due day                                                  | posts are written and wait for one sign-in                            | 12 posts are waiting for LinkedIn               |
-| F     | posts out in 14 days, the best post and its number, the first `needsYou` row                                       | what went out and what worked; what needs them, if anything           | What I did for {business} in the last two weeks |
+| Stage | Facts Core gives him                                                                                               | Must say                                                                                                                             | Example subject                                 |
+| ----- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| B     | business (the site's host), Brand Brain promise, buyer, competitor count, open questions                           | what he found: the promise, who buys and how many competitors; at most one open question; the strategy comes next once they check it | I read {business}. Is this you?                 |
+| C     | strategy sentence, posts a month per network, the funnel's goals                                                   | the strategy in one sentence; nothing goes out until they approve                                                                    | Your marketing strategy for {business} is ready |
+| D     | approved month (posts, pictures, videos, networks), smallest plan that makes all of it, first three pieces' titles | choosing a plan starts the month; the last one asks what stopped them                                                                | Your first month is ready to make               |
+| E     | network with the most waiting posts, its count, the first due day                                                  | posts are written and wait for one sign-in                                                                                           | 12 posts are waiting for LinkedIn               |
+| F     | posts out in 14 days, the best post and its number, the first `needsYou` row                                       | what went out and what worked; what needs them, if anything                                                                          | What I did for {business} in the last two weeks |
 
 F is only sent while posts are going out.
 
 **A has no Cuso yet,** so it is fixed text from `noreply@cmo.xyz`, in the locale files:
 
-1. **Subject:** Tell me your website and I'll get to work. You signed up for CMO.XYZ but haven't given me your website yet. Give me the address and I read it, find your buyers and competitors, and write a month of marketing for your business. You pay nothing until you approve the strategy. **Button:** Give Cuso your website
+1. **Subject:** Tell me your website and I'll get to work. You signed up for CMO.XYZ but haven't given me your website yet. Give me the address and I'll read it, find your buyers and competitors, and write a month of marketing for your business. You pay nothing until you approve the strategy. **Button:** Give Cuso your website
 2. **Subject:** Still want a marketing strategy? One address is all I need to start. **Button:** Start with your website
 
 ## How it works
@@ -96,12 +99,12 @@ F is only sent while posts are going out.
 
 ### A from no-reply
 
-A renderer in `packages/email` for A's two texts, sent through `sendEmails` from `cmoEmailFrom`. It has no thread and no reply path. Someone who writes to `cuso@cmo.xyz` anyway already gets the existing `no_cuso` fixed reply.
+A renderer in `packages/email` for A's two texts (`renderCmoSignupRecoveryEmail`), sent through `sendEmail` from `cmoEmailFrom` by a pass beside Cuso's on the same sync. It reads CMO sign-ups of the last seven days, none from before `CMO_RECOVERY_LAUNCH_AT`. It has no thread and no reply path, so its `cusoEmailThread` row has the state `NO_REPLY` and no inbox. Someone who writes to `cuso@cmo.xyz` anyway already gets the existing `no_cuso` fixed reply.
 
 ### Signals to confirm
 
 - **Activity (F).** CMO has no background jobs and its access tokens last two hours (`accessTokenExpiresIn` in `apps/core/src/lib/auth.ts`). So the newest `OauthAccessToken` for `CMO_OAUTH_CLIENT_ID` and that user marks the last time they opened CMO, within two hours. Confirm CMO's server never refreshes a token without a visit.
-- **CMO signups (A).** A person counts when they have an `OauthConsent` or token for CMO's client. Confirm before building A.
+- **CMO signups (A).** CMO's web client skips consent, so it has no `OauthConsent` row (`middleware/auth-oauth-grant.ts`, ADR 0046), and a CMO token only shows a sign-in. A person counts when their `SignUpContext.origin` is `cmo` (ADR 0052), they may hire, they never created a Cuso (archived ones included) and they open no live Cuso. Each environment's CMO `oauthClient` row needs `signUpOrigin = 'cmo'`. A CMO sign-up through a third-party MCP client (Claude, Codex, Cursor) records `unknown` and gets no A. Core keeps no time zone before a hire, so A uses UTC.
 
 ### CMO app and agent surface
 
@@ -146,5 +149,5 @@ Each phase updates the flow files.
 
 ## Before building
 
-- **A:** confirm how Core spots a CMO signup (see Signals to confirm).
+- **A:** confirmed (see Signals to confirm).
 - **F:** confirm CMO's access tokens are only minted on a visit.

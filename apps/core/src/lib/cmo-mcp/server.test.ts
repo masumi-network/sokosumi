@@ -1084,13 +1084,26 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
     expect(set.data.result?.isError).toBeFalsy();
     expect(h.setCusoEmailAsks).toHaveBeenCalledWith(
       { userId: USER_ID, projectId: PROJECT_ID },
-      true,
+      { enabled: true },
     );
     expect(JSON.parse(set.data.result?.content[0]?.text ?? "{}")).toEqual({
       projectId: PROJECT_ID,
       available: true,
       enabled: true,
     });
+
+    h.setCusoEmailAsks.mockClear();
+    await rpcCall<ToolCallRpcResponse>(ACTIVE_AGENT_CALLER, {
+      method: "tools/call",
+      params: {
+        name: "cuso_email_asks",
+        arguments: { projectId: PROJECT_ID, recoveryEmails: false },
+      },
+    });
+    expect(h.setCusoEmailAsks).toHaveBeenCalledWith(
+      { userId: USER_ID, projectId: PROJECT_ID },
+      { recoveryEmails: false },
+    );
 
     h.setCusoEmailAsks.mockClear();
     const read = await rpcCall<ToolCallRpcResponse>(ACTIVE_AGENT_CALLER, {

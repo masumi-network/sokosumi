@@ -27,6 +27,8 @@ export interface CalendarConnectionForWrite {
   sokoBotId: string;
   provider: string;
   composioAccountId: string;
+  /** Whose calendar: the stored copy takes the write only for a listed owner. */
+  ownerId: string;
 }
 
 function integrationOf(

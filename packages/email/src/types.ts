@@ -1,3 +1,4 @@
+import type { CusoRecoveryStage } from "@sokosumi/utils";
 export interface RenderedEmail {
   html: string;
   subject: string;
@@ -285,6 +286,29 @@ export type CusoAskEmailProps = LocalizedEmailProps & {
   /** The business's name, so a member with several Cusos knows which. */
   business: string;
 } & ({ kind: "strategy" } | { kind: "drafts"; count: number });
+
+/** Recovery email A: signed up for CMO, never hired (fixed text). */
+export interface CmoSignupRecoveryEmailProps extends LocalizedEmailProps {
+  /** The 1st (2 hours after sign-up) or the 2nd (3 days). */
+  number: 1 | 2;
+  /** The hire form in CMO, with its UTM tags. */
+  buttonUrl: string;
+  /** The page that turns the reminders off. */
+  unsubscribeUrl: string;
+}
+
+/** A recovery email Cuso wrote (docs/features/cmo-recovery-emails.md). */
+export interface CusoRecoveryEmailProps extends LocalizedEmailProps {
+  /** Cuso's subject and body, checked by Core. */
+  subject: string;
+  body: string;
+  /** The step that waits: Brand Brain (b), strategy (c), checkout (d) or accounts (e). */
+  stage: CusoRecoveryStage;
+  /** The one button: that Cuso's step in CMO, with its UTM tags. */
+  buttonUrl: string;
+  /** The page that turns the reminders off. */
+  unsubscribeUrl: string;
+}
 
 /**
  * A chat notification from a Cuso's shared room, as CMO sends it: one

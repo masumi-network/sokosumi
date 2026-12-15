@@ -24,6 +24,7 @@ export {
   cmoSaveBrandBrainInputSchema,
   cmoStrategySaveClears,
   cmoStrategySavePart,
+  cmoWriteOwnerEmailInputSchema,
   isCmoMeasurementSource,
   isCmoScheduleKey,
   parseCmoStrategySave,
@@ -397,6 +398,7 @@ export {
   cmoUsesWeeklyMetricsAdaptation,
   cmoWritingSkills,
 } from "./versions/cmo-playbooks-skill.js";
+export { CMO_RECOVERY_EMAILS_SKILL } from "./versions/cmo-recovery-emails-skill.js";
 export {
   CMO_PICKED_PIECE_WRITING_GUIDE,
   CMO_PIECE_WRITING_GUIDE,
@@ -456,6 +458,7 @@ export {
 } from "./versions/cmo-v26-skills.js";
 export { cmoUsesEditorialCraft } from "./versions/cmo-v32-skills.js";
 export { cmoUsesDailySignals } from "./versions/cmo-v39-skills.js";
+export { cmoWritesRecoveryEmails } from "./versions/cmo-v40.js";
 export {
   CMO_VIDEO_SHAPES_SKILL,
   cmoPostsVideoShapes,

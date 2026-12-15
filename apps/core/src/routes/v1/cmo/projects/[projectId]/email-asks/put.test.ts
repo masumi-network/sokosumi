@@ -55,17 +55,35 @@ beforeEach(() => {
 
 describe("PUT /projects/{projectId}/email-asks", () => {
   it("sets the member's choice for this Cuso", async () => {
-    m.setCusoEmailAsks.mockResolvedValue({ enabled: true });
+    m.setCusoEmailAsks.mockResolvedValue({
+      enabled: true,
+      recoveryEmails: true,
+    });
 
     const response = await put({ enabled: true });
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({
-      data: { enabled: true },
+      data: { enabled: true, recoveryEmails: true },
     });
     expect(m.setCusoEmailAsks).toHaveBeenCalledWith(
       { userId: "user-1", projectId: PROJECT_ID },
-      true,
+      { enabled: true },
+    );
+  });
+
+  it("turns the person's reminders about unfinished steps off alone", async () => {
+    m.setCusoEmailAsks.mockResolvedValue({
+      enabled: false,
+      recoveryEmails: false,
+    });
+
+    const response = await put({ recoveryEmails: false });
+
+    expect(response.status).toBe(200);
+    expect(m.setCusoEmailAsks).toHaveBeenCalledWith(
+      { userId: "user-1", projectId: PROJECT_ID },
+      { recoveryEmails: false },
     );
   });
 

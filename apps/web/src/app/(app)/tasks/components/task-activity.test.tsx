@@ -95,6 +95,8 @@ vi.mock("next-intl", () => ({
         return `from ${values?.appName ?? ""}`.trim();
       }
 
+      if (key === "actorViaAgent")
+        return `${values?.author}, via ${values?.agent}`;
       if (key === "actorSokoBotWithOwner") {
         return `${values?.assistant ?? ""} · ${values?.owner ?? ""}`.trim();
       }
@@ -637,6 +639,22 @@ describe("TaskActivitySection", () => {
     expect(
       screen.queryByRole("img", { name: "Alice" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows a self-reported name as text and preserves the full byline", () => {
+    const event = createEvent("named", {
+      createdAt: "2026-01-01T12:00:00.000Z",
+      status: null,
+      comment: "Hello",
+      user: { id: "user-1", name: "Ada", image: null },
+    });
+    const agentName = "<b>Claude Code</b>" + "x".repeat(50);
+    render(
+      <TaskActivitySection {...baseProps} events={[{ ...event, agentName }]} />,
+    );
+    const label = `Ada, via ${agentName}`;
+    expect(screen.getByText(label)).toHaveAttribute("title", label);
+    expect(screen.getByText(label)).toHaveClass("truncate");
   });
 
   it("renders embedded user data without relying on current session maps", () => {

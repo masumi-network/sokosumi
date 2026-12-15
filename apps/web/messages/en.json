@@ -2318,6 +2318,7 @@
         "actorCoworker": "Coworker",
         "actorUser": "User",
         "actorSokoBot": "Assistant",
+        "actorViaAgent": "{author}, via {agent}",
         "actorSokoBotWithOwner": "{assistant} · {owner}'s assistant",
         "actorSystem": "System",
         "originFromApp": "from {appName}",

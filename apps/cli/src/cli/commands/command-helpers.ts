@@ -249,3 +249,16 @@ export function record(value: unknown): Record<string, unknown> {
     ? (value as Record<string, unknown>)
     : {};
 }
+
+/** POSIX single-quote so a pasted command cannot expand `$`, backticks, or `$(...)`. */
+export function shellSingleQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+/** The target flags of this run, so a printed follow-up command reaches the same Core. */
+export function targetFlags(options: CommandOptions | undefined): string[] {
+  // `resolveCliConfig` lets --api-url win over --preprod.
+  const apiUrl = optionString(options, "api-url");
+  if (apiUrl !== undefined) return ["--api-url", shellSingleQuote(apiUrl)];
+  return optionBoolean(options, "preprod") ? ["--preprod"] : [];
+}

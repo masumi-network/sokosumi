@@ -16,6 +16,7 @@ const CMO_STEP_LABELS: Record<string, string> = {
   save_brand_brain: "Writing your Brand Brain",
   save_strategy: "Writing your strategy",
   report_update: "Writing a report",
+  write_owner_email: "Writing you an email",
   read_writing_skill: "Checking how to write it",
   read_skill: "Checking how to do it",
   find_style_references: "Looking for a picture style",

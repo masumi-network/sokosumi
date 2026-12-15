@@ -9,12 +9,28 @@ import { setCusoEmailAsks } from "@/services/cuso-email-asks.service";
 
 const body = z
   .object({
-    enabled: z.boolean().openapi({
+    enabled: z.boolean().optional().openapi({
       description:
         "Whether Cuso also emails this member his asks that need them.",
     }),
+    recoveryEmails: z.boolean().optional().openapi({
+      description:
+        "Whether this person gets Cuso's reminders about an unfinished hiring step, for every Cuso they hired. On by default.",
+    }),
   })
+  .refine(
+    (choice) =>
+      choice.enabled !== undefined || choice.recoveryEmails !== undefined,
+    { message: "Send enabled, recoveryEmails or both" },
+  )
   .openapi("CmoEmailAsks");
+
+const saved = z
+  .object({
+    enabled: z.boolean(),
+    recoveryEmails: z.boolean(),
+  })
+  .openapi("CmoEmailAsksSaved");
 
 const route = createRoute({
   method: "put",
@@ -22,7 +38,7 @@ const route = createRoute({
   operationId: "setCmoEmailAsksForProject",
   tags: ["CMO"],
   description:
-    "Turns the signed-in member's asks by email from the Project's Cuso on or off. When on, each ask that needs them (a strategy to approve, posts waiting for an OK) also comes as an email they can reply to. Off by default.",
+    "Turns the signed-in member's asks by email from the Project's Cuso on or off, and their reminders about unfinished hiring steps. Asks: each ask that needs them (a strategy to approve, posts waiting for an OK) also comes as an email they can reply to; off by default. Reminders: Cuso emails the person who hired him when a step waits; on by default, for every Cuso they hired.",
   request: {
     params: cmoProjectParamsSchema,
     body: {
@@ -31,7 +47,7 @@ const route = createRoute({
     },
   },
   responses: {
-    200: jsonSuccessResponse(body, "The member's choice"),
+    200: jsonSuccessResponse(saved, "The member's choices"),
     401: jsonErrorResponse("Unauthorized"),
     403: jsonErrorResponse("Forbidden"),
     404: jsonErrorResponse("Cuso is not hired yet"),
@@ -43,10 +59,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { userId } = requireUserAuthContext(c.var.authContext);
     const { projectId } = c.req.valid("param");
-    const { enabled } = c.req.valid("json");
-    const saved = await setCusoEmailAsks({ userId, projectId }, enabled).catch(
+    const choice = c.req.valid("json");
+    const result = await setCusoEmailAsks({ userId, projectId }, choice).catch(
       rethrow,
     );
-    return ok(c, saved);
+    return ok(c, result);
   });
 }

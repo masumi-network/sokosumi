@@ -888,14 +888,25 @@ export async function readCalendarPages(
     pages?: number;
     shouldContinue?: () => boolean;
   },
-): Promise<{ events: SokoBotCalendarEvent[]; complete: boolean }> {
+): Promise<{
+  events: SokoBotCalendarEvent[];
+  complete: boolean;
+  /** Stopped before a page because the run was out of time, page zero too: nothing failed. */
+  deferred: boolean;
+}> {
   const { pages = 1, shouldContinue = () => true, ...range } = options;
   const events: SokoBotCalendarEvent[] = [];
   let pageToken: string | undefined;
+  let fetched = false;
   let malformed = false;
   let complete = false;
+  let deferred = false;
   for (let page = 0; page < pages; page++) {
-    if (page > 0 && !shouldContinue()) break;
+    if (!shouldContinue()) {
+      // A time limit cannot undo a failure on a page already read.
+      deferred = !malformed;
+      break;
+    }
     let result: Awaited<ReturnType<typeof fetchCalendarPage>>;
     try {
       result = await fetchCalendarPage(integration, { ...range, pageToken });
@@ -911,6 +922,7 @@ export async function readCalendarPages(
         "UPSTREAM",
         { operation: "calendar_events_page" },
       );
+    fetched = true;
     events.push(...result.events);
     // Live reads still need later pages, but a dropped item rules out sync deletes.
     if (result.events.length < result.raw.length) malformed = true;
@@ -920,6 +932,7 @@ export async function readCalendarPages(
     }
     pageToken = result.nextPageToken;
   }
+  if (!fetched) return { events, complete, deferred };
   // A calendar is read inside the stand-up, meeting prep and briefings, not
   // by the hourly mail ingest, so the read itself records that it worked.
   // Raw SQL leaves `updatedAt` untouched so read-meetings' cache key only
@@ -929,7 +942,7 @@ export async function readCalendarPages(
   } catch {
     // A missed stamp only affects the console tile, never the read itself.
   }
-  return { events, complete };
+  return { events, complete, deferred };
 }
 
 /** Records a successful calendar read without touching `updatedAt`. */

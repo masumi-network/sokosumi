@@ -139,6 +139,10 @@ export const taskEventSchema = z
     taskId: z.string().openapi({ example: "tsk_123" }),
     createdAt: dateTimeSchema,
     updatedAt: dateTimeSchema,
+    agentName: z.string().nullish().openapi({
+      description: "Self-reported display name of the agent used by the actor.",
+      example: "Claude Code",
+    }),
     actor: taskEventActorSchema.nullable().openapi({
       description:
         "Actor that produced the event. Null when no actor FK is set.",

@@ -31,6 +31,7 @@ import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { jsonInput } from "@/helpers/prisma-json";
 import { keepAnswers, sameQuestion } from "@/helpers/question-answers";
 import { readChannelReviews } from "@/lib/cmo-channel-reviews";
+import { CMO_RECOVERY_TURN_PREFIX } from "@/lib/cuso-email/recovery";
 import {
   createNetworkScope,
   type NetworkDb,
@@ -811,6 +812,15 @@ export async function afterCmoTurn(input: {
   clientTurnId: string | null;
   turnId?: string;
 }): Promise<{ turnId: string } | null> {
+  if (
+    input.turnId &&
+    input.clientTurnId?.startsWith(CMO_RECOVERY_TURN_PREFIX)
+  ) {
+    const { logUnwrittenRecoveryEmail } = await import(
+      "@/services/cuso-email-asks.service"
+    );
+    await logUnwrittenRecoveryEmail(input.turnId, input.sokoBotId);
+  }
   // A production run that ended moves the month on now, not at the next
   // ten-minute sync: NMKR's second run waited eight minutes for it.
   if (input.clientTurnId?.startsWith(CMO_PRODUCTION_TURN_PREFIX)) {

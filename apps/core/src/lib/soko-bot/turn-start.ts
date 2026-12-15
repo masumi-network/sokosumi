@@ -53,6 +53,14 @@ export interface StartSokoBotTurnInput {
    */
   personStarted?: boolean;
   /**
+   * Core's turn that writes one recovery email to a Cuso's hirer
+   * (docs/features/cmo-recovery-emails.md). Never set from a request body.
+   * The packet marks it `trigger.channel: "email"`, it gets only
+   * `presetRoute.capabilities` (`write_owner_email`, which no other turn
+   * gets), and at checkout it runs past the pause as free hiring.
+   */
+  cmoRecoveryEmail?: boolean;
+  /**
    * Verified personal owner-authored custom schedule policy pinned from the
    * occurrence's frozen prompt. Grants `OWNER_SCHEDULE_DEADLINE_MS` (30 min /
    * 80 steps / 3M input tokens) and pins the concrete destination channel IDs
