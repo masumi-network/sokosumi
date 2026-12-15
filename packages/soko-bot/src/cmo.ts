@@ -449,6 +449,15 @@ export const cmoWeeklyExperimentSchema = z.object({
 export type CmoWeeklyExperiment = z.infer<typeof cmoWeeklyExperimentSchema>;
 
 /**
+ * An email Cuso writes to the owner on his own (cmo-v40's recovery emails).
+ * Core checks it, adds the one button and sends it from his inbox.
+ */
+export const cmoWriteOwnerEmailInputSchema = z.object({
+  subject: z.string().trim().min(1).max(120),
+  body: z.string().trim().min(1).max(2_000),
+});
+
+/**
  * What Cuso reports after a daily run, a weekly review, or a request the
  * owner made in chat. CMO shows each one as a card in the chat.
  */

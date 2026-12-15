@@ -72210,6 +72210,18 @@ export const SeoImpactResultSchema = {
     additionalProperties: {}
 } as const;
 
+export const CmoRecoveryEmailsChoiceSchema = {
+    type: 'object',
+    properties: {
+        enabled: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'enabled'
+    ]
+} as const;
+
 export const PublicNewsletterSchema = {
     type: 'object',
     properties: {
@@ -80708,11 +80720,16 @@ export const CmoOverviewSchema = {
                 enabled: {
                     type: 'boolean',
                     description: 'This member gets Cuso\'s asks by email too.'
+                },
+                recoveryEmails: {
+                    type: 'boolean',
+                    description: 'This person gets Cuso\'s reminders about an unfinished hiring step, for every Cuso they hired. On by default.'
                 }
             },
             required: [
                 'available',
-                'enabled'
+                'enabled',
+                'recoveryEmails'
             ],
             description: 'Cuso\'s asks that need this member (a strategy to approve, posts waiting for an OK), also sent by email when the member turned it on.'
         },
@@ -83866,11 +83883,16 @@ export const CmoOverviewShellSchema = {
                 enabled: {
                     type: 'boolean',
                     description: 'This member gets Cuso\'s asks by email too.'
+                },
+                recoveryEmails: {
+                    type: 'boolean',
+                    description: 'This person gets Cuso\'s reminders about an unfinished hiring step, for every Cuso they hired. On by default.'
                 }
             },
             required: [
                 'available',
-                'enabled'
+                'enabled',
+                'recoveryEmails'
             ],
             description: 'Cuso\'s asks that need this member (a strategy to approve, posts waiting for an OK), also sent by email when the member turned it on.'
         },
@@ -85900,17 +85922,34 @@ export const CmoTestCopyTeardownSchema = {
     ]
 } as const;
 
+export const CmoEmailAsksSavedSchema = {
+    type: 'object',
+    properties: {
+        enabled: {
+            type: 'boolean'
+        },
+        recoveryEmails: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'enabled',
+        'recoveryEmails'
+    ]
+} as const;
+
 export const CmoEmailAsksSchema = {
     type: 'object',
     properties: {
         enabled: {
             type: 'boolean',
             description: 'Whether Cuso also emails this member his asks that need them.'
+        },
+        recoveryEmails: {
+            type: 'boolean',
+            description: 'Whether this person gets Cuso\'s reminders about an unfinished hiring step, for every Cuso they hired. On by default.'
         }
-    },
-    required: [
-        'enabled'
-    ]
+    }
 } as const;
 
 export const CmoTimeZoneSchema = {

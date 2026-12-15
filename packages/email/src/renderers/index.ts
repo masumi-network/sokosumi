@@ -13,6 +13,7 @@ export {
 export { renderCusoAskEmail } from "./cuso-ask.js";
 export { renderCusoChatEmail } from "./cuso-chat.js";
 export { renderCusoFixedReplyEmail } from "./cuso-fixed-reply.js";
+export { renderCusoRecoveryEmail } from "./cuso-recovery.js";
 export { renderCusoReplyEmail } from "./cuso-reply.js";
 export {
   renderDataRoomCodeEmail,

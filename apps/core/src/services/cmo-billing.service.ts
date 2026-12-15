@@ -164,6 +164,44 @@ export async function isCmoFreeHiring(
   return rows.length > 0;
 }
 
+/**
+ * Hiring's checkout step (`cmoOnboardingStep`): a strategy is approved and
+ * the Project never had a CMO subscription nor Tester credits. Cuso is
+ * paused here; only his recovery email turn and his answer to a reply on
+ * email D run past it (docs/features/cmo-recovery-emails.md, decisions 6
+ * and 9).
+ */
+export async function isCmoAtCheckout(
+  scope: MainnetScope,
+  projectId: string,
+  db: Pick<
+    Prisma.TransactionClient,
+    "marketingStrategy" | "polarSubscription" | "$queryRaw"
+  > = scope.sharedDb,
+): Promise<boolean> {
+  const approved = await db.marketingStrategy.findFirst({
+    where: { projectId, approvedAt: { not: null } },
+    select: { id: true },
+  });
+  if (!approved) return false;
+  // Any subscription, ended too: a churned or failed-payment Cuso is no
+  // checkout (decision 8).
+  const subscription = await db.polarSubscription.findFirst({
+    where: { projectId },
+    select: { id: true },
+  });
+  if (subscription) return false;
+  // Through `db`, so a settling turn reads it in its own transaction: a
+  // second connection inside it waited on itself on a one-connection pool.
+  const tester = await db.$queryRaw<{ id: string }[]>`
+    SELECT cb."id" FROM ${scope.networkTable("credit_bucket")} AS cb
+    WHERE cb."projectId" = ${projectId}::uuid
+      AND cb."referenceType" = CAST(${CreditBucketReferenceType.CMO_TESTER_CREDITS}::text AS ${netType(scope.network, "CreditBucketReferenceType")})
+    LIMIT 1
+  `;
+  return tester.length === 0;
+}
+
 export async function cmoSubscriptionAllowsWork(
   scope: MainnetScope,
   projectId: string,

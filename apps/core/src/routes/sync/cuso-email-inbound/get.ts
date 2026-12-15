@@ -1,6 +1,9 @@
 import type { Hono } from "hono";
 
-import { sendCusoEmailAsks } from "@/services/cuso-email-asks.service";
+import {
+  sendCusoEmailAsks,
+  sendCusoRecoveryEmails,
+} from "@/services/cuso-email-asks.service";
 
 import { handleSyncRequest } from "../handler.js";
 
@@ -15,7 +18,10 @@ export default function mount(app: Hono) {
         const asks = await sendCusoEmailAsks({
           shouldContinue: context.shouldContinue,
         });
-        context.log.set({ asks });
+        const recovery = await sendCusoRecoveryEmails({
+          shouldContinue: context.shouldContinue,
+        });
+        context.log.set({ asks, recovery });
       },
       { errorDetail: "safe-fields" },
     );

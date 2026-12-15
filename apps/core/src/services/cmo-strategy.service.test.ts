@@ -53,6 +53,10 @@ vi.mock("@/services/soko-bot-chat.service", () => ({
   sokoBotNoticeClientMessageId: (key: string) => `soko-bot:notice:${key}`,
 }));
 vi.mock("@/services/cmo-production.service", () => ({ kickCmoProduction }));
+const logUnwrittenRecoveryEmail = vi.hoisted(() => vi.fn());
+vi.mock("@/services/cuso-email-asks.service", () => ({
+  logUnwrittenRecoveryEmail,
+}));
 vi.mock("@/services/cmo-industry.service", () => ({
   cmoIndustryBeforePlan: vi.fn(async () => undefined),
   cmoIndustryPillarProblems: vi.fn(async () => null),
@@ -595,6 +599,24 @@ describe("the plan starts when the research ends", () => {
     expect(isEvalCusoProject).not.toHaveBeenCalled();
     expect(startTurn).not.toHaveBeenCalled();
     expect(kickCmoProduction).not.toHaveBeenCalled();
+  });
+
+  it("logs a recovery turn that ended without its email, and only that kind", async () => {
+    await afterCmoTurn({
+      sokoBotId: "bot-1",
+      userId: "user-1",
+      clientTurnId: "cmo:recovery:thread-1",
+      turnId: "turn-9",
+    });
+    expect(logUnwrittenRecoveryEmail).toHaveBeenCalledWith("turn-9", "bot-1");
+    logUnwrittenRecoveryEmail.mockClear();
+    await afterCmoTurn({
+      sokoBotId: "bot-1",
+      userId: "user-1",
+      clientTurnId: "chat:1",
+      turnId: "turn-10",
+    });
+    expect(logUnwrittenRecoveryEmail).not.toHaveBeenCalled();
   });
 
   it("defers post-apply production scoped to the patch's entries and skips production when zero entries need it", async () => {

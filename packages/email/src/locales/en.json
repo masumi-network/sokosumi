@@ -370,6 +370,15 @@
     },
     "changes": "Want something changed first? Reply to this email and Cuso answers in your chat."
   },
+  "cusoRecovery": {
+    "button": {
+      "c": "Review your strategy",
+      "d": "Choose a plan",
+      "e": "Connect an account"
+    },
+    "off": "Don't want reminders like this?",
+    "offLink": "Turn these reminders off"
+  },
   "cmo": {
     "pill": {
       "yourCode": "Your code",

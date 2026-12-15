@@ -8175,7 +8175,7 @@
             ]
           },
           {
-            "sql": "UPDATE \"shared\".\"user\" SET \"preferredOrganizationId\" = $1 WHERE (\"shared\".\"user\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\"",
+            "sql": "UPDATE \"shared\".\"user\" SET \"preferredOrganizationId\" = $1 WHERE (\"shared\".\"user\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\"",
             "values": [null, "<newcomer>"]
           },
           {
@@ -9002,7 +9002,7 @@
             ]
           },
           {
-            "sql": "UPDATE \"shared\".\"user\" SET \"preferredOrganizationId\" = $1 WHERE (\"shared\".\"user\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\"",
+            "sql": "UPDATE \"shared\".\"user\" SET \"preferredOrganizationId\" = $1 WHERE (\"shared\".\"user\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\"",
             "values": [null, "<returning newcomer>"]
           },
           {
@@ -9691,7 +9691,7 @@
             ]
           },
           {
-            "sql": "UPDATE \"shared\".\"user\" SET \"preferredOrganizationId\" = $1 WHERE (\"shared\".\"user\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\"",
+            "sql": "UPDATE \"shared\".\"user\" SET \"preferredOrganizationId\" = $1 WHERE (\"shared\".\"user\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\"",
             "values": [null, "<doubled newcomer>"]
           },
           {
@@ -10369,7 +10369,7 @@
             ]
           },
           {
-            "sql": "UPDATE \"shared\".\"user\" SET \"preferredOrganizationId\" = $1 WHERE (\"shared\".\"user\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\"",
+            "sql": "UPDATE \"shared\".\"user\" SET \"preferredOrganizationId\" = $1 WHERE (\"shared\".\"user\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\"",
             "values": [null, "<doubled newcomer>"]
           },
           {
@@ -11069,7 +11069,7 @@
             ]
           },
           {
-            "sql": "UPDATE \"shared\".\"user\" SET \"preferredOrganizationId\" = $1 WHERE (\"shared\".\"user\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\"",
+            "sql": "UPDATE \"shared\".\"user\" SET \"preferredOrganizationId\" = $1 WHERE (\"shared\".\"user\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\"",
             "values": [null, "<unlucky newcomer>"]
           },
           {
@@ -11299,7 +11299,7 @@
             "values": []
           },
           {
-            "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["<admin's person>", "1", "0"]
           },
           {
@@ -11657,7 +11657,7 @@
             "values": []
           },
           {
-            "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["<admin's repeated person>", "1", "0"]
           },
           {
@@ -12148,7 +12148,7 @@
             "values": []
           },
           {
-            "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["<admin's unlucky person>", "1", "0"]
           },
           {
@@ -12279,7 +12279,7 @@
             "values": []
           },
           {
-            "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["<nobody>", "1", "0"]
           },
           {
@@ -12328,7 +12328,7 @@
             "values": []
           },
           {
-            "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["<admin's person with an empty Project id>", "1", "0"]
           },
           {
@@ -12515,7 +12515,7 @@
             "values": []
           },
           {
-            "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["<admin's person with null Project id>", "1", "0"]
           },
           {
@@ -13027,7 +13027,7 @@
             "values": []
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $40 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $41 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -13064,6 +13064,7 @@
               "cmo-v37",
               "cmo-v38",
               "cmo-v39",
+              "cmo-v40",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -13280,7 +13281,7 @@
             "values": []
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $40 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $41 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -13317,6 +13318,7 @@
               "cmo-v37",
               "cmo-v38",
               "cmo-v39",
+              "cmo-v40",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -13456,7 +13458,7 @@
             "values": []
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $40 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $41 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -13493,6 +13495,7 @@
               "cmo-v37",
               "cmo-v38",
               "cmo-v39",
+              "cmo-v40",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -13614,7 +13617,7 @@
             "values": []
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $40 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $41 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -13651,6 +13654,7 @@
               "cmo-v37",
               "cmo-v38",
               "cmo-v39",
+              "cmo-v40",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -13673,7 +13677,7 @@
             "values": []
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $40 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $41 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -13710,6 +13714,7 @@
               "cmo-v37",
               "cmo-v38",
               "cmo-v39",
+              "cmo-v40",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -13857,7 +13862,7 @@
             "values": []
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $40 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $41 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -13894,6 +13899,7 @@
               "cmo-v37",
               "cmo-v38",
               "cmo-v39",
+              "cmo-v40",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -13973,7 +13979,7 @@
             "values": []
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $40 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $41 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -14010,6 +14016,7 @@
               "cmo-v37",
               "cmo-v38",
               "cmo-v39",
+              "cmo-v40",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -17926,7 +17933,7 @@
             ]
           },
           {
-            "sql": "UPDATE \"shared\".\"user\" SET \"preferredOrganizationId\" = $1 WHERE (\"shared\".\"user\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\"",
+            "sql": "UPDATE \"shared\".\"user\" SET \"preferredOrganizationId\" = $1 WHERE (\"shared\".\"user\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\"",
             "values": [null, "<newcomer with a bonus>"]
           },
           {
@@ -18718,7 +18725,7 @@
             ]
           },
           {
-            "sql": "UPDATE \"shared\".\"user\" SET \"preferredOrganizationId\" = $1 WHERE (\"shared\".\"user\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\"",
+            "sql": "UPDATE \"shared\".\"user\" SET \"preferredOrganizationId\" = $1 WHERE (\"shared\".\"user\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\"",
             "values": [null, "<newcomer with a bonus and a period>"]
           },
           {
@@ -19420,7 +19427,7 @@
             ]
           },
           {
-            "sql": "UPDATE \"shared\".\"user\" SET \"preferredOrganizationId\" = $1 WHERE (\"shared\".\"user\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\"",
+            "sql": "UPDATE \"shared\".\"user\" SET \"preferredOrganizationId\" = $1 WHERE (\"shared\".\"user\".\"id\" = $2 AND 1=1) RETURNING \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\"",
             "values": [null, "<unlucky newcomer with a bonus>"]
           },
           {

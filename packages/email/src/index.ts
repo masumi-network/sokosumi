@@ -5,6 +5,7 @@ export type {
   CusoChatEmailProps,
   CusoFixedReplyEmailProps,
   CusoFixedReplyKind,
+  CusoRecoveryEmailProps,
   CusoReplyEmailProps,
   CusoReplyFailure,
   JobFailureNotificationEmailProps,
