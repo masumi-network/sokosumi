@@ -4,6 +4,7 @@ import { CMO_RECOVERY_LAUNCH_AT } from "@/lib/cuso-email/recovery";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 
 import {
+  cmoRecoveryTurn,
   logUnwrittenRecoveryEmail,
   readCusoEmailAsks,
   sendCmoSignupRecoveryEmails,
@@ -726,6 +727,9 @@ describe("recovery emails", () => {
       });
       expect(turn.message).toContain("recovery email 1 of 2");
       expect(turn.message).toContain("I read harbor. Is this you?");
+      // The B eval failed when the brief left these to Cuso.
+      expect(turn.message).toContain("how many competitors you found");
+      expect(turn.message).toContain("at most one open question");
     });
 
     it("waits a full day after the essentials were saved", async () => {
@@ -1120,6 +1124,15 @@ describe("recovery emails", () => {
       await expect(send()).resolves.toMatchObject({ kind: "refused" });
       expect(m.threadFind).not.toHaveBeenCalled();
     });
+  });
+
+  it("asks what stopped them in the last checkout email only, never about another email", () => {
+    const message = (number: number) =>
+      String(cmoRecoveryTurn({ ...brief, stage: "d", number }, []).message);
+    for (const number of [1, 2]) expect(message(number)).not.toMatch(/stopped/);
+    expect(message(3)).toContain(
+      "Must say: choosing a plan starts the month; ask plainly what stopped them",
+    );
   });
 
   describe("logUnwrittenRecoveryEmail", () => {
