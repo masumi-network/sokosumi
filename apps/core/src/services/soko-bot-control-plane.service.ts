@@ -233,6 +233,7 @@ import { giveNewSokoBotAvatar } from "@/services/soko-bot-avatar-code.service";
 import {
   notifySokoBotOutOfCredits,
   recordSokoBotTurnUsage,
+  requireCmoCheckoutReplyLeft,
   requireSokoBotTurnFunding,
   SokoBotBillingAccessError,
   sokoBotIdsOutOfCredits,
@@ -3413,14 +3414,16 @@ export class SokoBotControlPlane {
     // before the wallet's (`holdPreprodReservation`).
     if (input.network === "preprod" && !isPreprodOn())
       throw new DetachedNetworkRefusal(CORE_API_ERROR_KINDS.PREPROD_OFF);
+    let checkoutReplyThreadId: string | undefined;
     if (input.network === "mainnet") {
       try {
-        await requireSokoBotTurnFunding(input.userId, bot.id, {
+        const funding = await requireSokoBotTurnFunding(input.userId, bot.id, {
           cmoRecoveryEmail: input.cmoRecoveryEmail === true,
           ...(input.chat?.mentionId
             ? { chatMentionId: input.chat.mentionId }
             : {}),
         });
+        checkoutReplyThreadId = funding?.checkoutReplyThreadId;
       } catch (error) {
         const notice = outOfCreditsNotice(error, source, bot.id);
         if (notice) await notice;
@@ -4112,6 +4115,15 @@ export class SokoBotControlPlane {
         // Again here: it may have closed while this start waited for the bot.
         if (input.chat?.mentionId)
           await requireOpenMention(tx, input.chat.mentionId);
+        // A free answer on email D: another reply may have used the last one
+        // while this start waited for the bot (decision 9).
+        if (checkoutReplyThreadId)
+          await requireCmoCheckoutReplyLeft(
+            tx,
+            bot.id,
+            checkoutReplyThreadId,
+            reserved?.id,
+          );
         const memoryVersion = context.packet.memory.version;
         const memoryRevision = requireContextMemoryRevision(
           memoryVersion,
