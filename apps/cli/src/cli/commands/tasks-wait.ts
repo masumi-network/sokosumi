@@ -238,7 +238,7 @@ function inboxWatcher(
 }
 
 /** Only what an agent acts on; Core's full rows carry links and payloads. */
-function projectEvent(event: Item): Item {
+export function projectEvent(event: Item): Item {
   const actor = record(event.actor);
   const type = typeof actor.type === "string" ? actor.type : null;
   return {
@@ -246,8 +246,17 @@ function projectEvent(event: Item): Item {
     createdAt: event.createdAt,
     status: event.status ?? null,
     comment: event.comment ?? null,
+    agentName: event.agentName ?? null,
     author: type ? { type, name: record(actor[type]).name ?? null } : null,
   };
+}
+
+export function eventByline(event: Item): string {
+  const author = record(event.author).name;
+  if (!event.agentName) return author ? String(author) : "";
+  return author
+    ? `${author}, via ${event.agentName}`
+    : `via ${event.agentName}`;
 }
 
 function projectNotification(item: Item): Item {
@@ -276,7 +285,7 @@ function printChange(
 ): void {
   const lines: string[] = [];
   for (const event of change.events ?? []) {
-    const author = record(event.author).name;
+    const author = eventByline(event);
     lines.push(
       `event ${String(event.id)}${event.status ? ` status: ${String(event.status)}` : ""}${author ? ` by ${String(author)}` : ""}`,
     );

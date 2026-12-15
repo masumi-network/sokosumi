@@ -251,6 +251,7 @@ const validV2MasumiPaymentBody = {
 } as const;
 
 interface TaskEventRecord {
+  agentName?: string | null;
   id: string;
   taskId: string;
   createdAt: Date;
@@ -4188,6 +4189,7 @@ describe("POST /{id}/events", () => {
             createTaskEvent({
               status: null,
               comment: "Queued note",
+              agentName: "Claude Code",
               userId: USER_ID,
               coworkerId: null,
             }),
@@ -4201,15 +4203,26 @@ describe("POST /{id}/events", () => {
         `http://localhost/${TASK_ID}/events`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "X-Sokosumi-Agent-Name": "Claude Code",
+          },
           body: JSON.stringify({ comment: "Queued note" }),
         },
       );
 
       expect(response.status).toBe(201);
+      expect(await response.json()).toMatchObject({
+        data: {
+          agentName: "Claude Code",
+          actor: { type: "user", user: { id: USER_ID } },
+        },
+      });
       expect(tx.taskEvent.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
           taskId: TASK_ID,
+          agentName: "Claude Code",
+          userId: USER_ID,
           status: null,
           comment: "Queued note",
         }),

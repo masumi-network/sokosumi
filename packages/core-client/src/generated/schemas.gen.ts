@@ -11177,6 +11177,14 @@ export const TaskEventSchema = {
             format: 'date-time',
             example: '2021-01-01T00:00:00.000Z'
         },
+        agentName: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Self-reported display name of the agent used by the actor.',
+            example: 'Claude Code'
+        },
         actor: {
             $ref: '#/components/schemas/TaskEventActor'
         },
@@ -77465,6 +77473,12 @@ export const PublicSharedTaskMilestoneSchema = {
                 'null'
             ],
             example: 'txn_123'
+        },
+        agentName: {
+            type: [
+                'string',
+                'null'
+            ]
         },
         actorName: {
             type: [

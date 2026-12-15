@@ -310,6 +310,7 @@ function mountTaskEventRoute(
           ...(cents !== undefined && { cents }),
           ...(chargedScope && { network: chargedScope.network }),
           ...actorData,
+          agentName: c.req.valid("header")["x-sokosumi-agent-name"],
         },
       });
       if (transactionId && chargedScope) {

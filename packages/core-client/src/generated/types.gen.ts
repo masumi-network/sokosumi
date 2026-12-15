@@ -2771,6 +2771,10 @@ export type TaskEvent = {
     taskId: string;
     createdAt: Date;
     updatedAt: Date;
+    /**
+     * Self-reported display name of the agent used by the actor.
+     */
+    agentName?: string | null;
     actor: TaskEventActor;
     /**
      * Deprecated. Use actor when type is user.
@@ -18090,6 +18094,7 @@ export type PublicSharedTaskMilestone = {
     comment: string | null;
     credits: number | null;
     transactionId: string | null;
+    agentName?: string | null;
     actorName: string | null;
     actorImage: string | null;
 };
@@ -122521,6 +122526,10 @@ export type PostTasksData = {
          * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
          */
         'X-Context-Organization-Id'?: string;
+        /**
+         * Self-reported display name only, 1–80 characters. For Unicode use UTF-8'' followed by percent-encoded UTF-8.
+         */
+        'x-sokosumi-agent-name'?: string;
     };
     path?: never;
     query?: never;
@@ -125522,6 +125531,12 @@ export type PatchTasksByIdData = {
          */
         dueOn?: string | null;
     };
+    headers?: {
+        /**
+         * Self-reported display name only, 1–80 characters. For Unicode use UTF-8'' followed by percent-encoded UTF-8.
+         */
+        'x-sokosumi-agent-name'?: string;
+    };
     path: {
         id: string;
     };
@@ -127810,6 +127825,12 @@ export type PostTasksByIdEventsData = {
         origin?: Channel & unknown;
         masumiPayment?: MasumiPayment;
     };
+    headers?: {
+        /**
+         * Self-reported display name only, 1–80 characters. For Unicode use UTF-8'' followed by percent-encoded UTF-8.
+         */
+        'x-sokosumi-agent-name'?: string;
+    };
     path: {
         id: string;
     };
@@ -127984,6 +128005,12 @@ export type PostTasksByIdEventsContextV1Data = {
     } & {
         expectedContext: TaskWorkerContext;
     };
+    headers?: {
+        /**
+         * Self-reported display name only, 1–80 characters. For Unicode use UTF-8'' followed by percent-encoded UTF-8.
+         */
+        'x-sokosumi-agent-name'?: string;
+    };
     path: {
         id: string;
     };
@@ -128144,6 +128171,12 @@ export type PostTasksByIdEventsFailedAdmissionV1Data = {
         expectedLatestEventId?: string;
         comment: string;
     };
+    headers?: {
+        /**
+         * Self-reported display name only, 1–80 characters. For Unicode use UTF-8'' followed by percent-encoded UTF-8.
+         */
+        'x-sokosumi-agent-name'?: string;
+    };
     path: {
         id: string;
     };
@@ -128301,6 +128334,12 @@ export type PostTasksByIdEventsStartAdmissionV1Data = {
             eventId: string;
             inputFingerprint: string;
         };
+    };
+    headers?: {
+        /**
+         * Self-reported display name only, 1–80 characters. For Unicode use UTF-8'' followed by percent-encoded UTF-8.
+         */
+        'x-sokosumi-agent-name'?: string;
     };
     path: {
         id: string;
@@ -128485,6 +128524,12 @@ export type PostTasksByIdEventsSeoSettlementV1Data = {
          * Optional display-only cost breakdown (SeoFullAuditCostDetail). An invalid detail is not stored and does not change the charge.
          */
         fullAuditCostDetail?: unknown;
+    };
+    headers?: {
+        /**
+         * Self-reported display name only, 1–80 characters. For Unicode use UTF-8'' followed by percent-encoded UTF-8.
+         */
+        'x-sokosumi-agent-name'?: string;
     };
     path: {
         id: string;

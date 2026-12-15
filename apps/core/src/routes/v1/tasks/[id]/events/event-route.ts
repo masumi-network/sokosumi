@@ -4,6 +4,7 @@ import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { isPreprodOn } from "@/lib/network";
 import { taskStatusSchema } from "@/schemas/domain-enums.schema";
 import { taskEventSchema } from "@/schemas/task.schema";
+import { taskAgentHeaders } from "@/schemas/task-agent-name";
 import { taskWorkerContextSchema } from "@/schemas/task-worker-context.schema";
 import { taskParamsSchema } from "../../params";
 import { createTaskEventRequestSchema, seoSettlementFields } from "./schema";
@@ -65,6 +66,7 @@ export function createTaskEventRoute(mode: TaskEventRouteMode) {
     description,
     tags: ["Tasks"],
     request: {
+      headers: taskAgentHeaders,
       params: taskParamsSchema,
       body: {
         required:

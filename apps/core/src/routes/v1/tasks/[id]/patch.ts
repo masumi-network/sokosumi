@@ -88,6 +88,7 @@ import {
   taskSchema,
   taskWorkspaceTagIdsSchema,
 } from "@/schemas/task.schema";
+import { taskAgentHeaders } from "@/schemas/task-agent-name";
 import { requireNoHumanAssigneeOnPrivateTask } from "@/services/task-domain.service";
 import { buildTaskIncludeForViewer, taskEventApiInclude } from "@/types/task";
 import { taskParamsSchema } from "../params";
@@ -196,6 +197,7 @@ const route = createRoute({
   description: "Update task metadata",
   tags: ["Tasks"],
   request: {
+    headers: taskAgentHeaders,
     params: taskParamsSchema,
     body: {
       content: {
@@ -556,7 +558,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
                       "the assignee",
                   ),
                 }
-              : resolveTaskEventActorFields(authContext)),
+              : {
+                  ...resolveTaskEventActorFields(authContext),
+                  agentName: c.req.valid("header")["x-sokosumi-agent-name"],
+                }),
           },
           include: taskEventReadInclude(taskEventApiInclude),
         });

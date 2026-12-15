@@ -65,6 +65,7 @@ const publicSharedTaskMilestoneSchema = z
       .openapi({ example: "Please review the draft" }),
     credits: z.number().nullable().openapi({ example: 1.5 }),
     transactionId: z.string().nullable().openapi({ example: "txn_123" }),
+    agentName: z.string().nullish(),
     actorName: z.string().nullable().openapi({ example: "Ada Lovelace" }),
     actorImage: z.string().nullable().openapi({
       example: "https://example.com/avatar.png",
