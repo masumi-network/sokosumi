@@ -434,13 +434,14 @@ describe.runIf(enabled).each(["UTC", "Europe/Berlin", "America/New_York"])(
         });
         const { id } = connection;
         const before = Date.now();
-        await ensureSyncRows(id);
+        await ensureSyncRows([userId], id);
         const claimedAt = new Date();
         // Only this test's connection: others in the database stay unclaimed.
         expect(
           await claimConnections({
             now: claimedAt,
             limit: 1,
+            owners: [userId],
             force: true,
             integrationId: id,
           }),

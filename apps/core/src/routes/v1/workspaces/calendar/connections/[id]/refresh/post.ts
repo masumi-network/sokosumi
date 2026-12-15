@@ -36,7 +36,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const { id } = c.req.valid("param");
     // A teammate's calendar is not theirs to refresh: 404, as for the others.
     await requireOwnConnection(id, workspace.workspaceId, user.userId);
-    const result = await connectedCalendarEvents.refresh(id);
+    const result = await connectedCalendarEvents.refresh(id, user.userId);
     if (!result) throw notFound("Calendar sync is off");
     if (!result.refreshed)
       throw tooManyRequests("This calendar was refreshed a moment ago", {

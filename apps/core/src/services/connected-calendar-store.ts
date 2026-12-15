@@ -98,19 +98,30 @@ export const storable = () => PrismaRaw.sql`
   )
 `;
 
+/**
+ * The connection belongs to one of the accounts the sync is on for
+ * (`CONNECTED_CALENDAR_SYNC_USER_IDS`); `b` is its bot.
+ */
+const ownedBy = (owners: readonly string[]) =>
+  PrismaRaw.sql`b."userId" = ANY(${[...owners]}::text[])`;
+
 export const connectionJoin = () => PrismaRaw.sql`
   JOIN ${sharedTable("soko_bot")} b ON b.id = i."sokoBotId"
   JOIN ${sharedTable("workspace")} w ON w.id = b."workspaceId"
 `;
 
-/** Gives every storable connection (or the one given) a sync row, due now. */
-export async function ensureSyncRows(integrationId?: string): Promise<void> {
+/** Gives every storable connection of `owners` (or the one given) a sync row, due now. */
+export async function ensureSyncRows(
+  owners: readonly string[],
+  integrationId?: string,
+): Promise<void> {
   await prisma.$executeRaw`
     INSERT INTO ${sharedTable("connected_calendar_sync")} ("integrationId", "nextAttemptAt")
     SELECT i.id, ${utc(new Date())}
     FROM ${sharedTable("soko_bot_integration")} i
     ${connectionJoin()}
     WHERE ${storable()}
+      AND ${ownedBy(owners)}
       ${integrationId ? PrismaRaw.sql`AND i.id = ${integrationId}::uuid` : PrismaRaw.empty}
     ON CONFLICT ("integrationId") DO NOTHING
   `;
@@ -132,10 +143,11 @@ export interface ClaimedConnection extends ActiveIntegration {
 export async function claimConnections(options: {
   now: Date;
   limit: number;
+  owners: readonly string[];
   force?: boolean;
   integrationId?: string;
 }): Promise<ClaimedConnection[]> {
-  const { now, limit, force = false, integrationId } = options;
+  const { now, limit, owners, force = false, integrationId } = options;
   const rows = await prisma.$queryRaw<
     (Omit<ClaimedConnection, "provider"> & { provider: string })[]
   >`
@@ -157,6 +169,7 @@ export async function claimConnections(options: {
       JOIN ${sharedTable("soko_bot_integration")} i ON i.id = s2."integrationId"
       ${connectionJoin()}
       WHERE ${storable()}
+        AND ${ownedBy(owners)}
         AND (s2."leasedUntil" IS NULL OR s2."leasedUntil" <= ${utc(now)})
         ${force ? PrismaRaw.empty : PrismaRaw.sql`AND s2."nextAttemptAt" <= ${utc(now)}`}
         ${integrationId ? PrismaRaw.sql`AND s2."integrationId" = ${integrationId}::uuid` : PrismaRaw.empty}
@@ -186,10 +199,12 @@ export async function claimConnections(options: {
 /**
  * Deletes the copy of every connection that may no longer be kept: not
  * active (the provider revoked or expired the grant), on an archived or
- * deleted bot, or whose owner left the workspace. Returns how many
- * connections it cleared.
+ * deleted bot, whose owner left the workspace, or whose owner is no longer
+ * among `owners`. Returns how many connections it cleared.
  */
-export async function sweepUnstorable(): Promise<number> {
+export async function sweepUnstorable(
+  owners: readonly string[],
+): Promise<number> {
   // The events go with their sync row.
   return prisma.$executeRaw`
     DELETE FROM ${sharedTable("connected_calendar_sync")} s
@@ -197,7 +212,7 @@ export async function sweepUnstorable(): Promise<number> {
       SELECT 1
       FROM ${sharedTable("soko_bot_integration")} i
       ${connectionJoin()}
-      WHERE i.id = s."integrationId" AND ${storable()}
+      WHERE i.id = s."integrationId" AND ${storable()} AND ${ownedBy(owners)}
     )
   `;
 }
@@ -643,8 +658,9 @@ export async function readStoredEvents(
 export async function pressRefresh(
   integrationId: string,
   now: Date,
+  owners: readonly string[],
 ): Promise<{ retryAfterSeconds: number } | null> {
-  await ensureSyncRows(integrationId);
+  await ensureSyncRows(owners, integrationId);
   const since = new Date(now.getTime() - REFRESH_EVERY_MS);
   const pressed = await prisma.connectedCalendarSync.updateMany({
     where: {

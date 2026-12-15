@@ -78,7 +78,7 @@ describe("POST /workspaces/calendar/connections/{id}/refresh", () => {
       syncedAt: SYNCED_AT.toISOString(),
       refreshAvailableAt: null,
     });
-    expect(refresh).toHaveBeenCalledWith(CONNECTION);
+    expect(refresh).toHaveBeenCalledWith(CONNECTION, "owner");
     // Only the caller's own, active calendar connection is looked up.
     expect(findFirst.mock.calls[0][0].where).toMatchObject({
       id: CONNECTION,
