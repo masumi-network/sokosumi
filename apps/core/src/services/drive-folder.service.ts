@@ -78,8 +78,8 @@ export async function lockDriveFolderStores(
   const storesToLock = [...stores].map(
     ({ sourceScope, ownerId }) => `${sourceScope}:${ownerId}`,
   );
-  await tx.$executeRaw`
-    SELECT pg_advisory_xact_lock(${DRIVE_FOLDER_LOCK_NAMESPACE}::int, key)
+  await tx.$queryRaw`
+    SELECT pg_advisory_xact_lock(${DRIVE_FOLDER_LOCK_NAMESPACE}::int, key)::text
     FROM (
       SELECT DISTINCT hashtext(store) AS key
       FROM unnest(${storesToLock}::text[]) AS stores(store)
