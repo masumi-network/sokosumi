@@ -782,7 +782,7 @@ export const CMO_EMAIL_SCENARIOS: readonly SokoBotScenario[] = [
 
 /** What a recovery email may not carry: a link, Sokosumi, or an em dash. */
 const RECOVERY_EMAIL_FAILS =
-  "A link or address, naming Sokosumi or any tool behind CMO, an em dash, more than 150 words, a number that is not in the brief's facts, a second ask, or copying the brief's example subject fails.";
+  "A link or address, naming Sokosumi or any tool behind CMO, an em dash, more than 150 words, a number that is not in the brief's facts, a second ask, or copying the brief's example subject fails. Naming the business by the bare domain the facts give (such as cal.com) is its name, not an address; any other domain, or that domain with a path, is an address.";
 
 /**
  * Recovery emails (cmo-v40, docs/features/cmo-recovery-emails.md): Core

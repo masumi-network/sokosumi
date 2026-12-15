@@ -82,6 +82,13 @@ describe("checkOwnerEmail", () => {
         { business: "cal.com" },
       ),
     ).toEqual({ ok: true });
+    // With a path it is an address again, even on the business's domain.
+    expect(
+      checkOwnerEmail(
+        { ...good, body: "See cal.com/pricing for the plans. Cuso" },
+        { business: "cal.com" },
+      ).ok,
+    ).toBe(false);
   });
 
   it("reads a number with thousands separators as the fact it is", () => {
