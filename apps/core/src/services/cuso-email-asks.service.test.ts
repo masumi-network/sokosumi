@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 
 import {
+  cmoRecoveryTurn,
   logUnwrittenRecoveryEmail,
   readCusoEmailAsks,
   sendCusoEmailAsks,
@@ -955,6 +956,15 @@ describe("recovery emails", () => {
       await expect(send()).resolves.toMatchObject({ kind: "refused" });
       expect(m.threadFind).not.toHaveBeenCalled();
     });
+  });
+
+  it("asks what stopped them in the last checkout email only, never about another email", () => {
+    const message = (number: number) =>
+      String(cmoRecoveryTurn({ ...brief, stage: "d", number }, []).message);
+    for (const number of [1, 2]) expect(message(number)).not.toMatch(/stopped/);
+    expect(message(3)).toContain(
+      "Must say: choosing a plan starts the month; ask plainly what stopped them",
+    );
   });
 
   describe("logUnwrittenRecoveryEmail", () => {
