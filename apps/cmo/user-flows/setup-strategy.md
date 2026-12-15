@@ -16,8 +16,9 @@ The examples should give the owner different reasons a buyer might care, each wi
 **They expect**
 
 - If I ask for English posts on a German site, the pillar names and example titles should be in English. Cuso can explain the plan to me in a different language.
-- I see three to five named series and the share of the month each gets. Each gives buyers a different reason to follow, such as learning a technique, seeing a result or hearing the founder’s take.
-- A secondary feature or ad channel gets at most one series. If a product is the entire business, several series can explore it from different angles.
+- I see three to five named series (ideally four well-balanced series, with no single series above 40% share) anchored in standard marketing roles (educational playbook, product/craft in action, social proof or behind the scenes, and point of view or relatable pain), with the Content mix summary shown below the pillar cards.
+- Narrow micro-topics (single fee calculations, drop-size tips, pre-boost checks), waitlist or signup FAQs, UI upload steps, and delegation-boundary or approval reassurance promises never appear as standalone series.
+- A secondary feature or ad channel gets at most one series. If a product is the entire business, several series can explore it from different standard roles.
 - Each pillar should show a decision a buyer makes and have three distinct facts behind it. A promise about trust or approval belongs under the job it helps the buyer do.
 
 - The plan uses facts from the Brand Brain to support each pillar. A fresh plan carries forward the owner's instructions from the approved strategy.

@@ -347,4 +347,44 @@ describe("StrategyDeck", () => {
     );
     expect(container.textContent).not.toMatch(/\bi\d+\b/);
   });
+
+  it("renders the Content mix summary cleanly below the pillar cards rather than above the pillar bar", async () => {
+    const base = draft();
+    const overview: CmoOverview = {
+      ...base,
+      strategy: {
+        ...base.strategy!,
+        mix: [
+          { approach: "educational", share: 35, why: "Useful playbooks" },
+          { approach: "product-led", share: 35, why: "Product in action" },
+          { approach: "social-proof", share: 30, why: "Customer outcomes" },
+        ],
+      },
+    };
+    await act(async () => {
+      root.render(
+        <StrategyDeck
+          overview={overview}
+          strategy={overview.strategy!}
+          goal="Grow bookings"
+        />,
+      );
+    });
+
+    const customerSlide = container.querySelector<HTMLButtonElement>(
+      "#ob-deck-slide-customer",
+    );
+    await act(async () => {
+      customerSlide?.click();
+    });
+
+    const pillarsList = container.querySelector(".ob-deck-pillars");
+    expect(pillarsList).toBeTruthy();
+    const block = pillarsList?.parentElement;
+    const head = block?.querySelector(".ob-deck-box-head");
+    expect(head?.textContent).not.toContain("35% educational");
+    expect(pillarsList?.nextElementSibling?.textContent).toContain(
+      "Content mix: 35% educational · 35% product-led · 30% social-proof",
+    );
+  });
 });

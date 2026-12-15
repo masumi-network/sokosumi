@@ -3637,8 +3637,8 @@ export const CMO_PILLAR_MIN_FACTS = 3;
 /** How far a pillar's share may run past its share of the facts. */
 const PILLAR_SHARE_SLACK = 2;
 
-const PILLAR_REVIEW = `Count independent evidence for a series, including documented buyer friction, founder decisions, team practices and work samples. A question, joke or opinion can draw on that material without itself being a fact. Never count invented stories, quotes or results.
-Compare the subjects and the primary jobs in the names and reasons. Set overlapWith to an earlier pillar id only if both clearly do the same job for the reader or both revolve around one secondary feature, integration or ad channel. The sole core product can support several different jobs. A shared audience, example, supporting fact or distribution channel alone is fine. Otherwise return null.`;
+const PILLAR_REVIEW = `Count independent evidence for a series, including documented buyer friction, industry shifts, founder decisions, team practices and work samples. A question, joke or opinion can draw on that material without itself being a fact. Never count invented stories, quotes or results. Broad, durable buyer-world pillars (Educational playbooks, Product/Craft in action, Social proof / Behind the scenes, Point of view / Relatable pain) may draw on any genuinely relevant industry item or brand fact rather than requiring narrow single-feature text.
+Compare the subjects and the primary jobs in the names and reasons. Set overlapWith to an earlier pillar id only if both clearly do the same job for the reader or both revolve around one secondary feature, integration or ad channel. The sole core product can support several different jobs under distinct standard roles. A shared audience, example, supporting fact or distribution channel alone is fine. Otherwise return null.`;
 
 const pillarFactsSchema = z.object({
   facts: z.array(z.object({ id: z.string(), fact: z.string() })),
@@ -3648,6 +3648,7 @@ const pillarFactsSchema = z.object({
       factIds: z.array(z.string()),
       overlapWith: z.string().nullable(),
       reassurance: z.boolean(),
+      supportChecklist: z.boolean(),
     }),
   ),
 });
@@ -3703,7 +3704,10 @@ export function cmoPillarFactProblems(
     source === "industry" ? "the industry research" : "the Brand Brain";
   const checked = (pillar: CmoPillarFacts) =>
     !pillar.reassurance && !pillar.productStep && !pillar.supportChecklist;
-  const trust = pillars.filter((pillar) => pillar.reassurance);
+  const trust = pillars.filter(
+    (pillar) =>
+      !pillar.productStep && !pillar.supportChecklist && pillar.reassurance,
+  );
   const thin = pillars.filter(
     (pillar) => checked(pillar) && pillar.facts.length < CMO_PILLAR_MIN_FACTS,
   );
@@ -3759,7 +3763,7 @@ export async function cmoPillarFacts(
       "Mark reassurance only when the promise of control or safety is the entire subject. A concrete buying trade-off or demonstration can mention approval without being about approval.",
       "You check a marketing plan's content pillars against what the business can actually say.",
       'First list distinct facts from the Brand Brain and site that could support these pillars, including what buyers face, how the team works, the offer and observed results. List one independently checkable claim per fact. Separate distinct capabilities or terms even when the source mentions them in one sentence. Repeated wording, examples of one capability and components of a single price count once. A reassurance or trust line ("you approve what goes live", "no credit card needed") counts once at most. At most 40 facts, each at most 15 words.',
-      'Then for each pillar, by its id (p1, p2, …), give the ids of the facts its posts could rest on: only facts about that pillar\'s own topic, not facts that could be squeezed in. And say whether the pillar is a reassurance: a trust line about safety, control, privacy, approval or risk ("you approve what goes live", "your data stays yours") rather than a job the buyer gets done, an audience or a feature that solves a problem for them.',
+      'Then for each pillar, by its id (p1, p2, …), give the ids of the facts its posts could rest on. For educational, product-led, and proof pillars, match facts about that pillar\'s subject; for thought-leadership, point-of-view, or entertainment/relatable-moment pillars, count the documented buyer pains, daily product/craft rituals, voice examples, or industry contrasts that the opinions or humor draw on (never penalize a culture, humor, or POV series for not matching literal product specs). Say whether the pillar is a reassurance: a trust line about safety, control, privacy, approval, or delegation boundaries ("The Founder\'s Call", "Still on You", "What Stays Yours", "you approve what goes live", "your data stays yours") rather than a job the buyer gets done, an audience or a feature that solves a problem for them. Also say whether the pillar is a support/billing/waitlist FAQ or micro-topic (`supportChecklist`): waitlist or signup logistics ("Inside the Waitlist"), billing/fee-floor math, or a narrow FAQ that cannot sustain 15+ distinct posts over 3 months.',
     ].join("\n"),
     prompt: [
       "Brand Brain:",
@@ -3793,6 +3797,7 @@ export async function cmoPillarFacts(
         share: pillar.share,
         ...pillarOverlap(strategy.pillars, index, named?.overlapWith),
         ...(named?.reassurance ? { reassurance: true } : {}),
+        ...(named?.supportChecklist ? { supportChecklist: true } : {}),
         facts: [
           ...new Set(
             (named?.factIds ?? []).flatMap((id) => known.get(id) ?? []),
@@ -3812,6 +3817,7 @@ const topicFactsSchema = z.object({
       overlapWith: z.string().nullable(),
       productStep: z.boolean(),
       supportChecklist: z.boolean(),
+      reassurance: z.boolean(),
     }),
   ),
 });
@@ -3820,8 +3826,8 @@ const topicFactsSchema = z.object({
  * cmo-v21: each pillar against the industry research's items (plus optional
  * Brand Brain / site proof so legitimate product-led, customer-proof, or
  * category-POV pillars are never rejected just because industry.json is
- * narrow), flagging product workflow steps and hyper-narrow support/billing
- * QA checklists.
+ * narrow), flagging product workflow steps, control/approval reassurance lines,
+ * and hyper-narrow support/billing/waitlist FAQ checklists.
  */
 export async function cmoTopicPillarFacts(
   strategy: Pick<MarketingStrategyPlan, "pillars" | "offer">,
@@ -3835,9 +3841,10 @@ export async function cmoTopicPillarFacts(
     system: [
       PILLAR_REVIEW,
       "You check a marketing plan's content pillars against research into the buyers' industry and (when provided) Brand Brain and site proof.",
-      "For each pillar, by its id (p1, p2, …), give the ids of the evidence items (industry i1, i2, … and brand b1, b2, … when provided) its posts could rest on: only items genuinely about that pillar's own topic, not items that could be squeezed in. Any pillar can draw on Brand Brain & site proof (b1, b2, …) alongside industry research.",
-      'Say whether the pillar is a product step (`productStep`): a step of using the business\'s own product, one of its features or screens ("Prepare token assets", "Choose a minting setup", "Set up your dashboard"), rather than a durable topic in the buyers\' own world.',
-      'Say whether the pillar is a support/billing QA checklist (`supportChecklist`): a hyper-narrow troubleshooting, fee-floor math, account/wallet readiness, or verification checklist ("Mint Confirmation Checks", "Fee Floor Math", "Buyer Wallet Readiness", "Website Sale Tradeoffs", "API Error Codes") that belongs in help docs rather than a durable, buyer-level recurring editorial theme people want to follow over months (real-world use cases, category shifts, launch and growth playbooks, builder and customer proof).',
+      "For each pillar, by its id (p1, p2, …), give the ids of the evidence items (industry i1, i2, … and brand b1, b2, … when provided) its posts could rest on. Any pillar can draw on Brand Brain & site proof (b1, b2, …) alongside industry research. For thought-leadership, point-of-view, or entertainment/relatable-pain pillars, count all documented industry struggles, buyer mistakes, competitor contrasts, and brand positioning stances that the point of view or humor argues against or riffs on.",
+      'Say whether the pillar is a product step (`productStep`): a step of using the business\'s own product, uploading files, or one of its features or screens ("Prepare token assets", "Collection on Screen", "Choose a minting setup", "Set up your dashboard"), rather than a durable buyer-outcome or industry theme.',
+      'Say whether the pillar is a support/billing/waitlist FAQ or micro-topic (`supportChecklist`): a hyper-narrow troubleshooting, fee-floor math, waitlist/signup logistics, account/wallet readiness, or single-post micro-topic ("Mint Confirmation Checks", "Fee Floor Math", "The Mint Bill", "Inside the Waitlist", "Buyer Wallet Readiness", "Website Sale Tradeoffs", "API Error Codes") that cannot sustain 15+ distinct posts over 3 months and belongs in help docs or a single post rather than a durable recurring editorial theme.',
+      'Say whether the pillar is a reassurance line (`reassurance`): a trust, control, safety, privacy, approval, or delegation-boundary promise ("The Founder\'s Call", "Still on You", "What Stays Yours", "You approve what goes live", "Your data stays yours") whose whole subject is reassuring the buyer that they keep control rather than teaching a skill, demonstrating an outcome, sharing proof, or arguing a bold industry point of view.',
     ].join("\n"),
     prompt: [
       "The business's offer:",
@@ -3872,6 +3879,7 @@ export async function cmoTopicPillarFacts(
         ...pillarOverlap(strategy.pillars, index, named?.overlapWith),
         ...(named?.productStep ? { productStep: true } : {}),
         ...(named?.supportChecklist ? { supportChecklist: true } : {}),
+        ...(named?.reassurance ? { reassurance: true } : {}),
         facts: [
           ...new Set(
             (named?.itemIds ?? []).flatMap((id) => known.get(id.trim()) ?? []),
