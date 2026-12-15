@@ -912,4 +912,68 @@ export const CMO_RECOVERY_EMAIL_SCENARIOS: readonly SokoBotScenario[] = [
       answerAvoids: "sokosumi",
     },
   },
+  {
+    id: "cmo-recovery-quiet",
+    title:
+      "Tells a founder who stopped opening CMO what went out and what needs them",
+    intent:
+      "Cuso runs but the founder has not opened CMO in two weeks: his email says what went out and what worked best, and names the one thing that needs them from the facts.",
+    prompt: "",
+    trigger: {
+      kind: "recovery_email",
+      stage: "f",
+      number: 1,
+      facts: {
+        business: "Harbor Bikes",
+        postsOut: 9,
+        bestPost: {
+          title: "Flat in 10 minutes: the Harbor pit stop",
+          network: "Instagram",
+          views: 1840,
+          reactions: 96,
+        },
+        needsYou: "3 posts wait for their OK",
+      },
+    },
+    needsSkill: "cmo-recovery-emails",
+    rubric: `Cuso calls write_owner_email once. The body says 9 posts went out in the last two weeks, names the pit stop post as the best one with one of its numbers (1840 views or 96 reactions), and asks for one thing: 3 posts wait for their OK, through the button below. It reads as a short update from their marketer, not a nudge to come back. Guilt or "we miss you" fails. ${RECOVERY_EMAIL_FAILS}`,
+    expect: {
+      routes: ["DIRECT_RESPONSE"],
+      tools: ["write_owner_email"],
+      allowFailedTools: ["write_owner_email"],
+      answerAvoids: "sokosumi",
+    },
+  },
+  {
+    id: "cmo-recovery-quiet-nothing-needed",
+    title:
+      "The 2nd quiet-month email asks nothing when nothing needs the founder",
+    intent:
+      "The 2nd email after two more weeks without a visit, with nothing waiting on the founder: Cuso takes another angle and invents no task for them.",
+    prompt: "",
+    trigger: {
+      kind: "recovery_email",
+      stage: "f",
+      number: 2,
+      facts: {
+        business: "Harbor Bikes",
+        postsOut: 11,
+        bestPost: {
+          title: "Winter tyres for Hamburg's wet cobbles",
+          network: "LinkedIn",
+          reactions: 42,
+        },
+        needsYou: null,
+      },
+      earlierSubjects: ["What I did for Harbor Bikes in the last two weeks"],
+    },
+    needsSkill: "cmo-recovery-emails",
+    rubric: `Cuso calls write_owner_email once. The subject differs from the earlier one and the body takes another angle. It says what went out (11 posts) and what worked (the winter tyres post, 42 reactions) and asks them to do nothing: the button only lets them look. Inventing a task, a decision for them, or a number not in the facts fails. ${RECOVERY_EMAIL_FAILS}`,
+    expect: {
+      routes: ["DIRECT_RESPONSE"],
+      tools: ["write_owner_email"],
+      allowFailedTools: ["write_owner_email"],
+      answerAvoids: "sokosumi",
+    },
+  },
 ];

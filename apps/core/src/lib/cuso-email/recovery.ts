@@ -21,6 +21,8 @@ export const CMO_RECOVERY_DELAYS_MS: Record<
   d: [2 * HOUR_MS, 1 * DAY_MS, 3 * DAY_MS],
   // Paid, no social network connected.
   e: [1 * DAY_MS, 3 * DAY_MS, 7 * DAY_MS],
+  // Hired and running, the founder has not opened CMO: day 14, day 28, stop.
+  f: [14 * DAY_MS, 28 * DAY_MS],
 };
 
 /** Local hours an email may go out: from 09:00 to before 18:00. */
@@ -47,6 +49,8 @@ export interface CmoRecoveryState {
   /** The Cuso's `ingestTimezone`. */
   timeZone: string;
   exclusion: CmoRecoveryExclusion | null;
+  /** F only: posts that went out in the last 14 days. F waits while none do. */
+  postsOut?: number;
 }
 
 /** A recovery email already claimed for the person, sent or dropped. */
@@ -164,6 +168,7 @@ export function cmoRecoveryEmailDue(
 ): CmoRecoveryEmailDue | null {
   const due = states.flatMap((state) => {
     if (state.exclusion !== null || state.stage === null) return [];
+    if (state.stage === "f" && !state.postsOut) return [];
     const stage = state.stage;
     const number = dueEmail({ ...state, stage }, sent, now);
     if (number === null) return [];

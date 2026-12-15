@@ -7,6 +7,7 @@ import {
   CMO_CHANNELS,
   CMO_RECOVERY_STAGES,
   type CmoRecoveryStage,
+  OAUTH_SCOPE_CMO_MCP,
 } from "@sokosumi/utils";
 import { z } from "zod";
 import { startInboxThread } from "@/clients/email.client";
@@ -420,6 +421,13 @@ const RECOVERY_BRIEFS: Record<
     button: "opens the accounts to connect",
     example: "12 posts are waiting for LinkedIn",
   },
+  f: {
+    step: "you are hired and their posts go out, but they have not opened CMO in two weeks",
+    mustSay:
+      "what went out in the last two weeks and what worked best; what needs them only when the facts' needsYou names something, and nothing to do when it is null",
+    button: "opens CMO, where they see everything",
+    example: "What I did for {business} in the last two weeks",
+  },
 };
 
 /** The brief Core writes with a recovery turn, as its runtime event. */
@@ -443,6 +451,8 @@ interface RecoveryCuso {
   archived: boolean;
   testCopy: boolean;
   brandBrainConfirmed: boolean;
+  /** The person who hired him: F reads when they last opened CMO. */
+  hirerId: string;
 }
 
 /** What the recovery emails read of the person who hired Cuso. */
@@ -510,6 +520,7 @@ async function hirerCusos(
       archived: bot.archivedAt !== null,
       testCopy: bot.project.testCopyOfProjectId !== null,
       brandBrainConfirmed: Boolean(bot.project.brandBrain?.confirmedAt),
+      hirerId: userId,
     });
   }
   return cusos;
@@ -527,6 +538,7 @@ async function readRecoveryStep(
   stepStartedAt: Date;
   stepStartId: string;
   paused: boolean;
+  postsOut?: number;
 } | null> {
   if (!cuso.brandBrainConfirmed) return null;
   const [approved, newest] = await Promise.all([
@@ -568,20 +580,97 @@ async function readRecoveryStep(
   const connections = await prisma.projectSocialConnection.count({
     where: { projectId: cuso.projectId },
   });
-  if (connections > 0) return null;
   const subscription = await scope.sharedDb.polarSubscription.findFirst({
     where: { projectId: cuso.projectId, endedAt: null },
     select: { id: true, createdAt: true },
   });
+  // A failed payment: Polar emails about it, Cuso does not. Tester
+  // credits used up are no failed payment.
+  const paused =
+    hasLiveSubscriptionRow && !paid.subscribed && !paid.testerCreditsLeft;
+  const planStart = subscription ?? { id: approved.id, createdAt: approvedAt };
+  if (connections > 0) {
+    // Hired: F, while he runs. No plan and no Tester credits left: he doesn't.
+    if (!paused && !paid.subscribed && !paid.testerCreditsLeft) return null;
+    return { ...(await readIdleStep(cuso, planStart, now)), paused };
+  }
   return {
     stage: "e",
-    stepStartedAt: subscription?.createdAt ?? approvedAt,
-    stepStartId: subscription?.id ?? approved.id,
-    // A failed payment: Polar emails about it, Cuso does not. Tester
-    // credits used up are no failed payment.
-    paused:
-      hasLiveSubscriptionRow && !paid.subscribed && !paid.testerCreditsLeft,
+    stepStartedAt: planStart.createdAt,
+    stepStartId: planStart.id,
+    paused,
   };
+}
+
+/** F waits two weeks without a visit, and needs posts out in the last two. */
+const IDLE_WINDOW_MS = 14 * 24 * 3_600_000;
+
+/**
+ * Whether using Cuso through CMO MCP (Claude, Cursor, Codex) counts as
+ * opening CMO. Off for now, so those founders get F too; on, their newest
+ * `cmo:mcp` token counts as a visit.
+ */
+const MCP_USE_COUNTS_AS_CMO_VISIT = false;
+
+/**
+ * When the hirer last opened CMO: the newest access token CMO's client holds
+ * for them. CMO renews one only on a visit, at most two hours after the last
+ * (`accessTokenExpiresIn`); a revoked one still marks the visit.
+ */
+async function lastCmoVisit(
+  userId: string,
+): Promise<{ id: string; createdAt: Date } | null> {
+  const clientId = getEnv().CMO_OAUTH_CLIENT_ID;
+  const visits = [
+    ...(clientId ? [{ clientId }] : []),
+    ...(MCP_USE_COUNTS_AS_CMO_VISIT
+      ? [{ scopes: { has: OAUTH_SCOPE_CMO_MCP } }]
+      : []),
+  ];
+  if (visits.length === 0) return null;
+  return prisma.oauthAccessToken.findFirst({
+    where: { userId, OR: visits },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { id: true, createdAt: true },
+  });
+}
+
+function postsOutWhere(projectId: string, now: Date) {
+  return {
+    projectId,
+    status: "PUBLISHED",
+    publishedAt: { gte: new Date(now.getTime() - IDLE_WINDOW_MS), lte: now },
+  } as const;
+}
+
+/**
+ * F's step starts at the hirer's last visit, or when the plan started when
+ * that came later or they never opened CMO. Posts out are counted only once
+ * two weeks passed, when F can be due.
+ */
+async function readIdleStep(
+  cuso: RecoveryCuso,
+  planStart: { id: string; createdAt: Date },
+  now: Date,
+): Promise<{
+  stage: "f";
+  stepStartedAt: Date;
+  stepStartId: string;
+  postsOut?: number;
+}> {
+  const visit = await lastCmoVisit(cuso.hirerId);
+  const start =
+    visit && visit.createdAt > planStart.createdAt ? visit : planStart;
+  const step = {
+    stage: "f" as const,
+    stepStartedAt: start.createdAt,
+    stepStartId: start.id,
+  };
+  if (now.getTime() - start.createdAt.getTime() < IDLE_WINDOW_MS) return step;
+  const postsOut = await prisma.socialPost.count({
+    where: postsOutWhere(cuso.projectId, now),
+  });
+  return { ...step, postsOut };
 }
 
 /** The decider's view of one Cuso; steps of excluded Cusos are not read. */
@@ -616,6 +705,7 @@ async function recoveryState(
     stepStartedAt: step.stepStartedAt,
     stepStartId: step.stepStartId,
     exclusion: step.paused ? "paused_for_payment" : null,
+    ...(step.postsOut !== undefined ? { postsOut: step.postsOut } : {}),
   };
 }
 
@@ -650,6 +740,7 @@ async function recoveryFacts(
   stage: CmoRecoveryStage,
   now: Date,
 ): Promise<Record<string, unknown>> {
+  if (stage === "f") return idleFacts(cuso, now);
   const business = cmoBusinessNameFromUrl(cuso.websiteUrl);
   const strategy =
     stage === "c"
@@ -702,6 +793,52 @@ async function recoveryFacts(
     network: channelName(top[0]),
     waitingPosts: top[1].length,
     firstDue: dueDay(top[1][0] ?? today),
+  };
+}
+
+/**
+ * F's facts: the posts out in the last two weeks, the best of them as the
+ * Results page ranks them, and the first thing in "Needs you" Cuso can name
+ * (posts to approve, then posts that didn't go out), or null.
+ */
+async function idleFacts(
+  cuso: RecoveryCuso,
+  now: Date,
+): Promise<Record<string, unknown>> {
+  const since = new Date(now.getTime() - IDLE_WINDOW_MS);
+  const { getCmoResults } = await import("@/services/cmo-results.service");
+  const [postsOut, results, toApprove, notSent] = await Promise.all([
+    prisma.socialPost.count({ where: postsOutWhere(cuso.projectId, now) }),
+    getCmoResults({ userId: cuso.hirerId, projectId: cuso.projectId }, now),
+    prisma.socialPost.count({ where: cmoDraftsWhere(cuso.projectId) }),
+    prisma.socialPost.count({
+      where: {
+        projectId: cuso.projectId,
+        status: { in: ["FAILED", "MISSED"] },
+        scheduledAt: { gte: since, lte: now },
+      },
+    }),
+  ]);
+  const best = (results.social.posts ?? results.social.topPosts).find(
+    (post) => new Date(post.publishedAt) >= since,
+  );
+  return {
+    business: cmoBusinessNameFromUrl(cuso.websiteUrl),
+    postsOut,
+    bestPost: best
+      ? {
+          title: clip(best.title, 120),
+          network: channelName(best.provider),
+          ...(best.views !== null ? { views: best.views } : {}),
+          ...(best.reactions !== null ? { reactions: best.reactions } : {}),
+        }
+      : null,
+    needsYou:
+      toApprove > 0
+        ? `${toApprove} ${toApprove === 1 ? "post waits" : "posts wait"} for their OK`
+        : notSent > 0
+          ? `${notSent} ${notSent === 1 ? "post" : "posts"} didn't go out`
+          : null,
   };
 }
 

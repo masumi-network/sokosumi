@@ -85,6 +85,33 @@ it("refreshes on mount, every 20s, and immediately on Activity reveal", async ()
   expect(replacement.loadSeo).toHaveBeenCalledTimes(2);
 });
 
+it("reads nothing while the browser tab is hidden, and catches up when it shows", async () => {
+  // Each read renews the person's session; a tab left in the background must
+  // not look like a visit (docs/features/cmo-recovery-emails.md, F).
+  vi.useFakeTimers();
+  let visibility: DocumentVisibilityState = "hidden";
+  vi.spyOn(document, "visibilityState", "get").mockImplementation(
+    () => visibility,
+  );
+  const page = actions(null);
+  await render(page);
+  expect(page.loadSeo).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(60_000);
+  });
+  expect(page.loadSeo).toHaveBeenCalledTimes(1);
+
+  visibility = "visible";
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(page.loadSeo).toHaveBeenCalledTimes(2);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(20_000);
+  });
+  expect(page.loadSeo).toHaveBeenCalledTimes(3);
+});
+
 it("shows the weekly audit with its cost, the numbers behind each suggestion and their source", async () => {
   await render(actions(seo));
   expect(text()).toContain("750 credits");

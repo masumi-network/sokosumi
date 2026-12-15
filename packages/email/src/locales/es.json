@@ -374,7 +374,8 @@
     "button": {
       "c": "Revisar tu estrategia",
       "d": "Elegir un plan",
-      "e": "Conectar una cuenta"
+      "e": "Conectar una cuenta",
+      "f": "Abrir CMO"
     },
     "off": "¿No quieres recordatorios como este?",
     "offLink": "Desactivar estos recordatorios"

@@ -52,6 +52,9 @@ const m = vi.hoisted(() => ({
   billing: vi.fn(),
   isEvalCusoProject: vi.fn(),
   startTurn: vi.fn(),
+  tokenFind: vi.fn(),
+  postCount: vi.fn(),
+  results: vi.fn(),
   claims: 0,
   redisDown: false,
 }));
@@ -83,7 +86,8 @@ vi.mock("@/lib/db/prisma", () => ({
       deleteMany: m.optInDeleteMany,
     },
     sokoBot: { findUnique: m.botFind, findMany: m.botFindMany },
-    socialPost: { findMany: m.postFindMany },
+    socialPost: { findMany: m.postFindMany, count: m.postCount },
+    oauthAccessToken: { findFirst: m.tokenFind },
     project: { findUnique: m.projectFind },
     user: {
       findUnique: m.userFind,
@@ -132,6 +136,9 @@ vi.mock("@/services/marketing-strategy.service", () => ({
   approvedMarketingStrategy: m.approvedMarketingStrategy,
   mayApproveMarketingStrategy: m.mayApproveMarketingStrategy,
   parseMarketingPlan: (plan: unknown) => plan,
+}));
+vi.mock("@/services/cmo-results.service", () => ({
+  getCmoResults: m.results,
 }));
 vi.mock("@/services/cmo-strategy.service", () => ({
   cmoStrategyAnnouncedReady: m.announcedReady,
@@ -725,6 +732,180 @@ describe("recovery emails", () => {
       await expect(sendCusoEmailAsks({ now: NOW })).resolves.toMatchObject({
         sent: 1,
       });
+    });
+  });
+
+  describe("F: a running Cuso the hirer stopped opening", () => {
+    const DAY = 24 * 3_600_000;
+    const daysAgo = (days: number) => new Date(NOW.getTime() - days * DAY);
+    const run = { shouldContinue: () => true, now: NOW };
+    const post = (title: string, days: number, views: number | null) => ({
+      id: title,
+      provider: "linkedin",
+      title,
+      publishedAt: daysAgo(days).toISOString(),
+      views,
+      reactions: 12,
+      clicks: null,
+    });
+
+    beforeEach(() => {
+      m.env.CMO_OAUTH_CLIENT_ID = "cmo-client";
+      m.connectionCount.mockResolvedValue(1);
+      m.billing.mockResolvedValue({
+        billing: { status: "active", hasTesterCredits: false },
+        paid: { subscribed: true, testerCreditsLeft: false },
+        hasLiveSubscriptionRow: true,
+      });
+      m.subscriptionFind.mockResolvedValue({
+        id: "sub-1",
+        createdAt: daysAgo(60),
+      });
+      m.tokenFind.mockResolvedValue({ id: "token-1", createdAt: daysAgo(15) });
+      m.postCount.mockImplementation(
+        async (args: { where: { status?: unknown } }) =>
+          args.where.status === "PUBLISHED"
+            ? 9
+            : args.where.status === "NEEDS_APPROVAL" || "waits" in args.where
+              ? 3
+              : 0,
+      );
+      // Ranked as Results ranks them: the best one is older than two weeks.
+      m.results.mockResolvedValue({
+        social: {
+          topPosts: [
+            post("Old winner", 20, 900),
+            post("Flat in 10 minutes", 5, 410),
+            post("Meet Jonas", 3, null),
+          ],
+        },
+      });
+    });
+
+    it("emails the hirer from the facts of the last two weeks, 15 days after their last visit", async () => {
+      await expect(sendCusoRecoveryEmails(run)).resolves.toMatchObject({
+        started: 1,
+      });
+      expect(m.tokenFind).toHaveBeenCalledWith({
+        where: { userId: "user-ada", OR: [{ clientId: "cmo-client" }] },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { id: true, createdAt: true },
+      });
+      expect(m.threadCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ askKey: "recovery:f:1:token-1" }),
+        }),
+      );
+      const [turn] = m.startTurn.mock.calls[0] ?? [];
+      expect(turn.initialRuntimeEvents[0].data).toMatchObject({
+        stage: "f",
+        number: 1,
+        stepStartId: "token-1",
+        facts: {
+          business: "harbor",
+          postsOut: 9,
+          bestPost: {
+            title: "Flat in 10 minutes",
+            network: "LinkedIn",
+            views: 410,
+            reactions: 12,
+          },
+          needsYou: "3 posts wait for their OK",
+        },
+      });
+      expect(m.results).toHaveBeenCalledWith(
+        { userId: "user-ada", projectId: "project-harbor" },
+        NOW,
+      );
+      expect(turn.message).toContain("recovery email 1 of 2");
+    });
+
+    it("sends nothing within 14 days of a visit, and counts no posts", async () => {
+      m.tokenFind.mockResolvedValue({ id: "token-2", createdAt: daysAgo(13) });
+      await expect(sendCusoRecoveryEmails(run)).resolves.toMatchObject({
+        started: 0,
+      });
+      expect(m.postCount).not.toHaveBeenCalled();
+    });
+
+    it("sends nothing while no posts go out", async () => {
+      m.postCount.mockResolvedValue(0);
+      await expect(sendCusoRecoveryEmails(run)).resolves.toMatchObject({
+        started: 0,
+      });
+      expect(m.startTurn).not.toHaveBeenCalled();
+    });
+
+    it("counts from the plan's start for a hirer who never opened CMO", async () => {
+      m.tokenFind.mockResolvedValue(null);
+      m.subscriptionFind.mockResolvedValue({
+        id: "sub-1",
+        createdAt: daysAgo(30),
+      });
+      await sendCusoRecoveryEmails(run);
+      expect(m.threadCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ askKey: "recovery:f:2:sub-1" }),
+        }),
+      );
+    });
+
+    it("counts from the plan's start when it came after the last visit", async () => {
+      m.subscriptionFind.mockResolvedValue({
+        id: "sub-2",
+        createdAt: daysAgo(10),
+      });
+      await expect(sendCusoRecoveryEmails(run)).resolves.toMatchObject({
+        started: 0,
+      });
+    });
+
+    it("sends nothing for a Cuso that no longer runs, or is paused for a payment", async () => {
+      m.billing.mockResolvedValue({
+        billing: { status: null, hasTesterCredits: true },
+        paid: { subscribed: false, testerCreditsLeft: false },
+        hasLiveSubscriptionRow: false,
+      });
+      await expect(sendCusoRecoveryEmails(run)).resolves.toMatchObject({
+        started: 0,
+      });
+      m.billing.mockResolvedValue({
+        billing: { status: "past_due", hasTesterCredits: false },
+        paid: { subscribed: false, testerCreditsLeft: false },
+        hasLiveSubscriptionRow: true,
+      });
+      await expect(sendCusoRecoveryEmails(run)).resolves.toMatchObject({
+        started: 0,
+      });
+      expect(m.startTurn).not.toHaveBeenCalled();
+    });
+
+    it("drops the email when the hirer opened CMO before it went out", async () => {
+      m.eventFind.mockResolvedValue({
+        data: {
+          ...brief,
+          stage: "f",
+          stepStartId: "token-1",
+          facts: { business: "harbor", postsOut: 9 },
+        },
+      });
+      m.threadFind.mockResolvedValue({
+        askEmailId: null,
+        sokoBotId: "bot-harbor",
+      });
+      m.tokenFind.mockResolvedValue({ id: "token-2", createdAt: NOW });
+      await expect(
+        sendOwnerEmail({
+          turnId: "turn-1",
+          sokoBotId: "bot-harbor",
+          draft: {
+            subject: "Two weeks at harbor",
+            body: "Hi,\n\n9 posts went out. The button below shows them.\n\nCuso",
+          },
+          now: NOW,
+        }),
+      ).resolves.toEqual({ kind: "dropped", reason: "step_moved" });
+      expect(m.draftCreate).not.toHaveBeenCalled();
     });
   });
 

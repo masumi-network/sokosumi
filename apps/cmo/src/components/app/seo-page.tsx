@@ -8,6 +8,7 @@ import type {
 } from "@sokosumi/core-client";
 import { Download, Loader2 } from "lucide-react";
 import { useCallback, useState } from "react";
+import { useEventListener } from "../../hooks/effects/use-event-listener";
 import { useInterval } from "../../hooks/effects/use-interval";
 import { AGENT_NAME } from "../../lib/agent";
 import { seoLead } from "../../lib/page-lead";
@@ -744,7 +745,16 @@ export function SeoPage({
       setFailed(true);
     }
   }, [actions]);
-  useInterval(refresh, REFRESH_MS, { onStart: refresh, resetKey: refresh });
+  /**
+   * Reads again only while the browser tab shows, and catches up when it
+   * returns: each read renews the session, and a tab left in the background
+   * must not count as opening CMO (docs/features/cmo-recovery-emails.md, F).
+   */
+  function poll() {
+    if (document.visibilityState === "visible") void refresh();
+  }
+  useInterval(poll, REFRESH_MS, { onStart: refresh, resetKey: refresh });
+  useEventListener("document", "visibilitychange", poll);
 
   if (!seo)
     return (

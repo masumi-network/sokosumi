@@ -374,7 +374,8 @@
     "button": {
       "c": "Strategie ansehen",
       "d": "Plan wählen",
-      "e": "Konto verbinden"
+      "e": "Konto verbinden",
+      "f": "CMO öffnen"
     },
     "off": "Keine Erinnerungen wie diese mehr?",
     "offLink": "Erinnerungen ausschalten"
