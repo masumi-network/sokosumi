@@ -105,6 +105,31 @@ function toSourceScope(scope: "user" | "organization"): FileSourceScope {
   return scope === "user" ? FileSourceScope.USER : FileSourceScope.ORGANIZATION;
 }
 
+/**
+ * Whether the store has a row for this folder. A folder emptied by deleting
+ * or moving its files keeps its row and is still listed, so a delete,
+ * rename, move or data room accepts it as well as one Blob shows.
+ */
+export async function hasDriveFolderRow(input: {
+  scope: "user" | "organization";
+  ownerId: string;
+  folderPath: string;
+}): Promise<boolean> {
+  const path = normalizeDriveFolderPath(input.folderPath);
+  if (!path) return false;
+  const row = await prisma.driveFolder.findUnique({
+    where: {
+      sourceScope_ownerId_path: {
+        sourceScope: toSourceScope(input.scope),
+        ownerId: input.ownerId,
+        path,
+      },
+    },
+    select: { id: true },
+  });
+  return row !== null;
+}
+
 interface DriveFolderStore {
   workspaceId: string;
   sourceScope: FileSourceScope;
@@ -183,7 +208,9 @@ export async function ensureDriveFoldersHolding(
   >();
   for (const pathname of pathnames) {
     const owner = driveOwnerOf(pathname);
-    const folderPath = driveFolderPathFromSourceId(pathname);
+    const folderPath = normalizeDriveFolderPath(
+      driveFolderPathFromSourceId(pathname) ?? "",
+    );
     if (!owner || !folderPath) continue;
     const key = `${owner.sourceScope}:${owner.ownerId}`;
     const entry = byStore.get(key) ?? {
@@ -267,6 +294,70 @@ function removeFolderRows(
 }
 
 /**
+ * Moves a folder's rows, its subfolders included, from one path to another,
+ * in the caller's transaction under `lockDriveFolderStores`. Also used by
+ * `rebaseDataRooms`, so a room and its rows change path together.
+ */
+export async function moveDriveFolderRows(
+  tx: Prisma.TransactionClient,
+  store: DriveFolderStore,
+  from: string,
+  to: string,
+): Promise<void> {
+  const { sourceScope } = store;
+  await lockFolderWorkspace(tx, store.workspaceId);
+  const rows = await tx.$queryRaw<
+    { path: string; createdAt: Date; createdByUserId: string | null }[]
+  >`
+    SELECT "path", "createdAt", "createdByUserId"
+    FROM ${sharedTable("drive_folder")}
+    WHERE "sourceScope" = ${sourceScope}::${sharedType("FileSourceScope")}
+      AND "ownerId" = ${store.ownerId}
+      AND ("path" = ${from} OR starts_with("path", ${`${from}/`}))`;
+  const moved = rows.map((row) => ({
+    ...store,
+    path: `${to}${row.path.slice(from.length)}`,
+    createdAt: row.createdAt,
+    createdByUserId: row.createdByUserId,
+  }));
+  const movedPaths = new Set(moved.map((row) => row.path));
+  // The target and its ancestors too: a folder from before these rows has
+  // none to follow it.
+  const added = withAncestors(to)
+    .filter((path) => !movedPaths.has(path))
+    .map((path) => ({ ...store, path, createdByUserId: null }));
+  // Inserted, not re-pathed: a row already at a target path is skipped,
+  // where an UPDATE onto it fails the unique key. One sorted statement, as
+  // `insertFolders`.
+  await tx.driveFolder.createMany({
+    data: [...moved, ...added].sort((a, b) =>
+      compareFolderPaths(a.path, b.path),
+    ),
+    skipDuplicates: true,
+  });
+  // Reconciliation already inserted the destinations of moved objects.
+  // Fill those placeholders without replacing an explicit target creator.
+  if (rows.length) {
+    await tx.$executeRaw`
+      UPDATE ${sharedTable("drive_folder")} AS target
+      SET "createdAt" = source."createdAt",
+          "createdByUserId" = source."createdByUserId",
+          "updatedAt" = NOW() AT TIME ZONE 'UTC'
+      FROM ${sharedTable("drive_folder")} AS source
+      WHERE source."sourceScope" = ${sourceScope}::${sharedType("FileSourceScope")}
+        AND source."ownerId" = ${store.ownerId}
+        AND (source."path" = ${from} OR starts_with(source."path", ${`${from}/`}))
+        AND target."sourceScope" = source."sourceScope"
+        AND target."ownerId" = source."ownerId"
+        AND target."path" = ${to} || substr(source."path", length(${from}) + 1)
+        AND target."createdByUserId" IS NULL
+        AND (target."createdAt", target."createdByUserId")
+            IS DISTINCT FROM (source."createdAt", source."createdByUserId")`;
+  }
+  await removeFolderRows(tx, store, from);
+}
+
+/**
  * Follows a folder that was renamed or moved, its subfolders included, once
  * its objects are at the new path. Rows already at the target stay: the ones
  * `reconcileDriveUploadMoves` recorded for the moved objects, one a
@@ -289,58 +380,9 @@ export async function moveDriveFolder(input: {
     ownerId: input.ownerId,
   };
 
-  await withLockedDriveFolderStores([store], async (tx) => {
-    await lockFolderWorkspace(tx, store.workspaceId);
-    const rows = await tx.$queryRaw<
-      { path: string; createdAt: Date; createdByUserId: string | null }[]
-    >`
-      SELECT "path", "createdAt", "createdByUserId"
-      FROM ${sharedTable("drive_folder")}
-      WHERE "sourceScope" = ${sourceScope}::${sharedType("FileSourceScope")}
-        AND "ownerId" = ${input.ownerId}
-        AND ("path" = ${from} OR starts_with("path", ${`${from}/`}))`;
-    const moved = rows.map((row) => ({
-      ...store,
-      path: `${to}${row.path.slice(from.length)}`,
-      createdAt: row.createdAt,
-      createdByUserId: row.createdByUserId,
-    }));
-    const movedPaths = new Set(moved.map((row) => row.path));
-    // The target and its ancestors too: a folder from before these rows has
-    // none to follow it.
-    const added = withAncestors(to)
-      .filter((path) => !movedPaths.has(path))
-      .map((path) => ({ ...store, path, createdByUserId: null }));
-    // Inserted, not re-pathed: a row already at a target path is skipped,
-    // where an UPDATE onto it fails the unique key. One sorted statement, as
-    // `insertFolders`.
-    await tx.driveFolder.createMany({
-      data: [...moved, ...added].sort((a, b) =>
-        compareFolderPaths(a.path, b.path),
-      ),
-      skipDuplicates: true,
-    });
-    // Reconciliation already inserted the destinations of moved objects.
-    // Fill those placeholders without replacing an explicit target creator.
-    if (rows.length) {
-      await tx.$executeRaw`
-        UPDATE ${sharedTable("drive_folder")} AS target
-        SET "createdAt" = source."createdAt",
-            "createdByUserId" = source."createdByUserId",
-            "updatedAt" = NOW() AT TIME ZONE 'UTC'
-        FROM ${sharedTable("drive_folder")} AS source
-        WHERE source."sourceScope" = ${sourceScope}::${sharedType("FileSourceScope")}
-          AND source."ownerId" = ${input.ownerId}
-          AND (source."path" = ${from} OR starts_with(source."path", ${`${from}/`}))
-          AND target."sourceScope" = source."sourceScope"
-          AND target."ownerId" = source."ownerId"
-          AND target."path" = ${to} || substr(source."path", length(${from}) + 1)
-          AND target."createdByUserId" IS NULL
-          AND (target."createdAt", target."createdByUserId")
-              IS DISTINCT FROM (source."createdAt", source."createdByUserId")`;
-    }
-    await removeFolderRows(tx, store, from);
-  });
+  await withLockedDriveFolderStores([store], (tx) =>
+    moveDriveFolderRows(tx, store, from, to),
+  );
   await restoreFoldersBlobStillShows({ ...input, folderPath: from });
 }
 

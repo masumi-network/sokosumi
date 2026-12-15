@@ -21,14 +21,12 @@ const querySchema = z.object({
 });
 
 /**
- * How many distinct folders the facet will name.
- *
- * A picker is not a file system browser. Past a few hundred entries a list of
- * folders is not something a reader chooses from, and the search box above it
- * is the better tool — so this is a bound on the picker rather than a promise
- * about the corpus.
+ * How many folder rows the facet reads: a bound against a runaway store, not
+ * a page size. Rows count empty folders and ancestors too, so it sits far
+ * above any real store (production held about 290 rows in all) and drops no
+ * folder the catalog's 500 leaf folders used to name.
  */
-const FOLDER_FACET_LIMIT = 500;
+const FOLDER_FACET_LIMIT = 10_000;
 
 const route = withCoworkerContextHeaderParameters(
   createRoute({
@@ -66,18 +64,23 @@ export default function mount(app: OpenAPIHonoWithAuth) {
      * folder" does. Read by store, as Blob keys its pathnames, on the
      * `(sourceScope, ownerId, path)` key.
      */
-    const rows = await prisma.driveFolder.findMany({
-      where: {
-        sourceScope:
-          context.scope === "user"
-            ? FileSourceScope.USER
-            : FileSourceScope.ORGANIZATION,
-        ownerId: context.ownerId,
-      },
-      select: { path: true },
-      orderBy: { path: "asc" },
-      take: FOLDER_FACET_LIMIT,
-    });
+    const [rows, hidden] = await Promise.all([
+      prisma.driveFolder.findMany({
+        where: {
+          sourceScope:
+            context.scope === "user"
+              ? FileSourceScope.USER
+              : FileSourceScope.ORGANIZATION,
+          ownerId: context.ownerId,
+        },
+        select: { path: true },
+        orderBy: { path: "asc" },
+        take: FOLDER_FACET_LIMIT,
+      }),
+      context.scope === "organization"
+        ? hiddenDataRoomFolders(context.ownerId, context.actor)
+        : Promise.resolve<string[]>([]),
+    ]);
 
     /**
      * Ancestors too, so a truncated list still offers each parent: the filter
@@ -85,10 +88,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
      */
     const folders = new Set(rows.flatMap((row) => withAncestors(row.path)));
 
-    const hidden =
-      context.scope === "organization"
-        ? await hiddenDataRoomFolders(context.ownerId, context.actor)
-        : [];
     return ok(
       c,
       [...folders].filter((folder) => !insideHiddenRoom(hidden, folder)).sort(),

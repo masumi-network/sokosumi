@@ -49,7 +49,7 @@ const { fileFindFirstMock, executeRawMock } = vi.hoisted(() => ({
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     $executeRaw: executeRawMock,
-    driveFolder: { createMany: vi.fn() },
+    driveFolder: { createMany: vi.fn(), findUnique: vi.fn(async () => null) },
     $queryRaw: async () => [],
     $transaction: (run: (tx: typeof prisma) => Promise<void>) => run(prisma),
     fileResource: { findFirst: fileFindFirstMock },

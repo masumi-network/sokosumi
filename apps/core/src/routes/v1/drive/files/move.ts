@@ -48,6 +48,7 @@ import {
   rebaseDataRooms,
 } from "@/services/data-room-paths.service";
 import {
+  hasDriveFolderRow,
   moveDriveFolder,
   recordDriveFolderWriteFailure,
 } from "@/services/drive-folder.service";
@@ -230,7 +231,15 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         throw badRequest("Invalid scope. Must be 'me' or 'org'.");
       }
 
-      if (!(await driveHasAny(oldPrefix))) {
+      // A folder emptied of its files keeps its row, and is listed.
+      if (
+        !(await driveHasAny(oldPrefix)) &&
+        !(await hasDriveFolderRow({
+          scope,
+          ownerId,
+          folderPath: sourceFolderPath,
+        }))
+      ) {
         throw notFound("Source folder not found");
       }
 
@@ -246,7 +255,14 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         throw badRequest("Cannot move a folder into its own descendant");
       }
 
-      if (await driveHasAny(newPrefix)) {
+      if (
+        (await driveHasAny(newPrefix)) ||
+        (await hasDriveFolderRow({
+          scope,
+          ownerId,
+          folderPath: newFolderPath,
+        }))
+      ) {
         throw conflict("Target folder already exists");
       }
 

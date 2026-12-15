@@ -1957,7 +1957,8 @@ export const MCP_TOOLS: readonly McpTool[] = [
   {
     name: "drive_folders",
     operation: "GET /drive/folders",
-    description: "List the folder paths in a Drive that hold a file.",
+    description:
+      "List the folder paths in a Drive and their ancestors, empty folders included.",
   },
   {
     name: "drive_create_folder",

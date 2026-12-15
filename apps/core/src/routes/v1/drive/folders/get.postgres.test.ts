@@ -140,4 +140,16 @@ describe.skipIf(!enabled)("GET /v1/drive/folders on PostgreSQL", () => {
     expect(await listFolders()).toEqual([]);
     expect(listMock).not.toHaveBeenCalled();
   });
+
+  it("lists a store past the old 500 cap whole", async () => {
+    // Rows count empty folders and ancestors, so 500 could drop a folder
+    // that holds files and was listed before the switch.
+    const paths = Array.from(
+      { length: 600 },
+      (_, i) => `F${String(i).padStart(3, "0")}`,
+    );
+    await seed(paths);
+
+    expect(await listFolders()).toHaveLength(600);
+  });
 });

@@ -8,6 +8,10 @@ import {
   forgetDriveRooms,
   roomContaining,
 } from "@/lib/drive-blob";
+import {
+  moveDriveFolderRows,
+  withLockedDriveFolderStores,
+} from "@/services/drive-folder.service";
 
 function sourceScopeOf(scope: "user" | "organization"): FileSourceScope {
   return scope === "user" ? FileSourceScope.USER : FileSourceScope.ORGANIZATION;
@@ -59,15 +63,36 @@ export async function rebaseDataRooms(input: {
       ownerId: input.ownerId,
       OR: [{ folderPath: from }, { folderPath: { startsWith: `${from}/` } }],
     },
-    select: { id: true, folderPath: true },
+    select: { id: true, folderPath: true, workspaceId: true },
   });
-  for (const room of rooms) {
-    await prisma.dataRoom.update({
-      where: { id: room.id },
-      data: { folderPath: `${to}${room.folderPath.slice(from.length)}` },
-    });
-  }
-  if (rooms.length > 0) forgetDriveRooms();
+  if (rooms.length === 0) return;
+  const sourceScope = sourceScopeOf(input.scope);
+  // A room's rows move with it, in one transaction: rows left at the old
+  // path would name a private room and its subfolders to everyone, since
+  // the old path is no longer a room.
+  await withLockedDriveFolderStores(
+    [{ sourceScope, ownerId: input.ownerId }],
+    async (tx) => {
+      for (const room of rooms) {
+        const folderPath = `${to}${room.folderPath.slice(from.length)}`;
+        await tx.dataRoom.update({
+          where: { id: room.id },
+          data: { folderPath },
+        });
+        await moveDriveFolderRows(
+          tx,
+          {
+            workspaceId: room.workspaceId,
+            sourceScope,
+            ownerId: input.ownerId,
+          },
+          room.folderPath,
+          folderPath,
+        );
+      }
+    },
+  );
+  forgetDriveRooms();
 }
 
 /** Forgets the data rooms on a deleted folder, its subfolders included. */
