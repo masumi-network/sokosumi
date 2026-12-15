@@ -6,8 +6,6 @@ import {
   destination,
   digest,
   mainnetCatalogPath,
-  networkEnums,
-  networkFunctions,
   networkTables,
   objectKey,
   objectName,
@@ -19,6 +17,7 @@ import {
   readSplitCatalog,
   sharedObjects,
   sqlState,
+  switchDay,
   userSchemas,
 } from "./catalog.js";
 import {
@@ -157,8 +156,11 @@ function verifyInventory(catalog: CatalogObject[], reverse = false) {
       ),
   );
   const expected = new Map([
-    ...Array.from(networkTables, (name) => [name, "mainnet"] as const),
-    ...Array.from(sharedObjects, (name) => [name, "shared"] as const),
+    ...Array.from(
+      switchDay.networkTables,
+      (name) => [name, "mainnet"] as const,
+    ),
+    ...Array.from(switchDay.sharedObjects, (name) => [name, "shared"] as const),
   ]);
   for (const row of relations) {
     const schema = expected.get(row.name);
@@ -180,8 +182,8 @@ function verifyInventory(catalog: CatalogObject[], reverse = false) {
     );
   }
   for (const [kind, names] of [
-    ["enum", networkEnums],
-    ["function", networkFunctions],
+    ["enum", switchDay.networkEnums],
+    ["function", switchDay.networkFunctions],
   ] as const) {
     const actual = new Set(
       catalog
@@ -872,7 +874,7 @@ export async function move(
           `${objectName(row)} → ${destination(row)} (${row.kind === "table" ? "ACCESS EXCLUSIVE on relation and dependent indexes" : "DDL object locks"})`,
         );
       }
-      for (const name of [...networkTables].sort()) {
+      for (const name of [...switchDay.networkTables].sort()) {
         log(
           `Clone mainnet.${name} → preprod.${name} (locks on the new table and its indexes).`,
         );
@@ -938,8 +940,8 @@ export async function move(
         (row) => row.schema === "preprod" && row.kind === "table",
       );
       if (
-        clones.length !== networkTables.size ||
-        clones.some(({ name }) => !networkTables.has(name))
+        clones.length !== switchDay.networkTables.size ||
+        clones.some(({ name }) => !switchDay.networkTables.has(name))
       ) {
         throw new RehearsalError(
           "Preprod table placement differs from network-tables.json.",
