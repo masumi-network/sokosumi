@@ -155,7 +155,7 @@ Commands and backticked paths are relative to the repository root unless stated 
 
 ## Build warnings
 
-- **A variable a build or runtime reads on Vercel is declared in `turbo.json`.** Runtime-only secrets go in `globalPassThroughEnv`; a value that changes build output goes in `globalEnv`, so it keys the cache. A variable no code in that app reads is deleted from the Vercel project instead of declared.
+- **A variable a build or runtime reads on Vercel is declared in `turbo.json`.** Runtime-only secrets go in `globalPassThroughEnv`; a value that changes build output goes in `globalEnv`, so it keys the cache. A variable no code in that app reads is deleted from the Vercel project instead of declared. Add each new name to the matching list in `scripts/ci/__tests__/turbo-remote-cache.test.mjs` in the same commit; `test:scripts` fails otherwise.
 - **pnpm's "Packages awaiting approval" also covers agent skills a dependency ships.** Deny them under `permissions` in `pnpm-workspace.yaml` (`skills: false`); read `pendingSkills` in `node_modules/.modules.yaml` to see which.
 - **Drop an optional dependency with an override of `-`** (`"pdfjs-dist>@napi-rs/canvas": "-"`); `ignoredOptionalDependencies` is deprecated.
 - **No `process.exit` in a module the Edge runtime or the browser imports.** Throw instead.
