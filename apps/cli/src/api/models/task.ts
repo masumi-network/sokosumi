@@ -23,6 +23,8 @@ export interface Task {
   jobs: AgentJob[];
   totalCredits: number | null;
   events: unknown[];
+  /** Applied workspace tags, Core's whole set. */
+  workspaceTags: { id: string; displayName: string }[];
 }
 
 function assigneeCoworkerName(assignee: unknown): string | null {
@@ -55,5 +57,12 @@ export function parseTask(input: unknown): Task {
     jobs: jobs.map(parseAgentJob),
     totalCredits: nullableNumber(value.credits),
     events: Array.isArray(value.events) ? value.events : [],
+    workspaceTags: (Array.isArray(value.workspaceTags)
+      ? value.workspaceTags
+      : []
+    ).map((raw) => {
+      const tag = asRecord(raw);
+      return { id: String(tag.id), displayName: String(tag.displayName) };
+    }),
   };
 }

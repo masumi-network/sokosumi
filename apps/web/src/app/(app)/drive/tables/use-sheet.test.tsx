@@ -328,4 +328,16 @@ describe("useSheet", () => {
     await act(async () => undo());
     expect(send).toHaveBeenCalledTimes(afterDelete);
   });
+  it("ignores a cleared toast's Undo once a later edit is on the stack", async () => {
+    const { hook, send, key } = setup();
+    key("ArrowDown", { shiftKey: true });
+    await key("Delete");
+    const undo = await toastUndo();
+    key("ArrowDown");
+    await key("Delete");
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(hook.result.current.canUndo).toBe(true);
+    await act(async () => undo());
+    expect(send).toHaveBeenCalledTimes(2);
+  });
 });

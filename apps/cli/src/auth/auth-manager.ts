@@ -26,6 +26,7 @@ export interface RefreshTokenRequest {
   clientId: string;
   clientSecret?: string;
   refreshToken: string;
+  signal?: AbortSignal;
 }
 
 type RefreshTokenFn = (
@@ -199,11 +200,13 @@ export class AuthManager {
     clientId,
     clientSecret,
     environment = this.environment,
+    signal,
   }: {
     authBaseUrl?: string;
     clientId?: string;
     clientSecret?: string;
     environment?: AuthEnvironment;
+    signal?: AbortSignal;
   } = {}): Promise<string | null> {
     const existing = this.getAuthToken(environment);
     if (existing) return existing;
@@ -219,6 +222,8 @@ export class AuthManager {
     ).trim();
     if (!refreshToken || !resolvedClientId) return null;
 
+    // The first caller's signal controls the shared refresh. All callers
+    // within one command must use the same signal.
     if (!this.refreshPromise) {
       this.refreshPromise = (async () => {
         const refreshed = await this.refreshTokenFn({
@@ -230,6 +235,7 @@ export class AuthManager {
             environment.SOKOSUMI_OAUTH_CLIENT_SECRET ||
             undefined,
           refreshToken,
+          ...(signal && { signal }),
         });
         const nextCredentials: OAuthCredentials = {
           ...this.credentials,

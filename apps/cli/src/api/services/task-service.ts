@@ -17,10 +17,14 @@ interface FetchTasksOptions {
   coworkerId?: string;
   assigneeUserId?: string;
   projectId?: string;
+  /** Only Tasks with this workspace tag. */
+  workspaceTagId?: string;
   /** Only this Task's sub-tasks, in checklist order. */
   parentTaskId?: string;
   /** Core hides sub-tasks from the list unless asked. */
   includeSubtasks?: boolean;
+  /** Tasks where a comment mentions the caller and they have not commented since. */
+  unansweredMention?: boolean;
   sort?: string;
   /** Total Tasks to return; omitted fetches every page. */
   take?: number;
@@ -38,6 +42,9 @@ export interface TaskFields {
   priority?: string;
   /** The day the Task should be done by, YYYY-MM-DD. */
   dueOn?: string;
+  /** Replaces the Task's workspace tags; Core returns 409 when `expectedWorkspaceTagIds` no longer matches. */
+  workspaceTagIds?: string[];
+  expectedWorkspaceTagIds?: string[];
 }
 
 interface CreateTaskData extends TaskFields {
@@ -92,8 +99,11 @@ function tasksPath(
   if (options.projectId) params.set("projectId", options.projectId.trim());
   if (options.assigneeUserId)
     params.set("assigneeUserId", options.assigneeUserId.trim());
+  if (options.workspaceTagId)
+    params.set("workspaceTagId", options.workspaceTagId);
   if (options.parentTaskId) params.set("parentTaskId", options.parentTaskId);
   if (options.includeSubtasks) params.set("includeSubtasks", "true");
+  if (options.unansweredMention) params.set("unansweredMention", "true");
   if (options.sort) params.set("sort", options.sort);
   for (const status of values(options.status)) params.append("status", status);
   if (cursor) params.set("cursor", cursor);

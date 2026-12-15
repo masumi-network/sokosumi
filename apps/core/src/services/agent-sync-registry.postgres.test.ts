@@ -344,7 +344,8 @@ it
     const canonical = await db.agent.findUniqueOrThrow({
       where: { blockchainIdentifier: first.agentIdentifier },
     });
-    expect(canonical.isShown).toBe(network === "Mainnet");
+    // Preprod lists new agents even with SHOW_AGENTS_BY_DEFAULT off.
+    expect(canonical.isShown).toBe(true);
     const second = registrySyncRevision(2);
     const duplicate = "rollback-copy";
     const agent = {

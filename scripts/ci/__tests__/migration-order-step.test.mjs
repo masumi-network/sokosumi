@@ -33,7 +33,7 @@ describe("the Test Packages migration step", () => {
     assert.equal(
       step,
       [
-        "        if: ${{ !cancelled() }}",
+        "        if: ${{ !cancelled() && env.DATABASE_STEPS == 'true' }}",
         "        env:",
         "          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}",
         "          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}",
