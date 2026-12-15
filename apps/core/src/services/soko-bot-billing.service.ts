@@ -163,15 +163,24 @@ async function cusoMayWork(
   return cmoSubscriptionAllowsWork(scope, projectId, new Date());
 }
 
+/** Cuso's free answers to replies on one email D thread (decision 9). */
+const CMO_CHECKOUT_FREE_REPLIES = 3;
+
 /**
  * The owner's reply to recovery email D, in that email's thread: Cuso
- * answers it free while he waits at checkout (decision 9). Any other email
- * thread, or chat, does not count.
+ * answers it free while he waits at checkout, for the thread's first
+ * {@link CMO_CHECKOUT_FREE_REPLIES} replies (decision 9). Any other email
+ * thread, or chat, does not count. `before` is the turn's own start at the
+ * charge; at the gate the turn does not exist yet.
  */
 async function isCmoCheckoutReply(
-  db: Pick<Prisma.TransactionClient, "chatRoomMention" | "cusoEmailThread">,
+  db: Pick<
+    Prisma.TransactionClient,
+    "chatRoomMention" | "cusoEmailThread" | "sokoBotTurn"
+  >,
   chatMentionId: string,
   sokoBotId: string,
+  before?: Date,
 ): Promise<boolean> {
   const { cusoEmailThreadForTurn } = await import(
     "@/services/cuso-email-reply.service"
@@ -185,10 +194,22 @@ async function isCmoCheckoutReply(
     where: { id: threadId },
     select: { askKey: true, sokoBotId: true },
   });
-  return (
-    thread?.sokoBotId === sokoBotId &&
-    parseCmoRecoveryAskKey(thread.askKey ?? "")?.stage === "d"
-  );
+  if (
+    thread?.sokoBotId !== sokoBotId ||
+    parseCmoRecoveryAskKey(thread.askKey ?? "")?.stage !== "d"
+  )
+    return false;
+  const earlier = await db.sokoBotTurn.count({
+    where: {
+      sokoBotId,
+      source: "CHAT",
+      chatMention: {
+        message: { metadata: { path: ["email_thread_id"], equals: threadId } },
+      },
+      ...(before ? { createdAt: { lt: before } } : {}),
+    },
+  });
+  return earlier < CMO_CHECKOUT_FREE_REPLIES;
 }
 
 /**
@@ -211,14 +232,19 @@ async function isCmoRecoveryTurnAtCheckout(
     }),
     tx.sokoBotTurn.findUnique({
       where: { id: turnId },
-      select: { source: true, chatMentionId: true },
+      select: { source: true, chatMentionId: true, createdAt: true },
     }),
   ]);
   const recovery =
     brief !== null ||
     (turn?.source === "CHAT" &&
       turn.chatMentionId !== null &&
-      (await isCmoCheckoutReply(tx, turn.chatMentionId, sokoBotId)));
+      (await isCmoCheckoutReply(
+        tx,
+        turn.chatMentionId,
+        sokoBotId,
+        turn.createdAt,
+      )));
   if (!recovery) return false;
   const { isCmoAtCheckout } = await import("@/services/cmo-billing.service");
   return isCmoAtCheckout(scope, projectId, tx);

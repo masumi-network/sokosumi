@@ -158,18 +158,18 @@ function dueEmail(
 }
 
 /**
- * The recovery email due now for one person, across all the Cusos they
- * hired, or null. One a person a local day; the earliest step wins, then
- * the step that started first. An email due at night waits for 09:00, and
- * a step that waited past several emails gets only the latest.
- */
-/**
  * Recovery emails went live then (decision 10): a step that started before
  * it is never due, so nobody stuck before launch is emailed. Phases 2 and 3
  * share it. Set to the release date.
  */
 export const CMO_RECOVERY_LAUNCH_AT = new Date("2026-12-16T00:00:00Z");
 
+/**
+ * The recovery email due now for one person, across all the Cusos they
+ * hired, or null. One a person a local day; the earliest step wins, then
+ * the step that started first. An email due at night waits for 09:00, and
+ * a step that waited past several emails gets only the latest.
+ */
 export function cmoRecoveryEmailDue(
   states: readonly CmoRecoveryState[],
   sent: readonly CmoRecoverySent[],
