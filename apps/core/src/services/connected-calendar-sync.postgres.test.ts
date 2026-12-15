@@ -16,7 +16,10 @@ const { announceMeetingsChanged, waitUntil } = vi.hoisted(() => ({
   waitUntil: vi.fn((_: Promise<unknown>) => {}),
 }));
 vi.mock("@/helpers/calendar-invalidation", () => ({ announceMeetingsChanged }));
-vi.mock("@vercel/functions", () => ({ waitUntil }));
+vi.mock("@vercel/functions", async (load) => ({
+  ...(await load<typeof import("@vercel/functions")>()),
+  waitUntil,
+}));
 
 import prisma from "@/lib/db/prisma";
 import {
