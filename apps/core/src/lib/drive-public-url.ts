@@ -12,6 +12,8 @@ import { getRedisClient } from "@/lib/redis";
  * again.
  */
 const urlByPathname = new Map<string, SharedUrl>();
+/** About 1 MB of addresses: one instance serves many Cusos' media. */
+export const MAX_PROCESS_URLS = 5_000;
 const SHARED_URL_MS = 60 * 60 * 1000;
 const SHARED_URL_TIMEOUT_MS = 250;
 
@@ -36,6 +38,20 @@ export const NO_PUBLIC_URLS: PublicUrlSources = {
   blob: 0,
   missing: 0,
 };
+
+/** Map order is insertion order, so the first key is the oldest copy. */
+function remember(pathname: string, entry: SharedUrl, now: number) {
+  urlByPathname.delete(pathname);
+  if (urlByPathname.size >= MAX_PROCESS_URLS)
+    for (const [key, known] of urlByPathname)
+      if (known.expiresAt <= now) urlByPathname.delete(key);
+  while (urlByPathname.size >= MAX_PROCESS_URLS) {
+    const oldest = urlByPathname.keys().next().value;
+    if (oldest === undefined) break;
+    urlByPathname.delete(oldest);
+  }
+  urlByPathname.set(pathname, entry);
+}
 
 /** Kept as the chat-work key so the copies already in Redis stay valid. */
 function sharedUrlKey(pathname: string) {
@@ -81,7 +97,7 @@ export async function cachedPublicDriveUrl(
   const shared = redis ? await readSharedUrl(redis, pathname) : undefined;
   if (shared && shared.expiresAt > now) {
     sources.shared += 1;
-    urlByPathname.set(pathname, shared);
+    remember(pathname, shared, now);
     return shared.url;
   }
   sources.blob += 1;
@@ -91,7 +107,7 @@ export async function cachedPublicDriveUrl(
     return null;
   }
   const fresh = { url, expiresAt: now + SHARED_URL_MS };
-  urlByPathname.set(pathname, fresh);
+  remember(pathname, fresh, now);
   // Only when Redis answered the read: a down Redis gets no second wait.
   if (redis && shared !== undefined)
     await pTimeout(
