@@ -125304,12 +125304,6 @@ export type PostTasksByIdFollowResponse = PostTasksByIdFollowResponses[keyof Pos
 
 export type DeleteTasksByIdData = {
     body?: never;
-    headers?: {
-        /**
-         * Self-reported display name only, 1–80 characters. For Unicode use UTF-8'' followed by percent-encoded UTF-8.
-         */
-        'x-sokosumi-agent-name'?: string;
-    };
     path: {
         id: string;
     };

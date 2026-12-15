@@ -298,7 +298,7 @@ describe("DELETE /tasks/{id}", () => {
    * (SOK-916). Four archivable statuses are non-terminal, so the rows can
    * still be outstanding.
    */
-  it("marks the attention rows read when the task is archived", async () => {
+  it("marks attention read without an event even when the archive has an agent name", async () => {
     const create = vi.fn();
     const findFirstOrThrowMock = vi.fn().mockResolvedValue({
       ...archivedTask,
@@ -330,13 +330,7 @@ describe("DELETE /tasks/{id}", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        comment: "Task archived",
-        userId: "user_123",
-        agentName: "Claude Code",
-      }),
-    });
+    expect(create).not.toHaveBeenCalled();
     expect(markTaskArchivedReadMock).toHaveBeenCalledWith(
       expect.objectContaining({
         id: "tsk_123",

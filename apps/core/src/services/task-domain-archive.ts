@@ -22,7 +22,6 @@ export async function archiveTaskRecord(
     archivedAt?: Date;
     expectedUpdatedAt?: Date;
     actor?: TaskDomainActor;
-    agentName?: string;
     effectEventId?: string;
   } = {},
 ): Promise<string[]> {
@@ -68,12 +67,10 @@ export async function archiveTaskRecord(
     if (archived.count !== subtasks.length)
       throw conflict("A sub-task changed while archiving; retry archive");
   }
-  // Keep unlabeled human archives silent. Bot effects supply their own event ID.
-  if (options.actor && (options.effectEventId || options.agentName)) {
+  if (options.effectEventId && options.actor) {
     await tx.taskEvent.create({
       data: {
-        ...(options.effectEventId && { id: options.effectEventId }),
-        ...(options.agentName && { agentName: options.agentName }),
+        id: options.effectEventId,
         taskId: task.id,
         comment: "Task archived",
         ...eventActorFields(options.actor),
