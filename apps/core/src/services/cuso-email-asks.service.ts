@@ -425,7 +425,7 @@ const RECOVERY_BRIEFS: Record<
     example: "12 posts are waiting for LinkedIn",
   },
   f: {
-    step: "you are hired and their posts go out, but they have not opened CMO in two weeks",
+    step: "you are hired and their posts go out, but they have not opened CMO in two weeks or more",
     mustSay:
       "what went out in the last two weeks and what worked best; what needs them only when the facts' needsYou names something, and nothing to do when it is null",
     button: "opens CMO, where they see everything",
@@ -840,7 +840,7 @@ async function recoveryFacts(
 
 /**
  * F's facts: the posts out in the last two weeks, the best of them as the
- * Results page ranks them, and the first thing in "Needs you" Cuso can name
+ * Results page ranks them (with the demand numbers it ranks by), and the first thing in "Needs you" Cuso can name
  * (posts to approve, then posts that didn't go out), or null. "Out of
  * credits" never shows: the Project's credits pay for this turn.
  */
@@ -869,13 +869,22 @@ async function idleFacts(
     business: cmoBusinessNameFromUrl(cuso.websiteUrl),
     postsOut,
     bestPost: best
-      ? {
-          title: clip(best.title, 120),
-          network: channelName(best.provider),
-          ...(best.views !== null ? { views: best.views } : {}),
-          ...(best.reactions !== null ? { reactions: best.reactions } : {}),
-          ...(best.clicks !== null ? { clicks: best.clicks } : {}),
-        }
+      ? Object.fromEntries(
+          Object.entries({
+            title: clip(best.title, 120),
+            network: channelName(best.provider),
+            // Results ranks by these first, so Cuso can say why it won.
+            revenue: best.revenue,
+            currency: best.revenue == null ? undefined : best.currency,
+            orders: best.orders,
+            qualifiedLeads: best.qualifiedLeads,
+            signups: best.signups,
+            leads: best.leads,
+            clicks: best.clicks,
+            views: best.views,
+            reactions: best.reactions,
+          }).filter(([, value]) => value != null),
+        )
       : null,
     needsYou:
       toApprove > 0

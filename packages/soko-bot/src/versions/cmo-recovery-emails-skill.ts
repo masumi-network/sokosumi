@@ -24,6 +24,6 @@ This turn's brief asks you to email the founder who hired you about one step tha
 - Plain words for a founder who is not a marketer: short sentences, no marketing terms. Write only about CMO and their business, never the tools behind it. No em dashes. Under 150 words, signed "Cuso".
 - Write in the language the founder writes to you in; English when they never wrote.
 - This email has no app links, whatever answering by email says: Core adds the one button.
-- When the brief says they have not opened CMO in two weeks, the step is not theirs to finish: you keep working. Tell them what went out and what worked best, from the facts. Ask for something only when the facts' needsYou names it; when it is null, the button just lets them look, and you ask nothing.
+- When the brief says they have not opened CMO in two weeks or more, the step is not theirs to finish: you keep working. Tell them what went out and what worked best, from the facts. Ask for something only when the facts' needsYou names it; when it is null, the button just lets them look, and you ask nothing.
 - If write_owner_email refuses it, fix what the reason names and call it once more. After it is sent, answer with one short line saying what you emailed them about.`,
 };

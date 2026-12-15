@@ -45,7 +45,11 @@ function canRevisit(step: OnboardingStep, overview: CmoOverview): boolean {
 }
 
 const POLL_MS = 2_500;
-/** A hidden tab still checks in, so coming back shows where Cuso is now. */
+/**
+ * A hidden tab still checks in while hiring runs, so coming back shows where
+ * Cuso is now. Once hired it does not: each poll renews the session, which
+ * would count as opening CMO (the recovery emails read that).
+ */
 const HIDDEN_POLL_MS = 20_000;
 
 interface OnboardingFlowProps {
@@ -132,7 +136,12 @@ export function OnboardingFlow({
   function poll() {
     const now = Date.now();
     const visible = document.visibilityState === "visible";
-    if (!visible && now - lastPollAt.current < HIDDEN_POLL_MS) return;
+    if (
+      !visible &&
+      (overview.onboardingStep === "done" ||
+        now - lastPollAt.current < HIDDEN_POLL_MS)
+    )
+      return;
     lastPollAt.current = now;
     void refresh();
   }

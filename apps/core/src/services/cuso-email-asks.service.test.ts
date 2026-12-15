@@ -829,7 +829,13 @@ describe("recovery emails", () => {
         social: {
           topPosts: [
             post("Old winner", 20, 900),
-            post("Flat in 10 minutes", 5, 410),
+            {
+              ...post("Flat in 10 minutes", 5, 410),
+              signups: 4,
+              revenue: 120,
+              currency: "EUR",
+              orders: undefined,
+            },
             post("Meet Jonas", 3, null),
           ],
         },
@@ -858,14 +864,18 @@ describe("recovery emails", () => {
         facts: {
           business: "harbor",
           postsOut: 9,
-          bestPost: {
-            title: "Flat in 10 minutes",
-            network: "LinkedIn",
-            views: 410,
-            reactions: 12,
-          },
           needsYou: { postsToApprove: 3 },
         },
+      });
+      // The demand numbers Results ranks by, with the currency; no empty ones.
+      expect(turn.initialRuntimeEvents[0].data.facts.bestPost).toEqual({
+        title: "Flat in 10 minutes",
+        network: "LinkedIn",
+        revenue: 120,
+        currency: "EUR",
+        signups: 4,
+        views: 410,
+        reactions: 12,
       });
       expect(m.results).toHaveBeenCalledWith(
         { userId: "user-ada", projectId: "project-harbor" },
