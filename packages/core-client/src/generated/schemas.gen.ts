@@ -17158,6 +17158,36 @@ export const CreateChatRoomMessageRequestSchema = {
             example: [
                 'vercel-labs/agent-skills/vercel-react-best-practices'
             ]
+        },
+        pageContext: {
+            type: 'object',
+            properties: {
+                title: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 80,
+                    description: 'The page\'s name as the sender sees it.',
+                    example: 'Calendar'
+                },
+                path: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 200,
+                    description: 'The page\'s address in the sending app.',
+                    example: '/calendar'
+                },
+                summary: {
+                    type: 'string',
+                    maxLength: 500,
+                    description: 'What the page shows, in a sentence.',
+                    example: 'The month\'s posts by day, each opening its draft.'
+                }
+            },
+            required: [
+                'title',
+                'path'
+            ],
+            description: 'The page the sender is on in the app they write from. User senders only. Stored in metadata and handed to the Soko Bots the message reaches, so a question about this page is read as one; never shown to readers.'
         }
     },
     required: [

@@ -4542,6 +4542,23 @@ export type CreateChatRoomMessageRequest = {
      * skills.sh skills (owner/repo/skill) to attach. User senders only. Core snapshots each SKILL.md and hands it to the coworkers and Soko Bots the message reaches.
      */
     skillIds?: Array<string>;
+    /**
+     * The page the sender is on in the app they write from. User senders only. Stored in metadata and handed to the Soko Bots the message reaches, so a question about this page is read as one; never shown to readers.
+     */
+    pageContext?: {
+        /**
+         * The page's name as the sender sees it.
+         */
+        title: string;
+        /**
+         * The page's address in the sending app.
+         */
+        path: string;
+        /**
+         * What the page shows, in a sentence.
+         */
+        summary?: string;
+    };
 };
 
 export type UpdateChatRoomMessageRequest = {

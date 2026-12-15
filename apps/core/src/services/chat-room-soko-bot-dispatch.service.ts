@@ -1,4 +1,8 @@
 import { MemberRole } from "@sokosumi/database";
+import {
+  readPageContextFromMetadata,
+  withPageNote,
+} from "@/helpers/chat-message-page-context";
 import { chatMessageSource } from "@/helpers/chat-message-source";
 import { invalidateChatRoomMessageReaders } from "@/helpers/chat-room-message-created-effects";
 import { publishChatRoomMessageRealtimeById } from "@/helpers/chat-room-message-realtime";
@@ -441,12 +445,15 @@ export async function runSokoBotMentionDispatch(params: {
     // Inside the guard: this reads the room, and a read that throws once left
     // the placeholder above streaming for ever while the mention was marked
     // failed somewhere the reader could not see.
-    const said = withAttachmentNote(
-      roomMessagePromptText(
+    const said = withPageNote(
+      withAttachmentNote(
+        roomMessagePromptText(
+          mention.message.content,
+          readQuoteFromMetadata(mention.message.metadata),
+        ),
         mention.message.content,
-        readQuoteFromMetadata(mention.message.metadata),
       ),
-      mention.message.content,
+      readPageContextFromMetadata(mention.message.metadata),
     );
     const contextMessages = await loadRoomContextMessages({
       roomId: mention.message.roomId,

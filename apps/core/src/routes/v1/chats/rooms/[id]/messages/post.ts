@@ -11,6 +11,7 @@ import {
   persistChatHumanMentions,
 } from "@/helpers/chat-human-mentions";
 import { emitChatMentionNotifications } from "@/helpers/chat-mention-notifications";
+import { PAGE_CONTEXT_KEY } from "@/helpers/chat-message-page-context";
 import { emitChatRoomMessageCreatedEffects } from "@/helpers/chat-room-message-created-effects";
 import { conflict } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -340,6 +341,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           {
             ...(clientId ? { client_message_id: clientId } : {}),
             ...(skills.length > 0 ? { skills: skills.map(skillMetadata) } : {}),
+            ...(body.pageContext
+              ? { [PAGE_CONTEXT_KEY]: body.pageContext }
+              : {}),
           },
           quote,
         );

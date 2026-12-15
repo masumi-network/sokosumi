@@ -15,7 +15,7 @@ interface ScopedTransitionHost {
  * transitions applies it at once. Returns the transition, or null when none ran.
  */
 function startScoped(
-  scope: HTMLElement | null,
+  scope: object | null,
   update: () => void,
 ): ScopedViewTransition | null {
   const start = (scope as ScopedTransitionHost | null)?.startViewTransition;
@@ -39,6 +39,20 @@ export function withScopedTransition(
   update: () => void,
 ): boolean {
   return startScoped(scope, update) !== null;
+}
+
+/**
+ * Runs `update` in a view transition over the whole document: each named part
+ * moves from its old box to its new one as a picture, so nothing is laid out
+ * again while it plays. Applied at once without the API or with reduced
+ * motion. Returns whether a transition ran.
+ */
+export function withViewTransition(update: () => void): boolean {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    update();
+    return false;
+  }
+  return startScoped(document, update) !== null;
 }
 
 // The page turn still playing in each main column.

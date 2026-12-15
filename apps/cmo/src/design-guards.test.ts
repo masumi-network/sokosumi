@@ -352,7 +352,7 @@ const CASTS_SHADOW = [
   /(?:^|[\s>])(?:button|a|input|textarea|select)(?![\w-])/,
   /\.button(?:-small|-secondary)?(?![\w-])/,
   // Classes that are only ever set on a <button>.
-  /^\.(?:ob-who-button|ob-side-close)(?![\w-])/,
+  /^\.(?:ob-who-button|ob-side-close|chat-bubble)(?![\w-])/,
   // The chat's composer: the frame around its textarea.
   /^\.composer$/,
   /^\.ob-who-menu$/,

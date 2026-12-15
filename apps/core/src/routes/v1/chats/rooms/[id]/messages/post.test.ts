@@ -2036,6 +2036,42 @@ describe("POST /chats/rooms/{id}/messages", () => {
       expect(prismaTransactionMock).not.toHaveBeenCalled();
     });
 
+    it("keeps the sender's page for AI readers and out of the reply", async () => {
+      const page = {
+        title: "Calendar",
+        path: "/calendar",
+        summary: "The month's posts by day.",
+      };
+      roomFindFirstMock.mockResolvedValue(roomWithMembers());
+      messageCreateMock.mockResolvedValue(
+        createdMessage({
+          senderUserId: USER_ID,
+          metadata: { page_context: page },
+        }),
+      );
+
+      const app = createApp(userAuthContext);
+      const response = await app.request(`/${ROOM_ID}/messages`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          content: "move the second post",
+          pageContext: page,
+        }),
+      });
+
+      expect(response.status).toBe(201);
+      const body = await response.json();
+      expect(body.data.metadata).toBeNull();
+      expect(messageCreateMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            metadata: { page_context: page },
+          }),
+        }),
+      );
+    });
+
     it("refuses more than three skills", async () => {
       const app = createApp(userAuthContext);
       const response = await app.request(`/${ROOM_ID}/messages`, {

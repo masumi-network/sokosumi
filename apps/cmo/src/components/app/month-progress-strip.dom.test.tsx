@@ -58,7 +58,7 @@ function render(
     messages: [];
     work: [];
   }>,
-  initialView: View = "chat",
+  initialView: View = "results",
 ) {
   act(() =>
     root.render(
@@ -119,7 +119,7 @@ it("sits on top of every page but Today while the month is made, and opens the C
     host.querySelector(".today-month .month-status")?.textContent,
   ).toContain("Making visuals and videos");
 
-  go("Chat");
+  go("Results");
   const strip = host.querySelector(".month-strip[role='status']");
   expect(strip?.textContent).toContain("Making visuals and videos");
   expect(strip?.textContent).toContain("4 of 10 ready");
@@ -147,7 +147,7 @@ it("leaves once the month is made", async () => {
   render(
     polled,
     async () => ({ overview: polled, messages: [], work: [] }),
-    "chat",
+    "results",
   );
   expect(host.querySelector(".month-strip")).not.toBeNull();
 
@@ -167,7 +167,7 @@ it("leaves a stopped month to Today and the chat card, since the owner can't act
       retryAt: new Date(Date.now() + 60_000).toISOString(),
     }),
     undefined,
-    "chat",
+    "results",
   );
   expect(host.querySelector(".month-strip")).toBeNull();
 });
