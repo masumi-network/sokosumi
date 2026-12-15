@@ -18,7 +18,7 @@ import {
   cmoEmailFrom,
   cusoEmailConfig,
 } from "@/lib/cuso-email/config";
-import { claimAskEmail } from "@/lib/cuso-email/limits";
+import { claimAskEmail, releaseAskEmail } from "@/lib/cuso-email/limits";
 import {
   checkOwnerEmail,
   type OwnerEmailDraft,
@@ -560,6 +560,8 @@ async function readRecoveryStep(
     newestMarketingStrategy(cuso.projectId),
   ]);
   if (!approved) {
+    // Before approval the step is the Brand Brain until it is confirmed;
+    // approval itself never needs it (`cmoOnboardingStep`).
     const brain = cuso.brandBrain;
     if (!brain?.confirmed) {
       // Research finished when the essentials were saved: CMO shows it
@@ -932,6 +934,7 @@ async function recoverHirer(
       select: { id: true },
     }));
   } catch (error) {
+    await releaseAskEmail(userId);
     // Another sweep claimed it first.
     if (isPrismaUniqueViolation(error)) return "already";
     throw error;
@@ -959,10 +962,12 @@ async function recoverHirer(
       ...cmoRecoveryTurn(brief, earlier),
     });
   } catch (error) {
-    // Not started (Cuso busy, paused): a later sweep claims it again.
+    // Not started (Cuso busy, out of credits): a later sweep claims it
+    // again, so neither the row nor the day's ask stays taken.
     await prisma.cusoEmailThread
       .delete({ where: { id: threadId } })
       .catch(() => undefined);
+    await releaseAskEmail(userId);
     throw error;
   }
   return "started";
@@ -1169,6 +1174,7 @@ async function recoverSignUp(
       select: { id: true },
     }));
   } catch (error) {
+    await releaseAskEmail(userId);
     // Another sweep claimed it first.
     if (isPrismaUniqueViolation(error)) return "already";
     throw error;
@@ -1203,10 +1209,12 @@ async function recoverSignUp(
       data: { askEmailId: id },
     });
   } catch (error) {
-    // Not sent: a later sweep claims it again.
+    // Not sent: a later sweep claims it again, so neither the row nor the
+    // day's ask stays taken.
     await prisma.cusoEmailThread
       .delete({ where: { id: rowId } })
       .catch(() => undefined);
+    await releaseAskEmail(userId);
     throw error;
   }
   logRecovery({ stage: "a", number: due.number, outcome: "sent" });
