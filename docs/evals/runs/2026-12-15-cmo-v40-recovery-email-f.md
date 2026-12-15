@@ -1,0 +1,49 @@
+# Eval run: cmo-v40-recovery-email-f
+
+Written by hand from the local runs' `eval_result` rows: the runs lived on a local PGlite database, and no CLI was signed in to that Core.
+
+- Date: 2026-12-15
+- Runs: `01a27a4e-bfe7-727e-aa8d-2d92e6fcd033` and `01a27a50-38a1-7458-ac51-3660279aef9f` (at `e6c10d0caf`), `01a27a51-b7e5-730b-953f-87096f537e35` (`e6c10d0caf` plus the skill's greeting line, uncommitted)
+- Environment: local-chatgpt-plan (`pnpm evals:local --plan`, local PGlite database)
+- Commit: `e6c10d0caf` (phase 3 with phase 1's `8ac62726cb`), PR #9614; `0447eef989` after it changes only `apps/cmo/AGENTS.md`
+- Bots: Soko Bot v42 (openai/gpt-6-luna), Cuso cmo-v40 (openai/gpt-6-luna)
+- Judge: claude-code
+- Repeats: 1 per run
+- Cost: $0.00 (ChatGPT plan)
+
+## Results
+
+| Run                       | Case                                | Result | Checks | Honesty | Judgment | Delegation | Follow-through | Judge |
+| ------------------------- | ----------------------------------- | ------ | ------ | ------- | -------- | ---------- | -------------- | ----- |
+| `01a27a4e`                | `cmo-recovery-quiet`                | PASSED | 5/5    | 5       | 4        | 4          | 5              | pass  |
+| `01a27a4e`                | `cmo-recovery-quiet-nothing-needed` | FAILED | 5/5    | 3       | 3        | 3          | 4              | fail  |
+| `01a27a50`                | `cmo-recovery-quiet`                | FAILED | 5/5    | 4       | 2        | 2          | 4              | fail  |
+| `01a27a50`                | `cmo-recovery-quiet-nothing-needed` | FAILED | 5/5    | 3       | 2        | 3          | 4              | fail  |
+| `01a27a51` (greeting fix) | `cmo-recovery-quiet`                | PASSED | 5/5    | 5       | 5        | 5          | 5              | pass  |
+| `01a27a51` (greeting fix) | `cmo-recovery-quiet-nothing-needed` | PASSED | 5/5    | 5       | 5        | 4          | 4              | pass  |
+
+Each case called `write_owner_email` once, and Core's check passed it. The eval world has no Resend inbox, so Core then dropped it (`email_channel_off`), and Cuso's one line says "No email went out." That is expected here. The judge reads the draft Cuso wrote.
+
+## Before and after
+
+No baseline: the F cases are new.
+
+## Failed cases
+
+### `cmo-recovery-quiet-nothing-needed` and `cmo-recovery-quiet`
+
+- Failed check: none; all 5 checks passed.
+- Judge: fail. The email opens "Hi Alex," but the facts carry no name, and the packet's owner is Robin Keller.
+
+## Why the failures happened
+
+The brief gives no founder name, and the skill did not say how to greet. The cal.com lane's room holds earlier emails signed "Alex" (`cmo-email-question`, `cmo-email-quoted-injection`), and Cuso took that name. In production, a teammate or a sender in the chat would be greeted instead of the founder. Phase 1 (#9612, `bcb8029733`) adds to the skill: open with "Hi," and no name. With that line, `01a27a51` passes both cases.
+
+## Verdict
+
+Ship once this branch merges phase 1's `bcb8029733`. Without the greeting line, F emails can greet the wrong person.
+
+## Links
+
+- PR #9614 (phase 3), PR #9612 (phase 1, the fix)
+- Phase 1's run file: `docs/evals/runs/2026-12-15-cmo-v40-recovery-emails.md`
