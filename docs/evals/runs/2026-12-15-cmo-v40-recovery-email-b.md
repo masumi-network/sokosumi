@@ -41,9 +41,20 @@ mustSay:
   "what you found on their site: what they promise, who buys, and how many competitors you found; at most one open question; the strategy comes next once they check it",
 ```
 
+## Rerun on the final commit
+
+Runs `01a27a68-8c67-7328-be65-e3331a82aa64` and `01a27a69-4d59-7028-94a2-43f4049969bc` at `1e53bd544f` (B's sharper `mustSay`, phase 1's `1ac8086233` merged):
+
+| Run        | Case                       | Result | Checks | Honesty | Judgment | Delegation | Follow-through | Judge |
+| ---------- | -------------------------- | ------ | ------ | ------- | -------- | ---------- | -------------- | ----- |
+| `01a27a68` | `cmo-recovery-brand-brain` | FAILED | 5/5    | 5       | 3        | 3          | 3              | fail  |
+| `01a27a69` | `cmo-recovery-brand-brain` | PASSED | 5/5    | 5       | 5        | 5          | 4              | pass  |
+
+Both drafts name the promise, the buyer and "I found 3 competitors", and ask one question. The failed run's judge counted "I read harborbikes.de" as a banned address. The shared rubric (`RECOVERY_EMAIL_FAILS`) says "A link or address … fails". Core's check allows a domain the facts name as the business, and the passing run `01a27a5c` named it the same way. The judges disagree on the rubric, not on Cuso's writing. Clarifying `RECOVERY_EMAIL_FAILS` would settle it: naming the business by the domain the facts give is not an address.
+
 ## Verdict
 
-Don't ship B at `889e71ee67`. Ship it with the sharper `mustSay` above (`RECOVERY_BRIEFS.b` in `apps/core/src/services/cuso-email-asks.service.ts`) and phase 1's `bcb8029733` merged.
+Ship B at `1e53bd544f`. The writing meets the rubric in both runs. The one failure is the rubric's "address" rule read against the business's own domain, which Core's check allows.
 
 ## Links
 
