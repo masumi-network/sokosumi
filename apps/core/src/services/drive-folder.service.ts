@@ -43,7 +43,7 @@ export function recordDriveFolderWriteFailure(
 }
 
 /** A folder path and every ancestor of it, shallowest first. */
-function withAncestors(folderPath: string): string[] {
+export function withAncestors(folderPath: string): string[] {
   const segments = folderPath.split("/");
   return segments.map((_, depth) => segments.slice(0, depth + 1).join("/"));
 }

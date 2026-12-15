@@ -72,6 +72,8 @@ The same server runs a Core `*.postgres.test.ts` locally: from `apps/core`, `RUN
 
 SQL invariants are not enough: also read back what the app will parse. Any id a migration mints in SQL must pass Core's zod `uuid()` check (RFC 9562: version 1–8, variant `8`–`b`). `md5(…)::uuid` fails it most of the time; set the version and variant nibbles (for example to version 8) and validate every minted id with Core's own zod before merge.
 
+A data script that also reads Blob or another service does that read first and writes after it, so a failed listing leaves the database untouched. Its output names rows by ids and path hashes, never folder or file names. A Core script loads Core's full environment through `@/lib/db/prisma`; to run one against a local database, add `--env-file=.env.example` and export `DATABASE_URL` and the three `DATABASE_SCHEMA_*` variables, which win over the file.
+
 Do not propose an index or a query rewrite from `schema.prisma` alone. The schema shows which indexes exist, not which the planner uses: PostgreSQL can use a non-leading index column, and a small table makes any plan fast. Read row counts from `pg_stat_user_tables` first, then run `EXPLAIN (ANALYZE, BUFFERS)` for each claim.
 
 ## A failed migration stays half-applied
