@@ -6,7 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { cmoOverview } from "../../test-fixtures/cmo";
-import { useAppEvents } from "./use-analytics";
+import { useAnalyticsTag, useAppEvents } from "./use-analytics";
 
 describe("useAppEvents (CMO)", () => {
   let container: HTMLDivElement;
@@ -64,5 +64,45 @@ describe("useAppEvents (CMO)", () => {
     expect(gtag).toHaveBeenCalledWith("event", "post_approved", {
       network: "linkedin",
     });
+  });
+});
+
+describe("useAnalyticsTag (CMO)", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+    delete (window as Window & { gtag?: unknown }).gtag;
+    history.replaceState(null, "", "/");
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  function Probe() {
+    useAnalyticsTag("granted", false, async () => null);
+    return null;
+  }
+
+  it("loads no tag on the unsubscribe page, so its token never reaches Google", async () => {
+    history.replaceState(null, "", "/unsubscribe?token=v1.secret");
+    await act(async () => root.render(<Probe />));
+    expect((window as Window & { gtag?: unknown }).gtag).toBeUndefined();
+  });
+
+  it("loads the tag on other pages", async () => {
+    history.replaceState(null, "", "/settings");
+    // Google's scripts are not fetched in tests.
+    vi.spyOn(document.head, "append").mockImplementation(() => undefined);
+    await act(async () => root.render(<Probe />));
+    expect((window as Window & { gtag?: unknown }).gtag).toBeTypeOf("function");
   });
 });

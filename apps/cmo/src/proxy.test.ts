@@ -158,6 +158,14 @@ it("leaves Better Auth's routes, including the OAuth callback, on their host", (
   ).toBe(false);
 });
 
+it("skips renewal on the signed-out unsubscribe pages only", () => {
+  const matches = (url: string) =>
+    unstable_doesMiddlewareMatch({ config, nextConfig: {}, url });
+  expect(matches("/unsubscribe")).toBe(false);
+  expect(matches("/unsubscribe/undone")).toBe(false);
+  expect(matches("/unsubscribed-elsewhere")).toBe(true);
+});
+
 it("returns Core outages without rendering the page or losing rotated cookies", async () => {
   const cookies = [
     "__Secure-cmo.account_data.0=first; HttpOnly; Secure; Path=/",

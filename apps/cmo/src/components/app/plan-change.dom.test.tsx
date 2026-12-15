@@ -143,6 +143,7 @@ function render(overview: CmoOverview, actions: Partial<CmoAppActions>) {
           startOver: async () => null,
           setTimeZone: async () => null,
           setEmailAsks: async () => null,
+          setRecoveryEmails: async () => null,
           markUpgradeSeen: async () => undefined,
           startTopUp: none,
           subscribe: none,
