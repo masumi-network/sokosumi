@@ -575,13 +575,21 @@ async function readRecoveryStep(
     now,
     scope,
   );
-  if (billing.status === null && !billing.hasTesterCredits)
+  if (billing.status === null && !billing.hasTesterCredits) {
+    // A subscription that ended (churned, or a failed payment) is no
+    // checkout: Polar's emails cover it (decision 8).
+    const everSubscribed = await scope.sharedDb.polarSubscription.findFirst({
+      where: { projectId: cuso.projectId },
+      select: { id: true },
+    });
+    if (everSubscribed) return null;
     return {
       stage: "d",
       stepStartedAt: approvedAt,
       stepStartId: approved.id,
       paused: false,
     };
+  }
   // Once a network was connected hiring is over (`cmoOnboardingStep`).
   const connections = await prisma.projectSocialConnection.count({
     where: { projectId: cuso.projectId },

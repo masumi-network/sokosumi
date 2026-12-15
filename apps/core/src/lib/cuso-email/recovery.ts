@@ -140,7 +140,8 @@ function localDayAndHour(at: Date, timeZone: string) {
 
 /**
  * Where the Cuso's step started. For F, the later of the hirer's last CMO
- * visit (or the plan's start) and their last use of Cuso through MCP.
+ * visit (or the plan's start) and their last use of Cuso through MCP, and
+ * never before launch: a founder idle since before it counts from it.
  */
 export function cmoRecoveryStepStart(
   state: Pick<
@@ -148,10 +149,22 @@ export function cmoRecoveryStepStart(
     "stage" | "stepStartedAt" | "stepStartId" | "lastMcpUse"
   >,
 ): Pick<CmoRecoveryState, "stepStartedAt" | "stepStartId"> {
-  const mcp = state.stage === "f" ? state.lastMcpUse : null;
-  return mcp && mcp.at > state.stepStartedAt
-    ? { stepStartedAt: mcp.at, stepStartId: mcp.id }
-    : { stepStartedAt: state.stepStartedAt, stepStartId: state.stepStartId };
+  const own = {
+    stepStartedAt: state.stepStartedAt,
+    stepStartId: state.stepStartId,
+  };
+  if (state.stage !== "f") return own;
+  const mcp = state.lastMcpUse;
+  const start =
+    mcp && mcp.at > state.stepStartedAt
+      ? { stepStartedAt: mcp.at, stepStartId: mcp.id }
+      : own;
+  return start.stepStartedAt < CMO_RECOVERY_LAUNCH_AT
+    ? {
+        stepStartedAt: CMO_RECOVERY_LAUNCH_AT,
+        stepStartId: `${start.stepStartId}@launch`,
+      }
+    : start;
 }
 
 /**
@@ -185,6 +198,13 @@ function dueEmail(
  * the step that started first. An email due at night waits for 09:00, and
  * a step that waited past several emails gets only the latest.
  */
+/**
+ * Recovery emails went live then (decision 10): a step that started before
+ * it is never due, so nobody stuck before launch is emailed. Phases 2 and 3
+ * share it. Set to the release date.
+ */
+export const CMO_RECOVERY_LAUNCH_AT = new Date("2026-12-16T00:00:00Z");
+
 export function cmoRecoveryEmailDue(
   states: readonly CmoRecoveryState[],
   sent: readonly CmoRecoverySent[],
@@ -195,6 +215,7 @@ export function cmoRecoveryEmailDue(
     if (state.stage === "f" && !state.postsOut) return [];
     const stage = state.stage;
     const started = { ...state, ...cmoRecoveryStepStart(state), stage };
+    if (started.stepStartedAt < CMO_RECOVERY_LAUNCH_AT) return [];
     const number = dueEmail(started, sent, now);
     if (number === null) return [];
     if (!isCmoRecoveryDaytime(now, state.timeZone)) return [];

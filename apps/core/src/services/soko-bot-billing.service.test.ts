@@ -19,7 +19,13 @@ const {
   dailyCapMock,
   atCheckoutMock,
   runtimeEventMock,
+  emailThreadForTurnMock,
+  threadFindUniqueMock,
+  turnFindUniqueMock,
 } = vi.hoisted(() => ({
+  emailThreadForTurnMock: vi.fn(),
+  threadFindUniqueMock: vi.fn(),
+  turnFindUniqueMock: vi.fn(),
   balanceMock: vi.fn(),
   atCheckoutMock: vi.fn(),
   runtimeEventMock: vi.fn(),
@@ -63,7 +69,11 @@ vi.mock("@/lib/db/prisma", () => ({
       findFirst: turnFindFirstMock,
       findMany: turnFindManyMock,
     },
+    cusoEmailThread: { findUnique: threadFindUniqueMock },
   },
+}));
+vi.mock("@/services/cuso-email-reply.service", () => ({
+  cusoEmailThreadForTurn: emailThreadForTurnMock,
 }));
 vi.mock("@/lib/db/transaction", () => ({
   serializableTransaction: (run: (tx: unknown) => unknown) => {
@@ -125,6 +135,8 @@ function transactionClient() {
   return {
     sokoBot: { findUnique: botFindUniqueMock },
     sokoBotRuntimeEvent: { findFirst: runtimeEventMock },
+    sokoBotTurn: { findUnique: turnFindUniqueMock },
+    cusoEmailThread: { findUnique: threadFindUniqueMock },
     $queryRaw: async () => {
       const existing = await usageFindUniqueMock();
       return existing ? [existing] : [];
@@ -931,6 +943,104 @@ describe("Soko Bot billing", () => {
         balanceMock.mockResolvedValue(convertCreditsToCents(1_000));
         const paid = await charge();
         expect(paid.chargedCents).toBeGreaterThan(0n);
+      });
+    });
+
+    describe("Cuso's answer to a reply on recovery email D (decision 9)", () => {
+      beforeEach(() => {
+        freeHiringMock.mockResolvedValue(false);
+        subscribedMock.mockResolvedValue(false);
+        balanceMock.mockResolvedValue(0n);
+        hasSeatMock.mockResolvedValue(true);
+        atCheckoutMock.mockResolvedValue(true);
+        emailThreadForTurnMock.mockImplementation(
+          async (_db: unknown, turn: { chatMentionId: string }) =>
+            turn.chatMentionId === "mention_email" ? "thread_1" : null,
+        );
+      });
+
+      const thread = (askKey: string | null, sokoBotId = SOKO_BOT_ID) =>
+        threadFindUniqueMock.mockResolvedValue({ askKey, sokoBotId });
+      const reply = (chatMentionId: string) =>
+        requireSokoBotTurnFunding("user_2", SOKO_BOT_ID, { chatMentionId });
+
+      it("runs at checkout on email D's thread", async () => {
+        thread("recovery:d:2:strategy-1");
+        await expect(reply("mention_email")).resolves.toBeUndefined();
+        expect(atCheckoutMock).toHaveBeenCalledWith(
+          expect.objectContaining({ network: "mainnet" }),
+          PROJECT_ID,
+        );
+      });
+
+      it.each([
+        [
+          "a chat message",
+          "mention_chat",
+          "recovery:d:1:strategy-1",
+          SOKO_BOT_ID,
+        ],
+        [
+          "email C's thread",
+          "mention_email",
+          "recovery:c:1:strategy-1",
+          SOKO_BOT_ID,
+        ],
+        [
+          "an ask's thread",
+          "mention_email",
+          "strategy:strategy-1",
+          SOKO_BOT_ID,
+        ],
+        [
+          "another Cuso's thread",
+          "mention_email",
+          "recovery:d:1:strategy-1",
+          "other-bot",
+        ],
+      ])("stays paused on %s", async (_, mention, askKey, sokoBotId) => {
+        thread(askKey, sokoBotId);
+        await expect(reply(mention)).rejects.toMatchObject({
+          reason: "cmo_paused",
+        });
+      });
+
+      it("stays paused on email D's thread once he is past checkout", async () => {
+        thread("recovery:d:1:strategy-1");
+        atCheckoutMock.mockResolvedValue(false);
+        await expect(reply("mention_email")).rejects.toMatchObject({
+          reason: "cmo_paused",
+        });
+      });
+
+      it("charges nothing for the answer at checkout, and charges a chat turn", async () => {
+        thread("recovery:d:1:strategy-1");
+        runtimeEventMock.mockResolvedValue(null);
+        const charge = () =>
+          recordSokoBotTurnUsage(
+            {
+              turnId: "turn_1",
+              sokoBotId: SOKO_BOT_ID,
+              userId: null,
+              costUsdMicros: 1_000_000n,
+            },
+            transactionClient() as never,
+            createNetworkScope("mainnet"),
+          );
+
+        turnFindUniqueMock.mockResolvedValue({
+          source: "CHAT",
+          chatMentionId: "mention_email",
+        });
+        await expect(charge()).resolves.toMatchObject({ chargedCents: 0n });
+        expect(recordSpendMock).not.toHaveBeenCalled();
+
+        turnFindUniqueMock.mockResolvedValue({
+          source: "CHAT",
+          chatMentionId: "mention_chat",
+        });
+        balanceMock.mockResolvedValue(convertCreditsToCents(1_000));
+        expect((await charge()).chargedCents).toBeGreaterThan(0n);
       });
     });
 

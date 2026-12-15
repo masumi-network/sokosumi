@@ -3417,6 +3417,9 @@ export class SokoBotControlPlane {
       try {
         await requireSokoBotTurnFunding(input.userId, bot.id, {
           cmoRecoveryEmail: input.cmoRecoveryEmail === true,
+          ...(input.chat?.mentionId
+            ? { chatMentionId: input.chat.mentionId }
+            : {}),
         });
       } catch (error) {
         const notice = outOfCreditsNotice(error, source, bot.id);

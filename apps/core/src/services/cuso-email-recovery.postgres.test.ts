@@ -12,7 +12,10 @@
  * stubbed. Fixtures are committed and deleted after the test.
  */
 import { randomUUID } from "node:crypto";
+import { CreditBucketReferenceType } from "@sokosumi/database";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { CMO_RECOVERY_LAUNCH_AT } from "@/lib/cuso-email/recovery";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 
 const enabled =
@@ -86,8 +89,10 @@ const { sendCusoEmailAsks, sendCusoRecoveryEmails } = await import(
   "./cuso-email-asks.service"
 );
 
-/** Noon UTC today: daytime for a Cuso in UTC. */
-const NOW = new Date(`${new Date().toISOString().slice(0, 10)}T12:00:00Z`);
+/** Noon UTC two days after launch: daytime, and every step after launch. */
+const NOW = new Date(
+  CMO_RECOVERY_LAUNCH_AT.getTime() + 2 * 24 * HOUR + 12 * HOUR,
+);
 
 const plan = {
   summary: "Show riders how the shop fixes a flat in ten minutes.",
@@ -217,6 +222,8 @@ async function recoveryKeys(userId: string): Promise<string[]> {
 let c: Seeded;
 let d: Seeded;
 let e: Seeded;
+/** Approved, then subscribed, then the subscription ended. */
+let churned: Seeded;
 let cStrategyId: string;
 let dStrategyId: string;
 let eSubscriptionId: string;
@@ -237,6 +244,24 @@ beforeAll(async () => {
     new Date(NOW.getTime() - 3 * HOUR),
     true,
   ));
+  churned = await seedCuso("churned");
+  await strategy(churned, new Date(NOW.getTime() - 3 * HOUR), true);
+  await prisma.polarSubscription.create({
+    data: {
+      kind: "CMO",
+      projectId: churned.projectId,
+      organizationId: churned.organizationId,
+      polarSubscriptionId: `sub_${randomUUID()}`,
+      polarProductId: "prod_starter",
+      tier: "starter",
+      interval: "month",
+      status: "canceled",
+      currentPeriodStart: new Date(NOW.getTime() - 2 * HOUR),
+      currentPeriodEnd: new Date(NOW.getTime() - HOUR),
+      endedAt: new Date(NOW.getTime() - HOUR),
+      polarEventAt: NOW,
+    },
+  });
   // E: paid 25 hours ago, no network connected (1st due at a day).
   e = await seedCuso("stage-e");
   await strategy(e, new Date(NOW.getTime() - 30 * HOUR), true);
@@ -261,6 +286,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const row of seeded.splice(0)) {
+    await createNetworkScope("mainnet").networkDb.transaction.deleteMany({
+      where: { organizationId: row.organizationId },
+    });
     await prisma.cusoEmailThread.deleteMany({ where: { userId: row.userId } });
     await prisma.cusoEmailAskOptIn.deleteMany({
       where: { sokoBotId: row.sokoBotId },
@@ -305,6 +333,9 @@ describe.skipIf(!enabled)("recovery emails against PostgreSQL", () => {
     const started = (userId: string) =>
       m.startTurn.mock.calls.filter(([turn]) => turn.userId === userId).length;
     for (const hirer of [c, d, e]) expect(started(hirer.userId)).toBe(1);
+    // A subscription that ended is no checkout: Polar emails about it.
+    expect(await recoveryKeys(churned.userId)).toEqual([]);
+    expect(started(churned.userId)).toBe(0);
 
     // Ten minutes on, the rows are found again and nothing starts.
     await sendCusoRecoveryEmails({
@@ -333,5 +364,36 @@ describe.skipIf(!enabled)("recovery emails against PostgreSQL", () => {
     const askedTo = m.draftCreate.mock.calls.map(([draft]) => draft.to);
     expect(askedTo).toContain(`${admin}@example.test`);
     expect(askedTo).not.toContain(`${c.userId}@example.test`);
+  });
+  it("reads checkout, Tester credits included, inside the settling turn's transaction", async () => {
+    const { isCmoAtCheckout } = await import("@/services/cmo-billing.service");
+    const scope = createNetworkScope("mainnet");
+    const atCheckout = () =>
+      prisma.$transaction((tx) => isCmoAtCheckout(scope, d.projectId, tx), {
+        timeout: 5_000,
+      });
+    await expect(atCheckout()).resolves.toBe(true);
+
+    await scope.networkDb.transaction.create({
+      data: {
+        amount: 10n,
+        organizationId: d.organizationId,
+        sourceCreditBucket: {
+          create: {
+            amount: 10n,
+            organizationId: d.organizationId,
+            projectId: d.projectId,
+            referenceType: CreditBucketReferenceType.CMO_TESTER_CREDITS,
+          },
+        },
+      },
+    });
+    await expect(atCheckout()).resolves.toBe(false);
+    // An ended subscription is no checkout either.
+    await expect(
+      prisma.$transaction((tx) =>
+        isCmoAtCheckout(scope, churned.projectId, tx),
+      ),
+    ).resolves.toBe(false);
   });
 });

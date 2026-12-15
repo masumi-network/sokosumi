@@ -752,7 +752,7 @@ describe("SokoBotControlPlane lifecycle", () => {
                   capabilities: ["write_owner_email" as const],
                 },
               }
-            : {}),
+            : { chat: { mentionId: "mention-1" } }),
         });
       } finally {
         versionSpy.mockRestore();
@@ -768,8 +768,10 @@ describe("SokoBotControlPlane lifecycle", () => {
         expect(granted).not.toContain("write_owner_email");
         expect(granted.length).toBeGreaterThan(0);
       }
+      // A chat turn names its mention: a reply on email D may run free.
       expect(requireFundingMock).toHaveBeenCalledWith(null, BOT_ID, {
         cmoRecoveryEmail: recovery,
+        ...(recovery ? {} : { chatMentionId: "mention-1" }),
       });
     },
   );
