@@ -90,12 +90,10 @@
       if (active === wave || frame == null) stop();
       if (active) {
         queued = video;
-        active.playbackRate = 1.25;
         return;
       }
       clearTimeout(timer);
       active = video;
-      video.playbackRate = 1;
       if (video.currentTime) video.currentTime = 0;
       if (video === wave) {
         greet();
@@ -125,6 +123,10 @@
       timer = setTimeout(() => perform(wave), 650);
     }
 
+    // Pay the first canvas upload cost before the welcome animation starts.
+    wave.addEventListener("loadeddata", () => {
+      if (!active && motion.matches) ctx.drawImage(wave, 0, 0);
+    }, { once: true });
     for (const video of tricks) {
       video.addEventListener("playing", () => {
         if (video !== active) return;
