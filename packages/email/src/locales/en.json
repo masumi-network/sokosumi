@@ -372,12 +372,25 @@
   },
   "cusoRecovery": {
     "button": {
+      "b": "Check your Brand Brain",
       "c": "Review your strategy",
       "d": "Choose a plan",
       "e": "Connect an account"
     },
     "off": "Don't want reminders like this?",
     "offLink": "Turn these reminders off"
+  },
+  "cmoSignupRecovery": {
+    "first": {
+      "subject": "Tell me your website and I'll get to work",
+      "body": "You signed up for {product} but haven't given me your website yet. Give me the address and I read it, find your buyers and competitors, and write a month of marketing for your business. You pay nothing until you approve the strategy.",
+      "button": "Give Cuso your website"
+    },
+    "second": {
+      "subject": "Still want a marketing strategy?",
+      "body": "One address is all I need to start.",
+      "button": "Start with your website"
+    }
   },
   "cmo": {
     "pill": {

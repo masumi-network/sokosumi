@@ -6,7 +6,7 @@ import {
 import {
   CMO_CHANNELS,
   CMO_RECOVERY_STAGES,
-  type CmoRecoveryStage,
+  type CusoRecoveryStage,
 } from "@sokosumi/utils";
 import { z } from "zod";
 import { startInboxThread } from "@/clients/email.client";
@@ -41,6 +41,10 @@ import {
 } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import type { StartSokoBotTurnInput } from "@/lib/soko-bot/turn-start";
+import {
+  brandBrainPromise,
+  parseBrandBrain,
+} from "@/services/brand-brain.service";
 import {
   CUSO_BOT_WHERE,
   type CusoListItem,
@@ -397,9 +401,16 @@ export async function setCusoEmailAsks(
 
 /** What each stage's email must say, and an example subject (intent only). */
 const RECOVERY_BRIEFS: Record<
-  CmoRecoveryStage,
+  CusoRecoveryStage,
   { step: string; mustSay: string; button: string; example: string }
 > = {
+  b: {
+    step: "you read their website and wrote their Brand Brain, and it waits for them to check it",
+    mustSay:
+      "what you found on their site; the strategy comes next once they check it",
+    button: "opens the Brand Brain to check",
+    example: "I read {business}. Is this you?",
+  },
   c: {
     step: "the marketing strategy you wrote waits for their approval",
     mustSay:
@@ -426,7 +437,7 @@ const RECOVERY_BRIEFS: Record<
 const recoveryBriefSchema = z.object({
   threadId: z.uuid(),
   userId: z.string().min(1),
-  stage: z.enum(CMO_RECOVERY_STAGES),
+  stage: z.enum(CMO_RECOVERY_STAGES).exclude(["a"]),
   number: z.number().int().min(1),
   stepStartId: z.string().min(1),
   facts: z.record(z.string(), z.unknown()),
@@ -443,6 +454,8 @@ interface RecoveryCuso {
   archived: boolean;
   testCopy: boolean;
   brandBrainConfirmed: boolean;
+  /** The Brand Brain once its essentials are saved (shown), else null. */
+  brandBrainSaved: { id: string; at: Date } | null;
 }
 
 /** What the recovery emails read of the person who hired Cuso. */
@@ -489,7 +502,9 @@ async function hirerCusos(
           workspaceId: true,
           websiteUrl: true,
           testCopyOfProjectId: true,
-          brandBrain: { select: { confirmedAt: true } },
+          brandBrain: {
+            select: { id: true, updatedAt: true, confirmedAt: true },
+          },
         },
       },
     },
@@ -510,6 +525,12 @@ async function hirerCusos(
       archived: bot.archivedAt !== null,
       testCopy: bot.project.testCopyOfProjectId !== null,
       brandBrainConfirmed: Boolean(bot.project.brandBrain?.confirmedAt),
+      brandBrainSaved: bot.project.brandBrain?.updatedAt
+        ? {
+            id: bot.project.brandBrain.id,
+            at: bot.project.brandBrain.updatedAt,
+          }
+        : null,
     });
   }
   return cusos;
@@ -523,12 +544,22 @@ async function readRecoveryStep(
   cuso: RecoveryCuso,
   now: Date,
 ): Promise<{
-  stage: CmoRecoveryStage;
+  stage: CusoRecoveryStage;
   stepStartedAt: Date;
   stepStartId: string;
   paused: boolean;
 } | null> {
-  if (!cuso.brandBrainConfirmed) return null;
+  if (!cuso.brandBrainConfirmed) {
+    // Research finished when the essentials were saved: CMO shows it then.
+    // A later save moves the clock, never the key (the Brand Brain's id).
+    if (!cuso.brandBrainSaved) return null;
+    return {
+      stage: "b",
+      stepStartedAt: cuso.brandBrainSaved.at,
+      stepStartId: cuso.brandBrainSaved.id,
+      paused: false,
+    };
+  }
   const [approved, newest] = await Promise.all([
     approvedMarketingStrategy(cuso.projectId),
     newestMarketingStrategy(cuso.projectId),
@@ -647,10 +678,11 @@ function dueDay(date: string): string {
 /** The facts Cuso writes from, per stage; every number he may use is here. */
 async function recoveryFacts(
   cuso: RecoveryCuso,
-  stage: CmoRecoveryStage,
+  stage: CusoRecoveryStage,
   now: Date,
 ): Promise<Record<string, unknown>> {
   const business = cmoBusinessNameFromUrl(cuso.websiteUrl);
+  if (stage === "b") return brandBrainFacts(cuso, business);
   const strategy =
     stage === "c"
       ? await newestMarketingStrategy(cuso.projectId)
@@ -705,10 +737,38 @@ async function recoveryFacts(
   };
 }
 
+/**
+ * B's facts: what Cuso found on the site, from the Brand Brain shown. The
+ * business is the site's host already, with no scheme the check refuses.
+ */
+async function brandBrainFacts(
+  cuso: RecoveryCuso,
+  business: string,
+): Promise<Record<string, unknown>> {
+  const stored = await prisma.brandBrain.findUnique({
+    where: { projectId: cuso.projectId },
+    select: { body: true },
+  });
+  const brain = parseBrandBrain(stored?.body);
+  if (!brain) return { business };
+  const promise = brandBrainPromise(brain);
+  const buyer = brain.reveal?.buyers?.[0]?.role ?? brain.audience[0];
+  return {
+    business,
+    ...(promise ? { promise: clip(promise, 200) } : {}),
+    ...(buyer ? { buyer: clip(buyer, 120) } : {}),
+    competitors: brain.competitors.length,
+    openQuestions: brain.questions
+      .filter((question) => !question.answer)
+      .slice(0, 3)
+      .map((question) => question.question),
+  };
+}
+
 /** The subjects already sent for this step, so a later email takes another angle. */
 async function earlierRecoverySubjects(
   userId: string,
-  stage: CmoRecoveryStage,
+  stage: CusoRecoveryStage,
   stepStartId: string,
 ): Promise<string[]> {
   const threads = await prisma.cusoEmailThread.findMany({
@@ -794,7 +854,7 @@ export function cmoRecoveryTurn(
 }
 
 function logRecovery(fields: {
-  stage: CmoRecoveryStage;
+  stage: CusoRecoveryStage;
   number: number;
   projectId?: string;
   sokoBotId: string;
@@ -844,7 +904,8 @@ async function recoverHirer(
   );
   const cuso = due && cusos.find((c) => c.sokoBotId === due.sokoBotId);
   const state = due && states.find((s) => s.sokoBotId === due.sokoBotId);
-  if (!due || !cuso || !state) return "none";
+  // Stage A has no Cuso, so it never matches one here.
+  if (!due || due.stage === "a" || !cuso || !state) return "none";
   if (!(await claimAskEmail(userId))) return "capped";
   const { sokoBotControlPlane } = await import(
     "@/services/soko-bot-control-plane.service"

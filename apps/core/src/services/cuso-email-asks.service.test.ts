@@ -48,6 +48,7 @@ const m = vi.hoisted(() => ({
   toolCallFindMany: vi.fn(),
   turnFindMany: vi.fn(),
   connectionCount: vi.fn(),
+  brainFind: vi.fn(),
   subscriptionFind: vi.fn(),
   billing: vi.fn(),
   isEvalCusoProject: vi.fn(),
@@ -101,6 +102,7 @@ vi.mock("@/lib/db/prisma", () => ({
     sokoBotToolCall: { count: m.toolCallCount, findMany: m.toolCallFindMany },
     sokoBotTurn: { findMany: m.turnFindMany },
     projectSocialConnection: { count: m.connectionCount },
+    brandBrain: { findUnique: m.brainFind },
   },
 }));
 vi.mock("@/lib/db/network-scope", () => ({
@@ -504,7 +506,11 @@ describe("recovery emails", () => {
       workspaceId: "ws-harbor",
       websiteUrl: "https://harbor.example",
       testCopyOfProjectId: null,
-      brandBrain: { confirmedAt: new Date("2026-12-01T00:00:00Z") },
+      brandBrain: {
+        id: "brain-harbor",
+        updatedAt: new Date("2026-11-30T00:00:00Z"),
+        confirmedAt: new Date("2026-12-01T00:00:00Z"),
+      },
     },
   };
   const brief = {
@@ -604,6 +610,124 @@ describe("recovery emails", () => {
       started: 0,
     });
     expect(m.startTurn).not.toHaveBeenCalled();
+  });
+
+  describe("stage B, the Brand Brain waits", () => {
+    /** Essentials saved a day before the sweep (13:00 in Berlin): B's 1st is due. */
+    const SAVED = new Date("2026-12-09T12:00:00Z");
+    const waiting = {
+      ...botRow,
+      project: {
+        ...botRow.project,
+        brandBrain: { id: "brain-harbor", updatedAt: SAVED, confirmedAt: null },
+      },
+    };
+    const body = {
+      summary: "Bike repairs while you wait, in Hamburg.",
+      voice: { tone: "Plain.", do: [], dont: [], examples: [] },
+      audience: ["Commuters who ride every day"],
+      products: [],
+      competitors: [{ name: "Spoke Shop" }, { name: "Rad Werk" }],
+      channels: [],
+      reveal: {
+        positioning: "Your flat fixed in ten minutes",
+        insights: [],
+        buyers: [],
+        map: {
+          x: { low: "Slow", high: "Fast" },
+          y: { low: "Cheap", high: "Premium" },
+          players: [
+            { name: "Harbor Bikes", x: 90, y: 40, you: true },
+            { name: "Spoke Shop", x: 30, y: 60 },
+          ],
+        },
+      },
+      questions: [
+        {
+          id: "q-1",
+          question: "Do you repair e-bikes too?",
+          statement: "They repair e-bikes.",
+          section: "offer",
+        },
+        {
+          id: "q-2",
+          question: "Do most customers walk in?",
+          statement: "Most customers walk in.",
+          section: "customers",
+          answer: "yes",
+        },
+      ],
+    };
+
+    beforeEach(() => {
+      m.botFindMany.mockImplementation(async (args: { distinct?: unknown }) =>
+        args.distinct ? [{ createdByUserId: "user-ada" }] : [waiting],
+      );
+      m.brainFind.mockResolvedValue({ body });
+    });
+
+    it("starts one turn with what Cuso found on the site", async () => {
+      const run = { shouldContinue: () => true, now: NOW };
+      await expect(sendCusoRecoveryEmails(run)).resolves.toMatchObject({
+        started: 1,
+      });
+      expect(m.threadCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            askKey: "recovery:b:1:brain-harbor",
+          }),
+        }),
+      );
+      const [turn] = m.startTurn.mock.calls[0] ?? [];
+      expect(turn.initialRuntimeEvents[0].data).toMatchObject({
+        stage: "b",
+        number: 1,
+        stepStartId: "brain-harbor",
+        facts: {
+          business: "harbor",
+          promise: "Your flat fixed in ten minutes",
+          buyer: "Commuters who ride every day",
+          competitors: 2,
+          openQuestions: ["Do you repair e-bikes too?"],
+        },
+      });
+      expect(turn.message).toContain("recovery email 1 of 2");
+      expect(turn.message).toContain("I read harbor. Is this you?");
+      // The strategy is not read: B sits before it.
+      expect(m.newestMarketingStrategy).not.toHaveBeenCalled();
+    });
+
+    it("waits a full day after the essentials were saved", async () => {
+      await expect(
+        sendCusoRecoveryEmails({
+          shouldContinue: () => true,
+          now: new Date("2026-12-10T11:59:00Z"),
+        }),
+      ).resolves.toMatchObject({ started: 0 });
+    });
+
+    it("sends nothing while the research is still running", async () => {
+      m.botFindMany.mockImplementation(async (args: { distinct?: unknown }) =>
+        args.distinct
+          ? [{ createdByUserId: "user-ada" }]
+          : [
+              {
+                ...waiting,
+                project: {
+                  ...waiting.project,
+                  brandBrain: {
+                    id: "brain-harbor",
+                    updatedAt: null,
+                    confirmedAt: null,
+                  },
+                },
+              },
+            ],
+      );
+      await expect(
+        sendCusoRecoveryEmails({ shouldContinue: () => true, now: NOW }),
+      ).resolves.toMatchObject({ started: 0 });
+    });
   });
 
   describe("the sync deadline", () => {

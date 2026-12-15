@@ -41,7 +41,9 @@ export function parseBrandBrain(value: unknown): StoredBrandBrainBody | null {
 }
 
 /** The promise in one line, as CMO shows it. */
-function promiseOf(brain: BrandBrain | null | undefined): string | undefined {
+export function brandBrainPromise(
+  brain: BrandBrain | null | undefined,
+): string | undefined {
   return brain?.reveal?.positioning ?? brain?.summary;
 }
 
@@ -235,7 +237,7 @@ export async function saveBrandBrain(
     );
     // Whose words the promise is: a member's rewrite marks it theirs, and
     // Cuso writing it again makes it his.
-    const rewritten = promiseOf(merged) !== promiseOf(before);
+    const rewritten = brandBrainPromise(merged) !== brandBrainPromise(before);
     const promiseByOwner = rewritten
       ? options.by !== "cuso"
       : before?.promiseByOwner === true;

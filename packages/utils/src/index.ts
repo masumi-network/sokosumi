@@ -213,7 +213,11 @@ export {
   cmoNetworkMonth,
   cmoVolumeLevelForTier,
 } from "./cmo-plan-volume.js";
-export { CMO_RECOVERY_STAGES, type CmoRecoveryStage } from "./cmo-recovery.js";
+export {
+  CMO_RECOVERY_STAGES,
+  type CmoRecoveryStage,
+  type CusoRecoveryStage,
+} from "./cmo-recovery.js";
 export {
   CONTACT_CHANNEL_SOURCES,
   CONTACT_CHANNEL_TYPES,

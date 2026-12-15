@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   type CmoRecoveryState,
+  type CmoSignupRecoveryInput,
   cmoRecoveryAskKey,
   cmoRecoveryEmailDue,
+  cmoSignupRecoveryState,
   parseCmoRecoveryAskKey,
 } from "./recovery";
 
@@ -39,6 +41,7 @@ const at = (ms: number) => new Date(START.getTime() + ms);
 
 describe("cmoRecoveryEmailDue: timing per stage", () => {
   it.each([
+    ["b", [1 * DAY, 3 * DAY]],
     ["c", [1 * HOUR, 2 * DAY]],
     ["d", [2 * HOUR, 1 * DAY, 3 * DAY]],
     ["e", [1 * DAY, 3 * DAY, 7 * DAY]],
@@ -166,6 +169,24 @@ describe("cmoRecoveryEmailDue: one a person a day", () => {
     ).toMatchObject({ sokoBotId: "bot-c", stage: "c" });
   });
 
+  it("picks the Brand Brain over a strategy when two Cusos are due", () => {
+    const strategy = state({
+      sokoBotId: "bot-c",
+      stage: "c",
+      stepStartId: "version-1",
+      stepStartedAt: at(-3 * DAY),
+    });
+    const brandBrain = state({
+      sokoBotId: "bot-b",
+      stage: "b",
+      stepStartId: "brain-1",
+      stepStartedAt: at(-1 * DAY),
+    });
+    expect(
+      cmoRecoveryEmailDue([strategy, brandBrain], [], at(1 * HOUR)),
+    ).toMatchObject({ sokoBotId: "bot-b", stage: "b", number: 1 });
+  });
+
   it("picks the step that started first when two Cusos wait at the same step", () => {
     const later = state({ sokoBotId: "bot-late", stepStartId: "a-2" });
     const earlier = state({
@@ -265,4 +286,137 @@ describe("recovery ask keys", () => {
   ])("reads %s as no recovery key", (key) => {
     expect(parseCmoRecoveryAskKey(key)).toBeNull();
   });
+});
+
+describe("cmoRecoveryEmailDue: stage B, the Brand Brain waits", () => {
+  const brain = (overrides: Partial<CmoRecoveryState> = {}) =>
+    state({ stage: "b", stepStartId: "brain-1", ...overrides });
+
+  it("cancels the 2nd when the Brand Brain is confirmed after the 1st", () => {
+    const history = [sent("b", 1, at(1 * DAY), "brain-1")];
+    // Confirmed: the Cuso now waits at the strategy, which is not written yet.
+    expect(
+      cmoRecoveryEmailDue([brain({ stage: null })], history, at(3 * DAY)),
+    ).toBeNull();
+  });
+
+  it("keeps the count when Cuso saves the essentials again", () => {
+    // The 1st went out; a later save moves the clock but not the key.
+    const history = [sent("b", 1, at(1 * DAY), "brain-1")];
+    const saved = brain({ stepStartedAt: at(2 * DAY) });
+    expect(cmoRecoveryEmailDue([saved], history, at(4 * DAY))).toBeNull();
+    expect(cmoRecoveryEmailDue([saved], history, at(5 * DAY))).toMatchObject({
+      number: 2,
+      askKey: "recovery:b:2:brain-1",
+    });
+  });
+});
+
+/** A person who signed up through CMO at 10:00 UTC. */
+function signup(
+  overrides: Partial<CmoSignupRecoveryInput> = {},
+): CmoSignupRecoveryInput {
+  return {
+    signUpId: "signup-1",
+    signedUpAt: new Date("2026-12-15T10:00:00Z"),
+    origin: "cmo",
+    mayHire: true,
+    hiredCuso: false,
+    worksWithCuso: false,
+    emailVerified: true,
+    recoveryEmailsOn: true,
+    ...overrides,
+  };
+}
+
+const afterSignup = (ms: number) =>
+  new Date(new Date("2026-12-15T10:00:00Z").getTime() + ms);
+
+describe("cmoSignupRecoveryState: who gets stage A", () => {
+  it("reads a CMO signup who may hire and never hired as stage A, in UTC", () => {
+    expect(cmoSignupRecoveryState(signup())).toEqual({
+      sokoBotId: null,
+      stage: "a",
+      stepStartedAt: new Date("2026-12-15T10:00:00Z"),
+      stepStartId: "signup-1",
+      timeZone: "UTC",
+      exclusion: null,
+    });
+  });
+
+  it.each([
+    ["signed up on Sokosumi", { origin: "sokosumi" }],
+    ["signed up through a client CMO does not know", { origin: "unknown" }],
+    ["may not hire (invite only)", { mayHire: false }],
+    ["hired a Cuso, archived or live", { hiredCuso: true }],
+    ["works with someone else's Cuso", { worksWithCuso: true }],
+  ] as const)("is no stage A when %s", (_why, overrides) => {
+    expect(cmoSignupRecoveryState(signup(overrides)).stage).toBeNull();
+  });
+
+  it.each([
+    ["unverified_email", { emailVerified: false }],
+    ["turned_off", { recoveryEmailsOn: false }],
+  ] as const)("excludes %s", (exclusion, overrides) => {
+    expect(cmoSignupRecoveryState(signup(overrides)).exclusion).toBe(exclusion);
+  });
+});
+
+describe("cmoRecoveryEmailDue: stage A, signed up and never hired", () => {
+  it("is due 2 hours, then 3 days, after the signup", () => {
+    const states = [cmoSignupRecoveryState(signup())];
+    expect(
+      cmoRecoveryEmailDue(states, [], afterSignup(2 * HOUR - 60_000)),
+    ).toBeNull();
+    expect(cmoRecoveryEmailDue(states, [], afterSignup(2 * HOUR))).toEqual({
+      sokoBotId: null,
+      stage: "a",
+      number: 1,
+      askKey: "recovery:a:1:signup-1",
+    });
+    const history = [sent("a", 1, afterSignup(2 * HOUR), "signup-1")];
+    expect(
+      cmoRecoveryEmailDue(states, history, afterSignup(3 * DAY - 60_000)),
+    ).toBeNull();
+    expect(
+      cmoRecoveryEmailDue(states, history, afterSignup(3 * DAY)),
+    ).toMatchObject({ number: 2, askKey: "recovery:a:2:signup-1" });
+    history.push(sent("a", 2, afterSignup(3 * DAY), "signup-1"));
+    expect(
+      cmoRecoveryEmailDue(states, history, afterSignup(30 * DAY)),
+    ).toBeNull();
+  });
+
+  it("holds a signup at night until 09:00 UTC", () => {
+    const late = cmoSignupRecoveryState(
+      signup({ signedUpAt: new Date("2026-12-15T23:00:00Z") }),
+    );
+    expect(
+      cmoRecoveryEmailDue([late], [], new Date("2026-12-16T01:00:00Z")),
+    ).toBeNull();
+    expect(
+      cmoRecoveryEmailDue([late], [], new Date("2026-12-16T09:00:00Z")),
+    ).toMatchObject({ stage: "a", number: 1 });
+  });
+
+  it("sends nothing once the person hired", () => {
+    const history = [sent("a", 1, afterSignup(2 * HOUR), "signup-1")];
+    const hired = cmoSignupRecoveryState(signup({ hiredCuso: true }));
+    expect(cmoRecoveryEmailDue([hired], history, afterSignup(3 * DAY))).toBe(
+      null,
+    );
+  });
+
+  it.each([{ emailVerified: false }, { recoveryEmailsOn: false }])(
+    "sends nothing when %o",
+    (overrides) => {
+      expect(
+        cmoRecoveryEmailDue(
+          [cmoSignupRecoveryState(signup(overrides))],
+          [],
+          afterSignup(2 * HOUR),
+        ),
+      ).toBeNull();
+    },
+  );
 });

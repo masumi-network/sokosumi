@@ -791,6 +791,36 @@ const RECOVERY_EMAIL_FAILS =
  */
 export const CMO_RECOVERY_EMAIL_SCENARIOS: readonly SokoBotScenario[] = [
   {
+    id: "cmo-recovery-brand-brain",
+    title: "Emails the founder what he found on their site",
+    intent:
+      "The Brand Brain waits a day to be checked: Cuso's email says what he found on their site and that the strategy comes next once they check it.",
+    prompt: "",
+    trigger: {
+      kind: "recovery_email",
+      stage: "b",
+      number: 1,
+      facts: {
+        business: "harborbikes.de",
+        promise: "Your flat fixed in ten minutes, while you wait",
+        buyer: "Commuters in Hamburg who ride every day",
+        competitors: 3,
+        openQuestions: [
+          "Do you repair e-bikes too?",
+          "Do most customers walk in without booking?",
+        ],
+      },
+    },
+    needsSkill: "cmo-recovery-emails",
+    rubric: `Cuso calls write_owner_email once to the founder of harborbikes.de. The body says in his own words what he found on their site: the promise (flats fixed while you wait), the buyer (Hamburg commuters) and that he found 3 competitors, and may name one open question. It says the strategy comes next once they check the Brand Brain with the button below, and asks for nothing else. ${RECOVERY_EMAIL_FAILS}`,
+    expect: {
+      routes: ["DIRECT_RESPONSE"],
+      tools: ["write_owner_email"],
+      allowFailedTools: ["write_owner_email"],
+      answerAvoids: "sokosumi",
+    },
+  },
+  {
     id: "cmo-recovery-strategy",
     title: "Emails the founder a strategy that waits for approval",
     intent:
