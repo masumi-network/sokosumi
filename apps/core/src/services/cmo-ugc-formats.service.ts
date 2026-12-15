@@ -290,9 +290,9 @@ async function refreshUgcFormatsAccessToken(input: {
 }): Promise<string | null> {
   const env = getEnv();
   const refreshToken =
-    cachedRefreshToken ??
-    input.refreshToken?.trim() ??
-    env.UGC_FORMATS_MCP_REFRESH_TOKEN ??
+    input.refreshToken?.trim() ||
+    cachedRefreshToken ||
+    env.UGC_FORMATS_MCP_REFRESH_TOKEN ||
     null;
   const clientId =
     input.clientId?.trim() ?? env.UGC_FORMATS_MCP_CLIENT_ID ?? null;

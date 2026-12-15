@@ -2493,6 +2493,11 @@ describe("commercial production", () => {
     jobUpdateManyMock.mockImplementation(async ({ where, data }) => {
       if (where.cancelRequestedAt === null && stored.cancelRequestedAt)
         return { count: 0 };
+      if (
+        typeof where.settleLeaseOwner === "string" &&
+        stored.settleLeaseOwner !== where.settleLeaseOwner
+      )
+        return { count: 0 };
       Object.assign(stored, data);
       return { count: 1 };
     });
@@ -2702,6 +2707,33 @@ describe("commercial production", () => {
       settleLeaseOwner: null,
     });
     expect(submitToQueueMock).toHaveBeenCalledTimes(2);
+  });
+  it("logs a lost-lease warning if another worker claims the lease during retryCommercialShot", async () => {
+    await startCommercial();
+    const lostWarn = expectCoreLog(
+      "warn",
+      "Lost the settlement lease after a paid fal request",
+    );
+    expectCoreLog(
+      "warn",
+      "Sent a commercial's shot again after the provider failed it",
+    );
+    submitToQueueMock.mockImplementationOnce(async () => {
+      // Simulate another settler taking the expired lease while fal ran.
+      stored.settleLeaseOwner = "other-worker";
+      return { kind: "queued", requestId: "fal-retry-lost" };
+    });
+
+    await failImageJob(
+      scope,
+      "job-1",
+      "provider_error",
+      "runner crashed",
+      "fal-1",
+    );
+
+    expect(lostWarn).toHaveLength(1);
+    expect(stored.falRequestId).toBe("fal-1");
   });
   it("fails a cancelled commercial's failed shot without buying another", async () => {
     await startCommercial();

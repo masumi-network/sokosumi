@@ -3046,7 +3046,10 @@ async function retryCommercialShot(
         where: { ...where, cancelRequestedAt: null },
         data: { settings: settings(), settleLeaseAt: new Date() },
       });
-      if (cleared.count !== 1) return false;
+      if (cleared.count !== 1) {
+        checkPaidLeaseWrite(cleared, jobId, "commercial_gateway_rescue", null);
+        return true;
+      }
       recordCoreWarning(
         {
           operation: "image_job_settle",
@@ -3113,7 +3116,7 @@ async function retryCommercialShot(
       return false;
     }
     if (outcome.kind === "uncertain") {
-      await prisma.projectImageJob.updateMany({
+      const marked = await prisma.projectImageJob.updateMany({
         where,
         data: {
           falRequestId: null,
@@ -3124,10 +3127,11 @@ async function retryCommercialShot(
           settleLeaseAt: null,
         },
       });
+      checkPaidLeaseWrite(marked, jobId, "commercial_retry_uncertain", null);
       return true;
     }
     film.processing = false;
-    await prisma.projectImageJob.updateMany({
+    const queued = await prisma.projectImageJob.updateMany({
       where,
       data: {
         settings: settings(),
@@ -3137,6 +3141,7 @@ async function retryCommercialShot(
         settleLeaseAt: null,
       },
     });
+    checkPaidLeaseWrite(queued, jobId, "commercial_retry", outcome.requestId);
     recordCoreWarning(
       {
         operation: "image_job_settle",

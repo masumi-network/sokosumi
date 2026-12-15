@@ -1,9 +1,6 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import { generateText } from "ai";
-import sharp from "sharp";
 import { z } from "zod";
 import { getEnv } from "@/config/env";
-import { downloadMedia, uploadReference } from "@/lib/image-studio/fal-client";
 import {
   generateStudioHarnessImage,
   type StudioHarnessModel,
@@ -101,74 +98,6 @@ function matchVoiceToGender(
   return fallback ?? voice;
 }
 
-async function generateIdentityLockedPoseViaFal(input: {
-  heroImageUrl: string;
-  prompt: string;
-  endpoint?: string;
-}): Promise<Buffer> {
-  const key = getEnv().FAL_KEY;
-  if (!key) {
-    throw new Error("FAL_KEY is required for identity-locked character poses.");
-  }
-  const endpoint = input.endpoint ?? BRAND_CAST_POSE_EDIT_ENDPOINT;
-  const subRes = await fetch(`https://queue.fal.run/${endpoint}`, {
-    method: "POST",
-    headers: {
-      Authorization: `Key ${key}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      prompt: input.prompt,
-      image_urls: [input.heroImageUrl],
-      aspect_ratio: "9:16",
-      resolution: "1K",
-      output_format: "png",
-      num_images: 1,
-    }),
-    signal: AbortSignal.timeout(30_000),
-  });
-  if (!subRes.ok) {
-    throw new Error(
-      `Pose edit submit failed (${subRes.status}): ${(await subRes.text()).slice(0, 240)}`,
-    );
-  }
-  const queued = (await subRes.json()) as {
-    status_url: string;
-    response_url: string;
-  };
-  const deadline = Date.now() + 120_000;
-  while (Date.now() < deadline) {
-    await sleep(2_000);
-    const stRes = await fetch(queued.status_url, {
-      headers: { Authorization: `Key ${key}` },
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!stRes.ok) continue;
-    const st = (await stRes.json()) as { status?: string; error?: string };
-    if (st.status === "COMPLETED") {
-      const outRes = await fetch(queued.response_url, {
-        headers: { Authorization: `Key ${key}` },
-        signal: AbortSignal.timeout(30_000),
-      });
-      if (!outRes.ok) {
-        throw new Error(`Pose edit result fetch failed (${outRes.status})`);
-      }
-      const data = (await outRes.json()) as {
-        images?: Array<{ url?: string }>;
-        image?: { url?: string };
-      };
-      const url = data.images?.[0]?.url ?? data.image?.url;
-      if (!url) throw new Error("Pose edit returned no image URL.");
-      const { bytes } = await downloadMedia(url, 25_000_000, "image/png");
-      return await sharp(bytes).png().toBuffer();
-    }
-    if (st.status === "FAILED") {
-      throw new Error(`Pose edit failed: ${st.error ?? "unknown"}`);
-    }
-  }
-  throw new Error("Pose edit timed out.");
-}
-
 /**
  * Generates identity-locked additional poses (`candid` and `full_body`) from an
  * existing saved hero `talking` portrait PNG so existing Brand Cast characters
@@ -181,13 +110,10 @@ export async function generateAdditionalCharacterPoses(input: {
   >;
   heroPortraitPng: Buffer;
   poses?: readonly ("candid" | "full_body")[];
+  generatePose?: typeof generateStudioHarnessImage;
 }): Promise<BrandCastPoseAsset[]> {
   const requested = input.poses ?? ["candid", "full_body"];
-  const heroImageUrl = await uploadReference({
-    bytes: input.heroPortraitPng,
-    contentType: "image/png",
-    fileName: "character-hero.png",
-  });
+  const generateImg = input.generatePose ?? generateStudioHarnessImage;
   const results: BrandCastPoseAsset[] = [];
 
   for (const pose of requested) {
@@ -206,15 +132,19 @@ export async function generateAdditionalCharacterPoses(input: {
             "Strictly wordless photograph. No text, letters, logos, captions or watermarks anywhere.",
           ].join(" ");
 
-    const png = await generateIdentityLockedPoseViaFal({
-      heroImageUrl,
+    const edited = await generateImg({
+      model: "nano-banana-2-1",
       prompt,
+      aspectRatio: "9:16",
+      referenceImages: [
+        { bytes: input.heroPortraitPng, fileName: "character-hero.png" },
+      ],
     });
     results.push({
       pose,
-      png,
+      png: edited.png,
       model: BRAND_CAST_POSE_EDIT_ENDPOINT,
-      costUsd: POSE_EDIT_COST_USD,
+      costUsd: edited.costUsd ?? POSE_EDIT_COST_USD,
     });
   }
 
@@ -279,7 +209,9 @@ export async function generateBrandCast(input: {
     ]
       .filter(Boolean)
       .join("\n"),
+    maxRetries: 0,
     maxOutputTokens: 5_000,
+    abortSignal: AbortSignal.timeout(60_000),
   });
 
   const rawJson = planned.text
@@ -316,10 +248,11 @@ export async function generateBrandCast(input: {
         costUsd: generated.costUsd,
       },
     ];
-    if (includeExtraPoses && getEnv().FAL_KEY) {
+    if (includeExtraPoses && (getEnv().FAL_KEY || input.generatePortrait)) {
       const extra = await generateAdditionalCharacterPoses({
         character: plan,
         heroPortraitPng: generated.png,
+        generatePose: generateImg,
       });
       for (const p of extra) {
         totalCostUsd += p.costUsd;

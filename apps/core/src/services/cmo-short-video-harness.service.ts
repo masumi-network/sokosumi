@@ -522,6 +522,19 @@ async function runShortVideoWithRenderer(
     : null;
   let voiceoverSynthesizedFor: string | null = null;
   let synthesizedAudioKey: string | null = null;
+  const externalPrepCharges: CreativeHarnessCharge[] = [];
+  const recordExternalPrepCharge = (kind: string, usd: number) => {
+    if (!Number.isFinite(usd) || usd <= 0) return;
+    externalPrepCharges.push({
+      id: `ext-${externalPrepCharges.length + 1}`,
+      step: currentStep,
+      kind,
+      holdUsd: usd,
+      settledUsd: usd,
+      costReported: true,
+      ms: 0,
+    });
+  };
   let resolvedVoiceoverAudio: Buffer | null = input.voiceoverAudio ?? null;
   let resolvedVoiceoverDurationSec: number | null = null;
   let resolvedWordTimings:
@@ -617,17 +630,7 @@ async function runShortVideoWithRenderer(
           resolvedSentenceTimings = vo.sentenceTimings;
           voiceoverSynthesizedFor = candidate.voiceover;
           if (vo.costUsd > 0) {
-            const voHold = ledger.reserve(
-              currentStep,
-              "ugc/voiceover",
-              Math.min(vo.costUsd, ledger.remainingUsd()),
-            );
-            ledger.settle(
-              voHold,
-              { gateway: { cost: vo.costUsd } },
-              undefined,
-              0,
-            );
+            recordExternalPrepCharge("ugc/voiceover", vo.costUsd);
           }
         }
         const result = {
@@ -787,16 +790,9 @@ async function runShortVideoWithRenderer(
               resolvedTalkingClips = prepared.talkingCharacterClips;
             }
             if (prepared.costUsd && prepared.costUsd > 0) {
-              const prepHold = ledger.reserve(
-                currentStep,
+              recordExternalPrepCharge(
                 usesTalkingCharacter ? "ugc/voice-avatar" : "ugc/voice-music",
-                Math.min(prepared.costUsd, ledger.remainingUsd()),
-              );
-              ledger.settle(
-                prepHold,
-                { gateway: { cost: prepared.costUsd } },
-                undefined,
-                0,
+                prepared.costUsd,
               );
             }
             synthesizedAudioKey = audioKey;
@@ -823,10 +819,15 @@ async function runShortVideoWithRenderer(
             },
             abortSignal,
             generateAiVideoClip: async ({ prompt, durationSeconds }) => {
+              if (ledger.remainingUsd() < AI_VIDEO_CLIP_HOLD_USD) {
+                throw new Error(
+                  "Remaining short-video budget is below the AI video clip hold; use character_pose, site_capture, or studio_scene instead.",
+                );
+              }
               const hold = ledger.reserve(
                 currentStep,
                 "video/ai-video-clip",
-                Math.min(AI_VIDEO_CLIP_HOLD_USD, ledger.remainingUsd()),
+                AI_VIDEO_CLIP_HOLD_USD,
               );
               const started = performance.now();
               try {
@@ -965,11 +966,17 @@ async function runShortVideoWithRenderer(
             ? null
             : (input.reviewFinalVideo ??
               (resolvedVoiceoverAudio ? reviewRenderedShortVideo : null));
-        if (reviewFn && !lastRender.videoReview && script) {
+        const GEMINI_REVIEW_HOLD_USD = 0.02;
+        if (
+          reviewFn &&
+          !lastRender.videoReview &&
+          script &&
+          ledger.remainingUsd() >= GEMINI_REVIEW_HOLD_USD
+        ) {
           const reviewHold = ledger.reserve(
             currentStep,
             "video/multimodal-review",
-            Math.min(0.02, ledger.remainingUsd()),
+            GEMINI_REVIEW_HOLD_USD,
           );
           const started = performance.now();
           try {
@@ -997,7 +1004,7 @@ async function runShortVideoWithRenderer(
           } catch {
             ledger.settle(
               reviewHold,
-              { gateway: { cost: 0 } },
+              undefined,
               undefined,
               Math.round(performance.now() - started),
             );
@@ -1008,11 +1015,17 @@ async function runShortVideoWithRenderer(
             ? null
             : (input.reviewCreative ??
               (!input.renderer ? reviewShortVideoCreativeWithClaude : null));
-        if (claudeReviewFn && !lastRender.claudeReview && script) {
+        const CLAUDE_REVIEW_HOLD_USD = 0.025;
+        if (
+          claudeReviewFn &&
+          !lastRender.claudeReview &&
+          script &&
+          ledger.remainingUsd() >= CLAUDE_REVIEW_HOLD_USD
+        ) {
           const claudeHold = ledger.reserve(
             currentStep,
             "creative/claude-review",
-            Math.min(0.02, ledger.remainingUsd()),
+            CLAUDE_REVIEW_HOLD_USD,
           );
           const started = performance.now();
           try {
@@ -1042,7 +1055,7 @@ async function runShortVideoWithRenderer(
           } catch {
             ledger.settle(
               claudeHold,
-              { gateway: { cost: 0 } },
+              undefined,
               undefined,
               Math.round(performance.now() - started),
             );
@@ -1292,12 +1305,28 @@ async function runShortVideoWithRenderer(
         );
       }
 
-      const holdUsd = estimateStepHoldUsd(
+      let holdUsd = estimateStepHoldUsd(
         Buffer.byteLength(SHORT_VIDEO_HARNESS_INSTRUCTIONS + stateText, "utf8"),
         attachedImages,
         maxOutputTokens,
         harnessModelId,
       );
+      if (
+        activeTools.includes("render_short_video") &&
+        Boolean(lastRender && inspected) &&
+        ledger.remainingUsd() < holdUsd
+      ) {
+        activeTools = ["finalize_video"];
+        holdUsd = estimateStepHoldUsd(
+          Buffer.byteLength(
+            SHORT_VIDEO_HARNESS_INSTRUCTIONS + stateText,
+            "utf8",
+          ),
+          attachedImages,
+          1_200,
+          harnessModelId,
+        );
+      }
       const reserveUsd =
         activeTools.includes("finalize_video") &&
         !activeTools.includes("render_short_video") &&
@@ -1357,10 +1386,14 @@ async function runShortVideoWithRenderer(
     videoReview: ShortVideoVideoReviewResult | null;
     claudeReview: ClaudeCreativeReviewResult | null;
   } | null;
+  const externalPrepUsd = externalPrepCharges.reduce(
+    (sum, c) => sum + c.settledUsd,
+    0,
+  );
   if (!outcome.final || !finalScript || !finalRender) {
     throw new CreativeHarnessRunError(
       "Short video piece harness stopped without a finalized video.",
-      ledger.settledUsd(),
+      ledger.settledUsd() + externalPrepUsd,
     );
   }
 
@@ -1368,8 +1401,8 @@ async function runShortVideoWithRenderer(
     caption: finalScript.caption,
     headline: finalScript.hook,
   };
-  const totalUsd = ledger.spentOrHeldUsd();
-  const settledUsd = ledger.settledUsd();
+  const totalUsd = ledger.spentOrHeldUsd() + externalPrepUsd;
+  const settledUsd = ledger.settledUsd() + externalPrepUsd;
   const manifest: ShortVideoHarnessManifest = {
     mode: "short_video",
     model: harnessModelId,
@@ -1389,7 +1422,7 @@ async function runShortVideoWithRenderer(
     claudeReview: finalRender.claudeReview,
     totalUsd,
     settledUsd,
-    charges: ledger.charges(),
+    charges: [...ledger.charges(), ...externalPrepCharges],
   };
 
   return {

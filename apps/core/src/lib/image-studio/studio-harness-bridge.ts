@@ -319,7 +319,7 @@ export async function generateStudioHarnessImage(
     webhookUrl: null,
   });
   if (submitted.kind !== "queued") {
-    if (submitted.kind === "rejected" && hasGatewayKey) {
+    if (submitted.kind === "rejected" && hasGatewayKey && !hasRefs) {
       return await generateViaGateway(
         GATEWAY_FALLBACK_MODEL,
         GATEWAY_STUDIO_MODELS[GATEWAY_FALLBACK_MODEL]!,
@@ -360,20 +360,33 @@ export async function generateStudioHarnessImage(
         );
       }
       if (result.kind === "media") {
-        const { bytes } = await downloadMedia(
-          result.media[0]!.url,
-          MAX_IMAGE_BYTES,
-        );
-        const { data, info } = await sharp(bytes)
-          .png()
-          .toBuffer({ resolveWithObject: true });
-        return {
-          png: data,
-          width: info.width,
-          height: info.height,
-          costUsd: studioHarnessCostUsd(effectiveModel),
-          model: effectiveModel,
-        };
+        const mediaUrl = result.media[0]?.url;
+        if (!mediaUrl) {
+          throw new StudioHarnessImageError(
+            "Content Studio returned an empty media list.",
+            true,
+          );
+        }
+        try {
+          const { bytes } = await downloadMedia(mediaUrl, MAX_IMAGE_BYTES);
+          const { data, info } = await sharp(bytes)
+            .png()
+            .toBuffer({ resolveWithObject: true });
+          return {
+            png: data,
+            width: info.width,
+            height: info.height,
+            costUsd: studioHarnessCostUsd(effectiveModel),
+            model: effectiveModel,
+          };
+        } catch (error) {
+          throw new StudioHarnessImageError(
+            error instanceof Error
+              ? `Content Studio image download/decode failed: ${error.message}`
+              : "Content Studio image download/decode failed.",
+            true,
+          );
+        }
       }
     }
     if (Date.now() + interval > deadline) {

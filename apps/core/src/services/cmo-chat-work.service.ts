@@ -415,7 +415,7 @@ export async function listCmoChatWork(
   const since = await cmoChatWorkSince(cuso.sokoBotId, CMO_CHAT_WORK_DAYS);
   const [calls, chatRecords, seoWork] = await Promise.all([
     recentWorkCalls(cuso.sokoBotId, since),
-    listCmoChatRecords(cuso),
+    listCmoChatRecords(cuso, since),
     listCmoChatSeoWork(cuso, undefined, slim, since),
   ]);
   const records = [

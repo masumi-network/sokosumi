@@ -414,6 +414,7 @@ async function runWithRenderer(
   const studioImage =
     input.generateStudioImage ??
     (env.FAL_KEY || env.AI_GATEWAY_API_KEY ? generateStudioHarnessImage : null);
+  const canSendStudioRefs = Boolean(env.FAL_KEY || input.generateStudioImage);
   const studioPosters = allowPhoto && mode !== "carousel" && studioImage;
 
   const archetypes = matchPosterArchetypes(
@@ -511,6 +512,17 @@ async function runWithRenderer(
       ]),
     );
 
+  const studioHoldUsdFor = (
+    model: StudioHarnessModel,
+    hasRefs: boolean,
+  ): number =>
+    hasRefs
+      ? Math.max(
+          studioHarnessCostUsd(model),
+          studioHarnessCostUsd("nano-banana-2-1"),
+        )
+      : studioHarnessCostUsd(model);
+
   /** One Content Studio image, held and settled at its exact price. */
   const studioGenerate = async (
     generate: typeof generateStudioHarnessImage,
@@ -522,7 +534,7 @@ async function runWithRenderer(
     const hold = ledger.reserve(
       currentStep,
       `studio/${model}`,
-      studioHarnessCostUsd(model),
+      studioHoldUsdFor(model, Boolean(referenceImages?.length)),
     );
     const started = performance.now();
     const settle = (usd: number) =>
@@ -768,12 +780,15 @@ async function runWithRenderer(
           if (!refBuf) {
             return fail(`Reference asset ${referenceAsset} is not registered.`);
           }
-          refImages.push({ bytes: refBuf, fileName: referenceAsset });
-          refNotes.push(
-            `Keep the exact same person/subject identity and authentic natural look from the attached reference asset (${referenceAsset}) in a fresh, vivid real-world scene.`,
-          );
+          if (canSendStudioRefs) {
+            refImages.push({ bytes: refBuf, fileName: referenceAsset });
+            refNotes.push(
+              `Keep the exact same person/subject identity and authentic natural look from the attached reference asset (${referenceAsset}) in a fresh, vivid real-world scene.`,
+            );
+          }
         }
         const attachStyleRef =
+          canSendStudioRefs &&
           Boolean(input.styleReference?.png) &&
           (useStyleReference ?? !referenceAsset);
         if (attachStyleRef && input.styleReference?.png) {
@@ -789,7 +804,7 @@ async function runWithRenderer(
         if (
           viaStudio &&
           ledger.remainingUsd() <
-            studioHarnessCostUsd(viaStudio) +
+            studioHoldUsdFor(viaStudio, refImages.length > 0) +
               PRESCREEN_HOLD_USD +
               STUDIO_POSTER_FINISH_RESERVE_USD
         ) {
@@ -821,21 +836,31 @@ async function runWithRenderer(
               MUSE_HOLD_USD,
             );
             const started = performance.now();
-            const response = await generateImage({
-              model: aiGateway("cmo").image(CREATIVE_HARNESS_PHOTO_MODEL_ID),
-              prompt: wordless,
-              aspectRatio,
-              n: 1,
-              maxRetries: 0,
-              abortSignal: composeSignal(PHOTO_TIMEOUT_MS, abortSignal),
-            });
-            ledger.settle(
-              photoHold,
-              response.providerMetadata,
-              undefined,
-              Math.round(performance.now() - started),
-            );
-            png = await sharp(response.image.uint8Array).png().toBuffer();
+            try {
+              const response = await generateImage({
+                model: aiGateway("cmo").image(CREATIVE_HARNESS_PHOTO_MODEL_ID),
+                prompt: wordless,
+                aspectRatio,
+                n: 1,
+                maxRetries: 0,
+                abortSignal: composeSignal(PHOTO_TIMEOUT_MS, abortSignal),
+              });
+              ledger.settle(
+                photoHold,
+                response.providerMetadata,
+                undefined,
+                Math.round(performance.now() - started),
+              );
+              png = await sharp(response.image.uint8Array).png().toBuffer();
+            } catch (museError) {
+              ledger.settle(
+                photoHold,
+                undefined,
+                undefined,
+                Math.round(performance.now() - started),
+              );
+              throw museError;
+            }
           }
         } catch (error) {
           if (error instanceof CreativeHarnessBudgetError) throw error;
@@ -933,16 +958,6 @@ async function runWithRenderer(
         if (renders.some((render) => render.name === name)) {
           return fail(`Name ${name} is already used. Choose a new one.`);
         }
-        if (
-          ledger.remainingUsd() <
-          studioHarnessCostUsd(model) +
-            PRESCREEN_HOLD_USD +
-            STUDIO_POSTER_FINISH_RESERVE_USD
-        ) {
-          return fail(
-            `The budget leaves no room for ${model}. Pick a lower-cost model like mai-image-2-7 or use render_html.`,
-          );
-        }
         const refImages: StudioHarnessReferenceImage[] = [];
         const refNotes: string[] = [];
         let allowBrandCastPerson = false;
@@ -951,16 +966,20 @@ async function runWithRenderer(
           if (!refBuf) {
             return fail(`Reference asset ${referenceAsset} is not registered.`);
           }
-          refImages.push({ bytes: refBuf, fileName: referenceAsset });
-          if (referenceAsset.startsWith("char-")) {
-            allowBrandCastPerson = true;
+          if (canSendStudioRefs) {
+            refImages.push({ bytes: refBuf, fileName: referenceAsset });
+            if (referenceAsset.startsWith("char-")) {
+              allowBrandCastPerson = true;
+            }
+            refNotes.push(
+              `Feature the exact same person/subject from the attached reference asset (${referenceAsset}) naturally integrated into a vivid editorial environment.`,
+            );
           }
-          refNotes.push(
-            `Feature the exact same person/subject from the attached reference asset (${referenceAsset}) naturally integrated into a vivid editorial environment.`,
-          );
         }
         const attachStyleRef =
-          Boolean(input.styleReference?.png) && (useStyleReference ?? true);
+          canSendStudioRefs &&
+          Boolean(input.styleReference?.png) &&
+          (useStyleReference ?? true);
         if (attachStyleRef && input.styleReference?.png) {
           refImages.push({
             bytes: input.styleReference.png,
@@ -968,6 +987,16 @@ async function runWithRenderer(
           });
           refNotes.push(
             "Use the attached Style Reference Poster strictly for visual style, poster layout rhythm, dramatic lighting, print/photographic texture, camera angle and display typography energy. Adapt 100% to THIS brand's subject, palette accent and exact checked visibleText. NEVER copy any old words, brand names, logos or unrelated subjects from the reference poster.",
+          );
+        }
+        if (
+          ledger.remainingUsd() <
+          studioHoldUsdFor(model, refImages.length > 0) +
+            PRESCREEN_HOLD_USD +
+            STUDIO_POSTER_FINISH_RESERVE_USD
+        ) {
+          return fail(
+            `The budget leaves no room for ${model}. Pick a lower-cost model like mai-image-2-7 or use render_html.`,
           );
         }
         studioPosterTries += 1;
@@ -1168,11 +1197,17 @@ async function runWithRenderer(
             ? null
             : (input.reviewCreative ??
               (!input.renderer ? reviewStillOrCarouselWithClaude : null));
-        if (claudeReviewFn && !last.claudeReview && copy) {
+        const CLAUDE_REVIEW_HOLD_USD = 0.025;
+        if (
+          claudeReviewFn &&
+          !last.claudeReview &&
+          copy &&
+          ledger.remainingUsd() >= CLAUDE_REVIEW_HOLD_USD
+        ) {
           const claudeHold = ledger.reserve(
             currentStep,
             "creative/claude-review",
-            Math.min(0.025, ledger.remainingUsd()),
+            CLAUDE_REVIEW_HOLD_USD,
           );
           const started = performance.now();
           try {
@@ -1208,7 +1243,7 @@ async function runWithRenderer(
           } catch {
             ledger.settle(
               claudeHold,
-              { gateway: { cost: 0 } },
+              undefined,
               undefined,
               Math.round(performance.now() - started),
             );

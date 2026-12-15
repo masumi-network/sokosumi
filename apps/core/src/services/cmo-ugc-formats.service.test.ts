@@ -27,6 +27,7 @@ describe("cmo-ugc-formats.service", () => {
       brief: "Walkthrough showing how founders preview a week of drafts",
       hasCharacter: true,
       hasWebsiteVideo: true,
+      mcpToken: "",
     });
     expect(first.id).toBe("hook_demo_showcase");
     expect(first.usesCharacter).toBe(true);
@@ -36,6 +37,7 @@ describe("cmo-ugc-formats.service", () => {
       hasCharacter: true,
       hasWebsiteVideo: true,
       recentFormatIds: [first.id],
+      mcpToken: "",
     });
     expect(rotated.id).not.toBe(first.id);
     expect(formatUgcGuidance(rotated)).toContain("UGC FORMAT BLUEPRINT");
@@ -46,6 +48,7 @@ describe("cmo-ugc-formats.service", () => {
       brief: "Three reasons teams switch away from agencies",
       hasCharacter: false,
       hasWebsiteVideo: false,
+      mcpToken: "",
     });
     expect(fmt.usesCharacter).toBe(false);
     expect(fmt.id).toBe("voiceover_broll_listicle");

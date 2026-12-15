@@ -223,13 +223,13 @@ function report(answer: string | null): string | null {
   return answer?.replace(/^DONE:\s*/, "").trim() || null;
 }
 
-async function listRuns(cuso: Target): Promise<CmoChatRecord[]> {
+async function listRuns(cuso: Target, cutoff: Date): Promise<CmoChatRecord[]> {
   const runs = await prisma.sokoBotTurn.findMany({
     where: {
       sokoBotId: cuso.sokoBotId,
       parentTurnId: { not: null },
       clientTurnId: { startsWith: BACKGROUND_RUN_CLIENT_TURN_PREFIX },
-      createdAt: { gte: await since(cuso) },
+      createdAt: { gte: cutoff },
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: SHOWN_RUNS,
@@ -367,13 +367,17 @@ async function loadAnswers(
   );
 }
 
-async function recordCalls(cuso: Target, where: object): Promise<RecordCall[]> {
+async function recordCalls(
+  cuso: Target,
+  where: object,
+  cutoff?: Date,
+): Promise<RecordCall[]> {
   return prisma.sokoBotToolCall.findMany({
     where: {
       status: "COMPLETED",
       turn: {
         sokoBotId: cuso.sokoBotId,
-        createdAt: { gte: await since(cuso) },
+        createdAt: { gte: cutoff ?? (await since(cuso)) },
       },
       ...where,
     },
@@ -389,14 +393,20 @@ async function recordCalls(cuso: Target, where: object): Promise<RecordCall[]> {
  */
 export async function listCmoChatRecords(
   cuso: Target,
+  sinceOverride?: Date,
 ): Promise<CmoChatRecord[]> {
+  const cutoff = sinceOverride ?? (await since(cuso));
   const [calls, runs] = await Promise.all([
-    recordCalls(cuso, {
-      capability: {
-        in: [...MADE_TABLE, WROTE_ROWS, KEPT_LIST, LOOKED_UP, ASKED],
+    recordCalls(
+      cuso,
+      {
+        capability: {
+          in: [...MADE_TABLE, WROTE_ROWS, KEPT_LIST, LOOKED_UP, ASKED],
+        },
       },
-    }),
-    listRuns(cuso),
+      cutoff,
+    ),
+    listRuns(cuso, cutoff),
   ]);
   const oldestFirst = [...calls].reverse();
 

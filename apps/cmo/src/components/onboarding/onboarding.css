@@ -2352,16 +2352,6 @@ body:has(.cookie-panel) .ob-hire {
   color: var(--ink);
 }
 
-.ob-celebration {
-  display: grid;
-  place-items: center;
-  width: 100%;
-  padding: 28px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-
 .ob-summary {
   display: grid;
   gap: 8px;

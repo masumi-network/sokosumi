@@ -1376,12 +1376,26 @@ export async function renderShortVideoBeats(
           // Full-bleed vertical phone capture: scale cleanly to 1080px wide and
           // scroll smoothly down the real mobile UI so every word is giant and
           // phone-readable (never a tiny desktop screenshot shrunk into a box).
-          const scaledBuf = await sharp(siteBytes)
+          const MAX_MOBILE_SCROLL_HEIGHT = 5_760;
+          const rawScaled = await sharp(siteBytes)
             .resize({ width: SHORT_VIDEO_WIDTH, withoutEnlargement: false })
             .png()
             .toBuffer();
-          const scaledMeta = await sharp(scaledBuf).metadata();
-          const scaledHeight = scaledMeta.height ?? SHORT_VIDEO_HEIGHT;
+          const rawMeta = await sharp(rawScaled).metadata();
+          const rawHeight = rawMeta.height ?? SHORT_VIDEO_HEIGHT;
+          const scaledHeight = Math.min(rawHeight, MAX_MOBILE_SCROLL_HEIGHT);
+          const scaledBuf =
+            rawHeight > MAX_MOBILE_SCROLL_HEIGHT
+              ? await sharp(rawScaled)
+                  .extract({
+                    left: 0,
+                    top: 0,
+                    width: rawMeta.width ?? SHORT_VIDEO_WIDTH,
+                    height: MAX_MOBILE_SCROLL_HEIGHT,
+                  })
+                  .png()
+                  .toBuffer()
+              : rawScaled;
           const mobilePath = path.join(
             workDir,
             `beat-${index + 1}-mobile-site.png`,

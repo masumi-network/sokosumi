@@ -26,7 +26,6 @@ import type { AdActions } from "../ads";
 import { cmoPause } from "../app/paused";
 import { ChannelIcon } from "../channel-icon";
 import { ChannelReview, type SetChannelMode } from "../channel-review";
-import { type CusoArt, type CusoClip } from "../cuso";
 import { MonthProgressBox } from "../month-progress-status";
 import { StatusDisc } from "../status";
 import { money } from "../strategy-core";
@@ -145,9 +144,6 @@ function isNextRedirectError(error: unknown): boolean {
 }
 
 interface LaunchCelebrationCopy {
-  clip: CusoClip;
-  art: CusoArt;
-  alt: string;
   heading: string;
   intro: string;
   statusBox: { title: string; detail: string } | null;
@@ -187,9 +183,6 @@ function launchCelebrationCopy(
   if (pause) {
     const fixPayment = pause === "fixPayment";
     return {
-      clip: "confused",
-      art: "confused",
-      alt: `${AGENT_NAME} is paused`,
       heading: `${AGENT_NAME} is paused.`,
       intro: fixPayment
         ? `Your last payment failed, so ${AGENT_NAME} cannot plan or post until it goes through.`
@@ -206,9 +199,6 @@ function launchCelebrationCopy(
 
   if (overview.billing.availableCredits <= 0) {
     return {
-      clip: "confused",
-      art: "confused",
-      alt: `${AGENT_NAME} is paused`,
       heading: `${AGENT_NAME} is paused.`,
       intro: `${AGENT_NAME} is out of credits, so new planning and post generation wait until you top up. Already-scheduled posts can still go out.`,
       statusBox: {
@@ -228,9 +218,6 @@ function launchCelebrationCopy(
         ? `Planning stopped before your month was written. ${AGENT_NAME} tries again ${retryWhen(production.retryAt, overview.timeZone)}.`
         : stoppedNote(production, production.total, overview.timeZone);
     return {
-      clip: "confused",
-      art: "confused",
-      alt: `${AGENT_NAME} hit a snag`,
       heading: givenUp ? "Month planning stopped." : "Your month is delayed.",
       intro: givenUp
         ? `${AGENT_NAME} couldn't finish planning your month yet. Open Today to check status; our team has been told.`
@@ -248,9 +235,6 @@ function launchCelebrationCopy(
 
   if (production.state === "blocked") {
     return {
-      clip: "confused",
-      art: "confused",
-      alt: `${AGENT_NAME} is waiting`,
       heading: "Waiting to start your month.",
       intro: `${AGENT_NAME} could not start your month yet. Open Today to check status.`,
       statusBox: {
@@ -269,9 +253,6 @@ function launchCelebrationCopy(
   if (production.state === "waiting" && !hasApproved) {
     const detail = `Approve your strategy so ${AGENT_NAME} can plan and schedule your month.`;
     return {
-      clip: "point",
-      art: "pointing",
-      alt: `${AGENT_NAME} pointing`,
       heading: `${AGENT_NAME} is waiting for your strategy.`,
       intro: detail,
       statusBox: {
@@ -286,9 +267,6 @@ function launchCelebrationCopy(
   }
 
   return {
-    clip: "backflip",
-    art: "correct",
-    alt: `${AGENT_NAME} celebrating`,
     heading: `${AGENT_NAME} is on it.`,
     intro: `${AGENT_NAME} makes your month now and posts on your strategy's schedule. Pause or change any post from the calendar.`,
     statusBox: null,
