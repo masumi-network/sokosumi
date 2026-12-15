@@ -232,6 +232,7 @@ vi.mock("@/services/soko-bot-billing.service", () => ({
 vi.mock("@/services/cmo-brand-visual.service", () => ({
   brandLookFromDesignMd: () => ({ colors: [], fonts: [], siteName: null }),
   cmoBrandVisual: async () => null,
+  designMdDescription: () => null,
   designMdIsDarkSurface: () => false,
 }));
 vi.mock("@vercel/blob", () => ({
@@ -691,6 +692,18 @@ describe("a cmo-v20 short video piece", () => {
         brandVideos: videos,
       }).brandVideos?.map((entry) => entry.name),
     ).toEqual(["video-1.mp4", "video-2.webm", "video-3.mp4", "video-4.mp4"]);
+    expect(
+      buildCmoHarnessBrand({
+        cuso: { businessName: "Acme" },
+        colours: ["#11f250"],
+        darkSurface: false,
+        designDirection:
+          "  Clean light Swiss layout with electric green accents. ",
+      }),
+    ).toMatchObject({
+      darkSurface: false,
+      designDirection: "Clean light Swiss layout with electric green accents.",
+    });
     expect(
       buildCmoHarnessBrand({ cuso: { businessName: "Acme" }, colours: [] }),
     ).not.toHaveProperty("brandVideos");
@@ -5653,7 +5666,7 @@ describe("a cmo-v11 picture", () => {
       });
     });
 
-    it("names both logos, three site captures and two brand photos", () => {
+    it("names both logos, three site captures and up to four brand photos", () => {
       const picture = (fileId: string, kind: "page" | "photo") => ({
         fileId,
         kind,
@@ -5671,6 +5684,8 @@ describe("a cmo-v11 picture", () => {
           picture("photo-a", "photo"),
           picture("photo-b", "photo"),
           picture("photo-c", "photo"),
+          picture("photo-d", "photo"),
+          picture("photo-e", "photo"),
         ] as Parameters<
           typeof buildCmoHarnessNamedReferences
         >[0]["brandPictures"],
@@ -5684,6 +5699,8 @@ describe("a cmo-v11 picture", () => {
         "site-3.png",
         "photo-1.png",
         "photo-2.png",
+        "photo-3.png",
+        "photo-4.png",
       ]);
       expect(
         namedReferenceFiles.find((file) => file.name === "logo-light.png")

@@ -1129,8 +1129,6 @@ describe("Launch", () => {
         overview={value}
         onConnect={async () => ({ url: null, error: null })}
         onConnectAds={async () => ({ url: null, error: null })}
-        onSetPresenter={async () => ({ error: null })}
-        onClearPresenter={async () => ({ error: null })}
         onGoToday={() => {}}
       />,
     );
@@ -1204,13 +1202,37 @@ describe("Launch", () => {
         onConnect={async () => ({ url: null, error: null })}
         onConnectAds={async () => ({ url: null, error: null })}
         onConnectMeasurement={async () => ({ url: null, error: null })}
-        onSetPresenter={async () => ({ error: null })}
-        onClearPresenter={async () => ({ error: null })}
         onGoToday={() => {}}
       />,
     );
     expect(html).toContain(">Google Analytics</button>");
     expect(html).not.toContain(">Search Console</button>");
+  });
+
+  it("does not prompt to upload a selfie during onboarding even when talking videos are planned", () => {
+    const base = approved();
+    const html = render(
+      approved({
+        strategy: base.strategy
+          ? {
+              ...base.strategy,
+              calendar: [
+                ...base.strategy.calendar,
+                {
+                  id: "tv-1",
+                  date: "2026-10-08",
+                  channel: "instagram",
+                  format: "talking_video",
+                  title: "Hook demo",
+                  status: "idea" as const,
+                },
+              ],
+            }
+          : null,
+      }),
+    );
+    expect(html).not.toContain("Want to be the face of your videos?");
+    expect(html).not.toContain("Add a selfie");
   });
 
   it("lists only the plan's networks, with their pieces, and says where the newsletter's list goes", () => {

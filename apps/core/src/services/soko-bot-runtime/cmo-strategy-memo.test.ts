@@ -490,6 +490,22 @@ describe("cmoStrategyStepPrompt with memo and owner directives", () => {
     expect(system).toContain("calendar[].sourceIds");
   });
 
+  it("names a varied visual direction for each flagship example and bans headshots and blank wireframes", () => {
+    for (const system of [CMO_STRATEGIST_SYSTEM, CMO_STRATEGY_CRITIC_SYSTEM]) {
+      expect(system).toContain("editorial campaign photograph or poster");
+      expect(system).toContain("real product screen");
+      expect(system).toContain("sharp contrast or diagram");
+      expect(system).toContain("relatable meme");
+      expect(system).toMatch(/Never suggest a founder or team headshot/);
+      expect(system).toMatch(/blank form, an empty checklist or a wireframe/);
+      expect(system).toContain("No two pillars share a subject");
+      expect(system).not.toMatch(/[\u2014\u2013]/);
+    }
+    expect(CMO_STRATEGY_CRITIC_SYSTEM).toContain(
+      "check Section 4 (Flagship Example Posts)",
+    );
+  });
+
   it("keeps the Core Thesis and positioning brand-led rather than anchored in a single customer case study", () => {
     const stepSystem = cmoStrategyStepSystem(getSokoBotVersion("cmo-v38"));
     const patchSystem = cmoStrategyStepSystem(getSokoBotVersion("cmo-v38"), {

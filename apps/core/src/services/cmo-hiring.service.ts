@@ -1,4 +1,4 @@
-import { Prisma } from "@sokosumi/database";
+import { FileSourceKind, Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   CMO_BRAND_SECTION_KEYS,
@@ -31,6 +31,7 @@ import {
 import { getUserWorkspace } from "@/helpers/user-workspaces";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
+import { driveOwnerOf } from "@/lib/drive-blob";
 import { isEvalWorkspaceNow } from "@/lib/evals/eval-guard";
 import {
   emitCoreWarning,
@@ -50,7 +51,10 @@ import {
   parseBrandBrain,
 } from "@/services/brand-brain.service";
 import { findUnpaidCusoHiredBy } from "@/services/cmo-billing.service";
-import { captureCmoHomepage } from "@/services/cmo-brand-media.service";
+import {
+  CMO_BRAND_MEDIA_FOLDER,
+  captureCmoHomepage,
+} from "@/services/cmo-brand-media.service";
 import { learnCmoBrandVisual } from "@/services/cmo-brand-visual.service";
 import { CMO_COMMERCIAL_PREFIX } from "@/services/cmo-commercial";
 import {
@@ -712,11 +716,81 @@ export async function startCmoOver(target: CusoTarget): Promise<void> {
 }
 
 /**
+ * Empties Cuso's own room so the chat opens blank after a restart: every
+ * message is soft-deleted the way a member's delete is, and its idempotency
+ * keys are freed so a report or announcement keyed the same can post again.
+ * The room, its members and its settings stay, so the next message works.
+ */
+async function clearCusoRoom(
+  tx: Prisma.TransactionClient,
+  sokoBotId: string,
+): Promise<void> {
+  if (typeof tx.chatRoomMessage?.updateMany !== "function") return;
+  const inRoom = { room: { sharedSokoBot: { id: sokoBotId } } };
+  // A mention still waiting would answer under a wiped message.
+  if (typeof tx.chatRoomMention?.updateMany === "function") {
+    await tx.chatRoomMention.updateMany({
+      where: { message: inRoom, status: { in: ["pending", "sent"] } },
+      data: { status: "failed", error: "Source message was deleted" },
+    });
+  }
+  await tx.chatRoomMessage.updateMany({
+    where: { ...inRoom, deletedAt: null },
+    data: {
+      deletedAt: new Date(),
+      content: "",
+      metadata: Prisma.DbNull,
+      clientMessageId: null,
+      responsesApiResponseId: null,
+    },
+  });
+}
+
+/**
+ * Takes the last site capture off the Project (screenshots, sections,
+ * pictures, videos, logo files, index.json and Site/pages.json), so nothing
+ * of it shows as research and neither the capture nor the site reading finds
+ * a fresh one to skip. The files stay in Files; a new capture saves over them
+ * and confirms them again. Only Cuso's top-level folder: one of that name
+ * deeper down is the owner's.
+ */
+async function unlinkCmoSiteCapture(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+): Promise<void> {
+  if (
+    typeof tx.fileProjectLink?.findMany !== "function" ||
+    typeof tx.fileProjectLink?.deleteMany !== "function"
+  )
+    return;
+  const links = await tx.fileProjectLink.findMany({
+    where: {
+      projectId,
+      resource: {
+        sourceKind: FileSourceKind.DRIVE_UPLOAD,
+        sourceId: { contains: `/${CMO_BRAND_MEDIA_FOLDER}/` },
+      },
+    },
+    select: { id: true, resource: { select: { sourceId: true } } },
+  });
+  const stale = links
+    .filter(({ resource }) =>
+      driveOwnerOf(resource.sourceId)?.path.startsWith(
+        `${CMO_BRAND_MEDIA_FOLDER}/`,
+      ),
+    )
+    .map(({ id }) => id);
+  if (stale.length === 0) return;
+  await tx.fileProjectLink.deleteMany({ where: { id: { in: stale } } });
+}
+
+/**
  * Restarts a live Cuso's onboarding completely from scratch in place for a
  * Sokosumi platform admin: cancels active turns and unsent social posts,
- * clears Brand Brain, marketing strategies, runtime session/memory, and visual
- * extraction pointers, then kicks off fresh brand visual learning and Brand
- * Brain research. Preserves the Project, Organization, Polar subscription,
+ * clears Brand Brain, marketing strategies, runtime session/memory, the chat
+ * in his room, the last site capture's Project links, and visual extraction
+ * pointers, then kicks off fresh brand visual learning and Brand Brain
+ * research. Preserves the Project, Organization, Polar subscription,
  * Project credits, connected social/ad/measurement accounts, newsletter
  * settings/subscribers, published posts, and current SokoBot version.
  */
@@ -797,6 +871,8 @@ export async function restartCmoInPlace(input: {
               where: { projectId: cuso.projectId },
             });
           }
+          await clearCusoRoom(tx, cuso.sokoBotId);
+          await unlinkCmoSiteCapture(tx, cuso.projectId);
           await tx.project.update({
             where: { id: cuso.projectId },
             data: {

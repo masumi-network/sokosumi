@@ -8,7 +8,7 @@ import { z } from "zod";
 import { plainExcerpt } from "@/helpers/job-digest";
 import prisma from "@/lib/db/prisma";
 import { BACKGROUND_RUN_CLIENT_TURN_PREFIX } from "@/lib/soko-bot/turn-model";
-import type { Cuso } from "@/services/cmo-cuso.service";
+import { type Cuso, cmoChatWorkSince } from "@/services/cmo-cuso.service";
 
 /**
  * The records Cuso keeps and the longer work he starts in chat, as the chat
@@ -58,7 +58,6 @@ export interface CmoChatRecord {
 
 type Target = Pick<Cuso, "sokoBotId" | "projectId" | "workspaceId">;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 /** Older records have scrolled far out of the chat's 50 messages. */
 const SHOWN_DAYS = 30;
 const SHOWN_CALLS = 40;
@@ -132,8 +131,8 @@ const EMPTY = {
   turnId: null,
 };
 
-function since(): Date {
-  return new Date(Date.now() - SHOWN_DAYS * DAY_MS);
+function since(cuso: Target): Promise<Date> {
+  return cmoChatWorkSince(cuso.sokoBotId, SHOWN_DAYS);
 }
 
 /** A cell as words: lists joined, nothing for an empty cell. */
@@ -224,13 +223,13 @@ function report(answer: string | null): string | null {
   return answer?.replace(/^DONE:\s*/, "").trim() || null;
 }
 
-async function listRuns(cuso: Target): Promise<CmoChatRecord[]> {
+async function listRuns(cuso: Target, cutoff: Date): Promise<CmoChatRecord[]> {
   const runs = await prisma.sokoBotTurn.findMany({
     where: {
       sokoBotId: cuso.sokoBotId,
       parentTurnId: { not: null },
       clientTurnId: { startsWith: BACKGROUND_RUN_CLIENT_TURN_PREFIX },
-      createdAt: { gte: since() },
+      createdAt: { gte: cutoff },
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: SHOWN_RUNS,
@@ -368,11 +367,18 @@ async function loadAnswers(
   );
 }
 
-function recordCalls(cuso: Target, where: object): Promise<RecordCall[]> {
+async function recordCalls(
+  cuso: Target,
+  where: object,
+  cutoff?: Date,
+): Promise<RecordCall[]> {
   return prisma.sokoBotToolCall.findMany({
     where: {
       status: "COMPLETED",
-      turn: { sokoBotId: cuso.sokoBotId, createdAt: { gte: since() } },
+      turn: {
+        sokoBotId: cuso.sokoBotId,
+        createdAt: { gte: cutoff ?? (await since(cuso)) },
+      },
       ...where,
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -387,14 +393,20 @@ function recordCalls(cuso: Target, where: object): Promise<RecordCall[]> {
  */
 export async function listCmoChatRecords(
   cuso: Target,
+  sinceOverride?: Date,
 ): Promise<CmoChatRecord[]> {
+  const cutoff = sinceOverride ?? (await since(cuso));
   const [calls, runs] = await Promise.all([
-    recordCalls(cuso, {
-      capability: {
-        in: [...MADE_TABLE, WROTE_ROWS, KEPT_LIST, LOOKED_UP, ASKED],
+    recordCalls(
+      cuso,
+      {
+        capability: {
+          in: [...MADE_TABLE, WROTE_ROWS, KEPT_LIST, LOOKED_UP, ASKED],
+        },
       },
-    }),
-    listRuns(cuso),
+      cutoff,
+    ),
+    listRuns(cuso, cutoff),
   ]);
   const oldestFirst = [...calls].reverse();
 

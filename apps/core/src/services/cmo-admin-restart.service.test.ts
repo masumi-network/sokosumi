@@ -31,6 +31,10 @@ const mocks = vi.hoisted(() => ({
   txProjectImageJobUpdate: vi.fn(),
   txProjectImageJobDeleteMany: vi.fn(),
   txCmoPicturePickDeleteMany: vi.fn(),
+  txChatRoomMessageUpdateMany: vi.fn(),
+  txChatRoomMentionUpdateMany: vi.fn(),
+  txFileProjectLinkFindMany: vi.fn(),
+  txFileProjectLinkDeleteMany: vi.fn(),
   txProjectUpdate: vi.fn(),
   audit: vi.fn(),
   loggerSet: vi.fn(),
@@ -58,6 +62,7 @@ vi.mock("@/services/cmo-brand-visual.service", () => ({
 }));
 
 vi.mock("@/services/cmo-brand-media.service", () => ({
+  CMO_BRAND_MEDIA_FOLDER: "Brand research",
   captureCmoHomepage: mocks.captureCmoHomepage,
 }));
 
@@ -160,11 +165,18 @@ describe("restartCmoInPlace", () => {
           cmoPicturePick: {
             deleteMany: mocks.txCmoPicturePickDeleteMany,
           },
+          chatRoomMessage: { updateMany: mocks.txChatRoomMessageUpdateMany },
+          chatRoomMention: { updateMany: mocks.txChatRoomMentionUpdateMany },
+          fileProjectLink: {
+            findMany: mocks.txFileProjectLinkFindMany,
+            deleteMany: mocks.txFileProjectLinkDeleteMany,
+          },
           project: { update: mocks.txProjectUpdate },
         });
         return { canceledTurns: 1, resetResult };
       },
     );
+    mocks.txFileProjectLinkFindMany.mockResolvedValue([]);
     mocks.cancelUnpublishedSocialPosts.mockResolvedValue(4);
     mocks.sokoBotFindUnique.mockResolvedValue({ versionId: "cmo-v35" });
     mocks.sokoBotMemoryRevisionFindFirst.mockResolvedValue(null);
@@ -288,6 +300,74 @@ describe("restartCmoInPlace", () => {
     expect(mocks.startCmoTurn.mock.calls[0]?.[2]?.message).not.toContain(
       "profile sections you saved are kept",
     );
+  });
+
+  it("empties Cuso's room without deleting it, so the chat opens blank and the next message still posts", async () => {
+    await restartCmoInPlace({ adminUserId: "admin-1", projectId: PROJECT_ID });
+
+    const inRoom = { room: { sharedSokoBot: { id: BOT_ID } } };
+    expect(mocks.txChatRoomMentionUpdateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { message: inRoom, status: { in: ["pending", "sent"] } },
+      data: { status: "failed", error: "Source message was deleted" },
+    });
+    expect(mocks.txChatRoomMessageUpdateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { ...inRoom, deletedAt: null },
+      data: {
+        deletedAt: expect.any(Date),
+        content: "",
+        metadata: Prisma.DbNull,
+        clientMessageId: null,
+        responsesApiResponseId: null,
+      },
+    });
+  });
+
+  it("unlinks the last site capture in Cuso's top-level folder only, so the next capture and site reading start over", async () => {
+    const drive = "drive/organizations/org-1";
+    mocks.txFileProjectLinkFindMany.mockResolvedValue([
+      {
+        id: "link-index",
+        resource: { sourceId: `${drive}/Brand research/index.json` },
+      },
+      {
+        id: "link-site-index",
+        resource: { sourceId: `${drive}/Brand research/Site/pages.json` },
+      },
+      {
+        id: "link-full-page",
+        resource: { sourceId: `${drive}/Brand research/Full pages/home.jpg` },
+      },
+      {
+        id: "link-owner-folder",
+        resource: {
+          sourceId: `${drive}/Investors/Brand research/deck.pdf`,
+        },
+      },
+    ]);
+
+    await restartCmoInPlace({ adminUserId: "admin-1", projectId: PROJECT_ID });
+
+    expect(mocks.txFileProjectLinkFindMany).toHaveBeenCalledExactlyOnceWith({
+      where: {
+        projectId: PROJECT_ID,
+        resource: {
+          sourceKind: "DRIVE_UPLOAD",
+          sourceId: { contains: "/Brand research/" },
+        },
+      },
+      select: { id: true, resource: { select: { sourceId: true } } },
+    });
+    expect(mocks.txFileProjectLinkDeleteMany).toHaveBeenCalledExactlyOnceWith({
+      where: {
+        id: { in: ["link-index", "link-site-index", "link-full-page"] },
+      },
+    });
+  });
+
+  it("leaves file links alone when the Project has no site capture", async () => {
+    await restartCmoInPlace({ adminUserId: "admin-1", projectId: PROJECT_ID });
+
+    expect(mocks.txFileProjectLinkDeleteMany).not.toHaveBeenCalled();
   });
 
   it("falls back to cmoRunnerUserId when the platform admin is not an org member", async () => {

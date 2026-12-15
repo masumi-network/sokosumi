@@ -174,7 +174,7 @@ export const POSTER_ARCHETYPES: Readonly<
     bestFor: "A multi-slide post that teaches or argues one idea.",
     layout:
       "Slide 1 is a hook cover. Slides 2 to N-1 each carry one proof with a segmented progress bar and a varied visual rhythm. Slide N is the synthesis with the call to action.",
-    grid: "The same margins, footer and progress bar position on every slide so the swipe feels continuous. Alternate the surface or the layout between neighbours.",
+    grid: "One shared header and footer shell on every slide: the same margins, footer, progress bar position and the one identical logo asset in the same place with the same pill treatment, so the swipe feels continuous. Alternate the surface or the layout between neighbours inside that shell.",
     contrast:
       "The cover uses the boldest surface. Inner slides alternate paper and dark, with the accent kept for the proof.",
     focalAnchor:
@@ -183,7 +183,7 @@ export const POSTER_ARCHETYPES: Readonly<
       "Slide headlines in one size across the deck. The cover headline is the largest type in the deck.",
     maxTextDensity: "Each slide: a headline up to 8 words and up to 18 more.",
     avoid:
-      "A fact on a slide that the caption and the verified facts do not hold, identical layouts on neighbouring slides, a last slide without the call to action.",
+      "A fact on a slide that the caption and the verified facts do not hold, identical layouts on neighbouring slides, a last slide without the call to action, a logo that changes its asset, position or pill between slides, an inner slide that repeats the caption's opening sentence word for word.",
   },
 };
 
@@ -295,4 +295,42 @@ export function posterArchetypeBrief(archetype: PosterArchetype): string {
     `Text density: ${archetype.maxTextDensity}`,
     `Avoid: ${archetype.avoid}`,
   ].join("\n");
+}
+
+/**
+ * Compact menu of all poster archetypes so the harness chooses freely instead
+ * of being locked into two regex-matched choices. Flags recent channel
+ * archetypes to keep the feed varied and notes when a real site capture is
+ * required.
+ */
+export function allPosterArchetypesMenu(
+  mode: PieceHarnessMode,
+  recentChannelArchetypes: readonly string[],
+  availableAssets: readonly string[],
+): string {
+  const hasSite = availableAssets.some((name) => /^site-\d+\.png$/.test(name));
+  const recent = new Set(
+    recentChannelArchetypes.slice(0, RECENT_PENALTIES.length),
+  );
+  const candidates: PosterArchetypeId[] =
+    mode === "carousel"
+      ? ["carousel_story_arc", ...STILL_ORDER]
+      : mode === "meme"
+        ? ["meme_framing", ...STILL_ORDER]
+        : [...STILL_ORDER];
+  const lines = [
+    "Available visual archetypes (pick whichever best serves the idea; avoid repeating recent channel looks):",
+    ...candidates.map((id) => {
+      const archetype = POSTER_ARCHETYPES[id];
+      const tags: string[] = [];
+      if (recent.has(id))
+        tags.push("used recently on this channel, avoid repeating");
+      if (id === "product_ui_spotlight" && !hasSite) {
+        tags.push("requires real asset:site-*.png, none attached");
+      }
+      const suffix = tags.length > 0 ? ` [${tags.join("; ")}]` : "";
+      return `- ${id} (${archetype.name}): ${archetype.bestFor}${suffix}`;
+    }),
+  ];
+  return lines.join("\n");
 }

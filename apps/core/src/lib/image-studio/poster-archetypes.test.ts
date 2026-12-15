@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  allPosterArchetypesMenu,
   matchPosterArchetypes,
   POSTER_ARCHETYPE_IDS,
   POSTER_ARCHETYPES,
@@ -97,5 +98,18 @@ describe("poster archetypes", () => {
       [],
     );
     expect(deck).toEqual(["carousel_story_arc", "architecture_flow_poster"]);
+  });
+
+  it("builds a full archetype menu flagging recent channel looks and missing site captures", () => {
+    const menu = allPosterArchetypesMenu(
+      "still",
+      ["swiss_editorial_poster"],
+      ["logo.png"],
+    );
+    expect(menu).toContain("swiss_editorial_poster");
+    expect(menu).toContain("used recently on this channel, avoid repeating");
+    expect(menu).toContain("product_ui_spotlight");
+    expect(menu).toContain("requires real asset:site-*.png, none attached");
+    expect(menu).not.toMatch(/[—–]/);
   });
 });

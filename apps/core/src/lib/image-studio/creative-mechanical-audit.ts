@@ -25,12 +25,13 @@ export const MECHANICAL_FINDING_CODES = [
   "caption_too_long",
   "copy_slop",
   "copy_incomplete",
+  "studio_poster_audit",
 ] as const;
 export type MechanicalFindingCode = (typeof MECHANICAL_FINDING_CODES)[number];
 
 /** Blocking findings only a new render clears; new words never do. */
 export const VISUAL_ONLY_FINDING_CODES: ReadonlySet<MechanicalFindingCode> =
-  new Set(["broken_image", "logo_contrast"]);
+  new Set(["broken_image", "logo_contrast", "studio_poster_audit"]);
 
 export interface MechanicalFinding {
   code: MechanicalFindingCode;

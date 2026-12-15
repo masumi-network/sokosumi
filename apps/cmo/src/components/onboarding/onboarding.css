@@ -271,7 +271,7 @@ body:has(.cookie-panel) .ob-hire {
 }
 
 .ob-main > .ob-launch-done {
-  --ob-col: 960px;
+  --ob-col: 1040px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -2276,10 +2276,17 @@ body:has(.cookie-panel) .ob-hire {
 }
 
 .ob-launch-done {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   align-items: center;
-  gap: 32px;
+  gap: 36px;
   justify-items: stretch;
+}
+
+@media (max-width: 780px) {
+  .ob-launch-done {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
 }
 
 .ob-celebration-copy {
@@ -2288,14 +2295,61 @@ body:has(.cookie-panel) .ob-hire {
   gap: 16px;
 }
 
-.ob-celebration {
+.ob-welcome-card {
   display: grid;
-  place-items: center;
+  gap: 16px;
   width: 100%;
-  padding: 28px;
+  padding: 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
+  text-align: left;
+}
+
+.ob-welcome-video-frame {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.ob-welcome-video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ob-welcome-note {
+  display: grid;
+  gap: 8px;
+  padding: 2px 4px 4px;
+}
+
+.ob-welcome-kicker {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.ob-welcome-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.ob-welcome-email {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ob-welcome-email:hover {
+  color: var(--ink);
 }
 
 .ob-summary {

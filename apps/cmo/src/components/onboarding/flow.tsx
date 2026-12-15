@@ -408,8 +408,6 @@ export function OnboardingFlow({
             onConnectMeasurement={(provider) =>
               actions.connectMeasurement(provider, "launch")
             }
-            onSetPresenter={actions.setPresenter}
-            onClearPresenter={actions.clearPresenter}
             notice={returnNotice}
             onCelebratingChange={setLaunchCelebrating}
             // Core is done at the first connection, so the celebration is

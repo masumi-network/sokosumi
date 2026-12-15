@@ -18,6 +18,7 @@ import { RuntimeEventLog, runtimeEvent } from "@/lib/soko-bot/turn-loop";
 import {
   EDITORIAL_GROUNDING,
   EDITORIAL_SLATE,
+  FLAGSHIP_VISUALS,
   PILLAR_MIX,
 } from "../cmo-editorial-context";
 
@@ -318,7 +319,7 @@ Output a tight, punchy Markdown Strategic Memo (600-850 words total, bullet poin
 1. **Unfair Wedge & Core Thesis** (who, positioning, how we attract them, exact entry offer, and the 1-sentence brand-led thesis anchored in the business's own product mechanic, market wedge, pricing truth, or category differentiation, never a single customer or case study)
 2. **Buyer Barrier & 2 Competing Alternatives We Rejected** (exact barrier + 2 real alternative strategies and when each would win)
 3. **Content Pillars** (name, share %, primary job, buyer question, evidence and any Trend Radar mechanic)
-4. **4 Concrete Flagship Example Posts** (covering different angles, active networks, and AIDA stages, each with exact channel, format, hook/title, concrete real-artifact visual/content brief, and core claim)
+4. **4 Concrete Flagship Example Posts** (covering different angles, active networks, and AIDA stages, each with exact channel, format, hook/title, one named visual direction with its content brief, and core claim). ${FLAGSHIP_VISUALS}
 5. **Channel Focus & Priorities** (which networks lead, why, honoring all Owner exclusions)
 6. **Top 3 Website / Offer Fixes** (exact URL, what is weak today, exact fix, why it lifts conversion)
 7. **30-Day Campaign, Measurement & One Clean A/B Experiment** (primary conversion metric, activation metric, decision rules, one testable bet, and 2 sharp yes/no assumptions to check with the owner)`;
@@ -333,6 +334,7 @@ The 5 filters:
 ${EDITORIAL_SLATE}
 2. **Scroll-Stop & Pillar Altitude Test:** ${PILLAR_MIX}
 Compare the pillars in pairs. Could you swap their example posts? Would removing one secondary feature erase both? If they overlap, keep the stronger idea and replace the other with a different job and subject. Rebalance shares to 100% and rewrite affected examples. Keep each job, buyer question and supporting evidence in the memo. Reject generic advice and support checklists.
+Then check Section 4 (Flagship Example Posts). ${FLAGSHIP_VISUALS} Rewrite any example that breaks this.
 3. **Zero Fictional Props / Strict Grounding:** Did the draft invent a fictional user/planner, unverified stat, or ungrounded claim? Cut it ruthlessly and ground every example in real product screens, real pricing, real site pages, or named proof from the dossier.
 4. **Owner-Directive Fidelity:** Did the draft respect EVERY Hard Owner Directive (especially excluded channels and ad budget)? Fix any violation or contradiction immediately.
 5. **Plain Human Language:** Strip every scrap of marketing jargon (no ICP, CTA, GTM, TOFU/BOFU, omnichannel, funnel-speak, value proposition, conversion rate, thought leadership, KPI, ROI) and any em dashes.

@@ -60,6 +60,38 @@ export function designMdIsDarkSurface(
 }
 
 /**
+ * The brand's visual design-language description from a DESIGN.md YAML front
+ * matter (single-line or folded/literal multi-line block), trimmed to 320 chars.
+ */
+export function designMdDescription(
+  content: string | null | undefined,
+): string | null {
+  if (!content) return null;
+  const front = content.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1];
+  if (!front) return null;
+  const lines = front.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const match = lines[i]!.match(/^description:\s*(.*)$/);
+    if (!match) continue;
+    const inline = match[1]!.trim();
+    if (inline && !/^[>|][+-]?$/.test(inline)) {
+      const cleaned = decodeEntities(inline.replace(/^["']|["']$/g, ""))
+        .replace(/\s+/g, " ")
+        .trim();
+      return cleaned ? cleaned.slice(0, 320) : null;
+    }
+    const block: string[] = [];
+    for (let j = i + 1; j < lines.length; j += 1) {
+      if (!/^[ \t]+\S/.test(lines[j]!)) break;
+      block.push(lines[j]!.trim());
+    }
+    const cleaned = decodeEntities(block.join(" ")).replace(/\s+/g, " ").trim();
+    return cleaned ? cleaned.slice(0, 320) : null;
+  }
+  return null;
+}
+
+/**
  * Name, colours and fonts in a DESIGN.md: its front matter's `name` and
  * `fontFamily` entries (CSS `font-family` too), and its palette (primary,
  * secondary, accent, background and text; never a status colour).

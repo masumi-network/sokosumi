@@ -1,0 +1,155 @@
+import { describe, expect, it } from "vitest";
+import { wordStarts } from "../soko-bot/voiceover";
+import {
+  auditShortVideoAudioSync,
+  buildOverlayHtml,
+  buildShortVideoAssSubtitles,
+  buildSubtitlePhraseCues,
+  pickShortVideoLogoAsset,
+} from "./short-video-harness-renderer";
+
+describe("short-video-harness-renderer logo selection", () => {
+  it("prefers logo-light.png when present, falling back to logo-dark.png and logo.png", () => {
+    expect(
+      pickShortVideoLogoAsset({
+        "logo-light.png": Buffer.from("a"),
+        "logo-dark.png": Buffer.from("b"),
+      }),
+    ).toBe("logo-light.png");
+    expect(
+      pickShortVideoLogoAsset({
+        "logo-dark.png": Buffer.from("b"),
+        "logo.png": Buffer.from("c"),
+      }),
+    ).toBe("logo-dark.png");
+    expect(pickShortVideoLogoAsset({ "logo.png": Buffer.from("c") })).toBe(
+      "logo.png",
+    );
+    expect(pickShortVideoLogoAsset({})).toBeNull();
+  });
+
+  it("wraps dark-ink logos in a light pill while rendering light-ink logos directly", () => {
+    const darkLogoHtml = buildOverlayHtml({
+      headline: "See what ships",
+      accent: "#11f250",
+      logoAsset: "logo-dark.png",
+      isFirstBeat: true,
+    });
+    expect(darkLogoHtml).toContain(
+      '<div class="logo-pill"><img class="logo" src="asset:logo-dark.png"',
+    );
+
+    const lightLogoHtml = buildOverlayHtml({
+      headline: "See what ships",
+      accent: "#ff51ff",
+      logoAsset: "logo-light.png",
+      isFirstBeat: true,
+    });
+    expect(lightLogoHtml).toContain(
+      '<img class="logo" src="asset:logo-light.png"',
+    );
+    expect(lightLogoHtml).not.toContain('<div class="logo-pill">');
+  });
+
+  it("supports top-positioned face-safe hook captions for talking-head beats", () => {
+    const topHtml = buildOverlayHtml({
+      headline: "Stop paying $10k/mo",
+      accent: "#ff51ff",
+      logoAsset: "logo-light.png",
+      isFirstBeat: true,
+      captionPosition: "top",
+    });
+    expect(topHtml).toContain("top: 322px;");
+    expect(topHtml).not.toContain("bottom: 700px;");
+  });
+
+  it("builds synced word-by-word ASS subtitles with accent highlight and skips excluded CTA ranges", () => {
+    const words = wordStarts([
+      { text: "M", start: 0.0, end: 0.1 },
+      { text: "a", start: 0.1, end: 0.2 },
+      { text: "r", start: 0.2, end: 0.3 },
+      { text: "k", start: 0.3, end: 0.4 },
+      { text: " ", start: 0.4, end: 0.45 },
+      { text: "l", start: 0.45, end: 0.55 },
+      { text: "i", start: 0.55, end: 0.65 },
+      { text: "v", start: 0.65, end: 0.75 },
+      { text: "e", start: 0.75, end: 0.85 },
+      { text: " ", start: 0.85, end: 0.9 },
+      { text: "c", start: 13.5, end: 13.7 },
+      { text: "t", start: 13.7, end: 13.9 },
+      { text: "a", start: 13.9, end: 14.1 },
+    ]);
+    expect(words).toEqual([
+      { word: "Mark", start: 0, end: 0.4 },
+      { word: "live", start: 0.45, end: 0.85 },
+      { word: "cta", start: 13.5, end: 14.1 },
+    ]);
+
+    const ass = buildShortVideoAssSubtitles({
+      words,
+      accent: "#ff51ff",
+      excludedRanges: [{ start: 13.0, end: 16.0 }],
+    });
+    expect(ass).toContain("&H00FF51FF&");
+    expect(ass).toContain(",380,1");
+    expect(ass).toContain("Mark");
+    expect(ass).toContain("live");
+    expect(ass).not.toContain("cta");
+
+    const cues = buildSubtitlePhraseCues({
+      words,
+      excludedRanges: [{ start: 13.0, end: 16.0 }],
+    });
+    expect(cues).toHaveLength(1);
+    expect(cues[0]?.words).toEqual(["Mark", "live"]);
+  });
+
+  it("audits audio sync and flags silent talking-head overshoot and truncated voiceover", () => {
+    const overshoot = auditShortVideoAudioSync({
+      beats: [
+        { kind: "talking_character_clip", durationSec: 4 },
+        { kind: "ai_video_clip", durationSec: 6 },
+        { kind: "talking_character_clip", durationSec: 4 },
+        { kind: "html_card", durationSec: 2.5 },
+      ],
+      voiceoverDurationSec: 12.12,
+      wordTimings: [
+        { word: "Intro", start: 0.2, end: 1.0 },
+        { word: "Calendar", start: 11.4, end: 12.1 },
+      ],
+    });
+    expect(
+      overshoot.findings.some(
+        (f) => f.code === "talking_beat_overshoots_speech",
+      ),
+    ).toBe(true);
+
+    const truncated = auditShortVideoAudioSync({
+      beats: [
+        { kind: "talking_character_clip", durationSec: 3 },
+        { kind: "site_capture", durationSec: 4 },
+        { kind: "html_card", durationSec: 3 },
+      ],
+      voiceoverDurationSec: 12.5,
+      wordTimings: [{ word: "Start", start: 0.1, end: 0.8 }],
+    });
+    expect(
+      truncated.findings.some((f) => f.code === "voiceover_truncated"),
+    ).toBe(true);
+
+    const clean = auditShortVideoAudioSync({
+      beats: [
+        { kind: "talking_character_clip", durationSec: 3 },
+        { kind: "ai_video_clip", durationSec: 4 },
+        { kind: "talking_character_clip", durationSec: 4 },
+        { kind: "html_card", durationSec: 3 },
+      ],
+      voiceoverDurationSec: 11.1,
+      wordTimings: [
+        { word: "Start", start: 0.2, end: 0.9 },
+        { word: "Done", start: 10.2, end: 11.0 },
+      ],
+    });
+    expect(clean.findings).toHaveLength(0);
+  });
+});

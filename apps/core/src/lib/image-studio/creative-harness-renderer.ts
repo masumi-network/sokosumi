@@ -80,6 +80,8 @@ export interface CreativeRenderInput {
   height: number;
   html: string;
   assets?: Readonly<Record<string, Buffer>>;
+  /** Omit Chromium's default white canvas so CSS transparency is preserved in the PNG. */
+  transparent?: boolean;
 }
 
 export interface CreativeRenderOutput {
@@ -133,13 +135,23 @@ export async function embeddedInterFontRules(): Promise<string> {
   return cachedInterFontRule;
 }
 
-async function loadFallbackFontRule(): Promise<string> {
+/** Inter 400/700 and Montserrat, which answers every weight asked of it. */
+export async function loadFallbackFontRule(): Promise<string> {
   const interRule = await embeddedInterFontRules();
   cachedFallbackFontRule ??= (async () => {
     const font = await readFile(
       path.join(await captionFontsDir(), "Montserrat-Black.ttf"),
     );
-    return `@font-face{font-family:"${CAPTION_FONT_FAMILY}";src:url(data:font/ttf;base64,${font.toString("base64")}) format("truetype");font-weight:900;font-style:normal}`;
+    const dataUri = `data:font/ttf;base64,${font.toString("base64")}`;
+    // Register both "Montserrat" (what HTML authors write) and CAPTION_FONT_FAMILY
+    // ("Montserrat Black" in production) across all weights so Chromium never drops to serif.
+    const families = [...new Set(["Montserrat", CAPTION_FONT_FAMILY])];
+    return families
+      .map(
+        (family) =>
+          `@font-face{font-family:"${family}";src:url(${dataUri}) format("truetype");font-weight:100 900;font-style:normal}`,
+      )
+      .join("");
   })().catch((error: unknown) => {
     cachedFallbackFontRule = null;
     recordCoreWarning(
@@ -193,9 +205,10 @@ export function validateCreativeHtml(
       `HTML exceeds ${CREATIVE_MAX_HTML_LENGTH} character limit.`,
     );
   }
-  if (BANNED_HTML_TAGS.test(html)) {
+  const bannedMatch = html.match(BANNED_HTML_TAGS);
+  if (bannedMatch) {
     throw new CreativeRenderValidationError(
-      "Use only static HTML, inline style, and inline SVG without scripts, frames, links, meta, foreignObject, or forms.",
+      `Forbidden tag ${bannedMatch[0]} is not allowed. Use only static HTML, inline style, and inline SVG without scripts, frames, links, meta, foreignObject, or forms.`,
     );
   }
   if (INLINE_EVENT_HANDLER.test(html)) {
@@ -244,7 +257,7 @@ export function tagCreativeAssetImages(html: string): string {
 }
 
 function creativeDocumentPrefix(fallbackFontRule: string): string {
-  return `<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CREATIVE_CSP}"><style>${fallbackFontRule}*{box-sizing:border-box;animation:none!important;transition:none!important}html,body{margin:0;width:100%;height:100%;overflow:hidden}</style>`;
+  return `<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CREATIVE_CSP}"><style>${fallbackFontRule}*{box-sizing:border-box;animation:none!important;transition:none!important}html,body{margin:0;width:100%;height:100%;overflow:hidden;font-family:"Inter",sans-serif}</style>`;
 }
 
 /**
@@ -403,6 +416,7 @@ async function renderInBrowser(
     }
     const rawPng = await page.screenshot({
       type: "png",
+      omitBackground: Boolean(input.transparent),
       clip: { x: 0, y: 0, width: input.width, height: input.height },
     });
     const png = Buffer.from(rawPng);
@@ -512,7 +526,7 @@ if (mode === "playwright") {
         await page.setContent(documentFor(frame), { waitUntil: "load" });
         const metrics = await collectMetrics(page);
         if (metrics.missing > 0) throw missingError(frame, metrics);
-        await page.screenshot({ path: frame.outputPath, type: "png", animations: "disabled" });
+        await page.screenshot({ path: frame.outputPath, type: "png", omitBackground: Boolean(frame.transparent), animations: "disabled" });
         results.push(metrics);
       } finally {
         await context.close();
@@ -543,7 +557,7 @@ if (mode === "playwright") {
         await page.setContent(documentFor(frame), { waitUntil: "load", timeout: ${PAGE_LOAD_TIMEOUT_MS} });
         const metrics = await collectMetrics(page);
         if (metrics.missing > 0) throw missingError(frame, metrics);
-        const png = await page.screenshot({ type: "png", clip: { x: 0, y: 0, width: frame.width, height: frame.height } });
+        const png = await page.screenshot({ type: "png", omitBackground: Boolean(frame.transparent), clip: { x: 0, y: 0, width: frame.width, height: frame.height } });
         writeFileSync(frame.outputPath, Buffer.from(png));
         results.push(metrics);
       } finally {
@@ -576,6 +590,7 @@ async function renderInSandbox(
     htmlPath: `/tmp/input-${index}.html`,
     outputPath: `/tmp/output-${index}.png`,
     label: inputs.length > 1 ? `Slide ${index + 1}: ` : "",
+    transparent: Boolean(input.transparent),
   }));
   const spec = {
     prefix: creativeDocumentPrefix(fallbackFontRule),

@@ -1,3 +1,6 @@
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -51,6 +54,7 @@ import {
   CREATIVE_PAGE_NAME_SHIM,
   CreativeRenderValidationError,
   embeddedInterFontRules,
+  loadFallbackFontRule,
   mobilePreviewPng,
   stitchContactSheet,
   tagCreativeAssetImages,
@@ -146,6 +150,16 @@ describe("creative-harness-renderer", () => {
       ).toThrow(CreativeRenderValidationError);
     });
 
+    it("names the offending forbidden tag so harness builders can fix it in one turn", () => {
+      expect(() =>
+        validateCreativeHtml({
+          width: 400,
+          height: 300,
+          html: '<meta charset="utf-8"><div>hi</div>',
+        }),
+      ).toThrow("Forbidden tag <meta");
+    });
+
     it.each([
       '<img src="asset:hero.png" onerror="alert(1)">',
       "<svg onload=alert(1)></svg>",
@@ -214,6 +228,23 @@ describe("creative-harness-renderer", () => {
       );
       expect(doc).toContain('src="asset:unregistered.png"');
       expect(doc).toContain('font-family:"Montserrat"');
+    });
+
+    it("defaults the page to Inter so no text falls back to a serif", () => {
+      const doc = buildCreativeDocument("<div>Hi</div>", undefined, "");
+      expect(doc).toContain(
+        'html,body{margin:0;width:100%;height:100%;overflow:hidden;font-family:"Inter",sans-serif}',
+      );
+    });
+
+    it("declares Montserrat for every weight from 100 to 900", async () => {
+      const fontsDir = await mkdtemp(path.join(tmpdir(), "caption-fonts-"));
+      await writeFile(path.join(fontsDir, "Montserrat-Black.ttf"), "font");
+      captionFontsDirMock.mockResolvedValue(fontsDir);
+      const css = await loadFallbackFontRule();
+      const montserrat = css.slice(css.indexOf('font-family:"Montserrat"'));
+      expect(montserrat).toContain("font-weight:100 900");
+      expect(montserrat).not.toContain("font-weight:900;");
     });
 
     it("embeds bundled Inter 400 and 700 as offline data-URI font-face rules", async () => {

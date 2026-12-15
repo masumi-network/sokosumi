@@ -48,6 +48,7 @@ import sharp from "sharp";
 
 import {
   cmoBrandVisual,
+  designMdDescription,
   designMdIsDarkSurface,
   learnCmoBrandVisual,
   logoPng,
@@ -335,5 +336,17 @@ describe("cmoBrandVisual", () => {
       designMdIsDarkSurface("---\ncolors:\n  background: '#ffffff'\n---"),
     ).toBe(false);
     expect(designMdIsDarkSurface(null)).toBe(false);
+  });
+
+  it("reads single-line and multi-line folded description from DESIGN.md", () => {
+    expect(
+      designMdDescription(
+        "---\nname: Acme\ndescription: >-\n  Clean Swiss-inspired light UI\n  with one bright green accent.\ncolors:\n  primary: '#11f250'\n---",
+      ),
+    ).toBe("Clean Swiss-inspired light UI with one bright green accent.");
+    expect(
+      designMdDescription('---\ndescription: "Minimal editorial paper"\n---'),
+    ).toBe("Minimal editorial paper");
+    expect(designMdDescription(null)).toBeNull();
   });
 });

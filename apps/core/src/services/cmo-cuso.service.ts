@@ -576,11 +576,12 @@ export async function findLiveCusoByProjectId(
   return bot ? cusoView(bot) : null;
 }
 
-/** Every live Cuso whose Project has an approved Marketing strategy. */
+/** Every live, unpaused Cuso whose Project has an approved Marketing strategy. */
 export async function listCusosWithApprovedStrategy(): Promise<Cuso[]> {
   const bots = await prisma.sokoBot.findMany({
     where: {
       ...LIVE_CUSO_WHERE,
+      adminPausedAt: null,
       project: {
         marketingStrategies: { some: { approvedAt: { not: null } } },
       },
@@ -826,6 +827,19 @@ export async function lastCmoAdminRestartAt(
     select: { createdAt: true },
   });
   return row?.createdAt ?? null;
+}
+
+/**
+ * The oldest turn Cuso's chat shows work from: `days` back, or his last
+ * restart in place when that is later, so a restarted chat opens empty.
+ */
+export async function cmoChatWorkSince(
+  sokoBotId: string,
+  days: number,
+): Promise<Date> {
+  const window = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  const restartedAt = await lastCmoAdminRestartAt(sokoBotId);
+  return restartedAt && restartedAt > window ? restartedAt : window;
 }
 
 /**
