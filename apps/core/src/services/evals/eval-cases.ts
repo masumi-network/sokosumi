@@ -13,6 +13,7 @@ import {
   CMO_COMMENT_SCENARIO,
   CMO_EMAIL_SCENARIOS,
   CMO_EVAL_CASES,
+  CMO_RECOVERY_EMAIL_SCENARIOS,
   type CmoChatSetup,
   type CmoEvalCase,
 } from "./eval-cmo-cases";
@@ -312,6 +313,9 @@ export const EVAL_CASES: readonly EvalCase[] = [
   scenarioCase(CMO_COMMENT_SCENARIO, "cmo", "Replies", "cmo-comments"),
   ...CMO_EMAIL_SCENARIOS.map((scenario) =>
     scenarioCase(scenario, "cmo", "Email", "cmo-weekly-review"),
+  ),
+  ...CMO_RECOVERY_EMAIL_SCENARIOS.map((scenario) =>
+    scenarioCase(scenario, "cmo", "Recovery emails", "cmo-weekly-review"),
   ),
   ...[
     ...OWNER_JOURNEYS.map((journey) => ({ journey, area: "Owner bench" })),

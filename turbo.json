@@ -51,7 +51,9 @@
     "MICROSOFT_CLIENT_SECRET",
     "TURBO_TOKEN",
     "TURBO_TEAM",
-    "ENABLE_EXPERIMENTAL_COREPACK"
+    "ENABLE_EXPERIMENTAL_COREPACK",
+    "CONNECTED_CALENDAR_SYNC_ENABLED",
+    "CONNECTED_CALENDAR_SYNC_USER_IDS"
   ],
   "tasks": {
     "prisma:generate": {
@@ -85,6 +87,14 @@
     "@masumi_network/sokosumi#test": {
       "dependsOn": ["^build", "prisma:generate"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/core/agent-surface/**"]
+    },
+    "web#test:ci": {
+      "dependsOn": ["^build", "prisma:generate"],
+      "env": ["WEB_TESTS_CHANGED_SINCE"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/ci/web-affected-tests.mjs"
+      ]
     },
     "@masumi_network/sokosumi#test:ci": {
       "dependsOn": ["^build", "prisma:generate"],

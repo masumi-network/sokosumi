@@ -3,6 +3,7 @@
 import {
   type CalendarConnection,
   type CalendarTeamPerson,
+  type ConnectedCalendarRef,
   deleteWorkspacesCalendarEventsById,
   type MeetingCalendarItem,
   patchWorkspacesCalendarConnectionsById,
@@ -155,6 +156,11 @@ export interface WorkspaceCalendarProps {
   people: CalendarTeamPerson[];
   canViewAs: boolean;
   connections?: CalendarConnection[];
+  /** Connected calendars whose meetings the read is missing. */
+  missingCalendars?: {
+    loading: ConnectedCalendarRef[];
+    unreadable: ConnectedCalendarRef[];
+  };
   lockedProjectId?: string;
   /** Social's tab and the Holidays embed: one layer, no rail. */
   preset?: CalendarEmbed;
@@ -249,6 +255,7 @@ function WorkspaceCalendarView({
   people,
   canViewAs,
   connections = [],
+  missingCalendars,
   lockedProjectId,
   preset: embed,
   prefs = NO_PREFS,
@@ -388,6 +395,20 @@ function WorkspaceCalendarView({
   const wheelX = useRef(0);
   const wheelLock = useRef(false);
   const online = useOnline();
+  const unreadableOwners = [
+    ...new Set(
+      missingCalendars?.unreadable.map((calendar) => calendar.person.name),
+    ),
+  ];
+  const missingMeetingsLine = !shownTypes.includes("meetings")
+    ? null
+    : unreadableOwners.length > 0
+      ? t("meetingsUnreadable", {
+          names: format.list(unreadableOwners, { type: "conjunction" }),
+        })
+      : missingCalendars?.loading.length
+        ? t("meetingsLoading")
+        : null;
   const [shownItems, changeShownRun] = useRunChanges(items);
   // A moved meeting shows at its new time at once; the refresh confirms it.
   // Deleted meetings leave the grid at once; Core's cache catches up.
@@ -1655,6 +1676,15 @@ function WorkspaceCalendarView({
               role="status"
             >
               {t("offline")}
+            </p>
+          ) : null}
+          {missingMeetingsLine ? (
+            <p
+              className="bg-muted text-muted-foreground px-4 py-1.5 text-center text-xs"
+              data-testid="calendar-missing-meetings"
+              role="status"
+            >
+              {missingMeetingsLine}
             </p>
           ) : null}
           {gridEmpty ? (

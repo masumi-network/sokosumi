@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   verifyBearerToken: vi.fn(),
   userFindUnique: vi.fn(),
+  apikeyFindFirst: vi.fn(),
+  apikeyUpdate: vi.fn(),
   oauthClientFindUnique: vi.fn(),
   oauthClientUpsert: vi.fn(),
   oauthClientResourceUpsert: vi.fn(),
@@ -27,6 +29,7 @@ vi.mock("@/config/env", () => ({
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     user: { findUnique: h.userFindUnique },
+    apikey: { findFirst: h.apikeyFindFirst, update: h.apikeyUpdate },
     oauthClient: {
       findUnique: h.oauthClientFindUnique,
       upsert: h.oauthClientUpsert,
@@ -161,5 +164,57 @@ describe("verifyCmoMcpToken first-party CLI detection", () => {
       ["https://mcp.cmo.xyz", "https://api.sokosumi.com/mcp/cmo"],
     );
     expect(h.oauthClientUpsert).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("verifyCmoMcpToken agent tokens", () => {
+  const HOUR = 3_600_000;
+  const key = (lastRequest: Date | null) => ({
+    id: "key-1",
+    referenceId: "user-ada",
+    expiresAt: new Date(Date.now() + 24 * HOUR),
+    metadata: JSON.stringify({
+      projectId: "project-harbor",
+      scope: "cmo:mcp",
+      source: "cmo_mcp_register",
+      status: "active",
+    }),
+    lastRequest,
+  });
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    h.userFindUnique.mockResolvedValue({ id: "user-ada", banned: false });
+    h.apikeyUpdate.mockResolvedValue({});
+  });
+
+  it("stamps its last use at most once an hour, for the quiet-month email", async () => {
+    h.apikeyFindFirst.mockResolvedValue(key(null));
+    await expect(
+      verifyCmoMcpToken("cmo_agent_abc", FAKE_AUTH),
+    ).resolves.toMatchObject({ status: "active" });
+    expect(h.apikeyUpdate).toHaveBeenCalledWith({
+      where: { id: "key-1" },
+      data: { lastRequest: expect.any(Date) },
+    });
+
+    h.apikeyUpdate.mockClear();
+    h.apikeyFindFirst.mockResolvedValue(
+      key(new Date(Date.now() - 10 * 60_000)),
+    );
+    await verifyCmoMcpToken("cmo_agent_abc", FAKE_AUTH);
+    expect(h.apikeyUpdate).not.toHaveBeenCalled();
+
+    h.apikeyFindFirst.mockResolvedValue(key(new Date(Date.now() - 2 * HOUR)));
+    await verifyCmoMcpToken("cmo_agent_abc", FAKE_AUTH);
+    expect(h.apikeyUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("still accepts the token when the stamp fails", async () => {
+    h.apikeyFindFirst.mockResolvedValue(key(null));
+    h.apikeyUpdate.mockRejectedValue(new Error("db down"));
+    await expect(
+      verifyCmoMcpToken("cmo_agent_abc", FAKE_AUTH),
+    ).resolves.toMatchObject({ status: "active" });
   });
 });

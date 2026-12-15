@@ -98,6 +98,7 @@ describe("feature toolsets", () => {
         "trends",
         "users",
         "vendors",
+        "workspace-calendar",
         "workspaces",
       ].sort(),
     );

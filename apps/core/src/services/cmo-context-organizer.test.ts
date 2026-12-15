@@ -38,6 +38,7 @@ import {
   type CmoContextPicker,
   cmoNamedDays,
   cmoShortFormsFor,
+  cmoToolsForThisTurn,
   cmoTurnKind,
   organizeCmoContext,
   organizerJevTimeoutMs,
@@ -1116,3 +1117,29 @@ it.each([
     }
   },
 );
+
+describe("cmoToolsForThisTurn", () => {
+  it("names only the highlighted tools the turn was granted", () => {
+    expect(
+      cmoToolsForThisTurn(
+        ["read_calendar", "read_report", "report_update"],
+        ["read_report", "post_chat"],
+      ),
+    ).toEqual(["read_report"]);
+  });
+
+  it("names the turn's own tools when it has none of the kind's (a recovery email)", () => {
+    expect(
+      cmoToolsForThisTurn(
+        ["read_calendar", "read_report", "report_update"],
+        ["write_owner_email"],
+      ),
+    ).toEqual(["write_owner_email"]);
+  });
+
+  it("names the kind's tools when the grant is not known", () => {
+    expect(cmoToolsForThisTurn(["read_calendar"], undefined)).toEqual([
+      "read_calendar",
+    ]);
+  });
+});

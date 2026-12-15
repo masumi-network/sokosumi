@@ -1,30 +1,30 @@
 import { CMO_CHANNELS, cmoJargonIn } from "@sokosumi/utils";
 import { describe, expect, it } from "vitest";
 import {
-  applyVersionCapabilities,
-  availableWritingSkillIds,
-  availableWritingSkills,
-  brandBrainSchema,
   CMO_CHANNEL_TIERS,
   CMO_GTM_BRAND_BRAIN_GUIDANCE,
   CMO_GTM_CHANNEL_TIERS,
   CMO_GTM_CHANNEL_WEIGHTING_GUIDANCE,
   CMO_GTM_MODELS,
-  CMO_PLAYBOOKS_SKILL,
   cmoGtmChannelTierFor,
   cmoGtmChannelTierGuidance,
   cmoGtmChannelTiers,
   cmoGtmStrategyGuidance,
   cmoUsesGtmChannelWeighting,
+  normalizeCmoChannelKey,
+  resolveCmoChannelTier,
+} from "../cmo-gtm.js";
+import {
+  applyVersionCapabilities,
+  availableWritingSkills,
+  brandBrainSchema,
+  CMO_PLAYBOOKS_SKILL,
   cmoWritingSkills,
   composeSystemPrompt,
   GTM_CHANNEL_FIT_WRITING_SKILL,
   getSokoBotVersion,
   marketingStrategyPlanSchema,
-  normalizeCmoChannelKey,
   renderWritingSkill,
-  resolveCmoChannelTier,
-  SKILL_INDEX,
   SOKO_BOT_CAPABILITIES,
   SOKO_BOT_PRODUCT_VERSIONS,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
@@ -33,6 +33,8 @@ import {
   sokoBotToolInputSchema,
   WRITING_SKILLS,
 } from "../index.js";
+import { SKILL_INDEX } from "../versions/skill-index.js";
+import { availableWritingSkillIds } from "../writing-skills/index.js";
 import { versionIntegrityProblems } from "./support/integrity.js";
 
 const ALL_VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
@@ -208,7 +210,8 @@ describe("GTM-model channel weighting (opt-in)", () => {
           version.id === "cmo-v36" ||
           version.id === "cmo-v37" ||
           version.id === "cmo-v38" ||
-          version.id === "cmo-v39"
+          version.id === "cmo-v39" ||
+          version.id === "cmo-v40"
           ? true
           : undefined,
       );

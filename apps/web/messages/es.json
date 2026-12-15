@@ -2229,6 +2229,7 @@
         "actorCoworker": "Coworker",
         "actorUser": "Usuario",
         "actorSokoBot": "Asistente",
+        "actorViaAgent": "{author}, a través de {agent}",
         "actorSokoBotWithOwner": "{assistant} · asistente de {owner}",
         "actorSystem": "Sistema",
         "originFromApp": "de {appName}",
@@ -3118,7 +3119,6 @@
           "websitePlaceholder": "example.com",
           "websiteHint": "Opcional. Se usa para el logo y la guía de marca.",
           "identifierLabel": "Identificador",
-          "identifierPlaceholder": "Automático",
           "identifierHint": "Se usa en los ID de tareas, p. ej. {example}",
           "identifierInvalid": "Usa de 2 a 7 letras o dígitos, empezando por una letra.",
           "identifierTaken": "Este identificador ya se usa en este espacio de trabajo."
@@ -3157,8 +3157,6 @@
       },
       "EditProject": {
         "title": "Editar proyecto",
-        "details": "Detalles",
-        "detailsDescription": "Actualiza el nombre, el sitio web y el briefing del proyecto.",
         "name": "Nombre del proyecto",
         "namePlaceholder": "Introduce un título corto",
         "save": "Guardar",
@@ -13202,7 +13200,14 @@
         "connectFailed": "No se pudo iniciar el inicio de sesión.",
         "disconnectFailed": "No se pudo desconectar.",
         "disconnected": "{name} desconectado.",
-        "ownNote": "Siempre activo · tus propios eventos"
+        "ownNote": "Siempre activo · tus propios eventos",
+        "lastSynced": "Última sincronización {when}",
+        "firstSync": "Sincronizando por primera vez…",
+        "syncFailed": "No se pudo sincronizar",
+        "refresh": "Actualizar",
+        "refreshing": "Sincronizando. El calendario se actualiza cuando termine.",
+        "refreshWait": "Se sincronizó hace un momento. Vuelve a intentarlo en {seconds} s.",
+        "refreshFailed": "No se pudo iniciar la sincronización."
       },
       "fold": {
         "label": "Ejecuciones plegadas",
@@ -13273,6 +13278,8 @@
         "social": "Publicaciones programadas y publicadas"
       },
       "offline": "Sin conexión. Los cambios no se guardarán hasta que vuelvas a estar en línea.",
+      "meetingsLoading": "Cargando reuniones…",
+      "meetingsUnreadable": "No se pudieron cargar las reuniones de {names}.",
       "followUp": {
         "untitled": "Reunión",
         "name": "Seguimiento: {title}",

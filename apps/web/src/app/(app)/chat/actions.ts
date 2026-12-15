@@ -1157,7 +1157,7 @@ export async function sendTaskToChatAction(
 
 export async function listPinnedMessagesAction(
   roomId: string,
-  options?: { cursor?: string; limit?: number },
+  options?: { cursor?: string },
 ): Promise<
   RoomActionResult<{
     items: ChatRoomPinnedMessageListItem[];
@@ -1174,7 +1174,6 @@ export async function listPinnedMessagesAction(
   try {
     const page = await chatRoomService.listPinnedMessages(cleanRoomId, {
       cursor: options?.cursor,
-      limit: options?.limit,
     });
     return roomOk(page);
   } catch (error) {

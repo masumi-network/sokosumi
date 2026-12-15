@@ -15,6 +15,7 @@ const {
 } = vi.hoisted(() => ({
   db: {
     sokoBotToolCall: { findMany: vi.fn(), findFirst: vi.fn() },
+    sokoBotTurn: { findMany: vi.fn() },
     sokoBot: { findUniqueOrThrow: vi.fn() },
     projectImageJob: { findMany: vi.fn() },
     task: { findMany: vi.fn(), findFirst: vi.fn() },
@@ -207,6 +208,7 @@ function job(
 
 beforeEach(() => {
   vi.useFakeTimers({ now });
+  db.sokoBotTurn.findMany.mockResolvedValue([{ id: TURN }]);
   db.sokoBotToolCall.findMany.mockResolvedValue([]);
   cuso.mockResolvedValue({
     sokoBotId: "bot-1",
@@ -248,14 +250,25 @@ describe("listCmoChatWork", () => {
 
     await expect(listCmoChatWork(target)).resolves.toEqual([]);
     expect(cuso).toHaveBeenCalledWith(target);
+    expect(db.sokoBotTurn.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { sokoBotId: "bot-1", createdAt: { gte: expect.any(Date) } },
+      }),
+    );
     expect(db.sokoBotToolCall.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
           status: "COMPLETED",
-          turn: expect.objectContaining({ sokoBotId: "bot-1" }),
+          turnId: { in: [TURN] },
         }),
       }),
     );
+  });
+
+  it("reads no calls when Cuso has no turn in the window", async () => {
+    db.sokoBotTurn.findMany.mockResolvedValue([]);
+    await expect(listCmoChatWork(target)).resolves.toEqual([]);
+    expect(db.sokoBotToolCall.findMany).not.toHaveBeenCalled();
   });
 
   it("shows recurring draft videos without a chat turn and keeps requested edits distinct", async () => {
@@ -767,7 +780,8 @@ describe("listCmoChatWork", () => {
     let resolveSeo: ((value: unknown[]) => void) | undefined;
     const started: string[] = [];
 
-    db.sokoBotToolCall.findMany.mockImplementationOnce(
+    // The calls subsystem starts with its turn read.
+    db.sokoBotTurn.findMany.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           started.push("calls");

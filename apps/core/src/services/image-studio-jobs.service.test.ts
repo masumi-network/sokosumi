@@ -461,13 +461,19 @@ describe("image studio job submission", () => {
       expect(summary.submitted).toBe(0);
       expect(jobUpdateMock).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: "job-unprepared-legacy" },
+          where: expect.objectContaining({
+            id: "job-unprepared-legacy",
+            submitAttempts: 1,
+          }),
           data: expect.objectContaining({ status: "FAILED" }),
         }),
       );
       expect(jobUpdateMock).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: "job-unprepared-pending" },
+          where: expect.objectContaining({
+            id: "job-unprepared-pending",
+            submitAttempts: 1,
+          }),
           data: expect.objectContaining({ status: "FAILED" }),
         }),
       );
@@ -570,7 +576,7 @@ describe("image studio job submission", () => {
         );
         expect(jobUpdateMock).toHaveBeenCalledWith(
           expect.objectContaining({
-            where: { id: "job-1" },
+            where: expect.objectContaining({ id: "job-1", submitAttempts: 1 }),
             data: expect.objectContaining({
               settings: expect.objectContaining({
                 submittedLogoPathname:
@@ -1439,15 +1445,43 @@ describe("image studio job submission", () => {
     );
   });
 
+  it("does not send if the sweep closed the job during preparation", async () => {
+    jobUpdateManyMock
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+    jobFindUniqueOrThrowMock
+      .mockResolvedValueOnce(jobRow())
+      .mockResolvedValueOnce(
+        jobRow({ status: "FAILED", failureReason: "abandoned_before_send" }),
+      );
+
+    expect((await createImageJob(BASE_INPUT)).status).toBe("FAILED");
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+  });
+
   it("classifies a lost answer as uncertain, never as failed", async () => {
     expectCoreLogWhys(
       "warn",
       "Could not tell whether the image provider received a generation",
       ["The submission to fal ended without a clear answer"],
     );
-    submitToQueueMock.mockResolvedValue({
-      kind: "uncertain",
-      message: "The operation timed out: SECRET-PROMPT-SENTINEL",
+    submitToQueueMock.mockImplementationOnce(async () => {
+      expect(jobUpdateManyMock).toHaveBeenLastCalledWith({
+        where: expect.objectContaining({
+          id: "job-1",
+          submitAttempts: 1,
+          AND: { falRequestId: null },
+        }),
+        data: expect.objectContaining({
+          status: "SUBMITTING",
+          submittedAt: expect.any(Date),
+          submitLeaseAt: expect.any(Date),
+        }),
+      });
+      return {
+        kind: "uncertain",
+        message: "The operation timed out: SECRET-PROMPT-SENTINEL",
+      };
     });
 
     const job = await createImageJob(BASE_INPUT);
@@ -2183,7 +2217,7 @@ describe("image studio job submission", () => {
     projectFindUniqueMock.mockResolvedValue({
       designMdUrl,
       websiteUrl: "https://styled.example",
-      contextMd: "We never use serif.",
+      contextMd: "Lighting: soft daylight",
     });
     ssrfSafeFetchMock.mockResolvedValue(
       new Response("# Brand\nUse crimson.", { status: 200 }),
@@ -2267,7 +2301,7 @@ describe("image studio job submission", () => {
       "https://abc123.public.blob.vercel-storage.com/design-md/jobs-brand.md";
     projectFindUniqueMock.mockResolvedValue({
       designMdUrl,
-      contextMd: "We never use serif.",
+      contextMd: "Lighting: soft daylight",
     });
     ssrfSafeFetchMock.mockResolvedValue(
       new Response("# Brand\nUse crimson.", { status: 200 }),
@@ -2284,8 +2318,8 @@ describe("image studio job submission", () => {
     expect(submitToQueueMock.mock.calls[0]![0].input.prompt).toBe(
       [
         "Follow this project's brand.",
-        "Design:\n# Brand\nUse crimson.",
-        "Memory:\nWe never use serif.",
+        "Use these as art direction. Print only copy requested by the brief.",
+        "Visual direction: Lighting: soft daylight",
         "Brief:\na calm product shot",
       ].join("\n\n"),
     );
@@ -2302,8 +2336,8 @@ describe("image studio job submission", () => {
           .update(
             [
               "Follow this project's brand.",
-              "Design:\n# Brand\nUse crimson.",
-              "Memory:\nWe never use serif.",
+              "Use these as art direction. Print only copy requested by the brief.",
+              "Visual direction: Lighting: soft daylight",
             ].join("\n\n"),
           )
           .digest("hex"),
@@ -2316,6 +2350,27 @@ describe("image studio job submission", () => {
         variationIndex: null,
       },
     });
+  });
+
+  it("keeps the original Composer brief for recovery and sends CTA guidance to the provider", async () => {
+    const prompt = "Launch the new coffee collection";
+    const settings = { ...BASE_INPUT.settings, composerAd: true };
+    const stored = jobRow({ prompt, settings });
+    jobCreateMock.mockResolvedValue(stored);
+    jobFindUniqueOrThrowMock.mockResolvedValue(stored);
+    submitToQueueMock.mockResolvedValue({ kind: "queued", requestId: "fal-1" });
+
+    await createImageJob({ ...BASE_INPUT, prompt, composerAd: true });
+
+    expect(jobCreateMock).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        prompt,
+        settings: expect.objectContaining({ composerAd: true }),
+      }),
+    });
+    expect(submitToQueueMock.mock.calls[0]![0].input.prompt).toContain(
+      "one clear call to action",
+    );
   });
 
   it("persists the generation context and brand look with the exact headline guidance", async () => {
@@ -2366,7 +2421,7 @@ describe("image studio job submission", () => {
           .update(
             [
               "Follow this project's brand.",
-              "Use these Studio choices for the ad's palette and fonts. They take precedence over any palette or typefaces in the other brand context.",
+              "Use these as art direction. Print only copy requested by the brief.",
               "Palette: #123456",
               "Fonts: Inter",
             ].join("\n\n"),
@@ -2458,17 +2513,18 @@ describe("image studio job submission", () => {
 describe("stalled submission sweep", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    jobFindManyMock.mockResolvedValue([jobRow()]);
     jobUpdateManyMock.mockResolvedValue({ count: 2 });
   });
 
-  it("resolves an abandoned lease to uncertain and never back to pending", async () => {
+  it("fails abandoned preparations and keeps possible sends uncertain", async () => {
     const swept = await sweepStalledSubmissions(
       new Date("2026-09-25T12:00:00.000Z"),
     );
 
-    expect(swept).toBe(6);
+    expect(swept).toBe(8);
     expect(jobUpdateManyMock).toHaveBeenNthCalledWith(
-      2,
+      3,
       expect.objectContaining({
         where: {
           model: "studio-draw-svg",
@@ -2482,7 +2538,7 @@ describe("stalled submission sweep", () => {
       }),
     );
     expect(jobUpdateManyMock).toHaveBeenNthCalledWith(
-      3,
+      4,
       expect.objectContaining({
         where: {
           model: CREATIVE_HARNESS_MODEL,
@@ -2495,7 +2551,19 @@ describe("stalled submission sweep", () => {
         }),
       }),
     );
-    const call = jobUpdateManyMock.mock.calls[0]![0];
+    const abandoned = jobUpdateManyMock.mock.calls[0]![0];
+    expect(abandoned.where).toMatchObject({
+      status: "PENDING",
+      submitAttempts: 1,
+      submittedAt: null,
+      falRequestId: null,
+    });
+    expect(abandoned.data).toMatchObject({
+      status: "FAILED",
+      failureReason: "abandoned_before_send",
+      submitLeaseAt: null,
+    });
+    const call = jobUpdateManyMock.mock.calls[1]![0];
     expect(call.where.status).toBe("SUBMITTING");
     expect(call.data.status).toBe("SUBMISSION_UNCERTAIN");
     // A crash between the lease and the provider's answer must never become a
@@ -2503,24 +2571,28 @@ describe("stalled submission sweep", () => {
     expect(call.data.status).not.toBe("PENDING");
   });
 
-  it("scopes both submitting and drawing sweeps to the requested Project", async () => {
+  it("scopes all stalled job sweeps to the requested Project", async () => {
     const now = new Date("2026-09-25T12:00:00.000Z");
     const swept = await sweepStalledSubmissions(now, {
       projectId: "project-1",
     });
 
-    expect(swept).toBe(6);
+    expect(swept).toBe(8);
+    for (const [call] of jobUpdateManyMock.mock.calls) {
+      expect(call.where.projectId).toBe("project-1");
+    }
     expect(jobUpdateManyMock).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({
         where: expect.objectContaining({
           projectId: "project-1",
-          status: "SUBMITTING",
+          status: "PENDING",
+          submitAttempts: 1,
         }),
       }),
     );
     expect(jobUpdateManyMock).toHaveBeenNthCalledWith(
-      2,
+      3,
       expect.objectContaining({
         where: {
           projectId: "project-1",
@@ -2531,7 +2603,7 @@ describe("stalled submission sweep", () => {
       }),
     );
     expect(jobUpdateManyMock).toHaveBeenNthCalledWith(
-      3,
+      4,
       expect.objectContaining({
         where: {
           projectId: "project-1",
@@ -2679,6 +2751,7 @@ describe("settlement gating, stranded asset repair, and reconcile deferral telem
     jobFindManyMock
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{ id: stranded.id }]);
     jobFindUniqueMock.mockResolvedValue(stranded);
     fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
@@ -2697,6 +2770,7 @@ describe("settlement gating, stranded asset repair, and reconcile deferral telem
       scope,
       olderThanMs: 60_000,
       limit: 10,
+      shouldContinue: () => true,
     });
 
     expect(summary.reconciled).toBe(1);
@@ -2723,6 +2797,175 @@ describe("settlement gating, stranded asset repair, and reconcile deferral telem
     await vi.waitFor(() =>
       expect(startCmoProductionMock).toHaveBeenCalledWith("project-1"),
     );
+  });
+  it("continues a project poll after a reservation throws", async () => {
+    expectCoreLog("warn", "Could not reconcile a stale image job", 1);
+    jobFindManyMock.mockResolvedValueOnce([
+      jobRow({ id: "broken", createdAt: new Date(0) }),
+      jobRow({ id: "next", createdAt: new Date(0) }),
+    ]);
+    jobUpdateManyMock.mockRejectedValueOnce(new Error("failed release"));
+    expect(
+      await recoverUnclaimedReservations({ projectId: "project-1" }),
+    ).toMatchObject({ abandoned: 1 });
+  });
+
+  it("continues after both a reservation and a cancellation throw", async () => {
+    const logs = expectCoreLog(
+      "warn",
+      "Could not reconcile a stale image job",
+      2,
+    );
+    jobFindManyMock
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        jobRow({ id: "expired", createdAt: new Date(0) }),
+      ])
+      .mockResolvedValueOnce([
+        jobRow({ id: "cancel", falRequestId: "fal-cancel" }),
+      ])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: "later" }]);
+    jobUpdateManyMock.mockImplementation(async ({ where }) => {
+      if (where.id === "expired") throw new Error("failed release");
+      return { count: 0 };
+    });
+    fetchQueueStatusMock.mockRejectedValueOnce(
+      new Error("failed cancellation"),
+    );
+    jobFindUniqueMock.mockResolvedValue(null);
+
+    const summary = await reconcileStaleJobs({
+      scope,
+      olderThanMs: 60_000,
+      limit: 10,
+      shouldContinue: () => true,
+      now: new Date("2026-12-14T12:00:00Z"),
+    });
+
+    expect(summary).toMatchObject({
+      reconciled: 1,
+      abandoned: 0,
+      cancelled: 0,
+    });
+    expect(logs[0]?.event).toMatchObject({ imageJobs: [{ id: "expired" }] });
+    expect(logs[1]?.event).toMatchObject({ imageJobs: [{ id: "cancel" }] });
+  });
+
+  it("stops reconciling stale jobs once the sync deadline has passed", async () => {
+    // recoverUnclaimedReservations -> [], finaliseCancellations -> [],
+    // refused -> [], stale -> three jobs
+    jobFindManyMock
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { id: "job-a" },
+        { id: "job-b" },
+        { id: "job-c" },
+      ]);
+    // Reconciling finds nothing to do, so each job costs one row read.
+    jobFindUniqueMock.mockResolvedValue(null);
+    // Time for one job, then the deadline passes (SOKOSUMI-CORE-5Z).
+    let checks = 0;
+    const summary = await reconcileStaleJobs({
+      scope,
+      olderThanMs: 60_000,
+      limit: 10,
+      shouldContinue: () => checks++ < 1,
+    });
+
+    expect(summary.reconciled).toBe(1);
+    expect(jobFindUniqueMock).toHaveBeenCalledTimes(1);
+  });
+
+  // Three sweeps in a row, five minutes apart, each with time for one job.
+  async function sweepsWithTimeForOneJob(
+    groups: () => void,
+    passes = 3,
+  ): Promise<void> {
+    const start = Date.UTC(2026, 11, 14, 12, 0, 0);
+    for (let pass = 0; pass < passes; pass += 1) {
+      groups();
+      let checks = 0;
+      await reconcileStaleJobs({
+        scope,
+        olderThanMs: 60_000,
+        limit: 2,
+        shouldContinue: () => checks++ < 1,
+        now: new Date(start + pass * 5 * 60 * 1000),
+      });
+    }
+  }
+
+  it("gives every group a turn despite unreachable cancellations and pending recoveries", async () => {
+    fetchQueueStatusMock.mockResolvedValue({ kind: "unreachable" });
+    jobFindUniqueMock.mockResolvedValue(null);
+    jobFindFirstMock.mockResolvedValue({ id: "shape" });
+    await sweepsWithTimeForOneJob(() => {
+      jobFindManyMock
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([
+          jobRow({ id: "expired", createdAt: new Date(0) }),
+        ])
+        .mockResolvedValueOnce([
+          jobRow({ id: "cancel", falRequestId: "fal-cancel" }),
+        ])
+        .mockResolvedValueOnce([{ id: "refused" }])
+        .mockResolvedValueOnce([{ id: "stale" }]);
+    }, 5);
+
+    expect(fetchQueueStatusMock).toHaveBeenCalledTimes(1);
+    expect(jobUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: "expired" }),
+      }),
+    );
+    expect(jobFindUniqueMock).toHaveBeenCalledTimes(3);
+    for (const id of ["refused", "stale", "shape"]) {
+      expect(jobFindUniqueMock).toHaveBeenCalledWith({ where: { id } });
+    }
+  });
+
+  it("reaches the oldest provider job past a delivery that keeps failing", async () => {
+    expectCoreLog("warn", "Could not reconcile a stale image job", 3);
+    jobFindUniqueMock.mockRejectedValue(
+      new Error("persistent settlement dependency failure"),
+    );
+    await sweepsWithTimeForOneJob(() => {
+      // recoveries, cancellations, refused deliveries, stale provider jobs
+      jobFindManyMock
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ id: "broken-refused-delivery" }])
+        .mockResolvedValueOnce([{ id: "oldest-provider-job" }]);
+    });
+
+    expect(jobFindUniqueMock).toHaveBeenCalledWith({
+      where: { id: "oldest-provider-job" },
+    });
+  });
+
+  it("reaches a video shape past provider jobs still running", async () => {
+    jobFindUniqueMock.mockResolvedValue(
+      jobRow({ status: "RUNNING", falRequestId: "fal-waiting" }),
+    );
+    fetchQueueStatusMock.mockResolvedValue({ kind: "in_progress" });
+    jobFindFirstMock.mockResolvedValue({ id: "waiting-video-shape" });
+    await sweepsWithTimeForOneJob(() => {
+      jobFindManyMock
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ id: "still-running-provider-job" }]);
+    });
+
+    expect(jobFindUniqueMock).toHaveBeenCalledWith({
+      where: { id: "waiting-video-shape" },
+    });
   });
 });
 
@@ -2805,7 +3048,7 @@ export function _settlementTakesOnlyMainnet(
     svg: "<svg/>",
     aspectRatio: "1:1",
   };
-  const stale = { olderThanMs: 1, limit: 1 };
+  const stale = { olderThanMs: 1, limit: 1, shouldContinue: () => true };
 
   void createDrawnSvgJob({ scope: mainnet, ...draw });
   void settleWithMedia(mainnet, "j", "u");

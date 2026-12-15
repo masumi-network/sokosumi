@@ -23,6 +23,7 @@ const db = vi.hoisted(() => {
   const tx = {
     driveShare: { deleteMany: vi.fn() },
     dataRoom: { create: vi.fn() },
+    driveFolder: { createMany: vi.fn() },
   };
   return {
     tx,
@@ -122,6 +123,22 @@ describe("createDataRoom", () => {
           },
         ],
       }),
+    });
+  });
+
+  it("records the folder it is on, in the room's transaction", async () => {
+    folderHolds(["drive/organizations/org_1/Legal/Series A/deck.pdf"]);
+    await createDataRoom({ store, folderPath: "Legal/Series A", userId: "u1" });
+    expect(db.tx.driveFolder.createMany).toHaveBeenCalledTimes(1);
+    expect(db.tx.driveFolder.createMany).toHaveBeenCalledWith({
+      data: ["Legal", "Legal/Series A"].map((path) => ({
+        workspaceId: "ws_1",
+        sourceScope: "ORGANIZATION",
+        ownerId: "org_1",
+        path,
+        createdByUserId: null,
+      })),
+      skipDuplicates: true,
     });
   });
 

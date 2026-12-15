@@ -3,11 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   applyLaunchVideoStorytellingSkill,
   applyVersionCapabilities,
-  availableWritingSkillIds,
   availableWritingSkills,
   CMO_LAUNCH_VIDEO_SKILL,
   CMO_PLAYBOOKS_SKILL,
-  CMO_UPGRADED_LAUNCH_VIDEO_CONTENT,
   cmoUsesLaunchVideoStorytelling,
   cmoWritingSkills,
   composeSystemPrompt,
@@ -21,10 +19,14 @@ import {
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
   SOKO_BOT_VERSIONS,
   sokoBotToolInputSchema,
-  VIRAL_STORYTELLING_SKILL_ID,
-  VIRAL_STORYTELLING_WRITING_SKILL,
   WRITING_SKILLS,
 } from "../index.js";
+import { CMO_UPGRADED_LAUNCH_VIDEO_CONTENT } from "../versions/cmo-launch-video-skill.js";
+import {
+  availableWritingSkillIds,
+  VIRAL_STORYTELLING_SKILL_ID,
+  VIRAL_STORYTELLING_WRITING_SKILL,
+} from "../writing-skills/index.js";
 import { versionIntegrityProblems } from "./support/integrity.js";
 import {
   allContractSources,
@@ -50,7 +52,8 @@ describe("launchVideoStorytelling opt-in flag, upgraded launch video skill, and 
         version.id === "cmo-v36" ||
         version.id === "cmo-v37" ||
         version.id === "cmo-v38" ||
-        version.id === "cmo-v39";
+        version.id === "cmo-v39" ||
+        version.id === "cmo-v40";
       expect(version.launchVideoStorytelling, version.id).toBe(
         enabled ? true : undefined,
       );

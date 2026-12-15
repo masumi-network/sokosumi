@@ -2,7 +2,6 @@ import { createRoute, z } from "@hono/zod-openapi";
 import * as Sentry from "@sentry/node";
 import { TaskStatus, TaskVisibility } from "@sokosumi/database";
 import { calendarDateSchema } from "@sokosumi/utils";
-
 import { LIMITS } from "@/config/constants";
 import { requireTaskReadForRouteVars } from "@/helpers/access-control";
 import { dateTimeSchema } from "@/helpers/datetime";
@@ -72,6 +71,7 @@ import {
   taskSchema,
   taskWorkspaceTagIdsSchema,
 } from "@/schemas/task.schema";
+import { taskAgentHeaders } from "@/schemas/task-agent-name";
 import {
   createTaskForActor,
   type TaskDomainActor,
@@ -180,6 +180,7 @@ const route = withCoworkerContextHeaderParameters(
       "Create a task. By default Core prepends available DESIGN.md, project briefing, and project memory links. Use context flags only to opt out or select a workspace/custom brand.",
     tags: ["Tasks"],
     request: {
+      headers: taskAgentHeaders,
       body: {
         content: {
           "application/json": {
@@ -328,6 +329,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const task = await prisma.$transaction(async (tx) => {
       const createdTask = await createTaskForActor(
         {
+          agentName: c.req.valid("header")["x-sokosumi-agent-name"],
           actor: resolveTaskDomainActor(authContext, userContext.userId),
           ownerId: userContext.userId,
           organizationId: userContext.organizationId,

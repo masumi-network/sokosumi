@@ -5,6 +5,7 @@ import {
   type SendEmailInput,
   sendEmails,
 } from "@/clients/email.client";
+import { cusoRoomOf } from "@/helpers/cuso-room-chat-email";
 import { NON_PREPROD_NOTIFICATION_WHERE } from "@/helpers/notification-feed";
 import {
   FOLLOW_UP_SOURCE_MESSAGE_KEYS,
@@ -683,6 +684,13 @@ export async function sendFollowUps(
         }
 
         const email = await buildFollowUpEmail({
+          cusoRoom:
+            input.kind === NotificationKind.CHAT
+              ? await cusoRoomOf(
+                  input.referenceId,
+                  typeof messageId === "string" ? messageId : null,
+                )
+              : null,
           kind: input.kind,
           unreadCount: await unreadRowsLike(source),
           messageKey: input.messageKey,

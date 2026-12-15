@@ -1,3 +1,4 @@
+import type { CusoRecoveryStage } from "@sokosumi/utils";
 /**
  * Behaviour scenarios: fixed prompts with the reaction we expect from the
  * assistant. Run them from the console after changing the system prompt,
@@ -73,6 +74,18 @@ export type SokoBotScenarioTrigger =
       ask: string;
       outcome: string;
       then: string;
+    }
+  | {
+      /**
+       * Core's recovery email turn (cmo-v40): Cuso writes one email to the
+       * founder from a brief, with write_owner_email. Nothing is sent.
+       */
+      kind: "recovery_email";
+      stage: CusoRecoveryStage;
+      number: number;
+      facts: Record<string, unknown>;
+      /** Subjects of the earlier emails for the step. */
+      earlierSubjects?: readonly string[];
     };
 
 /**

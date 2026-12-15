@@ -4945,7 +4945,7 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_recurring-single", "1", "0"]
         },
         {
@@ -5065,7 +5065,7 @@
     "order": ["8 call outside", "9 call in transaction 0", "2 call outside"],
     "raw": {
       "statementDigests": [
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "fa0c4342deb23e411be631b1cc953f9b74d60cfacedf26d8c37be1e3fa62a108",
         "82c19a22ad98a6f6a8fb83d8adee9b0022f0bf0f1005071acb15780e801ae61b",
         "3d016106f3cb653635417ee12cf9e3386b2b4549c49c7e0fe594aca09282133c",
@@ -5131,6 +5131,7 @@
         "updatedAt": "<time>",
         "taskId": "<fixture Task>",
         "status": "CREDITS_TOPPED_UP",
+        "agentName": null,
         "comment": null,
         "cents": null,
         "authenticationUrl": null,
@@ -5153,7 +5154,7 @@
       "transactions": [],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_recurring-single", "1", "0"]
         },
         {
@@ -5269,7 +5270,7 @@
     "order": ["10 call outside"],
     "raw": {
       "statementDigests": [
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "fa0c4342deb23e411be631b1cc953f9b74d60cfacedf26d8c37be1e3fa62a108",
         "82c19a22ad98a6f6a8fb83d8adee9b0022f0bf0f1005071acb15780e801ae61b",
         "3d016106f3cb653635417ee12cf9e3386b2b4549c49c7e0fe594aca09282133c",
@@ -5301,6 +5302,7 @@
         "updatedAt": "<time>",
         "taskId": "<fixture Task>",
         "status": "CREDITS_TOPPED_UP",
+        "agentName": null,
         "comment": null,
         "cents": null,
         "authenticationUrl": null,
@@ -5457,7 +5459,7 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_recurring-race", "1", "0"]
         },
         {
@@ -5530,7 +5532,7 @@
           ]
         },
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_recurring-race", "1", "0"]
         },
         {
@@ -5672,7 +5674,7 @@
     ],
     "raw": {
       "statementDigests": [
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "fa0c4342deb23e411be631b1cc953f9b74d60cfacedf26d8c37be1e3fa62a108",
         "82c19a22ad98a6f6a8fb83d8adee9b0022f0bf0f1005071acb15780e801ae61b",
         "3d016106f3cb653635417ee12cf9e3386b2b4549c49c7e0fe594aca09282133c",
@@ -5688,7 +5690,7 @@
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
         "3042f2f5c1de6577005dc7519109ac8bd46077bd68d559cd8508958d2e23a264",
         "b50fe86dedbc7d1c967484c5f638c3204a6179a1ff751a38af9ae4d51034a200",
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "fa0c4342deb23e411be631b1cc953f9b74d60cfacedf26d8c37be1e3fa62a108",
         "82c19a22ad98a6f6a8fb83d8adee9b0022f0bf0f1005071acb15780e801ae61b",
         "3d016106f3cb653635417ee12cf9e3386b2b4549c49c7e0fe594aca09282133c",
@@ -5750,6 +5752,7 @@
         "updatedAt": "<time>",
         "taskId": "<fixture Task>",
         "status": "CREDITS_TOPPED_UP",
+        "agentName": null,
         "comment": null,
         "cents": null,
         "authenticationUrl": null,
@@ -5860,7 +5863,7 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_one-time-single", "1", "0"]
         },
         {
@@ -5935,7 +5938,7 @@
     "order": ["1 call outside", "9 call in transaction 0", "5 call outside"],
     "raw": {
       "statementDigests": [
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "58a2e9bf8bf9d1f552616e40cbe097988caf8ee9553e87616da7cb9f405c0caf",
@@ -5997,6 +6000,7 @@
         "updatedAt": "<time>",
         "taskId": "<fixture Task>",
         "status": "CREDITS_TOPPED_UP",
+        "agentName": null,
         "comment": null,
         "cents": null,
         "authenticationUrl": null,
@@ -6062,7 +6066,7 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_one-time-single", "1", "0"]
         },
         {
@@ -6149,7 +6153,7 @@
     "order": ["1 call outside", "3 call in transaction 0", "6 call outside"],
     "raw": {
       "statementDigests": [
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "79663c1d3b43ceaf9ee728e501c64b57ae2e4d6cb36ff5c65eddcda1de27342f",
@@ -6181,6 +6185,7 @@
         "updatedAt": "<time>",
         "taskId": "<fixture Task>",
         "status": "CREDITS_TOPPED_UP",
+        "agentName": null,
         "comment": null,
         "cents": null,
         "authenticationUrl": null,
@@ -6362,11 +6367,11 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_one-time-race", "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_one-time-race", "1", "0"]
         },
         {
@@ -6463,7 +6468,7 @@
     ],
     "raw": {
       "statementDigests": [
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "58a2e9bf8bf9d1f552616e40cbe097988caf8ee9553e87616da7cb9f405c0caf",
@@ -6472,7 +6477,7 @@
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
         "3042f2f5c1de6577005dc7519109ac8bd46077bd68d559cd8508958d2e23a264",
         "b50fe86dedbc7d1c967484c5f638c3204a6179a1ff751a38af9ae4d51034a200",
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "58a2e9bf8bf9d1f552616e40cbe097988caf8ee9553e87616da7cb9f405c0caf",
@@ -6530,6 +6535,7 @@
         "updatedAt": "<time>",
         "taskId": "<fixture Task>",
         "status": "CREDITS_TOPPED_UP",
+        "agentName": null,
         "comment": null,
         "cents": null,
         "authenticationUrl": null,
@@ -6665,7 +6671,7 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_project-tagged-single", "1", "0"]
         },
         {
@@ -6778,7 +6784,7 @@
     "order": ["4 call outside", "9 call in transaction 0", "7 call outside"],
     "raw": {
       "statementDigests": [
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "fa0c4342deb23e411be631b1cc953f9b74d60cfacedf26d8c37be1e3fa62a108",
         "82c19a22ad98a6f6a8fb83d8adee9b0022f0bf0f1005071acb15780e801ae61b",
         "3d016106f3cb653635417ee12cf9e3386b2b4549c49c7e0fe594aca09282133c",
@@ -6845,6 +6851,7 @@
         "updatedAt": "<time>",
         "taskId": "<fixture Task>",
         "status": "CREDITS_TOPPED_UP",
+        "agentName": null,
         "comment": null,
         "cents": null,
         "authenticationUrl": null,
@@ -6910,7 +6917,7 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_project-tagged-single", "1", "0"]
         },
         {
@@ -7035,7 +7042,7 @@
     "order": ["4 call outside", "3 call in transaction 0", "8 call outside"],
     "raw": {
       "statementDigests": [
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "fa0c4342deb23e411be631b1cc953f9b74d60cfacedf26d8c37be1e3fa62a108",
         "82c19a22ad98a6f6a8fb83d8adee9b0022f0bf0f1005071acb15780e801ae61b",
         "3d016106f3cb653635417ee12cf9e3386b2b4549c49c7e0fe594aca09282133c",
@@ -7072,6 +7079,7 @@
         "updatedAt": "<time>",
         "taskId": "<fixture Task>",
         "status": "CREDITS_TOPPED_UP",
+        "agentName": null,
         "comment": null,
         "cents": null,
         "authenticationUrl": null,
@@ -7253,7 +7261,7 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_project-tagged-race", "1", "0"]
         },
         {
@@ -7287,7 +7295,7 @@
           ]
         },
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_project-tagged-race", "1", "0"]
         },
         {
@@ -7422,7 +7430,7 @@
     ],
     "raw": {
       "statementDigests": [
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "fa0c4342deb23e411be631b1cc953f9b74d60cfacedf26d8c37be1e3fa62a108",
         "82c19a22ad98a6f6a8fb83d8adee9b0022f0bf0f1005071acb15780e801ae61b",
         "3d016106f3cb653635417ee12cf9e3386b2b4549c49c7e0fe594aca09282133c",
@@ -7434,7 +7442,7 @@
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
         "3042f2f5c1de6577005dc7519109ac8bd46077bd68d559cd8508958d2e23a264",
         "b50fe86dedbc7d1c967484c5f638c3204a6179a1ff751a38af9ae4d51034a200",
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "fa0c4342deb23e411be631b1cc953f9b74d60cfacedf26d8c37be1e3fa62a108",
         "82c19a22ad98a6f6a8fb83d8adee9b0022f0bf0f1005071acb15780e801ae61b",
         "3d016106f3cb653635417ee12cf9e3386b2b4549c49c7e0fe594aca09282133c",
@@ -7497,6 +7505,7 @@
         "updatedAt": "<time>",
         "taskId": "<fixture Task>",
         "status": "CREDITS_TOPPED_UP",
+        "agentName": null,
         "comment": null,
         "cents": null,
         "authenticationUrl": null,
@@ -7665,7 +7674,7 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_mixed", "1", "0"]
         },
         {
@@ -7740,7 +7749,7 @@
     "order": ["1 call outside", "11 call in transaction 0", "5 call outside"],
     "raw": {
       "statementDigests": [
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "58a2e9bf8bf9d1f552616e40cbe097988caf8ee9553e87616da7cb9f405c0caf",
@@ -7832,6 +7841,7 @@
         "updatedAt": "<time>",
         "taskId": "<fixture Task>",
         "status": "CREDITS_TOPPED_UP",
+        "agentName": null,
         "comment": null,
         "cents": null,
         "authenticationUrl": null,
@@ -7879,7 +7889,7 @@
       "transactions": [],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_nothing", "1", "0"]
         },
         {
@@ -7920,7 +7930,7 @@
     "order": ["2 call outside"],
     "raw": {
       "statementDigests": [
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "77c40ce3f6e481a537b06f2c687e793e98bf752631ade7599a39bf4b2dde1b79"
       ],
       "expires": [],
@@ -8034,7 +8044,7 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_rollback", "1", "0"]
         }
       ]
@@ -8053,7 +8063,7 @@
     "order": ["1 call outside", "9 call in transaction 0"],
     "raw": {
       "statementDigests": [
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "58a2e9bf8bf9d1f552616e40cbe097988caf8ee9553e87616da7cb9f405c0caf",
@@ -8178,11 +8188,11 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_admin-pay-false", "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_admin-pay-false", "1", "0"]
         },
         {
@@ -8277,8 +8287,8 @@
     "order": ["2 call outside", "9 call in transaction 0", "6 call outside"],
     "raw": {
       "statementDigests": [
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "58a2e9bf8bf9d1f552616e40cbe097988caf8ee9553e87616da7cb9f405c0caf",
@@ -8341,6 +8351,7 @@
         "updatedAt": "<time>",
         "taskId": "<fixture Task>",
         "status": "CREDITS_TOPPED_UP",
+        "agentName": null,
         "comment": null,
         "cents": null,
         "authenticationUrl": null,
@@ -8406,11 +8417,11 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_admin-pay-false", "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_admin-pay-false", "1", "0"]
         },
         {
@@ -8517,8 +8528,8 @@
     "order": ["2 call outside", "3 call in transaction 0", "7 call outside"],
     "raw": {
       "statementDigests": [
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "79663c1d3b43ceaf9ee728e501c64b57ae2e4d6cb36ff5c65eddcda1de27342f",
@@ -8551,6 +8562,7 @@
         "updatedAt": "<time>",
         "taskId": "<fixture Task>",
         "status": "CREDITS_TOPPED_UP",
+        "agentName": null,
         "comment": null,
         "cents": null,
         "authenticationUrl": null,
@@ -8598,7 +8610,7 @@
       "transactions": [],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_empty-owner-false", "1", "0"]
         }
       ]
@@ -8617,7 +8629,7 @@
     "order": ["1 call outside"],
     "raw": {
       "statementDigests": [
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31"
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd"
       ],
       "expires": [],
       "bucketMatchesTransaction": [],
@@ -8733,7 +8745,7 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_admin-pay-true", "1", "0"]
         },
         {
@@ -8741,7 +8753,7 @@
           "values": ["cus_admin-pay-true", "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_admin-pay-true", "1", "0"]
         },
         {
@@ -8874,9 +8886,9 @@
     "order": ["6 call outside", "9 call in transaction 0", "8 call outside"],
     "raw": {
       "statementDigests": [
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "fa0c4342deb23e411be631b1cc953f9b74d60cfacedf26d8c37be1e3fa62a108",
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "fa0c4342deb23e411be631b1cc953f9b74d60cfacedf26d8c37be1e3fa62a108",
         "82c19a22ad98a6f6a8fb83d8adee9b0022f0bf0f1005071acb15780e801ae61b",
         "3d016106f3cb653635417ee12cf9e3386b2b4549c49c7e0fe594aca09282133c",
@@ -8944,6 +8956,7 @@
         "updatedAt": "<time>",
         "taskId": "<fixture Task>",
         "status": "CREDITS_TOPPED_UP",
+        "agentName": null,
         "comment": null,
         "cents": null,
         "authenticationUrl": null,
@@ -9009,7 +9022,7 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_admin-pay-true", "1", "0"]
         },
         {
@@ -9017,7 +9030,7 @@
           "values": ["cus_admin-pay-true", "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_admin-pay-true", "1", "0"]
         },
         {
@@ -9162,9 +9175,9 @@
     "order": ["6 call outside", "3 call in transaction 0", "9 call outside"],
     "raw": {
       "statementDigests": [
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "fa0c4342deb23e411be631b1cc953f9b74d60cfacedf26d8c37be1e3fa62a108",
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "fa0c4342deb23e411be631b1cc953f9b74d60cfacedf26d8c37be1e3fa62a108",
         "82c19a22ad98a6f6a8fb83d8adee9b0022f0bf0f1005071acb15780e801ae61b",
         "3d016106f3cb653635417ee12cf9e3386b2b4549c49c7e0fe594aca09282133c",
@@ -9202,6 +9215,7 @@
         "updatedAt": "<time>",
         "taskId": "<fixture Task>",
         "status": "CREDITS_TOPPED_UP",
+        "agentName": null,
         "comment": null,
         "cents": null,
         "authenticationUrl": null,
@@ -9249,7 +9263,7 @@
       "transactions": [],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_empty-owner-true", "1", "0"]
         },
         {
@@ -9272,7 +9286,7 @@
     "order": ["2 call outside"],
     "raw": {
       "statementDigests": [
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "fa0c4342deb23e411be631b1cc953f9b74d60cfacedf26d8c37be1e3fa62a108"
       ],
       "expires": [],
@@ -9389,7 +9403,7 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["user-admin-issue", "1", "0"]
         },
         {
@@ -9397,7 +9411,7 @@
           "values": ["user-admin-issue", "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_admin-issue", "1", "0"]
         },
         {
@@ -9492,9 +9506,9 @@
     "order": ["3 call outside", "9 call in transaction 0", "6 call outside"],
     "raw": {
       "statementDigests": [
-        "fb79f741575b2bd10c6fcbf36aa31ffb4ab0c20a6530e474ce17215a084e2f4e",
+        "c74377de2196e0f569f68239ea9eca5c3d41a28247861146b1a81ffaa3e0d362",
         "8228f20db0474ea43513de2a44b2912b2998ff1560897d0a950fb6f03cc82fa1",
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "58a2e9bf8bf9d1f552616e40cbe097988caf8ee9553e87616da7cb9f405c0caf",
@@ -9557,6 +9571,7 @@
         "updatedAt": "<time>",
         "taskId": "<fixture Task>",
         "status": "CREDITS_TOPPED_UP",
+        "agentName": null,
         "comment": null,
         "cents": null,
         "authenticationUrl": null,
@@ -10451,7 +10466,7 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_project-empty", "1", "0"]
         },
         {
@@ -10564,7 +10579,7 @@
     "order": ["4 call outside", "9 call in transaction 0", "7 call outside"],
     "raw": {
       "statementDigests": [
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "fa0c4342deb23e411be631b1cc953f9b74d60cfacedf26d8c37be1e3fa62a108",
         "82c19a22ad98a6f6a8fb83d8adee9b0022f0bf0f1005071acb15780e801ae61b",
         "3d016106f3cb653635417ee12cf9e3386b2b4549c49c7e0fe594aca09282133c",
@@ -10631,6 +10646,7 @@
         "updatedAt": "<time>",
         "taskId": "<fixture Task>",
         "status": "CREDITS_TOPPED_UP",
+        "agentName": null,
         "comment": null,
         "cents": null,
         "authenticationUrl": null,
@@ -10766,7 +10782,7 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_project-null", "1", "0"]
         },
         {
@@ -10879,7 +10895,7 @@
     "order": ["4 call outside", "9 call in transaction 0", "7 call outside"],
     "raw": {
       "statementDigests": [
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "fa0c4342deb23e411be631b1cc953f9b74d60cfacedf26d8c37be1e3fa62a108",
         "82c19a22ad98a6f6a8fb83d8adee9b0022f0bf0f1005071acb15780e801ae61b",
         "3d016106f3cb653635417ee12cf9e3386b2b4549c49c7e0fe594aca09282133c",
@@ -10946,6 +10962,7 @@
         "updatedAt": "<time>",
         "taskId": "<fixture Task>",
         "status": "CREDITS_TOPPED_UP",
+        "agentName": null,
         "comment": null,
         "cents": null,
         "authenticationUrl": null,
@@ -11025,11 +11042,11 @@
       "transactions": [],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_admin-missing-grant", "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_admin-missing-grant", "1", "0"]
         },
         {
@@ -11081,8 +11098,8 @@
     "order": ["4 call outside"],
     "raw": {
       "statementDigests": [
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "77c40ce3f6e481a537b06f2c687e793e98bf752631ade7599a39bf4b2dde1b79",
         "551e1dc69037c69d165aa488f667ca35bb51c645c818acc58bd07c30d2c3bb20"
       ],
@@ -12095,7 +12112,7 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_mixed-replay", "1", "0"]
         },
         {
@@ -12170,7 +12187,7 @@
     "order": ["1 call outside", "9 call in transaction 0", "5 call outside"],
     "raw": {
       "statementDigests": [
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "58a2e9bf8bf9d1f552616e40cbe097988caf8ee9553e87616da7cb9f405c0caf",
@@ -12232,6 +12249,7 @@
         "updatedAt": "<time>",
         "taskId": "<fixture Task>",
         "status": "CREDITS_TOPPED_UP",
+        "agentName": null,
         "comment": null,
         "cents": null,
         "authenticationUrl": null,
@@ -12337,7 +12355,7 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_mixed-replay", "1", "0"]
         },
         {
@@ -12424,7 +12442,7 @@
     "order": ["1 call outside", "6 call in transaction 0", "6 call outside"],
     "raw": {
       "statementDigests": [
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
@@ -12484,6 +12502,7 @@
         "updatedAt": "<time>",
         "taskId": "<fixture Task>",
         "status": "CREDITS_TOPPED_UP",
+        "agentName": null,
         "comment": null,
         "cents": null,
         "authenticationUrl": null,
@@ -12616,7 +12635,7 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_admin-free", "1", "0"]
         },
         {
@@ -12624,7 +12643,7 @@
           "values": ["cus_admin-free", "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"firstName\", \"shared\".\"user\".\"lastName\", \"shared\".\"user\".\"email\", \"shared\".\"user\".\"emailVerified\", \"shared\".\"user\".\"image\", \"shared\".\"user\".\"logo\", \"shared\".\"user\".\"metadata\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banReason\", \"shared\".\"user\".\"banExpires\", \"shared\".\"user\".\"createdAt\", \"shared\".\"user\".\"updatedAt\", \"shared\".\"user\".\"stripeCustomerId\", \"shared\".\"user\".\"preferredOrganizationId\", \"shared\".\"user\".\"marketingOptIn\", \"shared\".\"user\".\"termsAccepted\", \"shared\".\"user\".\"preprodEnabled\", \"shared\".\"user\".\"notificationsOptIn\", \"shared\".\"user\".\"pushOptIn\", \"shared\".\"user\".\"cmoRecoveryEmailsOptIn\", \"shared\".\"user\".\"hideRoomUnreadCount\", \"shared\".\"user\".\"tagDirectMessages\", \"shared\".\"user\".\"hideWeekFromStandup\" FROM \"shared\".\"user\" WHERE (\"shared\".\"user\".\"stripeCustomerId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["cus_admin-free", "1", "0"]
         },
         {
@@ -12757,9 +12776,9 @@
     "order": ["6 call outside", "9 call in transaction 0", "8 call outside"],
     "raw": {
       "statementDigests": [
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "fa0c4342deb23e411be631b1cc953f9b74d60cfacedf26d8c37be1e3fa62a108",
-        "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
+        "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
         "fa0c4342deb23e411be631b1cc953f9b74d60cfacedf26d8c37be1e3fa62a108",
         "82c19a22ad98a6f6a8fb83d8adee9b0022f0bf0f1005071acb15780e801ae61b",
         "3d016106f3cb653635417ee12cf9e3386b2b4549c49c7e0fe594aca09282133c",
@@ -12827,6 +12846,7 @@
         "updatedAt": "<time>",
         "taskId": "<fixture Task>",
         "status": "CREDITS_TOPPED_UP",
+        "agentName": null,
         "comment": null,
         "cents": null,
         "authenticationUrl": null,

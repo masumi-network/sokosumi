@@ -9,7 +9,7 @@ import {
   calendarConnectionSchema,
   updateCalendarConnectionRequestSchema,
 } from "@/schemas/workspace-calendar.schema";
-import { clearMeetingsCache } from "../../read-meetings.js";
+import { connectedCalendarEvents } from "@/services/connected-calendar-events";
 import {
   CONNECTION_SELECT,
   connectionDto,
@@ -69,7 +69,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       select: CONNECTION_SELECT,
     });
     // Teammates' next read must not serve the old visibility from the cache.
-    clearMeetingsCache();
-    return ok(c, connectionDto(row));
+    connectedCalendarEvents.forget();
+    const sync = await connectedCalendarEvents.syncStatus(user.userId, [
+      row.id,
+    ]);
+    return ok(c, connectionDto(row, sync.get(row.id)));
   });
 }

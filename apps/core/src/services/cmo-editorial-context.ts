@@ -1,4 +1,8 @@
-import type { BrandBrain, MarketingStrategyPlan } from "@sokosumi/soko-bot";
+import {
+  type BrandBrain,
+  CMO_NATURAL_WRITING,
+  type MarketingStrategyPlan,
+} from "@sokosumi/soko-bot";
 import { type CmoVolumeLevel, cmoMonthFloor } from "@sokosumi/utils";
 import type { CmoSitePage } from "./cmo-site-index";
 import { isCmoUserSitePage } from "./cmo-story-bank-schema";
@@ -95,8 +99,10 @@ export function cmoEditorialContext(
 export const EDITORIAL_SLATE =
   "Plan the four weeks together. Give each week a different buyer decision and reserve a distinct claim and supporting example for each post. When verified customer outcomes and product capabilities are plentiful, give social-proof and product-led stories more of the mix than generic education. Show the workflow or result that matters to that buyer. Never stretch one lesson across weeks with new hooks. Give every strategy example a different headline, buyer problem and payoff.";
 
-export const EDITORIAL_GROUNDING =
-  "Use the editorial evidence privately. Distinguish built-in features from optional integrations and custom work. Choose a destination by what the visitor can do there, then write the call to action. Only signup supports a registration promise. If the destination is missing, change the invitation. Source citations are not offer links. Never invent numbers, quotes or screenshots. Write naturally about what is true. Omit unsupported details silently. Keep verification notes and explanations of missing evidence out of public copy. Retain required disclosures.";
+export const EDITORIAL_GROUNDING = [
+  CMO_NATURAL_WRITING,
+  "Use the editorial evidence privately. Distinguish built-in features from optional integrations and custom work. Choose a destination by what the visitor can do there, then write the call to action. Only signup supports a registration promise. If the destination is missing, change the invitation. Source citations are not offer links. Never invent numbers, quotes or screenshots. Write naturally about what is true. Omit unsupported details silently. Keep verification notes and explanations of missing evidence out of public copy. Retain required disclosures.",
+].join("\n");
 
 export function cmoStrategyCadence(
   plan: MarketingStrategyPlan | null,

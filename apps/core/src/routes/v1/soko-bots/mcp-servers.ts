@@ -24,13 +24,7 @@ import {
   updateSokoBotMcpTool,
 } from "@/services/soko-bot-mcp.service";
 import { requireOwnedPersonalSokoBot } from "@/services/soko-bot-secrets.service";
-
-const botParamsSchema = z.object({
-  id: z.uuid().openapi({
-    param: { name: "id", in: "path" },
-    example: "01960001-0001-7001-8001-000000000099",
-  }),
-});
+import { botParamsSchema } from "./params";
 
 const serverParamsSchema = botParamsSchema.extend({
   serverId: z.uuid().openapi({ param: { name: "serverId", in: "path" } }),

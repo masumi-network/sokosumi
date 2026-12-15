@@ -104,7 +104,7 @@ it("throttles polling in a hidden tab and restarts the interval after Activity r
   try {
     const loadState = vi.fn(async () => ({ overview: null, messages: [] }));
     const actions = actionsFor({ loadState });
-    const overview = asking();
+    const overview = asking({ onboardingStep: "strategy" });
     const renderFlow = (mode: "visible" | "hidden") =>
       act(async () =>
         root.render(
@@ -142,6 +142,37 @@ it("throttles polling in a hidden tab and restarts the interval after Activity r
       document.dispatchEvent(new Event("visibilitychange"));
     });
     expect(loadState).toHaveBeenCalledTimes(3);
+  } finally {
+    visibility.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
+it("never polls from a hidden tab once hired, since each poll renews the session", async () => {
+  vi.useFakeTimers();
+  const visibility = vi.spyOn(document, "visibilityState", "get");
+  visibility.mockReturnValue("hidden");
+  try {
+    const loadState = vi.fn(async () => ({ overview: null, messages: [] }));
+    await act(async () =>
+      root.render(
+        <OnboardingFlow
+          overview={{ ...asking(), onboardingStep: "done" }}
+          messages={[]}
+          actions={actionsFor({ loadState })}
+        />,
+      ),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(loadState).not.toHaveBeenCalled();
+
+    visibility.mockReturnValue("visible");
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(loadState).toHaveBeenCalledTimes(1);
   } finally {
     visibility.mockRestore();
     vi.useRealTimers();

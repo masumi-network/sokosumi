@@ -74,8 +74,8 @@ Client.prototype.query = function (this: Client, ...args: unknown[]) {
 const { readWorkspaceCalendar, parseWorkspaceCalendarQuery } = await import(
   "@/routes/v1/workspaces/calendar/read"
 );
-const { clearMeetingsCache } = await import(
-  "@/routes/v1/workspaces/calendar/read-meetings"
+const { connectedCalendarEvents } = await import(
+  "@/services/connected-calendar-events"
 );
 const { buildHumanTaskVisibilitySql, buildHumanTaskVisibilityWhere } =
   await import("@/helpers/task-visibility");
@@ -191,11 +191,11 @@ await scenario(
 );
 Date.now = realNow;
 await scenario("week, every read a new range (cache miss)", async (index) => {
-  clearMeetingsCache();
+  connectedCalendarEvents.forget();
   await read(7, index % 7);
 });
 await scenario("month, every read a new range (cache miss)", async (index) => {
-  clearMeetingsCache();
+  connectedCalendarEvents.forget();
   await read(42, index % 2);
 });
 process.exit(0);

@@ -49,10 +49,10 @@ export async function rolledBack(
 
 /**
  * True in a PostgreSQL run on the new layout: a real database and three
- * different schema names, none `public` (CI's `Test Core PostgreSQL split
- * layout`). A test of Preprod behaviour runs only there, under
+ * different schema names, none `public` (CI's `Test Core PostgreSQL`). A
+ * test of Preprod behaviour runs only there, under
  * `describe.runIf(onSplitLayout)`: on today's layout Preprod's schema is
- * Mainnet's. The split job refuses to start without it
+ * Mainnet's. That job refuses to start without it
  * (`SPLIT_LAYOUT_RUN` in `vitest.config.ts`), so there such a test cannot skip.
  */
 export const onSplitLayout = isSplitLayout(process.env);

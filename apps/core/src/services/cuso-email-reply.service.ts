@@ -115,7 +115,8 @@ export async function sendCusoEmailReply(input: {
     where: { id: input.threadId },
     select: { resendInboxId: true, resendThreadId: true },
   });
-  if (!emailId || !thread?.resendThreadId)
+  // A NO_REPLY row has neither: it started no thread.
+  if (!emailId || !thread?.resendInboxId || !thread.resendThreadId)
     return { status: "suppressed", reason: "NO_INBOUND_EMAIL" };
 
   if (!(await claimEmailReply(input.threadId, input.deliveryId)))

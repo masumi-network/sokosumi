@@ -865,7 +865,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     name: "workspaces_calendar",
     operation: "GET /workspaces/calendar",
     description:
-      "List the workspace Calendar between `from` and `to`: scheduled and queued Tasks, plus the `types` asked for (social, newsletter, contacts, marketing, sokoBot, leave, meetings). Every entry names its `person`; `collapse=day` folds a schedule's runs per day into one entry with `count`.",
+      "List the workspace Calendar between `from` and `to`: scheduled and queued Tasks, plus the `types` asked for (social, newsletter, contacts, marketing, sokoBot, leave, meetings). Every entry names its `person`; `collapse=day` folds a schedule's runs per day into one entry with `count`. With `meetings`, `meta.pagination.connectedCalendars` lists connected calendars still `loading` (ask again in a few seconds) or `unreadable`: their time is unknown, never free.",
   },
   {
     name: "workspaces_calendar_sources",
@@ -878,6 +878,14 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operation: "GET /workspaces/calendar/connections",
     description:
       "The caller's connected Google and Outlook calendars in the workspace and what teammates see of each: PRIVATE, BUSY or SHARED. Changing it is the person's own step in the Web app or CLI.",
+  },
+  {
+    name: "workspaces_refresh_calendar",
+    // Off the default list: it only works once calendar sync is on (ADR 0096).
+    toolset: "workspace-calendar",
+    operation: "POST /workspaces/calendar/connections/{id}/refresh",
+    description:
+      "Sync one of the caller's own connected calendars now (`id` from workspaces_calendar_connections) instead of waiting for the 15-minute sync. Answers with the sync's state; 429 `retryAfterSeconds` inside a minute of the last press, 404 while calendar sync is off.",
   },
   {
     name: "workspaces_search_calendar_events",

@@ -233,6 +233,7 @@ import { giveNewSokoBotAvatar } from "@/services/soko-bot-avatar-code.service";
 import {
   notifySokoBotOutOfCredits,
   recordSokoBotTurnUsage,
+  requireCmoCheckoutReplyLeft,
   requireSokoBotTurnFunding,
   SokoBotBillingAccessError,
   sokoBotIdsOutOfCredits,
@@ -2431,6 +2432,58 @@ export class SokoBotControlPlane {
     });
   }
 
+  /**
+   * Preprod is switched off: an active Preprod turn can neither resume nor be
+   * charged, so it ends as a reset one does (failed stale, no charge, no
+   * answer), after its runtime is told to stop. Nothing while Preprod is on.
+   */
+  async endSwitchedOffPreprodTurn(turnId: string): Promise<boolean> {
+    if (isPreprodOn()) return false;
+    const turn = await prisma.sokoBotTurn.findFirst({
+      where: {
+        id: turnId,
+        network: "preprod",
+        status: { in: [...ACTIVE_TURN_STATUSES] },
+      },
+      select: {
+        id: true,
+        requestedByUserId: true,
+        sokoBotId: true,
+        workspaceId: true,
+        eveSessionId: true,
+        eveTurnId: true,
+      },
+    });
+    if (!turn) return false;
+    // The claim makes the cancel once-only: an overlapping scan, or a retry
+    // after a settlement that failed, finds it set and only settles.
+    const { count: claimed } = await prisma.sokoBotTurn.updateMany({
+      where: {
+        id: turn.id,
+        status: { in: [...ACTIVE_TURN_STATUSES] },
+        cancellationRequestedAt: null,
+      },
+      data: { cancellationRequestedAt: await databaseNow() },
+    });
+    if (claimed === 1) {
+      try {
+        await this.deliverRuntimeCancellation(turn);
+      } catch (error) {
+        recordCoreWarning(
+          TURN_LOG,
+          {
+            message:
+              "Could not cancel a switched-off Preprod Soko Bot turn at the runtime",
+            why: "The runtime refused the cancel",
+            fix: "The turn is still settled as failed; the runtime stops it at its own limit.",
+          },
+          { turn: { id: turnId }, failure: messageSafeErrorFields(error) },
+        );
+      }
+    }
+    return this.finishStaleTurn(turn.id);
+  }
+
   private async settleTurn(input: {
     turnId: string;
     status: TerminalSokoBotTurnStatus;
@@ -3361,9 +3414,16 @@ export class SokoBotControlPlane {
     // before the wallet's (`holdPreprodReservation`).
     if (input.network === "preprod" && !isPreprodOn())
       throw new DetachedNetworkRefusal(CORE_API_ERROR_KINDS.PREPROD_OFF);
+    let checkoutReplyThreadId: string | undefined;
     if (input.network === "mainnet") {
       try {
-        await requireSokoBotTurnFunding(input.userId, bot.id);
+        const funding = await requireSokoBotTurnFunding(input.userId, bot.id, {
+          cmoRecoveryEmail: input.cmoRecoveryEmail === true,
+          ...(input.chat?.mentionId
+            ? { chatMentionId: input.chat.mentionId }
+            : {}),
+        });
+        checkoutReplyThreadId = funding?.checkoutReplyThreadId;
       } catch (error) {
         const notice = outOfCreditsNotice(error, source, bot.id);
         if (notice) await notice;
@@ -3794,6 +3854,11 @@ export class SokoBotControlPlane {
         // A Preprod turn talks, reads and hires; nothing else (morning 5).
         (input.network === "mainnet" ||
           isSokoBotPreprodCapability(capability)) &&
+        // A recovery email turn writes its email and nothing else, and no
+        // other turn writes to the owner on its own.
+        (input.cmoRecoveryEmail
+          ? (input.presetRoute?.capabilities ?? []).includes(capability)
+          : capability !== "write_owner_email") &&
         input.presetRoute?.systemKey !== "meeting-prep" &&
         (!isSokoBotNewsletterCapability(capability) || newsletterAvailable) &&
         (!isSokoBotCompetitorCapability(capability) || competitorsAvailable) &&
@@ -3909,7 +3974,9 @@ export class SokoBotControlPlane {
         : {}),
       extraHints: accountQuestion ? [accountQuestionHint(accountQuestion)] : [],
       capturedPreference,
-      ...(input.chat?.viaEmail ? { viaEmail: true } : {}),
+      ...(input.chat?.viaEmail || input.cmoRecoveryEmail
+        ? { viaEmail: true }
+        : {}),
       turnMessage: input.chat?.said ?? input.chat?.classifyMessage ?? message,
       previousReply:
         previousTurn?.status === "COMPLETED" ? previousTurn.finalAnswer : null,
@@ -4048,6 +4115,15 @@ export class SokoBotControlPlane {
         // Again here: it may have closed while this start waited for the bot.
         if (input.chat?.mentionId)
           await requireOpenMention(tx, input.chat.mentionId);
+        // A free answer on email D: another reply may have used the last one
+        // while this start waited for the bot (decision 9).
+        if (checkoutReplyThreadId)
+          await requireCmoCheckoutReplyLeft(
+            tx,
+            bot.id,
+            checkoutReplyThreadId,
+            reserved?.id,
+          );
         const memoryVersion = context.packet.memory.version;
         const memoryRevision = requireContextMemoryRevision(
           memoryVersion,

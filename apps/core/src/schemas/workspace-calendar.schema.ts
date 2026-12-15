@@ -13,6 +13,7 @@ import { CALENDAR_MAX_PAGE_LIMIT, isValidTimezone } from "@sokosumi/utils";
 import { LIMITS } from "@/config/constants";
 import { dateTimeSchema } from "@/helpers/datetime";
 import { taskStatusSchema } from "@/schemas/domain-enums.schema";
+import { cursorPaginationMetaSchema } from "@/schemas/pagination.schema";
 import { projectSocialConnectionSchema } from "@/schemas/project-social-connection.schema";
 import {
   socialPostProviderSchema,
@@ -550,6 +551,38 @@ export const calendarProviderSchema = z.enum([
   "sokosumi",
 ]);
 
+/** A connected calendar whose meetings a Calendar page is missing. */
+export const connectedCalendarRefSchema = z
+  .object({
+    connectionId: z.string(),
+    provider: z.enum(["googlecalendar", "outlook"]),
+    person: calendarPersonSchema,
+  })
+  .openapi("ConnectedCalendarRef");
+export type ConnectedCalendarRef = z.infer<typeof connectedCalendarRefSchema>;
+
+/** The workspace Calendar's pagination, with what the Meetings layer could not show. */
+export const workspaceCalendarPaginationSchema = cursorPaginationMetaSchema
+  .extend({
+    connectedCalendars: z
+      .object({
+        loading: z.array(connectedCalendarRefSchema).openapi({
+          description:
+            "Calendars still being read: their meetings are not in this answer. Ask again in a few seconds; an open Calendar is told on its realtime channel when they arrive.",
+        }),
+        unreadable: z.array(connectedCalendarRefSchema).openapi({
+          description:
+            "Calendars the provider would not read, with nothing saved to show. Their time is unknown, never free.",
+        }),
+      })
+      .optional()
+      .openapi({
+        description:
+          "Present when the answer includes the Meetings layer. The read never waits on Google or Outlook: it serves what was read in the last day and reads again in the background.",
+      }),
+  })
+  .openapi("WorkspaceCalendarPagination");
+
 /**
  * An event from a member's connected Google or Outlook calendar, as the
  * caller may see it. Core applies the owner's visibility before the
@@ -617,6 +650,22 @@ export const calendarEventSearchQuerySchema = z
   .openapi("CalendarEventSearchQuery");
 
 /** One of the caller's connected Google or Outlook calendars and its visibility. */
+export const calendarSyncSchema = z
+  .object({
+    state: z.enum(["read", "loading", "unreadable"]).openapi({
+      description:
+        "read: the stored copy is current; loading: never synced yet; unreadable: the provider failed and there is no copy under a day old",
+    }),
+    syncedAt: dateTimeSchema.nullable().openapi({
+      description: 'The last complete sync ("Last synced"); null when never',
+    }),
+    refreshAvailableAt: dateTimeSchema.nullable().openapi({
+      description:
+        "Refresh is refused before this; null when it can be pressed now",
+    }),
+  })
+  .openapi("CalendarSync");
+
 export const calendarConnectionSchema = z
   .object({
     id: z.uuid(),
@@ -630,6 +679,10 @@ export const calendarConnectionSchema = z
     }),
     connectedAt: dateTimeSchema.nullable().openapi({
       description: "When the account was last connected",
+    }),
+    sync: calendarSyncSchema.nullable().openapi({
+      description:
+        "The stored copy's sync, for the owner's connected calendars; null while calendar sync is off, for the Sokosumi calendar and for one that needs reconnecting",
     }),
   })
   .openapi("CalendarConnection");

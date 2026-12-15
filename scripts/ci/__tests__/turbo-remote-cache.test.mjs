@@ -69,6 +69,8 @@ const PASSTHROUGH_ENV = [
   "TURBO_TOKEN",
   "TURBO_TEAM",
   "ENABLE_EXPERIMENTAL_COREPACK",
+  "CONNECTED_CALENDAR_SYNC_ENABLED",
+  "CONNECTED_CALENDAR_SYNC_USER_IDS",
 ];
 
 async function readRepoFile(...segments) {
@@ -142,7 +144,6 @@ describe("GitHub OIDC remote cache wiring", () => {
     for (const jobId of [
       "core",
       "core-postgres",
-      "core-postgres-split",
       "packages",
       "cli",
       "build",
@@ -201,17 +202,18 @@ describe("GitHub OIDC remote cache wiring", () => {
     const files = [
       "scripts/network-deploy/child.postgres.test.ts",
       "scripts/network-deploy/legacy.postgres.test.ts",
-      "scripts/migrate-deploy.postgres.test.ts",
       "scripts/network-deploy/ledger.postgres.test.ts",
       "scripts/network-deploy/supervisor.postgres.test.ts",
       "scripts/network-deploy/recovery.postgres.test.ts",
       "scripts/network-deploy/bootstrap.postgres.test.ts",
       "scripts/network-deploy/resolve-move.postgres.test.ts",
+      "scripts/network-deploy/apply-baselines.postgres.test.ts",
     ];
     assert.ok(
       steps.includes(
         [
           "name: Test Network deploy child against PostgreSQL",
+          "        if: env.DATABASE_STEPS == 'true'",
           "        env:",
           '          NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"',
           "        run: |",
@@ -234,6 +236,7 @@ describe("GitHub OIDC remote cache wiring", () => {
       steps.includes(
         [
           "name: Test Network baselines against PostgreSQL",
+          "        if: env.DATABASE_STEPS == 'true'",
           "        env:",
           '          NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"',
           "          PSQL: docker exec -i postgres psql",
@@ -379,8 +382,7 @@ describe("GitHub OIDC remote cache wiring", () => {
       ["typecheck", "js"],
       ["web", "web"],
       ["core", "core"],
-      // core-postgres also honors the rehearsal gate, pinned in network-rehearsal-step.test.mjs.
-      ["core-postgres-split", "core"],
+      ["core-postgres", "core"],
       ["packages", "packages"],
       ["cli", "cli"],
       ["local-env", "local-env"],
@@ -399,7 +401,8 @@ describe("GitHub OIDC remote cache wiring", () => {
       assert.match(
         jobBlock(ci, "changes"),
         new RegExp(
-          `\\n      ${output}: \\$\\{\\{ github\\.event_name == 'workflow_dispatch' \\|\\| steps\\.filter\\.outputs\\.${output} \\}\\}\\n`,
+          // `packages` also starts on a `packages-database` match.
+          `\\n      ${output}: \\$\\{\\{ github\\.event_name == 'workflow_dispatch' \\|\\| ${output === "packages" ? "steps\\.filter\\.outputs\\.packages-database == 'true' \\|\\| " : ""}steps\\.filter\\.outputs\\.${output} \\}\\}\\n`,
         ),
         `changes must run ${output} on workflow_dispatch`,
       );
@@ -415,6 +418,9 @@ describe("GitHub OIDC remote cache wiring", () => {
       ["packages", "Test Packages"],
       ["cli", "Test CLI"],
       ["ci-config", "Test CI config"],
+      ["biome", "Biome"],
+      ["typecheck", "Typecheck"],
+      ["build", "Build"],
     ]) {
       const block = jobBlock(test, jobId);
       assert.match(block, new RegExp(`\\n    name: ${name}\\n`));
@@ -440,9 +446,8 @@ describe("GitHub OIDC remote cache wiring", () => {
     const test = await readRepoFile(".github", "workflows", "ci.yml");
     for (const [jobId, stepName] of [
       ["core-postgres", "Test against PostgreSQL"],
-      ["core-postgres-split", "Test against PostgreSQL on the split layout"],
       [
-        "core-postgres-split",
+        "core-postgres",
         "Check the pending files still fail on the split layout",
       ],
     ]) {
@@ -463,7 +468,12 @@ describe("GitHub OIDC remote cache wiring", () => {
 
   it("per-leg filters only drop what the leg cannot reach", async () => {
     const filter = await readRepoFile(".github", "js-paths-filter.yml");
-    assert.match(filter, /^web:\n  - \*js\n  - "!apps\/core\/\*\*"\n\n/m);
+    // `web` is `js` minus Core, except that Markdown under apps/web and
+    // packages stays in (web-affected-tests.test.mjs checks it by matching).
+    assert.match(
+      filter,
+      /^web:\n  - "\*\*"\n  - "!apps\/apple\/\*\*"\n  - "!docs\/\*\*"\n  - "!apps\/cli\/\*\*"\n  - "!apps\/core\/\*\*"\n  - "!\{\*\.md,[^"]+\}"\n\n/m,
+    );
     assert.match(
       filter,
       /^core:\n  - \*js\n  - "!apps\/web\/\*\*"\n  - "!apps\/cmo\/\*\*"\n\n/m,
@@ -645,7 +655,7 @@ describe("Vercel web turbo build command", () => {
       "pnpm --filter @sokosumi/database prisma:generate",
     );
     const tsupAt = script.lastIndexOf("pnpm run build");
-    const migrateAt = script.indexOf("prisma:migrate:deploy");
+    const migrateAt = script.indexOf("prisma:deploy:network");
     assert.ok(generateAt >= 0, "Core vercel-build must run prisma:generate");
     assert.ok(tsupAt > generateAt, "Core tsup must follow prisma:generate");
     assert.ok(migrateAt > tsupAt, "migrate deploy must follow Core tsup");

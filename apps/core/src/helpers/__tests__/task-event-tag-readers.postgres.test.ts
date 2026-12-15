@@ -29,8 +29,8 @@ vi.mock("@/lib/ably/client", async () => ({
   ...(await import("@/test/ably-client")).fakeAblyClientModule(),
   getRestClient: () => ({ channels: { get: () => ({ publish }) } }),
 }));
-vi.mock("@/clients/webhook.client", () => ({
-  webhookClient: { callWebhook: webhook },
+vi.mock("@/services/webhook.service", () => ({
+  webhookService: { callUserWebhook: webhook, callAccountCreated: webhook },
 }));
 
 async function seedReaders(db: Client, tied: boolean) {

@@ -279,6 +279,7 @@ function renderCalendar(
             hiddenEventCount: 0,
             status: "CONNECTED",
             connectedAt: null,
+            sync: null,
           },
         ]}
         currentUserId={PATRICK.id}
@@ -808,6 +809,30 @@ describe("WorkspaceCalendar", () => {
     online.mockRestore();
   });
 
+  it("says while meetings load, and names whose calendar could not be read", () => {
+    const calendar = (name: string) => ({
+      connectionId: `connection-${name}`,
+      provider: "googlecalendar" as const,
+      person: { id: name, name, image: null },
+    });
+    const { unmount } = renderCalendar("?view=week&timezone=UTC", {
+      missingCalendars: { loading: [calendar("Ada")], unreadable: [] },
+    });
+    expect(screen.getByTestId("calendar-missing-meetings")).toHaveTextContent(
+      "meetingsLoading",
+    );
+    unmount();
+    renderCalendar("?view=week&timezone=UTC", {
+      missingCalendars: {
+        loading: [calendar("Ada")],
+        unreadable: [calendar("Albina"), calendar("Patrick")],
+      },
+    });
+    expect(screen.getByTestId("calendar-missing-meetings")).toHaveTextContent(
+      'meetingsUnreadable {"names":"Albina and Patrick"}',
+    );
+  });
+
   it("cancels a drag on Escape and writes nothing", () => {
     patchEventMock.mockClear();
     renderCalendar("?view=week&timezone=UTC");
@@ -964,6 +989,7 @@ describe("WorkspaceCalendar", () => {
       hiddenEventCount: 0,
       status: "CONNECTED" as const,
       connectedAt: null,
+      sync: null,
     };
 
     it("lists the Sokosumi calendar switched on, with one quiet optional connect row", () => {

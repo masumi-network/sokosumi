@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   CMO_OWNER_CONFIRMED_CHANNELS,
   SOCIAL_POST_MIN_SCHEDULE_LEAD_MS,
@@ -9,10 +10,11 @@ import { z } from "zod";
 import type { TikTokPostSettings } from "@/clients/social-post-providers/types";
 import { getZernioTikTokCreatorInfo } from "@/clients/social-post-providers/zernio-tiktok";
 import { getZernioAccountId } from "@/clients/zernio.client";
+import { CMO_REPORT_MESSAGE_PREFIX } from "@/helpers/cmo-report-card";
 import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
 import prisma from "@/lib/db/prisma";
-import { publicDriveUrl } from "@/lib/drive-blob";
+import { cachedPublicDriveUrl } from "@/lib/drive-public-url";
 import {
   EVAL_TIKTOK_CREATOR_INFO,
   isEvalSocialAccount,
@@ -191,11 +193,44 @@ function reportFileId(call: { capability: string; result: unknown }) {
 }
 
 /** Track attachment sources without resolving public URLs on a shell poll. */
+/**
+ * The turns Cuso filed a report card from: the only turns whose calls
+ * `cmoReportAttachments` reads. Only the path is selected, never the whole
+ * report metadata.
+ */
+async function reportTurnIds(
+  sokoBotId: string,
+  db: Pick<Prisma.TransactionClient, "$queryRaw">,
+): Promise<string[]> {
+  const rows = await db.$queryRaw<{ turnId: string }[]>`
+    SELECT DISTINCT m.metadata -> 'soko_bot' ->> 'turn_id' AS "turnId"
+    FROM ${sharedTable("chat_room_message")} AS m
+    JOIN ${sharedTable("soko_bot")} AS b ON b."sharedRoomId" = m."roomId"
+    WHERE b.id = ${sokoBotId}::uuid
+      AND m."senderSokoBotId" = ${sokoBotId}::uuid
+      AND m."deletedAt" IS NULL
+      AND m."clientMessageId" LIKE ${`${CMO_REPORT_MESSAGE_PREFIX}%`}
+      AND m.metadata -> 'soko_bot' ->> 'turn_id' IS NOT NULL`;
+  return rows
+    .map((row) => row.turnId)
+    .filter((id) => z.uuid().safeParse(id).success)
+    .sort();
+}
+
+/**
+ * Hashes what `cmoReportAttachments` can show: the calls of report turns only.
+ * Reading every attachment call Cuso ever made scanned the whole tool-call
+ * table on each overview poll (105 to 178 ms in production), while a call
+ * outside a report turn never reaches a card.
+ */
 export async function readCmoReportAttachmentsRevision(
   sokoBotId: string,
   db: Prisma.TransactionClient,
 ): Promise<string> {
-  const calls = await reportAttachmentCalls({ turn: { sokoBotId } }, db);
+  const turnIds = await reportTurnIds(sokoBotId, db);
+  const calls = turnIds.length
+    ? await reportAttachmentCalls({ turnId: { in: turnIds } }, db)
+    : [];
   const postIds = calls.flatMap((call) =>
     MADE_POST.includes(call.capability) && call.targetId ? [call.targetId] : [],
   );
@@ -331,7 +366,7 @@ async function cmoFileMedia(input: {
           ? "image"
           : null;
       if (!file || !kind) return null;
-      const url = await publicDriveUrl(file.sourceId).catch(() => null);
+      const url = await cachedPublicDriveUrl(file.sourceId);
       return url ? { kind, url, name: file.displayName } : null;
     }),
   );

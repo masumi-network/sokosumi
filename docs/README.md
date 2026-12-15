@@ -39,6 +39,7 @@ Root [`AGENTS.md`](../AGENTS.md) is the loading table and trigger list. Task-spe
 
 - Task tag vocabulary, workspace presets, and limits on queued classification. [Task tags](./features/task-tags.md)
 - [`features/ads-management.md`](./features/ads-management.md) — Project Google Ads and Meta Ads through Composio, plus market keywords
+- [`features/cmo-recovery-emails.md`](./features/cmo-recovery-emails.md) — spec: emails Cuso sends a founder who stopped partway through hiring him or stopped opening CMO
 - [`intelligent-files/implementation-plan.md`](./intelligent-files/implementation-plan.md) — shipped Files catalog (`FileResource` / `FileVersion` / `FileChunk`; Core Jev; `FILES_JEV_ENABLED` default `"true"`)
 
 ## Social statistics

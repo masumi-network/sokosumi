@@ -1,6 +1,6 @@
 import type { MarketingStrategyPlan } from "@sokosumi/soko-bot";
 
-import { publicDriveUrl } from "@/lib/drive-blob";
+import { cachedPublicDriveUrl } from "@/lib/drive-public-url";
 import type { FileActor } from "@/lib/files/actor";
 import { loadLiveResources } from "@/services/file-search.service";
 import type { MarketingStrategyPost } from "@/services/marketing-strategy.service";
@@ -50,7 +50,7 @@ export async function cmoCalendarMedia(input: {
   const blobUrl = async (fileId: string) => {
     const file = files.find((item) => item.id === fileId);
     if (!file?.mimeType?.startsWith("image/")) return null;
-    return await publicDriveUrl(file.sourceId).catch(() => null);
+    return await cachedPublicDriveUrl(file.sourceId);
   };
   const media = await Promise.all(
     attached.map(async (entry): Promise<CmoCalendarMedia | null> => {
@@ -63,7 +63,7 @@ export async function cmoCalendarMedia(input: {
           : null;
       if (!file || !kind) return null;
       // Null for a data room's file: its bytes are private.
-      const url = await publicDriveUrl(file.sourceId).catch(() => null);
+      const url = await cachedPublicDriveUrl(file.sourceId);
       if (!url) return null;
       const slides = (
         await Promise.all((entry.slideFileIds ?? []).map(blobUrl))

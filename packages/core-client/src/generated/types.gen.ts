@@ -2771,6 +2771,10 @@ export type TaskEvent = {
     taskId: string;
     createdAt: Date;
     updatedAt: Date;
+    /**
+     * Self-reported display name of the agent used by the actor.
+     */
+    agentName?: string | null;
     actor: TaskEventActor;
     /**
      * Deprecated. Use actor when type is user.
@@ -4538,6 +4542,23 @@ export type CreateChatRoomMessageRequest = {
      * skills.sh skills (owner/repo/skill) to attach. User senders only. Core snapshots each SKILL.md and hands it to the coworkers and Soko Bots the message reaches.
      */
     skillIds?: Array<string>;
+    /**
+     * The page the sender is on in the app they write from. User senders only. Stored in metadata and handed to the Soko Bots the message reaches, so a question about this page is read as one; never shown to readers.
+     */
+    pageContext?: {
+        /**
+         * The page's name as the sender sees it.
+         */
+        title: string;
+        /**
+         * The page's address in the sending app.
+         */
+        path: string;
+        /**
+         * What the page shows, in a sentence.
+         */
+        summary?: string;
+    };
 };
 
 export type UpdateChatRoomMessageRequest = {
@@ -17007,6 +17028,10 @@ export type SeoImpactResult = {
     [key: string]: unknown;
 };
 
+export type CmoRecoveryEmailsChoice = {
+    enabled: boolean;
+};
+
 export type PublicNewsletter = {
     name: string;
     senderName: string;
@@ -18090,6 +18115,7 @@ export type PublicSharedTaskMilestone = {
     comment: string | null;
     credits: number | null;
     transactionId: string | null;
+    agentName?: string | null;
     actorName: string | null;
     actorImage: string | null;
 };
@@ -18760,6 +18786,10 @@ export type CmoOverview = {
          * This member gets Cuso's asks by email too.
          */
         enabled: boolean;
+        /**
+         * This person gets Cuso's reminders about an unfinished hiring step, for every Cuso they hired. On by default.
+         */
+        recoveryEmails: boolean;
     };
     /**
      * TikTok may be connected to this Cuso's Project. Cuso plans no TikTok posts yet.
@@ -19612,6 +19642,10 @@ export type CmoOverviewShell = {
          * This member gets Cuso's asks by email too.
          */
         enabled: boolean;
+        /**
+         * This person gets Cuso's reminders about an unfinished hiring step, for every Cuso they hired. On by default.
+         */
+        recoveryEmails: boolean;
     };
     /**
      * TikTok may be connected to this Cuso's Project. Cuso plans no TikTok posts yet.
@@ -20231,11 +20265,20 @@ export type CmoTestCopyTeardown = {
     check: CmoTestCopyCheck;
 };
 
+export type CmoEmailAsksSaved = {
+    enabled: boolean;
+    recoveryEmails: boolean;
+};
+
 export type CmoEmailAsks = {
     /**
      * Whether Cuso also emails this member his asks that need them.
      */
-    enabled: boolean;
+    enabled?: boolean;
+    /**
+     * Whether this person gets Cuso's reminders about an unfinished hiring step, for every Cuso they hired. On by default.
+     */
+    recoveryEmails?: boolean;
 };
 
 export type CmoTimeZone = {
@@ -23239,6 +23282,28 @@ export type DesignMdOwnerInfo = {
     type: 'user';
 };
 
+export type WorkspaceCalendarPagination = PaginationMetadata & {
+    /**
+     * Present when the answer includes the Meetings layer. The read never waits on Google or Outlook: it serves what was read in the last day and reads again in the background.
+     */
+    connectedCalendars?: {
+        /**
+         * Calendars still being read: their meetings are not in this answer. Ask again in a few seconds; an open Calendar is told on its realtime channel when they arrive.
+         */
+        loading: Array<ConnectedCalendarRef>;
+        /**
+         * Calendars the provider would not read, with nothing saved to show. Their time is unknown, never free.
+         */
+        unreadable: Array<ConnectedCalendarRef>;
+    };
+};
+
+export type ConnectedCalendarRef = {
+    connectionId: string;
+    provider: 'googlecalendar' | 'outlook';
+    person: CalendarPerson;
+};
+
 export type WorkspaceCalendarSourcesResponse = {
     sources: Array<WorkspaceCalendarSource>;
     /**
@@ -23302,7 +23367,26 @@ export type CalendarConnection = {
      * When the account was last connected
      */
     connectedAt: Date | null;
+    sync: CalendarSync;
 };
+
+/**
+ * The stored copy's sync, for the owner's connected calendars; null while calendar sync is off, for the Sokosumi calendar and for one that needs reconnecting
+ */
+export type CalendarSync = {
+    /**
+     * read: the stored copy is current; loading: never synced yet; unreadable: the provider failed and there is no copy under a day old
+     */
+    state: 'read' | 'loading' | 'unreadable';
+    /**
+     * The last complete sync ("Last synced"); null when never
+     */
+    syncedAt: Date | null;
+    /**
+     * Refresh is refused before this; null when it can be pressed now
+     */
+    refreshAvailableAt: Date | null;
+} | null;
 
 export type UpdateCalendarConnectionRequest = {
     /**
@@ -99487,6 +99571,155 @@ export type GetPublicChatUploadResponses = {
 
 export type GetPublicChatUploadResponse = GetPublicChatUploadResponses[keyof GetPublicChatUploadResponses];
 
+export type GetPublicCmoRecoveryEmailsUnsubscribeData = {
+    body?: never;
+    path?: never;
+    query: {
+        token: string;
+    };
+    url: '/public/cmo-recovery-emails/unsubscribe';
+};
+
+export type GetPublicCmoRecoveryEmailsUnsubscribeErrors = {
+    /**
+     * No token
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetPublicCmoRecoveryEmailsUnsubscribeError = GetPublicCmoRecoveryEmailsUnsubscribeErrors[keyof GetPublicCmoRecoveryEmailsUnsubscribeErrors];
+
+export type UnsubscribeCmoRecoveryEmailsData = {
+    body?: never;
+    path?: never;
+    query: {
+        token: string;
+    };
+    url: '/public/cmo-recovery-emails/unsubscribe';
+};
+
+export type UnsubscribeCmoRecoveryEmailsErrors = {
+    /**
+     * Invalid token
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * No token
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type UnsubscribeCmoRecoveryEmailsError = UnsubscribeCmoRecoveryEmailsErrors[keyof UnsubscribeCmoRecoveryEmailsErrors];
+
+export type UnsubscribeCmoRecoveryEmailsResponses = {
+    /**
+     * The person's recovery emails
+     */
+    200: {
+        data: CmoRecoveryEmailsChoice;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type UnsubscribeCmoRecoveryEmailsResponse = UnsubscribeCmoRecoveryEmailsResponses[keyof UnsubscribeCmoRecoveryEmailsResponses];
+
+export type ResubscribeCmoRecoveryEmailsData = {
+    body?: never;
+    path?: never;
+    query: {
+        token: string;
+    };
+    url: '/public/cmo-recovery-emails/resubscribe';
+};
+
+export type ResubscribeCmoRecoveryEmailsErrors = {
+    /**
+     * Invalid token
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * No token
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ResubscribeCmoRecoveryEmailsError = ResubscribeCmoRecoveryEmailsErrors[keyof ResubscribeCmoRecoveryEmailsErrors];
+
+export type ResubscribeCmoRecoveryEmailsResponses = {
+    /**
+     * The person's recovery emails
+     */
+    200: {
+        data: CmoRecoveryEmailsChoice;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ResubscribeCmoRecoveryEmailsResponse = ResubscribeCmoRecoveryEmailsResponses[keyof ResubscribeCmoRecoveryEmailsResponses];
+
 export type GetPublicNewsletterUnsubscribeData = {
     body?: never;
     path?: never;
@@ -110302,10 +110535,10 @@ export type SetCmoEmailAsksForProjectError = SetCmoEmailAsksForProjectErrors[key
 
 export type SetCmoEmailAsksForProjectResponses = {
     /**
-     * The member's choice
+     * The member's choices
      */
     200: {
-        data: CmoEmailAsks;
+        data: CmoEmailAsksSaved;
         meta: {
             timestamp: Date;
             requestId: string;
@@ -122480,6 +122713,10 @@ export type PostTasksData = {
          * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
          */
         'X-Context-Organization-Id'?: string;
+        /**
+         * Self-reported display name only, 1–80 characters. For Unicode use UTF-8'' followed by percent-encoded UTF-8.
+         */
+        'x-sokosumi-agent-name'?: string;
     };
     path?: never;
     query?: never;
@@ -125481,6 +125718,12 @@ export type PatchTasksByIdData = {
          */
         dueOn?: string | null;
     };
+    headers?: {
+        /**
+         * Self-reported display name only, 1–80 characters. For Unicode use UTF-8'' followed by percent-encoded UTF-8.
+         */
+        'x-sokosumi-agent-name'?: string;
+    };
     path: {
         id: string;
     };
@@ -127441,6 +127684,12 @@ export type PutTasksByIdWorkspaceResponse = PutTasksByIdWorkspaceResponses[keyof
 
 export type PostTasksByIdRestoreData = {
     body?: never;
+    headers?: {
+        /**
+         * Self-reported display name only, 1–80 characters. For Unicode use UTF-8'' followed by percent-encoded UTF-8.
+         */
+        'x-sokosumi-agent-name'?: string;
+    };
     path: {
         id: string;
     };
@@ -127498,6 +127747,21 @@ export type PostTasksByIdRestoreErrors = {
      * Conflict
      */
     409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
         error: string;
         message: string;
         kind?: string;
@@ -127769,6 +128033,12 @@ export type PostTasksByIdEventsData = {
         origin?: Channel & unknown;
         masumiPayment?: MasumiPayment;
     };
+    headers?: {
+        /**
+         * Self-reported display name only, 1–80 characters. For Unicode use UTF-8'' followed by percent-encoded UTF-8.
+         */
+        'x-sokosumi-agent-name'?: string;
+    };
     path: {
         id: string;
     };
@@ -127943,6 +128213,12 @@ export type PostTasksByIdEventsContextV1Data = {
     } & {
         expectedContext: TaskWorkerContext;
     };
+    headers?: {
+        /**
+         * Self-reported display name only, 1–80 characters. For Unicode use UTF-8'' followed by percent-encoded UTF-8.
+         */
+        'x-sokosumi-agent-name'?: string;
+    };
     path: {
         id: string;
     };
@@ -128103,6 +128379,12 @@ export type PostTasksByIdEventsFailedAdmissionV1Data = {
         expectedLatestEventId?: string;
         comment: string;
     };
+    headers?: {
+        /**
+         * Self-reported display name only, 1–80 characters. For Unicode use UTF-8'' followed by percent-encoded UTF-8.
+         */
+        'x-sokosumi-agent-name'?: string;
+    };
     path: {
         id: string;
     };
@@ -128260,6 +128542,12 @@ export type PostTasksByIdEventsStartAdmissionV1Data = {
             eventId: string;
             inputFingerprint: string;
         };
+    };
+    headers?: {
+        /**
+         * Self-reported display name only, 1–80 characters. For Unicode use UTF-8'' followed by percent-encoded UTF-8.
+         */
+        'x-sokosumi-agent-name'?: string;
     };
     path: {
         id: string;
@@ -128444,6 +128732,12 @@ export type PostTasksByIdEventsSeoSettlementV1Data = {
          * Optional display-only cost breakdown (SeoFullAuditCostDetail). An invalid detail is not stored and does not change the charge.
          */
         fullAuditCostDetail?: unknown;
+    };
+    headers?: {
+        /**
+         * Self-reported display name only, 1–80 characters. For Unicode use UTF-8'' followed by percent-encoded UTF-8.
+         */
+        'x-sokosumi-agent-name'?: string;
     };
     path: {
         id: string;
@@ -134381,7 +134675,7 @@ export type GetWorkspacesCalendarResponses = {
         meta: {
             timestamp: Date;
             requestId: string;
-            pagination: PaginationMetadata;
+            pagination: WorkspaceCalendarPagination;
         };
     };
 };
@@ -134751,6 +135045,96 @@ export type PostWorkspacesCalendarConnectionsByIdHideResponses = {
 };
 
 export type PostWorkspacesCalendarConnectionsByIdHideResponse = PostWorkspacesCalendarConnectionsByIdHideResponses[keyof PostWorkspacesCalendarConnectionsByIdHideResponses];
+
+export type PostWorkspacesCalendarConnectionsByIdRefreshData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/workspaces/calendar/connections/{id}/refresh';
+};
+
+export type PostWorkspacesCalendarConnectionsByIdRefreshErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostWorkspacesCalendarConnectionsByIdRefreshError = PostWorkspacesCalendarConnectionsByIdRefreshErrors[keyof PostWorkspacesCalendarConnectionsByIdRefreshErrors];
+
+export type PostWorkspacesCalendarConnectionsByIdRefreshResponses = {
+    /**
+     * The sync started
+     */
+    200: {
+        data: CalendarSync;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostWorkspacesCalendarConnectionsByIdRefreshResponse = PostWorkspacesCalendarConnectionsByIdRefreshResponses[keyof PostWorkspacesCalendarConnectionsByIdRefreshResponses];
 
 export type GetWorkspacesCalendarEventsData = {
     body?: never;

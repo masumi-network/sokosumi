@@ -69,6 +69,7 @@ import {
   cmoMcpOAuthResources,
   cmoMcpResourceIdentifiers,
 } from "@/lib/cmo-mcp/resource";
+import { cmoEmailFrom } from "@/lib/cuso-email/config";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { runAsBackgroundWork } from "@/lib/evlog";
@@ -731,10 +732,11 @@ export const auth = betterAuth({
           if (env.NODE_ENV === "development") {
             process.stdout.write(`[email code] ${email}: ${otp}\n`);
           }
+          const cmo = await signsInToCmo();
           const { renderEmailCodeEmail } = await import("@sokosumi/email");
           const renderedEmail = await renderEmailCodeEmail({
             locale: getEmailLocale(ctx?.request, ctx?.headers),
-            brand: (await signsInToCmo()) ? "cmo" : undefined,
+            brand: cmo ? "cmo" : undefined,
             code: otp,
             expiresInMinutes: EMAIL_CODE_EXPIRES_IN_SECONDS / 60,
           });
@@ -743,6 +745,7 @@ export const auth = betterAuth({
           // fixed text, without the original message, stack or cause.
           sendEmailInBackground(
             {
+              ...(cmo ? { from: cmoEmailFrom(env) } : {}),
               to: email,
               tag: "email-code",
               subject: renderedEmail.subject,

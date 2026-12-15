@@ -1,4 +1,7 @@
-import type { MarketingStrategyPlan } from "@sokosumi/soko-bot";
+import {
+  CMO_NATURAL_WRITING,
+  type MarketingStrategyPlan,
+} from "@sokosumi/soko-bot";
 import { generateText } from "ai";
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
 import {
@@ -323,6 +326,7 @@ Output a tight, punchy Markdown Strategic Memo (600-850 words total, bullet poin
 
 export const CMO_STRATEGY_CRITIC_SYSTEM = `You are a ruthless, seasoned Chief Marketing Officer reviewing a draft 30-day Strategic Memo before it is compiled into a structured execution plan.
 
+${CMO_NATURAL_WRITING}
 Do NOT write commentary or praise. Stress-test the draft against 5 brutal filters and output ONLY the improved, final 7-section Strategic Memo (tight 600-850 words total, ready for compilation).
 
 The 5 filters:

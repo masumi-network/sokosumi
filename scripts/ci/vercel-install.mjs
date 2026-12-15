@@ -79,6 +79,7 @@ if (import.meta.main) {
       "--frozen-lockfile",
       "--filter",
       `${filter}...`,
+      "--fail-if-no-match",
       "--virtual-store-dir",
       VIRTUAL_STORE_DIR,
     ],

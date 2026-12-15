@@ -15,6 +15,7 @@ import { CMO_META_ADS_SKILL_DEFINITION } from "./cmo-meta-ads-skill.js";
 import { CMO_PLAYBOOKS } from "./cmo-playbooks-skill.js";
 import { productionWithStyles } from "./cmo-production-styles.js";
 import { CMO_READ_LINKS } from "./cmo-read-links-skill.js";
+import { CMO_RECOVERY_EMAILS } from "./cmo-recovery-emails-skill.js";
 import {
   EVERY_NETWORK_STRATEGY_SKILL,
   everyNetworkStrategy,
@@ -838,6 +839,7 @@ export const CMO_SKILLS: readonly SokoBotSkill[] = [
   CMO_DAILY_WATCH_V39,
   CMO_COMMENT_REPLIES_V39,
   CMO_EMAIL_REPLIES,
+  CMO_RECOVERY_EMAILS,
 ];
 
 export function outcomeMeasurement(skill: SokoBotSkill): SokoBotSkill {

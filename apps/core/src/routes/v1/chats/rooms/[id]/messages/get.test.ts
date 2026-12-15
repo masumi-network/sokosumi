@@ -985,15 +985,14 @@ describe("GET /chats/rooms/{id}/messages", () => {
       expect(sql).toContain('message."senderUserId" <> $2');
       // Newer than Room last-read, which joining the room sets, so messages
       // from before the viewer joined never place it.
-      expect(sql).toMatch(
-        /> COALESCE\(read_state\."lastReadAt", '-infinity'::timestamp\)/,
+      expect(sql).toContain(
+        `COALESCE(read_state."lastReadAt", '-infinity'::timestamp) AS "lastReadAt"`,
       );
+      expect(sql).toContain('message."createdAt" > tr."lastReadAt"');
       // Marked unread names no message.
       expect(sql).not.toContain("markedUnreadAt");
       expect(sql).toContain('message."deletedAt" IS NULL');
-      expect(sql).toMatch(
-        /ORDER BY message\."createdAt" ASC, message\.id ASC\s+LIMIT 1/,
-      );
+      expect(sql).toMatch(/ORDER BY "createdAt" ASC, id ASC\s+LIMIT 1/);
     });
 
     it("gives a Guest on an External channel the same divider as a member", async () => {

@@ -7,23 +7,13 @@ import { v7 as uuidv7 } from "uuid";
 import type { NetworkDb, NetworkScope } from "@/lib/db/network-scope";
 import { getDriverSqlState } from "@/lib/external-service-errors";
 import type { X402ReplayResult } from "@/services/x402-job.resource";
+import {
+  X402_JOB_RESULT_MARGIN_MS,
+  X402_JOB_TERMINAL_WRITE_BOUND_MS,
+} from "@/services/x402-job.terminal-bounds";
 
-/**
- * A result recorded this close to the 5-minute deadline, or later, is FAILED
- * `timeout`: a reader may already show the Job as FAILED, and a status never
- * moves back. Covers clock skew between Core and PostgreSQL.
- */
-const X402_JOB_RESULT_MARGIN_MS = 30_000;
 /** The deadline after the Job's creation, as a PostgreSQL interval. */
 const X402_JOB_RESULT_DEADLINE = `${X402_JOB_STALE_MS - X402_JOB_RESULT_MARGIN_MS} milliseconds`;
-/**
- * The longest one statement of a terminal write may run, lock waits
- * included. A COMPLETED write reads the clock before the deadline, so it
- * commits within this bound of the deadline: still before the stale time
- * that readers show as FAILED. The FAILED fallback has the same bound, so a
- * blocked row never holds the request and its connection.
- */
-const X402_JOB_TERMINAL_WRITE_BOUND_MS = 10_000;
 if (X402_JOB_TERMINAL_WRITE_BOUND_MS >= X402_JOB_RESULT_MARGIN_MS) {
   throw new Error("The terminal write bound must be less than the margin");
 }

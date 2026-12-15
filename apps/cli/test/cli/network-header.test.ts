@@ -83,6 +83,10 @@ const DISPATCH_CASES: Readonly<Record<string, DispatchCase>> = {
     argv: ["tasks", "subtasks", TASK, "--json"],
     reachesCore: true,
   },
+  "tasks wait": {
+    argv: ["tasks", "wait", "--task", TASK, "--timeout", "1ms", "--json"],
+    reachesCore: true,
+  },
 };
 
 /** Coworker runtime commands: the Coworker client, never a Network. */
@@ -813,4 +817,49 @@ test.skipIf(!DUMP_DIR)("request dump", async () => {
         error: error?.message ?? null,
       });
     }
+});
+
+test("Task writes take the per-call label before the environment and reads omit it", async () => {
+  const env = { SOKOSUMI_AGENT_NAME: "Local" };
+  const event = {
+    id: "evt",
+    agentName: "Claude Code",
+    actor: { type: "user", user: { name: "Ada" } },
+  };
+  const argv = ["tasks", "comment", TASK, "--comment", "Hi"];
+  const respond = () => Response.json({ data: event });
+  const flagged = await run(["--agent-name", "Claude Code", ...argv], {
+    env,
+    respond,
+  });
+  assert.ifError(flagged.error);
+  assert.match(flagged.stdout, /Ada, via Claude Code/);
+  const fromEnv = await run(argv, { env, respond });
+  const read = await run(["tasks", "events", TASK], {
+    env,
+    respond: () => Response.json({ data: [event] }),
+  });
+  assert.match(read.stdout, /Ada, via Claude Code/);
+  const name = (result: Run) =>
+    new Headers(result.requests[0].headers).get("X-Sokosumi-Agent-Name");
+  assert.equal(name(flagged), "Claude Code");
+  assert.equal(name(fromEnv), "Local");
+  assert.equal(name(read), null);
+});
+
+test.each([
+  ["", null],
+  ["   ", null],
+  ["  Claude Code  ", "Claude Code"],
+  ["  Zoë 🤖  ", "UTF-8''Zo%C3%AB%20%F0%9F%A4%96"],
+])("normalizes SOKOSUMI_AGENT_NAME %j on writes", async (value, expected) => {
+  const result = await run(["tasks", "comment", TASK, "--comment", "Hi"], {
+    env: { SOKOSUMI_AGENT_NAME: value },
+    respond: () => Response.json({ data: { id: "event" } }),
+  });
+  assert.ifError(result.error);
+  assert.equal(
+    new Headers(result.requests[0].headers).get("X-Sokosumi-Agent-Name"),
+    expected,
+  );
 });

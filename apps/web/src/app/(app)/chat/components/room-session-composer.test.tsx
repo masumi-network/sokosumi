@@ -348,7 +348,13 @@ describe("RoomSessionComposer pasted Message link", () => {
 
   async function pasteAndAwaitQuote(editor: HTMLElement) {
     pasteText(editor, link);
-    await screen.findByText("Earlier point about launch risk");
+    // The first quote of a run renders cold; under CI load it took over the
+    // default second.
+    await screen.findByText(
+      "Earlier point about launch risk",
+      {},
+      { timeout: 5000 },
+    );
   }
 
   it("turns the pasted link into the pending quote and sends it without a body", async () => {

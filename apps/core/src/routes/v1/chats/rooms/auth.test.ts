@@ -572,6 +572,7 @@ const membershipCasesWithoutInteractiveTx = new Set([
   "GET /{id}/messages/{messageId}",
   "GET /{id}/stream/messages",
   "GET /{id}/stream/active",
+  "POST /{id}/read",
   "POST /{id}/stream",
 ]);
 

@@ -35,11 +35,18 @@ if (!preflight.ok) {
   );
 }
 
+// The legacy history is gone: refuse before connecting, use the per-set scripts instead.
+const closed = process.argv.includes("migrate")
+  ? ["dev", "deploy", "reset"].find((command) => process.argv.includes(command))
+  : undefined;
+if (closed) {
+  const text = `prisma migrate ${closed} is closed for the legacy history; see packages/database/AGENTS.md.`;
+  console.error(`[prisma] error: ${text}`);
+  throw new Error(text);
+}
+
 export default {
   schema: "prisma",
-  migrations: {
-    path: "prisma/migrations",
-  },
   datasource: {
     // Prefer non-pooler URL for migrate deploy (Neon DDL via PgBouncer fails).
     // Vercel Neon integration injects DATABASE_URL_UNPOOLED automatically

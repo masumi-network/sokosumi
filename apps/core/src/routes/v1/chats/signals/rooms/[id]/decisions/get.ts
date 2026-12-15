@@ -11,10 +11,10 @@ import {
 } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { mapChatRoomMessage } from "@/routes/v1/chats/rooms/helpers";
+import { roomParamsSchema } from "@/routes/v1/chats/rooms/params";
 import { chatRoomMessageSchema } from "@/schemas/chat-room.schema";
 import { cursorPaginationQuerySchema } from "@/schemas/pagination.schema";
 import { listChatRoomMessagesWithTag } from "@/services/chat-signal-views.service";
-import { roomParamsSchema } from "../../../params";
 
 const querySchema = cursorPaginationQuerySchema.extend({
   cursor: z

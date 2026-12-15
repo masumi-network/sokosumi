@@ -1,10 +1,9 @@
 import { cmoJargonIn } from "@sokosumi/utils";
 import { describe, expect, it } from "vitest";
+import { CMO_EXPERIMENT_OUTCOMES } from "../cmo.js";
 import {
   applyVersionCapabilities,
-  availableWritingSkillIds,
   availableWritingSkills,
-  CMO_EXPERIMENT_OUTCOMES,
   cmoReportUpdateInputSchema,
   cmoUsesWeeklyMetricsAdaptation,
   cmoWritingSkills,
@@ -19,10 +18,13 @@ import {
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
   SOKO_BOT_VERSIONS,
   sokoBotToolInputSchema,
-  WEEKLY_ADAPTATION_SKILL_ID,
-  WEEKLY_ADAPTATION_WRITING_SKILL,
   WRITING_SKILLS,
 } from "../index.js";
+import {
+  availableWritingSkillIds,
+  WEEKLY_ADAPTATION_SKILL_ID,
+  WEEKLY_ADAPTATION_WRITING_SKILL,
+} from "../writing-skills/index.js";
 import { versionIntegrityProblems } from "./support/integrity.js";
 
 const ALL_VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
@@ -40,7 +42,8 @@ describe("weeklyMetricsAdaptation opt-in flag and playbook", () => {
           version.id === "cmo-v36" ||
           version.id === "cmo-v37" ||
           version.id === "cmo-v38" ||
-          version.id === "cmo-v39"
+          version.id === "cmo-v39" ||
+          version.id === "cmo-v40"
           ? true
           : undefined,
       );

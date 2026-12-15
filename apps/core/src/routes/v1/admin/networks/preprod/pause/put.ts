@@ -3,8 +3,10 @@ import { createRoute } from "@hono/zod-openapi";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { requirePreprodAccessOperator } from "@/helpers/preprod-access";
 import { setPreprodPaused } from "@/helpers/preprod-control";
+import { seedPreprodCreditCosts } from "@/helpers/preprod-credit-costs";
 import { ok } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { isPreprodOn } from "@/lib/network";
 import {
   adminPreprodPauseSchema,
   setAdminPreprodPauseBodySchema,
@@ -15,7 +17,7 @@ const route = createRoute({
   path: "/preprod/pause",
   operationId: "setAdminPreprodPause",
   description:
-    "Pause or open Preprod, with a reason. Records who changed it and why; a value it already has changes and records nothing. Requires an interactive admin session that is not impersonating.",
+    "Pause or open Preprod, with a reason. Records who changed it and why; a value it already has changes and records nothing. Opening while Preprod is on first adds Preprod's default credit rates that are missing, every time, so a repeat open after Preprod is switched on adds them too. Requires an interactive admin session that is not impersonating.",
   tags: ["Admin"],
   request: {
     body: {
@@ -44,6 +46,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const operator = requirePreprodAccessOperator(c.var.authContext);
     const { paused, reason } = c.req.valid("json");
+    // Without rates every Preprod Agent is unbillable. Before the switch, so
+    // a failed seed leaves Preprod paused; off, there is no Preprod table.
+    if (!paused && isPreprodOn()) await seedPreprodCreditCosts();
 
     return ok(
       c,

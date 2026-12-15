@@ -12,6 +12,7 @@ const GLOBAL_VALUE_PLACEHOLDERS: Record<
   (typeof GLOBAL_VALUE_OPTIONS)[number],
   string
 > = {
+  "agent-name": "NAME",
   "api-url": "URL",
   "auth-url": "URL",
   "client-id": "ID",
@@ -21,8 +22,8 @@ const GLOBAL_VALUE_PLACEHOLDERS: Record<
 
 const GLOBAL_OPTION_HELP: readonly [string, string][] = [
   ["--json", "Print JSON, for scripts and agents"],
-  ["--preprod", "Use Preprod instead of mainnet"],
-  ["--api-url URL", "Use another Core API"],
+  ["--preprod", "Use Preprod, or set --api-url URL for another Core API"],
+  ["--agent-name NAME", "Label writes (overrides SOKOSUMI_AGENT_NAME)"],
   ["-h, --help", "Show help; -v, --version prints the version"],
   ["Sign-in", "--auth-url URL, --client-id ID, --api-key-stdin"],
   ["Sign-in wait", "--oauth-port PORT, --oauth-timeout-ms MS"],
@@ -117,7 +118,13 @@ export const HELP_GROUPS: readonly HelpGroup[] = [
       "  --priority URGENT|HIGH|MEDIUM|LOW|NONE, --project-id ID, and one assignee: --coworker-id ID",
       "  or --assignee-user-id ID. tasks create and tasks update also take --due YYYY-MM-DD.",
       "  tasks update also takes --unassign and --clear-project to remove the assignee or project.",
+      "Labels: --label NAME (repeatable) on tasks create and update adds a Workspace tag, creating a new name.",
+      "  tasks update --remove-label NAME (repeatable) removes one. tasks list --label NAME filters by one label.",
       "Status and progress: tasks comment TASK_ID --status STATUS --comment TEXT",
+      "Wait: tasks wait --task TASK_ID returns on that Task's next event (status change, comment, answer).",
+      "  Without --task it returns on a new notification or a new unanswered mention. --timeout 10m by default;",
+      "  on timeout it exits 8 and prints --cursor CURSOR to resume. Any author counts.",
+      "  In JSON, check each event’s agentName to skip your own writes and keep the cursor.",
       "Links: tasks link TASK_ID --to OTHER_TASK_ID --relation related|blocks|blocked_by|duplicate [--note TEXT]",
       "  The relation describes TASK_ID: --relation blocked_by --to OTHER makes TASK_ID wait on OTHER.",
       "  Parent links are sub-tasks: use tasks move TASK_ID --parent PARENT_ID, not a link.",

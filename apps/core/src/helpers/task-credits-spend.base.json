@@ -4140,6 +4140,7 @@
             "taskId": "<funded person's Task>",
             "createdAt": "<time>",
             "updatedAt": "<time>",
+            "agentName": null,
             "actor": {
               "type": "coworker",
               "id": "<coworker>",
@@ -4232,7 +4233,7 @@
               ]
             },
             {
-              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
+              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
               "values": [
                 "<id 1>",
                 "<time>",
@@ -4257,7 +4258,7 @@
               ]
             },
             {
-              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<id 1>", "1", "0"]
             },
             {
@@ -4385,6 +4386,7 @@
             "taskId": "<Organization Task>",
             "createdAt": "<time>",
             "updatedAt": "<time>",
+            "agentName": null,
             "actor": {
               "type": "coworker",
               "id": "<coworker>",
@@ -4566,7 +4568,7 @@
               ]
             },
             {
-              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
+              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
               "values": [
                 "<id 1>",
                 "<time>",
@@ -4591,7 +4593,7 @@
               ]
             },
             {
-              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<id 1>", "1", "0"]
             },
             {
@@ -4738,6 +4740,7 @@
             "taskId": "<ownerless Task>",
             "createdAt": "<time>",
             "updatedAt": "<time>",
+            "agentName": null,
             "actor": {
               "type": "coworker",
               "id": "<coworker>",
@@ -4871,7 +4874,7 @@
               ]
             },
             {
-              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
+              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
               "values": [
                 "<id 1>",
                 "<time>",
@@ -4891,7 +4894,7 @@
               "values": ["COMPLETED", "<time>", "<ownerless Task>", "RUNNING"]
             },
             {
-              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<id 1>", "1", "0"]
             },
             {
@@ -5042,6 +5045,7 @@
               "taskId": "<short person's Task>",
               "createdAt": "<time>",
               "updatedAt": "<time>",
+              "agentName": null,
               "actor": {
                 "type": "coworker",
                 "id": "<coworker>",
@@ -5110,7 +5114,7 @@
                 "values": ["<short person>", "<time>", "<time>", "20000000000"]
               },
               {
-                "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
+                "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
                 "values": [
                   "<id 1>",
                   "<time>",
@@ -5134,7 +5138,7 @@
                 ]
               },
               {
-                "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
                 "values": ["<id 1>", "1", "0"]
               },
               {
@@ -5390,6 +5394,7 @@
               "taskId": "<short person's Task>",
               "createdAt": "<time>",
               "updatedAt": "<time>",
+              "agentName": null,
               "actor": {
                 "type": "coworker",
                 "id": "<coworker>",
@@ -5483,7 +5488,7 @@
                 ]
               },
               {
-                "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
+                "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
                 "values": [
                   "<id 1>",
                   "<time>",
@@ -5508,7 +5513,7 @@
                 ]
               },
               {
-                "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
                 "values": ["<id 1>", "1", "0"]
               },
               {
@@ -5915,7 +5920,7 @@
                 ]
               },
               {
-                "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
+                "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
                 "values": [
                   "<id 4>",
                   "<time>",
@@ -5996,6 +6001,7 @@
               "taskId": "<rolled back person's Task>",
               "createdAt": "<time>",
               "updatedAt": "<time>",
+              "agentName": null,
               "actor": {
                 "type": "coworker",
                 "id": "<coworker>",
@@ -6093,7 +6099,7 @@
                 ]
               },
               {
-                "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
+                "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
                 "values": [
                   "<id 1>",
                   "<time>",
@@ -6118,7 +6124,7 @@
                 ]
               },
               {
-                "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
                 "values": ["<id 1>", "1", "0"]
               },
               {
@@ -6247,6 +6253,7 @@
               "taskId": "<paying person's Task>",
               "createdAt": "<time>",
               "updatedAt": "<time>",
+              "agentName": null,
               "actor": {
                 "type": "coworker",
                 "id": "<coworker>",
@@ -6343,7 +6350,7 @@
                 ]
               },
               {
-                "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,$5,$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
+                "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,$5,$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
                 "values": [
                   "<id 1>",
                   "<time>",
@@ -6373,7 +6380,7 @@
                 ]
               },
               {
-                "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
                 "values": ["<id 1>", "1", "0"]
               },
               {
@@ -6599,7 +6606,7 @@
                 ]
               },
               {
-                "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,$5,$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
+                "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,$5,$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
                 "values": [
                   "<id 3>",
                   "<time>",
@@ -6772,6 +6779,7 @@
               "taskId": "<first racing Task, first first>",
               "createdAt": "<time>",
               "updatedAt": "<time>",
+              "agentName": null,
               "actor": {
                 "type": "coworker",
                 "id": "<coworker>",
@@ -6813,6 +6821,7 @@
               "taskId": "<second racing Task, first first>",
               "createdAt": "<time>",
               "updatedAt": "<time>",
+              "agentName": null,
               "actor": {
                 "type": "coworker",
                 "id": "<coworker>",
@@ -6916,7 +6925,7 @@
               ]
             },
             {
-              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
+              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
               "values": [
                 "<id 4>",
                 "<time>",
@@ -6945,7 +6954,7 @@
               "values": ["<id 4>", "1", "0"]
             },
             {
-              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<id 4>", "1", "0"]
             },
             {
@@ -7032,7 +7041,7 @@
               ]
             },
             {
-              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
+              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
               "values": [
                 "<id 4>",
                 "<time>",
@@ -7061,7 +7070,7 @@
               "values": ["<id 4>", "1", "0"]
             },
             {
-              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<id 4>", "1", "0"]
             },
             {
@@ -7104,7 +7113,7 @@
               ]
             },
             {
-              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
+              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
               "values": [
                 "<id 1>",
                 "<time>",
@@ -7128,7 +7137,7 @@
               ]
             },
             {
-              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<id 1>", "1", "0"]
             },
             {
@@ -7268,6 +7277,7 @@
               "taskId": "<second racing Task, second first>",
               "createdAt": "<time>",
               "updatedAt": "<time>",
+              "agentName": null,
               "actor": {
                 "type": "coworker",
                 "id": "<coworker>",
@@ -7309,6 +7319,7 @@
               "taskId": "<first racing Task, second first>",
               "createdAt": "<time>",
               "updatedAt": "<time>",
+              "agentName": null,
               "actor": {
                 "type": "coworker",
                 "id": "<coworker>",
@@ -7412,7 +7423,7 @@
               ]
             },
             {
-              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
+              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
               "values": [
                 "<id 4>",
                 "<time>",
@@ -7441,7 +7452,7 @@
               "values": ["<id 4>", "1", "0"]
             },
             {
-              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<id 4>", "1", "0"]
             },
             {
@@ -7484,7 +7495,7 @@
               ]
             },
             {
-              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
+              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
               "values": [
                 "<id 1>",
                 "<time>",
@@ -7508,7 +7519,7 @@
               ]
             },
             {
-              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<id 1>", "1", "0"]
             },
             {
@@ -7596,7 +7607,7 @@
               ]
             },
             {
-              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
+              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
               "values": [
                 "<id 4>",
                 "<time>",
@@ -7625,7 +7636,7 @@
               "values": ["<id 4>", "1", "0"]
             },
             {
-              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<id 4>", "1", "0"]
             },
             {

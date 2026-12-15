@@ -370,6 +370,29 @@
     },
     "changes": "¿Quieres cambiar algo antes? Responde a este correo y Cuso contesta en tu chat."
   },
+  "cusoRecovery": {
+    "button": {
+      "b": "Revisar tu Brand Brain",
+      "c": "Revisar tu estrategia",
+      "d": "Elegir un plan",
+      "e": "Conectar una cuenta",
+      "f": "Abrir CMO"
+    },
+    "off": "¿No quieres recordatorios como este?",
+    "offLink": "Desactivar estos recordatorios"
+  },
+  "cmoSignupRecovery": {
+    "first": {
+      "subject": "Dime tu sitio web y me pongo a trabajar",
+      "body": "Te registraste en {product}, pero aún no me has dado tu sitio web. Dame la dirección y lo leo, encuentro a tus compradores y competidores, y escribo un mes de marketing para tu negocio. No pagas nada hasta que apruebes la estrategia.",
+      "button": "Darle tu sitio web a Cuso"
+    },
+    "second": {
+      "subject": "¿Todavía quieres una estrategia de marketing?",
+      "body": "Una dirección es todo lo que necesito para empezar.",
+      "button": "Empezar con tu sitio web"
+    }
+  },
   "cmo": {
     "pill": {
       "yourCode": "Tu código",
@@ -378,5 +401,34 @@
       "newFromCuso": "Nuevo de Cuso"
     },
     "replyPanel": "<b>Responde a este correo</b> para contestar a Cuso. Tu respuesta aparece en tu chat con él."
+  },
+  "cusoChat": {
+    "pill": {
+      "one": "Nuevo en el chat",
+      "many": "{count} sin leer"
+    },
+    "greeting": "Hola {name},",
+    "greetingWithoutName": "Hola,",
+    "cuso": {
+      "subject": "Cuso te respondió sobre {business}",
+      "title": "Cuso te respondió",
+      "body": "Cuso te respondió en tu chat para {business}."
+    },
+    "member": {
+      "subject": "{author} escribió en tu chat para {business}",
+      "title": "{author} escribió en tu chat",
+      "body": "{author} escribió en tu chat con Cuso para {business}."
+    },
+    "many": {
+      "subject": "{count} mensajes nuevos en tu chat para {business}",
+      "title": "{count} mensajes nuevos",
+      "body": "tu chat con Cuso para {business} tiene {count} mensajes que aún no leíste.",
+      "latest": "El más reciente:"
+    },
+    "replyWithMember": "<b>Responde a este correo</b> para escribir en tu chat. Cuso y {author} lo ven allí.",
+    "orOpenChat": "O abre el chat",
+    "openChat": "Abrir el chat",
+    "replyNote": "Una respuesta a este correo aparece en tu chat como tuya, así que no lo reenvíes.",
+    "why": "Recibes este correo porque trabajas con Cuso para {business}."
   }
 }

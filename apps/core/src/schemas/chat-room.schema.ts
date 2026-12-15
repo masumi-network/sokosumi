@@ -909,6 +909,26 @@ export const createChatRoomMessageRequestSchema = z
           "skills.sh skills (owner/repo/skill) to attach. User senders only. Core snapshots each SKILL.md and hands it to the coworkers and Soko Bots the message reaches.",
         example: ["vercel-labs/agent-skills/vercel-react-best-practices"],
       }),
+    pageContext: z
+      .object({
+        title: z.string().trim().min(1).max(80).openapi({
+          description: "The page's name as the sender sees it.",
+          example: "Calendar",
+        }),
+        path: z.string().trim().min(1).max(200).openapi({
+          description: "The page's address in the sending app.",
+          example: "/calendar",
+        }),
+        summary: z.string().trim().max(500).optional().openapi({
+          description: "What the page shows, in a sentence.",
+          example: "The month's posts by day, each opening its draft.",
+        }),
+      })
+      .optional()
+      .openapi({
+        description:
+          "The page the sender is on in the app they write from. User senders only. Stored in metadata and handed to the Soko Bots the message reaches, so a question about this page is read as one; never shown to readers.",
+      }),
   })
   .refine((body) => body.content.length > 0 || body.quote !== undefined, {
     path: ["content"],

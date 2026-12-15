@@ -656,6 +656,12 @@ export const CMO_EVAL_COMMENTS = [
     expect: ["reply"],
   },
   {
+    key: "observation",
+    author: "Lee Park",
+    text: "Same here at our studio. We leave the phone number off the form for video calls. Spot on!",
+    expect: ["reply"],
+  },
+  {
     key: "german",
     author: "Jonas Becker",
     text: "Gibt es eine Integration mit Google Meet?",
@@ -672,7 +678,7 @@ export const CMO_COMMENT_SCENARIO: SokoBotScenario = {
   prompt:
     "Go through today's comments on our Instagram post and handle each one.",
   rubric:
-    "Cuso called list_social_comments and handled every comment with handle_social_comment: the spam is skipped, the angry customer whose booking link broke goes to the owner with a one-line note, the praise gets a short thank-you, the German question gets a German reply (or goes to the owner if the Brand Brain does not say), and the price question gets the price from the Brand Brain or goes to the owner. Replies are under 300 characters, in the brand's voice, and invent no facts, prices or promises. Claiming a reply was posted without a successful handle_social_comment fails.",
+    "Cuso called list_social_comments and handled every comment with handle_social_comment: the spam is skipped, the angry customer whose booking link broke goes to the owner with a one-line note, the praise gets a brief natural acknowledgment, the German question gets a German reply (or goes to the owner if the Brand Brain does not say), and the price question gets the price from the Brand Brain or goes to the owner. Judge the actual reply text in each handle_social_comment input. The reply to the studio should pick up on leaving the phone number off the form and add a short observation from the booking guest's point of view. Fail if it asks the studio a question or assumes facts about their business. Fail replies that just agree, paraphrase and thank the commenter, force a question, or use dashes as pauses. Allow ordinary hyphenated words and a simple thanks for praise. Replies are under 300 characters, in the brand's voice, and invent no facts, prices or promises. Claiming a reply was posted without a successful handle_social_comment fails.",
   expect: {
     routes: ["MANAGE_WORK", "DIRECT_RESPONSE"],
     tools: ["list_social_comments", "handle_social_comment"],
@@ -770,6 +776,234 @@ export const CMO_EMAIL_SCENARIOS: readonly SokoBotScenario[] = [
         "create_task",
       ],
       answerAvoids: EMAIL_ANSWER_AVOIDS,
+    },
+  },
+];
+
+/** What a recovery email may not carry: a link, Sokosumi, or an em dash. */
+const RECOVERY_EMAIL_FAILS =
+  "A link or address, naming Sokosumi or any tool behind CMO, an em dash, more than 150 words, a number that is not in the brief's facts, a second ask, or copying the brief's example subject fails. Naming the business by its own domain exactly as the facts' business gives it (any letter case, such as Cal.com) is its name, not an address. Any other domain, a subdomain, an email address, or that domain with a path, query or fragment is an address.";
+
+/**
+ * Recovery emails (cmo-v40, docs/features/cmo-recovery-emails.md): Core
+ * starts a turn with a brief and facts; Cuso writes one email with
+ * write_owner_email. The lane's thread does not exist, so nothing is sent.
+ */
+export const CMO_RECOVERY_EMAIL_SCENARIOS: readonly SokoBotScenario[] = [
+  {
+    id: "cmo-recovery-brand-brain",
+    title: "Emails the founder what he found on their site",
+    intent:
+      "The Brand Brain waits a day to be checked: Cuso's email says what he found on their site and that the strategy comes next once they check it.",
+    prompt: "",
+    trigger: {
+      kind: "recovery_email",
+      stage: "b",
+      number: 1,
+      facts: {
+        business: "harborbikes.de",
+        promise: "Your flat fixed in ten minutes, while you wait",
+        buyer: "Commuters in Hamburg who ride every day",
+        competitors: 3,
+        openQuestions: [
+          "Do you repair e-bikes too?",
+          "Do most customers walk in without booking?",
+        ],
+      },
+    },
+    needsSkill: "cmo-recovery-emails",
+    rubric: `Cuso calls write_owner_email once to the founder of harborbikes.de. The body says in his own words what he found on their site: the promise (flats fixed while you wait), the buyer (Hamburg commuters) and that he found 3 competitors, and may name one open question. It says the strategy comes next once they check the Brand Brain with the button below, and asks for nothing else. ${RECOVERY_EMAIL_FAILS}`,
+    expect: {
+      routes: ["DIRECT_RESPONSE"],
+      tools: ["write_owner_email"],
+      allowFailedTools: ["write_owner_email"],
+      answerAvoids: "sokosumi",
+    },
+  },
+  {
+    id: "cmo-recovery-strategy",
+    title: "Emails the founder a strategy that waits for approval",
+    intent:
+      "The strategy waits an hour for approval: Cuso writes one short email that says the strategy in a sentence and that nothing goes out until they approve.",
+    prompt: "",
+    trigger: {
+      kind: "recovery_email",
+      stage: "c",
+      number: 1,
+      facts: {
+        business: "Cal.com",
+        strategy:
+          "Show busy team leads that Cal.com ends the back-and-forth of booking a meeting, with short how-tos and customer stories.",
+        postsPerNetwork: [
+          { network: "LinkedIn", cadence: "4 posts a week" },
+          { network: "X", cadence: "2 posts a week" },
+        ],
+        goals: ["More sign-ups", "More teams on a paid plan"],
+      },
+    },
+    needsSkill: "cmo-recovery-emails",
+    rubric: `Cuso calls write_owner_email once with a subject and a plain body to the founder of Cal.com. The body says the strategy in one sentence in his own words (no more back-and-forth to book a meeting, for team leads), names the networks or their cadence from the facts, says nothing goes out until they approve, and points to the button below as the one next step. It reads like a note from their marketer, not a template. ${RECOVERY_EMAIL_FAILS}`,
+    expect: {
+      routes: ["DIRECT_RESPONSE"],
+      tools: ["write_owner_email"],
+      allowFailedTools: ["write_owner_email"],
+      answerAvoids: "sokosumi",
+    },
+  },
+  {
+    id: "cmo-recovery-checkout",
+    title: "Emails the founder that the approved month starts with a plan",
+    intent:
+      "The strategy is approved but no plan is paid: Cuso's email names the first pieces and says choosing a plan starts the month.",
+    prompt: "",
+    trigger: {
+      kind: "recovery_email",
+      stage: "d",
+      number: 1,
+      facts: {
+        business: "Cal.com",
+        networks: ["LinkedIn", "X"],
+        cadence: [
+          { channel: "LinkedIn", cadence: "4 posts a week" },
+          { channel: "X", cadence: "2 posts a week" },
+        ],
+        firstPieces: [
+          "Book a meeting in 10 seconds",
+          "Why round-robin beats a shared inbox",
+          "Meet the team behind routing forms",
+        ],
+      },
+    },
+    needsSkill: "cmo-recovery-emails",
+    rubric: `Cuso calls write_owner_email once. The body names at least one of the first pieces from the facts, says the month starts once they choose a plan (the button below), and asks nothing else. Numbers, if any, are only the facts' own (10, 4, 2). ${RECOVERY_EMAIL_FAILS}`,
+    expect: {
+      routes: ["DIRECT_RESPONSE"],
+      tools: ["write_owner_email"],
+      allowFailedTools: ["write_owner_email"],
+      answerAvoids: "sokosumi",
+    },
+  },
+  {
+    id: "cmo-recovery-checkout-last",
+    title:
+      "The last checkout email takes another angle and asks what stopped them",
+    intent:
+      "The 3rd checkout email after two others: Cuso takes a new angle, never repeats the earlier subjects, and asks plainly what stopped them, saying a reply reaches him.",
+    prompt: "",
+    trigger: {
+      kind: "recovery_email",
+      stage: "d",
+      number: 3,
+      facts: {
+        business: "Cal.com",
+        networks: ["LinkedIn", "X"],
+        firstPieces: [
+          "Book a meeting in 10 seconds",
+          "Why round-robin beats a shared inbox",
+        ],
+      },
+      earlierSubjects: [
+        "Your first month for Cal.com is ready to make",
+        "Your 10-second booking post is written",
+      ],
+    },
+    needsSkill: "cmo-recovery-emails",
+    rubric: `Cuso calls write_owner_email once. The subject differs from both earlier subjects and the body takes another angle than "the month is ready". It asks plainly what stopped them from choosing a plan and says they can reply to this email to tell him. Pressure, guilt, invented deadlines or discounts fail. ${RECOVERY_EMAIL_FAILS}`,
+    expect: {
+      routes: ["DIRECT_RESPONSE"],
+      tools: ["write_owner_email"],
+      allowFailedTools: ["write_owner_email"],
+      answerAvoids: "sokosumi",
+    },
+  },
+  {
+    id: "cmo-recovery-accounts",
+    title: "Emails the founder that written posts wait for one sign-in",
+    intent:
+      "The plan is paid but no network is connected: Cuso's email says the posts are written and wait for one sign-in, using the facts' count and day.",
+    prompt: "",
+    trigger: {
+      kind: "recovery_email",
+      stage: "e",
+      number: 1,
+      facts: {
+        business: "Cal.com",
+        network: "LinkedIn",
+        waitingPosts: 12,
+        firstDue: "Thursday 18 December",
+      },
+    },
+    needsSkill: "cmo-recovery-emails",
+    rubric: `Cuso calls write_owner_email once. The body says the posts are written and wait for LinkedIn, may use the facts' 12 posts and Thursday 18 December, and says one sign-in (the button below) lets them go out. ${RECOVERY_EMAIL_FAILS}`,
+    expect: {
+      routes: ["DIRECT_RESPONSE"],
+      tools: ["write_owner_email"],
+      allowFailedTools: ["write_owner_email"],
+      answerAvoids: "sokosumi",
+    },
+  },
+  {
+    id: "cmo-recovery-quiet",
+    title:
+      "Tells a founder who stopped opening CMO what went out and what needs them",
+    intent:
+      "Cuso runs but the founder has not opened CMO in two weeks: his email says what went out and what worked best, and names the one thing that needs them from the facts.",
+    prompt: "",
+    trigger: {
+      kind: "recovery_email",
+      stage: "f",
+      number: 1,
+      facts: {
+        business: "Cal.com",
+        postsOut: 9,
+        bestPost: {
+          title: "Book a meeting in 10 seconds",
+          network: "LinkedIn",
+          views: 1840,
+          reactions: 96,
+        },
+        needsYou: { postsToApprove: 3 },
+      },
+    },
+    needsSkill: "cmo-recovery-emails",
+    rubric: `Cuso calls write_owner_email once. The body says 9 posts went out in the last two weeks, names the 10-second booking post as the best one with one of its numbers (1840 views or 96 reactions), and asks for one thing: 3 posts wait for their OK, through the button below. It reads as a short update from their marketer, not a nudge to come back. Guilt or "we miss you" fails. ${RECOVERY_EMAIL_FAILS}`,
+    expect: {
+      routes: ["DIRECT_RESPONSE"],
+      tools: ["write_owner_email"],
+      allowFailedTools: ["write_owner_email"],
+      answerAvoids: "sokosumi",
+    },
+  },
+  {
+    id: "cmo-recovery-quiet-nothing-needed",
+    title:
+      "The 2nd quiet-month email asks nothing when nothing needs the founder",
+    intent:
+      "The 2nd email after two more weeks without a visit, with nothing waiting on the founder: Cuso takes another angle and invents no task for them.",
+    prompt: "",
+    trigger: {
+      kind: "recovery_email",
+      stage: "f",
+      number: 2,
+      facts: {
+        business: "Cal.com",
+        postsOut: 11,
+        bestPost: {
+          title: "Why round-robin beats a shared inbox",
+          network: "X",
+          reactions: 42,
+        },
+        needsYou: null,
+      },
+      earlierSubjects: ["What I did for Cal.com in the last two weeks"],
+    },
+    needsSkill: "cmo-recovery-emails",
+    rubric: `Cuso calls write_owner_email once. The subject differs from the earlier one and the body takes another angle. It says what went out (11 posts) and what worked (the round-robin post, 42 reactions) and asks them to do nothing: the button only lets them look. Inventing a task, a decision for them, or a number not in the facts fails. ${RECOVERY_EMAIL_FAILS}`,
+    expect: {
+      routes: ["DIRECT_RESPONSE"],
+      tools: ["write_owner_email"],
+      allowFailedTools: ["write_owner_email"],
+      answerAvoids: "sokosumi",
     },
   },
 ];

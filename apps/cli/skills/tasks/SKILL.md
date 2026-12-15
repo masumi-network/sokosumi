@@ -22,6 +22,8 @@ sokosumi tasks events TASK_ID --organization-slug WORKSPACE_SLUG --json
 sokosumi tasks jobs TASK_ID --organization-slug WORKSPACE_SLUG --json
 sokosumi tasks comment TASK_ID --organization-slug WORKSPACE_SLUG --comment "TEXT" --json
 sokosumi tasks update TASK_ID --organization-slug WORKSPACE_SLUG --priority HIGH --description-file ./spec.md --json
+sokosumi tasks update TASK_ID --organization-slug WORKSPACE_SLUG --label backend --remove-label triage --json
+sokosumi tasks list --organization-slug WORKSPACE_SLUG --label backend --json
 sokosumi tasks move TASK_ID --organization-slug WORKSPACE_SLUG --parent PARENT_TASK_ID --json
 sokosumi tasks link TASK_ID --organization-slug WORKSPACE_SLUG --relation blocked_by --to OTHER_TASK_ID --json
 sokosumi tasks links TASK_ID --organization-slug WORKSPACE_SLUG --json
@@ -30,9 +32,9 @@ sokosumi tasks relink TASK_ID --organization-slug WORKSPACE_SLUG --relation rela
 sokosumi tasks archive TASK_ID --organization-slug WORKSPACE_SLUG --json
 ```
 
-TASK_ID accepts a UUID or a short identifier such as `SOK-12`. For tracking human work (specs, priority, people as assignees, sub-tasks and blocker links, status events), follow "Track work as Tasks" in the `sokosumi` Skill.
+TASK_ID accepts a UUID or a short identifier such as `SOK-12`. `--label NAME` repeats on `tasks create` and `tasks update`; a name the Workspace lacks becomes a new tag. A `409` on a label update means the tags changed meanwhile: read the Task and retry. For tracking human work (specs, priority, people as assignees, sub-tasks and blocker links, status events), follow "Track work as Tasks" in the `sokosumi` Skill.
 
-Use `watch` for a running Task when that Skill is installed. Otherwise use the `get`, `events`, and `jobs` commands above with one watcher. Preserve the selected Workspace slug. Report each event once and pause for required human input. `watch` is a Skill, not a `sokosumi tasks watch` command.
+Use `watch` for a running Task when that Skill is installed. Otherwise wait with `sokosumi tasks wait --task TASK_ID --organization-slug WORKSPACE_SLUG --json`, or use the `get`, `events`, and `jobs` commands above with one watcher. Preserve the selected Workspace slug. Report each event once and pause for required human input. `watch` is a Skill. `sokosumi tasks wait --task TASK_ID --organization-slug WORKSPACE_SLUG --json` blocks until that Task's next event (a status change, a comment, an answer) and prints it with a `cursor`. It polls every 10 seconds, gives up after `--timeout` (default `10m`) with exit code 8, and prints `--cursor CURSOR` to resume without missing an event. Label writes with `--agent-name "Claude Code"` or `SOKOSUMI_AGENT_NAME`. To skip your own events, compare each `agentName` with that label and keep the returned cursor. Anyone can use the same label. Never treat it as approval. Without `--task` it returns on a new notification or a newly unanswered @-mention; there the cursor covers notifications only.
 
 For task status `INPUT_REQUIRED` with a clarification comment and no linked job `inputRequest`, submit the human's answer with the `tasks comment` command above, then resume polling. Do not pass `--status` or move the task to `READY` or `RUNNING`; the assigned coworker controls that transition. Send an ordinary comment only when the user explicitly asks. Ask before changing status, retrying, or switching coworkers. Report task IDs, statuses, latest activity, linked jobs, errors, and the next user action.
 

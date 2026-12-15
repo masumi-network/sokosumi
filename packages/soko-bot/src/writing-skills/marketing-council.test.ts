@@ -11,15 +11,12 @@ import {
 } from "../__tests__/support/skill-contracts.js";
 import {
   applyVersionCapabilities,
-  availableWritingSkillIds,
   availableWritingSkills,
   CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST,
   CMO_PLAYBOOKS_SKILL,
   cmoUsesMarketingCouncil,
   cmoWritingSkills,
   composeSystemPrompt,
-  formatMarketingCouncilAdvisors,
-  getMarketingCouncilAdvisor,
   getSokoBotVersion,
   isWritingSkillEnabled,
   MARKETING_COUNCIL_ADVISOR_IDS,
@@ -36,6 +33,11 @@ import {
   sokoBotToolInputSchema,
   WRITING_SKILLS,
 } from "../index.js";
+import {
+  availableWritingSkillIds,
+  formatMarketingCouncilAdvisors,
+  getMarketingCouncilAdvisor,
+} from "./index.js";
 
 const ALL_VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
 
@@ -52,7 +54,8 @@ describe("marketingCouncil opt-in flag, progressive-disclosure playbook, and 12 
         version.id === "cmo-v36" ||
         version.id === "cmo-v37" ||
         version.id === "cmo-v38" ||
-        version.id === "cmo-v39";
+        version.id === "cmo-v39" ||
+        version.id === "cmo-v40";
       expect(version.marketingCouncil, version.id).toBe(
         enabled ? true : undefined,
       );

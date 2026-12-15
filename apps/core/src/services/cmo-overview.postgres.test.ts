@@ -329,7 +329,33 @@ describe.skipIf(!db)("CMO overview SQL readers against PostgreSQL", () => {
       where: { turnId: turn.id, toolCallId: "create-post" },
       data: { result: { post: { id: post.id, text: "Edited draft" } } },
     });
-    expect(await readCmoUpdatesRevision(botId, db)).not.toBe(edited);
+    const resulted = await readCmoUpdatesRevision(botId, db);
+    expect(resulted).not.toBe(edited);
+
+    // A post made in a turn with no report card never reaches a card, so it
+    // leaves the token alone: the read covers report turns only.
+    const chat = await db.sokoBotTurn.create({
+      data: {
+        sokoBotId: botId,
+        workspaceId: WORKSPACE,
+        source: "CHAT",
+        clientTurnId: "no-report",
+        userMessage: "Post this",
+        capabilityNames: ["create_social_post"],
+        deadlineAt: new Date(Date.now() + 60_000),
+      },
+    });
+    await db.sokoBotToolCall.create({
+      data: {
+        turnId: chat.id,
+        toolCallId: "create-post",
+        capability: "create_social_post",
+        inputHash: "fixture",
+        status: "COMPLETED",
+        targetId: post.id,
+      },
+    });
+    expect(await readCmoUpdatesRevision(botId, db)).toBe(resulted);
   });
 
   it("reads Cuso, org slug, and role in one query for members and refuses strangers", async () => {

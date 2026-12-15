@@ -203,10 +203,8 @@ it("queues a view refresh requested during an in-flight poll instead of discardi
     expect.objectContaining({ view: "calendar" }),
   );
 
-  // Switch to Chat while the calendar poll is still in flight.
-  const chatLink = Array.from(host.querySelectorAll("a, button")).find((el) =>
-    el.textContent?.trim().startsWith("Chat"),
-  );
+  // Open the chat while the calendar poll is still in flight.
+  const chatLink = host.querySelector(".chat-bubble");
   expect(chatLink).toBeTruthy();
   await act(async () => {
     chatLink?.dispatchEvent(new MouseEvent("click", { bubbles: true }));

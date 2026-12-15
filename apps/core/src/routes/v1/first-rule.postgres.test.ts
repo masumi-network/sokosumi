@@ -3,12 +3,17 @@
  * sends no `X-Sokosumi-Network`) gets the same answers, and leaves the same
  * rows, in each state of one commit:
  *
- * | State | Layout                                    | NETWORK_PREPROD_ENABLED |
- * | A     | today's (three schema names `public`)     | false |
- * | B     | split (`shared`, `mainnet`, `preprod`)    | false |
- * | C     | split                                     | true  |
- * | D     | split, production, Preprod's Masumi       | true, switched off by Core's startup check |
- * |       | variables missing                         | |
+ * | State | Layout                                 | NETWORK_PREPROD_ENABLED |
+ * | B     | split (`shared`, `mainnet`, `preprod`) | false |
+ * | C     | split                                  | true  |
+ *
+ * Two states only: each sweeps every operation with every credential, about
+ * 11,600 requests. Covered elsewhere and dropped here: a second run of B (a
+ * noise control; noise would already fail B = C), production with Preprod's
+ * Masumi variables missing (`config/masumi.test.ts`,
+ * `config/env-startup.test.ts`), the CORS preflight sweep
+ * (`network-header.postgres.test.ts`) and today's single-schema layout, which
+ * no CI job runs any more.
  *
  * One process loads Core once per state (`loadState`), seeds the same world
  * (`test-fixtures/first-rule-world.ts`) into its own copy of a migrated
@@ -18,7 +23,8 @@
  * (name and value) with only the run-specific values replaced (see
  * `makeNormalizer`: a timestamp the run generated, a generated secret, a
  * generated id by its first position in the answer, a cookie's value). The
- * rows are `count(*)` per table name after the whole run.
+ * rows are `count(*)` per schema-qualified table after the whole run, minus
+ * the same count on the state's copy before the run.
  *
  * Not the same person: a platform admin (`canUsePreprodInWorkspace`). Its one
  * differing field is pinned in its own test.
@@ -211,7 +217,6 @@ vi.mock("@sokosumi/masumi", async (load) => {
   };
 });
 
-const TODAY_URL = process.env.FIRST_RULE_TODAY_DATABASE_URL;
 // Read once: each state stubs `DATABASE_URL` with its own copy.
 const OWN_TEMPLATE =
   process.env.POSTGRES_TEST_TEMPLATE_URL ?? process.env.DATABASE_URL;
@@ -258,11 +263,6 @@ const CLOCK_RELATIVE_FIELDS = new Set(["since"]);
 const LOOKBACK = 60 * 24 * HOUR;
 /** A uuid the run generated: the world's own ids start with `WORLD.idPrefix`. */
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
-/** Better Auth names its cookies by environment; a production state's name is the other states' name. */
-const PRODUCTION_COOKIE_NAME = [
-  "__Secure-sokosumi.",
-  "__Secure-sokosumi-localhost-mainnet.",
-];
 
 interface Answer {
   status: number;
@@ -285,11 +285,7 @@ const rawHeaders = new WeakMap<Answer, Headers>();
  * - a generated uuid as its first position in this answer, so two references
  *   to one id stay equal and to two ids stay different.
  */
-function makeNormalizer(
-  runStart: number,
-  production: boolean,
-  generatedSince: number,
-) {
+function makeNormalizer(runStart: number, generatedSince: number) {
   const ids = new Map<string, number>();
   const seeded = new Set<string>(
     [...Object.values(WORLD), ...Object.values(CREDENTIALS)].map(String),
@@ -350,13 +346,7 @@ function makeNormalizer(
   function header(name: string, value: string): [string, string] {
     if (name === "set-cookie") {
       const [pair = "", ...attributes] = value.split(";");
-      let [cookie = ""] = pair.split("=", 1);
-      if (production) {
-        cookie = cookie.replace(
-          PRODUCTION_COOKIE_NAME[0] as string,
-          PRODUCTION_COOKIE_NAME[1] as string,
-        );
-      }
+      const [cookie = ""] = pair.split("=", 1);
       return [name, [`${cookie}=<value>`, ...attributes].join(";")];
     }
     if (name === "content-disposition") {
@@ -376,7 +366,7 @@ describe("first-rule timestamp normalization", () => {
   it("keeps a recently migrated timestamp literal in every state", () => {
     const stored = "2026-12-01T09:59:30.000Z";
     const answers = stateStarts.map((start) => {
-      const normalizer = makeNormalizer(start, false, firstStart);
+      const normalizer = makeNormalizer(start, firstStart);
       return {
         body: normalizer.normalize({ createdAt: stored }),
         text: normalizer.text(stored),
@@ -389,7 +379,7 @@ describe("first-rule timestamp normalization", () => {
 
   it("normalizes a row created during each state", () => {
     const answers = stateStarts.map((start) => {
-      const normalizer = makeNormalizer(start, false, firstStart);
+      const normalizer = makeNormalizer(start, firstStart);
       const createdAt = new Date(start + 5_000).toISOString();
       return {
         body: normalizer.normalize({ createdAt }),
@@ -405,7 +395,7 @@ describe("first-rule timestamp normalization", () => {
   });
 
   it("includes the shared boundary and preserves the instant before it", () => {
-    const normalizer = makeNormalizer(firstStart, false, firstStart);
+    const normalizer = makeNormalizer(firstStart, firstStart);
     expect(
       normalizer.normalize({
         createdAt: "2026-12-01T10:00:00.000Z",
@@ -419,7 +409,7 @@ describe("first-rule timestamp normalization", () => {
 
   it("keeps clock-relative lookbacks relative to each state's clock", () => {
     for (const start of stateStarts) {
-      const normalizer = makeNormalizer(start, false, firstStart);
+      const normalizer = makeNormalizer(start, firstStart);
       expect(
         normalizer.normalize({
           since: new Date(start - LOOKBACK).toISOString(),
@@ -551,10 +541,7 @@ const CREDENTIAL_LIST: Credential[] = [
 
 interface StateSpec {
   name: string;
-  layout: "today" | "split";
   preprodOn: boolean;
-  /** Production, with Preprod's Masumi variables missing. */
-  production?: boolean;
 }
 
 interface StateRun {
@@ -569,7 +556,9 @@ interface StateRun {
   unknownParameters: Set<string>;
   /** `credential` -> status of its `GET /v1/users/me` (the Coworker's own read). */
   proof: Record<string, number>;
+  /** Rows the run wrote: after the run minus before it, by `schema.table`. */
   rows: Record<string, number>;
+  preprodRowsBefore: Record<string, number>;
   preprodRows: Record<string, number>;
   sharedPreprodRows: Record<string, number>;
   requests: number;
@@ -605,31 +594,14 @@ async function loadState(spec: StateSpec, databaseUrl: string) {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   outside.sellerJobs = 0;
-  const names =
-    spec.layout === "today"
-      ? (["public", "public", "public"] as const)
-      : (["shared", "mainnet", "preprod"] as const);
   vi.stubEnv("DATABASE_URL", databaseUrl);
   vi.stubEnv("DATABASE_URL_UNPOOLED", databaseUrl);
-  vi.stubEnv("DATABASE_SCHEMA_SHARED", names[0]);
-  vi.stubEnv("DATABASE_SCHEMA_MAINNET", names[1]);
-  vi.stubEnv("DATABASE_SCHEMA_PREPROD", names[2]);
+  vi.stubEnv("DATABASE_SCHEMA_SHARED", "shared");
+  vi.stubEnv("DATABASE_SCHEMA_MAINNET", "mainnet");
+  vi.stubEnv("DATABASE_SCHEMA_PREPROD", "preprod");
   vi.stubEnv("NETWORK", "Mainnet");
   vi.stubEnv("NETWORK_PREPROD_ENABLED", spec.preprodOn ? "true" : "false");
   vi.stubEnv("MACOS_MINIMUM_BUILD", String(MINIMUM_BUILD));
-  if (spec.production) {
-    vi.stubEnv("VERCEL_ENV", "production");
-    // A deployed Core refuses the in-memory runtime.
-    vi.stubEnv("SOKO_BOT_RUNTIME_ADAPTER", "in-process");
-    for (const name of [
-      "PREPROD_PAYMENT_API_URL",
-      "PREPROD_PAYMENT_API_KEY",
-      "PREPROD_REGISTRY_API_URL",
-      "PREPROD_REGISTRY_API_KEY",
-    ]) {
-      vi.stubEnv(name, "");
-    }
-  }
 
   const { Hono } = await import("hono");
   const { errorHandler } = await import("@/helpers/error-handler");
@@ -736,7 +708,7 @@ async function countRows(url: string, schemas: string[]) {
       const { rows: counted } = await client.query<{ n: string }>(
         `SELECT count(*) AS n FROM "${s}"."${t}"`,
       );
-      counts[`${schemas.length === 1 ? "" : ""}${t}`] = Number(counted[0]?.n);
+      counts[`${s}.${t}`] = Number(counted[0]?.n);
     }
     return counts;
   } finally {
@@ -783,6 +755,7 @@ async function runState(
     unknownParameters: new Set(),
     proof: {},
     rows: {},
+    preprodRowsBefore: {},
     preprodRows: {},
     sharedPreprodRows: {},
     requests: 0,
@@ -796,9 +769,12 @@ async function runState(
     mintedKeyStatuses: [],
     transactionExportNetwork: null,
   };
+  const schemas = ["public", "shared", "mainnet"];
   // Taken before the world is seeded: a timestamp the run generates lies after it.
   const runStart = Date.now();
   try {
+    const rowsBefore = await countRows(copy.url, schemas);
+    run.preprodRowsBefore = await countRows(copy.url, ["preprod"]);
     const { app, apiV1, preAuthenticatedRequests } = await loadState(
       spec,
       copy.url,
@@ -929,11 +905,7 @@ async function runState(
       run.statusHistogram[response.status] =
         (run.statusHistogram[response.status] ?? 0) + 1;
       // One normalizer per answer: a generated id is numbered by its first position in it.
-      const normalizer = makeNormalizer(
-        runStart,
-        spec.production === true,
-        generatedSince,
-      );
+      const normalizer = makeNormalizer(runStart, generatedSince);
       const answer: Answer = {
         status: response.status,
         headers: [...response.headers.entries()]
@@ -1176,20 +1148,6 @@ async function runState(
         );
       }
     }
-    // The preflight of the public routes, from the Web's origin.
-    for (const operation of ordered) {
-      const path = `/v1${fill(operation.path, run.unknownParameters)}`;
-      run.answers.set(
-        `preflight ${operation.method} ${operation.path}`,
-        await send(CREDENTIAL_LIST[0] as Credential, "OPTIONS", path, {
-          headers: {
-            origin: ORIGIN,
-            "access-control-request-method": operation.method,
-          },
-        }),
-      );
-    }
-
     // The admin is not the same person: one pinned field.
     run.adminWorkspaces = (
       await send(
@@ -1206,13 +1164,15 @@ async function runState(
     run.unexpectedHosts = [...outside.unexpectedHosts];
     run.calls = [...outside.calls];
     await closePools();
-    const schemas =
-      spec.layout === "today" ? ["public"] : ["public", "shared", "mainnet"];
-    run.rows = await countRows(copy.url, schemas);
-    if (spec.layout === "split") {
-      run.preprodRows = await countRows(copy.url, ["preprod"]);
-      run.sharedPreprodRows = await sharedPreprodRows(copy.url, "shared");
+    const rowsAfter = await countRows(copy.url, schemas);
+    for (const table of new Set([
+      ...Object.keys(rowsBefore),
+      ...Object.keys(rowsAfter),
+    ])) {
+      run.rows[table] = (rowsAfter[table] ?? 0) - (rowsBefore[table] ?? 0);
     }
+    run.preprodRows = await countRows(copy.url, ["preprod"]);
+    run.sharedPreprodRows = await sharedPreprodRows(copy.url, "shared");
   } finally {
     vi.restoreAllMocks();
     await closePools();
@@ -1223,33 +1183,13 @@ async function runState(
 
 const runs = new Map<string, StateRun>();
 
-function states(): StateSpec[] {
-  return onSplitLayout
-    ? [
-        { name: "A", layout: "today", preprodOn: false },
-        { name: "B", layout: "split", preprodOn: false },
-        { name: "C", layout: "split", preprodOn: true },
-        // Production with the switch on and Preprod's Masumi variables
-        // missing: Core keeps interpreting headers and key prefixes while
-        // Preprod is off (`isNetworkRoutingEnabled`).
-        { name: "D", layout: "split", preprodOn: true, production: true },
-      ]
-    : [
-        { name: "A", layout: "today", preprodOn: false },
-        { name: "A again", layout: "today", preprodOn: false },
-      ];
-}
+const STATES: StateSpec[] = [
+  { name: "B", preprodOn: false },
+  { name: "C", preprodOn: true },
+];
 
-function templateFor(spec: StateSpec): string {
-  if (!OWN_TEMPLATE) throw new Error("The first-rule suite needs PostgreSQL");
-  if (!onSplitLayout || spec.layout !== "today") return OWN_TEMPLATE;
-  if (!TODAY_URL) {
-    throw new Error(
-      "FIRST_RULE_TODAY_DATABASE_URL is not set: the first-rule suite needs the migrated database that was copied before the split",
-    );
-  }
-  return TODAY_URL;
-}
+// Every state is compared with the first one.
+const REFERENCE = "B";
 
 /** The first path at which two values differ, or null. */
 function firstDifference(a: unknown, b: unknown, path = ""): string | null {
@@ -1338,13 +1278,20 @@ function explainDifferences(base: StateRun, other: StateRun) {
   };
 }
 
+/** The tables the run wrote to, by `schema.table`. */
+function rowsWritten(run: StateRun): Map<string, number> {
+  return new Map(Object.entries(run.rows).filter(([, delta]) => delta !== 0));
+}
+
 function rowsThatDiffer(base: StateRun, other: StateRun) {
-  return [...new Set([...Object.keys(base.rows), ...Object.keys(other.rows)])]
-    .filter((table) => base.rows[table] !== other.rows[table])
+  const a = rowsWritten(base);
+  const b = rowsWritten(other);
+  return [...new Set([...a.keys(), ...b.keys()])]
+    .filter((table) => a.get(table) !== b.get(table))
     .map((table) => ({
       table,
-      [base.spec.name]: base.rows[table],
-      [other.spec.name]: other.rows[table],
+      [base.spec.name]: a.get(table),
+      [other.spec.name]: b.get(table),
     }));
 }
 
@@ -1395,17 +1342,16 @@ function stateRun(name: string): StateRun {
   return found;
 }
 
-describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
+describe.runIf(onSplitLayout)(
   "the first rule: a client that sends no Network gets the same answers in every state",
   () => {
     beforeAll(async () => {
       // Templates already exist; their stored dates precede this boundary in every state.
       const generatedSince = Date.now();
-      for (const spec of states()) {
-        runs.set(
-          spec.name,
-          await runState(spec, templateFor(spec), generatedSince),
-        );
+      if (!OWN_TEMPLATE)
+        throw new Error("The first-rule suite needs PostgreSQL");
+      for (const spec of STATES) {
+        runs.set(spec.name, await runState(spec, OWN_TEMPLATE, generatedSince));
       }
     }, 900_000);
 
@@ -1413,27 +1359,13 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       await closePools();
     });
 
-    it.runIf(onSplitLayout)(
-      "fails, never skips, without the database copied before the split",
-      () => {
-        expect(TODAY_URL).toBeTruthy();
-      },
-    );
-
     it("runs every state in the environment it names", () => {
-      const expected: Record<string, StateRun["switches"]> = {
-        A: { preprodOn: false, routingEnabled: false },
-        "A again": { preprodOn: false, routingEnabled: false },
-        B: { preprodOn: false, routingEnabled: false },
-        C: { preprodOn: true, routingEnabled: true },
-        // Core's startup check switched Preprod off and kept the routing.
-        D: { preprodOn: false, routingEnabled: true },
-      };
       expect(
         Object.fromEntries([...runs].map(([name, r]) => [name, r.switches])),
-      ).toEqual(
-        Object.fromEntries(states().map(({ name }) => [name, expected[name]])),
-      );
+      ).toEqual({
+        B: { preprodOn: false, routingEnabled: false },
+        C: { preprodOn: true, routingEnabled: true },
+      });
     });
 
     it("authenticates every credential of the decision table in every state (completeness 3)", () => {
@@ -1459,11 +1391,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         expect(swept).toHaveLength(
           state.operations.length * CREDENTIAL_LIST.length,
         );
-        expect(
-          [...state.answers.keys()].filter((key) =>
-            key.startsWith("preflight "),
-          ),
-        ).toHaveLength(state.operations.length);
         process.stdout.write(
           `first-rule ${state.spec.name}: registry entries ${state.operations.length}, swept operations ${state.operations.length}, requests ${state.requests}\n`,
         );
@@ -1489,7 +1416,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
     });
 
     it("finds every operation an installed CLI or a shipped Apple build can send in the sweep (completeness 2)", () => {
-      const registry = new Set(stateRun("A").operations);
+      const registry = new Set(stateRun(REFERENCE).operations);
       for (const [client, operations] of [
         ["CLI", cliOperations()],
         ["Apple", appleOperations()],
@@ -1499,7 +1426,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
           `first-rule ${client}: ${operations.length} operations, ${operations.length - missing.length} swept, no longer served: ${JSON.stringify(missing)}\n`,
         );
         expect(operations.length).toBeGreaterThan(0);
-        expect(operations.length - missing.length).toBeGreaterThan(0);
+        expect([client, missing]).toEqual([client, []]);
       }
     });
 
@@ -1512,11 +1439,14 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       }
     });
 
-    it("answers each journey step in state A (they reach the handlers)", () => {
-      const steps = stateRun("A").journey.map((key) => [
+    it(`answers each journey step in state ${REFERENCE} (they reach the handlers)`, () => {
+      const steps = stateRun(REFERENCE).journey.map((key) => [
         key,
-        stateRun("A").answers.get(key)?.status,
-        JSON.stringify(stateRun("A").answers.get(key)?.body).slice(0, 300),
+        stateRun(REFERENCE).answers.get(key)?.status,
+        JSON.stringify(stateRun(REFERENCE).answers.get(key)?.body).slice(
+          0,
+          300,
+        ),
       ]);
       const refused = steps.filter(
         ([key, status]) =>
@@ -1569,51 +1499,31 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       expect(KNOWN_DIFFERENCES).toEqual([]);
     });
 
-    it.runIf(onSplitLayout).each(["B", "C", "D"])(
-      "gives a caller without Preprod access the answers of state A in state %s",
-      (name) => {
-        const { unexplained } = explainDifferences(
-          stateRun("A"),
-          stateRun(name),
-        );
-        expect(unexplained).toEqual([]);
-      },
-    );
-
-    it.runIf(onSplitLayout).each(["B", "C", "D"])(
-      "reports no stale difference exception in state %s",
-      (name) => {
-        expect(explainDifferences(stateRun("A"), stateRun(name)).gone).toEqual(
-          [],
-        );
-      },
-    );
-
-    it.runIf(!onSplitLayout)(
-      "gives the same answers in two runs of state A (the comparison has no run-to-run noise)",
-      () => {
-        expect(answersThatDiffer(stateRun("A"), stateRun("A again"))).toEqual(
-          [],
-        );
-      },
-    );
-
-    it.each(
-      states()
-        .slice(1)
-        .map(({ name }) => name),
-    )("leaves the rows of state A in state %s", (name) => {
-      expect(rowsThatDiffer(stateRun("A"), stateRun(name))).toEqual([]);
+    it(`gives a caller without Preprod access the answers of state ${REFERENCE} in state C`, () => {
+      const { unexplained } = explainDifferences(
+        stateRun(REFERENCE),
+        stateRun("C"),
+      );
+      expect(unexplained).toEqual([]);
     });
 
-    it.runIf(onSplitLayout).each(["B", "C", "D"])(
+    it("reports no stale difference exception in state C", () => {
+      expect(
+        explainDifferences(stateRun(REFERENCE), stateRun("C")).gone,
+      ).toEqual([]);
+    });
+
+    it(`leaves the rows of state ${REFERENCE} in state C`, () => {
+      expect(rowsWritten(stateRun(REFERENCE)).size).toBeGreaterThan(0);
+      expect(rowsThatDiffer(stateRun(REFERENCE), stateRun("C"))).toEqual([]);
+    });
+
+    it.each(["B", "C"])(
       "writes nothing to Preprod in state %s (row 10)",
       (name) => {
         const state = stateRun(name);
-        expect(
-          Object.entries(state.preprodRows).filter(([, count]) => count > 0),
-        ).toEqual([]);
-        expect(Object.keys(state.preprodRows).length).toBeGreaterThan(0);
+        expect(Object.keys(state.preprodRowsBefore).length).toBeGreaterThan(0);
+        expect(state.preprodRows).toEqual(state.preprodRowsBefore);
         expect(
           Object.entries(state.sharedPreprodRows).filter(
             ([, count]) => count > 0,
@@ -1623,26 +1533,20 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       },
     );
 
-    it.runIf(onSplitLayout)(
-      "pins the one field in which a platform admin differs: canUsePreprod, true only while Preprod is on",
-      () => {
-        const canUse = (body: unknown) =>
-          (
-            body as { data: { workspaces: { canUsePreprod: boolean }[] } }
-          ).data.workspaces.map((workspace) => workspace.canUsePreprod);
-        expect(canUse(stateRun("A").adminWorkspaces)).toEqual([false]);
-        expect(canUse(stateRun("B").adminWorkspaces)).toEqual([false]);
-        expect(canUse(stateRun("C").adminWorkspaces)).toEqual([true]);
-        // Production with the Preprod variables missing: Preprod is off again.
-        expect(canUse(stateRun("D").adminWorkspaces)).toEqual([false]);
-        const withFlagOff = JSON.parse(
-          JSON.stringify(stateRun("C").adminWorkspaces).replaceAll(
-            '"canUsePreprod":true',
-            '"canUsePreprod":false',
-          ),
-        );
-        expect(withFlagOff).toEqual(stateRun("A").adminWorkspaces);
-      },
-    );
+    it("pins the one field in which a platform admin differs: canUsePreprod, true only while Preprod is on", () => {
+      const canUse = (body: unknown) =>
+        (
+          body as { data: { workspaces: { canUsePreprod: boolean }[] } }
+        ).data.workspaces.map((workspace) => workspace.canUsePreprod);
+      expect(canUse(stateRun("B").adminWorkspaces)).toEqual([false]);
+      expect(canUse(stateRun("C").adminWorkspaces)).toEqual([true]);
+      const withFlagOff = JSON.parse(
+        JSON.stringify(stateRun("C").adminWorkspaces).replaceAll(
+          '"canUsePreprod":true',
+          '"canUsePreprod":false',
+        ),
+      );
+      expect(withFlagOff).toEqual(stateRun("B").adminWorkspaces);
+    });
   },
 );

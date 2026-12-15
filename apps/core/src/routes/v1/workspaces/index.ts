@@ -8,6 +8,7 @@ import mountExportWorkspaceSocialAccountStatistics from "./[id]/social-connectio
 import mountListWorkspaceSocialAccountStatistics from "./[id]/social-connections/statistics/get.js";
 import mountHideCalendarConnectionEvent from "./calendar/connections/[id]/hide/post.js";
 import mountPatchCalendarConnection from "./calendar/connections/[id]/patch.js";
+import mountRefreshCalendarConnection from "./calendar/connections/[id]/refresh/post.js";
 import mountGetCalendarConnections from "./calendar/connections/get.js";
 import mountDeleteCalendarEvent from "./calendar/events/[id]/delete.js";
 import mountPatchCalendarEvent from "./calendar/events/[id]/patch.js";
@@ -30,6 +31,7 @@ mountGetWorkspaceCalendarSources(app);
 mountGetCalendarConnections(app);
 mountPatchCalendarConnection(app);
 mountHideCalendarConnectionEvent(app);
+mountRefreshCalendarConnection(app);
 mountSearchCalendarEvents(app);
 mountPostCalendarEvent(app);
 mountPatchCalendarEvent(app);

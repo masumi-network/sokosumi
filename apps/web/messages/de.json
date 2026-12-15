@@ -2229,6 +2229,7 @@
         "actorCoworker": "Coworker",
         "actorUser": "Nutzer",
         "actorSokoBot": "Assistent",
+        "actorViaAgent": "{author}, via {agent}",
         "actorSokoBotWithOwner": "{assistant} · Assistent von {owner}",
         "actorSystem": "System",
         "originFromApp": "von {appName}",
@@ -3118,7 +3119,6 @@
           "websitePlaceholder": "example.com",
           "websiteHint": "Optional. Wird für Logo und Markenrichtlinien verwendet.",
           "identifierLabel": "Kennung",
-          "identifierPlaceholder": "Automatisch",
           "identifierHint": "Wird in Task-IDs verwendet, z. B. {example}",
           "identifierInvalid": "2-7 Buchstaben oder Ziffern, beginnend mit einem Buchstaben.",
           "identifierTaken": "Diese Kennung wird in diesem Workspace bereits verwendet."
@@ -3157,8 +3157,6 @@
       },
       "EditProject": {
         "title": "Projekt bearbeiten",
-        "details": "Details",
-        "detailsDescription": "Aktualisiere Name, Website und Briefing des Projekts.",
         "name": "Projektname",
         "namePlaceholder": "Kurzen Titel eingeben",
         "save": "Speichern",
@@ -13202,7 +13200,14 @@
         "connectFailed": "Die Anmeldung konnte nicht gestartet werden.",
         "disconnectFailed": "Trennen fehlgeschlagen.",
         "disconnected": "{name} getrennt.",
-        "ownNote": "Immer aktiv · deine eigenen Termine"
+        "ownNote": "Immer aktiv · deine eigenen Termine",
+        "lastSynced": "Zuletzt synchronisiert {when}",
+        "firstSync": "Wird zum ersten Mal synchronisiert …",
+        "syncFailed": "Synchronisierung fehlgeschlagen",
+        "refresh": "Aktualisieren",
+        "refreshing": "Wird synchronisiert. Der Kalender aktualisiert sich, sobald es fertig ist.",
+        "refreshWait": "Gerade erst synchronisiert. Versuch es in {seconds} s noch einmal.",
+        "refreshFailed": "Die Synchronisierung konnte nicht gestartet werden."
       },
       "fold": {
         "label": "Gefaltete Läufe",
@@ -13273,6 +13278,8 @@
         "social": "Geplante und veröffentlichte Posts"
       },
       "offline": "Du bist offline. Änderungen werden erst gespeichert, wenn du wieder online bist.",
+      "meetingsLoading": "Termine werden geladen…",
+      "meetingsUnreadable": "Termine von {names} konnten nicht geladen werden.",
       "followUp": {
         "untitled": "Termin",
         "name": "Nachfassen: {title}",

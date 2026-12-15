@@ -55,9 +55,18 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const readAt = new Date();
     let clearedRows: EmailedNotificationRow[] = [];
 
-    const room = await prisma.$transaction(async (tx) => {
-      const room = await requireChatRoomUserAccess(id, userContext.userId, tx);
+    const room = await requireChatRoomUserAccess(
+      id,
+      userContext.userId,
+      prisma,
+      {
+        verifiedOrganizationId: userContext.activeOrganizationMembership
+          ? userContext.organizationId
+          : null,
+      },
+    );
 
+    await prisma.$transaction(async (tx) => {
       await tx.chatRoomReadState.upsert({
         where: {
           roomId_userId: {
@@ -117,8 +126,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         select: EMAILED_NOTIFICATION_COLUMNS,
       });
       clearedRows = [...lookedRows, ...roomRows];
-
-      return room;
     });
 
     waitUntil(
@@ -163,6 +170,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       c,
       await roomSidebarPayload(room, userContext.userId, prisma, {
         unreadMentionCount: 0,
+        useLoadedRoomState: true,
+        markedUnreadOverride: false,
       }),
     );
   });

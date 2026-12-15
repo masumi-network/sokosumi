@@ -8,11 +8,94 @@ import {
   CMO_TEXT,
   DARK_CLASS,
 } from "../theme/index.js";
+import { CUSO_AVATAR_URL } from "./cmo-shell.js";
 
 /** The pieces a CMO email's message is made of, under `CmoShell`. */
 
 const P = CMO_LIGHT_PALETTE;
 const LINE = `1px solid ${P.line}`;
+
+/** Cuso's words in a chat message: a box with the outline every box has. */
+export const CMO_BUBBLE_STYLE: CSSProperties = {
+  ...CMO_TEXT.body,
+  border: LINE,
+  borderRadius: CMO_RADIUS,
+  color: P.text,
+  wordBreak: "break-word",
+};
+
+const FACE: CSSProperties = {
+  border: LINE,
+  borderRadius: "50%",
+  boxSizing: "border-box",
+  display: "block",
+  height: "36px",
+  width: "36px",
+};
+
+/**
+ * One chat message: Cuso's face or a teammate's initial, the name, and the
+ * words under it.
+ */
+export function CmoChatMessage({
+  author,
+  byCuso,
+  children,
+}: {
+  author: string;
+  byCuso: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <table
+      border={0}
+      cellPadding="0"
+      cellSpacing="0"
+      role="presentation"
+      width="100%"
+    >
+      <tbody>
+        <tr>
+          <td valign="top" width="48">
+            {byCuso ? (
+              <img
+                alt="Cuso"
+                className={DARK_CLASS.line}
+                height="36"
+                src={CUSO_AVATAR_URL}
+                style={{ ...FACE, backgroundColor: P.avatar, padding: "4px" }}
+                width="36"
+              />
+            ) : (
+              <div
+                aria-hidden="true"
+                className={`${DARK_CLASS.line} ${DARK_CLASS.panel} ${DARK_CLASS.text}`}
+                data-skip-in-text="true"
+                style={{
+                  ...FACE,
+                  backgroundColor: P.panel,
+                  color: P.text,
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  lineHeight: "34px",
+                  textAlign: "center",
+                }}
+              >
+                {author.trim().charAt(0).toUpperCase()}
+              </div>
+            )}
+          </td>
+          <td valign="top">
+            <CmoText margin="0 0 6px" size="small" style={{ fontWeight: 600 }}>
+              {author}
+            </CmoText>
+            {children}
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  );
+}
 
 /** A decoration a screen reader and the text part both pass over. */
 function Glyph({ children }: { children: string }) {
@@ -258,8 +341,17 @@ export function CmoFacts({ facts }: { facts: readonly CmoFact[] }) {
   );
 }
 
-/** Says that answering this email answers Cuso. */
-export function CmoReplyPanel({ rich }: { rich: RichFn }) {
+/**
+ * Says that answering this email answers Cuso, or what else a reply does
+ * when `children` says it.
+ */
+export function CmoReplyPanel({
+  children,
+  rich,
+}: {
+  children?: ReactNode;
+  rich: RichFn;
+}) {
   return (
     <table
       border={0}
@@ -285,9 +377,10 @@ export function CmoReplyPanel({ rich }: { rich: RichFn }) {
           </td>
           <td style={{ padding: "16px 16px 16px 0" }} valign="top">
             <CmoText margin="0" style={{ lineHeight: "24px" }}>
-              {rich("cmo.replyPanel", {
-                b: (chunks: ReactNode) => <strong>{chunks}</strong>,
-              })}
+              {children ??
+                rich("cmo.replyPanel", {
+                  b: (chunks: ReactNode) => <strong>{chunks}</strong>,
+                })}
             </CmoText>
           </td>
         </tr>

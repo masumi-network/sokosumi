@@ -208,14 +208,19 @@ export const CLI_COMMAND_CATALOG = [
   { command: "workspaces list", usage: "[--personal]" },
   { command: "workspaces check", usage: "ORGANIZATION_ID" },
   ...RUNTIME_COMMAND_CATALOG,
-  { command: "tasks list", usage: "[options]" },
+  { command: "tasks list", usage: "[--label NAME] [options]" },
   {
     command: "tasks create",
-    usage: "[--organization-slug WORKSPACE_SLUG | --personal]",
+    usage:
+      "[--organization-slug WORKSPACE_SLUG | --personal] [--label NAME]...",
   },
   {
     command: "tasks get",
     usage: "TASK_ID [--organization-slug WORKSPACE_SLUG]",
+  },
+  {
+    command: "tasks wait",
+    usage: "[--task TASK_ID] [--timeout 10m] [--cursor CURSOR]",
   },
   {
     command: "tasks events",
@@ -236,7 +241,8 @@ export const CLI_COMMAND_CATALOG = [
   },
   {
     command: "tasks update",
-    usage: "TASK_ID [--organization-slug WORKSPACE_SLUG]",
+    usage:
+      "TASK_ID [--organization-slug WORKSPACE_SLUG] [--label NAME]... [--remove-label NAME]...",
   },
   {
     command: "tasks links",
@@ -617,6 +623,12 @@ export const CLI_COMMAND_CATALOG = [
     usage:
       'CONNECTION_ID --input-json \'{"eventId":"EVENT_ID"}\' [--organization-slug WORKSPACE_SLUG]',
     operation: "POST /workspaces/calendar/connections/{id}/hide",
+  },
+  {
+    command: "workspaces refresh-calendar",
+    usage: "CONNECTION_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "POST /workspaces/calendar/connections/{id}/refresh",
+    noBody: true,
   },
   {
     command: "workspaces search-calendar-events",

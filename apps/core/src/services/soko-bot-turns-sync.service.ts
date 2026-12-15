@@ -202,7 +202,32 @@ export class SokoBotTurnsSyncService {
     } finally {
       await recoveredDrain;
     }
+    // Switched off, Preprod's active turns are outside `networks` and would
+    // stay active for good: each ends as a reset one does (#8659).
+    if (!isPreprodOn() && input.shouldContinue())
+      result.expired += await this.endSwitchedOffPreprodTurns(scope);
     return result;
+  }
+
+  private async endSwitchedOffPreprodTurns(
+    scope: Prisma.SokoBotTurnWhereInput,
+  ): Promise<number> {
+    const turns = await prisma.sokoBotTurn.findMany({
+      where: {
+        ...scope,
+        network: "preprod",
+        status: { in: [...ACTIVE_TURN_STATUSES] },
+      },
+      select: { id: true },
+      orderBy: { id: "asc" },
+      take: BATCH_SIZE,
+    });
+    const outcomes = await Promise.allSettled(
+      turns.map(({ id }) => sokoBotControlPlane.endSwitchedOffPreprodTurn(id)),
+    );
+    return outcomes.filter(
+      (outcome) => outcome.status === "fulfilled" && outcome.value,
+    ).length;
   }
 
   private async claimStaleTurns(

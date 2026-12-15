@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   getComposio: vi.fn(),
   env: {} as Record<string, string | undefined>,
   followUpConnectedApp: vi.fn(),
+  clearStoredCalendar: vi.fn(),
   pending: [] as Promise<unknown>[],
 }));
 vi.mock("@/config/env", () => ({ getEnv: () => mocks.env }));
@@ -25,6 +26,9 @@ vi.mock("@/config/env", () => ({ getEnv: () => mocks.env }));
 // cannot finish in the next file, without this file's mocks.
 vi.mock("@vercel/functions", () => ({
   waitUntil: vi.fn((work: Promise<unknown>) => mocks.pending.push(work)),
+}));
+vi.mock("@/services/connected-calendar-store", () => ({
+  clearStoredCalendar: mocks.clearStoredCalendar,
 }));
 vi.mock("@/services/soko-bot-watches.service", () => ({
   followUpConnectedApp: mocks.followUpConnectedApp,
@@ -227,6 +231,11 @@ describe("finalizing a shared Soko Bot's integration", () => {
       composioAccountId: "replacement",
       connectorUserId: "admin",
     });
+    // Another account's calendar starts a new stored copy.
+    expect(mocks.clearStoredCalendar).toHaveBeenCalledWith(
+      ["integration"],
+      expect.anything(),
+    );
   });
 
   it("lets any member finish a first connection and keeps its connector", async () => {

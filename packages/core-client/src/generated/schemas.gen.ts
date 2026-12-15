@@ -11177,6 +11177,14 @@ export const TaskEventSchema = {
             format: 'date-time',
             example: '2021-01-01T00:00:00.000Z'
         },
+        agentName: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Self-reported display name of the agent used by the actor.',
+            example: 'Claude Code'
+        },
         actor: {
             $ref: '#/components/schemas/TaskEventActor'
         },
@@ -17150,6 +17158,36 @@ export const CreateChatRoomMessageRequestSchema = {
             example: [
                 'vercel-labs/agent-skills/vercel-react-best-practices'
             ]
+        },
+        pageContext: {
+            type: 'object',
+            properties: {
+                title: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 80,
+                    description: 'The page\'s name as the sender sees it.',
+                    example: 'Calendar'
+                },
+                path: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 200,
+                    description: 'The page\'s address in the sending app.',
+                    example: '/calendar'
+                },
+                summary: {
+                    type: 'string',
+                    maxLength: 500,
+                    description: 'What the page shows, in a sentence.',
+                    example: 'The month\'s posts by day, each opening its draft.'
+                }
+            },
+            required: [
+                'title',
+                'path'
+            ],
+            description: 'The page the sender is on in the app they write from. User senders only. Stored in metadata and handed to the Soko Bots the message reaches, so a question about this page is read as one; never shown to readers.'
         }
     },
     required: [
@@ -72210,6 +72248,18 @@ export const SeoImpactResultSchema = {
     additionalProperties: {}
 } as const;
 
+export const CmoRecoveryEmailsChoiceSchema = {
+    type: 'object',
+    properties: {
+        enabled: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'enabled'
+    ]
+} as const;
+
 export const PublicNewsletterSchema = {
     type: 'object',
     properties: {
@@ -77466,6 +77516,12 @@ export const PublicSharedTaskMilestoneSchema = {
             ],
             example: 'txn_123'
         },
+        agentName: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
         actorName: {
             type: [
                 'string',
@@ -80708,11 +80764,16 @@ export const CmoOverviewSchema = {
                 enabled: {
                     type: 'boolean',
                     description: 'This member gets Cuso\'s asks by email too.'
+                },
+                recoveryEmails: {
+                    type: 'boolean',
+                    description: 'This person gets Cuso\'s reminders about an unfinished hiring step, for every Cuso they hired. On by default.'
                 }
             },
             required: [
                 'available',
-                'enabled'
+                'enabled',
+                'recoveryEmails'
             ],
             description: 'Cuso\'s asks that need this member (a strategy to approve, posts waiting for an OK), also sent by email when the member turned it on.'
         },
@@ -83866,11 +83927,16 @@ export const CmoOverviewShellSchema = {
                 enabled: {
                     type: 'boolean',
                     description: 'This member gets Cuso\'s asks by email too.'
+                },
+                recoveryEmails: {
+                    type: 'boolean',
+                    description: 'This person gets Cuso\'s reminders about an unfinished hiring step, for every Cuso they hired. On by default.'
                 }
             },
             required: [
                 'available',
-                'enabled'
+                'enabled',
+                'recoveryEmails'
             ],
             description: 'Cuso\'s asks that need this member (a strategy to approve, posts waiting for an OK), also sent by email when the member turned it on.'
         },
@@ -85900,17 +85966,34 @@ export const CmoTestCopyTeardownSchema = {
     ]
 } as const;
 
+export const CmoEmailAsksSavedSchema = {
+    type: 'object',
+    properties: {
+        enabled: {
+            type: 'boolean'
+        },
+        recoveryEmails: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'enabled',
+        'recoveryEmails'
+    ]
+} as const;
+
 export const CmoEmailAsksSchema = {
     type: 'object',
     properties: {
         enabled: {
             type: 'boolean',
             description: 'Whether Cuso also emails this member his asks that need them.'
+        },
+        recoveryEmails: {
+            type: 'boolean',
+            description: 'Whether this person gets Cuso\'s reminders about an unfinished hiring step, for every Cuso they hired. On by default.'
         }
-    },
-    required: [
-        'enabled'
-    ]
+    }
 } as const;
 
 export const CmoTimeZoneSchema = {
@@ -97115,6 +97198,67 @@ export const DesignMdOwnerInfoSchema = {
     ]
 } as const;
 
+export const WorkspaceCalendarPaginationSchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/PaginationMetadata'
+        },
+        {
+            type: 'object',
+            properties: {
+                connectedCalendars: {
+                    type: 'object',
+                    properties: {
+                        loading: {
+                            type: 'array',
+                            items: {
+                                $ref: '#/components/schemas/ConnectedCalendarRef'
+                            },
+                            description: 'Calendars still being read: their meetings are not in this answer. Ask again in a few seconds; an open Calendar is told on its realtime channel when they arrive.'
+                        },
+                        unreadable: {
+                            type: 'array',
+                            items: {
+                                $ref: '#/components/schemas/ConnectedCalendarRef'
+                            },
+                            description: 'Calendars the provider would not read, with nothing saved to show. Their time is unknown, never free.'
+                        }
+                    },
+                    required: [
+                        'loading',
+                        'unreadable'
+                    ],
+                    description: 'Present when the answer includes the Meetings layer. The read never waits on Google or Outlook: it serves what was read in the last day and reads again in the background.'
+                }
+            }
+        }
+    ]
+} as const;
+
+export const ConnectedCalendarRefSchema = {
+    type: 'object',
+    properties: {
+        connectionId: {
+            type: 'string'
+        },
+        provider: {
+            type: 'string',
+            enum: [
+                'googlecalendar',
+                'outlook'
+            ]
+        },
+        person: {
+            $ref: '#/components/schemas/CalendarPerson'
+        }
+    },
+    required: [
+        'connectionId',
+        'provider',
+        'person'
+    ]
+} as const;
+
 export const WorkspaceCalendarSourcesResponseSchema = {
     type: 'object',
     properties: {
@@ -97304,6 +97448,9 @@ export const CalendarConnectionSchema = {
             format: 'date-time',
             example: '2021-01-01T00:00:00.000Z',
             description: 'When the account was last connected'
+        },
+        sync: {
+            $ref: '#/components/schemas/CalendarSync'
         }
     },
     required: [
@@ -97313,8 +97460,51 @@ export const CalendarConnectionSchema = {
         'calendarVisibility',
         'hiddenEventCount',
         'status',
-        'connectedAt'
+        'connectedAt',
+        'sync'
     ]
+} as const;
+
+export const CalendarSyncSchema = {
+    type: [
+        'object',
+        'null'
+    ],
+    properties: {
+        state: {
+            type: 'string',
+            enum: [
+                'read',
+                'loading',
+                'unreadable'
+            ],
+            description: 'read: the stored copy is current; loading: never synced yet; unreadable: the provider failed and there is no copy under a day old'
+        },
+        syncedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'The last complete sync ("Last synced"); null when never'
+        },
+        refreshAvailableAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'Refresh is refused before this; null when it can be pressed now'
+        }
+    },
+    required: [
+        'state',
+        'syncedAt',
+        'refreshAvailableAt'
+    ],
+    description: 'The stored copy\'s sync, for the owner\'s connected calendars; null while calendar sync is off, for the Sokosumi calendar and for one that needs reconnecting'
 } as const;
 
 export const UpdateCalendarConnectionRequestSchema = {

@@ -23,6 +23,8 @@ import { useEventListener } from "../../hooks/effects/use-event-listener";
 import { useInterval } from "../../hooks/effects/use-interval";
 import { useLatestRef } from "../../hooks/effects/use-latest-ref";
 import { useScrollIntoViewWhen } from "../../hooks/effects/use-scroll-into-view-when";
+import { useSuggestRoom } from "../../hooks/effects/use-suggest-room";
+import { useChatDocked } from "../../hooks/use-chat-docked";
 import { AGENT_NAME } from "../../lib/agent";
 import { isSocialProvider } from "../../lib/calendar";
 import { changeIdeas } from "../../lib/change-ideas";
@@ -31,6 +33,7 @@ import type { ChatTable, ChatWork } from "../../lib/chat-work";
 import type { ScheduleCommercialInput } from "../../lib/commercials";
 import { type PolledOverview, withHeldMonth } from "../../lib/month";
 import type { NewsletterActions } from "../../lib/newsletter";
+import { type PageContext, pageContext } from "../../lib/page-context";
 import { pageLead } from "../../lib/page-lead";
 import {
   monthStatus,
@@ -39,12 +42,12 @@ import {
   stoppedNote,
   withoutPictureLine,
 } from "../../lib/production";
-import { withPageTurn } from "../../lib/scoped-transition";
+import { withPageTurn, withViewTransition } from "../../lib/scoped-transition";
 import { strategyApproved } from "../../lib/strategy";
 import { buildThread, type ThreadItem } from "../../lib/thread";
 import { monthMade, todayAttention } from "../../lib/today";
 import type { TrendActions } from "../../lib/trends";
-import { cusoPath, type View, viewFromPath } from "../../lib/views";
+import { pagePath, type View, viewAtPath } from "../../lib/views";
 import {
   type AdActions,
   MetaAdControl,
@@ -69,6 +72,7 @@ import {
   StrategyCard,
   UpdateCard,
 } from "./cards";
+import { ChatDock } from "./chat-dock";
 import { MadeInChat } from "./chat-work";
 import type { CompetitorActions } from "./competitors-page";
 import { ConnectAgentDialog } from "./connect-agent-card";
@@ -84,7 +88,7 @@ import {
   type ReferralInfo,
   ShareDialog,
 } from "./share-dialog";
-import { initial, Sidebar } from "./sidebar";
+import { Sidebar } from "./sidebar";
 import { type ChangePlan, type OpenPortal } from "./subscription-card";
 import { TabBar } from "./tab-bar";
 import { TodayPage } from "./today-page";
@@ -107,7 +111,7 @@ import {
   VIEW_CHUNKS,
   viewReady,
 } from "./view-chunks";
-import { CmoProjectIdContext } from "./view-link";
+import { CmoPathBaseContext, CmoProjectIdContext } from "./view-link";
 
 export interface CmoAppActions
   extends AdActions,
@@ -134,7 +138,10 @@ export interface CmoAppActions
   /** All the rows of a table Cuso made or filled. */
   loadChatWorkTable: (id: string) => Promise<ChatTable | null>;
   /** The message as Core stored it, or null when it handed nothing back. */
-  sendMessage: (content: string) => Promise<CusoMessage | null>;
+  sendMessage: (
+    content: string,
+    page?: PageContext | null,
+  ) => Promise<CusoMessage | null>;
   /** The words of a piece kept in the owner's Files. */
   loadPieceText: (entryId: string) => Promise<string | null>;
   /** Saves the owner's edits to a non-social piece kept in Files. */
@@ -220,6 +227,8 @@ export interface CmoAppActions
   setTimeZone: (timeZone: string) => Promise<string | null>;
   /** Turns this member's asks by email on or off; a refusal comes back as text. */
   setEmailAsks: (enabled: boolean) => Promise<string | null>;
+  /** Turns this person's reminders about unfinished steps on or off; a refusal comes back as text. */
+  setRecoveryEmails: (enabled: boolean) => Promise<string | null>;
   /** Uploads the owner's consented selfie to front talking videos. */
   setPresenter?: (photo: string) => Promise<{ error: string | null }>;
   /** Removes the owner's presenter photo so stock presenters speak again. */
@@ -271,6 +280,8 @@ interface CmoAppProps {
   /** The person may hire another Cuso (CMO is invite-only for now). */
   mayHire?: boolean;
   actions: CmoAppActions;
+  /** The route the app runs under when not its own (the design-system fixture), so its address and a reload stay there. */
+  pathBase?: string;
 }
 
 /**
@@ -376,7 +387,19 @@ export function CmoApp({
   manyCusos = false,
   mayHire = false,
   actions: untracked,
+  pathBase,
 }: CmoAppProps) {
+  // The chat floats over every page; /chat shows it as a page of its own,
+  // with Today behind it.
+  const startView: View = initialView === "chat" ? "today" : initialView;
+  const [chatOpen, setChatOpen] = useState(initialView === "chat");
+  // The chat as a full page beside the sidebar (/chat): the sidebar's chat
+  // row is current, and any page picked shows that page.
+  const [chatFull, setChatFull] = useState(initialView === "chat");
+  // Read by the poll, outside React's render: set with the state.
+  const chatOpenRef = useRef(chatOpen);
+  // Docked: the open chat takes a column beside the page, saved per browser.
+  const [chatDocked, setChatDocked] = useChatDocked();
   const [overview, setRenderedOverview] = useState(initialOverview);
   useAnalytics(overview);
   usePreloadWhenIdle(preloadViewsInTurn);
@@ -384,7 +407,7 @@ export function CmoApp({
   const [messages, setMessages] = useState(initialMessages);
   const [work, setWork] = useState(initialWork);
   const [nav, setNav] = useState({
-    view: initialView,
+    view: startView as View,
     connectError,
     adsError,
     measureError,
@@ -414,7 +437,7 @@ export function CmoApp({
   // Each page has its own address, so reload, Back and new tabs land on it.
   // The page the owner asked for last: a slower page asked for earlier never
   // opens over it.
-  const wanted = useRef<View>(initialView);
+  const wanted = useRef<View>(startView);
   // A page whose chunk is in opens in this pass. One still loading keeps the
   // page on screen, and its address, until it is in, so a press never shows
   // an empty frame; a chunk that failed opens the page on its Try again.
@@ -500,7 +523,9 @@ export function CmoApp({
           : null;
         const state = await actionsRef.current
           .loadApp({
-            view: activeView,
+            // The open chat needs its thread on any page; "chat" reads every
+            // slice a page reads, and the thread's too.
+            view: chatOpenRef.current ? "chat" : activeView,
             calendarRevision: held?.calendarRevision,
             updatesRevision: held?.updatesRevision,
             brandBrainUpdatedAt,
@@ -548,39 +573,73 @@ export function CmoApp({
 
   // A post picked on Today or Pictures opens on the Calendar, once: any
   // other way onto the Calendar opens it with nothing selected.
+  const showChat = useCallback(
+    (open: boolean) => {
+      chatOpenRef.current = open;
+      setChatOpen(open);
+      if (open) void runRefresh(viewRef.current);
+    },
+    [runRefresh, viewRef],
+  );
   const go = useCallback(
-    (next: View, entryId: string | null = null) =>
+    (next: View, entryId: string | null = null) => {
+      if (next === "chat") {
+        withViewTransition(() => {
+          showChat(true);
+          setChatFull(true);
+        });
+        const target = pagePath("chat", overview.projectId, pathBase);
+        if (window.location.pathname !== target) {
+          window.history.pushState(null, "", target);
+        }
+        return;
+      }
+      // The full-page chat gives way to the page: it stays open, floating or
+      // docked as the owner left it.
+      setChatFull(false);
+      // A page picked from the phone's full-screen chat shows the page.
+      if (window.matchMedia("(max-width: 860px)").matches) showChat(false);
       whenReady(next, () => {
         const switched = next !== view;
         turnPage(next, () => {
           setFocusEntry(entryId);
           selectView(next);
         });
-        const target = cusoPath(next, overview.projectId);
+        const target = pagePath(next, overview.projectId, pathBase);
         if (`${window.location.pathname}${window.location.search}` !== target) {
           window.history.pushState(null, "", target);
         }
-        if (
-          switched &&
-          (next === "chat" || next === "brain" || next === "results")
-        ) {
+        if (switched && (next === "brain" || next === "results")) {
           void refresh(next);
         }
-      }),
-    [overview.projectId, refresh, selectView, turnPage, view, whenReady],
+      });
+    },
+    [
+      overview.projectId,
+      pathBase,
+      refresh,
+      selectView,
+      showChat,
+      turnPage,
+      view,
+      whenReady,
+    ],
   );
   useEventListener("window", "popstate", () => {
-    const next = viewFromPath(window.location.pathname) ?? "today";
+    const next = viewAtPath(window.location.pathname, pathBase) ?? "today";
+    if (next === "chat") {
+      showChat(true);
+      setChatFull(true);
+      return;
+    }
+    setChatFull(false);
     const switched = next !== view;
     whenReady(next, () => {
       turnPage(next, () => {
         setFocusEntry(null);
         selectView(next);
       });
-      if (
-        switched &&
-        (next === "chat" || next === "brain" || next === "results")
-      ) {
+      if (switched && (next === "brain" || next === "results")) {
         void refresh(next);
       }
     });
@@ -593,11 +652,16 @@ export function CmoApp({
   const [sending, startSending] = useTransition();
   const [sendFailed, setSendFailed] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  const suggestRow = useRef<HTMLDivElement>(null);
+  // Shortest first, so the short ones share a row and the set keeps to two
+  // lines in the panel.
+  const chips = suggestions(overview).sort((a, b) => a.length - b.length);
+  useSuggestRoom(suggestRow, chips.join("\n"));
   const end = useRef<HTMLDivElement>(null);
 
   // A connection redirect lands on /?step=connect; show the page's own address
   // while keeping ?project= pinned for multi-tab isolation.
-  useCmoAppInitialUrl(initialView, overview.projectId);
+  useCmoAppInitialUrl(startView, overview.projectId, pathBase);
 
   /** Poll only while the document is visible and refresh when visibility returns. */
   function poll() {
@@ -616,18 +680,19 @@ export function CmoApp({
   const cusoWorking =
     overview.botStatus === "RUNNING" || awaitingReply !== null;
   const working = cusoWorking ? (overview.activity?.step ?? "") : null;
-  useScrollIntoViewWhen(end, view === "chat" && threadLength > 0, {
+  useScrollIntoViewWhen(end, chatOpen && threadLength > 0, {
     block: "end",
     resetKey: `${threadLength}:${working === null ? "idle" : `busy:${working}`}`,
   });
 
   const compose = useCallback(
     (text: string) => {
-      go("chat");
+      // Over the page it was asked from, not the chat's own page.
+      showChat(true);
       setDraft(text);
       window.setTimeout(() => input.current?.focus(), 0);
     },
-    [go],
+    [showChat],
   );
 
   // Core writes Polar's answer before the change returns, so the card reads
@@ -701,7 +766,11 @@ export function CmoApp({
     startSending(async () => {
       // A message that did not send comes back to the box, not lost.
       try {
-        const stored = await actions.sendMessage(content);
+        const stored = await actions.sendMessage(
+          content,
+          // On /chat the page beneath is not what the owner is looking at.
+          pageContext(chatFull ? "chat" : view),
+        );
         if (stored) {
           setMessages((current) =>
             current.some((message) => message.id === stored.id)
@@ -722,7 +791,7 @@ export function CmoApp({
   }
 
   function openUpdate(id: string) {
-    go("chat");
+    showChat(true);
     window.setTimeout(
       () =>
         document
@@ -781,126 +850,58 @@ export function CmoApp({
 
   return (
     <CmoProjectIdContext.Provider value={overview.projectId}>
-      <div className="app">
-        <Sidebar
-          overview={overview}
-          manyCusos={manyCusos}
-          view={view}
-          onSelect={go}
-          name={name}
-          email={email}
-          image={image}
-          signOut={actions.signOut}
-          onShare={openShare}
-          onConnectAgent={() => setConnectAgentOpen(true)}
-          topUp={topUp}
-        />
-
-        <main
-          ref={mainRef}
-          className={view === "chat" ? "main main-chat" : "main"}
+      <CmoPathBaseContext.Provider value={pathBase ?? null}>
+        <div
+          className="app"
+          data-chat-docked={
+            chatOpen && chatDocked && !chatFull ? "" : undefined
+          }
         >
-          {/* A phone has no sidebar: the brand's menu sits in a top bar. */}
-          <header className="phonebar">
-            <BrandMenu overview={overview} view={view} onSelect={go} />
-            {openShare ? (
-              <button
-                type="button"
-                className="button button-small phonebar-share"
-                onClick={openShare}
-              >
-                <Gift size={14} aria-hidden="true" />
-                <span>Share</span>
-              </button>
-            ) : null}
-          </header>
-          {month && month.stage !== "paused" && view !== "today" ? (
-            <MonthProgressStrip status={month} view={view} onOpen={go} />
-          ) : null}
-          {pause ? (
-            <PausedBanner
-              pause={pause}
-              billing={overview.billing}
-              subscribe={actions.subscribe}
-              openPortal={actions.openPortal}
-              skip={skip}
-            />
-          ) : outOfCredits ? (
-            <OutOfCreditsBanner topUp={topUp} />
-          ) : null}
+          <Sidebar
+            overview={overview}
+            manyCusos={manyCusos}
+            view={chatFull ? "chat" : view}
+            onSelect={go}
+            name={name}
+            email={email}
+            image={image}
+            signOut={actions.signOut}
+            onShare={openShare}
+            onConnectAgent={() => setConnectAgentOpen(true)}
+            topUp={topUp}
+          />
 
-          {view === "chat" ? (
-            <>
-              <div className="scroll chat">
-                <div className="thread">
-                  {thread.map((item) => (
-                    <ThreadEntry
-                      key={threadKey(item)}
-                      item={item}
-                      overview={overview}
-                      actions={cardActions}
-                      name={name || email}
-                      openCalendar={(id) => go("calendar", id)}
-                      openSeo={() => go("seo")}
-                      openSettings={() => go("settings")}
-                      loadText={actions.loadChatWorkText}
-                      loadTable={actions.loadChatWorkTable}
-                    />
-                  ))}
-                  {cusoWorking ? (
-                    <CusoSays>
-                      <Working activity={overview.activity} />
-                    </CusoSays>
-                  ) : null}
-                </div>
-                {/* Outside the thread, so it adds no gap under the last message. */}
-                <div ref={end} />
-              </div>
-              <div className="composer-wrap">
-                <div className="suggest">
-                  {suggestions(overview).map((text) => (
-                    <button
-                      key={text}
-                      type="button"
-                      className="chip"
-                      onClick={() => compose(text)}
-                    >
-                      {text}
-                    </button>
-                  ))}
-                </div>
-                {sendFailed ? (
-                  <p className="note" role="alert">
-                    Your message didn't send. Try again.
-                  </p>
-                ) : null}
-                <form className="composer" onSubmit={send}>
-                  <textarea
-                    ref={input}
-                    rows={2}
-                    value={draft}
-                    aria-label={`Message ${AGENT_NAME}`}
-                    placeholder={`Ask ${AGENT_NAME} anything, or tell him what to change`}
-                    onChange={(event) => setDraft(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" && !event.shiftKey) send(event);
-                    }}
-                  />
-                  <div className="composer-bar">
-                    <button
-                      type="submit"
-                      className="send"
-                      aria-label="Send"
-                      disabled={sending || !draft.trim()}
-                    >
-                      <ArrowUp size={16} aria-hidden="true" />
-                    </button>
-                  </div>
-                </form>
-              </div>
-            </>
-          ) : (
-            // A new element per page, so each page opens at its top.
+          <main ref={mainRef} className="main">
+            {/* A phone has no sidebar: the brand's menu sits in a top bar. */}
+            <header className="phonebar">
+              <BrandMenu overview={overview} view={view} onSelect={go} />
+              {openShare ? (
+                <button
+                  type="button"
+                  className="button button-small phonebar-share"
+                  onClick={openShare}
+                >
+                  <Gift size={14} aria-hidden="true" />
+                  <span>Share</span>
+                </button>
+              ) : null}
+            </header>
+            {month && month.stage !== "paused" && view !== "today" ? (
+              <MonthProgressStrip status={month} view={view} onOpen={go} />
+            ) : null}
+            {pause ? (
+              <PausedBanner
+                pause={pause}
+                billing={overview.billing}
+                subscribe={actions.subscribe}
+                openPortal={actions.openPortal}
+                skip={skip}
+              />
+            ) : outOfCredits ? (
+              <OutOfCreditsBanner topUp={topUp} />
+            ) : null}
+
+            {/* A new element per page, so each page opens at its top. */}
             <div className="scroll" key={view}>
               <div className={`page page-${view}`}>
                 {/* A page whose chunk is still on its way holds the page's place; one that failed offers a retry. */}
@@ -1089,7 +1090,7 @@ export function CmoApp({
                         </>
                       )}
                       onAsk={async (text) => {
-                        await actions.sendMessage(text);
+                        await actions.sendMessage(text, pageContext(view));
                         await refresh();
                       }}
                       onOpenChat={() => go("chat")}
@@ -1178,7 +1179,7 @@ export function CmoApp({
                         setOverview(await actions.saveBrandBrain(brandBrain))
                       }
                       onAsk={async (text) => {
-                        await actions.sendMessage(text);
+                        await actions.sendMessage(text, pageContext(view));
                         await refresh();
                       }}
                       competitors={actions.competitors}
@@ -1214,6 +1215,7 @@ export function CmoApp({
                       mayHire={mayHire}
                       setTimeZone={actions.setTimeZone}
                       setEmailAsks={actions.setEmailAsks}
+                      setRecoveryEmails={actions.setRecoveryEmails}
                       signOut={actions.signOut}
                       topUp={topUp}
                       plans={plans}
@@ -1232,37 +1234,127 @@ export function CmoApp({
                 </ChunkBoundary>
               </div>
             </div>
-          )}
-        </main>
-        {shareOpen ? (
-          <ShareDialog
-            referral={referral}
-            loading={referralLoading}
-            error={referralError}
-            onRetry={() => void fetchReferral()}
-            onClose={() => setShareOpen(false)}
+          </main>
+          <ChatDock
+            open={chatOpen}
+            onOpenChange={(open) => {
+              showChat(open);
+              if (open) window.setTimeout(() => input.current?.focus(), 0);
+              // Shut from its full page: the address goes back to the page.
+              if (!open && chatFull) {
+                setChatFull(false);
+                window.history.replaceState(
+                  null,
+                  "",
+                  pagePath(view, overview.projectId, pathBase),
+                );
+              }
+            }}
+            full={chatFull}
+            docked={chatDocked}
+            onDockedChange={setChatDocked}
+            working={cusoWorking}
+          >
+            <div className="scroll chat">
+              <div className="thread">
+                {thread.map((item) => (
+                  <ThreadEntry
+                    key={threadKey(item)}
+                    item={item}
+                    overview={overview}
+                    actions={cardActions}
+                    name={name || email}
+                    openCalendar={(id) => go("calendar", id)}
+                    openSeo={() => go("seo")}
+                    openSettings={() => go("settings")}
+                    loadText={actions.loadChatWorkText}
+                    loadTable={actions.loadChatWorkTable}
+                  />
+                ))}
+                {cusoWorking ? (
+                  <CusoSays>
+                    <Working activity={overview.activity} />
+                  </CusoSays>
+                ) : null}
+              </div>
+              {/* Outside the thread, so it adds no gap under the last message. */}
+              <div ref={end} />
+            </div>
+            <div className="composer-wrap" data-typing={draft ? "" : undefined}>
+              {/* Typing folds the suggestions away, so the words get their
+                  room; inert keeps the folded chips out of reach. */}
+              <div className="suggest" ref={suggestRow} inert={draft !== ""}>
+                {chips.map((text) => (
+                  <button
+                    key={text}
+                    type="button"
+                    className="chip"
+                    onClick={() => compose(text)}
+                  >
+                    {text}
+                  </button>
+                ))}
+              </div>
+              {sendFailed ? (
+                <p className="note" role="alert">
+                  Your message didn't send. Try again.
+                </p>
+              ) : null}
+              <form className="composer" onSubmit={send}>
+                <textarea
+                  ref={input}
+                  rows={1}
+                  value={draft}
+                  aria-label={`Message ${AGENT_NAME}`}
+                  placeholder={`Ask ${AGENT_NAME} anything, or tell him what to change`}
+                  onChange={(event) => setDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.shiftKey) send(event);
+                  }}
+                />
+                <div className="composer-bar">
+                  <button
+                    type="submit"
+                    className="send"
+                    aria-label="Send"
+                    disabled={sending || !draft.trim()}
+                  >
+                    <ArrowUp size={16} aria-hidden="true" />
+                  </button>
+                </div>
+              </form>
+            </div>
+          </ChatDock>
+          {shareOpen ? (
+            <ShareDialog
+              referral={referral}
+              loading={referralLoading}
+              error={referralError}
+              onRetry={() => void fetchReferral()}
+              onClose={() => setShareOpen(false)}
+            />
+          ) : null}
+          {connectAgentOpen ? (
+            <ConnectAgentDialog
+              businessName={overview.businessName}
+              onClose={() => setConnectAgentOpen(false)}
+            />
+          ) : null}
+          {upgrade ? (
+            <UpgradeNotice
+              upgrade={upgrade}
+              onClose={() => closeUpgrade(upgrade.versionId)}
+            />
+          ) : null}
+          <TabBar
+            view={chatFull ? "chat" : view}
+            onSelect={go}
+            needs={todayAttention(overview).count}
+            manyCusos={manyCusos}
+            signOut={actions.signOut}
           />
-        ) : null}
-        {connectAgentOpen ? (
-          <ConnectAgentDialog
-            businessName={overview.businessName}
-            onClose={() => setConnectAgentOpen(false)}
-          />
-        ) : null}
-        {upgrade ? (
-          <UpgradeNotice
-            upgrade={upgrade}
-            onClose={() => closeUpgrade(upgrade.versionId)}
-          />
-        ) : null}
-        <TabBar
-          view={view}
-          onSelect={go}
-          needs={todayAttention(overview).count}
-          manyCusos={manyCusos}
-          signOut={actions.signOut}
-        />
-      </div>
+        </div>
+      </CmoPathBaseContext.Provider>
     </CmoProjectIdContext.Provider>
   );
 }
@@ -1614,10 +1706,7 @@ function ChatMessage({
   ) : null;
   if (!message.fromCuso) {
     return (
-      <div className="msg">
-        <span className="mav user" aria-hidden="true">
-          {initial(message.author || name)}
-        </span>
+      <div className="msg msg-mine">
         <div className="mbody">
           <MessageMeta
             author={message.author || name}
@@ -1677,7 +1766,7 @@ interface CusoSaysProps {
 
 function CusoSays({ at, children }: CusoSaysProps) {
   return (
-    <div className="msg">
+    <div className="msg msg-cuso">
       <CusoFace size={36} />
       <div className="mbody">
         <MessageMeta author={AGENT_NAME} at={at} />

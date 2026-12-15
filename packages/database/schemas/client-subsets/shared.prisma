@@ -1294,15 +1294,20 @@ enum CusoEmailThreadState {
   ROUTED
   /// The sender has several Cusos and has not yet said which business.
   NEEDS_CHOICE
+  /// An email from no-reply that starts no thread: recovery email A, to a
+  /// person with no Cuso yet. Its row only keeps that it was sent once.
+  NO_REPLY
 }
 
 
 /// One Email thread: a Resend Inbox thread that reached a member's Cuso, or
 /// waits for their choice of business (ADR 0094). Resend keeps the emails;
-/// this row keeps what Resend cannot hold.
+/// this row keeps what Resend cannot hold. A NO_REPLY row is no thread: it
+/// records an ask sent from no-reply.
 model CusoEmailThread {
   id                String               @id @default(uuid(7)) @db.Uuid
-  resendInboxId     String
+  /// Null only for a NO_REPLY row.
+  resendInboxId     String?
   /// Null only for an ask nobody has answered yet: Resend's send result has
   /// no thread, so the member's first reply tells Core.
   resendThreadId    String?
@@ -2581,6 +2586,7 @@ model Workspace {
   fileLineages       FileLineage[]
   fileCollections    FileCollection[]
   driveShares        DriveShare[]
+  driveFolders       DriveFolder[]
   dataRooms          DataRoom[]
   fileAdmissions     FileAuthorizationAdmission[]
   fileResultWindows  FileResultWindow[]
@@ -4365,9 +4371,83 @@ model SokoBotIntegration {
   /// Provider event ids the owner hid one by one, whatever the visibility.
   hiddenCalendarEventIds   String[]                 @default([])
 
+  connectedCalendarSync   ConnectedCalendarSync?
+
   @@unique([sokoBotId, provider])
   @@index([status])
   @@map("soko_bot_integration")
+}
+
+
+/// A stored copy of one event of a connected Google Calendar or Outlook,
+/// written only by the calendar sync (docs/adr/0096-connected-calendars-are-stored.md).
+/// The owner's fields (title, time, place, links, attendees, description)
+/// plus the metadata the Meetings layer needs; nothing else of the provider's
+/// event. Deleted with its connection.
+model ConnectedCalendarEvent {
+  id              String             @id @default(uuid(7)) @db.Uuid
+  integrationId   String                @db.Uuid
+  /// Events hang off the sync state, so deleting it always takes them along.
+  sync            ConnectedCalendarSync @relation(fields: [integrationId], references: [integrationId], onDelete: Cascade)
+  /// The provider's event id (`SokoBotCalendarEvent.id`).
+  providerEventId String
+  title           String
+  startsAt        DateTime
+  endsAt          DateTime?
+  allDay          Boolean
+  location        String?
+  /// The event's page at the provider.
+  link            String?
+  /// The Meet or Teams link.
+  joinUrl         String?
+  /// Attendee email addresses.
+  attendees       String[]
+  description     String?
+  /// workingLocation, outOfOffice, focusTime or birthday; null for a meeting.
+  eventType       String?
+  workingLocation String?
+  status          String?
+  declined        Boolean
+  /// The provider's private or confidential flag.
+  visibility      String?
+  /// The version: when the read that wrote it started, or when Sokosumi
+  /// wrote or deleted the event. An older read never overwrites it.
+  syncedAt        DateTime
+  /// Sokosumi deleted the event at the provider; kept so an older read cannot
+  /// bring it back, and gone with the next complete read.
+  deletedAt       DateTime?
+
+  @@unique([integrationId, providerEventId])
+  @@index([integrationId, startsAt])
+  @@map("connected_calendar_event")
+}
+
+
+/// The calendar sync's state for one connection: the window the stored copy
+/// covers, when it was last complete, and the back-off after a failure.
+model ConnectedCalendarSync {
+  integrationId      String             @id @db.Uuid
+  integration        SokoBotIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  /// The range the stored copy covers; null until the first complete sync.
+  windowFrom         DateTime?
+  windowTo           DateTime?
+  /// The last complete sync ("Last synced"); null when never synced.
+  syncedAt           DateTime?
+  failedAt           DateTime?
+  lastError          String?
+  /// Failed attempts in a row; reset by a sync that reads.
+  failures           Int                @default(0)
+  nextAttemptAt      DateTime           @default(now())
+  /// A sync run holds the connection until then.
+  leasedUntil        DateTime?
+  /// The run holding the connection; only it may save its read.
+  leaseId            String?            @db.Uuid
+  /// The last Refresh press, for the press limit.
+  refreshRequestedAt DateTime?
+  events             ConnectedCalendarEvent[]
+
+  @@index([nextAttemptAt])
+  @@map("connected_calendar_sync")
 }
 
 
@@ -4768,6 +4848,9 @@ model SokoBotTurn {
   @@index([sokoBotId, parentTurnId, status])
   @@index([requestedByUserId, createdAt(sort: Desc)])
   @@index([sokoBotId, status, createdAt(sort: Desc)])
+  /// A Preprod turn's history reads (`turnHistoryNetworkWhere`): without it a
+  /// bot's whole Mainnet history is filtered to find its few Preprod turns.
+  @@index([sokoBotId, status, createdAt(sort: Desc)], map: "soko_bot_turn_preprod_history_idx", where: { network: "preprod" })
   @@index([status, reconcilerHeartbeatAt])
   @@map("soko_bot_turn")
 }
@@ -5138,6 +5221,9 @@ model SokoBotDelegation {
   @@unique([id, network], map: "soko_bot_delegation_id_network_key")
   @@unique([turnId, toolCallId])
   @@index([taskId])
+  /// The Preprod Task page of the delegation scan (`readSplitPreprodTaskCandidateIds`):
+  /// without it each tick reads every delegation to find Preprod's few.
+  @@index([id], map: "soko_bot_delegation_preprod_id_idx", where: { network: "preprod" })
   @@map("soko_bot_delegation")
 }
 
@@ -5844,6 +5930,7 @@ model TaskEvent {
 
   status TaskStatus?
 
+  agentName         String?
   comment           String?
   cents             BigInt?
   authenticationUrl String?
@@ -8014,6 +8101,36 @@ model DriveShare {
 }
 
 
+/// A folder of a Drive store: one that holds files, one that holds only
+/// folders, and an empty one made with "New folder". Every ancestor of a row
+/// is a row too; the store's root has none. Every Drive write that puts a file
+/// or folder at a path keeps these rows (`drive-folder.service.ts` in Core).
+/// A folder emptied by deleting or moving its files keeps its row.
+model DriveFolder {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workspaceId String    @db.Uuid
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  sourceScope FileSourceScope
+  /// The store's owner: the user for a personal Drive, the organization otherwise.
+  ownerId     String
+  /// Normalized folder path within the store, as `DataRoom.folderPath`; never "".
+  path        String
+
+  /// Who made it with "New folder", the last time it was made; null when a
+  /// file written into it made it.
+  createdByUserId String?
+
+  /// Pathnames are keyed by owner, not workspace, as a data room's are.
+  @@unique([sourceScope, ownerId, path])
+  @@index([workspaceId])
+  @@map("drive_folder")
+}
+
+
 /// A draft the bot wrote in the owner's mailbox. Sending one is allowed only
 /// in a later turn, from the owner's own chat, after the owner saw it.
 model SokoBotMailDraft {
@@ -9132,6 +9249,9 @@ model User {
   // Notifications
   notificationsOptIn Boolean @default(true) // Whether the user wants to receive notifications
   pushOptIn          Boolean @default(false) // Whether the user wants OS banners while Sokosumi is closed
+  /// CMO recovery emails: Cuso's reminders about an unfinished hiring step,
+  /// sent to the person who hired him. On by default; one click turns them off.
+  cmoRecoveryEmailsOptIn Boolean @default(true)
 
   pushDeviceConsents      PushDeviceConsent[]
   cusoEmailThreads        CusoEmailThread[]

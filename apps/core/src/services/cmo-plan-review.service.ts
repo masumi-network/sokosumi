@@ -3,6 +3,7 @@ import {
   CMO_AIDA_STAGES,
   CMO_CHANNEL_FIT_STRATEGY_SKILL,
   CMO_CLAIMS_STRATEGY_SKILL,
+  CMO_NATURAL_WRITING,
   CMO_PART_PATCH_STRATEGY_SKILL,
   CMO_PLAIN_WORDS_STRATEGY_SKILL,
   CMO_STAGE_SPREAD_STRATEGY_SKILL,
@@ -3523,8 +3524,10 @@ export async function cmoSpreadPoints(
     batches.map((batch) =>
       ask({
         label: "cmo-spread-points",
-        system:
+        system: [
+          CMO_NATURAL_WRITING,
           "You move pieces of a marketing month onto points of their own. For each piece write a new title (at most 10 words, sentence case), a one-line brief and a claim (one short sentence in plain words a reader can agree or disagree with), within its pillar and its approach, in the language of its title. Use only the facts listed: never add a customer, a number, a quote or a result they do not name, and never build a piece on a complaint or a critical review of the business.",
+        ].join("\n"),
         prompt: [
           "Points the month already makes enough (give no piece any of them, not in other words):",
           ...points.map((point) => `- ${point}`),

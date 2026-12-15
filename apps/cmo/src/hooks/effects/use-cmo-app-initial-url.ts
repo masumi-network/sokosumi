@@ -12,12 +12,15 @@ import { cusoPath, type View } from "../../lib/views";
 export function useCmoAppInitialUrl(
   initialView: View,
   projectId?: string | null,
+  /** The app runs under this route (the design-system fixture): its address already names the page. */
+  base?: string | null,
 ): void {
   useEffect(() => {
+    if (base) return;
     const target = cusoPath(initialView, projectId);
     const current = `${window.location.pathname}${window.location.search}`;
     if (current !== target) {
       window.history.replaceState(null, "", target);
     }
-  }, [initialView, projectId]);
+  }, [initialView, projectId, base]);
 }
