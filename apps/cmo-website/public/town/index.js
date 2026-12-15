@@ -60,7 +60,8 @@ async function init() {
   const row = find(".row");
   const modal = find("dialog");
   const mobile = matchMedia("(max-width: 720px)");
-  const smooth = () => (find("#motion").dataset.paused === "true" ? "instant" : "smooth");
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const smooth = () => (reducedMotion.matches ? "instant" : "smooth");
   let current = 0;
   let entry = null;
   const facades = [
@@ -96,7 +97,7 @@ async function init() {
     marks,
     icon,
     notice,
-  } = createFeeds({ feeds, modal, find, tabs, smooth });
+  } = createFeeds({ feeds, modal, find, tabs, smooth, reducedMotion });
   const timelines = new Map();
   const featured = {
     instagram: 0,
@@ -251,7 +252,7 @@ async function init() {
   mobile.addEventListener("change", resize);
   resize();
   animateStreet({
-    find,
+    reducedMotion,
     scene,
     row,
     viewport,

@@ -1,6 +1,6 @@
 <svg class="streetscape" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2172 434">
 <style>
-.streetscape{--rose:#ffa7d7;--pink:#ff75bf;--tint:#fff0f8;--dusk:#f9d4ea;--black:#181418}
+.streetscape{--rose:#ffa7d7;--pink:#ff75bf;--tint:#fff0f8;--dusk:#f9d4ea;--black:#3b3039}
 .streetscape .ink{stroke:var(--black);stroke-width:3.6;stroke-linejoin:round;stroke-linecap:round;fill:#fff}
 .streetscape .line{fill:none}
 .streetscape .fine{stroke-width:2.15}
@@ -90,7 +90,21 @@
     <circle r="38"/><circle r="32" stroke-width="2"/>
     <path d="M0-32v64M-32 0h64M-23-23l46 46m-46 0 46-46M-12-30l24 60M-30-12l60 24M-30 12l60-24M12-30l-24 60" stroke="#9b8c96" stroke-width="1.6"/>
   </g>
+  <g id="park">
+    <path d="M0 411v-49q44-31 93-1c74-32 102-82 201-47 126 46 165-74 342-27 170 61 356-39 530-9s399 44 659 2s520-70 880-13v146" fill="var(--tint)" stroke="var(--dusk)" stroke-width="3"/>
+    <path d="M0 411v-11q83-70 178-41t207 0q84-35 214-7t249-6q164-54 339 8t415-13q660-77 1210-16v87" fill="white" stroke="var(--dusk)" stroke-width="2.5"/>
+  </g>
 </defs>
+<g class="park">
+  <use href="#park" x="2100"/>
+  <use href="#park" transform="translate(72 0) scale(-1 1)"/>
+  <g class="ink" opacity=".7">
+    <use href="#plane-tree" transform="translate(-61 413) scale(.89)"/>
+    <use href="#street-lamp" transform="translate(-194 413) scale(.73)"/>
+    <use href="#street-lamp" transform="translate(2230 413) scale(.78)"/>
+    <use href="#plane-tree" transform="translate(2350 413) scale(.95)"/>
+  </g>
+</g>
 <g opacity=".63">
   <use href="#village" x="310"/><use href="#village" x="745"/><use href="#village" x="1160"/><use href="#village" x="1610"/>
 </g>

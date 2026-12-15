@@ -564,23 +564,25 @@ html:has(#founder-town[data-open]) { overflow: hidden; }
 
 @media (min-width: 721px) {
   :root:has(#founder-town) {
-    --nav-h: clamp(54px, 100svh - var(--cookie-bar-h, 0px) - 23vw - 365px, 76px);
+    --shops-width: min(100vw, clamp(900px, 67vw, 116svh));
+    /* The illustrated row uses a 5:1 aspect ratio, plus 3% of its width for pavement. */
+    --street-height: calc(var(--shops-width) * .23);
+    --nav-h: clamp(54px, 100svh - var(--cookie-bar-h, 0px) - var(--street-height) - 365px, 76px);
   }
   .hero {
-    /* The illustrated street and pavement take up 23% of the screen width. */
-    --intro-room: calc(var(--hero-room) - 23vw);
+    --intro-room: calc(var(--hero-room) - var(--street-height));
     --hero-gap: clamp(6px, (var(--intro-room) - 390px) / 10, 24px);
-    --control-size: clamp(14px, min(1.1vw, 1.45svh, var(--intro-room) * .039), 20px);
+    --control-size: clamp(14px, min(1.1vw, 1.45svh, var(--intro-room) * .039), 24px);
     max-width: none;
     padding-block: var(--hero-gap);
   }
   .hero-h1 {
-    font-size: clamp(2.65rem, min(6.2vw, var(--hero-room) * .09, var(--intro-room) * .17), 8rem);
+    font-size: clamp(2.65rem, min(6.2vw, var(--hero-room) * .09, var(--intro-room) * .17), 11rem);
     max-width: 12em;
-    margin-bottom: min(18px, var(--hero-gap));
+    margin-bottom: var(--hero-gap);
   }
   .hero-lead {
-    font-size: clamp(1rem, min(1.4vw, var(--hero-room) * .022, var(--intro-room) * .045), 1.5rem);
+    font-size: clamp(1rem, min(1.4vw, var(--hero-room) * .022, var(--intro-room) * .045), 1.875rem);
     max-width: 29em;
     margin-bottom: var(--hero-gap);
   }
@@ -591,14 +593,16 @@ html:has(#founder-town[data-open]) { overflow: hidden; }
   }
   .hero .waitlist-msg:empty { min-height: 0; margin: 0; }
   .wl-stats {
-    padding-block: clamp(1px, (var(--intro-room) - 280px) / 10, 8px);
+    padding: 0;
+    background: none;
+    border: 0;
     margin-top: max(10px, var(--hero-gap));
     font-size: var(--control-size);
   }
   .h1-line2 { margin-top: clamp(6px, var(--intro-room) - 360px, 14px); }
-  #founder-town { margin-top: min(20px, var(--hero-gap)); }
+  #founder-town { margin-top: clamp(10px, var(--intro-room) - 450px, 6svh); }
 }
-@media (min-width: 1150px) and (max-height: 830px) {
+@media (min-width: 1150px) and (max-height: 710px) {
   body:has(.cookie-panel) .hero-lead { max-width: 64em; }
   body:has(.cookie-panel) .painter { top: 34px; width: 1.18em; }
   body:has(.cookie-panel) .cuso-speech {
