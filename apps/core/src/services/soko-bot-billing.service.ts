@@ -8,7 +8,10 @@ import { getEnv } from "@/config/env";
 import { isPersonalSokoBot, isSharedSokoBot } from "@/helpers/soko-bot-kind";
 import { getBalance, getOrganizationPoolBalance } from "@/lib/credits/balance";
 import { spend } from "@/lib/credits/spend";
-import { CMO_RECOVERY_EMAIL_EVENT } from "@/lib/cuso-email/recovery";
+import {
+  CMO_RECOVERY_EMAIL_EVENT,
+  parseCmoRecoveryAskKey,
+} from "@/lib/cuso-email/recovery";
 import { createNetworkScope, type MainnetScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
@@ -161,21 +164,62 @@ async function cusoMayWork(
 }
 
 /**
- * A recovery email turn of a Cuso at checkout counts as free hiring
- * (docs/features/cmo-recovery-emails.md, decision 6). Only Core writes the
- * brief event, so no request can claim it.
+ * The owner's reply to recovery email D, in that email's thread: Cuso
+ * answers it free while he waits at checkout (decision 9). Any other email
+ * thread, or chat, does not count.
+ */
+async function isCmoCheckoutReply(
+  db: Pick<Prisma.TransactionClient, "chatRoomMention" | "cusoEmailThread">,
+  chatMentionId: string,
+  sokoBotId: string,
+): Promise<boolean> {
+  const { cusoEmailThreadForTurn } = await import(
+    "@/services/cuso-email-reply.service"
+  );
+  const threadId = await cusoEmailThreadForTurn(db, {
+    source: "CHAT",
+    chatMentionId,
+  });
+  if (!threadId) return false;
+  const thread = await db.cusoEmailThread.findUnique({
+    where: { id: threadId },
+    select: { askKey: true, sokoBotId: true },
+  });
+  return (
+    thread?.sokoBotId === sokoBotId &&
+    parseCmoRecoveryAskKey(thread.askKey ?? "")?.stage === "d"
+  );
+}
+
+/**
+ * A recovery email turn, or Cuso's answer to a reply on email D, of a Cuso
+ * at checkout counts as free hiring (docs/features/cmo-recovery-emails.md,
+ * decisions 6 and 9). Only Core writes the brief event and the thread's
+ * ask key, so no request can claim either.
  */
 async function isCmoRecoveryTurnAtCheckout(
   scope: MainnetScope,
   turnId: string,
+  sokoBotId: string,
   projectId: string,
   tx: Prisma.TransactionClient,
 ): Promise<boolean> {
-  const brief = await tx.sokoBotRuntimeEvent.findFirst({
-    where: { turnId, type: CMO_RECOVERY_EMAIL_EVENT },
-    select: { id: true },
-  });
-  if (!brief) return false;
+  const [brief, turn] = await Promise.all([
+    tx.sokoBotRuntimeEvent.findFirst({
+      where: { turnId, type: CMO_RECOVERY_EMAIL_EVENT },
+      select: { id: true },
+    }),
+    tx.sokoBotTurn.findUnique({
+      where: { id: turnId },
+      select: { source: true, chatMentionId: true },
+    }),
+  ]);
+  const recovery =
+    brief !== null ||
+    (turn?.source === "CHAT" &&
+      turn.chatMentionId !== null &&
+      (await isCmoCheckoutReply(tx, turn.chatMentionId, sokoBotId)));
+  if (!recovery) return false;
   const { isCmoAtCheckout } = await import("@/services/cmo-billing.service");
   return isCmoAtCheckout(scope, projectId, tx);
 }
@@ -311,6 +355,8 @@ export async function requireSokoBotTurnFunding(
      * counts as free hiring (docs/features/cmo-recovery-emails.md).
      */
     cmoRecoveryEmail?: boolean;
+    /** The chat mention the turn answers: a reply on email D runs free too. */
+    chatMentionId?: string;
   } = {},
 ): Promise<void> {
   const scope = createNetworkScope("mainnet");
@@ -320,7 +366,15 @@ export async function requireSokoBotTurnFunding(
   if (capped) throw new SokoBotBillingAccessError(capped, "daily_cap");
   const payer = await sokoBotPayer(scope, sokoBotId, scope.sharedDb);
   const freeAtCheckout = async (projectId: string) => {
-    if (!options.cmoRecoveryEmail) return false;
+    const recovery =
+      options.cmoRecoveryEmail === true ||
+      (options.chatMentionId !== undefined &&
+        (await isCmoCheckoutReply(
+          scope.sharedDb,
+          options.chatMentionId,
+          sokoBotId,
+        )));
+    if (!recovery) return false;
     const { isCmoAtCheckout } = await import("@/services/cmo-billing.service");
     return isCmoAtCheckout(scope, projectId);
   };
@@ -585,6 +639,7 @@ async function chargeSokoBotUsage(
       (await isCmoRecoveryTurnAtCheckout(
         scope,
         input.turnId,
+        input.sokoBotId,
         payer.projectId,
         tx,
       )))

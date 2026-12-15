@@ -166,9 +166,10 @@ export async function isCmoFreeHiring(
 
 /**
  * Hiring's checkout step (`cmoOnboardingStep`): a strategy is approved and
- * the Project has neither a CMO subscription that has not ended nor Tester
- * credits. Cuso is paused here; only his recovery email turn runs past it
- * (docs/features/cmo-recovery-emails.md, decision 6).
+ * the Project never had a CMO subscription nor Tester credits. Cuso is
+ * paused here; only his recovery email turn and his answer to a reply on
+ * email D run past it (docs/features/cmo-recovery-emails.md, decisions 6
+ * and 9).
  */
 export async function isCmoAtCheckout(
   scope: MainnetScope,
@@ -183,8 +184,10 @@ export async function isCmoAtCheckout(
     select: { id: true },
   });
   if (!approved) return false;
+  // Any subscription, ended too: a churned or failed-payment Cuso is no
+  // checkout (decision 8).
   const subscription = await db.polarSubscription.findFirst({
-    where: { projectId, endedAt: null },
+    where: { projectId },
     select: { id: true },
   });
   if (subscription) return false;
