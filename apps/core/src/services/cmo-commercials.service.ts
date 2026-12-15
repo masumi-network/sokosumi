@@ -12,6 +12,7 @@ import {
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { isInDataRoom, publicDriveUrl } from "@/lib/drive-blob";
+import { cachedPublicDriveUrl } from "@/lib/drive-public-url";
 import {
   CMO_COMMERCIAL_PREFIX,
   type CmoCommercialStatus,
@@ -230,8 +231,10 @@ export async function listCmoCommercials(input: {
               jobId: job.id,
             }).catch(() => null)
           : null;
+      // The listing a client polls reads the cached address; publishing
+      // below asks Blob again so a removed file is never posted.
       const videoUrl = driveFile
-        ? await resolvePublicVideoUrl(driveFile.pathname)
+        ? await cachedPublicDriveUrl(driveFile.pathname)
         : null;
       const status = mapCommercialStatus(job.status, Boolean(videoUrl));
       const summary = summarizeCmoCommercialJob({

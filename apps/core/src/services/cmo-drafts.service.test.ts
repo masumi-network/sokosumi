@@ -36,6 +36,7 @@ vi.mock("@/lib/db/prisma", () => ({
   },
 }));
 vi.mock("@/lib/drive-blob", () => ({
+  isInDataRoom: async () => false,
   publicDriveUrl: async (sourceId: string) => `https://blob.test/${sourceId}`,
 }));
 vi.mock("@/services/file-search.service", () => ({

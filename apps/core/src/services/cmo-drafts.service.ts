@@ -12,7 +12,7 @@ import { getZernioAccountId } from "@/clients/zernio.client";
 import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
 import prisma from "@/lib/db/prisma";
-import { publicDriveUrl } from "@/lib/drive-blob";
+import { cachedPublicDriveUrl } from "@/lib/drive-public-url";
 import {
   EVAL_TIKTOK_CREATOR_INFO,
   isEvalSocialAccount,
@@ -331,7 +331,7 @@ async function cmoFileMedia(input: {
           ? "image"
           : null;
       if (!file || !kind) return null;
-      const url = await publicDriveUrl(file.sourceId).catch(() => null);
+      const url = await cachedPublicDriveUrl(file.sourceId);
       return url ? { kind, url, name: file.displayName } : null;
     }),
   );
