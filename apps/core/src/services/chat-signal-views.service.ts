@@ -86,17 +86,27 @@ export async function getChatRoomNeedsYouCounts(
   const rows = await client.$queryRawUnsafe<
     Array<{ roomId: string; count: number }>
   >(
-    `SELECT m."roomId" AS "roomId", COUNT(*)::int AS count
-    FROM ${sharedTable("chat_message_signal").sql} s
-    INNER JOIN ${sharedTable("chat_room_message").sql} m ON m.id = s."messageId"
-    ${sqlReadJoins(user)}
-    WHERE s."roomId" IN (${placeholders(ids.length)})
-      AND s.state = 'tagged'
-      AND m."deletedAt" IS NULL
-      AND (m."senderUserId" IS NULL OR m."senderUserId" <> ${user})
-      AND ${sqlNeedsViewer(user)}
-      AND ${sqlUnreadForViewer()}
-    GROUP BY m."roomId"`,
+    `WITH unread_addressed AS MATERIALIZED (
+      SELECT s.id, s.probabilities, s."addressedUserIds", m."roomId"
+      FROM ${sharedTable("chat_message_signal").sql} s
+      CROSS JOIN LATERAL (
+        SELECT m."roomId", m."parentMessageId", m."createdAt", m."deletedAt", m."senderUserId"
+        FROM ${sharedTable("chat_room_message").sql} m
+        WHERE m.id = s."messageId"
+        LIMIT 1
+      ) m
+      ${sqlReadJoins(user)}
+      WHERE s."roomId" IN (${placeholders(ids.length)})
+        AND s.state = 'tagged'
+        AND ${user} = ANY(s."addressedUserIds")
+        AND m."deletedAt" IS NULL
+        AND (m."senderUserId" IS NULL OR m."senderUserId" <> ${user})
+        AND ${sqlUnreadForViewer()}
+    )
+    SELECT s."roomId" AS "roomId", COUNT(*)::int AS count
+    FROM unread_addressed s
+    WHERE ${sqlNeedsViewer(user)}
+    GROUP BY s."roomId"`,
     ...ids,
     userId,
   );

@@ -42,6 +42,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       id,
       userContext.userId,
       prisma,
+      {
+        verifiedOrganizationId: userContext.activeOrganizationMembership
+          ? userContext.organizationId
+          : null,
+      },
     );
 
     return ok(
@@ -49,6 +54,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       await roomSidebarPayload(room, userContext.userId, prisma, {
         activeOrganizationId: userContext.organizationId,
         loadOrganizationName: true,
+        useLoadedRoomState: true,
       }),
     );
   });

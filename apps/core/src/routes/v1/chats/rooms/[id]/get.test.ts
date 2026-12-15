@@ -207,11 +207,12 @@ describe("GET /chats/rooms/{id}", () => {
     // once for host-org membership resolve, once for organizationName
     expect(organizationFindUniqueMock).toHaveBeenCalledTimes(2);
     expect(memberFindUniqueMock).toHaveBeenCalledOnce();
-    // The unread count, and the needs-you count beside it; no Threads read.
-    expect(queryRawUnsafeMock).toHaveBeenCalledTimes(2);
+    // Channel unread, thread unread + previews, and needs-you count in parallel.
+    expect(queryRawUnsafeMock).toHaveBeenCalledTimes(3);
     expect(notificationFindManyMock).toHaveBeenCalledOnce();
-    expect(membershipFindManyMock).toHaveBeenCalledOnce();
-    expect(readStateFindManyMock).toHaveBeenCalledOnce();
+    // Derived from the already-loaded room.userMembers and room.readStates.
+    expect(membershipFindManyMock).not.toHaveBeenCalled();
+    expect(readStateFindManyMock).not.toHaveBeenCalled();
 
     const body = await response.json();
     expect(body.data).toMatchObject({
@@ -373,6 +374,63 @@ describe("GET /chats/rooms/{id}", () => {
       discoverability: "external",
       myAccess: "member",
     });
+  });
+
+  it("reuses activeOrganizationMembership for userContext.organizationId (not membership.id) and still checks absent or other orgs", async () => {
+    // activeOrganizationMembership.id is the Member row id, distinct from ORG_ID.
+    const matching = await createApp({
+      ...userAuthContext,
+      organizationId: ORG_ID,
+      activeOrganizationMembership: {
+        id: "member_123",
+        role: MemberRole.MEMBER,
+      },
+    }).request(`/${ROOM_ID}`);
+    expect(matching.status).toBe(200);
+    expect(memberFindUniqueMock).not.toHaveBeenCalled();
+
+    // Without activeOrganizationMembership, even a matching organizationId must check DB.
+    vi.clearAllMocks();
+    roomFindFirstMock.mockResolvedValue(room());
+    organizationFindUniqueMock.mockResolvedValue({
+      id: ORG_ID,
+      name: "Acme Corp",
+    });
+    memberFindUniqueMock.mockResolvedValue({ role: MemberRole.MEMBER });
+    mockUnreadCounts([]);
+    notificationFindManyMock.mockResolvedValue([]);
+    pinGroupByMock.mockResolvedValue([]);
+
+    const unverified = await createApp({
+      ...userAuthContext,
+      organizationId: ORG_ID,
+      activeOrganizationMembership: undefined,
+    }).request(`/${ROOM_ID}`);
+    expect(unverified.status).toBe(200);
+    expect(memberFindUniqueMock).toHaveBeenCalledOnce();
+
+    // Another active organization must still check membership in the room's org.
+    vi.clearAllMocks();
+    roomFindFirstMock.mockResolvedValue(room());
+    organizationFindUniqueMock.mockResolvedValue({
+      id: ORG_ID,
+      name: "Acme Corp",
+    });
+    memberFindUniqueMock.mockResolvedValue({ role: MemberRole.MEMBER });
+    mockUnreadCounts([]);
+    notificationFindManyMock.mockResolvedValue([]);
+    pinGroupByMock.mockResolvedValue([]);
+
+    const otherOrg = await createApp({
+      ...userAuthContext,
+      organizationId: "org_other",
+      activeOrganizationMembership: {
+        id: "member_other",
+        role: MemberRole.MEMBER,
+      },
+    }).request(`/${ROOM_ID}`);
+    expect(otherOrg.status).toBe(200);
+    expect(memberFindUniqueMock).toHaveBeenCalledOnce();
   });
 
   it("returns 404 when the room is missing", async () => {

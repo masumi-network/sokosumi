@@ -66,6 +66,9 @@ vi.mock("@/lib/db/prisma", () => ({
   default: {
     $transaction: prismaTransactionMock,
     $queryRawUnsafe: queryRawUnsafeMock,
+    chatRoom: { findFirst: roomFindFirstMock },
+    organization: { findUnique: organizationFindUniqueMock },
+    member: { findUnique: memberFindUniqueMock },
     chatRoomUserMember: { findMany: membershipFindManyMock },
     chatRoomReadState: { findMany: readStateFindManyMock },
     chatRoomPinnedMessage: { groupBy: chatRoomPinnedMessageGroupByMock },
@@ -528,5 +531,19 @@ describe("POST /chats/rooms/{id}/read", () => {
 
     expect(response.status).toBe(200);
     expect(readStateUpsertMock).toHaveBeenCalledOnce();
+  });
+
+  it("reuses activeOrganizationMembership for userContext.organizationId (not membership.id)", async () => {
+    const response = await createApp({
+      ...userAuthContext,
+      organizationId: ORG_ID,
+      activeOrganizationMembership: {
+        id: "member_123",
+        role: MemberRole.MEMBER,
+      },
+    }).request(`/${ROOM_ID}/read`, { method: "POST" });
+
+    expect(response.status).toBe(200);
+    expect(memberFindUniqueMock).not.toHaveBeenCalled();
   });
 });
