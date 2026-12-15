@@ -387,7 +387,7 @@ describe.runIf(enabled)("connected calendar sync", () => {
     let calls = 0;
     // Time for the claim, then out before the next page.
     const result = await calendars.sync({ shouldContinue: () => calls++ < 1 });
-    expect(result).toMatchObject({ failed: 0 });
+    expect(result).toMatchObject({ synced: 0, failed: 0 });
     expect(await stored()).toEqual([]);
     expect(await syncRow()).toMatchObject({
       syncedAt: null,

@@ -9,7 +9,7 @@ import { ArrowLeft, CalendarDays, Ellipsis, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import {
   type CalendarPrefs,
@@ -26,7 +26,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { useScheduledTimeoutMap } from "@/hooks/effects/use-scheduled-timeout";
 import { useTimeout } from "@/hooks/effects/use-timeout";
 import { disconnectSokoBotIntegrationAction } from "@/lib/actions/soko-bot/action";
 import { getBrowserCoreClient } from "@/lib/clients/core.browser.client";
@@ -84,20 +83,17 @@ export function CalendarConnections({
       ),
     ),
   );
-  /** Connections whose Refresh waits out the press limit, from the first paint. */
-  const [cooling, setCooling] = useState<string[]>(() =>
-    Object.entries(availableAt)
-      .filter(([, until]) => until > Date.now())
-      .map(([id]) => id),
+  const [now, setNow] = useState(Date.now);
+  const nextRefresh = Math.min(
+    ...Object.values(availableAt).filter((until) => until > now),
   );
-  const coolingTimers = useScheduledTimeoutMap();
-  // Re-enable the presses the page loaded inside the limit when Core takes them.
-  useTimeout(() => {
-    for (const row of initial) {
-      const until = availableAt[row.id];
-      if (until !== undefined && until > Date.now()) coolDown(row, until);
-    }
-  }, "immediate");
+  // Activity may reveal the page after the deadline, with its timer cancelled.
+  const refreshDelay = useCallback((): number | "immediate" | null => {
+    if (!Number.isFinite(nextRefresh)) return null;
+    const remaining = nextRefresh - Date.now();
+    return remaining > 0 ? remaining : "immediate";
+  }, [nextRefresh]);
+  useTimeout(() => setNow(Date.now()), refreshDelay);
   const connected = new Set(connections.map((row) => row.provider));
   const sokosumi = (row: CalendarConnection) => row.provider === "sokosumi";
 
@@ -133,14 +129,6 @@ export function CalendarConnections({
   /** Holds the Refresh button until Core takes another press. */
   function coolDown(connection: CalendarConnection, until: number) {
     setAvailableAt((times) => ({ ...times, [connection.id]: until }));
-    setCooling((ids) =>
-      ids.includes(connection.id) ? ids : [...ids, connection.id],
-    );
-    coolingTimers.schedule(
-      connection.id,
-      () => setCooling((ids) => ids.filter((id) => id !== connection.id)),
-      Math.max(0, until - Date.now()),
-    );
   }
 
   async function refresh(connection: CalendarConnection) {
@@ -150,7 +138,6 @@ export function CalendarConnections({
       toast.info(
         t("connections.refreshWait", { seconds: Math.ceil(waitMs / 1000) }),
       );
-      coolDown(connection, availableAt[connection.id] ?? 0);
       return;
     }
     setBusy(connection.id);
@@ -295,7 +282,7 @@ export function CalendarConnections({
               {connection.sync ? (
                 <Button
                   aria-label={t("connections.refresh")}
-                  disabled={cooling.includes(connection.id)}
+                  disabled={(availableAt[connection.id] ?? 0) > now}
                   loading={busy === connection.id}
                   onClick={() => void refresh(connection)}
                   size="icon"

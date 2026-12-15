@@ -540,7 +540,7 @@ export function createConnectedCalendarEvents(
   async function syncClaimed(
     connection: ClaimedConnection,
     shouldContinue: () => boolean = () => true,
-  ): Promise<{ changed: boolean; failed: boolean }> {
+  ): Promise<{ changed: boolean; outcome: "synced" | "failed" | "deferred" }> {
     const startedAt = new Date();
     const window = syncWindow(startedAt);
     let read: Awaited<ReturnType<CalendarEventsAdapter["readWindow"]>>;
@@ -557,14 +557,14 @@ export function createConnectedCalendarEvents(
       // A revoked copy is gone; a first read that failed is now unreadable.
       return {
         changed: recorded && (revoked || connection.syncedAt === null),
-        failed: true,
+        outcome: "failed",
       };
     }
     if (!read.complete) {
       // Out of time: the next run reads it again, no failure counted.
       if (!shouldContinue()) {
         await releaseLease(connection);
-        return { changed: false, failed: false };
+        return { changed: false, outcome: "deferred" };
       }
       // A page cap or a later page failing: nothing proven gone or fresh.
       const recorded = await recordSyncFailure(connection, {
@@ -573,11 +573,11 @@ export function createConnectedCalendarEvents(
       });
       return {
         changed: recorded && connection.syncedAt === null,
-        failed: true,
+        outcome: "failed",
       };
     }
     const saved = await saveSync(connection, read.events, window, startedAt);
-    return { changed: saved ?? false, failed: false };
+    return { changed: saved ?? false, outcome: "synced" };
   }
 
   /** Syncs one connection now unless a run holds it; `null` when one does. */
@@ -869,8 +869,8 @@ export function createConnectedCalendarEvents(
               if (result.changed) changed.add(connection.workspaceId);
               // A provider failure is recorded, not synced: the cron's
               // work report counts it as failed.
-              if (result.failed) failed++;
-              else synced++;
+              if (result.outcome === "failed") failed++;
+              if (result.outcome === "synced") synced++;
             } catch (error) {
               failed++;
               warnSyncFailed(connection.id, error);

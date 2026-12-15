@@ -892,6 +892,7 @@ export async function readCalendarPages(
   const { pages = 1, shouldContinue = () => true, ...range } = options;
   const events: SokoBotCalendarEvent[] = [];
   let pageToken: string | undefined;
+  let malformed = false;
   let complete = false;
   for (let page = 0; page < pages; page++) {
     if (page > 0 && !shouldContinue()) break;
@@ -911,11 +912,10 @@ export async function readCalendarPages(
         { operation: "calendar_events_page" },
       );
     events.push(...result.events);
-    // An item without an id or start is not an event we can keep or prove
-    // gone: the read is incomplete, so a sync deletes nothing from it.
-    if (result.events.length < result.raw.length) break;
+    // Live reads still need later pages, but a dropped item rules out sync deletes.
+    if (result.events.length < result.raw.length) malformed = true;
     if (!result.nextPageToken) {
-      complete = true;
+      complete = !malformed;
       break;
     }
     pageToken = result.nextPageToken;
@@ -980,7 +980,12 @@ export async function fetchCalendarPage(
   const items = asList(list);
   const events = items
     .map((item) => normaliseEvent(integration.provider.id, item))
-    .filter((event) => event.id && event.startsAt);
+    .filter(
+      (event) =>
+        event.id &&
+        Number.isFinite(Date.parse(event.startsAt)) &&
+        (event.endsAt === null || Number.isFinite(Date.parse(event.endsAt))),
+    );
   events.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const nextPageToken = google
     ? str(pick(data, "nextPageToken", "next_page_token")) || null

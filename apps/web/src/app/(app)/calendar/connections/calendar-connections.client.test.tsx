@@ -5,6 +5,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { Activity } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CalendarConnections } from "./calendar-connections.client";
 
@@ -167,6 +168,37 @@ describe("CalendarConnections", () => {
         await vi.advanceTimersByTimeAsync(30_000);
       });
       expect(button).not.toBeDisabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("enables Refresh when the deadline passed while the page was hidden", () => {
+    vi.useFakeTimers();
+    try {
+      const pressed = {
+        ...SYNCED,
+        sync: {
+          ...SYNCED.sync,
+          refreshAvailableAt: new Date(Date.now() + 10_000),
+        },
+      };
+      const page = (mode: "visible" | "hidden") => (
+        <Activity mode={mode}>
+          <CalendarConnections connections={[pressed]} prefs={PREFS} />
+        </Activity>
+      );
+      const { rerender } = render(page("visible"));
+      const button = screen.getByRole("button", {
+        name: "connections.refresh",
+      });
+      expect(button).toBeDisabled();
+      rerender(page("hidden"));
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+      rerender(page("visible"));
+      expect(button).toBeEnabled();
     } finally {
       vi.useRealTimers();
     }
