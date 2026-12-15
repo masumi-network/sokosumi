@@ -7,8 +7,6 @@ import {
   PROJECT_IDENTIFIER_MAX_LENGTH,
   sanitizeProjectIdentifier,
 } from "@sokosumi/utils";
-import { track } from "@vercel/analytics";
-import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
@@ -19,70 +17,48 @@ import { PROJECT_NAME_MAX_LENGTH } from "@/app/projects/project-briefing";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { createProject, updateProject } from "@/lib/actions/project/action";
-
-export type ProjectCreationSource =
-  | "projects_page"
-  | "task_form"
-  | "project_switcher";
+import { updateProject } from "@/lib/actions/project/action";
 
 export interface ProjectFormLabels {
-  details: string;
-  detailsDescription: string;
   name: string;
   namePlaceholder: string;
   submit: string;
-  cancel: string;
   error: string;
 }
 
 interface ProjectFormInitialValues {
-  name?: string;
+  name: string;
   identifier?: string | null;
   briefing?: string | null;
   websiteUrl?: string | null;
 }
 
 interface ProjectFormProps {
-  mode: "create" | "edit";
   labels: ProjectFormLabels;
-  projectId?: string;
-  initialValues?: ProjectFormInitialValues;
-  variant?: "page" | "modal";
-  showCancel?: boolean;
-  onCancel?: () => void;
-  onSuccess?: (projectId: string, name: string) => void;
+  projectId: string;
+  initialValues: ProjectFormInitialValues;
+  onSuccess: () => void;
   onSubmittingChange?: (isSubmitting: boolean) => void;
-  creationSource?: ProjectCreationSource;
 }
 
 export function ProjectForm({
-  mode,
   labels,
   projectId,
   initialValues,
-  variant = "page",
-  showCancel = true,
-  onCancel,
   onSuccess,
   onSubmittingChange,
-  creationSource,
 }: ProjectFormProps) {
-  const router = useRouter();
   const t = useTranslations("App.Projects");
-  const isModal = variant === "modal";
-  const [name, setName] = useState(initialValues?.name ?? "");
-  const [identifier, setIdentifier] = useState(initialValues?.identifier ?? "");
+  const [name, setName] = useState(initialValues.name ?? "");
+  const [identifier, setIdentifier] = useState(initialValues.identifier ?? "");
   const [isIdentifierTaken, setIsIdentifierTaken] = useState(false);
-  const [website, setWebsite] = useState(initialValues?.websiteUrl ?? "");
-  const [briefing, setBriefing] = useState(initialValues?.briefing ?? "");
+  const [website, setWebsite] = useState(initialValues.websiteUrl ?? "");
+  const [briefing, setBriefing] = useState(initialValues.briefing ?? "");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [brandSetupUrl, setBrandSetupUrl] = useState<string | null>(null);
   const isWebsiteValid = isEmptyOrValidWebsiteUrl(website);
-  // Create may leave it empty (Core derives one from the name). Edit cannot
-  // clear a saved one: Core has no way to null it.
-  const isIdentifierRequired =
-    mode === "edit" && Boolean(initialValues?.identifier);
+  // A saved identifier cannot be cleared: Core has no way to null it.
+  const isIdentifierRequired = Boolean(initialValues.identifier);
   const isIdentifierValid = identifier
     ? isValidProjectIdentifier(identifier)
     : !isIdentifierRequired;
@@ -107,7 +83,7 @@ export function ProjectForm({
     try {
       const trimmedName = name.trim();
       const normalizedWebsite = normalizeWebsiteUrl(website);
-      const previousWebsite = initialValues?.websiteUrl ?? null;
+      const previousWebsite = initialValues.websiteUrl ?? null;
       const input = {
         name: trimmedName,
         ...(identifier ? { identifier } : {}),
@@ -115,13 +91,7 @@ export function ProjectForm({
         websiteUrl: normalizedWebsite,
       };
 
-      const result =
-        mode === "create"
-          ? await createProject(input)
-          : await updateProject({
-              projectId: projectId ?? "",
-              ...input,
-            });
+      const result = await updateProject({ projectId, ...input });
 
       if (!result.ok) {
         if (result.error.kind === "identifier_taken") {
@@ -130,26 +100,13 @@ export function ProjectForm({
         return;
       }
 
-      if (mode === "create" && creationSource) {
-        track("Project created", {
-          source: creationSource,
-          variant,
-        });
-      }
-
       const websiteChanged = normalizedWebsite !== previousWebsite;
-      if (mode === "edit" && projectId && normalizedWebsite && websiteChanged) {
+      if (normalizedWebsite && websiteChanged) {
         setBrandSetupUrl(normalizedWebsite);
         return;
       }
 
-      const savedProjectId = result.value.projectId;
-      if (onSuccess) {
-        onSuccess(savedProjectId, trimmedName);
-        return;
-      }
-
-      router.push(`/projects/${savedProjectId}`);
+      onSuccess();
     } catch (error) {
       console.error("Failed to save project", error);
       toast.error(labels.error);
@@ -158,44 +115,11 @@ export function ProjectForm({
     }
   }
 
-  function handleCancel() {
-    if (onCancel) {
-      onCancel();
-      return;
-    }
-
-    router.push(projectId ? `/projects/${projectId}` : "/projects");
-  }
-
   return (
-    <form
-      onSubmit={handleSubmit}
-      className={
-        isModal ? "flex min-h-0 flex-1 flex-col" : "max-w-3xl space-y-6"
-      }
-    >
-      <section
-        className={
-          isModal ? "flex min-h-0 flex-1 flex-col" : "rounded-xl border"
-        }
-      >
-        {!isModal ? (
-          <div className="space-y-1 p-6">
-            <h2 className="text-lg font-semibold">{labels.details}</h2>
-            <p className="text-muted-foreground text-sm">
-              {labels.detailsDescription}
-            </p>
-          </div>
-        ) : null}
-
-        <div
-          className={
-            isModal
-              ? "app-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto space-y-4 px-6 py-5"
-              : "space-y-4 border-t px-6 py-6"
-          }
-        >
-          {brandSetupUrl && projectId ? (
+    <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+      <section className="flex min-h-0 flex-1 flex-col">
+        <div className="app-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto space-y-4 px-6 py-5">
+          {brandSetupUrl ? (
             <div className="py-6">
               <ProjectBrandSetup
                 projectId={projectId}
@@ -228,11 +152,6 @@ export function ProjectForm({
                   autoCapitalize="characters"
                   autoComplete="off"
                   spellCheck={false}
-                  placeholder={
-                    mode === "create"
-                      ? t("Wizard.name.identifierPlaceholder")
-                      : undefined
-                  }
                   value={identifier}
                   onChange={(event) => {
                     setIdentifier(
@@ -288,46 +207,19 @@ export function ProjectForm({
           )}
         </div>
 
-        <div
-          className={
-            isModal
-              ? "flex shrink-0 justify-end gap-3 border-t px-6 py-4"
-              : "flex justify-end gap-3 border-t px-6 py-6"
-          }
-        >
+        <div className="flex shrink-0 justify-end gap-3 border-t px-6 py-4">
           {brandSetupUrl ? (
-            <Button
-              type="button"
-              onClick={() => {
-                if (onSuccess && projectId) {
-                  onSuccess(projectId, name.trim());
-                  return;
-                }
-                router.push(`/projects/${projectId}`);
-              }}
-            >
+            <Button type="button" onClick={onSuccess}>
               {t("Wizard.nav.openProject")}
             </Button>
           ) : (
-            <>
-              {showCancel ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={handleCancel}
-                  disabled={isSubmitting}
-                >
-                  {labels.cancel}
-                </Button>
-              ) : null}
-              <Button
-                type="submit"
-                disabled={isFormInvalid}
-                loading={isSubmitting}
-              >
-                {labels.submit}
-              </Button>
-            </>
+            <Button
+              type="submit"
+              disabled={isFormInvalid}
+              loading={isSubmitting}
+            >
+              {labels.submit}
+            </Button>
           )}
         </div>
       </section>

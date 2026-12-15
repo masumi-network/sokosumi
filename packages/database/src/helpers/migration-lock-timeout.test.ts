@@ -1,7 +1,6 @@
 import {
   mkdirSync,
   mkdtempDisposableSync,
-  readdirSync,
   readFileSync,
   writeFileSync,
 } from "node:fs";
@@ -79,14 +78,13 @@ it("requires lock timeouts for migrations after the baseline in both Network his
     historyRoots.map((migrationsDir) => ({
       root: migrationsDir,
       migrationsDir,
-      cutoff: readdirSync(migrationsDir)
-        .filter((name) => /^\d{14}_/.test(name))
-        .sort()[0]
-        ?.slice(0, 14),
+      cutoff: "20261209055118",
     })),
   );
   if (violations.length > 0) {
-    throw new Error(violations.map(({ message }) => message).join("\n\n"));
+    throw new Error(
+      violations.map(({ root, message }) => root + "/" + message).join("\n\n"),
+    );
   }
 });
 

@@ -22,9 +22,12 @@ import { Label } from "@/components/ui/label";
 import { createProject } from "@/lib/actions/project/action";
 import { cn } from "@/lib/utils";
 
-import type { ProjectCreationSource } from "./project-form";
-
 const SETUP_STEPS = 3;
+
+export type ProjectCreationSource =
+  | "projects_page"
+  | "task_form"
+  | "project_switcher";
 
 interface CreateProjectWizardProps {
   open: boolean;

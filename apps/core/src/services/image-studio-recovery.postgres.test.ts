@@ -153,6 +153,7 @@ let leaseClaimGate:
   | (ReturnType<typeof pauseSettlement> & {
       jobId: string;
       settingsWrite?: boolean;
+      submission?: boolean;
     })
   | undefined;
 
@@ -207,9 +208,11 @@ beforeAll(async () => {
                 args.where &&
                 "id" in args.where &&
                 args.where.id === gate.jobId &&
-                (gate.settingsWrite
-                  ? args.data.settings !== undefined
-                  : typeof args.data.settleLeaseOwner === "string")
+                (gate.submission
+                  ? args.data.submittedAt instanceof Date
+                  : gate.settingsWrite
+                    ? args.data.settings !== undefined
+                    : typeof args.data.settleLeaseOwner === "string")
               ) {
                 leaseClaimGate = undefined;
                 gate.reached.resolve();
@@ -300,10 +303,174 @@ beforeEach(() => {
   });
 });
 
+describe.skipIf(!enabled)("stalled submissions", () => {
+  it.each(["sweeper", "sender"])(
+    "only buys the job when the sender wins (%s first)",
+    async (winner) => {
+      const job = await makeJob({
+        status: "PENDING",
+        submitAttempts: 0,
+        submittedAt: null,
+        falRequestId: null,
+        createdAt: new Date(Date.now() - 120_000),
+        settings: {
+          aspectRatio: "1:1",
+          resolution: "1K",
+          outputFormat: "png",
+          seed: null,
+        },
+      });
+      const gate = pauseSettlement();
+      leaseClaimGate = { ...gate, jobId: job.id, submission: true };
+      const provider = pauseSettlement();
+      submitToQueueMock.mockImplementation(async () => {
+        provider.reached.resolve();
+        await provider.resume.promise;
+        return { kind: "queued", requestId: job.id };
+      });
+      const sending = otherInstance.recoverUnclaimedReservations({ projectId });
+      try {
+        await Promise.race([
+          gate.reached.promise,
+          sending.then(() => {
+            throw new Error("Sender stopped before the marker");
+          }),
+        ]);
+        await prisma.projectImageJob.update({
+          where: { id: job.id },
+          data: { submitLeaseAt: new Date(0) },
+        });
+        if (winner === "sender") {
+          gate.resume.resolve();
+          await Promise.race([
+            provider.reached.promise,
+            sending.then(() => {
+              throw new Error("Provider never called");
+            }),
+          ]);
+        }
+        await sweepStalledSubmissions(new Date(), { projectId });
+        const current = await prisma.projectImageJob.findUniqueOrThrow({
+          where: { id: job.id },
+        });
+        if (winner === "sender") {
+          expect(current).toMatchObject({
+            status: "SUBMITTING",
+            submittedAt: expect.any(Date),
+            submitLeaseAt: current.submittedAt,
+          });
+        } else {
+          expect(current).toMatchObject({
+            status: "FAILED",
+            failureReason: "abandoned_before_send",
+            submittedAt: null,
+          });
+        }
+      } finally {
+        gate.resume.resolve();
+        provider.resume.resolve();
+        await sending;
+      }
+      expect(submitToQueueMock).toHaveBeenCalledTimes(
+        winner === "sender" ? 1 : 0,
+      );
+      const final = await prisma.projectImageJob.findUniqueOrThrow({
+        where: { id: job.id },
+      });
+      expect(final.status).toBe(winner === "sender" ? "QUEUED" : "FAILED");
+      await prisma.projectImageJob.delete({ where: { id: job.id } });
+    },
+  );
+
+  it("settles a definitive rejection after a sweep marked the send uncertain", async () => {
+    const job = await makeJob({
+      status: "PENDING",
+      submitAttempts: 0,
+      submittedAt: null,
+      falRequestId: null,
+      createdAt: new Date(Date.now() - 120_000),
+      settings: {
+        aspectRatio: "1:1",
+        resolution: "1K",
+        outputFormat: "png",
+        seed: null,
+      },
+    });
+    expectCoreLog("warn", "The image provider refused a generation", 1);
+    submitToQueueMock.mockImplementationOnce(async () => {
+      await sweepStalledSubmissions(new Date(Date.now() + 120_000), {
+        projectId,
+      });
+      expect(
+        await prisma.projectImageJob.findUniqueOrThrow({
+          where: { id: job.id },
+        }),
+      ).toMatchObject({ status: "SUBMISSION_UNCERTAIN" });
+      return { kind: "rejected", status: 422 };
+    });
+    await otherInstance.recoverUnclaimedReservations({ projectId });
+    expect(
+      await prisma.projectImageJob.findUniqueOrThrow({ where: { id: job.id } }),
+    ).toMatchObject({
+      status: "FAILED",
+      failureReason: "provider_rejected",
+      settledAt: expect.any(Date),
+      transactionId: null,
+    });
+    expect(submitToQueueMock).toHaveBeenCalledOnce();
+  });
+
+  it("releases only an expired preparation and keeps a possible send uncertain", async () => {
+    const now = new Date();
+    const stalled = {
+      status: "SUBMITTING",
+      falRequestId: null,
+      submitLeaseAt: new Date(now.getTime() - 600_000),
+      chargedCents: convertCreditsToCents(1),
+    };
+    const legacy = await makeJob({ ...stalled, submittedAt: null });
+    const preparing = await makeJob({
+      ...stalled,
+      status: "PENDING",
+      submittedAt: null,
+    });
+    const sending = await makeJob(stalled);
+    const fresh = await makeJob({
+      ...stalled,
+      status: "PENDING",
+      submittedAt: null,
+      submitLeaseAt: now,
+    });
+    const read = (id: string) =>
+      prisma.projectImageJob.findUniqueOrThrow({ where: { id } });
+
+    expect(await sweepStalledSubmissions(now, { projectId })).toBe(3);
+    expect((await read(legacy.id)).status).toBe("SUBMISSION_UNCERTAIN");
+    expect(await read(preparing.id)).toMatchObject({
+      status: "FAILED",
+      failureReason: "abandoned_before_send",
+      submitLeaseAt: null,
+      transactionId: null,
+      settledAt: now,
+    });
+    expect(await read(sending.id)).toMatchObject({
+      status: "SUBMISSION_UNCERTAIN",
+      submitLeaseAt: null,
+      settledAt: null,
+    });
+    expect((await read(fresh.id)).status).toBe("PENDING");
+    expect(await sweepStalledSubmissions(now, { projectId })).toBe(0);
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+    await prisma.projectImageJob.deleteMany({
+      where: { id: { in: [legacy.id, preparing.id, sending.id, fresh.id] } },
+    });
+  });
+});
+
 describe.skipIf(!enabled)(
   "make_realistic settlement racing a failure callback",
   () => {
-    it.each(["failure", "delivery"] as const)(
+    it.each(["failure", "delivery", "abandonment"] as const)(
       "keeps only the %s when it finishes first",
       async (winner) => {
         const cents = convertCreditsToCents(15);
@@ -356,6 +523,25 @@ describe.skipIf(!enabled)(
           settings: { route: "make_realistic" },
           idempotencyKey: `studio-realistic:${first.id}`,
         });
+        if (winner === "abandonment") {
+          await prisma.projectImageJob.update({
+            where: { id: render.id },
+            data: {
+              status: "PENDING",
+              submitLeaseAt: new Date(0),
+              submittedAt: null,
+              falRequestId: null,
+            },
+          });
+          await sweepStalledSubmissions(new Date(), { projectId });
+          expect(
+            await prisma.projectImageAsset.findUniqueOrThrow({
+              where: { id: layout.id },
+            }),
+          ).toMatchObject({ hiddenAt: null });
+          expect(ensureStudioAssetDriveFileMock).toHaveBeenCalledOnce();
+          return;
+        }
         const bytes = await sharp({
           create: { width: 32, height: 32, channels: 3, background: "red" },
         })
@@ -1306,7 +1492,12 @@ describe.skipIf(!enabled)("bounded recovery sweeps make progress", () => {
     fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
 
     expect(
-      await reconcileStaleJobs({ scope, olderThanMs: 60_000, limit: 3 }),
+      await reconcileStaleJobs({
+        scope,
+        olderThanMs: 60_000,
+        limit: 3,
+        shouldContinue: () => true,
+      }),
     ).toMatchObject({ reconciled: 1, recovered: 0 });
 
     const row = await prisma.projectImageJob.findUniqueOrThrow({
@@ -1398,6 +1589,7 @@ describe.skipIf(!enabled)(
           scope,
           olderThanMs: 60 * 60 * 1000,
           limit: 10,
+          shouldContinue: () => true,
         });
         expect(await statusOf(other.id)).toBe("SUBMISSION_UNCERTAIN");
       } finally {

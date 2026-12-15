@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 /**
  * From source, not `@sokosumi/utils`. The package entry resolves to `dist`,
  * so a status added in source but not yet built would miss this guard.
- * Same reason as `curated-vocabulary-migration.test.ts`.
  */
 import { USER_TRANSITION_TASK_STATUSES } from "../../../../utils/src/task-status-transitions.js";
 import {

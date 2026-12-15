@@ -89,11 +89,7 @@ import { roomParamsSchema } from "../../params";
 import { ensureCoworkerProviderConversationForRoom } from "./coworker-provider-conversation";
 
 /**
- * Room-keyed coworker 1:1 stream (MVP).
- *
- * Deferred to follow-up (parity with legacy conversation stream):
- * - Image generation / OpenRouter paths
- * - Web search
+ * Room-keyed coworker 1:1 stream.
  *
  * Attachments arrive as `file` parts on the last user message (public Blob
  * URLs) and reach the model as image/file input; the persisted room message

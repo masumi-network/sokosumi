@@ -18,6 +18,7 @@ import {
 import { matchesMoveMarker } from "../network-rehearsal/move.js";
 import { placementRecord } from "../network-rehearsal/record.js";
 import { packageRoot, roles } from "./artifact.js";
+import { copyBaselines } from "./baseline-fixture.js";
 import { generateBaselines } from "./baseline-generator.js";
 import { checkThreeSchemaDrift } from "./drift.js";
 
@@ -73,8 +74,8 @@ function deployAll(url: URL, dir: string) {
 
 // The split layout the generator reads: the committed baselines, without a
 // ledger in their schemas.
-async function deployReference(url: URL) {
-  deployAll(url, join(packageRoot, "network-migrations"));
+async function deployReference(url: URL, work: string) {
+  deployAll(url, copyBaselines(work));
   await withClient(url, async (db) => {
     for (const role of roles)
       await db.query(`DROP TABLE ${quote(role)}._prisma_migrations`);
@@ -117,7 +118,7 @@ describe.skipIf(!source)("Three-schema drift check", () => {
     // A round trip: the reference is built from the committed baselines.
     ref = await create();
     // The split layout the generator reads has no ledger in its schemas.
-    await deployReference(ref);
+    await deployReference(ref, work);
 
     await withClient(ref, (db) => generateBaselines(db, out, migration));
     fresh = await create();
@@ -1318,7 +1319,7 @@ describe.skipIf(!source)("Three-schema drift check", () => {
           return new URL(name, base);
         };
         expected = await make();
-        await deployReference(expected);
+        await deployReference(expected, work);
         target = await make();
         deployAll(target, join(work, "baselines"));
         await own.query(createRoles);

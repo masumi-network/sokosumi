@@ -865,7 +865,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     name: "workspaces_calendar",
     operation: "GET /workspaces/calendar",
     description:
-      "List the workspace Calendar between `from` and `to`: scheduled and queued Tasks, plus the `types` asked for (social, newsletter, contacts, marketing, sokoBot, leave, meetings). Every entry names its `person`; `collapse=day` folds a schedule's runs per day into one entry with `count`.",
+      "List the workspace Calendar between `from` and `to`: scheduled and queued Tasks, plus the `types` asked for (social, newsletter, contacts, marketing, sokoBot, leave, meetings). Every entry names its `person`; `collapse=day` folds a schedule's runs per day into one entry with `count`. With `meetings`, `meta.pagination.connectedCalendars` lists connected calendars still `loading` (ask again in a few seconds) or `unreadable`: their time is unknown, never free.",
   },
   {
     name: "workspaces_calendar_sources",

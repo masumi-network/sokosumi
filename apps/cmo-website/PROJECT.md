@@ -79,8 +79,8 @@ weekly -> improves. Forever.
    full-time hire. The site describes plans by posts a month on all six
    networks, as the app's Subscribe page does without a strategy (the
    floors of `cmoMonthFloor` in `packages/utils`: 216, 324, 528, shown as
-   ~210, ~320, 528). On Scale a person on our team checks every post before it goes
-   out. The app does not have that review step yet.
+   ~210, ~320, 528). Alexa-In-The-Loop is a bonus on every plan.
+   Our CMO reviews social posts before they go live, free for now.
 6. **Words match the app (Patrick, 2026-11-17).** Cuso's month of
    marketing is the **strategy**, never the "plan". "Plan" means only a
    paid tier (Starter, Growth, Scale). Other app words to use as they are:

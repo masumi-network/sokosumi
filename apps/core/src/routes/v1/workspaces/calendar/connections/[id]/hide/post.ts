@@ -9,7 +9,7 @@ import {
   calendarConnectionSchema,
   hideCalendarEventRequestSchema,
 } from "@/schemas/workspace-calendar.schema";
-import { clearMeetingsCache } from "../../../read-meetings.js";
+import { connectedCalendarEvents } from "@/services/connected-calendar-events";
 import {
   CONNECTION_SELECT,
   connectionDto,
@@ -61,7 +61,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       },
       select: CONNECTION_SELECT,
     });
-    clearMeetingsCache();
+    connectedCalendarEvents.forget();
     return ok(c, connectionDto(row));
   });
 }

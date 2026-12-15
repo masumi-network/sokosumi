@@ -23239,6 +23239,28 @@ export type DesignMdOwnerInfo = {
     type: 'user';
 };
 
+export type WorkspaceCalendarPagination = PaginationMetadata & {
+    /**
+     * Present when the answer includes the Meetings layer. The read never waits on Google or Outlook: it serves what was read in the last day and reads again in the background.
+     */
+    connectedCalendars?: {
+        /**
+         * Calendars still being read: their meetings are not in this answer. Ask again in a few seconds; an open Calendar is told on its realtime channel when they arrive.
+         */
+        loading: Array<ConnectedCalendarRef>;
+        /**
+         * Calendars the provider would not read, with nothing saved to show. Their time is unknown, never free.
+         */
+        unreadable: Array<ConnectedCalendarRef>;
+    };
+};
+
+export type ConnectedCalendarRef = {
+    connectionId: string;
+    provider: 'googlecalendar' | 'outlook';
+    person: CalendarPerson;
+};
+
 export type WorkspaceCalendarSourcesResponse = {
     sources: Array<WorkspaceCalendarSource>;
     /**
@@ -134381,7 +134403,7 @@ export type GetWorkspacesCalendarResponses = {
         meta: {
             timestamp: Date;
             requestId: string;
-            pagination: PaginationMetadata;
+            pagination: WorkspaceCalendarPagination;
         };
     };
 };

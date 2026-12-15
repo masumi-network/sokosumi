@@ -2,7 +2,6 @@ import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import {
   chooseHeadlineBand,
-  HEADLINE_MASK_BAND_FRACTION,
   IDEOGRAM_MASK_EDIT,
   IDEOGRAM_MASK_KEEP,
   renderHeadlineMask,
@@ -88,13 +87,13 @@ describe("renderHeadlineMask", () => {
     expect(mask.width).toBe(width);
     expect(mask.height).toBe(height);
     expect(mask.band).toBe("top");
-    const bandRows = Math.round(height * HEADLINE_MASK_BAND_FRACTION);
-    expect(mask.y0).toBe(0);
-    expect(mask.y1).toBe(bandRows);
+    const bandRows = Math.round(height * 0.32);
+    expect(mask.y0).toBe(4);
+    expect(mask.y1).toBe(4 + bandRows);
     const data = await maskPixels(mask.bytes, width, height);
     // A pixel inside the band is black (edit). A pixel well below it is white (keep).
-    expect(data[0]).toBe(IDEOGRAM_MASK_EDIT);
-    expect(data[(bandRows - 1) * width]).toBe(IDEOGRAM_MASK_EDIT);
+    expect(data[0]).toBe(IDEOGRAM_MASK_KEEP);
+    expect(data[mask.y0 * width + 4]).toBe(IDEOGRAM_MASK_EDIT);
     expect(data[bandRows * width]).toBe(IDEOGRAM_MASK_KEEP);
     expect(data[(height - 1) * width]).toBe(IDEOGRAM_MASK_KEEP);
   });
@@ -112,12 +111,24 @@ describe("renderHeadlineMask", () => {
     expect(mask.band).toBe("bottom");
     expect(mask.width).toBe(width);
     expect(mask.height).toBe(height);
-    const bandRows = Math.round(height * HEADLINE_MASK_BAND_FRACTION);
-    expect(mask.y0).toBe(height - bandRows);
-    expect(mask.y1).toBe(height);
+    const bandRows = Math.round(height * 0.32);
+    expect(mask.y0).toBe(height - 2 - bandRows);
+    expect(mask.y1).toBe(height - 2);
     const data = await maskPixels(mask.bytes, width, height);
     expect(data[0]).toBe(IDEOGRAM_MASK_KEEP);
-    expect(data[mask.y0 * width]).toBe(IDEOGRAM_MASK_EDIT);
-    expect(data[(height - 1) * width]).toBe(IDEOGRAM_MASK_EDIT);
+    expect(data[mask.y0 * width + 2]).toBe(IDEOGRAM_MASK_EDIT);
+    expect(data[(height - 1) * width]).toBe(IDEOGRAM_MASK_KEEP);
   });
 });
+
+it.each(["top", "bottom"] as const)(
+  "keeps %s lettering in the Story safe zone",
+  async (band) => {
+    const mask = await renderHeadlineMask(
+      await scene({ width: 90, height: 160, top: "busy", bottom: "busy" }),
+      band,
+    );
+    expect(mask.y0).toBeGreaterThanOrEqual(24);
+    expect(mask.y1).toBeLessThanOrEqual(136);
+  },
+);

@@ -360,6 +360,29 @@ describe("starting a talking video with extras", () => {
     { text: "Stop.", start: 4.6, end: 5 },
   ];
 
+  it("stops before paid extras when the voice lease has been swept", async () => {
+    timeSpokenWordsMock.mockResolvedValue(LONG_HOOK);
+    writeBrollPromptMock.mockResolvedValue("A laptop");
+    jobUpdateManyMock
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+    await createTalkingVideoJob({ ...BASE_INPUT, broll: true, music: true });
+    expect(speakVoiceoverMock).toHaveBeenCalledOnce();
+    expect(writeBrollPromptMock).toHaveBeenCalledOnce();
+    expect(jobUpdateManyMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: "SUBMITTING",
+          submittedAt: expect.any(Date),
+          submitLeaseAt: expect.any(Date),
+        }),
+      }),
+    );
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+  });
+
   it("quotes them and starts the clip and the music beside the presenter", async () => {
     timeSpokenWordsMock.mockResolvedValue(LONG_HOOK);
     writeBrollPromptMock.mockResolvedValue("Hands on a laptop at a desk.");
@@ -2473,6 +2496,30 @@ describe("commercial production", () => {
     expect(filmMocks.directCommercial).not.toHaveBeenCalled();
     expect(submitToQueueMock).not.toHaveBeenCalled();
   });
+  it("keeps a slow preview claimed without marking it sent", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    try {
+      const duringRender = vi.fn();
+      filmMocks.renderCommercial.mockImplementationOnce(async () => {
+        await vi.advanceTimersByTimeAsync(110_000);
+        duringRender({ ...stored });
+        return Buffer.from([7]);
+      });
+      const job = await createCommercialVideoJob(request);
+      const preview = duringRender.mock.calls[0]![0];
+      expect(preview.status).toBe("PENDING");
+      expect(preview.submittedAt).toBeUndefined();
+      expect(preview.submitLeaseAt.getTime()).toBeGreaterThan(
+        Date.now() - 90_000,
+      );
+      expect(job.status).toBe("QUEUED");
+      expect(submitToQueueMock).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   async function startCommercial() {
     await createCommercialVideoJob(request);
     jobFindUniqueMock.mockImplementation(async () => ({ ...stored }));

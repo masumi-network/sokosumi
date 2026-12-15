@@ -2,8 +2,10 @@
 
 import type { Project } from "@sokosumi/core-client";
 
-import { CreateProjectWizard } from "./create-project-wizard";
-import type { ProjectCreationSource } from "./project-form";
+import {
+  CreateProjectWizard,
+  type ProjectCreationSource,
+} from "./create-project-wizard";
 
 interface InlineCreateProjectModalProps {
   open: boolean;

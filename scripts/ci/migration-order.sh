@@ -27,4 +27,4 @@ else
   echo "${notice}Compared with $base. If this branch is behind it, its newer folders show as removed. Merge it first."
 fi
 
-MIGRATION_ORDER_BASE_REF="$base" pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false src/helpers/migration-prefix-order.test.ts
+MIGRATION_ORDER_BASE_REF="$base" pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false src/helpers/migration-prefix-order.test.ts src/helpers/migration-prefix-uniqueness.test.ts src/helpers/migration-lock-timeout.test.ts

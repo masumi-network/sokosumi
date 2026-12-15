@@ -582,6 +582,7 @@ describe("several failing jobs in one request", () => {
       .mockResolvedValue(null);
     jobFindManyMock
       .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
         { id: "job-a" },
         { id: "job-b" },
@@ -614,10 +615,13 @@ describe("several failing jobs in one request", () => {
     // No shape of a delivered video waits (a test above swaps findFirst).
     const prisma = (await import("@/lib/db/prisma")).default;
     prisma.projectImageJob.findFirst = vi.fn().mockResolvedValue(null);
-    jobFindManyMock.mockResolvedValueOnce([]).mockResolvedValueOnce([
-      { id: "job-a", idempotencyKey: "key-a" },
-      { id: "job-b", idempotencyKey: "key-b" },
-    ]);
+    jobFindManyMock
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { id: "job-a", idempotencyKey: "key-a" },
+        { id: "job-b", idempotencyKey: "key-b" },
+      ]);
     jobFindUniqueMock.mockImplementation(
       ({ where }: { where: { id: string } }) =>
         Promise.reject(prismaError(where.id === "job-a" ? "P2024" : "P2034")),
@@ -780,12 +784,15 @@ describe("several failing jobs in one request", () => {
   it("orders reconcileProjectJobs least-recently polled first so slow jobs do not starve newer ones", async () => {
     const prisma = (await import("@/lib/db/prisma")).default;
     prisma.projectImageJob.findFirst = vi.fn().mockResolvedValue(null);
-    jobFindManyMock.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    jobFindManyMock
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]);
 
     await inRequest(() => reconcileProjectJobs(scope, "project-1"));
 
     expect(jobFindManyMock).toHaveBeenNthCalledWith(
-      2,
+      3,
       expect.objectContaining({
         orderBy: [
           { polledAt: { sort: "asc", nulls: "first" } },

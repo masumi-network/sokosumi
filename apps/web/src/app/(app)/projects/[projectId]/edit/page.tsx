@@ -30,8 +30,6 @@ export default async function EditProjectPage({
       projectId={projectId}
       title={t("EditProject.title")}
       labels={{
-        details: t("EditProject.details"),
-        detailsDescription: t("EditProject.detailsDescription"),
         name: t("EditProject.name"),
         namePlaceholder: t("EditProject.namePlaceholder"),
         submit: t("EditProject.save"),

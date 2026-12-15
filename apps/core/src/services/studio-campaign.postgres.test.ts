@@ -451,11 +451,11 @@ describe.skipIf(!enabled)("Studio campaign from website to export", () => {
     for (const [index, [payload]] of external.submit.mock.calls.entries()) {
       expect(payload.input.prompt).not.toContain(approvedLine);
       expect(payload.input.prompt).not.toContain(secondApprovedLine);
-      expect(payload.input.prompt).toContain("#a33421");
+      expect(payload.input.prompt).not.toContain("#a33421");
       expect(payload.input.prompt).toContain("Palette: #113344");
       expect(payload.input.prompt).toContain("Fonts: Source Serif 4");
       expect(payload.input.prompt).toContain(submissions[index].product.name);
-      expect(payload.input.prompt).toContain("Keep the upper area clear");
+      expect(payload.input.prompt).toContain("the top headline band");
       expect(payload.input.prompt).not.toContain(unusedLine);
     }
     const resetLook = await studio.request(
@@ -604,7 +604,7 @@ describe.skipIf(!enabled)("Studio campaign from website to export", () => {
       .raw()
       .toBuffer({ resolveWithObject: true });
     expect(info).toMatchObject({ width: 63, height: 112, channels: 3 });
-    const logoPixel = (4 * info.width + 4) * info.channels;
+    const logoPixel = (18 * info.width + 4) * info.channels;
     expect([...data.subarray(logoPixel, logoPixel + 3)]).toEqual([163, 52, 33]);
     expect((await app(randomUUID()).request(output)).status).toBe(404);
 
@@ -670,7 +670,7 @@ describe.skipIf(!enabled)("Studio campaign from website to export", () => {
           revision: 1,
         });
         expect(external.submit.mock.lastCall?.[0].input.prompt).toContain(
-          "Keep the upper area clear",
+          "the top headline band",
         );
       } else {
         expect(result.headline).toBeNull();

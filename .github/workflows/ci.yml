@@ -351,6 +351,8 @@ jobs:
 
   packages:
     name: Test Packages
+    env:
+      MIGRATION_UPGRADE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || 'origin/main' }}
     needs: changes
     if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.packages != 'false' }}
     runs-on: ubuntu-latest
@@ -372,6 +374,13 @@ jobs:
         run: pnpm exec turbo run test:ci --filter="./packages/*"
 
       - *wait-postgres
+
+      - name: Check both migration histories against Prisma
+        env:
+          MIGRATION_DATABASE_URL: "postgresql://user:password@127.0.0.1:5432/postgres"
+        run: |
+          pnpm prisma:check-drift shared
+          pnpm prisma:check-drift network
 
       # The fresh container's database is the empty, disposable one the
       # test asks for.
