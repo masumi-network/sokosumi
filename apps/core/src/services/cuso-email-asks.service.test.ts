@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { CMO_RECOVERY_LAUNCH_AT } from "@/lib/cuso-email/recovery";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 
 import {
@@ -15,9 +16,10 @@ import {
 
 const INBOX_ID = "1d6d290f-2aca-4de9-86ea-e9e83c8e4964";
 const THREAD_ID = "019b0a6e-1d2c-7f00-8000-0000000000a1";
-const NOW = new Date("2026-12-10T12:00:00Z");
+const DAY_MS = 24 * 60 * 60_000;
+const NOW = new Date("2027-01-14T12:00:00Z");
 /** Made an hour before the sweep: Cuso is done making them. */
-const SETTLED = new Date("2026-12-10T11:00:00Z");
+const SETTLED = new Date("2027-01-14T11:00:00Z");
 
 const m = vi.hoisted(() => ({
   env: {} as Record<string, string | undefined>,
@@ -326,7 +328,7 @@ describe("sendCusoEmailAsks", () => {
     m.announcedReady.mockResolvedValue(false);
     m.postFindMany.mockResolvedValue([
       { id: "post-8", createdAt: SETTLED },
-      { id: "post-9", createdAt: new Date("2026-12-10T11:55:00Z") },
+      { id: "post-9", createdAt: new Date("2027-01-14T11:55:00Z") },
     ]);
 
     await expect(sendCusoEmailAsks({ now: NOW })).resolves.toMatchObject({
@@ -338,7 +340,7 @@ describe("sendCusoEmailAsks", () => {
   it("stops retrying a send that kept failing for a day", async () => {
     m.threadFind.mockResolvedValue({
       id: THREAD_ID,
-      createdAt: new Date("2026-12-09T11:00:00Z"),
+      createdAt: new Date("2027-01-13T11:00:00Z"),
       askEmailId: null,
     });
 
@@ -496,7 +498,7 @@ describe("readCusoEmailAsks", () => {
 
 describe("recovery emails", () => {
   /** Approved three hours before the sweep (13:00 in Berlin): D's 1st is due. */
-  const APPROVED = new Date("2026-12-10T09:00:00Z");
+  const APPROVED = new Date("2027-01-14T09:00:00Z");
   const plan = {
     summary: "Show riders how Harbor Bikes fixes a flat in ten minutes.",
     goals: ["More bookings"],
@@ -504,14 +506,14 @@ describe("recovery emails", () => {
     calendar: [
       {
         id: "b",
-        date: "2026-12-16",
+        date: "2027-01-20",
         channel: "linkedin",
         title: "Second post",
         status: "planned",
       },
       {
         id: "a",
-        date: "2026-12-15",
+        date: "2027-01-19",
         channel: "linkedin",
         title: "First post",
         status: "planned",
@@ -537,8 +539,8 @@ describe("recovery emails", () => {
       testCopyOfProjectId: null,
       brandBrain: {
         id: "brain-harbor",
-        updatedAt: new Date("2026-11-30T00:00:00Z"),
-        confirmedAt: new Date("2026-12-01T00:00:00Z"),
+        updatedAt: new Date("2027-01-04T00:00:00Z"),
+        confirmedAt: new Date("2027-01-05T00:00:00Z"),
       },
     },
   };
@@ -643,7 +645,7 @@ describe("recovery emails", () => {
 
   describe("stage B, the Brand Brain waits", () => {
     /** Essentials saved a day before the sweep (13:00 in Berlin): B's 1st is due. */
-    const SAVED = new Date("2026-12-09T12:00:00Z");
+    const SAVED = new Date("2027-01-13T12:00:00Z");
     const waiting = {
       ...botRow,
       project: {
@@ -730,7 +732,7 @@ describe("recovery emails", () => {
       await expect(
         sendCusoRecoveryEmails({
           shouldContinue: () => true,
-          now: new Date("2026-12-10T11:59:00Z"),
+          now: new Date("2027-01-14T11:59:00Z"),
         }),
       ).resolves.toMatchObject({ started: 0 });
     });
@@ -756,6 +758,31 @@ describe("recovery emails", () => {
       await expect(
         sendCusoRecoveryEmails({ shouldContinue: () => true, now: NOW }),
       ).resolves.toMatchObject({ started: 0 });
+    });
+
+    it("sends nothing for a Brand Brain last saved before launch", async () => {
+      const early = new Date(CMO_RECOVERY_LAUNCH_AT.getTime() - DAY_MS);
+      m.botFindMany.mockImplementation(async (args: { distinct?: unknown }) =>
+        args.distinct
+          ? [{ createdByUserId: "user-ada" }]
+          : [
+              {
+                ...waiting,
+                project: {
+                  ...waiting.project,
+                  brandBrain: {
+                    id: "brain-harbor",
+                    updatedAt: early,
+                    confirmedAt: null,
+                  },
+                },
+              },
+            ],
+      );
+      await expect(
+        sendCusoRecoveryEmails({ shouldContinue: () => true, now: NOW }),
+      ).resolves.toMatchObject({ started: 0 });
+      expect(m.startTurn).not.toHaveBeenCalled();
     });
   });
 
@@ -811,7 +838,7 @@ describe("recovery emails", () => {
   it("reads no step at night in every Cuso's time zone", async () => {
     await sendCusoRecoveryEmails({
       shouldContinue: () => true,
-      now: new Date("2026-12-10T02:00:00Z"),
+      now: new Date("2027-01-14T02:00:00Z"),
     });
     expect(m.approvedMarketingStrategy).not.toHaveBeenCalled();
     expect(m.threadCreate).not.toHaveBeenCalled();
@@ -914,6 +941,18 @@ describe("recovery emails", () => {
       expect(m.startTurn).not.toHaveBeenCalled();
     },
   );
+
+  it("emails nothing about the plan once a subscription ended: Polar's emails cover that", async () => {
+    m.subscriptionFind.mockResolvedValue({ id: "sub-ended", createdAt: NOW });
+    await expect(
+      sendCusoRecoveryEmails({ shouldContinue: () => true, now: NOW }),
+    ).resolves.toEqual({ started: 0, capped: 0, failed: 0 });
+    expect(m.subscriptionFind).toHaveBeenCalledWith({
+      where: { projectId: "project-harbor" },
+      select: { id: true },
+    });
+    expect(m.threadCreate).not.toHaveBeenCalled();
+  });
 
   it("holds a due email back once the day's asks are used", async () => {
     m.claims = 3;
@@ -1148,7 +1187,7 @@ describe("recovery emails", () => {
 
 describe("recovery email A: signed up through CMO, never hired", () => {
   /** Signed up at 10:00 UTC; the sweep runs at 12:00, when A's 1st is due. */
-  const SIGNED_UP = new Date("2026-12-10T10:00:00Z");
+  const SIGNED_UP = new Date("2027-01-14T10:00:00Z");
   const run = { shouldContinue: () => true, now: NOW };
 
   beforeEach(() => {
@@ -1180,7 +1219,7 @@ describe("recovery email A: signed up through CMO, never hired", () => {
       expect.objectContaining({
         where: {
           origin: "cmo",
-          createdAt: { gte: new Date("2026-12-03T12:00:00Z") },
+          createdAt: { gte: new Date("2027-01-07T12:00:00Z") },
         },
       }),
     );
@@ -1238,7 +1277,7 @@ describe("recovery email A: signed up through CMO, never hired", () => {
     ]);
     await sendCmoSignupRecoveryEmails({
       ...run,
-      now: new Date("2026-12-13T10:00:00Z"),
+      now: new Date("2027-01-17T10:00:00Z"),
     });
     expect(m.emailSend.mock.calls[0]?.[0]).toMatchObject({
       subject: "Still want a marketing strategy?",
@@ -1279,10 +1318,35 @@ describe("recovery email A: signed up through CMO, never hired", () => {
     expect(m.threadCreate).not.toHaveBeenCalled();
   });
 
+  it("reads no sign-up from before launch, even within the week", async () => {
+    // Two and a half days after launch: 12:00 UTC on a launch at midnight.
+    const now = new Date(CMO_RECOVERY_LAUNCH_AT.getTime() + 2.5 * DAY_MS);
+    m.signUpFindMany.mockResolvedValue([
+      // Only a query that ignored launch would return it.
+      {
+        id: "signup-early",
+        userId: "user-ada",
+        createdAt: new Date(CMO_RECOVERY_LAUNCH_AT.getTime() - DAY_MS),
+      },
+    ]);
+    await expect(
+      sendCmoSignupRecoveryEmails({ ...run, now }),
+    ).resolves.toMatchObject({ sent: 0 });
+    expect(m.signUpFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          origin: "cmo",
+          createdAt: { gte: CMO_RECOVERY_LAUNCH_AT },
+        },
+      }),
+    );
+    expect(m.emailSend).not.toHaveBeenCalled();
+  });
+
   it("reads nobody at night in UTC", async () => {
     await sendCmoSignupRecoveryEmails({
       ...run,
-      now: new Date("2026-12-10T20:00:00Z"),
+      now: new Date("2027-01-14T20:00:00Z"),
     });
     expect(m.signUpFindMany).not.toHaveBeenCalled();
   });

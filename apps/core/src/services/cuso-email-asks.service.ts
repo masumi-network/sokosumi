@@ -27,6 +27,7 @@ import {
 import {
   CMO_RECOVERY_DELAYS_MS,
   CMO_RECOVERY_EMAIL_EVENT,
+  CMO_RECOVERY_LAUNCH_AT,
   CMO_RECOVERY_TURN_PREFIX,
   type CmoRecoveryExclusion,
   type CmoRecoveryState,
@@ -597,13 +598,21 @@ async function readRecoveryStep(
     now,
     scope,
   );
-  if (billing.status === null && !billing.hasTesterCredits)
+  if (billing.status === null && !billing.hasTesterCredits) {
+    // A subscription that ended (churned, or a failed payment) is no
+    // checkout: Polar's emails cover it (decision 8).
+    const everSubscribed = await scope.sharedDb.polarSubscription.findFirst({
+      where: { projectId: cuso.projectId },
+      select: { id: true },
+    });
+    if (everSubscribed) return null;
     return {
       stage: "d",
       stepStartedAt: approvedAt,
       stepStartId: approved.id,
       paused: false,
     };
+  }
   // Once a network was connected hiring is over (`cmoOnboardingStep`).
   const connections = await prisma.projectSocialConnection.count({
     where: { projectId: cuso.projectId },
@@ -1142,11 +1151,14 @@ export async function sendCmoSignupRecoveryEmails(options: {
   const now = options.now ?? new Date();
   // No Cuso, so no time zone: A goes out in UTC daytime only.
   if (!isCmoRecoveryDaytime(now, "UTC")) return result;
+  // The last week's sign-ups, none from before launch (the decider skips
+  // those too).
+  const since = Math.max(
+    now.getTime() - SIGNUP_RECOVERY_WINDOW_MS,
+    CMO_RECOVERY_LAUNCH_AT.getTime(),
+  );
   const signUps = await prisma.signUpContext.findMany({
-    where: {
-      origin: "cmo",
-      createdAt: { gte: new Date(now.getTime() - SIGNUP_RECOVERY_WINDOW_MS) },
-    },
+    where: { origin: "cmo", createdAt: { gte: new Date(since) } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true, userId: true, createdAt: true },
   });

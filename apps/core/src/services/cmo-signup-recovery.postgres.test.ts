@@ -12,6 +12,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CMO_RECOVERY_LAUNCH_AT } from "@/lib/cuso-email/recovery";
 import prisma from "@/lib/db/prisma";
 import { sendCmoSignupRecoveryEmails } from "@/services/cuso-email-asks.service";
 
@@ -48,12 +49,15 @@ const enabled =
   process.env.DATABASE_URL?.startsWith("postgres");
 
 /** 12:00 UTC: daytime for A, two hours after the sign-ups below. */
-const NOW = new Date("2026-12-10T12:00:00Z");
-const SIGNED_UP = new Date("2026-12-10T10:00:00Z");
+const NOW = new Date("2027-01-14T12:00:00Z");
+const SIGNED_UP = new Date("2027-01-14T10:00:00Z");
 
 const seeded: string[] = [];
 
-async function seedSignUp(origin: string): Promise<string> {
+async function seedSignUp(
+  origin: string,
+  signedUpAt = SIGNED_UP,
+): Promise<string> {
   const userId = `signup-recovery-${randomUUID().slice(0, 8)}`;
   await prisma.user.create({
     data: {
@@ -61,13 +65,13 @@ async function seedSignUp(origin: string): Promise<string> {
       name: "Sign-up Recovery",
       email: `${userId}@example.test`,
       emailVerified: true,
-      createdAt: SIGNED_UP,
-      updatedAt: SIGNED_UP,
+      createdAt: signedUpAt,
+      updatedAt: signedUpAt,
     },
   });
   seeded.push(userId);
   await prisma.signUpContext.create({
-    data: { userId, origin, createdAt: SIGNED_UP },
+    data: { userId, origin, createdAt: signedUpAt },
   });
   return userId;
 }
@@ -116,5 +120,25 @@ describe.runIf(enabled)("recovery email A on PostgreSQL", () => {
       askKey: expect.stringMatching(/^recovery:a:1:/),
       askEmailId: expect.stringMatching(/^re_/),
     });
+  });
+
+  it("emails nobody who signed up before launch", async () => {
+    const hour = 60 * 60_000;
+    // 12:00 UTC on launch day: A's 1st is due for a sign-up two hours before.
+    const now = new Date(CMO_RECOVERY_LAUNCH_AT.getTime() + 12 * hour);
+    const before = await seedSignUp(
+      "cmo",
+      new Date(CMO_RECOVERY_LAUNCH_AT.getTime() - 2 * hour),
+    );
+    const after = await seedSignUp(
+      "cmo",
+      new Date(CMO_RECOVERY_LAUNCH_AT.getTime() + 10 * hour),
+    );
+
+    await sendCmoSignupRecoveryEmails({ shouldContinue: () => true, now });
+
+    const recipients = m.sendEmail.mock.calls.map(([input]) => input.to);
+    expect(recipients).toContain(`${after}@example.test`);
+    expect(recipients).not.toContain(`${before}@example.test`);
   });
 });

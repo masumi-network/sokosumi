@@ -19,16 +19,19 @@ Recovery emails are new asks in an existing system, not a new system.
 
 ## Decisions (2026-12-15)
 
-| #   | Decision                                                                                                                                                                    |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | B to F come from Cuso (`cuso@cmo.xyz`), each starting a thread in his inbox, and replies go to him. A comes from `noreply@cmo.xyz`, as there is no Cuso yet. No team inbox. |
-| 2   | Cuso writes B to F. A is one fixed text.                                                                                                                                    |
-| 3   | Each email is a `cusoEmailThread` row (one per ask), not a Notification: it already sends each ask once and routes a reply to Cuso.                                         |
-| 4   | Only the person who signed up for CMO and hired the Cuso gets them. Other members of the organization don't.                                                                |
-| 5   | The timing in the table below stands.                                                                                                                                       |
-| 6   | A recovery turn for a Cuso at checkout (D) runs past the pause and counts as free hiring.                                                                                   |
-| 7   | Recovery emails are on by default for the hirer, with one click to turn them off. Asks stay opt-in.                                                                         |
-| -   | No trial drip: CMO has no trial. Hiring is free until the strategy is approved, then the owner pays (ADR 0068).                                                             |
+| #   | Decision                                                                                                                                                                                                                                          |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | B to F come from Cuso (`cuso@cmo.xyz`), each starting a thread in his inbox, and replies go to him. A comes from `noreply@cmo.xyz`, as there is no Cuso yet. No team inbox.                                                                       |
+| 2   | Cuso writes B to F. A is one fixed text.                                                                                                                                                                                                          |
+| 3   | Each email is a `cusoEmailThread` row (one per ask), not a Notification: it already sends each ask once and routes a reply to Cuso.                                                                                                               |
+| 4   | Only the person who signed up for CMO and hired the Cuso gets them. Other members of the organization don't.                                                                                                                                      |
+| 5   | The timing in the table below stands.                                                                                                                                                                                                             |
+| 6   | A recovery turn for a Cuso at checkout (D) runs past the pause and counts as free hiring.                                                                                                                                                         |
+| 7   | Recovery emails are on by default for the hirer. The email's link and the mail app's one-click unsubscribe turn them off. Asks stay opt-in.                                                                                                       |
+| 8   | No recovery email after a subscription ended (churned, or a failed payment): D is only for a Project that never had a `polarSubscription` row, and the free checkout exception never covers such a Cuso. Polar's emails handle those.             |
+| 9   | Cuso answers a reply to email D for free while he is still at checkout, in that email's thread only (`askKey` starting `recovery:d:`). Any other turn of a paused Cuso stays `cmo_paused`.                                                        |
+| 10  | Only steps that start after launch: a step that started before `CMO_RECOVERY_LAUNCH_AT` (`apps/core/src/lib/cuso-email/recovery.ts`, the release date) is never due, so nobody stuck before launch is emailed. Phases 2 and 3 share the constant. |
+| -   | No trial drip: CMO has no trial. Hiring is free until the strategy is approved, then the owner pays (ADR 0068).                                                                                                                                   |
 
 ## Where people stop
 
@@ -96,7 +99,7 @@ F is only sent while posts are going out.
 
 ### A from no-reply
 
-A renderer in `packages/email` for A's two texts (`renderCmoSignupRecoveryEmail`), sent through `sendEmail` from `cmoEmailFrom` by a pass beside Cuso's on the same sync. It reads CMO sign-ups of the last seven days. It has no thread and no reply path, so its `cusoEmailThread` row has the state `NO_REPLY` and no inbox. Someone who writes to `cuso@cmo.xyz` anyway already gets the existing `no_cuso` fixed reply.
+A renderer in `packages/email` for A's two texts (`renderCmoSignupRecoveryEmail`), sent through `sendEmail` from `cmoEmailFrom` by a pass beside Cuso's on the same sync. It reads CMO sign-ups of the last seven days, none from before `CMO_RECOVERY_LAUNCH_AT`. It has no thread and no reply path, so its `cusoEmailThread` row has the state `NO_REPLY` and no inbox. Someone who writes to `cuso@cmo.xyz` anyway already gets the existing `no_cuso` fixed reply.
 
 ### Signals to confirm
 
