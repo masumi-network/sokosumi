@@ -13,6 +13,7 @@ import {
   listCompanies,
 } from "@/services/contact-companies.service";
 import { refreshContactFamiliarity } from "@/services/contact-scores.service";
+import { moveDriveFolder } from "@/services/drive-folder.service";
 import { writeVersionChunks } from "@/services/file-index.service";
 import { stampCalendarRead } from "@/services/soko-bot-integrations.service";
 import { withFixtureSchemas } from "@/test/split-layout";
@@ -26,12 +27,21 @@ vi.mock("@/lib/db/prisma", async (importOriginal) => {
     ...actual,
     default: new Proxy(actual.default, {
       get(target, key) {
-        const client = session.tx ?? target;
+        // Run interactive transactions on the same connection as SET LOCAL.
+        const tx = session.tx;
+        if (tx && key === "$transaction")
+          return (run: (client: Prisma.TransactionClient) => unknown) =>
+            run(tx);
+        const client = tx ?? target;
         return Reflect.get(client, key, client);
       },
     }),
   };
 });
+vi.mock("@/lib/drive-blob", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/drive-blob")>()),
+  driveList: async () => ({ blobs: [], hasMore: false }),
+}));
 vi.mock("@/middleware/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/middleware/auth")>()),
   authMiddleware: (await import("@/test-fixtures/auth-middleware"))
@@ -314,6 +324,35 @@ describe.runIf(enabled).each(["UTC", "Europe/Berlin", "America/New_York"])(
           expect(stamp).toBeInstanceOf(Date);
           expect.soft(Math.abs(Number(stamp) - +now)).toBeLessThanOrEqual(1);
         }
+      });
+    });
+
+    it("stamps a moved Drive folder in UTC", async () => {
+      await inSession(async (tx, now) => {
+        const { workspaceId, userId: ownerId } = await owner(tx, now);
+        const store = { workspaceId, ownerId, sourceScope: "USER" } as const;
+        const createdAt = new Date(+now - DAY_MS);
+        // Reconciliation creates the destination before the metadata update.
+        await tx.driveFolder.createMany({
+          data: [
+            { ...store, path: "old", createdAt, createdByUserId: ownerId },
+            { ...store, path: "new", updatedAt: createdAt },
+          ],
+        });
+        await tx.$executeRaw`SET LOCAL search_path TO DEFAULT`;
+        await moveDriveFolder({
+          workspaceId,
+          ownerId,
+          scope: "user",
+          fromFolderPath: "old",
+          toFolderPath: "new",
+        });
+        const folder = await tx.driveFolder.findFirstOrThrow({
+          where: { ...store, path: "new" },
+        });
+        expect(folder.createdByUserId).toBe(ownerId);
+        expect(folder.createdAt).toEqual(createdAt);
+        expect(Math.abs(+folder.updatedAt - +now)).toBeLessThanOrEqual(1);
       });
     });
 

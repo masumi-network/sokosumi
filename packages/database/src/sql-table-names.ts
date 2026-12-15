@@ -74,6 +74,7 @@ export type SharedTableName =
   | "data_room_question"
   | "data_table"
   | "drive_google_sheet"
+  | "drive_folder"
   | "drive_share"
   | "enterprise_contract"
   | "enterprise_contract_period"

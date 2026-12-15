@@ -32,11 +32,6 @@ import {
   readSplitCatalog,
 } from "../network-rehearsal/catalog.js";
 import { admitDestination } from "../network-rehearsal/destination.js";
-import {
-  matchesMoveMarker,
-  move,
-  recordTiming,
-} from "../network-rehearsal/move.js";
 import { readAssetOutcome } from "../network-rehearsal/outcome.js";
 import { lockSchemas, MEMBERS } from "../network-rehearsal/placement.js";
 import { withPlacement } from "../network-rehearsal/placement-session.js";
@@ -1529,6 +1524,18 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
           join(tempDir, "stage"),
         );
 
+        // The move must validate the inventory that existed at cutover.
+        // Today's placement includes tables added by later migrations.
+        const placementAtCutover = JSON.parse(
+          await readFile(join(prisma, "network-tables.json"), "utf8"),
+        );
+        vi.resetModules();
+        vi.doMock("../../prisma/network-tables.json", () => ({
+          default: placementAtCutover,
+        }));
+        const { matchesMoveMarker, move, recordTiming } = await import(
+          "../network-rehearsal/move.js"
+        );
         const moved = await createDb("register_real_moved_", legacy);
         const movedRunId = randomUUID();
         const movedDestination = admitDestination(
@@ -1600,6 +1607,8 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
         ).rows[0].comment;
         expect(comment).toMatch(/^network-rehearsal-v1:/);
       } finally {
+        vi.doUnmock("../../prisma/network-tables.json");
+        vi.resetModules();
         for (const name of tempDbs.toReversed()) {
           await admin
             .query(`DROP DATABASE ${quote(name)} WITH (FORCE)`)

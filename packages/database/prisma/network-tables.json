@@ -149,6 +149,7 @@
     "DataRoomQuestion": "data_room_question",
     "DataTable": "data_table",
     "DriveGoogleSheet": "drive_google_sheet",
+    "DriveFolder": "drive_folder",
     "DriveShare": "drive_share",
     "EnterpriseContract": "enterprise_contract",
     "EnterpriseContractPeriod": "enterprise_contract_period",

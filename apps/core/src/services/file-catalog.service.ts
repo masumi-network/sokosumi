@@ -13,6 +13,10 @@ import { normalizeFileResourceName } from "@sokosumi/utils";
 import prisma from "@/lib/db/prisma";
 import { ensureEvidenceScope } from "@/lib/files/evidence-scope";
 import { enqueueFileIndexJob } from "@/lib/files/index-jobs";
+import {
+  ensureDriveFoldersHolding,
+  recordDriveFolderWriteFailure,
+} from "@/services/drive-folder.service";
 
 /**
  * The catalog is what turns "an object at a pathname" into a document with a
@@ -62,6 +66,7 @@ export async function reserveDriveUploadResource(input: {
       },
       tx,
     );
+    await ensureDriveFoldersHolding(key.workspaceId, [key.pathname], tx);
 
     const existing = await tx.fileResource.findUnique({
       where: {
@@ -170,6 +175,13 @@ export async function activateDriveUploadResource(input: {
   if (!resource || resource.tombstonedAt) return null;
 
   await prisma.$transaction(async (tx) => {
+    // Again, though the reservation recorded them: a folder delete between
+    // the two forgets the folder, and the bytes still land in it.
+    await ensureDriveFoldersHolding(
+      input.key.workspaceId,
+      [input.key.pathname],
+      tx,
+    );
     await tx.fileResource.update({
       where: { id: resource.id },
       data: {
@@ -348,6 +360,12 @@ export async function adoptDriveUploadResource(input: {
   const client = input.client ?? prisma;
   const sourceScope = toSourceScope(input.key.scope);
 
+  await ensureDriveFoldersHolding(
+    input.key.workspaceId,
+    [input.key.pathname],
+    client,
+  );
+
   const existing = await client.fileResource.findUnique({
     where: {
       workspaceId_sourceKind_sourceScope_sourceId: {
@@ -464,6 +482,12 @@ export async function reconcileDriveUploadMoves(input: {
   scope: "user" | "organization";
   moves: readonly { fromPathname: string; toPathname: string }[];
 }): Promise<void> {
+  // Every object that moved, catalogued or not: a folder marker and a
+  // pre-catalog upload put a folder at the destination as a document does.
+  await ensureDriveFoldersHolding(
+    input.workspaceId,
+    input.moves.map((move) => move.toPathname),
+  ).catch((cause) => recordDriveFolderWriteFailure(input.workspaceId, cause));
   for (const move of input.moves) {
     // A move changes the folder, not the filename, so the display name is
     // the destination's last segment — which for a pure relocation is the

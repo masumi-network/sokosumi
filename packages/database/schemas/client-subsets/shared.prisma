@@ -2581,6 +2581,7 @@ model Workspace {
   fileLineages       FileLineage[]
   fileCollections    FileCollection[]
   driveShares        DriveShare[]
+  driveFolders       DriveFolder[]
   dataRooms          DataRoom[]
   fileAdmissions     FileAuthorizationAdmission[]
   fileResultWindows  FileResultWindow[]
@@ -8011,6 +8012,36 @@ model DriveShare {
   @@unique([workspaceId, sourceScope, ownerId, folderPath])
   @@index([workspaceId, sourceScope, ownerId])
   @@map("drive_share")
+}
+
+
+/// A folder of a Drive store: one that holds files, one that holds only
+/// folders, and an empty one made with "New folder". Every ancestor of a row
+/// is a row too; the store's root has none. Every Drive write that puts a file
+/// or folder at a path keeps these rows (`drive-folder.service.ts` in Core).
+/// A folder emptied by deleting or moving its files keeps its row.
+model DriveFolder {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workspaceId String    @db.Uuid
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  sourceScope FileSourceScope
+  /// The store's owner: the user for a personal Drive, the organization otherwise.
+  ownerId     String
+  /// Normalized folder path within the store, as `DataRoom.folderPath`; never "".
+  path        String
+
+  /// Who made it with "New folder", the last time it was made; null when a
+  /// file written into it made it.
+  createdByUserId String?
+
+  /// Pathnames are keyed by owner, not workspace, as a data room's are.
+  @@unique([sourceScope, ownerId, path])
+  @@index([workspaceId])
+  @@map("drive_folder")
 }
 
 
