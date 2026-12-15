@@ -44,6 +44,8 @@ vi.mock("@/lib/db/prisma", () => {
   const client = {
     // A customer room: not an eval lane's.
     chatRoom: { findUnique: async () => ({ organizationId: null }) },
+    // Not a Cuso's room: the Sokosumi email.
+    sokoBot: { findFirst: async () => null },
     notification: {
       findUnique: async () => state.row && { ...state.row },
       findMany: async ({ where }: { where: { metadata?: unknown } }) => {

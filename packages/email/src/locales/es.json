@@ -378,5 +378,34 @@
       "newFromCuso": "Nuevo de Cuso"
     },
     "replyPanel": "<b>Responde a este correo</b> para contestar a Cuso. Tu respuesta aparece en tu chat con él."
+  },
+  "cusoChat": {
+    "pill": {
+      "one": "Nuevo en el chat",
+      "many": "{count} sin leer"
+    },
+    "greeting": "Hola {name},",
+    "greetingWithoutName": "Hola,",
+    "cuso": {
+      "subject": "Cuso te respondió sobre {business}",
+      "title": "Cuso te respondió",
+      "body": "Cuso te respondió en tu chat para {business}."
+    },
+    "member": {
+      "subject": "{author} escribió en tu chat para {business}",
+      "title": "{author} escribió en tu chat",
+      "body": "{author} escribió en tu chat con Cuso para {business}."
+    },
+    "many": {
+      "subject": "{count} mensajes nuevos en tu chat para {business}",
+      "title": "{count} mensajes nuevos",
+      "body": "tu chat con Cuso para {business} tiene {count} mensajes que aún no leíste.",
+      "latest": "El más reciente:"
+    },
+    "replyWithMember": "<b>Responde a este correo</b> para escribir en tu chat. Cuso y {author} lo ven allí.",
+    "orOpenChat": "O abre el chat",
+    "openChat": "Abrir el chat",
+    "replyNote": "Una respuesta a este correo aparece en tu chat como tuya, así que no lo reenvíes.",
+    "why": "Recibes este correo porque trabajas con Cuso para {business}."
   }
 }
