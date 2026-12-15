@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   bot: vi.fn(),
   botUpdate: vi.fn(),
   transaction: vi.fn(),
+  executeRaw: vi.fn(),
   lockIntegration: vi.fn(),
   find: vi.fn(),
   upsert: vi.fn(),
@@ -39,6 +40,7 @@ vi.mock("@/services/soko-bot-watches.service", () => ({
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     $transaction: mocks.transaction,
+    $executeRaw: mocks.executeRaw,
     sokoBot: { findFirst: mocks.bot },
     sokoBotIntegration: {
       findUnique: mocks.find,
@@ -210,6 +212,7 @@ describe("calendar sync reads", () => {
       complete: true,
       deferred: false,
     });
+    expect(mocks.executeRaw).toHaveBeenCalledOnce();
   });
 
   it("stops before the next page once the run is out of time, incomplete", async () => {
@@ -226,6 +229,22 @@ describe("calendar sync reads", () => {
     expect(fetch).toHaveBeenCalledOnce();
   });
 
+  it("keeps a malformed page failed when the next page runs out of time", async () => {
+    const fetch = reply({
+      items: [item, { summary: "no id" }],
+      nextPageToken: "more",
+    });
+    vi.stubGlobal("fetch", fetch);
+    const [integration] = await activeIntegrationsForBot("bot", "calendar");
+    let checks = 0;
+    const read = await readCalendarPages(integration, {
+      ...range,
+      shouldContinue: () => checks++ < 1,
+    });
+    expect(read).toMatchObject({ complete: false, deferred: false });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it("reads no page at all when the run ran out of time during the claim, deferred", async () => {
     const fetch = reply({ items: [item] });
     vi.stubGlobal("fetch", fetch);
@@ -234,6 +253,7 @@ describe("calendar sync reads", () => {
       readCalendarPages(integration, { ...range, shouldContinue: () => false }),
     ).resolves.toEqual({ events: [], complete: false, deferred: true });
     expect(fetch).not.toHaveBeenCalled();
+    expect(mocks.executeRaw).not.toHaveBeenCalled();
   });
 
   it("reads a page holding an item that is not an event as incomplete", async () => {

@@ -727,6 +727,11 @@ export function createConnectedCalendarEvents(
       return [
         {
           ...row,
+          // A reconnect can replace the provider account between statements.
+          // Cache only the account read alongside this version.
+          composioAccountId: now.composioAccountId,
+          connectorUserId: now.connectorUserId,
+          cursor: now.cursor,
           updatedAt: now.updatedAt,
           calendarVisibility: now.calendarVisibility,
           hiddenCalendarEventIds: now.hiddenCalendarEventIds,

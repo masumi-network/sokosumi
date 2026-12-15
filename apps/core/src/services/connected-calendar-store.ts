@@ -548,12 +548,20 @@ export async function readSyncStates(
   return new Map(rows.map((row) => [row.integrationId, row]));
 }
 
-interface StoredEventRow {
-  integrationId: string;
-  provider: string;
+/** The connection's settings now, not as an earlier statement saw them. */
+interface ConnectionSnapshot
+  extends Pick<
+    ActiveIntegration,
+    "composioAccountId" | "connectorUserId" | "cursor"
+  > {
   updatedAt: Date;
   calendarVisibility: CalendarVisibility;
   hiddenCalendarEventIds: string[];
+}
+
+interface StoredEventRow extends ConnectionSnapshot {
+  integrationId: string;
+  provider: string;
   syncedAt: Date | null;
   failures: number | null;
   current: boolean;
@@ -581,11 +589,7 @@ const isoText = (column: string) =>
   );
 
 /** A listed connection the viewer may see, as of the statement that read it. */
-export interface StoredConnection {
-  /** The connection's settings now, not as an earlier statement saw them. */
-  updatedAt: Date;
-  calendarVisibility: CalendarVisibility;
-  hiddenCalendarEventIds: string[];
+export interface StoredConnection extends ConnectionSnapshot {
   /** Never synced and never failed: due a first sync. */
   neverSynced: boolean;
   /** The current copy's events in the range; `null` when the copy is not current. */
@@ -627,6 +631,9 @@ export async function readStoredEvents(
     SELECT
       i.id AS "integrationId",
       i.provider,
+      i."composioAccountId",
+      i."connectorUserId",
+      i.cursor,
       i."updatedAt",
       i."calendarVisibility"::text AS "calendarVisibility",
       i."hiddenCalendarEventIds",
@@ -672,6 +679,9 @@ export async function readStoredEvents(
     let connection = byId.get(row.integrationId);
     if (!connection) {
       connection = {
+        composioAccountId: row.composioAccountId,
+        connectorUserId: row.connectorUserId,
+        cursor: row.cursor,
         updatedAt: row.updatedAt,
         calendarVisibility: row.calendarVisibility,
         hiddenCalendarEventIds: row.hiddenCalendarEventIds,
