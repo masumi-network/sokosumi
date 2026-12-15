@@ -222,6 +222,8 @@ export class AuthManager {
     ).trim();
     if (!refreshToken || !resolvedClientId) return null;
 
+    // The first caller's signal controls the shared refresh. All callers
+    // within one command must use the same signal.
     if (!this.refreshPromise) {
       this.refreshPromise = (async () => {
         const refreshed = await this.refreshTokenFn({
