@@ -7365,7 +7365,9 @@ async function insertAsset(input: {
  * poll a client is already making is the settlement path. In production it is
  * the backstop for a delivery that never arrived.
  *
- * Bounded on purpose: a handful of provider reads per page load, never a scan.
+ * Bounded on purpose: a handful of provider reads per page load, never a scan,
+ * and only for jobs quiet past {@link POLL_PROVIDER_READ_AFTER_MS}, so where
+ * fal cannot call back a finished job shows within about that long.
  */
 export async function reconcileProjectJobs(
   scope: MainnetScope,
@@ -7389,11 +7391,12 @@ export async function reconcileProjectJobs(
       },
     );
   });
+  const now = new Date();
   const pending = await prisma.projectImageJob.findMany({
     where: {
       projectId,
       ...recoverableSelection(),
-      ...notRecentlyFailedRead(new Date()),
+      AND: [notRecentlyFailedRead(now), needsPollProviderRead(now)],
     },
     orderBy: [
       { polledAt: { sort: "asc", nulls: "first" } },
@@ -7403,7 +7406,9 @@ export async function reconcileProjectJobs(
     select: { id: true },
   });
   const shape = await nextVideoShape({ projectId }, { createdAt: "asc" });
-  // Provider status reads side by side, settlement one job at a time. A read
+  // Only jobs quiet past POLL_PROVIDER_READ_AFTER_MS were selected; the rest
+  // answer from their stored status. Provider status reads side by side,
+  // settlement one job at a time. A read
   // takes about 350 ms, so in sequence a poll with three generating jobs took
   // over a second. Settling stays serial: each holds the instance's single
   // media slot (IMAGE_STUDIO_SETTLEMENTS_PER_INSTANCE), so siblings settling at
@@ -7433,6 +7438,44 @@ export async function reconcileProjectJobs(
       );
     }
   }
+}
+
+/**
+ * How long a poll trusts a generating job's stored status before it asks the
+ * provider itself.
+ *
+ * fal calls `/webhooks/fal/image-jobs` when a job finishes and
+ * `/sync/image-jobs` reconciles every few minutes, so the row is the job's
+ * state. A poll reads the provider only for a job nothing has written for this
+ * long: a webhook that never arrived, or a deployment fal cannot call back.
+ * Reading every generating job on every three-second poll held
+ * `GET /v1/projects/{id}/image-studio` at about 2.9 s p95. Each read writes
+ * `polledAt`, which moves `updatedAt`, so a quiet job costs one provider read
+ * per this interval, not one per poll.
+ */
+export const POLL_PROVIDER_READ_AFTER_MS = 30_000;
+
+/** A delivery fal already made that settlement refused for capacity. */
+const REFUSED_DELIVERY = {
+  settings: { path: ["refusedMedia", "url"], string_starts_with: "" },
+} satisfies Prisma.ProjectImageJobWhereInput;
+
+/**
+ * The jobs a poll still reconciles: quiet past {@link POLL_PROVIDER_READ_AFTER_MS},
+ * or settled without a status read (a refused delivery, a benchmark stub).
+ */
+function needsPollProviderRead(now: Date) {
+  return {
+    OR: [
+      {
+        updatedAt: {
+          lte: new Date(now.getTime() - POLL_PROVIDER_READ_AFTER_MS),
+        },
+      },
+      REFUSED_DELIVERY,
+      { falRequestId: { startsWith: EVAL_STUB_REQUEST_PREFIX } },
+    ],
+  } satisfies Prisma.ProjectImageJobWhereInput;
 }
 
 /**
@@ -7526,9 +7569,7 @@ export async function reconcileStaleJobs(options: {
   // older than them, must not keep them out of the batch.
   // Reserve at most half for fast recovery. The rest always goes to the
   // oldest eligible jobs across both groups, including a one-job pass.
-  const delivered = {
-    settings: { path: ["refusedMedia", "url"], string_starts_with: "" },
-  };
+  const delivered = REFUSED_DELIVERY;
   const orderBy: Prisma.ProjectImageJobOrderByWithRelationInput[] = [
     { updatedAt: "asc" },
     { id: "asc" },

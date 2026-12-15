@@ -137,6 +137,10 @@ let getAsset: Assets["getAsset"];
 let openAssetStream: Assets["openAssetStream"];
 let sweepStalledSubmissions: Recovery["sweepStalledSubmissions"];
 let otherInstance: Recovery;
+/** How long a poll trusts a job's stored status (`POLL_PROVIDER_READ_AFTER_MS`). */
+let quietMs: number;
+/** An `updatedAt` a poll treats as quiet: the webhook never came. */
+const quiet = () => ({ updatedAt: new Date(Date.now() - quietMs - 1_000) });
 let otherScope: MainnetScope;
 let userId: string;
 let workspaceId: string;
@@ -172,6 +176,7 @@ beforeAll(async () => {
     reconcileStaleJobs,
     settleWithMedia,
     sweepStalledSubmissions,
+    POLL_PROVIDER_READ_AFTER_MS: quietMs,
   } = await import("@/services/image-studio-jobs.service"));
   ({ getAsset, openAssetStream } = await import(
     "@/services/image-studio-assets.service"
@@ -1463,7 +1468,7 @@ describe.skipIf(!enabled)("bounded recovery sweeps make progress", () => {
         },
       });
     }
-    const recoverable = await makeJob();
+    const recoverable = await makeJob(quiet());
     fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
 
     await reconcileProjectJobs(scope, projectId);
@@ -1618,7 +1623,10 @@ describe.skipIf(!enabled)("a delivery that cannot settle", () => {
     const debits = () =>
       scope.networkDb.transaction.count({ where: { userId } });
     const before = await debits();
-    const job = await makeJob({ chargedCents: convertCreditsToCents(1) });
+    const job = await makeJob({
+      chargedCents: convertCreditsToCents(1),
+      ...quiet(),
+    });
     downloadMediaMock.mockRejectedValue(
       new MediaRefusedError("image is larger than 25165824 bytes", 30_000_000),
     );
@@ -1716,7 +1724,7 @@ describe.skipIf(!enabled)("a delivery that cannot settle", () => {
     downloadMediaMock.mockRejectedValue(
       new Error("image download failed (503)"),
     );
-    const job = await makeJob();
+    const job = await makeJob(quiet());
 
     await reconcileProjectJobs(scope, projectId);
 
@@ -1731,6 +1739,7 @@ describe.skipIf(!enabled)("a delivery that cannot settle", () => {
     const failed = await makeJob({
       resultUnreachableSince: new Date(Date.now() - 60 * 60 * 1000),
       polledAt: new Date(),
+      ...quiet(),
     });
 
     await reconcileProjectJobs(scope, projectId);
@@ -1738,7 +1747,7 @@ describe.skipIf(!enabled)("a delivery that cannot settle", () => {
 
     await prisma.projectImageJob.update({
       where: { id: failed.id },
-      data: { polledAt: new Date(Date.now() - 6 * 60 * 1000) },
+      data: { polledAt: new Date(Date.now() - 6 * 60 * 1000), ...quiet() },
     });
     await reconcileProjectJobs(scope, projectId);
     expect(fetchQueueStatusMock).toHaveBeenCalledTimes(1);
@@ -1751,14 +1760,22 @@ describe.skipIf(!enabled)("a delivery that cannot settle", () => {
     ).toBe("SUCCEEDED");
   });
 
-  it("still reads a healthy job on every page poll", async () => {
+  it("reads a quiet healthy job once per interval, not on every poll", async () => {
     fetchQueueStatusMock.mockResolvedValue({ kind: "in_progress" });
-    await makeJob({ polledAt: new Date() });
+    const job = await makeJob({ polledAt: new Date(), ...quiet() });
 
     await reconcileProjectJobs(scope, projectId);
     await reconcileProjectJobs(scope, projectId);
 
-    expect(fetchQueueStatusMock).toHaveBeenCalledTimes(2);
+    // The first read wrote `polledAt`, which made the job recent again.
+    expect(fetchQueueStatusMock).toHaveBeenCalledTimes(1);
+    expect(
+      (
+        await prisma.projectImageJob.findUniqueOrThrow({
+          where: { id: job.id },
+        })
+      ).status,
+    ).toBe("RUNNING");
   });
 });
 
@@ -1774,8 +1791,8 @@ describe.skipIf(!enabled)("jobs finishing in the same poll", () => {
     // slot (IMAGE_STUDIO_SETTLEMENTS_PER_INSTANCE), and the loser was refused
     // until a later poll. Only the status reads may overlap.
     fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
-    const first = await makeJob();
-    const second = await makeJob();
+    const first = await makeJob(quiet());
+    const second = await makeJob(quiet());
 
     await reconcileProjectJobs(scope, projectId);
 
@@ -1786,5 +1803,57 @@ describe.skipIf(!enabled)("jobs finishing in the same poll", () => {
     expect(rows.map((row) => row.status)).toEqual(["SUCCEEDED", "SUCCEEDED"]);
     expect(rows.every((row) => row.asset !== null)).toBe(true);
     expect(fetchQueueStatusMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe.skipIf(!enabled)("a poll of a generating job", () => {
+  beforeEach(async () => {
+    if (!enabled) return;
+    await prisma.projectImageAsset.deleteMany({ where: { projectId } });
+    await prisma.projectImageJob.deleteMany({ where: { projectId } });
+    fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
+  });
+
+  it("answers a recently written job from its stored status, without asking the provider", async () => {
+    // Just inside the interval: the webhook or the sync sweep still owns it.
+    const job = await makeJob({
+      status: "RUNNING",
+      updatedAt: new Date(Date.now() - quietMs + 5_000),
+    });
+
+    await reconcileProjectJobs(scope, projectId);
+
+    expect(fetchQueueStatusMock).not.toHaveBeenCalled();
+    expect(fetchQueueResultMock).not.toHaveBeenCalled();
+    const row = await prisma.projectImageJob.findUniqueOrThrow({
+      where: { id: job.id },
+      include: { asset: true },
+    });
+    expect(row.status).toBe("RUNNING");
+    expect(row.asset).toBeNull();
+  });
+
+  it("asks the provider for a job quiet past the interval, and settles it once", async () => {
+    // A webhook that never arrived: the poll is the backstop.
+    const debits = () =>
+      scope.networkDb.transaction.count({ where: { userId } });
+    const before = await debits();
+    const job = await makeJob({
+      status: "RUNNING",
+      chargedCents: convertCreditsToCents(1),
+      ...quiet(),
+    });
+
+    await reconcileProjectJobs(scope, projectId);
+    await reconcileProjectJobs(scope, projectId);
+
+    expect(fetchQueueStatusMock).toHaveBeenCalledTimes(1);
+    const row = await prisma.projectImageJob.findUniqueOrThrow({
+      where: { id: job.id },
+      include: { asset: true },
+    });
+    expect(row.status).toBe("SUCCEEDED");
+    expect(row.asset).not.toBeNull();
+    expect(await debits()).toBe(before + 1);
   });
 });

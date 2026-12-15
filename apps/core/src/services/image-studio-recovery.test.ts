@@ -110,6 +110,7 @@ import type { MainnetScope } from "@/lib/db/network-scope";
 import { coreEvlogMiddleware } from "@/lib/evlog";
 import { imageModel } from "@/lib/image-studio/catalog";
 import {
+  POLL_PROVIDER_READ_AFTER_MS,
   reconcileJob,
   reconcileProjectJobs,
   recoverUnclaimedReservations,
@@ -165,6 +166,11 @@ beforeEach(() => {
     workspaceId: "workspace-1",
     userId: "user-1",
   });
+});
+
+it("trusts a generating job's stored status for 30 s before a poll asks the provider", () => {
+  // The owner's call (speed item 450); the PostgreSQL suite reads this value.
+  expect(POLL_PROVIDER_READ_AFTER_MS).toBe(30_000);
 });
 
 describe("a reconcile that never reached the provider", () => {
