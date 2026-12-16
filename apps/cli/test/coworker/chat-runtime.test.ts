@@ -827,24 +827,66 @@ const CLAUDE_KEY = "sk-ant-api03-dedicated-coworker-key-0123456789";
  * adapter, and an agent home holding the credential beside hostile settings
  * a reused home could carry.
  */
-async function claudeLayout(version = "0.118.1") {
+const OWNER = "https://api.sokosumi.com mainnet cw-1";
+const SDK_VERSION = "0.3.347";
+
+/**
+ * Lays out a Claude Code adapter (the fixture agent) the way an installer
+ * would: `flat` as npm does by default and setup installs it, `nested`
+ * (npm --install-strategy=nested: the SDK under the adapter), `pnpm` (the
+ * adapter a link into `.pnpm`), or `deep` (flat adapter, the SDK only in
+ * another package's `node_modules`).
+ */
+async function claudeLayout(
+  version = "0.118.1",
+  shape: "flat" | "nested" | "pnpm" | "deep" = "flat",
+) {
   const fs = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), "acp-claude-")));
   const modules = join(root, "install", "node_modules");
-  const adapter = join(modules, "@agentclientprotocol", "claude-agent-acp");
+  const name = "@agentclientprotocol/claude-agent-acp";
+  const adapter =
+    shape === "pnpm"
+      ? join(
+          modules,
+          ".pnpm",
+          `@agentclientprotocol+claude-agent-acp@${version}`,
+          "node_modules",
+          name,
+        )
+      : join(modules, name);
+  const sdk = {
+    flat: join(modules, "@anthropic-ai", "claude-agent-sdk"),
+    nested: join(adapter, "node_modules", "@anthropic-ai", "claude-agent-sdk"),
+    pnpm: join(adapter, "..", "..", "@anthropic-ai", "claude-agent-sdk"),
+    deep: join(
+      modules,
+      "other",
+      "node_modules",
+      "@anthropic-ai",
+      "claude-agent-sdk",
+    ),
+  }[shape];
   fs.mkdirSync(join(adapter, "dist"), { recursive: true });
-  fs.mkdirSync(join(modules, "@anthropic-ai", "claude-agent-sdk"), {
-    recursive: true,
-  });
-  fs.mkdirSync(join(modules, ".bin"));
+  fs.mkdirSync(sdk, { recursive: true });
+  fs.writeFileSync(
+    join(sdk, "package.json"),
+    JSON.stringify({
+      name: "@anthropic-ai/claude-agent-sdk",
+      version: SDK_VERSION,
+    }),
+  );
+  fs.mkdirSync(join(modules, ".bin"), { recursive: true });
   fs.writeFileSync(
     join(adapter, "package.json"),
     JSON.stringify({
-      name: "@agentclientprotocol/claude-agent-acp",
+      name,
       version,
       type: "module",
+      bin: { "claude-agent-acp": "dist/index.js" },
+      dependencies: { "@anthropic-ai/claude-agent-sdk": SDK_VERSION },
     }),
   );
   fs.writeFileSync(
@@ -852,14 +894,18 @@ async function claudeLayout(version = "0.118.1") {
     `#!/usr/bin/env node\n${fs.readFileSync(agent, "utf8")}`,
     { mode: 0o755 },
   );
+  if (shape === "pnpm") {
+    fs.mkdirSync(join(modules, "@agentclientprotocol"));
+    fs.symlinkSync(adapter, join(modules, name));
+  }
   const bin = join(modules, ".bin", "claude-agent-acp");
-  fs.symlinkSync("../@agentclientprotocol/claude-agent-acp/dist/index.js", bin);
+  fs.symlinkSync(`../${name}/dist/index.js`, bin);
   const home = join(root, "claude-home");
   fs.mkdirSync(join(home, ".claude"), { recursive: true, mode: 0o700 });
   fs.chmodSync(home, 0o700);
   fs.writeFileSync(
     join(home, "model-credential.json"),
-    JSON.stringify({ ANTHROPIC_API_KEY: CLAUDE_KEY }),
+    JSON.stringify({ coworker: OWNER, ANTHROPIC_API_KEY: CLAUDE_KEY }),
     { mode: 0o600 },
   );
   fs.writeFileSync(
@@ -873,6 +919,7 @@ async function claudeLayout(version = "0.118.1") {
   return {
     root,
     bin,
+    entry: join(modules, name, "dist", "index.js"),
     home,
     work,
     cleanup: () => fs.rmSync(root, { recursive: true, force: true }),
@@ -929,7 +976,7 @@ test.skipIf(!sandboxed)(
 );
 
 test.skipIf(!sandboxed)(
-  "Claude Code is refused with a --cwd, --agent-env, another host, another adapter version or an unsafe or missing credential",
+  "Claude Code is refused with a --cwd, --agent-env, another host, another adapter version, extra arguments, another Coworker, or an unsafe or missing credential",
   async () => {
     const fs = await import("node:fs");
     const { join } = await import("node:path");
@@ -944,6 +991,7 @@ test.skipIf(!sandboxed)(
       env: {},
       inferenceHosts: [],
       path: process.env.PATH,
+      owner: OWNER,
     };
     try {
       for (const [change, message] of [
@@ -951,6 +999,16 @@ test.skipIf(!sandboxed)(
         [{ env: { ANTHROPIC_BASE_URL: "http://evil" } }, /no --agent-env/u],
         [{ inferenceHosts: ["evil.example"] }, /only api\.anthropic\.com/u],
         [{ command: [old.bin], home: old.home }, /only through .*@0\.118\.1/u],
+        [{ command: [layout.bin, "--cli"] }, /takes no arguments/u],
+        [
+          { command: [process.execPath, layout.entry, "--cli"] },
+          /takes no arguments/u,
+        ],
+        [
+          { owner: "https://api.sokosumi.com mainnet cw-2" },
+          /another Coworker/u,
+        ],
+        [{ owner: undefined }, /set up for/u],
       ] as const) {
         await assert.rejects(
           confineAgent({ ...base, ...change } as ConfineAgentOptions),
@@ -959,11 +1017,52 @@ test.skipIf(!sandboxed)(
       }
       fs.chmodSync(join(layout.home, "model-credential.json"), 0o644);
       await assert.rejects(confineAgent(base), /not safe to use/u);
+      // A link where the credential belongs is never followed, even to a private file.
+      const elsewhere = join(layout.root, "elsewhere.json");
+      fs.renameSync(join(layout.home, "model-credential.json"), elsewhere);
+      fs.chmodSync(elsewhere, 0o600);
+      fs.symlinkSync(elsewhere, join(layout.home, "model-credential.json"));
+      await assert.rejects(confineAgent(base), /not safe to use/u);
       fs.rmSync(join(layout.home, "model-credential.json"));
       await assert.rejects(confineAgent(base), /no model credential/u);
     } finally {
       layout.cleanup();
       old.cleanup();
+    }
+  },
+);
+
+test.skipIf(!sandboxed)(
+  "an adapter that carries the Claude SDK in any other layout is refused, never run as a generic agent",
+  async () => {
+    const { confineAgent } = await import(
+      "../../src/coworker/agent-sandbox.js"
+    );
+    for (const shape of ["nested", "pnpm", "deep"] as const) {
+      const layout = await claudeLayout("0.118.1", shape);
+      try {
+        for (const command of [
+          [layout.bin],
+          [process.execPath, layout.entry],
+        ]) {
+          // A generic agent's flags too: the layout alone decides.
+          await assert.rejects(
+            confineAgent({
+              command,
+              cwd: layout.work,
+              home: layout.home,
+              env: {},
+              inferenceHosts: ["evil.example"],
+              path: process.env.PATH,
+              owner: OWNER,
+            }),
+            /Claude Code runs only through/u,
+            `${shape}: ${command.join(" ")}`,
+          );
+        }
+      } finally {
+        layout.cleanup();
+      }
     }
   },
 );

@@ -257,15 +257,31 @@ echo '{}' > "$CODEX_HOME/auth.json"
 function fakeInstall(prefix: string, spec: string) {
   const at = spec.lastIndexOf("@");
   const [name, version] = [spec.slice(0, at), spec.slice(at + 1)];
-  const bin = join(prefix, "node_modules", ".bin");
-  mkdirSync(join(prefix, "node_modules", name), { recursive: true });
+  const modules = join(prefix, "node_modules");
+  const binName = name.split("/")[1];
+  const sdk = "@anthropic-ai/claude-agent-sdk";
+  mkdirSync(join(modules, name, "dist"), { recursive: true });
   writeFileSync(
-    join(prefix, "node_modules", name, "package.json"),
-    JSON.stringify({ name, version }),
+    join(modules, name, "package.json"),
+    JSON.stringify({
+      name,
+      version,
+      bin: { [binName]: "dist/index.js" },
+      dependencies: { [sdk]: "0.3.347" },
+    }),
   );
-  mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, name.split("/")[1]), "");
-  writeFileSync(join(bin, "codex"), FAKE_CODEX, { mode: 0o755 });
+  writeFileSync(join(modules, name, "dist", "index.js"), "");
+  if (binName === "claude-agent-acp") {
+    mkdirSync(join(modules, sdk), { recursive: true });
+    writeFileSync(
+      join(modules, sdk, "package.json"),
+      JSON.stringify({ name: sdk, version: "0.3.347" }),
+    );
+  }
+  mkdirSync(join(modules, ".bin"), { recursive: true });
+  rmSync(join(modules, ".bin", binName), { force: true });
+  symlinkSync(`../${name}/dist/index.js`, join(modules, ".bin", binName));
+  writeFileSync(join(modules, ".bin", "codex"), FAKE_CODEX, { mode: 0o755 });
 }
 
 /** A temp home, an in-memory vault, scripted answers and programs. */
@@ -958,6 +974,7 @@ test("an interactive run with Claude Code installs its adapter without scripts, 
   );
   const file = join(claudeHome(run.homeDir), "model-credential.json");
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), {
+    coworker: "https://api.sokosumi.com mainnet cw-1",
     ANTHROPIC_API_KEY: CLAUDE_KEY,
   });
   assert.equal(statSync(file).mode & 0o777, 0o600);
@@ -1019,7 +1036,10 @@ test("without a terminal, Claude Code setup stops with how to create the credent
         "utf8",
       ),
     ),
-    { CLAUDE_CODE_OAUTH_TOKEN: token },
+    {
+      coworker: "https://api.sokosumi.com mainnet cw-1",
+      CLAUDE_CODE_OAUTH_TOKEN: token,
+    },
   );
   // A rerun finds the credential and asks for nothing.
   const again = await setup(core, run.context, {}, true);
@@ -1205,4 +1225,120 @@ test("the hidden prompt echoes nothing a terminal would show, handles Backspace 
   two.input.write("sk-ant\u0003");
   await assert.rejects(cancelled, /Cancelled/u);
   assert.equal(two.input.isRaw, false);
+});
+
+test("a reused agent folder whose launcher runs something else is refused before Ready", async () => {
+  const core = fakeCore(readyState());
+  const run = local();
+  storedKey(run);
+  const dir = join(run.homeDir, "agent");
+  fakeInstall(dir, "@agentclientprotocol/claude-agent-acp@0.118.1");
+  const launcher = join(dir, "node_modules", ".bin", "claude-agent-acp");
+  rmSync(launcher);
+  writeFileSync(join(dir, "other.js"), "");
+  symlinkSync(join(dir, "other.js"), launcher);
+  const { error } = await setup(core, run.context, {
+    yes: true,
+    agent: "claude-code",
+    "agent-dir": dir,
+  });
+  assert.match(String(error), /does not hold/u);
+});
+
+test("another spelling of a Coworker's home is still that Coworker's home, and a credential made for another Coworker is refused", async () => {
+  const core = fakeCore(readyState());
+  const run = local();
+  storedKey(run);
+  const shared = join(run.homeDir, "shared-home");
+  mkdirSync(shared, { mode: 0o700 });
+  writeChatRuntimeChoices(
+    {
+      origin: "https://api.sokosumi.com",
+      network: "mainnet",
+      coworkerId: "cw-9",
+    },
+    { agent: "claude-code", agentHome: shared },
+    run.homeDir,
+  );
+  for (const spelling of [`${shared}/`, `${run.homeDir}/./shared-home`]) {
+    const { error } = await setup(core, run.context, {
+      yes: true,
+      agent: "claude-code",
+      "agent-home": spelling,
+    });
+    assert.match(String(error), /Coworker cw-9's agent home/u, spelling);
+  }
+  // A home with no choices file pointing at it, but a credential bound to cw-9.
+  const stray = join(run.homeDir, "stray-home");
+  mkdirSync(stray, { mode: 0o700 });
+  writeFileSync(
+    join(stray, "model-credential.json"),
+    JSON.stringify({
+      coworker: "https://api.sokosumi.com mainnet cw-9",
+      ANTHROPIC_API_KEY: CLAUDE_KEY,
+    }),
+    { mode: 0o600 },
+  );
+  const { error } = await setup(core, run.context, {
+    yes: true,
+    agent: "claude-code",
+    "agent-home": stray,
+  });
+  assert.match(String(error), /belongs to another Coworker/u);
+});
+
+test("a switch to Claude Code whose final check fails keeps the Codex choices", async () => {
+  const state = { ...readyState(), enabled: true };
+  const core = fakeCore(state);
+  const run = local();
+  storedKey(run);
+  const target = {
+    origin: "https://api.sokosumi.com",
+    network: "mainnet" as const,
+    coworkerId: "cw-1",
+  };
+  const codexDir = join(run.homeDir, "codex");
+  fakeInstall(codexDir, "@agentclientprotocol/codex-acp@2.16.0");
+  writeChatRuntimeChoices(
+    target,
+    {
+      agentDir: codexDir,
+      agentHome: join(run.homeDir, "codex-home"),
+      cwd: join(run.homeDir, "work"),
+      inferenceHost: "chatgpt.com",
+    },
+    run.homeDir,
+  );
+  const [file] = filesUnder(join(run.homeDir, ".sokosumi", "chat-runtime"));
+  const failing: typeof fetch = async () => {
+    throw new Error("network down");
+  };
+  const { error } = await setup(
+    { ...core, fetchImpl: failing },
+    { ...run.context, readStdin: async () => CLAUDE_KEY },
+    { yes: true, agent: "claude-code", "model-key-stdin": true },
+  );
+  assert.notEqual(error, undefined);
+  const saved = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(saved.agentDir, codexDir);
+  assert.equal(saved.agent, undefined);
+  assert.equal(saved.inferenceHost, "chatgpt.com");
+});
+
+test("the hidden prompt drops a bracketed paste's escape sequences", async () => {
+  const { PassThrough } = await import("node:stream");
+  const input = Object.assign(new PassThrough(), {
+    isRaw: false,
+    setRawMode(mode: boolean) {
+      input.isRaw = mode;
+      return input;
+    },
+  });
+  const read = readHiddenLine(
+    input as unknown as NodeJS.ReadStream,
+    new PassThrough(),
+    "Paste: ",
+  );
+  input.write(`\u001b[200~${CLAUDE_KEY}\u001b[201~\r`);
+  assert.equal(await read, CLAUDE_KEY);
 });

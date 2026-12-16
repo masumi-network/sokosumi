@@ -16,6 +16,7 @@ import {
 } from "../../coworker/acp-client.js";
 import { confineAgent } from "../../coworker/agent-sandbox.js";
 import { serveChatRuntime } from "../../coworker/chat-runtime.js";
+import { credentialOwner } from "../../coworker/claude-code.js";
 import {
   agentAcpCommand,
   readChatRuntimeChoices,
@@ -222,6 +223,7 @@ export async function runChatRuntimeCommand({
               ? inferenceHosts
               : [saved.inferenceHost],
           path: env.PATH,
+          owner: credentialOwner(target),
         })
       : undefined;
   let apiKey = "";

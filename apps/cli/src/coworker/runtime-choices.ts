@@ -7,12 +7,13 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, normalize } from "node:path";
+import { dirname, isAbsolute, join, normalize, resolve } from "node:path";
 
 import type { ChatRuntimeTarget } from "./runtime-credentials.js";
 
@@ -240,6 +241,36 @@ export function writePrivateFile(path: string, content: string): void {
   renameSync(temporary, path);
 }
 
+/** A path as the file system sees it: links resolved when it exists. */
+function canonical(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
+/**
+ * The file a package's `bin` entry names, if the package has it: what its
+ * `.bin` launcher must link to.
+ */
+export function launcherEntry(
+  modules: string,
+  name: string,
+  bin: string,
+): string | undefined {
+  try {
+    const manifest = JSON.parse(
+      readFileSync(join(modules, name, "package.json"), "utf8"),
+    );
+    const entry =
+      typeof manifest.bin === "string" ? manifest.bin : manifest.bin?.[bin];
+    return typeof entry === "string" ? join(modules, name, entry) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Another Coworker whose saved choices use `agentHome`, if any. */
 export function coworkerUsingHome(
   target: ChatRuntimeTarget,
@@ -256,7 +287,8 @@ export function coworkerUsingHome(
     try {
       const other = JSON.parse(readFileSync(path, "utf8"));
       if (
-        other?.agentHome === agentHome &&
+        typeof other?.agentHome === "string" &&
+        canonical(other.agentHome) === canonical(agentHome) &&
         typeof other.coworkerId === "string"
       )
         return other.coworkerId;

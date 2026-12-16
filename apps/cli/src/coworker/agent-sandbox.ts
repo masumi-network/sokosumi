@@ -27,13 +27,12 @@ import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 
 import {
+  assertPinnedClaude,
   CLAUDE_CODE_SESSION_META,
   CLAUDE_TURN_SETTINGS,
-  claudeAdapterEntry,
-  isClaudeInstall,
+  carriesClaude,
   readClaudeCredential,
 } from "./claude-code.js";
-import { CHAT_AGENT_PACKAGES, installedVersion } from "./runtime-choices.js";
 
 const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 
@@ -83,6 +82,11 @@ export interface ConfineAgentOptions {
   env: NodeJS.ProcessEnv;
   /** `host` or `host:port` the agent may reach through the parent's proxy, for model inference. */
   inferenceHosts: string[];
+  /**
+   * The Coworker this runtime serves (`credentialOwner`): a Claude Code
+   * credential must have been saved for it.
+   */
+  owner?: string;
   /** The owner's PATH, to find a bare executable. */
   path?: string;
 }
@@ -505,18 +509,10 @@ function claudeProfile(
   options: ConfineAgentOptions,
   agentFile: string,
   modules: string,
+  args: string[],
   home: string | undefined,
 ) {
-  const { name, version } = CHAT_AGENT_PACKAGES["claude-code"];
-  const entry = claudeAdapterEntry(modules);
-  if (
-    !existsSync(entry) ||
-    agentFile !== real(entry) ||
-    installedVersion(modules, name) !== version
-  )
-    throw new Error(
-      `Claude Code runs only through ${name}@${version}. Install it with \`sokosumi coworkers setup --agent claude-code\`.`,
-    );
+  assertPinnedClaude(agentFile, modules, args);
   if (options.cwd !== undefined)
     throw new Error(
       "Claude Code gets an empty working folder of its own: drop --cwd.",
@@ -525,7 +521,11 @@ function claudeProfile(
     throw new Error("Claude Code takes no --agent-env.");
   if (options.inferenceHosts.some((host) => parseHost(host) !== CLAUDE_HOST))
     throw new Error("Claude Code reaches only api.anthropic.com.");
-  const credential = home && readClaudeCredential(home);
+  if (!options.owner)
+    throw new Error(
+      "Claude Code runs only for the Coworker it was set up for.",
+    );
+  const credential = home && readClaudeCredential(home, options.owner);
   if (!credential)
     throw new Error(
       "Claude Code has no model credential in its agent home. Run `sokosumi coworkers setup --agent claude-code`.",
@@ -546,11 +546,13 @@ export async function confineAgent(
   const executable = real(resolveExecutable(word, options.path));
   let command: string[];
   let agentFile: string;
+  let agentArgs = args;
   if (executable === node) {
     if (!args[0] || !isAbsolute(args[0]))
       throw new Error("--acp: node needs the agent script's absolute path");
     agentFile = real(args[0]);
-    command = [node, agentFile, ...args.slice(1)];
+    agentArgs = args.slice(1);
+    command = [node, agentFile, ...agentArgs];
   } else {
     agentFile = executable;
     command = isNodeScript(executable)
@@ -559,8 +561,9 @@ export async function confineAgent(
   }
   const modules = packageRoot(agentFile);
   const home = options.home === undefined ? undefined : real(options.home);
-  const claude = isClaudeInstall(modules)
-    ? claudeProfile(options, agentFile, modules, home)
+  // Fails closed: anything carrying Claude Code gets its rules or does not run.
+  const claude = carriesClaude(agentFile, modules)
+    ? claudeProfile(options, agentFile, modules, agentArgs, home)
     : undefined;
   if (!claude && options.cwd === undefined)
     throw new Error("runtime serve requires --cwd DIR");

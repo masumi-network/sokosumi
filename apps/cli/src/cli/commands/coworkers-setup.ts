@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 
 import {
@@ -29,7 +29,9 @@ import type { CliTargetConfig, RequestNetwork } from "../../auth/config.js";
 import type { CredentialStore } from "../../auth/secure-store.js";
 import { checkAgentFolders } from "../../coworker/agent-sandbox.js";
 import {
+  assertPinnedClaude,
   CLAUDE_CREDENTIAL_FILE,
+  credentialOwner,
   readClaudeCredential,
   saveClaudeCredential,
 } from "../../coworker/claude-code.js";
@@ -43,6 +45,7 @@ import {
   type ChatRuntimeChoices,
   coworkerUsingHome,
   installedVersion,
+  launcherEntry,
   readChatRuntimeChoices,
   writeChatRuntimeChoices,
 } from "../../coworker/runtime-choices.js";
@@ -130,8 +133,22 @@ export function readHiddenLine(
       if (error) reject(error);
       else resolve(value);
     };
+    // An escape sequence (bracketed paste, arrow keys) is dropped whole.
+    let escape: "" | "start" | "csi" = "";
     const onData = (chunk: Buffer | string) => {
       for (const char of String(chunk)) {
+        if (escape === "start") {
+          escape = char === "[" ? "csi" : "";
+          continue;
+        }
+        if (escape === "csi") {
+          if (char >= "@" && char <= "~") escape = "";
+          continue;
+        }
+        if (char === "\u001b") {
+          escape = "start";
+          continue;
+        }
         if (char === "\r" || char === "\n") return finish();
         if (char === "\u0003" || char === "\u0004")
           return finish(new Error("Cancelled. Nothing was saved."));
@@ -210,7 +227,8 @@ function slugify(value: string): string {
 
 function absolute(path: string, homeDir: string): string {
   const expanded = path.startsWith("~/") ? join(homeDir, path.slice(2)) : path;
-  return isAbsolute(expanded) ? expanded : resolve(expanded);
+  // One spelling per folder: no trailing slash, `.` or `..`.
+  return resolve(expanded);
 }
 
 export interface CoworkersSetupInput {
@@ -855,9 +873,27 @@ export async function runCoworkersSetup({
       context.homeDir,
     );
     const modules = join(agentDir, "node_modules");
-    const installed = () => installedVersion(modules, agentPackage.name);
+    // The pinned version, and a launcher that runs that package's own entry:
+    // runtime serve's rules, checked before Ready.
+    const pinnedInstall = () => {
+      if (installedVersion(modules, agentPackage.name) !== agentPackage.version)
+        return false;
+      try {
+        const launcher = realpathSync(agentAcpCommand(agent, agentDir));
+        const entry = launcherEntry(
+          modules,
+          agentPackage.name,
+          agentPackage.bin,
+        );
+        if (!entry || launcher !== realpathSync(entry)) return false;
+        if (claude) assertPinnedClaude(launcher, realpathSync(modules), []);
+        return true;
+      } catch {
+        return false;
+      }
+    };
     if (existsSync(agentAcpCommand(agent, agentDir))) {
-      if (installed() !== agentPackage.version)
+      if (!pinnedInstall())
         throw new Halt(
           "stopped",
           `${local(agentDir)} does not hold ${spec}. Choose an empty folder with --agent-dir, or remove that one.`,
@@ -890,7 +926,7 @@ export async function runCoworkersSetup({
           spec,
         ]) !== 0 ||
         !existsSync(agentAcpCommand(agent, agentDir)) ||
-        installed() !== agentPackage.version
+        !pinnedInstall()
       )
         throw new Error(`npm could not install ${spec} into ${agentDir}.`);
     }
@@ -938,6 +974,7 @@ export async function runCoworkersSetup({
       mkdirSync(agentHome, { recursive: true, mode: 0o700 });
       if (cwd) mkdirSync(cwd, { recursive: true });
     }
+    const owner = credentialOwner(runtime);
     // The rules runtime serve enforces, before the login and before Ready.
     if (
       !check ||
@@ -988,7 +1025,8 @@ export async function runCoworkersSetup({
       const fromStdin = optionBoolean(options, "model-key-stdin");
       let present = false;
       try {
-        present = existsSync(agentHome) && !!readClaudeCredential(agentHome);
+        present =
+          existsSync(agentHome) && !!readClaudeCredential(agentHome, owner);
       } catch (error) {
         throw new Halt(
           "stopped",
@@ -1011,7 +1049,7 @@ export async function runCoworkersSetup({
             `${how} Then run: printenv ANTHROPIC_API_KEY | ${cli} coworkers setup --agent claude-code --agent-home ${shellSingleQuote(agentHome)} --model-key-stdin`,
           );
         // The credential is never echoed: only whether it has a known shape.
-        if (!saveClaudeCredential(agentHome, modelSecret))
+        if (!saveClaudeCredential(agentHome, modelSecret, owner))
           throw new Halt(
             "stopped",
             "That is no Anthropic API key (sk-ant-api…) or setup-token (sk-ant-oat…). Nothing was saved.",
@@ -1048,7 +1086,10 @@ export async function runCoworkersSetup({
           );
       }
     }
-    save({ agent, agentDir, agentHome, inferenceHost, cwd });
+    // A switch is saved only after the Check step, so a failed check leaves the old agent serving.
+    const commit = () =>
+      save({ agent, agentDir, agentHome, inferenceHost, cwd });
+    if (!switching) commit();
     record(
       step,
       "done",
@@ -1088,6 +1129,7 @@ export async function runCoworkersSetup({
           "Chat runtimes are switched off on this server (COWORKER_CHAT_RUNTIME_ENABLED). Ask Sokosumi to turn them on; nothing else is left.",
         );
       }
+    if (switching) commit();
   } catch (error) {
     const secrets = [stored?.apiKey, modelSecret].filter(
       (value): value is string => Boolean(value),
