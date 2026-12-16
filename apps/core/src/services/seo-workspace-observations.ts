@@ -58,11 +58,12 @@ export async function loadSeoWorkspaceObservations(
         })
       : [],
   ]);
-  const diffBaselines = await loadSeoRunDiffBaselines(
-    where,
-    evidence,
-    SEO_WORKSPACE_EVIDENCE_LIMIT,
-  );
+  const { baselines: diffBaselines, reports: baselineReports } =
+    await loadSeoRunDiffBaselines(
+      where,
+      evidence,
+      SEO_WORKSPACE_EVIDENCE_LIMIT,
+    );
   const taskIds = evidence.flatMap((row) =>
     row.kind === "audit_full" && row.sourceTaskId ? [row.sourceTaskId] : [],
   );
@@ -122,6 +123,7 @@ export async function loadSeoWorkspaceObservations(
   return {
     taskPlans: plans,
     parseMs,
+    baselineReports,
     observations,
     historyLimited:
       evidence.length >= SEO_WORKSPACE_EVIDENCE_LIMIT ||

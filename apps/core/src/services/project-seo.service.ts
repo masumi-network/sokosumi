@@ -513,6 +513,7 @@ export async function getProjectSeoWorkspace(
       diffBaselines,
       taskPlans,
       parseMs,
+      baselineReports,
     },
     keywords,
     competitors,
@@ -760,12 +761,13 @@ export async function getProjectSeoWorkspace(
     monitored.strategy,
     trackedProductCompetitors ?? [],
   );
-  // The history loads its own rows; those the workspace load also read keep the Report it parsed.
-  const parsed = new Map(
-    observations.flatMap((row) =>
+  // The history loads its own rows; those the workspace load or the run-diff baselines also read keep that parse.
+  const parsed = new Map([
+    ...baselineReports,
+    ...observations.flatMap((row) =>
       row.report !== undefined ? [[row.id, row.report] as const] : [],
     ),
-  );
+  ]);
   const ranked = withSeoRankings(
     {
       ...monitored,

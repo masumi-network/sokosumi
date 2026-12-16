@@ -4116,7 +4116,7 @@ describe.skipIf(!enabled)(
       const first = await put(0, true);
       for (let i = 1; i <= SEO_RUN_DIFF_BASELINES; i++) await put(i, false);
       const recent = await put(SEO_RUN_DIFF_BASELINES + 1, true);
-      const rows = await loadSeoRunDiffBaselines(
+      const { baselines: rows } = await loadSeoRunDiffBaselines(
         { projectId, pageIds: { has: page.id } },
         [recent],
         1,
@@ -4160,16 +4160,45 @@ describe.skipIf(!enabled)(
           observedAt: new Date("2026-10-01T00:00:00Z"),
         })),
       });
+      // Past the list too, and unreadable: the history leaves it out.
+      const unreadable = "2026-09-03T09:00:00.000Z";
+      await prisma.projectSeoObservation.create({
+        data: {
+          projectId,
+          source: "seo_coworker",
+          kind: "rankings",
+          sourceKey: randomUUID(),
+          pageIds: [page.id],
+          artifactHash: "rank-history",
+          payload: { kind: "rankings", observedAt: unreadable },
+          observedAt: new Date(unreadable),
+        },
+      });
       const newest = await storeResult(
         page.id,
         rankingsPayload(page.url, "2026-11-01T09:00:00.000Z", { position: 2 }),
       );
+      using parse = vi.spyOn(publicSeoPayloadSchema, "safeParse");
       const workspace = await getProjectSeoWorkspace(actor, {
         pageId: page.id,
       });
       expect(workspace.observations.some((row) => row.id === older[0].id)).toBe(
         false,
       );
+      // The run-diff baselines load the older results too: the history takes their parse, an unreadable one included.
+      for (const observedAt of [
+        "2026-09-01T09:00:00.000Z",
+        "2026-09-02T09:00:00.000Z",
+        unreadable,
+      ])
+        expect(
+          parse.mock.calls.filter(
+            ([payload]) =>
+              (payload as { observedAt?: string } | null)?.observedAt ===
+              observedAt,
+          ),
+          observedAt,
+        ).toHaveLength(1);
       const row = workspace.keywords.find(
         (item) => item.observationId === newest.id,
       );
