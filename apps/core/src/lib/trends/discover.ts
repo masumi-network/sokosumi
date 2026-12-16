@@ -4,7 +4,7 @@ import {
   canonicalizeTrendHandle,
   isYouTubeChannelId,
   PLATFORM_URL_HOSTS,
-} from "@/clients/trend-providers";
+} from "@/clients/trend-providers/normalize";
 import { getEnv } from "@/config/env";
 import { bareHost } from "@/lib/competitors/text";
 import {

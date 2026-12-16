@@ -44,7 +44,7 @@ import prisma from "@/lib/db/prisma";
 import {
   ACTION_CAPABILITIES,
   isExternalEffectToolCall,
-} from "./action-receipts";
+} from "@/lib/soko-bot/tool-effects";
 import {
   isOwnerRequest,
   type OwnerRequestTurn,

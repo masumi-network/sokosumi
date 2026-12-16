@@ -3,7 +3,7 @@ import {
   MAX_PROJECT_TREND_SOURCES,
   trendWatchlistInputSchema,
 } from "@sokosumi/soko-bot";
-import { canonicalizeTrendHandle } from "@/clients/trend-providers";
+import { canonicalizeTrendHandle } from "@/clients/trend-providers/normalize";
 import prisma from "@/lib/db/prisma";
 import { BENCHMARK_PAID_MEDIA_REFUSAL } from "./media-stub";
 

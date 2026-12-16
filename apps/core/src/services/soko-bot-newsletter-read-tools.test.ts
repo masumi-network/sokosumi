@@ -1,6 +1,6 @@
 import type { SokoBotCapability } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ACTION_CAPABILITIES } from "@/lib/soko-bot/action-receipts";
+import { ACTION_CAPABILITIES } from "@/lib/soko-bot/tool-effects";
 import {
   NEWSLETTER,
   NEWSLETTER_ISSUE,

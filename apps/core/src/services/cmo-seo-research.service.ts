@@ -40,11 +40,6 @@ import { researchKeywordRun } from "./cmo-keyword-research-run";
 import { latestCmoSeoAudit } from "./cmo-seo-audit.service";
 import { cmoSeoMarket } from "./cmo-seo-market";
 
-export {
-  CMO_KEYWORD_SEARCHES_PER_DAY,
-  keywordSearchesLeft,
-} from "./cmo-keyword-purchases";
-
 const DAY_MS = 86_400_000;
 /** Keyword volumes are monthly: a search for the same topic is read again after a week. */
 const KEYWORD_CACHE_MS = 7 * DAY_MS;

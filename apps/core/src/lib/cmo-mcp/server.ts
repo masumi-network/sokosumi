@@ -1113,7 +1113,7 @@ export function createCmoMcpServer(
   );
 
   // ===========================================================================
-  // 8b. cuso_ads_budget (Phase 2: set or disable monthly ad budget)
+  // 8b. cuso_ads_budget (set or disable monthly ad budget)
   // ===========================================================================
   server.registerTool(
     "cuso_ads_budget",
@@ -1162,7 +1162,7 @@ export function createCmoMcpServer(
   );
 
   // ===========================================================================
-  // 8c. cuso_channel_mode (Phase 2: manual / dismissed / parked channel mode)
+  // 8c. cuso_channel_mode (manual / dismissed / parked channel mode)
   // ===========================================================================
   server.registerTool(
     "cuso_channel_mode",
@@ -1254,7 +1254,7 @@ export function createCmoMcpServer(
   );
 
   // ===========================================================================
-  // 8d. cuso_presenter (Phase 2: upload or clear owner selfie for talking videos)
+  // 8d. cuso_presenter (upload or clear owner selfie for talking videos)
   // ===========================================================================
   server.registerTool(
     "cuso_presenter",
@@ -2238,7 +2238,7 @@ export function createCmoMcpServer(
   );
 
   // ===========================================================================
-  // Phase 2 intelligence, SEO, billing portal tools & live resources
+  // Intelligence, SEO, billing portal tools & live resources
   // ===========================================================================
   registerCmoMcpIntelligenceSurface(server, context, {
     requireOperationalCaller,

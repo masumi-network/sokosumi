@@ -42,11 +42,7 @@ import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
-import {
-  ACTION_CAPABILITIES,
-  ACTION_RECEIPT_CAPABILITIES,
-  actionInputHash,
-} from "@/lib/soko-bot/action-receipts";
+import { actionInputHash } from "@/lib/soko-bot/action-receipts";
 import {
   evaluateTurnWebTaint,
   isCapabilityWebTaintSensitive,
@@ -64,6 +60,10 @@ import {
   storableJsonValue,
 } from "@/lib/soko-bot/persisted-value";
 import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliation-lease";
+import {
+  ACTION_CAPABILITIES,
+  ACTION_RECEIPT_CAPABILITIES,
+} from "@/lib/soko-bot/tool-effects";
 import { isCmoBrandBrainTurn, turnRunModel } from "@/lib/soko-bot/turn-model";
 import type { AuthorizedSokoBotRuntime } from "@/services/soko-bot-runtime.service";
 import { resolveRunnableSokoBotVersion } from "@/services/soko-bot-version.service";

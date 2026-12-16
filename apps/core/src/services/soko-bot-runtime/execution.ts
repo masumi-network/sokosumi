@@ -18,11 +18,9 @@ import { readTableOperation } from "@/helpers/data-table";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import {
-  ACTION_CAPABILITIES,
   actionInputHash,
   actionOperationKey,
   externalActionReceipt,
-  isExternalEffectToolCall,
   verifyTaskArchiveReceipt,
 } from "@/lib/soko-bot/action-receipts";
 import {
@@ -35,6 +33,10 @@ import {
   assertEvaluationTool,
 } from "@/lib/soko-bot/evaluation-dispatch";
 import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
+import {
+  ACTION_CAPABILITIES,
+  isExternalEffectToolCall,
+} from "@/lib/soko-bot/tool-effects";
 import { markUncertainToolOutcome } from "@/lib/soko-bot/tool-errors";
 import { chatResultSnapshotSchema } from "@/schemas/chat-result-preview.schema";
 import { socialPostSchema } from "@/schemas/social-post.schema";

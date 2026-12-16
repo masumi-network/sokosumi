@@ -1,10 +1,7 @@
 import { SOKO_BOT_TOOL_REFUSED } from "@sokosumi/soko-bot";
 import { z } from "zod";
 import prisma from "@/lib/db/prisma";
-import {
-  isExternalEffectToolCall,
-  STUDIO_JOB_CAPABILITIES,
-} from "@/lib/soko-bot/action-receipts";
+import { STUDIO_JOB_CAPABILITIES } from "@/lib/soko-bot/action-receipts";
 import {
   parseActionNarrativeText,
   type RecoverableCall,
@@ -30,6 +27,7 @@ import {
   resolveRequestId,
 } from "@/lib/soko-bot/request-chain";
 import { isStoredSystemTurnRoute } from "@/lib/soko-bot/system-routes";
+import { isExternalEffectToolCall } from "@/lib/soko-bot/tool-effects";
 import {
   CHANGE_CLAIM,
   changeTools,

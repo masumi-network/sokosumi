@@ -1,10 +1,10 @@
 import { SOKO_BOT_TOOL_INPUT_SCHEMAS } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { actionInputHash } from "@/lib/soko-bot/action-receipts";
 import {
   ACTION_CAPABILITIES,
-  actionInputHash,
   EXTERNAL_EFFECT_CAPABILITIES,
-} from "@/lib/soko-bot/action-receipts";
+} from "@/lib/soko-bot/tool-effects";
 import {
   NEWSLETTER_ISSUE,
   NEWSLETTER_PROJECT_ID,

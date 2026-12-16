@@ -9,7 +9,7 @@ import {
   getChatRoomFirstUnreadMessage,
   getChatRoomUnreadCounts,
   getChatRoomUnreadCountsAndThreads,
-  listChatRoomUnreadThreads,
+  listChatRoomUnreadThreadsWithCounts,
   listEarlierThreadsAcrossRooms,
   listUnreadThreadsAcrossRooms,
 } from "./room-unread";
@@ -265,7 +265,8 @@ describe.skipIf(!enabled)("sidebar rooms against PostgreSQL", () => {
         [roomId, { channel: 0, thread: 3, total: 3 }],
       ]);
 
-      const previews = await listChatRoomUnreadThreads(page, READER, tx);
+      const { threadsByRoom: previews } =
+        await listChatRoomUnreadThreadsWithCounts(page, READER, tx);
       expect(
         previews
           .get(roomId)
