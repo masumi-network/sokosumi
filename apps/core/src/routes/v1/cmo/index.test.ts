@@ -92,6 +92,9 @@ vi.mock("@/services/cmo-drafts.service", () => ({
   editCmoDraft: editDraftMock,
   readCmoTikTokCreator: tikTokCreatorMock,
 }));
+vi.mock("./chat-unread", () => ({
+  chatUnread: async () => ({ chatUnreadCount: 0 }),
+}));
 vi.mock("@/services/cmo-overview.service", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@/services/cmo-overview.service")>();
