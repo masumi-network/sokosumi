@@ -32,7 +32,6 @@ vi.mock("@/config/env", async (importOriginal) => {
 
 import prisma from "@/lib/db/prisma";
 import type { DriveBlobStore } from "@/lib/drive-blob";
-import { deleteDataRoomsUnder } from "@/services/data-room-paths.service";
 import {
   deleteDriveFolder,
   lockDriveFolderStores,
@@ -681,12 +680,6 @@ describe.skipIf(!enabled)("Drive folder backfill", () => {
       ownerId: organizationId,
     });
     const deleteRoomFolder = async () => {
-      // The route's order: the room first, the rows last.
-      await deleteDataRoomsUnder({
-        scope: "organization",
-        ownerId: organizationId,
-        folderPath: "Rooms",
-      });
       await deleteDriveFolder({
         workspaceId: orgWorkspaceId,
         scope: "organization",

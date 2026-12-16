@@ -2890,11 +2890,9 @@ export const patchDriveLabelsById = <ThrowOnError extends boolean = false>(optio
 });
 
 /**
- * The folders files are filed under in this workspace, deepest paths and
- * their ancestors, for the catalog's folder facet.
- *
- * Derived from the stored blob pathnames, so it lists folders that hold a
- * file. An empty folder has no catalog entry and is not returned here.
+ * The folders of this Drive store and their ancestors, for the catalog's
+ * folder facet. Includes empty folders: one made with New folder, and one
+ * whose files were deleted or moved away.
  */
 export const getDriveFolders = <ThrowOnError extends boolean = false>(options: Options<GetDriveFoldersData, ThrowOnError>): RequestResult<GetDriveFoldersResponses, GetDriveFoldersErrors, ThrowOnError> => (options.client ?? client).get<GetDriveFoldersResponses, GetDriveFoldersErrors, ThrowOnError>({
     responseTransformer: getDriveFoldersResponseTransformer,

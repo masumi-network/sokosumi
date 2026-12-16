@@ -35,6 +35,7 @@ const db = vi.hoisted(() => {
       deleteMany: vi.fn(),
     },
     dataRoomColleague: { findUnique: vi.fn() },
+    driveFolder: { findUnique: vi.fn(async () => null) },
     member: { findUnique: vi.fn() },
     $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
   };
