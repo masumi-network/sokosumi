@@ -24,18 +24,35 @@ const { blobs, BlobNotFoundError } = vi.hoisted(() => ({
 }));
 vi.mock("@vercel/blob", () => ({
   BlobNotFoundError,
-  list: vi.fn(async ({ prefix }: { prefix: string }) => ({
-    blobs: [...blobs]
-      .filter(([pathname]) => pathname.startsWith(prefix))
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([pathname, size]) => ({
-        pathname,
-        size,
-        url: `https://store.public.blob.vercel-storage.com/${pathname}`,
-        uploadedAt: new Date("2026-01-01T00:00:00.000Z"),
-      })),
-    hasMore: false,
-  })),
+  list: vi.fn(
+    async ({
+      prefix,
+      cursor,
+      limit = 1_000,
+    }: {
+      prefix: string;
+      cursor?: string;
+      limit?: number;
+    }) => {
+      const paths = [...blobs]
+        .filter(
+          ([pathname]) =>
+            pathname.startsWith(prefix) && (!cursor || pathname > cursor),
+        )
+        .sort(([a], [b]) => a.localeCompare(b));
+      const page = paths.slice(0, limit);
+      return {
+        blobs: page.map(([pathname, size]) => ({
+          pathname,
+          size,
+          url: `https://store.public.blob.vercel-storage.com/${pathname}`,
+          uploadedAt: new Date("2026-01-01T00:00:00.000Z"),
+        })),
+        hasMore: paths.length > limit,
+        cursor: paths.length > limit ? page.at(-1)?.[0] : undefined,
+      };
+    },
+  ),
   head: vi.fn(async (pathname: string) => {
     const size = blobs.get(pathname);
     if (size === undefined) throw new BlobNotFoundError();
@@ -68,7 +85,10 @@ import {
   runDriveCatalogCheck,
 } from "@/services/drive-catalog-check.service";
 import { backfillDriveStore } from "@/services/file-backfill.service";
-import { tombstoneDriveUploadResource } from "@/services/file-catalog.service";
+import {
+  renameDriveUploadResource,
+  tombstoneDriveUploadResource,
+} from "@/services/file-catalog.service";
 import { expectCoreLog } from "@/test/core-log";
 
 /**
@@ -528,6 +548,115 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
         where: { id: unvisited.id },
       }),
     ).toMatchObject({ catalogVerifiedAt: null, catalogDueAt: null });
+  });
+
+  it("finishes a catalog across visits and accounts for changes behind the cursor", async () => {
+    const { id } = await scopeRow();
+    for (let i = 0; i < 101; i += 1) {
+      blobs.set(`${prefix}file-${String(i).padStart(3, "0")}.pdf`, 5);
+    }
+    const makeDue = () =>
+      prisma.fileEvidenceScope.update({
+        where: { id },
+        data: { catalogDueAt: new Date(Date.now() - 1) },
+      });
+
+    expect(await runCheck()).toMatchObject({
+      complete: false,
+      adopted: 50,
+      verified: false,
+    });
+    expect(await runCheck()).toBeNull();
+    const jobs = await prisma.fileIndexJob.findMany({
+      where: { resource: { workspaceId }, pipeline: "EXTRACT" },
+      orderBy: { runAfter: "asc" },
+      select: { runAfter: true },
+    });
+    expect(jobs).toHaveLength(50);
+    expect(jobs.at(-1)!.runAfter.getTime() - jobs[0]!.runAfter.getTime()).toBe(
+      490_000,
+    );
+
+    const deleted = `${prefix}file-000.pdf`;
+    blobs.delete(deleted);
+    await tombstoneDriveUploadResource({ ...store(), pathname: deleted });
+    await row("a-new-upload.pdf", FileResourceLifecycle.PENDING);
+    blobs.set(`${prefix}a-new-upload.pdf`, 6);
+
+    const progress = (await scopeRow()).catalogScan;
+    vi.mocked(list).mockRejectedValueOnce(new Error("Blob unavailable"));
+    expectCoreLog(
+      "warn",
+      "Could not check a Drive store's catalog against Blob",
+    );
+    await makeDue();
+    expect(await runCheck()).toBeNull();
+    expect((await scopeRow()).catalogScan).toEqual(progress);
+    expect(await runCheck()).toBeNull();
+
+    await makeDue();
+    expect(await runCheck()).toMatchObject({
+      complete: false,
+      adopted: 50,
+      verified: false,
+    });
+    await makeDue();
+    expect(await runCheck()).toMatchObject({
+      complete: true,
+      adopted: 1,
+      verified: true,
+    });
+    expect(await isDriveStoreCatalogReadable(store())).toBe(false);
+    expect(await extractions()).toBe(101);
+    expect(await lifecycles()).not.toHaveProperty("file-000.pdf");
+
+    await makeDue();
+    expect(await runCheck()).toMatchObject({
+      complete: false,
+      adopted: 1,
+      verified: false,
+    });
+    await makeDue();
+    expect(await runCheck()).toMatchObject({
+      complete: false,
+      adopted: 0,
+      verified: false,
+    });
+    await makeDue();
+    expect(await runCheck()).toMatchObject({
+      complete: true,
+      adopted: 0,
+      verified: true,
+    });
+    expect(await isDriveStoreCatalogReadable(store())).toBe(true);
+    expect(await extractions()).toBe(102);
+  });
+
+  it("restarts when an uncataloged file moves behind the saved cursor", async () => {
+    const { id } = await scopeRow();
+    for (let i = 0; i < 51; i += 1) {
+      blobs.set(`${prefix}file-${String(i).padStart(3, "0")}.pdf`, 5);
+    }
+    expect(await runCheck()).toMatchObject({ complete: false, adopted: 50 });
+    const fromPathname = `${prefix}file-050.pdf`;
+    const toPathname = `${prefix}a-moved.pdf`;
+    blobs.delete(fromPathname);
+    blobs.set(toPathname, 5);
+    await renameDriveUploadResource({
+      ...store(),
+      fromPathname,
+      toPathname,
+      displayName: "a-moved.pdf",
+    });
+    expect(await runCheck()).toBeNull();
+    await prisma.fileEvidenceScope.update({
+      where: { id },
+      data: { catalogDueAt: new Date(Date.now() - 1) },
+    });
+    expect(await runCheck()).toMatchObject({ complete: false, adopted: 1 });
+    expect((await lifecycles())["a-moved.pdf"]).toBe(
+      FileResourceLifecycle.ACTIVE,
+    );
   });
 
   it("keeps prior adoptions when a check runs out of time", async () => {

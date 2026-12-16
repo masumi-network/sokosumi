@@ -7525,6 +7525,7 @@ model FileEvidenceScope {
   catalogVerifiedAt DateTime?
   /// When the check should run next; null for a store never checked.
   catalogDueAt      DateTime?
+  catalogScan       Json?
 
   chunks    FileChunk[]
   labels    FileLabel[]
@@ -7592,6 +7593,7 @@ model FileResource {
 
   lifecycle    FileResourceLifecycle @default(PENDING)
   tombstonedAt DateTime?
+  catalogSeenScanId String? @db.Uuid
 
   lineageId String?      @db.Uuid
   lineage   FileLineage? @relation(fields: [lineageId], references: [id], onDelete: SetNull)

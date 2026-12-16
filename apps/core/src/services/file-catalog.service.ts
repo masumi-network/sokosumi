@@ -8,9 +8,14 @@ import {
   FileSourceScope,
   type Prisma,
 } from "@sokosumi/database";
-import { normalizeFileResourceName } from "@sokosumi/utils";
+import { PrismaRaw } from "@sokosumi/database/client";
+import {
+  isDriveFolderMarker,
+  normalizeFileResourceName,
+} from "@sokosumi/utils";
 
 import prisma from "@/lib/db/prisma";
+import { driveOwnerOf } from "@/lib/drive-blob";
 import { ensureEvidenceScope } from "@/lib/files/evidence-scope";
 import { enqueueFileIndexJob } from "@/lib/files/index-jobs";
 import {
@@ -37,6 +42,29 @@ export interface DriveResourceKey {
 
 function toSourceScope(scope: "user" | "organization"): FileSourceScope {
   return scope === "user" ? FileSourceScope.USER : FileSourceScope.ORGANIZATION;
+}
+
+export const DRIVE_CATALOG_RESUME_MS = 15 * 60 * 1000;
+
+/** A change outside the catalog can invalidate an earlier part of a scan. */
+export async function invalidateDriveCatalogScan(
+  client: Prisma.TransactionClient,
+  key: { sourceScope: FileSourceScope; ownerId: string },
+): Promise<void> {
+  await client.fileEvidenceScope.updateMany({
+    where: {
+      sourceKind: FileSourceKind.DRIVE_UPLOAD,
+      sourceScope: key.sourceScope,
+      sourceId: key.ownerId,
+    },
+    data: {
+      catalogScan: PrismaRaw.DbNull,
+      catalogVerifiedAt: null,
+      catalogDueAt: new Date(Date.now() + DRIVE_CATALOG_RESUME_MS),
+      catalogLeaseId: null,
+      catalogLeaseUntil: null,
+    },
+  });
 }
 
 /**
@@ -256,17 +284,27 @@ export async function renameDriveUploadResource(input: {
   const sourceScope = toSourceScope(input.scope);
 
   await prisma.$transaction(async (tx) => {
-    const resource = await tx.fileResource.findUnique({
-      where: {
-        workspaceId_sourceKind_sourceScope_sourceId: {
-          workspaceId: input.workspaceId,
-          sourceKind: FileSourceKind.DRIVE_UPLOAD,
-          sourceScope,
-          sourceId: input.fromPathname,
+    const findResource = () =>
+      tx.fileResource.findUnique({
+        where: {
+          workspaceId_sourceKind_sourceScope_sourceId: {
+            workspaceId: input.workspaceId,
+            sourceKind: FileSourceKind.DRIVE_UPLOAD,
+            sourceScope,
+            sourceId: input.fromPathname,
+          },
         },
-      },
-      select: { id: true, contentRevision: true },
-    });
+        select: { id: true, contentRevision: true },
+      });
+    let resource = await findResource();
+    if (!resource && !isDriveFolderMarker(input.fromPathname)) {
+      const owner = driveOwnerOf(input.fromPathname);
+      if (owner) {
+        await invalidateDriveCatalogScan(tx, owner);
+        // Adoption may have committed while the mutation waited for the lease row.
+        resource = await findResource();
+      }
+    }
     if (!resource) return;
 
     await tx.fileResource.update({
@@ -298,17 +336,27 @@ export async function tombstoneDriveUploadResource(input: {
   const sourceScope = toSourceScope(input.scope);
 
   await prisma.$transaction(async (tx) => {
-    const resource = await tx.fileResource.findUnique({
-      where: {
-        workspaceId_sourceKind_sourceScope_sourceId: {
-          workspaceId: input.workspaceId,
-          sourceKind: FileSourceKind.DRIVE_UPLOAD,
-          sourceScope,
-          sourceId: input.pathname,
+    const findResource = () =>
+      tx.fileResource.findUnique({
+        where: {
+          workspaceId_sourceKind_sourceScope_sourceId: {
+            workspaceId: input.workspaceId,
+            sourceKind: FileSourceKind.DRIVE_UPLOAD,
+            sourceScope,
+            sourceId: input.pathname,
+          },
         },
-      },
-      select: { id: true },
-    });
+        select: { id: true },
+      });
+    let resource = await findResource();
+    if (!resource && !isDriveFolderMarker(input.pathname)) {
+      const owner = driveOwnerOf(input.pathname);
+      if (owner) {
+        await invalidateDriveCatalogScan(tx, owner);
+        // Adoption may have committed while the mutation waited for the lease row.
+        resource = await findResource();
+      }
+    }
     if (!resource) return;
 
     await tx.fileResource.update({
@@ -355,6 +403,7 @@ export async function adoptDriveUploadResource(input: {
   mimeType: string | null;
   sizeBytes: number;
   uploadedAt: Date;
+  extractionRunAfter?: Date;
   expectedReservation?: { id: string; contentRevision: number };
   client?: Prisma.TransactionClient;
 }): Promise<string | null> {
@@ -418,6 +467,7 @@ export async function adoptDriveUploadResource(input: {
             resourceId: existing.id,
             pipeline: FileIndexJobPipeline.EXTRACT,
             contentRevision: existing.contentRevision,
+            runAfter: input.extractionRunAfter,
           },
           client,
         );
@@ -469,6 +519,7 @@ export async function adoptDriveUploadResource(input: {
       resourceId: resource.id,
       pipeline: FileIndexJobPipeline.EXTRACT,
       contentRevision: 1,
+      runAfter: input.extractionRunAfter,
     },
     client,
   );

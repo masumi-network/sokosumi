@@ -5,6 +5,7 @@ import {
   FileResourceLifecycle,
   FileSourceKind,
   FileSourceScope,
+  type Prisma,
 } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
@@ -13,13 +14,17 @@ import {
   buildUserDriveFolderPrefix,
   isDriveFolderMarker,
 } from "@sokosumi/utils";
+import { z } from "zod";
 
 import prisma from "@/lib/db/prisma";
 import { driveHead, driveList, driveRoomsOf } from "@/lib/drive-blob";
 import { recordCoreWarning } from "@/lib/evlog";
 import { ensureEvidenceScope } from "@/lib/files/evidence-scope";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
-import { adoptDriveUploadResource } from "@/services/file-catalog.service";
+import {
+  adoptDriveUploadResource,
+  DRIVE_CATALOG_RESUME_MS,
+} from "@/services/file-catalog.service";
 
 /**
  * Proves a Drive store's catalog rows match Blob, so Drive Recents can read
@@ -46,13 +51,16 @@ export const DRIVE_RESERVATION_SETTLE_MS = 60 * 60 * 1000;
 const RECHECK_MS = 24 * 60 * 60 * 1000;
 /** A check that found rows without bytes, or threw, runs again after this. */
 const RETRY_MS = 60 * 60 * 1000;
-/** A check that stopped early (time, a moving room) resumes after this. */
-const RESUME_MS = 15 * 60 * 1000;
-const LIST_PAGE_SIZE = 1_000;
-/** A larger store stays on Blob: the check would not finish in one run. */
-const MAX_LIST_PAGES = 100;
-/** Live rows Blob did not list, looked up one by one before giving up. */
-const MAX_MISSING_LOOKUPS = 50;
+const LIST_PAGE_SIZE = 25;
+const PAGES_PER_VISIT = 2;
+const EXTRACTION_SPACING_MS = 10_000;
+const catalogScanSchema = z.object({
+  id: z.uuid(),
+  startedAt: z.iso.datetime(),
+  cursor: z.string().nullable(),
+  listed: z.boolean(),
+});
+type CatalogScan = z.infer<typeof catalogScanSchema>;
 
 export interface DriveStoreKey {
   workspaceId: string;
@@ -65,6 +73,7 @@ interface StoreRow {
   workspaceId: string;
   sourceScope: FileSourceScope;
   sourceId: string;
+  catalogScan: Prisma.JsonValue;
 }
 
 export interface DriveStoreLease {
@@ -134,7 +143,14 @@ export async function claimDriveStoreLease(
 /** Give the lease back, writing `data` only while it is still ours. */
 export async function releaseDriveStoreLease(
   lease: DriveStoreLease,
-  data: { catalogDueAt?: Date; catalogVerifiedAt?: Date | null } = {},
+  data: Pick<
+    Prisma.FileEvidenceScopeUpdateManyMutationInput,
+    | "catalogDueAt"
+    | "catalogScan"
+    | "catalogVerifiedAt"
+    | "backfilledAt"
+    | "backfillCursor"
+  > = {},
 ): Promise<void> {
   await prisma.fileEvidenceScope.updateMany({
     where: { id: lease.scopeId, catalogLeaseId: lease.leaseId },
@@ -231,11 +247,35 @@ export interface DriveCatalogCheckResult {
   verified: boolean;
 }
 
-/**
- * Check one store under `lease` and release it with the verdict and when to
- * run next. A run that stops early clears the verdict and retries from the
- * start after the cooldown. Committed adoptions survive the retry.
- */
+/** Mark only the observed identity and revision, without changing file activity. */
+async function saveScanProgress(
+  lease: DriveStoreLease,
+  scan: CatalogScan,
+  seen: { id: string; pathname: string; revision: number }[],
+): Promise<void> {
+  await prisma.$transaction(async (client) => {
+    const { count } = await client.fileEvidenceScope.updateMany({
+      where: { id: lease.scopeId, catalogLeaseId: lease.leaseId },
+      data: { catalogScan: scan },
+    });
+    if (count !== 1) throw new DriveStoreLeaseLostError();
+    if (seen.length === 0) return;
+    await client.$executeRaw`
+      UPDATE ${sharedTable("file_resource")} fr SET "catalogSeenScanId" = ${scan.id}::uuid
+      FROM (VALUES ${PrismaRaw.join(
+        seen.map(
+          ({ id, pathname, revision }) =>
+            PrismaRaw.sql`(${id}::uuid, ${pathname}::text, ${revision}::integer)`,
+        ),
+      )}) AS seen(id, pathname, revision)
+      WHERE fr.id = seen.id AND fr."sourceId" = seen.pathname
+        AND fr."contentRevision" = seen.revision AND fr."tombstonedAt" IS NULL
+        AND fr.lifecycle = 'ACTIVE'::${sharedType("FileResourceLifecycle")}
+    `;
+  });
+}
+
+/** Check a bounded slice under the store lease. */
 async function checkDriveStoreCatalog(
   store: StoreRow,
   lease: DriveStoreLease,
@@ -250,116 +290,150 @@ async function checkDriveStoreCatalog(
     missingBytes: 0,
     verified: false,
   };
-  const stop = async (dueInMs: number) => {
+  const stop = async (reset = false) => {
     await releaseDriveStoreLease(lease, {
+      ...(reset ? { catalogScan: PrismaRaw.DbNull } : {}),
       catalogVerifiedAt: null,
-      catalogDueAt: new Date(Date.now() + dueInMs),
+      catalogDueAt: new Date(Date.now() + DRIVE_CATALOG_RESUME_MS),
     });
     return result;
   };
 
-  // A room that is moving has its bytes in both stores, listed merged and
-  // capped: wait until it settles.
-  const rooms = await driveRoomsOf(store.sourceScope, store.sourceId);
+  const rooms = await prisma.dataRoom.findMany({
+    where: { sourceScope: store.sourceScope, ownerId: store.sourceId },
+    select: { folderPath: true, storage: true },
+  });
   if (rooms.some((room) => room.storage !== DataRoomStorage.PRIVATE))
-    return stop(RESUME_MS);
+    return stop(true);
 
-  // Rows first: a file deleted while Blob is listed still has its live row
-  // here, so it is not adopted again; one written meanwhile is found by
-  // `adoptDriveUploadResource` itself.
-  const liveRows = () =>
-    prisma.fileResource
-      .findMany({
-        where: {
-          workspaceId: store.workspaceId,
-          sourceKind: FileSourceKind.DRIVE_UPLOAD,
-          sourceScope: store.sourceScope,
-          tombstonedAt: null,
-        },
-        select: {
-          id: true,
-          sourceId: true,
-          lifecycle: true,
-          contentRevision: true,
-        },
-      })
-      .then((found) => found.filter((row) => row.sourceId.startsWith(prefix)));
-  const listedFrom = new Date();
-  const rows = await liveRows();
-  const rowOf = new Map(rows.map((row) => [row.sourceId, row]));
-
-  const objects = new Map<string, { size: number; uploadedAt: Date }>();
-  let cursor: string | undefined;
-  for (let page = 0; ; page += 1) {
-    if (page === MAX_LIST_PAGES) return stop(RECHECK_MS);
-    if (!shouldContinue()) return stop(RESUME_MS);
+  const scan = catalogScanSchema.safeParse(store.catalogScan).data ?? {
+    id: randomUUID(),
+    startedAt: new Date().toISOString(),
+    cursor: null,
+    listed: false,
+  };
+  const resourceWhere = {
+    workspaceId: store.workspaceId,
+    sourceKind: FileSourceKind.DRIVE_UPLOAD,
+    sourceScope: store.sourceScope,
+    tombstonedAt: null,
+  };
+  const seen: Parameters<typeof saveScanProgress>[2] = [];
+  const extractionStartsAt = Date.now();
+  for (let page = 0; !scan.listed && page < PAGES_PER_VISIT; page += 1) {
+    if (!shouldContinue()) return stop();
     if (!(await lease.renew())) return result;
-    const listed = await driveList({ prefix, cursor, limit: LIST_PAGE_SIZE });
-    for (const blob of listed.blobs)
-      if (!isDriveFolderMarker(blob.pathname))
-        objects.set(blob.pathname, {
-          size: blob.size,
-          uploadedAt: blob.uploadedAt,
-        });
-    if (!listed.hasMore) break;
-    cursor = listed.cursor;
+    const listedAt = new Date();
+    const listed = await driveList({
+      prefix,
+      cursor: scan.cursor ?? undefined,
+      limit: LIST_PAGE_SIZE,
+      rooms,
+    });
+    const files = listed.blobs.filter(
+      ({ pathname }) => !isDriveFolderMarker(pathname),
+    );
+    const rows = await prisma.fileResource.findMany({
+      where: {
+        ...resourceWhere,
+        sourceId: { in: files.map(({ pathname }) => pathname) },
+      },
+      select: {
+        id: true,
+        sourceId: true,
+        lifecycle: true,
+        contentRevision: true,
+        updatedAt: true,
+      },
+    });
+    const rowOf = new Map(rows.map((row) => [row.sourceId, row]));
+    seen.length = 0;
+    for (const blob of files) {
+      if (!shouldContinue()) return stop();
+      result.objects += 1;
+      const { pathname } = blob;
+      const observed = rowOf.get(pathname);
+      let id = observed?.id;
+      if (observed?.lifecycle !== FileResourceLifecycle.ACTIVE) {
+        if (observed && observed.updatedAt > listedAt) continue;
+        // A tombstone may have removed the pathname between LIST and the row lookup.
+        if (!observed && !(await driveHead(pathname))) continue;
+        id =
+          (await adoptUnderDriveStoreLease(lease, {
+            key: {
+              workspaceId: store.workspaceId,
+              scope,
+              ownerId: store.sourceId,
+              pathname,
+            },
+            displayName: pathname.split("/").pop() ?? pathname,
+            mimeType: null,
+            sizeBytes: blob.size,
+            uploadedAt: blob.uploadedAt,
+            extractionRunAfter: new Date(
+              extractionStartsAt + result.adopted * EXTRACTION_SPACING_MS,
+            ),
+            expectedReservation: observed,
+          })) ?? undefined;
+        if (!id) continue;
+        result.adopted += 1;
+      }
+      if (id)
+        seen.push({ id, pathname, revision: observed?.contentRevision ?? 1 });
+    }
+    if (listed.hasMore && (!listed.cursor || listed.cursor === scan.cursor))
+      return stop(true);
+    scan.cursor = listed.cursor ?? null;
+    scan.listed = !listed.hasMore;
+    await saveScanProgress(lease, scan, seen);
   }
-  result.objects = objects.size;
+  if (!scan.listed || !shouldContinue()) return stop();
 
-  // Adopt each object with no row, and activate a reservation whose bytes
-  // landed (a lost finalize, or a reused reservation).
-  for (const [pathname, blob] of objects) {
-    const observed = rowOf.get(pathname);
-    if (observed?.lifecycle === FileResourceLifecycle.ACTIVE) continue;
-    if (!shouldContinue()) return stop(RESUME_MS);
-    try {
-      const resourceId = await adoptUnderDriveStoreLease(lease, {
-        key: {
-          workspaceId: store.workspaceId,
-          scope,
-          ownerId: store.sourceId,
-          pathname,
-        },
-        displayName: pathname.split("/").pop() ?? pathname,
-        mimeType: null,
-        sizeBytes: blob.size,
-        uploadedAt: blob.uploadedAt,
-        expectedReservation: observed,
+  // Rows written or moved behind the cursor need independent confirmation.
+  const unconfirmed = await prisma.fileResource.findMany({
+    where: {
+      ...resourceWhere,
+      sourceId: { startsWith: prefix },
+      lifecycle: FileResourceLifecycle.ACTIVE,
+      OR: [
+        { catalogSeenScanId: null },
+        { catalogSeenScanId: { not: scan.id } },
+      ],
+    },
+    select: { id: true, sourceId: true, contentRevision: true },
+    take: LIST_PAGE_SIZE + 1,
+  });
+  seen.length = 0;
+  let checked = 0;
+  for (const row of unconfirmed.slice(0, LIST_PAGE_SIZE)) {
+    if (!shouldContinue()) break;
+    checked += 1;
+    if (await driveHead(row.sourceId)) {
+      seen.push({
+        id: row.id,
+        pathname: row.sourceId,
+        revision: row.contentRevision,
       });
-      if (resourceId === null) objects.delete(pathname);
-      else result.adopted += 1;
-    } catch (error) {
-      if (error instanceof DriveStoreLeaseLostError) return result;
-      throw error;
-    }
-  }
-
-  // A live row Blob did not list was written or moved during the listing, or
-  // its bytes are gone. Look again before calling it missing.
-  let lookups = 0;
-  for (const row of await liveRows()) {
-    if (row.lifecycle !== FileResourceLifecycle.ACTIVE) continue;
-    if (objects.has(row.sourceId)) continue;
-    if (!shouldContinue()) return stop(RESUME_MS);
-    if (lookups === MAX_MISSING_LOOKUPS) {
+    } else {
       result.missingBytes += 1;
-      continue;
+      break;
     }
-    lookups += 1;
-    if (!(await driveHead(row.sourceId))) result.missingBytes += 1;
   }
+  if (seen.length > 0) await saveScanProgress(lease, scan, seen);
+  if (
+    result.missingBytes === 0 &&
+    (checked < unconfirmed.length || seen.length > 0)
+  )
+    return stop();
 
-  if (!shouldContinue()) return stop(RESUME_MS);
   result.complete = true;
   result.verified = result.missingBytes === 0;
-  // The listing ran to its end, so a search's adoption has nothing left.
-  await prisma.fileEvidenceScope.updateMany({
-    where: { id: store.id, catalogLeaseId: lease.leaseId, backfilledAt: null },
-    data: { backfilledAt: new Date(), backfillCursor: null },
-  });
   await releaseDriveStoreLease(lease, {
-    // When the listing started: a reservation after it is not yet resolved.
-    catalogVerifiedAt: result.verified ? listedFrom : null,
+    catalogScan: PrismaRaw.DbNull,
+    ...(result.verified
+      ? { backfilledAt: new Date(), backfillCursor: null }
+      : {}),
+    catalogVerifiedAt: result.verified ? new Date(scan.startedAt) : null,
     catalogDueAt: new Date(
       Date.now() + (result.verified ? RECHECK_MS : RETRY_MS),
     ),
@@ -376,10 +450,11 @@ function dueStore(scopeId: string) {
   const now = new Date();
   const settled = new Date(now.getTime() - DRIVE_RESERVATION_SETTLE_MS);
   // Only expedite the daily recheck. Stops and errors use shorter cooldowns.
-  const cooldownEnd = new Date(now.getTime() + Math.max(RETRY_MS, RESUME_MS));
-  return prisma.$queryRaw<(StoreRow & { catalogDueAt: Date | null })[]>`
-    SELECT fes.id::text AS id, fes."workspaceId"::text AS "workspaceId",
-      fes."sourceScope"::text AS "sourceScope", fes."sourceId", fes."catalogDueAt"
+  const cooldownEnd = new Date(
+    now.getTime() + Math.max(RETRY_MS, DRIVE_CATALOG_RESUME_MS),
+  );
+  return prisma.$queryRaw<{ catalogDueAt: Date | null }[]>`
+    SELECT fes."catalogDueAt"
     FROM ${sharedTable("file_evidence_scope")} fes
     WHERE fes.id = ${scopeId}::uuid
       AND (fes."catalogLeaseUntil" IS NULL OR fes."catalogLeaseUntil" < ${utc(now)})
@@ -408,14 +483,24 @@ export async function runDriveCatalogCheck(
       sourceScope: sourceScopeOf(key.scope),
       sourceId: key.ownerId,
     });
-    const [store] = await dueStore(id);
-    if (!store || !shouldContinue()) return null;
-    lease = await claimDriveStoreLease(id, {
-      catalogDueAt: store.catalogDueAt,
-    });
+    const [due] = await dueStore(id);
+    if (!due || !shouldContinue()) return null;
+    lease = await claimDriveStoreLease(id, due);
     if (!lease) return null;
+    const store = await prisma.fileEvidenceScope.findUnique({
+      where: { id, catalogLeaseId: lease.leaseId },
+      select: {
+        id: true,
+        workspaceId: true,
+        sourceScope: true,
+        sourceId: true,
+        catalogScan: true,
+      },
+    });
+    if (!store) return null;
     return await checkDriveStoreCatalog(store, lease, shouldContinue);
   } catch (error) {
+    if (error instanceof DriveStoreLeaseLostError) return null;
     recordCoreWarning(
       { operation: "drive_catalog_check", workspace: { id: key.workspaceId } },
       {
