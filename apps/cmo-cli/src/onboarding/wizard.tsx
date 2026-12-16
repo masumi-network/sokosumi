@@ -137,7 +137,6 @@ export function CmoOnboardingWizard({
 
   const step: WizardStep = deriveWizardStep({
     authenticated,
-    cusos,
     overview,
     launchAcknowledged,
   });

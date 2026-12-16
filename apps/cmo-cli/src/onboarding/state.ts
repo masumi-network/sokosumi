@@ -1,6 +1,5 @@
 import { readFile } from "node:fs/promises";
 import { extname, resolve } from "node:path";
-import type { CusoProjectSummary } from "../harness/format.js";
 
 export type CmoMcpStage =
   | "awaiting_subscription"
@@ -251,13 +250,12 @@ export function hasActiveBilling(
 }
 
 /**
- * Pure server-driven state machine mapping `(authenticated, cusos, overview)`
+ * Pure server-driven state machine mapping `(authenticated, overview)`
  * onto the exact onboarding wizard step. Keeps zero local step state so
  * Ctrl+C, switching machines, or hopping between web & CLI always resumes cleanly.
  */
 export function deriveWizardStep(input: {
   authenticated: boolean;
-  cusos: readonly CusoProjectSummary[];
   overview: OnboardingOverview | null;
   launchAcknowledged?: boolean;
 }): WizardStep {
@@ -294,7 +292,6 @@ export function deriveWizardStep(input: {
 
 export function buildOnboardingStatusPayload(input: {
   authenticated: boolean;
-  cusos: readonly CusoProjectSummary[];
   overview: OnboardingOverview | null;
 }): OnboardingStatusPayload {
   const wizardStep = deriveWizardStep(input);

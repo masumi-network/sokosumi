@@ -57,44 +57,39 @@ function makeOverview(
 
 describe("deriveWizardStep state machine", () => {
   it("maps every lifecycle stage and billing/channel combination deterministically", () => {
-    expect(
-      deriveWizardStep({ authenticated: false, cusos: [], overview: null }),
-    ).toBe("auth");
-    expect(
-      deriveWizardStep({ authenticated: true, cusos: [], overview: null }),
-    ).toBe("hire");
+    expect(deriveWizardStep({ authenticated: false, overview: null })).toBe(
+      "auth",
+    );
+    expect(deriveWizardStep({ authenticated: true, overview: null })).toBe(
+      "hire",
+    );
     expect(
       deriveWizardStep({
         authenticated: true,
-        cusos: [{ projectId: PROJECT_ID, businessName: "Acme" }],
         overview: makeOverview({ stage: "awaiting_subscription" }),
       }),
     ).toBe("subscribe");
     expect(
       deriveWizardStep({
         authenticated: true,
-        cusos: [{ projectId: PROJECT_ID, businessName: "Acme" }],
         overview: makeOverview({ stage: "researching" }),
       }),
     ).toBe("research");
     expect(
       deriveWizardStep({
         authenticated: true,
-        cusos: [{ projectId: PROJECT_ID, businessName: "Acme" }],
         overview: makeOverview({ stage: "brand_brain_ready" }),
       }),
     ).toBe("brand");
     expect(
       deriveWizardStep({
         authenticated: true,
-        cusos: [{ projectId: PROJECT_ID, businessName: "Acme" }],
         overview: makeOverview({ stage: "planning" }),
       }),
     ).toBe("planning");
     expect(
       deriveWizardStep({
         authenticated: true,
-        cusos: [{ projectId: PROJECT_ID, businessName: "Acme" }],
         overview: makeOverview({ stage: "strategy_ready" }),
       }),
     ).toBe("strategy");
@@ -102,7 +97,6 @@ describe("deriveWizardStep state machine", () => {
     expect(
       deriveWizardStep({
         authenticated: true,
-        cusos: [{ projectId: PROJECT_ID, businessName: "Acme" }],
         overview: makeOverview({
           stage: "producing",
           hasApprovedStrategy: true,
@@ -114,7 +108,6 @@ describe("deriveWizardStep state machine", () => {
     expect(
       deriveWizardStep({
         authenticated: true,
-        cusos: [{ projectId: PROJECT_ID, businessName: "Acme" }],
         overview: makeOverview({
           stage: "producing",
           hasApprovedStrategy: true,
@@ -128,7 +121,6 @@ describe("deriveWizardStep state machine", () => {
     expect(
       deriveWizardStep({
         authenticated: true,
-        cusos: [{ projectId: PROJECT_ID, businessName: "Acme" }],
         overview: makeOverview({
           stage: "active",
           hasApprovedStrategy: true,
@@ -142,7 +134,6 @@ describe("deriveWizardStep state machine", () => {
     expect(
       deriveWizardStep({
         authenticated: true,
-        cusos: [{ projectId: PROJECT_ID, businessName: "Acme" }],
         overview: makeOverview({
           stage: "active",
           hasApprovedStrategy: true,
@@ -353,7 +344,6 @@ describe("cmo init CLI headless, hire, selfie, and first-party OAuth client", ()
     expect(codeNonTty).toBe(2);
     const payload = buildOnboardingStatusPayload({
       authenticated: false,
-      cusos: [],
       overview: null,
     });
     expect(formatOnboardingStatusText(payload)).toContain("Step:        auth");
