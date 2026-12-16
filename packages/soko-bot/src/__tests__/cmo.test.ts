@@ -184,8 +184,8 @@ describe("CMO version", () => {
     );
   });
 
-  it("makes cmo-v38 the version a new hire gets", () => {
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v38");
+  it("makes cmo-v40 the version a new hire gets", () => {
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v40");
   });
 
   it("has cmo-v8 build on cmo-v7 with claims, varied pictures and LinkedIn openings", () => {

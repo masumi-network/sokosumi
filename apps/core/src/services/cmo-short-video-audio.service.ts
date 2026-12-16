@@ -4,10 +4,12 @@ import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { FileSourceKind } from "@sokosumi/database";
+import { getEnv } from "@/config/env";
 import { driveHead, driveReadUrl } from "@/lib/drive-blob";
 import { emitCoreWarning } from "@/lib/evlog";
 import { runFfmpeg } from "@/lib/ffmpeg";
 import type { FileActor } from "@/lib/files/actor";
+import { readStudioBlobToken, studioPut } from "@/lib/image-studio/blob-store";
 import {
   downloadMedia,
   fetchQueueResult,
@@ -17,17 +19,51 @@ import {
 } from "@/lib/image-studio/fal-client";
 import {
   buildTalkingVideoInput,
+  buildTalkingVideoMusicInput,
   DEFAULT_TALKING_VIDEO_MODEL_ID,
+  TALKING_VIDEO_MUSIC_ENDPOINT,
   talkingVideoModel,
 } from "@/lib/image-studio/talking-video";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { loadLiveResources } from "@/services/file-search.service";
+import { readStoredAssetBytes } from "@/services/image-studio-assets.service";
 
 const MAX_BRAND_VIDEO_BYTES = 25 * 1024 * 1024;
 const MAX_BRAND_VIDEOS_PER_REEL = 2;
 const HEYGEN_POLL_INTERVAL_MS = 3_000;
 const HEYGEN_CLIP_TIMEOUT_MS = 180_000;
 const HEYGEN_COST_PER_SECOND_USD = 0.05;
+const LYRIA_MUSIC_COST_USD = 0.1;
+const LYRIA_MUSIC_TIMEOUT_MS = 45_000;
+const MAX_BRAND_MUSIC_BYTES = 25 * 1024 * 1024;
+
+const inFlightMusicByProject = new Map<string, Promise<Buffer | null>>();
+
+function raceWithAbort<T>(
+  promise: Promise<T>,
+  signal: AbortSignal | undefined,
+): Promise<T | null> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.resolve(null);
+  return new Promise<T | null>((resolve, reject) => {
+    const onAbort = () => resolve(null);
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (err) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(err);
+      },
+    );
+  });
+}
+
+export function brandMusicBedPath(projectId: string): string {
+  return `projects/${projectId}/image-studio/brand-cast/music-v1.wav`;
+}
 
 /**
  * Slices a contiguous MP3 window out of a spoken voiceover buffer so each
@@ -70,7 +106,9 @@ async function runFalVideoQueueJob(
   endpoint: string,
   input: Record<string, unknown>,
   signal?: AbortSignal,
+  timeoutMs = HEYGEN_CLIP_TIMEOUT_MS,
 ): Promise<string | null> {
+  if (signal?.aborted) return null;
   const submitted = await submitToQueue({
     model: endpoint,
     input,
@@ -78,7 +116,7 @@ async function runFalVideoQueueJob(
   });
   if (submitted.kind !== "queued") return null;
 
-  const deadline = Date.now() + HEYGEN_CLIP_TIMEOUT_MS;
+  const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (signal?.aborted) return null;
     try {
@@ -272,4 +310,126 @@ export async function loadHarnessBrandVideos(input: {
     }
   }
   return videoAssets;
+}
+
+/**
+ * Ensures a project has a cached instrumental Lyria2 background music bed
+ * stored once in private Studio Blob storage for Short Video Piece Harness
+ * Reels. Deduplicates concurrent callers per project and fails open to `null`
+ * so a transient Lyria2 error never delays or breaks a Reel.
+ */
+export async function ensureBrandMusicBedForProject(input: {
+  projectId: string;
+  signal?: AbortSignal;
+  onGeneratedCost?: (costUsd: number) => Promise<void> | void;
+}): Promise<Buffer | null> {
+  if (input.signal?.aborted) return null;
+  const token = readStudioBlobToken();
+  if (!token) return null;
+
+  const pathname = brandMusicBedPath(input.projectId);
+  try {
+    const existing = await readStoredAssetBytes(
+      pathname,
+      MAX_BRAND_MUSIC_BYTES,
+    );
+    if (existing && existing.byteLength > 0) {
+      return Buffer.from(existing);
+    }
+  } catch (error) {
+    // `readStoredAssetBytes` returns `null` for BlobNotFoundError; an exception
+    // indicates a transient store/network failure. Fail open without paying to
+    // regenerate and overwrite a potentially valid cached track.
+    emitCoreWarning(
+      {
+        operation: "cmo_short_video_audio.brand_music_read",
+        projectId: input.projectId,
+      },
+      {
+        message:
+          "Brand background music cache read failed; skipping regeneration",
+        why: "Studio Blob read threw a transient store or network error",
+        fix: "Short video harness continues voice-only for this Reel without overwriting cached music.",
+      },
+      { failure: messageSafeErrorFields(error) },
+    );
+    return null;
+  }
+
+  if (!getEnv().FAL_KEY) return null;
+
+  const pending = inFlightMusicByProject.get(input.projectId);
+  if (pending) return raceWithAbort(pending, input.signal);
+
+  const taskSignal = AbortSignal.timeout(LYRIA_MUSIC_TIMEOUT_MS);
+  const task = (async (): Promise<Buffer | null> => {
+    try {
+      const audioUrl = await runFalVideoQueueJob(
+        TALKING_VIDEO_MUSIC_ENDPOINT,
+        buildTalkingVideoMusicInput(),
+        taskSignal,
+        LYRIA_MUSIC_TIMEOUT_MS,
+      );
+      if (!audioUrl) return null;
+      const { bytes, contentType } = await downloadMedia(
+        audioUrl,
+        MAX_BRAND_MUSIC_BYTES,
+        "audio/wav",
+      );
+      const buf = Buffer.from(bytes);
+      if (buf.byteLength === 0) return null;
+      // Record provider cost right after Lyria2 generation + download succeed so
+      // a Blob cache write failure never drops provider spend accounting.
+      if (input.onGeneratedCost) {
+        await Promise.resolve(
+          input.onGeneratedCost(LYRIA_MUSIC_COST_USD),
+        ).catch(() => undefined);
+      }
+      try {
+        await studioPut(pathname, buf, {
+          access: "private",
+          token,
+          addRandomSuffix: false,
+          allowOverwrite: true,
+          contentType: contentType || "audio/wav",
+          abortSignal: AbortSignal.timeout(30_000),
+        });
+      } catch (putError) {
+        emitCoreWarning(
+          {
+            operation: "cmo_short_video_audio.brand_music_cache_write",
+            projectId: input.projectId,
+          },
+          {
+            message:
+              "Brand background music generated but failed to cache in Studio Blob",
+            why: "Studio Blob put threw after Lyria2 download succeeded",
+            fix: "Returning downloaded track for the current Reel; next Reel will retry caching.",
+          },
+          { failure: messageSafeErrorFields(putError) },
+        );
+      }
+      return buf;
+    } catch (error) {
+      emitCoreWarning(
+        {
+          operation: "cmo_short_video_audio.brand_music",
+          projectId: input.projectId,
+        },
+        {
+          message:
+            "Brand background music generation failed; Reel continues voice-only",
+          why: "Lyria2 generation or audio download threw",
+          fix: "Short video harness renders with voiceover and subtitles without music bed.",
+        },
+        { failure: messageSafeErrorFields(error) },
+      );
+      return null;
+    } finally {
+      inFlightMusicByProject.delete(input.projectId);
+    }
+  })();
+
+  inFlightMusicByProject.set(input.projectId, task);
+  return raceWithAbort(task, input.signal);
 }
