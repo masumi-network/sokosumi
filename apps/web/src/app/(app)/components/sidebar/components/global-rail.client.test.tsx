@@ -150,9 +150,9 @@ it("opens the desktop destination and preserves the composer draft", () => {
   expect(screen.getByRole("status")).toHaveTextContent("open");
   expect(marketing).toHaveAttribute("data-panel-active");
   expect(marketing).toHaveAttribute("aria-current", "location");
-  const chats = screen.getByRole("button", { name: "chats" });
+  const chats = screen.getByRole("link", { name: "chats" });
   expect(chats).not.toHaveAttribute("aria-current");
-  expect(chats).toHaveAttribute("aria-pressed", "false");
+  expect(chats).toHaveAttribute("href", "/chat/rooms/test");
   expect(marketing).toHaveClass("bg-sidebar-accent");
   expect(marketing).not.toHaveClass("border-sidebar-border");
   expect(screen.getByText("marketing links")).toBeVisible();
@@ -236,7 +236,8 @@ it("keeps compact icon clicks on the page and closes the overlay when a row comm
   expect(marketing).not.toHaveAttribute("data-panel-active");
 });
 
-it("hands keyboard focus directly to the open Chats panel", async () => {
+it("hands keyboard focus directly to the open compact Chats panel", async () => {
+  compact = true;
   render(<Fixture />);
   fireEvent.click(screen.getByRole("button", { name: "chats" }), {
     detail: 0,
@@ -256,7 +257,7 @@ it("keeps rail icons distinct from destination icons except Work", () => {
 it("starts unknown and Home routes in Chats with Home first", () => {
   pathname = "/chat";
   render(<Fixture />);
-  const chats = screen.getByRole("button", { name: "chats" });
+  const chats = screen.getByRole("link", { name: "chats" });
   expect(chats).toHaveAttribute("aria-current", "location");
   fireEvent.click(chats);
   const [home] = within(
@@ -336,4 +337,17 @@ it("uses panel controls until the loading shell has a workspace scope", () => {
 
   expect(pathname).toBe("/chat/rooms/test");
   expect(screen.getByText("marketing links")).toBeVisible();
+});
+
+it("reopens the last chat from Chats after another section and a reload", () => {
+  const { rerender, unmount } = render(<Fixture />);
+  pathname = "/company/holidays";
+  rerender(<Fixture />);
+  unmount();
+  render(<Fixture />);
+
+  fireEvent.click(screen.getByLabelText("chats"));
+
+  expect(pathname).toBe("/chat/rooms/test");
+  expect(screen.getByText("Room list")).toBeVisible();
 });

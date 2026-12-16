@@ -162,6 +162,68 @@ const JOURNEYS = {
       await shot("ads-landing");
     },
   },
+  "chats-rail": {
+    about:
+      "Chats rail icon reopens the last chat after another section and a reload (wide layout)",
+    async run({ page, shot, note }) {
+      await open(page, "/");
+      await dismissCookies(page);
+      // Needs a channel in Alice Fixture Org (POST /v1/chats/rooms).
+      const workspace = page.getByRole("button", {
+        name: /^(Personal|Alice Fixture Org)$/,
+      });
+      await workspace.waitFor({ timeout: 60_000 });
+      if ((await workspace.textContent())?.includes("Personal")) {
+        await workspace.click();
+        await page.getByText("Alice Fixture Org").first().click();
+      }
+      const room = page
+        .locator('#app-sidebar-panel a[href*="/chat/rooms/"]:visible')
+        .first();
+      await room.waitFor({ timeout: 60_000 });
+      await page.waitForTimeout(2000);
+      await dismissCookies(page);
+      await room.click();
+      await page.waitForURL(/\/chat\/rooms\//, { timeout: 30_000 });
+      const roomPath = new URL(page.url()).pathname;
+      note(`opened ${roomPath}`);
+      await page.waitForTimeout(1500);
+      await shot("room-open");
+      const rail = page.locator("[data-global-rail]:visible");
+      const results = [];
+      for (const section of [
+        "Work",
+        "Files",
+        "Company",
+        "Marketing",
+        "Calendar",
+      ]) {
+        await rail.locator(`[aria-label="${section}"]`).click();
+        await page
+          .waitForURL((url) => !url.pathname.startsWith("/chat/rooms/"), {
+            timeout: 30_000,
+          })
+          .catch(() => {});
+        await page.waitForTimeout(1500);
+        const from = new URL(page.url()).pathname;
+        if (section === "Company") await page.reload();
+        await rail.locator('[aria-label^="Chats"]').click();
+        await page.waitForTimeout(2500);
+        const after = new URL(page.url()).pathname;
+        results.push(
+          `${section} (${from}${section === "Company" ? ", reloaded" : ""}) -> Chats: ${after}`,
+        );
+        if (section === "Company") await shot("chats-after-company-reload");
+      }
+      for (const line of results) note(line);
+      const failed = results.filter((line) => !line.endsWith(roomPath));
+      note(
+        failed.length
+          ? `RED: ${failed.length} sections did not reopen ${roomPath}`
+          : `GREEN: every section reopened ${roomPath}`,
+      );
+    },
+  },
   route: {
     about: "Screenshot any route: route --path /some/path",
     async run({ page, shot }) {
