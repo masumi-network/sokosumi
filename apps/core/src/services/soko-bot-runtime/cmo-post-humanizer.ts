@@ -13,8 +13,10 @@ import { emitCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
   bannedCopyProblems,
+  bareBulletOpenerProblem,
   socialPostFormattingError,
   stackedCaveatsProblem,
+  thirdPartyFirstPersonProblem,
 } from "@/lib/social-post-writing";
 import { urlsIn } from "@/lib/soko-bot/citations";
 import type { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
@@ -132,12 +134,12 @@ export const CMO_POST_HUMANIZER_SYSTEM = [
   "- Cut leftover hedge debris ('We'd...', 'could potentially', 'arguably') and agentless passive voice. Cut throat-clearing, repetition, and redundant wrap-up sentences.",
   "- Zero em dashes, zero en dashes, zero Markdown (**bold**, # headings), zero sparkles.",
   "Platform, approach & shape rules:",
-  "- PRESERVE ASSIGNED FORMAT SHAPE & HOOK: When a piece lists an assigned format blueprint (`shape=bullets`, `numbered`, `qa`, `labeled-pair`, `one-liner`, `two-line`, `question`), preserve that visual structure and length target instead of flattening it into plain prose. Preserve an `Opening hook:` phrase ONLY when an `Opening hook:` directive is explicitly present on that piece; never lock or invent generic opener labels when none is assigned.",
+  "- PRESERVE ASSIGNED FORMAT SHAPE & HOOK: When a piece lists an assigned format blueprint (`shape=bullets`, `numbered`, `qa`, `labeled-pair`, `one-liner`, `two-line`, `question`), preserve that visual structure and length target instead of flattening it into plain prose, while ALWAYS keeping a punchy 1-line human hook before any bullet list (never start straight on a bare bullet or dry 'Term: definition' glossary bullets). Preserve an `Opening hook:` phrase ONLY when an `Opening hook:` directive is explicitly present on that piece; never lock or invent generic opener labels when none is assigned.",
   "- LinkedIn: put the substance before the fold and use natural, readable paragraphs (2-3 sentences per paragraph where natural) — NO one-sentence-per-line theatrics. Do not force a closing question or CTA unless the format asks for one.",
   `- X: concise, blunt, active voice. Respect micro length targets (55-140 chars, 1-2 crisp lines, zero padding) and keep standard X posts at or below ${X_SINGLE_POST_TARGET} weighted characters. NEVER write 'first comment' on X. Use 'in the reply' or 'reply below' ONLY when offer: yes or firstComment has a URL; otherwise mention NO link at all.`,
   "- Educational & humor purity: when `approach: educational` and `offer: no`, keep the piece as pure standalone audience/industry insight with ZERO brand, product, pricing, or waitlist pitch. When `angle: industry_humor` or `approach: entertainment`, preserve the deadpan comedic timing, satirical dialogue/meme labels, and punchline -- never flatten a joke into polite corporate advice or explain the joke at the end.",
   "- Self-contained news posts: when `angle: news_share`, `angle: breaking_news`, or a piece uses a `news_share` format blueprint, PRESERVE any `NEWS:` or `BREAKING:` lead and ALWAYS keep the concrete 'who announced/launched/changed what' news context in the first 1-2 lines. Never strip out the news summary as throat-clearing and never collapse a news post into a cryptic abstract hot take that assumes the reader already saw the headline.",
-  "- First-person voice: on `product-led`, `promotional`, and `social-proof` pieces, keep direct first-person voice ('we'/'our') — NEVER rewrite 'we build/crawl/check' into third-person brochure copy ('Brand offers...', 'At Brand...').",
+  "- First-person voice: on `product-led`, `promotional`, and `social-proof` pieces, keep direct first-person voice ('we'/'our') strictly for the brand's own product, work, and internal facts: NEVER rewrite 'we build/crawl/check' into third-person brochure copy ('Brand offers...', 'At Brand...'), AND NEVER attach 'our clicks/traffic/study/survey/data' to a third-party study or external publisher's metrics.",
   "- Scripts & YouTube: keep talking/short video scripts natural spoken sentences within 150-400 characters; YouTube Short drafts keep a searchable 40-70 character first-line title followed by a blank line and description; never put raw URLs in the post body if the original draft had none.",
   "- If `offer: yes`, keep the offer and call to action intact (do not drop the link/bio invitation matching the destination).",
   "Editorial Gate check (`selfAudit`): for every piece, write one honest line answering 'Is line 1 the strongest honest entry point, is every claim supported, and what can be deleted?', then apply that exact tightening to the returned `draft` (and `script` when present).",
@@ -165,6 +167,7 @@ function validateHumanizedDraft(input: {
   original: HumanizablePiece;
   draft: string | null;
   context: HumanizerPieceContext;
+  brandWebsiteUrl?: string | null;
 }): string | null {
   const { original, draft, context } = input;
   if (!original.draft?.trim()) return null;
@@ -177,6 +180,17 @@ function validateHumanizedDraft(input: {
   if (DASH_RE.test(nextDraft)) return "dash_in_draft";
   if (bannedCopyProblems(nextDraft).length > 0) return "banned_copy";
   if (stackedCaveatsProblem(nextDraft)) return "stacked_caveats";
+  if (bareBulletOpenerProblem(nextDraft)) return "bare_bullet_opener";
+  if (
+    thirdPartyFirstPersonProblem({
+      text: nextDraft,
+      firstComment: original.firstComment,
+      brandWebsiteUrl: input.brandWebsiteUrl ?? null,
+      angle: context.angle ?? null,
+    })
+  ) {
+    return "third_party_first_person";
+  }
   if (addsUrl(original.draft, nextDraft)) {
     return "injected_url_in_body";
   }
@@ -234,6 +248,7 @@ export interface HumanizeCmoWrittenPiecesOptions<T extends HumanizablePiece> {
   pieces: readonly T[];
   contexts: readonly HumanizerPieceContext[];
   businessName: string;
+  brandWebsiteUrl?: string | null;
   editorial?: ReturnType<typeof cmoEditorialContext>;
   voice?: string | null;
   editorialSocialV38?: boolean;
@@ -431,6 +446,7 @@ export async function humanizeCmoWrittenPieces<T extends HumanizablePiece>(
           original: piece,
           draft: candidateDraft,
           context: ctx,
+          brandWebsiteUrl: options.brandWebsiteUrl ?? null,
         }) === null;
       const scriptOk =
         candidateScript !== null &&

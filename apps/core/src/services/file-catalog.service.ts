@@ -8,9 +8,14 @@ import {
   FileSourceScope,
   type Prisma,
 } from "@sokosumi/database";
-import { normalizeFileResourceName } from "@sokosumi/utils";
+import { PrismaRaw } from "@sokosumi/database/client";
+import {
+  isDriveFolderMarker,
+  normalizeFileResourceName,
+} from "@sokosumi/utils";
 
 import prisma from "@/lib/db/prisma";
+import { driveOwnerOf } from "@/lib/drive-blob";
 import { ensureEvidenceScope } from "@/lib/files/evidence-scope";
 import { enqueueFileIndexJob } from "@/lib/files/index-jobs";
 import {
@@ -37,6 +42,29 @@ export interface DriveResourceKey {
 
 function toSourceScope(scope: "user" | "organization"): FileSourceScope {
   return scope === "user" ? FileSourceScope.USER : FileSourceScope.ORGANIZATION;
+}
+
+export const DRIVE_CATALOG_RESUME_MS = 15 * 60 * 1000;
+
+/** A change outside the catalog can invalidate an earlier part of a scan. */
+export async function invalidateDriveCatalogScan(
+  client: Prisma.TransactionClient,
+  key: { sourceScope: FileSourceScope; ownerId: string },
+): Promise<void> {
+  await client.fileEvidenceScope.updateMany({
+    where: {
+      sourceKind: FileSourceKind.DRIVE_UPLOAD,
+      sourceScope: key.sourceScope,
+      sourceId: key.ownerId,
+    },
+    data: {
+      catalogScan: PrismaRaw.DbNull,
+      catalogVerifiedAt: null,
+      catalogDueAt: new Date(Date.now() + DRIVE_CATALOG_RESUME_MS),
+      catalogLeaseId: null,
+      catalogLeaseUntil: null,
+    },
+  });
 }
 
 /**
@@ -256,17 +284,27 @@ export async function renameDriveUploadResource(input: {
   const sourceScope = toSourceScope(input.scope);
 
   await prisma.$transaction(async (tx) => {
-    const resource = await tx.fileResource.findUnique({
-      where: {
-        workspaceId_sourceKind_sourceScope_sourceId: {
-          workspaceId: input.workspaceId,
-          sourceKind: FileSourceKind.DRIVE_UPLOAD,
-          sourceScope,
-          sourceId: input.fromPathname,
+    const findResource = () =>
+      tx.fileResource.findUnique({
+        where: {
+          workspaceId_sourceKind_sourceScope_sourceId: {
+            workspaceId: input.workspaceId,
+            sourceKind: FileSourceKind.DRIVE_UPLOAD,
+            sourceScope,
+            sourceId: input.fromPathname,
+          },
         },
-      },
-      select: { id: true, contentRevision: true },
-    });
+        select: { id: true, contentRevision: true },
+      });
+    let resource = await findResource();
+    if (!resource && !isDriveFolderMarker(input.fromPathname)) {
+      const owner = driveOwnerOf(input.fromPathname);
+      if (owner) {
+        await invalidateDriveCatalogScan(tx, owner);
+        // Adoption may have committed while the mutation waited for the lease row.
+        resource = await findResource();
+      }
+    }
     if (!resource) return;
 
     await tx.fileResource.update({
@@ -298,17 +336,36 @@ export async function tombstoneDriveUploadResource(input: {
   const sourceScope = toSourceScope(input.scope);
 
   await prisma.$transaction(async (tx) => {
-    const resource = await tx.fileResource.findUnique({
-      where: {
-        workspaceId_sourceKind_sourceScope_sourceId: {
-          workspaceId: input.workspaceId,
-          sourceKind: FileSourceKind.DRIVE_UPLOAD,
-          sourceScope,
-          sourceId: input.pathname,
+    const findResource = () =>
+      tx.fileResource.findUnique({
+        where: {
+          workspaceId_sourceKind_sourceScope_sourceId: {
+            workspaceId: input.workspaceId,
+            sourceKind: FileSourceKind.DRIVE_UPLOAD,
+            sourceScope,
+            sourceId: input.pathname,
+          },
         },
-      },
-      select: { id: true },
-    });
+        select: { id: true },
+      });
+    let resource = await findResource();
+    if (!resource && !isDriveFolderMarker(input.pathname)) {
+      const owner = driveOwnerOf(input.pathname);
+      if (owner) {
+        // Deleting an unseen object cannot invalidate earlier pages.
+        await tx.fileEvidenceScope.updateMany({
+          where: {
+            sourceKind: FileSourceKind.DRIVE_UPLOAD,
+            sourceScope: owner.sourceScope,
+            sourceId: owner.ownerId,
+            catalogLeaseId: { not: null },
+          },
+          data: { catalogLeaseId: null, catalogLeaseUntil: null },
+        });
+        // Adoption may have committed while the mutation waited for the lease row.
+        resource = await findResource();
+      }
+    }
     if (!resource) return;
 
     await tx.fileResource.update({
@@ -355,16 +412,18 @@ export async function adoptDriveUploadResource(input: {
   mimeType: string | null;
   sizeBytes: number;
   uploadedAt: Date;
+  extractionRunAfter?: Date;
+  expectedReservation?: { id: string; contentRevision: number };
   client?: Prisma.TransactionClient;
-}): Promise<string> {
-  const client = input.client ?? prisma;
+}): Promise<string | null> {
+  // One transaction: a failed enqueue must not leave an ACTIVE row that no
+  // check activates again and nothing extracts.
+  if (!input.client)
+    return prisma.$transaction((client) =>
+      adoptDriveUploadResource({ ...input, client }),
+    );
+  const client = input.client;
   const sourceScope = toSourceScope(input.key.scope);
-
-  await ensureDriveFoldersHolding(
-    input.key.workspaceId,
-    [input.key.pathname],
-    client,
-  );
 
   const existing = await client.fileResource.findUnique({
     where: {
@@ -375,23 +434,53 @@ export async function adoptDriveUploadResource(input: {
         sourceId: input.key.pathname,
       },
     },
-    select: { id: true, lifecycle: true },
+    select: {
+      id: true,
+      lifecycle: true,
+      contentRevision: true,
+      tombstonedAt: true,
+    },
   });
+
+  // A stale listing cannot recover a reservation that moved, was deleted or was reused.
+  if (
+    input.expectedReservation &&
+    (existing?.id !== input.expectedReservation.id ||
+      existing.contentRevision !== input.expectedReservation.contentRevision ||
+      existing.tombstonedAt !== null)
+  )
+    return null;
+
+  await ensureDriveFoldersHolding(
+    input.key.workspaceId,
+    [input.key.pathname],
+    client,
+  );
 
   if (existing) {
     if (existing.lifecycle === FileResourceLifecycle.PENDING) {
-      await client.fileResource.update({
-        where: { id: existing.id },
+      // A reused reservation is past revision 1: extract the bytes it holds.
+      const activated = await client.fileResource.updateMany({
+        where: {
+          id: existing.id,
+          sourceId: input.key.pathname,
+          lifecycle: FileResourceLifecycle.PENDING,
+          contentRevision: existing.contentRevision,
+          tombstonedAt: null,
+        },
         data: { lifecycle: FileResourceLifecycle.ACTIVE },
       });
-      await enqueueFileIndexJob(
-        {
-          resourceId: existing.id,
-          pipeline: FileIndexJobPipeline.EXTRACT,
-          contentRevision: 1,
-        },
-        client,
-      );
+      if (activated.count === 1)
+        await enqueueFileIndexJob(
+          {
+            resourceId: existing.id,
+            pipeline: FileIndexJobPipeline.EXTRACT,
+            contentRevision: existing.contentRevision,
+            runAfter: input.extractionRunAfter,
+          },
+          client,
+        );
+      else if (input.expectedReservation) return null;
     }
     return existing.id;
   }
@@ -439,6 +528,7 @@ export async function adoptDriveUploadResource(input: {
       resourceId: resource.id,
       pipeline: FileIndexJobPipeline.EXTRACT,
       contentRevision: 1,
+      runAfter: input.extractionRunAfter,
     },
     client,
   );

@@ -10936,6 +10936,12 @@
         "failed": "{name} konnte nicht antworten",
         "failedBody": "Die Antwort brach ab, bevor sie fertig war.",
         "failedSaved": "Die Antwort brach ab, bevor sie fertig war. Deine Nachricht ist gespeichert.",
+        "offline": "{name} ist offline",
+        "offlineBody": "Die Laufzeitumgebung läuft nicht, deshalb hat niemand deine Nachricht angenommen. Frag noch einmal, wenn sie wieder läuft.",
+        "interrupted": "{name} hat mitten in der Antwort aufgehört",
+        "interruptedBody": "Die Laufzeitumgebung hat vor der Antwort gestoppt. Frag in einer neuen Nachricht noch einmal.",
+        "ownerOnly": "Vorerst können nur Besitzer von {name} eine Frage stellen.",
+        "agentFailedBody": "Der Agent hat ohne Antwort aufgehört. Frag in einer neuen Nachricht noch einmal.",
         "retry": "Erneut versuchen"
       },
       "Outbound": {

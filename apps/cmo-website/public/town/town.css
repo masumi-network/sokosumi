@@ -950,6 +950,16 @@ summary svg {
   font-weight: 650;
   color: #0a66c2;
 }
+@media (pointer: coarse) {
+  .comment-box input {
+    font-size: 16px;
+    min-height: 44px;
+  }
+  .comment-box button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
 #notice {
   position: absolute;
   bottom: 16px;
@@ -1682,7 +1692,7 @@ summary svg {
     background: #343438;
   }
 }
-@media (max-height: 795px) {
+@media (max-height: 875px) {
   .modal-nav {
     padding-block: 11px;
   }

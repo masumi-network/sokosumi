@@ -5,6 +5,7 @@
  * run sends that operation. See docs/agents/agent-surface.md.
  */
 import { fileURLToPath } from "node:url";
+import type { RuntimeDependencies } from "../../src/cli/commands/runtime.js";
 
 export interface CliSurfaceFixture {
   readonly argv: readonly string[];
@@ -125,6 +126,63 @@ export function core(request: string): unknown {
 }
 
 const API = ["--api-url", "https://fixture.invalid"];
+
+/**
+ * Runs `runtime serve`'s agent without the OS sandbox: these fixtures check
+ * the ACP and Core protocol on every host, and `chat-runtime.test.ts` proves
+ * the sandbox where one exists.
+ */
+export const UNCONFINED_RUNTIME: RuntimeDependencies = {
+  confine: async (options) => ({
+    prepareTurn: () => ({
+      command: options.command,
+      cwd: options.cwd,
+      env: options.env,
+      secrets: [],
+      close: () => undefined,
+    }),
+    close: async () => undefined,
+  }),
+};
+
+const MENTION = "01a20919-0000-7000-8000-0000000000c1";
+/** `runtime serve --once` answering one turn through test/fixtures/fake-acp-agent.mjs. */
+function chatRuntimeFixture(prompt: string): CliSurfaceFixture {
+  return {
+    argv: [
+      "runtime",
+      "serve",
+      "--coworker-id",
+      "cw-1",
+      "--api-key-stdin",
+      "--acp",
+      `"${process.execPath}" "${fileURLToPath(new URL("../fixtures/fake-acp-agent.mjs", import.meta.url))}"`,
+      "--cwd",
+      fileURLToPath(new URL("../fixtures", import.meta.url)),
+      "--once",
+    ],
+    stdin: "coworker_fixture_key",
+    response: (request) =>
+      ({
+        "GET /coworkers/me/chat-runtime": {
+          data: {
+            coworker: { id: "cw-1", name: "Codex" },
+            room: { id: "01a20919-0000-7000-8000-0000000000a1", name: "Pilot" },
+            network: "mainnet",
+          },
+        },
+        "POST /coworkers/me/chat-runtime/claim": {
+          data: { turn: { mentionId: MENTION, fence: 1, leaseMs: 9_000 } },
+        },
+        [`POST /coworkers/me/chat-runtime/turns/${MENTION}/renew`]: {
+          data: { leaseMs: 9_000 },
+        },
+        [`POST /coworkers/me/chat-runtime/turns/${MENTION}/start`]: {
+          data: { prompt, leaseMs: 9_000 },
+        },
+      })[request] ?? { data: { replyId: null } },
+  };
+}
 const ADMIN = ["--preprod", "admin"];
 const TASK_ARGS = (command: string, ...rest: string[]) => [
   ...API,
@@ -3780,4 +3838,13 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "01a20919-0000-7000-8000-000000000011",
     ],
   },
+  "GET /coworkers/me/chat-runtime": chatRuntimeFixture("A question."),
+  "POST /coworkers/me/chat-runtime/claim": chatRuntimeFixture("A question."),
+  "POST /coworkers/me/chat-runtime/turns/{mentionId}/start":
+    chatRuntimeFixture("A question."),
+  "POST /coworkers/me/chat-runtime/turns/{mentionId}/finish":
+    chatRuntimeFixture("A question."),
+  // The fake agent waits 3.2 s on "slow", past the first renewal.
+  "POST /coworkers/me/chat-runtime/turns/{mentionId}/renew":
+    chatRuntimeFixture("A slow question."),
 };

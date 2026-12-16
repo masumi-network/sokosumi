@@ -195,7 +195,7 @@ describe("cmo-piece-harness.service", () => {
   it("resolves the mode from the new flag, falling back to the old one", () => {
     expect(cmoPieceHarnessMode()).toBe("off");
     envState.CMO_CREATIVE_HARNESS_ENABLED = true;
-    expect(cmoPieceHarnessMode()).toBe("stills_and_decks");
+    expect(cmoPieceHarnessMode()).toBe("all");
     envState.CMO_PIECE_HARNESS_MODE = "flagship";
     expect(cmoPieceHarnessMode()).toBe("flagship");
     envState.CMO_PIECE_HARNESS_MODE = "off";

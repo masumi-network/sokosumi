@@ -365,7 +365,7 @@ test("sokosumi skills install runs through the CLI, and its flags work nowhere e
       skills: context(base),
       stdout: { write: () => true },
     }),
-    /--yes only works with sokosumi skills install\./,
+    /--yes only works with sokosumi skills install and coworkers setup\./,
   );
 });
 

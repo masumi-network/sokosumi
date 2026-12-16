@@ -10,6 +10,7 @@ import {
   CLI_SURFACE_FIXTURES,
   type CliSurfaceFixture,
   core,
+  UNCONFINED_RUNTIME,
 } from "./agent-surface.fixtures.js";
 
 const MANIFEST_DIR = new URL("../../../core/agent-surface/", import.meta.url);
@@ -107,6 +108,7 @@ async function run(fixture: CliSurfaceFixture): Promise<string[] | Error> {
       }),
       stdout: { write() {} },
       readStdin: () => fixture.stdin ?? "",
+      runtime: UNCONFINED_RUNTIME,
       evalsSleep: async () => {},
     });
   } catch (error) {

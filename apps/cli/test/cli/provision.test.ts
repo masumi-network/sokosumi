@@ -46,7 +46,7 @@ const args = [
   "tasks",
 ];
 
-// V90, V91, V98: Preprod only; Core controls creation; developer manages the record.
+// V90, V91, V98: Core controls creation; developer manages the record.
 test("admin provisions through CLI without Vendor or Workspace membership", async () => {
   for (const role of ["admin", "user,admin", " user, ADMIN "]) {
     for (const json of [false, true]) {
@@ -222,50 +222,39 @@ test("provision stops after failed identity verification without retrying or cre
   }
 });
 
-test("provision rejects Mainnet before any Core request", async () => {
-  await assert.rejects(
-    runCli([...args, "--api-url", "https://api.sokosumi.com"], dependencies()),
-    /Preprod only/,
-  );
-});
-
-test("Coworker setup rejects Mainnet before refreshing expired OAuth credentials", async () => {
+test("provision, register and connect run on api.sokosumi.com", async () => {
   for (const command of ["provision", "register", "connect"]) {
     const deps = dependencies();
-    const refreshBases: string[] = [];
-    let writes = 0;
-    deps.env = {};
-    deps.authManager = new AuthManager({
-      environment: {},
-      credentialStore: {
-        read: () => ({
-          authToken: "expired-token",
-          refreshToken: "test-refresh",
-          expiresAt: "2000-01-01T00:00:00.000Z",
-        }),
-        write: () => {
-          writes++;
-        },
-        clear() {},
-      },
-      apiKeyStore: { read: () => null, write() {}, clear() {} },
-      refreshTokenFn: async ({ authBaseUrl }) => {
-        refreshBases.push(authBaseUrl);
-        return {
-          authToken: "refreshed-token",
-          expiresAt: "2099-01-01T00:00:00.000Z",
-        };
-      },
-    });
+    let reads = 0;
+    deps.coreClient!.get = async () => {
+      reads++;
+      throw new Error("stop after the first Core read");
+    };
     await assert.rejects(
       runCli(
-        ["coworkers", command, "--api-url", "https://api.sokosumi.com"],
+        [
+          "coworkers",
+          command,
+          ...(command === "connect" ? ["cw-1"] : []),
+          "--vendor-id",
+          "developer-vendor",
+          "--name",
+          "Agent",
+          "--workspace-id",
+          "org-1",
+          "--api-url",
+          "https://api.sokosumi.com",
+        ].filter(
+          (arg, index, all) =>
+            command !== "provision" ||
+            (arg !== "--workspace-id" && all[index - 1] !== "--workspace-id"),
+        ),
         deps,
       ),
-      /Preprod only/,
+      (error: Error) => !/Preprod/.test(error.message),
+      command,
     );
-    assert.deepEqual(refreshBases, [], command);
-    assert.equal(writes, 0, command);
+    assert.equal(reads, 1, command);
   }
 });
 
@@ -412,4 +401,61 @@ test("provision validates handoff inputs before creating a record", async () => 
     await assert.rejects(runCli([...argv], deps), message);
     assert.equal(reads, 0);
   }
+});
+
+test("a Vendor admin provisions a chat Coworker for their own runtime and gets the chat steps", async () => {
+  const deps = dependencies("user");
+  const output: string[] = [];
+  const posts: unknown[] = [];
+  deps.stdout = { write: (value) => output.push(value) };
+  deps.coreClient!.get = async <T>(path: string) =>
+    (path === "/v1/vendors/me"
+      ? { data: [{ id: "developer-vendor", name: "V", role: "admin" }] }
+      : {
+          data: { id: "user-ada", email: "ada@example.com", role: "user" },
+        }) as T;
+  deps.coreClient!.post = async <T>(_path: string, body: unknown) => {
+    posts.push(body);
+    return {
+      data: {
+        id: "cw-ada",
+        name: "Ada's Agent",
+        isWhitelisted: false,
+        capabilities: ["chat"],
+        chatRuntimeOwnerUserId: "user-ada",
+        vendor: { id: "developer-vendor" },
+      },
+    } as T;
+  };
+  await runCli(
+    [
+      "coworkers",
+      "provision",
+      "--vendor-id",
+      "developer-vendor",
+      "--name",
+      "Ada's Agent",
+      "--capability",
+      "chat",
+      "--chat-runtime-owner",
+      "me",
+    ],
+    deps,
+  );
+  assert.deepEqual(posts, [
+    {
+      vendorId: "developer-vendor",
+      name: "Ada's Agent",
+      capabilities: ["chat"],
+      chatRuntimeOwnerUserId: "user-ada",
+    },
+  ]);
+  const text = output.join("");
+  assert.match(text, /Runtime owner: you/);
+  assert.match(text, /sokosumi coworkers connect cw-ada/);
+  assert.match(
+    text,
+    /coworkers api-key cw-ada --chat-room-id ROOM_ID --json \| sokosumi runtime key-import --chat/,
+  );
+  assert.doesNotMatch(text, /--preprod/);
 });

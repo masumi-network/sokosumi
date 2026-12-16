@@ -13,7 +13,7 @@
 
 **They expect**
 
-- On `cmo-v38` (live hire default), posts lead with the brand's own voice and real product mechanics without canned opener labels, land on real Mon-Fri weekdays (Tue/Wed/Thu preferred) at natural non-`:00`/`:30` times, and wait for Jev review before the month-ready email goes out.
+- On `cmo-v40` (live hire default, inheriting `cmo-v38`), posts lead with the brand's own voice and real product mechanics without canned opener labels, land on real Mon-Fri weekdays (Tue/Wed/Thu preferred) at natural non-`:00`/`:30` times, and wait for Jev review before the month-ready email goes out.
 - On `cmo-v37`, a worked example shows what a buyer could do differently. Product posts show the feature that makes the difference.
 - To choose who the posts are from. A company's Cuso never posts as the founder by accident: the connected account's name shows in Channels.
 - Posts that sound like them, not like an AI: no hashtag walls, no emojis in every line, the link in the first comment.

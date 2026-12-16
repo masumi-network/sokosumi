@@ -18,6 +18,8 @@ export interface Coworker {
   metadata: Record<string, unknown> | null;
   isWhitelisted: boolean;
   capabilities: unknown[];
+  /** The user whose `runtime serve` answers it; Core returns it only to its managers. */
+  chatRuntimeOwnerUserId: string | null;
 }
 
 export interface CoworkerApiKey {
@@ -55,6 +57,10 @@ export function parseCoworker(input: unknown): Coworker {
     isWhitelisted:
       typeof value.isWhitelisted === "boolean" ? value.isWhitelisted : false,
     capabilities: Array.isArray(value.capabilities) ? value.capabilities : [],
+    chatRuntimeOwnerUserId:
+      typeof value.chatRuntimeOwnerUserId === "string"
+        ? value.chatRuntimeOwnerUserId
+        : null,
   };
 }
 

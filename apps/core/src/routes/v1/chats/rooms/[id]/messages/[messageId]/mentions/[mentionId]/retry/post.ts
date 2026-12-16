@@ -1,6 +1,10 @@
 import { createRoute, z } from "@hono/zod-openapi";
 
 import { afterResponse } from "@/helpers/after-response";
+import {
+  chatMessageSource,
+  isDirectChatUser,
+} from "@/helpers/chat-message-source";
 import { publishChatRoomMessageRealtime } from "@/helpers/chat-room-message-realtime";
 import { badRequest, conflict, forbidden, notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -105,25 +109,56 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         throw forbidden("You can only retry mentions you authored");
       }
 
+      const direct =
+        isDirectChatUser(userContext) &&
+        chatMessageSource(existing.metadata) === null;
       const [reset] = await tx.chatRoomMention.updateManyAndReturn({
         where: {
           id: mentionId,
           messageId,
           status: "failed",
+          // A local runtime may already have run a started turn.
+          runtimeStartedAt: null,
+          ...(!direct
+            ? {
+                OR: [
+                  { coworker: null },
+                  { coworker: { chatRuntimeOwnerUserId: null } },
+                ],
+              }
+            : {}),
         },
         data: {
           status: "pending",
           error: null,
+          runtimeQueuedUntil: null,
+          runtimeKeyId: null,
+          runtimeRunnerId: null,
+          runtimeLeaseExpiresAt: null,
         },
         select: { network: true, preprodGeneration: true },
       });
       if (!reset) {
         const mention = await tx.chatRoomMention.findFirst({
           where: { id: mentionId, messageId },
-          select: { id: true },
+          select: {
+            id: true,
+            runtimeStartedAt: true,
+            coworker: { select: { chatRuntimeOwnerUserId: true } },
+          },
         });
         if (!mention) {
           throw notFound("Mention not found");
+        }
+        if (!direct && mention.coworker?.chatRuntimeOwnerUserId) {
+          throw forbidden(
+            "Only the Coworker's owner can retry it from Sokosumi chat",
+          );
+        }
+        if (mention.runtimeStartedAt) {
+          throw conflict(
+            "This request may already have run on the Coworker's computer. Ask again in a new message.",
+          );
         }
         throw conflict("Mention is not failed");
       }

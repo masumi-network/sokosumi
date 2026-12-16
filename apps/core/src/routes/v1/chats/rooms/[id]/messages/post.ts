@@ -12,6 +12,10 @@ import {
 } from "@/helpers/chat-human-mentions";
 import { emitChatMentionNotifications } from "@/helpers/chat-mention-notifications";
 import { PAGE_CONTEXT_KEY } from "@/helpers/chat-message-page-context";
+import {
+  DELEGATED_USER_CHAT_SOURCE,
+  isDirectChatUser,
+} from "@/helpers/chat-message-source";
 import { emitChatRoomMessageCreatedEffects } from "@/helpers/chat-room-message-created-effects";
 import { conflict } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -340,6 +344,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         const metadata = mergeChatRoomMessageMetadata(
           {
             ...(clientId ? { client_message_id: clientId } : {}),
+            ...(!isDirectChatUser(userContext)
+              ? { source: DELEGATED_USER_CHAT_SOURCE }
+              : {}),
             ...(skills.length > 0 ? { skills: skills.map(skillMetadata) } : {}),
             ...(body.pageContext
               ? { [PAGE_CONTEXT_KEY]: body.pageContext }

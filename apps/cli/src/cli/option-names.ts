@@ -32,7 +32,17 @@ const VALUE_OPTION_NAMES = [
   "priority",
   "api-key-name",
   "api-key-expires-at",
+  /** `coworkers api-key --chat-room-id ROOM_ID`: a chat runtime key for that Room. */
+  "chat-room-id",
+  /** `coworkers api-key --key-days N`: the key expires N days from now. */
+  "key-days",
+  /** `coworkers provision|register|update --chat-runtime-owner me|USER_ID|EMAIL|none`. */
+  "chat-runtime-owner",
   "coworker-id",
+  /** `coworkers setup --vendor-name NAME`: the Vendor it creates when you have none. */
+  "vendor-name",
+  /** `coworkers setup --agent-dir DIR`: where it installs the ACP agent. */
+  "agent-dir",
   "event-id",
   "status",
   "comment",
@@ -57,6 +67,16 @@ const VALUE_OPTION_NAMES = [
   "hermes-home",
   "runtime-directory",
   "timeout-ms",
+  /** `runtime serve --acp "<agent command>"`. */
+  "acp",
+  /** `runtime serve --cwd DIR`: the agent's working directory. */
+  "cwd",
+  /** `runtime serve --agent-env NAME`, repeatable: a variable the agent inherits. */
+  "agent-env",
+  /** `runtime serve --agent-home DIR`: the agent's only writable directory and HOME. */
+  "agent-home",
+  /** `runtime serve --allow-inference-host HOST[:PORT]`, repeatable: the agent's only egress. */
+  "allow-inference-host",
   "result-file",
   "email",
   "slug",
@@ -100,6 +120,8 @@ const REPEATED_VALUE_OPTION_NAMES = [
   "query",
   "label",
   "remove-label",
+  "agent-env",
+  "allow-inference-host",
 ] as const satisfies readonly ValueOptionName[];
 
 const BOOLEAN_OPTION_NAMES = [
@@ -121,6 +143,12 @@ const BOOLEAN_OPTION_NAMES = [
   "global",
   "project",
   "yes",
+  /** `runtime key-import --chat`: a chat runtime key. */
+  "chat",
+  /** `runtime serve --once`: answer one turn, then exit. */
+  "once",
+  /** `coworkers setup --renew-key`: replace a valid stored chat key (revokes the old one). */
+  "renew-key",
 ] as const;
 
 export const GLOBAL_BOOLEAN_FLAG_BY_TOKEN = {

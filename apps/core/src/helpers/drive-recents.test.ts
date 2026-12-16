@@ -1,8 +1,11 @@
+import { createHmac } from "node:crypto";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   compareDriveRecentsItems,
   decodeDriveRecentsCursor,
+  driveRecentsCursorSource,
   driveRecentsDriveFileNameMatchesSearch,
   encodeDriveRecentsCursor,
   fetchDriveRecentsPage,
@@ -530,6 +533,67 @@ describe("fetchDriveRecentsPage", () => {
 
     expect(page).toEqual({ items: [], hasMore: false, nextCursor: null });
     expect(listMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the file source that issued a cursor", async () => {
+    const lastItem = driveFile(
+      "drive/users/u/a.pdf",
+      "2026-08-21T12:00:00.000Z",
+    );
+    const input = {
+      cursorSecret: CURSOR_SECRET,
+      cursorBinding: CURSOR_BINDING,
+    };
+    const catalog = encodeDriveRecentsCursor({
+      lastItem,
+      ...input,
+      source: "catalog",
+    });
+    expect(driveRecentsCursorSource(catalog, input)).toBe("catalog");
+    expect(
+      driveRecentsCursorSource(
+        encodeDriveRecentsCursor({ lastItem, ...input }),
+        input,
+      ),
+    ).toBe("blob");
+
+    // A cursor Recents issued before cursors named their source paged Blob.
+    const payload = JSON.stringify({
+      v: 4,
+      activityAt: lastItem.activityAt,
+      kind: "drive-file",
+      id: "drive/users/u/a.pdf",
+    });
+    const signature = createHmac("sha256", CURSOR_SECRET)
+      .update(JSON.stringify(CURSOR_BINDING))
+      .update("\0")
+      .update(payload)
+      .digest("base64url");
+    const legacy = Buffer.from(JSON.stringify({ payload, signature })).toString(
+      "base64url",
+    );
+    expect(driveRecentsCursorSource(legacy, input)).toBe("blob");
+
+    // A page never continues another source's cursor: their times differ.
+    await expect(
+      fetchDriveRecentsPage({
+        prefix: PREFIX,
+        limit: 10,
+        cursor: catalog,
+        ...input,
+        fetchTaskOutputs: vi.fn(),
+      }),
+    ).rejects.toThrow("Invalid pagination cursor");
+    await expect(
+      fetchDriveRecentsPage({
+        prefix: PREFIX,
+        limit: 10,
+        cursor: legacy,
+        ...input,
+        fetchTaskOutputs: vi.fn(),
+        fetchDriveFiles: vi.fn(),
+      }),
+    ).rejects.toThrow("Invalid pagination cursor");
   });
 
   it("rejects a cursor minted under a different tag filter", async () => {

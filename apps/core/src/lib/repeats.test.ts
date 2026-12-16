@@ -118,6 +118,29 @@ describe("findRepeats", () => {
     expect(JSON.stringify(warned[0]?.event)).not.toContain("Gateway timeout");
   });
 
+  it("catches near-duplicate contraction and preposition title variants deterministically even without embeddings", async () => {
+    const orthogonal: EmbedTexts = async (values) => ({
+      costUsd: 0,
+      embeddings: values.map((_, i) => {
+        const vec = new Array<number>(values.length).fill(0);
+        vec[i] = 1;
+        return vec;
+      }),
+    });
+    const { repeats } = await findRepeats(
+      [
+        "AI Impressions Aren't Visits",
+        "The 2 ADA Floor on Every Token",
+        "AI Impressions Are Not Visits",
+        "The 2 ADA Floor Under Every Mint",
+        "Why Teams Ship Storefronts First",
+      ],
+      "title",
+      orthogonal,
+    );
+    expect(repeats).toEqual([null, null, 0, 1, null]);
+  });
+
   it("skips the check when the embedding model is slow, and keeps what it returns later", async () => {
     vi.useFakeTimers();
     expectCoreLog("warn", "Repeat check skipped");

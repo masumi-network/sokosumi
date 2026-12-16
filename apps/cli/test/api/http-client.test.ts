@@ -497,7 +497,7 @@ test("Coworker client uses its key on Preprod without developer auth", async () 
         new Headers(init?.headers).get("authorization"),
         "Bearer coworker_runtime-key",
       );
-      assert.equal(init?.redirect, "error");
+      assert.equal(init?.redirect, "manual");
     }
     assert.equal(requests[1]?.init?.method, "POST");
     assert.equal(requests[1]?.init?.body, '{"comment":"Task result"}');
@@ -598,7 +598,7 @@ test("Coworker client rejects redirect responses", async () => {
       apiKey: "coworker_runtime-key",
       fetchImpl: async (_input, init) => {
         requests++;
-        assert.equal(init?.redirect, "error");
+        assert.equal(init?.redirect, "manual");
         return new Response(null, {
           status,
           headers: { location: "https://example.test/coworker_runtime-key" },
@@ -806,6 +806,17 @@ test("a request that names a Network does not follow a redirect to another origi
       assert.deepEqual(seen, [], `status ${status}`);
     });
   }
+});
+
+test("a Mainnet Coworker client stops at a real redirect with a message serve reads as fatal", async () => {
+  await withRedirect(302, async ({ from, seen }) => {
+    const client = createCoworkerHttpClient({
+      apiKey: "coworker_redirect_secret",
+      apiUrl: from,
+    });
+    await assert.rejects(client.get("/v1/coworkers/me"), /must not redirect/);
+    assert.deepEqual(seen, []);
+  });
 });
 
 test("a request without a Network follows a redirect as it did before", async () => {

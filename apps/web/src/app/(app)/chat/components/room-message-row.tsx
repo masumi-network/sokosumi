@@ -2158,8 +2158,53 @@ function FailedMentionCard({
       ? failure.kind
       : null;
   const budgetExceeded = failureKind === "ai_budget_exceeded";
+  // A Coworker answering from its owner's computer (`sokosumi runtime serve`).
+  const runtime =
+    failureKind === "runtime_offline"
+      ? { title: "offline", body: "offlineBody" }
+      : failureKind === "runtime_interrupted"
+        ? { title: "interrupted", body: "interruptedBody" }
+        : failureKind === "runtime_owner_only"
+          ? { title: "failed", body: "ownerOnly" }
+          : failureKind === "runtime_failed"
+            ? { title: "failed", body: "agentFailedBody" }
+            : null;
   const showGeneric =
     isSokoBot && !budgetExceeded && failureKind !== "turn_cancelled";
+  if (runtime) {
+    // A started turn may have run, and owner-only is not a failure to retry.
+    const retry =
+      failureKind === "runtime_offline" ? onRetryMention : undefined;
+    return (
+      <div
+        className="border-border flex w-fit max-w-full flex-col gap-1 rounded-lg border px-3 py-2"
+        data-testid="coworker-mention-failed"
+        data-failure-kind={failureKind}
+        role="status"
+      >
+        <p className="text-foreground flex items-center gap-1.5 text-sm font-medium">
+          <CircleAlert
+            aria-hidden
+            className="text-muted-foreground size-4 shrink-0"
+          />
+          {t(`MentionStatus.${runtime.title}`, { name })}
+        </p>
+        <p className="text-muted-foreground text-sm">
+          {t(`MentionStatus.${runtime.body}`, { name })}
+        </p>
+        {retry ? (
+          <button
+            type="button"
+            className="text-foreground press w-fit text-sm font-medium underline underline-offset-4"
+            data-testid="coworker-mention-retry"
+            onClick={retry}
+          >
+            {t("MentionStatus.retry")}
+          </button>
+        ) : null}
+      </div>
+    );
+  }
   return (
     <div
       className="border-border flex w-fit max-w-full flex-col gap-1 rounded-lg border px-3 py-2"

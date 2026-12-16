@@ -1,5 +1,5 @@
 (() => {
-  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const motion = matchMedia("(prefers-reduced-motion: no-preference)");
 
   function isDark() {
     return document.documentElement.dataset.theme === "dark";
@@ -19,7 +19,6 @@
     const canvas = figure.querySelector("canvas");
     // WebKit skips the dark theme filter on a GPU-backed video canvas.
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    const motion = matchMedia("(prefers-reduced-motion: no-preference)");
     const tricks = [juggle, flip, wave];
     let visible = false;
     let active;
@@ -219,25 +218,28 @@
     const stages = Array.from(document.querySelectorAll("[data-cuso-video]"));
     if (!stages.length) return;
 
-    if (reducedMotion) {
-      for (const stage of stages) stage.classList.add("is-static");
-      return;
+    const visible = new Set();
+    function syncStage(stage) {
+      const vid = stage.querySelector("video");
+      if (!vid || stage.classList.contains("is-static")) return;
+      if (!visible.has(stage) || document.hidden || !motion.matches) {
+        vid.pause();
+        return;
+      }
+      vid.play().catch((err) => {
+        if (err.name !== "AbortError") stage.classList.add("is-static");
+      });
     }
 
-    const playStage = (stage) => {
-      if (stage.classList.contains("is-static")) return;
-      const vid = stage.querySelector("video");
-      if (!vid) return;
-      vid.play().catch((err) => {
-        if (err && err.name === "AbortError") return;
-        stage.classList.add("is-static");
-      });
-    };
-
-    const pauseStage = (stage) => {
-      const vid = stage.querySelector("video");
-      if (vid && !vid.paused) vid.pause();
-    };
+    const io = typeof IntersectionObserver === "function"
+      ? new IntersectionObserver((entries) => {
+          for (const entry of entries) {
+            if (entry.isIntersecting) visible.add(entry.target);
+            else visible.delete(entry.target);
+            syncStage(entry.target);
+          }
+        }, { rootMargin: "120px 0px", threshold: 0.05 })
+      : null;
 
     for (const stage of stages) {
       const vid = stage.querySelector("video");
@@ -246,34 +248,15 @@
         continue;
       }
       vid.addEventListener("error", () => stage.classList.add("is-static"));
+      if (io) io.observe(stage);
+      else {
+        visible.add(stage);
+        syncStage(stage);
+      }
     }
-
-    if (typeof IntersectionObserver === "function") {
-      const io = new IntersectionObserver(
-        (entries) => {
-          for (const entry of entries) {
-            if (entry.isIntersecting && !document.hidden) playStage(entry.target);
-            else pauseStage(entry.target);
-          }
-        },
-        { rootMargin: "120px 0px", threshold: 0.05 },
-      );
-      for (const stage of stages) io.observe(stage);
-      document.addEventListener("visibilitychange", () => {
-        if (document.hidden) {
-          for (const stage of stages) pauseStage(stage);
-        } else {
-          for (const stage of stages) {
-            const rect = stage.getBoundingClientRect();
-            if (rect.bottom > -120 && rect.top < window.innerHeight + 120) {
-              playStage(stage);
-            }
-          }
-        }
-      });
-    } else {
-      for (const stage of stages) playStage(stage);
-    }
+    const syncVisible = () => visible.forEach(syncStage);
+    document.addEventListener("visibilitychange", syncVisible);
+    motion.addEventListener("change", syncVisible);
   }
 
   // ---- Interactive Agent Stage (Cuso collaborating with Claude Code, Hermes, Grok Bot, OpenClaw, Meta Muse, Codex) ----
@@ -293,10 +276,9 @@
       for (const vid of cusoStage.querySelectorAll("video[data-pose]")) {
         const pose = vid.dataset.pose;
         if (pose) videosByPose.set(pose, vid);
-        vid.addEventListener("error", () => cusoStage.classList.add("is-static"));
-      }
-      if (reducedMotion || videosByPose.size === 0) {
-        cusoStage.classList.add("is-static");
+        vid.addEventListener("error", () => {
+          if (vid.classList.contains("is-active")) cusoStage.classList.add("is-static");
+        });
       }
     }
 
@@ -342,21 +324,29 @@
     const order = tiles.map((t) => t.dataset.agent);
     let idx = 0;
     let currentKey = order[0];
-    let stageVisible = true;
-    let timer = null;
+    let stageVisible = typeof IntersectionObserver !== "function";
+    let picked = false;
+    let timer;
+
+    function canPlay() {
+      return stageVisible && motion.matches && !document.hidden;
+    }
 
     function syncVideoPose(pose) {
-      if (!cusoStage || cusoStage.classList.contains("is-static")) return;
-      for (const [p, vid] of videosByPose.entries()) {
-        if (p === pose) {
-          vid.classList.add("is-active");
-          if (stageVisible && !document.hidden) {
-            vid.play().catch(() => cusoStage.classList.add("is-static"));
-          }
-        } else {
-          vid.classList.remove("is-active");
-          if (!vid.paused) vid.pause();
+      if (!cusoStage) return;
+      const active = videosByPose.get(pose);
+      cusoStage.classList.toggle("is-static", !active || Boolean(active.error));
+      for (const vid of videosByPose.values()) {
+        vid.classList.toggle("is-active", vid === active);
+        if (vid !== active || !canPlay() || vid.error) {
+          vid.pause();
+          continue;
         }
+        vid.play().catch((err) => {
+          if (err.name !== "AbortError" && vid.classList.contains("is-active")) {
+            cusoStage.classList.add("is-static");
+          }
+        });
       }
     }
 
@@ -365,7 +355,11 @@
       if (!s) return;
       currentKey = key;
       idx = order.indexOf(key);
-      tiles.forEach((t) => t.classList.toggle("is-active", t.dataset.agent === key));
+      for (const tile of tiles) {
+        const active = tile.dataset.agent === key;
+        tile.classList.toggle("is-active", active);
+        tile.setAttribute("aria-pressed", String(active));
+      }
       img.dataset.pose = s.pose;
       img.src = poseSrc(s.pose);
       syncVideoPose(s.pose);
@@ -374,45 +368,35 @@
       reply.textContent = s.reply;
     }
 
-    if (cusoStage && !reducedMotion && typeof IntersectionObserver === "function") {
-      const io = new IntersectionObserver(
-        (entries) => {
-          for (const entry of entries) {
-            stageVisible = entry.isIntersecting;
-            const activePose = SCENES[currentKey]?.pose || "idea";
-            if (stageVisible && !document.hidden) {
-              syncVideoPose(activePose);
-            } else {
-              for (const vid of videosByPose.values()) {
-                if (!vid.paused) vid.pause();
-              }
-            }
-          }
-        },
-        { rootMargin: "120px 0px", threshold: 0.05 },
-      );
-      io.observe(cusoStage);
+    function syncPlayback() {
+      syncVideoPose(SCENES[currentKey].pose);
+      clearInterval(timer);
+      if (canPlay() && !picked) {
+        timer = setInterval(() => select(order[(idx + 1) % order.length]), 4200);
+      }
+    }
+
+    if (typeof IntersectionObserver === "function") {
+      const io = new IntersectionObserver((entries) => {
+        stageVisible = entries.at(-1).isIntersecting;
+        syncPlayback();
+      }, { rootMargin: "120px 0px", threshold: 0.05 });
+      io.observe(stage);
     }
 
     tiles.forEach((tile) => {
       tile.addEventListener("click", () => {
+        picked = true;
+        clearInterval(timer);
         select(tile.dataset.agent);
-        if (timer) {
-          clearInterval(timer);
-          timer = null;
-        }
       });
     });
 
     document.addEventListener("cmo:theme-change", () => select(currentKey));
+    document.addEventListener("visibilitychange", syncPlayback);
+    motion.addEventListener("change", syncPlayback);
     select(currentKey);
-
-    if (!reducedMotion) {
-      timer = setInterval(() => {
-        idx = (idx + 1) % order.length;
-        select(order[idx]);
-      }, 4200);
-    }
+    if (stageVisible) syncPlayback();
   }
 
   // ---- Special Friend Invite Card (?ref=<code>) ----

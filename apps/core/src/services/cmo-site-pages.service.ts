@@ -35,6 +35,7 @@ import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
 import { withDeadline } from "@/lib/with-deadline";
 import {
   cmoFileSlug,
+  crawlSignal,
   readCmoResearchJson,
   type SaveFailure,
   saveCmoResearchFile,
@@ -481,116 +482,122 @@ export async function documentCmoSitePages(
       failures,
     );
 
-  await withBrowser(async (browser) => {
-    if (index.queue.length === 0) {
-      // A new reading: the homepage's links and the sitemap say what to read.
-      readHome = robots.allows("/")
-        ? await capturePage(browser, site.href, { ...DESKTOP, read: true })
-        : null;
-      const found = [
-        ...(readHome?.onSiteLinks ?? []),
-        ...(await readSitemapPages(site.origin, robots)),
-      ];
-      index = {
-        startedAt: now.toISOString(),
-        queue: pickSitePages(cuso.websiteUrl, found, robots),
-        pages: [],
-      };
-      // The month's re-read keeps last month's pages listed until each is read again.
-      if (saved) index.pages = saved.data.pages;
+  await withBrowser(
+    async (browser) => {
       if (index.queue.length === 0) {
-        index.failedAttemptAt = now.toISOString();
-        await writeIndex();
-        return;
-      }
-    }
-    const address = (page: CmoSitePage) => samePage(page.url);
-    const homeAddress = samePage(site.href);
-    const priority = (page: CmoSitePage) =>
-      address(page) === homeAddress ? 0 : pagePriorityTier(new URL(page.url));
-    const thisReading = () =>
-      index.pages.filter((page) => page.readAt >= index.startedAt);
-    // Two addresses can lead to one page (a redirect home): read it once.
-    const claimed = new Set(thisReading().map(address));
-    const failedAddresses = new Set<string>(index.failed ?? []);
-    while (index.queue.length > 0 && Date.now() < deadline) {
-      const batch = index.queue.slice(0, PARALLEL);
-      const taken = new Set(thisReading().map((page) => page.name));
-      const names = batch.map((url) => {
-        const name = cmoSitePageName(url, taken, site.hostname);
-        taken.add(name);
-        return name;
-      });
-      const read = await Promise.all(
-        batch.map((url, position) =>
-          allowedPage(url)
-            ? documentPage(browser, drive, url, {
-                name: names[position] as string,
-                home: url === pageAddress(site) ? readHome : null,
-                allowedPage,
-                claimed,
-                failures,
-              })
-            : null,
-        ),
-      );
-      batch.forEach((url, position) => {
-        const key = samePage(url);
-        if (read[position]) {
-          failedAddresses.delete(key);
-        } else if (!claimed.has(key)) {
-          failedAddresses.add(key);
-        }
-      });
-      const costUsd = read.reduce((sum, page) => sum + (page?.costUsd ?? 0), 0);
-      if (costUsd > 0)
-        await recordSokoBotCheckUsage({
-          sokoBotId,
-          key: `cmo-site-pages:${cuso.projectId}:${index.startedAt}:${batch[0]}`,
-          costUsd,
-        }).catch(() => undefined);
-      const fresh = read.flatMap((page) => (page ? [page.page] : []));
-      const freshAt = new Set(fresh.map(address));
-      const queue = index.queue.slice(batch.length);
-      // Never wipe a previously captured site index when an entire re-read fails;
-      // record failedAttemptAt so cmoSitePagesDue backs off for RETRY_EMPTY_MS.
-      if (
-        queue.length === 0 &&
-        fresh.length === 0 &&
-        thisReading().length === 0 &&
-        index.pages.length > 0
-      ) {
+        // A new reading: the homepage's links and the sitemap say what to read.
+        readHome = robots.allows("/")
+          ? await capturePage(browser, site.href, { ...DESKTOP, read: true })
+          : null;
+        const found = [
+          ...(readHome?.onSiteLinks ?? []),
+          ...(await readSitemapPages(site.origin, robots)),
+        ];
         index = {
-          startedAt: saved?.data.startedAt ?? index.startedAt,
-          queue: [],
-          pages: index.pages,
-          failedAttemptAt: now.toISOString(),
+          startedAt: now.toISOString(),
+          queue: pickSitePages(cuso.websiteUrl, found, robots),
+          pages: [],
+        };
+        // The month's re-read keeps last month's pages listed until each is read again.
+        if (saved) index.pages = saved.data.pages;
+        if (index.queue.length === 0) {
+          index.failedAttemptAt = now.toISOString();
+          await writeIndex();
+          return;
+        }
+      }
+      const address = (page: CmoSitePage) => samePage(page.url);
+      const homeAddress = samePage(site.href);
+      const priority = (page: CmoSitePage) =>
+        address(page) === homeAddress ? 0 : pagePriorityTier(new URL(page.url));
+      const thisReading = () =>
+        index.pages.filter((page) => page.readAt >= index.startedAt);
+      // Two addresses can lead to one page (a redirect home): read it once.
+      const claimed = new Set(thisReading().map(address));
+      const failedAddresses = new Set<string>(index.failed ?? []);
+      while (index.queue.length > 0 && Date.now() < deadline) {
+        const batch = index.queue.slice(0, PARALLEL);
+        const taken = new Set(thisReading().map((page) => page.name));
+        const names = batch.map((url) => {
+          const name = cmoSitePageName(url, taken, site.hostname);
+          taken.add(name);
+          return name;
+        });
+        const read = await Promise.all(
+          batch.map((url, position) =>
+            allowedPage(url)
+              ? documentPage(browser, drive, url, {
+                  name: names[position] as string,
+                  home: url === pageAddress(site) ? readHome : null,
+                  allowedPage,
+                  claimed,
+                  failures,
+                })
+              : null,
+          ),
+        );
+        batch.forEach((url, position) => {
+          const key = samePage(url);
+          if (read[position]) {
+            failedAddresses.delete(key);
+          } else if (!claimed.has(key)) {
+            failedAddresses.add(key);
+          }
+        });
+        const costUsd = read.reduce(
+          (sum, page) => sum + (page?.costUsd ?? 0),
+          0,
+        );
+        if (costUsd > 0)
+          await recordSokoBotCheckUsage({
+            sokoBotId,
+            key: `cmo-site-pages:${cuso.projectId}:${index.startedAt}:${batch[0]}`,
+            costUsd,
+          }).catch(() => undefined);
+        const fresh = read.flatMap((page) => (page ? [page.page] : []));
+        const freshAt = new Set(fresh.map(address));
+        const queue = index.queue.slice(batch.length);
+        // Never wipe a previously captured site index when an entire re-read fails;
+        // record failedAttemptAt so cmoSitePagesDue backs off for RETRY_EMPTY_MS.
+        if (
+          queue.length === 0 &&
+          fresh.length === 0 &&
+          thisReading().length === 0 &&
+          index.pages.length > 0
+        ) {
+          index = {
+            startedAt: saved?.data.startedAt ?? index.startedAt,
+            queue: [],
+            pages: index.pages,
+            failedAttemptAt: now.toISOString(),
+          };
+          await writeIndex();
+          break;
+        }
+        const kept = index.pages.filter(
+          (page) =>
+            !freshAt.has(address(page)) &&
+            // Once the month's reading is done, drop pages no longer queued,
+            // while preserving prior snapshots of pages that failed transiently.
+            (queue.length > 0 ||
+              page.readAt >= index.startedAt ||
+              failedAddresses.has(address(page))),
+        );
+        index = {
+          startedAt: index.startedAt,
+          queue,
+          ...(queue.length > 0 && failedAddresses.size > 0
+            ? { failed: [...failedAddresses] }
+            : {}),
+          pages: [...kept, ...fresh].sort(
+            (a, b) => priority(a) - priority(b) || a.url.localeCompare(b.url),
+          ),
         };
         await writeIndex();
-        break;
       }
-      const kept = index.pages.filter(
-        (page) =>
-          !freshAt.has(address(page)) &&
-          // Once the month's reading is done, drop pages no longer queued,
-          // while preserving prior snapshots of pages that failed transiently.
-          (queue.length > 0 ||
-            page.readAt >= index.startedAt ||
-            failedAddresses.has(address(page))),
-      );
-      index = {
-        startedAt: index.startedAt,
-        queue,
-        ...(queue.length > 0 && failedAddresses.size > 0
-          ? { failed: [...failedAddresses] }
-          : {}),
-        pages: [...kept, ...fresh].sort(
-          (a, b) => priority(a) - priority(b) || a.url.localeCompare(b.url),
-        ),
-      };
-      await writeIndex();
-    }
-  });
+    },
+    { signal: crawlSignal(deadline) },
+  );
   if (failures.length > 0) {
     emitCoreWarning(
       {

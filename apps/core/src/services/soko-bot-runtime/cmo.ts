@@ -168,6 +168,11 @@ export async function handleCmoComment(
     const comment = await socialCommentText(scope.projectId, parsed.commentId);
     if (comment === null)
       throw new SokoBotRuntimeValidationError("No such comment.");
+    if (/[—–]/.test(parsed.reply ?? "")) {
+      throw new SokoBotRuntimeValidationError(
+        "Rewrite the reply without em dashes or en dashes; use a comma, period, or colon instead.",
+      );
+    }
     const check = await cmoReplySafety({
       brain: parseBrandBrain(scope.brandBrain),
       comment,

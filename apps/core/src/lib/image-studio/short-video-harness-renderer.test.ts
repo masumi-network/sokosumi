@@ -4,6 +4,8 @@ import {
   auditShortVideoAudioSync,
   buildOverlayHtml,
   buildShortVideoAssSubtitles,
+  buildShortVideoMusicOnlyMuxArgs,
+  buildShortVideoVoiceMusicMuxArgs,
   buildSubtitlePhraseCues,
   pickShortVideoLogoAsset,
 } from "./short-video-harness-renderer";
@@ -151,5 +153,39 @@ describe("short-video-harness-renderer logo selection", () => {
       ],
     });
     expect(clean.findings).toHaveLength(0);
+  });
+
+  it("builds FFmpeg 6-safe voice+music and music-only mux args without -stream_loop -1", () => {
+    const voiceMusic = buildShortVideoVoiceMusicMuxArgs({
+      muxVideoPath: "v.mp4",
+      voicePath: "voice.audio",
+      musicPath: "music.audio",
+      totalDuration: 14.5,
+      finalPath: "out.mp4",
+    });
+    expect(voiceMusic).not.toContain("-stream_loop");
+    const filterIdx = voiceMusic.indexOf("-filter_complex");
+    expect(filterIdx).toBeGreaterThan(-1);
+    const graph = voiceMusic[filterIdx + 1] ?? "";
+    expect(graph).toContain("channel_layouts=stereo");
+    expect(graph).toContain("apad=whole_dur=14.500");
+    expect(graph).toContain("aloop=loop=-1:");
+    expect(graph).toContain("sidechaincompress=");
+    expect(graph).toContain("afade=t=out:");
+    expect(graph).toContain("amix=inputs=2:duration=first");
+
+    const musicOnly = buildShortVideoMusicOnlyMuxArgs({
+      muxVideoPath: "v.mp4",
+      musicPath: "music.audio",
+      totalDuration: 12,
+      finalPath: "out.mp4",
+    });
+    expect(musicOnly).not.toContain("-stream_loop");
+    const afIdx = musicOnly.indexOf("-af");
+    expect(afIdx).toBeGreaterThan(-1);
+    const af = musicOnly[afIdx + 1] ?? "";
+    expect(af).toContain("channel_layouts=stereo");
+    expect(af).toContain("aloop=loop=-1:");
+    expect(af).toContain("afade=t=out:");
   });
 });

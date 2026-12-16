@@ -121,10 +121,10 @@ describe("POST /coworkers/{id}/unarchive", () => {
     expect(response.status).toBe(200);
     expect(body.data.archivedAt).toBeNull();
     expect(coworkerUpdateManyMock).toHaveBeenCalledWith({
-      where: {
+      where: expect.objectContaining({
         id: "cow_123",
         archivedAt: { not: null },
-      },
+      }),
       data: {
         archivedAt: null,
       },

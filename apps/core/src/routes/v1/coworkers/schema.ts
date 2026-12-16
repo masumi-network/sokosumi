@@ -40,17 +40,28 @@ export const createCoworkerRequestSchema = coworkerEditableFieldsSchema
       description: "Vendor that owns this coworker.",
     }),
     capabilities: coworkerCapabilitiesSchema.optional().default([]),
+    chatRuntimeOwnerUserId: z.string().min(1).optional().openapi({
+      description:
+        "Makes this a pull Coworker that this user's `sokosumi runtime serve` answers. Platform admins may name any user; anyone else gets themselves whether or not they send it.",
+      example: "user_123",
+    }),
   })
   .strict();
 
 export const patchCoworkerRequestSchema = coworkerEditableFieldsSchema
   .extend({
     capabilities: coworkerCapabilitiesSchema.optional(),
+    chatRuntimeOwnerUserId: z.string().min(1).nullable().optional().openapi({
+      description:
+        "Platform admins only. Makes this a pull Coworker that `sokosumi runtime serve` answers, for @mentions by this one user; null makes it a provider Coworker again.",
+      example: "user_123",
+    }),
   })
   .partial()
   .strict()
   .refine(
     (data) =>
+      data.chatRuntimeOwnerUserId !== undefined ||
       data.name !== undefined ||
       data.caption !== undefined ||
       data.url !== undefined ||
@@ -62,6 +73,7 @@ export const patchCoworkerRequestSchema = coworkerEditableFieldsSchema
     {
       message: "At least one coworker field is required",
       path: [
+        "chatRuntimeOwnerUserId",
         "name",
         "caption",
         "url",
