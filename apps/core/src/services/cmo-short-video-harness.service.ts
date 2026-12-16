@@ -68,9 +68,9 @@ import {
   type UgcFormatTemplate,
 } from "@/services/cmo-ugc-formats.service";
 
-const DEFAULT_TIMEOUT_MS = 360_000;
+const DEFAULT_TIMEOUT_MS = 540_000;
 const MAX_AGENT_STEPS = 14;
-const MAX_SCRIPT_DRAFTS = 3;
+const MAX_SCRIPT_DRAFTS = 5;
 const MAX_VIDEO_RENDERS = 3;
 const MAX_BEATS = 5;
 const MIN_BEATS = 3;
@@ -1330,6 +1330,15 @@ async function runShortVideoWithRenderer(
       const timeTightForPass2 = remainingSec() < PASS2_MIN_REMAINING_SEC;
       if (!script || blockingFindings(scriptFindings).length > 0) {
         currentStage = "script";
+        if (scriptDrafts >= MAX_SCRIPT_DRAFTS) {
+          // Avoid deadlocking on draft_video_script once the draft limit is exhausted.
+          throw new CreativeHarnessRunError(
+            `Short video script still had blocking audit findings after ${MAX_SCRIPT_DRAFTS} drafts.`,
+            ledger.settledUsd() +
+              externalPrepCharges.reduce((sum, c) => sum + c.settledUsd, 0),
+            { diagnostics: runDiagnostics() },
+          );
+        }
         activeTools = ["draft_video_script"];
         assignment = script
           ? "Fix all p0 script findings before rendering."
@@ -1510,6 +1519,14 @@ async function runShortVideoWithRenderer(
 
   const runDiagnostics = () => ({
     stage: currentStage,
+    scriptDrafts,
+    ...(blockingFindings(scriptFindings).length > 0
+      ? {
+          scriptAuditCodes: [
+            ...new Set(blockingFindings(scriptFindings).map((f) => f.code)),
+          ],
+        }
+      : {}),
     rendersCount,
     inspected,
     hasLastRender: Boolean(lastRender),
@@ -1540,7 +1557,12 @@ async function runShortVideoWithRenderer(
   try {
     await agent.generate({ prompt: taskSummary, abortSignal });
   } catch (error) {
-    if (error instanceof CreativeHarnessBudgetError) throw error;
+    if (
+      error instanceof CreativeHarnessBudgetError ||
+      error instanceof CreativeHarnessRunError
+    ) {
+      throw error;
+    }
     if (
       (abortSignal.aborted || isAbortOrTimeoutError(error)) &&
       canAutoFinalizeCleanCut()

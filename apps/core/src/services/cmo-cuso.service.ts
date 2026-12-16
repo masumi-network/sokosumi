@@ -598,7 +598,11 @@ export async function startCmoProduction(
   options?: {
     onlyIfPending?: boolean;
     onlyForEntryIds?: readonly string[];
-    harnessChain?: { startedAtMs: number; localJobsStarted: number };
+    harnessChain?: {
+      startedAtMs: number;
+      localJobsStarted: number;
+      lambdaBudgetMs?: number;
+    };
   },
 ): Promise<void> {
   const { kickCmoProduction } = await import(
@@ -615,7 +619,11 @@ export async function startCmoProduction(
 export async function startCmoProductionForProject(
   projectId: string,
   options?: {
-    harnessChain?: { startedAtMs: number; localJobsStarted: number };
+    harnessChain?: {
+      startedAtMs: number;
+      localJobsStarted: number;
+      lambdaBudgetMs?: number;
+    };
   },
 ): Promise<void> {
   const cuso = await prisma.sokoBot.findFirst({

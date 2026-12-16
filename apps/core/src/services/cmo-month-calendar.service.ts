@@ -673,6 +673,7 @@ async function inTurns<T>(
 export async function cmoMonthRepeats(
   calendar: readonly CmoCalendarEntry[],
   find: typeof findRepeats = findRepeats,
+  proofFacts: readonly string[] = [],
 ): Promise<{
   ids: Set<string>;
   /** What each repeating post repeats: the earlier title or the point. */
@@ -717,19 +718,49 @@ export async function cmoMonthRepeats(
       claim: arguing[first]?.claim ?? "",
     }));
   // Catch same-week cross-channel customer-story collisions (e.g. X and IG
-  // both writing about the same case study within 7 days). Preserve `live`
-  // ordering so immutable examples (always listed first) stay untouched.
+  // both writing about the same case study within 7 days, including non-story
+  // slots that pull a Brand Brain customer proof entity into their brief/copy).
+  // Preserve `live` ordering so immutable examples (always listed first) stay untouched.
   const DAY_MS = 86_400_000;
-  const storyEntries = live
-    .filter((entry) => entry.story?.trim())
-    .map((entry) => ({
+  const normalizedProofFacts = proofFacts
+    .map((fact) => fact.trim())
+    .filter(Boolean);
+  const corpusCommon = proofCorpusCommonTokens([
+    ...normalizedProofFacts,
+    ...live.map((entry) => entry.story?.trim() ?? "").filter(Boolean),
+  ]);
+  const storyEntries: {
+    entry: CmoCalendarEntry;
+    story: string;
+    day: number;
+  }[] = [];
+  for (const entry of live) {
+    if (entry.videoOf) continue;
+    let matchedStory = entry.story?.trim() ?? "";
+    if (!matchedStory && normalizedProofFacts.length > 0) {
+      const entryText = [
+        entry.title,
+        entry.brief,
+        entry.claim,
+        entry.script,
+        entry.draft,
+      ]
+        .filter(Boolean)
+        .join(" ");
+      if (entryText) {
+        matchedStory =
+          normalizedProofFacts.find((fact) =>
+            isSameCustomerProof(fact, entryText, corpusCommon),
+          ) ?? "";
+      }
+    }
+    if (!matchedStory) continue;
+    storyEntries.push({
       entry,
-      story: entry.story!.trim(),
+      story: matchedStory,
       day: Math.round(Date.parse(`${entry.date}T00:00:00Z`) / DAY_MS),
-    }));
-  const corpusCommon = proofCorpusCommonTokens(
-    storyEntries.map((item) => item.story),
-  );
+    });
+  }
   const keptStories: typeof storyEntries = [];
   for (const cur of storyEntries) {
     const colliding = keptStories.find(
@@ -1191,7 +1222,7 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
   for (let round = 1; round <= REPAIR_ROUNDS; round++) {
     if (Date.now() >= deadlineAtMs) break;
     const month = [...examples, ...order(written.values())];
-    const found = await cmoMonthRepeats(month);
+    const found = await cmoMonthRepeats(month, undefined, praise.points);
     costUsd += found.costUsd;
     const rawAgain = slots.filter((slot) => found.ids.has(slot.id));
     repeats = rawAgain.length;
@@ -1207,10 +1238,7 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
           )
         : null;
     const again = rawAgain.map((slot) => {
-      if (
-        slot.approach === "social-proof" &&
-        found.repeated.get(slot.id)?.includes("same-week customer story")
-      ) {
+      if (found.repeated.get(slot.id)?.includes("same-week customer story")) {
         const { seed: _oldSeed, seedId: _oldSeedId, ...cleared } = slot;
         return cleared;
       }

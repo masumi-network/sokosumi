@@ -1201,4 +1201,58 @@ describe("the brief", () => {
     );
     expect(res.ids.has("ml-ig-next-week")).toBe(false);
   });
+
+  it("flags same-week customer proof collisions even on non-story slots while ignoring videoOf cross-posts", async () => {
+    const noEmbedRepeats = async (texts: readonly string[]) => ({
+      repeats: texts.map(() => null),
+      costUsd: 0,
+    });
+    const proofFacts = [
+      "Book.io sold over 130,000 NFTs across more than 70 titles using NMKR's Studio API.",
+      "Martin Lawrence sold 30 VIP red-carpet tickets as NFTs for 30,000 ADA.",
+    ];
+    const res = await cmoMonthRepeats(
+      [
+        {
+          id: "bookio-reel-1",
+          date: "2026-12-17",
+          channel: "instagram",
+          format: "reel",
+          title: "Rights Travel With Every Title",
+          brief:
+            "Book.io shipped 130,000+ NFTs across 70+ titles on the Studio API.",
+          status: "idea",
+        },
+        {
+          id: "bookio-reel-1@x",
+          date: "2026-12-17",
+          channel: "x",
+          format: "video",
+          videoOf: "bookio-reel-1",
+          title: "Rights Travel With Every Title",
+          brief:
+            "Book.io shipped 130,000+ NFTs across 70+ titles on the Studio API.",
+          status: "idea",
+        },
+        {
+          id: "bookio-reel-2",
+          date: "2026-12-18",
+          channel: "instagram",
+          format: "reel",
+          title: "One API, 130,000 Book NFTs",
+          brief: "Open on Book.io selling over 130,000 NFTs across 70+ titles.",
+          status: "idea",
+        },
+      ],
+      noEmbedRepeats,
+      proofFacts,
+    );
+
+    expect(res.ids.has("bookio-reel-1")).toBe(false);
+    expect(res.ids.has("bookio-reel-1@x")).toBe(false);
+    expect(res.ids.has("bookio-reel-2")).toBe(true);
+    expect(res.repeated.get("bookio-reel-2")).toContain(
+      'same-week customer story "Rights Travel With Every Title"',
+    );
+  });
 });

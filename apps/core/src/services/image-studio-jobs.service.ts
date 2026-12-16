@@ -306,9 +306,12 @@ import { unsafeSvgReason } from "./soko-bot-svg";
 
 const DRAW_SVG_MODEL = "studio-draw-svg";
 export const CREATIVE_HARNESS_MODEL = "studio-creative-harness";
-const CREATIVE_HARNESS_STALL_MS = 360_000;
-/** Wall-clock ceiling for creative harness work inside one 300s Vercel invocation. */
+/** Exceeds api/sync.mjs 800s Fluid Compute maxDuration with margin so live 9m video runs are never reaped mid-flight. */
+const CREATIVE_HARNESS_STALL_MS = 900_000;
+/** Wall-clock ceiling for creative harness work inside one 300s Vercel invocation (`index.js`). */
 export const CREATIVE_HARNESS_LAMBDA_BUDGET_MS = 240_000;
+/** Wall-clock ceiling for creative harness work inside one 800s Fluid Compute sync invocation (`api/sync.mjs`). */
+export const CREATIVE_HARNESS_SYNC_LAMBDA_BUDGET_MS = 680_000;
 const CREATIVE_HARNESS_DEFAULT_TIMEOUT_MS = 180_000;
 const CREATIVE_HARNESS_MIN_TIMEOUT_MS = 30_000;
 
@@ -317,6 +320,8 @@ export interface CreativeHarnessChainBudget {
   startedAtMs: number;
   /** Local-Chromium harness jobs already started in this invocation chain. */
   localJobsStarted: number;
+  /** Optional wall-clock ceiling (ms) for this invocation (e.g. 680s on api/sync.mjs maxDuration 800s). */
+  lambdaBudgetMs?: number;
 }
 
 /** Worst-case credit quote for one Creative Sandbox Harness job. */
@@ -2136,7 +2141,7 @@ export async function createCreativeHarnessJob(
       let harnessSettledUsd = 0;
       try {
         const remainingBudgetMs =
-          CREATIVE_HARNESS_LAMBDA_BUDGET_MS -
+          (harnessChain.lambdaBudgetMs ?? CREATIVE_HARNESS_LAMBDA_BUDGET_MS) -
           (Date.now() - harnessChain.startedAtMs);
         const timeoutMs = Math.min(
           CREATIVE_HARNESS_DEFAULT_TIMEOUT_MS,
@@ -2357,7 +2362,7 @@ export interface CreateShortVideoHarnessJobInput
 }
 
 const SHORT_VIDEO_HARNESS_DEFAULT_MAX_USD = 2.2;
-const SHORT_VIDEO_HARNESS_TIMEOUT_MS = 300_000;
+const SHORT_VIDEO_HARNESS_TIMEOUT_MS = 540_000;
 const SHORT_VIDEO_HARNESS_MIN_TIMEOUT_MS = 120_000;
 
 /**
@@ -2558,7 +2563,7 @@ export async function createShortVideoHarnessJob(
         // Compute the harness timeout AFTER cold-path Brand Cast generation so
         // the video run never overshoots the Lambda budget and gets hard-killed.
         const remainingBudgetMs =
-          CREATIVE_HARNESS_LAMBDA_BUDGET_MS -
+          (harnessChain.lambdaBudgetMs ?? CREATIVE_HARNESS_LAMBDA_BUDGET_MS) -
           (Date.now() - harnessChain.startedAtMs);
         if (remainingBudgetMs < 45_000) {
           throw new Error(

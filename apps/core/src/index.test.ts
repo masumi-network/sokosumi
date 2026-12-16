@@ -227,7 +227,7 @@ describe("core index", () => {
     }
     expect("/v1/agents".match(pattern)).toBeNull();
     expect(vercelConfig.functions["index.js"].maxDuration).toBe(300);
-    expect(vercelConfig.functions["api/sync.mjs"].maxDuration).toBe(300);
+    expect(vercelConfig.functions["api/sync.mjs"].maxDuration).toBe(800);
     expect(vercelConfig.regions).toEqual(["fra1"]);
   });
 
