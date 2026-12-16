@@ -2,6 +2,13 @@ import { z } from "@hono/zod-openapi";
 
 /** Kept beside env.ts, which is past the file size limit. */
 export const seoImpactEnvShape = {
+  // Optional server-to-server access to the worker’s private audit step downloads.
+  SEO_AUDIT_SNAPSHOT_ENDPOINT: z.url().optional(),
+  SEO_AUDIT_SNAPSHOT_KEY: z
+    .string()
+    .regex(/^[!-~]{32,256}$/)
+    .optional(),
+
   // The daily /sync/seo-impact cron records done page changes and waits for Google's crawl.
   SEO_IMPACT_TRACKING_ENABLED: z
     .enum(["true", "false"])

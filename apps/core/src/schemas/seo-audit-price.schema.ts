@@ -127,10 +127,94 @@ export const seoFullAuditRecoverySchema = z.strictObject({
     .max(100),
 });
 
+// Per-call diagnostics for the admin audit view. Keep the worker projection bounded, including public URLs and prices.
+const timelineLabel = z.string().regex(/^[a-zA-Z0-9_.:/@-]{1,120}$/);
+const stepData = z.strictObject({
+  urls: z
+    .array(
+      z
+        .string()
+        .max(180)
+        .regex(/^https?:\/\/[^?#@\s]+$/)
+        .refine((text) => !UNSTORABLE_TEXT.test(text)),
+    )
+    .max(6)
+    .optional(),
+  amounts: z
+    .array(
+      z
+        .string()
+        .regex(
+          /^(?:[$€£]\d{1,6}(?:[.,]\d{1,2})?|\d{1,6}(?:[.,]\d{1,2})?(?:USD|EUR|GBP))$/,
+        ),
+    )
+    .max(12)
+    .optional(),
+  items: count.optional(),
+  refs: count.optional(),
+  steps: count.optional(),
+  keywords: count.optional(),
+  features: count.optional(),
+  topics: count.optional(),
+  actions: count.optional(),
+  pages: count.optional(),
+  competitors: count.optional(),
+  ideas: count.optional(),
+  queries: count.optional(),
+  products: count.optional(),
+  links: count.optional(),
+  candidates: count.optional(),
+  hosts: count.optional(),
+  rows: count.optional(),
+  ok: count.optional(),
+  errors: count.optional(),
+  walls: count.optional(),
+  empty: count.optional(),
+  checks: count.optional(),
+  cases: count.optional(),
+  findings: count.optional(),
+  seeds: count.optional(),
+  forms: count.optional(),
+});
+
+const auditSpan = z
+  .strictObject({
+    step: timelineLabel,
+    snapshot: z
+      .string()
+      .regex(/^(?:[0-9]{1,6}|m[a-f0-9]{64})$/)
+      .optional(),
+    startMs: count,
+    endMs: count,
+    page: count.optional(),
+    failed: z.boolean().optional(),
+    records: count.optional(),
+    gaps: count.optional(),
+    model: timelineLabel.optional(),
+    provider: timelineLabel.optional(),
+    attempt: count.optional(),
+    inputTokens: count.optional(),
+    outputTokens: count.optional(),
+    cacheTokens: count.optional(),
+    microUsd: count.optional(),
+    input: stepData.optional(),
+    results: stepData.optional(),
+  })
+  .refine((row) => row.endMs >= row.startMs);
+
+export const seoAuditTimelineSchema = z
+  .strictObject({
+    spans: z.array(auditSpan).min(1).max(1500),
+    omitted: count,
+  })
+  .refine((value) => Buffer.byteLength(JSON.stringify(value)) <= 1_000_000)
+  .openapi("SeoAuditTimeline");
+
 /** Display-only breakdown of a full-audit receipt. It never changes the charge. */
 export const seoFullAuditCostDetailSchema = z
   .strictObject({
     version: z.literal(1),
+    timeline: seoAuditTimelineSchema.optional(),
     models: detailRows(
       z.strictObject({
         model: detailText,

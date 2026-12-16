@@ -6,6 +6,7 @@ import {
   type Translate,
 } from "./seo-alerts-cells";
 import { SeoAuditCostDetail } from "./seo-audit-cost-detail";
+import { SeoAuditWaterfall } from "./seo-audit-waterfall";
 
 type BillingRow = AdminSeoAlerts["billing"][number];
 type Cost = NonNullable<BillingRow["cost"]>;
@@ -121,6 +122,13 @@ export function SeoAuditBillingDetail({
             </Field>
           ))}
       </dl>
+      {row.cost && row.hasTimeline && (
+        <SeoAuditWaterfall
+          key={row.id}
+          runId={row.id}
+          title={t("timeline.title")}
+        />
+      )}
       {row.recovery && (
         <Recovery recovery={row.recovery} t={t} format={format} />
       )}

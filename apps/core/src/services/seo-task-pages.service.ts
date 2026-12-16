@@ -162,8 +162,15 @@ export async function freezeSeoTaskRelatedIndexing(
       ),
       stored.searchConsoleAccess,
     );
+    // Only index inspection evidence depends on these targets. Search Console
+    // rows the running audit collects come from the approved pages.
     if (
-      await tx.projectSeoObservation.count({ where: { sourceTaskId: taskId } })
+      await tx.projectSeoObservation.count({
+        where: {
+          sourceTaskId: taskId,
+          kind: { in: ["index_inspection", "index_triage"] },
+        },
+      })
     )
       throw conflict(
         "An audit with saved evidence cannot change its indexing targets",
