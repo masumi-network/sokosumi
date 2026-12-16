@@ -31,7 +31,7 @@ import { readStoredAssetBytes } from "@/services/image-studio-assets.service";
 const MAX_BRAND_VIDEO_BYTES = 25 * 1024 * 1024;
 const MAX_BRAND_VIDEOS_PER_REEL = 2;
 const HEYGEN_POLL_INTERVAL_MS = 3_000;
-const HEYGEN_CLIP_TIMEOUT_MS = 180_000;
+const HEYGEN_CLIP_TIMEOUT_MS = 110_000;
 const HEYGEN_COST_PER_SECOND_USD = 0.05;
 const LYRIA_MUSIC_COST_USD = 0.1;
 const LYRIA_MUSIC_TIMEOUT_MS = 45_000;
@@ -171,6 +171,16 @@ export async function generateShortVideoHeyGenClips(input: {
     .digest("hex")
     .slice(0, 12);
 
+  const pendingByKey = new Map<
+    string,
+    {
+      beatIndices: number[];
+      safeStart: number;
+      sliceDur: number;
+      cacheKey: string;
+    }
+  >();
+
   for (const win of input.talkingWindows) {
     if (input.signal?.aborted) break;
     const safeStart = Math.max(
@@ -185,51 +195,98 @@ export async function generateShortVideoHeyGenClips(input: {
     const cached = input.clipCache.get(cacheKey);
     if (cached) {
       clips.set(win.beatIndex, cached);
-      continue;
-    }
-    try {
-      if (!imageUrl) {
-        imageUrl = await uploadReference({
-          bytes: input.portraitPng,
-          contentType: "image/png",
-          fileName: "brand-cast-portrait.png",
+    } else {
+      const existing = pendingByKey.get(cacheKey);
+      if (existing) {
+        existing.beatIndices.push(win.beatIndex);
+      } else {
+        pendingByKey.set(cacheKey, {
+          beatIndices: [win.beatIndex],
+          safeStart,
+          sliceDur,
+          cacheKey,
         });
       }
-      const audioSlice = await sliceAudioWindowMp3(
-        input.voiceoverMp3,
-        safeStart,
-        sliceDur,
-      );
-      const audioUrl = await uploadReference({
-        bytes: audioSlice,
-        contentType: "audio/mpeg",
-        fileName: `beat-${win.beatIndex}-vo.mp3`,
+    }
+  }
+
+  const pendingWindows = [...pendingByKey.values()];
+
+  if (pendingWindows.length > 0 && !input.signal?.aborted) {
+    try {
+      imageUrl = await uploadReference({
+        bytes: input.portraitPng,
+        contentType: "image/png",
+        fileName: "brand-cast-portrait.png",
       });
-      const videoUrl = await runFalVideoQueueJob(
-        model.endpoint,
-        buildTalkingVideoInput({ imageUrl, audioUrl }),
-        input.signal,
-      );
-      if (!videoUrl) continue;
-      const { bytes } = await downloadMedia(videoUrl, 60_000_000, "video/mp4");
-      const buf = Buffer.from(bytes);
-      input.clipCache.set(cacheKey, buf);
-      clips.set(win.beatIndex, buf);
-      newBilledSec += sliceDur;
     } catch (error) {
       emitCoreWarning(
         {
-          operation: "cmo_short_video_audio.heygen_clip",
-          beatIndex: win.beatIndex,
+          operation: "cmo_short_video_audio.heygen_portrait_upload",
         },
         {
-          message: "Skipped failed Brand Cast HeyGen lip-sync clip for beat",
-          why: "Audio slice, fal upload, or HeyGen render threw",
-          fix: "Short video renderer falls back to portrait motion or alternate beat.",
+          message:
+            "Skipped Brand Cast HeyGen clips after portrait upload failed",
+          why: "Portrait upload to fal storage threw",
+          fix: "Short video renderer falls back to portrait motion or alternate beats.",
         },
         { failure: messageSafeErrorFields(error) },
       );
+      return { clips, costUsd: 0 };
     }
+
+    const uploadedImageUrl = imageUrl;
+    await Promise.all(
+      pendingWindows.map(
+        async ({ beatIndices, safeStart, sliceDur, cacheKey }) => {
+          if (input.signal?.aborted) return;
+          const primaryBeatIndex = beatIndices[0]!;
+          try {
+            const audioSlice = await sliceAudioWindowMp3(
+              input.voiceoverMp3,
+              safeStart,
+              sliceDur,
+            );
+            const audioUrl = await uploadReference({
+              bytes: audioSlice,
+              contentType: "audio/mpeg",
+              fileName: `beat-${primaryBeatIndex}-vo.mp3`,
+            });
+            const videoUrl = await runFalVideoQueueJob(
+              model.endpoint,
+              buildTalkingVideoInput({ imageUrl: uploadedImageUrl, audioUrl }),
+              input.signal,
+            );
+            if (!videoUrl) return;
+            const { bytes } = await downloadMedia(
+              videoUrl,
+              60_000_000,
+              "video/mp4",
+            );
+            const buf = Buffer.from(bytes);
+            input.clipCache.set(cacheKey, buf);
+            for (const beatIndex of beatIndices) {
+              clips.set(beatIndex, buf);
+            }
+            newBilledSec += sliceDur;
+          } catch (error) {
+            emitCoreWarning(
+              {
+                operation: "cmo_short_video_audio.heygen_clip",
+                beatIndex: primaryBeatIndex,
+              },
+              {
+                message:
+                  "Skipped failed Brand Cast HeyGen lip-sync clip for beat",
+                why: "Audio slice, fal upload, or HeyGen render threw",
+                fix: "Short video renderer falls back to portrait motion or alternate beat.",
+              },
+              { failure: messageSafeErrorFields(error) },
+            );
+          }
+        },
+      ),
+    );
   }
 
   return {

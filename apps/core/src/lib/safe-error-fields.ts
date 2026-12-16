@@ -39,8 +39,11 @@ const KNOWN_ERROR_NAMES: ReadonlySet<string> = new Set([
   "AI_NoOutputGeneratedError",
   "AI_RetryError",
   "AI_TypeValidationError",
+  "APIError",
   "ComposioApiError",
   "ComposioToolError",
+  "CreativeHarnessBudgetError",
+  "CreativeRenderValidationError",
   "ModelStreamStalledError",
   "ReleaseClaimLostError",
   "SokoBotModelPolicyError",
@@ -79,6 +82,11 @@ const KNOWN_ERROR_CODES: ReadonlySet<string> = new Set([
   "UND_ERR_CONNECT_TIMEOUT",
   "UND_ERR_HEADERS_TIMEOUT",
   "UND_ERR_SOCKET",
+  "forbidden",
+  "quota_exceeded",
+  "sandbox_snapshotting",
+  "snapshot_not_found",
+  "snapshot_region_mismatch",
 ]);
 
 /** Every Composio tool slug Core calls: the only operations a log may name. */
@@ -127,10 +135,15 @@ export function safeErrorName(error: unknown): string {
 
 /** The error's code when it is a known machine code. */
 export function safeErrorCode(error: unknown): string | undefined {
-  const code = read(error, "code");
-  return typeof code === "string" && KNOWN_ERROR_CODES.has(code)
-    ? code
-    : undefined;
+  for (const code of [
+    read(error, "code"),
+    read(read(read(error, "json"), "error"), "code"),
+  ]) {
+    if (typeof code === "string" && KNOWN_ERROR_CODES.has(code)) {
+      return code;
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -140,6 +153,7 @@ export function safeErrorCode(error: unknown): string | undefined {
 export function safeHttpStatus(error: unknown): number | undefined {
   for (const status of [
     read(read(error, "details"), "status"),
+    read(read(error, "response"), "status"),
     read(error, "status"),
     read(error, "statusCode"),
     read(error, "httpStatus"),

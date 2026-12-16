@@ -2927,6 +2927,12 @@ export async function advanceCmoMedia(
   const inFlightHarness = jobs.filter(
     (job) => job.attempt === "h1" && LIVE.has(job.status),
   ).length;
+  const inFlightShortVideoHarness = jobs.filter(
+    (job) =>
+      job.attempt === "h1" &&
+      (job.step === "short" || job.step === "talking") &&
+      LIVE.has(job.status),
+  ).length;
   const isLocalHarness = !getEnv().CMO_CREATIVE_RENDER_SNAPSHOT_ID;
   const harnessChain: CreativeHarnessChainBudget = context.harnessChain
     ? { ...context.harnessChain }
@@ -2944,6 +2950,11 @@ export async function advanceCmoMedia(
   let harnessCapacity = chainExhausted
     ? 0
     : Math.max(0, maxConcurrentHarness - inFlightHarness);
+  // Short Video Harness runs FFmpeg inside the Core Lambda; cap to 1 per pass
+  // so two heavy video encodes never contend for Lambda RAM/CPU and OOM-kill.
+  let shortVideoHarnessCapacity = chainExhausted
+    ? 0
+    : Math.max(0, 1 - inFlightShortVideoHarness);
   if (isLocalHarness) {
     harnessCapacity = Math.min(
       harnessCapacity,
@@ -3178,7 +3189,12 @@ export async function advanceCmoMedia(
         inOrder = false;
         if (action.kind !== "start" || capacity <= 0) continue;
         const isHarnessAttempt = action.attempt === "h1";
+        const isShortVideoHarnessAttempt =
+          isHarnessAttempt &&
+          (action.step === "short" || action.step === "talking");
         if (isHarnessAttempt && harnessCapacity <= 0) continue;
+        if (isShortVideoHarnessAttempt && shortVideoHarnessCapacity <= 0)
+          continue;
         const startKey = jobKey(
           context.versionId,
           piece,
@@ -3305,10 +3321,14 @@ export async function advanceCmoMedia(
             capacity -= 1;
             if (attempt === "h1") {
               harnessCapacity -= 1;
+              if (isShortVideoHarnessAttempt) {
+                shortVideoHarnessCapacity -= 1;
+              }
               if (isLocalHarness) harnessChain.localJobsStarted += 1;
             }
           } else if (outcome === "stop_harness") {
             harnessCapacity = 0;
+            shortVideoHarnessCapacity = 0;
             break;
           } else if (outcome === "stop") {
             capacity = 0;

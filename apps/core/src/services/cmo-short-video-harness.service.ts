@@ -26,6 +26,7 @@ import {
   type PieceCopy,
 } from "@/lib/image-studio/creative-mechanical-audit";
 import {
+  buildShortVideoAiMotionPrompt,
   type RenderedShortBeat,
   renderShortVideoBeats,
   SHORT_VIDEO_BEAT_KINDS,
@@ -466,6 +467,13 @@ async function runShortVideoWithRenderer(
   renderer: CreativeRenderer,
   abortSignal: AbortSignal,
 ): Promise<ShortVideoHarnessResult> {
+  const runStartedAtMs = Date.now();
+  const runBudgetMs = input.timeoutMs ?? 240_000;
+  const remainingSec = () =>
+    Math.max(
+      0,
+      Math.round((runBudgetMs - (Date.now() - runStartedAtMs)) / 1000),
+    );
   const maxUsd =
     input.maxUsd ?? Math.max(0.55, getEnv().CMO_CREATIVE_HARNESS_MAX_USD);
   const ledger = new CreativeBudgetLedger(maxUsd);
@@ -750,27 +758,165 @@ async function runShortVideoWithRenderer(
             voiceover: script.voiceover,
             talkingWindows,
           });
-          if (
-            input.prepareAudioAndCharacter &&
-            synthesizedAudioKey !== audioKey
-          ) {
-            const usesTalkingCharacter = talkingWindows.length > 0;
-            const prepared = await input.prepareAudioAndCharacter({
-              voiceover: script.voiceover,
-              usesTalkingCharacter,
-              talkingWindows,
-              character: input.brandCharacter ?? null,
-              existingVoiceover:
-                resolvedVoiceoverAudio &&
-                resolvedVoiceoverDurationSec !== null &&
-                voiceoverSynthesizedFor === script.voiceover
-                  ? {
-                      audio: resolvedVoiceoverAudio,
-                      durationSeconds: resolvedVoiceoverDurationSec,
-                      wordTimings: resolvedWordTimings ?? [],
-                    }
-                  : null,
+          const prewarmErrors = new Map<string, Error>();
+          const generateAiClipWithBudget = async ({
+            prompt,
+            durationSeconds,
+            reserveBufferUsd = 0,
+          }: {
+            prompt: string;
+            durationSeconds: number;
+            reserveBufferUsd?: number;
+          }): Promise<{ mp4: Buffer; costUsd: number; modelId: string }> => {
+            const priorErr = prewarmErrors.get(prompt);
+            if (priorErr) {
+              throw priorErr;
+            }
+            if (
+              ledger.remainingUsd() - reserveBufferUsd <
+              AI_VIDEO_CLIP_HOLD_USD
+            ) {
+              throw new Error(
+                "Remaining short-video budget is below the AI video clip hold; use character_pose, site_capture, or studio_scene instead.",
+              );
+            }
+            const hold = ledger.reserve(
+              currentStep,
+              "video/ai-video-clip",
+              AI_VIDEO_CLIP_HOLD_USD,
+            );
+            const started = performance.now();
+            try {
+              const clip = input.generateAiVideoClip
+                ? await input.generateAiVideoClip({
+                    prompt,
+                    durationSeconds,
+                  })
+                : await (async () => {
+                    // FLUX 3.1 video requires 5 seconds; clamp to 5 directly to avoid warnings.
+                    const out = await generateGatewayVideoClip({
+                      prompt,
+                      aspectRatio: "9:16",
+                      durationSeconds: 5,
+                      abortSignal,
+                    });
+                    return {
+                      mp4: Buffer.from(out.bytes),
+                      costUsd: out.costUsd ?? 0.3,
+                      modelId: out.modelId,
+                    };
+                  })();
+              ledger.settle(
+                hold,
+                { gateway: { cost: clip.costUsd } },
+                undefined,
+                Math.round(performance.now() - started),
+              );
+              return clip;
+            } catch (error) {
+              ledger.settle(
+                hold,
+                { gateway: { cost: hold.holdUsd } },
+                undefined,
+                Math.round(performance.now() - started),
+              );
+              throw error;
+            }
+          };
+
+          // Overlap HeyGen lip-sync clips and AI B-roll generation in parallel
+          // so a 5-beat Reel cuts ~35-45s off its wall-clock render time.
+          const uncachedAiBeats: Array<{
+            promptCacheKey: string;
+            motionPrompt: string;
+            durationSec: number;
+          }> = [];
+          const seenAiKeys = new Set<string>();
+          for (const beat of script.beats) {
+            if (beat.kind !== "ai_video_clip") continue;
+            const { promptCacheKey, motionPrompt } =
+              buildShortVideoAiMotionPrompt(beat.videoPrompt, beat.scenePrompt);
+            if (
+              aiVideoCache.has(promptCacheKey) ||
+              seenAiKeys.has(promptCacheKey)
+            ) {
+              continue;
+            }
+            seenAiKeys.add(promptCacheKey);
+            uncachedAiBeats.push({
+              promptCacheKey,
+              motionPrompt,
+              durationSec: Math.min(5, Math.max(2, beat.durationSec)),
             });
+          }
+
+          const shouldPrepareAudio = Boolean(
+            input.prepareAudioAndCharacter && synthesizedAudioKey !== audioKey,
+          );
+          const usesTalkingCharacter = talkingWindows.length > 0;
+          // Reserve estimated concurrent HeyGen spend so parallel AI B-roll
+          // pre-warm cannot exhaust maxUsd before audio prep charges settle.
+          const estimatedHeyGenBufferUsd =
+            shouldPrepareAudio && usesTalkingCharacter
+              ? talkingWindows.reduce((sum, w) => sum + w.durationSec, 0) * 0.05
+              : 0;
+          const [preparedOutcome, prewarmOutcomes] = await Promise.all([
+            shouldPrepareAudio && input.prepareAudioAndCharacter
+              ? input
+                  .prepareAudioAndCharacter({
+                    voiceover: script.voiceover,
+                    usesTalkingCharacter,
+                    talkingWindows,
+                    character: input.brandCharacter ?? null,
+                    existingVoiceover:
+                      resolvedVoiceoverAudio &&
+                      resolvedVoiceoverDurationSec !== null &&
+                      voiceoverSynthesizedFor === script.voiceover
+                        ? {
+                            audio: resolvedVoiceoverAudio,
+                            durationSeconds: resolvedVoiceoverDurationSec,
+                            wordTimings: resolvedWordTimings ?? [],
+                          }
+                        : null,
+                  })
+                  .then((value) => ({ ok: true as const, value }))
+                  .catch((error: unknown) => ({ ok: false as const, error }))
+              : Promise.resolve({ ok: true as const, value: null }),
+            Promise.allSettled(
+              uncachedAiBeats.map(async (item) => {
+                try {
+                  const clip = await generateAiClipWithBudget({
+                    prompt: item.motionPrompt,
+                    durationSeconds: item.durationSec,
+                    reserveBufferUsd: estimatedHeyGenBufferUsd,
+                  });
+                  aiVideoCache.set(item.promptCacheKey, clip);
+                } catch (error) {
+                  if (error instanceof CreativeHarnessBudgetError) {
+                    throw error;
+                  }
+                  prewarmErrors.set(
+                    item.motionPrompt,
+                    error instanceof Error ? error : new Error(String(error)),
+                  );
+                }
+              }),
+            ),
+          ]);
+          for (const outcome of prewarmOutcomes) {
+            if (
+              outcome.status === "rejected" &&
+              outcome.reason instanceof CreativeHarnessBudgetError
+            ) {
+              throw outcome.reason;
+            }
+          }
+          if (!preparedOutcome.ok) {
+            throw preparedOutcome.error;
+          }
+          const prepared = preparedOutcome.value;
+
+          if (prepared) {
             if (prepared.voiceoverAudio !== undefined) {
               resolvedVoiceoverAudio = prepared.voiceoverAudio;
             }
@@ -818,57 +964,7 @@ async function runShortVideoWithRenderer(
               beatCache.set(beat.hash, beat);
             },
             abortSignal,
-            generateAiVideoClip: async ({ prompt, durationSeconds }) => {
-              if (ledger.remainingUsd() < AI_VIDEO_CLIP_HOLD_USD) {
-                throw new Error(
-                  "Remaining short-video budget is below the AI video clip hold; use character_pose, site_capture, or studio_scene instead.",
-                );
-              }
-              const hold = ledger.reserve(
-                currentStep,
-                "video/ai-video-clip",
-                AI_VIDEO_CLIP_HOLD_USD,
-              );
-              const started = performance.now();
-              try {
-                const clip = input.generateAiVideoClip
-                  ? await input.generateAiVideoClip({
-                      prompt,
-                      durationSeconds,
-                    })
-                  : await (async () => {
-                      const out = await generateGatewayVideoClip({
-                        prompt,
-                        aspectRatio: "9:16",
-                        durationSeconds: Math.min(
-                          5,
-                          Math.max(4, Math.ceil(durationSeconds)),
-                        ),
-                        abortSignal,
-                      });
-                      return {
-                        mp4: Buffer.from(out.bytes),
-                        costUsd: out.costUsd ?? 0.3,
-                        modelId: out.modelId,
-                      };
-                    })();
-                ledger.settle(
-                  hold,
-                  { gateway: { cost: clip.costUsd } },
-                  undefined,
-                  Math.round(performance.now() - started),
-                );
-                return clip;
-              } catch (error) {
-                ledger.settle(
-                  hold,
-                  { gateway: { cost: hold.holdUsd } },
-                  undefined,
-                  Math.round(performance.now() - started),
-                );
-                throw error;
-              }
-            },
+            generateAiVideoClip: generateAiClipWithBudget,
             generateStudioScene: async ({ model, prompt, aspectRatio }) => {
               const hold = ledger.reserve(
                 currentStep,
@@ -1061,9 +1157,17 @@ async function runShortVideoWithRenderer(
             );
           }
         }
+        const timeLeftSec = remainingSec();
         const result = {
           render: `cut-${rendersCount}.mp4`,
           durationSeconds: lastRender.durationSeconds,
+          remainingSeconds: timeLeftSec,
+          ...(timeLeftSec < 90
+            ? {
+                timeBudgetNote:
+                  "Low wall-clock time remaining; call finalize_video on this cut now unless a critical audio/visual defect exists, because another render pass may time out.",
+              }
+            : {}),
           hook: script?.hook ?? "",
           caption: script?.caption ?? "",
           audioSyncAudit: lastRender.audioSyncAudit,

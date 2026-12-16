@@ -311,7 +311,14 @@ export function buildShortVideoAssSubtitles(input: {
     return clamped;
   };
 
-  const visible = input.words.filter((w) => !isExcluded((w.start + w.end) / 2));
+  const visible = input.words
+    .filter((w) => !isExcluded((w.start + w.end) / 2))
+    .map((w, idx, arr) =>
+      idx === arr.length - 1
+        ? { ...w, word: w.word.replace(/[,;:]+$/u, "") }
+        : w,
+    )
+    .filter((w) => w.word.length > 0);
   const lines: string[] = [];
   const CHUNK_SIZE = 3;
   for (let i = 0; i < visible.length; i += CHUNK_SIZE) {
@@ -369,7 +376,14 @@ export function buildSubtitlePhraseCues(input: {
     }
     return clamped;
   };
-  const visible = input.words.filter((w) => !isExcluded((w.start + w.end) / 2));
+  const visible = input.words
+    .filter((w) => !isExcluded((w.start + w.end) / 2))
+    .map((w, idx, arr) =>
+      idx === arr.length - 1
+        ? { ...w, word: w.word.replace(/[,;:]+$/u, "") }
+        : w,
+    )
+    .filter((w) => w.word.length > 0);
   const cues: SubtitlePhraseCue[] = [];
   const CHUNK_SIZE = 3;
   for (let i = 0; i < visible.length; i += CHUNK_SIZE) {
@@ -1225,15 +1239,10 @@ export async function renderShortVideoBeats(
       }
 
       if (beat.kind === "ai_video_clip") {
-        const rawPrompt =
-          beat.videoPrompt?.trim() ||
-          beat.scenePrompt?.trim() ||
-          "Cinematic vertical handheld live-action shot with crisp natural motion, tactile materials and warm directional daylight.";
-        const motionPrompt = [
-          rawPrompt,
-          "Real continuous physical motion, authentic camera movement, strictly wordless scene with zero text, letters, logos, subtitles or watermarks anywhere.",
-        ].join(" ");
-        const promptCacheKey = rawPrompt.toLowerCase().replace(/\s+/g, " ");
+        const { promptCacheKey, motionPrompt } = buildShortVideoAiMotionPrompt(
+          beat.videoPrompt,
+          beat.scenePrompt,
+        );
         const cachedAiVid = input.aiVideoCache?.get(promptCacheKey);
         const generated = cachedAiVid
           ? { ...cachedAiVid, costUsd: 0 }
@@ -1718,7 +1727,7 @@ export async function renderShortVideoBeats(
           "-i",
           voicePath,
           "-af",
-          `${stereoAudio},apad=whole_dur=${durStr},atrim=duration=${durStr}`,
+          `${stereoAudio},apad=whole_dur=${durStr},atrim=duration=${durStr},${SHORT_VIDEO_LOUDNORM}`,
           "-map",
           "0:v:0",
           "-map",
@@ -1730,7 +1739,7 @@ export async function renderShortVideoBeats(
           "-c:a",
           "aac",
           "-b:a",
-          "128k",
+          "160k",
           "-movflags",
           "+faststart",
           finalPath,
@@ -1874,14 +1883,33 @@ export async function renderShortVideoBeats(
   }
 }
 
+export function buildShortVideoAiMotionPrompt(
+  videoPrompt: string | null | undefined,
+  scenePrompt?: string | null | undefined,
+): { promptCacheKey: string; motionPrompt: string } {
+  const rawPrompt =
+    videoPrompt?.trim() ||
+    scenePrompt?.trim() ||
+    "Cinematic vertical handheld live-action shot with crisp natural motion, tactile materials and warm directional daylight.";
+  return {
+    promptCacheKey: rawPrompt.toLowerCase().replace(/\s+/g, " "),
+    motionPrompt: [
+      rawPrompt,
+      "Real continuous physical motion, authentic camera movement, strictly wordless scene with zero text, letters, logos, subtitles or watermarks anywhere.",
+    ].join(" "),
+  };
+}
+
 const SHORT_VIDEO_STEREO_AUDIO =
   "aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo";
+const SHORT_VIDEO_LOUDNORM = `loudnorm=I=-14:TP=-1.5:LRA=11,${SHORT_VIDEO_STEREO_AUDIO}`;
 
 /**
  * Builds FFmpeg 6.1.1-safe args for muxing voiceover + looped/ducked/faded
  * background music onto a rendered short video. Never uses `-stream_loop -1`
  * (which can hang FFmpeg 6 after muxing) — delegates sample-bounded looping,
- * sidechain ducking, and fade-out to `videoMusicMix`.
+ * sidechain ducking, and fade-out to `videoMusicMix`, then loudnorm-normalizes
+ * to -14 LUFS to match social video loudness.
  */
 export function buildShortVideoVoiceMusicMuxArgs(input: {
   muxVideoPath: string;
@@ -1899,6 +1927,7 @@ export function buildShortVideoVoiceMusicMuxArgs(input: {
       seconds: input.totalDuration,
       hasVoice: true,
     }),
+    `[mix]${SHORT_VIDEO_LOUDNORM}[audio]`,
   ].join(";");
   return [
     "-y",
@@ -1915,7 +1944,7 @@ export function buildShortVideoVoiceMusicMuxArgs(input: {
     "-map",
     "0:v:0",
     "-map",
-    "[mix]",
+    "[audio]",
     "-t",
     durStr,
     "-c:v",
@@ -1923,7 +1952,7 @@ export function buildShortVideoVoiceMusicMuxArgs(input: {
     "-c:a",
     "aac",
     "-b:a",
-    "128k",
+    "160k",
     "-movflags",
     "+faststart",
     input.finalPath,

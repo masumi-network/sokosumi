@@ -173,6 +173,7 @@ describe("short-video-harness-renderer logo selection", () => {
     expect(graph).toContain("sidechaincompress=");
     expect(graph).toContain("afade=t=out:");
     expect(graph).toContain("amix=inputs=2:duration=first");
+    expect(graph).toContain("loudnorm=I=-14:TP=-1.5:LRA=11");
 
     const musicOnly = buildShortVideoMusicOnlyMuxArgs({
       muxVideoPath: "v.mp4",
@@ -187,5 +188,20 @@ describe("short-video-harness-renderer logo selection", () => {
     expect(af).toContain("channel_layouts=stereo");
     expect(af).toContain("aloop=loop=-1:");
     expect(af).toContain("afade=t=out:");
+  });
+
+  it("strips dangling trailing comma on the final visible subtitle word before an excluded CTA card", () => {
+    const ass = buildShortVideoAssSubtitles({
+      words: [
+        { word: "Minting", start: 0.1, end: 0.5 },
+        { word: "is", start: 0.5, end: 0.7 },
+        { word: "handled,", start: 0.7, end: 1.1 },
+        { word: "cta", start: 13.5, end: 14.0 },
+      ],
+      accent: "#11f250",
+      excludedRanges: [{ start: 13.0, end: 16.0 }],
+    });
+    expect(ass).toContain("handled");
+    expect(ass).not.toContain("handled,");
   });
 });

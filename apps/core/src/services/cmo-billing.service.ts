@@ -228,6 +228,50 @@ export function liveCmoSubscriptionWhere(projectId: string, now: Date) {
 }
 
 /**
+ * Checks whether a Project has remaining unspent CMO Tester credits without
+ * running concurrent queries on an open interactive transaction.
+ */
+export async function hasCmoTesterCreditsLeft(
+  projectId: string,
+  now: Date,
+  scope: NetworkScope,
+  tx?: SharedDb,
+): Promise<boolean> {
+  requireChargingNetwork(scope.network, "CMO billing");
+  if (tx) {
+    const txNetworkDb = sharedTxAsNetworkDb(scope, tx);
+    if (txNetworkDb) {
+      const testerBuckets = await txNetworkDb.creditBucket.findMany(
+        testerFundingQuery(projectId, now),
+      );
+      return testerBuckets.some(
+        (bucket) =>
+          bucket.consumptions.reduce((spent, c) => spent + c.amount, 0n) <
+          bucket.amount,
+      );
+    }
+    const remaining = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT cb."id"
+      FROM ${netTable("mainnet", "credit_bucket")} AS cb
+      LEFT JOIN ${netTable("mainnet", "credit_consumption")} AS cc ON cc."bucketId" = cb."id"
+      WHERE cb."referenceType" = CAST(${CreditBucketReferenceType.CMO_TESTER_CREDITS}::text AS ${netType("mainnet", "CreditBucketReferenceType")})
+        AND cb."projectId" = ${projectId}::uuid
+        AND (cb."expiresAt" IS NULL OR cb."expiresAt" > ${now})
+      GROUP BY cb."id", cb."amount"
+      HAVING cb."amount" > COALESCE(SUM(cc."amount"), 0)
+      LIMIT 1
+    `;
+    return remaining.length > 0;
+  }
+  const testerBuckets = await testerFunding(scope, projectId, now);
+  return testerBuckets.some(
+    (bucket) =>
+      bucket.consumptions.reduce((spent, c) => spent + c.amount, 0n) <
+      bucket.amount,
+  );
+}
+
+/**
  * What pays for the Cuso: an active CMO subscription (a scheduled cancel
  * counts until the period ends; past due and ended do not), and Tester
  * credits not used up.
@@ -244,63 +288,33 @@ export async function cmoPaidFor(
 }> {
   requireChargingNetwork(scope.network, "CMO billing");
   if (tx) {
-    const txNetworkDb = sharedTxAsNetworkDb(scope, tx);
-    if (txNetworkDb) {
-      const [subscription, testerBuckets] = await Promise.all([
-        tx.polarSubscription.findFirst({
-          where: liveCmoSubscriptionWhere(projectId, now),
-          select: { tier: true },
-        }),
-        // The grant and month reservation keep their funding guard in their open transaction.
-        txNetworkDb.creditBucket.findMany(testerFundingQuery(projectId, now)),
-      ]);
-      return {
-        subscribed: subscription !== null,
-        tier: subscription?.tier ?? null,
-        testerCreditsLeft: testerBuckets.some(
-          (bucket) =>
-            bucket.consumptions.reduce((spent, c) => spent + c.amount, 0n) <
-            bucket.amount,
-        ),
-      };
-    }
-    // The grant and month reservation keep their funding guard in their open transaction.
     const subscription = await tx.polarSubscription.findFirst({
       where: liveCmoSubscriptionWhere(projectId, now),
       select: { tier: true },
     });
-    const remaining = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT cb."id"
-      FROM ${netTable("mainnet", "credit_bucket")} AS cb
-      LEFT JOIN ${netTable("mainnet", "credit_consumption")} AS cc ON cc."bucketId" = cb."id"
-      WHERE cb."referenceType" = CAST(${CreditBucketReferenceType.CMO_TESTER_CREDITS}::text AS ${netType("mainnet", "CreditBucketReferenceType")})
-        AND cb."projectId" = ${projectId}::uuid
-        AND (cb."expiresAt" IS NULL OR cb."expiresAt" > ${now})
-      GROUP BY cb."id", cb."amount"
-      HAVING cb."amount" > COALESCE(SUM(cc."amount"), 0)
-      LIMIT 1
-    `;
+    const testerCreditsLeft = await hasCmoTesterCreditsLeft(
+      projectId,
+      now,
+      scope,
+      tx,
+    );
     return {
       subscribed: subscription !== null,
       tier: subscription?.tier ?? null,
-      testerCreditsLeft: remaining.length > 0,
+      testerCreditsLeft,
     };
   }
-  const [subscription, testerBuckets] = await Promise.all([
+  const [subscription, testerCreditsLeft] = await Promise.all([
     scope.sharedDb.polarSubscription.findFirst({
       where: liveCmoSubscriptionWhere(projectId, now),
       select: { tier: true },
     }),
-    testerFunding(scope, projectId, now),
+    hasCmoTesterCreditsLeft(projectId, now, scope),
   ]);
   return {
     subscribed: subscription !== null,
     tier: subscription?.tier ?? null,
-    testerCreditsLeft: testerBuckets.some(
-      (bucket) =>
-        bucket.consumptions.reduce((spent, c) => spent + c.amount, 0n) <
-        bucket.amount,
-    ),
+    testerCreditsLeft,
   };
 }
 
