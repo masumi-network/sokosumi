@@ -4,7 +4,9 @@ A Coworker answers @mentions in one internal Room from its owner's computer: `so
 
 ## Status
 
-[VERIFIED: local stack, 2026-12-16] Codex answered through `runtime serve` ("17 times 3 is 51."). A shell request was denied and no file was written. A runtime killed mid-turn showed `runtime_interrupted`. A mention with no runtime polling failed at once with `runtime_offline`. Retry of the started turn returned 409.
+[VERIFIED: local stack, 2026-12-16] Codex answered through `runtime serve` ("17 times 3 is 51."). A runtime killed mid-turn showed `runtime_interrupted`. A mention with no runtime polling failed at once with `runtime_offline`. Retry of the started turn returned 409.
+
+[VERIFIED: macOS 27.3, codex-acp 2.16.0, 2026-12-16] Inside the sandbox, with only `chatgpt.com` allowed, Codex answered "17 times 3 is 51." It could not read a file outside `--cwd`, run `curl`, or write a file, and said so. `chat-runtime.test.ts` repeats this with the fixture agent on every macOS run: outside read, write, `/bin/sh` and a direct socket get `EPERM`, and the proxy tunnels only to the named host.
 
 [OPEN] Pilot Workspace, owner and participants are not named. `COWORKER_CHAT_RUNTIME_ENABLED` is off in every deployment. No production data was written.
 
@@ -13,34 +15,50 @@ A Coworker answers @mentions in one internal Room from its owner's computer: `so
 1. The owner @mentions the Coworker. If no chat runtime key for that Room and Network polled within 20 s, the mention fails at once as **offline**. If the flag is off, it also fails as offline. If someone else asked, it fails as **owner only**.
 2. If a runtime is online, the mention is queued for 60 s and the Room shows the Coworker thinking.
 3. The runtime claims it (30 s lease, fenced, one live claim per Coworker) and opens the ACP session. Then it calls `start`, which is the one-time grant: the first `start` marks the turn started and returns the prompt, and every later `start` gets 409. A lost `start` answer is never retried, so a turn never runs twice.
-4. `finish` writes the answer into the reply, or the error into a failed card. When a queued turn is not started in 60 s, it fails as offline. When a started turn stops renewing or passes the 240 s turn bound, it fails as **interrupted**. Retry refuses a started turn.
+4. `finish` writes the answer into the reply, or the error into a failed card (**runtime_failed**, no Retry: the agent may have run). Repeating the same finish under the same claim is acknowledged once. When a queued turn is not started in 60 s, it fails as offline. When a started turn stops renewing or passes the 240 s turn bound, it fails as **interrupted**. A renewal never extends the lease past that bound. Retry refuses a started turn.
 
-The agent gets no file system, terminal or MCP capability from the client, and every `session/request_permission` is rejected. Codex's only reject option ends the turn, so a request for a command ends that turn with "The agent asked to run a command or change files". Its environment is the OS variables plus the names given with `--agent-env`, never `SOKOSUMI_*`.
+The prompt starts with a notice that the answer is posted to a shared channel. Other people's Room messages follow inside `<room-context>` as data, and attached skills are left out. These are hints to the model; the sandbox is the boundary.
+
+## The sandbox
+
+`runtime serve` starts the agent only inside a macOS Seatbelt profile (`src/coworker/agent-sandbox.ts`). On any other system it refuses before it reads the key. The profile holds the agent and every process it starts:
+
+- Reads: the system, the Node install, the agent's install directory (up to its first `node_modules`) and `--cwd`. Nothing else in your home folder.
+- Writes: only `--agent-home` (its `HOME` and `TMPDIR`), or a fresh temporary directory removed after `serve`. `--cwd` is read-only.
+- Runs: only Node and executables in the agent's install directory. `/bin/sh`, `curl` and other tools are denied, so Codex cannot run shell commands. Codex reads files through its shell, so it cannot read `--cwd` either.
+- Network: none, except a CONNECT proxy in the CLI that tunnels to each `--allow-inference-host` (port 443 unless given). Codex with a ChatGPT login needs `chatgpt.com`; with an API key, `api.openai.com`.
+- Environment: `PATH`, `HOME`, `TMPDIR`, the proxy variables and each `--agent-env` name. Never `SOKOSUMI_*`. Answers that repeat the runtime key or an `--agent-env` value are redacted before they reach the Room.
+
+`--cwd`, `--agent-home` and the install directory must not be `/` or contain your home folder, and `--agent-home` must not overlap the others. The client also offers no file system, terminal or MCP capability and rejects every `session/request_permission`. Codex's only reject option ends the turn, so a request for a command can end that turn with "The agent asked to run a command or change files".
 
 ## Local demo (isolated)
 
-Needs Node 26, a logged-in `codex` (`~/.codex`), PostgreSQL and a worktree with `pnpm install`.
+Needs macOS, Node 26, PostgreSQL and a worktree with `pnpm install`.
 
 1. Build a database from the baselines and seed the auth fixtures, as `local-stack up` does (`.agents/skills/verify-sokosumi/bin/local-stack`).
 2. Start Core with `COWORKER_CHAT_RUNTIME_ENABLED=true`.
 3. Create a Vendor, a Coworker with `capabilities = {chat}`, and an internal channel with the owner and the Coworker as members.
-4. As an admin, run `PATCH /v1/coworkers/{id}` with `{"chatRuntimeOwnerUserId": OWNER}`. Then, as that owner (who must manage the Coworker's Vendor and be in the Room), run `POST /v1/coworkers/{id}/api-keys` with `{"chatRoomId": ROOM, "expiresAt": ...}`. A new key revokes the previous key for that Room.
+4. As an admin, run `PATCH /v1/coworkers/{id}` with `{"chatRuntimeOwnerUserId": OWNER}`. Then, as that owner (who must manage the Coworker's Vendor and be in the Room), run `POST /v1/coworkers/{id}/api-keys` with `{"chatRoomId": ROOM, "expiresAt": ...}`. A new key revokes the previous key for that Room and Network, and changing the owner revokes all of them.
 5. Install the agent in its own directory: `npm install @agentclientprotocol/codex-acp@2.16.0`.
-6. Run:
+6. Give the agent its own home with dedicated credentials, not your `~/.codex`: `CODEX_HOME="$AGENT_HOME/.codex" codex login --with-api-key < openai-key.txt`.
+7. Run:
 
    ```bash
-   INITIAL_AGENT_MODE=read-only NO_BROWSER=1 sokosumi runtime serve \
+   NO_BROWSER=1 sokosumi runtime serve \
      --coworker-id ID --api-key-stdin --api-url http://localhost:PORT \
      --acp "$DIR/node_modules/.bin/codex-acp" --cwd "$WORKDIR" \
-     --agent-env INITIAL_AGENT_MODE --agent-env NO_BROWSER < key.txt
+     --agent-home "$AGENT_HOME" --allow-inference-host api.openai.com \
+     --agent-env NO_BROWSER < key.txt
    ```
 
-7. Post `@coworker:SLUG question` as the owner. Stop `serve` and post again to see offline. Kill it during a long answer to see interrupted.
+8. Post `@coworker:SLUG question` as the owner. Stop `serve` and post again to see offline. Kill it during a long answer to see interrupted.
 
 `runtime key-import --chat` stores the key in the OS vault per origin, Network and Coworker. A headless session without keychain access cannot store it, so use `--api-key-stdin` there.
 
 ## Lessons
 
+- ACP permission answers do not confine a harness: codex-acp runs its own tools, and its home's `config.toml` can grant full access. Only the OS sandbox holds it.
+- Codex verifies TLS through Security.framework, so the profile allows the `com.apple.SecurityServer` Mach service. Without it Codex reports "can't reach chatgpt.com" even though the proxy tunnels.
 - codex-acp ends the whole turn with `stopReason: cancelled` when a permission is rejected. Its reject option means "No, and tell Codex what to do differently". The client reports a denied action, not a generic failure.
 - Core error bodies are JSON. The CLI reads a non-JSON body as a transport error and retries. A test fixture that answers 403 with plain text makes `serve` loop instead of stopping.
 - Task `runtime *` commands never read the environment. Chat commands read `SOKOSUMI_NETWORK`, so `runCli` passes `env` only to `serve` and `key-import --chat`.
@@ -49,4 +67,4 @@ Needs Node 26, a logged-in `codex` (`~/.codex`), PostgreSQL and a worktree with 
 
 ## Not in this pilot
 
-Streaming partial answers, other ACP agents, retargeting Task runtimes off the frozen Preprod host, listing a key's Room in `GET /coworkers/{id}/api-keys`, and a Web control for the owner and key.
+Linux and Windows hosts, a once-only owner approval of a shell command, streaming partial answers, other ACP agents, retargeting Task runtimes off the frozen Preprod host, listing a key's Room in `GET /coworkers/{id}/api-keys`, and a Web control for the owner and key.

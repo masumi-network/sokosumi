@@ -3620,6 +3620,12 @@ describe("ChatMessageRow coworker Thought", () => {
       "MentionStatus.ownerOnly",
       false,
     ],
+    [
+      "runtime_failed",
+      "MentionStatus.failed",
+      "MentionStatus.agentFailedBody",
+      false,
+    ],
   ])(
     "says why a Coworker runtime did not answer (%s)",
     (kind, title, body, retry) => {

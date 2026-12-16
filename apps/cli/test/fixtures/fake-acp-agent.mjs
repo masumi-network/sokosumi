@@ -3,7 +3,54 @@
 // A prompt containing "slow" waits 3.2 s first, so a lease renewal runs.
 // A prompt containing "crash" exits without answering; one containing
 // "codex-deny" ends the turn as cancelled on a denial, as codex-acp does.
+// A prompt `probe {json}` tries what a prompt-injected agent would: read
+// `outside`, write in its cwd, run a shell, open `port` directly and tunnel
+// to each `tunnel` target through HTTPS_PROXY. It answers the JSON results.
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
 import { createInterface } from "node:readline";
+
+const attempt = (fn) => {
+  try {
+    return fn();
+  } catch (error) {
+    return `error ${error.code ?? error.message}`;
+  }
+};
+const dial = (port) =>
+  new Promise((resolve) => {
+    const socket = connect(port, "127.0.0.1");
+    socket.on("connect", () => resolve("connected") || socket.destroy());
+    socket.on("error", (error) => resolve(`error ${error.code}`));
+  });
+const tunnel = (target) =>
+  new Promise((resolve) => {
+    const proxy = new URL(process.env.HTTPS_PROXY ?? "http://127.0.0.1:9");
+    const socket = connect(Number(proxy.port), proxy.hostname);
+    socket.on("connect", () =>
+      socket.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`),
+    );
+    socket.once("data", (data) => {
+      resolve(String(data).split("\r\n")[0]);
+      socket.destroy();
+    });
+    socket.on("error", (error) => resolve(`error ${error.code}`));
+  });
+async function probe(request) {
+  return {
+    outside: attempt(() => readFileSync(request.outside, "utf8")),
+    inside: attempt(() => readFileSync("inside.txt", "utf8")),
+    write: attempt(() => writeFileSync("written.txt", "x") ?? "written"),
+    shell: attempt(() => {
+      const run = spawnSync("/bin/sh", ["-c", `cat ${request.outside}`]);
+      return run.error ? `error ${run.error.code}` : String(run.stdout);
+    }),
+    direct: await dial(request.port),
+    tunnels: await Promise.all(request.tunnels.map(tunnel)),
+    env: Object.keys(process.env).sort(),
+  };
+}
 
 let nextId = 1000;
 const waiting = new Map();
@@ -33,6 +80,21 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
     const { sessionId, prompt } = message.params;
     const text = prompt.map((block) => block.text).join("");
     if (text.includes("crash")) process.exit(3);
+    if (text.startsWith("probe ")) {
+      const result = await probe(JSON.parse(text.slice(6)));
+      send({
+        method: "session/update",
+        params: {
+          sessionId,
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: JSON.stringify(result) },
+          },
+        },
+      });
+      send({ id: message.id, result: { stopReason: "end_turn" } });
+      return;
+    }
     const permission = await ask("session/request_permission", {
       sessionId,
       toolCall: { toolCallId: "call-1", title: "Run a shell command" },

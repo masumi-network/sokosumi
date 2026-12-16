@@ -112,9 +112,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
             "Only the Coworker's runtime owner can create its chat runtime key, for an internal channel both are in",
           );
         }
-        // Rotation: the earlier key's claims stop at its next write.
+        // Rotation: the earlier key's claims stop at its next write. Per Network,
+        // so a Preprod key leaves the Mainnet runtime running.
         await tx.coworkerApiKey.updateMany({
-          where: { coworkerId: id, chatRoomId, revokedAt: null },
+          where: { coworkerId: id, chatRoomId, network, revokedAt: null },
           data: { revokedAt: new Date() },
         });
       }

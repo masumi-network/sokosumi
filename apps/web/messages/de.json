@@ -10941,6 +10941,7 @@
         "interrupted": "{name} hat mitten in der Antwort aufgehört",
         "interruptedBody": "Die Laufzeitumgebung hat vor der Antwort gestoppt. Frag in einer neuen Nachricht noch einmal.",
         "ownerOnly": "Vorerst können nur Besitzer von {name} eine Frage stellen.",
+        "agentFailedBody": "Der Agent hat ohne Antwort aufgehört. Frag in einer neuen Nachricht noch einmal.",
         "retry": "Erneut versuchen"
       },
       "Outbound": {

@@ -119,6 +119,7 @@ export async function dispatchChatRoomMention(
         select: {
           responseMessageId: true,
           sokoBotId: true,
+          runtimeQueuedUntil: true,
           message: { select: { id: true } },
         },
       })
@@ -128,7 +129,9 @@ export async function dispatchChatRoomMention(
     // (`failSokoBotReplyIfOwned`). An unchecked write here could fail the
     // newer attempt and discard its answer, so write nothing and leave the
     // mention to stale reclaim; likewise when the mention could not be read.
-    if (!linked || linked.sokoBotId) return;
+    // An admitted pull mention may be running on its owner's computer; its
+    // deadlines settle it with the right failure (`settleExpiredPullMention`).
+    if (!linked || linked.sokoBotId || linked.runtimeQueuedUntil) return;
     if (linked.responseMessageId) {
       await failMentionThoughtPlaceholder({
         placeholderId: linked.responseMessageId,
@@ -303,7 +306,9 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
     if (
       askedAt instanceof Date &&
       Date.now() - askedAt.getTime() > ROOM_MENTION_GIVE_UP_MS &&
-      mention.status !== "responded"
+      mention.status !== "responded" &&
+      // An admitted pull turn ends as offline or interrupted, never here.
+      !mention.runtimeQueuedUntil
     ) {
       await failWithShell("Soko Bot never picked this up; ask again");
       return;

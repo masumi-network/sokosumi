@@ -17,6 +17,7 @@ import {
   CLI_SURFACE_FIXTURES,
   type CliSurfaceFixture,
   core,
+  UNCONFINED_RUNTIME,
 } from "./agent-surface.fixtures.js";
 
 const NETWORK_HEADER = "x-sokosumi-network";
@@ -196,6 +197,7 @@ async function run(
         },
       },
       readStdin: () => options.fixture?.stdin ?? "",
+      runtime: UNCONFINED_RUNTIME,
       evalsSleep: async () => {},
     });
     return { requests, stdout };

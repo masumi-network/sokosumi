@@ -63,6 +63,10 @@ const VALUE_OPTION_NAMES = [
   "cwd",
   /** `runtime serve --agent-env NAME`, repeatable: a variable the agent inherits. */
   "agent-env",
+  /** `runtime serve --agent-home DIR`: the agent's only writable directory and HOME. */
+  "agent-home",
+  /** `runtime serve --allow-inference-host HOST[:PORT]`, repeatable: the agent's only egress. */
+  "allow-inference-host",
   "result-file",
   "email",
   "slug",
@@ -107,6 +111,7 @@ const REPEATED_VALUE_OPTION_NAMES = [
   "label",
   "remove-label",
   "agent-env",
+  "allow-inference-host",
 ] as const satisfies readonly ValueOptionName[];
 
 const BOOLEAN_OPTION_NAMES = [

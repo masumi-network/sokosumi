@@ -2166,7 +2166,9 @@ function FailedMentionCard({
         ? { title: "interrupted", body: "interruptedBody" }
         : failureKind === "runtime_owner_only"
           ? { title: "failed", body: "ownerOnly" }
-          : null;
+          : failureKind === "runtime_failed"
+            ? { title: "failed", body: "agentFailedBody" }
+            : null;
   const showGeneric =
     isSokoBot && !budgetExceeded && failureKind !== "turn_cancelled";
   if (runtime) {

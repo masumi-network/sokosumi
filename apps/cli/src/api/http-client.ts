@@ -177,10 +177,10 @@ function createHttpClient({
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
         signal,
-        ...(rejectRedirects ? { redirect: "error" as const } : {}),
-        // fetch keeps custom headers across origins, so a request that
-        // names a Network is never redirected.
-        ...(network ? { redirect: "manual" as const } : {}),
+        // fetch keeps custom headers across origins, so a request that names
+        // a Network or carries a Coworker key is never redirected. "manual"
+        // rather than "error": undici hides the redirect in `error.cause`.
+        ...(rejectRedirects || network ? { redirect: "manual" as const } : {}),
       });
       if (
         network &&

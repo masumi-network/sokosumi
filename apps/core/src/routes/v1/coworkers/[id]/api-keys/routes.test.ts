@@ -232,7 +232,12 @@ describe("coworker API key protected endpoints", () => {
       }),
     );
     expect(tx.coworkerApiKey.updateMany).toHaveBeenCalledWith({
-      where: { coworkerId: "cow_123", chatRoomId: roomId, revokedAt: null },
+      where: {
+        coworkerId: "cow_123",
+        chatRoomId: roomId,
+        network: "mainnet",
+        revokedAt: null,
+      },
       data: { revokedAt: expect.any(Date) },
     });
     expect(tx.coworkerApiKey.create).toHaveBeenCalledWith(

@@ -5,6 +5,7 @@
  * run sends that operation. See docs/agents/agent-surface.md.
  */
 import { fileURLToPath } from "node:url";
+import type { RuntimeDependencies } from "../../src/cli/commands/runtime.js";
 
 export interface CliSurfaceFixture {
   readonly argv: readonly string[];
@@ -125,6 +126,20 @@ export function core(request: string): unknown {
 }
 
 const API = ["--api-url", "https://fixture.invalid"];
+
+/**
+ * Runs `runtime serve`'s agent without the OS sandbox: these fixtures check
+ * the ACP and Core protocol on every host, and `chat-runtime.test.ts` proves
+ * the sandbox where one exists.
+ */
+export const UNCONFINED_RUNTIME: RuntimeDependencies = {
+  confine: async (options) => ({
+    command: options.command,
+    cwd: options.cwd,
+    env: options.env,
+    close: async () => undefined,
+  }),
+};
 
 const MENTION = "01a20919-0000-7000-8000-0000000000c1";
 /** `runtime serve --once` answering one turn through test/fixtures/fake-acp-agent.mjs. */

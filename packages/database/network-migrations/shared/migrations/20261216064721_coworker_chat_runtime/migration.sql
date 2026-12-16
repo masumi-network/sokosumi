@@ -16,10 +16,12 @@ ALTER TABLE "coworker_api_key" ADD COLUMN     "chatRoomId" UUID,
 ADD COLUMN     "network" TEXT,
 ADD COLUMN     "runtimeSeenAt" TIMESTAMP(3);
 
--- A chat runtime key names its Room and Network together.
+-- A chat runtime key names its Room and Network together. "network" IS NOT NULL
+-- is needed: a NULL "network" makes "= ANY" NULL, which a CHECK accepts.
 ALTER TABLE "coworker_api_key" ADD CONSTRAINT "coworker_api_key_chat_runtime_check" CHECK (
   ("chatRoomId" IS NULL AND "network" IS NULL)
-  OR ("chatRoomId" IS NOT NULL AND "network" = ANY (ARRAY['mainnet'::text, 'preprod'::text]))
+  OR ("chatRoomId" IS NOT NULL AND "network" IS NOT NULL
+    AND "network" = ANY (ARRAY['mainnet'::text, 'preprod'::text]))
 );
 
 -- CreateIndex

@@ -4,6 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { CoreHttpClient } from "../api/http-client.js";
 import { asRecord } from "../api/models/parse-helpers.js";
 import type { CommandOutput } from "../cli/commands/command-helpers.js";
+import { redactSensitive } from "../error-redaction.js";
 import {
   ACP_PERMISSION_DENIED,
   type AcpSession,
@@ -24,6 +25,8 @@ export interface ChatRuntimeOptions {
   stdout: CommandOutput;
   signal: AbortSignal;
   once: boolean;
+  /** The runtime key and `--agent-env` values: never posted to the Room. */
+  secrets: string[];
   /** Injected in tests. */
   now?: () => number;
   pollMs?: number;
@@ -129,7 +132,9 @@ async function runTurn(
 
     let outcome: { text: string } | { error: string };
     try {
-      const text = await session.prompt(prompt, signal);
+      const text = String(
+        redactSensitive(await session.prompt(prompt, signal), options.secrets),
+      );
       outcome = text ? { text } : { error: "The agent returned no answer" };
     } catch (error) {
       if (signal.aborted) return "stopped";
@@ -141,6 +146,7 @@ async function runTurn(
       };
     }
     if (signal.aborted || now() >= deadline) return "lease lost while running";
+    // Core acknowledges a repeated identical finish, so a lost answer is retried.
     for (let attempt = 0; ; attempt += 1) {
       try {
         await options.client.post(
@@ -150,7 +156,12 @@ async function runTurn(
         );
         return "text" in outcome ? "answered" : "failed";
       } catch (error) {
-        if (status(error) !== undefined || attempt >= 2) throw error;
+        const code = status(error);
+        if (code === 409) return "turn no longer active";
+        if (isFatal(error)) throw error;
+        if ((code !== undefined && code < 500) || attempt >= 2) {
+          return "finish failed";
+        }
         await sleep(1_000, undefined, { signal: options.signal });
       }
     }
@@ -203,7 +214,15 @@ export async function serveChatRuntime(
       continue;
     }
     options.stdout.write(`Turn ${turn.mentionId}: claimed.\n`);
-    const result = await runTurn(options, runnerId, turn);
+    let result: string;
+    try {
+      result = await runTurn(options, runnerId, turn);
+    } catch (error) {
+      if (options.signal.aborted) return;
+      if (isFatal(error)) throw error;
+      // One turn failing (the agent did not start, Core hiccuped) keeps serve polling.
+      result = "failed locally";
+    }
     options.stdout.write(`Turn ${turn.mentionId}: ${result}.\n`);
     if (options.once) return;
   }

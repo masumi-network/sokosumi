@@ -77,6 +77,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         where: mutationWhere,
         select: {
           metadata: true,
+          chatRuntimeOwnerUserId: true,
         },
       });
 
@@ -120,6 +121,17 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
       if (updatedCount.count === 0) {
         throw notFound("Coworker not found");
+      }
+
+      // A chat runtime key acts for the owner who minted it; a new owner starts with none.
+      if (
+        body.chatRuntimeOwnerUserId !== undefined &&
+        body.chatRuntimeOwnerUserId !== existingCoworker.chatRuntimeOwnerUserId
+      ) {
+        await tx.coworkerApiKey.updateMany({
+          where: { coworkerId: id, chatRoomId: { not: null }, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
       }
 
       const updatedCoworker = await tx.coworker.findFirst({

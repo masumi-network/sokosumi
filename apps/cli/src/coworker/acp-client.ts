@@ -211,13 +211,23 @@ export async function openAcpSession(
     });
   };
 
+  let messageId: unknown;
   const handleUpdate = (params: unknown) => {
     const update = record(record(params).update);
     if (!promptActive || update.sessionUpdate !== "agent_message_chunk") return;
     const content = record(update.content);
     if (content.type !== "text" || typeof content.text !== "string") return;
+    // Codex sends a sentence before a tool call and the answer after it as separate messages.
+    const separator =
+      answer && update.messageId !== undefined && update.messageId !== messageId
+        ? "\n\n"
+        : "";
+    messageId = update.messageId;
     if (answer.length < MAX_ACP_ANSWER_CHARS) {
-      answer = (answer + content.text).slice(0, MAX_ACP_ANSWER_CHARS);
+      answer = (answer + separator + content.text).slice(
+        0,
+        MAX_ACP_ANSWER_CHARS,
+      );
     }
   };
 
@@ -292,6 +302,7 @@ export async function openAcpSession(
   return {
     async prompt(text, signal) {
       answer = "";
+      messageId = undefined;
       denied = false;
       promptActive = true;
       const onAbort = () =>

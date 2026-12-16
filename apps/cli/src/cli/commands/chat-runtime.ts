@@ -15,8 +15,8 @@ import {
   openAcpSession,
   splitAgentCommand,
 } from "../../coworker/acp-client.js";
+import { confineAgent } from "../../coworker/agent-sandbox.js";
 import { serveChatRuntime } from "../../coworker/chat-runtime.js";
-import { OS_ENVIRONMENT } from "../../coworker/hermes-runtime.js";
 import {
   type ChatRuntimeCredential,
   type ChatRuntimeTarget,
@@ -40,6 +40,8 @@ export interface ChatRuntimeDependencies {
     target: ChatRuntimeTarget,
   ) => CredentialStore<ChatRuntimeCredential>;
   openSession?: typeof openAcpSession;
+  /** Tests that exercise the ACP protocol, not the sandbox, pass the command through. */
+  confine?: typeof confineAgent;
   pollMs?: number;
 }
 
@@ -51,13 +53,14 @@ const KEY_IMPORT_OPTIONS = new Set([
   "api-url",
 ]);
 const SERVE_OPTIONS = new Set([
-  "json",
   "api-key-stdin",
   "coworker-id",
   "api-url",
   "acp",
   "cwd",
   "agent-env",
+  "agent-home",
+  "allow-inference-host",
   "once",
 ]);
 
@@ -102,7 +105,7 @@ function agentEnvironment(
   env: CliEnvironment,
 ): NodeJS.ProcessEnv {
   const childEnv: NodeJS.ProcessEnv = {};
-  for (const name of [...OS_ENVIRONMENT, ...names]) {
+  for (const name of names) {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(name)) {
       throw new Error(`--agent-env ${name} is not a variable name`);
     }
@@ -116,11 +119,11 @@ function agentEnvironment(
   return childEnv;
 }
 
-function workingDirectory(value: string | undefined): string {
-  if (!value) throw new Error("runtime serve requires --cwd DIR");
+function workingDirectory(value: string | undefined, name = "--cwd"): string {
+  if (!value) throw new Error(`runtime serve requires ${name} DIR`);
   const directory = isAbsolute(value) ? value : resolve(value);
   if (!statSync(directory, { throwIfNoEntry: false })?.isDirectory()) {
-    throw new Error("--cwd must be an existing directory");
+    throw new Error(`${name} must be an existing directory`);
   }
   return directory;
 }
@@ -171,17 +174,30 @@ export async function runChatRuntimeCommand({
   if (command === "key-import" && !fromStdin) {
     throw new Error("runtime key-import --chat requires --api-key-stdin");
   }
+  const agentEnv =
+    command === "serve"
+      ? agentEnvironment(asArray(options["agent-env"]), env)
+      : {};
+  const agentHome = optionString(options, "agent-home");
+  // The sandbox is set up before the key is read: a host that cannot confine the agent stops here.
   const serve =
     command === "serve"
-      ? {
-          agent: splitAgentCommand(optionString(options, "acp") ?? ""),
+      ? await (dependencies.confine ?? confineAgent)({
+          command: splitAgentCommand(optionString(options, "acp") ?? ""),
           cwd: workingDirectory(optionString(options, "cwd")),
-          env: agentEnvironment(asArray(options["agent-env"]), env),
-        }
+          home:
+            agentHome === undefined
+              ? undefined
+              : workingDirectory(agentHome, "--agent-home"),
+          env: agentEnv,
+          inferenceHosts: asArray(options["allow-inference-host"]),
+          path: env.PATH,
+        })
       : undefined;
-  const stored = fromStdin ? undefined : readChatRuntimeCredential(store);
-  const apiKey = stored?.apiKey ?? (await readKey());
+  let apiKey = "";
   try {
+    const stored = fromStdin ? undefined : readChatRuntimeCredential(store);
+    apiKey = stored?.apiKey ?? (await readKey());
     const client = createCoworkerHttpClient({
       apiKey,
       fetchImpl: dependencies.fetchImpl,
@@ -224,15 +240,24 @@ export async function runChatRuntimeCommand({
       signal,
       once: options.once === true,
       pollMs: dependencies.pollMs,
+      // Short values (`NO_BROWSER=1`) are flags, not secrets: redacting them would mangle answers.
+      secrets: [
+        apiKey,
+        ...Object.values(agentEnv).filter(
+          (value): value is string => value !== undefined && value.length >= 8,
+        ),
+      ],
       openSession: ({ signal: turnSignal }): Promise<AcpSession> =>
         open({
-          command: serve.agent,
+          command: serve.command,
           cwd: serve.cwd,
           env: serve.env,
           signal: turnSignal,
         }),
     });
   } catch (error) {
-    throw new Error(redactErrorMessage(error, [apiKey]));
+    throw new Error(redactErrorMessage(error, apiKey ? [apiKey] : []));
+  } finally {
+    await serve?.close();
   }
 }

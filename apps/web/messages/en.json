@@ -10941,6 +10941,7 @@
         "interrupted": "{name} stopped mid-reply",
         "interruptedBody": "Its runtime stopped before it answered. Ask again in a new message.",
         "ownerOnly": "Only {name}'s owner can ask it for now.",
+        "agentFailedBody": "Its agent stopped without an answer. Ask again in a new message.",
         "retry": "Try again"
       },
       "Outbound": {
