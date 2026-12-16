@@ -94,7 +94,8 @@ function fakeCore(state: CoreState) {
         const page = state.rooms.slice(start, start + size);
         const next =
           start + size < state.rooms.length ? String(start + size) : null;
-        return { data: page, pagination: { nextCursor: next } } as T;
+        // Core's `ok(c, data, pagination)` nests it under meta.
+        return { data: page, meta: { pagination: { nextCursor: next } } } as T;
       }
       const room = path.match(/^\/v1\/chats\/rooms\/([^/?]+)$/u);
       if (room) {
@@ -252,7 +253,19 @@ echo '{}' > "$CODEX_HOME/auth.json"
 `;
 
 /** A temp home, an in-memory vault, scripted answers and programs. */
-function local(answers: string[] = [], interactive = answers.length > 0) {
+type Answer = string | ((question: string) => string);
+
+/** What the person does at the login prompt: runs the printed command in their own shell. */
+const runPrintedLogin = (question: string) => {
+  const command = question.split("\n")[1].trim();
+  const done = spawnSync("/bin/sh", ["-c", command], {
+    env: { ...process.env, OPENAI_API_KEY: "sk-the-persons-key" },
+  });
+  assert.equal(done.status, 0, String(done.stderr));
+  return "";
+};
+
+function local(answers: Answer[] = [], interactive = answers.length > 0) {
   const homeDir = mkdtempSync(join(tmpdir(), "coworkers-setup-"));
   const vault: { value: ChatRuntimeCredential | null } = { value: null };
   const ran: string[] = [];
@@ -264,13 +277,11 @@ function local(answers: string[] = [], interactive = answers.length > 0) {
       const answer = answers.shift();
       if (answer === undefined)
         throw new Error(`Unexpected question: ${question}`);
-      return answer;
+      return typeof answer === "function" ? answer(question) : answer;
     },
     homeDir,
     run: (command, args, env) => {
-      ran.push(
-        command === "/bin/sh" ? `sh ${args[2]}` : [command, ...args].join(" "),
-      );
+      ran.push([command, ...args].join(" "));
       if (command === "npm") {
         const bin = join(
           args[args.indexOf("--prefix") + 1],
@@ -282,15 +293,8 @@ function local(answers: string[] = [], interactive = answers.length > 0) {
         writeFileSync(join(bin, "codex"), FAKE_CODEX, { mode: 0o755 });
         return 0;
       }
-      // The terminal: Codex 0.177 refuses to read an API key from it.
-      if (args.includes("--with-api-key")) return 1;
-      // The person types the key into the shell's hidden read.
-      return (
-        spawnSync(command, args, {
-          input: "sk-typed-by-the-person\n",
-          env: { ...process.env, ...env },
-        }).status ?? 1
-      );
+      // Setup launches nothing but npm: the person runs the Codex login.
+      return 1;
     },
     chatCredentialStore: () => ({
       read: () => vault.value,
@@ -355,6 +359,7 @@ test("a first interactive run goes from no Vendor to a stored key and an install
     "", // agent home
     "", // working folder
     "1", // OpenAI API key
+    runPrintedLogin, // the person signs Codex in themselves
   ]);
   const { stdout, error } = await setup(core, run.context);
   assert.equal(error, undefined);
@@ -381,7 +386,6 @@ test("a first interactive run goes from no Vendor to a stored key and an install
   );
   assert.deepEqual(run.ran, [
     `npm install --prefix ${run.homeDir}/.sokosumi/agents/codex-acp --no-fund --no-audit @agentclientprotocol/codex-acp@2.16.0`,
-    `sh ${run.homeDir}/.sokosumi/agents/codex-acp/node_modules/.bin/codex`,
   ]);
   assert.ok(
     existsSync(
@@ -779,7 +783,7 @@ test("the Coworker's channel and a named Room are found past the first page", as
   assert.match(named.stdout, /Added Ana Codex to #other-4/u);
 });
 
-test("without an OS vault setup mints nothing and hands the key straight to runtime serve", async () => {
+test("without an OS vault setup stops before minting and prints no key pipeline", async () => {
   const core = fakeCore(readyState());
   const run = local();
   const { stdout, error } = await setup(
@@ -793,43 +797,33 @@ test("without an OS vault setup mints nothing and hands the key straight to runt
         clear: () => {},
       }),
     },
-    {
-      yes: true,
-      "agent-dir": join(run.homeDir, "agent"),
-      "agent-home": join(run.homeDir, "home"),
-      cwd: join(run.homeDir, "work"),
-    },
+    { yes: true },
   );
-  // The login is the person's; give it, then rerun.
-  assert.match(String(error), /Sign Codex in/u);
-  mkdirSync(join(run.homeDir, "home", ".codex"), { recursive: true });
-  writeFileSync(join(run.homeDir, "home", ".codex", "auth.json"), "{}");
-  const again = await setup(
-    core,
-    {
-      ...run.context,
-      chatCredentialStore: () => ({
-        isSupported: false,
-        read: () => null,
-        write: () => {},
-        clear: () => {},
-      }),
-    },
-    {
-      yes: true,
-      "agent-dir": join(run.homeDir, "agent"),
-      "agent-home": join(run.homeDir, "home"),
-      cwd: join(run.homeDir, "work"),
-    },
-  );
-  assert.equal(again.error, undefined);
-  assert.match(stdout, /no OS vault/u);
   assert.match(
-    again.stdout,
-    /Start it now: {2}sokosumi coworkers api-key cw-1 --chat-room-id room-1 --key-days 30 --json \| sokosumi runtime serve --coworker-id cw-1 --api-key-stdin\n/u,
+    String(error),
+    /Stopped at step 5 of 7 \(Runtime key\): This computer has no OS vault/u,
   );
-  assert.doesNotMatch(again.stdout, /Ready/u);
+  assert.doesNotMatch(`${stdout}${String(error)}`, /api-key|--api-key-stdin/u);
   assert.deepEqual(core.writes, []);
+});
+
+test("a Core URL with a password is refused without printing it", async () => {
+  const core = fakeCore(fresh());
+  await assert.rejects(
+    runCoworkersSetup({
+      client: core.client,
+      clientFor: () => core.client,
+      stdout: { write: () => true },
+      json: false,
+      target: "custom",
+      apiUrl: "https://ana:hunter2-secret@gateway.example/soko",
+      context: local().context,
+    }),
+    (error: Error) =>
+      /without a user name or password/u.test(error.message) &&
+      !error.message.includes("hunter2-secret"),
+  );
+  assert.deepEqual(core.reads, []);
 });
 
 test("Ready needs a Mac and folders runtime serve accepts", async () => {
@@ -871,6 +865,7 @@ test("Ready needs a Mac and folders runtime serve accepts", async () => {
   const result = JSON.parse(linux.stdout);
   assert.equal(result.ready, false);
   assert.match(result.steps[6].detail, /runs only on macOS/u);
+  assert.equal(result.next.serve, null);
 
   const mac = await setup(
     core,

@@ -200,10 +200,16 @@ export async function runCoworkersSetup({
       throw new Error(
         `coworkers setup does not take --${flag}. Name the Organization Workspace with --workspace-id ORGANIZATION_ID.`,
       );
-  // The runtime and its vault entry use the origin, so a base path would send the key elsewhere.
-  if (new URL(apiUrl).pathname.replace(/\/+$/u, "") !== "")
+  // The runtime and its vault entry use the origin, so a base path would send
+  // the key elsewhere. The URL itself is never echoed: it may carry a password.
+  const parsedUrl = new URL(apiUrl);
+  if (parsedUrl.username || parsedUrl.password)
     throw new Error(
-      `coworkers setup needs a Core URL without a path, such as https://api.sokosumi.com; ${apiUrl} has one.`,
+      "coworkers setup needs a Core URL without a user name or password in it.",
+    );
+  if (parsedUrl.pathname.replace(/\/+$/u, "") !== "")
+    throw new Error(
+      "coworkers setup needs a Core URL without a path, such as https://api.sokosumi.com.",
     );
   const check = optionBoolean(options, "check");
   const yes = optionBoolean(options, "yes");
@@ -314,7 +320,6 @@ export async function runCoworkersSetup({
   let choices: ChatRuntimeChoices = {};
   let stored: ChatRuntimeCredential | undefined;
   let enabled: boolean | null = null;
-  let pipeServe = "";
   const save = (update: ChatRuntimeChoices) => {
     choices = { ...choices, ...update };
     if (!check) writeChatRuntimeChoices(runtime, choices, context.homeDir);
@@ -561,7 +566,7 @@ export async function runCoworkersSetup({
         );
         channels.push(...rows.filter(usable));
         room = channels.find(joined);
-        const next = asRecord(listed.pagination).nextCursor;
+        const next = asRecord(asRecord(listed.meta).pagination).nextCursor;
         if (room || typeof next !== "string" || !next) break;
         cursor = next;
       }
@@ -656,15 +661,14 @@ export async function runCoworkersSetup({
     // 5. The Room's runtime key, from Core straight into the OS vault.
     step = "Runtime key";
     const store = context.chatCredentialStore(runtime);
-    // Without a vault the key goes from Core into serve's stdin, never to the screen.
-    pipeServe = `${cli} coworkers api-key ${id} --chat-room-id ${roomId} --key-days ${keyDays} --json | ${envPrefix}sokosumi runtime serve --coworker-id ${id} --api-key-stdin${apiFlag}`;
-    if (store.isSupported === false) {
-      record(
-        step,
-        "waiting",
-        "This computer has no OS vault to keep the key in. Start the runtime with the command below: it creates a key and hands it to runtime serve without showing it.",
+    // runtime serve runs only on macOS, where the Keychain is this vault.
+    if (store.isSupported === false)
+      throw new Halt(
+        check ? "todo" : "stopped",
+        "This computer has no OS vault for the key. runtime serve runs on macOS: run setup there, in your desktop session.",
+        "UNKNOWN",
       );
-    } else {
+    {
       let raw: unknown;
       try {
         raw = store.read();
@@ -861,33 +865,21 @@ export async function runCoworkersSetup({
         ? `printenv OPENAI_API_KEY | ${login} --with-api-key`
         : login;
       todo(`Codex is not signed in inside the agent home: ${command}`);
+      mkdirSync(codexHome, { recursive: true, mode: 0o700 });
       if (!interactive)
         throw new Halt(
           "stopped",
           `Sign Codex in inside the agent home, then run setup again: ${command}${apiKeyLogin ? " (with OPENAI_API_KEY set in that shell)" : ""}`,
         );
-      mkdirSync(codexHome, { recursive: true, mode: 0o700 });
-      say(
-        apiKeyLogin
-          ? "  Paste your OpenAI API key and press Enter (it is not shown). It goes to Codex; Sokosumi does not see it."
-          : "  Codex opens the ChatGPT login. Sokosumi does not see it.",
+      // The person runs the login: Setup launches nothing from the agent
+      // folder outside the sandbox and never handles the model key.
+      await context.ask(
+        `  Sign Codex in inside the agent home. In another terminal run:\n    ${command}${apiKeyLogin ? "\n  (with OPENAI_API_KEY set in that shell)" : ""}\n  Press Enter when it is done. `,
       );
-      const status = apiKeyLogin
-        ? // A shell of its own reads the key hidden and pipes it to Codex.
-          context.run(
-            "/bin/sh",
-            [
-              "-c",
-              'trap "stty echo 2>/dev/null" EXIT; stty -echo 2>/dev/null; IFS= read -r key; printf "%s\\n" "$key" | "$0" login --with-api-key',
-              codex,
-            ],
-            { CODEX_HOME: codexHome },
-          )
-        : context.run(codex, ["login"], { CODEX_HOME: codexHome });
-      if (status !== 0 || !existsSync(join(codexHome, "auth.json")))
+      if (!existsSync(join(codexHome, "auth.json")))
         throw new Halt(
           "stopped",
-          `Codex sign-in did not finish. Run it yourself, then run setup again: ${command}`,
+          `Codex is not signed in yet. Run it, then run setup again: ${command}`,
         );
     }
     save({ agentHome, inferenceHost, cwd });
@@ -905,12 +897,7 @@ export async function runCoworkersSetup({
         "waiting",
         "runtime serve runs only on macOS: it starts the agent in a macOS sandbox. Run it on a Mac.",
       );
-    else if (!stored)
-      record(
-        step,
-        "waiting",
-        "No key on this computer to check with. The command below checks it when it starts.",
-      );
+    else if (!stored) record(step, "waiting", "No key stored to check with.");
     else
       try {
         const runtimeClient = createCoworkerHttpClient({
@@ -960,9 +947,10 @@ export async function runCoworkersSetup({
     return;
   }
 
-  const serve = stored
-    ? `${envPrefix}sokosumi runtime serve --coworker-id ${id}${apiFlag}`
-    : pipeServe;
+  const serve =
+    context.platform === "darwin"
+      ? `${envPrefix}sokosumi runtime serve --coworker-id ${id}${apiFlag}`
+      : null;
   const mention = `@coworker:${coworker.slug ?? slugify(name)} hello`;
   if (json)
     writeJson(stdout, {
@@ -979,7 +967,9 @@ export async function runCoworkersSetup({
     say(
       [
         "",
-        `Start it now:  ${serve}`,
+        serve
+          ? `Start it now:  ${serve}`
+          : "Start it on a Mac: runtime serve runs only on macOS.",
         `Then post in ${roomName}:  ${mention}`,
       ].join("\n"),
     );
