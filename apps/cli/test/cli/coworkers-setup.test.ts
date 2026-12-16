@@ -1260,7 +1260,10 @@ test("another spelling of a Coworker's home is still that Coworker's home, and a
     { agent: "claude-code", agentHome: shared },
     run.homeDir,
   );
-  for (const spelling of [`${shared}/`, `${run.homeDir}/./shared-home`]) {
+  const aliases = [`${shared}/`, `${run.homeDir}/./shared-home`];
+  const caseAlias = join(run.homeDir, "SHARED-HOME");
+  if (existsSync(caseAlias)) aliases.push(caseAlias);
+  for (const spelling of aliases) {
     const { error } = await setup(core, run.context, {
       yes: true,
       agent: "claude-code",

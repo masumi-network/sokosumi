@@ -158,7 +158,7 @@ export function assertPinnedClaude(
   const adapter = join(modules, name);
   if (
     !lstatSync(adapter, { throwIfNoEntry: false })?.isDirectory() ||
-    realpathSync(adapter) !== adapter ||
+    realpathSync.native(adapter) !== adapter ||
     agentFile !== join(adapter, "dist", "index.js")
   )
     throw refuse("another adapter or layout");

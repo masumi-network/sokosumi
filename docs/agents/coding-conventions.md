@@ -144,6 +144,8 @@ Commands and backticked paths are relative to the repository root unless stated 
 
 ## Security
 
+- **Compare filesystem identity at directory boundaries.** Use `realpathSync.native` before comparing existing paths for equality, ancestry or overlap in the CLI agent sandbox and its home-ownership checks. Node's JavaScript `realpathSync` can preserve case aliases on macOS. Cover this with a differently cased path to a scratch directory on a case-insensitive volume.
+
 - Keep self-reported agent names on individual Task events. Use the authenticated actor for access checks and attribution. A matching `agentName` can help filter a watch loop but cannot prove who approved a change.
 
 - **Verify bundled native dependencies.** For a security bump, check the native component version in the parent package’s release metadata and verify that the affected bundle is gone from the lockfile across platforms. Exercise the application path that uses the native library.

@@ -244,7 +244,7 @@ export function writePrivateFile(path: string, content: string): void {
 /** A path as the file system sees it: links resolved when it exists. */
 function canonical(path: string): string {
   try {
-    return realpathSync(path);
+    return realpathSync.native(path);
   } catch {
     return resolve(path);
   }

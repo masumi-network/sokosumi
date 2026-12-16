@@ -879,14 +879,15 @@ export async function runCoworkersSetup({
       if (installedVersion(modules, agentPackage.name) !== agentPackage.version)
         return false;
       try {
-        const launcher = realpathSync(agentAcpCommand(agent, agentDir));
+        const launcher = realpathSync.native(agentAcpCommand(agent, agentDir));
         const entry = launcherEntry(
           modules,
           agentPackage.name,
           agentPackage.bin,
         );
-        if (!entry || launcher !== realpathSync(entry)) return false;
-        if (claude) assertPinnedClaude(launcher, realpathSync(modules), []);
+        if (!entry || launcher !== realpathSync.native(entry)) return false;
+        if (claude)
+          assertPinnedClaude(launcher, realpathSync.native(modules), []);
         return true;
       } catch {
         return false;
@@ -981,11 +982,7 @@ export async function runCoworkersSetup({
       [agentHome, cwd].every((path) => path === undefined || existsSync(path))
     )
       try {
-        checkAgentFolders(
-          cwd && realpathSync(cwd),
-          realpathSync(modules),
-          realpathSync(agentHome),
-        );
+        checkAgentFolders(cwd, modules, agentHome);
       } catch (error) {
         throw new Halt(
           "stopped",

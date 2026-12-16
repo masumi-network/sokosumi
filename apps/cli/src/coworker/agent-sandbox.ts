@@ -108,7 +108,7 @@ export interface ConfinedAgent {
 }
 
 function real(path: string): string {
-  return realpathSync(path);
+  return realpathSync.native(path);
 }
 
 function within(path: string, parent: string): boolean {
@@ -469,15 +469,18 @@ function snapshotHome(source: string, snapshot: string, target: string): void {
  * runs its own tools.
  */
 /**
- * The folder rules `confineAgent` enforces, on real paths: `--cwd`, the
+ * The folder rules `confineAgent` enforces: `--cwd`, the
  * install's `node_modules` and `--agent-home` are each their own folder and do
  * not overlap. `coworkers setup` checks them before it reports Ready.
  */
 export function checkAgentFolders(
-  cwd: string | undefined,
-  modules: string,
-  home: string | undefined,
+  cwdPath: string | undefined,
+  modulesPath: string,
+  homePath: string | undefined,
 ): void {
+  const cwd = cwdPath === undefined ? undefined : real(cwdPath);
+  const modules = real(modulesPath);
+  const home = homePath === undefined ? undefined : real(homePath);
   if (cwd) refuseBroad(cwd, "--cwd");
   refuseBroad(dirname(modules), "The agent's install directory");
   if (cwd && (within(cwd, modules) || within(modules, cwd))) {

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test, vi } from "vitest";
@@ -810,6 +810,27 @@ test.skipIf(!sandboxed)(
     }
   },
 );
+
+test("the sandbox rejects an agent home whose case alias overlaps the working folder", async (context) => {
+  const { join } = await import("node:path");
+  const { checkAgentFolders } = await import(
+    "../../src/coworker/agent-sandbox.js"
+  );
+  const layout = await sandboxLayout();
+  try {
+    const alias = join(dirname(layout.work), "WORK");
+    if (!existsSync(alias)) return context.skip();
+    const child = join(layout.work, "child");
+    mkdirSync(child);
+    assert.throws(
+      () =>
+        checkAgentFolders(child, join(layout.install, "node_modules"), alias),
+      /--agent-home must not overlap/u,
+    );
+  } finally {
+    layout.cleanup();
+  }
+});
 
 test("an inference host needs a port Node can dial", async () => {
   const { parseHost } = await import("../../src/coworker/agent-sandbox.js");
