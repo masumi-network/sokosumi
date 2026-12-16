@@ -1,3 +1,4 @@
+import type { ChatRoom } from "@sokosumi/core-client";
 import {
   fireEvent,
   render,
@@ -8,6 +9,7 @@ import {
 import Link from "next/link";
 import type { ComponentProps } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { publishMembershipVisibleRooms } from "@/components/chat/membership-visible-rooms-store";
 import { Sidebar, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { SIDEBAR_ROW_LINK_CLASS } from "@/components/ui/sidebar-classes";
 import { SIDEBAR_COMPACT_MEDIA_QUERY } from "@/lib/ui-preferences/sidebar-state";
@@ -35,6 +37,10 @@ beforeEach(() => {
     pathname = new URL(href, window.location.origin).pathname;
   });
   localStorage.clear();
+  publishMembershipVisibleRooms(
+    [workspaceRoom("test", SCOPE.organizationId)],
+    SCOPE.organizationId,
+  );
   pathname = "/chat/rooms/test";
   mobile = false;
   compact = false;
@@ -48,6 +54,18 @@ beforeEach(() => {
   );
 });
 afterEach(() => vi.restoreAllMocks());
+
+function workspaceRoom(id: string, organizationId: string): ChatRoom {
+  return {
+    id,
+    organizationId,
+    kind: "channel",
+    discoverability: "public",
+    myAccess: "member",
+    coworkerMembers: [],
+    sokoBotMembers: [],
+  } as unknown as ChatRoom;
+}
 
 vi.mock("next/navigation", () => ({
   usePathname: () => pathname,
@@ -150,9 +168,9 @@ it("opens the desktop destination and preserves the composer draft", () => {
   expect(screen.getByRole("status")).toHaveTextContent("open");
   expect(marketing).toHaveAttribute("data-panel-active");
   expect(marketing).toHaveAttribute("aria-current", "location");
-  const chats = screen.getByRole("button", { name: "chats" });
+  const chats = screen.getByRole("link", { name: "chats" });
   expect(chats).not.toHaveAttribute("aria-current");
-  expect(chats).toHaveAttribute("aria-pressed", "false");
+  expect(chats).toHaveAttribute("href", "/chat/rooms/test");
   expect(marketing).toHaveClass("bg-sidebar-accent");
   expect(marketing).not.toHaveClass("border-sidebar-border");
   expect(screen.getByText("marketing links")).toBeVisible();
@@ -236,7 +254,8 @@ it("keeps compact icon clicks on the page and closes the overlay when a row comm
   expect(marketing).not.toHaveAttribute("data-panel-active");
 });
 
-it("hands keyboard focus directly to the open Chats panel", async () => {
+it("hands keyboard focus directly to the open compact Chats panel", async () => {
+  compact = true;
   render(<Fixture />);
   fireEvent.click(screen.getByRole("button", { name: "chats" }), {
     detail: 0,
@@ -256,7 +275,7 @@ it("keeps rail icons distinct from destination icons except Work", () => {
 it("starts unknown and Home routes in Chats with Home first", () => {
   pathname = "/chat";
   render(<Fixture />);
-  const chats = screen.getByRole("button", { name: "chats" });
+  const chats = screen.getByRole("link", { name: "chats" });
   expect(chats).toHaveAttribute("aria-current", "location");
   fireEvent.click(chats);
   const [home] = within(
@@ -336,4 +355,30 @@ it("uses panel controls until the loading shell has a workspace scope", () => {
 
   expect(pathname).toBe("/chat/rooms/test");
   expect(screen.getByText("marketing links")).toBeVisible();
+});
+
+it("reopens the last chat from Chats after another section and a reload", () => {
+  const { rerender, unmount } = render(<Fixture />);
+  pathname = "/company/holidays";
+  rerender(<Fixture />);
+  unmount();
+  render(<Fixture />);
+
+  fireEvent.click(screen.getByLabelText("chats"));
+
+  expect(pathname).toBe("/chat/rooms/test");
+  expect(screen.getByText("Room list")).toBeVisible();
+});
+
+it("keeps the workspace's last chat when an Elsewhere room of another workspace opens", () => {
+  const { rerender } = render(<Fixture />);
+  pathname = "/chat/rooms/elsewhere";
+  rerender(<Fixture />);
+  pathname = "/company";
+  rerender(<Fixture />);
+
+  expect(screen.getByRole("link", { name: "chats" })).toHaveAttribute(
+    "href",
+    "/chat/rooms/test",
+  );
 });

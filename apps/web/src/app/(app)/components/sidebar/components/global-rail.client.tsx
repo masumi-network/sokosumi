@@ -10,7 +10,16 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useChatTabUnreadPresence } from "@/app/chat/components/use-chat-tab-unread-presence";
+import {
+  CHAT_WELCOME_PATH,
+  isChatShellPathname,
+  roomIdFromPath,
+} from "@/app/chat/utils/chat-route-base";
 import { useProjectScope } from "@/app/components/project-scope/use-project-scope";
+import {
+  getMembershipVisibleRooms,
+  subscribeMembershipVisibleRooms,
+} from "@/components/chat/membership-visible-rooms-store";
 import { useNavPathname } from "@/components/navigation-progress.client";
 import { RestingIntentLink } from "@/components/resting-intent-link";
 import { Button } from "@/components/ui/button";
@@ -23,6 +32,7 @@ import {
   useRememberCalendarView,
 } from "@/hooks/effects/use-remember-calendar-view";
 import { useRememberSidebarDestination } from "@/hooks/effects/use-remember-sidebar-destination";
+import { isRoomOfWorkspace } from "@/lib/chat/room-workspace-scope";
 import { cn } from "@/lib/utils";
 import { useSidebarPanel } from "./sidebar-context-panel";
 import {
@@ -34,10 +44,10 @@ import {
   destinationIsActive,
   destinationTarget,
   NAV_GROUPS,
-  type NavGroup,
   resolveSidebarDestination,
   type SidebarDestination,
   type SidebarDestinationAccess,
+  type SidebarSection,
   sidebarSection,
   visibleSidebarDestinations,
 } from "./sidebar-sections";
@@ -82,7 +92,27 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
       destination.group !== "calendar" &&
       destinationIsActive(destination, pathname, searchParams),
   );
-  useRememberSidebarDestination(scope, currentDestination);
+  const workspaceId = scope?.organizationId ?? null;
+  const getWorkspaceRooms = () => getMembershipVisibleRooms(workspaceId);
+  const workspaceRooms = useSyncExternalStore(
+    subscribeMembershipVisibleRooms,
+    getWorkspaceRooms,
+    getWorkspaceRooms,
+  );
+  const roomId = roomIdFromPath(pathname);
+  // Chats reopens the last chat page: a room, Catch up or Home. An Elsewhere
+  // room belongs to another workspace, so it never becomes this one's target.
+  const isWorkspaceChat =
+    (pathname === "/" || isChatShellPathname(pathname)) &&
+    (!roomId ||
+      workspaceRooms.some(
+        (room) => room.id === roomId && isRoomOfWorkspace(room, workspaceId),
+      ));
+  useRememberSidebarDestination(
+    scope,
+    currentDestination ??
+      (isWorkspaceChat ? { group: "chats", key: pathname } : undefined),
+  );
   useCloseCompactSidebarOnNavigation(!mobile && isCompact, setOpen);
   useEventListener(
     !mobile && isCompact && open ? "document" : null,
@@ -137,11 +167,7 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
           const isCurrent = id === currentSection;
           const unread = id === "chats" && showUnreadDot;
           const isLink =
-            scope !== undefined &&
-            !mobile &&
-            !isCompact &&
-            id !== "calendar" &&
-            id !== "chats";
+            scope !== undefined && !mobile && !isCompact && id !== "calendar";
 
           function openPanel() {
             if (!mobile && isCompact && isActive) {
@@ -251,7 +277,7 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
 
 interface RailDestinationLinkProps
   extends Omit<ComponentProps<typeof RestingIntentLink>, "href"> {
-  group: NavGroup;
+  group: SidebarSection;
   scope: SidebarDestinationScope;
   visible: readonly SidebarDestination[];
   current: SidebarDestination | undefined;
@@ -273,6 +299,11 @@ function RailDestinationLink({
     () => readSidebarDestination(scope, group),
     () => null,
   );
+  if (group === "chats") {
+    return (
+      <RestingIntentLink {...props} href={remembered ?? CHAT_WELCOME_PATH} />
+    );
+  }
   const destination =
     current?.group === group
       ? current
