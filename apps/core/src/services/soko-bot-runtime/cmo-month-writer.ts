@@ -60,8 +60,10 @@ import {
   type SafeErrorFields,
 } from "@/lib/safe-error-fields";
 import {
+  bareBulletOpenerProblem,
   socialPostFormattingError,
   stackedCaveatsProblem,
+  thirdPartyFirstPersonProblem,
 } from "@/lib/social-post-writing";
 import { gatewayCallUsage } from "@/lib/soko-bot/gateway-cost";
 import { SOKO_BOT_JEV_MODEL } from "@/lib/soko-bot/jev";
@@ -552,10 +554,13 @@ function cmoWriterDraftPreflightProblems(input: {
   provider: string;
   format: string | null | undefined;
   draft: string;
+  headline?: string | null;
   firstComment: string | null;
   threadTexts?: readonly string[];
   subscriptionType?: string | null;
   offerLineRequired: boolean;
+  brandWebsiteUrl?: string | null;
+  angle?: string | null;
 }): string[] {
   const problems: string[] = [];
   if (input.offerLineRequired) {
@@ -619,6 +624,16 @@ function cmoWriterDraftPreflightProblems(input: {
   }
   const caveats = stackedCaveatsProblem(input.draft);
   if (caveats) problems.push(`Rewrite the post: it ${caveats}.`);
+  const bareBullets = bareBulletOpenerProblem(input.draft);
+  if (bareBullets) problems.push(`Rewrite the post: it ${bareBullets}.`);
+  const thirdPartyOur = thirdPartyFirstPersonProblem({
+    text: input.draft,
+    headline: input.headline,
+    firstComment: input.firstComment,
+    brandWebsiteUrl: input.brandWebsiteUrl,
+    angle: input.angle,
+  });
+  if (thirdPartyOur) problems.push(`Rewrite the post: it ${thirdPartyOur}.`);
   return problems;
 }
 
@@ -730,13 +745,18 @@ export function cmoWriterSystem(input: {
             )
           : input.sitePages
       : [];
+  const needsFeedLettering =
+    input.picked && input.singlePass !== "short" && input.singlePass !== "meme";
+  const needsShortsGuide =
+    Boolean(input.shorts) &&
+    (!input.singlePass || input.singlePass === "short");
   return [
     `You are Cuso, the CMO of ${input.businessName}. You write pieces of its approved month. Core checks and saves each piece you return, makes its picture or video and schedules it.`,
     v38BrandBrainBlock,
-    `Always write in ${input.businessName}'s own first-person voice ("we"/"our" or the founder's "I", matching Brand Brain and contentLanguage). Never write in third-person brand self-citation. Never include prompt meta-labels (such as "Hook:", "CTA:", "Caption:", or "Slide 1:"). Avoid em dashes, calendar boilerplate and narrating homepage button clicks. Name only the steps and results a customer's source actually documents.`,
+    `Always write in ${input.businessName}'s own first-person voice ("we"/"our" or the founder's "I", matching Brand Brain and contentLanguage) strictly for the brand's own product, work, and internal facts. NEVER attach "we" or "our" to third-party studies, publisher research, or external metrics (attribute those to the named source or publisher instead). Never write in third-person brand self-citation. Never include prompt meta-labels (such as "Hook:", "CTA:", "Caption:", or "Slide 1:"). Avoid em dashes, calendar boilerplate and narrating homepage button clicks. Name only the steps and results a customer's source actually documents.`,
     EDITORIAL_GROUNDING,
     CMO_VISUAL_GROUNDING,
-    input.picked ? FEED_LETTERING : "Leave feedCopy null.",
+    needsFeedLettering ? FEED_LETTERING : "Leave feedCopy null.",
     input.editorial
       ? JSON.stringify({
           ...input.editorial,
@@ -770,7 +790,7 @@ export function cmoWriterSystem(input: {
         : input.picked
           ? "Leave styleLook null. For assigned feed pictures supply a short headline, or a standalone slideHeadline per slide, each at most 60 characters."
           : "Pictures here are made from the brand's own pictures: leave styleLook, headline and slideHeadlines null.",
-    input.shorts
+    needsShortsGuide && input.shorts
       ? `${shortsGuide}${input.shorts.website ? "" : "\nThis brand has no website: never site_tour."}`
       : "Leave shortFormat and hookLine null.",
     input.ownerPresenter
@@ -852,7 +872,7 @@ export function cmoChunkProof(
 }
 
 const MAX_SYSTEM_SITE_PAGES_CHARS = 6_000;
-const MAX_SYSTEM_SITE_PAGES_CHARS_V38 = 12_000;
+const MAX_SYSTEM_SITE_PAGES_CHARS_V38 = 7_500;
 const MAX_SYSTEM_INDUSTRY_ITEMS = 30;
 const SITE_PAGE_FACTS_SEGMENT_RE = /\s+Facts:\s.*?(?=\s+\(shot\s+[^)]+\)$|$)/;
 const V38_PRIORITY_SITE_PATH_RE =
@@ -1200,7 +1220,7 @@ const CMO_COMPACT_OUTPUT_GUIDE = [
   "- onlyUs: on product-led, social-proof, and promotional pieces, name the concrete verified product, plan, feature, price, or customer fact anchoring the post. Set onlyUs: null on pure educational pieces.",
   "- draft & firstComment: put URLs in firstComment, never in draft. Only include a CTA or offer link when marked `offer piece:`. When sharing or reacting to verified news or a study, assume the reader has NOT seen the story yet: explain plainly who announced, launched, or changed what in the first 1-2 lines (crisp NEWS: or BREAKING: leads are encouraged on news_share/breaking_news slots for non-formal voices) before giving your takeaway, and put the verified source URL in firstComment on X/LinkedIn/Facebook.",
   "- visual & visualFileIds: for pictures, describe one sharp focal scene in 1-3 sentences (no collages, no stock cliches, no real named people unless ownerPresenter, and zero art-style or medium labels). On `industry_humor` or `entertainment` posts with a picture, describe one clear comedic focal scene or two-panel situation contrast without blurry stock meme templates. Carousels get `slides` (one concise line per slide matching the hook's count). Use `visualFileIds` (1-3 Brand picture fileIds) for relevant brand photo references, captured sections in shorts, or one matching page or section for a single card with a short headline; empty list otherwise.",
-  "- styleLook, pictureKind, purpose, headline/slideHeadlines: where styled pictures are enabled, set styleLook (subject + composition), pictureKind (flat illustration, bold graphic, photographic scene, isometric illustration), purpose (story, people, product, data, comparison, how-to, quote), and headline/slideHeadlines (at most 6 words; never render unverified numbers).",
+  "- styleLook, pictureKind, purpose, headline/slideHeadlines: where styled pictures are enabled, set styleLook (subject + composition), pictureKind (flat illustration, bold graphic, photographic scene, isometric illustration), purpose (story, people, product, data, comparison, how-to, quote), and headline/slideHeadlines (at most 6 words; never render unverified numbers and never print internal strategy pillar names as image headlines).",
   "- talking video & videoOf: talking videos get no visual; write a natural spoken script (150-400 chars, founder rhythm, no bullet fragments), presenter ('owner' if ownerPresenter else maya/jonas/aisha/leo/elena/david/mei/omar), voice, and 2-letter languageCode. A videoOf cross-post gets only its native caption. On YouTube, line 1 is a 40-70 char searchable title.",
 ].join("\n");
 
@@ -1232,8 +1252,8 @@ const SINGLE_PASS_GUIDES = {
  * verbatim legal/regulatory boundary retention, and zero AI tropes.
  */
 export const CMO_V38_SOCIAL_GUIDE = [
-  "Voice primacy and speaker clarity: Match the VOICE DNA block at the top first (tone, cadence, and verbatim voice examples). Keep speaker pronouns crystal clear: 'we'/'our' means the brand and its makers only, 'you' means the reader or buyer, and third person means named customers or outside companies. Never drift into third-person brand self-citation.",
-  "Opening angle selection (`openingAngles`): Before drafting, use `ideaTension` to name the buyer, the sharpest verified detail, and the tension. Then write 3 genuinely distinct candidate first lines in `openingAngles` (differing in framing, rhythm, and entry point), pick the sharpest honest line to open `draft`, and set `hookCandidates: null`.",
+  "Voice primacy and speaker clarity: Match the VOICE DNA block at the top first (tone, cadence, and verbatim voice examples). Keep speaker pronouns crystal clear: 'we'/'our' means the brand and its makers ONLY (NEVER attach 'our clicks', 'our traffic', 'our study', 'our survey', or 'our data' to a third-party report or external publisher's metrics; name the study or publisher cleanly), 'you' means the reader or buyer, and third person means named customers or outside companies. Never drift into third-person brand self-citation.",
+  "Opening angle selection (`openingAngles`): Before drafting, use `ideaTension` to name the buyer, the sharpest verified detail, and the tension. Then write 3 genuinely distinct candidate first lines in `openingAngles` (differing in framing, rhythm, and entry point), pick the sharpest honest line to open `draft`, and set `hookCandidates: null`. NEVER start a post straight on a bare bullet list or write dry dictionary/glossary bullets ('Term: definition'); always open with a punchy human observation, tension, or concrete stake.",
   "Match each piece's assigned angle and approach to one of 7 natural human social archetypes (never announce the archetype name):",
   "- spicy_one_liner (short punchy micro take or blunt observation, 1-2 lines)",
   "- sharp_observation (grounded day-to-day pattern from real buyer reality)",
@@ -1306,7 +1326,7 @@ export const CMO_HUMAN_POST_CRAFT_GUIDE = [
 ].join("\n");
 
 /** Max planned entries listed in the system prompt overview to avoid context overflow on large months. */
-const MAX_SYSTEM_CALENDAR_OVERVIEW = 40;
+const MAX_SYSTEM_CALENDAR_OVERVIEW = 24;
 
 function selectSystemCalendarOverview(
   live: readonly CmoCalendarEntry[],
@@ -2925,11 +2945,14 @@ export async function writeCmoMonthPieces(
                 provider: postProvider,
                 format: postFormat,
                 draft,
+                headline: written.headline ?? piece.headline ?? null,
                 firstComment: effectiveFirstComment,
                 threadTexts: postThreadTexts,
                 subscriptionType:
                   post.socialConnection?.subscriptionType ?? null,
                 offerLineRequired: offers.has(piece.id),
+                brandWebsiteUrl: cuso.websiteUrl ?? null,
+                angle: piece.angle ?? null,
               });
               const repeated = weeklyCopyProblem(
                 { ...piece, draft },
@@ -3095,6 +3118,7 @@ export async function writeCmoMonthPieces(
       const humanized = await humanizeCmoWrittenPieces({
         pieces: grounded,
         editorial,
+        brandWebsiteUrl: cuso.websiteUrl ?? null,
         contexts: chunk.map((piece) => {
           const written = writtenById.get(piece.id);
           const bestTournamentHook = (() => {

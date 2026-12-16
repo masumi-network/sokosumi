@@ -515,7 +515,7 @@ export const CMO_POST_FORMATS: readonly CmoPostFormatBlueprint[] = [
     shape: "bullets",
     voices: "all",
     recipe:
-      "Give readers 3 concrete diagnostic checks (using '-' bullets) they can run on their own setup today to spot a hidden gap. Preserve the bullets.",
+      "Open with 1 punchy human sentence stating the real stake (never start directly on a bullet or write dry 'Term: definition' glossary bullets), then give 3 concrete diagnostic checks (using '-' bullets) readers can run on their own setup today. Preserve the bullets.",
     ending: "Plain 1-sentence implication after bullet 3.",
   },
   {
@@ -549,13 +549,13 @@ export const CMO_POST_FORMATS: readonly CmoPostFormatBlueprint[] = [
     id: "fmt-035",
     name: "Pre-flight verification check",
     category: "tactical",
-    channels: ALL_FEED,
+    channels: LONG_FEED,
     approaches: ["educational", "product-led"],
     length: "short",
     shape: "bullets",
     voices: "all",
     recipe:
-      "List 3 specific details (using '-' bullets) worth verifying before shipping or committing money so preventable mistakes don't reach customers.",
+      "Open with 1 punchy human sentence naming what breaks when teams rush (never start straight on a bullet or write dry 'Term: definition' glossary bullets), followed by 3 concrete '-' bullets worth checking before shipping or spending.",
     ending: "One concise sentence after the bullets.",
   },
   {
@@ -601,13 +601,13 @@ export const CMO_POST_FORMATS: readonly CmoPostFormatBlueprint[] = [
     id: "fmt-039",
     name: "2-minute vendor / option evaluation checklist",
     category: "tactical",
-    channels: ALL_FEED,
+    channels: LONG_FEED,
     approaches: ["educational", "promotional"],
     length: "medium",
     shape: "bullets",
     voices: "all",
     recipe:
-      "Give 3 sharp, concrete evaluation checks (using '-' bullets) any buyer should run before paying a provider in this category. Preserve the bullet structure.",
+      "Open with 1 sharp human sentence naming what buyers miss before signing (never start directly on a bullet or write 'Term: definition' glossary lines), then give 3 concrete evaluation checks (using '-' bullets). Preserve the bullet structure.",
     ending: "Close with one clear consequence of skipping the check.",
   },
   {
@@ -1167,13 +1167,13 @@ export const CMO_POST_FORMATS: readonly CmoPostFormatBlueprint[] = [
     id: "fmt-081",
     name: "3 observable warning signs",
     category: "list",
-    channels: ALL_FEED,
+    channels: LONG_FEED,
     approaches: ["educational"],
     length: "medium",
     shape: "bullets",
     voices: "all",
     recipe:
-      "Name 3 concrete, observable signs (using '-' bullets, full natural phrases) that a current process or setup is quietly costing results. Preserve bullets.",
+      "Open with 1 concrete human sentence stating the symptom (never start directly on a bullet or write dry 'Term: definition' glossary bullets), then name 3 observable signs (using '-' bullets, full natural phrases) that the setup is quietly costing results. Preserve bullets.",
     ending: "One concise takeaway line after bullet 3.",
   },
   {
@@ -1186,20 +1186,20 @@ export const CMO_POST_FORMATS: readonly CmoPostFormatBlueprint[] = [
     shape: "bullets",
     voices: "all",
     recipe:
-      "List 4 specific decisions (using '-' bullets) that belong up front so day-to-day execution stays consistent.",
+      "Open with 1 crisp sentence explaining what gets chaotic without early decisions (never start straight on a bullet or write 'Term: definition' glossary lines), then list 4 specific decisions (using '-' bullets) that belong up front.",
     ending: "Plain 1-sentence summary.",
   },
   {
     id: "fmt-083",
     name: "3 quiet ways trust erodes",
     category: "list",
-    channels: ALL_FEED,
+    channels: LONG_FEED,
     approaches: ["educational"],
     length: "medium",
     shape: "bullets",
     voices: "all",
     recipe:
-      "List 3 specific, non-obvious mistakes (using '-' bullets) that quietly make buyers lose confidence without looking broken at first glance.",
+      "Open with 1 sharp human line naming why trust drops quietly (never start directly on a bullet or write 'Term: definition' glossary lines), then list 3 specific non-obvious mistakes (using '-' bullets).",
     ending: "Stop cleanly after bullet 3.",
   },
   {
@@ -1212,7 +1212,7 @@ export const CMO_POST_FORMATS: readonly CmoPostFormatBlueprint[] = [
     shape: "bullets",
     voices: "all",
     recipe:
-      "1 short opening line followed by 3 crisp '-' bullet lines (max 9 words each). Keep total under 210 chars and preserve the 3 bullets.",
+      "1 punchy human opening hook line (never start directly on a bullet and never write 'Term: definition' glossary bullets) followed by 3 crisp '-' bullet lines (max 9 words each). Keep total under 210 chars and preserve the 3 bullets.",
     ending: "Hard stop on bullet 3 — no wrap-up line.",
   },
   {
@@ -1245,26 +1245,26 @@ export const CMO_POST_FORMATS: readonly CmoPostFormatBlueprint[] = [
     id: "fmt-087",
     name: "3-point reader self-check",
     category: "list",
-    channels: ALL_FEED,
+    channels: LONG_FEED,
     approaches: ["educational"],
     length: "short",
     shape: "bullets",
     voices: "all",
     recipe:
-      "Invite readers to audit the topic of the brief from a first-time buyer's seat with 3 concrete '-' bullets. Preserve the bullet list.",
+      "Open with 1 concrete sentence inviting readers to inspect the topic from a first-time buyer's seat (never start straight on a bullet or write dry 'Term: definition' glossary bullets), followed by 3 concrete '-' bullets. Preserve the bullet list.",
     ending: "Plain 1-line close.",
   },
   {
     id: "fmt-088",
     name: "3 reasons the default fails + 1 fix",
     category: "list",
-    channels: ALL_FEED,
+    channels: LONG_FEED,
     approaches: ["educational"],
     length: "medium",
     shape: "bullets",
     voices: "all",
     recipe:
-      "Give 3 concrete '-' bullets explaining why the common habit in the brief breaks down, followed by 1 clear fix. Preserve the bullets.",
+      "Open with 1 sharp human line naming the broken default (never start directly on a bullet or write 'Term: definition' glossary lines), then give 3 concrete '-' bullets explaining why it breaks, followed by 1 clear fix. Preserve the bullets.",
     ending: "End on the fix.",
   },
   {

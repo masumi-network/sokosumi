@@ -1,4 +1,8 @@
 import sharp from "sharp";
+import {
+  bareBulletOpenerProblem,
+  thirdPartyFirstPersonProblem,
+} from "@/lib/social-post-writing";
 import type { PieceHarnessMode } from "./poster-archetypes";
 
 export const LOGO_MIN_CONTRAST = 3;
@@ -352,6 +356,9 @@ export function auditPieceCopy(input: {
   /** Most characters the caption may have on its network, when known. */
   captionLimit?: number | null;
   captionLength?: (text: string) => number;
+  /** Optional brand site URL so external citations are distinguished from own links. */
+  brandWebsiteUrl?: string | null;
+  angle?: string | null;
 }): MechanicalFinding[] {
   const { copy, mode } = input;
   const findings: MechanicalFinding[] = [];
@@ -381,6 +388,28 @@ export function auditPieceCopy(input: {
         message: `The copy uses ${name}. Rewrite that line in plain words.`,
       });
     }
+  }
+  const bareBullets = bareBulletOpenerProblem(copy.caption);
+  if (bareBullets) {
+    findings.push({
+      code: "copy_slop",
+      severity: "p0",
+      message: `The caption ${bareBullets}.`,
+    });
+  }
+  const thirdPartyOur = thirdPartyFirstPersonProblem({
+    text: copy.caption,
+    headline: copy.headline,
+    firstComment: copy.firstComment,
+    brandWebsiteUrl: input.brandWebsiteUrl,
+    angle: input.angle,
+  });
+  if (thirdPartyOur) {
+    findings.push({
+      code: "copy_slop",
+      severity: "p0",
+      message: `The copy ${thirdPartyOur}.`,
+    });
   }
   const loose = ungroundedNumbers(written, input.verifiedFacts);
   if (loose.length > 0) {

@@ -236,6 +236,12 @@ import {
 import type { StudioProductIdentity } from "@/schemas/studio-product.schema";
 import { enqueueAdEval } from "@/services/ad-eval.service";
 import {
+  attachBrandCastPoseAssets,
+  ensureBrandCastForProject,
+  loadBrandCastForProject,
+  pickBrandCastCharacter,
+} from "@/services/cmo-brand-cast-store.service";
+import {
   CMO_COMMERCIAL_PREFIX,
   requireCmoCommercialSlot,
 } from "@/services/cmo-commercial";
@@ -251,10 +257,15 @@ import { isCmoProject } from "@/services/cmo-cuso.service";
 import {
   type PieceHarnessInput,
   type PieceHarnessOutcome,
-  type PieceHarnessResult,
   pieceHarnessOutcomeSchema,
   runPieceHarness,
 } from "@/services/cmo-piece-harness.service";
+import {
+  generateShortVideoHeyGenClips,
+  loadHarnessBrandVideos,
+} from "@/services/cmo-short-video-audio.service";
+import { runShortVideoPieceHarness } from "@/services/cmo-short-video-harness.service";
+import { resolveUgcFormatForPiece } from "@/services/cmo-ugc-formats.service";
 import {
   readAssetBytes,
   readStoredAssetBytes,
@@ -1850,7 +1861,10 @@ export async function readPieceHarnessOutcome(job: {
 /** Stores a carousel's later slides and the outcome record of a piece job. */
 async function storePieceHarnessOutcome(
   job: { projectId: string; id: string },
-  piece: Pick<PieceHarnessResult, "mode" | "copy" | "archetypeUsed"> & {
+  piece: {
+    mode: PieceHarnessOutcome["mode"];
+    copy: PieceHarnessOutcome["copy"];
+    archetypeUsed: string;
     frames: readonly { png: Buffer; visibleText: string }[];
   },
   seedCaption: string | null,
@@ -2136,6 +2150,13 @@ export async function createCreativeHarnessJob(
           initialAssets: input.assets,
           initialAssetDescriptions: input.assetDescriptions,
         });
+        const cachedCast = await loadBrandCastForProject(input.projectId);
+        const castCharacter = pickBrandCastCharacter(
+          cachedCast,
+          job.idempotencyKey ?? job.id,
+          input.piece?.angle ?? null,
+        );
+        attachBrandCastPoseAssets(castCharacter, assets, assetDescriptions);
         const shared = {
           jobId: job.id,
           brief: input.prompt,
@@ -2291,6 +2312,473 @@ export async function createCreativeHarnessJob(
             await recordSokoBotCheckUsage({
               sokoBotId,
               key: `cmo-creative-harness-partial:${job.id}`,
+              costUsd: partialUsd,
+            }).catch(() => undefined);
+          }
+        }
+      }
+    }),
+  );
+
+  return job;
+}
+
+export interface CreateShortVideoHarnessJobInput
+  extends Pick<
+    CreateImageJobInput,
+    | "projectId"
+    | "workspaceId"
+    | "userId"
+    | "prompt"
+    | "experimentArm"
+    | "idempotencyKey"
+    | "forCmoMonth"
+    | "monthConcurrency"
+    | "referenceFileIds"
+  > {
+  scope?: MainnetScope;
+  channel?: string | null;
+  angle?: string | null;
+  trendFormat?: string | null;
+  seedCaption?: string | null;
+  seedScript?: string | null;
+  seedHook?: string | null;
+  languageCode?: string | null;
+  verifiedFacts: readonly string[];
+  recentPieces?: readonly string[];
+  brand?: CreativeHarnessBrandContext | null;
+  audience?: string | null;
+  namedReferenceFiles?: readonly NamedHarnessReferenceFile[];
+  brandVideoFileIds?: readonly string[];
+  maxUsd?: number;
+  sokoBotId?: string | null;
+  harnessChain?: CreativeHarnessChainBudget;
+}
+
+const SHORT_VIDEO_HARNESS_DEFAULT_MAX_USD = 2.2;
+const SHORT_VIDEO_HARNESS_TIMEOUT_MS = 300_000;
+const SHORT_VIDEO_HARNESS_MIN_TIMEOUT_MS = 120_000;
+
+/**
+ * Reserves a durable Studio job for the Short Video Piece Harness (vertical
+ * 9:16 Reels, TikToks, and YouTube Shorts with persistent Brand Cast
+ * characters, live ugcformats.com blueprints, audio-first ElevenLabs
+ * voiceover, per-beat HeyGen Avatar 6 Turbo lip-sync, real moving B-roll, and
+ * multimodal Gemini + Claude Creative Director review).
+ *
+ * Fails cleanly to `creative_harness_failed` so calendar slots fall back
+ * transparently to the legacy short/talking video path if anything fails.
+ */
+export async function createShortVideoHarnessJob(
+  input: CreateShortVideoHarnessJobInput,
+) {
+  const access = await requireProjectAccess(input);
+  const token = requireStudioBlobToken();
+  const scope = input.scope ?? createNetworkScope("mainnet");
+  const env = getEnv();
+  const maxUsd =
+    input.maxUsd ??
+    Math.max(
+      env.CMO_CREATIVE_HARNESS_MAX_USD,
+      SHORT_VIDEO_HARNESS_DEFAULT_MAX_USD,
+    );
+  const maxCreditsQuote = creativeHarnessQuoteCredits(maxUsd);
+  const isEval = await isEvalWorkspaceNow(prisma, input.workspaceId);
+  const settings: ImageJobSettings = {
+    ...DEFAULT_SETTINGS,
+    outputFormat: "png",
+    aspectRatio: "9:16",
+  };
+
+  const { job, created } = await reserveJob({
+    ...input,
+    settings,
+    model: CREATIVE_HARNESS_MODEL,
+    kind: ProjectImageJobKind.GENERATE,
+    sessionId: null,
+    parentAssetId: null,
+    referenceAssetIds: [],
+    referenceFileIds: input.referenceFileIds ?? [],
+    organizationId: access.organizationId,
+    chargedCredits: isEval ? 0 : maxCreditsQuote,
+  });
+  if (!created) return job;
+
+  if (isEval) {
+    try {
+      const stub = await stubVideo();
+      const mp4 = Buffer.from(stub.bytes);
+      const checksum = crypto.createHash("sha256").update(mp4).digest("hex");
+      const objectPath = studioObjectPath(job);
+      const blob = await putStudioBlob(
+        `${objectPath}-${checksum.slice(0, 16)}.mp4`,
+        mp4,
+        "video/mp4",
+        token,
+      );
+      await storePieceHarnessOutcome(
+        job,
+        {
+          mode: "still",
+          archetypeUsed: "short_video_harness",
+          copy: {
+            caption: input.seedCaption?.trim() || input.prompt,
+            headline: input.seedHook?.trim() || null,
+          },
+          frames: [{ png: Buffer.alloc(0), visibleText: "" }],
+        },
+        input.seedCaption?.trim() || null,
+        token,
+      );
+      const delivered = await insertAsset({
+        isRender: false,
+        startsRender: false,
+        scope,
+        job: {
+          ...job,
+          chargedCents: 0n,
+          organizationId: access.organizationId,
+        },
+        blobPathname: blob.pathname,
+        contentType: "video/mp4",
+        mediaType: ProjectImageMediaType.VIDEO,
+        aiGenerated: true,
+        durationSeconds: 12,
+        width: 1080,
+        height: 1920,
+        bytes: mp4.byteLength,
+        checksum,
+      });
+      if (delivered) {
+        waitUntil(
+          runAsBackgroundWork(() =>
+            publishStudioAssetToFiles({
+              assetId: delivered.assetId,
+              jobId: job.id,
+              workspaceId: job.workspaceId,
+              organizationId: access.organizationId,
+              userId: input.userId,
+              prompt: job.prompt,
+              bytes: mp4,
+              contentType: "video/mp4",
+            }),
+          ),
+        );
+        nudgeCmoMonth(job.id);
+      }
+      return await prisma.projectImageJob.findUniqueOrThrow({
+        where: { id: job.id },
+      });
+    } catch {
+      await failImageJob(scope, job.id, "creative_harness_failed");
+      return await prisma.projectImageJob.findUniqueOrThrow({
+        where: { id: job.id },
+      });
+    }
+  }
+
+  const harnessChain: CreativeHarnessChainBudget = input.harnessChain ?? {
+    startedAtMs: Date.now(),
+    localJobsStarted: env.CMO_CREATIVE_RENDER_SNAPSHOT_ID ? 0 : 1,
+  };
+
+  waitUntil(
+    runAsBackgroundWork(async () => {
+      let harnessSettledUsd = 0;
+      try {
+        const [{ assets, assetDescriptions }, videoAssets, brandCast] =
+          await Promise.all([
+            loadHarnessReferenceAssets({
+              workspaceId: input.workspaceId,
+              userId: input.userId,
+              organizationId: access.organizationId,
+              referenceFileIds: input.referenceFileIds ?? [],
+              namedReferenceFiles: input.namedReferenceFiles,
+            }),
+            loadHarnessBrandVideos({
+              workspaceId: input.workspaceId,
+              userId: input.userId,
+              organizationId: access.organizationId,
+              fileIds: input.brandVideoFileIds ?? [],
+            }),
+            input.brand?.businessName
+              ? ensureBrandCastForProject({
+                  projectId: input.projectId,
+                  businessName: input.brand.businessName,
+                  website: input.brand.website ?? null,
+                  brandSummary: input.brand.brandSummary ?? null,
+                  audience: input.audience ?? null,
+                  voiceTone: input.brand.voiceTone ?? null,
+                  designDirection: input.brand.designDirection ?? null,
+                  colours: input.brand.colours,
+                  onGeneratedCost: async (costUsd) => {
+                    const sokoBotId =
+                      input.sokoBotId ??
+                      (
+                        await prisma.sokoBot.findFirst({
+                          where: { projectId: input.projectId },
+                          select: { id: true },
+                        })
+                      )?.id ??
+                      null;
+                    if (sokoBotId) {
+                      await recordSokoBotCheckUsage({
+                        sokoBotId,
+                        key: `cmo-brand-cast:${input.projectId}`,
+                        costUsd,
+                      }).catch(() => undefined);
+                    }
+                  },
+                })
+              : Promise.resolve([]),
+          ]);
+
+        // Compute the harness timeout AFTER cold-path Brand Cast generation so
+        // the video run never overshoots the Lambda budget and gets hard-killed.
+        const remainingBudgetMs =
+          CREATIVE_HARNESS_LAMBDA_BUDGET_MS -
+          (Date.now() - harnessChain.startedAtMs);
+        if (remainingBudgetMs < 45_000) {
+          throw new Error(
+            "Insufficient Lambda budget remaining after Brand Cast setup",
+          );
+        }
+        const timeoutMs = Math.min(
+          SHORT_VIDEO_HARNESS_TIMEOUT_MS,
+          Math.max(
+            45_000,
+            Math.min(SHORT_VIDEO_HARNESS_MIN_TIMEOUT_MS, remainingBudgetMs),
+            remainingBudgetMs,
+          ),
+        );
+        const runSignal = AbortSignal.timeout(timeoutMs);
+
+        const character = pickBrandCastCharacter(
+          brandCast,
+          job.idempotencyKey ?? job.id,
+          input.angle ?? null,
+        );
+        attachBrandCastPoseAssets(character, assets, assetDescriptions);
+
+        const ugcFormat = await resolveUgcFormatForPiece({
+          brief: input.prompt,
+          hasCharacter: Boolean(character),
+          hasWebsiteVideo: Object.keys(videoAssets).length > 0,
+        }).catch(() => null);
+
+        const clipCache = new Map<string, Buffer>();
+        const result = await runShortVideoPieceHarness({
+          jobId: job.id,
+          brief: input.prompt,
+          channel: input.channel,
+          angle: input.angle ?? null,
+          trendFormat: input.trendFormat ?? null,
+          seedCaption: input.seedCaption ?? null,
+          seedScript: input.seedScript ?? null,
+          seedHook: input.seedHook ?? null,
+          verifiedFacts: input.verifiedFacts,
+          recentPieces: input.recentPieces,
+          brand: input.brand,
+          ugcFormat,
+          brandCharacter: character
+            ? {
+                id: character.id,
+                name: character.name,
+                role: character.role,
+                vibe: character.vibe,
+                voice: character.voice,
+                portraitPng: character.portraitPng,
+              }
+            : null,
+          assets,
+          ...(Object.keys(assetDescriptions).length > 0
+            ? { assetDescriptions }
+            : {}),
+          ...(Object.keys(videoAssets).length > 0 ? { videoAssets } : {}),
+          maxUsd,
+          timeoutMs,
+          signal: runSignal,
+          prepareVoiceover: async ({ voiceover, character: chosen }) => {
+            const voice = chosen?.voice ?? DEFAULT_TALKING_VIDEO_VOICE;
+            const tts = await speakVoiceover({
+              text: voiceover,
+              voice,
+              languageCode: input.languageCode ?? "en",
+            });
+            const voiceoverAudio = Buffer.from(tts.bytes);
+            const durationSeconds =
+              tts.durationSeconds ??
+              Math.max(4, voiceoverAudio.byteLength / MP3_BYTES_PER_SECOND);
+            return {
+              voiceoverAudio,
+              durationSeconds,
+              wordTimings: tts.words,
+              sentenceTimings: tts.sentences,
+              costUsd: tts.costUsd,
+            };
+          },
+          prepareAudioAndCharacter: async ({
+            usesTalkingCharacter,
+            talkingWindows,
+            character: chosen,
+            existingVoiceover,
+          }) => {
+            if (
+              !usesTalkingCharacter ||
+              !chosen?.portraitPng ||
+              !existingVoiceover ||
+              talkingWindows.length === 0
+            ) {
+              return { costUsd: 0 };
+            }
+            const generated = await generateShortVideoHeyGenClips({
+              portraitPng: chosen.portraitPng,
+              voiceoverMp3: existingVoiceover.audio,
+              voiceoverDurationSec: existingVoiceover.durationSeconds,
+              talkingWindows,
+              clipCache,
+              signal: runSignal,
+            });
+            return {
+              talkingCharacterClips: generated.clips,
+              costUsd: generated.costUsd,
+            };
+          },
+        });
+
+        harnessSettledUsd = result.settledUsd;
+        const checksum = crypto
+          .createHash("sha256")
+          .update(result.mp4)
+          .digest("hex");
+        const objectPath = studioObjectPath(job);
+        await storePieceHarnessOutcome(
+          job,
+          {
+            mode: "still",
+            archetypeUsed: ugcFormat?.id ?? "short_video_harness",
+            copy: {
+              caption: result.script.caption,
+              headline: result.script.hook,
+            },
+            frames: [
+              { png: result.posterPng, visibleText: result.script.hook },
+            ],
+          },
+          input.seedCaption?.trim() || null,
+          token,
+        );
+        await putStudioBlob(
+          `${objectPath}-manifest.json`,
+          Buffer.from(JSON.stringify(result.manifest, null, 2), "utf8"),
+          "application/json",
+          token,
+        );
+        await putStudioBlob(
+          `${objectPath}-sheet.png`,
+          result.contactSheetPng,
+          "image/png",
+          token,
+        );
+        const blob = await putStudioBlob(
+          `${objectPath}-${checksum.slice(0, 16)}.mp4`,
+          result.mp4,
+          "video/mp4",
+          token,
+        );
+        const meteredCredits = Math.ceil(
+          result.totalUsd * getEnv().SOKO_BOT_CREDITS_PER_USD,
+        );
+        const settledCredits = Math.min(
+          maxCreditsQuote,
+          Math.max(1, meteredCredits),
+        );
+        const delivered = await insertAsset({
+          isRender: false,
+          startsRender: false,
+          scope,
+          job: {
+            ...job,
+            chargedCents: convertCreditsToCents(settledCredits),
+            organizationId: access.organizationId,
+          },
+          blobPathname: blob.pathname,
+          contentType: "video/mp4",
+          mediaType: ProjectImageMediaType.VIDEO,
+          aiGenerated: true,
+          durationSeconds: Math.max(1, Math.round(result.durationSeconds)),
+          width: result.manifest.width,
+          height: result.manifest.height,
+          bytes: result.mp4.byteLength,
+          checksum,
+        });
+        if (!delivered) {
+          throw new Error("The short video harness job is closed");
+        }
+        await publishStudioAssetToFiles({
+          assetId: delivered.assetId,
+          jobId: job.id,
+          workspaceId: job.workspaceId,
+          organizationId: access.organizationId,
+          userId: input.userId,
+          prompt: job.prompt,
+          bytes: result.mp4,
+          contentType: "video/mp4",
+        }).catch((publishError: unknown) => {
+          emitCoreWarning(
+            {
+              operation: "short_video_harness_publish",
+              imageJobs: [{ id: job.id }],
+            },
+            {
+              message: "Could not publish short video harness MP4 to Files",
+              why: "publishStudioAssetToFiles threw after settlement",
+              fix: "The asset stays in Studio and is copied lazily when read.",
+            },
+            { failure: messageSafeErrorFields(publishError) },
+          );
+        });
+        nudgeCmoMonth(job.id, { harnessChain });
+      } catch (error) {
+        emitCoreWarning(
+          {
+            operation: "short_video_harness_job",
+            imageJobs: [{ id: job.id }],
+          },
+          {
+            message: "Short video harness job failed",
+            why: "The short video harness did not produce an accepted MP4",
+            fix: "Marked failed with 0 Studio credits charged; calendar slots fall back to the legacy short/talking video pipeline.",
+          },
+          { failure: messageSafeErrorFields(error) },
+        );
+        await failImageJob(
+          scope,
+          job.id,
+          "creative_harness_failed",
+          undefined,
+          undefined,
+          { harnessChain },
+        );
+        const partialUsd =
+          error instanceof CreativeHarnessBudgetError ||
+          error instanceof CreativeHarnessRunError
+            ? error.settledUsd
+            : harnessSettledUsd;
+        if (partialUsd > 0) {
+          const sokoBotId =
+            input.sokoBotId ??
+            (
+              await prisma.sokoBot.findFirst({
+                where: { projectId: input.projectId },
+                select: { id: true },
+              })
+            )?.id ??
+            null;
+          if (sokoBotId) {
+            await recordSokoBotCheckUsage({
+              sokoBotId,
+              key: `cmo-short-video-harness-partial:${job.id}`,
               costUsd: partialUsd,
             }).catch(() => undefined);
           }

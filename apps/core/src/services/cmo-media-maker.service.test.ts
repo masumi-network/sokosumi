@@ -290,6 +290,7 @@ import {
   finishCmoChatPicture,
   isCmoCreativeHarnessPiece,
   isCmoPieceHarnessEligible,
+  isCmoShortVideoHarnessEligible,
   listCmoMediaJobs,
   loadStyleBrand,
   logoForPicture,
@@ -5648,6 +5649,83 @@ describe("a cmo-v11 picture", () => {
       expect(cmoPieceHarnessModeOf(still)).toBe("still");
       expect(cmoPieceHarnessModeOf(meme)).toBe("meme");
       expect(cmoPieceHarnessModeOf(deck)).toBe("carousel");
+    });
+
+    it("routes short and talking videos to the Short Video Piece Harness in mode all and falls back cleanly on failure", async () => {
+      const reel: CmoMediaPiece = {
+        id: "reel-1",
+        channel: "instagram",
+        format: "reel",
+        shortFormat: "voiceover",
+        script: "Stop wasting Tuesday afternoon guessing what to post.",
+        title: "Stop guessing",
+        visual: "Founder at desk",
+        status: "draft",
+        media: [],
+      };
+      const talkingPiece: CmoMediaPiece = {
+        id: "talk-1",
+        channel: "tiktok",
+        format: "talking_video",
+        script: "Stop wasting Tuesday afternoon guessing what to post.",
+        title: "Stop guessing",
+        status: "draft",
+        media: [],
+      };
+      const crossPost: CmoMediaPiece = {
+        ...reel,
+        id: "reel-2",
+        videoOf: "reel-1",
+      };
+
+      await withHarnessMode("all", () => {
+        expect(isCmoShortVideoHarnessEligible(reel)).toBe(true);
+        expect(isCmoShortVideoHarnessEligible(talkingPiece)).toBe(true);
+        expect(isCmoShortVideoHarnessEligible(crossPost)).toBe(false);
+        expect(isCmoShortVideoHarnessEligible(still)).toBe(false);
+      });
+      await withHarnessMode("stills_and_decks", () => {
+        expect(isCmoShortVideoHarnessEligible(reel)).toBe(false);
+        expect(isCmoShortVideoHarnessEligible(talkingPiece)).toBe(false);
+      });
+
+      expect(cmoSlotAction(reel, [], { shortVideoHarness: true })).toEqual({
+        kind: "start",
+        step: "short",
+        attempt: "h1",
+        sourceAssetId: null,
+      });
+      expect(
+        cmoSlotAction(talkingPiece, [], { shortVideoHarness: true }),
+      ).toEqual({
+        kind: "start",
+        step: "talking",
+        attempt: "h1",
+        sourceAssetId: null,
+      });
+
+      // Failed h1 short harness falls through transparently to legacy short attempt 1.
+      const failedShortH1: CmoMediaJob = {
+        id: "j-sv-fail",
+        pieceId: reel.id,
+        slot: 0,
+        step: "short",
+        visualKey: cmoVisualKey(reel),
+        attempt: "h1",
+        status: "FAILED",
+        assetId: null,
+        prompt: "p",
+        rejected: false,
+        createdAt: new Date(),
+      };
+      expect(
+        cmoSlotAction(reel, [failedShortH1], { shortVideoHarness: true }),
+      ).toEqual({
+        kind: "start",
+        step: "short",
+        attempt: 1,
+        sourceAssetId: null,
+      });
     });
 
     it("drops the monthly cap in stills_and_decks", async () => {
