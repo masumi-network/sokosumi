@@ -1,4 +1,4 @@
-import { createRoute } from "@hono/zod-openapi";
+import { createRoute, z } from "@hono/zod-openapi";
 import { NotificationKind } from "@sokosumi/database";
 import { waitUntil } from "@vercel/functions";
 
@@ -7,6 +7,7 @@ import {
   findUnreadThreadReplyRows,
   markCoveredThreadReplyRowsRead,
 } from "@/helpers/chat-thread-reply-notifications";
+import { conflict } from "@/helpers/error";
 import {
   cancelNotificationEmails,
   EMAILED_NOTIFICATION_COLUMNS,
@@ -37,12 +38,19 @@ const route = withOrganizationSlugHeaderParameter(
     tags: ["Chat Rooms"],
     request: {
       params: roomParamsSchema,
+      query: z.object({
+        ifRoomRevision: z
+          .string()
+          .optional()
+          .describe("Only mark read if the room still has this revision."),
+      }),
     },
     responses: {
       200: jsonSuccessResponse(chatRoomSchema, "Chat room marked read"),
       401: jsonErrorResponse("Unauthorized"),
       403: jsonErrorResponse("Forbidden"),
       404: jsonErrorResponse("Room not found"),
+      409: jsonErrorResponse("Room changed since the timeline was loaded"),
       500: jsonErrorResponse("Internal Server Error"),
     },
   }),
@@ -65,6 +73,14 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           : null,
       },
     );
+
+    const { ifRoomRevision } = c.req.valid("query");
+    if (
+      ifRoomRevision !== undefined &&
+      ifRoomRevision !== room.updatedAt.toISOString()
+    ) {
+      throw conflict("Room changed since the timeline was loaded");
+    }
 
     await prisma.$transaction(async (tx) => {
       await tx.chatRoomReadState.upsert({

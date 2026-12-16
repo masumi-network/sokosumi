@@ -25,6 +25,7 @@ import {
 export interface AuditGoogleAnalyticsProof {
   propertyId: string;
   connectionVersion: string;
+  cmo?: true;
   includePropertyTotals?: boolean;
 }
 

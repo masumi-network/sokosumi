@@ -135,6 +135,7 @@ export interface CmoAppActions extends AdActions, SeoActions {
     messages?: CusoMessage[];
     work?: ChatWork[];
   }>;
+  markChatRead?: (revision: string) => Promise<boolean>;
   /** Paginated handled comments across all connected channels. */
   loadComments?: (options?: LoadCommentsOptions) => Promise<LoadCommentsResult>;
   /** The full words of a file Cuso wrote or of work he handed on. */
@@ -222,6 +223,8 @@ export interface CmoAppActions extends AdActions, SeoActions {
   connectMeasurement: (
     provider: CmoOverview["measurement"][number]["provider"],
     from: "app" | "seo" | "channels",
+    alsoSearchConsole?: boolean,
+    audit?: "both" | "search_console",
   ) => Promise<{ url: string | null; error: string | null }>;
   /** Archives this Cuso and opens the hiring form; a refusal comes back as text. */
   startOver: () => Promise<string | null>;
@@ -428,6 +431,8 @@ export function CmoApp({
         ? "account"
         : requested;
   const [searchOpen, setSearchOpen] = useState(false);
+  const unread = chatOpen ? 0 : (overview.chatUnreadCount ?? 0);
+  const searchOpenRef = useLatestRef(searchOpen);
   const [focusRequest, setFocusRequest] = useState(0);
   const [chatTarget, setChatTarget] = useState<{ id: string } | null>(null);
 
@@ -598,12 +603,31 @@ export function CmoApp({
             ? null
             : since,
         );
+        // Search and Brand Brain also fetch messages. Only a visible chat
+        // that actually received its timeline should clear the room.
+        if (
+          next.chatUnreadCount &&
+          next.chatRoomRevision &&
+          state.messages?.length &&
+          chatOpenRef.current &&
+          !searchOpenRef.current &&
+          document.visibilityState === "visible"
+        ) {
+          const read = await actionsRef.current
+            .markChatRead?.(next.chatRoomRevision)
+            .catch(() => false);
+          if (read && overviewRef.current === next) {
+            const seen = { ...next, chatUnreadCount: 0 };
+            if (named.current?.overview === next) named.current.overview = seen;
+            commitOverview(seen);
+          }
+        }
       } finally {
         reading.current = false;
         await runRefresh();
       }
     },
-    [actionsRef, commitOverview],
+    [actionsRef, commitOverview, searchOpenRef],
   );
   const refresh = useCallback(
     (targetView?: View) => runRefresh(targetView ?? viewRef.current),
@@ -740,7 +764,13 @@ export function CmoApp({
   function poll() {
     if (document.visibilityState === "visible") void runRefresh(view, true);
   }
-  useInterval(poll, POLL_MS, { resetKey: overview });
+  useInterval(poll, POLL_MS, {
+    resetKey: overview,
+    onStart: () => {
+      if (overview === initialOverview && chatOpen && overview.chatUnreadCount)
+        poll();
+    },
+  });
   useEventListener("document", "visibilitychange", poll);
 
   const thread = buildThread(
@@ -950,6 +980,7 @@ export function CmoApp({
             }}
           />
           <Sidebar
+            unread={unread}
             onSearch={openSearch}
             overview={overview}
             manyCusos={manyCusos}
@@ -1350,6 +1381,7 @@ export function CmoApp({
             </div>
           </main>
           <ChatDock
+            unread={unread}
             open={chatOpen}
             onOpenChange={(open) => {
               setChatTarget(null);

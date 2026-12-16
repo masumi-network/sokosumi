@@ -43,25 +43,35 @@ function totals(data: NativeSeoMetrics, previous = false) {
 /** A retry reads Google through the connection the audit approved. After a switch to another account, every retry fails. */
 async function retryableAudits(actor: SeoActor, taskIds: string[]) {
   if (!taskIds.length) return new Set<string>();
-  const current = await resolveSeoStatisticsIntegration(
-    actor,
-    "search_console",
-  );
-  if (!current) return new Set<string>();
-  const version = connectionVersion(current);
   const analyses = await prisma.projectSeoAnalysis.findMany({
     where: { taskId: { in: taskIds } },
     select: { taskId: true, request: true },
   });
-  return new Set(
-    analyses.flatMap((analysis) =>
-      analysis.taskId &&
-      storedSeoAuditSearchConsoleSchema.safeParse(analysis.request).data
-        ?.searchConsoleAccess?.connectionVersion === version
-        ? [analysis.taskId]
-        : [],
-    ),
-  );
+  const approved = analyses.flatMap(({ taskId, request }) => {
+    const access =
+      storedSeoAuditSearchConsoleSchema.safeParse(request).data
+        ?.searchConsoleAccess;
+    return taskId && access ? [{ taskId, access }] : [];
+  });
+  const retry = new Set<string>();
+  const native = approved.some(({ access }) => !access.cmo)
+    ? await resolveSeoStatisticsIntegration(actor, "search_console")
+    : null;
+  const version = native && connectionVersion(native);
+  // Only one CMO grant can be current for a member on this project.
+  const cmo = approved.some(({ access }) => access.cmo)
+    ? await (await import("./cmo-audit-access")).currentCmoSearchProof(actor)
+    : null;
+  for (const { taskId, access } of approved) {
+    if (
+      access.cmo
+        ? cmo?.connectionVersion === access.connectionVersion &&
+          cmo.propertyId === access.propertyId
+        : version === access.connectionVersion
+    )
+      retry.add(taskId);
+  }
+  return retry;
 }
 
 /**

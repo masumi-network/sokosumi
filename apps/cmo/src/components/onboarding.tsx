@@ -12,6 +12,7 @@ import { AGENT_NAME } from "../lib/agent";
 import { track } from "../lib/analytics";
 import { AccountMenu } from "./account-menu";
 import { CusoVideo } from "./cuso-video";
+import { GoogleSetupFields } from "./onboarding/google-setup-fields";
 import { StepMarkers } from "./onboarding/step-markers";
 
 const subscribeNoop = () => () => {};
@@ -78,25 +79,24 @@ export function Onboarding({
           {testCopyOf ? (
             <input type="hidden" name="testCopyOf" value={testCopyOf} />
           ) : null}
-          <CusoVideo
-            clip="idle"
-            fallback="walking"
-            alt={`${AGENT_NAME} waving hello`}
-            size={184}
-            className="ob-hire-cuso"
-          />
-          <h1 className="ob-display">
-            Give me your website. I'll show you a plan and the first posts.
-          </h1>
-          <p className="muted ob-hire-lead">
-            {AGENT_NAME} is your AI CMO. He reads your site, plans your month
-            and runs it.
-          </p>
-          <ul className="ob-hire-pills" aria-label={`What ${AGENT_NAME} does`}>
-            <li>Reads your site</li>
-            <li>Spots your competitors</li>
-            <li>Drafts your first posts</li>
-          </ul>
+          <div className="ob-hire-intro">
+            <CusoVideo
+              clip="idle"
+              fallback="walking"
+              alt={`${AGENT_NAME} waving hello`}
+              size={100}
+              className="ob-hire-cuso"
+            />
+            <h1 className="ob-display">Let’s start with your website.</h1>
+            <ul
+              className="ob-hire-pills"
+              aria-label={`What ${AGENT_NAME} does`}
+            >
+              <li>Reads your site</li>
+              <li>Spots your competitors</li>
+              <li>Drafts your first posts</li>
+            </ul>
+          </div>
           {testCopyOf ? (
             <p className="muted">
               Test copy. He uses the accounts of the {AGENT_NAME} he copies, and
@@ -130,7 +130,7 @@ export function Onboarding({
                 aria-invalid={errors.websiteUrl ? true : undefined}
                 aria-describedby={websiteErrorId}
               />
-              <StartButton />
+              {testCopyOf ? <StartButton /> : null}
             </div>
             {errors.websiteUrl ? (
               <p id={websiteErrorId} className="alert" role="alert">
@@ -142,19 +142,6 @@ export function Onboarding({
               </span>
             )}
           </div>
-          {!testCopyOf ? (
-            <label className="ob-google-choice">
-              <input
-                type="checkbox"
-                name="setupGoogle"
-                defaultChecked={state.setupGoogle}
-              />
-              <span>
-                Set up Google Analytics and Search Console{" "}
-                <span className="muted">(optional)</span>
-              </span>
-            </label>
-          ) : null}
           {organizations.length > 0 && !testCopyOf ? (
             <fieldset className="ob-where">
               <legend>Where</legend>
@@ -178,6 +165,9 @@ export function Onboarding({
                 </label>
               ))}
             </fieldset>
+          ) : null}
+          {!testCopyOf ? (
+            <GoogleSetupFields initial={state.setupGoogle} />
           ) : null}
         </form>
       </main>

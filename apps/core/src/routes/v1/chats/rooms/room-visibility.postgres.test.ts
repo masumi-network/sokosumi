@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
 import { createPrismaClient } from "@sokosumi/database/client";
 import { afterAll, describe, expect, it } from "vitest";
+import { chatUnread } from "@/routes/v1/cmo/chat-unread";
 import { testSchemaNames } from "@/test/split-layout";
 
 import { membershipVisibleActiveRoomWhere } from "./helpers";
@@ -429,6 +430,29 @@ describe.skipIf(!enabled)("sidebar rooms against PostgreSQL", () => {
         channel: 2,
         thread: 5,
         total: 7,
+      });
+      // CMO keeps both visible messages, including the late answer, but
+      // does not count a working placeholder or a silent background run.
+      await tx.chatRoomMessage.createMany({
+        data: [
+          {
+            roomId,
+            senderSokoBotId: SOKO_BOT,
+            content: "partial",
+            metadata: { streaming: true },
+            createdAt: afterRead,
+          },
+          {
+            roomId,
+            senderSokoBotId: SOKO_BOT,
+            content: "Nothing to add.",
+            createdAt: afterRead,
+          },
+        ],
+      });
+      expect(await chatUnread(roomId, READER, tx)).toEqual({
+        chatUnreadCount: 2,
+        chatRoomRevision: expect.any(String),
       });
       // Preview list is capped at 3, while unreadThreadCount reports all 5.
       expect(combined.unreadThreads.get(roomId)?.threads).toHaveLength(3);

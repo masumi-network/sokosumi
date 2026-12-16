@@ -1,7 +1,7 @@
 "use client";
 
-import type { CmoOverview } from "@sokosumi/core-client";
-import { useRef } from "react";
+import type { CmoAuditAccess, CmoOverview } from "@sokosumi/core-client";
+import { useRef, useState } from "react";
 import { CmoApp, type CmoAppActions } from "../../../components/app/cmo-app";
 import type { View } from "../../../lib/views";
 import { cmoPlans } from "../../../test-fixtures/cmo";
@@ -413,6 +413,7 @@ interface FixtureAppProps {
     | "stuck"
     | "stopped"
     | "almost"
+    | "unread"
     | "busy"
     | "quiet"
     | "upgraded"
@@ -458,6 +459,12 @@ function almostMade(
 const loadNoCompetitors = async () => noCompetitors;
 
 export function FixtureApp({ view, state }: FixtureAppProps) {
+  const [audit, setAudit] = useState<CmoAuditAccess>(
+    state === "empty" ? "public" : "both",
+  );
+  const [chatUnreadCount, setUnread] = useState(state === "unread" ? 1 : 0);
+  const [connected, setConnected] = useState<string[]>([]);
+  const previewGoogle = view === "seo" && state === "empty";
   const shown =
     state === "quiet"
       ? { overview: quietOverview, messages }
@@ -543,6 +550,21 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
                 },
               }
             : shown;
+  const shownOverview = previewGoogle
+    ? {
+        ...data.overview,
+        measurement: data.overview.measurement.map((source) =>
+          source.provider === "shopify"
+            ? source
+            : {
+                ...source,
+                status: connected.includes(source.provider)
+                  ? ("connected" as const)
+                  : ("none" as const),
+              },
+        ),
+      }
+    : { ...data.overview, chatUnreadCount, chatRoomRevision: "fixture" };
   const disconnectedIdsRef = useRef<Set<string>>(new Set());
   const applyDisconnected = (base: CmoOverview): CmoOverview =>
     disconnectedIdsRef.current.size === 0
@@ -580,7 +602,8 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
       <CmoApp
         // Its own address, so a reload stays on the fixture, not the signed-in page.
         pathBase="/design-system/app"
-        overview={data.overview}
+        key={connected.join(",")}
+        overview={shownOverview}
         messages={data.messages}
         work={chat.work}
         name="Francis Luz"
@@ -592,9 +615,49 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
         mayHire
         actions={{
           ...fixtureActions,
+          loadSeo: async () => ({ ...seo, googleAuditAccess: audit }),
+          setAuditAccess: async (access) => {
+            setAudit(access);
+            return null;
+          },
+          ...(previewGoogle
+            ? {
+                loadSeo: async () =>
+                  connected.includes("google_search_console")
+                    ? { ...seo, googleAuditAccess: audit }
+                    : {
+                        ...seo,
+                        searchConsole: {
+                          status: "not_connected" as const,
+                          property: null,
+                          from: null,
+                          to: null,
+                          observedAt: null,
+                          totals: null,
+                          previousTotals: null,
+                          nearFirstPage: [],
+                          lowClickRate: [],
+                        },
+                      },
+                connectMeasurement: async (provider, from, both, choice) => {
+                  if (choice && from === "seo") setAudit(choice);
+                  if (from === "seo")
+                    setConnected([
+                      ...connected,
+                      provider,
+                      ...(both ? ["google_search_console"] : []),
+                    ]);
+                  return { url: null, error: null };
+                },
+              }
+            : {}),
+          markChatRead: async () => {
+            setUnread(0);
+            return true;
+          },
           loadApp: async () => ({
             ...data,
-            overview: applyDisconnected(data.overview),
+            overview: applyDisconnected(shownOverview),
             work: chat.work,
           }),
           disconnectChannel: async (socialConnectionId) => {

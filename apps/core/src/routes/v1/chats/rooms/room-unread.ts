@@ -125,7 +125,7 @@ export async function getChatRoomFirstUnreadMessage(
 ): Promise<{ id: string; createdAt: Date } | null> {
   const rows = await tx.$queryRawUnsafe<Array<{ id: string; createdAt: Date }>>(
     `
-    WITH ${sqlUnreadChannelMessagesCtes("$1::uuid", "$2")}
+    WITH ${sqlSingleRoomUnread()}
     SELECT id, "createdAt"
     FROM unread_channel_messages
     ORDER BY "createdAt" ASC, id ASC
@@ -270,6 +270,11 @@ function sqlUnreadChannelMessagesCtes(
       FROM unread_channel_messages
       GROUP BY "roomId"
     )`;
+}
+
+/** Top-level unread IDs for one room ($1) and viewer ($2), including late responses. */
+export function sqlSingleRoomUnread() {
+  return sqlUnreadChannelMessagesCtes("$1::uuid", "$2");
 }
 
 /**

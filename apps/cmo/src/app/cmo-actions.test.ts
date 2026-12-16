@@ -41,6 +41,7 @@ const forProject = Object.fromEntries(
     "getCmoCalendarForProject",
     "getCmoChatWorkForProject",
     "getCmoOverviewShellForProject",
+    "getCmoSeoForProject",
     "getCmoTrendPostForProject",
     "getCmoUpdatesForProject",
     "createCmoStrategyShareForProject",
@@ -60,6 +61,7 @@ const forProject = Object.fromEntries(
     "revertCmoUpdateForProject",
     "setCmoAdBudgetForProject",
     "setCmoAdCampaignStatusForProject",
+    "setCmoGoogleAuditAccessForProject",
     "startCmoPlanCheckoutForProject",
     "startCmoTopUpForProject",
     "updateCmoBrandBrainForProject",
@@ -87,6 +89,12 @@ vi.mock("next/headers", () => ({
       cookieJar.has(name) ? { name, value: cookieJar.get(name) } : undefined,
     set: setCookie,
     delete: deleteCookie,
+  }),
+}));
+
+vi.mock("../lib/auth", () => ({
+  getAuth: () => ({
+    api: { getSession: async () => ({ user: { id: "owner" } }) },
   }),
 }));
 
@@ -142,6 +150,7 @@ const {
   sendMessage,
   setAdBudget,
   setAdCampaignStatus,
+  setAuditAccess,
   connectChannel,
   connectSetupChannel,
   disconnectChannel,
@@ -193,14 +202,116 @@ describe("onboard", () => {
     );
   });
 
-  it("opens optional Google setup only after the new Project exists", async () => {
+  it("cancels a pending approval from another tab on withdrawal", async () => {
+    cookieJar.set("cmo-audit-project-9", "pending");
+    forProject.setCmoGoogleAuditAccessForProject!.mockResolvedValue({
+      data: { data: { access: "public" } },
+    });
+    expect(await setAuditAccess("project-9", "public")).toBeNull();
+    expect(cookieJar.has("cmo-audit-project-9")).toBe(false);
+  });
+
+  it.each([
+    {
+      chosen: ["google_analytics", "google_search_console"],
+      active: false,
+      next: "google_analytics",
+      pair: true,
+    },
+    {
+      chosen: ["google_analytics", "google_search_console"],
+      active: true,
+      next: "google_search_console",
+      pair: false,
+    },
+    { chosen: ["google_analytics"], active: true, next: null, pair: false },
+    {
+      chosen: ["google_search_console"],
+      active: false,
+      next: "google_search_console",
+      pair: false,
+    },
+    {
+      chosen: ["google_analytics"],
+      active: false,
+      next: "google_analytics",
+      pair: false,
+    },
+  ])(
+    "connects only missing selected accounts after hiring ($chosen, active $active)",
+    async ({ chosen, active, next, pair }) => {
+      const data = form("acme.io");
+      for (const id of chosen) data.append("setupGoogle", id);
+      const overview = cmoOverview();
+      overview.projectId = "project-9";
+      if (!active)
+        overview.measurement = overview.measurement.map((source) => ({
+          ...source,
+          status: "none",
+        }));
+      startCmoOnboarding.mockResolvedValueOnce({ data: { data: overview } });
+      const connect = forProject.connectCmoMeasurementForProject;
+      connect.mockResolvedValue({
+        data: { data: { redirectUrl: "https://connect.example/approved" } },
+      });
+      await expect(onboard(EMPTY, data)).rejects.toThrow(
+        next
+          ? "redirect https://connect.example/approved"
+          : "redirect /?project=project-9",
+      );
+      if (!next) {
+        expect(connect).not.toHaveBeenCalled();
+        return;
+      }
+      const request = connect.mock.calls[0][0];
+      expect(request.path).toEqual({ projectId: "project-9", provider: next });
+      const url = new URL(request.body.returnUrl);
+      expect(url.searchParams.get("from")).toBe("research");
+      expect(url.searchParams.has("pair")).toBe(pair);
+      const hasSearch = chosen.includes("google_search_console");
+      expect(url.searchParams.has("audit")).toBe(hasSearch);
+      if (hasSearch) {
+        expect(JSON.parse(cookieJar.get("cmo-audit-project-9")!)).toMatchObject(
+          {
+            nonce: url.searchParams.get("audit"),
+            access: chosen.includes("google_analytics")
+              ? "both"
+              : "search_console",
+            user: "owner",
+          },
+        );
+      }
+      if (pair)
+        expect(cookieJar.get("cmo-google-pair-project-9")).toBe(
+          url.searchParams.get("pair"),
+        );
+    },
+  );
+
+  it("skips Google even when both services are checked", async () => {
     const data = form("acme.io");
-    data.set("setupGoogle", "on");
+    data.append("setupGoogle", "google_analytics");
+    data.append("setupGoogle", "google_search_console");
+    data.set("skipGoogle", "yes");
     await expect(onboard(EMPTY, data)).rejects.toThrow(
-      "redirect /?project=project-9&from=research",
+      "redirect /?project=project-9",
     );
-    expect(startCmoOnboarding).toHaveBeenCalledWith(
-      expect.objectContaining({ body: { websiteUrl: "https://acme.io/" } }),
+    expect(forProject.connectCmoMeasurementForProject).not.toHaveBeenCalled();
+    expect(forProject.setCmoGoogleAuditAccessForProject).not.toHaveBeenCalled();
+    expect(cookieJar.has("cmo-audit-project-9")).toBe(false);
+  });
+
+  it("keeps the hired project when starting a connection fails", async () => {
+    const data = form("acme.io");
+    data.append("setupGoogle", "google_search_console");
+    startCmoOnboarding.mockResolvedValueOnce({
+      data: { data: { ...cmoOverview(), projectId: "project-9" } },
+    });
+    forProject.connectCmoMeasurementForProject.mockRejectedValueOnce(
+      new Error("offline"),
+    );
+    await expect(onboard(EMPTY, data)).rejects.toThrow(
+      "redirect /?project=project-9&from=research&measure=failed&retry=google_search_console",
     );
   });
 
@@ -249,6 +360,7 @@ describe("onboard", () => {
     expect(state).toEqual({
       attempt: 1,
       websiteUrl: "not a site",
+      setupGoogle: [],
       organizationId: "",
       errors: { websiteUrl: "Enter a website, like acme.com." },
     });
@@ -1260,6 +1372,82 @@ describe("the Cuso on screen", () => {
         body: { connectionId: "ca_1" },
       }),
     );
+  });
+
+  it.each([
+    [false, false, "google_analytics", true],
+    [true, false, "google_search_console", false],
+    [false, true, "google_analytics", false],
+    [true, true, null, false],
+  ] as const)(
+    "rechecks SEO connections before starting Google (Analytics %s, Search Console %s)",
+    async (analytics, search, first, pair) => {
+      const measurement = [
+        {
+          provider: "google_analytics",
+          status: analytics ? "connected" : "none",
+        },
+        {
+          provider: "google_search_console",
+          status: search ? "connected" : "none",
+        },
+      ];
+      getCmoOverviewForProject.mockResolvedValueOnce({
+        data: { data: { ...onScreen, measurement } },
+      });
+      forProject.getCmoSeoForProject.mockResolvedValueOnce({
+        data: { data: { searchConsole: { status: "connected" } } },
+      });
+      forProject.setCmoGoogleAuditAccessForProject.mockResolvedValueOnce({
+        data: { data: { access: "both" } },
+      });
+      await connectMeasurement(
+        "project-2",
+        "google_analytics",
+        "seo",
+        true,
+        "both",
+      );
+      const connect = forProject.connectCmoMeasurementForProject;
+      if (!first) {
+        expect(
+          forProject.setCmoGoogleAuditAccessForProject,
+        ).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            path: { projectId: "project-2" },
+            body: { access: "both" },
+          }),
+        );
+        expect(connect).not.toHaveBeenCalled();
+        return;
+      }
+      expect(connect).toHaveBeenCalledTimes(1);
+      const request = connect.mock.calls[0][0];
+      expect(request.path.provider).toBe(first);
+      const url = new URL(request.body.returnUrl);
+      expect(url.searchParams.get("from")).toBe("seo");
+      expect(url.searchParams.has("pair")).toBe(pair);
+      expect(url.searchParams.has("audit")).toBe(true);
+      expect(JSON.parse(cookieJar.get("cmo-audit-project-2")!)).toMatchObject({
+        nonce: url.searchParams.get("audit"),
+        access: "both",
+        provider: first,
+      });
+    },
+  );
+
+  it("refuses a different Google service or a pending authorization on the verifier return", async () => {
+    for (const [provider, status] of [
+      ["google_analytics", "ACTIVE"],
+      ["google_search_console", "PENDING"],
+    ]) {
+      standardRoutes.completeSokoBotIntegrationAuth.mockResolvedValueOnce({
+        data: { data: { provider, status } },
+      });
+      expect(
+        await finalizeMeasurement("project-2", "google_search_console", "s_1"),
+      ).toBe(false);
+    }
   });
 
   it("sends the provider back with the Project it started from", async () => {

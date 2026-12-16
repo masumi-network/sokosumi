@@ -127,12 +127,24 @@ export async function requiredSeoAuditStartCheck(
 export async function verifySeoAuditStart(
   check: SeoAuditStartCheck,
 ): Promise<string> {
+  const accessModule = check.access.cmo
+    ? await import("./cmo-audit-access")
+    : null;
   try {
+    const account = accessModule
+      ? await accessModule.approvedCmoAccount(
+          check.actor,
+          "search_console",
+          check.access,
+        )
+      : undefined;
+    if (account === null) throw reviewAudit();
     await checkAuditSearchConsole(
       check.actor,
       check.pages,
       check.access.propertyId,
       check.access.connectionVersion,
+      account,
     );
     return check.fingerprint;
   } catch {

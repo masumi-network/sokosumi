@@ -8,11 +8,13 @@ import { AGENT_NAME } from "../../lib/agent";
 import { withViewTransition } from "../../lib/scoped-transition";
 import { CusoFace } from "../cuso";
 import { ChatBubbleFace } from "./chat-bubble-face";
+import { ChatCount, unreadLabel } from "./chat-count";
 
 /** The resize handles: four sides, then four corners on top of them. */
 const EDGES = ["n", "e", "s", "w", "ne", "se", "sw", "nw"] as const;
 
 interface ChatDockProps {
+  unread?: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** A page of its own beside the sidebar (/chat), over the docked choice. */
@@ -38,6 +40,7 @@ interface ChatDockProps {
  * corner (`useChatPlace`).
  */
 export function ChatDock({
+  unread = 0,
   open,
   onOpenChange,
   full,
@@ -138,7 +141,11 @@ export function ChatDock({
         ref={bubble}
         type="button"
         className="chat-bubble"
-        aria-label={open ? "Close chat" : `Chat with ${AGENT_NAME}`}
+        aria-label={
+          open
+            ? "Close chat"
+            : `Chat with ${AGENT_NAME}${unread ? ", " + unreadLabel(unread) : ""}`
+        }
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => onOpenChange(!open)}
@@ -159,6 +166,8 @@ export function ChatDock({
           <span className="chat-bubble-close" aria-hidden="true">
             <X size={12} strokeWidth={3} />
           </span>
+        ) : unread ? (
+          <ChatCount count={unread} />
         ) : working ? (
           <span className="chat-bubble-dot" aria-hidden="true" />
         ) : null}

@@ -31,5 +31,7 @@ export function adsReturnErrorFromCode(code: string | null): string | null {
 
 /** What the owner reads for the `measure` marker on the return address. */
 export function measureReturnError(code: string | null): string | null {
+  if (code === "audit")
+    return "Google connected, but we couldn’t verify all the data for this site’s audits. Check your Google properties in SEO.";
   return code === "failed" ? "That connection didn't finish. Try again." : null;
 }

@@ -18268,6 +18268,14 @@ export type CmoOverview = {
     sokoBotId: string;
     projectId: string;
     roomId: string;
+    /**
+     * Opaque room revision for a conditional read acknowledgement.
+     */
+    chatRoomRevision?: string;
+    /**
+     * Unread top-level messages in this Cuso's room for the current member.
+     */
+    chatUnreadCount?: number;
     botStatus: string;
     /**
      * Cuso's first look at the business: still running, failed or stuck (offer a retry), or done.
@@ -19646,6 +19654,14 @@ export type CmoOverviewShell = {
     sokoBotId: string;
     projectId: string;
     roomId: string;
+    /**
+     * Opaque room revision for a conditional read acknowledgement.
+     */
+    chatRoomRevision?: string;
+    /**
+     * Unread top-level messages in this Cuso's room for the current member.
+     */
+    chatUnreadCount?: number;
     botStatus: string;
     /**
      * Cuso's first look at the business: still running, failed or stuck (offer a retry), or done.
@@ -20485,6 +20501,7 @@ export type CmoSeo = {
     countryCode: string;
     languageCode: string;
     audit: CmoSeoAudit;
+    googleAuditAccess?: CmoAuditAccess;
     searchConsole: CmoSearchConsole;
     articles: Array<CmoSeoSuggestion>;
     pageChanges: Array<CmoSeoSuggestion>;
@@ -20527,6 +20544,20 @@ export type CmoSeoAudit = {
     retryAt: Date | null;
     failedTries: number;
 };
+
+/**
+ * This member’s active Google authorization for this Project’s CMO audits.
+ */
+export const CmoAuditAccess = {
+    PUBLIC: 'public',
+    SEARCH_CONSOLE: 'search_console',
+    BOTH: 'both'
+} as const;
+
+/**
+ * This member’s active Google authorization for this Project’s CMO audits.
+ */
+export type CmoAuditAccess = typeof CmoAuditAccess[keyof typeof CmoAuditAccess];
 
 export type CmoSearchConsole = {
     status: 'connected' | 'not_connected' | 'no_property' | 'unavailable';
@@ -39392,7 +39423,12 @@ export type PostChatsRoomsByIdReadData = {
     path: {
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Only mark read if the room still has this revision.
+         */
+        ifRoomRevision?: string;
+    };
     url: '/chats/rooms/{id}/read';
 };
 
@@ -39431,6 +39467,21 @@ export type PostChatsRoomsByIdReadErrors = {
      * Room not found
      */
     404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Room changed since the timeline was loaded
+     */
+    409: {
         error: string;
         message: string;
         kind?: string;
@@ -111177,6 +111228,100 @@ export type GetCmoSeoForProjectResponses = {
 };
 
 export type GetCmoSeoForProjectResponse = GetCmoSeoForProjectResponses[keyof GetCmoSeoForProjectResponses];
+
+export type SetCmoGoogleAuditAccessForProjectData = {
+    body: {
+        access: CmoAuditAccess;
+    };
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/seo/google-access';
+};
+
+export type SetCmoGoogleAuditAccessForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The approved site or account could not be verified
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SetCmoGoogleAuditAccessForProjectError = SetCmoGoogleAuditAccessForProjectErrors[keyof SetCmoGoogleAuditAccessForProjectErrors];
+
+export type SetCmoGoogleAuditAccessForProjectResponses = {
+    /**
+     * Current approval
+     */
+    200: {
+        data: {
+            access: CmoAuditAccess;
+        };
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type SetCmoGoogleAuditAccessForProjectResponse = SetCmoGoogleAuditAccessForProjectResponses[keyof SetCmoGoogleAuditAccessForProjectResponses];
 
 export type SearchCmoKeywordsForProjectData = {
     body: CmoKeywordSearchRequest;

@@ -81,6 +81,7 @@ async function requireGoogleAnalyticsContext(
         "ga4",
         access.connectionVersion,
         tx,
+        access.cmo ? access : undefined,
       )
     : {
         status: "NOT_CONNECTED" as const,
@@ -280,7 +281,11 @@ async function runRead(
       readNativeSeoTool(
         integration,
         GA4_STATS_TOOL,
-        ga4TaskToolArguments(read.report, access.propertyId),
+        ga4TaskToolArguments(
+          read.report,
+          access.propertyId,
+          access.cmo ? new URL(before.pageUrls[0]!).hostname : undefined,
+        ),
       ),
       GA4_TASK_READ_TIMEOUT_MS,
       "Google Analytics read timed out",

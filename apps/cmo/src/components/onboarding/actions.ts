@@ -92,6 +92,8 @@ export interface OnboardingConnectActions {
   connectMeasurement: (
     provider: CmoOverview["measurement"][number]["provider"],
     from: "research" | "launch",
+    alsoSearchConsole?: boolean,
+    audit?: "both" | "search_console",
   ) => Promise<{ url: string | null; error: string | null }>;
   connectAds: AdActions["connectAds"];
 }

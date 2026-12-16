@@ -18,6 +18,7 @@ import { useOnboardingStepScroll } from "../../hooks/effects/use-onboarding-step
 import { commonEvents, withEvents } from "../../lib/analytics";
 import type { CusoMessage } from "../../lib/chat-messages";
 import { cusoSubscribed } from "../../lib/cuso-subscribed";
+import type { GoogleSource } from "../../lib/google-setup";
 import type { SkippedStep } from "../../lib/skipped-steps";
 import { cusoPath } from "../../lib/views";
 import { AccountMenu } from "../account-menu";
@@ -62,7 +63,7 @@ interface OnboardingFlowProps {
   plans?: CmoSubscriptionPlan[];
   /** This page is Polar's return after a payment. */
   returnedFromCheckout?: boolean;
-  googleSetup?: { error: string | null } | null;
+  googleSetup?: { error: string | null; initial?: GoogleSource[] } | null;
   actions: OnboardingActions;
 }
 
@@ -430,8 +431,14 @@ export function OnboardingFlow({
         onClose={() => setGoogleOpen(false)}
         sources={overview.measurement}
         measureError={googleSetup?.error ?? null}
-        onConnect={(provider) =>
-          actions.connectMeasurement(provider, "research")
+        initial={googleSetup?.initial}
+        onConnect={(provider, alsoSearchConsole, audit) =>
+          actions.connectMeasurement(
+            provider,
+            "research",
+            alsoSearchConsole,
+            ...(audit ? ([audit] as const) : []),
+          )
         }
       />
       {launchCelebrating ? null : (

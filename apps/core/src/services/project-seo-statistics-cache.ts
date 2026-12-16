@@ -31,6 +31,7 @@ import type { SeoStatisticsIntegration } from "./seo-connections.service";
 import { syncLockService } from "./sync-lock.service";
 
 export interface AuditStatisticsScope {
+  cmoProof?: { cmo: true; propertyId: string; connectionVersion: string };
   taskId: string;
   connectionVersion: string;
   pageUrls: string[];

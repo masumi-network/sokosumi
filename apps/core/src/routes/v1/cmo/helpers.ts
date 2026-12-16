@@ -8,6 +8,7 @@ import {
   notFound,
   serviceUnavailable,
 } from "@/helpers/error";
+import prisma from "@/lib/db/prisma";
 import { mapControlPlaneError } from "@/routes/v1/soko-bots/helpers";
 import {
   cmoBrandMediaResponseSchema,
@@ -35,6 +36,7 @@ import {
   getCmoUpdates,
 } from "@/services/cmo-overview.service";
 import { SokoBotIntegrationError } from "@/services/composio-integration-tools.service";
+import { chatUnread } from "./chat-unread";
 
 function mapUpdate(update: CmoOverview["updates"][number]) {
   const {
@@ -156,7 +158,10 @@ export async function requireOverview(
 ) {
   const overview = await getCmoOverview(target);
   if (!overview) throw notFound("Cuso is not hired yet");
-  return mapOverview(overview, options);
+  return {
+    ...mapOverview(overview, options),
+    ...(await chatUnread(overview.roomId, target.userId, prisma)),
+  };
 }
 
 /** The lightweight shell of the Cuso a CMO poll names. */
@@ -168,6 +173,7 @@ export async function requireOverviewShell(
   if (!shell) throw notFound("Cuso is not hired yet");
   return cmoOverviewShellSchema.parse({
     ...mapShellFields(shell, options),
+    ...(await chatUnread(shell.roomId, target.userId, prisma)),
     strategyVersion: shell.strategyVersion,
   });
 }

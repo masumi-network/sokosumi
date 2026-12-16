@@ -14,6 +14,7 @@ const hash = z.string().regex(/^[a-f0-9]{64}$/);
 export const seoAuditSearchConsoleAccessSchema = z.object({
   propertyId: z.string().min(1).max(500),
   connectionVersion: hash,
+  cmo: z.literal(true).optional(),
   includeSitemaps: z.literal(true).optional(),
   includePropertyTotals: z.literal(true).optional(),
   includePageDiscovery: z.literal(true).optional(),
@@ -25,6 +26,7 @@ export const storedSeoAuditSearchConsoleSchema = z.object({
 export const seoAuditAnalyticsAccessSchema = z.object({
   propertyId: ga4PropertyIdSchema,
   connectionVersion: hash,
+  cmo: z.literal(true).optional(),
   includePropertyTotals: z.boolean().optional(),
 });
 export const storedSeoAuditAnalyticsSchema = z.object({

@@ -1175,6 +1175,18 @@ export const cmoOverviewSchema = z
     sokoBotId: z.string(),
     projectId: z.string(),
     roomId: z.string(),
+    chatRoomRevision: z
+      .string()
+      .optional()
+      .describe("Opaque room revision for a conditional read acknowledgement."),
+    chatUnreadCount: z
+      .number()
+      .int()
+      .nonnegative()
+      .optional()
+      .describe(
+        "Unread top-level messages in this Cuso's room for the current member.",
+      ),
     botStatus: z.string(),
     learning: z
       .enum(["running", "failed", "done"])

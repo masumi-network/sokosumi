@@ -58,7 +58,14 @@ export async function requireSeoTaskIndexingContext(
   const current =
     searchConsoleAccess === null
       ? null
-      : await lockSeoSearchConsoleIntegration(actor, tx);
+      : searchConsoleAccess?.cmo
+        ? await (await import("./cmo-audit-access")).approvedCmoAccount(
+            actor,
+            "search_console",
+            searchConsoleAccess,
+            tx,
+          )
+        : await lockSeoSearchConsoleIntegration(actor, tx);
   const integration =
     current &&
     searchConsoleAccess &&
