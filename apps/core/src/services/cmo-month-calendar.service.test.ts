@@ -1149,4 +1149,56 @@ describe("the brief", () => {
     // 2 Pass A tracks (fail-open because answerEvery returns { posts: [] }) + 4 Pass B chunks.
     expect(generateText).toHaveBeenCalledTimes(6);
   });
+
+  it("flags same-week cross-channel customer story collisions in cmoMonthRepeats while allowing >=7d spacing", async () => {
+    const noEmbedRepeats = async (texts: readonly string[]) => ({
+      repeats: texts.map(() => null),
+      costUsd: 0,
+    });
+    const res = await cmoMonthRepeats(
+      [
+        {
+          id: "ml-x",
+          date: "2026-12-19",
+          channel: "x",
+          format: "image",
+          title: "Red carpet tickets sold out",
+          brief: "VIP NFT tickets for the Hollywood premiere.",
+          story:
+            "Martin Lawrence sold 30 VIP NFTs for his Hollywood red carpet event.",
+          status: "idea",
+        },
+        {
+          id: "ml-ig-same-week",
+          date: "2026-12-23",
+          channel: "instagram",
+          format: "image",
+          title: "Event ticketing as a copy job",
+          brief: "Reuse the ticket rule across dates.",
+          story:
+            "Martin Lawrence sold 30 VIP NFTs for his Hollywood red carpet reunion event.",
+          status: "idea",
+        },
+        {
+          id: "ml-ig-next-week",
+          date: "2026-12-28",
+          channel: "instagram",
+          format: "image",
+          title: "Second week event recap",
+          brief: "What happened after the drop closed.",
+          story:
+            "Martin Lawrence sold 30 VIP NFTs for his Hollywood red carpet event.",
+          status: "idea",
+        },
+      ],
+      noEmbedRepeats,
+    );
+
+    expect(res.ids.has("ml-x")).toBe(false);
+    expect(res.ids.has("ml-ig-same-week")).toBe(true);
+    expect(res.repeated.get("ml-ig-same-week")).toContain(
+      'same-week customer story "Red carpet tickets sold out"',
+    );
+    expect(res.ids.has("ml-ig-next-week")).toBe(false);
+  });
 });

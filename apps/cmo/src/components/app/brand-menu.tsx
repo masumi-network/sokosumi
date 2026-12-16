@@ -5,43 +5,103 @@ import {
   ArrowUpRight,
   Binoculars,
   Brain,
-  ChevronDown,
+  ChevronRight,
+  Images,
+  LayoutGrid,
   type LucideIcon,
   Mail,
   Search,
-  Share2,
   Target,
   TrendingUp,
 } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import { useEventListener } from "../../hooks/effects/use-event-listener";
+import { usePopupPresence } from "../../hooks/effects/use-popup-presence";
 import type { View } from "../../lib/views";
 import { hostOf } from "../brand-profile";
 import { BusinessMark, businessDisplayName } from "../business-mark";
 import { ViewLink } from "./view-link";
 
-/** What Cuso works from and on: the brand's own pages, behind the brand's name. */
-export const BRAND_PAGES = [
-  ["strategy", "Strategy", Target],
-  ["brain", "Brand Brain", Brain],
-  ["competitors", "Competitors", Binoculars],
-  ["trends", "Trends", TrendingUp],
-  ["seo", "SEO", Search],
-  ["newsletter", "Newsletter", Mail],
-  ["channels", "Channels", Share2],
-] as const satisfies readonly (readonly [View, string, LucideIcon])[];
-
+/** What Cuso works from and on: the brand's own pages, previously behind the brand's name, now grouped in Tools. */
+const GROUPS = [
+  {
+    title: "Brand",
+    links: [
+      ["brain", "Brand Brain", Brain],
+      ["strategy", "Strategy", Target],
+    ],
+  },
+  {
+    title: "Research",
+    links: [
+      ["competitors", "Competitors", Binoculars],
+      ["trends", "Trends", TrendingUp],
+    ],
+  },
+  {
+    title: "Publishing",
+    links: [
+      ["seo", "SEO", Search],
+      ["newsletter", "Newsletter", Mail],
+      /** Opens every picture Cuso made. */
+      ["pictures", "Pictures", Images],
+    ],
+  },
+] as const satisfies readonly {
+  title: string;
+  links: readonly (readonly [View, string, LucideIcon])[];
+}[];
+export const BRAND_PAGES = GROUPS.map((group) => group.links).flat();
 const BRAND_VIEWS: ReadonlySet<View> = new Set(
   BRAND_PAGES.map(([view]) => view),
 );
 
 /** True on a page the brand menu holds. */
-export function isBrandPage(view: View): boolean {
+function isBrandPage(view: View): boolean {
   return BRAND_VIEWS.has(view);
 }
 
-interface BrandMenuProps {
+export function BrandIdentity({
+  overview,
+  onSearch,
+}: {
   overview: CmoOverview;
+  onSearch: () => void;
+}) {
+  return (
+    <>
+      <a
+        className="brand"
+        href={overview.websiteUrl}
+        target="_blank"
+        rel="noreferrer"
+      >
+        <BusinessMark overview={overview} size={36} />
+        <span className="brand-name">
+          <b>{businessDisplayName(overview)}</b>
+          <span>
+            {hostOf(overview.websiteUrl)}
+            <ArrowUpRight size={12} aria-hidden="true" />
+          </span>
+        </span>
+      </a>
+      <button
+        className="app-search-trigger"
+        type="button"
+        onClick={onSearch}
+        aria-label="Search"
+        title="Search (⌘ K or Ctrl K)"
+        aria-keyshortcuts="Meta+k Control+k"
+        aria-haspopup="dialog"
+      >
+        <Search size={19} aria-hidden="true" />
+      </button>
+    </>
+  );
+}
+
+interface ToolsMenuProps {
+  mobile?: boolean;
   view: View;
   onSelect: (view: View) => void;
 }
@@ -49,9 +109,10 @@ interface BrandMenuProps {
 /**
  * The business at the head of the sidebar (and a phone's top bar) as a menu
  * button: it opens the brand's pages and the site. It reads as the page you
- * are on while one of them is open.
+ * are on while one of them is open. Tools now owns this menu behavior,
+ * leaving the business identity as a direct link to the site.
  */
-export function BrandMenu({ overview, view, onSelect }: BrandMenuProps) {
+export function ToolsMenu({ mobile, view, onSelect }: ToolsMenuProps) {
   const [open, setOpen] = useState(false);
   // Opened from the keyboard, the first page takes focus; from a pointer the
   // menu itself does, so no ring shows until a key moves it.
@@ -59,7 +120,17 @@ export function BrandMenu({ overview, view, onSelect }: BrandMenuProps) {
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const menuId = useId();
-  const host = hostOf(overview.websiteUrl);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const present = usePopupPresence(open, menuRef);
+  const focusMenu = useCallback(
+    (menu: HTMLDivElement | null) => {
+      menuRef.current = menu;
+      if (!open) return;
+      const first = menu?.querySelector<HTMLElement>("[role=menuitem]");
+      (fromKeys ? first : menu)?.focus();
+    },
+    [fromKeys, open],
+  );
 
   const close = (focusButton: boolean) => {
     setOpen(false);
@@ -95,11 +166,17 @@ export function BrandMenu({ overview, view, onSelect }: BrandMenuProps) {
   };
 
   return (
-    <div className="brand" ref={root}>
+    <div className="tools" ref={root}>
       <button
         ref={button}
         type="button"
-        className="brand-button"
+        className={
+          mobile
+            ? open || isBrandPage(view)
+              ? "tab active"
+              : "tab"
+            : "tools-button"
+        }
         data-active={isBrandPage(view) ? "" : undefined}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -116,52 +193,55 @@ export function BrandMenu({ overview, view, onSelect }: BrandMenuProps) {
           }
         }}
       >
-        <BusinessMark overview={overview} size={36} />
-        <span className="brand-name">
-          <b>{businessDisplayName(overview)}</b>
-          <span>{host}</span>
-        </span>
-        <ChevronDown size={16} className="brand-chevron" aria-hidden="true" />
+        {mobile ? (
+          <span className="tab-icon">
+            <LayoutGrid size={20} aria-hidden="true" />
+          </span>
+        ) : null}
+        Tools
+        {!mobile ? <ChevronRight size={16} aria-hidden="true" /> : null}
       </button>
-      {open ? (
+      {present ? (
         <div
+          inert={!open}
           id={menuId}
           role="menu"
-          aria-label={businessDisplayName(overview)}
-          className="brand-menu"
+          aria-label="Tools"
+          className="tools-menu"
           tabIndex={-1}
-          ref={(menu) => {
-            const first = menu?.querySelector<HTMLElement>("[role=menuitem]");
-            (fromKeys ? first : menu)?.focus();
-          }}
+          ref={focusMenu}
           onKeyDown={onMenuKey}
+          onBlur={(event) => {
+            if (
+              event.relatedTarget &&
+              !root.current?.contains(event.relatedTarget)
+            )
+              close(false);
+          }}
         >
-          {BRAND_PAGES.map(([id, label, Icon]) => (
-            <ViewLink
-              key={id}
-              view={id}
-              role="menuitem"
-              open={(next) => {
-                close(false);
-                onSelect(next);
-              }}
-              aria-current={view === id ? "page" : undefined}
-            >
-              <Icon size={16} aria-hidden="true" />
-              {label}
-            </ViewLink>
+          {GROUPS.map(({ title: label, links }) => (
+            <div key={label} role="group" aria-label={label}>
+              <div className="note" aria-hidden="true">
+                {label}
+              </div>
+              {links.map(([id, label, Icon]) => (
+                <ViewLink
+                  key={id}
+                  view={id}
+                  role="menuitem"
+                  tabIndex={-1}
+                  open={(next) => {
+                    close(false);
+                    onSelect(next);
+                  }}
+                  aria-current={view === id ? "page" : undefined}
+                >
+                  <Icon size={16} aria-hidden="true" />
+                  {label}
+                </ViewLink>
+              ))}
+            </div>
           ))}
-          <a
-            role="menuitem"
-            className="brand-menu-site"
-            href={overview.websiteUrl}
-            target="_blank"
-            rel="noreferrer"
-            onClick={() => close(false)}
-          >
-            <ArrowUpRight size={16} aria-hidden="true" />
-            Open {host}
-          </a>
         </div>
       ) : null}
     </div>

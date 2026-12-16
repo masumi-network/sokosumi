@@ -1,7 +1,9 @@
 "use client";
 
 import type {
+  CmoAuditAccess,
   CmoKeywordSearch,
+  CmoMeasurement,
   CmoSeo,
   CmoSeoEvidence,
   CmoSeoSuggestion,
@@ -33,6 +35,7 @@ import {
 } from "../../lib/seo-next";
 import { CopyButton } from "../copy-button";
 import { DraftText } from "../draft-text";
+import { GoogleConnections } from "../google-connections";
 import { LocalDay } from "../local-day";
 import { StatusText } from "../status";
 import { SubmitButton } from "../submit-button";
@@ -50,6 +53,7 @@ import {
 
 export interface SeoActions {
   loadSeo: () => Promise<CmoSeo | null>;
+  setAuditAccess?: (access: CmoAuditAccess) => Promise<string | null>;
   searchKeywords: (
     topic: string,
   ) => Promise<{ search: CmoKeywordSearch | null; error: string | null }>;
@@ -67,7 +71,12 @@ export interface SeoActions {
     articleId?: string,
     write?: boolean,
   ) => Promise<string | null>;
-  connectSearchConsole: () => Promise<{
+  connectMeasurement: (
+    provider: CmoMeasurement["provider"],
+    from: "seo",
+    alsoSearchConsole?: boolean,
+    audit?: "both" | "search_console",
+  ) => Promise<{
     url: string | null;
     error: string | null;
   }>;
@@ -675,61 +684,18 @@ function GoogleNumbers({ seo }: { seo: CmoSeo }) {
   );
 }
 
-function ConnectStep({
-  seo,
-  connect,
-}: {
-  seo: CmoSeo;
-  connect: SeoActions["connectSearchConsole"];
-}) {
-  const [error, setError] = useState<string | null>(null);
-  const { status } = seo.searchConsole;
-  return (
-    <li className="li seo-item">
-      <div className="grow stack-sm">
-        <b>
-          {status === "not_connected"
-            ? "Connect Google Search Console"
-            : "Reconnect Google Search Console"}
-        </b>
-        <p className="note">
-          {status === "no_property"
-            ? `The Google account you connected has no Search Console property for ${pagePath(seo.websiteUrl)}. Add the site in Search Console, or connect the account that has it.`
-            : status === "unavailable"
-              ? "Search Console did not answer just now. It is read again on your next visit."
-              : `Then ${AGENT_NAME} sees which searches already find your site, and builds every change and article on them.`}
-        </p>
-        {error ? (
-          <p className="alert" role="alert">
-            {error}
-          </p>
-        ) : null}
-      </div>
-      <div className="seo-actions">
-        <form
-          action={async () => {
-            const { url, error } = await connect();
-            if (url) window.location.assign(url);
-            else setError(error);
-          }}
-        >
-          <SubmitButton className="button button-small">
-            {status === "not_connected" ? "Connect" : "Reconnect"}
-          </SubmitButton>
-        </form>
-      </div>
-    </li>
-  );
-}
-
 /** While the tab is open it reads again this often, so Cuso's new ideas show up. */
 const REFRESH_MS = 20_000;
 
 export function SeoPage({
   actions,
+  measurement,
+  measureError,
   timeZone,
 }: {
   actions: SeoActions;
+  measurement: CmoMeasurement[];
+  measureError?: string | null;
   /** The clock Cuso works on, for when the next audit runs. */
   timeZone: string;
 }) {
@@ -803,21 +769,13 @@ export function SeoPage({
   const closed = seo.pageChanges.filter(
     (c) => c.status === "done" || c.status === "verified",
   );
-  const shown = new Set(
-    next.flatMap((step) => (step.kind === "connect" ? [] : [step.item.id])),
-  );
+  const shown = new Set(next.map((step) => step.item.id));
   const articles = seo.articles.filter(
     (a) => a.status !== "dismissed" && !shown.has(a.id),
   );
   const latest = seo.audit.latest;
   const step = (item: SeoStep) =>
-    item.kind === "connect" ? (
-      <ConnectStep
-        key="connect"
-        seo={seo}
-        connect={actions.connectSearchConsole}
-      />
-    ) : item.kind === "change" ? (
+    item.kind === "change" ? (
       <PageChange
         key={item.item.id}
         change={item.item}
@@ -841,6 +799,28 @@ export function SeoPage({
             {note}
           </p>
         ) : null}
+        <section className="card" aria-label="Google connections">
+          <GoogleConnections
+            seo={seo}
+            sources={measurement}
+            onConnect={(provider, alsoSearchConsole, audit) =>
+              actions.connectMeasurement(
+                provider,
+                "seo",
+                alsoSearchConsole,
+                ...(audit ? ([audit] as const) : []),
+              )
+            }
+            {...(actions.setAuditAccess && {
+              onAuditAccess: async (access: CmoAuditAccess) => {
+                const error = await actions.setAuditAccess!(access);
+                await refresh();
+                return error;
+              },
+            })}
+            measureError={measureError}
+          />
+        </section>
         <GoogleNumbers seo={seo} />
         <section className={next.length > 0 ? "card card-focus" : "card"}>
           <h3>
@@ -954,10 +934,7 @@ export function SeoPage({
           {seo.searchConsole.status === "connected" ? (
             <details className="seo-fold">
               <summary>Your searches on Google</summary>
-              <SearchConsoleCard
-                seo={seo}
-                connect={actions.connectSearchConsole}
-              />
+              <SearchConsoleCard seo={seo} />
             </details>
           ) : null}
           <details className="seo-fold">

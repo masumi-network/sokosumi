@@ -45,6 +45,7 @@ import { DailyAutopilotCard } from "./daily-autopilot-card";
 import type { DraftActions } from "./draft-post";
 import { FirstCommentAlert, type RetryComment } from "./first-comment-alert";
 import { PublishingStatus } from "./publishing-status";
+import type { Section } from "./settings-layout";
 import { CommentsList } from "./today-comments";
 import { MonthBar } from "./today-month";
 import { WeekStrip } from "./today-week";
@@ -123,7 +124,7 @@ interface TodayPageProps {
   overview: CmoOverview;
   firstName: string;
   onRetryComment?: RetryComment;
-  open: (view: View) => void;
+  open: (view: View, section?: Section) => void;
   /** Opens one post of the month on the Calendar. */
   openEntry: (entryId: string) => void;
   /** Sends Cuso a quick-chat request scoped to a post opened from Today. */
@@ -311,7 +312,10 @@ export function TodayPage({
         </section>
       ) : null}
 
-      <DailyAutopilotCard overview={overview} open={open} />
+      <DailyAutopilotCard
+        overview={overview}
+        openRoutines={() => open("settings", "cuso")}
+      />
 
       <CommentsList
         comments={overview.comments}
@@ -351,6 +355,60 @@ export function TodayPage({
   );
 }
 
+function tomorrowFormatKind(format: string): {
+  singular: string;
+  plural: string;
+} {
+  const key = format.trim().toLowerCase();
+  if (key.includes("reel")) return { singular: "Reel", plural: "Reels" };
+  if (key.includes("short")) return { singular: "Short", plural: "Shorts" };
+  if (key.includes("carousel")) {
+    return { singular: "carousel", plural: "carousels" };
+  }
+  if (key.includes("story")) return { singular: "Story", plural: "Stories" };
+  if (key.includes("thread")) return { singular: "thread", plural: "threads" };
+  if (key.includes("video")) return { singular: "video", plural: "videos" };
+  if (key.includes("article")) {
+    return { singular: "article", plural: "articles" };
+  }
+  if (key.includes("newsletter")) {
+    return { singular: "newsletter", plural: "newsletters" };
+  }
+  return { singular: "post", plural: "posts" };
+}
+
+function summarizeTomorrowPosts(
+  posts: ReturnType<typeof tomorrowPosts>,
+): string {
+  const groups = new Map<
+    string,
+    { channel: string; singular: string; plural: string; count: number }
+  >();
+  for (const { entry } of posts) {
+    const channel = entry.channel.toLowerCase();
+    const kind = tomorrowFormatKind(entry.format);
+    const key = `${channel}:${kind.singular}`;
+    const existing = groups.get(key);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      groups.set(key, {
+        channel,
+        singular: kind.singular,
+        plural: kind.plural,
+        count: 1,
+      });
+    }
+  }
+  return [...groups.values()]
+    .sort((a, b) => b.count - a.count)
+    .map(
+      (g) =>
+        `${g.count} ${channelLabel(g.channel)} ${g.count === 1 ? g.singular : g.plural}`,
+    )
+    .join(", ");
+}
+
 function TomorrowPreview({
   overview,
   posts,
@@ -359,95 +417,121 @@ function TomorrowPreview({
 }: Pick<TodayPageProps, "overview" | "openEntry" | "approve"> & {
   posts: ReturnType<typeof tomorrowPosts>;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (!posts.length) return null;
+  const summary = summarizeTomorrowPosts(posts);
+  const waitingCount = posts.filter((p) => p.waiting).length;
   return (
     <section className="card today-month" aria-labelledby="tomorrow-title">
       <div className="today-section-head setting-row">
-        <h2 id="tomorrow-title">Going live tomorrow</h2>
-        <span className="note muted">{overview.timeZone}</span>
+        <div className="grow">
+          <h2 id="tomorrow-title">Going live tomorrow</h2>
+          <p className="note">
+            {summary}
+            {waitingCount > 0
+              ? ` · ${waitingCount} ${waitingCount === 1 ? "needs" : "need"} approval`
+              : ""}
+          </p>
+        </div>
+        <div className="tomorrow-actions">
+          {expanded ? (
+            <span className="note muted">{overview.timeZone}</span>
+          ) : null}
+          <button
+            type="button"
+            className="button button-ghost button-small"
+            aria-expanded={expanded}
+            aria-controls="tomorrow-list"
+            onClick={() => setExpanded((prev) => !prev)}
+          >
+            {expanded ? "Hide" : "Show"}
+          </button>
+        </div>
       </div>
-      <ul className="list">
-        {posts.map(({ entry, at, waiting, postId }) => {
-          const media = overview.media.find(
-            (item) => item.entryId === entry.id,
-          );
-          const revision = overview.postRevisions[postId];
-          return (
-            <li className="li tomorrow-row" key={postId}>
-              {media?.kind === "video" ? (
-                <video
-                  muted
-                  playsInline
-                  preload="metadata"
-                  src={media.url + "#t=0.1"}
-                />
-              ) : media ? (
-                <img
-                  alt=""
-                  src={media.slides?.[0] ?? media.url}
-                  loading="lazy"
-                />
-              ) : null}
-              <div className="grow">
-                <div className="tomorrow-meta">
-                  <ChannelIcon channel={entry.channel} size={16} />
-                  <b>{channelLabel(entry.channel)}</b>
-                  <time dateTime={at.toISOString()}>
-                    {at.toLocaleTimeString("en-US", {
-                      timeZone: overview.timeZone,
-                      hour: "numeric",
-                      minute: "2-digit",
-                    })}
-                  </time>
-                  <span className="note">
-                    {waiting ? "Needs approval" : "Scheduled"}
-                  </span>
+      {expanded ? (
+        <ul id="tomorrow-list" className="list">
+          {posts.map(({ entry, at, waiting, postId }) => {
+            const media = overview.media.find(
+              (item) => item.entryId === entry.id,
+            );
+            const revision = overview.postRevisions[postId];
+            return (
+              <li className="li tomorrow-row" key={postId}>
+                {media?.kind === "video" ? (
+                  <video
+                    muted
+                    playsInline
+                    preload="metadata"
+                    src={media.url + "#t=0.1"}
+                  />
+                ) : media ? (
+                  <img
+                    alt=""
+                    src={media.slides?.[0] ?? media.url}
+                    loading="lazy"
+                  />
+                ) : null}
+                <div className="grow">
+                  <div className="tomorrow-meta">
+                    <ChannelIcon channel={entry.channel} size={16} />
+                    <b>{channelLabel(entry.channel)}</b>
+                    <time dateTime={at.toISOString()}>
+                      {at.toLocaleTimeString("en-US", {
+                        timeZone: overview.timeZone,
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })}
+                    </time>
+                    <span className="note">
+                      {waiting ? "Needs approval" : "Scheduled"}
+                    </span>
+                  </div>
+                  <p>
+                    {wholeWords(
+                      entry.draft?.trim().split("\n")[0] || entry.title,
+                      100,
+                    )}
+                  </p>
                 </div>
-                <p>
-                  {wholeWords(
-                    entry.draft?.trim().split("\n")[0] || entry.title,
-                    100,
-                  )}
-                </p>
-              </div>
-              <div className="tomorrow-actions">
-                <button
-                  type="button"
-                  className="button button-secondary button-small"
-                  onClick={() => openEntry(entry.id)}
-                >
-                  Open
-                </button>
-                {waiting &&
-                approve &&
-                revision !== undefined &&
-                overview.viewerCanApprove ? (
+                <div className="tomorrow-actions">
                   <button
                     type="button"
-                    className="button button-small"
-                    disabled={saving !== null}
-                    onClick={async () => {
-                      setError(null);
-                      setSaving(postId);
-                      try {
-                        setError(await approve(postId, revision));
-                      } catch {
-                        setError("Could not approve this post. Try again.");
-                      } finally {
-                        setSaving(null);
-                      }
-                    }}
+                    className="button button-secondary button-small"
+                    onClick={() => openEntry(entry.id)}
                   >
-                    {saving === postId ? "Approving…" : "Approve"}
+                    Open
                   </button>
-                ) : null}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+                  {waiting &&
+                  approve &&
+                  revision !== undefined &&
+                  overview.viewerCanApprove ? (
+                    <button
+                      type="button"
+                      className="button button-small"
+                      disabled={saving !== null}
+                      onClick={async () => {
+                        setError(null);
+                        setSaving(postId);
+                        try {
+                          setError(await approve(postId, revision));
+                        } catch {
+                          setError("Could not approve this post. Try again.");
+                        } finally {
+                          setSaving(null);
+                        }
+                      }}
+                    >
+                      {saving === postId ? "Approving…" : "Approve"}
+                    </button>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
       {error ? (
         <p className="alert" role="alert">
           {error}
@@ -458,10 +542,12 @@ function TomorrowPreview({
 }
 
 function formatUnconnectedCounts(item: UnconnectedChannelNeed): string {
-  const parts: string[] = [];
-  if (item.written > 0) parts.push(`${item.written} written`);
-  if (item.planned > 0) parts.push(`${item.planned} planned`);
-  return parts.length > 0 ? parts.join(" · ") : "Waiting to connect";
+  const { written, planned } = item;
+  const count = written || planned;
+  if (!count) return "Waiting to connect";
+  const posts = count === 1 ? "1 post" : `${count} posts`;
+  if (!written) return `${posts} planned`;
+  return planned ? `${posts} written · ${planned} planned` : `${posts} written`;
 }
 
 function NeedsYouList({
@@ -537,58 +623,69 @@ function NeedsYouList({
         <h2 id="today-needs">Needs you</h2>
         <span className="count num">{badgeCount}</span>
       </div>
-      <ul className="needs">
-        {nonChannelItems.map((item, index) => (
-          <li key={item.id} className="needs-row">
-            <span className="needs-mark" aria-hidden="true">
-              !
-            </span>
-            <span className="needs-text">
-              <b>{item.title}</b>
-              <span className="note">{item.detail}</span>
-            </span>
-            <button
-              type="button"
-              // One primary action on the page: the first thing to do.
-              className={
-                index === 0 ? "button" : "button button-secondary button-small"
-              }
-              {...viewIntent(item.entryId ? "calendar" : item.view)}
-              onClick={() =>
-                item.entryId ? openEntry(item.entryId) : open(item.view)
-              }
-            >
-              {item.action}
-            </button>
-          </li>
-        ))}
-        {unconnectedChannels.map((item, index) => {
-          const name = channelLabel(item.channel);
-          const isPrimary = nonChannelItems.length === 0 && index === 0;
-          return (
-            <li
-              key={`channel-${item.channel}`}
-              className="needs-row needs-channel-row"
-            >
-              <span className="needs-channel-icon" aria-hidden="true">
-                <ChannelIcon channel={item.channel} size={16} />
+      {nonChannelItems.length > 0 ? (
+        <ul className="needs">
+          {nonChannelItems.map((item, index) => (
+            <li key={item.id} className="needs-row">
+              <span className="needs-mark" aria-hidden="true">
+                !
               </span>
               <span className="needs-text">
-                <b>Connect {name}</b>
-                <span className="note num">
-                  {formatUnconnectedCounts(item)}
-                </span>
+                <b>{item.title}</b>
+                <span className="note">{item.detail}</span>
               </span>
-              <span className="needs-channel-actions">
+              <button
+                type="button"
+                // One primary action on the page: the first thing to do.
+                className={
+                  index === 0
+                    ? "button"
+                    : "button button-secondary button-small"
+                }
+                {...viewIntent(item.entryId ? "calendar" : item.view)}
+                onClick={() =>
+                  item.entryId ? openEntry(item.entryId) : open(item.view)
+                }
+              >
+                {item.action}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {unconnectedChannels.length > 0 ? (
+        <ul className="needs" aria-label="Channel connections">
+          {unconnectedChannels.map((item, index) => {
+            const name = channelLabel(item.channel);
+            const isPrimary = nonChannelItems.length === 0 && index === 0;
+            return (
+              <li
+                key={`channel-${item.channel}`}
+                className="needs-row needs-channel-row"
+              >
+                <span className="needs-channel-icon" aria-hidden="true">
+                  <ChannelIcon channel={item.channel} size={18} />
+                </span>
+                <span className="needs-text">
+                  <b>{name}</b>
+                  <span className="note num">
+                    {formatUnconnectedCounts(item)}
+                  </span>
+                </span>
                 {onSetChannelMode && item.planned > 0 ? (
                   <button
                     type="button"
                     className="button button-ghost button-small"
                     disabled={busy !== null}
+                    aria-label={
+                      busy === `dismiss:${item.channel}`
+                        ? `Turning off ${name}…`
+                        : `Turn off ${name}`
+                    }
                     onClick={() => void handleDismiss(item.channel)}
                   >
                     {busy === `dismiss:${item.channel}`
-                      ? "Hiding…"
+                      ? "Turning off…"
                       : "Turn off"}
                   </button>
                 ) : null}
@@ -600,15 +697,20 @@ function NeedsYouList({
                       : "button button-secondary button-small"
                   }
                   disabled={busy !== null}
+                  aria-label={
+                    busy === `connect:${item.channel}`
+                      ? `Opening ${name}…`
+                      : `Connect ${name}`
+                  }
                   onClick={() => void handleConnect(item.channel)}
                 >
                   {busy === `connect:${item.channel}` ? "Opening…" : "Connect"}
                 </button>
-              </span>
-            </li>
-          );
-        })}
-      </ul>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
       {error ? (
         <p className="alert" role="alert">
           {error}

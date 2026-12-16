@@ -210,4 +210,40 @@ describe("Cuso's commercial week", () => {
       aspectRatio: null,
     });
   });
+
+  it("allows skipped-subscription Tester-credit projects to run weekly commercials at Scale cadence", async () => {
+    const projectFind = vi.fn().mockResolvedValue({
+      workspaceId: "workspace",
+      imageJobs: [],
+    });
+    const subscription = vi.fn().mockResolvedValue(null);
+    const lane = vi.fn().mockResolvedValue(null);
+    const creditBucketFindMany = vi.fn().mockResolvedValue([
+      {
+        amount: 50_000n,
+        consumptions: [{ amount: 1_000n }],
+      },
+    ]);
+    const queryRaw = vi.fn().mockResolvedValue([{ id: "bucket-1" }]);
+    const db = {
+      polarSubscription: { findFirst: subscription },
+      project: { findFirst: projectFind },
+      evalLane: { findUnique: lane },
+      creditBucket: { findMany: creditBucketFindMany },
+      $queryRaw: queryRaw,
+    } as unknown as SharedDb;
+
+    const slot = await nextCmoCommercial(db, "project", friday);
+    expect(slot).toMatchObject({ index: 2, idempotencyKey: key(3) });
+
+    // Exhausted tester credits with no Polar subscription return null on both shared and split schemas.
+    creditBucketFindMany.mockResolvedValueOnce([
+      {
+        amount: 50_000n,
+        consumptions: [{ amount: 50_000n }],
+      },
+    ]);
+    queryRaw.mockResolvedValueOnce([]);
+    expect(await nextCmoCommercial(db, "project", friday)).toBeNull();
+  });
 });

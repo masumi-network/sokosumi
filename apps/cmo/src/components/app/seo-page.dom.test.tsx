@@ -5,7 +5,7 @@ import { Activity, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { seo } from "../../app/design-system/app/fixtures";
+import { overview, seo } from "../../app/design-system/app/fixtures";
 import { type SeoActions, SeoPage } from "./seo-page";
 
 let container: HTMLDivElement;
@@ -41,14 +41,20 @@ function actions(data: CmoSeo | null, patch: Partial<SeoActions> = {}) {
     setSeoSuggestionStatus: vi.fn(async () => null),
     markLandingPageLive: vi.fn(async () => ({ note: null, error: null })),
     askCusoForArticles: vi.fn(async () => null),
-    connectSearchConsole: vi.fn(async () => ({ url: null, error: null })),
+    connectMeasurement: vi.fn(async () => ({ url: null, error: null })),
     ...patch,
   } satisfies SeoActions;
 }
 
-async function render(page: SeoActions) {
+async function render(page: SeoActions, measurement = overview.measurement) {
   await act(async () =>
-    root.render(<SeoPage actions={page} timeZone="Europe/Berlin" />),
+    root.render(
+      <SeoPage
+        measurement={measurement}
+        actions={page}
+        timeZone="Europe/Berlin"
+      />,
+    ),
   );
 }
 
@@ -60,7 +66,11 @@ it("refreshes on mount, every 20s, and immediately on Activity reveal", async ()
     act(async () =>
       root.render(
         <Activity mode={mode}>
-          <SeoPage actions={page} timeZone="Europe/Berlin" />
+          <SeoPage
+            measurement={overview.measurement}
+            actions={page}
+            timeZone="Europe/Berlin"
+          />
         </Activity>,
       ),
     );
@@ -269,6 +279,159 @@ it("marks a page change done and asks Cuso for more ideas and a full article", a
   expect(text()).toMatch(/is writing it/);
 });
 
+it.each([
+  [null, ["google_analytics", "seo", true, "both"]],
+  [
+    "google_analytics",
+    ["google_search_console", "seo", false, "search_console"],
+  ],
+  ["google_search_console", ["google_analytics", "seo", false]],
+] as const)(
+  "connects Google once before the first audit with %s deselected",
+  async (skip, expected) => {
+    const page = actions({
+      ...seo,
+      audit: { ...seo.audit, latest: null },
+      searchConsole: {
+        ...seo.searchConsole,
+        status: "not_connected",
+        totals: null,
+      },
+    });
+    const measurement = overview.measurement.map((source) => ({
+      ...source,
+      status: "none" as const,
+    }));
+    await act(async () =>
+      root.render(
+        <SeoPage
+          measurement={measurement}
+          actions={page}
+          timeZone="Europe/Berlin"
+        />,
+      ),
+    );
+    expect(
+      container.querySelectorAll('.google-sources input[type="checkbox"]'),
+    ).toHaveLength(2);
+    if (skip) {
+      const source = container.querySelector<HTMLInputElement>(
+        `input[value="${skip}"]`,
+      );
+      await act(async () => source?.click());
+    }
+    expect(container.querySelectorAll(".google-sources button")).toHaveLength(
+      1,
+    );
+    expect(text().includes("SEO Bot uses connected data")).toBe(
+      skip !== "google_search_console",
+    );
+    await act(async () => button("Connect Google").click());
+    expect(page.connectMeasurement).toHaveBeenCalledExactlyOnceWith(
+      ...expected,
+    );
+    expect(text()).toContain("No audit yet");
+  },
+);
+
+it("offers one action when Search Console is already connected and can share it without reconnecting", async () => {
+  const setAuditAccess = vi.fn(async () => null);
+  const page = actions(
+    { ...seo, googleAuditAccess: "public" },
+    { setAuditAccess },
+  );
+  await render(
+    page,
+    overview.measurement.map((source) => ({
+      ...source,
+      status:
+        source.provider === "google_search_console" ? "connected" : "none",
+    })),
+  );
+  expect(container.querySelectorAll(".google-sources button")).toHaveLength(1);
+  const analytics = container.querySelector<HTMLInputElement>(
+    'input[value="google_analytics"]',
+  );
+  await act(async () => analytics?.click());
+  await act(async () => button("Use connected account").click());
+  expect(setAuditAccess).toHaveBeenCalledExactlyOnceWith("search_console");
+  expect(page.connectMeasurement).not.toHaveBeenCalled();
+});
+
+it("shows only the connected accounts once audits have access", async () => {
+  const setAuditAccess = vi.fn(async () => null);
+  const page = actions(
+    { ...seo, googleAuditAccess: "both" },
+    { setAuditAccess },
+  );
+  await render(
+    page,
+    overview.measurement.map((source) => ({
+      ...source,
+      status: "connected" as const,
+    })),
+  );
+  expect(container.querySelector(".google-sources button")).toBeNull();
+  expect(setAuditAccess).not.toHaveBeenCalled();
+  expect(page.connectMeasurement).not.toHaveBeenCalled();
+});
+
+it("reuses both existing connections in one action for projects without previous audit access", async () => {
+  const setAuditAccess = vi.fn(async () => null);
+  const page = actions(
+    { ...seo, googleAuditAccess: "public" },
+    { setAuditAccess },
+  );
+  await render(
+    page,
+    overview.measurement.map((source) => ({
+      ...source,
+      status: "connected" as const,
+    })),
+  );
+  expect(setAuditAccess).not.toHaveBeenCalled();
+  await act(async () => button("Use connected accounts").click());
+  expect(setAuditAccess).toHaveBeenCalledExactlyOnceWith("both");
+  expect(page.connectMeasurement).not.toHaveBeenCalled();
+});
+
+it("does not ask for approval again during a temporary Search Console outage", async () => {
+  await render(
+    actions({
+      ...seo,
+      searchConsole: {
+        ...seo.searchConsole,
+        status: "unavailable",
+        totals: null,
+      },
+    }),
+    overview.measurement.map((source) => ({
+      ...source,
+      status: "connected" as const,
+    })),
+  );
+  expect(text()).toContain("Search Console didn’t respond");
+  expect(container.querySelector(".google-sources button")).toBeNull();
+});
+
+it("offers a different account when Search Console lacks this website", async () => {
+  await render(
+    actions({
+      ...seo,
+      searchConsole: {
+        ...seo.searchConsole,
+        status: "no_property",
+        totals: null,
+      },
+    }),
+  );
+  expect(button("Connect Google")).toBeTruthy();
+  expect(container.querySelectorAll('input[name="setupGoogle"]')).toHaveLength(
+    1,
+  );
+  expect(text()).toContain("Add acme.io in Search Console");
+});
+
 it("says plainly when a week was skipped for credits and offers Search Console when it is not connected", async () => {
   await render(
     actions({
@@ -282,11 +445,16 @@ it("says plainly when a week was skipped for credits and offers Search Console w
         lowClickRate: [],
       },
     }),
+    overview.measurement.map((source) =>
+      source.provider === "google_search_console"
+        ? { ...source, status: "none" as const }
+        : source,
+    ),
   );
   expect(text()).toContain(
     "Skipped on 23 Nov 2026: your credits could not cover the 750 an audit costs.",
   );
-  expect(button("Connect")).toBeTruthy();
+  expect(button("Connect Google")).toBeTruthy();
 });
 
 it("shows a landing page with its sources and says where it is live", async () => {

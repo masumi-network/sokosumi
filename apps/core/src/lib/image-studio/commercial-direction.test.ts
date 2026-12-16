@@ -50,6 +50,7 @@ it("uses the brand as evidence and keeps the owner's CTA", async () => {
     expect.objectContaining({
       prompt: expect.stringContaining(brand),
       maxRetries: 0,
+      maxOutputTokens: 12000,
     }),
   );
 });
@@ -118,6 +119,7 @@ it("judges the payoff against the original performer and retains the correction"
     defect: "Restore the blue coat",
     reviewTokens: 300,
   });
+  expect(generate.mock.lastCall?.[0].maxOutputTokens).toBe(1000);
   expect(generate.mock.lastCall?.[0].messages[0].content).toEqual([
     { type: "text", text: take.prompt },
     { type: "image", image: sheet },

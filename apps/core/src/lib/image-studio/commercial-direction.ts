@@ -95,8 +95,9 @@ Specify one adult's wardrobe and features in person. Put light, palette, materia
       prompt,
       output: Output.object({ schema: storySchema }),
       maxRetries: 0,
-      maxOutputTokens: 2300,
-      abortSignal: AbortSignal.timeout(40000),
+      // DeepSeek reasoning tokens share maxOutputTokens; 2300 truncated before JSON emission (AI_NoObjectGeneratedError).
+      maxOutputTokens: 12000,
+      abortSignal: AbortSignal.timeout(60000),
     });
     const parsed = storySchema.parse({
       ...output,
@@ -151,7 +152,7 @@ export async function reviewCommercialTake(
       }),
     }),
     maxRetries: 0,
-    maxOutputTokens: 400,
+    maxOutputTokens: 1000,
     abortSignal: AbortSignal.timeout(30000),
   });
   return {

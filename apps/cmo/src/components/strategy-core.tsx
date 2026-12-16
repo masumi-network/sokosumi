@@ -450,7 +450,9 @@ export function MeasureFunnel({
   measureError = null,
   connectedLinks = {},
 }: {
-  sources: Source[];
+  sources: (Omit<Source, "status"> & {
+    status: Source["status"] | "reconnect";
+  })[];
   /** What a connected source leads to, beside its "Connected". */
   connectedLinks?: Partial<Record<Source["provider"], React.ReactNode>>;
   onConnect: (
@@ -485,6 +487,12 @@ export function MeasureFunnel({
       <ul>
         {sources.map((source) => {
           const Icon = SOURCE_ICONS[source.provider];
+          const label =
+            source.status === "pending"
+              ? "Finish connecting"
+              : source.status === "reconnect"
+                ? "Reconnect"
+                : "Connect";
           return (
             <li key={source.provider}>
               <span className="sc-source-icon">
@@ -499,19 +507,20 @@ export function MeasureFunnel({
                   <StatusText>Connected</StatusText>
                   {connectedLinks[source.provider]}
                 </span>
+              ) : source.readOnly ? (
+                <span className="note">Managed by the original Cuso</span>
               ) : (
                 <button
                   type="button"
                   className="button button-secondary button-small"
+                  aria-label={`${label} ${source.name}`}
                   disabled={pending !== null}
                   onClick={() => connect(source.provider)}
                 >
                   {pending === source.provider ? (
                     <Loader2 size={14} className="spin" aria-hidden="true" />
                   ) : null}
-                  {source.status === "pending"
-                    ? "Finish connecting"
-                    : "Connect"}
+                  {label}
                 </button>
               )}
             </li>

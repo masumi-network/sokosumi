@@ -57,22 +57,36 @@ function caseSensitivePage(expression: Ga4TaskFilter): Ga4TaskFilter {
 export function ga4TaskToolArguments(
   report: Ga4TaskReport,
   propertyId: string,
+  auditHost?: string,
 ): Record<string, unknown> {
   const filter = report.dimensionFilter;
+  const expressions: unknown[] = filter
+    ? ("andGroup" in filter ? filter.andGroup.expressions : [filter]).map(
+        caseSensitivePage,
+      )
+    : [];
+  // A path such as "/" also exists on other hosts in a multi-site GA4 property.
+  if (auditHost)
+    expressions.push({
+      filter: {
+        fieldName: "hostName",
+        stringFilter: {
+          matchType: "EXACT",
+          value: auditHost,
+          caseSensitive: true,
+        },
+      },
+    });
   return {
     property: propertyId,
     dateRanges: report.dateRanges,
     dimensions: report.dimensions,
     metrics: report.metrics,
-    ...(filter && {
+    ...(expressions.length && {
       dimensionFilter:
-        "andGroup" in filter
-          ? {
-              andGroup: {
-                expressions: filter.andGroup.expressions.map(caseSensitivePage),
-              },
-            }
-          : caseSensitivePage(filter),
+        expressions.length === 1 && !(filter && "andGroup" in filter)
+          ? expressions[0]
+          : { andGroup: { expressions } },
     }),
     ...(report.orderBys?.length && { orderBys: report.orderBys }),
     limit: report.limit,

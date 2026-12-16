@@ -306,7 +306,7 @@ import { unsafeSvgReason } from "./soko-bot-svg";
 
 const DRAW_SVG_MODEL = "studio-draw-svg";
 export const CREATIVE_HARNESS_MODEL = "studio-creative-harness";
-const CREATIVE_HARNESS_STALL_MS = 300_000;
+const CREATIVE_HARNESS_STALL_MS = 360_000;
 /** Wall-clock ceiling for creative harness work inside one 300s Vercel invocation. */
 export const CREATIVE_HARNESS_LAMBDA_BUDGET_MS = 240_000;
 const CREATIVE_HARNESS_DEFAULT_TIMEOUT_MS = 180_000;
@@ -2764,6 +2764,14 @@ export async function createShortVideoHarnessJob(
         });
         nudgeCmoMonth(job.id, { harnessChain });
       } catch (error) {
+        const harnessDiagnostics =
+          error instanceof CreativeHarnessRunError
+            ? error.diagnostics
+            : undefined;
+        const harnessCause =
+          error instanceof Error && error.cause
+            ? messageSafeErrorFields(error.cause)
+            : undefined;
         emitCoreWarning(
           {
             operation: "short_video_harness_job",
@@ -2774,7 +2782,11 @@ export async function createShortVideoHarnessJob(
             why: "The short video harness did not produce an accepted MP4",
             fix: "Marked failed with 0 Studio credits charged; calendar slots fall back to the legacy short/talking video pipeline.",
           },
-          { failure: messageSafeErrorFields(error) },
+          {
+            failure: messageSafeErrorFields(error),
+            ...(harnessCause ? { cause: harnessCause } : {}),
+            ...(harnessDiagnostics ? { harness: harnessDiagnostics } : {}),
+          },
         );
         await failImageJob(
           scope,
@@ -5329,7 +5341,13 @@ export async function sweepStalledSubmissions(
     where: {
       ...(scope ? { projectId: scope.projectId } : {}),
       model: CREATIVE_HARNESS_MODEL,
-      status: ProjectImageJobStatus.RUNNING,
+      status: {
+        in: [
+          ProjectImageJobStatus.PENDING,
+          ProjectImageJobStatus.SUBMITTING,
+          ProjectImageJobStatus.RUNNING,
+        ],
+      },
       createdAt: { lt: new Date(now.getTime() - CREATIVE_HARNESS_STALL_MS) },
     },
     data: {

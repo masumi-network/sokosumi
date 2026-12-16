@@ -2,7 +2,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 
 import { cmoOverview, cmoStrategyVersion } from "../../test-fixtures/cmo";
-import { ChannelsPage, ResultsPage } from "./pages";
+import { ChannelsPage } from "./channels-page";
+import { ResultsPage } from "./pages";
 
 const text = (html: string) =>
   html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");

@@ -1846,6 +1846,206 @@ function counted<T extends string>(
   return counts;
 }
 
+/** Minimum days between two posts using the same customer proof across all channels. */
+export const CMO_PROOF_CROSS_CHANNEL_COOLDOWN_DAYS = 7;
+
+const MAX_PROOF_FACT_USES = 2;
+
+const FALLBACK_PRODUCT_ANGLES = [
+  "walkthrough",
+  "receipt",
+  "founder_pov",
+  "teardown",
+] as const satisfies readonly NonNullable<CmoMonthSlot["angle"]>[];
+
+function isoDayNumber(isoDate: string): number {
+  const parsed = Date.parse(`${isoDate}T00:00:00Z`);
+  return Number.isFinite(parsed) ? Math.round(parsed / 86_400_000) : 0;
+}
+
+const PROOF_GENERIC_TOKENS = new Set([
+  "nft",
+  "nfts",
+  "mint",
+  "minted",
+  "minting",
+  "drop",
+  "sale",
+  "sold",
+  "launch",
+  "launched",
+  "collection",
+  "collections",
+  "project",
+  "projects",
+  "platform",
+  "studio",
+  "using",
+  "built",
+  "made",
+  "customers",
+  "customer",
+  "users",
+  "buyers",
+  "team",
+  "teams",
+  "time",
+  "event",
+  "vip",
+]);
+
+function normalizeProofNumbers(text: string): string {
+  return text.replace(/(\d),(\d{3})\b/g, "$1$2");
+}
+
+function proofTokens(text: string): Set<string> {
+  const tokens = seedTokens(normalizeProofNumbers(text));
+  for (const word of PROOF_GENERIC_TOKENS) tokens.delete(word);
+  return tokens;
+}
+
+function proofProperNouns(text: string): Set<string> {
+  const out = new Set<string>();
+  const matches = normalizeProofNumbers(text).matchAll(
+    /\b([A-Z][a-zA-Z0-9.]{2,})\b/g,
+  );
+  for (const match of matches) {
+    const raw = match[1]!;
+    const lower = raw.toLowerCase();
+    if (SEED_STOP_WORDS.has(lower) || PROOF_GENERIC_TOKENS.has(lower)) continue;
+    // Skip plain sentence-initial words unless they are camelCase/all-caps or
+    // part of a multi-word capitalized phrase.
+    const idx = match.index ?? 0;
+    const isSentenceStart =
+      idx === 0 || /[.!?]\s+$/.test(text.slice(Math.max(0, idx - 4), idx));
+    const hasInnerCap = /[a-z][A-Z]/.test(raw) || /^[A-Z]{2,}$/.test(raw);
+    const followedByCap = /^\s+[A-Z][a-zA-Z0-9.]{2,}/.test(
+      text.slice(idx + raw.length),
+    );
+    if (!isSentenceStart || hasInnerCap || followedByCap) {
+      out.add(lower);
+    }
+  }
+  return out;
+}
+
+/**
+ * Computes corpus-common tokens that appear in >=50% of >=3 proof items AND
+ * bridge across items with distinct tokens (typically the brand's own name or
+ * blockchain/category name like "cardano" or "nmkr") so distinct customers
+ * never collide on shared brand boilerplate, while 3 copies of the exact same
+ * customer story never erase that customer's own name.
+ */
+export function proofCorpusCommonTokens(
+  texts: readonly string[],
+): ReadonlySet<string> {
+  if (texts.length < 3) return new Set();
+  const tokenized = texts.map((text) => proofTokens(text));
+  const freq = new Map<string, number>();
+  for (const tokens of tokenized) {
+    for (const token of tokens) {
+      freq.set(token, (freq.get(token) ?? 0) + 1);
+    }
+  }
+  const threshold = Math.ceil(texts.length * 0.5);
+  const common = new Set<string>();
+  for (const [token, count] of freq) {
+    if (count < threshold) continue;
+    // Only treat `token` as shared boilerplate if at least two items containing
+    // it carry non-overlapping remaining tokens (different customers/stories).
+    const others = tokenized
+      .filter((set) => set.has(token))
+      .map(
+        (set) =>
+          new Set(
+            [...set].filter(
+              (t) => t !== token && (freq.get(t) ?? 0) < threshold,
+            ),
+          ),
+      );
+    let bridgesDistinct = false;
+    for (let i = 0; i < others.length && !bridgesDistinct; i += 1) {
+      if (others[i]!.size === 0) continue;
+      for (let j = i + 1; j < others.length; j += 1) {
+        if (others[j]!.size === 0) continue;
+        if (seedTokenSimilarity(others[i]!, others[j]!) === 0) {
+          bridgesDistinct = true;
+          break;
+        }
+      }
+    }
+    if (bridgesDistinct) common.add(token);
+  }
+  return common;
+}
+
+/**
+ * Whether two proof bullets or stories describe the same customer case study.
+ * Strips brand/category boilerplate tokens and distinguishes different named
+ * customers (e.g. "Clay Nation" vs "SpaceBudz" on the same platform).
+ */
+export function isSameCustomerProof(
+  a: string,
+  b: string,
+  corpusCommon: ReadonlySet<string> = new Set(),
+): boolean {
+  const cleanA = a.trim();
+  const cleanB = b.trim();
+  if (!cleanA || !cleanB) return false;
+  if (cleanA.toLowerCase() === cleanB.toLowerCase()) return true;
+
+  const filterCommon = (set: Set<string>): Set<string> => {
+    const out = new Set<string>();
+    for (const t of set) {
+      if (!corpusCommon.has(t)) out.add(t);
+    }
+    return out;
+  };
+
+  const nounsA = filterCommon(proofProperNouns(cleanA));
+  const nounsB = filterCommon(proofProperNouns(cleanB));
+  let sharedNouns = 0;
+  for (const n of nounsA) {
+    if (nounsB.has(n)) sharedNouns += 1;
+  }
+  // Two or more shared distinctive proper nouns (e.g. "martin" + "lawrence")
+  // identifies the same case study even when heavily paraphrased.
+  if (sharedNouns >= 2) return true;
+  // Both name distinct non-overlapping entities (e.g. "Clay Nation" vs "SpaceBudz")
+  // -> never collapse or flag as the same customer story.
+  if (nounsA.size > 0 && nounsB.size > 0 && sharedNouns === 0) return false;
+
+  const toksA = filterCommon(proofTokens(cleanA));
+  const toksB = filterCommon(proofTokens(cleanB));
+  if (toksA.size < 2 || toksB.size < 2) return false;
+  const sim = seedTokenSimilarity(toksA, toksB);
+  return sharedNouns >= 1 ? sim >= 0.45 : sim >= 0.6;
+}
+
+/**
+ * Collapses near-duplicate customer proof bullets (e.g. two rewordings of the
+ * same case study) into one proof family so scarce case studies never receive
+ * 4+ slots in a single week.
+ */
+function deduplicateProofFacts(proof: readonly string[]): string[] {
+  const trimmedList = proof.map((raw) => raw.trim()).filter(Boolean);
+  const corpusCommon = proofCorpusCommonTokens(trimmedList);
+  const families: string[] = [];
+  for (const trimmed of trimmedList) {
+    const matchIdx = families.findIndex((existing) =>
+      isSameCustomerProof(existing, trimmed, corpusCommon),
+    );
+    if (matchIdx >= 0) {
+      if (trimmed.length > families[matchIdx]!.length) {
+        families[matchIdx] = trimmed;
+      }
+      continue;
+    }
+    families.push(trimmed);
+  }
+  return families;
+}
+
 /**
  * The posts Core still writes for a month, each with its pillar, approach
  * and funnel step. Per network the pillars and approaches follow the
@@ -2065,14 +2265,50 @@ export function cmoPlanMonthSlots(input: {
   if (input.proof) {
     const reserved = slots
       .filter((slot) => slot.approach === "social-proof")
-      .sort((a, b) => a.date.localeCompare(b.date));
-    const facts = [...new Set(input.proof)];
-    const used = live.filter(
+      .sort(
+        (a, b) =>
+          a.date.localeCompare(b.date) ||
+          a.time.localeCompare(b.time) ||
+          a.id.localeCompare(b.id),
+      );
+    const facts = deduplicateProofFacts(input.proof);
+    const corpusCommon = proofCorpusCommonTokens(facts);
+    const factUses = facts.map(() => 0);
+    const factDays: number[][] = facts.map(() => []);
+    const existingProof = live.filter(
       (entry) => entry.approach === "social-proof",
-    ).length;
+    );
+    for (const entry of existingProof) {
+      const storyText = entry.story?.trim() || "";
+      const fallbackText = [entry.title, entry.brief ?? ""].join(" ");
+      let matchedIdx = storyText
+        ? facts.findIndex((fact) =>
+            isSameCustomerProof(fact, storyText, corpusCommon),
+          )
+        : -1;
+      if (matchedIdx < 0) {
+        matchedIdx = facts.findIndex((fact) =>
+          isSameCustomerProof(fact, fallbackText, corpusCommon),
+        );
+      }
+      if (matchedIdx >= 0) {
+        factUses[matchedIdx] = (factUses[matchedIdx] ?? 0) + 1;
+        factDays[matchedIdx]!.push(isoDayNumber(entry.date));
+      }
+    }
+    const remainingBudget = factUses.reduce(
+      (sum, uses) => sum + Math.max(0, MAX_PROOF_FACT_USES - uses),
+      0,
+    );
     const available = Math.min(
       reserved.length,
-      Math.max(0, facts.length * 2 - used),
+      Math.max(
+        0,
+        Math.min(
+          remainingBudget,
+          facts.length * MAX_PROOF_FACT_USES - existingProof.length,
+        ),
+      ),
     );
     const spread = cmoSpread(
       new Map([
@@ -2080,15 +2316,53 @@ export function cmoPlanMonthSlots(input: {
         ["demo", reserved.length - available],
       ]),
     );
-    let next = used;
+    let nextFactCursor = existingProof.length;
+    let fallbackAngleCursor = 0;
+    let deferredStories = 0;
     reserved.forEach((slot, index) => {
-      if (spread[index] === "story") {
-        slot.seed = facts[next++ % facts.length];
-      } else {
-        slot.approach = "product-led";
-        slot.angle = "walkthrough";
+      const day = isoDayNumber(slot.date);
+      const wantsStory = spread[index] === "story" || deferredStories > 0;
+      let pickedIdx = -1;
+      if (wantsStory && facts.length > 0) {
+        let bestUses = Number.POSITIVE_INFINITY;
+        for (let offset = 0; offset < facts.length; offset += 1) {
+          const candidateIdx = (nextFactCursor + offset) % facts.length;
+          const uses = factUses[candidateIdx] ?? 0;
+          if (uses >= MAX_PROOF_FACT_USES) continue;
+          const priorDays = factDays[candidateIdx] ?? [];
+          if (
+            priorDays.some(
+              (prior) =>
+                Math.abs(day - prior) < CMO_PROOF_CROSS_CHANNEL_COOLDOWN_DAYS,
+            )
+          ) {
+            continue;
+          }
+          if (uses < bestUses) {
+            bestUses = uses;
+            pickedIdx = candidateIdx;
+          }
+        }
       }
-      if (slot.approach === "social-proof") delete slot.seedId;
+      if (pickedIdx >= 0) {
+        if (spread[index] !== "story" && deferredStories > 0) {
+          deferredStories -= 1;
+        }
+        slot.seed = facts[pickedIdx];
+        factUses[pickedIdx] = (factUses[pickedIdx] ?? 0) + 1;
+        factDays[pickedIdx]!.push(day);
+        nextFactCursor = (pickedIdx + 1) % facts.length;
+        delete slot.seedId;
+      } else {
+        if (spread[index] === "story") {
+          deferredStories += 1;
+        }
+        slot.approach = "product-led";
+        slot.angle =
+          FALLBACK_PRODUCT_ANGLES[
+            fallbackAngleCursor++ % FALLBACK_PRODUCT_ANGLES.length
+          ];
+      }
     });
   }
   const staged = withEveryStage(slots);

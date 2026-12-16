@@ -154,6 +154,12 @@ export const cmoMeasurementSchema = z
     name: z.string(),
     measures: z.string(),
     status: z.enum(["connected", "pending", "none"]),
+    readOnly: z
+      .boolean()
+      .optional()
+      .describe(
+        "A test copy uses the original Cuso’s accounts and cannot connect its own.",
+      ),
   })
   .openapi("CmoMeasurement");
 
@@ -1169,6 +1175,18 @@ export const cmoOverviewSchema = z
     sokoBotId: z.string(),
     projectId: z.string(),
     roomId: z.string(),
+    chatRoomRevision: z
+      .string()
+      .optional()
+      .describe("Opaque room revision for a conditional read acknowledgement."),
+    chatUnreadCount: z
+      .number()
+      .int()
+      .nonnegative()
+      .optional()
+      .describe(
+        "Unread top-level messages in this Cuso's room for the current member.",
+      ),
     botStatus: z.string(),
     learning: z
       .enum(["running", "failed", "done"])

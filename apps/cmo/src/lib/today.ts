@@ -272,8 +272,8 @@ export function needsYou(overview: CmoOverview): NeedsYou[] {
   if (drafts.length > 0) {
     items.push({
       id: "drafts",
-      title: `${plural(drafts.length, "post waits", "posts wait")} for your OK`,
-      detail: "Nothing goes out until you approve.",
+      title: `${plural(drafts.length, "post needs", "posts need")} approval`,
+      detail: "Nothing goes live until you approve.",
       action: drafts.length === 1 ? "Review post" : "Review posts",
       view: "calendar",
     });

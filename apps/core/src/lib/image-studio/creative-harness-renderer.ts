@@ -743,12 +743,12 @@ export async function withCreativeRenderer<T>(
       ),
     );
     let sandbox: Sandbox | null = null;
-    try {
-      sandbox = await Sandbox.create({
+    const createSandbox = (region?: string) =>
+      Sandbox.create({
         ...sandboxCredentials(),
         name: `cmo-creative-${sanitizeSandboxJobId(options.jobId)}`,
         source: { type: "snapshot", snapshotId },
-        region: SANDBOX_REGION,
+        ...(region ? { region } : {}),
         resources: { vcpus: SANDBOX_VCPUS },
         timeout: sandboxTimeoutMs,
         networkPolicy: "deny-all",
@@ -756,20 +756,56 @@ export async function withCreativeRenderer<T>(
         tags: { app: "cmo-creative" },
         ...(options.signal ? { signal: options.signal } : {}),
       });
+    try {
+      sandbox = await createSandbox(SANDBOX_REGION);
     } catch (error) {
-      recordCoreWarning(
-        { operation: "cmo_creative_renderer" },
-        {
-          message:
-            "Creative sandbox creation failed; falling back to headless browser",
-          why: "Sandbox.create threw when starting the creative render snapshot",
-          fix: "Check CMO_CREATIVE_RENDER_SNAPSHOT_ID and Vercel Sandbox quota if this repeats.",
-        },
-        {
-          jobId: options.jobId ?? null,
-          failure: messageSafeErrorFields(error),
-        },
-      );
+      const fields = messageSafeErrorFields(error);
+      if (fields.code === "snapshot_region_mismatch") {
+        recordCoreWarning(
+          { operation: "cmo_creative_renderer" },
+          {
+            message:
+              "Creative sandbox snapshot region mismatch; retrying in snapshot's native region",
+            why: "CMO_CREATIVE_RENDER_SNAPSHOT_ID was created outside fra1",
+            fix: "Recreate CMO_CREATIVE_RENDER_SNAPSHOT_ID in fra1 to remove cross-region latency.",
+          },
+          {
+            jobId: options.jobId ?? null,
+            failure: fields,
+          },
+        );
+        try {
+          sandbox = await createSandbox(undefined);
+        } catch (retryError) {
+          recordCoreWarning(
+            { operation: "cmo_creative_renderer" },
+            {
+              message:
+                "Creative sandbox creation failed; falling back to headless browser",
+              why: "Sandbox.create threw even after retrying without region override",
+              fix: "Recreate CMO_CREATIVE_RENDER_SNAPSHOT_ID in fra1 and check Vercel Sandbox quota.",
+            },
+            {
+              jobId: options.jobId ?? null,
+              failure: messageSafeErrorFields(retryError),
+            },
+          );
+        }
+      } else {
+        recordCoreWarning(
+          { operation: "cmo_creative_renderer" },
+          {
+            message:
+              "Creative sandbox creation failed; falling back to headless browser",
+            why: "Sandbox.create threw when starting the creative render snapshot",
+            fix: "Check CMO_CREATIVE_RENDER_SNAPSHOT_ID and Vercel Sandbox quota if this repeats.",
+          },
+          {
+            jobId: options.jobId ?? null,
+            failure: fields,
+          },
+        );
+      }
     }
 
     if (sandbox) {

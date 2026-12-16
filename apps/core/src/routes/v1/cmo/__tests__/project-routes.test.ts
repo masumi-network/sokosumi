@@ -353,6 +353,7 @@ describe("CMO routes naming a Cuso by his Project", () => {
     ["POST", `/updates/${ID}/revert`, undefined],
     ["POST", "/measurement/google_analytics/connect", RETURN_URL],
     ["POST", "/measurement/google_analytics/finalize", undefined],
+    ["POST", "/seo/google-access", { access: "both" }],
     ["POST", "/ads/google_ads/connect", RETURN_URL],
     ["POST", "/top-up", RETURN_URL],
     ["POST", "/ads/finalize", { connectionId: "c", sessionUri: null }],

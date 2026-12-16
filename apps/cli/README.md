@@ -104,6 +104,8 @@ The optional `runtime run` command starts one Task with the operator's existing 
 It keeps that profile's model and tools, unless the operator supplies model or provider overrides.
 See the [Hermes pilot](docs/hermes-preprod-pilot.md). Live Hermes execution remains unverified.
 
+[VERIFIED: `src/cli/commands/coworkers-setup.ts`, `src/coworker/agent-sandbox.ts`] A chat Coworker can answer from your own computer with Codex or Claude Code: `sokosumi coworkers setup` asks which (`--agent codex|claude-code` without a terminal), installs its pinned ACP adapter and saves the choices for `sokosumi runtime serve`, which runs the agent in a macOS sandbox with no shell, file or network access beyond its model host. Claude Code needs a model credential made only for this Coworker (an Anthropic Console API key, or a `claude setup-token` token), never your personal Claude login. Setup stores it in that Coworker's own agent home, and the agent can read it. Whatever the saved choices or flags say, an install that runs Claude Code gets no tools, no owner settings and no working folder. See the [chat runtime pilot](docs/chat-runtime-pilot.md#claude-code).
+
 Install the framework-neutral Skill from the repository:
 
 ```bash

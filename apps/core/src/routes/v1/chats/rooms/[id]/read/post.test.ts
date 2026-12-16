@@ -240,6 +240,16 @@ beforeEach(() => {
 });
 
 describe("POST /chats/rooms/{id}/read", () => {
+  it("keeps a new reply unread if the room changed while chat was loading", async () => {
+    const response = await createApp(userAuthContext).request(
+      `/${ROOM_ID}/read?ifRoomRevision=2025-12-31T23:59:59.000Z`,
+      { method: "POST" },
+    );
+    expect(response.status).toBe(409);
+    expect(readStateUpsertMock).not.toHaveBeenCalled();
+    expect(notificationUpdateManyAndReturnMock).not.toHaveBeenCalled();
+  });
+
   it("upserts lastReadAt, clears markedUnreadAt, and marks unread CHAT notifications for the room", async () => {
     const response = await createApp(userAuthContext).request(
       `/${ROOM_ID}/read`,

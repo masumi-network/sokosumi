@@ -1050,3 +1050,47 @@ it("cross-filters network and pillar pill counts symmetrically without hiding ze
   });
   expect(renderedCards()).toBe(10);
 });
+
+it("renders withoutPicture drafts as openable Needs visual cards instead of Being made", async () => {
+  const entry = {
+    ...overview.strategy!.calendar[0]!,
+    id: "reel-review-failed",
+    channel: "x",
+    format: "video",
+    status: "draft" as const,
+    title: "22,264 Souvenirs",
+    draft: "Every festival attendee scanned one pass.",
+  };
+  const strategy = {
+    ...overview.strategy!,
+    calendar: [entry],
+  };
+  await act(async () =>
+    root.render(
+      <CalendarPage
+        overview={{
+          ...overview,
+          strategy,
+          approvedStrategy: strategy,
+          media: [],
+          production: {
+            ...overview.production,
+            withoutPicture: [entry.id],
+          },
+        }}
+        drafts={drafts()}
+        onAsk={async () => {}}
+        onRegenerateVisual={async () => null}
+      />,
+    ),
+  );
+
+  expect(text()).toContain("22,264 Souvenirs");
+  expect(text()).toContain("Needs visual");
+  expect(text()).not.toContain("Being made");
+
+  await press("22,264 Souvenirs");
+  const sheet = container.querySelector(".sheet");
+  expect(sheet).not.toBeNull();
+  expect(sheet?.textContent).toContain("No visual yet.");
+});

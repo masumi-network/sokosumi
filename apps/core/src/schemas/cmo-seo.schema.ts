@@ -181,12 +181,22 @@ export const cmoSeoAuditSchema = z
   .openapi("CmoSeoAudit");
 export type CmoSeoAudit = z.infer<typeof cmoSeoAuditSchema>;
 
+export const cmoAuditAccessSchema = z
+  .enum(["public", "search_console", "both"])
+  .openapi("CmoAuditAccess");
+export type CmoAuditAccess = z.infer<typeof cmoAuditAccessSchema>;
+
 export const cmoSeoSchema = z
   .object({
     websiteUrl: z.string(),
     countryCode: z.string(),
     languageCode: z.string(),
     audit: cmoSeoAuditSchema,
+    googleAuditAccess: cmoAuditAccessSchema
+      .optional()
+      .describe(
+        "This member’s active Google authorization for this Project’s CMO audits.",
+      ),
     searchConsole: cmoSearchConsoleSchema,
     articles: z.array(cmoSeoSuggestionSchema),
     pageChanges: z.array(cmoSeoSuggestionSchema),

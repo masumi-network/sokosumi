@@ -143,7 +143,11 @@ export function screenOverview(screen: Screen): CmoOverview {
   switch (screen) {
     case "reading":
       return reading({
-        work: work("research", { sectionsSaved: 3 }),
+        measurement: reading().measurement.map((source) => ({
+          ...source,
+          status: "none",
+        })),
+        work: work("research", { sectionsSaved: 3, startedAt: new Date() }),
       });
     case "writing": {
       const research = work("research", { sectionsSaved: 19 });

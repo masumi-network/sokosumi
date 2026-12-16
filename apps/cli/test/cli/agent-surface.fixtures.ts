@@ -136,7 +136,7 @@ export const UNCONFINED_RUNTIME: RuntimeDependencies = {
   confine: async (options) => ({
     prepareTurn: () => ({
       command: options.command,
-      cwd: options.cwd,
+      cwd: options.cwd as string,
       env: options.env,
       secrets: [],
       close: () => undefined,

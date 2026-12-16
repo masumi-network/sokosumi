@@ -92,9 +92,7 @@ it("opens on Today: the greeting, the month, the week, what needs the owner befo
     (draft) => draft.status === "NEEDS_APPROVAL",
   ).length;
   expect(needs).toContain(
-    waiting === 1
-      ? "1 post waits for your OK"
-      : `${waiting} posts wait for your OK`,
+    waiting === 1 ? "1 post needs approval" : `${waiting} posts need approval`,
   );
   expect(
     container.querySelectorAll(".needs-channel-row").length,
@@ -628,7 +626,7 @@ it("shows Next 7 days and Every day on autopilot details when future posts wait 
   await act(async () => {
     routinesBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
-  expect(open).toHaveBeenCalledWith("settings");
+  expect(open).toHaveBeenCalledWith("settings", "cuso");
 });
 
 it("expands Comments on Today to load full history, filter by status and channel, load more, and collapse back to 4", async () => {
@@ -953,6 +951,18 @@ it("opens tomorrow's post or approves its exact revision in the Project's time z
       />,
     ),
   );
+  // Compact summary by default (no full post list until expanded).
+  expect(container.querySelectorAll(".tomorrow-row")).toHaveLength(0);
+  expect(container.textContent).toContain("Going live tomorrow");
+  expect(container.textContent).toContain("2 LinkedIn posts");
+  expect(container.textContent).toContain("1 needs approval");
+
+  const showButton = Array.from(container.querySelectorAll("button")).find(
+    (b) => b.textContent?.trim() === "Show",
+  );
+  expect(showButton).toBeDefined();
+  await act(async () => showButton!.click());
+
   const rows = container.querySelectorAll(".tomorrow-row");
   expect(rows).toHaveLength(2);
   const row = rows[0]!;

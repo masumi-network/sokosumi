@@ -74,70 +74,81 @@ export function ChatBubbleFace() {
           </clipPath>
         ))}
       </defs>
-      <circle className="cf-skin" cx="256" cy="256" r="256" />
-      <g className="cf-ink" fill="none" strokeWidth="15" strokeLinecap="round">
-        <g className="cf-brows">
-          <path d="M138 146 Q158 128 186 126" />
-          <path d="M328 106 Q350 102 366 114" />
-        </g>
-        <g className="cf-mouth">
-          <path className="cf-grin" d="M128 354 Q250 432 376 344" />
-          <path d="M106 340 Q114 356 132 354" />
-        </g>
-      </g>
       <path
-        className="cf-mouth-open cf-black"
-        d="M140 356 Q252 472 368 346 Q252 410 140 356 Z"
+        className="cf-skin"
+        strokeWidth="12"
+        d="M56 8H456V32H480V56H504V360H480V384H456V408H224V440H192V472H160V504H128V408H56V384H32V360H8V56H32V32H56Z"
       />
-      {EYES.map((eye) => (
-        <g key={eye.side} className={`cf-eye cf-eye-${eye.side}`}>
-          <ellipse
-            cx={eye.cx}
-            cy={eye.cy}
-            rx={eye.rx}
-            ry={eye.ry}
-            className="cf-white"
-          />
-          <g clipPath={`url(#${id}-${eye.side})`}>
-            <g className="cf-pupil">
-              <circle
-                cx={eye.pupil.cx}
-                cy={eye.pupil.cy}
-                r={eye.pupil.r}
-                className="cf-black"
-              />
-              <circle
-                cx={eye.pupil.cx - eye.pupil.r + 4}
-                cy={eye.pupil.cy - 6}
-                r="11"
-                className="cf-white"
-              />
-              <circle
-                cx={eye.pupil.cx - eye.pupil.r + 10}
-                cy={eye.pupil.cy + 20}
-                r="9"
-                className="cf-white"
+      <g transform="translate(0 -40)">
+        <g
+          className="cf-ink"
+          fill="none"
+          strokeWidth="15"
+          strokeLinecap="round"
+        >
+          <g className="cf-brows">
+            <path d="M138 146 Q158 128 186 126" />
+            <path d="M328 106 Q350 102 366 114" />
+          </g>
+          <g className="cf-mouth">
+            <path className="cf-grin" d="M128 354 Q250 432 376 344" />
+            <path d="M106 340 Q114 356 132 354" />
+          </g>
+        </g>
+        <path
+          className="cf-mouth-open cf-black"
+          d="M140 356 Q252 472 368 346 Q252 410 140 356 Z"
+        />
+        {EYES.map((eye) => (
+          <g key={eye.side} className={`cf-eye cf-eye-${eye.side}`}>
+            <ellipse
+              cx={eye.cx}
+              cy={eye.cy}
+              rx={eye.rx}
+              ry={eye.ry}
+              className="cf-white"
+            />
+            <g clipPath={`url(#${id}-${eye.side})`}>
+              <g className="cf-pupil">
+                <circle
+                  cx={eye.pupil.cx}
+                  cy={eye.pupil.cy}
+                  r={eye.pupil.r}
+                  className="cf-black"
+                />
+                <circle
+                  cx={eye.pupil.cx - eye.pupil.r + 4}
+                  cy={eye.pupil.cy - 6}
+                  r="11"
+                  className="cf-white"
+                />
+                <circle
+                  cx={eye.pupil.cx - eye.pupil.r + 10}
+                  cy={eye.pupil.cy + 20}
+                  r="9"
+                  className="cf-white"
+                />
+              </g>
+              <rect
+                className="cf-lid cf-black"
+                x={eye.cx - eye.rx}
+                y={eye.cy - 32}
+                width={eye.rx * 2}
+                height="36"
               />
             </g>
-            <rect
-              className="cf-lid cf-black"
-              x={eye.cx - eye.rx}
-              y={eye.cy - 32}
-              width={eye.rx * 2}
-              height="36"
+            <ellipse
+              className="cf-outline"
+              cx={eye.cx}
+              cy={eye.cy}
+              rx={eye.rx}
+              ry={eye.ry}
+              fill="none"
+              strokeWidth="15"
             />
           </g>
-          <ellipse
-            className="cf-outline"
-            cx={eye.cx}
-            cy={eye.cy}
-            rx={eye.rx}
-            ry={eye.ry}
-            fill="none"
-            strokeWidth="15"
-          />
-        </g>
-      ))}
+        ))}
+      </g>
     </svg>
   );
 }

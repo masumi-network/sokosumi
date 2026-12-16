@@ -69,6 +69,7 @@ import mountSetCmoPresenterForProject from "./projects/[projectId]/presenter/put
 import mountRestartCmoForProject from "./projects/[projectId]/restart/post.js";
 import mountGetCmoResultsForProject from "./projects/[projectId]/results/get.js";
 import mountGetCmoSeoForProject from "./projects/[projectId]/seo/get.js";
+import mountSetCmoGoogleAuditAccessForProject from "./projects/[projectId]/seo/google-access/post.js";
 import mountRequestCmoArticleIdeasForProject from "./projects/[projectId]/seo/ideas/post.js";
 import mountSearchCmoKeywordsForProject from "./projects/[projectId]/seo/keywords/post.js";
 import mountRequestCmoArticleDraftForProject from "./projects/[projectId]/seo/suggestions/[id]/draft/post.js";
@@ -186,6 +187,7 @@ mountSetCmoTimeZoneForProject(app);
 mountMarkCmoUpgradeSeenForProject(app);
 mountGetCmoResultsForProject(app);
 mountGetCmoSeoForProject(app);
+mountSetCmoGoogleAuditAccessForProject(app);
 mountSearchCmoKeywordsForProject(app);
 mountRequestCmoArticleIdeasForProject(app);
 mountRequestCmoArticleDraftForProject(app);

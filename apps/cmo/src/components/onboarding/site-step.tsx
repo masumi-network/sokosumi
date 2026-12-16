@@ -8,6 +8,7 @@ import { BRAND_SECTIONS } from "../../lib/brand-sections";
 import type { CusoMessage } from "../../lib/chat-messages";
 import { hostOf } from "../brand-profile";
 import { CusoVideo } from "../cuso-video";
+import { StatusText } from "../status";
 import { SubmitButton } from "../submit-button";
 import type { SkipSubscription, StartTopUp } from "../top-up";
 import {
@@ -43,6 +44,7 @@ interface SiteStepProps {
     answer: Answer,
     note?: string,
   ) => Promise<void>;
+  onGoogleSetup: () => void;
   onSkip: () => Promise<void>;
   /** "See your brand" or "Write my plan": on to the next step. */
   onContinue: () => void;
@@ -68,6 +70,7 @@ export function SiteStep({
   finished,
   skipped,
   onAnswer,
+  onGoogleSetup,
   onSkip,
   onContinue,
   onRetry,
@@ -79,6 +82,13 @@ export function SiteStep({
   const brain = overview.brandBrain;
   const work = overview.work?.kind === "research" ? overview.work : null;
   const site = hostOf(overview.websiteUrl);
+  const google = overview.measurement.filter(
+    (source) => source.provider !== "shopify",
+  );
+  const missing = google.find(
+    (source) => !source.readOnly && source.status !== "connected",
+  );
+  const connected = google.filter((source) => source.status === "connected");
   // Cuso may stop to ask the founder something before he saves a Brand Brain.
   const stopped =
     phase === "failed" &&
@@ -182,6 +192,24 @@ export function SiteStep({
         </p>
         <h1 className="ob-h1">{title}</h1>
         <Checklist items={checklist} />
+        {connected.length ? (
+          <StatusText>
+            {connected.length === 2
+              ? "Analytics and Search Console"
+              : connected[0]?.name}{" "}
+            connected
+          </StatusText>
+        ) : null}
+        {missing ? (
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            aria-haspopup="dialog"
+            onClick={onGoogleSetup}
+          >
+            {connected.length ? "Connect " + missing.name : "Connect Google"}
+          </button>
+        ) : null}
       </div>
 
       {failed ? (

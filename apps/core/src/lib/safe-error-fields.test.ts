@@ -291,4 +291,26 @@ describe("messageSafeErrorFields", () => {
       expect(messageSafeErrorFields(error)).toEqual({ errorName: "Error" });
     });
   });
+
+  it("extracts Vercel Sandbox APIError HTTP status and safe error code without leaking message text", () => {
+    const err = Object.assign(new Error("secret snapshot path"), {
+      name: "APIError",
+      response: { status: 400 },
+      json: { error: { code: "snapshot_region_mismatch", message: "secret" } },
+    });
+    expect(messageSafeErrorFields(err)).toEqual({
+      errorName: "APIError",
+      status: 400,
+      code: "snapshot_region_mismatch",
+    });
+  });
+
+  it("preserves CreativeHarnessRunError as a known safe error name", () => {
+    const err = Object.assign(new Error("secret prompt text"), {
+      name: "CreativeHarnessRunError",
+    });
+    expect(messageSafeErrorFields(err)).toEqual({
+      errorName: "CreativeHarnessRunError",
+    });
+  });
 });

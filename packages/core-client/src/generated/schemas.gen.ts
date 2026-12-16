@@ -78496,6 +78496,15 @@ export const CmoOverviewSchema = {
         roomId: {
             type: 'string'
         },
+        chatRoomRevision: {
+            type: 'string',
+            description: 'Opaque room revision for a conditional read acknowledgement.'
+        },
+        chatUnreadCount: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Unread top-level messages in this Cuso\'s room for the current member.'
+        },
         botStatus: {
             type: 'string'
         },
@@ -83092,6 +83101,10 @@ export const CmoMeasurementSchema = {
                 'pending',
                 'none'
             ]
+        },
+        readOnly: {
+            type: 'boolean',
+            description: 'A test copy uses the original Cuso’s accounts and cannot connect its own.'
         }
     },
     required: [
@@ -84387,6 +84400,15 @@ export const CmoOverviewShellSchema = {
         },
         roomId: {
             type: 'string'
+        },
+        chatRoomRevision: {
+            type: 'string',
+            description: 'Opaque room revision for a conditional read acknowledgement.'
+        },
+        chatUnreadCount: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Unread top-level messages in this Cuso\'s room for the current member.'
         },
         botStatus: {
             type: 'string'
@@ -87294,6 +87316,9 @@ export const CmoSeoSchema = {
         audit: {
             $ref: '#/components/schemas/CmoSeoAudit'
         },
+        googleAuditAccess: {
+            $ref: '#/components/schemas/CmoAuditAccess'
+        },
         searchConsole: {
             $ref: '#/components/schemas/CmoSearchConsole'
         },
@@ -87519,6 +87544,16 @@ export const CmoSeoAuditSchema = {
         'retryAt',
         'failedTries'
     ]
+} as const;
+
+export const CmoAuditAccessSchema = {
+    type: 'string',
+    enum: [
+        'public',
+        'search_console',
+        'both'
+    ],
+    description: 'This member’s active Google authorization for this Project’s CMO audits.'
 } as const;
 
 export const CmoSearchConsoleSchema = {

@@ -289,6 +289,7 @@ import {
   cmoWritesSceneVisuals,
   finishCmoChatPicture,
   isCmoCreativeHarnessPiece,
+  isCmoMediaJobLive,
   isCmoPieceHarnessEligible,
   isCmoShortVideoHarnessEligible,
   listCmoMediaJobs,
@@ -5001,6 +5002,7 @@ describe("a cmo-v11 picture", () => {
           visualKey: "vis-1",
           status: "SUCCEEDED",
           assetId: "asset-1",
+          falRequestId: null,
           prompt: "",
           rejected: false,
           rejectionReason: null,
@@ -5016,6 +5018,7 @@ describe("a cmo-v11 picture", () => {
           visualKey: "vis-1",
           status: "SUCCEEDED",
           assetId: null,
+          falRequestId: null,
           prompt: "",
           rejected: true,
           rejectionReason: null,
@@ -7233,6 +7236,51 @@ describe("a cmo-v11 picture", () => {
       } finally {
         envSpy.mockRestore();
       }
+    });
+  });
+
+  describe("isCmoMediaJobLive for SUBMISSION_UNCERTAIN", () => {
+    it("waits on fresh uncertain rows and stops waiting on aged unreconcilable rows without falRequestId", () => {
+      const now = Date.now();
+      const freshUncertain = job({
+        status: "SUBMISSION_UNCERTAIN",
+        assetId: null,
+        falRequestId: null,
+        createdAt: new Date(now - 5 * 60_000),
+      });
+      const agedNoRequest = job({
+        status: "SUBMISSION_UNCERTAIN",
+        assetId: null,
+        falRequestId: null,
+        createdAt: new Date(now - 50 * 60_000),
+      });
+      const agedWithRequestUnderSixHours = job({
+        status: "SUBMISSION_UNCERTAIN",
+        assetId: null,
+        falRequestId: "fal-req-123",
+        createdAt: new Date(now - 50 * 60_000),
+      });
+      const agedWithRequestOverSixHours = job({
+        status: "SUBMISSION_UNCERTAIN",
+        assetId: null,
+        falRequestId: "fal-req-456",
+        createdAt: new Date(now - 7 * 60 * 60_000),
+      });
+
+      expect(isCmoMediaJobLive(freshUncertain, now)).toBe(true);
+      expect(cmoSlotAction(piece(), [freshUncertain])).toEqual({
+        kind: "wait",
+      });
+
+      expect(isCmoMediaJobLive(agedNoRequest, now)).toBe(false);
+      expect(cmoSlotAction(piece(), [agedNoRequest])).toMatchObject({
+        kind: "start",
+        step: "image",
+        attempt: 2,
+      });
+
+      expect(isCmoMediaJobLive(agedWithRequestUnderSixHours, now)).toBe(true);
+      expect(isCmoMediaJobLive(agedWithRequestOverSixHours, now)).toBe(false);
     });
   });
 });

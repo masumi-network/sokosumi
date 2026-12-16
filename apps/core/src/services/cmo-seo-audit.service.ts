@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { ssrfSafeFetch } from "@sokosumi/net";
 import { SEO_FULL_AUDIT_CREDITS } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
@@ -33,6 +32,11 @@ import {
   changeTaskScheduleState,
   runTaskScheduleNow,
 } from "@/services/task-schedule.service";
+import {
+  isCmoMonitorOperation,
+  MONITORS_READ,
+  operationIdFor,
+} from "./cmo-monitor-id";
 import { cmoSeoMarket } from "./cmo-seo-market";
 
 /** Monday 06:00 UTC: the audit is done before the owner's week starts in Europe. */
@@ -57,8 +61,6 @@ const FIRST_AUDIT_GAP_MS = 2 * 24 * 60 * 60 * 1000;
 const FIRST_AUDIT_RETRY_WAITS_MS = [60 * 60 * 1000, 6 * 60 * 60 * 1000];
 /** A test copy starts no audit while its family had one this recently (ADR 0073). */
 const TEST_COPY_AUDIT_GAP_MS = 7 * 24 * 60 * 60 * 1000;
-/** Monitors `cmoSeoMonitors` reads per Project, so the generations a Project can have. */
-const MONITORS_READ = 20;
 const ISSUE_SEVERITIES = ["critical", "major", "minor"] as const;
 const TOP_ISSUES = 6;
 const TOP_READINGS = 12;
@@ -289,14 +291,6 @@ async function testCopyAuditedSince(
   return audit !== null;
 }
 
-/** A stable UUID per Project and monitor generation, so a retried sync makes one monitor. */
-function operationIdFor(projectId: string, generation: number): string {
-  const hex = createHash("sha256")
-    .update(`cmo-seo-weekly:${projectId}:${generation}`)
-    .digest("hex");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-}
-
 /**
  * A Cuso that was let go (archived or deleted) leaves the production sync, so
  * `keepCmoSeoAudit` never pauses his weekly audit and it would go on charging
@@ -330,9 +324,10 @@ export async function pauseCmoSeoAuditsWithoutCuso(): Promise<number> {
   for (const schedule of orphans) {
     const { projectId, ownerId, organizationId, createOperation } = schedule;
     if (!projectId || !ownerId || !organizationId || !createOperation) continue;
-    const madeByCmo = Array.from({ length: MONITORS_READ }, (_, generation) =>
-      operationIdFor(projectId, generation),
-    ).includes(createOperation.operationId);
+    const madeByCmo = isCmoMonitorOperation(
+      projectId,
+      createOperation.operationId,
+    );
     if (!madeByCmo) continue;
     await changeTaskScheduleState(
       runnerVars(schedule.workspaceId, ownerId, organizationId),

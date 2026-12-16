@@ -77,6 +77,7 @@ import {
 import {
   connectionVersion,
   recordSeoConnectionFailure,
+  resolveAuditSearchConsole,
   resolveSeoStatisticsIntegration,
   type SeoStatisticsIntegration,
 } from "@/services/seo-connections.service";
@@ -300,12 +301,17 @@ export async function syncProjectSeoStatistics(
   if (selected.some((page) => !page))
     throw unprocessableEntity("A selected page is unavailable in this Project");
   const pageUrls = selected.flatMap((page) => (page ? [page.url] : []));
-  const integration = await integrationFor(actor, input.provider);
+  const resolveAccount = () =>
+    audit?.cmoProof
+      ? resolveAuditSearchConsole(actor, audit.cmoProof)
+      : integrationFor(actor, input.provider);
+  const integration = await resolveAccount();
   if (!integration)
     throw unprocessableEntity("Connect this account in SEO statistics");
   if (
     audit &&
     (input.provider !== "search_console" ||
+      (audit.cmoProof && audit.cmoProof.propertyId !== input.propertyId) ||
       connectionVersion(integration) !== audit.connectionVersion ||
       pageUrls.length !== audit.pageUrls.length ||
       pageUrls.some((url) => !audit.pageUrls.includes(url)))
@@ -333,7 +339,7 @@ export async function syncProjectSeoStatistics(
       Parameters<typeof recordNativeSeoMetrics>[2]
     >["outcomes"],
   ) => {
-    const current = await integrationFor(actor, input.provider);
+    const current = await resolveAccount();
     if (
       !current ||
       current.connectionRevision !== integration.connectionRevision ||

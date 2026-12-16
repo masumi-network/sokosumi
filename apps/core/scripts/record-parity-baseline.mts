@@ -21,7 +21,7 @@ if (process.argv.length !== 3 || !Object.hasOwn(files, file))
 const template = new URL(process.env.DATABASE_URL ?? "postgresql://missing");
 if (!["localhost", "127.0.0.1", "[::1]"].includes(template.hostname))
   throw new Error(
-    "DATABASE_URL must explicitly name a migrated, empty local PostgreSQL test template.",
+    "DATABASE_URL must explicitly name an empty local PostgreSQL test template built with prisma:apply-baselines.",
   );
 const core = fileURLToPath(new URL("..", import.meta.url));
 const beforeFixtures = new Map(
@@ -52,88 +52,66 @@ try {
       "utf8",
     ),
   );
-  // prisma:apply-baselines already creates both Networks. Keep the legacy
-  // recordings untouched when the template has no public layout to replay.
+  if (pending.has(file))
+    throw new Error(
+      `${file} does not pass on the split layout yet (ticket ${pending.get(file)}); there is nothing to record.`,
+    );
+  // prisma:apply-baselines already creates both Networks. Record only that
+  // split layout, the one CI's Network SQL parity job checks.
   const source = new Client({ connectionString: template.toString() });
   await source.connect();
-  let splitTemplate: boolean;
   try {
     const { rows } = await source.query<{ split: boolean }>(
       "SELECT to_regnamespace('shared') IS NOT NULL AND to_regnamespace('mainnet') IS NOT NULL AND to_regnamespace('preprod') IS NOT NULL AS split",
     );
-    splitTemplate = rows[0].split;
+    if (!rows[0].split)
+      throw new Error(
+        "DATABASE_URL must name a template built with `pnpm --filter @sokosumi/database prisma:apply-baselines`; it has no shared, mainnet and preprod schemas.",
+      );
   } finally {
     await source.end();
   }
-  for (const layout of splitTemplate ? ["split"] : ["today", "split"]) {
-    if (layout === "split" && pending.has(file)) {
-      console.log(
-        `${file}: split layout is pending ticket ${pending.get(file)}; keeping its expected failure.`,
-      );
-      continue;
-    }
-    const name = `${prefix}_${layout}`;
-    await admin.query(
-      `CREATE DATABASE ${quote(name)} TEMPLATE ${quote(template.pathname.slice(1))}`,
-    );
-    const database = new URL(template);
-    database.pathname = `/${name}`;
-    const env: NodeJS.ProcessEnv = {
-      ...process.env,
-      PARITY_RECORD_RUN: `${process.pid}:${file}`,
-      RUN_DATABASE_INTEGRATION_TESTS: "true",
-      POSTGRES_TEST_DATABASE_PER_WORKER: "true",
-      DATABASE_URL: database.toString(),
-      DATABASE_URL_UNPOOLED: database.toString(),
-    };
-    for (const key of [
-      "CHARGE_TRACE_DIRECTORY",
-      "JOB_READS_TRACE_PATH",
-      "JOB_WRITES_RAW_PATH",
-      "JOB_WRITES_RACE_PATH",
-      "JOB_RENAME_RACE_PATH",
-      "SOKO_BOT_NETWORK_READ_RECORDING",
-    ])
-      delete env[key];
-    delete env.DATABASE_SCHEMA_SHARED;
-    delete env.DATABASE_SCHEMA_MAINNET;
-    delete env.DATABASE_SCHEMA_PREPROD;
-    delete env.SPLIT_LAYOUT_RUN;
-    delete env.FIRST_RULE_TODAY_DATABASE_URL;
-    delete env.POSTGRES_TEST_TEMPLATE_URL;
-    if (layout === "split" && !splitTemplate) {
-      run(
-        "bash",
-        [
-          resolve(
-            core,
-            "../../packages/database/scripts/split-network-layout.sh",
-          ),
-          database.toString(),
-        ],
-        env,
-      );
-    }
-    if (layout === "split") {
-      Object.assign(env, {
-        DATABASE_SCHEMA_SHARED: "shared",
-        DATABASE_SCHEMA_MAINNET: "mainnet",
-        DATABASE_SCHEMA_PREPROD: "preprod",
-      });
-    }
-    run(
-      "pnpm",
-      [
-        "exec",
-        "vitest",
-        "run",
-        file,
-        "--maxWorkers=2",
-        "--passWithNoTests=false",
-      ],
-      env,
-    );
-  }
+  const name = `${prefix}_split`;
+  await admin.query(
+    `CREATE DATABASE ${quote(name)} TEMPLATE ${quote(template.pathname.slice(1))}`,
+  );
+  const database = new URL(template);
+  database.pathname = `/${name}`;
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    PARITY_RECORD_RUN: `${process.pid}:${file}`,
+    RUN_DATABASE_INTEGRATION_TESTS: "true",
+    POSTGRES_TEST_DATABASE_PER_WORKER: "true",
+    DATABASE_URL: database.toString(),
+    DATABASE_URL_UNPOOLED: database.toString(),
+    DATABASE_SCHEMA_SHARED: "shared",
+    DATABASE_SCHEMA_MAINNET: "mainnet",
+    DATABASE_SCHEMA_PREPROD: "preprod",
+  };
+  for (const key of [
+    "CHARGE_TRACE_DIRECTORY",
+    "JOB_READS_TRACE_PATH",
+    "JOB_WRITES_RAW_PATH",
+    "JOB_WRITES_RACE_PATH",
+    "JOB_RENAME_RACE_PATH",
+    "SOKO_BOT_NETWORK_READ_RECORDING",
+    "SPLIT_LAYOUT_RUN",
+    "FIRST_RULE_TODAY_DATABASE_URL",
+    "POSTGRES_TEST_TEMPLATE_URL",
+  ])
+    delete env[key];
+  run(
+    "pnpm",
+    [
+      "exec",
+      "vitest",
+      "run",
+      file,
+      "--maxWorkers=2",
+      "--passWithNoTests=false",
+    ],
+    env,
+  );
   const written = globSync("src/**/*.json", { cwd: core }).filter(
     (path) =>
       !beforeFixtures.get(path)?.equals(readFileSync(resolve(core, path))),

@@ -96,6 +96,70 @@ const stored: CusoMessage = {
   createdAt: new Date().toISOString(),
 };
 
+it.each([".nav-chat", ".chat-bubble"])(
+  "keeps both counts through search and clears them after reading via %s",
+  async (trigger) => {
+    const overview = cmoOverview();
+    const reply = { ...stored, id: "reply", fromCuso: true, author: "Cuso" };
+    const markChatRead = vi.fn(async () => true);
+    const loadApp = vi.fn(async () => ({
+      overview: { ...overview, chatUnreadCount: 2, chatRoomRevision: "second" },
+      messages: [reply],
+    }));
+    render(
+      { ...overview, chatUnreadCount: 1 },
+      { loadApp, markChatRead },
+      "today",
+    );
+    const badges = () =>
+      Array.from(
+        host.querySelectorAll(".chat-count [aria-hidden]"),
+        (node) => node.textContent,
+      );
+    expect(badges()).toEqual(["+1", "+1"]);
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "k", ctrlKey: true }),
+      );
+    });
+    expect(badges()).toEqual(["+2", "+2"]);
+    expect(markChatRead).not.toHaveBeenCalled();
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "k", ctrlKey: true }),
+      );
+    });
+    const click = async (selector: string) => {
+      await act(async () => host.querySelector<HTMLElement>(selector)?.click());
+    };
+    await click(trigger);
+    expect(markChatRead).toHaveBeenCalledTimes(1);
+    expect(markChatRead).toHaveBeenCalledWith("second");
+    expect(badges()).toEqual([]);
+    await click(".chat-dock-action[aria-label='Close chat']");
+    expect(badges()).toEqual([]);
+  },
+);
+
+it("does not acknowledge a reply when chat closes before the thread arrives", async () => {
+  const overview = {
+    ...cmoOverview(),
+    chatUnreadCount: 1,
+    chatRoomRevision: "first",
+  };
+  const load = later<Awaited<ReturnType<CmoAppActions["loadApp"]>>>();
+  const markChatRead = vi.fn(async () => true);
+  render(overview, { loadApp: () => load.promise, markChatRead }, "today");
+  const button = host.querySelector<HTMLButtonElement>(".chat-bubble");
+  act(() => button?.click());
+  act(() => button?.click());
+  await act(async () => load.settle({ overview, messages: [stored] }));
+  expect(markChatRead).not.toHaveBeenCalled();
+  expect(button?.getAttribute("aria-label")).toBe(
+    "Chat with Cuso, 1 new message",
+  );
+});
+
 it("shows the message the moment it is sent, then Cuso at work once it is in", async () => {
   const sending = later<CusoMessage | null>();
   render(cmoOverview(), { sendMessage: () => sending.promise });

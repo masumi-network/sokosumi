@@ -46,7 +46,7 @@ const VALUE_OPTION_NAMES = [
   "event-id",
   "status",
   "comment",
-  /** `skills install --agent NAME`, repeatable. */
+  /** `skills install --agent NAME`, repeatable; `coworkers setup --agent codex|claude-code`. */
   "agent",
   /** `skills install --skill NAME`, repeatable. */
   "skill",
@@ -149,6 +149,8 @@ const BOOLEAN_OPTION_NAMES = [
   "once",
   /** `coworkers setup --renew-key`: replace a valid stored chat key (revokes the old one). */
   "renew-key",
+  /** `coworkers setup --model-key-stdin`: Claude Code's model credential, piped in. */
+  "model-key-stdin",
 ] as const;
 
 export const GLOBAL_BOOLEAN_FLAG_BY_TOKEN = {

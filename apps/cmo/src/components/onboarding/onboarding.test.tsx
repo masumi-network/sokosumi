@@ -48,6 +48,7 @@ const site = (
       finished={false}
       skipped={false}
       onAnswer={noop}
+      onGoogleSetup={() => {}}
       onSkip={noop}
       onContinue={() => {}}
       onRetry={async () => null}
@@ -96,10 +97,10 @@ describe("pre-hire Site", () => {
         onboard={async () => ({ attempt: 0, websiteUrl: "", errors: {} })}
       />,
     );
-    expect(html).toContain(
-      "Give me your website. I&#x27;ll show you a plan and the first posts.",
-    );
-    expect(html).toContain("Start reading");
+    expect(html).toContain("Let’s start with your website.");
+    expect(html).toContain("Connect Google and start");
+    expect(html).toContain("Start without Google");
+    expect(html).toContain('name="setupGoogle"');
     expect(html).toContain('value="acme.io"');
     expect(html).not.toContain("3 min");
     expect(html).toContain("Drafts your first posts");
@@ -116,6 +117,7 @@ describe("pre-hire Site", () => {
         onboard={async () => ({ attempt: 0, websiteUrl: "", errors: {} })}
       />,
     );
+    expect(html).not.toContain('name="setupGoogle"');
     expect(html).toContain('name="testCopyOf" value="project-source"');
     expect(html).toContain("Test copy.");
     expect(html).not.toContain('name="organizationId"');

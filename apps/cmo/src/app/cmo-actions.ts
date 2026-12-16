@@ -88,6 +88,7 @@ import {
   type PutCmoNewsletterRequest,
   pauseCmoCalendarEntryForProject,
   postChatsRoomsByIdMessages,
+  postChatsRoomsByIdRead,
   postComposioCallbackComplete,
   previewCmoMetaAd,
   putCmoNewsletterForProject,
@@ -114,6 +115,7 @@ import {
   setCmoAdCampaignStatusForProject,
   setCmoChannelProductionModeForProject,
   setCmoEmailAsksForProject,
+  setCmoGoogleAuditAccessForProject,
   setCmoPresenterForProject,
   setCmoSeoSuggestionStatusForProject,
   setCmoTimeZoneForProject,
@@ -161,6 +163,16 @@ import {
   type ConnectFailure,
 } from "../lib/connect-return";
 import { coreForCurrentUser } from "../lib/core";
+import { auditCookie, rememberAuditChoice } from "../lib/google-audit-intent";
+import {
+  type AuditChoice,
+  GOOGLE_SOURCES,
+  type GoogleSource,
+  googleAuditScope,
+  googlePairCookie,
+  missingGoogleSources,
+  selectedGoogleSources,
+} from "../lib/google-setup";
 import { INVITE_ONLY_NOTE, INVITE_ONLY_TITLE } from "../lib/invite-only";
 import { lastCusoCookie } from "../lib/last-cuso";
 import { type PolledOverview, withoutHeldMonth } from "../lib/month";
@@ -282,6 +294,7 @@ export interface OnboardFormState {
   websiteUrl: string;
   /** Where Cuso goes: an organization's id, or "" for a new organization. */
   organizationId?: string;
+  setupGoogle?: GoogleSource[];
   errors: { websiteUrl?: string; form?: string };
   /** Refused for an unpaid Cuso: where to continue with him instead. */
   unpaidCuso?: { href: string; businessName: string };
@@ -318,6 +331,10 @@ export async function onboard(
     attempt: previous.attempt + 1,
     websiteUrl: typed,
     organizationId,
+    setupGoogle:
+      testCopyOf || formData.has("skipGoogle")
+        ? []
+        : selectedGoogleSources(formData),
   };
 
   const timeZone = knownTimeZone(formData.get("timeZone"));
@@ -371,7 +388,25 @@ export async function onboard(
   const { projectId } = data.data;
   (await cookies()).set(...lastCusoCookie(projectId));
   revalidatePath("/");
-  redirect(`/?project=${encodeURIComponent(projectId)}`);
+  const back = `/?project=${encodeURIComponent(projectId)}`;
+  const [first, second] = result.setupGoogle;
+  if (first) {
+    // The Project already exists. A connection error must never restart hiring.
+    const connection = await startGoogleSetup(
+      core,
+      data.data,
+      result.setupGoogle,
+      "research",
+      googleAuditScope(result.setupGoogle),
+    ).catch(() => null);
+    if (connection?.url) redirect(connection.url);
+    if (!connection || connection.error) {
+      redirect(
+        `${back}&from=research&measure=failed&retry=${second ? "both" : first}`,
+      );
+    }
+  }
+  redirect(back);
 }
 
 /**
@@ -705,6 +740,21 @@ async function messagesFor(
     }),
   );
   return toCusoMessages(messages, Object.fromEntries(threads));
+}
+
+/** Advance only the current member's room timeline. Threads keep their own read state. */
+export async function markChatRead(
+  room: CusoRoom,
+  revision: string,
+): Promise<boolean> {
+  const core = await requireCore();
+  const { data } = await postChatsRoomsByIdRead({
+    query: { ifRoomRevision: revision },
+    client: core.client,
+    headers: chatHeaders(core, room),
+    path: { id: room.roomId },
+  });
+  return !!data;
 }
 
 /** The latest messages with Cuso, oldest first. */
@@ -1757,13 +1807,94 @@ export async function setAdCampaignStatus(
   return { overview: await withSkipped(data.data), error: null };
 }
 
+export async function setAuditAccess(
+  projectId: string,
+  access: AuditChoice | "public",
+): Promise<string | null> {
+  const { data, error } = await setCmoGoogleAuditAccessForProject({
+    ...(await requireCore()),
+    path: { projectId },
+    body: { access },
+  });
+  if (!data)
+    return errorText(
+      error,
+      "Could not update SEO Bot access. Try again on SEO.",
+    );
+  if (access === "public") (await cookies()).delete(auditCookie(projectId));
+  if (data.data.access !== access)
+    return "Search Console is shared. Analytics needs a single property matching this site.";
+  return null;
+}
+
 /** Starts connecting a measurement source to Cuso; the browser goes to the returned URL. */
 export async function connectMeasurement(
   projectId: string,
   provider: CmoMeasurement["provider"],
-  from: "launch" | "app" | "seo" | "channels",
+  from: "research" | "launch" | "app" | "seo" | "channels",
+  alsoSearchConsole = false,
+  audit?: AuditChoice,
 ): Promise<{ url: string | null; error: string | null }> {
   const core = await requireCore();
+  if (from !== "research" && from !== "seo")
+    return startMeasurement(core, projectId, provider, from);
+  const overview = await overviewOf(core, projectId);
+  if (!overview)
+    return { url: null, error: "Could not check your connections. Try again." };
+  const requested = GOOGLE_SOURCES.filter(
+    (id) =>
+      id === provider || (provider === "google_analytics" && alsoSearchConsole),
+  );
+  return startGoogleSetup(core, overview, requested, from, audit);
+}
+
+async function startGoogleSetup(
+  core: Awaited<ReturnType<typeof requireCore>>,
+  overview: CmoOverview,
+  requested: GoogleSource[],
+  from: "research" | "seo",
+  audit?: AuditChoice,
+) {
+  const missing = missingGoogleSources(overview.measurement);
+  // Only a verified property mismatch warrants replacing an active account.
+  if (
+    from === "seo" &&
+    requested.includes("google_search_console") &&
+    overview.measurement.some(
+      (s) =>
+        s.provider === "google_search_console" &&
+        s.status === "connected" &&
+        !s.readOnly,
+    ) &&
+    (await loadSeo(overview.projectId))?.searchConsole.status === "no_property"
+  )
+    missing.push("google_search_console");
+  const [first, second] = requested.filter((id) => missing.includes(id));
+  if (!first) {
+    const error = audit
+      ? await setAuditAccess(overview.projectId, audit)
+      : null;
+    return { url: null, error };
+  }
+  return startMeasurement(
+    core,
+    overview.projectId,
+    first,
+    from,
+    second ? crypto.randomUUID() : undefined,
+    audit,
+  );
+}
+
+async function startMeasurement(
+  core: Awaited<ReturnType<typeof requireCore>>,
+  projectId: string,
+  provider: CmoMeasurement["provider"],
+  from: string,
+  pair?: string,
+  audit?: AuditChoice,
+) {
+  const nonce = audit ? crypto.randomUUID() : undefined;
   const { data, error } = await connectCmoMeasurementForProject({
     ...core,
     path: { projectId, provider },
@@ -1772,11 +1903,24 @@ export async function connectMeasurement(
         provider,
         from,
         project: projectId,
+        ...(pair ? { pair } : {}),
+        ...(nonce ? { audit: nonce } : {}),
       }),
     },
   });
   if (!data) {
     return { url: null, error: errorText(error, "Could not start connecting") };
+  }
+  if (audit && nonce && provider !== "shopify")
+    await rememberAuditChoice(projectId, provider, from, nonce, audit);
+  if (pair) {
+    (await cookies()).set(googlePairCookie(projectId), pair, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: 15 * 60,
+    });
   }
   return { url: data.data.redirectUrl, error: null };
 }
@@ -1940,12 +2084,16 @@ export async function finalizeMeasurement(
   // keeps the connection.
   if (sessionUri) {
     const overview = await requireOverview(projectId);
-    const { error } = await completeSokoBotIntegrationAuth({
+    const { data, error } = await completeSokoBotIntegrationAuth({
       ...(await inCusoWorkspace(overview)),
       path: { sokoBotId: overview.sokoBotId },
       body: { sessionUri },
     });
-    return !error;
+    return (
+      !error &&
+      data?.data.provider === provider &&
+      data.data.status === "ACTIVE"
+    );
   }
   const core = await requireCore();
   const { error } = await finalizeCmoMeasurementForProject({

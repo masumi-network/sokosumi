@@ -1041,6 +1041,10 @@ a.button {
   line-height: 1;
 }
 
+.status-disc svg {
+  display: block;
+}
+
 .status-disc-ok {
   background: var(--ok);
 }
@@ -1220,49 +1224,54 @@ textarea:focus {
 }
 
 .brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--foreground);
+  text-decoration: none;
   position: relative;
   flex: 1;
   min-width: 0;
 }
 
-/* The business is a menu button: the brand's pages and its site. */
-.brand-button {
+/* The business is a menu button: the brand's pages and its site. Tools now owns the picker, and the brand links to the site. */
+.tools-button {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 4px 8px 4px 4px;
+  padding: 0 12px;
+  justify-content: space-between;
+  height: 40px;
   border: 1px solid var(--clear);
   border-radius: var(--radius);
   background: none;
   color: var(--foreground);
   font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
   text-align: left;
   cursor: pointer;
 }
 
-.brand-button:hover:not(:disabled),
-.brand-button[aria-expanded="true"] {
-  border-color: var(--control-line-strong);
-  background: var(--surface);
+/*
+ * One of the brand's pages is open: the current page is marked in the flyout.
+ * Keep its trigger secondary in the sidebar. Use the same ink as the pages
+ * and only show the card fill on hover or while the flyout itself is open.
+ * The phone keeps its own selected tab treatment.
+ */
+.tools-button:hover:not(:disabled),
+.tools-button[aria-expanded="true"] {
+  background: var(--card);
 }
 
-.brand-button:active:not(:disabled) {
+.tools-button:active:not(:disabled) {
   background: var(--press);
 }
 
-.brand-button:focus-visible {
+.tools-button:focus-visible {
   outline: 2px solid var(--foreground);
   outline-offset: 2px;
-}
-
-/*
- * One of the brand's pages is open: it reads as the page you are on. The
- * sidebar and the phone's top bar are already the tint, so it takes the card.
- */
-.brand-button[data-active] {
-  border-color: var(--control-line-strong);
-  background: var(--card);
 }
 
 .brand-name {
@@ -1289,31 +1298,68 @@ textarea:focus {
   font-size: 0.75rem;
 }
 
-.brand-chevron {
-  flex: none;
-  color: var(--muted);
-  transition: transform 150ms;
-}
-
-.brand-button[aria-expanded="true"] .brand-chevron {
-  transform: rotate(180deg);
-}
-
-.brand-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  z-index: 6;
+.app-search-trigger {
   display: grid;
-  gap: 2px;
-  width: max(100%, 220px);
-  padding: 6px;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  margin-left: auto;
+  color: var(--muted);
+  border: 1px solid var(--clear);
+  background: none;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.app-search-trigger:hover,
+.app-search-trigger:focus-visible {
+  color: var(--foreground);
+  border-color: var(--control-line-strong);
+}
+.tools-menu {
+  position: fixed;
+  top: clamp(8px, calc(100dvh - 424px), var(--tools-top, 288px));
+  left: calc(var(--side-width) + 6px);
+  max-height: calc(100dvh - 20px);
+  overflow: auto;
+  z-index: 6;
+  width: 248px;
+  padding: 8px;
   border: var(--line-width) solid var(--line);
   border-radius: var(--radius);
   background: var(--card);
 }
-
-.brand-menu a {
+@supports (top: anchor(top)) {
+  .side .tools-button {
+    anchor-name: --tools-trigger;
+  }
+  .side .tools-menu {
+    position-anchor: --tools-trigger;
+    top: clamp(8px, anchor(top), 100dvh - 424px);
+  }
+}
+.tools-menu [role="group"] + [role="group"] {
+  border-top: 1px solid var(--border);
+  margin-top: 6px;
+  padding-top: 6px;
+}
+.tools-menu .note {
+  padding: 5px 10px 4px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.nav .tools-menu a {
+  border: 0;
+  white-space: normal;
+}
+.nav .tools-menu a:active {
+  transform: none;
+}
+.nav .tools-menu a:hover {
+  background: var(--surface);
+}
+.tools-menu a {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1325,21 +1371,21 @@ textarea:focus {
   text-decoration: none;
 }
 
-.brand-menu a:hover,
-.brand-menu a:focus-visible {
+.tools-menu a:hover,
+.tools-menu a:focus-visible {
   background: var(--surface);
 }
 
-.brand-menu a:focus-visible {
+.tools-menu a:focus-visible {
   outline: 2px solid var(--foreground);
   outline-offset: -2px;
 }
 
-.brand-menu a[aria-current="page"] {
+.tools-menu a[aria-current="page"] {
   font-weight: 600;
 }
 
-.brand-menu a[aria-current="page"]::after {
+.tools-menu a[aria-current="page"]::after {
   margin-left: auto;
   width: 8px;
   height: 8px;
@@ -1348,31 +1394,56 @@ textarea:focus {
   content: "";
 }
 
-.brand-menu .brand-menu-site {
-  margin-top: 4px;
-  border-top: 1px solid var(--border);
-  border-radius: 0 0 var(--radius) var(--radius);
-  color: var(--muted);
-}
-
 /* A phone's top bar: only the brand's menu (desktop has the sidebar). */
 .phonebar {
   display: none;
 }
 
 .side .ob-who {
+  margin: 0 16px 12px;
   position: relative;
   flex: none;
 }
 
-.who-button {
+.account-name {
+  flex: 1;
+  min-width: 0;
   display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
+  gap: 1px;
+  text-align: left;
+}
+.account-name > * {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.account-name span {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.who-button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 10px;
+  padding: 5px 10px 5px 5px;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 0.875rem;
+  border: 1px solid var(--clear);
+  border-radius: var(--radius);
   background: none;
   cursor: pointer;
+}
+
+.who-button:hover,
+.who-button[aria-expanded="true"],
+.who-button:has(.avatar-ring-active) {
+  background: var(--card);
+  border-color: var(--control-line-strong);
+}
+.who-button[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
 }
 
 .who-button:focus-visible {
@@ -1423,12 +1494,19 @@ textarea:focus {
   background: var(--stage);
 }
 
+.side .ob-who-menu .ob-who-item {
+  font-size: 0.875rem;
+  min-height: 40px;
+}
 .side .ob-who-menu {
-  top: calc(100% + 6px);
+  top: auto;
+  bottom: calc(100% + 6px);
+  max-height: max(120px, calc(100dvh - 320px));
+  overflow-y: auto;
   right: 0;
   left: auto;
   z-index: 4;
-  width: 260px;
+  width: 100%;
 }
 
 .ob-who-person {
@@ -1518,23 +1596,99 @@ textarea:focus {
 }
 
 /* The chat, set apart above the pages in Cuso's Iris: always there, so it
-   reads as the way to Cuso, not one more page to pick. */
+   reads as the way to Cuso, not one more page to pick. Iris now stays on
+   his face, aligned with the page labels at the left of the speech bubble. */
 .nav a.nav-chat {
-  margin-bottom: 16px;
-  padding-left: 8px;
-  border-color: var(--line);
-  background: var(--primary);
-  color: var(--primary-foreground);
+  position: relative;
+  isolation: isolate;
+  height: 56px;
+  margin-block-end: 20px;
+  padding: 0 12px 12px 10px;
+  gap: 12px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--strip-foreground);
   font-weight: 600;
 }
 
-.nav a.nav-chat:hover {
-  border-color: var(--line);
-  background: var(--primary-hover);
+.nav-chat .cuso-face {
+  border: 0;
 }
 
-.nav-chat .cuso-face {
-  flex: none;
+/* One silhouette keeps the three pixel steps of the tail flush with the bubble. */
+.nav-chat::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: var(--strip);
+  clip-path: polygon(
+    4px 0,
+    calc(100% - 4px) 0,
+    calc(100% - 4px) 4px,
+    100% 4px,
+    100% 40px,
+    calc(100% - 4px) 40px,
+    calc(100% - 4px) 44px,
+    28px 44px,
+    28px 48px,
+    24px 48px,
+    24px 52px,
+    20px 52px,
+    20px 56px,
+    16px 56px,
+    16px 44px,
+    4px 44px,
+    4px 40px,
+    0 40px,
+    0 4px,
+    4px 4px
+  );
+}
+
+.nav-chat[aria-current="page"]::before {
+  content: "";
+  order: 1;
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+}
+
+.nav-chat:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .nav a.nav-chat:hover:not(:active) {
+    filter: drop-shadow(var(--shadow-button));
+  }
+}
+
+.nav a.nav-chat:active {
+  transform: none;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  /* Move the artwork, keeping the hit area still at its edges. */
+  .nav-chat:hover:not(:active) {
+    --chat-lift: -2px -2px;
+  }
+  .nav-chat > *,
+  .nav-chat::before,
+  .nav-chat::after {
+    translate: var(--chat-lift, none);
+    transition: translate 80ms steps(2);
+  }
+  .nav-chat .cuso-face {
+    transition:
+      translate 80ms steps(2),
+      transform 180ms cubic-bezier(0.2, 0.9, 0.3, 1.4);
+  }
+  .nav-chat:is(:hover, :focus-visible) .cuso-face {
+    transform: rotate(-10deg) scale(1.12);
+  }
 }
 
 /*
@@ -1766,6 +1920,7 @@ button.cuso-says:focus-visible {
   }
 
   .nav {
+    --tools-top: 278px;
     padding-top: 8px;
   }
 }
@@ -1863,29 +2018,51 @@ button.cuso-says:focus-visible {
   width: 64px;
   height: 64px;
   padding: 0;
-  border: var(--line-width) solid var(--line);
-  border-radius: 50%;
-  background: var(--card);
-  background-clip: padding-box;
-  box-shadow: var(--shadow-button);
+  border: 0;
+  background: transparent;
   color: var(--foreground);
   cursor: pointer;
-  transition:
-    background-color 80ms,
-    border-color 80ms,
-    box-shadow 80ms,
-    transform 80ms;
+  transition: transform 80ms;
 }
 
-.chat-bubble:hover {
-  border-color: var(--control-line-strong);
-  background: var(--surface);
+.chat-bubble-icon {
+  filter: drop-shadow(var(--shadow));
 }
 
 .chat-bubble:active {
   transform: translate(var(--offset), var(--offset));
-  box-shadow: none;
-  background: var(--press);
+}
+
+.chat-bubble:active .chat-bubble-icon {
+  filter: none;
+}
+
+.chat-count {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 26px;
+  height: 22px;
+  padding-inline: 5px;
+  border: var(--line-width) solid var(--face-ink);
+  border-radius: var(--radius);
+  background: var(--warn);
+  color: var(--primary-foreground);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.chat-bubble .chat-count {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat-count {
+    animation: chat-bubble-cuso-in 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
 }
 
 .chat-bubble:focus-visible {
@@ -1902,7 +2079,7 @@ button.cuso-says:focus-visible {
   height: 12px;
   border: var(--line-width) solid var(--line);
   border-radius: 50%;
-  background: var(--primary);
+  background: var(--ok);
 }
 
 /* Open, Cuso stays in the bubble and a small X on his corner says a press
@@ -2156,25 +2333,21 @@ button.cuso-says:focus-visible {
   }
 }
 
-/* Tertiary: words the owner could send but has not, so they borrow the
-   design's dashed line for "not yet" (skeletons, parked posts) on no fill,
-   small and muted, so three keep to two rows and sit under the thread.
-   Hover and focus make the line solid and bring the words up. */
+/* The suggestions are words the owner could send but has not. They use
+   the same solid chip as the other choices, with a clearer edge so they
+   never look like the dashed placeholders for skeletons and parked posts.
+   Hover and focus strengthen the edge and lift the fill. */
 .chat-dock .suggest .chip {
-  min-height: 28px;
-  padding: 0 10px;
-  border: var(--line-width) dashed var(--border);
-  background: var(--clear);
-  color: var(--muted);
-  font-size: 0.75rem;
+  border-color: var(--field-line);
 }
 
-.chat-dock .suggest .chip:hover:not(:disabled),
-.chat-dock .suggest .chip:focus-visible {
-  border-style: solid;
+.chat-dock .suggest .chip:is(:hover, :focus-visible) {
   border-color: var(--control-line-strong);
   background: var(--surface);
-  color: var(--foreground);
+}
+
+.chat-dock .suggest .chip:active {
+  background: var(--press);
 }
 
 /* Docked: the panel takes a column beside the page, which narrows to make
@@ -2183,6 +2356,13 @@ button.cuso-says:focus-visible {
 @media (min-width: 861px) {
   .app {
     --chat-side: min(440px, 40vw);
+  }
+
+  .chat-dock .suggest .chip {
+    max-width: 100%;
+    padding-block: 4px;
+    white-space: normal;
+    text-align: left;
   }
 
   .app[data-chat-docked] {
@@ -2340,13 +2520,15 @@ button.cuso-says:focus-visible {
   transform-origin: 50% 90%;
 }
 
-/* His face fills the round bubble. */
+/* His face fills the round bubble. The launcher now follows the sidebar’s stepped speech bubble. */
 .chat-bubble-icon,
 .chat-bubble-face {
   place-self: stretch;
 }
 
 .chat-bubble-face .cuso-face-live {
+  border: 0;
+  border-radius: 0;
   width: 100%;
   height: 100%;
 }
@@ -2386,6 +2568,7 @@ button.cuso-says:focus-visible {
 
 /* His face in parts (`ChatBubbleFace`): each part moves about its own centre. */
 .cuso-face-live .cf-skin {
+  stroke: var(--here);
   fill: var(--iris);
 }
 .cuso-face-live .cf-black {
@@ -2466,6 +2649,11 @@ button.cuso-says:focus-visible {
       transform var(--dock-in),
       display var(--dock-in) allow-discrete;
     view-transition-name: chat-dock;
+  }
+
+  /* Full-page chat navigates with the rest of the app, without a panel exit. */
+  .chat-dock.full {
+    transition: none;
   }
 
   ::view-transition-group(chat-dock) {
@@ -2594,57 +2782,111 @@ button.cuso-says:focus-visible {
 .thread {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
   max-width: 880px;
 }
 
 .msg {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  padding-inline: 8px;
 }
 
 /* Cuso speaks from the left and keeps clear of the right edge; the owner's
    words sit on the right in a flat bubble and keep clear of the left. */
-.thread > .msg-cuso {
-  padding-right: clamp(24px, 10%, 88px);
-}
-
-.thread > .msg-mine {
-  padding-left: clamp(48px, 18%, 160px);
+.msg-cuso {
+  padding-inline-end: clamp(16px, 8%, 72px);
 }
 
 .msg-mine {
+  padding-inline-start: clamp(32px, 14%, 128px);
   justify-content: flex-end;
 }
 
-.msg-mine .mbody {
-  flex: 0 1 auto;
-  align-items: flex-end;
-}
-
-.msg-mine .meta {
-  padding-right: 2px;
-}
-
-.msg-mine .txt {
-  padding: 8px 12px;
-  border: var(--line-width) solid var(--border);
+.mbody {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 12px 16px 14px;
   border-radius: var(--radius);
   background: var(--surface);
+  color: var(--foreground);
+  overflow-wrap: anywhere;
 }
 
-.msg-mine .email-thread {
-  align-self: stretch;
+/* A stepped tail points to the speaker's side, level with the header. */
+.mbody::before {
+  content: "";
+  position: absolute;
+  top: 16px;
+  inset-inline-start: -8px;
+  width: 8px;
+  height: 8px;
+  background: inherit;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 100%, 50% 50%, 0 50%);
+}
+
+.msg-mine > .mbody {
+  background: var(--strip);
+  color: var(--strip-foreground);
+}
+
+.msg-mine > .mbody::before {
+  inset-inline: auto -8px;
+  transform: scaleX(-1);
+}
+
+.msg-mine > .mbody > .meta {
+  justify-content: flex-end;
+}
+
+.msg-mine > .mbody > .meta b {
+  order: 1;
 }
 
 /* The owner's message on its way: muted words and a line saying so. */
-.msg:has(.msg-sending) .txt {
-  color: var(--muted);
+.msg-mine > .mbody > .meta :is(time, .meta-via),
+.msg-mine > .mbody > .email-thread > summary,
+.msg-mine > .mbody:has(> .msg-sending) > :is(.txt, .msg-sending) {
+  color: inherit;
+  opacity: 0.75;
 }
 
 .msg-sending {
-  margin: 2px 0 0;
+  align-self: flex-end;
+  margin: 0;
+}
+
+/* A file or report shares the bubble's edges with its author and time. */
+.mbody:has(> .made, > .production) {
+  width: 100%;
+  max-width: 62ch;
+}
+
+.mbody:has(> .made:not(.made-words)) {
+  max-width: 452px;
+}
+
+.mbody:has(> .card, > [id] > .card) {
+  width: 100%;
+}
+
+.mbody > .card,
+.mbody > [id] > .card {
+  border: 0;
+  background: none;
+  > :is(.ch, .cb, .cf) {
+    padding-inline: 0;
+  }
+}
+
+@media (max-width: 860px) {
+  .mbody {
+    padding: 10px 12px;
+  }
 }
 
 .mav {
@@ -2658,19 +2900,18 @@ button.cuso-says:focus-visible {
   color: var(--foreground);
 }
 
-.mbody {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
 .meta {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 0.8125rem;
   line-height: 1.2;
+}
+
+.meta .cuso-face {
+  width: 22px;
+  height: 22px;
 }
 
 .meta b {
@@ -2819,8 +3060,10 @@ button.cuso-says:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 8px 0 4px 12px;
-  border-left: 1px solid var(--border);
+  padding: 10px;
+  border-radius: var(--radius);
+  background: var(--background);
+  color: var(--foreground);
 }
 
 .trace-body {
@@ -3468,7 +3711,7 @@ video.draft-media {
 /* A page change's before and after, side by side; stacked on a phone. */
 .seo-before-after {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
   gap: 12px;
 }
 
@@ -3548,6 +3791,10 @@ video.draft-media {
 /* A table Cuso wrote in the chat: as wide as his words, scrolling inside. */
 .chat-table {
   max-width: 62ch;
+}
+
+.mbody .seo-table-wrap {
+  overflow-wrap: normal;
 }
 
 .seo-table td.num {
@@ -3795,7 +4042,7 @@ video.draft-media {
   }
 
   .phonebar .brand {
-    flex: 0 1 auto;
+    flex: 1 1 auto;
     max-width: 100%;
   }
 
@@ -6145,11 +6392,7 @@ button.cal-card.cal-placeholder:hover {
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
-  max-width: 520px;
-  padding: 16px;
-  border: var(--line-width) solid var(--line);
-  border-radius: var(--radius);
-  background: var(--background);
+  max-width: none;
 }
 
 .production-head {
@@ -6273,11 +6516,7 @@ button.cal-card.cal-placeholder:hover {
 
 /* A file Cuso wrote, or work he handed on: where it stands, and its words. */
 .made-words {
-  max-width: 520px;
-  padding: 16px;
-  border: var(--line-width) solid var(--line);
-  border-radius: var(--radius);
-  background: var(--background);
+  max-width: none;
 }
 
 .made-words .note {
@@ -6740,6 +6979,9 @@ button.cal-card.cal-placeholder:hover {
   padding: 20px 24px;
 }
 
+.today-month .today-section-head {
+  padding-right: 60px;
+}
 .today-month .month {
   padding: 0;
   border: 0;
@@ -6963,12 +7205,12 @@ button.cal-card.cal-placeholder:hover {
     display: grid;
   }
 
-  .needs .needs-row {
+  .today-needs .needs .needs-row {
     padding: 10px 16px;
   }
 }
 
-/* Cuso's pill points here: the box blinks to the card's ground twice, at
+/* Cuso's pill points here: the box pulses twice between the card and the neutral press tint, at
    any window height. */
 @media (prefers-reduced-motion: no-preference) {
   .needs[data-flash],
@@ -6980,12 +7222,10 @@ button.cal-card.cal-placeholder:hover {
 @keyframes needs-flash {
   25%,
   75% {
-    background: var(--card);
+    background: var(--press);
   }
-  0%,
-  50%,
-  100% {
-    background: var(--warn);
+  50% {
+    background: var(--card);
   }
 }
 
@@ -7029,7 +7269,7 @@ button.cal-card.cal-placeholder:hover {
   margin-left: auto;
 }
 
-/* What needs the owner: one yellow card, a row each. */
+/* What needs the owner: one neutral card per group, a row each, with yellow reserved for the alert disc. */
 .needs {
   display: grid;
   margin: 0;
@@ -7037,86 +7277,113 @@ button.cal-card.cal-placeholder:hover {
   overflow: hidden;
   border: var(--line-width) solid var(--line);
   border-radius: var(--radius);
-  background: var(--warn);
-  color: var(--primary-foreground);
+  background: var(--card);
+  color: var(--foreground);
   list-style: none;
 }
 
+.today-needs {
+  container-type: inline-size;
+}
+
 .needs .needs-row {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 12px 16px;
+  gap: 6px 12px;
   max-width: none;
-  padding: 16px 20px;
+  padding: 13px 18px;
 }
 
 .needs-row + .needs-row {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border);
 }
 
-.needs-mark {
+.needs-mark,
+.needs-channel-icon {
   display: grid;
-  flex: none;
   place-items: center;
   width: 28px;
   height: 28px;
-  border: var(--line-width) solid var(--line);
+  border: var(--line-width) solid var(--border);
   border-radius: 50%;
-  background: var(--card);
-  color: var(--foreground);
+  background: var(--surface);
+}
+
+.needs-mark {
+  background: var(--warn);
+  color: var(--primary-foreground);
   font-weight: 600;
 }
 
 .needs-text {
   display: grid;
-  flex: 1 1 220px;
   gap: 2px;
-  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.needs-text .note {
-  color: var(--primary-foreground);
+.needs-text b {
+  font-weight: 600;
 }
 
-.needs .button-secondary {
-  margin-left: auto;
+.needs-row > .button:last-child {
+  grid-column: 4;
+  min-width: 118px;
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 0.8125rem;
 }
 
-.needs .button-ghost {
-  color: var(--primary-foreground);
+.needs-row .button-secondary {
+  box-shadow: none;
+  border-color: var(--field-line);
 }
 
-.needs .button-ghost:hover:not(:disabled) {
-  color: var(--primary-foreground);
+.needs-row .button-secondary:active:not(:disabled) {
+  transform: none;
 }
 
-.needs-channel-icon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: var(--line-width) solid var(--line);
-  border-radius: 50%;
-  background: var(--card);
+.needs-row .button-ghost {
+  font-weight: 500;
+  padding-inline: 4px;
 }
 
-.needs-channel-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
+@container (max-width: 520px) {
+  .needs .needs-row {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    gap: 0 10px;
+    padding: 12px 14px;
+  }
+
+  .needs-row > .button:last-child {
+    grid-column: 3;
+    grid-row: 1;
+    min-width: 80px;
+    min-height: 40px;
+  }
+
+  .needs-row .button-ghost {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: start;
+    padding-inline: 0;
+  }
+
+  .needs-row:not(.needs-channel-row) .needs-text {
+    grid-column: 2 / -1;
+  }
+
+  .needs-row:not(.needs-channel-row) > .button:last-child {
+    grid-column: 2 / -1;
+    grid-row: 2;
+    justify-self: start;
+    margin-top: 10px;
+  }
 }
 
-.needs-channel-actions .button-secondary {
-  margin-left: 0;
-}
-
-/* The Needs you card stays yellow in dark mode, so focus rings must use dark ink. */
+/* The Needs you card follows the theme, so focus rings use the matching foreground in both modes. */
 .needs :is(.button, a):focus-visible {
-  outline: 2px solid var(--primary-foreground);
+  outline: 2px solid var(--foreground);
   outline-offset: 3px;
 }
 
@@ -8022,10 +8289,51 @@ button.week-more {
 }
 
 @media (max-width: 860px) {
+  .tabbar:has(.tools-menu, .tabbar-more) {
+    z-index: 24;
+  }
+  .tabbar:has(.tab[aria-expanded="true"])
+    .tab.active:not([aria-expanded="true"])
+    .tab-icon {
+    border-color: var(--clear);
+    background: none;
+  }
+  .tabbar:has(.tab[aria-expanded="true"])
+    .tab.active:not([aria-expanded="true"]) {
+    color: var(--muted);
+    font-weight: 500;
+  }
+  .tabbar::before {
+    content: "";
+    position: fixed;
+    inset: 0 0 calc(64px + env(safe-area-inset-bottom));
+    background: var(--scrim);
+    pointer-events: none;
+    opacity: 0;
+  }
+  .tabbar:has(.tab[aria-expanded="true"])::before {
+    pointer-events: auto;
+    opacity: 1;
+  }
+  .tabbar .tools .tab {
+    width: 100%;
+  }
+  .tabbar .tools-menu {
+    top: auto;
+    bottom: calc(100% + 12px);
+    left: 8px;
+    right: 8px;
+    width: auto;
+    position: absolute;
+    max-height: calc(100dvh - 100px);
+  }
+  .tabbar .tools-menu a {
+    min-height: 44px;
+  }
   .tabbar {
     position: relative;
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
     border-top: var(--line-width) solid var(--line);
     background: var(--surface);
@@ -8137,19 +8445,6 @@ button.week-more {
 .tabbar-more-item:focus-visible {
   outline: 2px solid var(--foreground);
   outline-offset: -2px;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .tabbar-more {
-    animation: more-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  }
-}
-
-@keyframes more-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.98);
-  }
 }
 
 /* ── A post approved: Cuso's check mark on green ── */
@@ -8501,55 +8796,6 @@ button.week-more {
   gap: 8px;
   margin-top: auto;
   padding-top: 12px;
-}
-
-.side-mcp-cta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  padding: 10px 12px;
-  border: var(--line-width) solid var(--line);
-  border-radius: var(--radius);
-  background: var(--card);
-  color: var(--foreground);
-  text-align: left;
-  cursor: pointer;
-  transition:
-    background-color 140ms ease,
-    transform 140ms ease;
-}
-
-.side-mcp-cta:hover {
-  background: var(--surface);
-  transform: translateY(-1px);
-}
-
-.side-mcp-cta-body {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.side-mcp-cta-head {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.8125rem;
-  font-weight: 700;
-  line-height: 1.2;
-}
-
-.side-mcp-cta-sub {
-  color: var(--muted);
-  font-size: 0.75rem;
-  line-height: 1.25;
-}
-
-.side-mcp-cta-arrow {
-  flex: none;
-  color: var(--muted);
 }
 
 .side-foot-row {

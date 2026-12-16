@@ -65,6 +65,7 @@ async function searchConsoleState(
     "search_console",
     access.connectionVersion,
     tx,
+    access.cmo ? access : undefined,
   );
 }
 
@@ -74,6 +75,7 @@ export async function frozenConnectionState(
   provider: SeoConnectionProvider,
   frozenVersion: string,
   tx: Prisma.TransactionClient,
+  cmoProof?: { connectionVersion: string; propertyId: string },
 ): Promise<State> {
   if (
     !(await getComposio()) ||
@@ -86,6 +88,14 @@ export async function frozenConnectionState(
       expiresAt: null,
       integration: null,
     };
+  if (cmoProof) {
+    const current = await (
+      await import("./cmo-audit-access")
+    ).approvedCmoAccount(actor, provider, cmoProof, tx);
+    return current && connectionVersion(current) === frozenVersion
+      ? { status: "CONNECTED", expiresAt: null, integration: current }
+      : notConnected("not_connected");
+  }
   const current = await lockSeoStatisticsIntegration(actor, provider, tx).catch(
     (error: unknown) => {
       // More than one inherited account needs an explicit native choice.

@@ -1,0 +1,133 @@
+.google-dialog {
+  color: var(--foreground);
+  background: var(--card);
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius);
+  width: min(520px, calc(100% - 24px));
+  max-width: none;
+  max-height: 85dvh;
+  overscroll-behavior: contain;
+  padding: clamp(16px, 4vw, 24px);
+  margin: auto;
+}
+.google-dialog::backdrop {
+  background: var(--scrim);
+}
+.google-dialog[open] {
+  display: grid;
+  gap: 14px;
+}
+.google-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.google-heading h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+.google-sources {
+  container-type: inline-size;
+}
+.google-sources > p {
+  margin: 0 0 8px;
+}
+.google-sources .sc-sources li:last-child {
+  padding-bottom: 0;
+}
+.google-sources[data-ready="true"] .sc-source-text .note {
+  display: none;
+}
+.google-sources[data-ready="true"] li:first-child {
+  padding-top: 0;
+}
+@container (min-width: 760px) {
+  .google-sources .sc-sources ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .google-sources .sc-sources li {
+    padding: 8px 0 0;
+    border-bottom: 0;
+  }
+  .google-sources[data-ready="true"] li {
+    padding: 0;
+  }
+  .google-sources .sc-sources li + li {
+    margin-left: 20px;
+    padding-left: 20px;
+    border-left: 1px solid var(--border);
+  }
+}
+@container (max-width: 395px) {
+  .google-sources .sc-sources li {
+    grid-template-columns: 32px minmax(0, 1fr);
+    gap: 8px 12px;
+  }
+  .google-sources li > :last-child {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+@container (max-width: 395px) {
+  .google-sources[data-ready="true"] .sc-sources li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    font-size: 0.8125rem;
+  }
+  .google-sources[data-ready="true"] .sc-source-icon {
+    display: none;
+  }
+}
+
+.google-sources .ob-google {
+  width: 100%;
+  gap: 12px;
+}
+.google-sources .ob-google-sources {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.google-sources .ob-google-intro {
+  padding-top: 0;
+}
+.google-sources .ob-google-hint {
+  padding-bottom: 0;
+}
+.google-sources .ob-google-icon {
+  background: var(--surface);
+}
+@container (min-width: 680px) {
+  .google-sources .ob-google-sources {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 32px;
+  }
+  .google-sources :is(.ob-google-intro, .ob-google-hint) {
+    grid-column: 1 / -1;
+  }
+}
+
+.google-audit-access {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 14px;
+  margin-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.google-audit-access small {
+  flex: 1 1 270px;
+}
+@container (max-width: 430px) {
+  .google-sources .ob-google-hint {
+    padding-right: 40px;
+  }
+  .google-sources .ob-google-actions .button {
+    margin: 0;
+    width: auto;
+    min-width: min(100%, 200px);
+  }
+}

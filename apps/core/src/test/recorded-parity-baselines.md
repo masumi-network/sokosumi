@@ -2,7 +2,13 @@
 
 Every run checks business results and Network schema ownership. Set `PARITY_SQL=1` for the historical SQL comparison during Network switch slices and cutover rehearsals. The nightly workflow runs that comparison on main.
 
-To refresh a baseline, point `DATABASE_URL` at a migrated, empty local PostgreSQL template and put its PostgreSQL tools on PATH. A template built with `prisma:apply-baselines` already contains `shared`, `mainnet` and `preprod`. The recorder updates only the split layout in that case and preserves historical public recordings. With an older public template it records both layouts. The command lists cases with changed business results or SQL only and writes deterministic JSON. Review the fixture diff before committing it. CI refuses recording. A routine test run with `RECORD_BASE=1` cannot write.
+To refresh a baseline, build an empty local PostgreSQL template from the Network baselines the way CI does, then point `DATABASE_URL` at it:
+
+```bash
+DATABASE_SCHEMA_SHARED=shared DATABASE_SCHEMA_MAINNET=mainnet DATABASE_SCHEMA_PREPROD=preprod pnpm --filter @sokosumi/database prisma:apply-baselines postgresql://user@127.0.0.1:5432/sokosumi_parity
+```
+
+The recorder copies that template, runs the one file on the split layout (`shared`, `mainnet` and `preprod`) that CI's Network SQL parity job checks, and refuses a template without those schemas or a file listed in `split-layout-pending.txt`. Each fixture holds that one recording. The command lists cases with changed business results or SQL only and writes deterministic JSON. Review the fixture diff before committing it. CI refuses recording. A routine test run with `RECORD_BASE=1` cannot write.
 
 Each supported file has this exact command:
 

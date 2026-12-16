@@ -37,7 +37,7 @@ it.each(VIEWS)(
   },
 );
 
-it("heads the sidebar with the Business and the person, whose menu holds Settings", async () => {
+it("keeps search with the Business and moves the account menu below navigation", async () => {
   const overview = cmoOverview({
     businessName: "acme.io",
     websiteUrl: "https://acme.io",
@@ -47,6 +47,7 @@ it("heads the sidebar with the Business and the person, whose menu holds Setting
   await act(async () =>
     root.render(
       <Sidebar
+        onSearch={() => {}}
         overview={overview}
         view="today"
         onSelect={(view) => opened.push(view)}
@@ -58,27 +59,30 @@ it("heads the sidebar with the Business and the person, whose menu holds Setting
   );
   const head = container.querySelector(".side-head");
   expect(head?.querySelector(".brand-name span")?.textContent).toBe("acme.io");
-  const avatar = head?.querySelector<HTMLButtonElement>(".who-button");
+  expect(head?.querySelector(".app-search-trigger")).not.toBeNull();
+  expect(head?.querySelector(".who-button")).toBeNull();
+  const avatar = container.querySelector<HTMLButtonElement>(".who-button");
   expect(avatar?.getAttribute("aria-label")).toBe("Account: Francis");
   await act(async () => avatar?.click());
-  const menu = head?.querySelector(".ob-who-menu");
+  const menu = container.querySelector(".ob-who-menu");
   expect(menu?.textContent).toContain("francis@acme.io");
   expect(menu?.querySelector('a[href="/?cusos=1"]')).not.toBeNull();
   const settings = menu?.querySelector<HTMLAnchorElement>(
-    'a[href="/settings"]',
+    'a[href="/channels"]',
   );
   await act(async () => settings?.click());
-  expect(opened).toEqual(["settings"]);
+  expect(opened).toEqual(["channels"]);
   // A pick closes the menu.
-  expect(head?.querySelector(".ob-who-menu")).toBeNull();
+  expect(container.querySelector(".ob-who-menu")).toBeNull();
 });
 
-it("lists the daily pages; the brand's pages open from its name", async () => {
+it("lists the daily pages; Tools opens grouped links to the brand’s pages", async () => {
   const opened: string[] = [];
   const render = (view: "seo" | "channels") =>
     act(async () =>
       root.render(
         <Sidebar
+          onSearch={() => {}}
           overview={cmoOverview({ websiteUrl: "https://acme.io" })}
           view={view}
           onSelect={(next) => opened.push(next)}
@@ -93,7 +97,7 @@ it("lists the daily pages; the brand's pages open from its name", async () => {
   );
   expect(labels).toEqual(["Today", "Calendar", "Results"]);
   expect(container.querySelector(".nav-group")).toBeNull();
-  const brand = container.querySelector<HTMLButtonElement>(".brand-button");
+  const brand = container.querySelector<HTMLButtonElement>(".tools-button");
   expect(brand?.getAttribute("aria-haspopup")).toBe("menu");
   expect(brand?.getAttribute("aria-expanded")).toBe("false");
   expect(brand?.hasAttribute("data-active")).toBe(true);
@@ -109,23 +113,22 @@ it("lists the daily pages; the brand's pages open from its name", async () => {
       (item) => item.textContent,
     ),
   ).toEqual([
-    "Strategy",
     "Brand Brain",
+    "Strategy",
     "Competitors",
     "Trends",
     "SEO",
     "Newsletter",
-    "Channels",
-    "Open acme.io",
+    "Pictures",
   ]);
   // The first page takes focus; the arrows move through the menu.
-  expect(document.activeElement?.textContent).toBe("Strategy");
+  expect(document.activeElement?.textContent).toBe("Brand Brain");
   await act(async () => {
     menu?.dispatchEvent(
       new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }),
     );
   });
-  expect(document.activeElement?.textContent).toBe("Open acme.io");
+  expect(document.activeElement?.textContent).toBe("Pictures");
   // Escape closes it and gives focus back to the brand.
   await act(async () => {
     menu?.dispatchEvent(
@@ -138,17 +141,17 @@ it("lists the daily pages; the brand's pages open from its name", async () => {
   await act(async () => brand?.click());
   await act(async () =>
     container
-      .querySelector<HTMLAnchorElement>('[role="menu"] a[href="/channels"]')
+      .querySelector<HTMLAnchorElement>('[role="menu"] a[href="/pictures"]')
       ?.click(),
   );
-  expect(opened).toEqual(["channels"]);
+  expect(opened).toEqual(["pictures"]);
   expect(container.querySelector('[role="menu"]')).toBeNull();
 
   // On one of the brand's pages its name reads as the page you are on.
   await render("channels");
   expect(
-    container.querySelector(".brand-button")?.hasAttribute("data-active"),
-  ).toBe(true);
+    container.querySelector(".tools-button")?.hasAttribute("data-active"),
+  ).toBe(false);
 });
 
 it("shows the person as a plain avatar: their picture, else their initial", async () => {
@@ -156,6 +159,7 @@ it("shows the person as a plain avatar: their picture, else their initial", asyn
     act(async () =>
       root.render(
         <Sidebar
+          onSearch={() => {}}
           overview={cmoOverview()}
           view="today"
           onSelect={() => {}}

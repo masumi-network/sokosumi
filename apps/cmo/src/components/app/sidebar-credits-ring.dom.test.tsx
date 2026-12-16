@@ -354,6 +354,7 @@ describe("SidebarCreditsRing", () => {
     await act(async () =>
       root.render(
         <Sidebar
+          onSearch={() => {}}
           overview={overview}
           view="today"
           onSelect={() => {}}
@@ -372,6 +373,7 @@ describe("SidebarCreditsRing", () => {
     await act(async () =>
       root.render(
         <Sidebar
+          onSearch={() => {}}
           overview={overview}
           view="today"
           onSelect={() => {}}

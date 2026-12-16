@@ -42,7 +42,7 @@ import {
   stoppedNote,
   withoutPictureLine,
 } from "../../lib/production";
-import { withPageTurn, withViewTransition } from "../../lib/scoped-transition";
+import { bounceControl, withPageTurn } from "../../lib/scoped-transition";
 import { strategyApproved } from "../../lib/strategy";
 import { buildThread, type ThreadItem } from "../../lib/thread";
 import { monthMade, todayAttention } from "../../lib/today";
@@ -62,7 +62,7 @@ import { LocalStamp } from "../local-day";
 import { MonthProgressStrip } from "../month-progress-status";
 import { StatusText } from "../status";
 import { type StartTopUp, skipOffer, TopUpButton, topUpOffer } from "../top-up";
-import { BrandMenu } from "./brand-menu";
+import { BrandIdentity } from "./brand-menu";
 import {
   BrandBrainCard,
   type CardActions,
@@ -72,17 +72,23 @@ import {
   StrategyCard,
   UpdateCard,
 } from "./cards";
+import type { ConnectChannel, DisconnectChannel } from "./channels-page";
 import { ChatDock } from "./chat-dock";
 import { MadeInChat } from "./chat-work";
 import type { CompetitorActions } from "./competitors-page";
 import { ConnectAgentDialog } from "./connect-agent-card";
 import { monthSpendSummary } from "./credits-card";
 import type { DraftActions, DraftResult, TikTokSettings } from "./draft-post";
+import { GlobalSearch } from "./global-search";
 import { MessageText } from "./message-text";
 import { PageLead } from "./page-lead";
-import type { ConnectChannel, DisconnectChannel } from "./pages";
 import { cmoPause, PausedBanner } from "./paused";
 import type { PictureActions } from "./pictures-page";
+import {
+  type Section,
+  SettingsLayout,
+  settingsSection,
+} from "./settings-layout";
 import {
   type LoadReferral,
   type ReferralInfo,
@@ -113,9 +119,7 @@ import {
 } from "./view-chunks";
 import { CmoPathBaseContext, CmoProjectIdContext } from "./view-link";
 
-export interface CmoAppActions
-  extends AdActions,
-    Omit<SeoActions, "connectSearchConsole"> {
+export interface CmoAppActions extends AdActions, SeoActions {
   /**
    * Lightweight shell poll + conditional slice fetches. Leaves heavy slices out
    * while the page holds matching revision tokens, and skips chat-work/messages
@@ -131,6 +135,7 @@ export interface CmoAppActions
     messages?: CusoMessage[];
     work?: ChatWork[];
   }>;
+  markChatRead?: (revision: string) => Promise<boolean>;
   /** Paginated handled comments across all connected channels. */
   loadComments?: (options?: LoadCommentsOptions) => Promise<LoadCommentsResult>;
   /** The full words of a file Cuso wrote or of work he handed on. */
@@ -218,6 +223,8 @@ export interface CmoAppActions
   connectMeasurement: (
     provider: CmoOverview["measurement"][number]["provider"],
     from: "app" | "seo" | "channels",
+    alsoSearchConsole?: boolean,
+    audit?: "both" | "search_console",
   ) => Promise<{ url: string | null; error: string | null }>;
   /** Archives this Cuso and opens the hiring form; a refusal comes back as text. */
   startOver: () => Promise<string | null>;
@@ -395,7 +402,9 @@ export function CmoApp({
   const [chatOpen, setChatOpen] = useState(initialView === "chat");
   // The chat as a full page beside the sidebar (/chat): the sidebar's chat
   // row is current, and any page picked shows that page.
-  const [chatFull, setChatFull] = useState(initialView === "chat");
+  // Keep the last presentation through close so a page never animates out as a panel.
+  const [chatPage, setChatPage] = useState(initialView === "chat");
+  const chatFull = chatOpen && chatPage;
   // Read by the poll, outside React's render: set with the state.
   const chatOpenRef = useRef(chatOpen);
   // Docked: the open chat takes a column beside the page, saved per browser.
@@ -413,6 +422,20 @@ export function CmoApp({
     measureError,
   });
   const { view } = nav;
+  const [settingsHash, setSettingsHash] = useState("");
+  const requested = settingsSection(settingsHash);
+  const section =
+    view === "channels"
+      ? "channels"
+      : requested === "notifications" && !overview.emailAsks.available
+        ? "account"
+        : requested;
+  const [searchOpen, setSearchOpen] = useState(false);
+  const unread = chatOpen ? 0 : (overview.chatUnreadCount ?? 0);
+  const searchOpenRef = useLatestRef(searchOpen);
+  const [focusRequest, setFocusRequest] = useState(0);
+  const [chatTarget, setChatTarget] = useState<{ id: string } | null>(null);
+
   // Leaving the landing view consumes its one-shot OAuth return notice so
   // returning later on the clean URL does not show it again.
   const selectView = useCallback((next: View) => {
@@ -425,7 +448,9 @@ export function CmoApp({
               current.view === "channels" ? null : current.connectError,
             adsError: current.view === "channels" ? null : current.adsError,
             measureError:
-              current.view === "results" || current.view === "channels"
+              current.view === "results" ||
+              current.view === "channels" ||
+              current.view === "seo"
                 ? null
                 : current.measureError,
           },
@@ -488,6 +513,25 @@ export function CmoApp({
     },
     [commitOverview],
   );
+
+  async function saveEmailChoice(
+    field: "enabled" | "recoveryEmails",
+    enabled: boolean,
+  ) {
+    const error =
+      field === "enabled"
+        ? await actions.setEmailAsks(enabled)
+        : await actions.setRecoveryEmails(enabled);
+    if (!error) {
+      const current = overviewRef.current;
+      setOverview({
+        ...current,
+        emailAsks: { ...current.emailAsks, [field]: enabled },
+      });
+    }
+    return error;
+  }
+
   // The overview whose revisions the last poll named. Revisions apply only
   // while that overview is still on screen, so an overview an action handed
   // back since is never swapped for an older one.
@@ -559,12 +603,31 @@ export function CmoApp({
             ? null
             : since,
         );
+        // Search and Brand Brain also fetch messages. Only a visible chat
+        // that actually received its timeline should clear the room.
+        if (
+          next.chatUnreadCount &&
+          next.chatRoomRevision &&
+          state.messages?.length &&
+          chatOpenRef.current &&
+          !searchOpenRef.current &&
+          document.visibilityState === "visible"
+        ) {
+          const read = await actionsRef.current
+            .markChatRead?.(next.chatRoomRevision)
+            .catch(() => false);
+          if (read && overviewRef.current === next) {
+            const seen = { ...next, chatUnreadCount: 0 };
+            if (named.current?.overview === next) named.current.overview = seen;
+            commitOverview(seen);
+          }
+        }
       } finally {
         reading.current = false;
         await runRefresh();
       }
     },
-    [actionsRef, commitOverview],
+    [actionsRef, commitOverview, searchOpenRef],
   );
   const refresh = useCallback(
     (targetView?: View) => runRefresh(targetView ?? viewRef.current),
@@ -574,39 +637,48 @@ export function CmoApp({
   // A post picked on Today or Pictures opens on the Calendar, once: any
   // other way onto the Calendar opens it with nothing selected.
   const showChat = useCallback(
-    (open: boolean) => {
+    (open: boolean, asPage = false) => {
+      if (open) setChatPage(asPage);
       chatOpenRef.current = open;
       setChatOpen(open);
       if (open) void runRefresh(viewRef.current);
     },
     [runRefresh, viewRef],
   );
+  const leaveChatPage = useCallback(() => {
+    // The full-page chat gives way to the page. Only a deliberately opened
+    // desktop panel stays open, floating or docked as the owner left it.
+    // A page picked from the phone's full-screen chat shows the page.
+    if (chatFull || window.matchMedia("(max-width: 860px)").matches)
+      showChat(false);
+  }, [chatFull, showChat]);
   const go = useCallback(
-    (next: View, entryId: string | null = null) => {
+    (next: View, entryId: string | null = null, setting?: Section) => {
+      const hash = setting && setting !== "billing" ? "#" + setting : "";
+      setChatTarget(next === "chat" && entryId ? { id: entryId } : null);
       if (next === "chat") {
-        withViewTransition(() => {
-          showChat(true);
-          setChatFull(true);
-        });
+        wanted.current = next;
+        showChat(true, true);
         const target = pagePath("chat", overview.projectId, pathBase);
         if (window.location.pathname !== target) {
           window.history.pushState(null, "", target);
         }
         return;
       }
-      // The full-page chat gives way to the page: it stays open, floating or
-      // docked as the owner left it.
-      setChatFull(false);
-      // A page picked from the phone's full-screen chat shows the page.
-      if (window.matchMedia("(max-width: 860px)").matches) showChat(false);
       whenReady(next, () => {
         const switched = next !== view;
         turnPage(next, () => {
+          leaveChatPage();
+          setSettingsHash(hash);
+          if (entryId) setFocusRequest((n) => n + 1);
           setFocusEntry(entryId);
           selectView(next);
         });
-        const target = pagePath(next, overview.projectId, pathBase);
-        if (`${window.location.pathname}${window.location.search}` !== target) {
+        const target = pagePath(next, overview.projectId, pathBase) + hash;
+        if (
+          `${window.location.pathname}${window.location.search}${window.location.hash}` !==
+          target
+        ) {
           window.history.pushState(null, "", target);
         }
         if (switched && (next === "brain" || next === "results")) {
@@ -615,6 +687,7 @@ export function CmoApp({
       });
     },
     [
+      leaveChatPage,
       overview.projectId,
       pathBase,
       refresh,
@@ -626,16 +699,18 @@ export function CmoApp({
     ],
   );
   useEventListener("window", "popstate", () => {
+    setChatTarget(null);
     const next = viewAtPath(window.location.pathname, pathBase) ?? "today";
     if (next === "chat") {
-      showChat(true);
-      setChatFull(true);
+      wanted.current = next;
+      showChat(true, true);
       return;
     }
-    setChatFull(false);
+    setSettingsHash(window.location.hash);
     const switched = next !== view;
     whenReady(next, () => {
       turnPage(next, () => {
+        leaveChatPage();
         setFocusEntry(null);
         selectView(next);
       });
@@ -661,13 +736,41 @@ export function CmoApp({
 
   // A connection redirect lands on /?step=connect; show the page's own address
   // while keeping ?project= pinned for multi-tab isolation.
-  useCmoAppInitialUrl(startView, overview.projectId, pathBase);
+  useCmoAppInitialUrl(
+    initialView,
+    overview.projectId,
+    pathBase,
+    setSettingsHash,
+  );
+
+  function openSearch() {
+    if (searchOpen) return;
+    setSearchOpen(true);
+    void runRefresh("chat");
+  }
+  useEventListener("document", "keydown", (event) => {
+    if (
+      (event.metaKey || event.ctrlKey) &&
+      event.key.toLowerCase() === "k" &&
+      !event.isComposing
+    ) {
+      event.preventDefault();
+      if (searchOpen) setSearchOpen(false);
+      else openSearch();
+    }
+  });
 
   /** Poll only while the document is visible and refresh when visibility returns. */
   function poll() {
     if (document.visibilityState === "visible") void runRefresh(view, true);
   }
-  useInterval(poll, POLL_MS, { resetKey: overview });
+  useInterval(poll, POLL_MS, {
+    resetKey: overview,
+    onStart: () => {
+      if (overview === initialOverview && chatOpen && overview.chatUnreadCount)
+        poll();
+    },
+  });
   useEventListener("document", "visibilitychange", poll);
 
   const thread = buildThread(
@@ -680,7 +783,12 @@ export function CmoApp({
   const cusoWorking =
     overview.botStatus === "RUNNING" || awaitingReply !== null;
   const working = cusoWorking ? (overview.activity?.step ?? "") : null;
-  useScrollIntoViewWhen(end, chatOpen && threadLength > 0, {
+  useScrollIntoViewWhen(
+    () => document.getElementById("chat-item-" + chatTarget?.id),
+    chatFull && !!chatTarget,
+    { block: "center", resetKey: chatTarget },
+  );
+  useScrollIntoViewWhen(end, chatOpen && threadLength > 0 && !chatTarget, {
     block: "end",
     resetKey: `${threadLength}:${working === null ? "idle" : `busy:${working}`}`,
   });
@@ -688,11 +796,11 @@ export function CmoApp({
   const compose = useCallback(
     (text: string) => {
       // Over the page it was asked from, not the chat's own page.
-      showChat(true);
+      showChat(true, chatFull);
       setDraft(text);
       window.setTimeout(() => input.current?.focus(), 0);
     },
-    [showChat],
+    [chatFull, showChat],
   );
 
   // Core writes Polar's answer before the change returns, so the card reads
@@ -750,6 +858,7 @@ export function CmoApp({
     const content = draft.trim();
     // Enter waits for the last message like the disabled Send button does.
     if (!content || sendingNow.current) return;
+    setChatTarget(null);
     setDraft("");
     setSendFailed(false);
     const sentAt = new Date().toISOString();
@@ -853,11 +962,26 @@ export function CmoApp({
       <CmoPathBaseContext.Provider value={pathBase ?? null}>
         <div
           className="app"
+          onClickCapture={(event) => bounceControl(event.target)}
           data-chat-docked={
             chatOpen && chatDocked && !chatFull ? "" : undefined
           }
         >
+          <GlobalSearch
+            open={searchOpen}
+            overview={overview}
+            thread={thread}
+            webOrigin={webOriginOf(overview)}
+            newsletter={actions.newsletter}
+            onClose={() => setSearchOpen(false)}
+            onPick={(hit) => {
+              setSearchOpen(false);
+              go(hit.view, hit.target ?? null, hit.section);
+            }}
+          />
           <Sidebar
+            unread={unread}
+            onSearch={openSearch}
             overview={overview}
             manyCusos={manyCusos}
             view={chatFull ? "chat" : view}
@@ -874,7 +998,7 @@ export function CmoApp({
           <main ref={mainRef} className="main">
             {/* A phone has no sidebar: the brand's menu sits in a top bar. */}
             <header className="phonebar">
-              <BrandMenu overview={overview} view={view} onSelect={go} />
+              <BrandIdentity overview={overview} onSearch={openSearch} />
               {openShare ? (
                 <button
                   type="button"
@@ -886,7 +1010,11 @@ export function CmoApp({
                 </button>
               ) : null}
             </header>
-            {month && month.stage !== "paused" && view !== "today" ? (
+            {month &&
+            month.stage !== "paused" &&
+            view !== "today" &&
+            view !== "channels" &&
+            view !== "settings" ? (
               <MonthProgressStrip status={month} view={view} onOpen={go} />
             ) : null}
             {pause ? (
@@ -902,7 +1030,10 @@ export function CmoApp({
             ) : null}
 
             {/* A new element per page, so each page opens at its top. */}
-            <div className="scroll" key={view}>
+            <div
+              className="scroll"
+              key={view === "settings" ? "settings-" + section : view}
+            >
               <div className={`page page-${view}`}>
                 {/* A page whose chunk is still on its way holds the page's place; one that failed offers a retry. */}
                 <ChunkBoundary
@@ -913,6 +1044,8 @@ export function CmoApp({
                   view !== "seo" &&
                   view !== "competitors" &&
                   view !== "trends" &&
+                  view !== "settings" &&
+                  view !== "channels" &&
                   view !== "pictures" ? (
                     <PageLead
                       {...lead}
@@ -946,7 +1079,7 @@ export function CmoApp({
                         onRetryComment={onRetryComment}
                         overview={overview}
                         firstName={name.trim().split(/\s+/)[0] ?? ""}
-                        open={go}
+                        open={(next, setting) => go(next, null, setting)}
                         openEntry={openOnCalendar}
                         onAsk={async (text) => {
                           await actions.sendMessage(text);
@@ -984,6 +1117,7 @@ export function CmoApp({
                     </>
                   ) : view === "calendar" ? (
                     <CalendarPage
+                      key={focusRequest}
                       onRetryComment={onRetryComment}
                       overview={overview}
                       initialOpenId={focusEntry}
@@ -1125,14 +1259,9 @@ export function CmoApp({
                   ) : view === "seo" ? (
                     <SeoPage
                       timeZone={overview.timeZone}
-                      actions={{
-                        ...actions,
-                        connectSearchConsole: () =>
-                          actions.connectMeasurement(
-                            "google_search_console",
-                            "seo",
-                          ),
-                      }}
+                      actions={actions}
+                      measurement={overview.measurement}
+                      measureError={nav.measureError}
                     />
                   ) : view === "results" ? (
                     <ResultsPage
@@ -1168,6 +1297,8 @@ export function CmoApp({
                     />
                   ) : view === "newsletter" && actions.newsletter ? (
                     <NewsletterPage
+                      focusIssue={focusEntry}
+                      focusRequest={focusRequest}
                       actions={actions.newsletter}
                       onListSizeChange={() => void refresh()}
                     />
@@ -1184,73 +1315,89 @@ export function CmoApp({
                       }}
                       competitors={actions.competitors}
                     />
-                  ) : view === "channels" ? (
-                    <ChannelsPage
-                      overview={overview}
-                      compose={compose}
-                      connect={actions.connectChannel}
-                      connectAds={actions.connectAds}
-                      onChange={setOverview}
-                      connectError={nav.connectError}
-                      adsError={nav.adsError}
-                      change={actions.changeChannel}
-                      disconnect={actions.disconnectChannel}
-                      setChannelMode={actions.setChannelMode}
-                      openSeo={() => go("seo")}
-                      openNewsletter={() => go("newsletter")}
-                      connectMeasurement={(provider) =>
-                        actions.connectMeasurement(provider, "channels")
-                      }
-                      measureError={nav.measureError}
-                    />
                   ) : (
-                    <SettingsPage
-                      setChannelMode={actions.setChannelMode}
-                      overview={overview}
-                      compose={compose}
-                      name={name}
-                      email={email}
-                      startOver={actions.startOver}
-                      adminRestart={actions.adminRestart}
-                      mayHire={mayHire}
-                      setTimeZone={actions.setTimeZone}
-                      setEmailAsks={actions.setEmailAsks}
-                      setRecoveryEmails={actions.setRecoveryEmails}
-                      signOut={actions.signOut}
-                      topUp={topUp}
-                      plans={plans}
-                      changePlan={changePlan}
-                      openPortal={actions.openPortal}
-                      subscribe={actions.subscribe}
-                      openPictures={() => go("pictures")}
-                      videoSettings={{
-                        setPresenter: actions.setPresenter,
-                        clearPresenter: actions.clearPresenter,
-                        updateVideoSettings: actions.updateVideoSettings,
-                      }}
-                      onChange={setOverview}
-                    />
+                    <SettingsLayout
+                      section={section}
+                      emailEnabled={overview.emailAsks.available}
+                      onSelect={(id) =>
+                        id === "channels"
+                          ? go("channels")
+                          : go("settings", null, id)
+                      }
+                    >
+                      {view === "channels" ? (
+                        <ChannelsPage
+                          overview={overview}
+                          compose={compose}
+                          connect={actions.connectChannel}
+                          connectAds={actions.connectAds}
+                          onChange={setOverview}
+                          connectError={nav.connectError}
+                          adsError={nav.adsError}
+                          change={actions.changeChannel}
+                          disconnect={actions.disconnectChannel}
+                          setChannelMode={actions.setChannelMode}
+                          openSeo={() => go("seo")}
+                          openNewsletter={() => go("newsletter")}
+                          connectMeasurement={(provider) =>
+                            actions.connectMeasurement(provider, "channels")
+                          }
+                          measureError={nav.measureError}
+                        />
+                      ) : (
+                        <SettingsPage
+                          section={section}
+                          overview={overview}
+                          name={name}
+                          email={email}
+                          startOver={actions.startOver}
+                          adminRestart={actions.adminRestart}
+                          mayHire={mayHire}
+                          setTimeZone={actions.setTimeZone}
+                          setEmailAsks={(enabled) =>
+                            saveEmailChoice("enabled", enabled)
+                          }
+                          setRecoveryEmails={(enabled) =>
+                            saveEmailChoice("recoveryEmails", enabled)
+                          }
+                          signOut={actions.signOut}
+                          topUp={topUp}
+                          plans={plans}
+                          changePlan={changePlan}
+                          openPortal={actions.openPortal}
+                          subscribe={actions.subscribe}
+                          videoSettings={{
+                            setPresenter: actions.setPresenter,
+                            clearPresenter: actions.clearPresenter,
+                            updateVideoSettings: actions.updateVideoSettings,
+                          }}
+                          onChange={setOverview}
+                        />
+                      )}
+                    </SettingsLayout>
                   )}
                 </ChunkBoundary>
               </div>
             </div>
           </main>
           <ChatDock
+            unread={unread}
             open={chatOpen}
             onOpenChange={(open) => {
+              setChatTarget(null);
               showChat(open);
               if (open) window.setTimeout(() => input.current?.focus(), 0);
               // Shut from its full page: the address goes back to the page.
               if (!open && chatFull) {
-                setChatFull(false);
                 window.history.replaceState(
                   null,
                   "",
-                  pagePath(view, overview.projectId, pathBase),
+                  pagePath(view, overview.projectId, pathBase) +
+                    (view === "settings" ? settingsHash : ""),
                 );
               }
             }}
-            full={chatFull}
+            full={chatPage}
             docked={chatDocked}
             onDockedChange={setChatDocked}
             working={cusoWorking}
@@ -1258,18 +1405,23 @@ export function CmoApp({
             <div className="scroll chat">
               <div className="thread">
                 {thread.map((item) => (
-                  <ThreadEntry
+                  <div
+                    className="thread-anchor"
+                    id={"chat-item-" + threadKey(item)}
                     key={threadKey(item)}
-                    item={item}
-                    overview={overview}
-                    actions={cardActions}
-                    name={name || email}
-                    openCalendar={(id) => go("calendar", id)}
-                    openSeo={() => go("seo")}
-                    openSettings={() => go("settings")}
-                    loadText={actions.loadChatWorkText}
-                    loadTable={actions.loadChatWorkTable}
-                  />
+                  >
+                    <ThreadEntry
+                      item={item}
+                      overview={overview}
+                      actions={cardActions}
+                      name={name || email}
+                      openCalendar={(id) => go("calendar", id)}
+                      openSeo={() => go("seo")}
+                      openSettings={() => go("settings")}
+                      loadText={actions.loadChatWorkText}
+                      loadTable={actions.loadChatWorkTable}
+                    />
+                  </div>
                 ))}
                 {cusoWorking ? (
                   <CusoSays>
@@ -1347,6 +1499,7 @@ export function CmoApp({
             />
           ) : null}
           <TabBar
+            onConnectAgent={() => setConnectAgentOpen(true)}
             view={chatFull ? "chat" : view}
             onSelect={go}
             needs={todayAttention(overview).count}
@@ -1767,9 +1920,8 @@ interface CusoSaysProps {
 function CusoSays({ at, children }: CusoSaysProps) {
   return (
     <div className="msg msg-cuso">
-      <CusoFace size={36} />
       <div className="mbody">
-        <MessageMeta author={AGENT_NAME} at={at} />
+        <MessageMeta author={AGENT_NAME} at={at} fromCuso />
         {children}
       </div>
     </div>
@@ -1780,13 +1932,16 @@ function MessageMeta({
   author,
   at,
   byEmail = false,
+  fromCuso = false,
 }: {
+  fromCuso?: boolean;
   author: string;
   at?: string;
   byEmail?: boolean | undefined;
 }) {
   return (
     <span className="meta">
+      {fromCuso ? <CusoFace size={26} /> : null}
       <b>{author}</b>
       {at ? <LocalStamp at={at} /> : null}
       {byEmail ? <span className="meta-via">by email</span> : null}
