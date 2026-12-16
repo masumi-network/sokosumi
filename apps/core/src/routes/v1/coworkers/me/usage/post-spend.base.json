@@ -983,7 +983,7 @@
             "values": ["<vendor>", "<ungranted person's workspace>", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"task\".\"id\" FROM \"public\".\"task\" WHERE (\"public\".\"task\".\"status\" IN (CAST($1::text AS \"public\".\"TaskStatus\"),CAST($2::text AS \"public\".\"TaskStatus\"),CAST($3::text AS \"public\".\"TaskStatus\"),CAST($4::text AS \"public\".\"TaskStatus\"),CAST($5::text AS \"public\".\"TaskStatus\"),CAST($6::text AS \"public\".\"TaskStatus\"),CAST($7::text AS \"public\".\"TaskStatus\"),CAST($8::text AS \"public\".\"TaskStatus\")) AND \"public\".\"task\".\"assigneeId\" = $9 AND \"public\".\"task\".\"ownerId\" = $10 AND \"public\".\"task\".\"workspaceId\" = $11 AND \"public\".\"task\".\"archivedAt\" IS NULL) LIMIT $12 OFFSET $13",
+            "sql": "SELECT \"public\".\"task\".\"id\" FROM \"public\".\"task\" LEFT JOIN \"public\".\"coworker\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"task\".\"assigneeId\") WHERE (\"public\".\"task\".\"status\" IN (CAST($1::text AS \"public\".\"TaskStatus\"),CAST($2::text AS \"public\".\"TaskStatus\"),CAST($3::text AS \"public\".\"TaskStatus\"),CAST($4::text AS \"public\".\"TaskStatus\"),CAST($5::text AS \"public\".\"TaskStatus\"),CAST($6::text AS \"public\".\"TaskStatus\"),CAST($7::text AS \"public\".\"TaskStatus\"),CAST($8::text AS \"public\".\"TaskStatus\")) AND (\"public\".\"task\".\"assigneeId\" = $9 OR (\"public\".\"task\".\"assigneeId\" <> $10 AND (\"j0\".\"vendorId\" = $11 AND (\"j0\".\"id\" IS NOT NULL)))) AND \"public\".\"task\".\"ownerId\" = $12 AND \"public\".\"task\".\"workspaceId\" = $13 AND \"public\".\"task\".\"archivedAt\" IS NULL) LIMIT $14 OFFSET $15",
             "values": [
               "READY",
               "RUNNING",
@@ -994,6 +994,8 @@
               "OUT_OF_CREDITS",
               "CREDITS_TOPPED_UP",
               "<coworker>",
+              "<coworker>",
+              "<vendor>",
               "<ungranted person>",
               "<ungranted person's workspace>",
               "1",
@@ -4591,7 +4593,7 @@
             "values": ["<vendor>", "<ungranted person's workspace>", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"task\".\"id\" FROM \"public\".\"task\" WHERE (\"public\".\"task\".\"status\" IN (CAST($1::text AS \"public\".\"TaskStatus\"),CAST($2::text AS \"public\".\"TaskStatus\"),CAST($3::text AS \"public\".\"TaskStatus\"),CAST($4::text AS \"public\".\"TaskStatus\"),CAST($5::text AS \"public\".\"TaskStatus\"),CAST($6::text AS \"public\".\"TaskStatus\"),CAST($7::text AS \"public\".\"TaskStatus\"),CAST($8::text AS \"public\".\"TaskStatus\")) AND \"public\".\"task\".\"assigneeId\" = $9 AND \"public\".\"task\".\"ownerId\" = $10 AND \"public\".\"task\".\"workspaceId\" = $11 AND \"public\".\"task\".\"archivedAt\" IS NULL) LIMIT $12 OFFSET $13",
+            "sql": "SELECT \"public\".\"task\".\"id\" FROM \"public\".\"task\" LEFT JOIN \"public\".\"coworker\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"task\".\"assigneeId\") WHERE (\"public\".\"task\".\"status\" IN (CAST($1::text AS \"public\".\"TaskStatus\"),CAST($2::text AS \"public\".\"TaskStatus\"),CAST($3::text AS \"public\".\"TaskStatus\"),CAST($4::text AS \"public\".\"TaskStatus\"),CAST($5::text AS \"public\".\"TaskStatus\"),CAST($6::text AS \"public\".\"TaskStatus\"),CAST($7::text AS \"public\".\"TaskStatus\"),CAST($8::text AS \"public\".\"TaskStatus\")) AND (\"public\".\"task\".\"assigneeId\" = $9 OR (\"public\".\"task\".\"assigneeId\" <> $10 AND (\"j0\".\"vendorId\" = $11 AND (\"j0\".\"id\" IS NOT NULL)))) AND \"public\".\"task\".\"ownerId\" = $12 AND \"public\".\"task\".\"workspaceId\" = $13 AND \"public\".\"task\".\"archivedAt\" IS NULL) LIMIT $14 OFFSET $15",
             "values": [
               "READY",
               "RUNNING",
@@ -4602,6 +4604,8 @@
               "OUT_OF_CREDITS",
               "CREDITS_TOPPED_UP",
               "<coworker>",
+              "<coworker>",
+              "<vendor>",
               "<ungranted person>",
               "<ungranted person's workspace>",
               "1",

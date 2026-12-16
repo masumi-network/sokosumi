@@ -12715,7 +12715,7 @@
             "values": ["<id 5>", "1", "0"]
           },
           {
-            "sql": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"amount\", \"mainnet\".\"Transaction\".\"userId\", \"mainnet\".\"Transaction\".\"organizationId\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" = $1 OFFSET $2",
+            "sql": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"amount\", \"mainnet\".\"Transaction\".\"userId\", \"mainnet\".\"Transaction\".\"organizationId\", \"mainnet\".\"Transaction\".\"coworkerId\", \"mainnet\".\"Transaction\".\"workspaceId\", \"mainnet\".\"Transaction\".\"taskId\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" = $1 OFFSET $2",
             "values": ["<id 1>", "0"]
           },
           {
@@ -12731,14 +12731,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\") VALUES ($1,$2,$3,$4,$5,$6) RETURNING \"mainnet\".\"Transaction\".\"id\"",
+            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\",\"coworkerId\",\"workspaceId\",\"taskId\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING \"mainnet\".\"Transaction\".\"id\"",
             "values": [
               "<id 6>",
               "<time>",
               "<time>",
               "20000000000",
               "<refused person>",
-              null
+              null,
+              "<coworker>",
+              "<refused person's workspace>",
+              "<refused person's Task>"
             ]
           },
           {
@@ -12953,9 +12956,9 @@
           "amount": "20000000000",
           "userId": "<refused person>",
           "organizationId": null,
-          "coworkerId": null,
-          "workspaceId": null,
-          "taskId": null
+          "coworkerId": "<coworker>",
+          "workspaceId": "<refused person's workspace>",
+          "taskId": "<refused person's Task>"
         }
       ],
       "consumptions": [
@@ -13179,9 +13182,9 @@
           "amount": "20000000000",
           "userId": "<refused person>",
           "organizationId": null,
-          "coworkerId": null,
-          "workspaceId": null,
-          "taskId": null
+          "coworkerId": "<coworker>",
+          "workspaceId": "<refused person's workspace>",
+          "taskId": "<refused person's Task>"
         }
       ],
       "consumptions": [

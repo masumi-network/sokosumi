@@ -490,6 +490,9 @@ describe.runIf(ON_POSTGRES)(
       expect(capErr.kind).toBe(CORE_API_ERROR_KINDS.SPEND_APPROVAL_REQUIRED);
 
       // 2. Concurrent removal of `credits.spend_agents` blocks spend immediately.
+      // Use a fresh fixture so step 1's deferred APPROVAL_REQUIRED parking on
+      // `fx.taskId` cannot race with step 2's chargeable-status check.
+      const scopeFx = await seedFixture();
       const scopeHeld = createDeferred<number>();
       const releaseScope = createDeferred();
 
@@ -497,9 +500,9 @@ describe.runIf(ON_POSTGRES)(
         const pid = await backendPid(tx);
         const grant = await upsertCoworkerGrant(
           {
-            coworkerId: fx.coworkerId,
-            workspaceId: fx.billingWorkspaceId,
-            actorUserId: fx.userId,
+            coworkerId: scopeFx.coworkerId,
+            workspaceId: scopeFx.billingWorkspaceId,
+            actorUserId: scopeFx.userId,
             status: CoworkerGrantStatus.GRANTED,
             scopes: ["tasks.collaborate"],
             spendPolicy: CoworkerSpendPolicy.CAPPED,
@@ -518,9 +521,9 @@ describe.runIf(ON_POSTGRES)(
       const scopeRaceSpend = prisma.$transaction((tx) =>
         enforceCoworkerSpendGuard({
           guard: {
-            authContext: fx.authContext,
-            workspaceId: fx.billingWorkspaceId,
-            taskId: fx.taskId,
+            authContext: scopeFx.authContext,
+            workspaceId: scopeFx.billingWorkspaceId,
+            taskId: scopeFx.taskId,
             rail: TaskSpendApprovalRail.X402_JOB,
           },
           scope,
