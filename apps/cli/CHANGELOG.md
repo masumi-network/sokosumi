@@ -1,5 +1,33 @@
 # Changelog
 
+## [2.3.0](https://github.com/masumi-network/sokosumi/compare/cli-v2.2.1...cli-v2.3.0) (2026-12-16)
+
+
+### Features
+
+* **cli:** add --label and --remove-label to tasks create, update and list ([#9620](https://github.com/masumi-network/sokosumi/issues/9620)) ([f6bb931](https://github.com/masumi-network/sokosumi/commit/f6bb9316671817a456fb2dd112c378391416484b))
+* **cli:** add tasks wait, which blocks until a Task changes or a human answers ([#9621](https://github.com/masumi-network/sokosumi/issues/9621)) ([574624e](https://github.com/masumi-network/sokosumi/commit/574624e4694f6952c92e08eb4653fb24c9019e91))
+* **cli:** hire x402 agents and list every agent page ([#9272](https://github.com/masumi-network/sokosumi/issues/9272)) ([060f449](https://github.com/masumi-network/sokosumi/commit/060f449a0aeca4301e71f0131d73aa344787a8a2))
+* **cli:** set up a local chat Coworker in one command with coworkers setup ([#9654](https://github.com/masumi-network/sokosumi/issues/9654)) ([156d210](https://github.com/masumi-network/sokosumi/commit/156d210beb11eba678a9cba80df04680051c8258))
+* **cmo:** add weekly commercial drafts and upgrade short video editing ([#9489](https://github.com/masumi-network/sokosumi/issues/9489)) ([8bce013](https://github.com/masumi-network/sokosumi/commit/8bce0135102c640fa55f3e7cf9a3f79d09c4d67a))
+* **cmo:** add weekly Google Ads tuning and turnkey Meta Ads setup ([#9509](https://github.com/masumi-network/sokosumi/issues/9509)) ([2d02839](https://github.com/masumi-network/sokosumi/commit/2d028399e790fd54e6867667ffe21962a7bd276f))
+* **core:** store connected calendars behind a 15-minute sync ([#9596](https://github.com/masumi-network/sokosumi/issues/9596)) ([8d62302](https://github.com/masumi-network/sokosumi/commit/8d6230238165f178359b7e387b986afd88126606))
+* **coworkers:** answer Room mentions from a local ACP runtime ([#9641](https://github.com/masumi-network/sokosumi/issues/9641)) ([6ff28be](https://github.com/masumi-network/sokosumi/commit/6ff28be58a6343c14c4001c10dbd6a1d4a8497ba))
+* **coworkers:** let any Vendor admin bring their own agent as a chat Coworker ([#9650](https://github.com/masumi-network/sokosumi/issues/9650)) ([4169502](https://github.com/masumi-network/sokosumi/commit/41695024e8cff6b3f1a8e151683f6c38b23218b0))
+* **search:** find your Calendar events in Search ([#9147](https://github.com/masumi-network/sokosumi/issues/9147)) ([670b4b6](https://github.com/masumi-network/sokosumi/commit/670b4b6ae14c1c833928fb4fab26726616a2cf3b))
+* **tasks:** show the calling agent alongside the event author ([#9622](https://github.com/masumi-network/sokosumi/issues/9622)) ([8900b4a](https://github.com/masumi-network/sokosumi/commit/8900b4a1ca871dbe441657a85666f25ada1c4372))
+* **uploads:** allow HTML and source files stored safely as plain text ([#9385](https://github.com/masumi-network/sokosumi/issues/9385)) ([d6254f4](https://github.com/masumi-network/sokosumi/commit/d6254f4806b1c6e060176c9aceec76572e1ea71f))
+
+
+### Bug Fixes
+
+* **core:** refund x402 Jobs whose payment was never settled ([#9309](https://github.com/masumi-network/sokosumi/issues/9309)) ([0f2ed46](https://github.com/masumi-network/sokosumi/commit/0f2ed4685da945ee1e86c0ca90dcd4753e4a75a8))
+
+
+### Performance
+
+* **calendar:** read the month in one Core request ([#9116](https://github.com/masumi-network/sokosumi/issues/9116)) ([283df38](https://github.com/masumi-network/sokosumi/commit/283df38ede90625a5c19ab53cde0d49198d75608))
+
 ## [2.2.1](https://github.com/masumi-network/sokosumi/compare/cli-v2.2.0...cli-v2.2.1) (2026-12-02)
 
 
