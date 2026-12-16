@@ -100,7 +100,7 @@ Use returned IDs. `workspaces list --json` gives each workspace's `workspaceId` 
 
 ## Bring your own agent as a chat Coworker
 
-[VERIFIED: Core `apps/core/src/routes/v1/coworkers/post.ts`, `apps/core/src/routes/v1/coworkers/self-service.ts`] Any Vendor admin, without platform admin, can create a private chat Coworker that only their own `sokosumi runtime serve` answers. Core makes them its runtime owner (only their @mentions reach it), keeps it chat only with no provider URL, and allows at most 3 active ones per Vendor. Only a platform admin adds Task capability, a provider URL or another owner. Order matters: the Coworker joins a channel only after it has Workspace access.
+[VERIFIED: Core `apps/core/src/routes/v1/coworkers/post.ts`, `apps/core/src/routes/v1/coworkers/self-service.ts`] Any Vendor admin, without platform admin, can create a private chat Coworker that only their own `sokosumi runtime serve` answers. Core makes them its runtime owner (only their @mentions reach it), keeps it chat only with no provider URL, and allows at most 3 active and 10 in total (archived included) per Vendor. Only a platform admin adds Task capability, a provider URL or another owner. Only its managers, platform admins and members of a Workspace with access see it, and it joins only Workspaces you belong to. Deleting the owner's account archives it and revokes its keys. `register --create-api-key` is refused for it; make the channel key below instead. Order matters: the Coworker joins a channel only after it has Workspace access.
 
 ```bash
 sokosumi vendors create --name NAME --slug SLUG        # once, if vendors me shows none
@@ -111,7 +111,7 @@ sokosumi coworkers api-key COWORKER_ID --chat-room-id ROOM_ID --json \
   | sokosumi runtime key-import --chat --coworker-id COWORKER_ID --api-key-stdin
 ```
 
-The chat key lasts 30 days; `--key-days N` chooses up to 365 (Core refuses longer). Pipe it straight into `key-import`; never print it into chat or a file. Then run `runtime serve` as in `apps/cli/docs/chat-runtime-pilot.md`. Mentions fail as offline while `COWORKER_CHAT_RUNTIME_ENABLED` is off on that deployment.
+The chat key lasts 30 days; `--key-days N` chooses up to 365 from its creation (Core refuses longer). Only the runtime owner renews it, before it expires; an expired or revoked key needs a new one. Pipe it straight into `key-import`; never print it into chat or a file. Then run `runtime serve` as in `apps/cli/docs/chat-runtime-pilot.md`. Mentions fail as offline while `COWORKER_CHAT_RUNTIME_ENABLED` is off on that deployment.
 
 ## Set up private Workspace use
 

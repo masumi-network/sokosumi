@@ -289,6 +289,49 @@ describe.skipIf(!enabled)("account deletion keeps public work", () => {
     });
   });
 
+  it("retires the Coworkers the person's runtime answered and revokes their keys", async () => {
+    await inRolledBackTransaction(async (tx) => {
+      const ada = await createPerson(tx, "Ada");
+      const vendorId = randomUUID();
+      const coworkerId = randomUUID();
+      await tx.vendor.create({
+        data: { id: vendorId, name: "Vendor", slug: `vendor-${vendorId}` },
+      });
+      await tx.coworker.create({
+        data: {
+          id: coworkerId,
+          name: "Ada's agent",
+          slug: `agent-${coworkerId}`,
+          vendorId,
+          capabilities: ["chat"],
+          chatRuntimeOwnerUserId: ada,
+        },
+      });
+      await tx.coworkerApiKey.create({
+        data: {
+          coworkerId,
+          keyHash: `hash-${coworkerId}`,
+          keyStart: "coworker_test",
+        },
+      });
+
+      await deleteAccount(tx, ada);
+
+      // Without an owner none of its self-service limits apply, so it must not stay usable.
+      expect(
+        await tx.coworker.findUniqueOrThrow({
+          where: { id: coworkerId },
+          select: { archivedAt: true, chatRuntimeOwnerUserId: true },
+        }),
+      ).toEqual({ archivedAt: expect.any(Date), chatRuntimeOwnerUserId: null });
+      expect(
+        await tx.coworkerApiKey.count({
+          where: { coworkerId, revokedAt: null },
+        }),
+      ).toBe(0);
+    });
+  });
+
   it("keeps the public work in the workspace history without a member", async () => {
     await inRolledBackTransaction(async (tx) => {
       const { ada, tasks, jobs } = await seedWorkspaceWork(tx);

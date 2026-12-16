@@ -4,6 +4,7 @@ import { coworkerInclude } from "@/helpers/coworker";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import type { AuthenticationContext } from "@/middleware/auth";
 import { testVendor } from "@/test-fixtures/vendor";
+import { buildRuntimeCoworkerVisibilityWhere } from "../self-service";
 import mountGetCoworkerById from "./get";
 
 vi.mock("@/middleware/auth", async (importOriginal) => {
@@ -66,6 +67,14 @@ describe("GET /coworkers/{id}", () => {
     expect(coworkerFindFirstMock).toHaveBeenCalledWith({
       where: {
         id: "cow_123",
+        AND: [
+          buildRuntimeCoworkerVisibilityWhere({
+            actor: "user",
+            userId: "user_123",
+            organizationId: null,
+            role: "user",
+          }),
+        ],
       },
       include: coworkerInclude,
     });
@@ -171,7 +180,10 @@ describe("GET /coworkers/{id}", () => {
 
     expect(response.status).toBe(200);
     expect(coworkerFindFirstMock).toHaveBeenCalledWith({
-      where: { id: "cow_123" },
+      where: {
+        id: "cow_123",
+        AND: [buildRuntimeCoworkerVisibilityWhere(coworkerAuth)],
+      },
       include: coworkerInclude,
     });
   });

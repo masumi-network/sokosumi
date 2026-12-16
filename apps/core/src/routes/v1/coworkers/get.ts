@@ -20,6 +20,8 @@ import { requireUserAuthContext } from "@/middleware/auth";
 import { requireWorkspaceContext } from "@/middleware/workspace";
 import { coworkerSchema } from "@/schemas/coworker.schema";
 
+import { buildRuntimeCoworkerVisibilityWhere } from "./self-service";
+
 const capabilityQuerySchema = z
   .preprocess(
     preprocessMultiValueQueryInput,
@@ -100,9 +102,15 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         ...(scope === "whitelisted" ? { isWhitelisted: true } : {}),
       };
     }
+    // `owned` and `available` already limit rows to the caller's own.
+    const visibility =
+      scope === "owned" || scope === "available"
+        ? null
+        : buildRuntimeCoworkerVisibilityWhere(authContext);
     const where: Prisma.CoworkerWhereInput = {
       ...baseScope,
       ...(capability ? { capabilities: { hasEvery: capability } } : {}),
+      ...(visibility ? { AND: [visibility] } : {}),
     };
 
     const coworkers = await prisma.coworker.findMany({

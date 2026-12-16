@@ -6,6 +6,7 @@ import type { AuthenticationContext } from "@/middleware/auth";
 import type { WorkspaceContext } from "@/middleware/workspace";
 
 import mountGetCoworkers from "./get";
+import { buildRuntimeCoworkerVisibilityWhere } from "./self-service";
 
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
@@ -53,6 +54,18 @@ const sampleVendor = {
   logoDark: null,
 };
 
+// A non-admin sees another person's runtime Coworker only with access to it.
+const userVisible = {
+  AND: [
+    buildRuntimeCoworkerVisibilityWhere({
+      actor: "user",
+      userId: "user_123",
+      organizationId: null,
+      role: "user",
+    }),
+  ],
+};
+
 const usableInWorkspaceWhere =
   buildCoworkerUsableInWorkspaceWhere(personalWorkspaceId);
 
@@ -91,6 +104,7 @@ describe("GET /coworkers", () => {
     expect(response.status).toBe(200);
     expect(coworkerFindManyMock).toHaveBeenCalledWith({
       where: {
+        ...userVisible,
         archivedAt: null,
         isWhitelisted: true,
       },
@@ -172,6 +186,7 @@ describe("GET /coworkers", () => {
     expect(response.status).toBe(200);
     expect(coworkerFindManyMock).toHaveBeenCalledWith({
       where: {
+        ...userVisible,
         archivedAt: null,
       },
       orderBy: expectedOrderBy,
@@ -188,6 +203,7 @@ describe("GET /coworkers", () => {
     expect(response.status).toBe(200);
     expect(coworkerFindManyMock).toHaveBeenCalledWith({
       where: {
+        ...userVisible,
         archivedAt: null,
         isWhitelisted: true,
       },
@@ -205,6 +221,7 @@ describe("GET /coworkers", () => {
     expect(response.status).toBe(200);
     expect(coworkerFindManyMock).toHaveBeenCalledWith({
       where: {
+        ...userVisible,
         archivedAt: {
           not: null,
         },
@@ -223,6 +240,7 @@ describe("GET /coworkers", () => {
     expect(response.status).toBe(200);
     expect(coworkerFindManyMock).toHaveBeenCalledWith({
       where: {
+        ...userVisible,
         archivedAt: null,
         isWhitelisted: true,
         capabilities: {
@@ -245,6 +263,7 @@ describe("GET /coworkers", () => {
     expect(response.status).toBe(200);
     expect(coworkerFindManyMock).toHaveBeenCalledWith({
       where: {
+        ...userVisible,
         archivedAt: null,
         isWhitelisted: true,
         capabilities: {

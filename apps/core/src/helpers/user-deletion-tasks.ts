@@ -557,6 +557,26 @@ export async function prepareTasksForUserDeletion(
           });
         }
 
+        // A Coworker this person's runtime answers keeps its self-service
+        // limits only while it has an owner, and the delete below clears it:
+        // retire the Coworker and its keys with the account.
+        const runtimeCoworkers = await tx.coworker.findMany({
+          where: { chatRuntimeOwnerUserId: userId },
+          select: { id: true },
+        });
+        if (runtimeCoworkers.length > 0) {
+          const retiredAt = new Date();
+          const coworkerIds = runtimeCoworkers.map(({ id }) => id);
+          await tx.coworker.updateMany({
+            where: { id: { in: coworkerIds }, archivedAt: null },
+            data: { archivedAt: retiredAt },
+          });
+          await tx.coworkerApiKey.updateMany({
+            where: { coworkerId: { in: coworkerIds }, revokedAt: null },
+            data: { revokedAt: retiredAt },
+          });
+        }
+
         // Better Auth's subsequent adapter delete is intentionally a not-found
         // no-op. Keeping this delete inside the lock/sweep transaction closes
         // the otherwise-unprotected gap after beforeDelete returns.

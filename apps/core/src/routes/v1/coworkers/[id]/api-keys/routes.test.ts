@@ -339,12 +339,44 @@ describe("coworker API key protected endpoints", () => {
     },
   );
 
+  const created = new Date(Date.now() - 10 * DAY_MS);
+  const chatKey = (overrides: Record<string, unknown> = {}) => ({
+    createdAt: created,
+    expiresAt: new Date(Date.now() + DAY_MS),
+    revokedAt: null,
+    coworker: { chatRuntimeOwnerUserId: "owner_123" },
+    ...overrides,
+  });
+
   it.each([
-    ["refuses", { id: "cokey_123" }, 400],
-    ["allows a Task key", null, 200],
+    ["renews for its owner", chatKey(), "owner_123", inDays(300), 200],
+    [
+      "refuses a date past 365 days from creation",
+      chatKey(),
+      "owner_123",
+      new Date(created.getTime() + 366 * DAY_MS).toISOString(),
+      400,
+    ],
+    [
+      "refuses an expired key",
+      chatKey({ expiresAt: new Date(Date.now() - DAY_MS) }),
+      "owner_123",
+      inDays(30),
+      400,
+    ],
+    [
+      "refuses a revoked key",
+      chatKey({ revokedAt: new Date() }),
+      "owner_123",
+      inDays(30),
+      400,
+    ],
+    ["refuses no expiry", chatKey(), "owner_123", null, 400],
+    ["refuses another manager", chatKey(), "manager_456", inDays(30), 403],
+    ["allows a Task key past 365 days", null, "owner_123", inDays(400), 200],
   ])(
-    "%s a renewal past 365 days on a chat runtime key",
-    async (_name, chatKey, status) => {
+    "chat runtime key renewal %s",
+    async (_name, existing, userId, expiresAt, status) => {
       const tx: TransactionMock = {
         coworker: { updateMany: vi.fn() },
         coworkerApiKey: {
@@ -352,17 +384,17 @@ describe("coworker API key protected endpoints", () => {
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
           findFirst: vi
             .fn()
-            .mockResolvedValueOnce(chatKey)
+            .mockResolvedValueOnce(existing)
             .mockResolvedValueOnce(createApiKeyRecord()),
         },
       };
       mockTransaction(tx);
-      const response = await createApp().request(
+      const response = await createApp(userId).request(
         "http://localhost/cow_123/api-keys/cokey_123",
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ expiresAt: inDays(400) }),
+          body: JSON.stringify({ expiresAt }),
         },
       );
       expect(response.status).toBe(status);
@@ -372,9 +404,14 @@ describe("coworker API key protected endpoints", () => {
           coworkerId: "cow_123",
           chatRoomId: { not: null },
         },
-        select: { id: true },
+        select: {
+          createdAt: true,
+          expiresAt: true,
+          revokedAt: true,
+          coworker: { select: { chatRuntimeOwnerUserId: true } },
+        },
       });
-      if (status === 400) {
+      if (status !== 200) {
         expect(tx.coworkerApiKey.updateMany).not.toHaveBeenCalled();
       }
     },

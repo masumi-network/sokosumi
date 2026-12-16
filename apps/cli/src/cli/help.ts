@@ -290,7 +290,6 @@ export const HELP_GROUPS: readonly HelpGroup[] = [
       "     The key lasts 30 days; --key-days N chooses up to 365.",
       "  6. Answer: sokosumi runtime serve --coworker-id COWORKER_ID ... (sokosumi help runtime)",
       "  Platform admins also set Task capabilities, a provider URL, or another owner (--chat-runtime-owner EMAIL).",
-      "  coworkers update COWORKER_ID --chat-runtime-owner me makes you the owner of a chat-only Coworker.",
       "Task Coworkers (platform admin creates them):",
       "  sokosumi coworkers provision --vendor-id VENDOR_ID --name NAME --capability tasks",
       "  Then connect as above and create the runtime key: sokosumi coworkers api-key COWORKER_ID --json",

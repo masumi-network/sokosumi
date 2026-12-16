@@ -167,6 +167,10 @@ test("ordinary developer gets organizer instructions when Core denies Coworker c
 test("API key failure keeps the created Coworker ID for recovery", async () => {
   const client: CoreHttpClient = {
     get: async <T>(path: string) => {
+      if (path === "/v1/users/me")
+        return {
+          data: { id: "admin-1", email: "admin@example.com", role: "admin" },
+        } as T;
       if (path.endsWith("/organizations"))
         return { data: [{ id: "org-1", role: "owner" }] } as T;
       if (path.endsWith("/vendors/me"))
@@ -951,10 +955,14 @@ test("coworkers api-key text output masks the token", async () => {
   assert.match(text, /soko_sec\.\.alue/);
 });
 
-test("coworkers register --create-api-key mints and returns the key", async () => {
+test("coworkers register --create-api-key mints and returns the key for a platform admin", async () => {
   const calls: { path: string; body: unknown }[] = [];
   const client: CoreHttpClient = {
     get: async <T>(path: string) => {
+      if (path === "/v1/users/me")
+        return {
+          data: { id: "admin-1", email: "admin@example.com", role: "admin" },
+        } as T;
       if (path.includes("/vendors/me")) {
         return { data: [{ id: "vendor-1", name: "Acme", role: "admin" }] } as T;
       }

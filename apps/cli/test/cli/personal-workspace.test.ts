@@ -417,7 +417,6 @@ for (const failure of [
         "vendor-1",
         "--name",
         "Agent",
-        "--create-api-key",
       ]),
       (error: unknown) => {
         assert.ok(error instanceof Error);

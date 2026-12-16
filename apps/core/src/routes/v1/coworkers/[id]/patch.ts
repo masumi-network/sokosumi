@@ -58,7 +58,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const admin = hasAdminRole(userAuth.role);
     const mutationWhere = buildCoworkerMutationWhere(id, admin);
 
-    if (body.priority !== undefined) {
+    if (
+      body.priority !== undefined ||
+      body.chatRuntimeOwnerUserId !== undefined
+    ) {
       requireAdminAuthContext(c.var.authContext);
     }
     if (
@@ -82,8 +85,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         where: mutationWhere,
         select: {
           metadata: true,
-          baseURL: true,
-          capabilities: true,
           chatRuntimeOwnerUserId: true,
         },
       });
@@ -94,7 +95,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       // Read under the row lock, so a concurrent PATCH cannot slip a
       // provider URL or capability past the check.
       if (!admin) {
-        requireSelfServicePatch(existingCoworker, body, userAuth.userId);
+        requireSelfServicePatch(existingCoworker, body);
       }
 
       const metadata = nullableJsonInput(

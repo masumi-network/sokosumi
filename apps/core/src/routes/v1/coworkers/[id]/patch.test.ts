@@ -23,7 +23,8 @@ vi.mock("@/helpers/coworker", async (importOriginal) => ({
   mapManagedCoworker: (coworker: unknown) => coworker,
 }));
 
-const { tx, caller } = vi.hoisted(() => ({
+const { tx, caller, userFindUnique } = vi.hoisted(() => ({
+  userFindUnique: vi.fn(async () => ({ id: "user_b" })),
   caller: { userId: "admin_1", role: "admin" },
   tx: {
     $queryRaw: vi.fn(async () => []),
@@ -33,7 +34,7 @@ const { tx, caller } = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/db/prisma", () => ({
   default: {
-    user: { findUnique: vi.fn(async () => ({ id: "user_b" })) },
+    user: { findUnique: userFindUnique },
     $transaction: async (callback: (client: typeof tx) => unknown) =>
       await callback(tx),
   },
@@ -130,78 +131,44 @@ describe("PATCH /coworkers/{id} by a Vendor manager who is not a platform admin"
     tx.coworker.updateMany.mockResolvedValue({ count: 1 });
   });
 
-  it("makes themselves the runtime owner of a chat-only Coworker", async () => {
-    existing({ chatRuntimeOwnerUserId: null });
-    const response = await patch({ chatRuntimeOwnerUserId: "manager" });
-    expect(response.status).toBe(200);
-    expect(tx.coworker.updateMany.mock.calls[0][0].data).toEqual({
-      chatRuntimeOwnerUserId: "manager",
-    });
-  });
+  it.each([
+    ["themselves", null, "manager"],
+    ["another user", null, "user_b"],
+    ["over another owner", "user_b", "manager"],
+    ["nobody", "manager", null],
+  ])(
+    "refuses a runtime owner change to %s before any read or user lookup",
+    async (_name, current, next) => {
+      existing({ chatRuntimeOwnerUserId: current });
+      const response = await patch({ chatRuntimeOwnerUserId: next });
+      expect(response.status).toBe(403);
+      expect(tx.coworker.findFirst).not.toHaveBeenCalled();
+      expect(userFindUnique).not.toHaveBeenCalled();
+      expect(tx.coworker.updateMany).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([
     [
-      "another user",
-      { chatRuntimeOwnerUserId: null },
-      { chatRuntimeOwnerUserId: "user_b" },
-      "yourself",
-    ],
-    [
-      "over another owner",
-      { chatRuntimeOwnerUserId: "user_b" },
-      { chatRuntimeOwnerUserId: "manager" },
-      "another runtime owner",
-    ],
-    [
-      "removing the owner",
-      { chatRuntimeOwnerUserId: "manager" },
-      { chatRuntimeOwnerUserId: null },
-      "platform admins",
-    ],
-    [
-      "on a provider Coworker",
-      { chatRuntimeOwnerUserId: null, baseURL: "https://provider.example/v1" },
-      { chatRuntimeOwnerUserId: "manager" },
-      "chat only",
-    ],
-    [
-      "on a Task Coworker",
-      { chatRuntimeOwnerUserId: null, capabilities: ["chat", "tasks"] },
-      { chatRuntimeOwnerUserId: "manager" },
-      "chat only",
-    ],
-    [
-      "a provider URL later",
+      "a provider URL",
       { chatRuntimeOwnerUserId: "manager" },
       { baseURL: "https://provider.example/v1" },
-      "chat only",
     ],
     [
-      "another capability later",
+      "another capability",
       { chatRuntimeOwnerUserId: "manager" },
       { capabilities: ["chat", "tasks"] },
-      "chat only",
     ],
     [
-      "no capability later",
+      "no capability",
       { chatRuntimeOwnerUserId: "manager" },
       { capabilities: [] },
-      "chat only",
     ],
-    [
-      "a URL with the owner at once",
-      { chatRuntimeOwnerUserId: null },
-      {
-        chatRuntimeOwnerUserId: "manager",
-        baseURL: "https://provider.example/v1",
-      },
-      "chat only",
-    ],
-  ])("refuses %s", async (_name, current, body, message) => {
+  ])("refuses %s on a runtime Coworker", async (_name, current, body) => {
     existing(current);
     const response = await patch(body);
     expect(response.status).toBe(403);
-    expect((await response.json()).message).toContain(message);
+    expect((await response.json()).message).toContain("chat only");
     expect(tx.coworker.updateMany).not.toHaveBeenCalled();
     expect(tx.coworkerApiKey.updateMany).not.toHaveBeenCalled();
   });

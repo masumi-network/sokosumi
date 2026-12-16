@@ -1,11 +1,22 @@
+import { CoworkerWorkspaceAccessStatus, type Prisma } from "@sokosumi/database";
+
 import { forbidden } from "@/helpers/error";
+import { buildAccessibleCoworkerMembershipOr } from "@/helpers/vendor-membership";
+import {
+  type AuthenticationContext,
+  hasAdminRole,
+  isCoworkerAuthContext,
+  isPersonalSokoBotAuthContext,
+  isUserAuthContext,
+} from "@/middleware/auth";
 
 /**
  * Self-service Coworkers: anyone who administers a Vendor may create a private,
  * chat-only Coworker with no provider URL that only their own local runtime
  * (`sokosumi runtime serve`) answers. Platform admins set everything else.
  * These checks keep a non-admin's Coworker inside that shape, at creation and
- * on every later PATCH, so it cannot be upgraded to a provider or Task Coworker.
+ * on every later PATCH, so it cannot be upgraded to a provider or Task
+ * Coworker. Account deletion retires it with its owner (`user-deletion-tasks`).
  */
 
 const CHAT_ONLY_MESSAGE =
@@ -42,47 +53,57 @@ export function requireSelfServiceCreate(
 
 /**
  * What a non-admin manager may send to `PATCH /v1/coworkers/{id}`. Admin-only
- * fields (priority) are checked by the caller. A runtime owner may be set only
- * to the caller, only on a chat-only Coworker with no provider URL, and only
- * while it has no other owner. Once a Coworker has a runtime owner, only an
- * admin may clear the owner, set a provider URL or change its capabilities
- * away from chat only.
+ * fields (priority, runtime owner) are refused by the caller. Once a Coworker
+ * has a runtime owner, only an admin may set a provider URL or change its
+ * capabilities away from chat only.
  */
 export function requireSelfServicePatch(
-  existing: {
-    baseURL: string | null;
-    capabilities: readonly string[];
-    chatRuntimeOwnerUserId: string | null;
-  },
-  body: {
-    baseURL?: string | null;
-    capabilities?: readonly string[];
-    chatRuntimeOwnerUserId?: string | null;
-  },
-  userId: string,
+  existing: { chatRuntimeOwnerUserId: string | null },
+  body: { baseURL?: string | null; capabilities?: readonly string[] },
 ): void {
-  const owner = body.chatRuntimeOwnerUserId;
-  if (owner !== undefined && owner !== existing.chatRuntimeOwnerUserId) {
-    if (owner === null) {
-      throw forbidden("Only platform admins remove a Coworker's runtime owner");
-    }
-    if (owner !== userId) {
-      throw forbidden("You can only make yourself the runtime owner");
-    }
-    if (existing.chatRuntimeOwnerUserId != null) {
-      throw forbidden("This Coworker already has another runtime owner");
-    }
-  }
-  if (owner != null && owner !== existing.chatRuntimeOwnerUserId) {
-    if (existing.baseURL || !isChatOnly(existing.capabilities)) {
-      throw forbidden(CHAT_ONLY_MESSAGE);
-    }
-  }
-  const pull = (owner ?? existing.chatRuntimeOwnerUserId) != null;
-  if (!pull) return;
+  if (existing.chatRuntimeOwnerUserId == null) return;
   // Only what this request changes: an admin may have widened it before.
   if (body.baseURL) throw forbidden(CHAT_ONLY_MESSAGE);
   if (body.capabilities !== undefined && !isChatOnly(body.capabilities)) {
     throw forbidden(CHAT_ONLY_MESSAGE);
   }
+}
+
+/**
+ * Hides a Coworker answered by a person's own runtime from everyone but its
+ * Vendor managers, platform admins and members of a Workspace with GRANTED
+ * access. `null` means no filter (platform admin).
+ */
+export function buildRuntimeCoworkerVisibilityWhere(
+  authContext: AuthenticationContext,
+): Prisma.CoworkerWhereInput | null {
+  if (isUserAuthContext(authContext) && hasAdminRole(authContext.role)) {
+    return null;
+  }
+  const userId =
+    isUserAuthContext(authContext) || isPersonalSokoBotAuthContext(authContext)
+      ? authContext.userId
+      : null;
+  const visible: Prisma.CoworkerWhereInput[] = [
+    { chatRuntimeOwnerUserId: null },
+  ];
+  if (isCoworkerAuthContext(authContext)) {
+    visible.push({ id: authContext.coworkerId });
+  }
+  if (userId) {
+    visible.push(...buildAccessibleCoworkerMembershipOr(userId), {
+      workspaceAccess: {
+        some: {
+          status: CoworkerWorkspaceAccessStatus.GRANTED,
+          workspace: {
+            OR: [
+              { userId },
+              { organization: { members: { some: { userId } } } },
+            ],
+          },
+        },
+      },
+    });
+  }
+  return { OR: visible };
 }

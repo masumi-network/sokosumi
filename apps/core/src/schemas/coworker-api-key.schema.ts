@@ -9,7 +9,7 @@ function isFutureDateTime(value: string): boolean {
 /** Days a chat runtime key may live. `sokosumi coworkers api-key --key-days` stops here too. */
 export const CHAT_RUNTIME_KEY_MAX_DAYS = 365;
 
-export const CHAT_RUNTIME_KEY_LIFETIME_MESSAGE = `A chat runtime key expires within ${CHAT_RUNTIME_KEY_MAX_DAYS} days`;
+export const CHAT_RUNTIME_KEY_LIFETIME_MESSAGE = `A chat runtime key expires within ${CHAT_RUNTIME_KEY_MAX_DAYS} days of its creation`;
 
 export function isWithinChatRuntimeKeyLifetime(
   expiresAt: string | Date,

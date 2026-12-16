@@ -671,6 +671,7 @@ export async function runCli(
         stdout,
         json: options.json,
         target: config.target,
+        apiUrl: config.apiUrl,
         subcommand: command,
         positionalId,
         options,

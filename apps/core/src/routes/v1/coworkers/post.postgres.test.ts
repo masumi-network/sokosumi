@@ -120,4 +120,25 @@ describe.skipIf(!enabled)("self-service Coworker creation", () => {
     expect((await create(`Again ${vendorId.slice(0, 8)}`)).status).toBe(201);
     expect((await create(`Over ${vendorId.slice(0, 8)}`)).status).toBe(409);
   });
+
+  it("stops archive and recreate at 10 Coworkers per Vendor", async () => {
+    let status = 201;
+    for (let round = 0; status === 201 && round < 20; round += 1) {
+      const active = await prisma.coworker.findFirst({
+        where: { vendorId, archivedAt: null },
+        select: { id: true },
+      });
+      await prisma.coworker.update({
+        where: { id: active!.id },
+        data: { archivedAt: new Date() },
+      });
+      const response = await create(`Loop ${vendorId.slice(0, 8)} ${round}`);
+      status = response.status;
+      if (status !== 201) {
+        expect((await response.json()).message).toContain("at most 10");
+      }
+    }
+    expect(status).toBe(409);
+    expect(await prisma.coworker.count({ where: { vendorId } })).toBe(10);
+  });
 });

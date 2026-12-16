@@ -15,6 +15,7 @@ import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { coworkerSchema } from "@/schemas/coworker.schema";
 
+import { buildRuntimeCoworkerVisibilityWhere } from "../self-service";
 import { getCoworkerByIdQuerySchema, paramsSchema } from "./schema";
 
 const route = createRoute({
@@ -79,7 +80,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const { scope } = c.req.valid("query");
     const { authContext } = c.var;
 
-    let where: Prisma.CoworkerWhereInput = { id };
+    const visibility = buildRuntimeCoworkerVisibilityWhere(authContext);
+    let where: Prisma.CoworkerWhereInput = {
+      id,
+      ...(visibility ? { AND: [visibility] } : {}),
+    };
     if (scope === "owned") {
       const userAuthContext = requireUserAuthContext(authContext);
       where = {

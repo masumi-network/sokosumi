@@ -1,6 +1,6 @@
 import { createRoute } from "@hono/zod-openapi";
 
-import { badRequest, notFound } from "@/helpers/error";
+import { badRequest, forbidden, notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
@@ -33,7 +33,7 @@ const route = createRoute({
   responses: {
     200: jsonSuccessResponse(coworkerApiKeySchema, "Update coworker API key"),
     400: jsonErrorResponse(
-      "A chat runtime key expires within 365 days of the update",
+      "A chat runtime key cannot be renewed: expired, revoked, no expiry, or more than 365 days after its creation",
     ),
     401: jsonErrorResponse("Unauthorized"),
     403: jsonErrorResponse("Forbidden"),
@@ -44,16 +44,48 @@ const route = createRoute({
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { id, keyId } = c.req.valid("param");
-    await requireCoworkerManagementAccess(c.var.authContext, id);
+    const { userId } = await requireCoworkerManagementAccess(
+      c.var.authContext,
+      id,
+    );
     const body = c.req.valid("json");
 
     const apiKey = await prisma.$transaction(async (tx) => {
-      if (body.expiresAt && !isWithinChatRuntimeKeyLifetime(body.expiresAt)) {
+      if (body.expiresAt !== undefined) {
         const chatKey = await tx.coworkerApiKey.findFirst({
           where: { id: keyId, coworkerId: id, chatRoomId: { not: null } },
-          select: { id: true },
+          select: {
+            createdAt: true,
+            expiresAt: true,
+            revokedAt: true,
+            coworker: { select: { chatRuntimeOwnerUserId: true } },
+          },
         });
-        if (chatKey) throw badRequest(CHAT_RUNTIME_KEY_LIFETIME_MESSAGE);
+        if (chatKey) {
+          if (chatKey.coworker?.chatRuntimeOwnerUserId !== userId) {
+            throw forbidden(
+              "Only the Coworker's runtime owner renews its chat key",
+            );
+          }
+          if (
+            chatKey.revokedAt ||
+            !chatKey.expiresAt ||
+            chatKey.expiresAt.getTime() <= Date.now()
+          ) {
+            throw badRequest(
+              "This chat runtime key is expired or revoked. Create a new one for the Room.",
+            );
+          }
+          if (
+            body.expiresAt === null ||
+            !isWithinChatRuntimeKeyLifetime(
+              body.expiresAt,
+              chatKey.createdAt.getTime(),
+            )
+          ) {
+            throw badRequest(CHAT_RUNTIME_KEY_LIFETIME_MESSAGE);
+          }
+        }
       }
       const updatedResult = await tx.coworkerApiKey.updateMany({
         where: {
@@ -62,8 +94,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           coworker: {
             archivedAt: null,
           },
-          // A chat runtime key always expires.
-          ...(body.expiresAt === null && { chatRoomId: null }),
         },
         data: {
           ...(body.name !== undefined && { name: body.name }),

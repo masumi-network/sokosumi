@@ -53,7 +53,7 @@ export const patchCoworkerRequestSchema = coworkerEditableFieldsSchema
     capabilities: coworkerCapabilitiesSchema.optional(),
     chatRuntimeOwnerUserId: z.string().min(1).nullable().optional().openapi({
       description:
-        "Makes this a pull Coworker that `sokosumi runtime serve` answers, for @mentions by this one user; null makes it a provider Coworker again. A Vendor manager who is not a platform admin may only set themselves, on a chat-only Coworker with no baseURL and no other owner, and may not clear it.",
+        "Platform admins only. Makes this a pull Coworker that `sokosumi runtime serve` answers, for @mentions by this one user; null makes it a provider Coworker again.",
       example: "user_123",
     }),
   })

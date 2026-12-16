@@ -122024,7 +122024,7 @@ export type PatchCoworkersByIdApiKeysByKeyIdData = {
 
 export type PatchCoworkersByIdApiKeysByKeyIdErrors = {
     /**
-     * A chat runtime key expires within 365 days of the update
+     * A chat runtime key cannot be renewed: expired, revoked, no expiry, or more than 365 days after its creation
      */
     400: {
         error: string;
@@ -122293,7 +122293,7 @@ export type PatchCoworkersByIdData = {
          */
         capabilities?: Array<'chat' | 'tasks'>;
         /**
-         * Makes this a pull Coworker that `sokosumi runtime serve` answers, for @mentions by this one user; null makes it a provider Coworker again. A Vendor manager who is not a platform admin may only set themselves, on a chat-only Coworker with no baseURL and no other owner, and may not clear it.
+         * Platform admins only. Makes this a pull Coworker that `sokosumi runtime serve` answers, for @mentions by this one user; null makes it a provider Coworker again.
          */
         chatRuntimeOwnerUserId?: string | null;
     };

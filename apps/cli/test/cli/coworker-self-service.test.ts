@@ -175,28 +175,59 @@ for (const command of ["register", "connect"] as const) {
   }
 }
 
-test("explicit key creation works while organization access awaits approval", async () => {
+test("a Vendor admin's register --create-api-key stops before any write", async () => {
   const f = fixture();
+  await assert.rejects(
+    runCoworkersCommand({
+      ...f,
+      target: "custom",
+      apiUrl: "http://localhost:4000",
+      subcommand: "register",
+      json: true,
+      options: {
+        "vendor-id": "own-vendor",
+        "workspace-id": "event-org",
+        name: "Agent",
+        "create-api-key": true,
+      },
+    }),
+    /Omit --create-api-key.*sokosumi --api-url http:\/\/localhost:4000 coworkers api-key COWORKER_ID --chat-room-id ROOM_ID/,
+  );
+  assert.deepEqual(f.writes, []);
+});
+
+test("connect leads a chat-only Coworker to its channel key on the same Core", async () => {
+  const f = fixture("admin", "GRANTED");
+  const get = f.client.get;
+  f.client.get = async <T>(path: string) =>
+    path === "/v1/coworkers/own-coworker"
+      ? ({
+          data: {
+            id: "own-coworker",
+            vendor: { id: "own-vendor" },
+            capabilities: ["chat"],
+            baseURL: null,
+          },
+        } as T)
+      : get<T>(path);
   await runCoworkersCommand({
     ...f,
-    target: "preprod",
-    subcommand: "register",
-    json: true,
-    options: {
-      "vendor-id": "own-vendor",
-      "workspace-id": "event-org",
-      name: "Agent",
-      "create-api-key": true,
-    },
+    target: "custom",
+    apiUrl: "http://localhost:4000",
+    subcommand: "connect",
+    positionalId: "own-coworker",
+    options: { "vendor-id": "own-vendor", "workspace-id": "event-org" },
   });
-  assert.deepEqual(f.writes, [
-    "/v1/coworkers",
-    "/v1/coworkers/own-coworker/workspace-access",
-    "/v1/coworkers/own-coworker/api-keys",
-  ]);
-  const result = JSON.parse(f.output.join(""));
-  assert.equal(result.workspaceAccess.status, "PENDING");
-  assert.equal(result.apiKey.token, "coworker_fixture_secret");
+  const text = f.output.join("");
+  const cli = "sokosumi --api-url http://localhost:4000";
+  assert.ok(text.includes(`${cli} chats add-members ROOM_ID`));
+  assert.ok(
+    text.includes(
+      `${cli} coworkers api-key own-coworker --chat-room-id ROOM_ID --json | ${cli} runtime key-import --chat`,
+    ),
+  );
+  assert.ok(text.includes(`${cli} runtime serve --coworker-id own-coworker`));
+  assert.doesNotMatch(text, /operator/);
 });
 
 test("connect gives recovery text when Core refuses a denied or revoked request", async () => {

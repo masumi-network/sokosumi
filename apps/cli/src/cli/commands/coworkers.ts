@@ -45,14 +45,20 @@ const TERMINAL_ACCESS_MESSAGE = "Cannot re-request after deny/revoke";
 
 export interface CoworkersCommandContext extends CommandContext {
   target?: CliTargetConfig["target"];
+  apiUrl?: CliTargetConfig["apiUrl"];
   subcommand?: string;
   positionalId?: string;
   options?: CommandOptions;
 }
 
-/** The command prefix that reaches the same Core: `--preprod` only on the old Preprod host. */
-function cliPrefix(target: CoworkersCommandContext["target"]): string {
-  return target === "preprod" ? "sokosumi --preprod" : "sokosumi";
+/** The command prefix that reaches the same Core: `--preprod` on the old Preprod host, `--api-url` on any other. */
+function cliPrefix(
+  target: CoworkersCommandContext["target"],
+  apiUrl: string | undefined,
+): string {
+  if (target === "preprod") return "sokosumi --preprod";
+  if (target === "custom" && apiUrl) return `sokosumi --api-url ${apiUrl}`;
+  return "sokosumi";
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -112,18 +118,27 @@ function apiKeyExpiry(
     : undefined;
 }
 
-/** Next steps for a Coworker its owner's own `runtime serve` answers. */
+/**
+ * Next steps for a Coworker its owner's own `runtime serve` answers, from
+ * connect on, or from adding it to a channel once connected. Chat runtimes
+ * never use the old Preprod host.
+ */
 function chatRuntimeNextSteps(
   cli: string,
   coworkerId: string,
   vendorId: string,
+  connected = false,
 ): string[] {
+  const runtime = cli.startsWith("sokosumi --preprod") ? "sokosumi" : cli;
+  const steps = [
+    `${cli} coworkers connect ${coworkerId} --vendor-id ${vendorId} --workspace-id ORGANIZATION_ID`,
+    `${cli} chats add-members ROOM_ID --input-json '{"coworkerIds":["${coworkerId}"]}'`,
+    `${cli} coworkers api-key ${coworkerId} --chat-room-id ROOM_ID --json | ${runtime} runtime key-import --chat --coworker-id ${coworkerId} --api-key-stdin`,
+    `${runtime} runtime serve --coworker-id ${coworkerId} --acp AGENT --cwd DIR --agent-home DIR --allow-inference-host HOST`,
+  ].slice(connected ? 1 : 0);
   return [
     "Next, in this order:",
-    `  1. ${cli} coworkers connect ${coworkerId} --vendor-id ${vendorId} --workspace-id ORGANIZATION_ID`,
-    `  2. ${cli} chats add-members ROOM_ID --input-json '{"coworkerIds":["${coworkerId}"]}'`,
-    `  3. ${cli} coworkers api-key ${coworkerId} --chat-room-id ROOM_ID --json | sokosumi runtime key-import --chat --coworker-id ${coworkerId} --api-key-stdin`,
-    `  4. sokosumi runtime serve --coworker-id ${coworkerId} --acp AGENT --cwd DIR --agent-home DIR --allow-inference-host HOST`,
+    ...steps.map((step, index) => `  ${index + 1}. ${step}`),
     "The key lasts 30 days; --key-days N (at most 365) chooses longer.",
   ];
 }
@@ -292,12 +307,13 @@ export async function runCoworkersCommand({
   json = false,
   signal,
   target,
+  apiUrl,
   subcommand,
   positionalId,
   options,
 }: CoworkersCommandContext): Promise<void> {
   const command = subcommand || "list";
-  const cli = cliPrefix(target);
+  const cli = cliPrefix(target, apiUrl);
   if (command === "list") {
     const limit = parsePositiveInteger(option(options, "limit"), "--limit");
     const capabilities = normalizeCapabilities(option(options, "capability"));
@@ -412,6 +428,15 @@ export async function runCoworkersCommand({
     return;
   }
   if (command === "register") {
+    // Core gives a non-admin's Coworker only a key per channel (`--chat-room-id`).
+    if (
+      optionBoolean(options, "create-api-key") &&
+      !hasPlatformAdminRole(await fetchUserIdentity(client, signal))
+    ) {
+      throw new Error(
+        `Your own runtime answers this Coworker, so its key belongs to one channel. Omit --create-api-key; after register and \`${cli} chats add-members\`, run \`${cli} coworkers api-key COWORKER_ID --chat-room-id ROOM_ID --json\`.`,
+      );
+    }
     const workspace = await selectCoworkerWorkspaceTarget(
       client,
       options,
@@ -575,7 +600,17 @@ export async function runCoworkersCommand({
         );
       await verifyPersonalWorkspace(client, access.workspaceId, signal);
     }
+    // Chat only with no provider URL: its owner's own runtime answers it.
+    const chatOnly =
+      coworker.capabilities.includes("chat") &&
+      !coworker.capabilities.includes("tasks") &&
+      !coworker.baseURL;
     if (json) writeJson(stdout, { coworkerId, workspaceAccess: access });
+    else if (chatOnly && access.status !== "PENDING")
+      writeText(stdout, [
+        `Connected coworker ${coworkerId} to Workspace ${workspace.name || workspace.organizationId} [${access.workspaceId}]`,
+        ...chatRuntimeNextSteps(cli, coworkerId, vendorId, true),
+      ]);
     else
       writeText(stdout, [
         access.status === "PENDING"
@@ -587,8 +622,12 @@ export async function runCoworkersCommand({
             ? `Next: ${cli} tasks create --personal --coworker-id ${coworkerId} --description DESCRIPTION --status READY`
             : `Next: ${cli} workspaces check ${workspace.organizationId}`,
         access.status === "PENDING" ? PENDING_KEY_GUIDANCE : undefined,
-        `Then ask the operator to configure the key on the agent host with \`sokosumi runtime key-import --coworker-id ${coworkerId} --api-key-stdin\`.`,
-        "The operator supplies the Coworker key through secure stdin.",
+        chatOnly
+          ? undefined
+          : `Then ask the operator to configure the key on the agent host with \`sokosumi runtime key-import --coworker-id ${coworkerId} --api-key-stdin\`.`,
+        chatOnly
+          ? undefined
+          : "The operator supplies the Coworker key through secure stdin.",
       ]);
     return;
   }

@@ -47,8 +47,8 @@ Needs macOS, Node 26, PostgreSQL and a worktree with `pnpm install`.
    sokosumi chats add-members ROOM --input-json '{"coworkerIds":["COWORKER"]}'
    ```
 
-   Against the local stack add `--api-url http://localhost:PORT` to each command. Core makes the caller its runtime owner and keeps it chat only with no provider URL; at most 3 active per Vendor. A platform admin may name another owner (`--chat-runtime-owner EMAIL`) or set it later with `coworkers update ID --chat-runtime-owner USER_ID|none`. A Vendor manager may set only themselves, on a chat-only Coworker with no other owner, and may not clear it. Changing the owner revokes every chat runtime key.
-4. Mint the Room's key and store it without printing it. A new key revokes the previous key for that Room and Network. It lasts 30 days unless `--key-days N` (at most 365) says longer:
+   Against the local stack add `--api-url http://localhost:PORT` to each command. Core makes the caller its runtime owner and keeps it chat only with no provider URL; at most 3 active and 10 in total, archived included, per Vendor. A platform admin may name another owner (`--chat-runtime-owner EMAIL`) or set it later with `coworkers update ID --chat-runtime-owner USER_ID|none`. Only a platform admin changes the owner. Deleting the owner's account archives the Coworker and revokes its keys. Changing the owner revokes every chat runtime key.
+4. Mint the Room's key and store it without printing it. A new key revokes the previous key for that Room and Network. It lasts 30 days unless `--key-days N` (at most 365 from creation) says longer. Only the runtime owner renews it, and only before it expires:
 
    ```bash
    sokosumi coworkers api-key COWORKER --chat-room-id ROOM --json \

@@ -142,31 +142,38 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       if (!admin) {
         // Read after the Vendor row lock: a concurrent create or admin
         // removal for this Vendor waits, so the cap and the role hold.
-        const [membership, active] = await Promise.all([
-          tx.vendorMember.findFirst({
-            where: {
-              vendorId: body.vendorId,
-              userId: userAuth.userId,
-              role: "admin",
-            },
-            select: { id: true },
-          }),
-          tx.coworker.count({
-            where: {
-              vendorId: body.vendorId,
-              archivedAt: null,
-              chatRuntimeOwnerUserId: { not: null },
-            },
-          }),
-        ]);
+        const membership = await tx.vendorMember.findFirst({
+          where: {
+            vendorId: body.vendorId,
+            userId: userAuth.userId,
+            role: "admin",
+          },
+          select: { id: true },
+        });
         if (!membership) {
           throw forbidden(
             "Only an admin of this Vendor can create its Coworkers",
           );
         }
+        const active = await tx.coworker.count({
+          where: {
+            vendorId: body.vendorId,
+            archivedAt: null,
+            chatRuntimeOwnerUserId: { not: null },
+          },
+        });
         if (active >= LIMITS.SELF_SERVICE_COWORKER_LIMIT_PER_VENDOR) {
           throw conflict(
             `A Vendor can have at most ${LIMITS.SELF_SERVICE_COWORKER_LIMIT_PER_VENDOR} active Coworkers answered by a local runtime. Archive one or ask a platform admin.`,
+          );
+        }
+        // Archived rows count too, so archive and recreate cannot run forever.
+        const total = await tx.coworker.count({
+          where: { vendorId: body.vendorId },
+        });
+        if (total >= LIMITS.SELF_SERVICE_COWORKER_TOTAL_PER_VENDOR) {
+          throw conflict(
+            `A Vendor can have at most ${LIMITS.SELF_SERVICE_COWORKER_TOTAL_PER_VENDOR} Coworkers, archived ones included. Ask a platform admin for more.`,
           );
         }
       }

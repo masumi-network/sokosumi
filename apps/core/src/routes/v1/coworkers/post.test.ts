@@ -166,6 +166,21 @@ describe("private Coworker creation", () => {
     expect((await request()).status).toBe(201);
   });
 
+  it("stops at 10 Coworkers per Vendor, archived included", async () => {
+    const total = (count: number) =>
+      mocks.count.mockImplementation(async ({ where }) =>
+        "archivedAt" in where ? 0 : count,
+      );
+    total(10);
+    const response = await request();
+    expect(response.status).toBe(409);
+    expect((await response.json()).message).toContain("at most 10");
+    expect(mocks.count).toHaveBeenCalledWith({ where: { vendorId } });
+    expect(mocks.create).not.toHaveBeenCalled();
+    total(9);
+    expect((await request()).status).toBe(201);
+  });
+
   it("rejects runtime actors", async () => {
     expect(
       (await request({ actor: "coworker", coworkerId: "coworker", vendorId }))
