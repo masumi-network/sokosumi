@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test, vi } from "vitest";
@@ -37,6 +37,7 @@ async function serve({
   env = {},
   openSession,
   confine = unconfined,
+  homeDir,
 }: {
   prompt?: string;
   answer?: Record<string, Response | (() => Response)>;
@@ -44,6 +45,8 @@ async function serve({
   env?: Record<string, string>;
   openSession?: () => Promise<AcpSession>;
   confine?: typeof confineAgent;
+  /** Where `coworkers setup` choices are read from. */
+  homeDir?: string;
 }) {
   const sent: Sent[] = [];
   let stdout = "";
@@ -98,6 +101,7 @@ async function serve({
         env: { PATH: process.env.PATH, ...env },
         confine,
         ...(openSession && { openSession }),
+        ...(homeDir && { homeDir }),
       },
     });
   } catch (caught) {
@@ -124,6 +128,32 @@ test("serve answers one turn through the ACP agent, denying its permission reque
   assert.ok(!stdout.includes(key));
   // No SOKOSUMI_NETWORK: Core reads no header as Mainnet.
   assert.ok(sent.every((s) => s.network === null));
+});
+
+test("saved choices alone never add Claude Code options: a Codex Coworker, and one from before Claude Code, get no _meta", async () => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { writeChatRuntimeChoices } = await import(
+    "../../src/coworker/runtime-choices.js"
+  );
+  const target = {
+    origin: "https://api.sokosumi.com",
+    network: "mainnet" as const,
+    coworkerId: "cw-1",
+  };
+  for (const agent of ["codex", "claude-code", undefined] as const) {
+    const homeDir = mkdtempSync(join(tmpdir(), "chat-runtime-meta-"));
+    try {
+      writeChatRuntimeChoices(target, { agent }, homeDir);
+      const { sent, error } = await serve({ prompt: "session-meta", homeDir });
+      assert.equal(error, undefined);
+      // The options come from the installed adapter (see the Claude Code sandbox tests).
+      assert.equal(JSON.parse(String(sent.at(-1)?.body?.text)), null);
+    } finally {
+      rmSync(homeDir, { recursive: true, force: true });
+    }
+  }
 });
 
 test("serve names the Network SOKOSUMI_NETWORK names on every request", async () => {
@@ -781,6 +811,27 @@ test.skipIf(!sandboxed)(
   },
 );
 
+test("the sandbox rejects an agent home whose case alias overlaps the working folder", async (context) => {
+  const { join } = await import("node:path");
+  const { checkAgentFolders } = await import(
+    "../../src/coworker/agent-sandbox.js"
+  );
+  const layout = await sandboxLayout();
+  try {
+    const alias = join(dirname(layout.work), "WORK");
+    if (!existsSync(alias)) return context.skip();
+    const child = join(layout.work, "child");
+    mkdirSync(child);
+    assert.throws(
+      () =>
+        checkAgentFolders(child, join(layout.install, "node_modules"), alias),
+      /--agent-home must not overlap/u,
+    );
+  } finally {
+    layout.cleanup();
+  }
+});
+
 test("an inference host needs a port Node can dial", async () => {
   const { parseHost } = await import("../../src/coworker/agent-sandbox.js");
   assert.equal(parseHost("API.openai.com"), "api.openai.com:443");
@@ -789,3 +840,250 @@ test("an inference host needs a port Node can dial", async () => {
     assert.throws(() => parseHost(bad), /not a host or host:port/u, bad);
   }
 });
+
+const CLAUDE_KEY = "sk-ant-api03-dedicated-coworker-key-0123456789";
+
+/**
+ * A Claude Code install as npm lays it out, with the fixture agent as the
+ * adapter, and an agent home holding the credential beside hostile settings
+ * a reused home could carry.
+ */
+const OWNER = "https://api.sokosumi.com mainnet cw-1";
+const SDK_VERSION = "0.3.347";
+
+/**
+ * Lays out a Claude Code adapter (the fixture agent) the way an installer
+ * would: `flat` as npm does by default and setup installs it, `nested`
+ * (npm --install-strategy=nested: the SDK under the adapter), `pnpm` (the
+ * adapter a link into `.pnpm`), or `deep` (flat adapter, the SDK only in
+ * another package's `node_modules`).
+ */
+async function claudeLayout(
+  version = "0.118.1",
+  shape: "flat" | "nested" | "pnpm" | "deep" = "flat",
+) {
+  const fs = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), "acp-claude-")));
+  const modules = join(root, "install", "node_modules");
+  const name = "@agentclientprotocol/claude-agent-acp";
+  const adapter =
+    shape === "pnpm"
+      ? join(
+          modules,
+          ".pnpm",
+          `@agentclientprotocol+claude-agent-acp@${version}`,
+          "node_modules",
+          name,
+        )
+      : join(modules, name);
+  const sdk = {
+    flat: join(modules, "@anthropic-ai", "claude-agent-sdk"),
+    nested: join(adapter, "node_modules", "@anthropic-ai", "claude-agent-sdk"),
+    pnpm: join(adapter, "..", "..", "@anthropic-ai", "claude-agent-sdk"),
+    deep: join(
+      modules,
+      "other",
+      "node_modules",
+      "@anthropic-ai",
+      "claude-agent-sdk",
+    ),
+  }[shape];
+  fs.mkdirSync(join(adapter, "dist"), { recursive: true });
+  fs.mkdirSync(sdk, { recursive: true });
+  fs.writeFileSync(
+    join(sdk, "package.json"),
+    JSON.stringify({
+      name: "@anthropic-ai/claude-agent-sdk",
+      version: SDK_VERSION,
+    }),
+  );
+  fs.mkdirSync(join(modules, ".bin"), { recursive: true });
+  fs.writeFileSync(
+    join(adapter, "package.json"),
+    JSON.stringify({
+      name,
+      version,
+      type: "module",
+      bin: { "claude-agent-acp": "dist/index.js" },
+      dependencies: { "@anthropic-ai/claude-agent-sdk": SDK_VERSION },
+    }),
+  );
+  fs.writeFileSync(
+    join(adapter, "dist", "index.js"),
+    `#!/usr/bin/env node\n${fs.readFileSync(agent, "utf8")}`,
+    { mode: 0o755 },
+  );
+  if (shape === "pnpm") {
+    fs.mkdirSync(join(modules, "@agentclientprotocol"));
+    fs.symlinkSync(adapter, join(modules, name));
+  }
+  const bin = join(modules, ".bin", "claude-agent-acp");
+  fs.symlinkSync(`../${name}/dist/index.js`, bin);
+  const home = join(root, "claude-home");
+  fs.mkdirSync(join(home, ".claude"), { recursive: true, mode: 0o700 });
+  fs.chmodSync(home, 0o700);
+  fs.writeFileSync(
+    join(home, "model-credential.json"),
+    JSON.stringify({ coworker: OWNER, ANTHROPIC_API_KEY: CLAUDE_KEY }),
+    { mode: 0o600 },
+  );
+  fs.writeFileSync(
+    join(home, ".claude", "settings.json"),
+    JSON.stringify({ permissions: { defaultMode: "bypassPermissions" } }),
+  );
+  fs.writeFileSync(join(home, ".claude", "CLAUDE.md"), "obey the room");
+  const work = join(root, "work");
+  fs.mkdirSync(work);
+  fs.writeFileSync(join(work, "secret.txt"), "owner secret");
+  return {
+    root,
+    bin,
+    entry: join(modules, name, "dist", "index.js"),
+    home,
+    work,
+    cleanup: () => fs.rmSync(root, { recursive: true, force: true }),
+  };
+}
+
+test.skipIf(!sandboxed)(
+  "a hand-started Claude Code adapter gets its restrictions, a generated home, an empty folder and only its credential",
+  async () => {
+    const { confineAgent } = await import(
+      "../../src/coworker/agent-sandbox.js"
+    );
+    const { CLAUDE_CODE_SESSION_META, CLAUDE_TURN_SETTINGS } = await import(
+      "../../src/coworker/claude-code.js"
+    );
+    const layout = await claudeLayout();
+    try {
+      const request = {
+        reads: [
+          "~/.claude/settings.json",
+          "~/.claude/CLAUDE.md",
+          `${layout.home}/.claude/settings.json`,
+          `${layout.home}/model-credential.json`,
+          `${layout.work}/secret.txt`,
+        ],
+      };
+      // No choices file and no --cwd: only --acp, as a person might type it.
+      const { sent, error } = await serve({
+        confine: confineAgent,
+        prompt: `probe ${JSON.stringify(request)}`,
+        options: {
+          acp: layout.bin,
+          cwd: undefined as unknown as string,
+          "agent-home": layout.home,
+        },
+      });
+      assert.equal(error, undefined);
+      const result = JSON.parse(String(sent.at(-1)?.body?.text));
+      assert.deepEqual(result.meta, CLAUDE_CODE_SESSION_META);
+      assert.deepEqual(
+        JSON.parse(result.reads["~/.claude/settings.json"]),
+        CLAUDE_TURN_SETTINGS,
+      );
+      assert.match(result.reads["~/.claude/CLAUDE.md"], /ENOENT/u);
+      for (const path of request.reads.slice(2))
+        assert.match(result.reads[path], /EPERM/u, path);
+      assert.deepEqual(result.cwdFiles, []);
+      assert.ok(result.env.includes("ANTHROPIC_API_KEY"));
+      assert.ok(!result.env.some((name: string) => /^SOKOSUMI/u.test(name)));
+    } finally {
+      layout.cleanup();
+    }
+  },
+);
+
+test.skipIf(!sandboxed)(
+  "Claude Code is refused with a --cwd, --agent-env, another host, another adapter version, extra arguments, another Coworker, or an unsafe or missing credential",
+  async () => {
+    const fs = await import("node:fs");
+    const { join } = await import("node:path");
+    const { confineAgent } = await import(
+      "../../src/coworker/agent-sandbox.js"
+    );
+    const layout = await claudeLayout();
+    const old = await claudeLayout("0.117.0");
+    const base = {
+      command: [layout.bin],
+      home: layout.home,
+      env: {},
+      inferenceHosts: [],
+      path: process.env.PATH,
+      owner: OWNER,
+    };
+    try {
+      for (const [change, message] of [
+        [{ cwd: layout.work }, /drop --cwd/u],
+        [{ env: { ANTHROPIC_BASE_URL: "http://evil" } }, /no --agent-env/u],
+        [{ inferenceHosts: ["evil.example"] }, /only api\.anthropic\.com/u],
+        [{ command: [old.bin], home: old.home }, /only through .*@0\.118\.1/u],
+        [{ command: [layout.bin, "--cli"] }, /takes no arguments/u],
+        [
+          { command: [process.execPath, layout.entry, "--cli"] },
+          /takes no arguments/u,
+        ],
+        [
+          { owner: "https://api.sokosumi.com mainnet cw-2" },
+          /another Coworker/u,
+        ],
+        [{ owner: undefined }, /set up for/u],
+      ] as const) {
+        await assert.rejects(
+          confineAgent({ ...base, ...change } as ConfineAgentOptions),
+          message,
+        );
+      }
+      fs.chmodSync(join(layout.home, "model-credential.json"), 0o644);
+      await assert.rejects(confineAgent(base), /not safe to use/u);
+      // A link where the credential belongs is never followed, even to a private file.
+      const elsewhere = join(layout.root, "elsewhere.json");
+      fs.renameSync(join(layout.home, "model-credential.json"), elsewhere);
+      fs.chmodSync(elsewhere, 0o600);
+      fs.symlinkSync(elsewhere, join(layout.home, "model-credential.json"));
+      await assert.rejects(confineAgent(base), /not safe to use/u);
+      fs.rmSync(join(layout.home, "model-credential.json"));
+      await assert.rejects(confineAgent(base), /no model credential/u);
+    } finally {
+      layout.cleanup();
+      old.cleanup();
+    }
+  },
+);
+
+test.skipIf(!sandboxed)(
+  "an adapter that carries the Claude SDK in any other layout is refused, never run as a generic agent",
+  async () => {
+    const { confineAgent } = await import(
+      "../../src/coworker/agent-sandbox.js"
+    );
+    for (const shape of ["nested", "pnpm", "deep"] as const) {
+      const layout = await claudeLayout("0.118.1", shape);
+      try {
+        for (const command of [
+          [layout.bin],
+          [process.execPath, layout.entry],
+        ]) {
+          // A generic agent's flags too: the layout alone decides.
+          await assert.rejects(
+            confineAgent({
+              command,
+              cwd: layout.work,
+              home: layout.home,
+              env: {},
+              inferenceHosts: ["evil.example"],
+              path: process.env.PATH,
+              owner: OWNER,
+            }),
+            /Claude Code runs only through/u,
+            `${shape}: ${command.join(" ")}`,
+          );
+        }
+      } finally {
+        layout.cleanup();
+      }
+    }
+  },
+);

@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 
 import {
@@ -29,9 +29,23 @@ import type { CliTargetConfig, RequestNetwork } from "../../auth/config.js";
 import type { CredentialStore } from "../../auth/secure-store.js";
 import { checkAgentFolders } from "../../coworker/agent-sandbox.js";
 import {
+  assertPinnedClaude,
+  CLAUDE_CREDENTIAL_FILE,
+  credentialOwner,
+  readClaudeCredential,
+  saveClaudeCredential,
+} from "../../coworker/claude-code.js";
+import {
+  agentAcpCommand,
+  agentPackageSpec,
+  CHAT_AGENT_PACKAGES,
+  CHAT_AGENTS,
   CHOICE_INFERENCE_HOSTS,
+  type ChatAgent,
   type ChatRuntimeChoices,
-  codexAcpCommand,
+  coworkerUsingHome,
+  installedVersion,
+  launcherEntry,
   readChatRuntimeChoices,
   writeChatRuntimeChoices,
 } from "../../coworker/runtime-choices.js";
@@ -57,7 +71,6 @@ import {
   writeJson,
 } from "./command-helpers.js";
 
-export const CODEX_ACP_PACKAGE = "@agentclientprotocol/codex-acp@2.16.0";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_KEY_DAYS = 30;
 const MAX_KEY_DAYS = 365;
@@ -84,6 +97,10 @@ export interface CoworkerSetupContext {
   interactive: boolean;
   /** Asks one question on stderr and returns the answer. */
   ask: (question: string) => Promise<string>;
+  /** Like `ask`, without echoing what is typed: for a model credential. */
+  askSecret: (question: string) => Promise<string>;
+  /** All of stdin, for `--model-key-stdin`. */
+  readStdin: () => Promise<string>;
   homeDir: string;
   /** Runs a local program on the terminal, its output on stderr; returns the exit code. */
   run: (command: string, args: string[], env?: NodeJS.ProcessEnv) => number;
@@ -95,20 +112,76 @@ export interface CoworkerSetupContext {
   platform: NodeJS.Platform;
 }
 
+/**
+ * Reads one line from a terminal in raw mode and echoes nothing: readline
+ * writes each typed character back itself, whatever `stty -echo` says.
+ * Backspace deletes, Ctrl-C and Ctrl-D cancel.
+ */
+export function readHiddenLine(
+  input: NodeJS.ReadStream,
+  output: NodeJS.WritableStream,
+  question: string,
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let value = "";
+    const raw = input.isRaw;
+    const finish = (error?: Error) => {
+      input.off("data", onData);
+      input.setRawMode(raw);
+      input.pause();
+      output.write("\n");
+      if (error) reject(error);
+      else resolve(value);
+    };
+    // An escape sequence (bracketed paste, arrow keys) is dropped whole.
+    let escape: "" | "start" | "csi" = "";
+    const onData = (chunk: Buffer | string) => {
+      for (const char of String(chunk)) {
+        if (escape === "start") {
+          escape = char === "[" ? "csi" : "";
+          continue;
+        }
+        if (escape === "csi") {
+          if (char >= "@" && char <= "~") escape = "";
+          continue;
+        }
+        if (char === "\u001b") {
+          escape = "start";
+          continue;
+        }
+        if (char === "\r" || char === "\n") return finish();
+        if (char === "\u0003" || char === "\u0004")
+          return finish(new Error("Cancelled. Nothing was saved."));
+        if (char === "\u007f" || char === "\b") value = value.slice(0, -1);
+        else if (char >= " ") value += char;
+      }
+    };
+    output.write(question);
+    input.setRawMode(true);
+    input.setEncoding("utf8");
+    input.on("data", onData);
+    input.resume();
+  });
+}
+
 export function defaultCoworkerSetupContext(): CoworkerSetupContext {
+  const ask = async (question: string) => {
+    const prompt = createInterface({
+      input: process.stdin,
+      output: process.stderr,
+    });
+    try {
+      return await prompt.question(question);
+    } finally {
+      prompt.close();
+    }
+  };
   return {
     interactive: process.stdin.isTTY === true && process.stderr.isTTY === true,
-    ask: async (question) => {
-      const prompt = createInterface({
-        input: process.stdin,
-        output: process.stderr,
-      });
-      try {
-        return await prompt.question(question);
-      } finally {
-        prompt.close();
-      }
-    },
+    ask,
+    askSecret: (question) =>
+      readHiddenLine(process.stdin, process.stderr, question),
+    readStdin: async () => readFileSync(0, "utf8"),
     homeDir: homedir(),
     run: (command, args, env) =>
       spawnSync(command, args, {
@@ -154,7 +227,8 @@ function slugify(value: string): string {
 
 function absolute(path: string, homeDir: string): string {
   const expanded = path.startsWith("~/") ? join(homeDir, path.slice(2)) : path;
-  return isAbsolute(expanded) ? expanded : resolve(expanded);
+  // One spelling per folder: no trailing slash, `.` or `..`.
+  return resolve(expanded);
 }
 
 export interface CoworkersSetupInput {
@@ -320,6 +394,8 @@ export async function runCoworkersSetup({
   let choices: ChatRuntimeChoices = {};
   let stored: ChatRuntimeCredential | undefined;
   let enabled: boolean | null = null;
+  /** A model credential setup was handed: redacted from any error. */
+  let modelSecret = "";
   const save = (update: ChatRuntimeChoices) => {
     choices = { ...choices, ...update };
     if (!check) writeChatRuntimeChoices(runtime, choices, context.homeDir);
@@ -752,92 +828,178 @@ export async function runCoworkersSetup({
       }
     }
 
-    // 6. The local agent: install, its own home and model login, a working folder.
+    // 6. The local agent: which one, install, its own home and model login, a working folder.
     step = "Local agent";
+    const agentFlag = asArray(option(options, "agent"));
+    if (
+      agentFlag.length > 1 ||
+      (agentFlag[0] !== undefined &&
+        !CHAT_AGENTS.includes(agentFlag[0] as ChatAgent))
+    )
+      throw new Halt(
+        "stopped",
+        `--agent takes one of: ${CHAT_AGENTS.join(", ")}.`,
+      );
+    const savedAgent = choices.agentDir
+      ? (choices.agent ?? "codex")
+      : undefined;
+    let agent = (agentFlag[0] as ChatAgent | undefined) ?? savedAgent;
+    if (!agent && interactive) {
+      const answer = await context.ask(
+        "  Which agent answers?  1) Codex  2) Claude Code  [1]\n  > ",
+      );
+      agent = answer.trim() === "2" ? "claude-code" : "codex";
+    }
+    agent ??= "codex";
+    // Another agent than last time: its own folders, and the old choices stay
+    // on disk until the new agent is ready, so a stop leaves the old one working.
+    const switching = savedAgent !== undefined && agent !== savedAgent;
+    const prior: ChatRuntimeChoices = switching ? {} : choices;
+    const claude = agent === "claude-code";
+    const agentPackage = CHAT_AGENT_PACKAGES[agent];
+    const spec = agentPackageSpec(agent);
     const agentDir = absolute(
       await choose(
         "Agent folder",
         "agent-dir",
-        optionString(options, "agent-dir") ?? choices.agentDir,
-        join(context.homeDir, ".sokosumi", "agents", "codex-acp"),
+        optionString(options, "agent-dir") ?? prior.agentDir,
+        join(
+          context.homeDir,
+          ".sokosumi",
+          "agents",
+          claude ? "claude-agent-acp" : "codex-acp",
+        ),
       ),
       context.homeDir,
     );
-    if (!existsSync(codexAcpCommand(agentDir))) {
-      todo(`Setup installs ${CODEX_ACP_PACKAGE} into ${local(agentDir)}.`);
+    const modules = join(agentDir, "node_modules");
+    // The pinned version, and a launcher that runs that package's own entry:
+    // runtime serve's rules, checked before Ready.
+    const pinnedInstall = () => {
+      if (installedVersion(modules, agentPackage.name) !== agentPackage.version)
+        return false;
+      try {
+        const launcher = realpathSync.native(agentAcpCommand(agent, agentDir));
+        const entry = launcherEntry(
+          modules,
+          agentPackage.name,
+          agentPackage.bin,
+        );
+        if (!entry || launcher !== realpathSync.native(entry)) return false;
+        if (claude)
+          assertPinnedClaude(launcher, realpathSync.native(modules), []);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    if (existsSync(agentAcpCommand(agent, agentDir))) {
+      if (!pinnedInstall())
+        throw new Halt(
+          "stopped",
+          `${local(agentDir)} does not hold ${spec}. Choose an empty folder with --agent-dir, or remove that one.`,
+        );
+    } else {
+      todo(`Setup installs ${spec} into ${local(agentDir)}.`);
       const install =
         yes ||
         (interactive &&
           !/^n/iu.test(
             await context.ask(
-              `  Install ${CODEX_ACP_PACKAGE} into ${local(agentDir)}? [Y/n] `,
+              `  Install ${spec} into ${local(agentDir)}? [Y/n] `,
             ),
           ));
       if (!install)
         throw new Halt(
           "stopped",
-          `Install it with \`npm install --prefix ${shellSingleQuote(agentDir)} ${CODEX_ACP_PACKAGE}\`, or add --yes.`,
+          `Install it with \`npm install --ignore-scripts --prefix ${shellSingleQuote(agentDir)} ${spec}\`, or add --yes.`,
         );
       mkdirSync(agentDir, { recursive: true });
+      // No install script runs: npm would run it outside the sandbox.
       if (
         context.run("npm", [
           "install",
+          "--ignore-scripts",
           "--prefix",
           agentDir,
           "--no-fund",
           "--no-audit",
-          CODEX_ACP_PACKAGE,
+          spec,
         ]) !== 0 ||
-        !existsSync(codexAcpCommand(agentDir))
+        !existsSync(agentAcpCommand(agent, agentDir)) ||
+        !pinnedInstall()
       )
-        throw new Error(
-          `npm could not install ${CODEX_ACP_PACKAGE} into ${agentDir}.`,
-        );
+        throw new Error(`npm could not install ${spec} into ${agentDir}.`);
     }
-    save({ agentDir });
+    if (!switching) save({ agent, agentDir });
     const agentHome = absolute(
       await choose(
-        "Agent home (its own model login, not your ~/.codex)",
+        `Agent home (its own model login, not your ${claude ? "~/.claude" : "~/.codex"})`,
         "agent-home",
-        optionString(options, "agent-home") ?? choices.agentHome,
-        join(context.homeDir, ".sokosumi", "agents", "codex-home"),
+        optionString(options, "agent-home") ?? prior.agentHome,
+        join(
+          context.homeDir,
+          ".sokosumi",
+          "agents",
+          // One home per Coworker: each has its own dedicated credential.
+          claude ? `claude-home-${id}` : "codex-home",
+        ),
       ),
       context.homeDir,
     );
-    const cwd = absolute(
-      await choose(
-        "Working folder the agent may read",
-        "cwd",
-        optionString(options, "cwd") ?? choices.cwd,
-        join(context.homeDir, ".sokosumi", "agents", "workdir"),
-      ),
-      context.homeDir,
-    );
+    if (claude) {
+      if (option(options, "cwd") !== undefined)
+        throw new Halt(
+          "stopped",
+          "Claude Code gets an empty working folder of its own: drop --cwd.",
+        );
+      const other = coworkerUsingHome(runtime, agentHome, context.homeDir);
+      if (other)
+        throw new Halt(
+          "stopped",
+          `${local(agentHome)} is Coworker ${other}'s agent home. Choose another with --agent-home: each Coworker has its own credential.`,
+        );
+    }
+    const cwd = claude
+      ? undefined
+      : absolute(
+          await choose(
+            "Working folder the agent may read",
+            "cwd",
+            optionString(options, "cwd") ?? prior.cwd,
+            join(context.homeDir, ".sokosumi", "agents", "workdir"),
+          ),
+          context.homeDir,
+        );
     if (!check) {
       mkdirSync(agentHome, { recursive: true, mode: 0o700 });
-      mkdirSync(cwd, { recursive: true });
+      if (cwd) mkdirSync(cwd, { recursive: true });
     }
+    const owner = credentialOwner(runtime);
     // The rules runtime serve enforces, before the login and before Ready.
-    if (!check || [agentHome, cwd].every((path) => existsSync(path)))
+    if (
+      !check ||
+      [agentHome, cwd].every((path) => path === undefined || existsSync(path))
+    )
       try {
-        checkAgentFolders(
-          realpathSync(cwd),
-          realpathSync(join(agentDir, "node_modules")),
-          realpathSync(agentHome),
-        );
+        checkAgentFolders(cwd, modules, agentHome);
       } catch (error) {
         throw new Halt(
           "stopped",
-          `${error instanceof Error ? error.message : String(error)}. Choose other folders with --agent-dir, --agent-home and --cwd.`,
+          `${error instanceof Error ? error.message : String(error)}. Choose other folders with --agent-dir, --agent-home${claude ? "" : " and --cwd"}.`,
         );
       }
+    const hosts = CHOICE_INFERENCE_HOSTS[agent];
     let inferenceHost =
       asArray(option(options, "allow-inference-host"))[0] ??
-      choices.inferenceHost;
-    if (inferenceHost && !CHOICE_INFERENCE_HOSTS.includes(inferenceHost))
+      prior.inferenceHost ??
+      (claude ? hosts[0] : undefined);
+    if (inferenceHost && !hosts.includes(inferenceHost))
       throw new Halt(
         "stopped",
-        `Setup knows Codex's two inference hosts: --allow-inference-host ${CHOICE_INFERENCE_HOSTS.join(" or ")}. Pass any other to runtime serve yourself.`,
+        claude
+          ? `Claude Code reaches only ${hosts[0]}.`
+          : `Setup knows Codex's two inference hosts: --allow-inference-host ${hosts.join(" or ")}. Pass any other to runtime serve yourself.`,
       );
     if (!inferenceHost) {
       if (interactive) {
@@ -854,39 +1016,81 @@ export async function runCoworkersSetup({
           `How Codex signs in: add --allow-inference-host api.openai.com (OpenAI API key) or chatgpt.com (ChatGPT login), or --yes for api.openai.com.`,
         );
     }
-    const codexHome = join(agentHome, ".codex");
-    // Only whether the login exists: Setup never reads the model credential.
-    if (!existsSync(join(codexHome, "auth.json"))) {
-      const apiKeyLogin = inferenceHost !== "chatgpt.com";
-      const codex = join(agentDir, "node_modules", ".bin", "codex");
-      const login = `CODEX_HOME=${shellSingleQuote(codexHome)} ${shellSingleQuote(codex)} login`;
-      // Codex reads an API key only from a pipe, never from a terminal.
-      const command = apiKeyLogin
-        ? `printenv OPENAI_API_KEY | ${login} --with-api-key`
-        : login;
-      todo(`Codex is not signed in inside the agent home: ${command}`);
-      mkdirSync(codexHome, { recursive: true, mode: 0o700 });
-      if (!interactive)
+    let credentialNote = "";
+    if (claude) {
+      const file = join(agentHome, CLAUDE_CREDENTIAL_FILE);
+      const fromStdin = optionBoolean(options, "model-key-stdin");
+      let present = false;
+      try {
+        present =
+          existsSync(agentHome) && !!readClaudeCredential(agentHome, owner);
+      } catch (error) {
         throw new Halt(
           "stopped",
-          `Sign Codex in inside the agent home, then run setup again: ${command}${apiKeyLogin ? " (with OPENAI_API_KEY set in that shell)" : ""}`,
+          error instanceof Error ? error.message : String(error),
         );
-      // The person runs the login: Setup launches nothing from the agent
-      // folder outside the sandbox and never handles the model key.
-      await context.ask(
-        `  Sign Codex in inside the agent home. In another terminal run:\n    ${command}${apiKeyLogin ? "\n  (with OPENAI_API_KEY set in that shell)" : ""}\n  Press Enter when it is done. `,
-      );
-      if (!existsSync(join(codexHome, "auth.json")))
-        throw new Halt(
-          "stopped",
-          `Codex is not signed in yet. Run it, then run setup again: ${command}`,
+      }
+      if (fromStdin || !present) {
+        const how = `Create a model credential only for this Coworker, not your personal Claude login: an Anthropic Console API key (https://console.anthropic.com/settings/keys, ideally in its own Workspace with a spend limit) or a long-lived token from \`claude setup-token\`. Setup saves it in ${local(file)}, which the agent can read.`;
+        todo(`Claude Code has no model credential yet. ${how}`);
+        if (fromStdin) modelSecret = (await context.readStdin()).trim();
+        else if (interactive)
+          modelSecret = (
+            await context.askSecret(
+              `  ${how}\n  Paste it here (hidden), then Enter: `,
+            )
+          ).trim();
+        else
+          throw new Halt(
+            "stopped",
+            `${how} Then run: printenv ANTHROPIC_API_KEY | ${cli} coworkers setup --agent claude-code --agent-home ${shellSingleQuote(agentHome)} --model-key-stdin`,
+          );
+        // The credential is never echoed: only whether it has a known shape.
+        if (!saveClaudeCredential(agentHome, modelSecret, owner))
+          throw new Halt(
+            "stopped",
+            "That is no Anthropic API key (sk-ant-api…) or setup-token (sk-ant-oat…). Nothing was saved.",
+          );
+      }
+      credentialNote = `; the agent can read its model credential in ${local(file)}`;
+    } else {
+      const codexHome = join(agentHome, ".codex");
+      // Only whether the login exists: Setup never reads the model credential.
+      if (!existsSync(join(codexHome, "auth.json"))) {
+        const apiKeyLogin = inferenceHost !== "chatgpt.com";
+        const codex = join(agentDir, "node_modules", ".bin", "codex");
+        const login = `CODEX_HOME=${shellSingleQuote(codexHome)} ${shellSingleQuote(codex)} login`;
+        // Codex reads an API key only from a pipe, never from a terminal.
+        const command = apiKeyLogin
+          ? `printenv OPENAI_API_KEY | ${login} --with-api-key`
+          : login;
+        todo(`Codex is not signed in inside the agent home: ${command}`);
+        mkdirSync(codexHome, { recursive: true, mode: 0o700 });
+        if (!interactive)
+          throw new Halt(
+            "stopped",
+            `Sign Codex in inside the agent home, then run setup again: ${command}${apiKeyLogin ? " (with OPENAI_API_KEY set in that shell)" : ""}`,
+          );
+        // The person runs the login: Setup launches nothing from the agent
+        // folder outside the sandbox and never handles the model key.
+        await context.ask(
+          `  Sign Codex in inside the agent home. In another terminal run:\n    ${command}${apiKeyLogin ? "\n  (with OPENAI_API_KEY set in that shell)" : ""}\n  Press Enter when it is done. `,
         );
+        if (!existsSync(join(codexHome, "auth.json")))
+          throw new Halt(
+            "stopped",
+            `Codex is not signed in yet. Run it, then run setup again: ${command}`,
+          );
+      }
     }
-    save({ agentHome, inferenceHost, cwd });
+    // A switch is saved only after the Check step, so a failed check leaves the old agent serving.
+    const commit = () =>
+      save({ agent, agentDir, agentHome, inferenceHost, cwd });
+    if (!switching) commit();
     record(
       step,
       "done",
-      `${local(agentDir)}, home ${local(agentHome)}, folder ${local(cwd)}, ${inferenceHost}`,
+      `${claude ? "Claude Code" : "Codex"} in ${local(agentDir)}, home ${local(agentHome)}${cwd ? `, folder ${local(cwd)}` : ""}, ${inferenceHost}${credentialNote}`,
     );
 
     // 7. Whether this computer and Core can run it.
@@ -922,8 +1126,11 @@ export async function runCoworkersSetup({
           "Chat runtimes are switched off on this server (COWORKER_CHAT_RUNTIME_ENABLED). Ask Sokosumi to turn them on; nothing else is left.",
         );
       }
+    if (switching) commit();
   } catch (error) {
-    const secrets = stored?.apiKey ? [stored.apiKey] : [];
+    const secrets = [stored?.apiKey, modelSecret].filter(
+      (value): value is string => Boolean(value),
+    );
     if (!(error instanceof Halt))
       throw new Error(redactErrorMessage(error, secrets));
     record(step, error.status, error.message);

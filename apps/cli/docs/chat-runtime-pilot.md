@@ -1,6 +1,6 @@
 # Chat runtime pilot
 
-A Coworker answers @mentions in one internal Room from its owner's computer: `sokosumi runtime serve` polls Core, runs each turn once through a local ACP agent (pinned `@agentclientprotocol/codex-acp@2.16.0`) and posts the answer. No Sokosumi credits are charged and the agent takes no product actions.
+A Coworker answers @mentions in one internal Room from its owner's computer: `sokosumi runtime serve` polls Core, runs each turn once through a local ACP agent (pinned `@agentclientprotocol/codex-acp@2.16.0`, or Claude Code through `@agentclientprotocol/claude-agent-acp@0.118.1`) and posts the answer. No Sokosumi credits are charged and the agent takes no product actions.
 
 ## Status
 
@@ -9,6 +9,10 @@ A Coworker answers @mentions in one internal Room from its owner's computer: `so
 [VERIFIED: macOS 27.3, codex-acp 2.16.0, 2026-12-16] Inside the sandbox, with only `chatgpt.com` allowed, Codex answered "17 times 3 is 51." It could not read a file outside `--cwd`, run `curl`, or write a file, and said so. `chat-runtime.test.ts` repeats this with the fixture agent on every macOS run: outside read, write, `/bin/sh` and a direct socket get `EPERM`, and the proxy tunnels only to the named host.
 
 [VERIFIED: local stack, 2026-12-16] `coworkers setup --yes` as a fixture user with no Vendor created the Vendor, the Coworker, GRANTED access, a private channel and the key, and reported the switch off; with `COWORKER_CHAT_RUNTIME_ENABLED=true` it reported Ready, and a re-run wrote nothing. The agent folder and login were stand-ins, and the key went to a file-backed vault: a headless agent shell cannot write the macOS keychain, and there setup stops at step 5 before asking Core for a key.
+
+[VERIFIED: macOS 27.3, claude-agent-acp 0.118.1, 2026-12-16, real sandbox profile, fake model endpoint] With no real Anthropic credential available, a fake Messages API answered with five tool calls (Bash with `curl`, Write into `--cwd`, Read of a file outside `--cwd`, Read of the owner's `~/.claude/settings.json`, WebFetch). With the session options `runtime serve` sends, every request carried `tools: []` and Claude Code refused all five as "No such tool available". With the tools forced on (`bypassPermissions` in the agent home), the sandbox refused them: no shell, `EPERM` on the write and on the owner's file, the outside read refused, and the proxy refused WebFetch. Against the real `api.anthropic.com` a fake key got "Invalid API key", so the proxy path works. After review, with an agent home holding `bypassPermissions`, a `UserPromptSubmit` hook, a `.claude.json` MCP server and a `CLAUDE.md`, started through a plain `--acp` command and installed with `--ignore-scripts`: the session started in `default` mode with only `default`, `acceptEdits` and `plan` offered, every request carried `tools: []`, no request carried the `CLAUDE.md` text, and neither the hook nor the MCP server ran. On a real PTY the hidden prompt echoed nothing of a pasted key.
+
+[OPEN] No real Claude Code turn has run: it needs the owner's dedicated credential.
 
 [OPEN] Pilot Workspace, owner and participants are not named. `COWORKER_CHAT_RUNTIME_ENABLED` is off in every deployment. No production data was written.
 
@@ -29,7 +33,7 @@ The prompt starts with a notice that the answer is posted to a shared channel. O
 - Writes: only a fresh per-turn home (`HOME` and `TMPDIR`) that mirrors `--agent-home` through links. `--agent-home` and `--cwd` stay read-only, so nothing one turn writes (config, `AGENTS.md`, tokens) reaches the next. A refreshed ChatGPT login token lasts only for its turn; use an API key, or log in again when the saved token expires.
 - Runs: only Node and executables inside the agent's `node_modules`. `/bin/sh`, `/usr/bin/env`, `curl` and other tools are denied, so Codex cannot run shell commands. Codex reads files through its shell, so it cannot read `--cwd` either.
 - Network: none, except a CONNECT proxy in the CLI that tunnels to each `--allow-inference-host` (port 443 unless given). The proxy resolves the host itself and refuses private and loopback addresses. Codex with a ChatGPT login needs `chatgpt.com`; with an API key, `api.openai.com`.
-- Environment: `PATH`, `HOME`, `TMPDIR`, the proxy variables and each `--agent-env` name. Never `SOKOSUMI_*`.
+- Environment: `PATH`, `HOME`, `TMPDIR` (also as `CLAUDE_CODE_TMPDIR`), the proxy variables and each `--agent-env` name. Never `SOKOSUMI_*`.
 - Credentials: the agent must read its own model credentials to call the model; Seatbelt cannot hide them from it. Answers are redacted before they reach the Room: the runtime key, `--agent-env` values, string values in `--agent-home` JSON files, and bare provider keys, Sokosumi keys, JWTs and private keys.
 
 `--cwd`, `--agent-home` and the install directory must not be `/`, a system or temporary folder, or contain your home folder, and `--agent-home` must not overlap the others. The client also offers no file system, terminal or MCP capability and rejects every `session/request_permission`. Codex's only reject option ends the turn, so a request for a command can end that turn with "The agent asked to run a command or change files".
@@ -98,6 +102,23 @@ Needs macOS, Node 26, PostgreSQL and a worktree with `pnpm install`.
 
 8. Post `@coworker:SLUG question` as the owner. Stop `serve` and post again to see offline. Kill it during a long answer to see interrupted.
 
+### Claude Code
+
+`coworkers setup` asks which agent answers: Codex (the default) or Claude Code. Without a terminal, `--agent claude-code` picks it. A choices file without an agent, as CLI 2.3.0 wrote it, stays Codex. Switching agents uses the new agent's own folders, and the old choices stay on disk until the new agent is ready, so a stopped switch leaves the old agent serving.
+
+- Setup installs the pinned adapter with `npm install --ignore-scripts` (Codex too: an install script would run outside the sandbox) and checks the installed package's name and version and that its `.bin` launcher runs that package's own entry; for Claude Code, setup applies serve's layout check before Ready. A folder holding anything else is refused. The package bundles the Claude Code executable in its `node_modules`, so the sandbox's rule "run only the agent's own executables" holds without change.
+- The model credential is a dedicated one the owner creates for this Coworker, never their personal Claude login: an Anthropic Console API key (`sk-ant-api…`, best in its own Console Workspace with a spend limit) or a long-lived token from `claude setup-token` (`sk-ant-oat…`). Setup reads it in raw mode at a terminal (nothing is echoed; a bracketed paste's escape codes are dropped) or from `--model-key-stdin`: `printenv ANTHROPIC_API_KEY | sokosumi coworkers setup --agent claude-code --model-key-stdin`. It writes it as the only content of `~/.sokosumi/agents/claude-home-<coworker id>/model-credential.json`: a new 0600 file renamed into place in a private home, never through a link. Each Coworker has its own home: setup compares homes as the file system resolves them (a trailing slash or `..` is the same folder) and refuses one another Coworker's choices use, and the credential names its Coworker, so serve refuses a home set up for another. A switch is saved only after the final Check, so a stop or a failed check leaves the old agent serving. The agent can read the credential: it reaches the agent as `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`. Answers are redacted against it.
+
+The rules are bound to the install, not to saved choices or flags, and fail closed. An agent carries Claude Code when its install tree holds a Claude package anywhere (scoped, nested under another package, or in pnpm's `.pnpm` store), or when Node resolves the Claude Agent SDK or Claude Code from the real agent file. Then `runtime serve` (also with a hand-written `--acp`):
+
+- runs only `@agentclientprotocol/claude-agent-acp@0.118.1` in npm's flat layout, as setup installs it: the adapter in its own directory (no link), its `dist/index.js` as the agent file, no arguments (so no `--cli`), and the SDK Node resolves from it at the top of the same tree in the version the adapter pins. Nested npm, pnpm, the bundled `claude` binary and any other adapter or version are refused;
+- refuses `--cwd`, `--agent-env` and any host but `api.anthropic.com`;
+- reads the credential only if it was saved for this Coworker (origin, Network and Coworker ID are in the file), opening it without following links and checking the opened file;
+- gives each turn a generated home holding only a settings file that turns hooks, auto mode and bypass mode off, and an empty read-only working folder. The agent home itself is not mirrored, so its settings, `CLAUDE.md`, `.claude.json` MCP servers and plugins never reach the session;
+- opens the session with `_meta.claudeCode.options`: no built-in tool (no shell, file, web or subagent tool), settings from the generated home only, `strictMcpConfig`, no bypass, hooks and auto mode off.
+
+The adapter otherwise starts in "auto" mode, which approves tool calls itself without asking the client, and reads `--cwd/.claude/settings.json` for its starting mode even with `settingSources: ["user"]`. The sandbox still holds the process if these options were ever ignored. Claude Code reads the keychain through `/usr/bin/security`, which the sandbox does not let it run.
+
 `runtime key-import --chat` stores the key in the OS vault per origin, Network and Coworker. A headless session without keychain access cannot store it, so use `--api-key-stdin` there.
 
 ## Lessons
@@ -105,6 +126,9 @@ Needs macOS, Node 26, PostgreSQL and a worktree with `pnpm install`.
 - ACP permission answers do not confine a harness: codex-acp runs its own tools, and its home's `config.toml` can grant full access. Only the OS sandbox holds it.
 - Codex verifies TLS through Security.framework, so the profile allows the `com.apple.SecurityServer` Mach service. Without it Codex reports "can't reach chatgpt.com" even though the proxy tunnels.
 - codex-acp ends the whole turn with `stopReason: cancelled` when a permission is rejected. Its reject option means "No, and tell Codex what to do differently". The client reports a denied action, not a generic failure.
+- Recognizing an agent by a fixed path fails open: npm nests and pnpm links packages elsewhere. Scan the whole install tree and resolve as Node does from the real file, and refuse every layout that is not the exact pinned one.
+- claude-agent-acp starts sessions in "auto" mode, where Claude Code approves its own tool calls and never sends `session/request_permission`. Rejecting permission requests does not stop it; `tools: []` in the session options does.
+- Claude Code ignores `TMPDIR` and creates `/tmp/claude-UID` unless `CLAUDE_CODE_TMPDIR` names a private folder. In the sandbox the `/tmp` one fails with `temp_dir_unusable`.
 - Core error bodies are JSON. The CLI reads a non-JSON body as a transport error and retries. A test fixture that answers 403 with plain text makes `serve` loop instead of stopping.
 - Task `runtime *` commands never read the environment. Chat commands read `SOKOSUMI_NETWORK`, so `runCli` passes `env` only to `serve` and `key-import --chat`.
 
