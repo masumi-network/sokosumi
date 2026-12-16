@@ -278,6 +278,7 @@ export function animateStreet({ reducedMotion, scene, row, viewport, modal, shop
     greet();
     nextStop();
   }
+  let visitScrollLeft = 0;
   function openHouse(i) {
     selectShop(i);
     if (visit !== -1) {
@@ -298,6 +299,7 @@ export function animateStreet({ reducedMotion, scene, row, viewport, modal, shop
     }
     lightShop(i);
     visit = i;
+    visitScrollLeft = viewport.scrollLeft;
     approach(i);
   }
   function update(dt) {
@@ -429,17 +431,21 @@ export function animateStreet({ reducedMotion, scene, row, viewport, modal, shop
     resetVisit();
     follow();
   }
-  function cancelOutsideTown(event) {
-    if (!event.composedPath().includes(scene)) cancelVisit();
+  function cancelOutsideStreet(event) {
+    if (!event.composedPath().includes(viewport)) cancelVisit();
   }
-  document.addEventListener("pointerdown", cancelOutsideTown, true);
-  document.addEventListener("focusin", cancelOutsideTown);
+  document.addEventListener("pointerdown", cancelOutsideStreet, true);
+  document.addEventListener("focusin", cancelOutsideStreet);
+  viewport.addEventListener("pointercancel", cancelVisit);
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") cancelVisit();
   });
   reducedMotion.addEventListener("change", onMotionChange);
   document.addEventListener("visibilitychange", sync);
-  viewport.addEventListener("scroll", measureStreet, { passive: true });
+  viewport.addEventListener("scroll", () => {
+    measureStreet();
+    if (viewport.scrollLeft !== visitScrollLeft) cancelVisit();
+  }, { passive: true });
   new ResizeObserver(measureStreet).observe(row);
   new IntersectionObserver((entries) => {
     visible = entries.at(-1).isIntersecting;

@@ -548,7 +548,12 @@ test("client waitlist.js validates inputs, forwards ?ref= code, fires events, an
     email.value = "";
     website.value = "";
   };
+  const panel = { getBoundingClientRect: () => ({ top: 400 }) };
   const wrap = makeEl("div");
+  wrap.getBoundingClientRect = () => ({ top: 280, height: 200, bottom: 480 });
+  website.matches = (selector) => selector === "[data-waitlist] input";
+  website.closest = () => wrap;
+  website.getBoundingClientRect = () => ({ top: 340, bottom: 388 });
   wrap.querySelector = (sel) => (sel === "[data-waitlist-msg]" ? msg : null);
   form.closest = () => wrap;
 
@@ -561,6 +566,7 @@ test("client waitlist.js validates inputs, forwards ?ref= code, fires events, an
     activeElement: null,
     addEventListener: (name, fn) => docHandlers.set(name, fn),
     dispatchEvent: (ev) => dispatched.push(ev),
+    querySelector: (sel) => (sel === ".cookie-panel" ? panel : null),
     querySelectorAll: (sel) => (sel === "[data-waitlist]" ? [form] : []),
     getElementById: (id) => (id === "waitlist" ? form : null),
   };
@@ -578,7 +584,10 @@ test("client waitlist.js validates inputs, forwards ?ref= code, fires events, an
       this.type = type;
     }
   }
+  const viewport = makeEl("div");
+  viewport.height = 568;
   const window = {
+    visualViewport: viewport,
     gtag: (...args) => gaEvents.push(args),
     matchMedia: () => ({ matches: false }),
     location: { search: "?ref=friend99", assign: (url) => redirects.push(url) },
@@ -597,9 +606,31 @@ test("client waitlist.js validates inputs, forwards ?ref= code, fires events, an
     URLSearchParams,
   });
 
-  // Invalid email blocked
+  website.focus();
+  await form.trigger("focusin");
+  assert.equal(wrap.scrolled.block, "nearest");
+  viewport.height = 190;
+  await viewport.trigger("resize");
+  assert.equal(website.scrolled.block, "nearest");
+
+  // Moving focus back to email must not replace its error with the website blur error.
   email.value = "bad";
+  website.value = "invalid";
   await form.trigger("submit", { preventDefault() {} });
+  await website.trigger("blur");
+  assert.equal(fetchCalls.length, 0);
+  assert.equal(document.activeElement, email);
+  assert.equal(msg.textContent, "Please enter a valid email.");
+  website.value = "";
+  await website.trigger("input");
+  assert.equal(msg.textContent, "Please enter a valid email.");
+  email.value = "team@acme.com";
+  await email.trigger("input");
+  assert.equal(msg.textContent, "");
+  website.value = "invalid";
+  await form.trigger("submit", { preventDefault() {} });
+  assert.equal(document.activeElement, website);
+  assert.equal(msg.textContent, "Please enter a valid website, or leave it blank.");
   assert.equal(fetchCalls.length, 0);
 
   // Valid submit sends referredBy and redirects to /waitlist/?code=abc12345

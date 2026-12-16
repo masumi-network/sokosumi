@@ -88,6 +88,27 @@
     }
   });
 
+  function keepFieldVisible() {
+    const field = document.activeElement;
+    if (!field?.matches("[data-waitlist] input")) return;
+    const viewport = window.visualViewport;
+    const top = viewport?.offsetTop ?? 0;
+    const panel = document.querySelector(".cookie-panel");
+    const bottom = Math.min(
+      top + (viewport?.height ?? window.innerHeight),
+      panel?.getBoundingClientRect().top ?? Infinity,
+    );
+    const wrap = field.closest(".waitlist-wrap") || field;
+    const group = wrap.getBoundingClientRect();
+    const target = group.height + 24 <= bottom - top ? wrap : field;
+    const bounds = target.getBoundingClientRect();
+    if (bounds.bottom > bottom || bounds.top < top) {
+      target.scrollIntoView({ block: "nearest", behavior: "instant" });
+    }
+  }
+
+  (window.visualViewport || window).addEventListener("resize", keepFieldVisible);
+
   for (const form of document.querySelectorAll("[data-waitlist]")) {
     const emailInput = form.querySelector('input[type="email"]');
     const urlInput = form.querySelector('input[name="website"]');
@@ -136,41 +157,43 @@
       }
     }
 
-    emailInput.addEventListener("input", () => {
-      clearFieldError(emailInput);
-      if (msg?.classList.contains("is-err") && (!urlInput || urlInput.getAttribute("aria-invalid") !== "true")) {
+    function syncFieldMessage() {
+      if (emailInput.getAttribute("aria-invalid") === "true") {
+        setMsg("Please enter a valid email.", "is-err");
+      } else if (urlInput?.getAttribute("aria-invalid") === "true") {
+        setMsg("Please enter a valid website, or leave it blank.", "is-err");
+      } else if (msg?.classList.contains("is-err")) {
         setMsg("", null);
       }
-      syncExpanded();
-    });
+    }
 
-    emailInput.addEventListener("blur", () => {
-      const value = emailInput.value.trim();
-      if (value && !isValidEmail(value)) {
-        setFieldError(emailInput);
-        setMsg("Please enter a valid email.", "is-err");
-      }
-    });
+    function validateField(input, valid) {
+      if (valid) clearFieldError(input);
+      else setFieldError(input);
+    }
 
-    if (urlInput) {
-      urlInput.addEventListener("input", () => {
-        clearFieldError(urlInput);
-        if (msg?.classList.contains("is-err") && emailInput.getAttribute("aria-invalid") !== "true") {
-          setMsg("", null);
-        }
+    function watchField(input, isValid) {
+      input.addEventListener("input", () => {
+        clearFieldError(input);
+        syncFieldMessage();
         syncExpanded();
       });
-
-      urlInput.addEventListener("blur", () => {
-        const value = urlInput.value.trim();
-        if (value && !isValidWebsite(value)) {
-          setFieldError(urlInput);
-          setMsg("Please enter a valid website, or leave it blank.", "is-err");
+      input.addEventListener("blur", () => {
+        const value = input.value.trim();
+        if (value && !isValid(value)) {
+          setFieldError(input);
+          syncFieldMessage();
         }
       });
     }
 
-    form.addEventListener("focusin", () => syncExpanded());
+    watchField(emailInput, isValidEmail);
+    if (urlInput) watchField(urlInput, isValidWebsite);
+
+    form.addEventListener("focusin", () => {
+      syncExpanded();
+      keepFieldVisible();
+    });
     form.addEventListener("focusout", (event) => syncExpanded(event.relatedTarget));
 
     form.addEventListener("submit", async (event) => {
@@ -178,24 +201,17 @@
       if (submitting) return;
 
       const email = emailInput.value.trim();
-      if (!isValidEmail(email)) {
-        setFieldError(emailInput);
-        clearFieldError(urlInput);
-        setMsg("Please enter a valid email.", "is-err");
-        emailInput.focus();
-        return;
-      }
-      clearFieldError(emailInput);
-
       const website = urlInput ? urlInput.value.trim() : "";
-      if (urlInput && !isValidWebsite(website)) {
-        setFieldError(urlInput);
-        setMsg("Please enter a valid website, or leave it blank.", "is-err");
+      const emailValid = isValidEmail(email);
+      const websiteValid = isValidWebsite(website);
+      validateField(emailInput, emailValid);
+      if (urlInput) validateField(urlInput, websiteValid);
+      if (!emailValid || !websiteValid) {
+        syncFieldMessage();
         syncExpanded();
-        urlInput.focus();
+        (emailValid ? urlInput : emailInput).focus();
         return;
       }
-      clearFieldError(urlInput);
 
       const endpoint = form.getAttribute("data-endpoint") || form.getAttribute("action") || "/api/waitlist";
       setLoading(true);

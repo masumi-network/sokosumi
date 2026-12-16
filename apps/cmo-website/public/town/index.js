@@ -222,16 +222,16 @@ async function init() {
   modal.onclose = () => {
     stopReels();
     host.removeAttribute("data-open");
-    if (entry?.closest(".channel-strip")) {
-      entry.focus({ preventScroll: true });
-      return;
-    }
-    const shop = shops[current];
-    shop.focus({ preventScroll: true });
-    const bounds = shop.getBoundingClientRect();
+    const fromStrip = entry?.closest(".channel-strip");
+    const target = fromStrip ? entry : shops[current];
+    target.focus({ preventScroll: true });
+    const bounds = target.getBoundingClientRect();
     const outer = viewport.getBoundingClientRect();
-    if (bounds.left < outer.left - 2 || bounds.right > outer.right + 2)
-      shop.scrollIntoView({ block: "nearest", inline: "center", behavior: smooth() });
+    const center = bounds.top + bounds.height / 2;
+    const offscreen = center < 0 || center > window.innerHeight;
+    if (offscreen || (!fromStrip && (bounds.left < outer.left - 2 || bounds.right > outer.right + 2))) {
+      target.scrollIntoView({ block: offscreen ? "center" : "nearest", inline: "center", behavior: smooth() });
+    }
   };
   find("#left").onclick = () => pan(-1);
   find("#right").onclick = () => pan(1);
