@@ -168,7 +168,7 @@ function fixture() {
           new Headers(init?.headers).get("Authorization"),
           `Bearer ${key}`,
         );
-        assert.equal(init?.redirect, "error");
+        assert.equal(init?.redirect, "manual");
         const method = init?.method || "GET";
         const body = init?.body ? JSON.parse(String(init.body)) : undefined;
         calls.push({ path: url.pathname, method, body });

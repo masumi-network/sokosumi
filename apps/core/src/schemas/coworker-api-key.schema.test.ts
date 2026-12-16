@@ -52,6 +52,7 @@ describe("createCoworkerApiKeyResponseSchema", () => {
         token: "coworker_secret",
         name: null,
         expiresAt: null,
+        chatRoomId: null,
       }).success,
     ).toBe(true);
 

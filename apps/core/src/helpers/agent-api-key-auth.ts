@@ -11,6 +11,7 @@ import {
 } from "@/lib/coworker-api-key";
 import prisma from "@/lib/db/prisma";
 import { emitCoreError } from "@/lib/evlog";
+import { requireNetwork } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import type {
   CoworkerAuthenticationContext,
@@ -97,6 +98,8 @@ export async function resolveAgentApiKeyAuthContext(
       sokoBotId: true,
       revokedAt: true,
       expiresAt: true,
+      chatRoomId: true,
+      network: true,
       coworker: {
         select: {
           archivedAt: true,
@@ -139,6 +142,13 @@ export async function resolveAgentApiKeyAuthContext(
       actor: "coworker",
       coworkerId: apiKey.coworkerId,
       vendorId: apiKey.coworker.vendorId,
+      ...(apiKey.chatRoomId && {
+        chatRuntime: {
+          keyId: apiKey.id,
+          roomId: apiKey.chatRoomId,
+          network: requireNetwork(apiKey.network),
+        },
+      }),
     };
   }
 

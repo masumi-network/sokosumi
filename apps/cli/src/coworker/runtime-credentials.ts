@@ -136,3 +136,70 @@ export function saveRuntimeCredential(
     throw vaultError();
   }
 }
+
+/** A chat runtime key, stored apart from Task keys under the target it was verified on. */
+export interface ChatRuntimeCredential {
+  apiKey: string;
+  roomId: string;
+}
+
+export interface ChatRuntimeTarget {
+  /** The verified Core origin, such as `https://api.sokosumi.com`. */
+  origin: string;
+  network: "mainnet" | "preprod";
+  coworkerId: string;
+}
+
+export function createChatRuntimeCredentialStore(
+  target: ChatRuntimeTarget,
+  options: RuntimeStoreOptions = {},
+): CredentialStore<ChatRuntimeCredential> {
+  validateCoworkerId(target.coworkerId);
+  const account = [target.origin, target.network, target.coworkerId]
+    .map((part) => Buffer.from(part, "utf8").toString("hex"))
+    .join(":");
+  try {
+    return createCredentialStore<ChatRuntimeCredential>({
+      ...options,
+      serviceName: "sokosumi-coworker-chat-runtime",
+      accountName: account,
+    });
+  } catch {
+    throw vaultError();
+  }
+}
+
+export function saveChatRuntimeCredential(
+  credential: ChatRuntimeCredential,
+  store: CredentialStore<ChatRuntimeCredential>,
+): void {
+  validateKey(credential.apiKey);
+  try {
+    if (store.isSupported === false) throw vaultError();
+    store.write(credential);
+  } catch {
+    throw vaultError();
+  }
+}
+
+export function readChatRuntimeCredential(
+  store: CredentialStore<ChatRuntimeCredential>,
+): ChatRuntimeCredential {
+  let credential: unknown;
+  try {
+    if (store.isSupported === false) throw vaultError();
+    credential = store.read();
+  } catch {
+    throw vaultError();
+  }
+  if (!credential) {
+    throw new Error(
+      "No chat runtime key is stored for this Coworker, Core origin and Network. Use runtime key-import --chat.",
+    );
+  }
+  const { apiKey, roomId } = credential as Partial<ChatRuntimeCredential>;
+  if (typeof roomId !== "string") {
+    throw new Error("Stored chat runtime credential is invalid");
+  }
+  return { apiKey: validateKey(apiKey), roomId };
+}

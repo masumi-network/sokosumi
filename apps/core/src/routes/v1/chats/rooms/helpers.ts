@@ -2020,14 +2020,26 @@ export async function validateChatCoworkerIds(
       id: { in: uniqueCoworkerIds },
       sokoBotId: null,
       ...buildCoworkerUsableInWorkspaceWhere(workspaceId),
-      ...buildCoworkerNonEmptyBaseUrlWhere(),
+      // A pull Coworker has no provider URL: its local runtime answers.
+      AND: [
+        {
+          OR: [
+            buildCoworkerNonEmptyBaseUrlWhere(),
+            { chatRuntimeOwnerUserId: { not: null } },
+          ],
+        },
+      ],
       capabilities: { has: "chat" },
     },
-    select: { id: true, baseURL: true },
+    select: { id: true, baseURL: true, chatRuntimeOwnerUserId: true },
   });
   const found = new Set(
     coworkers
-      .filter((coworker) => hasNonEmptyBaseUrl(coworker.baseURL))
+      .filter(
+        (coworker) =>
+          hasNonEmptyBaseUrl(coworker.baseURL) ||
+          coworker.chatRuntimeOwnerUserId != null,
+      )
       .map((coworker) => coworker.id),
   );
   const missing = uniqueCoworkerIds.filter(

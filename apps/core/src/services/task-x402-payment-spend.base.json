@@ -10588,7 +10588,7 @@
           "values": ["<coworker>", ["tasks"], "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\", \"shared\".\"coworker_api_key\".\"chatRoomId\", \"shared\".\"coworker_api_key\".\"network\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["<coworker key hash>", "1", "0"]
         },
         {
@@ -10818,7 +10818,7 @@
           "values": ["<coworker>", ["tasks"], "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\", \"shared\".\"coworker_api_key\".\"chatRoomId\", \"shared\".\"coworker_api_key\".\"network\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["<coworker key hash>", "1", "0"]
         },
         {
@@ -11236,7 +11236,7 @@
           "values": ["<coworker>", ["tasks"], "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\", \"shared\".\"coworker_api_key\".\"chatRoomId\", \"shared\".\"coworker_api_key\".\"network\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["<coworker key hash>", "1", "0"]
         },
         {
@@ -11619,7 +11619,7 @@
           "values": ["<coworker>", ["tasks"], "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\", \"shared\".\"coworker_api_key\".\"chatRoomId\", \"shared\".\"coworker_api_key\".\"network\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["<coworker key hash>", "1", "0"]
         },
         {
@@ -11845,7 +11845,7 @@
           "values": ["<coworker>", ["tasks"], "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\", \"shared\".\"coworker_api_key\".\"chatRoomId\", \"shared\".\"coworker_api_key\".\"network\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["<coworker key hash>", "1", "0"]
         },
         {
@@ -12107,7 +12107,7 @@
           "values": ["<coworker>", ["tasks"], "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\", \"shared\".\"coworker_api_key\".\"chatRoomId\", \"shared\".\"coworker_api_key\".\"network\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["<coworker key hash>", "1", "0"]
         },
         {
@@ -12571,7 +12571,7 @@
           "values": ["<coworker>", ["tasks"], "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\", \"shared\".\"coworker_api_key\".\"chatRoomId\", \"shared\".\"coworker_api_key\".\"network\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["<coworker key hash>", "1", "0"]
         },
         {
@@ -12793,7 +12793,7 @@
           "values": ["<coworker>", ["tasks"], "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\", \"shared\".\"coworker_api_key\".\"chatRoomId\", \"shared\".\"coworker_api_key\".\"network\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["<coworker key hash>", "1", "0"]
         },
         {
@@ -13087,7 +13087,7 @@
           "values": ["<coworker>", ["tasks"], "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\", \"shared\".\"coworker_api_key\".\"chatRoomId\", \"shared\".\"coworker_api_key\".\"network\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["<coworker key hash>", "1", "0"]
         },
         {
@@ -13357,7 +13357,7 @@
           "values": ["<coworker>", ["tasks"], "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\", \"shared\".\"coworker_api_key\".\"chatRoomId\", \"shared\".\"coworker_api_key\".\"network\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["<coworker key hash>", "1", "0"]
         },
         {
@@ -13612,7 +13612,7 @@
           "values": ["<coworker>", ["tasks"], "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\", \"shared\".\"coworker_api_key\".\"chatRoomId\", \"shared\".\"coworker_api_key\".\"network\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["<coworker key hash>", "1", "0"]
         },
         {
@@ -13769,7 +13769,7 @@
           "values": ["<coworker>", ["tasks"], "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\", \"shared\".\"coworker_api_key\".\"chatRoomId\", \"shared\".\"coworker_api_key\".\"network\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["<coworker key hash>", "1", "0"]
         },
         {
@@ -13930,7 +13930,7 @@
           "values": ["<coworker>", ["tasks"], "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\", \"shared\".\"coworker_api_key\".\"chatRoomId\", \"shared\".\"coworker_api_key\".\"network\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["<coworker key hash>", "1", "0"]
         },
         {
@@ -14107,7 +14107,7 @@
           "values": ["<coworker>", ["tasks"], "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\", \"shared\".\"coworker_api_key\".\"chatRoomId\", \"shared\".\"coworker_api_key\".\"network\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["<coworker key hash>", "1", "0"]
         },
         {
@@ -14257,7 +14257,7 @@
           "values": ["<coworker>", ["tasks"], "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "sql": "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\", \"shared\".\"coworker_api_key\".\"chatRoomId\", \"shared\".\"coworker_api_key\".\"network\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "values": ["<coworker key hash>", "1", "0"]
         },
         {

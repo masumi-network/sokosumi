@@ -34,6 +34,10 @@ export const createCoworkerApiKeyResponseSchema = z
     expiresAt: dateTimeSchema.nullable().openapi({
       example: "2026-12-31T23:59:59.000Z",
     }),
+    chatRoomId: z.string().uuid().nullable().openapi({
+      description: "The Room of a chat runtime key; null for other keys.",
+      example: null,
+    }),
   })
   .openapi("CreateCoworkerApiKeyResponse");
 
@@ -49,8 +53,20 @@ export const createCoworkerApiKeyRequestSchema = z
     expiresAt: dateTimeSchema.nullable().optional().openapi({
       example: "2026-12-31T23:59:59.000Z",
     }),
+    chatRoomId: z.string().uuid().optional().openapi({
+      description:
+        "Issue a chat runtime key for a pull Coworker in this internal channel, on the Network the request names. It needs `expiresAt`, works only for `sokosumi runtime serve`, and revokes the Coworker's earlier chat runtime keys for the Room.",
+      example: "01960001-0001-7001-8001-000000000002",
+    }),
   })
   .superRefine((data, ctx) => {
+    if (data.chatRoomId !== undefined && !data.expiresAt) {
+      ctx.addIssue({
+        code: "custom",
+        message: "A chat runtime key needs expiresAt",
+        path: ["expiresAt"],
+      });
+    }
     if (
       data.expiresAt !== undefined &&
       data.expiresAt !== null &&

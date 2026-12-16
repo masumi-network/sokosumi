@@ -68,6 +68,7 @@ import {
   failUnclaimedSokoBotMention,
   runSokoBotMentionDispatch,
 } from "./chat-room-soko-bot-dispatch.service";
+import { dispatchPullMention } from "./coworker-chat-runtime.service";
 
 /** Cap Ably thought updates; first beat always publishes. */
 const MENTION_THOUGHT_PUBLISH_MIN_INTERVAL_MS = 250;
@@ -118,6 +119,7 @@ export async function dispatchChatRoomMention(
         select: {
           responseMessageId: true,
           sokoBotId: true,
+          runtimeQueuedUntil: true,
           message: { select: { id: true } },
         },
       })
@@ -127,7 +129,9 @@ export async function dispatchChatRoomMention(
     // (`failSokoBotReplyIfOwned`). An unchecked write here could fail the
     // newer attempt and discard its answer, so write nothing and leave the
     // mention to stale reclaim; likewise when the mention could not be read.
-    if (!linked || linked.sokoBotId) return;
+    // An admitted pull mention may be running on its owner's computer; its
+    // deadlines settle it with the right failure (`settleExpiredPullMention`).
+    if (!linked || linked.sokoBotId || linked.runtimeQueuedUntil) return;
     if (linked.responseMessageId) {
       await failMentionThoughtPlaceholder({
         placeholderId: linked.responseMessageId,
@@ -164,6 +168,7 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
           slug: true,
           name: true,
           baseURL: true,
+          chatRuntimeOwnerUserId: true,
         },
       },
       sokoBot: {
@@ -301,7 +306,9 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
     if (
       askedAt instanceof Date &&
       Date.now() - askedAt.getTime() > ROOM_MENTION_GIVE_UP_MS &&
-      mention.status !== "responded"
+      mention.status !== "responded" &&
+      // An admitted pull turn ends as offline or interrupted, never here.
+      !mention.runtimeQueuedUntil
     ) {
       await failWithShell("Soko Bot never picked this up; ask again");
       return;
@@ -367,6 +374,41 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
 
     if (!mention.coworker) {
       await failWithShell("Mention target is no longer available");
+      return;
+    }
+
+    const runtimeOwnerUserId = mention.coworker.chatRuntimeOwnerUserId;
+    if (runtimeOwnerUserId) {
+      const coworkerId = mention.coworker.id;
+      await dispatchPullMention({
+        mention: {
+          id: mention.id,
+          messageId: mention.message.id,
+          responseMessageId: mention.responseMessageId,
+          runtimeQueuedUntil: mention.runtimeQueuedUntil,
+          network: mention.network,
+          coworkerId,
+          ownerUserId: runtimeOwnerUserId,
+          message: {
+            roomId: mention.message.roomId,
+            parentMessageId: mention.message.parentMessageId,
+            senderUserId: mention.message.senderUserId,
+            metadata: mention.message.metadata,
+          },
+        },
+        workspaceId,
+        fail: (error, failureKind) =>
+          failMentionWithCoworkerShell({
+            mentionId,
+            sourceMessageId: mention.message.id,
+            roomId: mention.message.roomId,
+            parentMessageId: mention.message.parentMessageId,
+            coworkerId,
+            existingPlaceholderId: mention.responseMessageId,
+            error,
+            failureKind,
+          }),
+      });
       return;
     }
 

@@ -30,7 +30,7 @@ const REQUIRED_FLAGS = [
   "--source",
   "--max-turns",
 ];
-const OS_ENVIRONMENT = [
+export const OS_ENVIRONMENT = [
   "PATH",
   "PATHEXT",
   "HOME",
