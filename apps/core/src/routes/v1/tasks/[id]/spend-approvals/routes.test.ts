@@ -217,6 +217,7 @@ describe("Task spend-approval & viewed routes", () => {
       id: "tsk_1",
       name: "Test Task",
       ownerId: "user_owner",
+      assigneeId: "cow_tp",
       assigneeUserId: null,
       organizationId,
       workspaceId: WORKSPACE_ID,
@@ -448,6 +449,7 @@ describe("Task spend-approval & viewed routes", () => {
       id: "tsk_1",
       name: "Test Task",
       ownerId: "user_owner",
+      assigneeId: "cow_tp",
       assigneeUserId: null,
       organizationId: "org_1",
       workspaceId: WORKSPACE_ID,
@@ -660,5 +662,61 @@ describe("Task spend-approval & viewed routes", () => {
         data: { status: TaskStatus.READY },
       }),
     );
+  });
+
+  it("rejects approval with 409 when task assignee changed or task is canceled", async () => {
+    stubPendingApproval(null);
+    taskFindFirstMock.mockResolvedValue({
+      id: "tsk_1",
+      name: "Test Task",
+      ownerId: "user_owner",
+      assigneeId: "cow_other",
+      assigneeUserId: null,
+      organizationId: null,
+      workspaceId: WORKSPACE_ID,
+      projectId: null,
+      status: TaskStatus.APPROVAL_REQUIRED,
+      maxCents: null,
+      project: null,
+      assignee: { name: "Other Bot" },
+      assigneeSokoBot: null,
+    });
+
+    const app = createApp(ownerAuth);
+    const reassignedRes = await app.request(
+      `http://localhost/tsk_1/spend-approvals/${APPROVAL_ID}/approve`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "once" }),
+      },
+    );
+    expect(reassignedRes.status).toBe(409);
+
+    taskFindFirstMock.mockResolvedValue({
+      id: "tsk_1",
+      name: "Test Task",
+      ownerId: "user_owner",
+      assigneeId: "cow_tp",
+      assigneeUserId: null,
+      organizationId: null,
+      workspaceId: WORKSPACE_ID,
+      projectId: null,
+      status: TaskStatus.CANCELED,
+      maxCents: null,
+      project: null,
+      assignee: { name: "External Bot" },
+      assigneeSokoBot: null,
+    });
+
+    const canceledRes = await app.request(
+      `http://localhost/tsk_1/spend-approvals/${APPROVAL_ID}/approve`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "once" }),
+      },
+    );
+    expect(canceledRes.status).toBe(409);
   });
 });

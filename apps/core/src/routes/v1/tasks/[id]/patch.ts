@@ -1,6 +1,10 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import * as Sentry from "@sentry/node";
-import { Channel, TaskStatus } from "@sokosumi/database";
+import {
+  Channel,
+  TaskSpendApprovalStatus,
+  TaskStatus,
+} from "@sokosumi/database";
 import {
   calendarDateSchema,
   isTaskEditableStatus,
@@ -584,6 +588,25 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           workspaceTagIds,
           dismissedWorkspaceTagIds,
         );
+      }
+      if (
+        assigneeWrite &&
+        nextAssigneeId !== task.assigneeId &&
+        "taskSpendApproval" in tx &&
+        tx.taskSpendApproval
+      ) {
+        await tx.taskSpendApproval.updateMany({
+          where: {
+            taskId: id,
+            status: {
+              in: [
+                TaskSpendApprovalStatus.PENDING,
+                TaskSpendApprovalStatus.APPROVED,
+              ],
+            },
+          },
+          data: { status: TaskSpendApprovalStatus.EXPIRED },
+        });
       }
       const jobScope = requestJobScope(c.var.networkScope);
       let updatedTask = await withTaskResponseJobs(

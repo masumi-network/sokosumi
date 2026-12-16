@@ -9,9 +9,11 @@ import {
 } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { CORE_API_ERROR_KINDS, convertCentsToCredits } from "@sokosumi/utils";
+import { waitUntil } from "@vercel/functions";
 
 import type { CoworkerCapAlertCheck } from "@/helpers/coworker-cap-alerts";
 import {
+  CHARGEABLE_TASK_STATUSES,
   isRestrictedThirdPartyCoworker,
   requireTaskStatusChargeable,
 } from "@/helpers/coworker-credit-safety";
@@ -149,15 +151,20 @@ async function parkTaskSpendApprovalCommitted(params: {
         } catch {
           await tx.$executeRaw`ROLLBACK TO SAVEPOINT sp_park_task_status`;
           // If an outer transaction (e.g. x402-job Step 10) holds FOR SHARE on
-          // task, defer the status flip until right after the outer tx aborts.
-          setImmediate(() => {
-            void prisma.task
-              .update({
-                where: { id: params.taskId },
+          // task, defer the status flip via waitUntil guarded to chargeable
+          // non-archived states so terminal/canceled tasks are never reopened.
+          waitUntil(
+            prisma.task
+              .updateMany({
+                where: {
+                  id: params.taskId,
+                  archivedAt: null,
+                  status: { in: [...CHARGEABLE_TASK_STATUSES] },
+                },
                 data: { status: TaskStatus.APPROVAL_REQUIRED },
               })
-              .catch(() => undefined);
-          });
+              .catch(() => undefined),
+          );
           return await tx.task.findUniqueOrThrow({
             where: { id: params.taskId },
             select: {
@@ -559,6 +566,20 @@ export async function enforceCoworkerSpendGuard(params: {
   checkCap(task?.maxCents, rolling.taskSpentCents + quotedCents);
   const hasOverage = maxOverageCents > 0n;
 
+  const capAlertCheck =
+    grant && (grant.maxDailyCents !== null || grant.maxMonthlyCents !== null)
+      ? {
+          coworkerId,
+          workspaceId: billingWorkspaceId,
+          grantId: grant.id,
+          network: scope.network,
+          maxDailyCents: grant.maxDailyCents,
+          maxMonthlyCents: grant.maxMonthlyCents,
+          spent24hAfterCents: rolling.spent24hCents + quotedCents,
+          spent30dAfterCents: rolling.spent30dCents + quotedCents,
+        }
+      : null;
+
   // Step 2: Validate single-use approval voucher if supplied.
   if (guard.approvalId) {
     const [lockedApproval] = await tx.$queryRaw<Array<{ id: string }>>`
@@ -604,7 +625,7 @@ export async function enforceCoworkerSpendGuard(params: {
     return {
       consumeApprovalId: approval.id,
       billingWorkspaceId,
-      capAlertCheck: null,
+      capAlertCheck,
     };
   }
 
@@ -675,18 +696,7 @@ export async function enforceCoworkerSpendGuard(params: {
   return {
     consumeApprovalId: null,
     billingWorkspaceId,
-    capAlertCheck:
-      grant && (grant.maxDailyCents !== null || grant.maxMonthlyCents !== null)
-        ? {
-            coworkerId,
-            workspaceId: billingWorkspaceId,
-            grantId: grant.id,
-            maxDailyCents: grant.maxDailyCents,
-            maxMonthlyCents: grant.maxMonthlyCents,
-            spent24hAfterCents: rolling.spent24hCents + quotedCents,
-            spent30dAfterCents: rolling.spent30dCents + quotedCents,
-          }
-        : null,
+    capAlertCheck,
   };
 }
 

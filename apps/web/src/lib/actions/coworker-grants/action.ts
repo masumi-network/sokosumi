@@ -93,7 +93,7 @@ const taskViewSchema = z.object({
 const disputeSchema = z.object({
   taskId: z.string().min(1),
   claimId: z.string().min(1),
-  reason: z.string().trim().max(1000).optional(),
+  reason: z.string().trim().max(500).optional(),
   pauseCoworker: z.boolean().optional(),
 });
 

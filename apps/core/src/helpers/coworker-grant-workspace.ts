@@ -139,8 +139,22 @@ export async function boundTaskCapForActor(
       },
     },
   });
-  const ceiling = grant?.defaultTaskMaxCents ?? grant?.maxDailyCents ?? null;
+  const caps = [
+    grant?.defaultTaskMaxCents,
+    grant?.maxDailyCents,
+    grant?.maxMonthlyCents,
+    grant?.maxPerChargeCents,
+  ].filter((value): value is bigint => value !== null && value !== undefined);
+  const ceiling =
+    caps.length > 0
+      ? caps.reduce((min, value) => (value < min ? value : min))
+      : null;
   if (ceiling === null) {
+    if (params.autoApproveSpendWithinCap) {
+      throw forbidden(
+        "Only a workspace owner or admin may enable auto-approve spend when no Coworker grant cap ceiling is configured",
+      );
+    }
     return params.maxCents;
   }
   if (params.maxCents === null) {

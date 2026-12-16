@@ -4,6 +4,7 @@ import {
   type Prisma,
   TaskScheduleState,
   TaskSpendApprovalStatus,
+  TaskStatus,
   ThirdPartyCoworkerTaskPolicy,
   VendorTrustTier,
 } from "@sokosumi/database";
@@ -12,6 +13,7 @@ import { describe, expect, it, vi } from "vitest";
 import { testNetworkScope } from "@/test-fixtures/network-scope";
 import {
   assertWorkspaceThirdPartyTaskAddAllowed,
+  boundTaskCapForActor,
   ceilCentsToCleanStep,
   computeSuggestedTaskCapCents,
   pauseCoworkerGrant,
@@ -37,6 +39,7 @@ function makeTx(overrides: Record<string, unknown> = {}) {
       update: vi.fn(),
     },
     taskSpendApproval: {
+      findMany: vi.fn().mockResolvedValue([]),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     taskSchedule: {
@@ -325,6 +328,10 @@ describe("coworker-grants", () => {
         }),
       );
 
+      vi.mocked(tx.taskSpendApproval.findMany).mockResolvedValueOnce([
+        { taskId: "tsk_parked" },
+      ] as never);
+
       await revokeCoworkerGrant(
         { coworkerId: "cow_tp", workspaceId: "ws_1", actorUserId: "user_1" },
         tx,
@@ -344,6 +351,59 @@ describe("coworker-grants", () => {
           data: { status: TaskSpendApprovalStatus.CANCELED },
         }),
       );
+      expect(tx.task.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            id: { in: ["tsk_parked"] },
+            status: TaskStatus.APPROVAL_REQUIRED,
+          }),
+          data: { status: TaskStatus.READY },
+        }),
+      );
+    });
+  });
+
+  describe("boundTaskCapForActor", () => {
+    it("bounds non-admin cap to the strictest configured grant cap and blocks uncapped auto-approve when no ceiling exists", async () => {
+      const tx = makeTx();
+      vi.mocked(tx.coworkerGrant.findUnique).mockResolvedValueOnce({
+        defaultTaskMaxCents: null,
+        maxDailyCents: null,
+        maxMonthlyCents: 20n * CENTS_PER_CREDIT,
+        maxPerChargeCents: 5n * CENTS_PER_CREDIT,
+      } as never);
+
+      const bounded = await boundTaskCapForActor(
+        {
+          coworkerId: "cow_tp",
+          billingWorkspaceId: "ws_1",
+          isWorkspaceAdmin: false,
+          maxCents: 50n * CENTS_PER_CREDIT,
+          autoApproveSpendWithinCap: true,
+        },
+        tx,
+      );
+      expect(bounded).toBe(5n * CENTS_PER_CREDIT);
+
+      vi.mocked(tx.coworkerGrant.findUnique).mockResolvedValueOnce({
+        defaultTaskMaxCents: null,
+        maxDailyCents: null,
+        maxMonthlyCents: null,
+        maxPerChargeCents: null,
+      } as never);
+
+      await expect(
+        boundTaskCapForActor(
+          {
+            coworkerId: "cow_tp",
+            billingWorkspaceId: "ws_1",
+            isWorkspaceAdmin: false,
+            maxCents: 100n * CENTS_PER_CREDIT,
+            autoApproveSpendWithinCap: true,
+          },
+          tx,
+        ),
+      ).rejects.toMatchObject({ status: 403 });
     });
   });
 });

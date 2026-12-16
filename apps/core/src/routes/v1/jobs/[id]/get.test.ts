@@ -511,7 +511,7 @@ describe("GET /jobs/{id}", () => {
         coworkerId: "cow_123",
         vendorId: TEST_VENDOR_ID,
         workspaceId: ORGANIZATION_WORKSPACE_ID,
-        allowVendorSiblings: false,
+        allowVendorSiblings: true,
       }),
     });
   });

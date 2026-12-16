@@ -25,6 +25,7 @@ interface TaskSpendApprovalBarProps {
   taskId: string;
   approval: NonNullable<TaskSpendApprovalSummary>;
   canApprove: boolean;
+  canDeny?: boolean;
   canRaiseDailyCap: boolean;
 }
 
@@ -39,6 +40,7 @@ export function TaskSpendApprovalBar({
   taskId,
   approval,
   canApprove,
+  canDeny = canApprove,
   canRaiseDailyCap,
 }: TaskSpendApprovalBarProps) {
   const t = useTranslations("App.Tasks.Detail.SpendApproval");
@@ -278,6 +280,19 @@ export function TaskSpendApprovalBar({
               {t("deny")}
             </button>
           </div>
+        </div>
+      ) : canDeny ? (
+        <div className="flex shrink-0 items-center">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={isPending}
+            loading={isPending}
+            onClick={handleDeny}
+          >
+            {t("deny")}
+          </Button>
         </div>
       ) : null}
 

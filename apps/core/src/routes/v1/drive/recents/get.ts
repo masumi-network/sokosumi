@@ -7,6 +7,7 @@ import {
 
 import { getEnv } from "@/config/env";
 import { requireCoworkerCapability } from "@/helpers/access-control";
+import { isRestrictedThirdPartyCoworker } from "@/helpers/coworker-credit-safety";
 import { requireAuthorizedUserContext } from "@/helpers/coworker-user-context-binding";
 import { listDataTables, type TableActor } from "@/helpers/data-table";
 import { requireDriveFileAccess } from "@/helpers/drive-file-access";
@@ -130,10 +131,20 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         vendorId: authContext.vendorId,
         workspaceId: workspaceContext.workspaceId,
       });
+      let requestNetwork: "mainnet" | "preprod" | undefined;
+      try {
+        requestNetwork = c.var.networkScope?.network;
+      } catch {
+        requestNetwork = "preprod";
+      }
       const listAccessFilter = buildCoworkerTaskListAccessFilter({
         coworkerId: authContext.coworkerId,
         vendorId: authContext.vendorId,
         hasWorkspaceGrant,
+        allowVendorSiblings: !isRestrictedThirdPartyCoworker(
+          authContext,
+          requestNetwork,
+        ),
       });
       baseTaskWhere.AND = [listAccessFilter];
     }

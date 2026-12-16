@@ -113,9 +113,9 @@ function mountTaskFileRoute(app: OpenAPIHonoWithAuth, contextBound: boolean) {
 
     const resolveRequestNetwork = () => {
       try {
-        return c.var.networkScope?.network ?? ("mainnet" as const);
+        return c.var.networkScope?.network ?? ("preprod" as const);
       } catch {
-        return "mainnet" as const;
+        return "preprod" as const;
       }
     };
     const body = c.req.valid("json");

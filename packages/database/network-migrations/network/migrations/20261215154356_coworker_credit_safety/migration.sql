@@ -102,3 +102,25 @@ LEFT JOIN shared."workspace" bw
 WHERE j."creatorCoworkerId" IS NOT NULL
   AND (j."transactionId" = t."id" OR j."refundedTransactionId" = t."id")
   AND (t."coworkerId" IS NULL OR t."workspaceId" IS NULL OR t."taskId" IS NULL);
+
+-- 6. Split-refund secondary transactions (ADR 0067: secondary credit buckets carry '<baseRef>#<scope>')
+UPDATE "Transaction" t
+SET
+  "coworkerId" = COALESCE(t."coworkerId", primary_tx."coworkerId"),
+  "workspaceId" = COALESCE(t."workspaceId", primary_tx."workspaceId"),
+  "taskId" = COALESCE(t."taskId", primary_tx."taskId")
+FROM "credit_bucket" topup
+JOIN "credit_bucket" linkedrefund
+  ON topup."referenceType" = 'REFUND'
+  AND POSITION('#' IN topup."referenceId") > 0
+  AND linkedrefund."referenceType" = 'REFUND'
+  AND linkedrefund."referenceId" = SPLIT_PART(topup."referenceId", '#', 1)
+JOIN "Transaction" primary_tx
+  ON primary_tx."id" = linkedrefund."sourceTransactionId"
+WHERE topup."sourceTransactionId" = t."id"
+  AND (
+    primary_tx."coworkerId" IS NOT NULL
+    OR primary_tx."workspaceId" IS NOT NULL
+    OR primary_tx."taskId" IS NOT NULL
+  )
+  AND (t."coworkerId" IS NULL OR t."workspaceId" IS NULL OR t."taskId" IS NULL);

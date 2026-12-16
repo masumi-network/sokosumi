@@ -35,7 +35,7 @@ import {
   type WorkspaceContext,
 } from "@/middleware/workspace";
 import type { CoworkerCapability } from "./coworker-capability";
-import { isLegacyUnrestrictedCoworker } from "./coworker-credit-safety";
+import { isRestrictedThirdPartyCoworker } from "./coworker-credit-safety";
 import { resolveBillingWorkspaceId } from "./coworker-grants";
 import { assertCoworkerGrantNotBlocked } from "./coworker-spend-guard";
 import { badRequest, forbidden, notFound } from "./error";
@@ -614,7 +614,7 @@ async function requireCoworkerTaskRead(
 ): Promise<Task> {
   await requireCoworkerCapability(authContext.coworkerId, "tasks", tx);
 
-  const allowVendorSiblings = isLegacyUnrestrictedCoworker(authContext);
+  const allowVendorSiblings = !isRestrictedThirdPartyCoworker(authContext);
   const baselineTask = await tx.task.findFirst({
     where: buildCoworkerAuthorizedTaskWhere({
       taskId,
@@ -715,6 +715,26 @@ async function requireCoworkerAssignedTaskRead(
   }
   if (task.assigneeId !== authContext.coworkerId) {
     throw forbidden("You can only access tasks assigned to your coworker");
+  }
+
+  // Enforce pause/revoke/expiry kill switches on contextless Task reads too.
+  const effectiveNetwork = authContext.requestNetwork ?? "preprod";
+  if (isRestrictedThirdPartyCoworker(authContext, effectiveNetwork)) {
+    const billingWorkspaceId = await resolveBillingWorkspaceId(
+      {
+        ownerId: task.ownerId,
+        organizationId: task.organizationId,
+        fallbackWorkspaceId: task.workspaceId,
+      },
+      tx,
+    );
+    await assertCoworkerGrantNotBlocked({
+      authContext,
+      workspaceId: task.workspaceId,
+      billingWorkspaceId,
+      network: effectiveNetwork,
+      tx,
+    });
   }
 
   return task;

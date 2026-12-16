@@ -5,6 +5,7 @@ import { sharedType } from "@sokosumi/database/sql-tables";
 import pLimit from "p-limit";
 
 import { requireCoworkerCapability } from "@/helpers/access-control";
+import { isRestrictedThirdPartyCoworker } from "@/helpers/coworker-credit-safety";
 import { badRequest, notFound } from "@/helpers/error";
 import { requireAssignedOrganizationSeat } from "@/helpers/organization-assigned-seat";
 import {
@@ -138,11 +139,14 @@ export async function getCalendarAccessWhere(
       })
     : false;
 
+  const allowVendorSiblings = !isRestrictedThirdPartyCoworker(authContext);
+
   return {
     taskSql: buildCoworkerTaskAccessSql({
       coworkerId: authContext.coworkerId,
       vendorId: authContext.vendorId,
       hasWorkspaceGrant,
+      allowVendorSiblings,
     }),
     // A Coworker reads Task Schedules only with a GRANTED workspace grant.
     scheduleReader:
@@ -152,6 +156,7 @@ export async function getCalendarAccessWhere(
             coworkerId: authContext.coworkerId,
             vendorId: authContext.vendorId,
             userId: authContext.context.userId,
+            allowVendorSiblings,
           }
         : null,
     task: {
@@ -160,6 +165,7 @@ export async function getCalendarAccessWhere(
         coworkerId: authContext.coworkerId,
         vendorId: authContext.vendorId,
         hasWorkspaceGrant,
+        allowVendorSiblings,
       }),
     },
   };

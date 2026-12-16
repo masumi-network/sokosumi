@@ -1,6 +1,7 @@
 import type { MemberWithOrganization, Task } from "@sokosumi/core-client";
 import {
   TaskPaymentClaimDisputeStatus,
+  TaskSpendApprovalReason,
   TaskSpendApprovalStatus,
 } from "@sokosumi/core-client";
 import { getTranslations } from "next-intl/server";
@@ -116,7 +117,13 @@ export async function TaskSafetyBannerSlot({
         <TaskSpendApprovalBar
           taskId={task.id}
           approval={pendingSpendApproval}
-          canApprove={canActOnSpend}
+          canApprove={
+            canActOnSpend &&
+            (pendingSpendApproval.reason !==
+              TaskSpendApprovalReason.CAP_EXCEEDED ||
+              canApproveWorkspace)
+          }
+          canDeny={canActOnSpend}
           canRaiseDailyCap={canApproveWorkspace}
         />
       ) : null}

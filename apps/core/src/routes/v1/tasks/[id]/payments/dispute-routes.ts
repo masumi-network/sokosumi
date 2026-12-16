@@ -99,6 +99,13 @@ export function deriveTaskPaymentClaimDisputeInfo(
     };
   }
   if (claim.status === TaskPaymentClaimStatus.PURCHASED) {
+    if (claim.disputeRequestedAt != null) {
+      return {
+        unlockTime,
+        disputeStatus: "CLOSED",
+        canRequestDispute: false,
+      };
+    }
     if (unlockTime && now < unlockTime) {
       return {
         unlockTime,
@@ -250,11 +257,27 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     }
 
     if (body.pauseCoworker && task.assigneeId) {
-      await requireWorkspaceConsentAccess({
-        workspaceId: task.workspaceId,
-        userId: userContext.userId,
-        allowedRoles: [MemberRole.OWNER, MemberRole.ADMIN],
-      });
+      const pauseAdminWorkspaces = [
+        ...(isPlacementWorkspaceAdmin ? [task.workspaceId] : []),
+        ...(isBillingWorkspaceAdmin && billingWorkspaceId !== task.workspaceId
+          ? [billingWorkspaceId]
+          : []),
+      ];
+      if (pauseAdminWorkspaces.length === 0) {
+        await requireWorkspaceConsentAccess({
+          workspaceId: billingWorkspaceId,
+          userId: userContext.userId,
+          allowedRoles: [MemberRole.OWNER, MemberRole.ADMIN],
+        });
+      } else {
+        for (const wsId of pauseAdminWorkspaces) {
+          await requireWorkspaceConsentAccess({
+            workspaceId: wsId,
+            userId: userContext.userId,
+            allowedRoles: [MemberRole.OWNER, MemberRole.ADMIN],
+          });
+        }
+      }
     }
 
     const db = networkScope.networkDb;
@@ -348,6 +371,27 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       if (alreadyDisputedOnNode) {
         // Recoverable success: the dispute is already recorded on the node;
         // keep DISPUTE_REQUESTED so the sweep reconciles the refund.
+      } else if (onChain === "Withdrawn" || onChain === "FundsOrDatumInvalid") {
+        // Seller already withdrew or escrow datum is invalid: revert CAS and
+        // report the dispute window as closed.
+        await db.taskPaymentClaim.updateMany({
+          where: {
+            id: claim.id,
+            status: TaskPaymentClaimStatus.DISPUTE_REQUESTED,
+            disputeRequestedAt: now,
+            refundTransactionId: null,
+          },
+          data: {
+            status: TaskPaymentClaimStatus.PURCHASED,
+            disputeRequestedAt: null,
+            disputeRequestedById: null,
+            disputeReason: null,
+            disputeReminderSentAt: now,
+          },
+        });
+        throw unprocessableEntity("The Masumi dispute window has closed", {
+          kind: CORE_API_ERROR_KINDS.DISPUTE_WINDOW_CLOSED,
+        });
       } else if (onChain === "FundsLocked" || onChain === "ResultSubmitted") {
         // Deterministic pre-dispute failure confirmed by node: safely revert CAS.
         await db.taskPaymentClaim.updateMany({
@@ -381,15 +425,23 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     });
 
     await prisma.$transaction(async (tx) => {
-      if (body.pauseCoworker && isPlacementWorkspaceAdmin && task.assigneeId) {
-        await pauseCoworkerGrant(
-          {
-            coworkerId: task.assigneeId,
-            workspaceId: task.workspaceId,
-            actorUserId: userContext.userId,
-          },
-          tx,
-        );
+      if (body.pauseCoworker && task.assigneeId) {
+        const workspacesToPause = [
+          ...(isPlacementWorkspaceAdmin ? [task.workspaceId] : []),
+          ...(isBillingWorkspaceAdmin && billingWorkspaceId !== task.workspaceId
+            ? [billingWorkspaceId]
+            : []),
+        ].sort();
+        for (const wsId of workspacesToPause) {
+          await pauseCoworkerGrant(
+            {
+              coworkerId: task.assigneeId,
+              workspaceId: wsId,
+              actorUserId: userContext.userId,
+            },
+            tx,
+          );
+        }
       }
 
       const reasonSuffix = body.reason ? `: ${body.reason}` : "";

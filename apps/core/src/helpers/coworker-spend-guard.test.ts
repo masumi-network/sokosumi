@@ -389,6 +389,17 @@ describe("enforceCoworkerSpendGuard", () => {
     const tx = makeMainTx({
       $queryRaw: vi.fn().mockResolvedValue([{ id: "apr_ok" }]),
     });
+    vi.mocked(tx.coworkerGrant.findUnique).mockResolvedValueOnce({
+      id: "g_cap",
+      status: CoworkerGrantStatus.GRANTED,
+      pausedAt: null,
+      expiresAt: null,
+      scopes: ["credits.spend_agents"],
+      spendPolicy: CoworkerSpendPolicy.APPROVE_EACH,
+      maxPerChargeCents: null,
+      maxDailyCents: 10n * CENTS,
+      maxMonthlyCents: null,
+    } as never);
     vi.mocked(tx.taskSpendApproval.findUnique).mockResolvedValueOnce({
       id: "apr_ok",
       taskId: "tsk_1",
@@ -416,6 +427,12 @@ describe("enforceCoworkerSpendGuard", () => {
       tx,
     });
     expect(ok.consumeApprovalId).toBe("apr_ok");
+    expect(ok.capAlertCheck).toMatchObject({
+      grantId: "g_cap",
+      network: "mainnet",
+      maxDailyCents: 10n * CENTS,
+      spent24hAfterCents: 5n * CENTS,
+    });
 
     // Tampered agentId fails with spend_approval_invalid
     vi.mocked(tx.taskSpendApproval.findUnique).mockResolvedValueOnce({

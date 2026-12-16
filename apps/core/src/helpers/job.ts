@@ -31,7 +31,6 @@ import { isCardanoV2SourceReady, toMasumiAgent } from "@/helpers/agent";
 import { notifyLowBalanceAfterCharge } from "@/helpers/billing-notifications";
 import {
   assertMasumiPaymentTimestamps,
-  isLegacyUnrestrictedCoworker,
   isRestrictedThirdPartyCoworker,
 } from "@/helpers/coworker-credit-safety";
 import {
@@ -750,14 +749,15 @@ export async function createAgentJobForUser(
 }
 
 // Delegated coworkers only see jobs on Tasks assigned to them (plus
-// same-vendor private Task siblings for Mainnet-grandfathered coworkers).
+// same-vendor private Task siblings for non-restricted coworkers).
 export function jobListActorFilter(authContext: AuthenticationContext) {
   if (isCoworkerAuthContext(authContext)) {
+    const { coworkerId, vendorId } = authContext;
+    const allowVendorSiblings: boolean =
+      !isRestrictedThirdPartyCoworker(authContext);
     return {
-      coworkerId: authContext.coworkerId,
-      coworkerVendorId: isLegacyUnrestrictedCoworker(authContext)
-        ? authContext.vendorId
-        : undefined,
+      coworkerId,
+      coworkerVendorId: allowVendorSiblings ? vendorId : undefined,
     };
   }
   if (isSokoBotAuthContext(authContext)) {

@@ -1,5 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { TaskSpendApprovalStatus } from "@sokosumi/database";
+import { TaskSpendApprovalStatus, TaskStatus } from "@sokosumi/database";
 import { convertCentsToCredits } from "@sokosumi/utils";
 import { requireTaskReadForRouteVars } from "@/helpers/access-control";
 import {
@@ -167,6 +167,42 @@ export default function mount(app: OpenAPIHonoWithAuth) {
             ),
       ]);
     let pendingSpendApproval = null;
+    if (
+      task.status === TaskStatus.APPROVAL_REQUIRED &&
+      !pendingApproval &&
+      "taskSpendApproval" in prisma &&
+      prisma.taskSpendApproval
+    ) {
+      const now = new Date();
+      await prisma.taskSpendApproval
+        .updateMany({
+          where: {
+            taskId: task.id,
+            status: TaskSpendApprovalStatus.PENDING,
+            expiresAt: { lte: now },
+          },
+          data: { status: TaskSpendApprovalStatus.EXPIRED },
+        })
+        .catch(() => undefined);
+      const released = await prisma.task
+        .updateMany({
+          where: {
+            id: task.id,
+            status: TaskStatus.APPROVAL_REQUIRED,
+            taskSpendApprovals: {
+              none: {
+                status: TaskSpendApprovalStatus.PENDING,
+                expiresAt: { gt: now },
+              },
+            },
+          },
+          data: { status: TaskStatus.READY },
+        })
+        .catch(() => ({ count: 0 }));
+      if (released.count > 0) {
+        task.status = TaskStatus.READY;
+      }
+    }
     if (pendingApproval) {
       const [suggestedCents, rolling, activeGrant] = await Promise.all([
         computeSuggestedTaskCapCents({

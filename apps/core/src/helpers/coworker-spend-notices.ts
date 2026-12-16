@@ -2,6 +2,8 @@ import {
   NotificationKind,
   type Prisma,
   TaskPaymentClaimStatus,
+  TaskSpendApprovalStatus,
+  TaskStatus,
 } from "@sokosumi/database";
 import { convertCentsToCredits } from "@sokosumi/utils";
 
@@ -21,6 +23,9 @@ import { extractMasumiUnlockTime } from "@/routes/v1/tasks/[id]/payments/dispute
 
 const REMINDER_WINDOW_MS = 24 * 60 * 60 * 1_000;
 const DISPUTE_SWEEP_BATCH = 50;
+const DISPUTE_SWEEP_MAX_BATCHES = 50;
+const DISPUTE_OUTBOX_GRACE_MS = 60_000;
+const DISPUTE_STALE_RETIRE_GRACE_MS = 30 * 24 * 60 * 60 * 1_000;
 
 function escapeHtml(value: string): string {
   return value
@@ -132,20 +137,29 @@ export async function sweepMasumiDisputesAndReminders(
   const db = scope.networkDb;
   let settledRefunds = 0;
   let remindersSent = 0;
-  const maxBatches = 10;
 
   // 1. Reconcile DISPUTE_REQUESTED claims against Masumi payment service.
-  // Paginate deterministically by (createdAt, id) and retire terminal
-  // non-refund outcomes so 50 stuck/seller-won rows can never starve newer refunds.
-  let disputeCursorId: string | undefined;
-  for (let batch = 0; batch < maxBatches; batch += 1) {
+  // Use explicit keyset filtering on (createdAt, id) so mutating the last row
+  // of a batch out of DISPUTE_REQUESTED never breaks cursor continuation.
+  let disputeKeyset: { createdAt: Date; id: string } | undefined;
+  for (let batch = 0; batch < DISPUTE_SWEEP_MAX_BATCHES; batch += 1) {
     const disputedClaims = await db.taskPaymentClaim.findMany({
       where: {
         status: TaskPaymentClaimStatus.DISPUTE_REQUESTED,
         refundTransactionId: null,
+        ...(disputeKeyset
+          ? {
+              OR: [
+                { createdAt: { gt: disputeKeyset.createdAt } },
+                {
+                  createdAt: disputeKeyset.createdAt,
+                  id: { gt: disputeKeyset.id },
+                },
+              ],
+            }
+          : {}),
       },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      ...(disputeCursorId ? { cursor: { id: disputeCursorId }, skip: 1 } : {}),
       include: {
         transaction: {
           select: {
@@ -163,7 +177,13 @@ export async function sweepMasumiDisputesAndReminders(
       take: DISPUTE_SWEEP_BATCH,
     });
     if (disputedClaims.length === 0) break;
-    disputeCursorId = disputedClaims[disputedClaims.length - 1]?.id;
+    const lastDisputed = disputedClaims[disputedClaims.length - 1];
+    if (lastDisputed) {
+      disputeKeyset = {
+        createdAt: lastDisputed.createdAt,
+        id: lastDisputed.id,
+      };
+    }
 
     for (const claim of disputedClaims) {
       try {
@@ -179,15 +199,22 @@ export async function sweepMasumiDisputesAndReminders(
         const isRefundRequestQueued =
           requestedAction === "SetRefundRequestedRequested" ||
           requestedAction === "SetRefundRequestedInitiated";
+        const unlockTime = extractMasumiUnlockTime(claim.purchasePayload);
         // Outbox self-heal: if Core crashed between durable CAS to
         // DISPUTE_REQUESTED and the external requestRefund call, submit the
-        // refund while the dispute window is still open (both FundsLocked and
-        // ResultSubmitted accept refund requests before unlockTime).
+        // refund while the dispute window is still open (after the 60s grace
+        // window so an in-flight HTTP dispute request owns its own submit/revert).
         if (
           (onChain === "FundsLocked" || onChain === "ResultSubmitted") &&
           !isRefundRequestQueued
         ) {
-          const unlockTime = extractMasumiUnlockTime(claim.purchasePayload);
+          const isPastOutboxGrace =
+            claim.disputeRequestedAt === null ||
+            now.getTime() - claim.disputeRequestedAt.getTime() >=
+              DISPUTE_OUTBOX_GRACE_MS;
+          if (!isPastOutboxGrace) {
+            continue;
+          }
           if (unlockTime && now < unlockTime) {
             await masumiClients(scope.network).payment.requestRefund(
               claim.blockchainIdentifier,
@@ -222,14 +249,21 @@ export async function sweepMasumiDisputesAndReminders(
             withdrawnForSeller.length === 0 &&
             withdrawnForBuyer.length > 0);
         if (!buyerRefundedOnChain) {
+          const isStaleBeyondGrace =
+            unlockTime !== null &&
+            now.getTime() >=
+              unlockTime.getTime() + DISPUTE_STALE_RETIRE_GRACE_MS;
           const terminalNonBuyerSettlement =
             onChain === "Withdrawn" ||
+            onChain === "FundsOrDatumInvalid" ||
             (onChain === "DisputedWithdrawn" &&
               (withdrawnForSeller.length > 0 ||
-                withdrawnForBuyer.length === 0));
+                withdrawnForBuyer.length === 0)) ||
+            isStaleBeyondGrace;
           if (terminalNonBuyerSettlement) {
-            // Seller won or settled without buyer payout: retire from active
-            // dispute sweep while preserving disputeRequestedAt metadata.
+            // Seller won, datum became invalid, or claim aged past 30d grace
+            // without buyer payout: retire from active dispute sweep while
+            // preserving disputeRequestedAt metadata.
             await db.taskPaymentClaim.updateMany({
               where: {
                 id: claim.id,
@@ -316,21 +350,30 @@ export async function sweepMasumiDisputesAndReminders(
   }
 
   // 2. Smart 24h pre-expiry Masumi dispute reminder (UX #2: ONLY if Task not viewed since payment).
-  // Paginate deterministically and stamp expired/no-unlock claims so historical
-  // rows never permanently fill the batch and starve active 24h reminders.
+  // Use explicit keyset filtering on (createdAt, id) and stamp expired/no-unlock
+  // claims so mutating the last row never breaks pagination and historical rows
+  // never starve active 24h reminders.
   const windowCutoffMs = now.getTime() + REMINDER_WINDOW_MS;
-  let reminderCursorId: string | undefined;
-  for (let batch = 0; batch < maxBatches; batch += 1) {
+  let reminderKeyset: { createdAt: Date; id: string } | undefined;
+  for (let batch = 0; batch < DISPUTE_SWEEP_MAX_BATCHES; batch += 1) {
     const openClaims = await db.taskPaymentClaim.findMany({
       where: {
         status: TaskPaymentClaimStatus.PURCHASED,
         disputeReminderSentAt: null,
         taskEventId: { not: null },
+        ...(reminderKeyset
+          ? {
+              OR: [
+                { createdAt: { gt: reminderKeyset.createdAt } },
+                {
+                  createdAt: reminderKeyset.createdAt,
+                  id: { gt: reminderKeyset.id },
+                },
+              ],
+            }
+          : {}),
       },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      ...(reminderCursorId
-        ? { cursor: { id: reminderCursorId }, skip: 1 }
-        : {}),
       include: {
         agent: { select: { name: true } },
         transaction: { select: { amount: true } },
@@ -338,7 +381,13 @@ export async function sweepMasumiDisputesAndReminders(
       take: DISPUTE_SWEEP_BATCH,
     });
     if (openClaims.length === 0) break;
-    reminderCursorId = openClaims[openClaims.length - 1]?.id;
+    const lastOpen = openClaims[openClaims.length - 1];
+    if (lastOpen) {
+      reminderKeyset = {
+        createdAt: lastOpen.createdAt,
+        id: lastOpen.id,
+      };
+    }
 
     for (const claim of openClaims) {
       const unlockTime = extractMasumiUnlockTime(claim.purchasePayload);
@@ -432,6 +481,51 @@ export async function sweepMasumiDisputesAndReminders(
     }
 
     if (openClaims.length < DISPUTE_SWEEP_BATCH) break;
+  }
+
+  // 3. Expire stale PENDING spend approvals and release stranded APPROVAL_REQUIRED tasks.
+  if ("taskSpendApproval" in prisma && prisma.taskSpendApproval) {
+    const staleApprovals = await prisma.taskSpendApproval
+      .findMany({
+        where: {
+          status: TaskSpendApprovalStatus.PENDING,
+          expiresAt: { lte: now },
+        },
+        select: { id: true, taskId: true },
+        take: 200,
+      })
+      .catch(() => []);
+    if (staleApprovals.length > 0) {
+      const staleIds = staleApprovals.map((row) => row.id);
+      const staleTaskIds = [
+        ...new Set(staleApprovals.map((row) => row.taskId)),
+      ];
+      await prisma.taskSpendApproval
+        .updateMany({
+          where: {
+            id: { in: staleIds },
+            status: TaskSpendApprovalStatus.PENDING,
+            expiresAt: { lte: now },
+          },
+          data: { status: TaskSpendApprovalStatus.EXPIRED },
+        })
+        .catch(() => undefined);
+      await prisma.task
+        .updateMany({
+          where: {
+            id: { in: staleTaskIds },
+            status: TaskStatus.APPROVAL_REQUIRED,
+            taskSpendApprovals: {
+              none: {
+                status: TaskSpendApprovalStatus.PENDING,
+                expiresAt: { gt: now },
+              },
+            },
+          },
+          data: { status: TaskStatus.READY },
+        })
+        .catch(() => undefined);
+    }
   }
 
   return { settledRefunds, remindersSent };

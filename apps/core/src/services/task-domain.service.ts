@@ -4,11 +4,13 @@ import {
   type Prisma,
   type Task,
   type TaskPriority,
+  TaskSpendApprovalStatus,
   TaskStatus,
   TaskVisibility,
   VendorGrantStatus,
 } from "@sokosumi/database";
 import { hasAssigneeValue, isTaskEditableStatus } from "@sokosumi/utils";
+import { getEnv } from "@/config/env";
 import {
   requireTaskAssignableCoworker,
   requireTaskAssignableUser,
@@ -54,7 +56,7 @@ import {
   throwGrantAccessError,
 } from "@/helpers/vendor-grants";
 import { creatorFields } from "@/helpers/work-creator";
-import type { Network } from "@/lib/network";
+import { NETWORK_BY_NAME, type Network } from "@/lib/network";
 import { archiveTaskRecord } from "./task-domain-archive";
 import {
   requireAssigneeForExecutableStatus,
@@ -197,7 +199,7 @@ export async function requireTaskReferences(
         workspaceId: input.workspaceId,
         coworkerId: input.assigneeId,
         actorKind: input.actor.kind,
-        network: input.network,
+        network: input.network ?? NETWORK_BY_NAME[getEnv().NETWORK],
       },
       tx,
     );
@@ -339,7 +341,7 @@ export async function createTaskForActor(
         workspaceId: input.workspaceId,
         coworkerId: input.actor.coworkerId,
         actorKind: input.actor.kind,
-        network: input.network,
+        network: input.network ?? NETWORK_BY_NAME[getEnv().NETWORK],
       },
       tx,
     );
@@ -367,7 +369,7 @@ export async function createTaskForActor(
         workspaceId: input.workspaceId,
         coworkerId: assigneeId,
         actorKind: input.actor.kind,
-        network: input.network,
+        network: input.network ?? NETWORK_BY_NAME[getEnv().NETWORK],
       },
       tx,
     );
@@ -718,6 +720,20 @@ export async function updateTaskForActor(
   const changedStatus = status !== undefined && status !== task.status;
   const assigneeChanged =
     assigneeWrite !== null && nextAssigneeId !== task.assigneeId;
+  if (assigneeChanged && "taskSpendApproval" in tx && tx.taskSpendApproval) {
+    await tx.taskSpendApproval.updateMany({
+      where: {
+        taskId: task.id,
+        status: {
+          in: [
+            TaskSpendApprovalStatus.PENDING,
+            TaskSpendApprovalStatus.APPROVED,
+          ],
+        },
+      },
+      data: { status: TaskSpendApprovalStatus.EXPIRED },
+    });
+  }
   return tx.task.update({
     where: {
       id: task.id,

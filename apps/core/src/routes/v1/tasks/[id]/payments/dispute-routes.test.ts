@@ -116,7 +116,9 @@ vi.mock("@/lib/db/prisma", () => ({
 }));
 
 import { sweepMasumiDisputesAndReminders } from "@/helpers/coworker-spend-notices";
-import mountTaskPaymentDisputeRoutes from "./dispute-routes";
+import mountTaskPaymentDisputeRoutes, {
+  deriveTaskPaymentClaimDisputeInfo,
+} from "./dispute-routes";
 
 const WORKSPACE_ID = "22222222-2222-4222-8222-222222222222";
 const CENTS = 10_000_000_000n;
@@ -603,5 +605,101 @@ describe("Masumi TaskPaymentClaim dispute routes & 24h unviewed reminder", () =>
 
     expect(res.status).toBe(422);
     expect(claimUpdateManyMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("marks retired seller-won claims (PURCHASED + disputeRequestedAt) as CLOSED and reverts CAS on Withdrawn", async () => {
+    const unlockFutureSec = Math.floor((Date.now() + 3 * 86_400_000) / 1000);
+    const info = deriveTaskPaymentClaimDisputeInfo(
+      {
+        status: TaskPaymentClaimStatus.PURCHASED,
+        purchasePayload: { unlockTime: unlockFutureSec },
+        disputeRequestedAt: new Date("2026-12-06T00:00:00Z"),
+      },
+      new Date(),
+    );
+    expect(info.disputeStatus).toBe("CLOSED");
+    expect(info.canRequestDispute).toBe(false);
+
+    taskFindUniqueMock.mockResolvedValue({
+      id: "tsk_1",
+      ownerId: "user_owner",
+      organizationId: null,
+      workspaceId: WORKSPACE_ID,
+      assigneeId: "cow_tp",
+    });
+    claimFindFirstMock.mockResolvedValue({
+      id: "claim_1",
+      taskEventId: "evt_1",
+      agentId: "agent_1",
+      blockchainIdentifier: "bc_withdrawn",
+      status: TaskPaymentClaimStatus.PURCHASED,
+      disputeRequestedAt: null,
+      createdAt: new Date("2026-12-07T00:00:00Z"),
+      purchasePayload: { unlockTime: unlockFutureSec },
+      transaction: { amount: -35_000_000_000n },
+      agent: { name: "Audit Agent" },
+    });
+    requestRefundMock.mockResolvedValueOnce({
+      isErr: () => true,
+      isOk: () => false,
+      error: "already_withdrawn",
+    });
+    purchaseByIdentifierMock.mockResolvedValueOnce({
+      isErr: () => false,
+      isOk: () => true,
+      value: {
+        onChainState: "Withdrawn",
+        NextAction: { requestedAction: "None" },
+      },
+    });
+
+    const { app } = createApp(ownerAuth);
+    const res = await app.request(
+      "http://localhost/tsk_1/payments/claim_1/dispute",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: "Too late" }),
+      },
+    );
+
+    expect(res.status).toBe(422);
+    expect(claimUpdateManyMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("defers outbox requestRefund self-heal within the 60s HTTP grace window", async () => {
+    const now = new Date("2026-12-07T12:00:30Z");
+    const scope = testNetworkScope();
+
+    claimFindManyMock
+      .mockResolvedValueOnce([
+        {
+          id: "claim_fresh",
+          blockchainIdentifier: "bc_fresh",
+          createdAt: new Date("2026-12-07T12:00:00Z"),
+          disputeRequestedAt: new Date("2026-12-07T12:00:10Z"),
+          purchasePayload: {
+            unlockTime: Math.floor((now.getTime() + 86_400_000) / 1000),
+          },
+          transaction: {
+            userId: "user_1",
+            organizationId: null,
+            amount: -10n * CENTS,
+          },
+        },
+      ])
+      .mockResolvedValueOnce([]);
+
+    purchaseByIdentifierMock.mockResolvedValueOnce({
+      isErr: () => false,
+      isOk: () => true,
+      value: {
+        onChainState: "FundsLocked",
+        NextAction: { requestedAction: "None" },
+      },
+    });
+
+    await sweepMasumiDisputesAndReminders(scope, now);
+    expect(requestRefundMock).not.toHaveBeenCalled();
   });
 });

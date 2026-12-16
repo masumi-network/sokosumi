@@ -11,6 +11,7 @@ import {
   requireCoworkerCapability,
   requireTaskReadForRouteVars,
 } from "@/helpers/access-control";
+import { isRestrictedThirdPartyCoworker } from "@/helpers/coworker-credit-safety";
 import { requireAuthorizedUserContext } from "@/helpers/coworker-user-context-binding";
 import {
   driveFileTypeFamily,
@@ -258,6 +259,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           coworkerId: string;
           vendorId: string;
           hasWorkspaceGrant: boolean;
+          allowVendorSiblings: boolean;
         }
       | undefined;
 
@@ -267,16 +269,29 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         workspaceId,
       });
 
+      let requestNetwork: "mainnet" | "preprod" | undefined;
+      try {
+        requestNetwork = c.var.networkScope?.network;
+      } catch {
+        requestNetwork = "preprod";
+      }
+      const allowVendorSiblings = !isRestrictedThirdPartyCoworker(
+        authContext,
+        requestNetwork,
+      );
+
       coworkerAccess = {
         coworkerId: authContext.coworkerId,
         vendorId: authContext.vendorId,
         hasWorkspaceGrant,
+        allowVendorSiblings,
       };
 
       const listAccessFilter = buildCoworkerTaskListAccessFilter({
         coworkerId: authContext.coworkerId,
         vendorId: authContext.vendorId,
         hasWorkspaceGrant,
+        allowVendorSiblings,
       });
 
       baseTaskWhere.AND = [listAccessFilter];

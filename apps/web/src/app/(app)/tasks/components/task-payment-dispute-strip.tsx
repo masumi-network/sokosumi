@@ -194,7 +194,7 @@ export function TaskPaymentDisputeStrip({
             <textarea
               id={reasonId}
               rows={3}
-              maxLength={1000}
+              maxLength={500}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
               placeholder={t("reasonPlaceholder")}

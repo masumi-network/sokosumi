@@ -1,22 +1,47 @@
 import { MemberRole, NotificationKind } from "@sokosumi/database";
+import { netTable } from "@sokosumi/database/sql-tables";
 import { convertCentsToCredits } from "@sokosumi/utils";
 
 import { createNotification } from "@/helpers/notifications";
 import prisma from "@/lib/db/prisma";
+import type { Network } from "@/lib/network";
 
 const CAP_ALERT_WARNING_PERCENT = 80n;
 const CAP_ALERT_EXHAUSTED_PERCENT = 100n;
 const ROLLING_24H_MS = 24 * 60 * 60 * 1_000;
 const ROLLING_30D_MS = 30 * 24 * 60 * 60 * 1_000;
+const COMMIT_VERIFY_DELAYS_MS = [50, 200, 500] as const;
 
 export interface CoworkerCapAlertCheck {
   coworkerId: string;
   workspaceId: string;
   grantId: string;
+  network?: Network;
+  transactionId?: string;
   maxDailyCents: bigint | null;
   maxMonthlyCents: bigint | null;
   spent24hAfterCents: bigint;
   spent30dAfterCents: bigint;
+}
+
+async function waitForCommittedTransaction(
+  network: Network,
+  transactionId: string,
+): Promise<boolean> {
+  const txTable = netTable(network, "Transaction");
+  for (const delayMs of COMMIT_VERIFY_DELAYS_MS) {
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT "id"
+      FROM ${txTable}
+      WHERE "id" = ${transactionId}
+      LIMIT 1
+    `;
+    if (rows.length > 0) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -82,6 +107,16 @@ export async function emitCoworkerCapAlertsIfNeeded(
     }
 
     if (thresholds.length === 0) return;
+
+    // Verify the triggering debit actually committed (never alert on a
+    // rolled-back serializable transaction).
+    if (check.transactionId && check.network) {
+      const committed = await waitForCommittedTransaction(
+        check.network,
+        check.transactionId,
+      );
+      if (!committed) return;
+    }
 
     const [workspace, coworker] = await Promise.all([
       prisma.workspace.findUnique({

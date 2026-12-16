@@ -20,6 +20,7 @@ import type {
 } from "@sokosumi/masumi/schemas";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { v7 as uuidv7 } from "uuid";
+import { normalizeMasumiTimestampToMs } from "@/helpers/coworker-credit-safety";
 import type { CoworkerSpendGuardContext } from "@/helpers/coworker-spend-guard";
 import { loadJobSharedRelations } from "@/helpers/job";
 import { creatorFields, type WorkCreator } from "@/helpers/work-creator";
@@ -35,6 +36,22 @@ import {
   unprocessableEntity,
 } from "./error";
 import { networkStamp } from "./preprod-control";
+
+function masumiTimestampToDate(value: number | string | bigint | Date): Date {
+  if (value instanceof Date) return value;
+  if (typeof value === "number" && Number.isInteger(value) && value > 0) {
+    return new Date(Number(normalizeMasumiTimestampToMs(value)));
+  }
+  if (typeof value === "bigint") {
+    return new Date(
+      Number(value > 0n ? normalizeMasumiTimestampToMs(value) : value),
+    );
+  }
+  if (typeof value === "string" && /^\d+$/.test(value)) {
+    return new Date(Number(normalizeMasumiTimestampToMs(value)));
+  }
+  return new Date(value);
+}
 
 /**
  * Validates that user or organization has sufficient credit balance.
@@ -203,12 +220,14 @@ export async function createPaidJob(
       },
       transaction: { connect: { id: transactionId } },
       name: input.name,
-      payByTime: new Date(agentJobResponse.payByTime),
-      externalDisputeUnlockTime: new Date(
+      payByTime: masumiTimestampToDate(agentJobResponse.payByTime),
+      externalDisputeUnlockTime: masumiTimestampToDate(
         agentJobResponse.externalDisputeUnlockTime,
       ),
-      submitResultTime: new Date(agentJobResponse.submitResultTime),
-      unlockTime: new Date(agentJobResponse.unlockTime),
+      submitResultTime: masumiTimestampToDate(
+        agentJobResponse.submitResultTime,
+      ),
+      unlockTime: masumiTimestampToDate(agentJobResponse.unlockTime),
       blockchainIdentifier: agentJobResponse.blockchainIdentifier,
       agentBlockchainIdentifier: input.agentBlockchainIdentifier,
       agentApiBaseUrl: input.agentApiBaseUrl,
@@ -461,13 +480,17 @@ export async function writeJobOnNetwork(
     purchaseAmounts: paid ? JSON.stringify(paid.purchaseAmounts) : null,
     purchaseAmountMatchRequired: paid?.purchaseAmountMatchRequired ?? false,
     identifierFromPurchaser: paid?.identifierFromPurchaser ?? null,
-    payByTime: paidResponse ? new Date(paidResponse.payByTime) : null,
-    submitResultTime: paidResponse
-      ? new Date(paidResponse.submitResultTime)
+    payByTime: paidResponse
+      ? masumiTimestampToDate(paidResponse.payByTime)
       : null,
-    unlockTime: paidResponse ? new Date(paidResponse.unlockTime) : null,
+    submitResultTime: paidResponse
+      ? masumiTimestampToDate(paidResponse.submitResultTime)
+      : null,
+    unlockTime: paidResponse
+      ? masumiTimestampToDate(paidResponse.unlockTime)
+      : null,
     externalDisputeUnlockTime: paidResponse
-      ? new Date(paidResponse.externalDisputeUnlockTime)
+      ? masumiTimestampToDate(paidResponse.externalDisputeUnlockTime)
       : null,
     sellerVkey: paidResponse?.sellerVKey ?? null,
     transactionId,

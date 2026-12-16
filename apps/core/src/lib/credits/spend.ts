@@ -2,6 +2,7 @@ import {
   creditBucketRepository,
   InsufficientBalanceError,
 } from "@sokosumi/database/repositories";
+import { waitUntil } from "@vercel/functions";
 
 import {
   type CoworkerSpendGuardContext,
@@ -285,7 +286,12 @@ export async function spend(input: SpendInput): Promise<SpendResult> {
       );
     }
     if (guardResult.capAlertCheck) {
-      void emitCoworkerCapAlertsIfNeeded(guardResult.capAlertCheck);
+      waitUntil(
+        emitCoworkerCapAlertsIfNeeded({
+          ...guardResult.capAlertCheck,
+          transactionId,
+        }),
+      );
     }
     return { transactionId, createdAt };
   };

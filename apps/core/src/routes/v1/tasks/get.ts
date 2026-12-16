@@ -3,7 +3,7 @@ import { Prisma, TaskStatus, TaskVisibility } from "@sokosumi/database";
 import { calendarDateSchema } from "@sokosumi/utils";
 
 import { requireCoworkerCapability } from "@/helpers/access-control";
-import { isLegacyUnrestrictedCoworker } from "@/helpers/coworker-credit-safety";
+import { isRestrictedThirdPartyCoworker } from "@/helpers/coworker-credit-safety";
 import { badRequest } from "@/helpers/error";
 import { requestJobScope } from "@/helpers/job-projection";
 import {
@@ -436,7 +436,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         coworkerId: authContext.coworkerId,
         vendorId: authContext.vendorId,
         hasWorkspaceGrant,
-        allowVendorSiblings: isLegacyUnrestrictedCoworker(
+        allowVendorSiblings: !isRestrictedThirdPartyCoworker(
           authContext,
           requestNetwork,
         ),

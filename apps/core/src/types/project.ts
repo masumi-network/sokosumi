@@ -1,7 +1,7 @@
 import type { Prisma } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
-import { isLegacyUnrestrictedCoworker } from "@/helpers/coworker-credit-safety";
+import { isRestrictedThirdPartyCoworker } from "@/helpers/coworker-credit-safety";
 import { forbidden } from "@/helpers/error";
 import {
   buildCoworkerJobParentTaskSql,
@@ -64,7 +64,7 @@ function coworkerProjectReaderVisibility(
   authContext: CoworkerAuthenticationContext,
   hasWorkspaceGrant: boolean,
 ): ProjectReaderVisibility {
-  const allowVendorSiblings = isLegacyUnrestrictedCoworker(authContext);
+  const allowVendorSiblings = !isRestrictedThirdPartyCoworker(authContext);
   return {
     taskWhere: buildCoworkerTaskListAccessFilter({
       coworkerId: authContext.coworkerId,
@@ -84,7 +84,9 @@ function coworkerProjectReaderSqlVisibility(
   authContext: CoworkerAuthenticationContext,
   hasWorkspaceGrant: boolean,
 ): ProjectReaderSqlVisibility {
-  const allowVendorSiblings = isLegacyUnrestrictedCoworker(authContext);
+  const { coworkerId, vendorId } = authContext;
+  const allowVendorSiblings: boolean =
+    !isRestrictedThirdPartyCoworker(authContext);
   return {
     task: buildCoworkerTaskAccessSql({
       ...authContext,
@@ -92,20 +94,20 @@ function coworkerProjectReaderSqlVisibility(
       allowVendorSiblings,
     }),
     scopedJob: buildCoworkerJobParentTaskSql(
-      authContext.coworkerId,
-      allowVendorSiblings ? authContext.vendorId : undefined,
+      coworkerId,
+      allowVendorSiblings ? vendorId : undefined,
     ),
     // Same parent-task rule as buildCoworkerJobParentTaskWhere. A workspace
     // grant does not broaden the Job reader set.
     job: allowVendorSiblings
       ? PrismaRaw.sql`AND (
-          t."assigneeId" = ${authContext.coworkerId}
+          t."assigneeId" = ${coworkerId}
           OR (t.visibility = 'PRIVATE' AND EXISTS (
             SELECT 1 FROM ${sharedTable("coworker")} c
-            WHERE c.id = t."assigneeId" AND c."vendorId" = ${authContext.vendorId}::uuid
+            WHERE c.id = t."assigneeId" AND c."vendorId" = ${vendorId}::uuid
           ))
         )`
-      : PrismaRaw.sql`AND t."assigneeId" = ${authContext.coworkerId}`,
+      : PrismaRaw.sql`AND t."assigneeId" = ${coworkerId}`,
   };
 }
 

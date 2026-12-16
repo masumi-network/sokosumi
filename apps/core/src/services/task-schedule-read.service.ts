@@ -12,6 +12,7 @@ import {
   requireCoworkerCapability,
   requireGrantedWorkspaceAccessOrRequest,
 } from "@/helpers/access-control";
+import { isRestrictedThirdPartyCoworker } from "@/helpers/coworker-credit-safety";
 import { forbidden, notFound } from "@/helpers/error";
 import { requireAssignedOrganizationSeat } from "@/helpers/organization-assigned-seat";
 import {
@@ -28,6 +29,7 @@ import { getWorkspaceGrant } from "@/helpers/vendor-grants";
 import { mapWorkCreator } from "@/helpers/work-creator";
 import prisma from "@/lib/db/prisma";
 import type { EnvVariables } from "@/lib/hono";
+import type { Network } from "@/lib/network";
 import {
   hasReadableSeoMonitorPlan,
   isSeoMonitorDescription,
@@ -56,10 +58,17 @@ import type { TaskDomainActor } from "./task-domain.service";
  */
 export type TaskScheduleReader =
   | { kind: "user"; userId: string; sokoBotId?: string }
-  | { kind: "coworker"; coworkerId: string; vendorId: string; userId: string };
+  | {
+      kind: "coworker";
+      coworkerId: string;
+      vendorId: string;
+      userId: string;
+      allowVendorSiblings?: boolean;
+    };
 
 export type ScheduleActor = TaskScheduleReader & {
   workspace: WorkspaceContext;
+  network?: Network;
 };
 
 export function toScheduleDomainActor(actor: ScheduleActor): TaskDomainActor {
@@ -105,6 +114,13 @@ export async function resolveScheduleActor(
     workspace.organizationId,
   );
 
+  let requestNetwork: Network | undefined;
+  try {
+    requestNetwork = vars.networkScope?.network;
+  } catch {
+    requestNetwork = "preprod";
+  }
+
   if (isCoworkerAuthContext(authContext)) {
     await requireCoworkerCapability(authContext.coworkerId, "tasks");
     const grant = await getWorkspaceGrant({
@@ -126,11 +142,21 @@ export async function resolveScheduleActor(
       coworkerId: authContext.coworkerId,
       vendorId: authContext.vendorId,
       userId: userContext.userId,
+      allowVendorSiblings: !isRestrictedThirdPartyCoworker(
+        authContext,
+        requestNetwork,
+      ),
       workspace,
+      network: requestNetwork,
     };
   }
 
-  return { kind: "user", userId: userContext.userId, workspace };
+  return {
+    kind: "user",
+    userId: userContext.userId,
+    workspace,
+    network: requestNetwork,
+  };
 }
 
 /** The schedules a reader sees, in any workspace it may read. */
@@ -318,7 +344,8 @@ export function canWriteTaskSchedule(
     writer.kind === "user" ||
     schedule.creatorCoworkerId === writer.coworkerId ||
     schedule.assigneeId === writer.coworkerId ||
-    schedule.assignee?.vendorId === writer.vendorId
+    (writer.allowVendorSiblings !== false &&
+      schedule.assignee?.vendorId === writer.vendorId)
   );
 }
 

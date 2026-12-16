@@ -173,18 +173,66 @@ export async function getCoworkerRollingSpendCents(
   const now = params.now ?? new Date();
   const since24h = new Date(now.getTime() - ROLLING_24H_MS);
   const since30d = new Date(now.getTime() - ROLLING_30D_MS);
-  const txTable = netTable(params.networkScope.network, "Transaction");
+  const network = params.networkScope.network;
+  const txTable = netTable(network, "Transaction");
+  const bucketTable = netTable(network, "credit_bucket");
+  const jobTable = netTable(network, "Job");
+  const claimTable = netTable(network, "task_payment_claim");
+  const x402Table = netTable(network, "task_x402_payment");
 
+  // Attribute refund rows (amount > 0) to the originating debit's timestamp so
+  // a delayed refund of an older charge never creates negative 24h/30d net
+  // spend and inflates the current rolling cap.
   const [windowRow] = await tx.$queryRaw<
     Array<{ spent24h: bigint; spent30d: bigint }>
   >`
     SELECT
-      COALESCE(SUM(-"amount") FILTER (WHERE "createdAt" >= ${since24h}), 0)::bigint AS "spent24h",
-      COALESCE(SUM(-"amount"), 0)::bigint AS "spent30d"
-    FROM ${txTable}
-    WHERE "coworkerId" = ${params.coworkerId}
-      AND "workspaceId" = ${params.workspaceId}::uuid
-      AND "createdAt" >= ${since30d}
+      COALESCE(
+        SUM(-t."amount") FILTER (
+          WHERE (
+            CASE
+              WHEN t."amount" > 0 THEN COALESCE(orig_tx."createdAt", t."createdAt")
+              ELSE t."createdAt"
+            END
+          ) >= ${since24h}
+        ),
+        0
+      )::bigint AS "spent24h",
+      COALESCE(
+        SUM(-t."amount") FILTER (
+          WHERE (
+            CASE
+              WHEN t."amount" > 0 THEN COALESCE(orig_tx."createdAt", t."createdAt")
+              ELSE t."createdAt"
+            END
+          ) >= ${since30d}
+        ),
+        0
+      )::bigint AS "spent30d"
+    FROM ${txTable} t
+    LEFT JOIN ${bucketTable} topup
+      ON t."amount" > 0
+      AND topup."sourceTransactionId" = t."id"
+      AND topup."referenceType" = 'REFUND'
+    LEFT JOIN ${bucketTable} linkedrefund
+      ON topup."id" IS NOT NULL
+      AND POSITION('#' IN topup."referenceId") > 0
+      AND linkedrefund."referenceType" = 'REFUND'
+      AND linkedrefund."referenceId" = SPLIT_PART(topup."referenceId", '#', 1)
+    LEFT JOIN ${jobTable} rj
+      ON t."amount" > 0
+      AND rj."refundedTransactionId" = COALESCE(linkedrefund."sourceTransactionId", t."id")
+    LEFT JOIN ${claimTable} rpc
+      ON t."amount" > 0
+      AND rpc."refundTransactionId" = COALESCE(linkedrefund."sourceTransactionId", t."id")
+    LEFT JOIN ${x402Table} rx
+      ON t."amount" > 0
+      AND rx."refundTransactionId" = COALESCE(linkedrefund."sourceTransactionId", t."id")
+    LEFT JOIN ${txTable} orig_tx
+      ON orig_tx."id" = COALESCE(rj."transactionId", rpc."transactionId", rx."transactionId")
+    WHERE t."coworkerId" = ${params.coworkerId}
+      AND t."workspaceId" = ${params.workspaceId}::uuid
+      AND t."createdAt" >= ${since30d}
   `;
 
   let taskSpentCents = 0n;
@@ -495,6 +543,18 @@ export async function revokeCoworkerGrant(
       include: coworkerGrantInclude,
     });
 
+    const affectedApprovals = await innerTx.taskSpendApproval.findMany({
+      where: {
+        workspaceId: params.workspaceId,
+        coworkerId: params.coworkerId,
+        status: TaskSpendApprovalStatus.PENDING,
+      },
+      select: { taskId: true },
+    });
+    const affectedTaskIds = [
+      ...new Set(affectedApprovals.map((row) => row.taskId)),
+    ];
+
     await innerTx.taskSpendApproval.updateMany({
       where: {
         workspaceId: params.workspaceId,
@@ -508,6 +568,22 @@ export async function revokeCoworkerGrant(
       },
       data: { status: TaskSpendApprovalStatus.CANCELED },
     });
+
+    if (affectedTaskIds.length > 0) {
+      await innerTx.task.updateMany({
+        where: {
+          id: { in: affectedTaskIds },
+          status: TaskStatus.APPROVAL_REQUIRED,
+          taskSpendApprovals: {
+            none: {
+              status: TaskSpendApprovalStatus.PENDING,
+              expiresAt: { gt: now },
+            },
+          },
+        },
+        data: { status: TaskStatus.READY },
+      });
+    }
 
     await innerTx.task.updateMany({
       where: {

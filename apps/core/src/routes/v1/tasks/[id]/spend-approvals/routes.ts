@@ -12,6 +12,7 @@ import { sharedTable } from "@sokosumi/database/sql-tables";
 import { CORE_API_ERROR_KINDS, convertCentsToCredits } from "@sokosumi/utils";
 
 import { requireTaskReadForRouteVars } from "@/helpers/access-control";
+import { CHARGEABLE_TASK_STATUSES } from "@/helpers/coworker-credit-safety";
 import {
   boundTaskCapForActor,
   getCoworkerGrant,
@@ -262,8 +263,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       }
 
       // Enforce global lock order: CoworkerGrant advisory -> TaskSpendPolicy
-      // advisory -> task_spend_approval row lock (prevents AB-BA deadlocks
-      // with revokeCoworkerGrant and enforceCoworkerSpendGuard).
+      // advisory -> task row lock -> task_spend_approval row lock (prevents
+      // AB-BA deadlocks with revokeCoworkerGrant, patch, workspace move, and
+      // enforceCoworkerSpendGuard).
       await lockCoworkerGrantPolicy(
         {
           coworkerId: approvalKey.coworkerId,
@@ -272,12 +274,19 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         tx,
       );
       await lockTaskSpendPolicy(taskId, tx);
+      await tx.$queryRaw`
+        SELECT "id"
+        FROM ${sharedTable("task")}
+        WHERE "id" = ${taskId}
+        FOR UPDATE
+      `;
 
       const currentTask = await tx.task.findFirst({
         where: { id: taskId, archivedAt: null },
         select: {
           id: true,
           ownerId: true,
+          assigneeId: true,
           assigneeUserId: true,
           organizationId: true,
           workspaceId: true,
@@ -357,6 +366,17 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           }
         }
         return { expired: true as const };
+      }
+      if (currentTask.assigneeId !== approval.coworkerId) {
+        throw conflict(
+          "Task assignee changed; this spend approval is no longer valid",
+        );
+      }
+      if (
+        currentTask.status !== TaskStatus.APPROVAL_REQUIRED &&
+        !CHARGEABLE_TASK_STATUSES.has(currentTask.status)
+      ) {
+        throw conflict("Task is no longer in a chargeable state");
       }
 
       const grant = await getCoworkerGrant(

@@ -18,7 +18,11 @@ import { masumiClients } from "@/clients/masumi";
 import { openrouterClient } from "@/clients/openrouter.client";
 import { notifyLowBalanceAfterCharge } from "@/helpers/billing-notifications";
 import { isRestrictedThirdPartyCoworker } from "@/helpers/coworker-credit-safety";
-import { resolveBillingWorkspaceId } from "@/helpers/coworker-grants";
+import {
+  lockCoworkerGrantPolicies,
+  lockTaskSpendPolicy,
+  resolveBillingWorkspaceId,
+} from "@/helpers/coworker-grants";
 import {
   assertCoworkerGrantActiveForSpend,
   type CoworkerSpendGuardContext,
@@ -762,6 +766,47 @@ async function hireAdmitted(
         WHERE "x402IdempotencyKey" = ${idempotencyKey}
       `;
       if (raced) return false;
+      // Acquire coworker grant and task spend-policy advisory locks BEFORE
+      // lockAndCheckPayer takes task FOR SHARE, preserving global lock order.
+      if (
+        input.coworkerSpendGuard &&
+        isRestrictedThirdPartyCoworker(
+          input.coworkerSpendGuard.authContext,
+          scope.network,
+        )
+      ) {
+        const coworkerId = input.coworkerSpendGuard.authContext.coworkerId;
+        const guardTask = await tx.task.findUnique({
+          where: { id: input.coworkerSpendGuard.taskId },
+          select: {
+            ownerId: true,
+            organizationId: true,
+            workspaceId: true,
+          },
+        });
+        const billingWorkspaceId = guardTask
+          ? await resolveBillingWorkspaceId(
+              {
+                ownerId: guardTask.ownerId,
+                organizationId: guardTask.organizationId,
+                fallbackWorkspaceId:
+                  guardTask.workspaceId ?? input.coworkerSpendGuard.workspaceId,
+              },
+              tx,
+            )
+          : input.coworkerSpendGuard.workspaceId;
+        await lockCoworkerGrantPolicies(
+          {
+            coworkerId,
+            workspaceIds: [
+              billingWorkspaceId,
+              guardTask?.workspaceId ?? input.coworkerSpendGuard.workspaceId,
+            ],
+          },
+          tx,
+        );
+        await lockTaskSpendPolicy(input.coworkerSpendGuard.taskId, tx);
+      }
       await lockAndCheckPayer(tx, payer, scope, cents);
       if (networkUsesSharedSchema()) {
         await createX402Job(scope, jobInput, start, tx);
