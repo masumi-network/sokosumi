@@ -6,10 +6,8 @@ import type { Vendor } from "../../src/api/models/vendor.js";
 import {
   describeRegistrationAdminVendorRequirement,
   describeRegistrationWorkspaceRequirement,
-  isPreprodCoworkerRegistrationTarget,
   requireAdministeredVendorForRegistration,
   requireOrganizationWorkspacesForRegistration,
-  requirePreprodCoworkerRegistration,
   requireSelectedOrganizationWorkspace,
 } from "../../src/cli/registration-authority.js";
 
@@ -62,17 +60,6 @@ test("registration selects only a listed Workspace", () => {
   );
 });
 
-test("Coworker registration is limited to Preprod", () => {
-  assert.equal(isPreprodCoworkerRegistrationTarget("preprod"), true);
-  assert.equal(isPreprodCoworkerRegistrationTarget("mainnet"), false);
-  assert.equal(isPreprodCoworkerRegistrationTarget("custom"), false);
-  assert.doesNotThrow(() => requirePreprodCoworkerRegistration("preprod"));
-  assert.throws(
-    () => requirePreprodCoworkerRegistration("mainnet"),
-    /Preprod only/,
-  );
-});
-
 test("registration accepts only an administered Vendor", () => {
   const vendors = [
     vendor({ id: "v-admin", role: "admin" }),
@@ -99,7 +86,7 @@ test("registration gate copy provides workspace and Vendor setup guidance", () =
   );
   const vendorGuidance = describeRegistrationAdminVendorRequirement();
   assert.match(vendorGuidance, /vendors create/);
-  assert.match(vendorGuidance, /On Preprod, provision a private Coworker/);
+  assert.match(vendorGuidance, /coworkers provision .*--capability chat/);
   assert.doesNotMatch(vendorGuidance, /invite|role[- ]promot(e|ion)/i);
   assert.doesNotMatch(vendorGuidance, /create is unavailable/);
   assert.doesNotMatch(vendorGuidance, /\/developer\/vendors/);

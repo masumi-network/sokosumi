@@ -40,6 +40,11 @@ export const createCoworkerRequestSchema = coworkerEditableFieldsSchema
       description: "Vendor that owns this coworker.",
     }),
     capabilities: coworkerCapabilitiesSchema.optional().default([]),
+    chatRuntimeOwnerUserId: z.string().min(1).optional().openapi({
+      description:
+        "Makes this a pull Coworker that this user's `sokosumi runtime serve` answers. Platform admins may name any user; anyone else gets themselves whether or not they send it.",
+      example: "user_123",
+    }),
   })
   .strict();
 
@@ -48,7 +53,7 @@ export const patchCoworkerRequestSchema = coworkerEditableFieldsSchema
     capabilities: coworkerCapabilitiesSchema.optional(),
     chatRuntimeOwnerUserId: z.string().min(1).nullable().optional().openapi({
       description:
-        "Platform admins only. Makes this a pull Coworker that `sokosumi runtime serve` answers, for @mentions by this one user; null makes it a provider Coworker again.",
+        "Makes this a pull Coworker that `sokosumi runtime serve` answers, for @mentions by this one user; null makes it a provider Coworker again. A Vendor manager who is not a platform admin may only set themselves, on a chat-only Coworker with no baseURL and no other owner, and may not clear it.",
       example: "user_123",
     }),
   })

@@ -24,6 +24,8 @@ type CoworkerMutationData = Record<string, unknown>;
 interface CoworkerApiKeyData {
   name?: string | null;
   expiresAt?: string | null;
+  /** Makes a chat runtime key for this Room (`runtime serve` only). */
+  chatRoomId?: string;
 }
 
 export type CoworkerWorkspaceAccessTarget =

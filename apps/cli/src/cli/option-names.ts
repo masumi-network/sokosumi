@@ -32,6 +32,12 @@ const VALUE_OPTION_NAMES = [
   "priority",
   "api-key-name",
   "api-key-expires-at",
+  /** `coworkers api-key --chat-room-id ROOM_ID`: a chat runtime key for that Room. */
+  "chat-room-id",
+  /** `coworkers api-key --key-days N`: the key expires N days from now. */
+  "key-days",
+  /** `coworkers provision|register|update --chat-runtime-owner me|USER_ID|EMAIL|none`. */
+  "chat-runtime-owner",
   "coworker-id",
   "event-id",
   "status",

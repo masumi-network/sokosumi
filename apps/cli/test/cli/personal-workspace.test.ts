@@ -425,7 +425,7 @@ for (const failure of [
         assert.match(error.message, /Do not register again/);
         assert.match(
           error.message,
-          /coworkers connect cw-1 --vendor-id vendor-1 --personal --preprod/,
+          /sokosumi --preprod coworkers connect cw-1 --vendor-id vendor-1 --personal`/,
         );
         return true;
       },

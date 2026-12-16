@@ -56,6 +56,7 @@ interface TransactionMock {
   chatRoom?: { findFirst: ReturnType<typeof vi.fn> };
   coworker: {
     updateMany: ReturnType<typeof vi.fn>;
+    findFirst?: ReturnType<typeof vi.fn>;
   };
   coworkerApiKey: {
     create: ReturnType<typeof vi.fn>;
@@ -112,6 +113,9 @@ function mockTransaction(tx: TransactionMock) {
 }
 
 const vendorId = "01960001-0001-7001-8001-000000000001";
+const DAY_MS = 24 * 60 * 60 * 1000;
+const inDays = (days: number) =>
+  new Date(Date.now() + days * DAY_MS).toISOString();
 
 function mockAssignedDeveloperAccess() {
   coworkerFindFirstMock.mockResolvedValue({
@@ -135,6 +139,7 @@ describe("coworker API key protected endpoints", () => {
     const tx: TransactionMock = {
       coworker: {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findFirst: vi.fn().mockResolvedValue(null),
       },
       coworkerApiKey: {
         create: vi.fn().mockResolvedValue(createApiKeyRecord()),
@@ -211,7 +216,7 @@ describe("coworker API key protected endpoints", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           chatRoomId: roomId,
-          expiresAt: "2099-01-01T00:00:00.000Z",
+          expiresAt: inDays(365),
         }),
       },
     );
@@ -269,7 +274,7 @@ describe("coworker API key protected endpoints", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           chatRoomId: "01960001-0001-7001-8001-0000000000a1",
-          expiresAt: "2099-01-01T00:00:00.000Z",
+          expiresAt: inDays(365),
         }),
       },
     );
@@ -278,6 +283,102 @@ describe("coworker API key protected endpoints", () => {
     expect(tx.coworkerApiKey.create).not.toHaveBeenCalled();
     expect(tx.coworkerApiKey.updateMany).not.toHaveBeenCalled();
   });
+
+  it("refuses a chat runtime key that lives longer than 365 days", async () => {
+    const response = await createApp().request(
+      "http://localhost/cow_123/api-keys",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chatRoomId: "01960001-0001-7001-8001-0000000000a1",
+          expiresAt: inDays(366),
+        }),
+      },
+    );
+    expect(response.status).toBe(422);
+    expect(await response.text()).toContain("365 days");
+    expect(prismaTransactionMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a Vendor manager", "user", 403],
+    ["a platform admin", "admin", 201],
+  ])(
+    "gives %s any other key for a runtime Coworker: %s",
+    async (_name, role, status) => {
+      const tx: TransactionMock = {
+        coworker: {
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          findFirst: vi.fn().mockResolvedValue({ id: "cow_123" }),
+        },
+        coworkerApiKey: {
+          create: vi.fn().mockResolvedValue(createApiKeyRecord()),
+          updateMany: vi.fn(),
+          findFirst: vi.fn(),
+        },
+      };
+      mockTransaction(tx);
+      userFindUniqueMock.mockResolvedValue({ role });
+      const response = await createApp("owner_123", role).request(
+        "http://localhost/cow_123/api-keys",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: "Task key" }),
+        },
+      );
+      expect(response.status).toBe(status);
+      if (role === "user") {
+        expect(tx.coworker.findFirst).toHaveBeenCalledWith({
+          where: { id: "cow_123", chatRuntimeOwnerUserId: { not: null } },
+          select: { id: true },
+        });
+        expect(tx.coworkerApiKey.create).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it.each([
+    ["refuses", { id: "cokey_123" }, 400],
+    ["allows a Task key", null, 200],
+  ])(
+    "%s a renewal past 365 days on a chat runtime key",
+    async (_name, chatKey, status) => {
+      const tx: TransactionMock = {
+        coworker: { updateMany: vi.fn() },
+        coworkerApiKey: {
+          create: vi.fn(),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          findFirst: vi
+            .fn()
+            .mockResolvedValueOnce(chatKey)
+            .mockResolvedValueOnce(createApiKeyRecord()),
+        },
+      };
+      mockTransaction(tx);
+      const response = await createApp().request(
+        "http://localhost/cow_123/api-keys/cokey_123",
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ expiresAt: inDays(400) }),
+        },
+      );
+      expect(response.status).toBe(status);
+      expect(tx.coworkerApiKey.findFirst.mock.calls[0][0]).toEqual({
+        where: {
+          id: "cokey_123",
+          coworkerId: "cow_123",
+          chatRoomId: { not: null },
+        },
+        select: { id: true },
+      });
+      if (status === 400) {
+        expect(tx.coworkerApiKey.updateMany).not.toHaveBeenCalled();
+      }
+    },
+  );
 
   it("lists keys without exposing keyHash", async () => {
     coworkerApiKeyFindManyMock.mockResolvedValue([createApiKeyRecord()]);

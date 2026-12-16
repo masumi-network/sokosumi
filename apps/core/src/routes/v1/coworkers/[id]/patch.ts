@@ -1,7 +1,7 @@
 import { createRoute } from "@hono/zod-openapi";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 
-import { coworkerInclude, mapCoworker } from "@/helpers/coworker";
+import { coworkerInclude, mapManagedCoworker } from "@/helpers/coworker";
 import { badRequest, notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { nullableJsonInput } from "@/helpers/prisma-json";
@@ -20,6 +20,7 @@ import {
 
 import { mergeCoworkerMetadata, normalizeCoworkerMetadata } from "../metadata";
 import { patchCoworkerRequestSchema } from "../schema";
+import { requireSelfServicePatch } from "../self-service";
 import { paramsSchema } from "./schema";
 
 const route = createRoute({
@@ -54,13 +55,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       id,
     );
     const body = c.req.valid("json");
-    const allowArchived = hasAdminRole(userAuth.role);
-    const mutationWhere = buildCoworkerMutationWhere(id, allowArchived);
+    const admin = hasAdminRole(userAuth.role);
+    const mutationWhere = buildCoworkerMutationWhere(id, admin);
 
-    if (
-      body.priority !== undefined ||
-      body.chatRuntimeOwnerUserId !== undefined
-    ) {
+    if (body.priority !== undefined) {
       requireAdminAuthContext(c.var.authContext);
     }
     if (
@@ -84,12 +82,19 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         where: mutationWhere,
         select: {
           metadata: true,
+          baseURL: true,
+          capabilities: true,
           chatRuntimeOwnerUserId: true,
         },
       });
 
       if (!existingCoworker) {
         throw notFound("Coworker not found");
+      }
+      // Read under the row lock, so a concurrent PATCH cannot slip a
+      // provider URL or capability past the check.
+      if (!admin) {
+        requireSelfServicePatch(existingCoworker, body, userAuth.userId);
       }
 
       const metadata = nullableJsonInput(
@@ -153,6 +158,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       return updatedCoworker;
     });
 
-    return ok(c, mapCoworker(coworker));
+    return ok(c, mapManagedCoworker(coworker));
   });
 }

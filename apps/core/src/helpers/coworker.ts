@@ -15,5 +15,14 @@ export function mapCoworker(coworker: CoworkerWithVendor) {
   return coworkerSchema.parse({
     ...coworker,
     vendor: mapVendor(coworker.vendor),
+    chatRuntimeOwnerUserId: undefined,
   });
+}
+
+/** Adds `chatRuntimeOwnerUserId`, which names a user: only for a caller who manages the Coworker. */
+export function mapManagedCoworker(coworker: CoworkerWithVendor) {
+  return {
+    ...mapCoworker(coworker),
+    chatRuntimeOwnerUserId: coworker.chatRuntimeOwnerUserId,
+  };
 }

@@ -1,7 +1,11 @@
 import { createRoute } from "@hono/zod-openapi";
 import type { Prisma } from "@sokosumi/database";
 
-import { coworkerInclude, mapCoworker } from "@/helpers/coworker";
+import {
+  coworkerInclude,
+  mapCoworker,
+  mapManagedCoworker,
+} from "@/helpers/coworker";
 import { notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
@@ -94,6 +98,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       throw notFound("Coworker not found");
     }
 
-    return ok(c, mapCoworker(coworker));
+    return ok(
+      c,
+      scope === "owned" ? mapManagedCoworker(coworker) : mapCoworker(coworker),
+    );
   });
 }

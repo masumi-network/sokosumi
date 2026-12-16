@@ -1,12 +1,14 @@
 import { createRoute } from "@hono/zod-openapi";
 
-import { notFound } from "@/helpers/error";
+import { badRequest, notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import {
+  CHAT_RUNTIME_KEY_LIFETIME_MESSAGE,
   coworkerApiKeySchema,
+  isWithinChatRuntimeKeyLifetime,
   updateCoworkerApiKeyRequestSchema,
 } from "@/schemas/coworker-api-key.schema";
 
@@ -30,6 +32,9 @@ const route = createRoute({
   },
   responses: {
     200: jsonSuccessResponse(coworkerApiKeySchema, "Update coworker API key"),
+    400: jsonErrorResponse(
+      "A chat runtime key expires within 365 days of the update",
+    ),
     401: jsonErrorResponse("Unauthorized"),
     403: jsonErrorResponse("Forbidden"),
     404: jsonErrorResponse("Not Found"),
@@ -43,6 +48,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const body = c.req.valid("json");
 
     const apiKey = await prisma.$transaction(async (tx) => {
+      if (body.expiresAt && !isWithinChatRuntimeKeyLifetime(body.expiresAt)) {
+        const chatKey = await tx.coworkerApiKey.findFirst({
+          where: { id: keyId, coworkerId: id, chatRoomId: { not: null } },
+          select: { id: true },
+        });
+        if (chatKey) throw badRequest(CHAT_RUNTIME_KEY_LIFETIME_MESSAGE);
+      }
       const updatedResult = await tx.coworkerApiKey.updateMany({
         where: {
           id: keyId,

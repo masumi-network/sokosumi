@@ -51,6 +51,7 @@ vi.mock("@/lib/db/prisma", () => ({
         $queryRaw: async () => [],
         vendor: { findUnique: async () => ({ id: vendorId }) },
         vendorMember: { findFirst: vendorMemberFindFirstMock },
+        coworker: { findUnique: async () => null, count: async () => 0 },
       }),
   },
 }));

@@ -1,6 +1,7 @@
 import { createRoute } from "@hono/zod-openapi";
 import slugify from "slugify";
-import { coworkerInclude, mapCoworker } from "@/helpers/coworker";
+import { LIMITS } from "@/config/constants";
+import { coworkerInclude, mapManagedCoworker } from "@/helpers/coworker";
 import { badRequest, conflict, forbidden, notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { isSlugUniqueConstraintError } from "@/helpers/prisma";
@@ -14,11 +15,13 @@ import { coworkerSchema } from "@/schemas/coworker.schema";
 
 import { normalizeCoworkerMetadata } from "./metadata";
 import { createCoworkerRequestSchema } from "./schema";
+import { requireSelfServiceCreate } from "./self-service";
 
 const route = createRoute({
   method: "post",
   path: "/",
-  description: "Create a private coworker. Requires platform admin access.",
+  description:
+    "Create a private coworker. Platform admins set any field. Anyone else who administers the Vendor gets a self-service Coworker: private, chat only, no baseURL, answered only by the caller's own `sokosumi runtime serve` (the caller becomes its runtime owner), at most 3 active per Vendor.",
   tags: ["Coworkers"],
   request: {
     body: {
@@ -78,10 +81,22 @@ const route = createRoute({
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const userAuth = requireUserAuthContext(c.var.authContext);
-    if (!hasAdminRole(userAuth.role)) {
-      throw forbidden("Coworker self-service creation is Preprod only");
-    }
     const body = c.req.valid("json");
+    const admin = hasAdminRole(userAuth.role);
+    if (!admin) requireSelfServiceCreate(body, userAuth.userId);
+    const chatRuntimeOwnerUserId = admin
+      ? (body.chatRuntimeOwnerUserId ?? null)
+      : userAuth.userId;
+    if (
+      admin &&
+      chatRuntimeOwnerUserId &&
+      !(await prisma.user.findUnique({
+        where: { id: chatRuntimeOwnerUserId },
+        select: { id: true },
+      }))
+    ) {
+      throw badRequest("chatRuntimeOwnerUserId names no user");
+    }
 
     const metadata = nullableJsonInput(
       normalizeCoworkerMetadata(body.metadata),
@@ -124,6 +139,38 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         throw notFound("Vendor not found");
       }
 
+      if (!admin) {
+        // Read after the Vendor row lock: a concurrent create or admin
+        // removal for this Vendor waits, so the cap and the role hold.
+        const [membership, active] = await Promise.all([
+          tx.vendorMember.findFirst({
+            where: {
+              vendorId: body.vendorId,
+              userId: userAuth.userId,
+              role: "admin",
+            },
+            select: { id: true },
+          }),
+          tx.coworker.count({
+            where: {
+              vendorId: body.vendorId,
+              archivedAt: null,
+              chatRuntimeOwnerUserId: { not: null },
+            },
+          }),
+        ]);
+        if (!membership) {
+          throw forbidden(
+            "Only an admin of this Vendor can create its Coworkers",
+          );
+        }
+        if (active >= LIMITS.SELF_SERVICE_COWORKER_LIMIT_PER_VENDOR) {
+          throw conflict(
+            `A Vendor can have at most ${LIMITS.SELF_SERVICE_COWORKER_LIMIT_PER_VENDOR} active Coworkers answered by a local runtime. Archive one or ask a platform admin.`,
+          );
+        }
+      }
+
       try {
         return await tx.coworker.create({
           data: {
@@ -134,11 +181,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
             url: body.url ?? null,
             baseURL: body.baseURL ?? null,
             description: body.description ?? null,
-            capabilities: body.capabilities,
+            capabilities: admin ? body.capabilities : ["chat"],
             image: null,
             priority: body.priority ?? 0,
             ...(metadata !== undefined && { metadata }),
             isWhitelisted: false,
+            chatRuntimeOwnerUserId,
           },
           include: coworkerInclude,
         });
@@ -152,6 +200,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       }
     });
 
-    return created(c, mapCoworker(coworker));
+    return created(c, mapManagedCoworker(coworker));
   });
 }

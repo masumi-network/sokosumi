@@ -9071,7 +9071,7 @@ export const getCoworkers = <ThrowOnError extends boolean = false>(options?: Opt
 });
 
 /**
- * Create a private coworker. Requires platform admin access.
+ * Create a private coworker. Platform admins set any field. Anyone else who administers the Vendor gets a self-service Coworker: private, chat only, no baseURL, answered only by the caller's own `sokosumi runtime serve` (the caller becomes its runtime owner), at most 3 active per Vendor.
  */
 export const postCoworkers = <ThrowOnError extends boolean = false>(options?: Options<PostCoworkersData, ThrowOnError>): RequestResult<PostCoworkersResponses, PostCoworkersErrors, ThrowOnError> => (options?.client ?? client).post<PostCoworkersResponses, PostCoworkersErrors, ThrowOnError>({
     responseTransformer: postCoworkersResponseTransformer,
@@ -9184,7 +9184,7 @@ export const getCoworkersByIdApiKeys = <ThrowOnError extends boolean = false>(op
 });
 
 /**
- * Create coworker API key
+ * Create coworker API key. On a Coworker with a runtime owner, anyone but a platform admin may create only chat runtime keys (`chatRoomId`).
  */
 export const postCoworkersByIdApiKeys = <ThrowOnError extends boolean = false>(options: Options<PostCoworkersByIdApiKeysData, ThrowOnError>): RequestResult<PostCoworkersByIdApiKeysResponses, PostCoworkersByIdApiKeysErrors, ThrowOnError> => (options.client ?? client).post<PostCoworkersByIdApiKeysResponses, PostCoworkersByIdApiKeysErrors, ThrowOnError>({
     responseTransformer: postCoworkersByIdApiKeysResponseTransformer,

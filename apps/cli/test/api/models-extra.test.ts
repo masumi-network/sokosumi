@@ -27,6 +27,7 @@ test("new Core models tolerate unexpected values with sibling defaults", () => {
     metadata: null,
     isWhitelisted: false,
     capabilities: [],
+    chatRuntimeOwnerUserId: null,
   };
   assert.deepEqual(parseCoworker(null), emptyCoworker);
   assert.deepEqual(

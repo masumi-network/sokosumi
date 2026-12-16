@@ -120,6 +120,7 @@ function mockTransaction(tx: TransactionMock) {
       $queryRaw: vi.fn().mockResolvedValue([]),
       vendorMember: { findFirst: vi.fn().mockResolvedValue(null) },
       ...tx,
+      coworker: { count: vi.fn().mockResolvedValue(0), ...tx.coworker },
     });
   });
 }
