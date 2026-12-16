@@ -32,7 +32,7 @@ export function recordingBaseline(): boolean {
 export function baselineUpdate(testPath = expect.getState().testPath!): string {
   const file = relative(core, testPath).replaceAll("\\", "/");
   return [
-    "For an intentional SQL change, run against a migrated, empty local PostgreSQL template:",
+    "For an intentional SQL change, point DATABASE_URL at an empty local PostgreSQL template built with `pnpm --filter @sokosumi/database prisma:apply-baselines <url>` and run:",
     `RECORD_BASE=1 pnpm --filter @sokosumi/core test:record-baseline ${file}`,
     "Review and commit the fixture files changed by the recorder:",
     ...(fixtures[file] ?? []).map((path) => `  apps/core/${path}`),
