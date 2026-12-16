@@ -14,9 +14,13 @@ import {
   waterfallModel,
 } from "./seo-audit-waterfall-model";
 
+const download = vi.hoisted(() => vi.fn());
+const save = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/files-archive", () => ({ saveBlob: save }));
 const read = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/actions/admin-seo-alerts/action", () => ({
   readAdminSeoAuditTimelineAction: read,
+  readAdminSeoAuditStepAction: download,
 }));
 
 const timeline: AuditTimeline = {
@@ -24,6 +28,7 @@ const timeline: AuditTimeline = {
   spans: [
     {
       step: "business.renderPrices",
+      snapshot: "7",
       startMs: 89000,
       endMs: 174000,
       input: { urls: ["https://example.com/pricing"] },
@@ -130,4 +135,27 @@ it("shows saved inputs, outcomes and actual overlaps on one time axis beside cos
   expand("Evaluate pricing links");
   expect(await screen.findByText("openai/gpt-5")).toBeVisible();
   expect(screen.getByText("829")).toBeVisible();
+  expect(download).not.toHaveBeenCalled();
+  const button = screen.getByRole("button", {
+    name: "Download snapshot (JSON)",
+  });
+  const data = {
+    input: ["https://example.com/pricing"],
+    output: { text: "Enterprise $199" },
+    partial: true,
+  };
+  download
+    .mockResolvedValueOnce({ ok: true, value: { json: JSON.stringify(data) } })
+    .mockResolvedValueOnce({ ok: false });
+  fireEvent.click(button);
+  await screen.findByText(/Some fields were omitted/);
+  expect(download).toHaveBeenCalledWith({ id: "example-run", index: 0 });
+  expect(save).toHaveBeenCalledWith(
+    expect.any(Blob),
+    "seo-audit-example-run-step-1.json",
+  );
+  expect(JSON.parse(await save.mock.calls[0][0].text())).toEqual(data);
+  fireEvent.click(button);
+  await screen.findByText(/Snapshot unavailable/);
+  expect(save).toHaveBeenCalledTimes(1);
 });

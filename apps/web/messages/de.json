@@ -8224,6 +8224,10 @@
           "omitted": "{count} Schritte ausgelassen",
           "loading": "Schritte werden geladen…",
           "retry": "Laden fehlgeschlagen. Erneut versuchen",
+          "download": "Snapshot herunterladen (JSON)",
+          "downloading": "Wird heruntergeladen…",
+          "downloadFailed": "Snapshot nicht verfügbar. Prüfe deinen Zugriff auf diesen Bericht oder versuche es erneut.",
+          "partial": "Einige Felder fehlen aus Datenschutz- oder Platzgründen.",
           "priceDescription": "Öffentliche Preisseiten wurden gerendert, um sichtbare Preise zu ermitteln.",
           "data": {
             "urls": "Öffentliche URLs",

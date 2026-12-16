@@ -1126,6 +1126,10 @@ export const SeoAuditTimelineSchema = {
                         type: 'string',
                         pattern: '^[a-zA-Z0-9_.:/@-]{1,120}$'
                     },
+                    snapshot: {
+                        type: 'string',
+                        pattern: '^(?:[0-9]{1,6}|m[a-f0-9]{64})$'
+                    },
                     startMs: {
                         type: 'integer',
                         minimum: 0,

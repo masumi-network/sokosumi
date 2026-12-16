@@ -211,6 +211,7 @@ export type SeoFullAuditCostDetail = {
 export type SeoAuditTimeline = {
     spans: Array<{
         step: string;
+        snapshot?: string;
         startMs: number;
         endMs: number;
         page?: number;
@@ -23965,6 +23966,84 @@ export type GetAdminSeoAuditTimelineResponses = {
 };
 
 export type GetAdminSeoAuditTimelineResponse = GetAdminSeoAuditTimelineResponses[keyof GetAdminSeoAuditTimelineResponses];
+
+export type GetAdminSeoAuditStepData = {
+    body?: never;
+    path: {
+        id: string;
+        index?: number | null;
+    };
+    query?: never;
+    url: '/admin/seo-alerts/{id}/timeline/{index}';
+};
+
+export type GetAdminSeoAuditStepErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Snapshot unavailable
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetAdminSeoAuditStepError = GetAdminSeoAuditStepErrors[keyof GetAdminSeoAuditStepErrors];
+
+export type GetAdminSeoAuditStepResponses = {
+    /**
+     * Recorded input, output and evidence as JSON
+     */
+    200: {
+        data: {
+            json: string;
+        };
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetAdminSeoAuditStepResponse = GetAdminSeoAuditStepResponses[keyof GetAdminSeoAuditStepResponses];
 
 export type ReopenAdminSeoAlertData = {
     body?: never;

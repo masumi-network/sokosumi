@@ -180,6 +180,10 @@ const stepData = z.strictObject({
 const auditSpan = z
   .strictObject({
     step: timelineLabel,
+    snapshot: z
+      .string()
+      .regex(/^(?:[0-9]{1,6}|m[a-f0-9]{64})$/)
+      .optional(),
     startMs: count,
     endMs: count,
     page: count.optional(),

@@ -8224,6 +8224,10 @@
           "omitted": "Se omitieron {count} pasos",
           "loading": "Cargando pasos registrados…",
           "retry": "No se pudo cargar. Volver a intentar",
+          "download": "Descargar captura (JSON)",
+          "downloading": "Descargando…",
+          "downloadFailed": "Captura no disponible. Comprueba tu acceso al informe o inténtalo de nuevo.",
+          "partial": "Se omitieron algunos campos por privacidad o tamaño.",
           "priceDescription": "Se renderizaron páginas públicas de precios para encontrar los precios visibles.",
           "data": {
             "urls": "URL públicas",

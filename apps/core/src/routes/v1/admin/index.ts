@@ -17,6 +17,7 @@ import searchRouter from "./search/index.js";
 import mountSeoActionImpact from "./seo-action-impact/get.js";
 import mountReopenSeoAlert from "./seo-alerts/[id]/handled/delete.js";
 import mountMarkSeoAlertHandled from "./seo-alerts/[id]/handled/put.js";
+import mountSeoStep from "./seo-alerts/[id]/timeline/[index]/get.js";
 import mountSeoTimeline from "./seo-alerts/[id]/timeline/get.js";
 import mountSeoAlerts from "./seo-alerts/get.js";
 import mountSeoImpact from "./seo-impact/get.js";
@@ -47,6 +48,7 @@ const app = new OpenAPIHonoWithAuth({
 app.use("*", requireAdmin);
 mountSeoAlerts(app);
 mountSeoTimeline(app);
+mountSeoStep(app);
 mountMarkSeoAlertHandled(app);
 mountReopenSeoAlert(app);
 mountSeoActionImpact(app);

@@ -1,9 +1,14 @@
 "use client";
 
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Download } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
-import { readAdminSeoAuditTimelineAction } from "@/lib/actions/admin-seo-alerts/action";
+import { Button } from "@/components/ui/button";
+import {
+  readAdminSeoAuditStepAction,
+  readAdminSeoAuditTimelineAction,
+} from "@/lib/actions/admin-seo-alerts/action";
+import { saveBlob } from "@/lib/files-archive";
 import { cn } from "@/lib/utils";
 import {
   type AuditStep,
@@ -64,10 +69,56 @@ function useRunLabels() {
   return { t, format, duration, name };
 }
 
+function StepDownload({ runId, index }: { runId: string; index: number }) {
+  const t = useTranslations("App.Admin.SeoAlerts.timeline");
+  const [pending, start] = useTransition();
+  const [status, setStatus] = useState<"downloadFailed" | "partial" | null>(
+    null,
+  );
+  function download() {
+    setStatus(null);
+    start(async () => {
+      try {
+        const result = await readAdminSeoAuditStepAction({ id: runId, index });
+        if (!result.ok) return setStatus("downloadFailed");
+        const snapshot = JSON.parse(result.value.json);
+        saveBlob(
+          new Blob([JSON.stringify(snapshot, null, 2)], {
+            type: "application/json",
+          }),
+          `seo-audit-${runId}-step-${index + 1}.json`,
+        );
+        if (snapshot.partial) setStatus("partial");
+      } catch {
+        setStatus("downloadFailed");
+      }
+    });
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={pending}
+        onClick={download}
+      >
+        <Download aria-hidden />
+        {t(pending ? "downloading" : "download")}
+      </Button>
+      <span role="status" className="text-muted-foreground">
+        {status && t(status)}
+      </span>
+    </div>
+  );
+}
+
 function StepDetails({
   row,
   spans,
+  runId,
 }: {
+  runId: string;
   row: ReturnType<typeof waterfallModel>["rows"][number];
   spans: AuditStep[];
 }) {
@@ -174,6 +225,9 @@ function StepDetails({
             )}
         </section>
       </div>
+      {step.snapshot && (
+        <StepDownload runId={runId} index={spans.indexOf(step)} />
+      )}
       {overlap.length > 0 && (
         <p className="wrap-anywhere">
           <span className="font-medium">{t("parallel")}</span>{" "}
@@ -187,7 +241,9 @@ function StepDetails({
 function StepRow({
   row,
   spans,
+  runId,
 }: {
+  runId: string;
   row: ReturnType<typeof waterfallModel>["rows"][number];
   spans: AuditStep[];
 }) {
@@ -234,12 +290,18 @@ function StepRow({
           {duration(row.duration)}
         </span>
       </summary>
-      {open && <StepDetails row={row} spans={spans} />}
+      {open && <StepDetails runId={runId} row={row} spans={spans} />}
     </details>
   );
 }
 
-function Waterfall({ timeline }: { timeline: AuditTimeline }) {
+function Waterfall({
+  runId,
+  timeline,
+}: {
+  runId: string;
+  timeline: AuditTimeline;
+}) {
   const { t, duration } = useRunLabels();
   const { elapsed, rows } = waterfallModel(timeline);
   return (
@@ -283,6 +345,7 @@ function Waterfall({ timeline }: { timeline: AuditTimeline }) {
           </div>
           {rows.map((row, index) => (
             <StepRow
+              runId={runId}
               key={`${row.step.startMs}-${row.step.step}-${index}`}
               row={row}
               spans={timeline.spans}
@@ -333,7 +396,7 @@ export function SeoAuditWaterfall({
       </summary>
       {open &&
         (timeline ? (
-          <Waterfall timeline={timeline} />
+          <Waterfall runId={runId} timeline={timeline} />
         ) : pending ? (
           <p role="status" className="text-muted-foreground text-xs">
             {t("loading")}

@@ -376,12 +376,32 @@ export async function readAdminSeoTimeline(
   runId: string,
   client: Pick<Prisma.TransactionClient, "$queryRaw"> = prisma,
 ) {
-  const [row] = await client.$queryRaw<{ timeline: unknown }[]>(PrismaRaw.sql`
-    SELECT a.request #> '{fullAuditCostDetail,timeline}' AS timeline
+  return (await readSeoRecording(runId, client))?.timeline;
+}
+
+export async function readSeoRecording(
+  runId: string,
+  client: Pick<Prisma.TransactionClient, "$queryRaw"> = prisma,
+) {
+  const [row] = await client.$queryRaw<
+    {
+      timeline: unknown;
+      taskId: string | null;
+      auditId: string | null;
+      projectId: string | null;
+      workspaceId: string | null;
+      organizationId: string | null;
+    }[]
+  >(PrismaRaw.sql`
+    SELECT a.request #> '{fullAuditCostDetail,timeline}' AS timeline, a."taskId",a."auditId",a."projectId",
+      w.id AS "workspaceId", w."organizationId"
     FROM ${sharedTable("project_seo_analysis")} a
     LEFT JOIN ${sharedTable("seo_audit")} au ON au.id = a."auditId"
+    LEFT JOIN ${sharedTable("project")} p ON p.id=coalesce(a."projectId",au."projectId")
+    LEFT JOIN ${sharedTable("workspace")} w ON w.id=coalesce(au."workspaceId",p."workspaceId")
     WHERE a.id = ${runId}::uuid AND ${visibleAudit} AND ${meteredAudit()}
       AND (a.request ? 'fullAuditCost' OR a.request ? 'pendingFullAuditCost')
   `);
-  return seoAuditTimelineSchema.safeParse(row?.timeline).data;
+  const timeline = seoAuditTimelineSchema.safeParse(row?.timeline).data;
+  return row && timeline ? { ...row, timeline } : undefined;
 }
