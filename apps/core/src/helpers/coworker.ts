@@ -7,6 +7,27 @@ type CoworkerWithVendor = Prisma.CoworkerGetPayload<{
   include: typeof coworkerInclude;
 }>;
 
+/**
+ * A Coworker made for its owner's own runtime: owned, chat only, no provider
+ * URL. Admin-configured Coworkers with Task capability or a provider URL are
+ * not, even when a runtime also answers them.
+ */
+export const selfServiceCoworkerWhere = {
+  chatRuntimeOwnerUserId: { not: null },
+  capabilities: { equals: ["chat"] },
+  OR: [{ baseURL: null }, { baseURL: "" }],
+} satisfies Prisma.CoworkerWhereInput;
+
+/**
+ * Account deletion writes this as the metadata of the owner's self-service
+ * Coworkers: the owner column is cleared by the foreign key, and this keeps
+ * the retired record private (`buildRuntimeCoworkerVisibilityWhere`).
+ */
+export const RETIRED_RUNTIME_COWORKER_METADATA = {
+  channels: {},
+  retiredWithRuntimeOwner: true,
+};
+
 export const coworkerInclude = {
   vendor: true,
 } as const satisfies Prisma.CoworkerInclude;

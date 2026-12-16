@@ -52,7 +52,7 @@ function fixture() {
         } as T;
       if (path === "/v1/vendors/me")
         return { data: [{ id: "vendor-1", role: "admin" }] } as T;
-      if (path === "/v1/coworkers/cw-1")
+      if (path === "/v1/coworkers/cw-1?scope=owned")
         return { data: { id: "cw-1", vendor: { id: "vendor-1" } } } as T;
       if (path === `/v1/workspaces/${workspaceId}`)
         return { data: { organizationId: mappedOrganization } } as T;

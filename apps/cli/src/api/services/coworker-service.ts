@@ -59,15 +59,18 @@ export async function fetchCoworkers(
   return { response, coworkers: response.data.map(parseCoworker) };
 }
 
+/** `scope: "owned"` reads it as its manager, with `chatRuntimeOwnerUserId`. */
 export async function fetchCoworker(
   client: CoreHttpClient,
   coworkerId: string,
   signal?: AbortSignal,
+  options: { scope?: "owned" } = {},
 ): Promise<{ response: ApiResponse<unknown>; coworker: Coworker }> {
   requireId(coworkerId, "coworkerId");
+  const query = options.scope ? `?scope=${options.scope}` : "";
   const response = parseApiResponse(
     await client.get<unknown>(
-      `${COWORKERS_PATH}/${encodeURIComponent(coworkerId)}`,
+      `${COWORKERS_PATH}/${encodeURIComponent(coworkerId)}${query}`,
       signal,
     ),
   );

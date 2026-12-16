@@ -76,6 +76,7 @@ describe("private Coworker creation", () => {
     mocks.member.mockResolvedValue({ id: "vendor-admin" });
     mocks.existing.mockResolvedValue(null);
     mocks.count.mockResolvedValue(0);
+    mocks.lock.mockResolvedValue([{ id: "participant" }]);
     mocks.user.mockResolvedValue({ id: "user_b" });
     mocks.create.mockImplementation(async ({ data }) => ({
       id: "coworker",
@@ -86,7 +87,10 @@ describe("private Coworker creation", () => {
   it("creates a chat-only Coworker owned by a Vendor admin who is not a platform admin", async () => {
     const response = await request();
     expect(response.status).toBe(201);
-    expect(mocks.lock).toHaveBeenCalledOnce();
+    // The owner's User row, then the Vendor row: account deletion's order.
+    expect(mocks.lock).toHaveBeenCalledTimes(2);
+    expect(mocks.lock.mock.calls[0][0].join("")).toContain("FOR KEY SHARE");
+    expect(mocks.lock.mock.calls[0]).toContain("participant");
     expect(mocks.lock.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.member.mock.invocationCallOrder[0],
     );
@@ -202,7 +206,7 @@ describe("private Coworker creation", () => {
       },
     );
     expect(response.status).toBe(201);
-    expect(mocks.lock).toHaveBeenCalledOnce();
+    expect(mocks.lock).toHaveBeenCalledTimes(2); // owner User, then Vendor
     expect(mocks.member).not.toHaveBeenCalled();
     expect(mocks.count).not.toHaveBeenCalled();
     expect(mocks.create.mock.calls[0][0].data).toMatchObject({

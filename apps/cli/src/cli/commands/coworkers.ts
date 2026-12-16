@@ -564,7 +564,10 @@ export async function runCoworkersCommand({
     );
     const { vendors } = await fetchVendorMemberships(client, signal);
     requireAdministeredVendorForRegistration(vendors, vendorId);
-    const { coworker } = await fetchCoworker(client, coworkerId, signal);
+    // As its manager: the read names the runtime owner.
+    const { coworker } = await fetchCoworker(client, coworkerId, signal, {
+      scope: "owned",
+    });
     if (!coworker.vendor) {
       throw new Error(
         `Core could not verify the Vendor for Coworker ${coworkerId}. Workspace access was not requested. Ask the organizer to check the Coworker record.`,
@@ -600,13 +603,14 @@ export async function runCoworkersCommand({
         );
       await verifyPersonalWorkspace(client, access.workspaceId, signal);
     }
-    // Chat only with no provider URL: its owner's own runtime answers it.
-    const chatOnly =
-      coworker.capabilities.includes("chat") &&
-      !coworker.capabilities.includes("tasks") &&
-      !coworker.baseURL;
+    // Only the runtime owner keys it for a channel; Task keys go to an operator.
+    const chatSteps =
+      coworker.chatRuntimeOwnerUserId !== null &&
+      coworker.chatRuntimeOwnerUserId ===
+        (await fetchUserIdentity(client, signal)).id;
+    const operatorSteps = !chatSteps || coworker.capabilities.includes("tasks");
     if (json) writeJson(stdout, { coworkerId, workspaceAccess: access });
-    else if (chatOnly && access.status !== "PENDING")
+    else if (chatSteps && !operatorSteps && access.status !== "PENDING")
       writeText(stdout, [
         `Connected coworker ${coworkerId} to Workspace ${workspace.name || workspace.organizationId} [${access.workspaceId}]`,
         ...chatRuntimeNextSteps(cli, coworkerId, vendorId, true),
@@ -622,12 +626,15 @@ export async function runCoworkersCommand({
             ? `Next: ${cli} tasks create --personal --coworker-id ${coworkerId} --description DESCRIPTION --status READY`
             : `Next: ${cli} workspaces check ${workspace.organizationId}`,
         access.status === "PENDING" ? PENDING_KEY_GUIDANCE : undefined,
-        chatOnly
-          ? undefined
-          : `Then ask the operator to configure the key on the agent host with \`sokosumi runtime key-import --coworker-id ${coworkerId} --api-key-stdin\`.`,
-        chatOnly
-          ? undefined
-          : "The operator supplies the Coworker key through secure stdin.",
+        operatorSteps
+          ? `Then ask the operator to configure the key on the agent host with \`sokosumi runtime key-import --coworker-id ${coworkerId} --api-key-stdin\`.`
+          : undefined,
+        operatorSteps
+          ? "The operator supplies the Coworker key through secure stdin."
+          : undefined,
+        ...(chatSteps && operatorSteps && access.status !== "PENDING"
+          ? chatRuntimeNextSteps(cli, coworkerId, vendorId, true)
+          : []),
       ]);
     return;
   }

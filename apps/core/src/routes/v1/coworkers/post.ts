@@ -1,4 +1,5 @@
 import { createRoute } from "@hono/zod-openapi";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import slugify from "slugify";
 import { LIMITS } from "@/config/constants";
 import { coworkerInclude, mapManagedCoworker } from "@/helpers/coworker";
@@ -114,6 +115,18 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     }
 
     const coworker = await prisma.$transaction(async (tx) => {
+      // Account deletion locks the User, then the Vendor: take the same order,
+      // or the two deadlock when they overlap.
+      if (chatRuntimeOwnerUserId) {
+        const owner = await tx.$queryRaw<{ id: string }[]>`
+          SELECT "id" FROM ${sharedTable("user")}
+          WHERE "id" = ${chatRuntimeOwnerUserId}
+          FOR KEY SHARE
+        `;
+        if (owner.length === 0) {
+          throw badRequest("chatRuntimeOwnerUserId names no user");
+        }
+      }
       await lockVendorMembershipMutation(body.vendorId, tx);
       const existingCoworker = await tx.coworker.findUnique({
         where: {

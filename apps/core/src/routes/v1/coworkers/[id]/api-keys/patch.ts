@@ -1,5 +1,7 @@
 import { createRoute } from "@hono/zod-openapi";
 
+import { sharedTable } from "@sokosumi/database/sql-tables";
+
 import { badRequest, forbidden, notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
@@ -14,6 +16,9 @@ import {
 
 import { requireCoworkerManagementAccess } from "../../coworker-management-access";
 import { apiKeyParamsSchema } from "../schema";
+
+const EXPIRED_CHAT_KEY_MESSAGE =
+  "This chat runtime key is expired or revoked. Create a new one for the Room.";
 
 const route = createRoute({
   method: "patch",
@@ -51,6 +56,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const body = c.req.valid("json");
 
     const apiKey = await prisma.$transaction(async (tx) => {
+      let renewedChatKey = false;
       if (body.expiresAt !== undefined) {
         const chatKey = await tx.coworkerApiKey.findFirst({
           where: { id: keyId, coworkerId: id, chatRoomId: { not: null } },
@@ -72,9 +78,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
             !chatKey.expiresAt ||
             chatKey.expiresAt.getTime() <= Date.now()
           ) {
-            throw badRequest(
-              "This chat runtime key is expired or revoked. Create a new one for the Room.",
-            );
+            throw badRequest(EXPIRED_CHAT_KEY_MESSAGE);
           }
           if (
             body.expiresAt === null ||
@@ -85,6 +89,23 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           ) {
             throw badRequest(CHAT_RUNTIME_KEY_LIFETIME_MESSAGE);
           }
+          // The write holds what the read saw, on the database clock: a key
+          // that expires or is revoked meanwhile is not brought back.
+          const renewed = await tx.$executeRaw`
+            UPDATE ${sharedTable("coworker_api_key")} AS k
+            SET "expiresAt" = ${new Date(body.expiresAt)}, "updatedAt" = now()
+            FROM ${sharedTable("coworker")} AS c
+            WHERE k."id" = ${keyId}
+              AND k."coworkerId" = ${id}
+              AND k."chatRoomId" IS NOT NULL
+              AND k."revokedAt" IS NULL
+              AND k."expiresAt" > now()
+              AND c."id" = k."coworkerId"
+              AND c."archivedAt" IS NULL
+              AND c."chatRuntimeOwnerUserId" = ${userId}
+          `;
+          if (renewed === 0) throw badRequest(EXPIRED_CHAT_KEY_MESSAGE);
+          renewedChatKey = true;
         }
       }
       const updatedResult = await tx.coworkerApiKey.updateMany({
@@ -97,10 +118,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         },
         data: {
           ...(body.name !== undefined && { name: body.name }),
-          ...(body.expiresAt !== undefined && {
-            expiresAt:
-              body.expiresAt === null ? null : new Date(body.expiresAt),
-          }),
+          ...(body.expiresAt !== undefined &&
+            !renewedChatKey && {
+              expiresAt:
+                body.expiresAt === null ? null : new Date(body.expiresAt),
+            }),
         },
       });
 

@@ -1,5 +1,6 @@
 import { createRoute } from "@hono/zod-openapi";
 
+import { selfServiceCoworkerWhere } from "@/helpers/coworker";
 import { badRequest, forbidden, notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { created } from "@/helpers/response";
@@ -90,11 +91,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         throw notFound("Coworker not found");
       }
 
-      // A self-managed pull Coworker acts only through its chat runtime:
-      // any other key could call Task and chat routes as the Coworker.
+      // A self-service Coworker acts only through its chat runtime: any
+      // other key could call Task and chat routes as the Coworker.
       if (!chatRoomId && !hasAdminRole(caller.role)) {
         const pull = await tx.coworker.findFirst({
-          where: { id, chatRuntimeOwnerUserId: { not: null } },
+          where: { id, ...selfServiceCoworkerWhere },
           select: { id: true },
         });
         if (pull) {

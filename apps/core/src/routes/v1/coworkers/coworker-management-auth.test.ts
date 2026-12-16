@@ -48,7 +48,7 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     $transaction: async (callback: (tx: unknown) => Promise<unknown>) =>
       await callback({
-        $queryRaw: async () => [],
+        $queryRaw: async () => [{ id: "owner" }], // owner User lock, then Vendor lock
         vendor: { findUnique: async () => ({ id: vendorId }) },
         vendorMember: { findFirst: vendorMemberFindFirstMock },
         coworker: { findUnique: async () => null, count: async () => 0 },

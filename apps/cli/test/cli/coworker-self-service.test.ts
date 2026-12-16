@@ -27,7 +27,7 @@ function fixture(vendorRole = "admin", status = "PENDING") {
         return {
           data: [{ id: "event-org", name: "Event", role: "member" }],
         } as T;
-      if (path === "/v1/coworkers/own-coworker")
+      if (path === "/v1/coworkers/own-coworker?scope=owned")
         return {
           data: { id: "own-coworker", vendor: { id: "own-vendor" } },
         } as T;
@@ -196,39 +196,68 @@ test("a Vendor admin's register --create-api-key stops before any write", async 
   assert.deepEqual(f.writes, []);
 });
 
-test("connect leads a chat-only Coworker to its channel key on the same Core", async () => {
-  const f = fixture("admin", "GRANTED");
-  const get = f.client.get;
-  f.client.get = async <T>(path: string) =>
-    path === "/v1/coworkers/own-coworker"
-      ? ({
-          data: {
-            id: "own-coworker",
-            vendor: { id: "own-vendor" },
-            capabilities: ["chat"],
-            baseURL: null,
-          },
-        } as T)
-      : get<T>(path);
-  await runCoworkersCommand({
-    ...f,
-    target: "custom",
-    apiUrl: "http://localhost:4000",
-    subcommand: "connect",
-    positionalId: "own-coworker",
-    options: { "vendor-id": "own-vendor", "workspace-id": "event-org" },
+const connectCases: [string, Record<string, unknown>, boolean, boolean][] = [
+  [
+    "its runtime owner",
+    {
+      capabilities: ["chat"],
+      baseURL: null,
+      chatRuntimeOwnerUserId: "participant",
+    },
+    true,
+    false,
+  ],
+  [
+    "nobody's runtime",
+    { capabilities: ["chat"], baseURL: null, chatRuntimeOwnerUserId: null },
+    false,
+    true,
+  ],
+  [
+    "its runtime owner, with Tasks and a provider",
+    {
+      capabilities: ["chat", "tasks"],
+      baseURL: "https://provider.example/v1",
+      chatRuntimeOwnerUserId: "participant",
+    },
+    true,
+    true,
+  ],
+];
+for (const [name, fields, chatSteps, operatorSteps] of connectCases) {
+  test(`connect guides by the real runtime owner: ${name}`, async () => {
+    const f = fixture("admin", "GRANTED");
+    const get = f.client.get;
+    f.client.get = async <T>(path: string) =>
+      path === "/v1/coworkers/own-coworker?scope=owned"
+        ? ({
+            data: {
+              id: "own-coworker",
+              vendor: { id: "own-vendor" },
+              ...fields,
+            },
+          } as T)
+        : get<T>(path);
+    await runCoworkersCommand({
+      ...f,
+      target: "custom",
+      apiUrl: "http://localhost:4000",
+      subcommand: "connect",
+      positionalId: "own-coworker",
+      options: { "vendor-id": "own-vendor", "workspace-id": "event-org" },
+    });
+    const text = f.output.join("");
+    const cli = "sokosumi --api-url http://localhost:4000";
+    assert.equal(text.includes(`${cli} chats add-members ROOM_ID`), chatSteps);
+    assert.equal(
+      text.includes(
+        `${cli} coworkers api-key own-coworker --chat-room-id ROOM_ID --json | ${cli} runtime key-import --chat`,
+      ),
+      chatSteps,
+    );
+    assert.equal(/operator/.test(text), operatorSteps);
   });
-  const text = f.output.join("");
-  const cli = "sokosumi --api-url http://localhost:4000";
-  assert.ok(text.includes(`${cli} chats add-members ROOM_ID`));
-  assert.ok(
-    text.includes(
-      `${cli} coworkers api-key own-coworker --chat-room-id ROOM_ID --json | ${cli} runtime key-import --chat`,
-    ),
-  );
-  assert.ok(text.includes(`${cli} runtime serve --coworker-id own-coworker`));
-  assert.doesNotMatch(text, /operator/);
-});
+}
 
 test("connect gives recovery text when Core refuses a denied or revoked request", async () => {
   const f = fixture("admin", "TERMINAL");

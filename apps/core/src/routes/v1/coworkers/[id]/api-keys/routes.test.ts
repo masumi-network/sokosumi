@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { selfServiceCoworkerWhere } from "@/helpers/coworker";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 
 import mountDeleteCoworkerApiKey from "./delete";
@@ -53,6 +54,7 @@ vi.mock("@/lib/db/prisma", () => ({
 }));
 
 interface TransactionMock {
+  $executeRaw?: ReturnType<typeof vi.fn>;
   chatRoom?: { findFirst: ReturnType<typeof vi.fn> };
   coworker: {
     updateMany: ReturnType<typeof vi.fn>;
@@ -331,7 +333,8 @@ describe("coworker API key protected endpoints", () => {
       expect(response.status).toBe(status);
       if (role === "user") {
         expect(tx.coworker.findFirst).toHaveBeenCalledWith({
-          where: { id: "cow_123", chatRuntimeOwnerUserId: { not: null } },
+          // Only a self-service Coworker: an admin-configured one keeps ordinary keys.
+          where: { id: "cow_123", ...selfServiceCoworkerWhere },
           select: { id: true },
         });
         expect(tx.coworkerApiKey.create).not.toHaveBeenCalled();
@@ -378,6 +381,7 @@ describe("coworker API key protected endpoints", () => {
     "chat runtime key renewal %s",
     async (_name, existing, userId, expiresAt, status) => {
       const tx: TransactionMock = {
+        $executeRaw: vi.fn().mockResolvedValue(1),
         coworker: { updateMany: vi.fn() },
         coworkerApiKey: {
           create: vi.fn(),
@@ -416,6 +420,44 @@ describe("coworker API key protected endpoints", () => {
       }
     },
   );
+
+  it.each([
+    ["renews when the key is still live at the write", 1, 200],
+    ["refuses when it expired or was revoked before the write", 0, 400],
+  ])("chat runtime key renewal %s", async (_name, written, status) => {
+    const tx: TransactionMock = {
+      $executeRaw: vi.fn().mockResolvedValue(written),
+      coworker: { updateMany: vi.fn() },
+      coworkerApiKey: {
+        create: vi.fn(),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findFirst: vi
+          .fn()
+          .mockResolvedValueOnce(chatKey())
+          .mockResolvedValueOnce(createApiKeyRecord()),
+      },
+    };
+    mockTransaction(tx);
+    const response = await createApp("owner_123").request(
+      "http://localhost/cow_123/api-keys/cokey_123",
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ expiresAt: inDays(30) }),
+      },
+    );
+    expect(response.status).toBe(status);
+    // The write itself holds the key live, unrevoked and owned, on the database clock.
+    const sql = tx.$executeRaw!.mock.calls[0]![0].join("?");
+    expect(sql).toContain('"revokedAt" IS NULL');
+    expect(sql).toContain('"expiresAt" > now()');
+    expect(sql).toContain('"chatRuntimeOwnerUserId" = ?');
+    expect(tx.$executeRaw!.mock.calls[0]).toContain("owner_123");
+    // Only the name goes through the ordinary update.
+    for (const [args] of tx.coworkerApiKey.updateMany.mock.calls) {
+      expect(args.data.expiresAt).toBeUndefined();
+    }
+  });
 
   it("lists keys without exposing keyHash", async () => {
     coworkerApiKeyFindManyMock.mockResolvedValue([createApiKeyRecord()]);

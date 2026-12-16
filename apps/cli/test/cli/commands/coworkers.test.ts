@@ -335,7 +335,7 @@ test("coworkers connect grants access to an existing Coworker", async () => {
   const client: CoreHttpClient = {
     get: async <T>(path: string) => {
       reads.push(path);
-      if (path === "/v1/coworkers/cw-1") {
+      if (path === "/v1/coworkers/cw-1?scope=owned") {
         return { data: { id: "cw-1", vendor: { id: "vendor-1" } } } as T;
       }
       if (path.includes("/organizations")) {
@@ -390,7 +390,7 @@ test("coworkers connect grants access to an existing Coworker", async () => {
   assert.deepEqual(reads, [
     "/v1/users/me/organizations",
     "/v1/vendors/me",
-    "/v1/coworkers/cw-1",
+    "/v1/coworkers/cw-1?scope=owned",
   ]);
   output.length = 0;
   calls.length = 0;
@@ -415,7 +415,7 @@ test("coworkers connect grants access to an existing Coworker", async () => {
   assert.deepEqual(reads, [
     "/v1/users/me/organizations",
     "/v1/vendors/me",
-    "/v1/coworkers/cw-1",
+    "/v1/coworkers/cw-1?scope=owned",
   ]);
 });
 
@@ -528,7 +528,7 @@ for (const [label, vendor, message] of [
               { id: "vendor-2", role: "admin" },
             ],
           } as T;
-        assert.equal(path, "/v1/coworkers/cw-1");
+        assert.equal(path, "/v1/coworkers/cw-1?scope=owned");
         return { data: { id: "cw-1", vendor } } as T;
       },
       post: async <T>() => {
