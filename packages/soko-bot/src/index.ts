@@ -398,7 +398,6 @@ export {
   cmoUsesWeeklyMetricsAdaptation,
   cmoWritingSkills,
 } from "./versions/cmo-playbooks-skill.js";
-export { CMO_RECOVERY_EMAILS_SKILL } from "./versions/cmo-recovery-emails-skill.js";
 export {
   CMO_PICKED_PIECE_WRITING_GUIDE,
   CMO_PIECE_WRITING_GUIDE,

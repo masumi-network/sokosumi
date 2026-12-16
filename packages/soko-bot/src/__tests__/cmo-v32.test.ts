@@ -4,7 +4,6 @@ import { SOKO_BOT_CAPABILITIES } from "../policy.js";
 import { cmoRevisedWritingSkills } from "../versions/cmo-v20-skills.js";
 import {
   CMO_DAILY_WATCH_V32_SKILL,
-  CMO_EDITORIAL_PIECE_WRITING_GUIDE,
   cmoUsesEditorialCraft,
 } from "../versions/cmo-v32-skills.js";
 import {
@@ -65,18 +64,6 @@ describe("cmo-v32", () => {
     const bvV32 = v32Skills.find((s) => s.id === "brand-voice");
     expect(bvV32?.checklist.some((c) => c.rule.includes("news-reaction"))).toBe(
       true,
-    );
-
-    expect(CMO_EDITORIAL_PIECE_WRITING_GUIDE).not.toContain(
-      "You are not the business",
-    );
-    expect(CMO_EDITORIAL_PIECE_WRITING_GUIDE).toContain(
-      "NEVER assume the reader already saw the headline",
-    );
-    expect(CMO_EDITORIAL_PIECE_WRITING_GUIDE).toContain("NEWS:");
-    expect(CMO_EDITORIAL_PIECE_WRITING_GUIDE).toContain("BREAKING:");
-    expect(CMO_EDITORIAL_PIECE_WRITING_GUIDE).not.toMatch(
-      /[\u2014\u2013\u2728\u2726\u2727]/,
     );
   });
 

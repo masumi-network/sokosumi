@@ -14,7 +14,7 @@ import {
 
 /**
  * The only `extra.assetTransferMethod` Soko forwards. The field picks the
- * wallet's signing primitive, and `extractEip3009Authorization` (apps/core)
+ * wallet's signing primitive, and `parseSignedX402Authorization` (apps/core)
  * reads only an EIP-3009 `{ nonce, validBefore }`; any other method would
  * empty the settlement records the expiry reconciler needs.
  */
@@ -23,7 +23,7 @@ export const X402_SUPPORTED_ASSET_TRANSFER_METHOD = "eip3009";
 /**
  * The only x402 `scheme` Soko forwards; other schemes (`upto`,
  * `batch-settlement`) change settlement semantics that
- * `extractEip3009Authorization` (apps/core) does not model. An allowlist so the
+ * `parseSignedX402Authorization` (apps/core) does not model. An allowlist so the
  * parser, settlement, core's listing gate and the pay-side source matcher share
  * one source. Growing it also needs the settlement bookkeeping and a
  * scheme-aware source matcher.

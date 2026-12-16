@@ -28,10 +28,7 @@ export {
   AUTH_CAPTCHA_HEADER,
   TURNSTILE_ALWAYS_PASS_SECRET,
 } from "./auth-captcha.js";
-export {
-  BETA_ORGANIZATION_SLUGS,
-  NEWSLETTER_BETA_ORGANIZATION_SLUG,
-} from "./beta-organizations.js";
+export { NEWSLETTER_BETA_ORGANIZATION_SLUG } from "./beta-organizations.js";
 export {
   betterAuthOrganizationAdditionalFields,
   betterAuthUserAdditionalFields,
@@ -194,7 +191,6 @@ export {
   cmoPieceCredits,
 } from "./cmo-month-credits.js";
 export {
-  CMO_PLAIN_WORDS,
   cmoJargonIn,
   cmoPlainWordsLine,
   extractCmoResearchIds,
@@ -202,11 +198,9 @@ export {
 } from "./cmo-plain-words.js";
 export {
   CMO_NETWORK_VOLUME,
-  CMO_SHORT_VIDEOS_PER_WEEK,
   CMO_VOLUME_LEVELS,
   type CmoNetworkRate,
   type CmoVolumeLevel,
-  type CmoVolumeNetwork,
   cmoMonthAtLevel,
   cmoMonthFloor,
   cmoMonthTargets,
