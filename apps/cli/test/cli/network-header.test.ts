@@ -79,6 +79,10 @@ const DISPATCH_CASES: Readonly<Record<string, DispatchCase>> = {
     ],
     reachesCore: true,
   },
+  "coworkers setup": {
+    argv: ["coworkers", "setup", "--check", "--json"],
+    reachesCore: true,
+  },
   "tasks subtasks": {
     argv: ["tasks", "subtasks", TASK, "--json"],
     reachesCore: true,

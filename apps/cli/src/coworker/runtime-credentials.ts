@@ -141,6 +141,8 @@ export function saveRuntimeCredential(
 export interface ChatRuntimeCredential {
   apiKey: string;
   roomId: string;
+  /** When Core stops accepting it; `coworkers setup` renews it ahead of time. Unknown for imported keys. */
+  expiresAt?: string | null;
 }
 
 export interface ChatRuntimeTarget {
@@ -197,9 +199,14 @@ export function readChatRuntimeCredential(
       "No chat runtime key is stored for this Coworker, Core origin and Network. Use runtime key-import --chat.",
     );
   }
-  const { apiKey, roomId } = credential as Partial<ChatRuntimeCredential>;
+  const { apiKey, roomId, expiresAt } =
+    credential as Partial<ChatRuntimeCredential>;
   if (typeof roomId !== "string") {
     throw new Error("Stored chat runtime credential is invalid");
   }
-  return { apiKey: validateKey(apiKey), roomId };
+  return {
+    apiKey: validateKey(apiKey),
+    roomId,
+    expiresAt: typeof expiresAt === "string" ? expiresAt : null,
+  };
 }

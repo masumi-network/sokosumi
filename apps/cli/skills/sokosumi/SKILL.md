@@ -102,6 +102,18 @@ Use returned IDs. `workspaces list --json` gives each workspace's `workspaceId` 
 
 [VERIFIED: Core `apps/core/src/routes/v1/coworkers/post.ts`, `apps/core/src/routes/v1/coworkers/self-service.ts`] Any Vendor admin, without platform admin, can create a private chat Coworker that only their own `sokosumi runtime serve` answers. Core makes them its runtime owner (only their @mentions reach it), keeps it chat only with no provider URL, and allows at most 3 active and 10 in total (archived included) per Vendor. Only a platform admin adds Task capability, a provider URL or another owner. Only its managers, platform admins and members of a Workspace with access see it, and it joins only Workspaces you belong to. Deleting the owner's account archives it and revokes its keys. `register --create-api-key` is refused for it; make the channel key below instead. Order matters: the Coworker joins a channel only after it has Workspace access.
 
+[VERIFIED: `apps/cli/src/cli/commands/coworkers-setup.ts`] One command does every step below and installs Codex for `runtime serve`. It reads the state from Core on each run, skips what is done and continues where it stopped, so run it again after a stop:
+
+```bash
+sokosumi coworkers setup               # a person at a terminal answers its questions
+sokosumi coworkers setup --yes --json  # an agent: every default; a stop names the flag or the person it waits for
+sokosumi coworkers setup --check --json  # reads only: which step is next
+```
+
+It creates a Vendor if you administer none (`--vendor-name`), a chat Coworker (`--name`), requests Workspace access (`--workspace-id`; PENDING stops until an owner or admin approves), creates a private channel or adds the Coworker to yours (`--chat-room-id`), and stores the channel's key in the OS vault (`--key-days`, renewed when under 7 days are left). The key is never printed. It installs `@agentclientprotocol/codex-acp@2.16.0` (`--agent-dir`) and needs the person for the Codex login (`--agent-home`, `--allow-inference-host api.openai.com|chatgpt.com`): never paste a model key into chat. It saves these local choices without secrets in `~/.sokosumi/chat-runtime/`, so `sokosumi runtime serve --coworker-id COWORKER_ID` then needs no other flag. It is a mainnet write and needs the operator `yes` above.
+
+The same steps by hand:
+
 ```bash
 sokosumi vendors create --name NAME --slug SLUG        # once, if vendors me shows none
 sokosumi coworkers provision --vendor-id VENDOR_ID --name "COWORKER_NAME" --capability chat --json

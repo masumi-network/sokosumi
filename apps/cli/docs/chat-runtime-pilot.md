@@ -8,6 +8,8 @@ A Coworker answers @mentions in one internal Room from its owner's computer: `so
 
 [VERIFIED: macOS 27.3, codex-acp 2.16.0, 2026-12-16] Inside the sandbox, with only `chatgpt.com` allowed, Codex answered "17 times 3 is 51." It could not read a file outside `--cwd`, run `curl`, or write a file, and said so. `chat-runtime.test.ts` repeats this with the fixture agent on every macOS run: outside read, write, `/bin/sh` and a direct socket get `EPERM`, and the proxy tunnels only to the named host.
 
+[VERIFIED: local stack, 2026-12-16] `coworkers setup --yes` as a fixture user with no Vendor created the Vendor, the Coworker, GRANTED access, a private channel and the key, and reported the switch off; with `COWORKER_CHAT_RUNTIME_ENABLED=true` it reported Ready, and a re-run wrote nothing. The agent folder and login were stand-ins, and the key went to a file-backed vault: a headless agent shell cannot write the macOS keychain, and there Setup stopped at step 5 with the `--api-key-stdin` route.
+
 [OPEN] Pilot Workspace, owner and participants are not named. `COWORKER_CHAT_RUNTIME_ENABLED` is off in every deployment. No production data was written.
 
 ## How a turn runs
@@ -31,6 +33,30 @@ The prompt starts with a notice that the answer is posted to a shared channel. O
 - Credentials: the agent must read its own model credentials to call the model; Seatbelt cannot hide them from it. Answers are redacted before they reach the Room: the runtime key, `--agent-env` values, string values in `--agent-home` JSON files, and bare provider keys, Sokosumi keys, JWTs and private keys.
 
 `--cwd`, `--agent-home` and the install directory must not be `/`, a system or temporary folder, or contain your home folder, and `--agent-home` must not overlap the others. The client also offers no file system, terminal or MCP capability and rejects every `session/request_permission`. Codex's only reject option ends the turn, so a request for a command can end that turn with "The agent asked to run a command or change files".
+
+## Setup in one command
+
+`sokosumi coworkers setup` runs steps 3 to 6 of the demo below and resumes where it stopped:
+
+```text
+[1/7] Vendor ........... Created ana agents [vendor-1] ✓
+[2/7] Coworker ......... Created Ana Codex [cw-1], runtime owner: you ✓
+[3/7] Workspace access . GRANTED in Acme ✓
+[4/7] Channel .......... Created #ana-codex with Ana Codex ✓
+[5/7] Runtime key ...... Created a key valid until 2027-01-15 and stored it in the OS vault ✓
+[6/7] Local agent ...... ~/.sokosumi/agents/codex-acp, home ~/.sokosumi/agents/codex-home, folder ~/.sokosumi/agents/workdir, api.openai.com ✓
+[7/7] Check ............ Chat runtimes are switched off on this server (COWORKER_CHAT_RUNTIME_ENABLED). Ask Sokosumi to turn them on; nothing else is left.
+
+Start it now:  sokosumi runtime serve --coworker-id cw-1
+Then post in #ana-codex:  @coworker:ana-codex hello
+```
+
+- State comes from Core on every run: a step already true is shown as done and skipped. `--check` only reads and names the next step.
+- Every question has a flag (`sokosumi help coworkers setup`). Without a terminal and without the flag it stops and names the flag; `--yes` takes every default. A PENDING Workspace approval stops at step 3 until an owner or admin approves.
+- The channel key goes from Core straight into the OS vault with its Room and expiry, and is renewed when under 7 days are left. It is never printed, not even with `--json`. Without a vault it stops and prints the `--api-key-stdin` route.
+- The model login runs `codex login` inside the agent home on your terminal; Setup checks only that the login exists and never reads it. Without a terminal it prints the command.
+- Local choices (Room, agent folder, agent home, working folder, inference host) go to `~/.sokosumi/chat-runtime/<hex(origin:network:coworker)>.json`, mode 0600, no secrets. `runtime serve --coworker-id ID` takes every flag left out from there.
+- The step 7 check reads `GET /coworkers/me/chat-runtime` with the stored key. While `COWORKER_CHAT_RUNTIME_ENABLED` is off it reports that and exits 0.
 
 ## Local demo (isolated)
 
@@ -84,4 +110,4 @@ Needs macOS, Node 26, PostgreSQL and a worktree with `pnpm install`.
 
 ## Not in this pilot
 
-A wizard that runs these steps (`coworkers setup`), Linux and Windows hosts, a once-only owner approval of a shell command, streaming partial answers, other ACP agents, retargeting Task runtimes off the frozen Preprod host, listing a key's Room in `GET /coworkers/{id}/api-keys`, and a Web control for the owner and key.
+Linux and Windows hosts, a once-only owner approval of a shell command, streaming partial answers, other ACP agents, retargeting Task runtimes off the frozen Preprod host, listing a key's Room in `GET /coworkers/{id}/api-keys`, and a Web control for the owner and key.

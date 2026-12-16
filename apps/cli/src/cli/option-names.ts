@@ -39,6 +39,10 @@ const VALUE_OPTION_NAMES = [
   /** `coworkers provision|register|update --chat-runtime-owner me|USER_ID|EMAIL|none`. */
   "chat-runtime-owner",
   "coworker-id",
+  /** `coworkers setup --vendor-name NAME`: the Vendor it creates when you have none. */
+  "vendor-name",
+  /** `coworkers setup --agent-dir DIR`: where it installs the ACP agent. */
+  "agent-dir",
   "event-id",
   "status",
   "comment",
