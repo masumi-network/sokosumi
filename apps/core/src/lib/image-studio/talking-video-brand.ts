@@ -34,9 +34,13 @@ export async function captureTalkingVideoSitePage(
   device: "phone" | "desktop" = "phone",
 ): Promise<Uint8Array | null> {
   const desktop = device === "desktop";
+  // The signal frees the browser slot at the deadline: the race alone left a
+  // timed-out capture holding Chromium.
   const capture = await Promise.race([
-    withBrowser((browser) =>
-      capturePage(browser, websiteUrl, desktop ? DESKTOP_PAGE : PHONE),
+    withBrowser(
+      (browser) =>
+        capturePage(browser, websiteUrl, desktop ? DESKTOP_PAGE : PHONE),
+      { signal: AbortSignal.timeout(CAPTURE_TIMEOUT_MS) },
     ).catch(() => null),
     new Promise<null>((resolve) =>
       setTimeout(() => resolve(null), CAPTURE_TIMEOUT_MS),

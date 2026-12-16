@@ -220,48 +220,53 @@ export async function renderVideoCards(
     return null;
   const { frame } = VIDEO_LAYOUTS[shape];
   let timedOut = false;
-  let closeBrowser: (() => Promise<void>) | undefined;
+  // Aborted at the deadline: a queued render never launches, a running one closes.
+  const deadline = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const work = async (): Promise<Uint8Array[] | "too_long" | null> => {
     const fallback = await fallbackFontRule();
-    return await withBrowser(async (browser) => {
-      closeBrowser = () => browser.close();
-      const pngs: Uint8Array[] = [];
-      // A page per card: a second setContent on one intercepted page hung.
-      for (const card of cards) {
-        if (timedOut) return null;
-        const page = await browser.newPage();
-        try {
-          await page.setViewport({ ...frame, deviceScaleFactor: 1 });
-          await page.setRequestInterception(true);
-          page.on("request", (request) => {
-            if (cardMayLoad(request.url())) void request.continue();
-            else void request.abort();
-          });
-          await page.setContent(videoCardHtml(card, brand, shape, fallback), {
-            // The font stylesheet loads by "load"; fonts.ready waits for its files.
-            waitUntil: "load",
-            timeout: timeoutMs,
-          });
-          await page.evaluate(() => document.fonts.ready.then(() => undefined));
-          // The bundler wraps `fitCard`'s inner functions in `__name(...)`,
-          // which the page would not find (as in `site-capture`).
-          await page.evaluate(CARD_PAGE_NAME_SHIM);
-          if (!(await page.evaluate(fitCard, MIN_CARD_SCALE)))
-            return "too_long";
-          pngs.push(
-            await page.screenshot({
-              type: "png",
-              omitBackground: true,
-              clip: { x: 0, y: 0, ...frame },
-            }),
-          );
-        } finally {
-          await page.close().catch(() => undefined);
+    return await withBrowser(
+      async (browser) => {
+        const pngs: Uint8Array[] = [];
+        // A page per card: a second setContent on one intercepted page hung.
+        for (const card of cards) {
+          if (timedOut) return null;
+          const page = await browser.newPage();
+          try {
+            await page.setViewport({ ...frame, deviceScaleFactor: 1 });
+            await page.setRequestInterception(true);
+            page.on("request", (request) => {
+              if (cardMayLoad(request.url())) void request.continue();
+              else void request.abort();
+            });
+            await page.setContent(videoCardHtml(card, brand, shape, fallback), {
+              // The font stylesheet loads by "load"; fonts.ready waits for its files.
+              waitUntil: "load",
+              timeout: timeoutMs,
+            });
+            await page.evaluate(() =>
+              document.fonts.ready.then(() => undefined),
+            );
+            // The bundler wraps `fitCard`'s inner functions in `__name(...)`,
+            // which the page would not find (as in `site-capture`).
+            await page.evaluate(CARD_PAGE_NAME_SHIM);
+            if (!(await page.evaluate(fitCard, MIN_CARD_SCALE)))
+              return "too_long";
+            pngs.push(
+              await page.screenshot({
+                type: "png",
+                omitBackground: true,
+                clip: { x: 0, y: 0, ...frame },
+              }),
+            );
+          } finally {
+            await page.close().catch(() => undefined);
+          }
         }
-      }
-      return pngs;
-    });
+        return pngs;
+      },
+      { signal: deadline.signal },
+    );
   };
   const failed = (message: string, why: string, cause?: unknown) => {
     emitCoreWarning(
@@ -289,7 +294,7 @@ export async function renderVideoCards(
       new Promise<"timeout">((resolve) => {
         timer = setTimeout(() => {
           timedOut = true;
-          void closeBrowser?.().catch(() => undefined);
+          deadline.abort();
           resolve("timeout");
         }, timeoutMs);
       }),

@@ -89,8 +89,13 @@ describe("rendering cards past the deadline", () => {
     }));
     const close = vi.fn(async () => undefined);
     let finished: Promise<unknown> | undefined;
+    // As withBrowser does: an aborted signal closes the open browser.
     withBrowser.mockImplementation(
-      (work: (browser: unknown) => Promise<unknown>) => {
+      (
+        work: (browser: unknown) => Promise<unknown>,
+        options: { signal: AbortSignal },
+      ) => {
+        options.signal.addEventListener("abort", () => void close());
         finished = work({ newPage, close });
         return finished;
       },

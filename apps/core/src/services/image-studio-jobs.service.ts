@@ -280,7 +280,9 @@ import { unsafeSvgReason } from "./soko-bot-svg";
  * 2. **A row whose submission outcome is unknown is never resubmitted.** Once
  *    `submitAttempts` is non-zero the row can only move forward. A crash
  *    during preparation leaves a claimed PENDING row. From the first paid
- *    call onward, a stalled SUBMITTING row has an uncertain outcome.
+ *    call onward, a stalled SUBMITTING row has an uncertain outcome. The
+ *    one way back to zero is a video refused for preparation capacity
+ *    (`returnToReservations`), before anything was prepared or bought.
  */
 
 const DRAW_SVG_MODEL = "studio-draw-svg";
@@ -4096,6 +4098,35 @@ async function sendClaimedJob(
   }
 }
 
+/**
+ * A video being prepared on this instance. Preparation renders a preview,
+ * captures the site and decodes every picture outside the settlement slot
+ * (`settlingMedia`); several at once beside a settlement and CMO bursts ran
+ * Core past 4 GB on Dec 14, 2026. Its own slot, not the settlement one, so a
+ * settlement never waits behind a preparation, nor the reverse.
+ */
+let preparingVideo = false;
+
+/**
+ * Hand a claimed video back to reservation recovery, before anything was
+ * prepared or bought. Answers at once: a POST or a sync never waits behind
+ * another preparation, and the sweep's `recoverReservation` claims it again.
+ */
+async function returnToReservations(jobId: string) {
+  await prisma.projectImageJob.updateMany({
+    where: {
+      id: jobId,
+      ...CLAIMED_SUBMISSION,
+      status: ProjectImageJobStatus.PENDING,
+      submittedAt: null,
+    },
+    data: { submitAttempts: 0, submitLeaseAt: null },
+  });
+  return await prisma.projectImageJob.findUniqueOrThrow({
+    where: { id: jobId },
+  });
+}
+
 async function prepareAndSend(
   jobId: string,
   organizationId: string | null,
@@ -4114,6 +4145,8 @@ async function prepareAndSend(
   // Keep preparation errors separate from a lost provider response. A
   // withdrawn model, for example, can make buildFalInput throw before send.
   if (job.kind === ProjectImageJobKind.TALKING_VIDEO) {
+    if (preparingVideo) return await returnToReservations(job.id);
+    preparingVideo = true;
     // No assembled prompt and no snapshot: the script is spoken as written.
     let reason: ImageJobFailureReason = "reference_not_sendable";
     let request: Record<string, unknown>;
@@ -4134,6 +4167,7 @@ async function prepareAndSend(
       return await failBeforeSend(job, reason, error);
     } finally {
       stopRenewing();
+      preparingVideo = false;
     }
     return await submitPreparedJob(job, request);
   }

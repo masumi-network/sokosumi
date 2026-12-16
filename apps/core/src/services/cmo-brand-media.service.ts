@@ -1464,6 +1464,8 @@ function saveShot(
   );
 }
 
+const HOMEPAGE_CAPTURE_TIMEOUT_MS = 120_000;
+
 /**
  * The homepage, on a desktop and on a phone, the moment Cuso is hired: it
  * needs nothing from research, so the Brand Brain opens with it. Each shot is
@@ -1476,25 +1478,29 @@ export async function captureCmoHomepage(
   if (!drive) return;
   const home = new URL("/", cuso.websiteUrl).href;
   if (!(await readRobots(home)).allows("/")) return;
-  await withBrowser(async (browser: Browser) => {
-    await Promise.all([
-      capturePage(browser, home).then(
-        (capture) =>
-          capture &&
-          saveShot(drive, CMO_BRAND_MEDIA_FOLDER, "home", capture.screenshot),
-      ),
-      capturePage(browser, home, MOBILE).then(
-        (capture) =>
-          capture &&
-          saveShot(
-            drive,
-            CMO_BRAND_MEDIA_FOLDER,
-            "home-mobile",
-            capture.screenshot,
-          ),
-      ),
-    ]);
-  });
+  await withBrowser(
+    async (browser: Browser) => {
+      await Promise.all([
+        capturePage(browser, home).then(
+          (capture) =>
+            capture &&
+            saveShot(drive, CMO_BRAND_MEDIA_FOLDER, "home", capture.screenshot),
+        ),
+        capturePage(browser, home, MOBILE).then(
+          (capture) =>
+            capture &&
+            saveShot(
+              drive,
+              CMO_BRAND_MEDIA_FOLDER,
+              "home-mobile",
+              capture.screenshot,
+            ),
+        ),
+      ]);
+      // Bounds the wait for the instance's one browser as well as the shots.
+    },
+    { signal: AbortSignal.timeout(HOMEPAGE_CAPTURE_TIMEOUT_MS) },
+  );
   nudgeFileIndexing();
 }
 

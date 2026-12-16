@@ -129,39 +129,87 @@ async function openSlot(): Promise<() => void> {
 }
 
 /**
+ * Chromium sessions on this instance. Each takes hundreds of MB, and every
+ * caller (site capture during video preparation, cards during settlement,
+ * CMO research, the creative harness) shares the instance's 4 GB: unbounded
+ * launches beside settlement killed Core on Dec 14, 2026.
+ */
+let browserBusy = false;
+const browserQueue: (() => void)[] = [];
+
+async function takeBrowserSlot(signal?: AbortSignal): Promise<() => void> {
+  signal?.throwIfAborted();
+  if (browserBusy) {
+    await new Promise<void>((resolve, reject) => {
+      const onAbort = () => {
+        browserQueue.splice(browserQueue.indexOf(turn), 1);
+        reject(signal?.reason);
+      };
+      const turn = () => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve();
+      };
+      browserQueue.push(turn);
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+  // A released slot passes straight to the next waiter, so it stays busy.
+  browserBusy = true;
+  return () => {
+    const next = browserQueue.shift();
+    if (next) next();
+    else browserBusy = false;
+  };
+}
+
+/**
  * Runs `work` with a headless Chromium: a local Chrome when
  * `CHROMIUM_EXECUTABLE_PATH` is set, else the `@sparticuz/chromium-min` pack
- * (Vercel). The browser always closes.
+ * (Vercel). One at a time per instance; the rest wait their turn. The
+ * browser always closes. `signal` bounds the wait as well as the work:
+ * aborted, a waiter leaves the queue and a running browser is closed, so its
+ * slot frees even when the caller has stopped waiting for it.
  */
 export async function withBrowser<T>(
   work: (browser: Browser) => Promise<T>,
-  options?: { softwareRendering?: boolean },
+  options?: { softwareRendering?: boolean; signal?: AbortSignal },
 ): Promise<T> {
-  const env = getEnv();
-  const puppeteer = await import("puppeteer-core");
-  const args = options?.softwareRendering ? ["--disable-gpu"] : [];
-  let browser: Browser;
-  if (env.CHROMIUM_EXECUTABLE_PATH) {
-    browser = await puppeteer.launch({
-      headless: true,
-      args,
-      executablePath: env.CHROMIUM_EXECUTABLE_PATH,
-    });
-  } else {
-    const chromium = (await import("@sparticuz/chromium-min")).default;
-    chromium.setGraphicsMode = false;
-    browser = await puppeteer.launch({
-      args: [...chromium.args, ...args],
-      headless: true,
-      executablePath: await chromium.executablePath(
-        env.CHROMIUM_EXECUTABLE_URL,
-      ),
-    });
-  }
+  const signal = options?.signal;
+  const release = await takeBrowserSlot(signal);
   try {
-    return await work(browser);
+    signal?.throwIfAborted();
+    const env = getEnv();
+    const puppeteer = await import("puppeteer-core");
+    const args = options?.softwareRendering ? ["--disable-gpu"] : [];
+    let browser: Browser;
+    if (env.CHROMIUM_EXECUTABLE_PATH) {
+      browser = await puppeteer.launch({
+        headless: true,
+        args,
+        executablePath: env.CHROMIUM_EXECUTABLE_PATH,
+      });
+    } else {
+      const chromium = (await import("@sparticuz/chromium-min")).default;
+      chromium.setGraphicsMode = false;
+      browser = await puppeteer.launch({
+        args: [...chromium.args, ...args],
+        headless: true,
+        executablePath: await chromium.executablePath(
+          env.CHROMIUM_EXECUTABLE_URL,
+        ),
+      });
+    }
+    const close = () => void browser.close().catch(() => undefined);
+    signal?.addEventListener("abort", close, { once: true });
+    try {
+      signal?.throwIfAborted();
+      return await work(browser);
+    } finally {
+      signal?.removeEventListener("abort", close);
+      await browser.close().catch(() => undefined);
+    }
   } finally {
-    await browser.close().catch(() => undefined);
+    release();
   }
 }
 

@@ -363,6 +363,62 @@ describe("starting a short", () => {
     }
   });
 
+  it("hands a second short back to reservation recovery while one prepares", async () => {
+    let finishStoryboard = () => {};
+    directVoiceoverMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishStoryboard = () => resolve(STORY);
+        }),
+    );
+    const first = createShortVideoJob(CMO_INPUT);
+    await vi.waitFor(() => expect(directVoiceoverMock).toHaveBeenCalledOnce());
+
+    const second: Record<string, unknown> = {};
+    jobCreateMock.mockImplementationOnce(async ({ data }) =>
+      Object.assign(second, {
+        id: "job-2",
+        status: "PENDING",
+        submitAttempts: 0,
+        pendingMediaUrl: null,
+        createdAt: new Date(),
+        ...data,
+      }),
+    );
+    jobFindUniqueOrThrowMock.mockImplementation(async ({ where }) =>
+      where.id === "job-2" ? second : stored,
+    );
+    const refused = await createShortVideoJob({
+      ...CMO_INPUT,
+      idempotencyKey: "key-second-short",
+    });
+
+    expect(refused).toBe(second);
+    expect(speakVoiceoverMock).toHaveBeenCalledOnce();
+    expect(jobUpdateManyMock).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        id: "job-2",
+        submitAttempts: 1,
+        status: "PENDING",
+        submittedAt: null,
+        AND: { falRequestId: null },
+      }),
+      data: { submitAttempts: 0, submitLeaseAt: null },
+    });
+
+    finishStoryboard();
+    expect((await first).status).toBe("QUEUED");
+    expect(submitToQueueMock).toHaveBeenCalledOnce();
+
+    // The slot is free again: the next short prepares.
+    jobFindUniqueOrThrowMock.mockImplementation(async () => stored);
+    await createShortVideoJob({
+      ...CMO_INPUT,
+      idempotencyKey: "key-third-short",
+    });
+    expect(speakVoiceoverMock).toHaveBeenCalledTimes(2);
+  });
+
   it("quotes music, voice and timing, and sends the music as its one request", async () => {
     await createShortVideoJob(CMO_INPUT);
 
