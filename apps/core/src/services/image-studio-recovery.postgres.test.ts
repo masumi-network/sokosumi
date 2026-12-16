@@ -187,7 +187,7 @@ beforeAll(async () => {
   expect(connection?.name).toBe(database.name);
 
   // Reload the service and its pool so the two settlers do not share the
-  // process-local FFmpeg guard or a PostgreSQL connection.
+  // process-local FFmpeg guard, the heavy slot or a PostgreSQL connection.
   const cache = globalThis as { coreDatabase?: unknown };
   const original = cache.coreDatabase;
   try {
@@ -229,6 +229,11 @@ beforeAll(async () => {
         },
       }),
     }));
+    // Its own heavy slot too: another instance's settlement is not refused here.
+    const otherHeavyWork = await vi.importActual<
+      typeof import("@/lib/heavy-work")
+    >("@/lib/heavy-work?other-instance");
+    vi.doMock("@/lib/heavy-work", () => otherHeavyWork);
     otherInstance = await vi.importActual<Recovery>(
       "@/services/image-studio-jobs.service?other-instance",
     );
@@ -239,6 +244,7 @@ beforeAll(async () => {
     otherScope = otherNetwork.createNetworkScope("mainnet");
   } finally {
     vi.doUnmock("@/lib/db/prisma");
+    vi.doUnmock("@/lib/heavy-work");
     cache.coreDatabase = original;
   }
 

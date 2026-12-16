@@ -128,7 +128,8 @@ vi.mock("@/config/env", () => ({
   getBetterAuthPublicBaseUrl: () => "http://localhost:3001",
 }));
 
-vi.mock("@/lib/db/prisma", () => {
+vi.mock("@/lib/db/prisma", async () => {
+  const { withSubmitLeaseFilter } = await import("@/test/reservation-sweep");
   const client = {
     projectImageJob: {
       aggregate: jobAggregateMock,
@@ -137,7 +138,7 @@ vi.mock("@/lib/db/prisma", () => {
       findFirst: jobFindFirstMock,
       findUnique: jobFindUniqueMock,
       findUniqueOrThrow: jobFindUniqueOrThrowMock,
-      findMany: jobFindManyMock,
+      findMany: withSubmitLeaseFilter(jobFindManyMock),
       update: jobUpdateMock,
       updateMany: jobUpdateManyMock,
     },
@@ -225,6 +226,7 @@ import type {
   MainnetScope,
   NetworkScope,
 } from "@/lib/db/network-scope";
+import { decodeImage, runBefore } from "@/lib/heavy-work";
 import { imageModel } from "@/lib/image-studio/catalog";
 import { STUDIO_PROMPT_ASSEMBLY_VERSION } from "@/lib/image-studio/studio-brand";
 import {
@@ -2152,6 +2154,58 @@ describe("image studio job submission", () => {
     const submitted = submitToQueueMock.mock.calls[0]![0];
     expect(JSON.stringify(submitted)).not.toContain("blob.vercel-storage.com");
     expect(JSON.stringify(submitted)).not.toContain("image-studio/secret");
+  });
+
+  it("waits only for the decode, and returns an image whose decode found no turn in time to reservations", async () => {
+    const bytes = await (await import("sharp"))
+      .default({
+        create: { width: 32, height: 32, channels: 3, background: "red" },
+      })
+      .png()
+      .toBuffer();
+    readReferenceImageMock.mockResolvedValue({
+      bytes,
+      contentType: "image/png",
+    });
+    uploadReferenceMock.mockResolvedValue("https://v3b.fal.media/files/b.png");
+    const styled = jobRow({
+      kind: "EDIT",
+      model: "google/nano-banana-2.1/edit",
+      styleLayoutOnly: true,
+      referenceLibraryIds: ["0199c1f0-0000-7000-8000-000000000001"],
+      prompt:
+        "Image 1 is a block map of a layout: grey shapes mark where the headline sits.",
+    });
+    jobFindUniqueOrThrowMock.mockResolvedValue(styled);
+    // Another preparation's decode holds the lane past the deadline.
+    let finishDecode!: () => void;
+    const decoding = decodeImage(
+      () =>
+        new Promise<void>((resolve) => {
+          finishDecode = resolve;
+        }),
+    );
+
+    const job = await runBefore(Date.now() + 30, () =>
+      createImageJob(BASE_INPUT),
+    );
+
+    // The reference was read before the lane, not behind it.
+    expect(readReferenceImageMock).toHaveBeenCalledOnce();
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+    expect(job.status).toBe("PENDING");
+    expect(jobUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { submitAttempts: 0, submitLeaseAt: expect.any(Date) },
+      }),
+    );
+    expect(jobUpdateMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "FAILED" }),
+      }),
+    );
+    finishDecode();
+    await decoding;
   });
 
   it("returns the winning row when two callers race the same key into the index", async () => {
