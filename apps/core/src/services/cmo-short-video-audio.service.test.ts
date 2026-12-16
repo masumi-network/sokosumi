@@ -2,9 +2,13 @@ import { FileSourceKind } from "@sokosumi/database";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
+  envState,
   driveHeadMock,
   driveReadUrlMock,
   loadLiveResourcesMock,
+  readStudioBlobTokenMock,
+  studioPutMock,
+  readStoredAssetBytesMock,
   submitToQueueMock,
   fetchQueueStatusMock,
   fetchQueueResultMock,
@@ -12,9 +16,13 @@ const {
   downloadMediaMock,
   runFfmpegMock,
 } = vi.hoisted(() => ({
+  envState: { FAL_KEY: "test-fal-key" as string | undefined },
   driveHeadMock: vi.fn(),
   driveReadUrlMock: vi.fn(),
   loadLiveResourcesMock: vi.fn(),
+  readStudioBlobTokenMock: vi.fn(),
+  studioPutMock: vi.fn(),
+  readStoredAssetBytesMock: vi.fn(),
   submitToQueueMock: vi.fn(),
   fetchQueueStatusMock: vi.fn(),
   fetchQueueResultMock: vi.fn(),
@@ -23,13 +31,21 @@ const {
   runFfmpegMock: vi.fn(),
 }));
 
+vi.mock("@/config/env", () => ({ getEnv: () => envState }));
 vi.mock("@/lib/drive-blob", () => ({
   driveHead: driveHeadMock,
   driveReadUrl: driveReadUrlMock,
 }));
 vi.mock("@/lib/evlog", () => ({ emitCoreWarning: vi.fn() }));
+vi.mock("@/lib/image-studio/blob-store", () => ({
+  readStudioBlobToken: readStudioBlobTokenMock,
+  studioPut: studioPutMock,
+}));
 vi.mock("@/services/file-search.service", () => ({
   loadLiveResources: loadLiveResourcesMock,
+}));
+vi.mock("@/services/image-studio-assets.service", () => ({
+  readStoredAssetBytes: readStoredAssetBytesMock,
 }));
 vi.mock("@/lib/image-studio/fal-client", () => ({
   submitToQueue: submitToQueueMock,
@@ -40,11 +56,18 @@ vi.mock("@/lib/image-studio/fal-client", () => ({
 }));
 vi.mock("@/lib/ffmpeg", () => ({ runFfmpeg: runFfmpegMock }));
 
-import { loadHarnessBrandVideos } from "./cmo-short-video-audio.service";
+import {
+  brandMusicBedPath,
+  ensureBrandMusicBedForProject,
+  loadHarnessBrandVideos,
+} from "./cmo-short-video-audio.service";
 
 describe("cmo-short-video-audio.service", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    envState.FAL_KEY = "test-fal-key";
+    readStudioBlobTokenMock.mockReturnValue("studio-token");
+    studioPutMock.mockResolvedValue({ pathname: "stored" });
   });
 
   it("skips invalid or oversized brand videos before hitting the 2-video cap", async () => {
@@ -115,6 +138,132 @@ describe("cmo-short-video-audio.service", () => {
       expect(fetchSpy).toHaveBeenCalledTimes(2);
     } finally {
       fetchSpy.mockRestore();
+    }
+  });
+
+  it("returns cached brand music bed from Studio Blob without calling fal", async () => {
+    const cachedWav = Buffer.from([82, 73, 70, 70, 1, 2, 3, 4]);
+    readStoredAssetBytesMock.mockResolvedValue(cachedWav);
+
+    const audio = await ensureBrandMusicBedForProject({
+      projectId: "p-cached",
+    });
+    expect(audio?.equals(cachedWav)).toBe(true);
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+  });
+
+  it("fails open to null when FAL_KEY is missing", async () => {
+    readStoredAssetBytesMock.mockResolvedValue(null);
+    envState.FAL_KEY = undefined;
+    expect(
+      await ensureBrandMusicBedForProject({ projectId: "p-no-fal" }),
+    ).toBeNull();
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+  });
+
+  it("builds a stable private Studio Blob path per project", () => {
+    expect(brandMusicBedPath("proj-42")).toBe(
+      "projects/proj-42/image-studio/brand-cast/music-v1.wav",
+    );
+  });
+
+  it("fails open without calling fal when Studio Blob cache read throws a transient error", async () => {
+    readStoredAssetBytesMock.mockRejectedValue(new Error("blob timeout"));
+    const audio = await ensureBrandMusicBedForProject({
+      projectId: "p-read-err",
+    });
+    expect(audio).toBeNull();
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+  });
+
+  it("generates Lyria2 music on cold cache, records cost, caches in Studio Blob, and deduplicates concurrent callers", async () => {
+    vi.useFakeTimers();
+    try {
+      const wav = new Uint8Array([82, 73, 70, 70, 9, 8, 7, 6]);
+      readStoredAssetBytesMock.mockResolvedValue(null);
+      submitToQueueMock.mockResolvedValue({
+        kind: "queued",
+        requestId: "req-lyria-1",
+      });
+      fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
+      fetchQueueResultMock.mockResolvedValue({
+        kind: "media",
+        media: [{ url: "https://fal.media/music.wav" }],
+      });
+      downloadMediaMock.mockResolvedValue({
+        bytes: wav,
+        contentType: "audio/wav",
+      });
+
+      const costs: number[] = [];
+      const callerACtrl = new AbortController();
+      const callerAPromise = ensureBrandMusicBedForProject({
+        projectId: "p-cold-dedupe",
+        signal: callerACtrl.signal,
+        onGeneratedCost: (usd) => {
+          costs.push(usd);
+        },
+      });
+      const callerBPromise = ensureBrandMusicBedForProject({
+        projectId: "p-cold-dedupe",
+      });
+
+      // Aborting caller A must not cancel caller B's shared generation task.
+      callerACtrl.abort();
+      await vi.advanceTimersByTimeAsync(4_000);
+
+      const [resA, resB] = await Promise.all([callerAPromise, callerBPromise]);
+      expect(resA).toBeNull();
+      expect(resB?.equals(Buffer.from(wav))).toBe(true);
+      expect(submitToQueueMock).toHaveBeenCalledTimes(1);
+      expect(costs).toEqual([0.1]);
+      expect(studioPutMock).toHaveBeenCalledWith(
+        "projects/p-cold-dedupe/image-studio/brand-cast/music-v1.wav",
+        Buffer.from(wav),
+        expect.objectContaining({
+          access: "private",
+          contentType: "audio/wav",
+        }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("still records Lyria2 cost and returns downloaded bytes if Studio Blob cache write throws", async () => {
+    vi.useFakeTimers();
+    try {
+      const wav = new Uint8Array([82, 73, 70, 70, 5, 5, 5, 5]);
+      readStoredAssetBytesMock.mockResolvedValue(null);
+      submitToQueueMock.mockResolvedValue({
+        kind: "queued",
+        requestId: "req-lyria-2",
+      });
+      fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
+      fetchQueueResultMock.mockResolvedValue({
+        kind: "media",
+        media: [{ url: "https://fal.media/music2.wav" }],
+      });
+      downloadMediaMock.mockResolvedValue({
+        bytes: wav,
+        contentType: "audio/wav",
+      });
+      studioPutMock.mockRejectedValueOnce(new Error("blob put failed"));
+
+      const costs: number[] = [];
+      const promise = ensureBrandMusicBedForProject({
+        projectId: "p-put-fail",
+        onGeneratedCost: (usd) => {
+          costs.push(usd);
+        },
+      });
+      await vi.advanceTimersByTimeAsync(4_000);
+
+      const res = await promise;
+      expect(res?.equals(Buffer.from(wav))).toBe(true);
+      expect(costs).toEqual([0.1]);
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

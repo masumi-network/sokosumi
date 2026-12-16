@@ -261,6 +261,7 @@ import {
   runPieceHarness,
 } from "@/services/cmo-piece-harness.service";
 import {
+  ensureBrandMusicBedForProject,
   generateShortVideoHeyGenClips,
   loadHarnessBrandVideos,
 } from "@/services/cmo-short-video-audio.service";
@@ -2486,52 +2487,73 @@ export async function createShortVideoHarnessJob(
     runAsBackgroundWork(async () => {
       let harnessSettledUsd = 0;
       try {
-        const [{ assets, assetDescriptions }, videoAssets, brandCast] =
-          await Promise.all([
-            loadHarnessReferenceAssets({
-              workspaceId: input.workspaceId,
-              userId: input.userId,
-              organizationId: access.organizationId,
-              referenceFileIds: input.referenceFileIds ?? [],
-              namedReferenceFiles: input.namedReferenceFiles,
-            }),
-            loadHarnessBrandVideos({
-              workspaceId: input.workspaceId,
-              userId: input.userId,
-              organizationId: access.organizationId,
-              fileIds: input.brandVideoFileIds ?? [],
-            }),
-            input.brand?.businessName
-              ? ensureBrandCastForProject({
-                  projectId: input.projectId,
-                  businessName: input.brand.businessName,
-                  website: input.brand.website ?? null,
-                  brandSummary: input.brand.brandSummary ?? null,
-                  audience: input.audience ?? null,
-                  voiceTone: input.brand.voiceTone ?? null,
-                  designDirection: input.brand.designDirection ?? null,
-                  colours: input.brand.colours,
-                  onGeneratedCost: async (costUsd) => {
-                    const sokoBotId =
-                      input.sokoBotId ??
-                      (
-                        await prisma.sokoBot.findFirst({
-                          where: { projectId: input.projectId },
-                          select: { id: true },
-                        })
-                      )?.id ??
-                      null;
-                    if (sokoBotId) {
-                      await recordSokoBotCheckUsage({
-                        sokoBotId,
-                        key: `cmo-brand-cast:${input.projectId}`,
-                        costUsd,
-                      }).catch(() => undefined);
-                    }
-                  },
-                })
-              : Promise.resolve([]),
-          ]);
+        const recordProjectCheckUsage = async (
+          key: string,
+          costUsd: number,
+        ) => {
+          const sokoBotId =
+            input.sokoBotId ??
+            (
+              await prisma.sokoBot.findFirst({
+                where: { projectId: input.projectId },
+                select: { id: true },
+              })
+            )?.id ??
+            null;
+          if (sokoBotId) {
+            await recordSokoBotCheckUsage({
+              sokoBotId,
+              key,
+              costUsd,
+            }).catch(() => undefined);
+          }
+        };
+        const [
+          { assets, assetDescriptions },
+          videoAssets,
+          brandCast,
+          brandMusicAudio,
+        ] = await Promise.all([
+          loadHarnessReferenceAssets({
+            workspaceId: input.workspaceId,
+            userId: input.userId,
+            organizationId: access.organizationId,
+            referenceFileIds: input.referenceFileIds ?? [],
+            namedReferenceFiles: input.namedReferenceFiles,
+          }),
+          loadHarnessBrandVideos({
+            workspaceId: input.workspaceId,
+            userId: input.userId,
+            organizationId: access.organizationId,
+            fileIds: input.brandVideoFileIds ?? [],
+          }),
+          input.brand?.businessName
+            ? ensureBrandCastForProject({
+                projectId: input.projectId,
+                businessName: input.brand.businessName,
+                website: input.brand.website ?? null,
+                brandSummary: input.brand.brandSummary ?? null,
+                audience: input.audience ?? null,
+                voiceTone: input.brand.voiceTone ?? null,
+                designDirection: input.brand.designDirection ?? null,
+                colours: input.brand.colours,
+                onGeneratedCost: (costUsd) =>
+                  recordProjectCheckUsage(
+                    `cmo-brand-cast:${input.projectId}`,
+                    costUsd,
+                  ),
+              })
+            : Promise.resolve([]),
+          ensureBrandMusicBedForProject({
+            projectId: input.projectId,
+            signal: AbortSignal.timeout(45_000),
+            onGeneratedCost: (costUsd) =>
+              recordProjectCheckUsage(
+                `cmo-brand-music:${input.projectId}`,
+                costUsd,
+              ),
+          }),
+        ]);
 
         // Compute the harness timeout AFTER cold-path Brand Cast generation so
         // the video run never overshoots the Lambda budget and gets hard-killed.
@@ -2595,6 +2617,7 @@ export async function createShortVideoHarnessJob(
             ? { assetDescriptions }
             : {}),
           ...(Object.keys(videoAssets).length > 0 ? { videoAssets } : {}),
+          musicAudio: brandMusicAudio,
           maxUsd,
           timeoutMs,
           signal: runSignal,
@@ -2629,7 +2652,7 @@ export async function createShortVideoHarnessJob(
               !existingVoiceover ||
               talkingWindows.length === 0
             ) {
-              return { costUsd: 0 };
+              return { musicAudio: brandMusicAudio, costUsd: 0 };
             }
             const generated = await generateShortVideoHeyGenClips({
               portraitPng: chosen.portraitPng,
@@ -2640,6 +2663,7 @@ export async function createShortVideoHarnessJob(
               signal: runSignal,
             });
             return {
+              musicAudio: brandMusicAudio,
               talkingCharacterClips: generated.clips,
               costUsd: generated.costUsd,
             };

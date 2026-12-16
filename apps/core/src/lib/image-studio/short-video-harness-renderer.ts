@@ -12,6 +12,7 @@ import {
   generateStudioHarnessImage,
   type StudioHarnessModel,
 } from "@/lib/image-studio/studio-harness-bridge";
+import { videoMusicMix } from "@/lib/image-studio/talking-video-edit";
 import { generateGatewayVideoClip } from "@/lib/image-studio/video-gateway-fallback";
 import { VIDEO_LAYOUTS } from "@/lib/image-studio/video-layout";
 
@@ -1703,79 +1704,10 @@ export async function renderShortVideoBeats(
     }
 
     const finalPath = path.join(workDir, "short-final.mp4");
-    if (input.voiceoverAudio) {
-      const voicePath = path.join(workDir, "voice.audio");
-      await writeFile(voicePath, input.voiceoverAudio);
-      if (input.musicAudio) {
-        const musicPath = path.join(workDir, "music.audio");
-        await writeFile(musicPath, input.musicAudio);
-        await runFfmpeg(
-          [
-            "-y",
-            "-protocol_whitelist",
-            "file",
-            "-i",
-            muxVideoPath,
-            "-i",
-            voicePath,
-            "-stream_loop",
-            "-1",
-            "-i",
-            musicPath,
-            "-filter_complex",
-            `[1:a]aresample=44100,apad,volume=1.0[vo];[2:a]aresample=44100,volume=0.18[mu];[vo][mu]amix=inputs=2:duration=longest:dropout_transition=2:normalize=0[a]`,
-            "-map",
-            "0:v:0",
-            "-map",
-            "[a]",
-            "-t",
-            totalDuration.toFixed(3),
-            "-c:v",
-            "copy",
-            "-c:a",
-            "aac",
-            "-b:a",
-            "128k",
-            "-movflags",
-            "+faststart",
-            finalPath,
-          ],
-          { cwd: workDir, timeoutMs: 45_000 },
-        );
-      } else {
-        await runFfmpeg(
-          [
-            "-y",
-            "-protocol_whitelist",
-            "file",
-            "-i",
-            muxVideoPath,
-            "-i",
-            voicePath,
-            "-af",
-            "aresample=44100,apad",
-            "-map",
-            "0:v:0",
-            "-map",
-            "1:a:0",
-            "-t",
-            totalDuration.toFixed(3),
-            "-c:v",
-            "copy",
-            "-c:a",
-            "aac",
-            "-b:a",
-            "128k",
-            "-movflags",
-            "+faststart",
-            finalPath,
-          ],
-          { cwd: workDir, timeoutMs: 45_000 },
-        );
-      }
-    } else if (input.musicAudio) {
-      const musicPath = path.join(workDir, "music.audio");
-      await writeFile(musicPath, input.musicAudio);
+    const durStr = totalDuration.toFixed(3);
+    const stereoAudio =
+      "aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo";
+    const runVoiceOnlyMux = async (voicePath: string) => {
       await runFfmpeg(
         [
           "-y",
@@ -1783,18 +1715,16 @@ export async function renderShortVideoBeats(
           "file",
           "-i",
           muxVideoPath,
-          "-stream_loop",
-          "-1",
           "-i",
-          musicPath,
+          voicePath,
           "-af",
-          "aresample=44100,volume=0.45",
+          `${stereoAudio},apad=whole_dur=${durStr},atrim=duration=${durStr}`,
           "-map",
           "0:v:0",
           "-map",
           "1:a:0",
           "-t",
-          totalDuration.toFixed(3),
+          durStr,
           "-c:v",
           "copy",
           "-c:a",
@@ -1807,7 +1737,8 @@ export async function renderShortVideoBeats(
         ],
         { cwd: workDir, timeoutMs: 45_000 },
       );
-    } else {
+    };
+    const runSilentMux = async () => {
       // Clean silent AAC track matching exact duration so every player handles the MP4 cleanly.
       await runFfmpeg(
         [
@@ -1817,7 +1748,7 @@ export async function renderShortVideoBeats(
           "-f",
           "lavfi",
           "-t",
-          totalDuration.toFixed(3),
+          durStr,
           "-i",
           "anullsrc=channel_layout=stereo:sample_rate=44100",
           "-map",
@@ -1837,6 +1768,50 @@ export async function renderShortVideoBeats(
         ],
         { cwd: workDir, timeoutMs: 45_000 },
       );
+    };
+
+    if (input.voiceoverAudio) {
+      const voicePath = path.join(workDir, "voice.audio");
+      await writeFile(voicePath, input.voiceoverAudio);
+      if (input.musicAudio) {
+        const musicPath = path.join(workDir, "music.audio");
+        await writeFile(musicPath, input.musicAudio);
+        try {
+          await runFfmpeg(
+            buildShortVideoVoiceMusicMuxArgs({
+              muxVideoPath,
+              voicePath,
+              musicPath,
+              totalDuration,
+              finalPath,
+            }),
+            { cwd: workDir, timeoutMs: 45_000 },
+          );
+        } catch {
+          // Music bed is optional polish; never let a bad music track or FFmpeg mux error fail the Reel.
+          await runVoiceOnlyMux(voicePath);
+        }
+      } else {
+        await runVoiceOnlyMux(voicePath);
+      }
+    } else if (input.musicAudio) {
+      const musicPath = path.join(workDir, "music.audio");
+      await writeFile(musicPath, input.musicAudio);
+      try {
+        await runFfmpeg(
+          buildShortVideoMusicOnlyMuxArgs({
+            muxVideoPath,
+            musicPath,
+            totalDuration,
+            finalPath,
+          }),
+          { cwd: workDir, timeoutMs: 45_000 },
+        );
+      } catch {
+        await runSilentMux();
+      }
+    } else {
+      await runSilentMux();
     }
 
     let cursor = 0;
@@ -1897,4 +1872,102 @@ export async function renderShortVideoBeats(
   } finally {
     await rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+const SHORT_VIDEO_STEREO_AUDIO =
+  "aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo";
+
+/**
+ * Builds FFmpeg 6.1.1-safe args for muxing voiceover + looped/ducked/faded
+ * background music onto a rendered short video. Never uses `-stream_loop -1`
+ * (which can hang FFmpeg 6 after muxing) — delegates sample-bounded looping,
+ * sidechain ducking, and fade-out to `videoMusicMix`.
+ */
+export function buildShortVideoVoiceMusicMuxArgs(input: {
+  muxVideoPath: string;
+  voicePath: string;
+  musicPath: string;
+  totalDuration: number;
+  finalPath: string;
+}): string[] {
+  const durStr = input.totalDuration.toFixed(3);
+  const filterGraph = [
+    `[1:a]${SHORT_VIDEO_STEREO_AUDIO},apad=whole_dur=${durStr},atrim=duration=${durStr},volume=1.0[vo]`,
+    ...videoMusicMix({
+      voice: "vo",
+      music: "2:a",
+      seconds: input.totalDuration,
+      hasVoice: true,
+    }),
+  ].join(";");
+  return [
+    "-y",
+    "-protocol_whitelist",
+    "file",
+    "-i",
+    input.muxVideoPath,
+    "-i",
+    input.voicePath,
+    "-i",
+    input.musicPath,
+    "-filter_complex",
+    filterGraph,
+    "-map",
+    "0:v:0",
+    "-map",
+    "[mix]",
+    "-t",
+    durStr,
+    "-c:v",
+    "copy",
+    "-c:a",
+    "aac",
+    "-b:a",
+    "128k",
+    "-movflags",
+    "+faststart",
+    input.finalPath,
+  ];
+}
+
+/**
+ * Builds FFmpeg 6.1.1-safe args for muxing looped + faded background music
+ * onto a voiceover-free short video without `-stream_loop -1`.
+ */
+export function buildShortVideoMusicOnlyMuxArgs(input: {
+  muxVideoPath: string;
+  musicPath: string;
+  totalDuration: number;
+  finalPath: string;
+}): string[] {
+  const durStr = input.totalDuration.toFixed(3);
+  const fadeSeconds = Math.min(1.5, Math.max(0.25, input.totalDuration * 0.15));
+  const fadeFrom = Math.max(0, input.totalDuration - fadeSeconds);
+  const loopSamples = Math.ceil(44100 * input.totalDuration);
+  return [
+    "-y",
+    "-protocol_whitelist",
+    "file",
+    "-i",
+    input.muxVideoPath,
+    "-i",
+    input.musicPath,
+    "-af",
+    `${SHORT_VIDEO_STEREO_AUDIO},volume=0.45,aloop=loop=-1:size=${loopSamples},atrim=duration=${durStr},afade=t=out:st=${fadeFrom.toFixed(3)}:d=${fadeSeconds.toFixed(2)}`,
+    "-map",
+    "0:v:0",
+    "-map",
+    "1:a:0",
+    "-t",
+    durStr,
+    "-c:v",
+    "copy",
+    "-c:a",
+    "aac",
+    "-b:a",
+    "128k",
+    "-movflags",
+    "+faststart",
+    input.finalPath,
+  ];
 }

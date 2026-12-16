@@ -34,9 +34,9 @@ describe("cmo-v39", () => {
   const cmoV38 = getSokoBotVersion("cmo-v38");
   const cmoV39 = getSokoBotVersion("cmo-v39");
 
-  it("registers cmo-v39 as opt-in candidate with dailySignals enabled while keeping cmo-v38 as default and frozen", () => {
+  it("keeps cmo-v39 intact and frozen with dailySignals enabled after cmo-v40 becomes the live hire default", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v38");
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v40");
     expect(CMO_SOKO_BOT_VERSION_IDS).toContain("cmo-v39");
     expect(cmoV39.id).toBe("cmo-v39");
     expect(cmoV39.profile).toBe("cmo");
