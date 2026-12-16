@@ -97,6 +97,11 @@ Commands and backticked paths are relative to the repository root unless stated 
 
 ## Read performance
 
+**Latency target, set before writing an endpoint.** Every new or changed `/v1` or `/auth` route, writes included, targets a warm p95 under 300 ms (p99 under 1 s), measured on [`ttfb_ms`](./deploys-and-observability.md#vercel-logs), not function duration.
+
+- Outside the target: cold starts, streaming and LLM calls, agent or job execution, webhooks. A route that waits on an outside service says so.
+- The PR description says how each new or changed endpoint was checked: measured at a realistic data size, or why it cannot be slow. If it cannot meet the target, it says so and why.
+
 - **Index the small Network of a shared table.** A read of shared rows filtered to `network = 'preprod'` walks every Mainnet row the index order passes: the Preprod Task page of the delegation scan read all delegations on each tick, and a Preprod turn's history read the bot's whole Mainnet history. Give such a read a partial index `WHERE network = 'preprod'` (`soko_bot_delegation_preprod_id_idx`, `soko_bot_turn_preprod_history_idx`), and `EXPLAIN (ANALYZE, BUFFERS)` it against Mainnet-sized synthetic rows with few Preprod ones: production holds too few Preprod rows to show it. A filter that hides a Network's rows while it is off strands its in-flight work the same way: give the off path its own exit (`endSwitchedOffPreprodTurn`).
 - **Preserve access when cutting round trips.** Keep live authorization, rate limits and single-use guarantees when joining reads or reusing matching request context. Test the applicable denial, revocation or concurrent-use case to catch weakened checks.
 - **Parallelize independent work.** Keep validation and prerequisite reads ahead of the work they gate, and test that skipped paths issue no downstream reads. Await Prisma queries sequentially inside an interactive transaction because its single connection serializes queries even with `Promise.all`. [Core data access](./core-data-access.md#interactive-transactions-avoid-on-read-only-gets)

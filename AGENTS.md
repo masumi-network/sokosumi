@@ -16,6 +16,7 @@ Use the matching sections as needed. Skip unrelated material.
 ## Always apply
 
 - Core owns data. Web uses the generated client through services/actions, including domain enums. Core uses versioned OpenAPI routes, direct Prisma and [Network scope](apps/core/AGENTS.md#network-scope) for Network models.
+- Before writing or changing a `/v1` or `/auth` endpoint, read the [latency target](docs/agents/coding-conventions.md#read-performance): warm p95 under 300 ms.
 - Edit sources, regenerate artifacts. For Core endpoints run `pnpm --filter @sokosumi/core-client generate:snapshot` then Web typecheck. Map every user-facing `/v1` operation to [CLI and MCP](docs/agents/agent-surface.md).
 - Reuse existing implementations. Preserve API versions, migrations and existing comments unless asked to change them. Document recurring or costly failures at the source, preferably with a mechanical check.
 - Use plain icons. CI rejects sparkles and magic wands.
