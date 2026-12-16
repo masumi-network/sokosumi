@@ -570,4 +570,120 @@ describe("cmo-short-video-harness.service", () => {
       }),
     );
   });
+
+  it("strips optional asset: prefixes on siteAsset, poseAsset, and videoAsset refs during script drafting", async () => {
+    const mp4 = Buffer.from("mp4-asset-prefix-ok");
+    const poster = await tinyPng("#0d0d0d");
+    const sheet = await tinyPng("#1a1a1a");
+    renderShortVideoBeatsMock.mockResolvedValueOnce({
+      mp4,
+      posterPng: poster,
+      contactSheetPng: sheet,
+      durationSeconds: 12,
+      beats: [
+        {
+          index: 0,
+          kind: "website_video_clip",
+          durationSec: 4,
+          hash: "h1",
+          clipMp4: Buffer.from("b1"),
+          keyframePng: poster,
+          costUsd: 0,
+        },
+        {
+          index: 1,
+          kind: "site_capture",
+          durationSec: 4,
+          hash: "h2",
+          clipMp4: Buffer.from("b2"),
+          keyframePng: poster,
+          costUsd: 0,
+        },
+        {
+          index: 2,
+          kind: "html_card",
+          durationSec: 4,
+          hash: "h3",
+          clipMp4: Buffer.from("b3"),
+          keyframePng: poster,
+          costUsd: 0,
+        },
+      ],
+      audioSyncAudit: {
+        voiceoverDurationSec: 9.5,
+        totalVideoDurationSec: 12,
+        beats: [],
+        findings: [],
+      },
+    });
+
+    agentGenerateMock.mockImplementationOnce(async (cfg) => {
+      cfg.prepareStep({ stepNumber: 0 });
+      const drafted = (await cfg.tools.draft_video_script!.execute({
+        caption:
+          "Your marketing calendar writes, designs and schedules itself while you approve in one tap.",
+        hook: "Zero agency status calls",
+        voiceover:
+          "Skip Monday agency threads. One plan, crisp visuals, and one-tap approval before anything goes live.",
+        beats: [
+          {
+            kind: "website_video_clip",
+            durationSec: 4,
+            videoAsset: "asset:video-1.mp4",
+            onScreenText: "Zero agency status calls",
+          },
+          {
+            kind: "site_capture",
+            durationSec: 4,
+            siteAsset: "asset:site-1.png",
+          },
+          {
+            kind: "character_pose",
+            durationSec: 3,
+            poseAsset: "asset:char-pose-1.png",
+          },
+          {
+            kind: "html_card",
+            durationSec: 3,
+            html: "<div>Try acme.example</div>",
+          },
+        ],
+      })) as { audit: string[] };
+      expect(drafted.audit).toEqual([]);
+      cfg.prepareStep({ stepNumber: 1 });
+      await cfg.tools.render_short_video!.execute({ review: "Pass 1 cut" });
+      cfg.prepareStep({ stepNumber: 2 });
+      await cfg.tools.inspect_visual!.execute({ render: "cut-1.mp4" });
+      cfg.prepareStep({ stepNumber: 3 });
+      await cfg.tools.finalize_video!.execute({
+        rationale: "Clean normalized asset refs.",
+        review: "All beats clear.",
+      });
+    });
+
+    const mockRenderer: CreativeRenderer = {
+      backend: "browser",
+      render: vi.fn(),
+      renderBatch: vi.fn(),
+    };
+
+    const result = await runShortVideoPieceHarness({
+      brief: "Show founders autonomous marketing",
+      channel: "instagram",
+      verifiedFacts: ["CMO plans, writes, designs and schedules social posts."],
+      assets: {
+        "site-1.png": await tinyPng("#111111"),
+        "char-pose-1.png": await tinyPng("#222222"),
+      },
+      videoAssets: { "video-1.mp4": Buffer.from("mp4-source") },
+      renderer: mockRenderer,
+      reviewFinalVideo: false,
+      reviewCreative: false,
+    });
+
+    expect(result.script.beats[0]?.videoAsset).toBe("video-1.mp4");
+    expect(result.script.beats[1]?.siteAsset).toBe("site-1.png");
+    expect(result.script.beats[2]?.poseAsset).toBe("char-pose-1.png");
+    expect(result.mp4).toEqual(mp4);
+  });
 });

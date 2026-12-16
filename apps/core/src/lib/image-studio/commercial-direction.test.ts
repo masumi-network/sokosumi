@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
 import { briefSchema, nextTake, type Story } from "./commercial-board";
 import { directCommercial, reviewCommercialTake } from "./commercial-direction";
 
@@ -119,10 +120,14 @@ it("judges the payoff against the original performer and retains the correction"
     defect: "Restore the blue coat",
     reviewTokens: 300,
   });
+  expect(sokoBotModelRequest).toHaveBeenLastCalledWith({
+    role: "judge",
+    model: "google/gemini-3.8-flash",
+  });
   expect(generate.mock.lastCall?.[0].maxOutputTokens).toBe(1000);
   expect(generate.mock.lastCall?.[0].messages[0].content).toEqual([
     { type: "text", text: take.prompt },
-    { type: "image", image: sheet },
-    { type: "image", image: reference },
+    { type: "file", data: sheet, mediaType: "image/jpeg" },
+    { type: "file", data: reference, mediaType: "image/png" },
   ]);
 });
