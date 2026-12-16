@@ -388,6 +388,7 @@ export async function readCmoCreditUsage(input: {
   periodStart: Date | null;
   now: Date;
   scope?: MainnetScope;
+  limit: <T>(read: () => Promise<T>) => Promise<T>;
 }): Promise<CmoCreditUsage> {
   const scope = input.scope ?? createNetworkScope("mainnet");
   const hasBillingPeriod =
@@ -402,18 +403,21 @@ export async function readCmoCreditUsage(input: {
     ? CMO_PLAN_CREDITS[cmoVolumeLevelForTier(input.tier)]
     : null;
 
-  const lab = labTurnIdsWhere(
-    Prisma.sql`t."sokoBotId" = ${input.sokoBotId}::uuid
+  const { limit } = input;
+  const lab = limit(() =>
+    labTurnIdsWhere(
+      Prisma.sql`t."sokoBotId" = ${input.sokoBotId}::uuid
       AND t."createdAt" >= ${since}::timestamp - interval '1 day'`,
+    ),
   );
 
   const [turns, media, tasks, jobs] = await Promise.all([
     lab.then((excluded) =>
-      turnChargesSince(scope, [input.sokoBotId], excluded, since),
+      limit(() => turnChargesSince(scope, [input.sokoBotId], excluded, since)),
     ),
-    projectMediaUsageSince(scope, input.projectId, since),
-    projectTaskChargesSince(scope, input.projectId, since),
-    projectJobChargesSince(scope, input.projectId, since),
+    limit(() => projectMediaUsageSince(scope, input.projectId, since)),
+    limit(() => projectTaskChargesSince(scope, input.projectId, since)),
+    limit(() => projectJobChargesSince(scope, input.projectId, since)),
   ]);
 
   const writingCents = BigInt(turns[0]?.cents ?? 0n);

@@ -277,6 +277,7 @@ describe("readCmoCreditUsage", () => {
     const lab = Promise.withResolvers<string[]>();
     labTurnIdsWhereMock.mockReturnValueOnce(lab.promise);
     const usage = readCmoCreditUsage({
+      limit: (read) => read(),
       projectId: "project-1",
       sokoBotId: "bot-1",
       tier: null,
@@ -327,6 +328,7 @@ describe("readCmoCreditUsage", () => {
     ]);
 
     const usage = await readCmoCreditUsage({
+      limit: (read) => read(),
       projectId: "project-1",
       sokoBotId: "bot-1",
       tier: "growth",
@@ -362,6 +364,7 @@ describe("readCmoCreditUsage", () => {
     const now = new Date("2026-12-07T12:00:00.000Z");
 
     const usage = await readCmoCreditUsage({
+      limit: (read) => read(),
       projectId: "project-1",
       sokoBotId: "bot-1",
       tier: null,
