@@ -59,48 +59,85 @@ export class Slot {
  * 4 GB on Dec 12 and Dec 14, 2026. Serialized until a mixed run on Vercel's
  * runtime measures their peak together.
  *
- * Reentrant: a step that holds the slot (a settlement drawing its cards in
- * Chromium) runs its nested heavy work under the same hold. The hold ends
- * with the step, so background work it started does not inherit it.
+ * Only Chromium joins a step that holds the slot (a settlement drawing its
+ * cards, a preparation capturing the site): settlement and preparation never
+ * do. The step's hold ends when the step returns and every browser that
+ * joined it has closed, so a joined browser that was aborted, or that work
+ * started in the background keeps running, never outlives the slot.
  */
 const heavy = new Slot();
-const holding = new AsyncLocalStorage<{ held: boolean }>();
+
+interface Token {
+  held: boolean;
+  /** Browsers that joined this hold; its release waits for them to close. */
+  joined: Set<Promise<void>>;
+}
+const holding = new AsyncLocalStorage<Token>();
 
 export interface HeavyHold {
-  /** Runs `work` as this hold, so its nested heavy work does not wait. */
+  /** Runs `work` as this hold, so a browser it opens joins the hold. */
   run<T>(work: () => Promise<T>): Promise<T>;
-  release(): void;
+  /** Frees the slot once every browser that joined the hold has closed. */
+  release(): Promise<void>;
+  /** For a joined browser: `closed` settles once its Chromium is gone. */
+  track(closed: Promise<void>): void;
 }
 
 function hold(release: () => void): HeavyHold {
-  const token = { held: true };
+  const token: Token = { held: true, joined: new Set() };
+  let releasing: Promise<void> | undefined;
   return {
     run: (work) => holding.run(token, work),
     release: () => {
-      token.held = false;
-      release();
+      releasing ??= (async () => {
+        token.held = false;
+        await Promise.allSettled([...token.joined]);
+        release();
+      })();
+      return releasing;
     },
+    track: () => {},
   };
 }
 
-const NESTED: HeavyHold = { run: (work) => work(), release: () => {} };
-
-function holdsHeavySlot(): boolean {
-  return holding.getStore()?.held === true;
-}
-
-/** The slot now, or null when another step holds it: the caller defers. */
+/** The slot now, or null when any step holds it: the caller defers. */
 export function tryTakeHeavySlot(): HeavyHold | null {
-  if (holdsHeavySlot()) return NESTED;
   const release = heavy.tryTake();
   return release ? hold(release) : null;
 }
 
-/** The slot once free, waiting in order; `signal` ending first throws `busy`. */
-export async function takeHeavySlot(
+/**
+ * For Chromium only: the hold of the step it runs in, or the slot once free,
+ * waiting in order; `signal` ending first throws `busy`.
+ */
+export async function takeHeavySlotForBrowser(
   signal: AbortSignal | undefined,
   busy: (reason: unknown) => Error,
 ): Promise<HeavyHold> {
-  if (holdsHeavySlot()) return NESTED;
+  const token = holding.getStore();
+  if (token?.held) {
+    return {
+      run: (work) => work(),
+      release: async () => {},
+      track: (closed) => {
+        token.joined.add(closed);
+      },
+    };
+  }
   return hold(await heavy.take(signal, busy));
+}
+
+const deadlines = new AsyncLocalStorage<number>();
+
+/**
+ * Runs `work` with an invocation deadline (a cron's): every browser it opens
+ * stops by then, and stopping for it is capacity (`BrowserBusy`), retried by
+ * the next run, not a failure of the work.
+ */
+export function runBefore<T>(deadlineMs: number, work: () => Promise<T>) {
+  return deadlines.run(deadlineMs, work);
+}
+
+export function invocationDeadline(): number | undefined {
+  return deadlines.getStore();
 }

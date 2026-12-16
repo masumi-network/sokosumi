@@ -128,7 +128,8 @@ vi.mock("@/config/env", () => ({
   getBetterAuthPublicBaseUrl: () => "http://localhost:3001",
 }));
 
-vi.mock("@/lib/db/prisma", () => {
+vi.mock("@/lib/db/prisma", async () => {
+  const { withSubmitLeaseFilter } = await import("@/test/reservation-sweep");
   const client = {
     projectImageJob: {
       aggregate: jobAggregateMock,
@@ -137,7 +138,7 @@ vi.mock("@/lib/db/prisma", () => {
       findFirst: jobFindFirstMock,
       findUnique: jobFindUniqueMock,
       findUniqueOrThrow: jobFindUniqueOrThrowMock,
-      findMany: jobFindManyMock,
+      findMany: withSubmitLeaseFilter(jobFindManyMock),
       update: jobUpdateMock,
       updateMany: jobUpdateManyMock,
     },
@@ -2152,6 +2153,47 @@ describe("image studio job submission", () => {
     const submitted = submitToQueueMock.mock.calls[0]![0];
     expect(JSON.stringify(submitted)).not.toContain("blob.vercel-storage.com");
     expect(JSON.stringify(submitted)).not.toContain("image-studio/secret");
+  });
+
+  it("reads one preparation's reference pictures at a time per instance", async () => {
+    jobFindUniqueOrThrowMock.mockResolvedValue(
+      jobRow({
+        kind: "EDIT",
+        model: DEFAULT_IMAGE_ENDPOINT_EDIT,
+        referenceAssetIds: ["asset-1"],
+      }),
+    );
+    assetFindManyMock.mockResolvedValue([
+      { id: "asset-1", blobPathname: "p", contentType: "image/png", bytes: 10 },
+    ]);
+    let finishFirst!: () => void;
+    readAssetBytesMock
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishFirst = () => resolve(new Uint8Array([1]));
+          }),
+      )
+      .mockResolvedValue(new Uint8Array([2]));
+    uploadReferenceMock.mockResolvedValue("https://v3b.fal.media/files/z.png");
+    submitToQueueMock.mockResolvedValue({ kind: "queued", requestId: "fal-3" });
+
+    const first = createImageJob({
+      ...BASE_INPUT,
+      referenceAssetIds: ["asset-1"],
+    });
+    await vi.waitFor(() => expect(readAssetBytesMock).toHaveBeenCalledOnce());
+    const second = createImageJob({
+      ...BASE_INPUT,
+      idempotencyKey: "key-second",
+      referenceAssetIds: ["asset-1"],
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(readAssetBytesMock).toHaveBeenCalledOnce();
+
+    finishFirst();
+    await Promise.all([first, second]);
+    expect(readAssetBytesMock).toHaveBeenCalledTimes(2);
   });
 
   it("returns the winning row when two callers race the same key into the index", async () => {

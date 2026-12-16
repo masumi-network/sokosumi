@@ -6,7 +6,7 @@ vi.mock("@/config/env", () => ({
   getEnv: () => ({ CHROMIUM_EXECUTABLE_PATH: "/chrome" }),
 }));
 
-import { tryTakeHeavySlot } from "./heavy-work";
+import { runBefore, tryTakeHeavySlot } from "./heavy-work";
 import { BrowserBusy, withBrowser } from "./site-capture";
 
 interface FakeBrowser {
@@ -124,7 +124,8 @@ describe("the instance's one browser", () => {
     const next = withBrowser(async () => "next");
 
     controller.abort(new Error("deadline"));
-    await expect(starting).rejects.toThrow("deadline");
+    // Chromium never came up: capacity, retried later.
+    await expect(starting).rejects.toBeInstanceOf(BrowserBusy);
     // The slot is still held: the first Chromium has not come up to close.
     expect(launch).toHaveBeenCalledOnce();
 
@@ -146,32 +147,107 @@ describe("the instance's one browser", () => {
       step.run(() => withBrowser(async () => "cards")),
     ).resolves.toBe("cards");
     expect(launch).toHaveBeenCalledOnce();
-    // Another settlement or preparation is refused, not queued.
+    // Another settlement or preparation is refused, inside the hold too.
     expect(tryTakeHeavySlot()).toBeNull();
+    await expect(step.run(async () => tryTakeHeavySlot())).resolves.toBeNull();
 
-    step.release();
+    await step.release();
     await expect(outside).resolves.toBe("outside");
     const after = tryTakeHeavySlot();
     expect(after).not.toBeNull();
-    after!.release();
+    await after!.release();
   });
 
-  it("does not lend a finished hold to background work it started", async () => {
-    let open!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      open = resolve;
+  it("keeps the slot until a joined browser aborted mid-start has closed", async () => {
+    let started!: () => void;
+    launch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          started = () => {
+            const browser = fakeBrowser();
+            browsers.push(browser);
+            resolve(browser);
+          };
+        }),
+    );
+    const step = tryTakeHeavySlot()!;
+    const controller = new AbortController();
+    const nested = step.run(() =>
+      withBrowser(async () => "never", { signal: controller.signal }),
+    );
+    await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce());
+    controller.abort(new Error("budget"));
+    await expect(nested).rejects.toBeInstanceOf(BrowserBusy);
+
+    let released = false;
+    const releasing = step.release().then(() => {
+      released = true;
     });
-    const first = tryTakeHeavySlot()!;
-    const background = first.run(async () => {
-      const later = gate.then(() => tryTakeHeavySlot());
-      return { later };
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(released).toBe(false);
+    expect(tryTakeHeavySlot()).toBeNull();
+
+    started();
+    await releasing;
+    expect(browsers[0]!.close).toHaveBeenCalled();
+    const next = tryTakeHeavySlot();
+    expect(next).not.toBeNull();
+    await next!.release();
+  });
+
+  it("keeps the slot for a browser background work opened while the hold was live, and not after", async () => {
+    let finish!: () => void;
+    const step = tryTakeHeavySlot()!;
+    let later!: () => Promise<string>;
+    const detached = await step.run(async () => {
+      later = () => withBrowser(async () => "after");
+      // Started in the background, not awaited by the step.
+      return {
+        running: withBrowser(
+          () =>
+            new Promise<string>((resolve) => {
+              finish = () => resolve("background");
+            }),
+        ),
+      };
     });
-    const { later } = await background;
-    first.release();
-    const second = tryTakeHeavySlot();
-    expect(second).not.toBeNull();
-    open();
-    await expect(later).resolves.toBeNull();
-    second!.release();
+    await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce());
+
+    let released = false;
+    const releasing = step.release().then(() => {
+      released = true;
+    });
+    // Opened by the same context after release: waits for the slot.
+    const afterRelease = step.run(() => later());
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(released).toBe(false);
+    expect(launch).toHaveBeenCalledOnce();
+
+    finish();
+    await expect(detached.running).resolves.toBe("background");
+    await releasing;
+    await expect(afterRelease).resolves.toBe("after");
+    expect(peak).toBe(1);
+  });
+
+  it("stops a browser at the invocation's deadline as BrowserBusy", async () => {
+    const running = runBefore(Date.now() + 20, () =>
+      withBrowser(() => new Promise(() => undefined)),
+    );
+    await expect(running).rejects.toBeInstanceOf(BrowserBusy);
+    await vi.waitFor(() => expect(browsers[0]!.close).toHaveBeenCalled());
+    await expect(withBrowser(async () => "next")).resolves.toBe("next");
+  });
+
+  it("treats a Chromium start that timed out as BrowserBusy and frees the slot", async () => {
+    launch.mockImplementationOnce(async () => {
+      throw Object.assign(new Error("Timed out after 30000 ms"), {
+        name: "TimeoutError",
+      });
+    });
+    await expect(withBrowser(async () => "never")).rejects.toBeInstanceOf(
+      BrowserBusy,
+    );
+    await expect(withBrowser(async () => "next")).resolves.toBe("next");
   });
 });

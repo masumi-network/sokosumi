@@ -4106,6 +4106,15 @@ async function sendClaimedJob(
 }
 
 /**
+ * Image preparation's decodes (product cutout, references, lettering mask),
+ * one at a time per instance, beside at most one heavy step
+ * (`lib/heavy-work.ts`). Each decodes a few pictures within
+ * `MAX_IMAGE_PIXELS`; unbounded, a CMO burst could run many at once. They wait
+ * rather than defer: each takes seconds, and the request is waiting on it.
+ */
+const imageDecodes = pLimit(1);
+
+/**
  * Hand a claimed video back to reservation recovery, before anything was
  * prepared or bought. Answers at once: a POST or a sync never waits behind
  * another preparation, and the sweep's `recoverReservation` claims it again.
@@ -4188,7 +4197,7 @@ async function prepareAndSend(
       return await failBeforeSend(job, reason, error);
     } finally {
       stopRenewing();
-      heavy.release();
+      await heavy.release();
     }
     return await submitPreparedJob(job, request);
   }
@@ -4231,8 +4240,11 @@ async function prepareAndSend(
     }
     let flatCutout = false;
     if (job.useProductCutout) {
-      const { checksum, bytes } = await readProductCutout(job, organizationId);
-      flatCutout = await isFlatStudioCutout(bytes);
+      const { checksum } = await imageDecodes(async () => {
+        const cutout = await readProductCutout(job, organizationId);
+        flatCutout = await isFlatStudioCutout(cutout.bytes);
+        return cutout;
+      });
       if (job.productCutoutChecksum && job.productCutoutChecksum !== checksum)
         throw unprocessableEntity("The original product photo has changed.");
       if (!job.productCutoutChecksum) {
@@ -4252,7 +4264,7 @@ async function prepareAndSend(
       (!(letteringEdit && job.exportHeadline) && !styled) ||
       job.model === RECRAFT_VECTOR_ENDPOINT;
     const [imageUrls, brand] = await Promise.all([
-      buildReferenceUrls(job, organizationId),
+      imageDecodes(() => buildReferenceUrls(job, organizationId)),
       loadStudioBrand(job.projectId, { includeWebsiteLook }),
     ]);
     preflightReason = "request_not_supported";
@@ -4357,11 +4369,17 @@ async function prepareAndSend(
             "Ideogram lettering needs the delivered backdrop as a reference.",
           );
         }
-        const backdrop = await downloadMedia(
-          imageUrls[0],
-          LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES,
+        const backdropUrl = imageUrls[0];
+        const mask = await imageDecodes(async () =>
+          renderHeadlineMask(
+            (
+              await downloadMedia(
+                backdropUrl,
+                LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES,
+              )
+            ).bytes,
+          ),
         );
-        const mask = await renderHeadlineMask(backdrop.bytes);
         if (job.exportHeadline)
           finalPrompt = buildStudioLetteringPrompt(
             job.exportHeadline,
@@ -5972,7 +5990,7 @@ async function storeMedia(
     );
   } finally {
     settlingMedia.delete(job.id);
-    heavy.release();
+    await heavy.release();
   }
 }
 
@@ -8151,33 +8169,63 @@ export async function recoverUnclaimedReservations(
   return recovery;
 }
 
-function unclaimedReservations(now: Date, projectId?: string) {
-  return prisma.projectImageJob.findMany({
-    where: {
-      ...(projectId ? { projectId } : {}),
-      status: ProjectImageJobStatus.PENDING,
-      submitAttempts: 0,
-      createdAt: { lt: new Date(now.getTime() - PENDING_RECOVERY_AFTER_MS) },
-    },
-    // Rows never tried first, then the least recently deferred: a deferral
-    // moves a row to the back, so 20 rows a sweep reach every one in turn.
-    orderBy: [
-      { submitLeaseAt: { sort: "asc", nulls: "first" } },
-      { createdAt: "asc" },
-    ],
-    take: 20,
-    select: {
-      id: true,
-      createdAt: true,
-      submitLeaseAt: true,
-      kind: true,
-      parentAssetId: true,
-      idempotencyKey: true,
-      settings: true,
-      projectId: true,
-      requestedByUserId: true,
-    },
-  });
+const RESERVATIONS_PER_SWEEP = 20;
+
+/**
+ * Up to 20 reservations, half of them kept for videos deferred for capacity
+ * (least recently deferred first), so a stream of new rows cannot push one
+ * past its abandon limit unattempted. A share either group leaves unused
+ * goes to the other.
+ */
+async function unclaimedReservations(now: Date, projectId?: string) {
+  const where = {
+    ...(projectId ? { projectId } : {}),
+    status: ProjectImageJobStatus.PENDING,
+    submitAttempts: 0,
+    createdAt: { lt: new Date(now.getTime() - PENDING_RECOVERY_AFTER_MS) },
+  } satisfies Prisma.ProjectImageJobWhereInput;
+  const select = {
+    id: true,
+    createdAt: true,
+    submitLeaseAt: true,
+    kind: true,
+    parentAssetId: true,
+    idempotencyKey: true,
+    settings: true,
+    projectId: true,
+    requestedByUserId: true,
+  } satisfies Prisma.ProjectImageJobSelect;
+  const read = (deferred: boolean) =>
+    prisma.projectImageJob.findMany({
+      where: { ...where, submitLeaseAt: deferred ? { not: null } : null },
+      orderBy: deferred
+        ? [{ submitLeaseAt: "asc" }, { id: "asc" }]
+        : [{ createdAt: "asc" }, { id: "asc" }],
+      take: RESERVATIONS_PER_SWEEP,
+      select,
+    });
+  const [fresh, deferred] = await Promise.all([read(false), read(true)]);
+  return sweepShare(deferred, fresh);
+}
+
+/**
+ * At least half of a sweep for videos deferred on capacity, the rest for
+ * fresh reservations; either side gets what the other leaves. Alternated, so
+ * a sweep that stops at its deadline reaches both.
+ */
+export function sweepShare<T>(deferred: T[], fresh: T[]): T[] {
+  const deferredTake = Math.max(
+    RESERVATIONS_PER_SWEEP / 2,
+    RESERVATIONS_PER_SWEEP - fresh.length,
+  );
+  const picked = deferred.slice(0, deferredTake);
+  const rest = fresh.slice(0, RESERVATIONS_PER_SWEEP - picked.length);
+  return Array.from(
+    { length: Math.max(picked.length, rest.length) },
+    (_, index) => [picked[index], rest[index]],
+  )
+    .flat()
+    .filter((job): job is T => job !== undefined);
 }
 
 async function recoverReservation(

@@ -63,12 +63,13 @@ vi.mock("@/config/env", () => ({
   getBetterAuthPublicBaseUrl: () => "https://core.example.com",
 }));
 vi.mock("@vercel/blob", () => ({ put: putMock }));
-vi.mock("@/lib/db/prisma", () => {
+vi.mock("@/lib/db/prisma", async () => {
+  const { withSubmitLeaseFilter } = await import("@/test/reservation-sweep");
   const client = {
     projectImageJob: {
       findUnique: jobFindUniqueMock,
       findUniqueOrThrow: vi.fn(),
-      findMany: jobFindManyMock,
+      findMany: withSubmitLeaseFilter(jobFindManyMock),
       // No shape of a delivered video waits to be cut.
       findFirst: vi.fn().mockResolvedValue(null),
       update: jobUpdateMock,

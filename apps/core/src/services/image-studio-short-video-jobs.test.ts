@@ -208,6 +208,7 @@ import {
   recoverUnclaimedReservations,
   requestVideoShape,
   settleWithMedia,
+  sweepShare,
 } from "@/services/image-studio-jobs.service";
 
 const {
@@ -460,7 +461,9 @@ describe("starting a short", () => {
       settings: stored.settings,
     };
     jobFindManyMock.mockImplementation(async ({ where }) =>
-      where.status === "PENDING" ? [row] : [],
+      where.status === "PENDING" && where.submitLeaseAt?.not === null
+        ? [row]
+        : [],
     );
     stored = { ...stored, status: "PENDING", submitAttempts: 0 };
     expect(await recoverUnclaimedReservations()).toEqual({
@@ -470,10 +473,8 @@ describe("starting a short", () => {
     });
     expect(jobFindManyMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        orderBy: [
-          { submitLeaseAt: { sort: "asc", nulls: "first" } },
-          { createdAt: "asc" },
-        ],
+        where: expect.objectContaining({ submitLeaseAt: { not: null } }),
+        orderBy: [{ submitLeaseAt: "asc" }, { id: "asc" }],
       }),
     );
     expect(speakVoiceoverMock).not.toHaveBeenCalled();
@@ -486,6 +487,20 @@ describe("starting a short", () => {
     });
     expect(speakVoiceoverMock).toHaveBeenCalledOnce();
     expect(submitToQueueMock).toHaveBeenCalledOnce();
+  });
+
+  it("keeps half of every sweep for deferred videos, and gives either side what the other leaves", () => {
+    const rows = (prefix: string, count: number) =>
+      Array.from({ length: count }, (_, index) => `${prefix}${index}`);
+
+    const full = sweepShare(rows("d", 30), rows("f", 30));
+    expect(full).toHaveLength(20);
+    expect(full.filter((id) => id.startsWith("d"))).toEqual(rows("d", 10));
+    expect(full.slice(0, 4)).toEqual(["d0", "f0", "d1", "f1"]);
+
+    expect(sweepShare(rows("d", 30), rows("f", 3))).toHaveLength(20);
+    expect(sweepShare(rows("d", 2), rows("f", 30))).toHaveLength(20);
+    expect(sweepShare([], rows("f", 30))).toEqual(rows("f", 20));
   });
 
   it("quotes music, voice and timing, and sends the music as its one request", async () => {

@@ -2,7 +2,11 @@ import { ssrfSafeFetch, ssrfSafeStreamFetch } from "@sokosumi/net";
 import type { Browser, HTTPRequest, HTTPResponse, Page } from "puppeteer-core";
 
 import { getEnv } from "@/config/env";
-import { Slot, takeHeavySlot } from "@/lib/heavy-work";
+import {
+  invocationDeadline,
+  Slot,
+  takeHeavySlotForBrowser,
+} from "@/lib/heavy-work";
 import {
   classifySiteHost,
   FIRST_PARTY_CRAWL_SUBDOMAINS,
@@ -154,19 +158,27 @@ async function launchBrowser(softwareRendering?: boolean): Promise<Browser> {
   const env = getEnv();
   const puppeteer = await import("puppeteer-core");
   const args = softwareRendering ? ["--disable-gpu"] : [];
-  if (env.CHROMIUM_EXECUTABLE_PATH) {
-    return await puppeteer.launch({
-      headless: true,
-      args,
-      executablePath: env.CHROMIUM_EXECUTABLE_PATH,
-    });
-  }
-  const chromium = (await import("@sparticuz/chromium-min")).default;
-  chromium.setGraphicsMode = false;
-  return await puppeteer.launch({
-    args: [...chromium.args, ...args],
-    headless: true,
-    executablePath: await chromium.executablePath(env.CHROMIUM_EXECUTABLE_URL),
+  const launching = env.CHROMIUM_EXECUTABLE_PATH
+    ? puppeteer.launch({
+        headless: true,
+        args,
+        executablePath: env.CHROMIUM_EXECUTABLE_PATH,
+      })
+    : import("@sparticuz/chromium-min").then(async ({ default: chromium }) => {
+        chromium.setGraphicsMode = false;
+        return puppeteer.launch({
+          args: [...chromium.args, ...args],
+          headless: true,
+          executablePath: await chromium.executablePath(
+            env.CHROMIUM_EXECUTABLE_URL,
+          ),
+        });
+      });
+  return launching.catch((error: unknown) => {
+    // A start that timed out is a starved instance, not a broken caller.
+    if (error instanceof Error && error.name === "TimeoutError")
+      throw new BrowserBusy(error);
+    throw error;
   });
 }
 
@@ -176,33 +188,62 @@ async function launchBrowser(softwareRendering?: boolean): Promise<Browser> {
  * (Vercel). One at a time per instance; the rest wait their turn. The
  * browser always closes.
  *
- * `signal` is the caller's whole budget, wait and work together. Aborted
- * while waiting, it throws `BrowserBusy`. Aborted later, it rejects at once
- * with the signal's reason, closes the browser (once it is up, if it was
- * still starting) and only then frees the slot: `work` may still be in
- * non-browser steps, but no second Chromium starts beside this one.
+ * `signal` is the caller's whole budget, wait and work together, capped by
+ * the invocation's deadline (`runBefore`). Aborted before `work` starts
+ * (waiting, or Chromium still starting), or by the deadline, it throws
+ * `BrowserBusy`: capacity, retried later. Aborted later by the caller's own
+ * budget, it rejects with that reason. Either way it rejects at once, closes
+ * the browser (once it is up, if it was still starting) and only then frees
+ * the slot: `work` may still be in non-browser steps, but no second Chromium
+ * starts beside this one.
  */
 export async function withBrowser<T>(
   work: (browser: Browser) => Promise<T>,
   options?: { softwareRendering?: boolean; signal?: AbortSignal },
 ): Promise<T> {
-  const signal = options?.signal;
-  const heavy = await takeHeavySlot(signal, browserBusy);
+  const deadline = invocationDeadline();
+  const deadlineSignal =
+    deadline === undefined
+      ? undefined
+      : AbortSignal.timeout(Math.max(0, deadline - Date.now()));
+  const signals = [options?.signal, deadlineSignal].filter(
+    (candidate): candidate is AbortSignal => candidate !== undefined,
+  );
+  const signal = signals.length ? AbortSignal.any(signals) : undefined;
+  const heavy = await takeHeavySlotForBrowser(signal, browserBusy);
   let releaseBrowser: () => void;
   try {
     releaseBrowser = await browserSlot.take(signal, browserBusy);
   } catch (error) {
-    heavy.release();
+    await heavy.release();
     throw error;
   }
+  let closed!: () => void;
+  // A browser inside a step's hold: the step's release waits for this.
+  heavy.track(
+    new Promise<void>((resolve) => {
+      closed = resolve;
+    }),
+  );
   const browser = launchBrowser(options?.softwareRendering);
-  const shut = async () => {
-    const open = await browser.catch(() => undefined);
-    await open?.close().catch(() => undefined);
-    releaseBrowser();
-    heavy.release();
+  let shutting: Promise<void> | undefined;
+  const shut = () => {
+    shutting ??= (async () => {
+      const open = await browser.catch(() => undefined);
+      await open?.close().catch(() => undefined);
+      releaseBrowser();
+      closed();
+      await heavy.release();
+    })();
+    return shutting;
   };
-  const run = heavy.run(() => browser.then(work));
+  let started = false;
+  const run = heavy.run(() =>
+    browser.then((open) => {
+      started = true;
+      return work(open);
+    }),
+  );
   if (!signal) {
     try {
       return await run;
@@ -216,7 +257,11 @@ export async function withBrowser<T>(
   const aborted = new Promise<never>((_, reject) => {
     onAbort = () => {
       void shut();
-      reject(signal.reason);
+      reject(
+        !started || deadlineSignal?.aborted
+          ? new BrowserBusy(signal.reason)
+          : signal.reason,
+      );
     };
     if (signal.aborted) onAbort();
     else signal.addEventListener("abort", onAbort, { once: true });
