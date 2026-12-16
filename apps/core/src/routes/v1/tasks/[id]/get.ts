@@ -174,7 +174,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       prisma.taskSpendApproval
     ) {
       const now = new Date();
-      await prisma.taskSpendApproval
+      const expired = await prisma.taskSpendApproval
         .updateMany({
           where: {
             taskId: task.id,
@@ -183,24 +183,28 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           },
           data: { status: TaskSpendApprovalStatus.EXPIRED },
         })
-        .catch(() => undefined);
-      const released = await prisma.task
-        .updateMany({
-          where: {
-            id: task.id,
-            status: TaskStatus.APPROVAL_REQUIRED,
-            taskSpendApprovals: {
-              none: {
-                status: TaskSpendApprovalStatus.PENDING,
-                expiresAt: { gt: now },
+        .catch(() => ({ count: 0 }));
+      // Only release tasks whose spend approval just expired here; never clear
+      // normal non-spend APPROVAL_REQUIRED gates that have no spend approval.
+      if (expired.count > 0) {
+        const released = await prisma.task
+          .updateMany({
+            where: {
+              id: task.id,
+              status: TaskStatus.APPROVAL_REQUIRED,
+              taskSpendApprovals: {
+                none: {
+                  status: TaskSpendApprovalStatus.PENDING,
+                  expiresAt: { gt: now },
+                },
               },
             },
-          },
-          data: { status: TaskStatus.READY },
-        })
-        .catch(() => ({ count: 0 }));
-      if (released.count > 0) {
-        task.status = TaskStatus.READY;
+            data: { status: TaskStatus.READY },
+          })
+          .catch(() => ({ count: 0 }));
+        if (released.count > 0) {
+          task.status = TaskStatus.READY;
+        }
       }
     }
     if (pendingApproval) {

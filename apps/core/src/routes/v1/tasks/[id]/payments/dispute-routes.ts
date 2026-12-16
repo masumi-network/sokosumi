@@ -52,9 +52,12 @@ export type TaskPaymentClaimDisputeStatus =
   | "SETTLED"
   | "CLOSED";
 
-export function extractMasumiUnlockTime(purchasePayload: unknown): Date | null {
+function extractMasumiPayloadTimestamp(
+  purchasePayload: unknown,
+  field: "unlockTime" | "externalDisputeUnlockTime",
+): Date | null {
   if (!purchasePayload || typeof purchasePayload !== "object") return null;
-  const raw = (purchasePayload as Record<string, unknown>).unlockTime;
+  const raw = (purchasePayload as Record<string, unknown>)[field];
   if (
     typeof raw !== "string" &&
     typeof raw !== "number" &&
@@ -69,6 +72,19 @@ export function extractMasumiUnlockTime(purchasePayload: unknown): Date | null {
   } catch {
     return null;
   }
+}
+
+export function extractMasumiUnlockTime(purchasePayload: unknown): Date | null {
+  return extractMasumiPayloadTimestamp(purchasePayload, "unlockTime");
+}
+
+export function extractMasumiExternalDisputeUnlockTime(
+  purchasePayload: unknown,
+): Date | null {
+  return extractMasumiPayloadTimestamp(
+    purchasePayload,
+    "externalDisputeUnlockTime",
+  );
 }
 
 export function deriveTaskPaymentClaimDisputeInfo(
@@ -372,8 +388,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         // Recoverable success: the dispute is already recorded on the node;
         // keep DISPUTE_REQUESTED so the sweep reconciles the refund.
       } else if (onChain === "Withdrawn" || onChain === "FundsOrDatumInvalid") {
-        // Seller already withdrew or escrow datum is invalid: revert CAS and
-        // report the dispute window as closed.
+        // Seller already withdrew or escrow datum is invalid: retire out of
+        // DISPUTE_REQUESTED while keeping disputeRequestedAt set so the summary
+        // stays CLOSED (canRequestDispute: false) instead of reopening OPEN_WINDOW.
         await db.taskPaymentClaim.updateMany({
           where: {
             id: claim.id,
@@ -383,9 +400,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           },
           data: {
             status: TaskPaymentClaimStatus.PURCHASED,
-            disputeRequestedAt: null,
-            disputeRequestedById: null,
-            disputeReason: null,
             disputeReminderSentAt: now,
           },
         });

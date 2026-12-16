@@ -368,7 +368,7 @@ export async function updateTaskSchedule(
     );
     if (
       actor.kind === "coworker" &&
-      actor.coworkerId !== (assignees?.assigneeId ?? current.assigneeId)
+      actor.coworkerId !== assignees?.assigneeId
     ) {
       await assertWorkspaceThirdPartyTaskAddAllowed(
         {

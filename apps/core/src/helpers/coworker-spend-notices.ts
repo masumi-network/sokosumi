@@ -19,7 +19,10 @@ import {
   networkUsesSharedSchema,
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
-import { extractMasumiUnlockTime } from "@/routes/v1/tasks/[id]/payments/dispute-routes";
+import {
+  extractMasumiExternalDisputeUnlockTime,
+  extractMasumiUnlockTime,
+} from "@/routes/v1/tasks/[id]/payments/dispute-routes";
 
 const REMINDER_WINDOW_MS = 24 * 60 * 60 * 1_000;
 const DISPUTE_SWEEP_BATCH = 50;
@@ -249,10 +252,20 @@ export async function sweepMasumiDisputesAndReminders(
             withdrawnForSeller.length === 0 &&
             withdrawnForBuyer.length > 0);
         if (!buyerRefundedOnChain) {
+          const externalDisputeUnlockTime =
+            extractMasumiExternalDisputeUnlockTime(claim.purchasePayload);
+          const staleAnchorMs =
+            externalDisputeUnlockTime !== null && unlockTime !== null
+              ? Math.max(
+                  externalDisputeUnlockTime.getTime(),
+                  unlockTime.getTime(),
+                )
+              : (externalDisputeUnlockTime?.getTime() ??
+                unlockTime?.getTime() ??
+                null);
           const isStaleBeyondGrace =
-            unlockTime !== null &&
-            now.getTime() >=
-              unlockTime.getTime() + DISPUTE_STALE_RETIRE_GRACE_MS;
+            staleAnchorMs !== null &&
+            now.getTime() >= staleAnchorMs + DISPUTE_STALE_RETIRE_GRACE_MS;
           const terminalNonBuyerSettlement =
             onChain === "Withdrawn" ||
             onChain === "FundsOrDatumInvalid" ||

@@ -127,6 +127,7 @@ async function parkTaskSpendApprovalCommitted(params: {
         select: { id: true },
       });
 
+      let needsDeferredPark = false;
       const task = await (async () => {
         await tx.$executeRaw`SAVEPOINT sp_park_task_status`;
         await tx.$executeRaw`SET LOCAL lock_timeout = '500ms'`;
@@ -150,21 +151,7 @@ async function parkTaskSpendApprovalCommitted(params: {
           return updated;
         } catch {
           await tx.$executeRaw`ROLLBACK TO SAVEPOINT sp_park_task_status`;
-          // If an outer transaction (e.g. x402-job Step 10) holds FOR SHARE on
-          // task, defer the status flip via waitUntil guarded to chargeable
-          // non-archived states so terminal/canceled tasks are never reopened.
-          waitUntil(
-            prisma.task
-              .updateMany({
-                where: {
-                  id: params.taskId,
-                  archivedAt: null,
-                  status: { in: [...CHARGEABLE_TASK_STATUSES] },
-                },
-                data: { status: TaskStatus.APPROVAL_REQUIRED },
-              })
-              .catch(() => undefined),
-          );
+          needsDeferredPark = true;
           return await tx.task.findUniqueOrThrow({
             where: { id: params.taskId },
             select: {
@@ -198,10 +185,34 @@ async function parkTaskSpendApprovalCommitted(params: {
         select: { id: true },
       });
 
-      return { approval, task, event };
+      return { approval, task, event, needsDeferredPark };
     });
 
     approvalId = created.approval.id;
+
+    // Schedule deferred status flip ONLY after the approval transaction commits
+    // and only while this specific approval row is still PENDING, so a rolled-back
+    // transaction or already-decided approval can never strand the task.
+    if (created.needsDeferredPark) {
+      waitUntil(
+        prisma.task
+          .updateMany({
+            where: {
+              id: params.taskId,
+              archivedAt: null,
+              status: { in: [...CHARGEABLE_TASK_STATUSES] },
+              taskSpendApprovals: {
+                some: {
+                  id: approvalId,
+                  status: TaskSpendApprovalStatus.PENDING,
+                },
+              },
+            },
+            data: { status: TaskStatus.APPROVAL_REQUIRED },
+          })
+          .catch(() => undefined),
+      );
+    }
 
     // Best-effort enriched "Needs you" notification for APPROVAL_REQUIRED.
     await dispatchTaskNotification(

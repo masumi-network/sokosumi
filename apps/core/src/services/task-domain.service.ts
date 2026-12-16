@@ -18,7 +18,10 @@ import {
   type TaskAssigner,
 } from "@/helpers/access-control";
 import { lockCalendarScope, lockTaskRows } from "@/helpers/calendar-locks";
-import { assertWorkspaceThirdPartyTaskAddAllowed } from "@/helpers/coworker-grants";
+import {
+  assertWorkspaceThirdPartyTaskAddAllowed,
+  lockTaskSpendPolicy,
+} from "@/helpers/coworker-grants";
 import {
   badRequest,
   conflict,
@@ -711,30 +714,21 @@ export async function updateTaskForActor(
     projectId: input.projectId,
     ...(assigneeWrite ?? {}),
   });
+  const changedStatus = status !== undefined && status !== task.status;
+  const assigneeChanged =
+    assigneeWrite !== null && nextAssigneeId !== task.assigneeId;
+  // Acquire task spend-policy advisory lock BEFORE calendar/task/approval row
+  // locks to keep the same global lock order as patch.ts and Spend Guard.
+  if (assigneeChanged && typeof tx.$executeRaw === "function") {
+    await lockTaskSpendPolicy(task.id, tx);
+  }
   if (input.projectId !== undefined && input.projectId !== task.projectId) {
     // A sub-task keeps its parent's Project; the trigger would refuse it as a 500.
     requireNotSubtask(task);
     await lockProjectChange(tx, task, input.projectId);
     await requireSubtreeCanChangeProject(tx, task.id);
   }
-  const changedStatus = status !== undefined && status !== task.status;
-  const assigneeChanged =
-    assigneeWrite !== null && nextAssigneeId !== task.assigneeId;
-  if (assigneeChanged && "taskSpendApproval" in tx && tx.taskSpendApproval) {
-    await tx.taskSpendApproval.updateMany({
-      where: {
-        taskId: task.id,
-        status: {
-          in: [
-            TaskSpendApprovalStatus.PENDING,
-            TaskSpendApprovalStatus.APPROVED,
-          ],
-        },
-      },
-      data: { status: TaskSpendApprovalStatus.EXPIRED },
-    });
-  }
-  return tx.task.update({
+  const updatedTask = await tx.task.update({
     where: {
       id: task.id,
       archivedAt: null,
@@ -768,4 +762,19 @@ export async function updateTaskForActor(
         : {}),
     },
   });
+  if (assigneeChanged && "taskSpendApproval" in tx && tx.taskSpendApproval) {
+    await tx.taskSpendApproval.updateMany({
+      where: {
+        taskId: task.id,
+        status: {
+          in: [
+            TaskSpendApprovalStatus.PENDING,
+            TaskSpendApprovalStatus.APPROVED,
+          ],
+        },
+      },
+      data: { status: TaskSpendApprovalStatus.EXPIRED },
+    });
+  }
+  return updatedTask;
 }

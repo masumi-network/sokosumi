@@ -10,7 +10,7 @@ const CAP_ALERT_WARNING_PERCENT = 80n;
 const CAP_ALERT_EXHAUSTED_PERCENT = 100n;
 const ROLLING_24H_MS = 24 * 60 * 60 * 1_000;
 const ROLLING_30D_MS = 30 * 24 * 60 * 60 * 1_000;
-const COMMIT_VERIFY_DELAYS_MS = [50, 200, 500] as const;
+const COMMIT_VERIFY_DELAYS_MS = [50, 200, 500, 1_500, 3_000] as const;
 
 export interface CoworkerCapAlertCheck {
   coworkerId: string;

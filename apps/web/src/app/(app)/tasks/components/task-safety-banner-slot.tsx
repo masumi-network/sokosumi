@@ -68,8 +68,24 @@ export async function TaskSafetyBannerSlot({
     taskOwnerId: task.ownerId,
     sessionUserId: session.user.id,
   });
+  const billingOrgId = task.organizationId ?? null;
+  const billingMembership =
+    billingOrgId === orgId
+      ? viewerMembership
+      : resolveViewerOrganizationMembership(billingOrgId, members);
+  const canApproveBillingWorkspace =
+    billingOrgId === orgId
+      ? canApproveWorkspace
+      : canApproveWorkspaceAccess({
+          organizationId: billingOrgId,
+          isAuthenticated: true,
+          viewerMembership: billingMembership,
+          taskOwnerId: task.ownerId,
+          sessionUserId: session.user.id,
+        });
   const isTaskOwner = session.user.id === task.ownerId;
-  const canActOnSpend = !forceReadOnly && (isTaskOwner || canApproveWorkspace);
+  const canActOnSpend =
+    !forceReadOnly && (isTaskOwner || canApproveBillingWorkspace);
 
   const pendingSpendApproval =
     task.pendingSpendApproval?.status === TaskSpendApprovalStatus.PENDING
@@ -121,10 +137,10 @@ export async function TaskSafetyBannerSlot({
             canActOnSpend &&
             (pendingSpendApproval.reason !==
               TaskSpendApprovalReason.CAP_EXCEEDED ||
-              canApproveWorkspace)
+              canApproveBillingWorkspace)
           }
           canDeny={canActOnSpend}
-          canRaiseDailyCap={canApproveWorkspace}
+          canRaiseDailyCap={canApproveBillingWorkspace}
         />
       ) : null}
 
@@ -134,7 +150,7 @@ export async function TaskSafetyBannerSlot({
           coworkerName={assigneeName}
           claims={paymentClaims}
           canDispute={canActOnSpend}
-          canPauseCoworker={canApproveWorkspace}
+          canPauseCoworker={canApproveWorkspace || canApproveBillingWorkspace}
         />
       ) : null}
     </>

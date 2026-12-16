@@ -592,6 +592,32 @@ export async function requireGrantedWorkspaceAccessOrRequest(params: {
   throwGrantAccessError(grantAfterRequest.status);
 }
 
+async function assertCoworkerGrantNotBlockedForTask(
+  authContext: CoworkerAuthenticationContext,
+  task: Pick<Task, "ownerId" | "organizationId" | "workspaceId">,
+  tx: Prisma.TransactionClient,
+): Promise<void> {
+  const effectiveNetwork = authContext.requestNetwork ?? "preprod";
+  if (!isRestrictedThirdPartyCoworker(authContext, effectiveNetwork)) {
+    return;
+  }
+  const billingWorkspaceId = await resolveBillingWorkspaceId(
+    {
+      ownerId: task.ownerId,
+      organizationId: task.organizationId,
+      fallbackWorkspaceId: task.workspaceId,
+    },
+    tx,
+  );
+  await assertCoworkerGrantNotBlocked({
+    authContext,
+    workspaceId: task.workspaceId,
+    billingWorkspaceId,
+    network: effectiveNetwork,
+    tx,
+  });
+}
+
 async function requireCoworkerTaskRead(
   authContext: CoworkerAuthenticationContext,
   taskId: string,
@@ -627,6 +653,7 @@ async function requireCoworkerTaskRead(
   });
 
   if (baselineTask) {
+    await assertCoworkerGrantNotBlockedForTask(authContext, baselineTask, tx);
     return baselineTask;
   }
 
@@ -690,6 +717,7 @@ async function requireCoworkerTaskRead(
     grant,
   });
 
+  await assertCoworkerGrantNotBlockedForTask(authContext, task, tx);
   return task;
 }
 
@@ -718,24 +746,7 @@ async function requireCoworkerAssignedTaskRead(
   }
 
   // Enforce pause/revoke/expiry kill switches on contextless Task reads too.
-  const effectiveNetwork = authContext.requestNetwork ?? "preprod";
-  if (isRestrictedThirdPartyCoworker(authContext, effectiveNetwork)) {
-    const billingWorkspaceId = await resolveBillingWorkspaceId(
-      {
-        ownerId: task.ownerId,
-        organizationId: task.organizationId,
-        fallbackWorkspaceId: task.workspaceId,
-      },
-      tx,
-    );
-    await assertCoworkerGrantNotBlocked({
-      authContext,
-      workspaceId: task.workspaceId,
-      billingWorkspaceId,
-      network: effectiveNetwork,
-      tx,
-    });
-  }
+  await assertCoworkerGrantNotBlockedForTask(authContext, task, tx);
 
   return task;
 }
