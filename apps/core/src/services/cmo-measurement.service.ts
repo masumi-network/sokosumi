@@ -41,6 +41,7 @@ export interface CmoMeasurementStatus {
   name: string;
   measures: string;
   status: "connected" | "pending" | "none";
+  readOnly?: boolean;
 }
 
 /**
@@ -71,6 +72,9 @@ export async function listCmoMeasurement(
     const row = rows.find((candidate) => candidate.provider === source.id);
     return {
       provider: source.id,
+      ...(testCopyOfProjectId || effectiveBotId !== sokoBotId
+        ? { readOnly: true }
+        : {}),
       name: source.name,
       measures: source.measures,
       status: !row ? "none" : row.status === "ACTIVE" ? "connected" : "pending",

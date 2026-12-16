@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import type { WatchActions } from "../../../components/competitor-watch";
 import { Onboarding } from "../../../components/onboarding";
 import { inertOnboardingActions } from "../../../components/onboarding/actions";
@@ -24,14 +25,22 @@ interface FixtureScreenProps {
 
 /** One onboarding screen over fixture data, for looking at without Core. */
 export function FixtureScreen({ screen }: FixtureScreenProps) {
-  if (screen === "hire") {
+  const [setup, setSetup] = useState<boolean | null>(null);
+  if (screen === "hire" && setup === null) {
     return (
-      <Onboarding onboard={async (previous) => previous} websiteUrl="acme.io" />
+      <Onboarding
+        onboard={async (previous, form) => {
+          setSetup(form.has("setupGoogle"));
+          return previous;
+        }}
+        websiteUrl="acme.io"
+      />
     );
   }
-  const overview = screenOverview(screen);
+  const overview = screenOverview(screen === "hire" ? "reading" : screen);
   return (
     <OnboardingFlow
+      googleSetup={setup ? { error: null } : null}
       overview={overview}
       messages={[]}
       // The Brand screen shows its questions-left line when they were skipped.

@@ -82796,6 +82796,10 @@ export const CmoMeasurementSchema = {
                 'pending',
                 'none'
             ]
+        },
+        readOnly: {
+            type: 'boolean',
+            description: 'A test copy uses the original Cuso’s accounts and cannot connect its own.'
         }
     },
     required: [

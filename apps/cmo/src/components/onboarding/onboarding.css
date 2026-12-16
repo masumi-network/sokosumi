@@ -1156,6 +1156,20 @@ body:has(.cookie-panel) .ob-hire {
   max-width: 520px;
 }
 
+.ob-hire .ob-google-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: min(100%, 520px);
+  text-align: left;
+  cursor: pointer;
+}
+.ob-google-choice input {
+  flex: none;
+  margin: 4px 0 0;
+  accent-color: var(--primary);
+}
+
 .ob-hire-row {
   display: flex;
   flex-wrap: wrap;

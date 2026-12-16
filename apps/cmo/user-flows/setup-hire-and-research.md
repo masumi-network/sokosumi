@@ -5,7 +5,7 @@
 **Steps**
 
 1. Taps "Try Cuso free" on www.cmo.xyz, opens a personal VIP skip-the-waitlist link (`www.cmo.xyz/invite/?token=...`, which carries the single-use token across sign-up regardless of email or OS), or opens app.cmo.xyz, signs up, sets their name (when missing) on a centered thin-line screen led by an animated waving Cuso, and enters their website on a headerless centered hire screen with animated Cuso (quiet step progress and the Account menu sit in the footer across all onboarding steps until the dashboard).
-2. Picks where Cuso goes (a new organization by default).
+2. Picks where Cuso goes (a new organization by default). Optionally checks “Set up Google Analytics and Search Console”. The dialog opens after the Project exists and returns after each Google connection, even if research has moved on. The owner can also open it during Research or skip it entirely.
 3. Watches Cuso read the site: steps tick off live without a separate "What I found so far" preview card.
 4. Answers his yes/no questions one at a time (or skips them for later); once the Brand Brain reveal is saved and questions are answered or skipped, "See your brand" unlocks immediately without waiting for research cleanup.
 5. From cmo-v21, once the Brand Brain is saved, Core researches the buyers' industry (about five web searches: news, trends, common problems, competitors) before Cuso writes the strategy; it lands in Files under Brand research/Industry.

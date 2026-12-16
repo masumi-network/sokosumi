@@ -1,5 +1,7 @@
 # Asking Cuso in chat
 
+Open **Chat with Cuso** in the sidebar. Cuso's messages sit on the left and yours on the right. Each bubble includes the sender and time. Choose a suggestion to fill the draft. Switch to Calendar and check that chat closes. Go back to Chat and check that the draft is still there. The corner button opens the floating or docked panel only when you choose it.
+
 1. The owner types a question or a change in the chat and presses Enter.
 2. Their message shows in the thread at once, muted with "Sending…" under it, and the box clears.
 3. Once Core has it, "Sending…" goes and Cuso's working row shows under it, then his step as he works.

@@ -214,6 +214,11 @@ export function CalendarPage({
 }) {
   // The month being made; a change waiting for approval does not empty it.
   const strategy = overview.approvedStrategy ?? overview.strategy;
+  useScrollIntoViewWhen(
+    () => document.getElementById("waiting-" + initialOpenId),
+    !!initialOpenId?.startsWith("draft-"),
+    { block: "center" },
+  );
   const [channel, setChannel] = useState<string | null>(null);
   const [pillar, setPillar] = useState<string | null>(null);
   const [showParked, setShowParked] = useState(true);
@@ -340,7 +345,9 @@ export function CalendarPage({
   );
   const thisWeek = useRef<HTMLElement>(null);
   // The month opens on this week, not on weeks already gone out.
-  useScrollIntoViewWhen(thisWeek, true, { block: "start" });
+  useScrollIntoViewWhen(thisWeek, !initialOpenId?.startsWith("draft-"), {
+    block: "start",
+  });
 
   // Posts Cuso made on request, outside the month: they go out only once
   // the owner says so, so they lead the page.
@@ -359,13 +366,14 @@ export function CalendarPage({
         </h2>
         <div className="cal-waiting">
           {overview.drafts.map((draft) => (
-            <DraftPost
-              key={draft.id}
-              draft={draft}
-              actions={drafts}
-              canApprove={overview.viewerCanApprove}
-              timeZone={overview.timeZone}
-            />
+            <div key={draft.id} id={"waiting-draft-" + draft.id}>
+              <DraftPost
+                draft={draft}
+                actions={drafts}
+                canApprove={overview.viewerCanApprove}
+                timeZone={overview.timeZone}
+              />
+            </div>
           ))}
         </div>
       </section>

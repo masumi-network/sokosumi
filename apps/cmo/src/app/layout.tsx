@@ -1,4 +1,5 @@
 import "./globals.css";
+import "./interactions.css";
 
 import type { Metadata } from "next";
 import { Dela_Gothic_One, Inter } from "next/font/google";

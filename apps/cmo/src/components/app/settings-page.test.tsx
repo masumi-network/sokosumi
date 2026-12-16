@@ -8,7 +8,9 @@ import {
   cmoPlans,
   cmoStrategyVersion,
 } from "../../test-fixtures/cmo";
-import { SettingsPage } from "./pages";
+import { ChannelsPage } from "./channels-page";
+import type { Section } from "./settings-layout";
+import { SettingsPage } from "./settings-page";
 
 const SUBSCRIBED = {
   tier: "growth",
@@ -31,6 +33,7 @@ function markup(
   billing: Partial<CmoOverview["billing"]>,
   mayHire: boolean,
   overview = cmoOverview(),
+  section: Section = "billing",
 ) {
   return renderToStaticMarkup(
     <SettingsPage
@@ -38,7 +41,7 @@ function markup(
         ...overview,
         billing: { ...overview.billing, availableCredits: 8400.7, ...billing },
       }}
-      compose={() => {}}
+      section={section}
       name="Ada"
       email="ada@acme.io"
       startOver={async () => null}
@@ -58,7 +61,7 @@ function markup(
 
 describe("Settings: another website and starting over", () => {
   it("offers a second Cuso as a link to the hire form, apart from Start over", () => {
-    const html = markup({}, true);
+    const html = markup({}, true, cmoOverview(), "account");
     const hire = html.indexOf('href="/?hire=1"');
     const stop = html.indexOf(`Stop this ${AGENT_NAME}`);
     expect(hire).toBeGreaterThan(-1);
@@ -73,7 +76,7 @@ describe("Settings: another website and starting over", () => {
   });
 
   it("leaves the hire offer out for a person who may not hire", () => {
-    const text = settings();
+    const text = markup({}, false, cmoOverview(), "account");
     expect(text).not.toContain("Another website");
     expect(text).not.toContain("/?hire=1");
     expect(text).toContain("Start over");
@@ -83,7 +86,7 @@ describe("Settings: another website and starting over", () => {
     const nonAdminHtml = renderToStaticMarkup(
       <SettingsPage
         overview={cmoOverview({ canAdminRestart: false })}
-        compose={() => {}}
+        section="account"
         name="Ada"
         email="ada@acme.io"
         startOver={async () => null}
@@ -104,7 +107,7 @@ describe("Settings: another website and starting over", () => {
     const adminHtml = renderToStaticMarkup(
       <SettingsPage
         overview={cmoOverview({ canAdminRestart: true })}
-        compose={() => {}}
+        section="account"
         name="Ada"
         email="ada@acme.io"
         startOver={async () => null}
@@ -133,7 +136,7 @@ describe("Settings: the time zone", () => {
     const text = renderToStaticMarkup(
       <SettingsPage
         overview={{ ...overview, timeZone: "America/Los_Angeles" }}
-        compose={() => {}}
+        section="cuso"
         name="Ada"
         email="ada@acme.io"
         startOver={async () => null}
@@ -158,7 +161,7 @@ describe("Settings: asks by email", () => {
     return renderToStaticMarkup(
       <SettingsPage
         overview={{ ...cmoOverview(), emailAsks }}
-        compose={() => {}}
+        section="notifications"
         name="Ada"
         email="ada@acme.io"
         startOver={async () => null}
@@ -349,20 +352,20 @@ describe("Settings: what Cuso does when", () => {
       ...cmoStrategyVersion(null),
       routines: [nudge],
     };
-    expect(markup({}, false, waiting)).toContain("Strategy reminder");
+    expect(markup({}, false, waiting, "cuso")).toContain("Strategy reminder");
     const approved = {
       ...base,
       ...cmoStrategyVersion(new Date("2026-11-02T09:00:00Z")),
     };
-    expect(markup({}, false, { ...approved, routines: [nudge] })).not.toContain(
-      "Strategy reminder",
-    );
+    expect(
+      markup({}, false, { ...approved, routines: [nudge] }, "cuso"),
+    ).not.toContain("Strategy reminder");
   });
 });
 
 describe("Settings: connect your agent (MCP)", () => {
   it("renders the Connect your agent MCP card with the endpoint and brand-aware prompt", () => {
-    const html = markup({}, false);
+    const html = markup({}, false, cmoOverview(), "integrations");
     expect(html).toContain("Connect your agent");
     expect(html).toContain("https://mcp.cmo.xyz");
     expect(html).toContain("https://www.cmo.xyz/connect");
@@ -371,13 +374,30 @@ describe("Settings: connect your agent (MCP)", () => {
 });
 
 it("shows per-network review, the legacy default and TikTok's required confirmation", () => {
-  const html = markup(
-    {},
-    false,
-    cmoOverview({
-      channelReviews: { linkedin: "always" },
-      tiktokEnabled: true,
-    }),
+  const html = renderToStaticMarkup(
+    <ChannelsPage
+      overview={cmoOverview({
+        channelReviews: { linkedin: "always" },
+        tiktokEnabled: true,
+        channels: [
+          {
+            id: "conn-tiktok",
+            provider: "tiktok",
+            handle: "acme",
+            displayName: "Acme",
+            status: "ACTIVE",
+            personalProfile: false,
+          },
+        ],
+      })}
+      compose={() => {}}
+      connect={async () => ({ url: null, error: null })}
+      connectAds={async () => ({ url: null, error: null })}
+      onChange={() => {}}
+      openSeo={() => {}}
+      openNewsletter={() => {}}
+      connectMeasurement={async () => ({ url: null, error: null })}
+    />,
   );
   expect(html).toContain("Posting permissions");
   expect(html).not.toContain("Full autopilot");
@@ -387,6 +407,6 @@ it("shows per-network review, the legacy default and TikTok's required confirmat
   expect(html).toMatch(
     /Posting on X"[^<]*(?:(?!<\/select>).)*value="auto" selected/,
   );
-  expect(html).toContain("Confirm each video");
+  expect(html.match(/confirm each video/gi)).toHaveLength(1);
   expect(html).not.toContain("Posting on TikTok");
 });

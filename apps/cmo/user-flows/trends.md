@@ -4,7 +4,7 @@
 
 **Steps**
 
-1. Opens Trends from the brand menu (`/trends`). Global platform formats populate automatically across every major network; if the project has never had watched market accounts yet, Cuso also automatically finds relevant competitors and category creators in the market (and checks them for breakout posts) without requiring manual setup, and the background trend sync backfills unseeded live Cusos automatically.
+1. Opens Trends from Tools (`/trends`). Global platform formats populate automatically across every major network; if the project has never had watched market accounts yet, Cuso also automatically finds relevant competitors and category creators in the market (and checks them for breakout posts) without requiring manual setup, and the background trend sync backfills unseeded live Cusos automatically.
 2. Uses the hairline filter toolbar on the **What's working** tab to switch the trend lens (`All trends`, `Across networks`, `In your market`), network (`All`, `TikTok`, `Instagram`, `X`, `LinkedIn`, `YouTube`, `Facebook`, `Meta Ads`), and time window (`7d`, `14d`, `30d`).
 3. Scans the compact Rising formats strip for repeatable formats breaking out across three or more accounts (labeled `Across networks` or `In your market`), and taps a Rising format card to filter the breakout grid to that format (tapping again or pressing Clear format filter shows all formats).
 4. Scans the 2-column breakout grid, presses "Adapt with Cuso" directly for two original drafts right away, opens the original post in a new tab, or presses "Inspect" to open the post detail drawer with the opening hook, step-by-step flow, visual setup, closing prompt, why it worked, original caption or transcript, and "Use in next month's strategy" handoff.

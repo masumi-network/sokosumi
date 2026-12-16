@@ -4,8 +4,8 @@ import "./onboarding/onboarding.css";
 
 import { ChevronDown, LogOut, Users } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
-
 import { useEventListener } from "../hooks/effects/use-event-listener";
+import { usePopupPresence } from "../hooks/effects/use-popup-presence";
 import { AGENT_NAME } from "../lib/agent";
 import { StartOver } from "./start-over";
 import { ThemeToggle } from "./theme-toggle";
@@ -20,8 +20,8 @@ interface AccountMenuProps {
   cusoPicker?: boolean;
   /** The button's content in place of the label pill: the person's avatar. */
   trigger?: ReactNode;
-  /** Items above the theme switch (the person, Settings); `close` shuts the menu. */
-  children?: (close: () => void) => ReactNode;
+  /** Items above the theme switch (the person, Settings) can now also follow it; `close` shuts the menu. */
+  children?: (close: () => void, theme: ReactNode) => ReactNode;
 }
 
 /**
@@ -37,7 +37,10 @@ export function AccountMenu({
   trigger: person,
   children,
 }: AccountMenuProps) {
+  const theme = <ThemeToggle className="ob-who-item" withLabel />;
   const [open, setOpen] = useState(false);
+  const menu = useRef<HTMLDivElement>(null);
+  const present = usePopupPresence(open, menu);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
 
@@ -69,10 +72,9 @@ export function AccountMenu({
           </>
         )}
       </button>
-      {open ? (
-        <div className="ob-who-menu">
-          {children?.(() => setOpen(false))}
-          <ThemeToggle className="ob-who-item" withLabel />
+      {present ? (
+        <div className="ob-who-menu" ref={menu} inert={!open}>
+          {children ? children(() => setOpen(false), theme) : theme}
           {cusoPicker ? (
             <a className="ob-who-item" href="/?cusos=1">
               <Users size={14} aria-hidden="true" />

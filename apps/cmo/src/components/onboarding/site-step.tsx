@@ -43,6 +43,7 @@ interface SiteStepProps {
     answer: Answer,
     note?: string,
   ) => Promise<void>;
+  onGoogleSetup: () => void;
   onSkip: () => Promise<void>;
   /** "See your brand" or "Write my plan": on to the next step. */
   onContinue: () => void;
@@ -68,6 +69,7 @@ export function SiteStep({
   finished,
   skipped,
   onAnswer,
+  onGoogleSetup,
   onSkip,
   onContinue,
   onRetry,
@@ -182,6 +184,21 @@ export function SiteStep({
         </p>
         <h1 className="ob-h1">{title}</h1>
         <Checklist items={checklist} />
+        {overview.measurement.some(
+          (source) =>
+            !source.readOnly &&
+            source.provider !== "shopify" &&
+            source.status !== "connected",
+        ) ? (
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            aria-haspopup="dialog"
+            onClick={onGoogleSetup}
+          >
+            Connect Google <span className="muted">Optional</span>
+          </button>
+        ) : null}
       </div>
 
       {failed ? (

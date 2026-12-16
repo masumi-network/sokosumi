@@ -196,6 +196,7 @@ export function PartsPreview() {
         <p className="ds-t-small muted">The sidebar, as the app renders it</p>
         <div className="ds-side">
           <Sidebar
+            onSearch={noop}
             overview={overview}
             view="strategy"
             onSelect={noop}

@@ -24,6 +24,7 @@ import { AccountMenu } from "../account-menu";
 import { preloadCmoApp } from "../app/cmo-app-entry";
 import { subscribeOffer } from "../app/paused";
 import { hostOf } from "../brand-profile";
+import { GoogleSetupDialog } from "../google-connections";
 import { StartOver } from "../start-over";
 import { skipOffer, topUpOffer } from "../top-up";
 import { type AnswerInput, type OnboardingActions } from "./actions";
@@ -61,6 +62,7 @@ interface OnboardingFlowProps {
   plans?: CmoSubscriptionPlan[];
   /** This page is Polar's return after a payment. */
   returnedFromCheckout?: boolean;
+  googleSetup?: { error: string | null } | null;
   actions: OnboardingActions;
 }
 
@@ -75,12 +77,14 @@ export function OnboardingFlow({
   skipped: initialSkipped = [],
   plans = [],
   returnedFromCheckout = false,
+  googleSetup,
   actions: untracked,
 }: OnboardingFlowProps) {
   const actions = useMemo(
     () => withEvents(untracked, commonEvents("onboarding")),
     [untracked],
   );
+  const [googleOpen, setGoogleOpen] = useState(Boolean(googleSetup));
   const [overview, setOverview] = useState(initialOverview);
   useAnalytics(overview);
   const [messages, setMessages] = useState(initialMessages);
@@ -282,6 +286,7 @@ export function OnboardingFlow({
       <main className="ob-main" key={step}>
         {step === "site" ? (
           <SiteStep
+            onGoogleSetup={() => setGoogleOpen(true)}
             overview={overview}
             messages={messages}
             phase={position.step === "site" ? position.phase : "asking"}
@@ -420,6 +425,15 @@ export function OnboardingFlow({
           />
         )}
       </main>
+      <GoogleSetupDialog
+        open={googleOpen}
+        onClose={() => setGoogleOpen(false)}
+        sources={overview.measurement}
+        measureError={googleSetup?.error ?? null}
+        onConnect={(provider) =>
+          actions.connectMeasurement(provider, "research")
+        }
+      />
       {launchCelebrating ? null : (
         <footer className="ob-foot">
           <StepMarkers

@@ -5,7 +5,10 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
-import { fixtureActions } from "../../app/design-system/app/fixture-app";
+import {
+  FixtureApp,
+  fixtureActions,
+} from "../../app/design-system/app/fixture-app";
 import { cmoOverview, cmoStrategy } from "../../test-fixtures/cmo";
 import { CmoApp } from "./cmo-app";
 import { preloadViewsInTurn } from "./view-chunks";
@@ -98,4 +101,44 @@ it("opens a post picked on Today once, and the Calendar with nothing open after 
   navTo("Today");
   navTo("Calendar");
   expect(sheet()).toBeNull();
+});
+
+it("finds post body text from Today and opens the matching Calendar post", async () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  await act(async () => root.render(<FixtureApp view="today" />));
+  await act(async () => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true }),
+    );
+  });
+  const input = host.querySelector<HTMLInputElement>(".global-search input");
+  if (!input) throw new Error("Missing global search");
+  await act(async () => {
+    // A delayed close event must not dismiss a reopened dialog.
+    input.closest("dialog")?.dispatchEvent(new Event("close"));
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(input, "teams that ship on time");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const current = () =>
+    host.querySelector('[role="option"][aria-selected="true"]');
+  expect(current()?.textContent).toContain("Why we built it");
+  await act(async () => {
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+    );
+  });
+  expect(current()?.textContent).toContain("Launch day countdown");
+  await act(async () => {
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+  });
+  expect(host.querySelector(".global-search")).toBeNull();
+  expect(window.location.pathname).toBe("/design-system/app/calendar");
+  expect(document.body.querySelector(".sheet")?.textContent).toContain(
+    "Launch day countdown",
+  );
 });

@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { cmoOverview, cmoPlans } from "../../test-fixtures/cmo";
-import { SettingsPage } from "./pages";
+import { SettingsPage } from "./settings-page";
 
 let root: Root;
 let host: HTMLDivElement;
@@ -30,7 +30,7 @@ it("turns the reminders off in Settings without touching the asks", async () => 
     root.render(
       <SettingsPage
         overview={cmoOverview()}
-        compose={() => {}}
+        section="notifications"
         name="Ada"
         email="ada@acme.io"
         startOver={async () => null}

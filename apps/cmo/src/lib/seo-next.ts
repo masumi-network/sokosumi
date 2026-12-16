@@ -3,7 +3,6 @@ import type { CmoSeo, CmoSeoSuggestion } from "@sokosumi/core-client";
 export const NEXT_SHOWN = 3;
 
 export type SeoStep =
-  | { kind: "connect" }
   | { kind: "change"; item: CmoSeoSuggestion }
   | { kind: "article"; item: CmoSeoSuggestion };
 
@@ -25,13 +24,13 @@ export function siteFixes(seo: CmoSeo): CmoSeoSuggestion[] {
 }
 
 /**
- * What the owner does next, most valuable first: connect Search Console when
- * it is not, the open page changes (each already has its text to copy), then
+ * What the owner does next, most valuable first. Google connections have their
+ * own place above this list, leaving room for the open page changes
+ * (each already has its text to copy), then
  * the articles still to write or publish.
  */
 export function seoSteps(seo: CmoSeo): SeoStep[] {
   const steps: SeoStep[] = [];
-  if (seo.searchConsole.status !== "connected") steps.push({ kind: "connect" });
   for (const item of seo.pageChanges)
     if (item.status === "open" && !isSiteFix(item))
       steps.push({ kind: "change", item });

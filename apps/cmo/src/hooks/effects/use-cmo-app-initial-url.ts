@@ -14,13 +14,16 @@ export function useCmoAppInitialUrl(
   projectId?: string | null,
   /** The app runs under this route (the design-system fixture): its address already names the page. */
   base?: string | null,
+  onInitialHash?: (hash: string) => void,
 ): void {
   useEffect(() => {
+    const hash = initialView === "settings" ? window.location.hash : "";
+    if (hash) onInitialHash?.(hash);
     if (base) return;
     const target = cusoPath(initialView, projectId);
     const current = `${window.location.pathname}${window.location.search}`;
     if (current !== target) {
-      window.history.replaceState(null, "", target);
+      window.history.replaceState(null, "", target + hash);
     }
-  }, [initialView, projectId, base]);
+  }, [initialView, projectId, base, onInitialHash]);
 }

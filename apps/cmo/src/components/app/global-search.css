@@ -1,0 +1,181 @@
+.global-search {
+  position: fixed;
+  inset: 0;
+  margin: min(13dvh, 120px) auto auto;
+  width: min(556px, calc(100% - 24px));
+  max-width: none;
+  max-height: 76dvh;
+  padding: 0;
+  overscroll-behavior: contain;
+  color: var(--foreground);
+  background: var(--card);
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius);
+}
+.global-search[open] {
+  display: flex;
+  flex-direction: column;
+}
+.global-search::backdrop {
+  background: var(--scrim);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.global-search-field,
+.global-search-filters,
+.global-search-keys,
+.global-search-list [role="option"] {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.global-search-field {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.global-search-field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 1rem;
+}
+.global-search-field:focus-within {
+  border-color: var(--control-line-strong);
+}
+.global-search-field input:focus-visible {
+  outline: 1px solid var(--field-line);
+  outline-offset: 4px;
+  border-radius: var(--radius-mark);
+}
+.global-search button {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  border: 1px solid var(--clear);
+  border-radius: var(--radius);
+  background: none;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+.global-search button:hover,
+.global-search button:focus-visible {
+  color: var(--foreground);
+  border-color: var(--control-line-strong);
+}
+.global-search-filters {
+  padding: 12px 12px 0;
+  gap: 4px;
+  overflow-x: auto;
+  flex: none;
+}
+.global-search-filters button[aria-pressed="true"] {
+  color: var(--foreground);
+  border-color: var(--control-line-strong);
+  background: var(--surface);
+}
+.global-search-count {
+  padding: 12px 20px 6px;
+  color: var(--muted);
+}
+.global-search-list {
+  padding: 0 8px 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  max-height: min(360px, 48dvh);
+  scroll-padding-block: 4px;
+  scrollbar-width: thin;
+}
+.global-search-list:empty {
+  display: none;
+}
+.global-search-empty {
+  padding: 12px 20px 28px;
+}
+.global-search-list [role="option"] {
+  padding: 8px 12px;
+  border: 1px solid var(--clear);
+  min-height: 60px;
+  cursor: pointer;
+  border-radius: var(--radius);
+  font-size: 0.875rem;
+}
+.global-search-list [aria-selected="true"] {
+  border-color: var(--control-line-strong);
+  background: var(--surface);
+}
+.global-search-list [role="option"]:hover {
+  background: var(--press);
+}
+.global-search-list [role="option"] > div {
+  flex: 1;
+  min-width: 0;
+}
+.global-search-list [role="option"] > div > * {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.global-search-list [role="option"] > div b {
+  font-weight: 550;
+}
+.global-search .note {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.global-search-list mark {
+  color: var(--foreground);
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  background: none;
+}
+.global-search-keys {
+  padding: 12px 20px;
+  gap: 22px;
+  border-top: 1px solid var(--border);
+}
+.global-search-keys span:last-child {
+  margin-left: auto;
+}
+@media (max-width: 600px) {
+  .global-search {
+    margin-top: 12px;
+    max-height: calc(100dvh - 24px);
+  }
+  .global-search-list [role="option"] {
+    min-height: 80px;
+  }
+  .global-search-list {
+    max-height: min(400px, 55dvh);
+  }
+  .global-search-keys,
+  .global-search-list [role="option"] > .note {
+    display: none;
+  }
+  .global-search-filters {
+    gap: 0;
+    padding: 8px 6px 0;
+  }
+  .global-search button {
+    min-height: 38px;
+    font-size: 0.75rem;
+    padding-inline: 6px;
+  }
+  .global-search-field {
+    padding: 6px 12px;
+  }
+  .global-search-list [role="option"] > div .note {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow-wrap: anywhere;
+  }
+}

@@ -1,0 +1,194 @@
+.settings-split {
+  display: grid;
+  grid-template-columns: minmax(164px, 20%) minmax(0, 1fr);
+  gap: clamp(20px, 3vw, 40px);
+  align-items: start;
+}
+.settings-split nav {
+  display: grid;
+  gap: 4px;
+  padding-right: 16px;
+  border-right: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+}
+.settings-split nav .note {
+  color: var(--muted);
+  padding: 4px 10px 6px;
+  font-weight: 500;
+}
+.settings-split nav a + .note {
+  margin-top: 19px;
+}
+.settings-split nav a {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 0.875rem;
+  font-weight: 500;
+  padding: 0 10px;
+  min-height: 40px;
+  text-decoration: none;
+  color: var(--foreground);
+  border: 1px solid var(--clear);
+  border-radius: var(--radius);
+}
+.settings-split nav a:hover {
+  border-color: var(--field-line);
+}
+.settings-split nav a[aria-current="page"] {
+  font-weight: 600;
+  background: var(--surface);
+  border-color: var(--control-line-strong);
+}
+.settings-detail {
+  min-width: 0;
+}
+.settings-detail > h2 {
+  font-size: 1.5rem;
+  font-weight: 600;
+  margin: 0 0 18px;
+  letter-spacing: -0.02em;
+}
+.settings-detail .page-body > .card {
+  border-color: var(--border);
+  box-shadow: none;
+}
+.settings-detail .crow {
+  padding-block: 14px;
+  gap: 10px;
+}
+.settings-detail .crow .crow-actions {
+  gap: 6px;
+}
+.settings-detail .crow > .grow {
+  flex: 1 1 112px;
+}
+.settings-detail .crow > .crow-actions > .status-text {
+  display: none;
+}
+.settings-detail .crow > .grow .note {
+  overflow-wrap: anywhere;
+}
+.settings-detail .crow .video-setting-select {
+  font-size: 0.8125rem;
+  max-width: 100%;
+}
+.settings-detail .crow .crow-actions button {
+  white-space: nowrap;
+}
+.settings-detail .page-body .card > .note {
+  color: var(--muted);
+}
+.page-settings,
+.page-channels {
+  container-type: inline-size;
+}
+@container (max-width: 740px) {
+  .settings-split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+  }
+  .settings-split nav {
+    position: static;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 0 0 12px;
+  }
+  .settings-split nav .note {
+    display: none;
+  }
+  .settings-split nav a {
+    min-height: 44px;
+  }
+  .settings-detail .page-body > .card {
+    padding: 16px;
+  }
+}
+@container (max-width: 510px) {
+  .settings-split nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .settings-split nav a {
+    font-size: 0.8125rem;
+    gap: 7px;
+    padding: 0 6px;
+  }
+  .settings-detail .crow .crow-actions {
+    margin-left: 0;
+  }
+  .settings-detail .crow {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr);
+  }
+  .settings-detail .crow > :nth-child(n + 3) {
+    grid-column: 2;
+  }
+  .settings-detail .crow > .crow-confirm {
+    grid-column: 1 / -1;
+  }
+  .settings-detail .crow .video-setting-select {
+    width: 100%;
+    min-height: 40px;
+  }
+}
+
+.social-group > .list {
+  padding: 0 18px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  border-radius: var(--radius);
+}
+.page .social-group h3 {
+  margin: 0 0 9px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.social-group .crow .button-secondary {
+  box-shadow: none;
+  border-color: var(--field-line);
+}
+.social-group .crow .button-secondary:active {
+  transform: none;
+}
+.social-group .crow .crow-actions {
+  min-width: 170px;
+  justify-content: flex-end;
+}
+.social-group .preconnect {
+  flex-basis: 100%;
+  margin-left: 30px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.preconnect summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.preconnect[open] summary {
+  margin-bottom: 6px;
+}
+@container (max-width: 740px) {
+  .social-group > .list {
+    padding: 0 12px;
+  }
+  .social-group .crow .crow-actions {
+    min-width: 0;
+  }
+}
+@container (max-width: 510px) {
+  .social-group .preconnect {
+    margin-left: 0;
+  }
+  .social-group .crow:has(.preconnect) {
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+  }
+  .social-group .crow:has(.preconnect) .crow-actions {
+    grid-column: 3;
+  }
+  .social-group .crow:has(.preconnect) .preconnect {
+    grid-column: 2 / -1;
+  }
+}

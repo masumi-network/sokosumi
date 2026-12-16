@@ -143,6 +143,10 @@ export function screenOverview(screen: Screen): CmoOverview {
   switch (screen) {
     case "reading":
       return reading({
+        measurement: reading().measurement.map((source) => ({
+          ...source,
+          status: "none",
+        })),
         work: work("research", { sectionsSaved: 3 }),
       });
     case "writing": {

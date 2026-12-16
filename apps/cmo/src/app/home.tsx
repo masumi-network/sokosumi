@@ -377,6 +377,9 @@ export async function Home({ searchParams, view }: HomeProps) {
             ? []
             : await loadPlans().catch(() => [])
         }
+        googleSetup={
+          first(params.from) === "research" ? { error: measureError } : null
+        }
         returnedFromCheckout={step === "subscribed"}
         actions={{
           loadState: loadState.bind(null, projectId),

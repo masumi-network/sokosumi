@@ -223,13 +223,11 @@ describe("CMO OAuth return errors during hydration", () => {
     // Channels opens from the brand's menu at the head of the sidebar.
     await act(async () => {
       host
-        .querySelector<HTMLButtonElement>(
-          'nav[aria-label="Main"] .brand-button',
-        )
+        .querySelector<HTMLButtonElement>('nav[aria-label="Main"] .who-button')
         ?.click();
     });
     const channelsLink = host.querySelector<HTMLAnchorElement>(
-      'nav[aria-label="Main"] [role="menu"] a[href="/channels?project=project-1"]',
+      'nav[aria-label="Main"] .ob-who-menu a[href="/channels?project=project-1"]',
     );
     expect(channelsLink).not.toBeNull();
     await act(async () => {

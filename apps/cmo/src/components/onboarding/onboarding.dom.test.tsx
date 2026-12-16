@@ -352,6 +352,94 @@ function actionsFor(overrides: Partial<OnboardingActions> = {}) {
   } satisfies OnboardingActions;
 }
 
+it("offers both Google sources during Research without blocking the questions", async () => {
+  const overview = asking();
+  overview.measurement = overview.measurement.map((source) => ({
+    ...source,
+    status: "none",
+  }));
+  const connectMeasurement = vi.fn(async () => ({
+    url: null,
+    error: "Try again.",
+  }));
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={overview}
+        messages={[]}
+        actions={actionsFor({ connectMeasurement })}
+      />,
+    ),
+  );
+  expect(container.querySelector("dialog[open]")).toBeNull();
+  await press("Connect Google");
+  const dialog = container.querySelector("dialog[open]");
+  expect(dialog?.textContent).not.toContain("Shopify");
+  const buttons =
+    dialog?.querySelectorAll<HTMLButtonElement>(".sc-sources button");
+  expect(buttons).toHaveLength(2);
+  for (const connect of buttons ?? []) await act(async () => connect.click());
+  expect(connectMeasurement.mock.calls).toEqual([
+    ["google_analytics", "research"],
+    ["google_search_console", "research"],
+  ]);
+  await press("Back to setup");
+  await press("Yes");
+  expect(text()).toContain("2 of 2");
+});
+
+it("does not offer to connect accounts inherited by a test copy", async () => {
+  const overview = asking();
+  overview.measurement = overview.measurement.map((source) => ({
+    ...source,
+    readOnly: true,
+  }));
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={overview}
+        messages={[]}
+        actions={actionsFor()}
+      />,
+    ),
+  );
+  expect(text()).not.toContain("Connect Google");
+});
+
+it("ignores a late Google redirect once setup is dismissed", async () => {
+  const redirect = vi
+    .spyOn(window.location, "assign")
+    .mockImplementation(() => {});
+  const { promise, resolve } = Promise.withResolvers<{
+    url: string;
+    error: null;
+  }>();
+  try {
+    await act(async () =>
+      root.render(
+        <OnboardingFlow
+          overview={asking()}
+          messages={[]}
+          googleSetup={{ error: null }}
+          actions={actionsFor({ connectMeasurement: () => promise })}
+        />,
+      ),
+    );
+    const connect = container.querySelector<HTMLButtonElement>(
+      ".google-dialog .sc-sources button",
+    );
+    expect(connect).toBeTruthy();
+    await act(async () => connect?.click());
+    await press("Back to setup");
+    await act(async () =>
+      resolve({ url: "https://example.test/authorize", error: null }),
+    );
+    expect(redirect).not.toHaveBeenCalled();
+  } finally {
+    redirect.mockRestore();
+  }
+});
+
 it("keeps a finished Site on screen until See your brand", async () => {
   const actions = actionsFor();
   await act(async () =>

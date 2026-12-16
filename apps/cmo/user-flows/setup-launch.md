@@ -2,7 +2,7 @@
 
 **Steps**
 
-Before connecting, an owner or admin picks "Review every post", "Review for 7 days" or "Auto-publish" beside each planned network. They can also skip connections and open a Calendar placeholder to generate manual drafts. In Settings, Posting permissions lets them change the choice for each network. TikTok always requires confirmation.
+Before connecting, an owner or admin picks "Review every post", "Review for 7 days" or "Auto-publish" beside each planned network. They can also skip connections and open a Calendar placeholder to generate manual drafts. In Settings under Channels, Posting permissions lets them change the choice for each network. TikTok always requires confirmation.
 
 1. Connects at least one network the strategy posts to (each connected row says it generates right away; unconnected rows show how many planned posts stay paused with no credits spent until connected; from cmo-v22, while the month is still being planned, each row uses the plan's minimum), or chooses "Skip for now, I'll connect inside" to enter Today and connect later (with 2 sample posts generated right away when zero channels are connected).
 2. Optionally connects anything else CMO offers, from the chips under "Add later": every other social network (X, LinkedIn, Instagram, Facebook, YouTube; TikTok where it is open for the workspace), Google Ads or Meta Ads, Google Analytics, Search Console, Shopify. Onboarding does not prompt the owner to upload a selfie or face photo (custom owner-presenter setup is deferred to a separate feature; video preferences remain in Settings).
