@@ -148,7 +148,7 @@ export async function releaseDriveStoreLease(
 export async function adoptUnderDriveStoreLease(
   lease: DriveStoreLease,
   input: Omit<Parameters<typeof adoptDriveUploadResource>[0], "client">,
-): Promise<string> {
+): Promise<string | null> {
   return prisma.$transaction(async (client) => {
     const fenced = await client.fileEvidenceScope.updateMany({
       where: { id: lease.scopeId, catalogLeaseId: lease.leaseId },
@@ -283,12 +283,17 @@ export async function checkDriveStoreCatalog(
           sourceScope: store.sourceScope,
           tombstonedAt: null,
         },
-        select: { sourceId: true, lifecycle: true },
+        select: {
+          id: true,
+          sourceId: true,
+          lifecycle: true,
+          contentRevision: true,
+        },
       })
       .then((found) => found.filter((row) => row.sourceId.startsWith(prefix)));
   const listedFrom = new Date();
   const rows = await liveRows();
-  const lifecycleOf = new Map(rows.map((row) => [row.sourceId, row.lifecycle]));
+  const rowOf = new Map(rows.map((row) => [row.sourceId, row]));
 
   const objects = new Map<string, { size: number; uploadedAt: Date }>();
   let cursor: string | undefined;
@@ -311,10 +316,11 @@ export async function checkDriveStoreCatalog(
   // Adopt each object with no row, and activate a reservation whose bytes
   // landed (a lost finalize, or a reused reservation).
   for (const [pathname, blob] of objects) {
-    if (lifecycleOf.get(pathname) === FileResourceLifecycle.ACTIVE) continue;
+    const observed = rowOf.get(pathname);
+    if (observed?.lifecycle === FileResourceLifecycle.ACTIVE) continue;
     if (!shouldContinue()) return stop(RESUME_MS);
     try {
-      await adoptUnderDriveStoreLease(lease, {
+      const resourceId = await adoptUnderDriveStoreLease(lease, {
         key: {
           workspaceId: store.workspaceId,
           scope,
@@ -325,12 +331,14 @@ export async function checkDriveStoreCatalog(
         mimeType: null,
         sizeBytes: blob.size,
         uploadedAt: blob.uploadedAt,
+        expectedReservation: observed,
       });
+      if (resourceId === null) objects.delete(pathname);
+      else result.adopted += 1;
     } catch (error) {
       if (error instanceof DriveStoreLeaseLostError) return result;
       throw error;
     }
-    result.adopted += 1;
   }
 
   // A live row Blob did not list was written or moved during the listing, or
@@ -372,6 +380,8 @@ export async function checkDriveStoreCatalog(
 function dueStores(limit: number, workspaceId?: string) {
   const now = new Date();
   const settled = new Date(now.getTime() - DRIVE_RESERVATION_SETTLE_MS);
+  // Only expedite the daily recheck. Stops and errors use shorter cooldowns.
+  const cooldownEnd = new Date(now.getTime() + Math.max(RETRY_MS, RESUME_MS));
   return prisma.$queryRaw<StoreRow[]>`
     SELECT fes.id::text AS id, fes."workspaceId"::text AS "workspaceId",
       fes."sourceScope"::text AS "sourceScope", fes."sourceId"
@@ -382,7 +392,7 @@ function dueStores(limit: number, workspaceId?: string) {
       AND (
         fes."catalogDueAt" IS NULL
         OR fes."catalogDueAt" <= ${utc(now)}
-        OR (fes."catalogVerifiedAt" IS NOT NULL AND EXISTS (
+        OR (fes."catalogDueAt" > ${utc(cooldownEnd)} AND fes."catalogVerifiedAt" IS NOT NULL AND EXISTS (
           ${unsettledReservation} AND fr."updatedAt" <= ${utc(settled)}
         ))
       )

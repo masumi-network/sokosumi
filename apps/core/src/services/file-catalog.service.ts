@@ -355,8 +355,9 @@ export async function adoptDriveUploadResource(input: {
   mimeType: string | null;
   sizeBytes: number;
   uploadedAt: Date;
+  expectedReservation?: { id: string; contentRevision: number };
   client?: Prisma.TransactionClient;
-}): Promise<string> {
+}): Promise<string | null> {
   // One transaction: a failed enqueue must not leave an ACTIVE row that no
   // check activates again and nothing extracts.
   if (!input.client)
@@ -365,12 +366,6 @@ export async function adoptDriveUploadResource(input: {
     );
   const client = input.client;
   const sourceScope = toSourceScope(input.key.scope);
-
-  await ensureDriveFoldersHolding(
-    input.key.workspaceId,
-    [input.key.pathname],
-    client,
-  );
 
   const existing = await client.fileResource.findUnique({
     where: {
@@ -381,8 +376,28 @@ export async function adoptDriveUploadResource(input: {
         sourceId: input.key.pathname,
       },
     },
-    select: { id: true, lifecycle: true, contentRevision: true },
+    select: {
+      id: true,
+      lifecycle: true,
+      contentRevision: true,
+      tombstonedAt: true,
+    },
   });
+
+  // A stale listing cannot recover a reservation that moved, was deleted or was reused.
+  if (
+    input.expectedReservation &&
+    (existing?.id !== input.expectedReservation.id ||
+      existing.contentRevision !== input.expectedReservation.contentRevision ||
+      existing.tombstonedAt !== null)
+  )
+    return null;
+
+  await ensureDriveFoldersHolding(
+    input.key.workspaceId,
+    [input.key.pathname],
+    client,
+  );
 
   if (existing) {
     if (existing.lifecycle === FileResourceLifecycle.PENDING) {
@@ -390,8 +405,10 @@ export async function adoptDriveUploadResource(input: {
       const activated = await client.fileResource.updateMany({
         where: {
           id: existing.id,
+          sourceId: input.key.pathname,
           lifecycle: FileResourceLifecycle.PENDING,
           contentRevision: existing.contentRevision,
+          tombstonedAt: null,
         },
         data: { lifecycle: FileResourceLifecycle.ACTIVE },
       });
@@ -404,6 +421,7 @@ export async function adoptDriveUploadResource(input: {
           },
           client,
         );
+      else if (input.expectedReservation) return null;
     }
     return existing.id;
   }

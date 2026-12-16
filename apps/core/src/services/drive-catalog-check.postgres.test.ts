@@ -6,6 +6,7 @@ import {
   FileSourceKind,
   FileSourceScope,
 } from "@sokosumi/database";
+import { list } from "@vercel/blob";
 import {
   afterAll,
   beforeAll,
@@ -67,6 +68,7 @@ import {
   runDriveCatalogChecks,
 } from "@/services/drive-catalog-check.service";
 import { backfillDriveStore } from "@/services/file-backfill.service";
+import { tombstoneDriveUploadResource } from "@/services/file-catalog.service";
 import { expectCoreLog } from "@/test/core-log";
 
 /**
@@ -257,6 +259,31 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
     expect(await lifecycles()).toEqual({});
   });
 
+  it("keeps a reservation tombstoned when it is deleted during listing", async () => {
+    const pathname = `${prefix}landed.pdf`;
+    blobs.set(pathname, 6);
+    const id = await row("landed.pdf", FileResourceLifecycle.PENDING);
+    await scopeRow();
+
+    const listBlobs = vi.mocked(list).getMockImplementation()!;
+    vi.mocked(list).mockImplementationOnce(async (options) => {
+      const page = await listBlobs(options);
+      blobs.delete(pathname);
+      await tombstoneDriveUploadResource({ ...store(), pathname });
+      return page;
+    });
+
+    expect(await runAll()).toEqual({ checked: 1, verified: 1, skipped: 0 });
+    expect(await lifecycles()).toEqual({});
+    expect(
+      await prisma.fileResource.findUnique({ where: { id } }),
+    ).toMatchObject({
+      lifecycle: FileResourceLifecycle.TOMBSTONED,
+    });
+    expect(await extractions()).toBe(0);
+    expect(await isDriveStoreCatalogReadable(store())).toBe(true);
+  });
+
   it("does not verify a store whose live row lost its bytes", async () => {
     blobs.set(`${prefix}live.pdf`, 7);
     await row("live.pdf", FileResourceLifecycle.ACTIVE);
@@ -270,29 +297,48 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
     expect(await isDriveStoreCatalogReadable(store())).toBe(false);
   });
 
-  it("waits while a data room moves", async () => {
-    blobs.set(`${prefix}Deal/a.pdf`, 5);
-    await scopeRow();
-    await prisma.dataRoom.create({
-      data: {
-        workspaceId,
-        sourceScope: FileSourceScope.USER,
-        ownerId: userId,
-        folderPath: "Deal",
-        createdByUserId: userId,
-        token: `t-${randomUUID()}`,
-        storage: DataRoomStorage.MOVING_IN,
-      },
-    });
+  it.each([false, true])(
+    "waits while a data room moves (settled reservation: %s)",
+    async (settledReservation) => {
+      blobs.set(`${prefix}Deal/a.pdf`, 5);
+      const { id } = await scopeRow();
+      if (settledReservation) {
+        await prisma.fileEvidenceScope.update({
+          where: { id },
+          data: {
+            catalogVerifiedAt: new Date(Date.now() - 3 * 3_600_000),
+            catalogDueAt: new Date(Date.now() + 20 * 3_600_000),
+          },
+        });
+        await row("Deal/a.pdf", FileResourceLifecycle.PENDING, {
+          updatedAt: new Date(Date.now() - 2 * 3_600_000),
+        });
+      }
+      await prisma.dataRoom.create({
+        data: {
+          workspaceId,
+          sourceScope: FileSourceScope.USER,
+          ownerId: userId,
+          folderPath: "Deal",
+          createdByUserId: userId,
+          token: `t-${randomUUID()}`,
+          storage: DataRoomStorage.MOVING_IN,
+        },
+      });
 
-    expect(await runAll()).toEqual({ checked: 0, verified: 0, skipped: 1 });
-    expect(await lifecycles()).toEqual({});
-    const scope = await scopeRow();
-    expect(scope.catalogLeaseId).toBeNull();
-    // Due again later, so it does not hold the head of the queue.
-    expect(scope.catalogDueAt?.getTime()).toBeGreaterThan(Date.now());
-    expect(await runAll()).toEqual({ checked: 0, verified: 0, skipped: 0 });
-  });
+      expect(await runAll()).toEqual({ checked: 0, verified: 0, skipped: 1 });
+      expect(await lifecycles()).toEqual(
+        settledReservation
+          ? { "Deal/a.pdf": FileResourceLifecycle.PENDING }
+          : {},
+      );
+      const scope = await scopeRow();
+      expect(scope.catalogLeaseId).toBeNull();
+      // Due again later, so it does not hold the head of the queue.
+      expect(scope.catalogDueAt?.getTime()).toBeGreaterThan(Date.now());
+      expect(await runAll()).toEqual({ checked: 0, verified: 0, skipped: 0 });
+    },
+  );
 
   it("reads rows only while no reservation is unsettled and no room moves", async () => {
     const verifiedAt = new Date(Date.now() - 3 * 3_600_000);
