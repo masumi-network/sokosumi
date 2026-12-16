@@ -14,7 +14,7 @@ import {
   mergeCompetitorScopePages,
   mergeProjectedCompetitor,
 } from "@/helpers/project-seo-competitor-keywords";
-import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
+import { type SeoReportRow, seoRowReport } from "@/helpers/project-seo-report";
 import { scopedObservationChecks } from "@/helpers/seo-checklist-breakdown";
 import { observationPageSpeed } from "@/helpers/seo-page-speed";
 import { scopedReportEvidence } from "@/helpers/seo-report-plan";
@@ -104,7 +104,8 @@ interface ProjectionInput extends SeoRunDiffInput, SeoDerivationsInput {
   };
   pages: ProjectSeoPage[];
   scopes: ProjectSeoScope[];
-  observations: ProjectSeoObservation[];
+  /** Workspace rows carry the Report the load parsed. */
+  observations: Array<ProjectSeoObservation & SeoReportRow>;
   reviewHistory?: DecisionObservation[];
   privateReviews?: PrivateRecommendationReviews;
   /** True when the evidence or the metrics load reached its own row cap. */
@@ -231,10 +232,8 @@ export function projectSeoProjection(
         projectSeoMetricsRow(row, query, selectedUrls, metricRows);
       continue;
     }
-    const parsed = publicSeoPayloadSchema.safeParse(row.payload);
-    if (!parsed.success)
-      throw internalServerError("Stored SEO evidence is not readable");
-    const data = parsed.data;
+    const data = seoRowReport(row);
+    if (!data) throw internalServerError("Stored SEO evidence is not readable");
     const { coverage, checklistBreakdown, devices } = scopedObservationChecks(
       data,
       (url) => selectedUrls.has(normalizeSeoUrl(url)),

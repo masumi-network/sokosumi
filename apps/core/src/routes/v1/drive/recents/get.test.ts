@@ -88,6 +88,27 @@ vi.mock("@/helpers/vendor-grants", () => ({
   buildCoworkerTaskListAccessFilter: vi.fn().mockReturnValue({}),
 }));
 
+// A store not yet verified: Recents walks Blob, which most cases cover.
+// `drive-upload-recents.postgres.test.ts` covers the catalog rows.
+const { catalogStatusMock, uploadRecentsMock, runCheckMock, waitUntilMock } =
+  vi.hoisted(() => ({
+    catalogStatusMock: vi.fn(),
+    uploadRecentsMock: vi.fn(),
+    runCheckMock: vi.fn(),
+    waitUntilMock: vi.fn(),
+  }));
+vi.mock("@/services/drive-catalog-check.service", () => ({
+  driveStoreCatalogStatus: catalogStatusMock,
+  runDriveCatalogCheck: runCheckMock,
+}));
+vi.mock("@vercel/functions", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@vercel/functions")>()),
+  waitUntil: waitUntilMock,
+}));
+vi.mock("@/helpers/drive-upload-recents", () => ({
+  fetchDriveUploadRecentsBatch: uploadRecentsMock,
+}));
+
 vi.mock("@vercel/blob", () => ({
   list: listMock,
   head: vi.fn(async (pathname: string) => {
@@ -153,6 +174,8 @@ function createRecentsApp(
 describe("GET /v1/drive/recents", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    catalogStatusMock.mockResolvedValue({ readable: false, due: true });
+    runCheckMock.mockResolvedValue(null);
     workspaceRepositoryMock.resolveWorkspaceForContext.mockResolvedValue({
       id: "ws_personal",
       userId: "user_123",
@@ -178,6 +201,140 @@ describe("GET /v1/drive/recents", () => {
       hasMore: false,
       cursor: undefined,
     });
+  });
+
+  it("returns Blob results while the visited store's check is still pending", async () => {
+    const { promise, resolve } = Promise.withResolvers();
+    runCheckMock.mockReturnValueOnce(promise);
+    try {
+      const response = await createRecentsApp().request("/?scope=me");
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        data: [{ pathname: "drive/users/user_123/report.pdf" }],
+      });
+      expect(runCheckMock).toHaveBeenCalledExactlyOnceWith(
+        { workspaceId: "ws_personal", scope: "user", ownerId: "user_123" },
+        expect.any(Function),
+      );
+      expect(waitUntilMock).toHaveBeenCalledExactlyOnceWith(promise);
+    } finally {
+      resolve(null);
+    }
+  });
+
+  it.each([false, true])("reads catalog rows (due: %s)", async (due) => {
+    catalogStatusMock.mockResolvedValue({ readable: true, due });
+    uploadRecentsMock.mockResolvedValue({
+      items: [
+        {
+          kind: "drive-file",
+          name: "row.pdf",
+          fileUrl: "https://blob.example/row.pdf",
+          pathname: "drive/users/user_123/row.pdf",
+          size: 1,
+          activityAt: "2026-08-20T12:00:00.000Z",
+          resourceId: "0199f1c2-7a3b-7c1d-9e2f-3a4b5c6d7e8f",
+          category: null,
+          tags: [],
+          dataRoom: false,
+        },
+      ],
+      hasMore: false,
+      nextCursor: null,
+    });
+
+    const response = await createRecentsApp().request(
+      "/?scope=me&limit=20&q=row",
+    );
+    expect(response.status).toBe(200);
+    expect(
+      (await response.json()).data.map((item: { name: string }) => item.name),
+    ).toEqual(["row.pdf"]);
+    expect(listMock).not.toHaveBeenCalled();
+    expect(waitUntilMock).toHaveBeenCalledTimes(due ? 1 : 0);
+    expect(uploadRecentsMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceId: "ws_personal",
+        scope: "user",
+        prefix: "drive/users/user_123/",
+        searchQuery: "row",
+        hiddenRoomFolders: [],
+      }),
+    );
+  });
+
+  it("finishes a scroll on the source that started it", async () => {
+    listMock.mockResolvedValue({
+      blobs: [0, 1].map((index) => ({
+        url: `https://blob.example/file-${index}.pdf`,
+        pathname: `drive/users/user_123/file-${index}.pdf`,
+        size: 100,
+        uploadedAt: new Date(`2026-08-2${index}T12:00:00.000Z`),
+      })),
+      hasMore: false,
+    });
+    const app = createRecentsApp();
+    const first = await (await app.request("/?scope=me&limit=1")).json();
+    const blobCursor = first.meta.pagination.nextCursor;
+    expect(blobCursor).toBeTruthy();
+
+    // The store is verified between the two pages: the Blob scroll goes on.
+    catalogStatusMock.mockResolvedValue({ readable: true, due: false });
+    listMock.mockClear();
+    const second = await app.request(
+      `/?scope=me&limit=1&cursor=${encodeURIComponent(blobCursor)}`,
+    );
+    expect(second.status).toBe(200);
+    expect(
+      (await second.json()).data.map((item: { name: string }) => item.name),
+    ).toEqual(["file-0.pdf"]);
+    expect(listMock).toHaveBeenCalled();
+    expect(uploadRecentsMock).not.toHaveBeenCalled();
+    expect(catalogStatusMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends a catalog scroll once the store is no longer readable", async () => {
+    catalogStatusMock.mockResolvedValue({ readable: true, due: false });
+    uploadRecentsMock.mockImplementation(async () => ({
+      items: ["new.pdf", "old.pdf"].map((name, index) => ({
+        kind: "drive-file",
+        name,
+        fileUrl: `https://blob.example/${name}`,
+        pathname: `drive/users/user_123/${name}`,
+        size: 1,
+        activityAt: `2026-08-2${1 - index}T12:00:00.000Z`,
+        resourceId: null,
+        category: null,
+        tags: [],
+        dataRoom: false,
+      })),
+      hasMore: false,
+      nextCursor: null,
+    }));
+    const app = createRecentsApp();
+    const first = await (await app.request("/?scope=me&limit=1")).json();
+    const catalogCursor = first.meta.pagination.nextCursor;
+    expect(catalogCursor).toBeTruthy();
+
+    // A check failed, a reservation is unsettled or a room started moving.
+    catalogStatusMock.mockResolvedValue({ readable: false, due: true });
+    uploadRecentsMock.mockClear();
+    const second = await app.request(
+      `/?scope=me&limit=1&cursor=${encodeURIComponent(catalogCursor)}`,
+    );
+    expect(second.status).toBe(400);
+    expect(uploadRecentsMock).not.toHaveBeenCalled();
+    expect(listMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects a bad cursor before reading the store", async () => {
+    const response = await createRecentsApp().request(
+      "/?scope=me&limit=1&cursor=not-a-cursor",
+    );
+    expect(response.status).toBe(400);
+    expect(catalogStatusMock).not.toHaveBeenCalled();
+    expect(listMock).not.toHaveBeenCalled();
+    expect(uploadRecentsMock).not.toHaveBeenCalled();
   });
 
   it("returns merged recents sorted by activityAt descending", async () => {

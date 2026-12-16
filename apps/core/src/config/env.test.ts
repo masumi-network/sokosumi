@@ -474,6 +474,23 @@ describe("CMO hire allowlist", () => {
   });
 });
 
+describe("connected calendar sync accounts", () => {
+  it.each([
+    [undefined, []],
+    ["", []],
+    [" u1 , u2 ", ["u1", "u2"]],
+    [" * ", "*"],
+  ])("parses %j as %j", (value, owners) => {
+    vi.stubEnv("CONNECTED_CALENDAR_SYNC_USER_IDS", value);
+    expect(validateEnv().CONNECTED_CALENDAR_SYNC_USER_IDS).toEqual(owners);
+  });
+
+  it("rejects * inside a list", () => {
+    vi.stubEnv("CONNECTED_CALENDAR_SYNC_USER_IDS", "u1,*");
+    expectInvalidEnvironment('\\"*\\" must stand alone');
+  });
+});
+
 describe("Turnstile deployment configuration", () => {
   const expectUnsetWarning = () =>
     expectCoreLogWhys(

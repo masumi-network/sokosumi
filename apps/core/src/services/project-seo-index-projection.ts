@@ -5,7 +5,10 @@ import type {
   ProjectSeoObservation,
 } from "@sokosumi/database";
 
-import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
+import {
+  publicSeoPayloadSchema,
+  seoRowReport,
+} from "@/helpers/project-seo-report";
 import {
   type ProjectSeoWorkspace,
   SEO_MAX_INDEX_ASSESSMENTS,
@@ -257,12 +260,12 @@ export function indexAuditFindings(
   const auditedPagesForTask = new Map<string, ReadonlySet<string>>();
   for (const audit of auditRows) {
     if (audit.kind !== "audit_full" || !audit.sourceTaskId) continue;
-    const payload = publicSeoPayloadSchema.safeParse(audit.payload);
-    if (!payload.success) continue;
-    const audited = new Set(payload.data.pageUrls.map(normalizeSeoUrl));
+    const report = seoRowReport(audit);
+    if (!report) continue;
+    const audited = new Set(report.pageUrls.map(normalizeSeoUrl));
     auditedPagesForTask.set(audit.sourceTaskId, audited);
     const valid = taskIndexing(privateRows, audit.sourceTaskId);
-    const named = indexingIssuePages(payload.data.findings);
+    const named = indexingIssuePages(report.findings);
     const visibleDate = matchesSeoPeriod(audit.observedAt, query);
     for (const normalized of audited) {
       if (!selectedUrls.has(normalized)) continue;

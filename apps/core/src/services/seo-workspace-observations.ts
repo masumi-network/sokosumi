@@ -1,4 +1,9 @@
+import type { ProjectSeoObservation } from "@sokosumi/database";
 import { reportObject } from "@/helpers/project-seo-public-report";
+import {
+  publicSeoPayloadSchema,
+  type SeoReportRow,
+} from "@/helpers/project-seo-report";
 import prisma from "@/lib/db/prisma";
 import {
   seoGoogleDataOwnerId,
@@ -53,11 +58,12 @@ export async function loadSeoWorkspaceObservations(
         })
       : [],
   ]);
-  const diffBaselines = await loadSeoRunDiffBaselines(
-    where,
-    evidence,
-    SEO_WORKSPACE_EVIDENCE_LIMIT,
-  );
+  const { baselines: diffBaselines, reports: baselineReports } =
+    await loadSeoRunDiffBaselines(
+      where,
+      evidence,
+      SEO_WORKSPACE_EVIDENCE_LIMIT,
+    );
   const taskIds = evidence.flatMap((row) =>
     row.kind === "audit_full" && row.sourceTaskId ? [row.sourceTaskId] : [],
   );
@@ -92,18 +98,33 @@ export async function loadSeoWorkspaceObservations(
           includeTaskPlans !== "shared_chat",
         )
       : new Map();
+  // Each public Report is parsed here once: the projection, index, site evidence and action verification read it.
+  const parseStarted = performance.now();
+  const reports = evidence.map((row): ProjectSeoObservation & SeoReportRow => {
+    const plan = plans.get(row.id)?.plan;
+    const read = plan
+      ? { ...row, payload: { ...reportObject(row.payload), plan } }
+      : row;
+    return row.kind === "page_change" ||
+      row.kind === "metrics" ||
+      PRIVATE_AUDIT_KINDS.has(row.kind)
+      ? read
+      : {
+          ...read,
+          report: publicSeoPayloadSchema.safeParse(read.payload).data ?? null,
+        };
+  });
+  const parseMs = performance.now() - parseStarted;
+  const observations: Array<ProjectSeoObservation & SeoReportRow> = [
+    ...reports,
+    ...metrics,
+    ...(await projectLegacyIndexingProvenance(actor, indexing)),
+  ].sort((a, b) => b.observedAt.getTime() - a.observedAt.getTime());
   return {
     taskPlans: plans,
-    observations: [
-      ...evidence.map((row) => {
-        const plan = plans.get(row.id)?.plan;
-        return plan
-          ? { ...row, payload: { ...reportObject(row.payload), plan } }
-          : row;
-      }),
-      ...metrics,
-      ...(await projectLegacyIndexingProvenance(actor, indexing)),
-    ].sort((a, b) => b.observedAt.getTime() - a.observedAt.getTime()),
+    parseMs,
+    baselineReports,
+    observations,
     historyLimited:
       evidence.length >= SEO_WORKSPACE_EVIDENCE_LIMIT ||
       metrics.length >= SEO_WORKSPACE_METRICS_LIMIT,

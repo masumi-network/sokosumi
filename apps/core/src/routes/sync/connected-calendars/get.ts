@@ -9,7 +9,7 @@ const CONNECTED_CALENDARS_SYNC_LOCK_KEY = "connected-calendars-sync";
 
 /**
  * Syncs the stored copy of connected calendars (ADR 0096) of the accounts in
- * CONNECTED_CALENDAR_SYNC_USER_IDS. Scheduled in vercel.json; while
+ * CONNECTED_CALENDAR_SYNC_USER_IDS (`*`, every account). Scheduled in vercel.json; while
  * CONNECTED_CALENDAR_SYNC_ENABLED is off the run answers "Sync disabled" and
  * takes no lock. The cron must run on the quarter hour: a synced connection
  * is due at the next quarter (`nextSyncAt`).

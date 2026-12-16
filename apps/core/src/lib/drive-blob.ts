@@ -423,12 +423,14 @@ export async function driveList(options: {
   cursor?: string;
   limit?: number;
   mode?: "expanded" | "folded";
+  rooms?: readonly DriveRoomRef[];
 }): Promise<DriveListResult> {
   const publicStore = publicDriveStore();
   const owner = driveOwnerOf(options.prefix);
   const privateStore = privateDriveStore();
   if (!owner || !privateStore) return listStore(publicStore, options);
-  const rooms = await driveRoomsOf(owner.sourceScope, owner.ownerId);
+  const rooms =
+    options.rooms ?? (await driveRoomsOf(owner.sourceScope, owner.ownerId));
   const relevant = rooms.filter(
     (room) =>
       `${room.folderPath}/`.startsWith(owner.path) ||

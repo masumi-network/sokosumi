@@ -16,7 +16,10 @@ import {
   vi,
 } from "vitest";
 import { getEnv } from "@/config/env";
-import { parsePublicSeoArtifact } from "@/helpers/project-seo-report";
+import {
+  parsePublicSeoArtifact,
+  publicSeoPayloadSchema,
+} from "@/helpers/project-seo-report";
 import prisma from "@/lib/db/prisma";
 import { createSeoWorkspaceRouter } from "@/routes/v1/projects/[id]/seo";
 import mountTaskEvents from "@/routes/v1/tasks/[id]/events/post";
@@ -711,6 +714,46 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
         },
       ].sort((a, b) => a.analysisId.localeCompare(b.analysisId)),
     );
+  });
+
+  it("summarises a check without a stored summary from the Report the workspace load parsed", async () => {
+    expect((await request(fullAudit())).status).toBe(200);
+    const rows = await analyses();
+    const aAudit = rows.find((row) => focusOf(row) === ids.aHome)!;
+    const check = rows.find((row) => row.kind === "page_check")!;
+    await prisma.projectSeoObservation.createMany({
+      data: [
+        saved(
+          aAudit,
+          [pages.aHome, pages.aPricing],
+          [{ ...finding, pageUrl: pages.aHome }],
+          "2026-11-02T12:00:00.000Z",
+        ),
+        saved(check, [pages.cHome], [], "2026-11-03T12:00:00.000Z"),
+      ],
+    });
+    await prisma.projectSeoAnalysis.updateMany({
+      where: { id: { in: [aAudit.id, check.id] } },
+      data: { status: "completed" },
+    });
+    using parse = vi.spyOn(publicSeoPayloadSchema, "safeParse");
+    const workspace = await getProjectSeoWorkspace(actor, {
+      pageIds: [ids.aHome, ids.aPricing],
+    });
+    const parsesOf = (observedAt: string) =>
+      parse.mock.calls.filter(
+        ([payload]) =>
+          (payload as { observedAt?: string } | null)?.observedAt ===
+          observedAt,
+      ).length;
+    // The audit is in view: the load parsed it, the batch summary reads that. The page check is not: one parse.
+    expect(parsesOf("2026-11-02T12:00:00.000Z")).toBe(1);
+    expect(parsesOf("2026-11-03T12:00:00.000Z")).toBe(1);
+    expect(
+      workspace.analysisBatches?.[0]?.checks.find(
+        (row) => row.analysisId === aAudit.id,
+      )?.issues,
+    ).toBe(1);
   });
 
   it("reads the facts of a check from its import summary without its payload, private issues only where they show", async () => {
