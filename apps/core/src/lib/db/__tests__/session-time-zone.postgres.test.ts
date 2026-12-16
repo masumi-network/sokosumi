@@ -20,6 +20,7 @@ import {
   listCompanies,
 } from "@/services/contact-companies.service";
 import { refreshContactFamiliarity } from "@/services/contact-scores.service";
+import { settleExpiredPullMention } from "@/services/coworker-chat-runtime.service";
 import { moveDriveFolder } from "@/services/drive-folder.service";
 import { runDriveFolderBackfill } from "@/services/drive-folder-backfill.service";
 import { writeVersionChunks } from "@/services/file-index.service";
@@ -49,6 +50,13 @@ vi.mock("@/lib/db/prisma", async (importOriginal) => {
 vi.mock("@/lib/drive-blob", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/drive-blob")>()),
   driveList: async () => ({ blobs: [], hasMore: false }),
+}));
+vi.mock("@/helpers/chat-room-message-realtime", () => ({
+  publishChatRoomMessageRealtimeById: async () => undefined,
+  publishChatRoomMessageRealtime: async () => undefined,
+}));
+vi.mock("@/helpers/chat-room-message-created-effects", () => ({
+  invalidateChatRoomMessageReaders: async () => undefined,
 }));
 vi.mock("@/middleware/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/middleware/auth")>()),
@@ -427,6 +435,55 @@ describe.runIf(enabled).each(["UTC", "Europe/Berlin", "America/New_York"])(
           where: { versionId: version.id },
         });
         expect(Math.abs(+chunk.createdAt - +now)).toBeLessThanOrEqual(1);
+      });
+    });
+
+    it("expires a pull Coworker's queued turn on the UTC clock", async () => {
+      await inSession(async (tx, now) => {
+        const { userId } = await owner(tx, now);
+        const vendor = await tx.vendor.create({
+          data: { name: "Vendor", slug: `vendor-${randomUUID()}` },
+        });
+        const coworker = await tx.coworker.create({
+          data: {
+            name: "Codex",
+            slug: `codex-${randomUUID()}`,
+            vendorId: vendor.id,
+            capabilities: ["chat"],
+          },
+        });
+        const room = await tx.chatRoom.create({
+          data: {
+            name: "pilot",
+            slug: `pilot-${randomUUID()}`,
+            kind: "channel",
+            createdByUserId: userId,
+          },
+        });
+        // Half an hour either side: a session-local clock is off by hours.
+        const queued = async (offsetMs: number) => {
+          const message = await tx.chatRoomMessage.create({
+            data: { roomId: room.id, senderUserId: userId, content: "hi" },
+          });
+          const { id } = await tx.chatRoomMention.create({
+            data: {
+              messageId: message.id,
+              coworkerId: coworker.id,
+              status: "pending",
+              runtimeQueuedUntil: new Date(+now + offsetMs),
+            },
+          });
+          return id;
+        };
+        expect(
+          await settleExpiredPullMention(await queued(30 * MINUTE_MS)),
+        ).toBe("live");
+        const expired = await queued(-30 * MINUTE_MS);
+        expect(await settleExpiredPullMention(expired)).toBe("settled");
+        const row = await tx.chatRoomMention.findUniqueOrThrow({
+          where: { id: expired },
+        });
+        expect(Math.abs(+row.updatedAt - +now)).toBeLessThanOrEqual(1_000);
       });
     });
 

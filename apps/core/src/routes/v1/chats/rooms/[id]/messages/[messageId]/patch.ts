@@ -1,6 +1,11 @@
 import { createRoute } from "@hono/zod-openapi";
 import { waitUntil } from "@vercel/functions";
 
+import {
+  chatMessageSource,
+  DELEGATED_USER_CHAT_SOURCE,
+  isDirectChatUser,
+} from "@/helpers/chat-message-source";
 import { rewriteChatNotificationPreviews } from "@/helpers/chat-notification-fanout";
 import { publishChatRoomMessageRealtime } from "@/helpers/chat-room-message-realtime";
 import { forbidden, notFound } from "@/helpers/error";
@@ -23,6 +28,7 @@ import { scheduleChatRoomMessageUnfurls } from "@/services/chat-room-message-unf
 import {
   chatRoomMessageInclude,
   mapChatRoomMessage,
+  mergeChatRoomMessageMetadata,
   requireChatRoomUserWriteAccess,
   withChatRoomReplyCount,
 } from "../../../helpers";
@@ -104,6 +110,15 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         data: {
           content: body.content,
           editedAt: new Date(),
+          ...(!isDirectChatUser(userContext) &&
+          chatMessageSource(existing.metadata) === null
+            ? {
+                metadata: {
+                  ...mergeChatRoomMessageMetadata(existing.metadata, null),
+                  source: DELEGATED_USER_CHAT_SOURCE,
+                },
+              }
+            : {}),
         },
         include: chatRoomMessageInclude,
       });

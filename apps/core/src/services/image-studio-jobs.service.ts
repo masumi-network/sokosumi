@@ -79,6 +79,12 @@ import {
 import { failOpen } from "@/lib/fail-open";
 import type { FileActor } from "@/lib/files/actor";
 import {
+  DecodeBusy,
+  decodeImage,
+  runBefore,
+  tryTakeHeavySlot,
+} from "@/lib/heavy-work";
+import {
   type ProjectAccess,
   requireProjectAccess,
   requireProjectAccessForUser,
@@ -219,6 +225,7 @@ import {
 import { directVoiceover } from "@/lib/image-studio/voiceover-story";
 import { layoutBlockMap } from "@/lib/reference-library/layout";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { BrowserBusy } from "@/lib/site-capture";
 import { speakVoiceover } from "@/lib/soko-bot/voiceover";
 import {
   type ImageStudioRoute,
@@ -280,7 +287,9 @@ import { unsafeSvgReason } from "./soko-bot-svg";
  * 2. **A row whose submission outcome is unknown is never resubmitted.** Once
  *    `submitAttempts` is non-zero the row can only move forward. A crash
  *    during preparation leaves a claimed PENDING row. From the first paid
- *    call onward, a stalled SUBMITTING row has an uncertain outcome.
+ *    call onward, a stalled SUBMITTING row has an uncertain outcome. The
+ *    one way back to zero is a video refused for preparation capacity
+ *    (`returnToReservations`), before anything was prepared or bought.
  */
 
 const DRAW_SVG_MODEL = "studio-draw-svg";
@@ -1395,7 +1404,7 @@ async function buildReferenceUrls(
       await uploadReference(
         job.styleLayoutOnly
           ? {
-              bytes: await layoutBlockMap(reference.bytes),
+              bytes: await decodeImage(() => layoutBlockMap(reference.bytes)),
               contentType: "image/png",
               fileName: `layout-${id}.png`,
             }
@@ -1536,9 +1545,14 @@ async function uploadReferenceBytes(
 ): Promise<string> {
   if (onPaper && mimeType === "image/png") {
     const { default: sharp } = await import("sharp");
-    const background = await flattenSurfaceColor(bytes);
+    const flat = await decodeImage(async () =>
+      sharp(bytes)
+        .flatten({ background: await flattenSurfaceColor(bytes) })
+        .png()
+        .toBuffer(),
+    );
     return await uploadReference({
-      bytes: await sharp(bytes).flatten({ background }).png().toBuffer(),
+      bytes: flat,
       contentType: "image/png",
       fileName: `${fileId}.png`,
     });
@@ -1632,7 +1646,7 @@ async function readProductCutout(
     userId: job.requestedByUserId,
     organizationId,
   });
-  await validateStudioProductCutout(bytes);
+  await decodeImage(() => validateStudioProductCutout(bytes));
   return {
     bytes,
     checksum: crypto.createHash("sha256").update(bytes).digest("hex"),
@@ -3558,8 +3572,10 @@ async function prepareTalkingVideo(
   step: (reason: ImageJobFailureReason) => void,
 ): Promise<Record<string, unknown>> {
   const settings = readTalkingVideoSettings(job.settings);
-  // Started first: the page loads while the voice is made.
+  // Started first: the page loads while the presenter is framed. Awaited
+  // before the voice is bought, so a busy browser defers an unpaid job.
   const sitePage = storeTalkingVideoSitePages(job, settings);
+  sitePage.catch(() => undefined);
   step("reference_not_sendable");
   const stock = settings.presenterId
     ? findTalkingVideoPresenter(settings.presenterId)
@@ -3584,17 +3600,15 @@ async function prepareTalkingVideo(
     });
   }
 
+  const pages = await sitePage;
   step("voice_unavailable");
   const { voiceBlobPathname, audioUrl, spokenSeconds, words, hookLine } =
     await speakScript(job, settings);
   const broll = settings.broll ? plannedBroll(words, spokenSeconds) : null;
   // Finish the prompt before renewing so neither paid extra waits on it.
-  const [pages, prompt] = await Promise.all([
-    sitePage,
-    broll
-      ? writeTalkingVideoBrollPrompt({ script: job.prompt, ...broll })
-      : null,
-  ]);
+  const prompt = broll
+    ? await writeTalkingVideoBrollPrompt({ script: job.prompt, ...broll })
+    : null;
   if (prompt || settings.music) await markProviderCall(job.id);
   const [brollRequestId, musicRequestId] = await Promise.all([
     prompt
@@ -3796,8 +3810,19 @@ async function prepareShortVideo(
   const settings = readTalkingVideoSettings(job.settings);
   const format = settings.format!;
   const sitePage = storeTalkingVideoSitePages(job, settings);
+  sitePage.catch(() => undefined);
   step("reference_not_sendable");
   const pictures = await storeShortVideoPictures(job, organizationId);
+  // Both sources before the voice is bought: a busy browser defers the short
+  // unpaid, and a short with nothing to show fails before it costs anything.
+  const pages = await sitePage;
+  const { storyboardPending, ...prepared } = settings;
+  if (
+    (!storyboardPending || settings.shapes.length > 0) &&
+    !pictures.length &&
+    !pages.siteShots
+  )
+    throw new Error("The short has neither pictures nor a site to show.");
   let words: SpokenWord[];
   let seconds: number;
   let hookLine: string | null = null;
@@ -3816,14 +3841,6 @@ async function prepareShortVideo(
       ? spoken.words
       : readingTimings(job.prompt, seconds);
   }
-  const pages = await sitePage;
-  const { storyboardPending, ...prepared } = settings;
-  if (
-    (!storyboardPending || settings.shapes.length > 0) &&
-    !pictures.length &&
-    !pages.siteShots
-  )
-    throw new Error("The short has neither pictures nor a site to show.");
   step("request_not_supported");
   const storyboard = storyboardPending
     ? await directVoiceover({
@@ -3969,7 +3986,9 @@ async function storeTalkingVideoSitePage(
       },
     );
     return stored.pathname;
-  } catch {
+  } catch (error) {
+    // No browser came free: capacity, retried later, not a site to go without.
+    if (error instanceof BrowserBusy) throw error;
     return null;
   }
 }
@@ -4096,6 +4115,30 @@ async function sendClaimedJob(
   }
 }
 
+/**
+ * Hand a claimed job back to reservation recovery, before anything was
+ * prepared or bought. Answers at once: a POST or a sync never waits behind
+ * another preparation, and the sweep's `recoverReservation` claims it again.
+ */
+async function returnToReservations(jobId: string) {
+  const returned = await prisma.projectImageJob.updateMany({
+    where: {
+      id: jobId,
+      ...CLAIMED_SUBMISSION,
+      status: ProjectImageJobStatus.PENDING,
+      submittedAt: null,
+    },
+    // `submitLeaseAt` on an unclaimed row marks the deferral; recovery gives
+    // such a row its attempt instead of abandoning it (`recoverReservation`).
+    data: { submitAttempts: 0, submitLeaseAt: new Date() },
+  });
+  // Null once a paid call was marked: then it is no longer provably unsent.
+  if (returned.count !== 1) return null;
+  return await prisma.projectImageJob.findUniqueOrThrow({
+    where: { id: jobId },
+  });
+}
+
 async function prepareAndSend(
   jobId: string,
   organizationId: string | null,
@@ -4114,6 +4157,18 @@ async function prepareAndSend(
   // Keep preparation errors separate from a lost provider response. A
   // withdrawn model, for example, can make buildFalInput throw before send.
   if (job.kind === ProjectImageJobKind.TALKING_VIDEO) {
+    // A video's preparation renders a preview, captures the site and decodes
+    // every picture: it holds the instance's heavy slot, which settlement and
+    // Chromium share (`lib/heavy-work.ts`). Busy, the video goes back to
+    // reservation recovery at once; a POST or a sync never waits for it.
+    const heavy = tryTakeHeavySlot();
+    if (!heavy) {
+      const deferred = await returnToReservations(job.id);
+      if (deferred) return deferred;
+      return await prisma.projectImageJob.findUniqueOrThrow({
+        where: { id: job.id },
+      });
+    }
     // No assembled prompt and no snapshot: the script is spoken as written.
     let reason: ImageJobFailureReason = "reference_not_sendable";
     let request: Record<string, unknown>;
@@ -4126,18 +4181,39 @@ async function prepareAndSend(
         : readTalkingVideoSettings(job.settings).format
           ? prepareShortVideo
           : prepareTalkingVideo;
-      request = await prepare(job, organizationId, (step) => {
-        reason = step;
-      });
+      request = await heavy.run(() =>
+        prepare(job, organizationId, (step) => {
+          reason = step;
+        }),
+      );
     } catch (error) {
       if (error instanceof SubmissionClosed) throw error;
+      // Sources are read before the first paid call, so a busy browser
+      // defers the video unpaid; past a paid call it fails as before.
+      const deferred =
+        error instanceof BrowserBusy
+          ? await returnToReservations(job.id)
+          : null;
+      if (deferred) return deferred;
       return await failBeforeSend(job, reason, error);
     } finally {
       stopRenewing();
+      heavy.release();
     }
     return await submitPreparedJob(job, request);
   }
+  // Decodes wait for their lane only within the first half of the 90 s
+  // submission lease, so the upload and the send still fit (`decodeImage`).
+  return await runBefore(Date.now() + SUBMIT_LEASE_MS / 2, () =>
+    prepareAndSendImage(job, organizationId, preparePrompt),
+  );
+}
 
+async function prepareAndSendImage(
+  job: ProjectImageJob,
+  organizationId: string | null,
+  preparePrompt?: () => Promise<string>,
+) {
   const makeRealistic = readImageStudioRoute(job.settings) === "make_realistic";
   const letteringEdit =
     job.lettering === "ideogram" && job.letteringQuoteCents == null;
@@ -4176,8 +4252,9 @@ async function prepareAndSend(
     }
     let flatCutout = false;
     if (job.useProductCutout) {
-      const { checksum, bytes } = await readProductCutout(job, organizationId);
-      flatCutout = await isFlatStudioCutout(bytes);
+      const cutout = await readProductCutout(job, organizationId);
+      flatCutout = await decodeImage(() => isFlatStudioCutout(cutout.bytes));
+      const { checksum } = cutout;
       if (job.productCutoutChecksum && job.productCutoutChecksum !== checksum)
         throw unprocessableEntity("The original product photo has changed.");
       if (!job.productCutoutChecksum) {
@@ -4302,11 +4379,14 @@ async function prepareAndSend(
             "Ideogram lettering needs the delivered backdrop as a reference.",
           );
         }
+        const backdropUrl = imageUrls[0];
         const backdrop = await downloadMedia(
-          imageUrls[0],
+          backdropUrl,
           LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES,
         );
-        const mask = await renderHeadlineMask(backdrop.bytes);
+        const mask = await decodeImage(() =>
+          renderHeadlineMask(backdrop.bytes),
+        );
         if (job.exportHeadline)
           finalPrompt = buildStudioLetteringPrompt(
             job.exportHeadline,
@@ -4379,6 +4459,11 @@ async function prepareAndSend(
       variationIndex: job.variationIndex ?? null,
     };
   } catch (error) {
+    // No decode turn before the deadline: capacity, so the image goes back
+    // to reservations unpaid instead of failing.
+    const deferred =
+      error instanceof DecodeBusy ? await returnToReservations(job.id) : null;
+    if (deferred) return deferred;
     return await failBeforeSend(job, preflightReason, error);
   }
 
@@ -5343,7 +5428,8 @@ type SettlementDeferReason =
   | "download_unreachable"
   | "storage_unreachable"
   | "access_unavailable"
-  | "asset_already_attached";
+  | "asset_already_attached"
+  | "browser_busy";
 
 function warnSettlementDeferred(
   jobId: string,
@@ -5896,7 +5982,13 @@ async function storeMedia(
     warnSettlementDeferred(job.id, "lease_busy", requests?.fromReconcile);
     return false;
   }
-  if (settlingMedia.size >= LIMITS.IMAGE_STUDIO_SETTLEMENTS_PER_INSTANCE) {
+  // The heavy slot also keeps out a video's preparation and Chromium beside
+  // it (`lib/heavy-work.ts`); the settlement's own cards run under its hold.
+  const heavy =
+    settlingMedia.size < LIMITS.IMAGE_STUDIO_SETTLEMENTS_PER_INSTANCE
+      ? tryTakeHeavySlot()
+      : null;
+  if (!heavy) {
     await keepRefusedMedia(job, sourceUrl, mediaInfo, requests?.requestId);
     throw serviceUnavailable("Image settlement is busy. Please retry.", {
       retryAfterSeconds: 10,
@@ -5905,9 +5997,12 @@ async function storeMedia(
   }
   settlingMedia.add(job.id);
   try {
-    return await storeLiveMedia(scope, job, sourceUrl, mediaInfo, requests);
+    return await heavy.run(() =>
+      storeLiveMedia(scope, job, sourceUrl, mediaInfo, requests),
+    );
   } finally {
     settlingMedia.delete(job.id);
+    heavy.release();
   }
 }
 
@@ -6550,6 +6645,19 @@ async function storeLiveMedia(
     } catch (error) {
       if (error instanceof VideoReviewError)
         return endVideo({ reviewError: error });
+      if (error instanceof BrowserBusy) {
+        // Capacity, not a broken short: keep the delivery and let the sweep
+        // settle it once a browser is free, as a refused settlement is.
+        await keepRefusedMedia(
+          job,
+          sourceUrl,
+          mediaInfo,
+          requests?.requestId ?? job.falRequestId ?? undefined,
+        );
+        await releaseSettlementLease(job.id, lease);
+        warnSettlementDeferred(job.id, "browser_busy", requests?.fromReconcile);
+        return false;
+      }
       // Its music alone is no short. Nothing is delivered, so nothing is charged.
       recordCoreWarning(
         {
@@ -8073,27 +8181,63 @@ export async function recoverUnclaimedReservations(
   return recovery;
 }
 
-function unclaimedReservations(now: Date, projectId?: string) {
-  return prisma.projectImageJob.findMany({
-    where: {
-      ...(projectId ? { projectId } : {}),
-      status: ProjectImageJobStatus.PENDING,
-      submitAttempts: 0,
-      createdAt: { lt: new Date(now.getTime() - PENDING_RECOVERY_AFTER_MS) },
-    },
-    orderBy: { createdAt: "asc" },
-    take: 20,
-    select: {
-      id: true,
-      createdAt: true,
-      kind: true,
-      parentAssetId: true,
-      idempotencyKey: true,
-      settings: true,
-      projectId: true,
-      requestedByUserId: true,
-    },
-  });
+const RESERVATIONS_PER_SWEEP = 20;
+
+/**
+ * Up to 20 reservations, half of them kept for videos deferred for capacity
+ * (least recently deferred first), so a stream of new rows cannot push one
+ * past its abandon limit unattempted. A share either group leaves unused
+ * goes to the other.
+ */
+async function unclaimedReservations(now: Date, projectId?: string) {
+  const where = {
+    ...(projectId ? { projectId } : {}),
+    status: ProjectImageJobStatus.PENDING,
+    submitAttempts: 0,
+    createdAt: { lt: new Date(now.getTime() - PENDING_RECOVERY_AFTER_MS) },
+  } satisfies Prisma.ProjectImageJobWhereInput;
+  const select = {
+    id: true,
+    createdAt: true,
+    submitLeaseAt: true,
+    kind: true,
+    parentAssetId: true,
+    idempotencyKey: true,
+    settings: true,
+    projectId: true,
+    requestedByUserId: true,
+  } satisfies Prisma.ProjectImageJobSelect;
+  const read = (deferred: boolean) =>
+    prisma.projectImageJob.findMany({
+      where: { ...where, submitLeaseAt: deferred ? { not: null } : null },
+      orderBy: deferred
+        ? [{ submitLeaseAt: "asc" }, { id: "asc" }]
+        : [{ createdAt: "asc" }, { id: "asc" }],
+      take: RESERVATIONS_PER_SWEEP,
+      select,
+    });
+  const [fresh, deferred] = await Promise.all([read(false), read(true)]);
+  return sweepShare(deferred, fresh);
+}
+
+/**
+ * At least half of a sweep for videos deferred on capacity, the rest for
+ * fresh reservations; either side gets what the other leaves. Alternated, so
+ * a sweep that stops at its deadline reaches both.
+ */
+export function sweepShare<T>(deferred: T[], fresh: T[]): T[] {
+  const deferredTake = Math.max(
+    RESERVATIONS_PER_SWEEP / 2,
+    RESERVATIONS_PER_SWEEP - fresh.length,
+  );
+  const picked = deferred.slice(0, deferredTake);
+  const rest = fresh.slice(0, RESERVATIONS_PER_SWEEP - picked.length);
+  return Array.from(
+    { length: Math.max(picked.length, rest.length) },
+    (_, index) => [picked[index], rest[index]],
+  )
+    .flat()
+    .filter((job): job is T => job !== undefined);
 }
 
 async function recoverReservation(
@@ -8102,8 +8246,13 @@ async function recoverReservation(
   recovery: { submitted: number; abandoned: number; denied: number },
 ) {
   // Past this age the person who asked has long gone; releasing the slot is
-  // kinder than buying an image nobody is waiting for.
-  if (job.createdAt.getTime() < now.getTime() - PENDING_ABANDON_AFTER_MS) {
+  // kinder than buying an image nobody is waiting for. A job deferred for
+  // capacity (`returnToReservations`) was asked for and is still wanted: it
+  // keeps getting attempts until the longer limit.
+  const abandonAfterMs = job.submitLeaseAt
+    ? DEFERRED_ABANDON_AFTER_MS
+    : PENDING_ABANDON_AFTER_MS;
+  if (job.createdAt.getTime() < now.getTime() - abandonAfterMs) {
     const released = await finishWithoutAsset(
       job,
       {
@@ -8169,7 +8318,11 @@ async function recoverReservation(
   if (!(await claimForSubmission(job.id))) return;
   try {
     const recovered = await sendClaimedJob(job.id, access.organizationId);
-    if (recovered.status !== ProjectImageJobStatus.FAILED)
+    // PENDING again: deferred for capacity, not sent.
+    if (
+      recovered.status !== ProjectImageJobStatus.FAILED &&
+      recovered.status !== ProjectImageJobStatus.PENDING
+    )
       recovery.submitted += 1;
   } catch (error) {
     // Sending builds the prompt, which its errors can quote.
@@ -8208,6 +8361,8 @@ function isAccessDenied(error: unknown): boolean {
 const PENDING_RECOVERY_AFTER_MS = 60_000;
 /** Old enough that sending it would surprise somebody. */
 const PENDING_ABANDON_AFTER_MS = 30 * 60_000;
+/** A capacity-deferred video waits this long from its creation. */
+const DEFERRED_ABANDON_AFTER_MS = 2 * 60 * 60_000;
 
 /**
  * The provider's own figures, when they are usable.

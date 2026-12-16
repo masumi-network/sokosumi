@@ -16,4 +16,8 @@ export const RUNTIME_COMMAND_CATALOG = [
     command: "runtime report-usage",
     usage: "--coworker-id ID --input-json JSON",
   },
+  {
+    command: "runtime serve",
+    usage: "--coworker-id ID --acp COMMAND --cwd DIR [options]",
+  },
 ] as const;

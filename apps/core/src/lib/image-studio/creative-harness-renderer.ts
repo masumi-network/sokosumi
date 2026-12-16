@@ -718,71 +718,6 @@ export async function mobilePreviewPng(png: Uint8Array): Promise<Buffer> {
   return await sharp(png).resize({ width: 375 }).png().toBuffer();
 }
 
-interface LocalBrowserWaiter {
-  resolve: () => void;
-  reject: (reason: unknown) => void;
-  cleanup: () => void;
-}
-
-let localBrowserBusy = false;
-const localBrowserQueue: LocalBrowserWaiter[] = [];
-
-/**
- * Serializes in-process headless Chromium fallback sessions to at most 1 at a
- * time per runtime instance so concurrent Creative Sandbox Harness jobs cannot
- * OOM a serverless Lambda. Remote Vercel Sandboxes bypass this lock cleanly.
- */
-async function withLocalBrowserSlot<T>(
-  signal: AbortSignal | undefined,
-  work: () => Promise<T>,
-): Promise<T> {
-  if (signal?.aborted) {
-    throw signal.reason ?? new Error("Creative render aborted.");
-  }
-  if (localBrowserBusy) {
-    await new Promise<void>((resolve, reject) => {
-      const waiter: LocalBrowserWaiter = {
-        resolve: () => {
-          waiter.cleanup();
-          resolve();
-        },
-        reject: (reason) => {
-          waiter.cleanup();
-          reject(reason);
-        },
-        cleanup: () => {
-          signal?.removeEventListener("abort", onAbort);
-        },
-      };
-      const onAbort = () => {
-        const index = localBrowserQueue.indexOf(waiter);
-        if (index !== -1) localBrowserQueue.splice(index, 1);
-        waiter.reject(signal?.reason ?? new Error("Creative render aborted."));
-      };
-      if (signal) {
-        signal.addEventListener("abort", onAbort, { once: true });
-      }
-      localBrowserQueue.push(waiter);
-    });
-  } else {
-    localBrowserBusy = true;
-  }
-
-  try {
-    if (signal?.aborted) {
-      throw signal.reason ?? new Error("Creative render aborted.");
-    }
-    return await work();
-  } finally {
-    const next = localBrowserQueue.shift();
-    if (next) {
-      next.resolve();
-    } else {
-      localBrowserBusy = false;
-    }
-  }
-}
-
 /**
  * Opens ONE credential-free renderer session per harness job and unconditionally
  * closes/stops it in `finally`.
@@ -859,8 +794,9 @@ export async function withCreativeRenderer<T>(
     }
   }
 
-  return await withLocalBrowserSlot(options.signal, () =>
-    withBrowser(async (browser) => {
+  // withBrowser runs one Chromium per instance and closes it when aborted.
+  return await withBrowser(
+    async (browser) => {
       const render = (input: CreativeRenderInput) =>
         renderInBrowser(browser, input, fallbackFontRule);
       const renderer: CreativeRenderer = {
@@ -883,6 +819,7 @@ export async function withCreativeRenderer<T>(
         },
       };
       return await work(renderer);
-    }),
+    },
+    { signal: options.signal },
   );
 }

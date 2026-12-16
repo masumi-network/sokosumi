@@ -15,6 +15,7 @@ import {
   runAsBackgroundWork,
   tryUseLogger,
 } from "@/lib/evlog";
+import { runBefore } from "@/lib/heavy-work";
 import { isPreprodOn, type Network, networkKey } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import type { networkSyncLease } from "@/services/network-sync-lease";
@@ -237,7 +238,10 @@ function runBackgroundSync(
     let failed = false;
     let skipped = false;
     try {
-      skipped = (await syncOperation(context)) === "skipped";
+      // Its browsers stop by the run's deadline, as capacity (`runBefore`).
+      skipped =
+        (await runBefore(deadlineMs, () => syncOperation(context))) ===
+        "skipped";
       log.set({
         sync: {
           outcome: skipped

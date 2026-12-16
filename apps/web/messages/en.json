@@ -11065,6 +11065,12 @@
         "failed": "{name} couldn't reply",
         "failedBody": "The reply stopped before it finished.",
         "failedSaved": "The reply stopped before it finished. Your message is saved.",
+        "offline": "{name} is offline",
+        "offlineBody": "Its runtime isn't running, so nobody picked up your message. Ask again when it's back.",
+        "interrupted": "{name} stopped mid-reply",
+        "interruptedBody": "Its runtime stopped before it answered. Ask again in a new message.",
+        "ownerOnly": "Only {name}'s owner can ask it for now.",
+        "agentFailedBody": "Its agent stopped without an answer. Ask again in a new message.",
         "retry": "Try again"
       },
       "Outbound": {

@@ -3,6 +3,11 @@ import type { Browser, HTTPRequest, HTTPResponse, Page } from "puppeteer-core";
 
 import { getEnv } from "@/config/env";
 import {
+  deadlineSignal,
+  Slot,
+  takeHeavySlotForBrowser,
+} from "@/lib/heavy-work";
+import {
   classifySiteHost,
   FIRST_PARTY_CRAWL_SUBDOMAINS,
 } from "@/lib/site-links";
@@ -129,40 +134,155 @@ async function openSlot(): Promise<() => void> {
 }
 
 /**
+ * Chromium on this instance, one at a time. Outside a heavy step it also
+ * takes the instance's heavy slot (`lib/heavy-work.ts`), so it never runs
+ * beside a settlement or a video's preparation; inside one (a settlement's
+ * cards, a preparation's site capture) it runs under that step's hold.
+ */
+const browserSlot = new Slot();
+
+/**
+ * No browser was free before the caller's signal ended its wait. Capacity,
+ * not a broken page: retry later instead of going on without the source.
+ */
+export class BrowserBusy extends Error {
+  constructor(cause: unknown) {
+    super("Every browser on this instance stayed busy", { cause });
+    this.name = "BrowserBusy";
+  }
+}
+
+const browserBusy = (reason: unknown) => new BrowserBusy(reason);
+
+async function launchBrowser(softwareRendering?: boolean): Promise<Browser> {
+  const env = getEnv();
+  const puppeteer = await import("puppeteer-core");
+  const args = softwareRendering ? ["--disable-gpu"] : [];
+  const launching = env.CHROMIUM_EXECUTABLE_PATH
+    ? puppeteer.launch({
+        headless: true,
+        args,
+        executablePath: env.CHROMIUM_EXECUTABLE_PATH,
+      })
+    : import("@sparticuz/chromium-min").then(async ({ default: chromium }) => {
+        chromium.setGraphicsMode = false;
+        return puppeteer.launch({
+          args: [...chromium.args, ...args],
+          headless: true,
+          executablePath: await chromium.executablePath(
+            env.CHROMIUM_EXECUTABLE_URL,
+          ),
+        });
+      });
+  return launching.catch((error: unknown) => {
+    // A start that timed out is a starved instance, not a broken caller.
+    if (error instanceof Error && error.name === "TimeoutError")
+      throw new BrowserBusy(error);
+    throw error;
+  });
+}
+
+/**
  * Runs `work` with a headless Chromium: a local Chrome when
  * `CHROMIUM_EXECUTABLE_PATH` is set, else the `@sparticuz/chromium-min` pack
- * (Vercel). The browser always closes.
+ * (Vercel). One at a time per instance; the rest wait their turn. The
+ * browser always closes.
+ *
+ * `signal` is the caller's whole budget, wait and work together, capped by
+ * the invocation's deadline (`runBefore`). Aborted before `work` starts
+ * (waiting, or Chromium still starting), or by the deadline, it throws
+ * `BrowserBusy`: capacity, retried later. Aborted later by the caller's own
+ * budget, it rejects with that reason. Either way it rejects at once, closes
+ * the browser (once it is up, if it was still starting; killed if `close`
+ * hangs) and only then frees the slot: `work` may still be in non-browser
+ * steps, but no second Chromium starts beside this one.
  */
 export async function withBrowser<T>(
   work: (browser: Browser) => Promise<T>,
-  options?: { softwareRendering?: boolean },
+  options?: { softwareRendering?: boolean; signal?: AbortSignal },
 ): Promise<T> {
-  const env = getEnv();
-  const puppeteer = await import("puppeteer-core");
-  const args = options?.softwareRendering ? ["--disable-gpu"] : [];
-  let browser: Browser;
-  if (env.CHROMIUM_EXECUTABLE_PATH) {
-    browser = await puppeteer.launch({
-      headless: true,
-      args,
-      executablePath: env.CHROMIUM_EXECUTABLE_PATH,
-    });
-  } else {
-    const chromium = (await import("@sparticuz/chromium-min")).default;
-    chromium.setGraphicsMode = false;
-    browser = await puppeteer.launch({
-      args: [...chromium.args, ...args],
-      headless: true,
-      executablePath: await chromium.executablePath(
-        env.CHROMIUM_EXECUTABLE_URL,
-      ),
-    });
-  }
+  const deadline = deadlineSignal();
+  const signals = [options?.signal, deadline].filter(
+    (candidate): candidate is AbortSignal => candidate !== undefined,
+  );
+  const signal = signals.length ? AbortSignal.any(signals) : undefined;
+  // Before any await: a step's hold counts this browser from the call on.
+  const leaveHeavy = await takeHeavySlotForBrowser(signal, browserBusy);
+  let releaseBrowser: () => void;
   try {
-    return await work(browser);
-  } finally {
-    await browser.close().catch(() => undefined);
+    releaseBrowser = await browserSlot.take(signal, browserBusy);
+  } catch (error) {
+    leaveHeavy();
+    throw error;
   }
+  const browser = launchBrowser(options?.softwareRendering);
+  let shutting: Promise<void> | undefined;
+  const shut = () => {
+    shutting ??= (async () => {
+      const open = await browser.catch(() => undefined);
+      if (open) await closeBrowser(open);
+      releaseBrowser();
+      leaveHeavy();
+    })();
+    return shutting;
+  };
+  let started = false;
+  const run = browser.then((open) => {
+    started = true;
+    return work(open);
+  });
+  if (!signal) {
+    try {
+      return await run;
+    } finally {
+      await shut();
+    }
+  }
+  // Settled by the race below; a late rejection of either must not go unhandled.
+  run.catch(() => undefined);
+  let onAbort = () => {};
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => {
+      void shut();
+      reject(
+        !started || deadline?.aborted
+          ? new BrowserBusy(signal.reason)
+          : signal.reason,
+      );
+    };
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  });
+  aborted.catch(() => undefined);
+  try {
+    return await Promise.race([run, aborted]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+    // An abort already started `shut`; the caller does not wait for it.
+    if (!signal.aborted) await shut();
+  }
+}
+
+/** How long `close()` may take before the process is killed. */
+const CLOSE_GRACE_MS = 5_000;
+
+/** Closes `browser` within `CLOSE_GRACE_MS`, else kills its process. */
+async function closeBrowser(browser: Browser): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const closed = await Promise.race([
+    browser.close().then(
+      () => true,
+      () => false,
+    ),
+    new Promise<false>((resolve) => {
+      timer = setTimeout(() => resolve(false), CLOSE_GRACE_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+  if (closed) return;
+  const child = browser.process();
+  if (child && child.exitCode === null && child.signalCode === null)
+    child.kill("SIGKILL");
 }
 
 /**

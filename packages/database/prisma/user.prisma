@@ -82,6 +82,7 @@ model User {
   // Vendor membership and coworker assignments
   vendorMembers           VendorMember[]
   coworkerAssignments     CoworkerAssignment[]
+  chatRuntimeCoworkers    Coworker[]           @relation("CoworkerChatRuntimeOwner")
   createdVendors          Vendor[]             @relation("VendorCreatedBy")
   vendorMemberInvitesSent VendorMemberInvite[] @relation("VendorMemberInviteInvitedBy")
   vendorMemberInvitesGot  VendorMemberInvite[] @relation("VendorMemberInviteAcceptedBy")

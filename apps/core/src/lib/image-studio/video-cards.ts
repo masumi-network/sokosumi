@@ -4,7 +4,7 @@ import type { VideoShape } from "@sokosumi/utils";
 
 import { emitCoreWarning } from "@/lib/evlog";
 import { CAPTION_FONT_FAMILY, captionFontsDir } from "@/lib/ffmpeg";
-import { withBrowser } from "@/lib/site-capture";
+import { BrowserBusy, withBrowser } from "@/lib/site-capture";
 
 import { relativeLuminance } from "./palette";
 import { MIN_VIDEO_TYPE_SIZE, VIDEO_LAYOUTS } from "./video-layout";
@@ -202,6 +202,7 @@ export async function fallbackFontRule(): Promise<string> {
  * even at `MIN_CARD_SCALE`, or Chromium cannot draw them all in time: the
  * video is then made without its cards, as it is without a site it cannot
  * load. At the deadline the browser is closed, so no card is drawn after.
+ * Throws `BrowserBusy` when the browser stopped for capacity instead.
  */
 export async function renderVideoCards(
   cards: readonly VideoCard[],
@@ -220,48 +221,53 @@ export async function renderVideoCards(
     return null;
   const { frame } = VIDEO_LAYOUTS[shape];
   let timedOut = false;
-  let closeBrowser: (() => Promise<void>) | undefined;
+  // Aborted at the deadline: a queued render never launches, a running one closes.
+  const deadline = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const work = async (): Promise<Uint8Array[] | "too_long" | null> => {
     const fallback = await fallbackFontRule();
-    return await withBrowser(async (browser) => {
-      closeBrowser = () => browser.close();
-      const pngs: Uint8Array[] = [];
-      // A page per card: a second setContent on one intercepted page hung.
-      for (const card of cards) {
-        if (timedOut) return null;
-        const page = await browser.newPage();
-        try {
-          await page.setViewport({ ...frame, deviceScaleFactor: 1 });
-          await page.setRequestInterception(true);
-          page.on("request", (request) => {
-            if (cardMayLoad(request.url())) void request.continue();
-            else void request.abort();
-          });
-          await page.setContent(videoCardHtml(card, brand, shape, fallback), {
-            // The font stylesheet loads by "load"; fonts.ready waits for its files.
-            waitUntil: "load",
-            timeout: timeoutMs,
-          });
-          await page.evaluate(() => document.fonts.ready.then(() => undefined));
-          // The bundler wraps `fitCard`'s inner functions in `__name(...)`,
-          // which the page would not find (as in `site-capture`).
-          await page.evaluate(CARD_PAGE_NAME_SHIM);
-          if (!(await page.evaluate(fitCard, MIN_CARD_SCALE)))
-            return "too_long";
-          pngs.push(
-            await page.screenshot({
-              type: "png",
-              omitBackground: true,
-              clip: { x: 0, y: 0, ...frame },
-            }),
-          );
-        } finally {
-          await page.close().catch(() => undefined);
+    return await withBrowser(
+      async (browser) => {
+        const pngs: Uint8Array[] = [];
+        // A page per card: a second setContent on one intercepted page hung.
+        for (const card of cards) {
+          if (timedOut) return null;
+          const page = await browser.newPage();
+          try {
+            await page.setViewport({ ...frame, deviceScaleFactor: 1 });
+            await page.setRequestInterception(true);
+            page.on("request", (request) => {
+              if (cardMayLoad(request.url())) void request.continue();
+              else void request.abort();
+            });
+            await page.setContent(videoCardHtml(card, brand, shape, fallback), {
+              // The font stylesheet loads by "load"; fonts.ready waits for its files.
+              waitUntil: "load",
+              timeout: timeoutMs,
+            });
+            await page.evaluate(() =>
+              document.fonts.ready.then(() => undefined),
+            );
+            // The bundler wraps `fitCard`'s inner functions in `__name(...)`,
+            // which the page would not find (as in `site-capture`).
+            await page.evaluate(CARD_PAGE_NAME_SHIM);
+            if (!(await page.evaluate(fitCard, MIN_CARD_SCALE)))
+              return "too_long";
+            pngs.push(
+              await page.screenshot({
+                type: "png",
+                omitBackground: true,
+                clip: { x: 0, y: 0, ...frame },
+              }),
+            );
+          } finally {
+            await page.close().catch(() => undefined);
+          }
         }
-      }
-      return pngs;
-    });
+        return pngs;
+      },
+      { signal: deadline.signal },
+    );
   };
   const failed = (message: string, why: string, cause?: unknown) => {
     emitCoreWarning(
@@ -277,19 +283,21 @@ export async function renderVideoCards(
   };
   try {
     const result = await Promise.race([
-      work().catch((error: unknown) =>
-        timedOut
-          ? null
-          : failed(
-              "Could not draw a video's cards",
-              "Chromium failed while drawing a card",
-              error,
-            ),
-      ),
+      work().catch((error: unknown) => {
+        if (timedOut) return null;
+        // Capacity (the run's deadline, a starved start): the caller retries
+        // the video later rather than making it without its cards.
+        if (error instanceof BrowserBusy) throw error;
+        return failed(
+          "Could not draw a video's cards",
+          "Chromium failed while drawing a card",
+          error,
+        );
+      }),
       new Promise<"timeout">((resolve) => {
         timer = setTimeout(() => {
           timedOut = true;
-          void closeBrowser?.().catch(() => undefined);
+          deadline.abort();
           resolve("timeout");
         }, timeoutMs);
       }),

@@ -273,6 +273,7 @@ function createApp(
 
 const userAuthContext: AuthVariables["authContext"] = {
   actor: "user",
+  authenticationMethod: "session",
   userId: USER_ID,
   organizationId: "org_1",
   role: "user",
@@ -524,6 +525,47 @@ afterEach(async () => {
 });
 
 describe("POST /chats/rooms/{id}/messages", () => {
+  it.each([
+    { authenticationMethod: "api_key" as const, delegated: true },
+    { authenticationMethod: "oauth" as const, delegated: true },
+    {
+      authenticationMethod: "oauth" as const,
+      firstPartyClient: true,
+      delegated: false,
+    },
+    {
+      authenticationMethod: "session" as const,
+      impersonatedBy: "admin",
+      delegated: true,
+    },
+    { authenticationMethod: "session" as const, delegated: false },
+  ])(
+    "stamps delegated posts from $authenticationMethod ($delegated)",
+    async ({ delegated, ...auth }) => {
+      roomFindFirstMock.mockResolvedValue(
+        roomWithMembers({
+          kind: "channel",
+          userMembers: [{ userId: USER_ID, user: { name: USER_ID } }],
+        }),
+      );
+      messageCreateMock.mockResolvedValue(
+        createdMessage({ senderUserId: USER_ID }),
+      );
+      const response = await createApp({ ...userAuthContext, ...auth }).request(
+        `/${ROOM_ID}/messages`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content: "Hello" }),
+        },
+      );
+      expect(response.status).toBe(201);
+      expect(messageCreateMock.mock.calls[0]?.[0].data.metadata?.source).toBe(
+        delegated ? "delegated_user" : undefined,
+      );
+    },
+  );
+
   it.each([
     { kind: "channel" as const, recipients: [ALICE_ID, BOB_ID] },
     { kind: "direct" as const, recipients: [ALICE_ID] },

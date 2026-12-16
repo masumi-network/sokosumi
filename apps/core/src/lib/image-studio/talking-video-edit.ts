@@ -1,7 +1,6 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-
 import {
   isNeutral,
   normalizeHex,
@@ -9,8 +8,8 @@ import {
   type ShortVideoFormat,
   type VideoShape,
 } from "@sokosumi/utils";
-
 import { CAPTION_FONT_FAMILY, captionFontsDir, runFfmpeg } from "@/lib/ffmpeg";
+import { BrowserBusy } from "@/lib/site-capture";
 
 import { relativeLuminance } from "./palette";
 import type { FrameFailure, ReviewMaster } from "./talking-video-review";
@@ -1661,7 +1660,12 @@ async function renderEdit(
       "The video still failed visual review after repair",
     );
   } catch (cause) {
-    if (failures.length && !(cause instanceof VideoReviewError))
+    // A browser that never came free is capacity: settlement retries it.
+    if (
+      failures.length &&
+      !(cause instanceof VideoReviewError) &&
+      !(cause instanceof BrowserBusy)
+    )
       throw new VideoReviewError("Video repair failed", { cause });
     throw cause;
   } finally {

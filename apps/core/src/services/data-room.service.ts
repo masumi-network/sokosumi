@@ -40,6 +40,7 @@ import {
   ensureDriveFolder,
   hasDriveFolderRow,
 } from "@/services/drive-folder.service";
+import { invalidateDriveCatalogScan } from "@/services/file-catalog.service";
 import { IMAGE_STUDIO_DRIVE_FOLDER } from "@/services/image-studio-drive.service";
 import { MARKETING_FILES_FOLDER } from "@/services/marketing-strategy-files.service";
 
@@ -147,6 +148,10 @@ export async function createDataRoom(input: {
     );
 
   const room = await prisma.$transaction(async (tx) => {
+    await invalidateDriveCatalogScan(tx, {
+      sourceScope: sourceScopeOf(store.scope),
+      ownerId: store.ownerId,
+    });
     await tx.driveShare.deleteMany({
       where: {
         workspaceId: store.workspaceId,
@@ -210,9 +215,12 @@ export async function closeDataRoom(
   });
   if (!room || !(await canSeeDataRoom(room, store.actor)))
     throw notFound("Data room not found");
-  await prisma.dataRoom.update({
-    where: { id: room.id },
-    data: { storage: DataRoomStorage.MOVING_OUT },
+  await prisma.$transaction(async (tx) => {
+    await invalidateDriveCatalogScan(tx, room);
+    await tx.dataRoom.update({
+      where: { id: room.id },
+      data: { storage: DataRoomStorage.MOVING_OUT },
+    });
   });
   forgetDriveRooms();
 }

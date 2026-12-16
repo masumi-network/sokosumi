@@ -117,6 +117,10 @@ export const CORE_API_ERROR_KINDS = {
   /** A Soko Bot turn was cancelled, paused or expired; its runner stops. */
   SOKO_BOT_TURN_INACTIVE: "soko_bot_turn_inactive",
   SOKO_BOT_NETWORK_STALE: "soko_bot_network_stale",
+  /** A chat runtime key may not serve its Room now: switched off, revoked access or another Network. */
+  CHAT_RUNTIME_UNAVAILABLE: "chat_runtime_unavailable",
+  /** A pull turn's claim lost its lease, was settled or already started; the runtime stops it. */
+  CHAT_RUNTIME_TURN_INACTIVE: "chat_runtime_turn_inactive",
   SOCIAL_FACEBOOK_PAGE_REQUIRED: "social_facebook_page_required",
   SOCIAL_YOUTUBE_CHANNEL_REQUIRED: "social_youtube_channel_required",
   TASK_WORKSPACE_TAGS_CHANGED: "task_workspace_tags_changed",

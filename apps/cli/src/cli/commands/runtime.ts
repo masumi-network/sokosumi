@@ -24,6 +24,10 @@ import {
 } from "../../coworker/runtime-task.js";
 import { redactErrorMessage, redactSensitive } from "../../error-redaction.js";
 import {
+  type ChatRuntimeDependencies,
+  runChatRuntimeCommand,
+} from "./chat-runtime.js";
+import {
   type CommandOptions,
   type CommandOutput,
   optionString,
@@ -37,7 +41,7 @@ import {
   X402_HIRE_OPTIONS,
 } from "./x402-hire.js";
 
-export interface RuntimeDependencies {
+export interface RuntimeDependencies extends ChatRuntimeDependencies {
   fetchImpl?: typeof fetch;
   execute?: typeof executeHermesTask;
   preflight?: typeof preflightHermesRuntime;
@@ -171,6 +175,46 @@ export async function runRuntimeCommand({
   dependencies?: RuntimeDependencies;
 }): Promise<void> {
   const [, command, taskId, ...rest] = positionals;
+  if (command === "serve" || (command === "key-import" && options.chat)) {
+    if (taskId !== undefined || rest.length)
+      throw new Error(`runtime ${command} takes no Task ID`);
+    const coworkerId = requiredOption(options, "coworker-id");
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    process.once("SIGINT", abort);
+    process.once("SIGTERM", abort);
+    try {
+      await runChatRuntimeCommand({
+        command,
+        options,
+        stdout,
+        coworkerId,
+        dependencies,
+        signal: controller.signal,
+        readKey: async () => {
+          if (!readStdin && process.stdin.isTTY)
+            throw new Error(
+              "Pipe a Coworker key into stdin; do not put secrets in command arguments",
+            );
+          return parseRuntimeKeyInput(
+            await (readStdin
+              ? readStdin()
+              : readRuntimeStdin(
+                  AbortSignal.any([
+                    controller.signal,
+                    AbortSignal.timeout(30_000),
+                  ]),
+                )),
+            coworkerId,
+          );
+        },
+      });
+    } finally {
+      process.off("SIGINT", abort);
+      process.off("SIGTERM", abort);
+    }
+    return;
+  }
   const taskless = NO_TASK_COMMANDS.includes(command);
   if (
     !(taskless || TASK_COMMANDS.includes(command)) ||

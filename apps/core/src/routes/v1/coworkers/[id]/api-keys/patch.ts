@@ -50,6 +50,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           coworker: {
             archivedAt: null,
           },
+          // A chat runtime key always expires.
+          ...(body.expiresAt === null && { chatRoomId: null }),
         },
         data: {
           ...(body.name !== undefined && { name: body.name }),

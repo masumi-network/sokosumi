@@ -40,9 +40,11 @@ const {
   loadStudioBrandMock,
   jobCreateManyMock,
   assetCreateMock,
+  jobFindManyMock,
   transaction,
 } = vi.hoisted(() => ({
   jobCreateMock: vi.fn(),
+  jobFindManyMock: vi.fn(),
   jobFindUniqueMock: vi.fn(),
   jobFindUniqueOrThrowMock: vi.fn(),
   jobUpdateMock: vi.fn(),
@@ -104,6 +106,7 @@ vi.mock("@/lib/db/prisma", () => {
       update: jobUpdateMock,
       updateMany: jobUpdateManyMock,
       createMany: jobCreateManyMock,
+      findMany: jobFindManyMock,
     },
     project: { findUnique: projectFindUniqueMock },
     projectImageAsset: {
@@ -198,11 +201,14 @@ vi.mock("@/services/image-studio-assets.service", () => ({
 
 import type { MainnetScope } from "@/lib/db/network-scope";
 import { fitVideoPicture } from "@/lib/image-studio/talking-video";
+import { BrowserBusy } from "@/lib/site-capture";
 import {
   createShortVideoJob,
   reconcileJob,
+  recoverUnclaimedReservations,
   requestVideoShape,
   settleWithMedia,
+  sweepShare,
 } from "@/services/image-studio-jobs.service";
 
 const {
@@ -361,6 +367,140 @@ describe("starting a short", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("hands a second short back to reservation recovery while one prepares", async () => {
+    let finishStoryboard = () => {};
+    directVoiceoverMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishStoryboard = () => resolve(STORY);
+        }),
+    );
+    const first = createShortVideoJob(CMO_INPUT);
+    await vi.waitFor(() => expect(directVoiceoverMock).toHaveBeenCalledOnce());
+
+    const second: Record<string, unknown> = {};
+    jobCreateMock.mockImplementationOnce(async ({ data }) =>
+      Object.assign(second, {
+        id: "job-2",
+        status: "PENDING",
+        submitAttempts: 0,
+        pendingMediaUrl: null,
+        createdAt: new Date(),
+        ...data,
+      }),
+    );
+    jobFindUniqueOrThrowMock.mockImplementation(async ({ where }) =>
+      where.id === "job-2" ? second : stored,
+    );
+    const refused = await createShortVideoJob({
+      ...CMO_INPUT,
+      idempotencyKey: "key-second-short",
+    });
+
+    expect(refused).toBe(second);
+    expect(speakVoiceoverMock).toHaveBeenCalledOnce();
+    expect(jobUpdateManyMock).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        id: "job-2",
+        submitAttempts: 1,
+        status: "PENDING",
+        submittedAt: null,
+        AND: { falRequestId: null },
+      }),
+      data: { submitAttempts: 0, submitLeaseAt: expect.any(Date) },
+    });
+
+    finishStoryboard();
+    expect((await first).status).toBe("QUEUED");
+    expect(submitToQueueMock).toHaveBeenCalledOnce();
+
+    // The slot is free again: the next short prepares.
+    jobFindUniqueOrThrowMock.mockImplementation(async () => stored);
+    await createShortVideoJob({
+      ...CMO_INPUT,
+      idempotencyKey: "key-third-short",
+    });
+    expect(speakVoiceoverMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("defers a site-only short unpaid when no browser comes free, and recovery sends it once one does", async () => {
+    const siteOnly = {
+      ...CMO_INPUT,
+      format: "site_tour" as const,
+      pictures: { assetIds: [], fileIds: [] },
+    };
+    captureSitePageMock.mockRejectedValue(new BrowserBusy("queue timeout"));
+
+    const deferred = await createShortVideoJob(siteOnly);
+
+    // Capacity, not a missing site: nothing bought, nothing failed.
+    expect(speakVoiceoverMock).not.toHaveBeenCalled();
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+    expect(deferred.status).toBe("PENDING");
+    expect(jobUpdateManyMock).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        id: "job-1",
+        status: "PENDING",
+        submitAttempts: 1,
+        submittedAt: null,
+      }),
+      data: { submitAttempts: 0, submitLeaseAt: expect.any(Date) },
+    });
+
+    // Past the 30-minute limit for a dead process, a deferred video still
+    // gets its attempt. Deferred again, it is not counted as sent.
+    const row = {
+      id: "job-1",
+      createdAt: new Date(Date.now() - 45 * 60_000),
+      submitLeaseAt: new Date(Date.now() - 5 * 60_000),
+      projectId: "project-1",
+      requestedByUserId: "user-1",
+      kind: "TALKING_VIDEO",
+      settings: stored.settings,
+    };
+    jobFindManyMock.mockImplementation(async ({ where }) =>
+      where.status === "PENDING" && where.submitLeaseAt?.not === null
+        ? [row]
+        : [],
+    );
+    stored = { ...stored, status: "PENDING", submitAttempts: 0 };
+    expect(await recoverUnclaimedReservations()).toEqual({
+      submitted: 0,
+      abandoned: 0,
+      denied: 0,
+    });
+    expect(jobFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ submitLeaseAt: { not: null } }),
+        orderBy: [{ submitLeaseAt: "asc" }, { id: "asc" }],
+      }),
+    );
+    expect(speakVoiceoverMock).not.toHaveBeenCalled();
+
+    captureSitePageMock.mockResolvedValue(new Uint8Array([5]));
+    stored = { ...stored, status: "PENDING", submitAttempts: 0 };
+    expect(await recoverUnclaimedReservations()).toMatchObject({
+      submitted: 1,
+      abandoned: 0,
+    });
+    expect(speakVoiceoverMock).toHaveBeenCalledOnce();
+    expect(submitToQueueMock).toHaveBeenCalledOnce();
+  });
+
+  it("keeps half of every sweep for deferred videos, and gives either side what the other leaves", () => {
+    const rows = (prefix: string, count: number) =>
+      Array.from({ length: count }, (_, index) => `${prefix}${index}`);
+
+    const full = sweepShare(rows("d", 30), rows("f", 30));
+    expect(full).toHaveLength(20);
+    expect(full.filter((id) => id.startsWith("d"))).toEqual(rows("d", 10));
+    expect(full.slice(0, 4)).toEqual(["d0", "f0", "d1", "f1"]);
+
+    expect(sweepShare(rows("d", 30), rows("f", 3))).toHaveLength(20);
+    expect(sweepShare(rows("d", 2), rows("f", 30))).toHaveLength(20);
+    expect(sweepShare([], rows("f", 30))).toEqual(rows("f", 20));
   });
 
   it("quotes music, voice and timing, and sends the music as its one request", async () => {
