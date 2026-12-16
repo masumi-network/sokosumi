@@ -217,9 +217,33 @@ describe("GET /v1/drive/recents", () => {
         expect.any(Function),
         expect.any(AbortSignal),
       );
-      expect(waitUntilMock).toHaveBeenCalledExactlyOnceWith(promise);
+      expect(waitUntilMock).toHaveBeenCalledOnce();
     } finally {
       resolve(null);
+    }
+  });
+
+  it("aborts the check's Blob calls with an AbortError 30 s before the deadline", async () => {
+    // @vercel/blob stops retrying only on an AbortError, not a TimeoutError.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { promise, resolve } = Promise.withResolvers();
+      runCheckMock.mockReturnValueOnce(promise);
+      expect((await createRecentsApp().request("/?scope=me")).status).toBe(200);
+      const signal = runCheckMock.mock.calls[0]![2] as AbortSignal;
+      vi.advanceTimersByTime(269_000);
+      expect(signal.aborted).toBe(false);
+      vi.advanceTimersByTime(1_000);
+      expect(signal.aborted).toBe(true);
+      expect(signal.reason).toMatchObject({ name: "AbortError" });
+      resolve(null);
+
+      // A run that ended leaves no timer behind.
+      runCheckMock.mockResolvedValueOnce(null);
+      await createRecentsApp().request("/?scope=me");
+      await vi.waitFor(() => expect(vi.getTimerCount()).toBe(0));
+    } finally {
+      vi.useRealTimers();
     }
   });
 

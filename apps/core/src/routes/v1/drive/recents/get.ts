@@ -202,18 +202,24 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       cursorSource === "blob"
         ? { readable: false, due: true }
         : await driveStoreCatalogStatus(store);
-    const scheduleCheck = () =>
+    const scheduleCheck = () => {
+      // abort(), not AbortSignal.timeout: @vercel/blob stops retrying only on
+      // an AbortError, and a TimeoutError would retry past the deadline.
+      const cutoff = new AbortController();
+      const timer = setTimeout(
+        () => cutoff.abort(),
+        Math.max(0, deadline - CATALOG_CHECK_ABORT_MS - Date.now()),
+      );
       waitUntil(
         runAsBackgroundWork(() =>
           runDriveCatalogCheck(
             store,
             () => Date.now() < deadline - CATALOG_CHECK_RESERVE_MS,
-            AbortSignal.timeout(
-              Math.max(0, deadline - CATALOG_CHECK_ABORT_MS - Date.now()),
-            ),
+            cutoff.signal,
           ),
-        ),
+        ).finally(() => clearTimeout(timer)),
       );
+    };
     // A catalog cursor cannot continue on Blob: the two date files differently.
     if (cursorSource === "catalog" && !catalog.readable) {
       scheduleCheck();
