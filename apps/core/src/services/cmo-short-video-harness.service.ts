@@ -296,6 +296,34 @@ function isProvider(channel: string): channel is SocialPostProvider {
   return Object.hasOwn(SOCIAL_POST_TEXT_LIMITS, channel);
 }
 
+function normalizeAssetRef(
+  value: string | null | undefined,
+): string | undefined {
+  if (!value) return undefined;
+  const cleaned = value
+    .trim()
+    .replace(/^asset:/i, "")
+    .trim();
+  return cleaned || undefined;
+}
+
+function normalizeShortVideoBeats(
+  beats: readonly ShortVideoBeatSpec[],
+): ShortVideoBeatSpec[] {
+  return beats.map((beat) => ({
+    ...beat,
+    ...(beat.siteAsset !== undefined
+      ? { siteAsset: normalizeAssetRef(beat.siteAsset) }
+      : {}),
+    ...(beat.poseAsset !== undefined
+      ? { poseAsset: normalizeAssetRef(beat.poseAsset) }
+      : {}),
+    ...(beat.videoAsset !== undefined
+      ? { videoAsset: normalizeAssetRef(beat.videoAsset) }
+      : {}),
+  }));
+}
+
 function normalizeWords(text: string): string {
   return text
     .toLowerCase()
@@ -622,7 +650,7 @@ async function runShortVideoWithRenderer(
           caption: raw.caption.trim(),
           hook: raw.hook.trim(),
           voiceover: raw.voiceover.trim(),
-          beats: raw.beats,
+          beats: normalizeShortVideoBeats(raw.beats),
         };
         const findings = auditShortScript({
           script: candidate,
@@ -714,7 +742,7 @@ async function runShortVideoWithRenderer(
         if (updatedBeats) {
           const nextScript: ShortVideoScript = {
             ...script,
-            beats: updatedBeats,
+            beats: normalizeShortVideoBeats(updatedBeats),
           };
           const findings = auditShortScript({
             script: nextScript,
