@@ -7,18 +7,34 @@ import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 
 import { getEnv } from "@/config/env";
+import { driveRecentsDriveFileNameMatchesSearch } from "@/helpers/drive-recents";
 import prisma from "@/lib/db/prisma";
-import { driveOwnerOf, driveRoomsOf, roomContaining } from "@/lib/drive-blob";
+import {
+  driveHead,
+  driveOwnerOf,
+  driveRoomsOf,
+  roomContaining,
+} from "@/lib/drive-blob";
 import type { DriveRecentsItem } from "@/schemas/drive-recents.schema";
 
 /**
  * Drive files for Recents, newest first, from their catalog rows.
  *
  * Blob lists a store in pathname order, so Recents had to walk all of it on
- * every request (12 s at p95). A store whose adoption has finished
- * (`backfilledAt`) has a live `file_resource` row for every file, because every
- * writer goes through `file-catalog.service.ts`, so this reads those instead.
+ * every request (12 s at p95). Recents reads these rows only for a store whose
+ * rows a leased background check has proven to match Blob
+ * (`catalogVerifiedAt`, `drive-catalog-check.service.ts`).
  */
+
+/**
+ * A reservation this young may have bytes whose finalize has not arrived yet,
+ * so it is listed when Blob has them. The background check, at most a day
+ * apart, activates an older one that has bytes.
+ */
+export const DRIVE_RECENTS_PENDING_WINDOW_MS = 48 * 60 * 60 * 1000;
+
+/** Rows read per statement while a name search filters them. */
+const SEARCH_SCAN_ROWS = 500;
 
 export interface DriveUploadRecentsBatch {
   items: Extract<DriveRecentsItem, { kind: "drive-file" }>[];
@@ -31,6 +47,7 @@ interface Row {
   sourceId: string;
   sizeBytes: number | null;
   activityAt: Date;
+  pending: boolean;
 }
 
 /** A read-write token is `vercel_blob_rw_{storeId}_{secret}`. */
@@ -43,14 +60,71 @@ function blobUrl(storeId: string, access: string, pathname: string): string {
   return `https://${storeId}.${access}.blob.vercel-storage.com/${pathname}`;
 }
 
-function encodeCursor(row: Row): string {
-  return `${row.activityAt.toISOString()}|${row.id}`;
-}
-
 function decodeCursor(cursor: string): { at: Date; id: string } | null {
   const [at, id] = cursor.split("|");
   const date = at ? new Date(at) : null;
   return date && !Number.isNaN(date.getTime()) && id ? { at: date, id } : null;
+}
+
+const utc = (date: Date) =>
+  PrismaRaw.sql`(${date.toISOString()}::timestamptz AT TIME ZONE 'UTC')`;
+
+async function readRows(input: {
+  workspaceId: string;
+  sourceScope: FileSourceScope;
+  prefix: string;
+  take: number;
+  after: { at: Date; id: string } | null;
+  notAfter?: Date;
+  pathnames?: ReadonlySet<string>;
+  hiddenPrefixes: string[];
+}): Promise<Row[]> {
+  const pendingSince = new Date(Date.now() - DRIVE_RECENTS_PENDING_WINDOW_MS);
+  // Blob's `uploadedAt` is when the bytes last landed: the first upload, or
+  // the newest version after a replace or edit. An adopted file's resource
+  // carries its Blob `uploadedAt` as `createdAt`; its version row does not.
+  // Only exact string tests here (`starts_with`, `= ANY`): a name search is
+  // JavaScript's, since PostgreSQL's `lower` folds other letters (`ς`).
+  return prisma.$queryRaw<Row[]>`
+    SELECT * FROM (
+      SELECT
+        fr.id::text AS id,
+        fr."sourceId",
+        fr."sizeBytes",
+        fr.lifecycle = 'PENDING'::${sharedType("FileResourceLifecycle")} AS pending,
+        CASE WHEN fr."contentRevision" > 1 AND fv."createdAt" IS NOT NULL
+          THEN fv."createdAt" ELSE fr."createdAt" END AS "activityAt"
+      FROM ${sharedTable("file_resource")} fr
+      LEFT JOIN ${sharedTable("file_version")} fv
+        ON fv."resourceId" = fr.id AND fv.revision = fr."contentRevision"
+      WHERE fr."workspaceId" = ${input.workspaceId}::uuid
+        AND fr."sourceKind" = ${FileSourceKind.DRIVE_UPLOAD}::${sharedType("FileSourceKind")}
+        AND fr."sourceScope" = ${input.sourceScope}::${sharedType("FileSourceScope")}
+        AND (
+          fr.lifecycle = 'ACTIVE'::${sharedType("FileResourceLifecycle")}
+          OR (
+            fr.lifecycle = 'PENDING'::${sharedType("FileResourceLifecycle")}
+            AND fr."createdAt" >= ${utc(pendingSince)}
+          )
+        )
+        AND fr."tombstonedAt" IS NULL
+        AND starts_with(fr."sourceId", ${input.prefix})
+        ${input.pathnames ? PrismaRaw.sql`AND fr."sourceId" = ANY(${[...input.pathnames]}::text[])` : PrismaRaw.empty}
+        ${
+          input.hiddenPrefixes.length
+            ? PrismaRaw.sql`AND NOT EXISTS (
+                SELECT 1 FROM unnest(${input.hiddenPrefixes}::text[]) AS hidden(prefix)
+                WHERE starts_with(fr."sourceId", hidden.prefix)
+              )`
+            : PrismaRaw.empty
+        }
+    ) files
+    WHERE TRUE
+      ${input.notAfter ? PrismaRaw.sql`AND files."activityAt" <= ${utc(input.notAfter)}` : PrismaRaw.empty}
+      ${input.after ? PrismaRaw.sql`AND (files."activityAt", files.id::uuid) < (${utc(input.after.at)}, ${input.after.id}::uuid)` : PrismaRaw.empty}
+    ORDER BY files."activityAt" DESC, files.id::uuid DESC
+    LIMIT ${input.take + 1}
+  `;
 }
 
 export async function fetchDriveUploadRecentsBatch(input: {
@@ -73,82 +147,84 @@ export async function fetchDriveUploadRecentsBatch(input: {
     input.scope === "user"
       ? FileSourceScope.USER
       : FileSourceScope.ORGANIZATION;
-  const after = input.cursor ? decodeCursor(input.cursor) : null;
   const search = input.searchQuery?.trim() ?? "";
   const hiddenPrefixes = (input.hiddenRoomFolders ?? []).map(
     (folder) => `${input.prefix}${folder}/`,
   );
-  const utc = (date: Date) =>
-    PrismaRaw.sql`(${date.toISOString()}::timestamptz AT TIME ZONE 'UTC')`;
 
-  // Blob's `uploadedAt` is when the bytes last landed: the first upload, or
-  // the newest version after a replace or edit. An adopted file's resource
-  // carries its Blob `uploadedAt` as `createdAt`; its version row does not.
-  const rows = await prisma.$queryRaw<Row[]>`
-    SELECT * FROM (
-      SELECT
-        fr.id::text AS id,
-        fr."sourceId",
-        fr."sizeBytes",
-        CASE WHEN fr."contentRevision" > 1 AND fv."createdAt" IS NOT NULL
-          THEN fv."createdAt" ELSE fr."createdAt" END AS "activityAt"
-      FROM ${sharedTable("file_resource")} fr
-      LEFT JOIN ${sharedTable("file_version")} fv
-        ON fv."resourceId" = fr.id AND fv.revision = fr."contentRevision"
-      WHERE fr."workspaceId" = ${input.workspaceId}::uuid
-        AND fr."sourceKind" = ${FileSourceKind.DRIVE_UPLOAD}::${sharedType("FileSourceKind")}
-        AND fr."sourceScope" = ${sourceScope}::${sharedType("FileSourceScope")}
-        AND fr.lifecycle = 'ACTIVE'::${sharedType("FileResourceLifecycle")}
-        AND fr."tombstonedAt" IS NULL
-        AND starts_with(fr."sourceId", ${input.prefix})
-        ${input.pathnames ? PrismaRaw.sql`AND fr."sourceId" = ANY(${[...input.pathnames]}::text[])` : PrismaRaw.empty}
-        ${search ? PrismaRaw.sql`AND strpos(lower(regexp_replace(fr."sourceId", '^.*/', '')), lower(${search})) > 0` : PrismaRaw.empty}
-        ${
-          hiddenPrefixes.length
-            ? PrismaRaw.sql`AND NOT EXISTS (
-                SELECT 1 FROM unnest(${hiddenPrefixes}::text[]) AS hidden(prefix)
-                WHERE starts_with(fr."sourceId", hidden.prefix)
-              )`
-            : PrismaRaw.empty
+  // A search reads wider statements and keeps the rows whose name matches,
+  // until it has a batch or the store ends.
+  const matched: (Row & { name: string })[] = [];
+  let after = input.cursor ? decodeCursor(input.cursor) : null;
+  let hasMore = true;
+  while (hasMore && matched.length < input.take) {
+    const take = search ? SEARCH_SCAN_ROWS : input.take - matched.length;
+    const rows = await readRows({
+      workspaceId: input.workspaceId,
+      sourceScope,
+      prefix: input.prefix,
+      take,
+      after,
+      notAfter: input.notAfter,
+      pathnames: input.pathnames,
+      hiddenPrefixes,
+    });
+    hasMore = rows.length > take;
+    let scanned = rows.slice(0, take);
+    for (const [index, row] of scanned.entries()) {
+      const name = row.sourceId.split("/").filter(Boolean).pop();
+      if (name && driveRecentsDriveFileNameMatchesSearch(name, search)) {
+        matched.push({ ...row, name });
+        if (matched.length === input.take) {
+          // The rest of this statement is read again by the next batch.
+          hasMore = hasMore || index < scanned.length - 1;
+          scanned = scanned.slice(0, index + 1);
+          break;
         }
-    ) files
-    WHERE TRUE
-      ${input.notAfter ? PrismaRaw.sql`AND files."activityAt" <= ${utc(input.notAfter)}` : PrismaRaw.empty}
-      ${after ? PrismaRaw.sql`AND (files."activityAt", files.id::uuid) < (${utc(after.at)}, ${after.id}::uuid)` : PrismaRaw.empty}
-    ORDER BY files."activityAt" DESC, files.id::uuid DESC
-    LIMIT ${input.take + 1}
-  `;
-
-  const hasMore = rows.length > input.take;
-  const page = rows.slice(0, input.take);
+      }
+    }
+    const last = scanned[scanned.length - 1];
+    if (last) after = { at: last.activityAt, id: last.id };
+  }
 
   const env = getEnv();
-  const publicStoreId = storeIdOf(env.BLOB_READ_WRITE_TOKEN);
+  const publicStoreId = storeIdOf(env.BLOB_READ_WRITE_TOKEN) ?? "local";
   const privateStoreId = storeIdOf(env.DATA_ROOM_BLOB_READ_WRITE_TOKEN);
   const owner = driveOwnerOf(input.prefix);
   const rooms = owner
     ? await driveRoomsOf(owner.sourceScope, owner.ownerId)
     : [];
 
-  const items = page.flatMap((row) => {
-    const name = row.sourceId.split("/").filter(Boolean).pop();
-    if (!name) return [];
+  // A reservation is listed once Blob has its bytes, at Blob's address.
+  const landed = new Map(
+    await Promise.all(
+      matched
+        .filter((row) => row.pending)
+        .map(async (row) => [row.id, await driveHead(row.sourceId)] as const),
+    ),
+  );
+
+  const items = matched.flatMap((row) => {
+    const head = landed.get(row.id);
+    if (row.pending && !head) return [];
     const room = roomContaining(rooms, driveOwnerOf(row.sourceId)?.path ?? "");
-    // Where `driveWriteStore` routes the bytes: a room's, unless it is moving out.
-    const dataRoom =
+    // While a room's files move in or out, its bytes can sit in either store,
+    // so any room file is read through Core (`dataRoom`), never `fileUrl`.
+    const dataRoom = head ? head.access === "private" || !!room : !!room;
+    const privateBytes =
       !!room && !!privateStoreId && room.storage !== DataRoomStorage.MOVING_OUT;
-    const storeId = dataRoom ? privateStoreId : publicStoreId;
+    const fileUrl =
+      head?.url ??
+      (privateBytes
+        ? blobUrl(privateStoreId, "private", row.sourceId)
+        : blobUrl(publicStoreId, "public", row.sourceId));
     return [
       {
         kind: "drive-file" as const,
-        name,
-        fileUrl: blobUrl(
-          storeId ?? "local",
-          dataRoom ? "private" : "public",
-          row.sourceId,
-        ),
+        name: row.name,
+        fileUrl,
         pathname: row.sourceId,
-        size: row.sizeBytes ?? 0,
+        size: head?.size ?? row.sizeBytes ?? 0,
         activityAt: row.activityAt.toISOString(),
         resourceId: row.id,
         category: null,
@@ -158,10 +234,10 @@ export async function fetchDriveUploadRecentsBatch(input: {
     ];
   });
 
-  const last = page[page.length - 1];
   return {
     items,
     hasMore,
-    nextCursor: hasMore && last ? encodeCursor(last) : null,
+    nextCursor:
+      hasMore && after ? `${after.at.toISOString()}|${after.id}` : null,
   };
 }

@@ -10,7 +10,10 @@ import { requireCoworkerCapability } from "@/helpers/access-control";
 import { requireAuthorizedUserContext } from "@/helpers/coworker-user-context-binding";
 import { listDataTables, type TableActor } from "@/helpers/data-table";
 import { requireDriveFileAccess } from "@/helpers/drive-file-access";
-import { fetchDriveRecentsPage } from "@/helpers/drive-recents";
+import {
+  driveRecentsCursorSource,
+  fetchDriveRecentsPage,
+} from "@/helpers/drive-recents";
 import {
   findDriveRecentsCatalogEntries,
   findDriveUploadPathnamesWithLabels,
@@ -43,7 +46,7 @@ import {
   driveRecentsQuerySchema,
 } from "@/schemas/drive-recents.schema";
 import type { CursorPaginationMeta } from "@/schemas/pagination.schema";
-import { adoptDriveStoreIfPending } from "@/services/file-backfill.service";
+import { isDriveStoreCatalogVerified } from "@/services/drive-catalog-check.service";
 
 const route = withCoworkerContextHeaderParameters(
   createRoute({
@@ -150,6 +153,20 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           .filter((id) => id.length > 0),
       ),
     ].sort();
+    const cursorBinding = {
+      prefix,
+      searchQuery: searchQuery ?? "",
+      ...(labelIds.length > 0 ? { labelIds: labelIds.join(",") } : {}),
+    };
+    // A cursor keeps the source that issued it, so a scroll that spans the
+    // store's switch to its rows neither skips nor repeats a file. Checked
+    // before any other read: a bad cursor costs nothing.
+    const cursorSource = cursor
+      ? driveRecentsCursorSource(cursor, {
+          cursorSecret: env.BETTER_AUTH_SECRET,
+          cursorBinding,
+        })
+      : null;
     const driveFilePathnames =
       labelIds.length > 0
         ? await findDriveUploadPathnamesWithLabels({
@@ -170,30 +187,28 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         }
       : null;
 
-    // Rows list every file once the store is adopted; until then (or when
-    // adoption fails) Blob is walked as before.
-    const adoption = await adoptDriveStoreIfPending({
-      workspaceId: workspaceContext.workspaceId,
-      scope,
-      ownerId,
-    });
-    const rowsComplete =
-      !adoption.ran || ("outcome" in adoption && adoption.outcome.complete);
+    // Rows only once a background check proved them equal to Blob
+    // (`drive-catalog-check.service.ts`); Recents itself adopts nothing.
+    const fromCatalog =
+      (cursorSource ??
+        ((await isDriveStoreCatalogVerified({
+          workspaceId: workspaceContext.workspaceId,
+          scope,
+          ownerId,
+        }))
+          ? "catalog"
+          : "blob")) === "catalog";
 
     const page = await fetchDriveRecentsPage({
       prefix,
       limit: take,
       cursor,
       cursorSecret: env.BETTER_AUTH_SECRET,
-      cursorBinding: {
-        prefix,
-        searchQuery: searchQuery ?? "",
-        ...(labelIds.length > 0 ? { labelIds: labelIds.join(",") } : {}),
-      },
+      cursorBinding,
       ...(searchQuery ? { searchQuery } : {}),
       ...(driveFilePathnames ? { driveFilePathnames } : {}),
       hiddenRoomFolders,
-      ...(rowsComplete
+      ...(fromCatalog
         ? {
             fetchDriveFiles: (options) =>
               fetchDriveUploadRecentsBatch({

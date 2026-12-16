@@ -16,6 +16,12 @@ import {
   vi,
 } from "vitest";
 
+const { BlobNotFoundError, headMock } = vi.hoisted(() => ({
+  BlobNotFoundError: class BlobNotFoundError extends Error {},
+  headMock: vi.fn(),
+}));
+vi.mock("@vercel/blob", () => ({ head: headMock, BlobNotFoundError }));
+
 vi.mock("@/config/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/config/env")>();
   return {
@@ -127,6 +133,15 @@ describe.skipIf(!enabled)("Drive Recents from catalog rows", () => {
     await prisma.dataRoom.deleteMany({ where: { workspaceId } });
     await prisma.fileResource.deleteMany({ where: { workspaceId } });
     forgetDriveRooms();
+    // Blob holds the bytes of a pathname with "landed" in it.
+    headMock.mockReset().mockImplementation(async (pathname: string) => {
+      if (!pathname.includes("landed")) throw new BlobNotFoundError();
+      return {
+        url: `https://pubstore.public.blob.vercel-storage.com/${pathname}`,
+        pathname,
+        size: 77,
+      };
+    });
   });
 
   afterAll(async () => {
@@ -213,6 +228,82 @@ describe.skipIf(!enabled)("Drive Recents from catalog rows", () => {
     expect(agenda).toMatchObject({
       dataRoom: true,
       fileUrl: `https://privstore.private.blob.vercel-storage.com/${prefix}Board/agenda.pdf`,
+    });
+  });
+
+  it("lists a young reservation once Blob has its bytes", async () => {
+    const hoursAgo = (hours: number) =>
+      new Date(Date.now() - hours * 3_600_000).toISOString();
+    // Uploaded, finalize not arrived yet (or lost).
+    await file("landed.pdf", hoursAgo(1), {
+      lifecycle: FileResourceLifecycle.PENDING,
+    });
+    // Reserved, the upload never came.
+    await file("abandoned.pdf", hoursAgo(2), {
+      lifecycle: FileResourceLifecycle.PENDING,
+    });
+    // Older than the window: the background check activates it if it landed.
+    await file("old-landed.pdf", hoursAgo(72), {
+      lifecycle: FileResourceLifecycle.PENDING,
+    });
+    await file("live.pdf", hoursAgo(3));
+
+    const { items } = await batch();
+
+    expect(items.map((item) => [item.name, item.size])).toEqual([
+      ["landed.pdf", 77],
+      ["live.pdf", 10],
+    ]);
+    expect(items[0]?.fileUrl).toBe(
+      `https://pubstore.public.blob.vercel-storage.com/${prefix}landed.pdf`,
+    );
+    expect(headMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("finds a name as JavaScript folds it, final sigma included", async () => {
+    // JavaScript lowercases the last Σ of a word to ς, PostgreSQL to σ.
+    await file("ΟΔΟΣ 1.pdf", "2026-01-02T00:00:00.000Z");
+    await file("Other.pdf", "2026-01-01T00:00:00.000Z");
+
+    const names = async (searchQuery: string) =>
+      (await batch({ searchQuery })).items.map((item) => item.name);
+
+    expect(await names("οδος")).toEqual(["ΟΔΟΣ 1.pdf"]);
+    expect(await names("ΟΔΟΣ")).toEqual(["ΟΔΟΣ 1.pdf"]);
+  });
+
+  it("reads a room's files through Core while they move in or out", async () => {
+    for (const [folder, storage] of [
+      ["In", DataRoomStorage.MOVING_IN],
+      ["Private", DataRoomStorage.PRIVATE],
+      ["Out", DataRoomStorage.MOVING_OUT],
+    ] as const) {
+      await file(`${folder}/doc.pdf`, "2026-01-01T00:00:00.000Z");
+      await prisma.dataRoom.create({
+        data: {
+          workspaceId,
+          sourceScope: FileSourceScope.USER,
+          ownerId: userId,
+          folderPath: folder,
+          createdByUserId: userId,
+          token: `t-${randomUUID()}`,
+          storage,
+        },
+      });
+    }
+    await file("Public/doc.pdf", "2026-01-01T00:00:00.000Z");
+
+    const byFolder = Object.fromEntries(
+      (await batch()).items.map((item) => [
+        item.pathname.slice(prefix.length).split("/")[0],
+        [item.dataRoom, new URL(item.fileUrl).hostname],
+      ]),
+    );
+    expect(byFolder).toEqual({
+      In: [true, "privstore.private.blob.vercel-storage.com"],
+      Private: [true, "privstore.private.blob.vercel-storage.com"],
+      Out: [true, "pubstore.public.blob.vercel-storage.com"],
+      Public: [false, "pubstore.public.blob.vercel-storage.com"],
     });
   });
 

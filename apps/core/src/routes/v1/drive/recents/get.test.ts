@@ -88,14 +88,14 @@ vi.mock("@/helpers/vendor-grants", () => ({
   buildCoworkerTaskListAccessFilter: vi.fn().mockReturnValue({}),
 }));
 
-// A store still being adopted: Recents walks Blob, which these cases cover.
+// A store not yet verified: Recents walks Blob, which most cases cover.
 // `drive-upload-recents.postgres.test.ts` covers the catalog rows.
-const { adoptionMock, uploadRecentsMock } = vi.hoisted(() => ({
-  adoptionMock: vi.fn(),
+const { verifiedMock, uploadRecentsMock } = vi.hoisted(() => ({
+  verifiedMock: vi.fn(),
   uploadRecentsMock: vi.fn(),
 }));
-vi.mock("@/services/file-backfill.service", () => ({
-  adoptDriveStoreIfPending: adoptionMock,
+vi.mock("@/services/drive-catalog-check.service", () => ({
+  isDriveStoreCatalogVerified: verifiedMock,
 }));
 vi.mock("@/helpers/drive-upload-recents", () => ({
   fetchDriveUploadRecentsBatch: uploadRecentsMock,
@@ -166,10 +166,7 @@ function createRecentsApp(
 describe("GET /v1/drive/recents", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    adoptionMock.mockResolvedValue({
-      ran: true,
-      outcome: { scanned: 0, adopted: 0, complete: false },
-    });
+    verifiedMock.mockResolvedValue(false);
     workspaceRepositoryMock.resolveWorkspaceForContext.mockResolvedValue({
       id: "ws_personal",
       userId: "user_123",
@@ -198,7 +195,7 @@ describe("GET /v1/drive/recents", () => {
   });
 
   it("reads an adopted store's files from their rows, not Blob", async () => {
-    adoptionMock.mockResolvedValue({ ran: false });
+    verifiedMock.mockResolvedValue(true);
     uploadRecentsMock.mockResolvedValue({
       items: [
         {
@@ -235,6 +232,46 @@ describe("GET /v1/drive/recents", () => {
         hiddenRoomFolders: [],
       }),
     );
+  });
+
+  it("finishes a scroll on the source that started it", async () => {
+    listMock.mockResolvedValue({
+      blobs: [0, 1].map((index) => ({
+        url: `https://blob.example/file-${index}.pdf`,
+        pathname: `drive/users/user_123/file-${index}.pdf`,
+        size: 100,
+        uploadedAt: new Date(`2026-08-2${index}T12:00:00.000Z`),
+      })),
+      hasMore: false,
+    });
+    const app = createRecentsApp();
+    const first = await (await app.request("/?scope=me&limit=1")).json();
+    const blobCursor = first.meta.pagination.nextCursor;
+    expect(blobCursor).toBeTruthy();
+
+    // The store is verified between the two pages: the Blob scroll goes on.
+    verifiedMock.mockResolvedValue(true);
+    listMock.mockClear();
+    const second = await app.request(
+      `/?scope=me&limit=1&cursor=${encodeURIComponent(blobCursor)}`,
+    );
+    expect(second.status).toBe(200);
+    expect(
+      (await second.json()).data.map((item: { name: string }) => item.name),
+    ).toEqual(["file-0.pdf"]);
+    expect(listMock).toHaveBeenCalled();
+    expect(uploadRecentsMock).not.toHaveBeenCalled();
+    expect(verifiedMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a bad cursor before reading the store", async () => {
+    const response = await createRecentsApp().request(
+      "/?scope=me&limit=1&cursor=not-a-cursor",
+    );
+    expect(response.status).toBe(400);
+    expect(verifiedMock).not.toHaveBeenCalled();
+    expect(listMock).not.toHaveBeenCalled();
+    expect(uploadRecentsMock).not.toHaveBeenCalled();
   });
 
   it("returns merged recents sorted by activityAt descending", async () => {

@@ -10,13 +10,23 @@ import {
 } from "@/lib/drive-blob";
 import type { DriveRecentsItem } from "@/schemas/drive-recents.schema";
 
-const RECENTS_CURSOR_VERSION = 4;
+const RECENTS_CURSOR_VERSION = 5;
+/** Version 4 cursors were all issued while Recents walked Blob. */
+const BLOB_ONLY_CURSOR_VERSION = 4;
+
+/**
+ * Where a page's Drive files came from. Catalog rows and Blob date a file
+ * differently, so a cursor keeps the source that issued it: a person
+ * scrolling when the store switches to its rows neither skips nor repeats.
+ */
+export type DriveRecentsFileSource = "blob" | "catalog";
 
 interface RecentsCursorPayload {
   v: typeof RECENTS_CURSOR_VERSION;
   activityAt: string;
   kind: DriveRecentsItem["kind"];
   id: string;
+  source: DriveRecentsFileSource;
 }
 
 export interface DriveRecentsCursorBinding {
@@ -28,6 +38,7 @@ export interface DriveRecentsCursorBinding {
 
 export interface DriveRecentsPageState {
   lastItem: DriveRecentsItem | null;
+  source: DriveRecentsFileSource;
 }
 
 export interface DriveRecentsPageResult {
@@ -108,14 +119,23 @@ function parseRecentsCursorPayload(raw: unknown): RecentsCursorPayload {
     throw badRequest("Invalid pagination cursor");
   }
 
-  const payload = raw as Partial<RecentsCursorPayload> & {
+  const payload = raw as Partial<Omit<RecentsCursorPayload, "v">> & {
+    v?: number;
     pendingItems?: unknown;
     pendingRefs?: unknown;
     driveBlobCursor?: unknown;
     taskFileCursor?: unknown;
   };
 
-  if (payload.v !== RECENTS_CURSOR_VERSION) {
+  if (
+    payload.v !== RECENTS_CURSOR_VERSION &&
+    payload.v !== BLOB_ONLY_CURSOR_VERSION
+  ) {
+    throw badRequest("Invalid pagination cursor");
+  }
+  const source =
+    payload.v === BLOB_ONLY_CURSOR_VERSION ? "blob" : payload.source;
+  if (source !== "blob" && source !== "catalog") {
     throw badRequest("Invalid pagination cursor");
   }
   if (!payload.activityAt || !payload.kind || !payload.id) {
@@ -135,6 +155,7 @@ function parseRecentsCursorPayload(raw: unknown): RecentsCursorPayload {
     activityAt: payload.activityAt,
     kind: payload.kind,
     id: payload.id,
+    source,
   };
 }
 
@@ -165,12 +186,14 @@ export function encodeDriveRecentsCursor(input: {
   lastItem: DriveRecentsItem;
   cursorSecret: string;
   cursorBinding: DriveRecentsCursorBinding;
+  source?: DriveRecentsFileSource;
 }): string {
   const payload: RecentsCursorPayload = {
     v: RECENTS_CURSOR_VERSION,
     activityAt: normalizeRecentsActivityAt(input.lastItem.activityAt),
     kind: input.lastItem.kind,
     id: recentsItemId(input.lastItem),
+    source: input.source ?? "blob",
   };
 
   return signRecentsCursorEnvelope(
@@ -247,6 +270,7 @@ export function decodeDriveRecentsCursor(
 
     return {
       lastItem: lastItemFromCursorPayload(payload),
+      source: payload.source,
     };
   } catch (error) {
     if (
@@ -257,6 +281,17 @@ export function decodeDriveRecentsCursor(
     }
     throw badRequest("Invalid pagination cursor");
   }
+}
+
+/** Which source issued a cursor, checked against its signature. */
+export function driveRecentsCursorSource(
+  cursor: string,
+  input: {
+    cursorSecret: string;
+    cursorBinding: DriveRecentsCursorBinding;
+  },
+): DriveRecentsFileSource {
+  return decodeDriveRecentsCursor(cursor, input).source;
 }
 
 function mapDriveBlobToRecentsItem(
@@ -389,8 +424,12 @@ export async function fetchDriveRecentsPage(input: {
   };
   const driveFilePathnames = input.driveFilePathnames;
 
+  const source: DriveRecentsFileSource = input.fetchDriveFiles
+    ? "catalog"
+    : "blob";
   let pageState: DriveRecentsPageState = {
     lastItem: null,
+    source,
   };
 
   if (input.cursor) {
@@ -398,6 +437,10 @@ export async function fetchDriveRecentsPage(input: {
       cursorSecret: input.cursorSecret,
       cursorBinding,
     });
+    // The caller reads the cursor's source first (`driveRecentsCursorSource`).
+    if (pageState.source !== source) {
+      throw badRequest("Invalid pagination cursor");
+    }
   }
 
   const batchSize = Math.max(input.limit * 4, 20);
@@ -575,6 +618,7 @@ export async function fetchDriveRecentsPage(input: {
             lastItem,
             cursorSecret: input.cursorSecret,
             cursorBinding,
+            source,
           })
         : null,
   };

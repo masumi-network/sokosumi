@@ -32,6 +32,13 @@ vi.mock("@/lib/drive-blob", () => ({ driveList: driveListMock }));
 vi.mock("@/lib/files/evidence-scope", () => ({
   ensureEvidenceScope: ensureEvidenceScopeMock,
 }));
+// The lease itself is covered in `drive-catalog-check.postgres.test.ts`.
+vi.mock("@/services/drive-catalog-check.service", () => ({
+  withDriveStoreLease: async (
+    _key: unknown,
+    work: (lease: { renew: () => Promise<boolean> }) => Promise<unknown>,
+  ) => ({ held: true, result: await work({ renew: async () => true }) }),
+}));
 vi.mock("@/services/file-catalog.service", () => ({
   adoptDriveUploadResource: vi.fn(),
 }));

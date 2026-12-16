@@ -11,6 +11,10 @@ import { driveList } from "@/lib/drive-blob";
 import { recordCoreWarning } from "@/lib/evlog";
 import { ensureEvidenceScope } from "@/lib/files/evidence-scope";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import {
+  type DriveStoreLease,
+  withDriveStoreLease,
+} from "@/services/drive-catalog-check.service";
 import { adoptDriveUploadResource } from "@/services/file-catalog.service";
 
 /**
@@ -81,6 +85,26 @@ export async function backfillDriveStore(input: {
     return { scanned: 0, adopted: 0, complete: true };
   }
 
+  // Under the store's lease: a background check or another search adopting
+  // the same objects would queue their extraction twice.
+  const leased = await withDriveStoreLease(input, (lease) =>
+    adoptUnderLease(input, sourceScope, progress.backfillCursor, lease),
+  );
+  return leased.held
+    ? leased.result
+    : { scanned: 0, adopted: 0, complete: false };
+}
+
+async function adoptUnderLease(
+  input: {
+    workspaceId: string;
+    scope: "user" | "organization";
+    ownerId: string;
+  },
+  sourceScope: FileSourceScope,
+  backfillCursor: string | null,
+  lease: DriveStoreLease,
+): Promise<BackfillResult> {
   const prefix =
     input.scope === "user"
       ? buildUserDriveFolderPrefix(input.ownerId, "")
@@ -101,12 +125,13 @@ export async function backfillDriveStore(input: {
     ).map((resource) => resource.sourceId),
   );
 
-  let cursor = progress.backfillCursor ?? undefined;
+  let cursor = backfillCursor ?? undefined;
   let scanned = 0;
   let adopted = 0;
   let complete = false;
 
   for (let visit = 0; visit < BACKFILL_PAGES_PER_VISIT; visit += 1) {
+    if (!(await lease.renew())) break;
     const page = await driveList({
       prefix,
       cursor,
@@ -320,7 +345,7 @@ export async function adoptDriveStoreIfPending(input: {
       {
         message: "Could not adopt the Drive store; the read served what it had",
         why: "Listing or recording the Drive store failed",
-        fix: "Search keeps working from the catalog, Recents lists Blob, and the next read retries the adoption. If it keeps failing, look up the error name and code under failure.",
+        fix: "Search keeps working from the catalog, and the next search or the /sync/drive-catalog check retries the adoption. If it keeps failing, look up the error name and code under failure.",
       },
       {
         driveStore: { scope: input.scope },

@@ -6278,6 +6278,17 @@ model FileEvidenceScope {
   backfillCursor String?
   backfilledAt   DateTime?
 
+  /// Whoever is adopting or checking this Drive store holds it until
+  /// `catalogLeaseUntil`, so two adoptions never run at once and a file's
+  /// extraction is queued once.
+  catalogLeaseId    String?   @db.Uuid
+  catalogLeaseUntil DateTime?
+  /// When the last check of the catalog against Blob finished.
+  catalogCheckedAt  DateTime?
+  /// When that check found a live row for every Blob object and a Blob object
+  /// for every live row. Recents reads the rows only while this is set.
+  catalogVerifiedAt DateTime?
+
   chunks    FileChunk[]
   labels    FileLabel[]
   links     FileProjectLink[]
@@ -6285,6 +6296,7 @@ model FileEvidenceScope {
 
   @@unique([workspaceId, sourceKind, sourceScope, sourceId], map: "file_evidence_scope_source_key")
   @@index([workspaceId, scopeVersion])
+  @@index([sourceKind, catalogCheckedAt])
   @@map("file_evidence_scope")
 }
 
