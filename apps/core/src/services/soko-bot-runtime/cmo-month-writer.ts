@@ -1191,9 +1191,8 @@ const FEED_LETTERING = [
 ].join("\n");
 
 /**
- * Compact schema & media-field instructions for `cmo-v32+` (replaces the 5k
- * `CMO_EDITORIAL_PIECE_WRITING_GUIDE` so voice/hook/craft rules are not
- * repeated across multiple overlapping blocks).
+ * Compact schema & media-field instructions for `cmo-v32+` so voice/hook/craft
+ * rules are not repeated across multiple overlapping blocks.
  */
 const CMO_COMPACT_OUTPUT_GUIDE = [
   "Output fields & media:",
