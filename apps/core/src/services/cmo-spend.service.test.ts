@@ -273,6 +273,32 @@ describe("readCmoCreditUsage", () => {
     projectJobChargesSinceMock.mockResolvedValue([]);
   });
 
+  it("starts project spend reads while lab turns are still being classified", async () => {
+    const lab = Promise.withResolvers<string[]>();
+    labTurnIdsWhereMock.mockReturnValueOnce(lab.promise);
+    const usage = readCmoCreditUsage({
+      projectId: "project-1",
+      sokoBotId: "bot-1",
+      tier: null,
+      periodStart: null,
+      now: new Date("2026-12-07T12:00:00.000Z"),
+    });
+
+    expect(projectMediaUsageSinceMock).toHaveBeenCalledOnce();
+    expect(projectTaskChargesSinceMock).toHaveBeenCalledOnce();
+    expect(projectJobChargesSinceMock).toHaveBeenCalledOnce();
+    expect(turnChargesSinceMock).not.toHaveBeenCalled();
+
+    lab.resolve(["lab-turn"]);
+    await usage;
+    expect(turnChargesSinceMock).toHaveBeenCalledWith(
+      expect.anything(),
+      ["bot-1"],
+      ["lab-turn"],
+      expect.any(Date),
+    );
+  });
+
   it("summarizes billing-period spend across turns, media, SEO audits, and other work", async () => {
     const periodStart = new Date("2026-12-01T00:00:00.000Z");
     const now = new Date("2026-12-07T12:00:00.000Z");

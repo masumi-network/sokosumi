@@ -402,13 +402,15 @@ export async function readCmoCreditUsage(input: {
     ? CMO_PLAN_CREDITS[cmoVolumeLevelForTier(input.tier)]
     : null;
 
-  const lab = await labTurnIdsWhere(
+  const lab = labTurnIdsWhere(
     Prisma.sql`t."sokoBotId" = ${input.sokoBotId}::uuid
       AND t."createdAt" >= ${since}::timestamp - interval '1 day'`,
   );
 
   const [turns, media, tasks, jobs] = await Promise.all([
-    turnChargesSince(scope, [input.sokoBotId], lab, since),
+    lab.then((excluded) =>
+      turnChargesSince(scope, [input.sokoBotId], excluded, since),
+    ),
     projectMediaUsageSince(scope, input.projectId, since),
     projectTaskChargesSince(scope, input.projectId, since),
     projectJobChargesSince(scope, input.projectId, since),

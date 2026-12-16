@@ -25,6 +25,12 @@ const files = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/db/prisma", () => ({ default: db }));
+const redis = vi.hoisted(() => ({
+  client: vi.fn(),
+  get: vi.fn(),
+  set: vi.fn(),
+}));
+vi.mock("@/lib/redis", () => ({ getRedisClient: redis.client }));
 const lane = vi.hoisted(() => ({ isEval: vi.fn(async () => false) }));
 vi.mock("@/lib/evals/eval-lane-lookup", () => ({
   isEvalProjectNow: lane.isEval,
@@ -1309,6 +1315,56 @@ describe("the Project's brand research", () => {
     ]);
     await cmoBrandMedia(target);
     expect(files.list).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses a shared Blob listing with its original expiry across instances", async () => {
+    const target = {
+      projectId: "shared-cache-project",
+      websiteUrl: "https://acme.io",
+      brain: null,
+    };
+    const home = researchFile("shared-home", "home.jpg");
+    const uploadedAt = "2026-10-27T10:00:00.000Z";
+    const expiresAt = Date.now() + 10_000;
+    db.fileProjectLink.findMany.mockResolvedValue([home]);
+    redis.client.mockReturnValue({ get: redis.get, set: redis.set });
+    onTestFinished(() => {
+      redis.client.mockReset();
+    });
+    redis.get.mockResolvedValueOnce(
+      JSON.stringify({
+        expiresAt,
+        blobs: [
+          [
+            home.resource.sourceId,
+            { url: "https://blob.example/home.jpg", uploadedAt },
+          ],
+        ],
+      }),
+    );
+    const first = await cmoBrandMedia(target);
+    expect(first?.capturedAt).toBe(uploadedAt);
+    expect(first?.pages[0]?.url).toBe(
+      `https://blob.example/home.jpg?v=${Date.parse(uploadedAt)}`,
+    );
+    expect(files.list).not.toHaveBeenCalled();
+    expect(redis.set).not.toHaveBeenCalled();
+
+    const now = vi.spyOn(Date, "now").mockReturnValue(expiresAt);
+    onTestFinished(() => {
+      now.mockRestore();
+    });
+    redis.get.mockResolvedValueOnce(null);
+    redis.set.mockResolvedValueOnce("OK");
+    expect(await cmoBrandMedia(target)).toEqual(first);
+    expect(files.list).toHaveBeenCalledOnce();
+    expect(redis.set).toHaveBeenCalledWith(
+      expect.stringContaining(target.projectId),
+      expect.any(String),
+      "PX",
+      30_000,
+      "NX",
+    );
   });
 
   it("returns the dark logo's fileId when research saved only logo-dark.png", async () => {
