@@ -951,6 +951,18 @@ it("opens tomorrow's post or approves its exact revision in the Project's time z
       />,
     ),
   );
+  // Compact summary by default (no full post list until expanded).
+  expect(container.querySelectorAll(".tomorrow-row")).toHaveLength(0);
+  expect(container.textContent).toContain("Going live tomorrow");
+  expect(container.textContent).toContain("2 LinkedIn posts");
+  expect(container.textContent).toContain("1 needs approval");
+
+  const showButton = Array.from(container.querySelectorAll("button")).find(
+    (b) => b.textContent?.trim() === "Show",
+  );
+  expect(showButton).toBeDefined();
+  await act(async () => showButton!.click());
+
   const rows = container.querySelectorAll(".tomorrow-row");
   expect(rows).toHaveLength(2);
   const row = rows[0]!;
