@@ -53,8 +53,13 @@ const RECHECK_MS = 24 * 60 * 60 * 1000;
 /** A check that found rows without bytes, or threw, runs again after this. */
 const RETRY_MS = 60 * 60 * 1000;
 const LIST_PAGE_SIZE = 25;
-const PAGES_PER_VISIT = 2;
 const EXTRACTION_SPACING_MS = 10_000;
+/**
+ * A visit lists until its time budget ends, but stops before adopting more:
+ * its paid extractions, spaced 10 s apart, are all due before the 15-minute
+ * resume lets the next visit queue more.
+ */
+const MAX_ADOPTIONS_PER_VISIT = 50;
 const catalogScanSchema = z.object({
   id: z.uuid(),
   startedAt: z.iso.datetime(),
@@ -280,11 +285,16 @@ async function saveScanProgress(
   });
 }
 
-/** Check a bounded slice under the store lease. */
+/**
+ * Check under the store lease, page by page, until the store is done or
+ * `shouldContinue` ends the visit. Size this against the largest real store:
+ * a fixed page count per visit left a 5,000-file store unverified for a day.
+ */
 async function checkDriveStoreCatalog(
   store: StoreRow,
   lease: DriveStoreLease,
   shouldContinue: () => boolean,
+  abortSignal?: AbortSignal,
 ): Promise<DriveCatalogCheckResult> {
   const scope = scopeOf(store.sourceScope);
   const prefix = driveStorePrefix(scope, store.sourceId);
@@ -325,8 +335,8 @@ async function checkDriveStoreCatalog(
     tombstonedAt: null,
   };
   const seen: Parameters<typeof saveScanProgress>[2] = [];
-  const extractionStartsAt = Date.now();
-  for (let page = 0; !scan.listed && page < PAGES_PER_VISIT; page += 1) {
+  let lastExtractionAt = Number.NEGATIVE_INFINITY;
+  while (!scan.listed) {
     if (!shouldContinue()) return stop();
     if (!(await lease.renew())) return result;
     const listedAt = new Date();
@@ -335,6 +345,7 @@ async function checkDriveStoreCatalog(
       cursor: scan.cursor ?? undefined,
       limit: LIST_PAGE_SIZE,
       rooms,
+      abortSignal,
     }).catch((error: unknown) => {
       // The SDK exposes cursor rejections as BlobError with the API's error text.
       if (scan.cursor && error instanceof BlobError) {
@@ -376,7 +387,16 @@ async function checkDriveStoreCatalog(
       if (observed?.lifecycle !== FileResourceLifecycle.ACTIVE) {
         if (observed && observed.updatedAt > listedAt) continue;
         // A tombstone may have removed the pathname between LIST and the row lookup.
-        if (!observed && !(await driveHead(pathname))) continue;
+        if (!observed && !(await driveHead(pathname, { abortSignal })))
+          continue;
+        // Per adoption: a chained page can hold more than LIST_PAGE_SIZE.
+        // The cursor stays before this file, so the next visit adopts it.
+        if (result.adopted >= MAX_ADOPTIONS_PER_VISIT) return stop();
+        // Never in the past, even late in a long walk, and 10 s apart.
+        const extractionAt = Math.max(
+          Date.now(),
+          lastExtractionAt + EXTRACTION_SPACING_MS,
+        );
         id =
           (await adoptUnderDriveStoreLease(lease, {
             key: {
@@ -389,13 +409,12 @@ async function checkDriveStoreCatalog(
             mimeType: null,
             sizeBytes: blob.size,
             uploadedAt: blob.uploadedAt,
-            extractionRunAfter: new Date(
-              extractionStartsAt + result.adopted * EXTRACTION_SPACING_MS,
-            ),
+            extractionRunAfter: new Date(extractionAt),
             expectedReservation: observed,
           })) ?? undefined;
         if (!id) continue;
         result.adopted += 1;
+        lastExtractionAt = extractionAt;
       }
       if (id)
         seen.push({ id, pathname, revision: observed?.contentRevision ?? 1 });
@@ -406,44 +425,40 @@ async function checkDriveStoreCatalog(
     scan.listed = !listed.hasMore;
     await saveScanProgress(lease, scan, seen);
   }
-  if (!scan.listed || !shouldContinue()) return stop();
-
   // Rows written or moved behind the cursor need independent confirmation.
-  const unconfirmed = await prisma.fileResource.findMany({
-    where: {
-      ...resourceWhere,
-      sourceId: { startsWith: prefix },
-      lifecycle: FileResourceLifecycle.ACTIVE,
-      OR: [
-        { catalogSeenScanId: null },
-        { catalogSeenScanId: { not: scan.id } },
-      ],
-    },
-    select: { id: true, sourceId: true, contentRevision: true },
-    take: LIST_PAGE_SIZE + 1,
-  });
-  seen.length = 0;
-  let checked = 0;
-  for (const row of unconfirmed.slice(0, LIST_PAGE_SIZE)) {
-    if (!shouldContinue()) break;
-    checked += 1;
-    if (await driveHead(row.sourceId)) {
-      seen.push({
-        id: row.id,
-        pathname: row.sourceId,
-        revision: row.contentRevision,
-      });
-    } else {
-      result.missingBytes += 1;
-      break;
+  while (result.missingBytes === 0) {
+    if (!shouldContinue()) return stop();
+    if (!(await lease.renew())) return result;
+    const unconfirmed = await prisma.fileResource.findMany({
+      where: {
+        ...resourceWhere,
+        sourceId: { startsWith: prefix },
+        lifecycle: FileResourceLifecycle.ACTIVE,
+        OR: [
+          { catalogSeenScanId: null },
+          { catalogSeenScanId: { not: scan.id } },
+        ],
+      },
+      select: { id: true, sourceId: true, contentRevision: true },
+      take: LIST_PAGE_SIZE,
+    });
+    if (unconfirmed.length === 0) break;
+    seen.length = 0;
+    for (const row of unconfirmed) {
+      if (!shouldContinue()) break;
+      if (await driveHead(row.sourceId, { abortSignal })) {
+        seen.push({
+          id: row.id,
+          pathname: row.sourceId,
+          revision: row.contentRevision,
+        });
+      } else {
+        result.missingBytes += 1;
+        break;
+      }
     }
+    if (seen.length > 0) await saveScanProgress(lease, scan, seen);
   }
-  if (seen.length > 0) await saveScanProgress(lease, scan, seen);
-  if (
-    result.missingBytes === 0 &&
-    (checked < unconfirmed.length || seen.length > 0)
-  )
-    return stop();
 
   result.complete = true;
   result.verified = result.missingBytes === 0;
@@ -491,6 +506,8 @@ function dueStore(scopeId: string) {
 export async function runDriveCatalogCheck(
   key: DriveStoreKey,
   shouldContinue: () => boolean,
+  /** Ends a Blob call still running at the deadline, leaving time to release. */
+  abortSignal?: AbortSignal,
 ): Promise<DriveCatalogCheckResult | null> {
   if (!shouldContinue()) return null;
 
@@ -517,9 +534,21 @@ export async function runDriveCatalogCheck(
       },
     });
     if (!store) return null;
-    return await checkDriveStoreCatalog(store, lease, shouldContinue);
+    return await checkDriveStoreCatalog(
+      store,
+      lease,
+      shouldContinue,
+      abortSignal,
+    );
   } catch (error) {
     if (error instanceof DriveStoreLeaseLostError) return null;
+    if (abortSignal?.aborted && lease) {
+      // Out of time, not failed: the saved checkpoint resumes on a later visit.
+      await releaseDriveStoreLease(lease, {
+        catalogDueAt: new Date(Date.now() + DRIVE_CATALOG_RESUME_MS),
+      }).catch(() => undefined);
+      return null;
+    }
     recordCoreWarning(
       { operation: "drive_catalog_check", workspace: { id: key.workspaceId } },
       {

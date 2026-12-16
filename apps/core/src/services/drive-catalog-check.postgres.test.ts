@@ -618,24 +618,53 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
 
     await makeDue();
     expect(await runCheck()).toMatchObject({
-      complete: false,
-      adopted: 1,
-      verified: false,
-    });
-    await makeDue();
-    expect(await runCheck()).toMatchObject({
-      complete: false,
-      adopted: 0,
-      verified: false,
-    });
-    await makeDue();
-    expect(await runCheck()).toMatchObject({
       complete: true,
-      adopted: 0,
+      adopted: 1,
       verified: true,
     });
     expect(await isDriveStoreCatalogReadable(store())).toBe(true);
     expect(await extractions()).toBe(102);
+  });
+
+  it("verifies a large cataloged store in one visit", async () => {
+    // A visit runs page by page until its time budget ends, not a fixed slice.
+    for (let i = 0; i < 160; i += 1) {
+      const file = `file-${String(i).padStart(3, "0")}.pdf`;
+      blobs.set(`${prefix}${file}`, 5);
+      await row(file, FileResourceLifecycle.ACTIVE);
+    }
+    expect(await runCheck()).toMatchObject({
+      complete: true,
+      objects: 160,
+      adopted: 0,
+      verified: true,
+    });
+    expect(await isDriveStoreCatalogReadable(store())).toBe(true);
+  });
+
+  it("confirms every row written behind the cursor in one visit", async () => {
+    const { id } = await scopeRow();
+    for (let i = 0; i < 60; i += 1) {
+      const file = `late-${String(i).padStart(3, "0")}.pdf`;
+      blobs.set(`${prefix}${file}`, 5);
+      await row(file, FileResourceLifecycle.ACTIVE);
+    }
+    // The listing already passed these pathnames; only HEAD can confirm them.
+    await prisma.fileEvidenceScope.update({
+      where: { id },
+      data: {
+        catalogScan: {
+          id: randomUUID(),
+          startedAt: new Date().toISOString(),
+          cursor: null,
+          listed: true,
+        },
+      },
+    });
+    expect(await runCheck()).toMatchObject({
+      complete: true,
+      verified: true,
+    });
   });
 
   it("keeps a large verified store readable across daily refresh slices", async () => {
@@ -657,7 +686,11 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
       readable: true,
       due: true,
     });
-    expect(await runCheck()).toMatchObject({ complete: false, adopted: 0 });
+    // The visit's time budget ends on the second page.
+    let steps = 30;
+    expect(
+      await runDriveCatalogCheck(store(), () => steps-- > 0),
+    ).toMatchObject({ complete: false, adopted: 0 });
     expect(await driveStoreCatalogStatus(store())).toEqual({
       readable: true,
       due: false,
@@ -748,10 +781,108 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
       where: { id },
       data: { catalogDueAt: new Date(Date.now() - 1) },
     });
-    expect(await runCheck()).toMatchObject({ complete: false, adopted: 1 });
+    expect(await runCheck()).toMatchObject({ complete: true, adopted: 1 });
     expect((await lifecycles())["a-moved.pdf"]).toBe(
       FileResourceLifecycle.ACTIVE,
     );
+  });
+
+  it("aborts a stalled Blob call at the deadline and keeps the checkpoint", async () => {
+    for (let i = 0; i < 30; i += 1) {
+      const file = `file-${String(i).padStart(3, "0")}.pdf`;
+      blobs.set(`${prefix}${file}`, 5);
+      await row(file, FileResourceLifecycle.ACTIVE);
+    }
+    const deadline = new AbortController();
+    const listBlobs = vi.mocked(list).getMockImplementation()!;
+    vi.mocked(list)
+      .mockImplementationOnce(listBlobs)
+      .mockImplementationOnce(
+        (options) =>
+          new Promise((_, reject) => {
+            // Blob stalls; only the deadline's signal ends the call.
+            options?.abortSignal?.addEventListener("abort", () =>
+              reject(options.abortSignal?.reason),
+            );
+            deadline.abort();
+          }),
+      );
+    const check = runDriveCatalogCheck(store(), () => true, deadline.signal);
+    const stalled = new Promise((resolve) =>
+      setTimeout(() => resolve("stalled"), 2_000),
+    );
+    expect(await Promise.race([check, stalled])).toBeNull();
+    const scope = await scopeRow();
+    expect(scope).toMatchObject({ catalogLeaseId: null });
+    expect(scope.catalogScan).toMatchObject({ listed: false });
+    expect(scope.catalogDueAt!.getTime()).toBeLessThan(
+      Date.now() + 16 * 60_000,
+    );
+  });
+
+  it("schedules each extraction after its enqueue, 10 s apart", async () => {
+    for (let i = 0; i < 50; i += 1) {
+      blobs.set(`${prefix}file-${String(i).padStart(3, "0")}.pdf`, 5);
+    }
+    const listBlobs = vi.mocked(list).getMockImplementation()!;
+    const realNow = Date.now;
+    // The second page lists ten minutes into the walk.
+    vi.mocked(list)
+      .mockImplementationOnce(listBlobs)
+      .mockImplementationOnce((options) => {
+        const later = realNow() + 600_000;
+        vi.spyOn(Date, "now").mockImplementation(() => later);
+        return listBlobs(options);
+      });
+    const enqueued: { at: number; runAfter: number }[] = [];
+    const actual = await vi.importActual<typeof indexJobs>(
+      "@/lib/files/index-jobs",
+    );
+    vi.mocked(indexJobs.enqueueFileIndexJob).mockImplementation(
+      async (input, client) => {
+        enqueued.push({ at: Date.now(), runAfter: input.runAfter!.getTime() });
+        return actual.enqueueFileIndexJob(input, client);
+      },
+    );
+    try {
+      expect(await runCheck()).toMatchObject({ adopted: 50 });
+    } finally {
+      vi.restoreAllMocks();
+    }
+    expect(enqueued).toHaveLength(50);
+    for (const [index, job] of enqueued.entries()) {
+      // Set just before the adoption's transaction enqueues it.
+      expect(job.runAfter).toBeGreaterThanOrEqual(job.at - 1_000);
+      if (index > 0)
+        expect(
+          job.runAfter - enqueued[index - 1]!.runAfter,
+        ).toBeGreaterThanOrEqual(10_000);
+    }
+  });
+
+  it("adopts at most 50 per visit when a page holds more than 25", async () => {
+    const { id } = await scopeRow();
+    for (let i = 0; i < 51; i += 1) {
+      blobs.set(`${prefix}file-${String(i).padStart(3, "0")}.pdf`, 5);
+    }
+    const listBlobs = vi.mocked(list).getMockImplementation()!;
+    // A chained listing fills a page from both stores: 25 public + 1 private.
+    vi.mocked(list)
+      .mockImplementationOnce(listBlobs)
+      .mockImplementationOnce((options) =>
+        listBlobs({ ...options!, limit: 26 }),
+      );
+    expect(await runCheck()).toMatchObject({ complete: false, adopted: 50 });
+    expect(await extractions()).toBe(50);
+    await prisma.fileEvidenceScope.update({
+      where: { id },
+      data: { catalogDueAt: new Date(Date.now() - 1) },
+    });
+    expect(await runCheck()).toMatchObject({
+      complete: true,
+      adopted: 1,
+      verified: true,
+    });
   });
 
   it("keeps prior adoptions when a check runs out of time", async () => {
