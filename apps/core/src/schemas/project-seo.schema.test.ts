@@ -3,8 +3,53 @@ import { describe, expect, it } from "vitest";
 import {
   createSeoMonitorSchema,
   requestSeoAnalysisSchema,
+  seoDateSchema,
 } from "./project-seo.schema";
 import { seoProductCompetitorSchema } from "./project-seo-product-competitors.schema";
+
+describe("SEO calendar date", () => {
+  it("accepts exactly the dates a Date round trip accepts", () => {
+    const roundTrip = (value: string) => {
+      const date = new Date(`${value}T00:00:00Z`);
+      return (
+        Number.isFinite(date.getTime()) &&
+        date.toISOString().slice(0, 10) === value
+      );
+    };
+    for (const year of ["0000", "0004", "1900", "2000", "2024", "2026", "9999"])
+      for (let month = 0; month <= 13; month++)
+        for (let day = 0; day <= 32; day++) {
+          const value = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+          expect(seoDateSchema.safeParse(value).success, value).toBe(
+            roundTrip(value),
+          );
+        }
+  });
+
+  it("refuses a value that is not a plain YYYY-MM-DD date", () => {
+    for (const value of [
+      "",
+      "2026-1-01",
+      "2026-01-1",
+      "26-01-01",
+      "02026-01-01",
+      "+2026-01-01",
+      "2026/01/01",
+      "2026.01.01",
+      "2026-01-01T00:00:00Z",
+      " 2026-01-01",
+      "2026-01-01 ",
+      "2026-01-01\n",
+      "abcd-ef-gh",
+      "2026-0a-01",
+      "２０２６-01-01",
+    ])
+      expect(
+        seoDateSchema.safeParse(value).success,
+        JSON.stringify(value),
+      ).toBe(false);
+  });
+});
 
 describe("SEO analysis request", () => {
   it("refuses a full-audit USD limit below one page's reserve, as the worker does", () => {
