@@ -4185,6 +4185,45 @@ describe.skipIf(!enabled)(
       ]);
     });
 
+    it("reads the rank history from the Reports the workspace load parsed", async () => {
+      const page = await addProjectSeoPage(actor, {
+        url: "https://example.test/rank-parse-once",
+        relationship: "primary",
+      });
+      const older = await storeResult(
+        page.id,
+        rankingsPayload(page.url, "2026-09-02T09:00:00.000Z", { position: 6 }),
+      );
+      const newest = await storeResult(
+        page.id,
+        rankingsPayload(page.url, "2026-11-02T09:00:00.000Z", { position: 3 }),
+      );
+      using parse = vi.spyOn(publicSeoPayloadSchema, "safeParse");
+      const workspace = await getProjectSeoWorkspace(actor, {
+        pageId: page.id,
+      });
+      const parsesOf = (observedAt: string) =>
+        parse.mock.calls.filter(
+          ([payload]) =>
+            (payload as { observedAt?: string } | null)?.observedAt ===
+            observedAt,
+        ).length;
+      // The history loads both results again; it takes the Reports the workspace load parsed.
+      expect(parsesOf("2026-09-02T09:00:00.000Z")).toBe(1);
+      expect(parsesOf("2026-11-02T09:00:00.000Z")).toBe(1);
+      expect(
+        workspace.keywords
+          .find((item) => item.observationId === newest.id)
+          ?.positionHistory?.map((point) => [
+            point.observationId,
+            point.position,
+          ]),
+      ).toEqual([
+        [older.id, 6],
+        [newest.id, 3],
+      ]);
+    });
+
     it("reads the rank points of the period, and says when the load left older ones out", async () => {
       const page = await addProjectSeoPage(actor, {
         url: "https://example.test/rank-period",

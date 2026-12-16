@@ -760,6 +760,12 @@ export async function getProjectSeoWorkspace(
     monitored.strategy,
     trackedProductCompetitors ?? [],
   );
+  // The history loads its own rows; those the workspace load also read keep the Report it parsed.
+  const parsed = new Map(
+    observations.flatMap((row) =>
+      row.report !== undefined ? [[row.id, row.report] as const] : [],
+    ),
+  );
   const ranked = withSeoRankings(
     {
       ...monitored,
@@ -767,7 +773,9 @@ export async function getProjectSeoWorkspace(
         ? { productCompetitors }
         : {}),
     },
-    rankSources,
+    rankSources.map((row) =>
+      parsed.has(row.id) ? { ...row, report: parsed.get(row.id) } : row,
+    ),
     await loadSeoRankPoints(actor, seoRankKeys(monitored), query),
   );
   lap("rankingsMs");

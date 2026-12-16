@@ -1,7 +1,10 @@
 import { z } from "@hono/zod-openapi";
 import type { ProjectSeoObservation } from "@sokosumi/database";
 import { seoIssueKey } from "@sokosumi/utils";
-import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
+import {
+  type PublicSeoPayload,
+  publicSeoPayloadSchema,
+} from "@/helpers/project-seo-report";
 import { scopedObservationChecks } from "@/helpers/seo-checklist-breakdown";
 import { SEO_ISSUE_SEVERITIES } from "./project-seo-check-identity";
 import {
@@ -38,14 +41,24 @@ export function seoCheckSummary(
   payload: unknown,
   scope: ReadonlySet<string>,
 ): SeoCheckSummary | null {
-  const parsed = publicSeoPayloadSchema.safeParse(payload);
-  if (!parsed.success) return null;
-  const reported = new Set(parsed.data.pageUrls.map(normalizeSeoUrl));
+  return seoReportCheckSummary(
+    publicSeoPayloadSchema.safeParse(payload).data ?? null,
+    scope,
+  );
+}
+
+/** `seoCheckSummary` of a Report already parsed, or null where it was not readable. */
+export function seoReportCheckSummary(
+  report: PublicSeoPayload | null,
+  scope: ReadonlySet<string>,
+): SeoCheckSummary | null {
+  if (!report) return null;
+  const reported = new Set(report.pageUrls.map(normalizeSeoUrl));
   const ownPage = (url: string) => scope.has(normalizeSeoUrl(url));
-  const { coverage } = scopedObservationChecks(parsed.data, ownPage);
+  const { coverage } = scopedObservationChecks(report, ownPage);
   // One result: the observation part of the key is the same for every finding, so the count needs no id.
   const issues = new Set(
-    parsed.data.findings
+    report.findings
       .filter(
         (item) =>
           SEO_ISSUE_SEVERITIES.has(item.severity) && ownPage(item.pageUrl),
@@ -60,8 +73,8 @@ export function seoCheckSummary(
       !coverage.checked || coverage.failed || coverage.modules?.failed,
     ),
     reportedUrls: [...reported],
-    indexingIssueUrls: [...indexingIssuePages(parsed.data.findings)].filter(
-      (url) => scope.has(url),
+    indexingIssueUrls: [...indexingIssuePages(report.findings)].filter((url) =>
+      scope.has(url),
     ),
   };
 }
