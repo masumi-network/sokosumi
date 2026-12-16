@@ -79,6 +79,7 @@ export function PieceState({
   needsApproval,
   waitsFor = null,
   notSent,
+  missingVisual = false,
   why = false,
 }: {
   status: Entry["status"];
@@ -86,6 +87,8 @@ export function PieceState({
   waitsFor?: string | null;
   /** Why it did not go out, when it failed or missed its time. */
   notSent?: string;
+  /** Visual generation gave up on previous attempts; draft stays openable for regeneration. */
+  missingVisual?: boolean;
   /** Say why too, where there is room (the open post). */
   why?: boolean;
 }) {
@@ -111,6 +114,16 @@ export function PieceState({
       <span className="state">
         <StatusDisc status="warn" decorative />
         Waiting for {channelLabel(waitsFor)}
+      </span>
+    );
+  }
+  if (missingVisual) {
+    return (
+      <span className="state">
+        <StatusDisc status="warn" decorative />
+        {why
+          ? "No visual yet. Previous attempts missed the brief; regenerate to try again."
+          : "Needs visual"}
       </span>
     );
   }
@@ -241,6 +254,10 @@ export function CalendarPage({
   const beyond = useMemo(
     () => new Set(overview.production.beyondPlan),
     [overview.production.beyondPlan],
+  );
+  const withoutPicture = useMemo(
+    () => new Set(overview.production.withoutPicture),
+    [overview.production.withoutPicture],
   );
   const parked = useMemo(() => parkedEntryIds(overview), [overview]);
   const upcoming = useMemo(() => upcomingEntryIds(overview), [overview]);
@@ -393,7 +410,12 @@ export function CalendarPage({
 
   const mediaFor = (entry: Entry) =>
     overview.media.find((item) => item.entryId === entry.id);
-  const made = (entry: Entry) => pieceMade(entry, Boolean(mediaFor(entry)));
+  const hasMissingVisual = (entry: Entry) =>
+    entry.status === "draft" &&
+    withoutPicture.has(entry.id) &&
+    !mediaFor(entry);
+  const made = (entry: Entry) =>
+    pieceMade(entry, Boolean(mediaFor(entry))) || hasMissingVisual(entry);
   const isParked = (entry: Entry) => parked.has(entry.id) && !made(entry);
   const isUpcoming = (entry: Entry) =>
     upcoming.has(entry.id) &&
@@ -759,6 +781,7 @@ export function CalendarPage({
                           open={item.entry.id === openId}
                           onOpen={() => setOpenId(item.entry.id)}
                           waitsFor={waitsForNetwork(item.entry, connected)}
+                          missingVisual={hasMissingVisual(item.entry)}
                           today={item.entry.date === today}
                         />
                       ) : isUpcoming(item.entry) ? (
@@ -887,6 +910,7 @@ export function CalendarPage({
                   needsApproval={open.delivery?.status === "NEEDS_APPROVAL"}
                   waitsFor={waitsForNetwork(open, connected)}
                   notSent={open.notSent}
+                  missingVisual={hasMissingVisual(open)}
                   why
                 />
               )
@@ -1172,6 +1196,7 @@ function PieceCard({
   open,
   onOpen,
   waitsFor,
+  missingVisual = false,
   today,
 }: {
   overview: CmoOverview;
@@ -1180,6 +1205,7 @@ function PieceCard({
   open: boolean;
   onOpen: () => void;
   waitsFor: string | null;
+  missingVisual?: boolean;
   /** Goes out today: the day stands on Iris. */
   today: boolean;
 }) {
@@ -1273,6 +1299,7 @@ function PieceCard({
             needsApproval={entry.delivery?.status === "NEEDS_APPROVAL"}
             waitsFor={waitsFor}
             notSent={entry.notSent}
+            missingVisual={missingVisual}
           />
         )}
         {metricsLine ? (

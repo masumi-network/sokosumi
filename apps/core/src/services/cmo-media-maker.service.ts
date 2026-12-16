@@ -277,6 +277,29 @@ const LIVE = new Set<ProjectImageJobStatus>([
   ProjectImageJobStatus.SUBMISSION_UNCERTAIN,
 ]);
 
+/**
+ * Unreconcilable `SUBMISSION_UNCERTAIN` rows (no `falRequestId`) stay in the DB
+ * fenced against re-submission, so `reconcileJob` skips them forever. After 45m
+ * no webhook is coming, so CMO stops waiting on them instead of pinning the
+ * calendar card in "Being made" permanently.
+ */
+const CMO_UNCERTAIN_NO_REQUEST_TTL_MS = 45 * 60_000;
+/** Matches image-studio recovery's 6-hour outage window for rows with a request id. */
+const CMO_UNCERTAIN_WITH_REQUEST_TTL_MS = 6 * 60 * 60_000;
+
+export function isCmoMediaJobLive(
+  job: Pick<CmoMediaJob, "status" | "createdAt" | "falRequestId">,
+  nowMs = Date.now(),
+): boolean {
+  if (!LIVE.has(job.status)) return false;
+  if (job.status !== ProjectImageJobStatus.SUBMISSION_UNCERTAIN) return true;
+  const ageMs = nowMs - job.createdAt.getTime();
+  if (job.falRequestId === null) {
+    return ageMs < CMO_UNCERTAIN_NO_REQUEST_TTL_MS;
+  }
+  return ageMs < CMO_UNCERTAIN_WITH_REQUEST_TTL_MS;
+}
+
 type Format = {
   name?: string;
   image: boolean;
@@ -954,6 +977,8 @@ export interface CmoMediaJob {
   visualKey: string;
   status: ProjectImageJobStatus;
   assetId: string | null;
+  /** Provider queue request id when submitted to fal; null if submission never confirmed. */
+  falRequestId?: string | null;
   prompt: string;
   /**
    * The style check turned the finished picture down: the next try starts.
@@ -1208,7 +1233,7 @@ export function cmoSlotAction(
     (job) => job.step === "image" && job.attempt === "h1",
   );
   if (harnessJob) {
-    if (LIVE.has(harnessJob.status)) return { kind: "wait" };
+    if (isCmoMediaJobLive(harnessJob)) return { kind: "wait" };
     if (
       harnessJob.status === ProjectImageJobStatus.SUCCEEDED &&
       harnessJob.assetId &&
@@ -1231,7 +1256,7 @@ export function cmoSlotAction(
       (job.step === "short" || job.step === "talking") && job.attempt === "h1",
   );
   if (shortHarnessJob) {
-    if (LIVE.has(shortHarnessJob.status)) return { kind: "wait" };
+    if (isCmoMediaJobLive(shortHarnessJob)) return { kind: "wait" };
     if (
       shortHarnessJob.status === ProjectImageJobStatus.SUCCEEDED &&
       shortHarnessJob.assetId &&
@@ -1274,7 +1299,7 @@ export function cmoSlotAction(
       (job) => job.step === name && job.attempt !== "h1",
     );
     const last = tried.at(-1);
-    if (last && LIVE.has(last.status)) return { kind: "wait" };
+    if (last && isCmoMediaJobLive(last)) return { kind: "wait" };
     if (
       last?.status === ProjectImageJobStatus.FAILED &&
       last.rejected &&
@@ -1338,7 +1363,8 @@ function pickerAction(
       attempt: `p${alternatives.length + 1}`,
       sourceAssetId: null,
     };
-  if (alternatives.some((job) => LIVE.has(job.status))) return { kind: "wait" };
+  if (alternatives.some((job) => isCmoMediaJobLive(job)))
+    return { kind: "wait" };
   const remakes = jobs.filter((job) => job.attempt.startsWith("r"));
   // A remake starts only after a pick, so one stands for it where the pick
   // itself is not read (cmoMediaState).
@@ -1347,7 +1373,7 @@ function pickerAction(
   const last = remakes.at(-1);
   if (!last)
     return { kind: "start", step: "image", attempt: "r1", sourceAssetId: null };
-  if (LIVE.has(last.status)) return { kind: "wait" };
+  if (isCmoMediaJobLive(last)) return { kind: "wait" };
   if (
     last.status === ProjectImageJobStatus.SUCCEEDED &&
     last.assetId &&
@@ -1397,7 +1423,7 @@ export function cmoFailedVisuals(
   const current = cmoVisualKey(piece);
   let failed = 0;
   for (const [key, tried] of byVisual) {
-    const ended = tried.every((job) => !LIVE.has(job.status));
+    const ended = tried.every((job) => !isCmoMediaJobLive(job));
     const passed = tried.some(
       (job) =>
         job.status === ProjectImageJobStatus.SUCCEEDED &&
@@ -1517,6 +1543,7 @@ export async function listCmoMediaJobs(
         id: string;
         idempotencyKey: string;
         status: ProjectImageJobStatus;
+        falRequestId: string | null;
         rejected: boolean;
         styleLayoutOnly: boolean | null;
         createdAt: Date;
@@ -1527,6 +1554,7 @@ export async function listCmoMediaJobs(
         j."id",
         j."idempotencyKey",
         j."status"::text AS "status",
+        j."falRequestId",
         (j."error" IS NOT NULL AND (
           j."error" LIKE ${rejectedPrefix} OR j."error" LIKE ${attachFailedPrefix}
           OR j."error" = ${VIDEO_REVIEW_FAILED}
@@ -1549,6 +1577,7 @@ export async function listCmoMediaJobs(
           ...parsed,
           status: row.status,
           assetId: row.assetId ?? null,
+          falRequestId: row.falRequestId ?? null,
           prompt: "",
           rejected: row.rejected === true,
           rejectionReason: null,
@@ -1568,6 +1597,7 @@ export async function listCmoMediaJobs(
       id: true,
       idempotencyKey: true,
       status: true,
+      falRequestId: true,
       prompt: true,
       error: true,
       styleLayoutOnly: true,
@@ -1588,6 +1618,7 @@ export async function listCmoMediaJobs(
         ...parsed,
         status: row.status,
         assetId: row.asset?.id ?? null,
+        falRequestId: row.falRequestId ?? null,
         prompt: row.prompt,
         rejected,
         rejectionReason: styleRejected
@@ -2925,13 +2956,13 @@ export async function advanceCmoMedia(
   );
   const picker = context.picksPictures === true;
   const inFlightHarness = jobs.filter(
-    (job) => job.attempt === "h1" && LIVE.has(job.status),
+    (job) => job.attempt === "h1" && isCmoMediaJobLive(job),
   ).length;
   const inFlightShortVideoHarness = jobs.filter(
     (job) =>
       job.attempt === "h1" &&
       (job.step === "short" || job.step === "talking") &&
-      LIVE.has(job.status),
+      isCmoMediaJobLive(job),
   ).length;
   const isLocalHarness = !getEnv().CMO_CREATIVE_RENDER_SNAPSHOT_ID;
   const harnessChain: CreativeHarnessChainBudget = context.harnessChain
@@ -2965,12 +2996,42 @@ export async function advanceCmoMedia(
       ),
     );
   }
+  const liveCountNow = Date.now();
   let capacity =
     (picker
       ? LIMITS.CMO_PICKED_MONTH_CONCURRENT_JOBS_PER_PROJECT
       : LIMITS.CMO_MONTH_CONCURRENT_JOBS_PER_PROJECT) -
     (await prisma.projectImageJob.count({
-      where: { projectId, status: { in: [...LIVE] }, ...NOT_A_VIDEO_SHAPE_JOB },
+      where: {
+        projectId,
+        ...NOT_A_VIDEO_SHAPE_JOB,
+        OR: [
+          {
+            status: {
+              in: [
+                ProjectImageJobStatus.PENDING,
+                ProjectImageJobStatus.SUBMITTING,
+                ProjectImageJobStatus.QUEUED,
+                ProjectImageJobStatus.RUNNING,
+              ],
+            },
+          },
+          {
+            status: ProjectImageJobStatus.SUBMISSION_UNCERTAIN,
+            falRequestId: null,
+            createdAt: {
+              gt: new Date(liveCountNow - CMO_UNCERTAIN_NO_REQUEST_TTL_MS),
+            },
+          },
+          {
+            status: ProjectImageJobStatus.SUBMISSION_UNCERTAIN,
+            falRequestId: { not: null },
+            createdAt: {
+              gt: new Date(liveCountNow - CMO_UNCERTAIN_WITH_REQUEST_TTL_MS),
+            },
+          },
+        ],
+      },
     }));
   let brandPictures: CmoBrandPicture[] | null = null;
   let brandVideos: CmoBrandVideo[] | null = null;
@@ -3914,7 +3975,7 @@ export async function hasLiveCmoMediaJob(
     : mediaPieceId(piece);
   return jobs.some(
     (job) =>
-      LIVE.has(job.status) &&
+      isCmoMediaJobLive(job) &&
       job.visualKey === key &&
       (cmoPieceIsTalking(piece)
         ? job.step === "talking"

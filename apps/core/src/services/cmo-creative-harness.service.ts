@@ -187,13 +187,27 @@ export class CreativeHarnessBudgetError extends Error {
   }
 }
 
+export interface CreativeHarnessRunDiagnostics {
+  readonly stage?: "script" | "render" | "inspect" | "finalize";
+  readonly rendersCount?: number;
+  readonly inspected?: boolean;
+  readonly hasLastRender?: boolean;
+  readonly elapsedMs?: number;
+}
+
 export class CreativeHarnessRunError extends Error {
   readonly settledUsd: number;
+  readonly diagnostics?: CreativeHarnessRunDiagnostics;
 
-  constructor(message: string, settledUsd: number, options?: ErrorOptions) {
+  constructor(
+    message: string,
+    settledUsd: number,
+    options?: ErrorOptions & { diagnostics?: CreativeHarnessRunDiagnostics },
+  ) {
     super(message, options);
     this.name = "CreativeHarnessRunError";
     this.settledUsd = settledUsd;
+    this.diagnostics = options?.diagnostics;
   }
 }
 

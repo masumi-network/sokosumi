@@ -43,6 +43,7 @@ const KNOWN_ERROR_NAMES: ReadonlySet<string> = new Set([
   "ComposioApiError",
   "ComposioToolError",
   "CreativeHarnessBudgetError",
+  "CreativeHarnessRunError",
   "CreativeRenderValidationError",
   "ModelStreamStalledError",
   "ReleaseClaimLostError",

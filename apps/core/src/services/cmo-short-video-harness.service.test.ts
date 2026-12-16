@@ -254,4 +254,246 @@ describe("cmo-short-video-harness.service", () => {
     ]);
     expect(result.settledUsd).toBeCloseTo(0.02, 4);
   });
+
+  it("forces finalize_video instead of a doomed Pass-2 render when <95s remain and audio-sync is clean", async () => {
+    const mp4 = Buffer.from("pass1-mp4-bytes");
+    const posterPng = await tinyPng("#0a0a0a");
+    const sheetPng = await tinyPng("#1a1a1a");
+    renderShortVideoBeatsMock.mockResolvedValue({
+      mp4,
+      posterPng,
+      contactSheetPng: sheetPng,
+      durationSeconds: 12,
+      beats: [
+        {
+          index: 0,
+          kind: "studio_scene",
+          durationSec: 4,
+          hash: "h1",
+          clipMp4: Buffer.from("b1"),
+          keyframePng: posterPng,
+          costUsd: 0,
+        },
+        {
+          index: 1,
+          kind: "site_capture",
+          durationSec: 4,
+          hash: "h2",
+          clipMp4: Buffer.from("b2"),
+          keyframePng: posterPng,
+          costUsd: 0,
+        },
+        {
+          index: 2,
+          kind: "html_card",
+          durationSec: 4,
+          hash: "h3",
+          clipMp4: Buffer.from("b3"),
+          keyframePng: posterPng,
+          costUsd: 0,
+        },
+      ],
+      audioSyncAudit: {
+        voiceoverDurationSec: 10.5,
+        totalVideoDurationSec: 12,
+        beats: [],
+        findings: [],
+      },
+    });
+
+    const stepTools: string[][] = [];
+    agentGenerateMock.mockImplementationOnce(async (cfg) => {
+      const runStep = async (
+        stepNumber: number,
+        toolName: string,
+        args: Record<string, unknown>,
+      ) => {
+        const prepared = cfg.prepareStep({ stepNumber });
+        stepTools.push(prepared.activeTools);
+        const toolDef = cfg.tools[toolName]!;
+        const out = await toolDef.execute(args);
+        cfg.onStepEnd?.({
+          usage: { inputTokens: 800, outputTokens: 200 },
+          providerMetadata: { gateway: { cost: 0.005 } },
+        });
+        return out;
+      };
+
+      const drafted = (await runStep(0, "draft_video_script", {
+        caption:
+          "Your marketing calendar writes, designs and schedules itself while you approve in one tap.",
+        hook: "Zero agency status calls",
+        voiceover:
+          "Skip Monday agency threads. One plan, crisp visuals, and one-tap approval before anything goes live.",
+        beats: [
+          {
+            kind: "website_video_clip",
+            durationSec: 4,
+            videoAsset: "video-1.mp4",
+            onScreenText: "Zero agency status calls",
+          },
+          {
+            kind: "site_capture",
+            durationSec: 4,
+            siteAsset: "site-1.png",
+          },
+          {
+            kind: "html_card",
+            durationSec: 4,
+            html: "<div>Try acme.example</div>",
+          },
+        ],
+      })) as { audit: string[] };
+      expect(drafted.audit).toEqual([]);
+      await runStep(1, "render_short_video", { review: "Pass 1 cut" });
+      await runStep(2, "inspect_visual", { render: "cut-1.mp4" });
+      const finalized = (await runStep(3, "finalize_video", {
+        rationale: "Clean audio sync and legible visuals within time budget.",
+        review: "Approved Pass 1 cut.",
+      })) as { finalized?: boolean };
+      expect(finalized.finalized).toBe(true);
+    });
+
+    const mockRenderer: CreativeRenderer = {
+      backend: "browser",
+      render: vi.fn(),
+      renderBatch: vi.fn(),
+    };
+
+    // timeoutMs = 80s (< PASS2_MIN_REMAINING_SEC = 95s) simulates tight Lambda budget
+    // after Pass 1; even when Claude review flags a p0, prepareStep must force
+    // finalize_video and finalize_video must accept the audio-sync-clean cut.
+    const result = await runShortVideoPieceHarness({
+      brief: "Show founders autonomous marketing",
+      channel: "instagram",
+      verifiedFacts: ["CMO plans, writes, designs and schedules social posts."],
+      assets: { "site-1.png": await tinyPng("#111111") },
+      videoAssets: { "video-1.mp4": Buffer.from("mp4-source") },
+      renderer: mockRenderer,
+      timeoutMs: 80_000,
+      reviewFinalVideo: false,
+      reviewCreative: async () => ({
+        modelId: "anthropic/claude-sonnet-4-6",
+        pass: false,
+        craftScore: 7,
+        summary: "Hook could punch harder",
+        findings: [
+          {
+            severity: "p0",
+            category: "hook",
+            detail: "Tighten Beat 1 wording",
+            fix: "Shorten hook",
+          },
+        ],
+        costUsd: 0.01,
+      }),
+    });
+
+    expect(stepTools[3]).toEqual(["finalize_video"]);
+    expect(result.mp4).toEqual(mp4);
+    expect(result.manifest.renders).toBe(1);
+  });
+
+  it("auto-finalizes a clean rendered Pass-1 cut when agent.generate aborts on Lambda timeout", async () => {
+    const mp4 = Buffer.from("clean-pass1-mp4");
+    const posterPng = await tinyPng("#101010");
+    const sheetPng = await tinyPng("#202020");
+    renderShortVideoBeatsMock.mockResolvedValue({
+      mp4,
+      posterPng,
+      contactSheetPng: sheetPng,
+      durationSeconds: 12,
+      beats: [
+        {
+          index: 0,
+          kind: "studio_scene",
+          durationSec: 4,
+          hash: "h1",
+          clipMp4: Buffer.from("b1"),
+          keyframePng: posterPng,
+          costUsd: 0,
+        },
+        {
+          index: 1,
+          kind: "site_capture",
+          durationSec: 4,
+          hash: "h2",
+          clipMp4: Buffer.from("b2"),
+          keyframePng: posterPng,
+          costUsd: 0,
+        },
+        {
+          index: 2,
+          kind: "html_card",
+          durationSec: 4,
+          hash: "h3",
+          clipMp4: Buffer.from("b3"),
+          keyframePng: posterPng,
+          costUsd: 0,
+        },
+      ],
+      audioSyncAudit: {
+        voiceoverDurationSec: 10.5,
+        totalVideoDurationSec: 12,
+        beats: [],
+        findings: [],
+      },
+    });
+
+    agentGenerateMock.mockImplementationOnce(async (cfg) => {
+      cfg.prepareStep({ stepNumber: 0 });
+      const drafted = (await cfg.tools.draft_video_script!.execute({
+        caption:
+          "Your marketing calendar writes, designs and schedules itself while you approve in one tap.",
+        hook: "Zero agency status calls",
+        voiceover:
+          "Skip Monday agency threads. One plan, crisp visuals, and one-tap approval before anything goes live.",
+        beats: [
+          {
+            kind: "website_video_clip",
+            durationSec: 4,
+            videoAsset: "video-1.mp4",
+            onScreenText: "Zero agency status calls",
+          },
+          {
+            kind: "site_capture",
+            durationSec: 4,
+            siteAsset: "site-1.png",
+          },
+          {
+            kind: "html_card",
+            durationSec: 4,
+            html: "<div>Try acme.example</div>",
+          },
+        ],
+      })) as { audit: string[] };
+      expect(drafted.audit).toEqual([]);
+      cfg.prepareStep({ stepNumber: 1 });
+      await cfg.tools.render_short_video!.execute({ review: "Pass 1 cut" });
+      const timeoutErr = new Error("The operation was aborted due to timeout");
+      timeoutErr.name = "TimeoutError";
+      throw timeoutErr;
+    });
+
+    const mockRenderer: CreativeRenderer = {
+      backend: "browser",
+      render: vi.fn(),
+      renderBatch: vi.fn(),
+    };
+
+    const result = await runShortVideoPieceHarness({
+      brief: "Show founders autonomous marketing",
+      channel: "instagram",
+      verifiedFacts: ["CMO plans, writes, designs and schedules social posts."],
+      assets: { "site-1.png": await tinyPng("#111111") },
+      videoAssets: { "video-1.mp4": Buffer.from("mp4-source") },
+      renderer: mockRenderer,
+      reviewFinalVideo: false,
+      reviewCreative: false,
+    });
+
+    expect(result.mp4).toEqual(mp4);
+    expect(result.manifest.rationale).toContain("Auto-finalized");
+    expect(result.manifest.renders).toBe(1);
+  });
 });
