@@ -25,6 +25,30 @@ describe("SEO calendar date", () => {
           );
         }
   });
+
+  it("refuses a value that is not a plain YYYY-MM-DD date", () => {
+    for (const value of [
+      "",
+      "2026-1-01",
+      "2026-01-1",
+      "26-01-01",
+      "02026-01-01",
+      "+2026-01-01",
+      "2026/01/01",
+      "2026.01.01",
+      "2026-01-01T00:00:00Z",
+      " 2026-01-01",
+      "2026-01-01 ",
+      "2026-01-01\n",
+      "abcd-ef-gh",
+      "2026-0a-01",
+      "２０２６-01-01",
+    ])
+      expect(
+        seoDateSchema.safeParse(value).success,
+        JSON.stringify(value),
+      ).toBe(false);
+  });
 });
 
 describe("SEO analysis request", () => {

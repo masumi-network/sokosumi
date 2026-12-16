@@ -6,7 +6,10 @@
  *
  * Without arguments it seeds a synthetic audit sized like the slowest one in
  * production (10 pages, 24 analyses, 14 full audits of about 430 KB, 3 page checks)
- * and refuses any database that is not on localhost. RUNS sets the timed
+ * and refuses any database that is not local and named `*_bench`
+ * (`assertDisposableBenchDatabase`, which reads the connection as pg does).
+ * Create one with `createdb sokosumi_bench` and `pnpm --filter
+ * @sokosumi/database prisma:apply-baselines <url>`. RUNS sets the timed
  * reads (default 20), TOP prints the slowest statements, PROFILE=<file>
  * writes a CPU profile.
  */
@@ -56,6 +59,17 @@ Client.prototype.query = function (this: Client, ...args: unknown[]) {
   return result;
 } as never;
 
+const [argAudit, argUser, argWorkspace] = process.argv.slice(2);
+const seeding = !(argAudit && argUser && argWorkspace);
+// Before any client exists: the connection Prisma opens is the one checked.
+if (seeding) {
+  const { assertDisposableBenchDatabase } = await import(
+    "@/test/disposable-database"
+  );
+  const { getEnv } = await import("@/config/env");
+  assertDisposableBenchDatabase(getEnv().DATABASE_URL);
+}
+
 const { default: prisma } = await import("@/lib/db/prisma");
 const { OpenAPIHonoWithAuth } = await import("@/lib/hono");
 const { preAuthenticatedRequests } = await import("@/middleware/auth");
@@ -74,9 +88,6 @@ function percentile(values: number[], p: number) {
 }
 
 async function seed() {
-  const host = new URL(process.env.DATABASE_URL ?? "").hostname;
-  if (!["localhost", "127.0.0.1"].includes(host))
-    throw new Error(`Seeding refused: ${host} is not a local database.`);
   const userId = randomUUID();
   const workspaceId = randomUUID();
   await prisma.user.create({
@@ -289,11 +300,9 @@ async function seed() {
   return { auditId: audit.id, userId, workspaceId };
 }
 
-const [argAudit, argUser, argWorkspace] = process.argv.slice(2);
-const target =
-  argAudit && argUser && argWorkspace
-    ? { auditId: argAudit, userId: argUser, workspaceId: argWorkspace }
-    : await seed();
+const target = seeding
+  ? await seed()
+  : { auditId: argAudit, userId: argUser, workspaceId: argWorkspace };
 
 const app = new OpenAPIHonoWithAuth();
 app.use("*", async (c, next) => {
