@@ -132,6 +132,50 @@ test("serve names the Network SOKOSUMI_NETWORK names on every request", async ()
   assert.ok(sent.every((s) => s.network === "preprod"));
 });
 
+test("the agent stops at its lease deadline between failed renewals", async () => {
+  vi.useFakeTimers({
+    toFake: [
+      "setTimeout",
+      "clearTimeout",
+      "setInterval",
+      "clearInterval",
+      "performance",
+    ],
+  });
+  let promptSignal: AbortSignal | undefined;
+  try {
+    const run = serve({
+      answer: {
+        [`${TURN}/renew`]: () => Response.json({}, { status: 503 }),
+      },
+      openSession: async () => ({
+        close: async () => undefined,
+        prompt: async (_text, signal) => {
+          promptSignal = signal;
+          return new Promise((_resolve, reject) => {
+            signal.addEventListener("abort", () => reject(signal.reason), {
+              once: true,
+            });
+          });
+        },
+      }),
+    });
+    await vi.advanceTimersByTimeAsync(24_999);
+    assert.equal(promptSignal?.aborted, false);
+    await vi.advanceTimersByTimeAsync(1);
+    assert.equal(promptSignal?.aborted, true);
+    const { sent, stdout } = await run;
+    assert.equal(sent.filter(({ path }) => path.endsWith("/renew")).length, 2);
+    assert.match(stdout, /stopped/);
+    assert.equal(
+      sent.some(({ path }) => path.endsWith("/finish")),
+      false,
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("a refused start never prompts and never retries the start", async () => {
   let prompted = false;
   const { sent, stdout } = await serve({

@@ -393,10 +393,10 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
             roomId: mention.message.roomId,
             parentMessageId: mention.message.parentMessageId,
             senderUserId: mention.message.senderUserId,
+            metadata: mention.message.metadata,
           },
         },
         workspaceId,
-        askedByBot,
         fail: (error, failureKind) =>
           failMentionWithCoworkerShell({
             mentionId,

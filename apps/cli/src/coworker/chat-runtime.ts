@@ -83,8 +83,25 @@ async function runTurn(
   const claim = { fence: turn.fence, runnerId };
   const path = `${BASE}/turns/${encodeURIComponent(turn.mentionId)}`;
   let deadline = now() + turn.leaseMs - LEASE_MARGIN_MS;
+  let lastAcknowledgedAt = -Infinity;
   const stop = new AbortController();
   const signal = AbortSignal.any([options.signal, stop.signal]);
+
+  const armDeadline = () =>
+    setTimeout(() => stop.abort(), Math.max(0, deadline - now()));
+  let deadlineTimer = armDeadline();
+  function acknowledge(sentAt: number, leaseMs: number): void {
+    if (signal.aborted || sentAt < lastAcknowledgedAt) return;
+    if (now() >= deadline) {
+      stop.abort();
+      return;
+    }
+    lastAcknowledgedAt = sentAt;
+    deadline = sentAt + leaseMs - LEASE_MARGIN_MS;
+    clearTimeout(deadlineTimer);
+    if (now() >= deadline) stop.abort();
+    else deadlineTimer = armDeadline();
+  }
 
   const renewEvery = Math.max(1_000, Math.floor(turn.leaseMs / 3));
   const renewer = setInterval(() => {
@@ -98,7 +115,7 @@ async function runTurn(
       .then((response) => {
         const leaseMs = asRecord(asRecord(response).data).leaseMs;
         if (typeof leaseMs === "number") {
-          deadline = sentAt + leaseMs - LEASE_MARGIN_MS;
+          acknowledge(sentAt, leaseMs);
         }
       })
       .catch((error: unknown) => {
@@ -122,7 +139,7 @@ async function runTurn(
       if (typeof started.prompt !== "string") return "start refused";
       prompt = started.prompt;
       if (typeof started.leaseMs === "number") {
-        deadline = startSentAt + started.leaseMs - LEASE_MARGIN_MS;
+        acknowledge(startSentAt, started.leaseMs);
       }
     } catch (error) {
       if (isFatal(error)) throw error;
@@ -170,6 +187,7 @@ async function runTurn(
     }
   } finally {
     clearInterval(renewer);
+    clearTimeout(deadlineTimer);
     stop.abort();
     try {
       await session?.close();

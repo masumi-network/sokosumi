@@ -36,16 +36,16 @@ vi.mock("@/config/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/config/env")>();
   return {
     ...actual,
-    getEnv: () => ({ ...actual.getEnv(), COWORKER_CHAT_RUNTIME_ENABLED: true }),
+    getEnv: () => ({
+      ...actual.getEnv(),
+      COWORKER_CHAT_RUNTIME_ENABLED: true,
+      NETWORK_PREPROD_ENABLED: true,
+    }),
   };
 });
 vi.mock("@/helpers/access-control", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/helpers/access-control")>()),
   findUsableCoworkerByCapabilityInWorkspace: vi.fn(async () => ({ id: "ok" })),
-}));
-vi.mock("@/routes/v1/chats/rooms/helpers", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/routes/v1/chats/rooms/helpers")>()),
-  resolveWorkspaceIdForChatRoom: vi.fn(async () => workspace.id),
 }));
 vi.mock("@/helpers/chat-room-message-realtime", () => ({
   publishChatRoomMessageRealtimeById: vi.fn(async () => undefined),
@@ -193,6 +193,7 @@ describe.skipIf(!enabled)("pull Coworker chat turns", () => {
     m: Awaited<ReturnType<typeof mention>>,
     fail = vi.fn(async () => undefined),
     senderUserId = ownerId,
+    metadata: unknown = null,
   ) {
     const done = runtime.dispatchPullMention({
       mention: {
@@ -203,10 +204,9 @@ describe.skipIf(!enabled)("pull Coworker chat turns", () => {
         network: "mainnet",
         coworkerId,
         ownerUserId: ownerId,
-        message: { roomId, parentMessageId: null, senderUserId },
+        message: { roomId, parentMessageId: null, senderUserId, metadata },
       },
       workspaceId: workspace.id,
-      askedByBot: false,
       fail,
     });
     return { done, fail };
@@ -222,6 +222,103 @@ describe.skipIf(!enabled)("pull Coworker chat turns", () => {
     }
     throw new Error("mention was not admitted");
   }
+
+  it("refuses a delegated post under the owner's account", async () => {
+    await setOnline(true);
+    const m = await mention();
+    const { done, fail } = dispatch(m, undefined, ownerId, {
+      source: "delegated_user",
+    });
+    await done;
+    expect(fail).toHaveBeenCalledWith(expect.any(String), "runtime_owner_only");
+    expect(await runtime.claimPullTurn(key(), "runner-a")).toBeNull();
+  });
+
+  it("pauses Preprod claims and rejects stale renewals and results after reset", async () => {
+    const { PREPROD_GENERATION_KEY, PREPROD_PAUSE_KEY } = await import(
+      "@/helpers/preprod-control"
+    );
+    const preprodKey = {
+      ...key(),
+      keyId: randomUUID(),
+      network: "preprod" as const,
+    };
+    await db.coworkerApiKey.create({
+      data: {
+        id: preprodKey.keyId,
+        keyHash: `hash-${preprodKey.keyId}`,
+        keyStart: "coworker_x",
+        coworkerId,
+        chatRoomId: roomId,
+        network: "preprod",
+      },
+    });
+    const setControl = async (controlKey: string, cursorId: string) => {
+      await db.syncMetadata.upsert({
+        where: { key: controlKey },
+        create: { key: controlKey, cursorId, lastSyncedAt: new Date() },
+        update: { cursorId },
+      });
+    };
+    const previousControl = await db.syncMetadata.findMany({
+      where: { key: { in: [PREPROD_PAUSE_KEY, PREPROD_GENERATION_KEY] } },
+    });
+    const queue = async (generation: number) => {
+      const queued = await mention();
+      return db.chatRoomMention.update({
+        where: { id: queued.id },
+        data: {
+          network: "preprod",
+          preprodGeneration: generation,
+          runtimeQueuedUntil: new Date(Date.now() + 30_000),
+        },
+      });
+    };
+    try {
+      await setControl(PREPROD_GENERATION_KEY, "41");
+      await setControl(PREPROD_PAUSE_KEY, "paused");
+      const old = await queue(41);
+      expect(await runtime.claimPullTurn(preprodKey, "runner-a")).toBeNull();
+
+      await setControl(PREPROD_PAUSE_KEY, "open");
+      const claimed = await runtime.claimPullTurn(preprodKey, "runner-a");
+      expect(claimed?.mentionId).toBe(old.id);
+      const claim = { fence: claimed!.fence, runnerId: "runner-a" };
+      await runtime.startPullTurn(preprodKey, old.id, claim);
+
+      await setControl(PREPROD_PAUSE_KEY, "paused");
+      await expect(
+        runtime.renewPullTurn(preprodKey, old.id, claim),
+      ).rejects.toMatchObject({ status: 409 });
+      await setControl(PREPROD_GENERATION_KEY, "42");
+      await setControl(PREPROD_PAUSE_KEY, "open");
+      await expect(
+        runtime.renewPullTurn(preprodKey, old.id, claim),
+      ).rejects.toMatchObject({ status: 409 });
+      await expect(
+        runtime.finishPullTurn(preprodKey, old.id, claim, {
+          text: "Stale reply",
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      const staleQueued = await queue(41);
+      const current = await queue(42);
+      expect(await runtime.claimPullTurn(preprodKey, "runner-b")).toMatchObject(
+        { mentionId: current.id },
+      );
+      await expect(
+        db.chatRoomMention.findUniqueOrThrow({ where: { id: old.id } }),
+      ).resolves.toMatchObject({ responseMessageId: null });
+      await expect(
+        db.chatRoomMention.findUniqueOrThrow({ where: { id: staleQueued.id } }),
+      ).resolves.toMatchObject({ status: "pending" });
+    } finally {
+      await db.syncMetadata.deleteMany({
+        where: { key: { in: [PREPROD_PAUSE_KEY, PREPROD_GENERATION_KEY] } },
+      });
+      if (previousControl.length)
+        await db.syncMetadata.createMany({ data: previousControl });
+    }
+  });
 
   async function failureKind(mentionId: string) {
     const row = await db.chatRoomMention.findUniqueOrThrow({
@@ -259,6 +356,35 @@ describe.skipIf(!enabled)("pull Coworker chat turns", () => {
       expect.any(String),
       runtime.CHAT_RUNTIME_FAILURE.OWNER_ONLY,
     );
+  });
+
+  it("withholds the prompt if a delegated edit changes a claimed message", async () => {
+    await setOnline(true);
+    const m = await mention();
+    const { done } = dispatch(m);
+    try {
+      await admitted(m.id);
+      const turn = await runtime.claimPullTurn(key(), "runner-a");
+      expect(turn?.mentionId).toBe(m.id);
+      await db.chatRoomMessage.update({
+        where: { id: m.messageId },
+        data: {
+          content: "Delegated edit",
+          metadata: { source: "delegated_user" },
+        },
+      });
+      await expect(
+        runtime.startPullTurn(key(), m.id, {
+          fence: turn!.fence,
+          runnerId: "runner-a",
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      await expect(
+        db.chatRoomMention.findUniqueOrThrow({ where: { id: m.id } }),
+      ).resolves.toMatchObject({ runtimeStartedAt: null });
+    } finally {
+      await done;
+    }
   });
 
   it("starts a turn once and writes its answer once", async () => {

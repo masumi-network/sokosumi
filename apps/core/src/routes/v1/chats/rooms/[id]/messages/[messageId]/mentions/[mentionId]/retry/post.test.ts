@@ -123,6 +123,7 @@ function createApp(
 
 const userAuthContext: AuthVariables["authContext"] = {
   actor: "user",
+  authenticationMethod: "session",
   userId: USER_ID,
   organizationId: "org_1",
   role: "user",
@@ -225,6 +226,30 @@ describe("POST /chats/rooms/:id/messages/:messageId/mentions/:mentionId/retry", 
     waitUntilMock.mockImplementation(() => {});
     turnFindUniqueMock.mockResolvedValue(null);
     turnUpdateManyMock.mockResolvedValue({ count: 1 });
+  });
+
+  it("forbids an API key from retrying a local Coworker mention", async () => {
+    mentionResetMock.mockResolvedValue([]);
+    mentionFindFirstMock.mockResolvedValue({
+      id: MENTION_ID,
+      runtimeStartedAt: null,
+      coworker: { chatRuntimeOwnerUserId: USER_ID },
+    });
+    const response = await retryMention({
+      ...userAuthContext,
+      authenticationMethod: "api_key",
+    });
+    expect(response.status).toBe(403);
+    expect(mentionResetMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: [
+            { coworker: null },
+            { coworker: { chatRuntimeOwnerUserId: null } },
+          ],
+        }),
+      }),
+    );
   });
 
   it("lets go of the failed Soko Bot turn so the retry starts its own", async () => {

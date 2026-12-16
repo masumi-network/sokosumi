@@ -2,6 +2,7 @@ import type { Prisma } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
+import { HTTPException } from "hono/http-exception";
 
 import { getEnv } from "@/config/env";
 import { findUsableCoworkerByCapabilityInWorkspace } from "@/helpers/access-control";
@@ -9,15 +10,15 @@ import {
   emitChatMessageNotifications,
   persistChatHumanMentions,
 } from "@/helpers/chat-human-mentions";
+import { chatMessageSource } from "@/helpers/chat-message-source";
 import { invalidateChatRoomMessageReaders } from "@/helpers/chat-room-message-created-effects";
 import { publishChatRoomMessageRealtimeById } from "@/helpers/chat-room-message-realtime";
 import { conflict, forbidden } from "@/helpers/error";
+import { networkStamp, readPreprodControl } from "@/helpers/preprod-control";
 import prisma from "@/lib/db/prisma";
 import { isPreprodOn, type Network } from "@/lib/network";
-import {
-  readQuoteFromMetadata,
-  resolveWorkspaceIdForChatRoom,
-} from "@/routes/v1/chats/rooms/helpers";
+import { DetachedNetworkRefusal } from "@/lib/soko-bot/detached-network-refusal";
+import { readQuoteFromMetadata } from "@/routes/v1/chats/rooms/helpers";
 
 import {
   buildRoomMentionPrompt,
@@ -26,7 +27,6 @@ import {
   type RoomContextMessage,
   roomMessagePromptText,
 } from "./chat-room-mention-context";
-import { mentionTurnProvenance } from "./chat-room-mention-state";
 import {
   failMentionThoughtPlaceholder,
   publishMentionThoughtPlaceholder,
@@ -131,21 +131,21 @@ async function requireRuntimeAccess(key: ChatRuntimeKey): Promise<string> {
   if (!ownerId || !room?.organizationId) {
     runtimeUnavailable("This Coworker can no longer answer in its Room");
   }
-  const [ownerMember, workspaceId] = await Promise.all([
+  const [ownerMember, workspace] = await Promise.all([
     prisma.chatRoomUserMember.findFirst({
       where: { roomId: key.roomId, userId: ownerId },
       select: { id: true },
     }),
-    resolveWorkspaceIdForChatRoom({
-      organizationId: room.organizationId,
-      personalUserId: ownerId,
-    }).catch(() => null),
+    prisma.workspace.findUnique({
+      where: { organizationId: room.organizationId },
+      select: { id: true },
+    }),
   ]);
   const usable =
-    workspaceId &&
+    workspace &&
     (await findUsableCoworkerByCapabilityInWorkspace(
       key.coworkerId,
-      workspaceId,
+      workspace.id,
       "chat",
     ));
   if (!ownerMember || !usable) {
@@ -300,6 +300,7 @@ export interface PullMentionForDispatch {
     roomId: string;
     parentMessageId: string | null;
     senderUserId: string | null;
+    metadata: unknown;
   };
 }
 
@@ -312,7 +313,6 @@ export interface PullMentionForDispatch {
 export async function dispatchPullMention(params: {
   mention: PullMentionForDispatch;
   workspaceId: string;
-  askedByBot: boolean;
   fail: (error: string, failureKind?: string) => Promise<void>;
 }): Promise<void> {
   const { mention, fail } = params;
@@ -328,7 +328,7 @@ export async function dispatchPullMention(params: {
     return;
   }
   if (
-    params.askedByBot ||
+    chatMessageSource(mention.message.metadata) !== null ||
     mention.message.senderUserId !== mention.ownerUserId
   ) {
     await fail(
@@ -470,7 +470,7 @@ export async function claimPullTurn(
   key: ChatRuntimeKey,
   runnerId: string,
 ): Promise<{ mentionId: string; fence: number; leaseMs: number } | null> {
-  await requireRuntimeAccess(key);
+  const ownerId = await requireRuntimeAccess(key);
   await markRuntimeSeen(key.keyId);
   const expired = await prisma.$queryRaw<{ id: string }[]>`
     SELECT mention."id" FROM ${MENTION} mention
@@ -488,17 +488,34 @@ export async function claimPullTurn(
 
   const leaseMs = CHAT_RUNTIME_BOUNDS.leaseMs;
   const claimed = await prisma.$transaction(async (tx) => {
+    const stamp = await networkStamp(key.network, tx).catch(
+      (error: unknown) => {
+        if (error instanceof HTTPException && error.status === 503) return null;
+        throw error;
+      },
+    );
+    if (!stamp) return null;
     // Serializes claims of one Coworker, so two cannot both see it idle.
     await tx.$queryRaw`
       SELECT "id" FROM ${sharedTable("coworker")}
       WHERE "id" = ${key.coworkerId} FOR NO KEY UPDATE`;
-    const [busy] = await tx.$queryRaw<{ id: string }[]>`
-      SELECT "id" FROM ${MENTION}
+    const busy = await tx.$queryRaw<
+      { network: string | null; preprodGeneration: number | null }[]
+    >`
+      SELECT "network", "preprodGeneration" FROM ${MENTION}
       WHERE "coworkerId" = ${key.coworkerId} AND "status" = 'sent'
         AND "runtimeQueuedUntil" IS NOT NULL
-        AND "runtimeLeaseExpiresAt" > ${DB_NOW}
-      LIMIT 1`;
-    if (busy) return null;
+        AND "runtimeLeaseExpiresAt" > ${DB_NOW}`;
+    if (busy.some((row) => row.network !== "preprod")) return null;
+    if (busy.length > 0) {
+      // Preserve the single claim across Networks, excluding Preprod claims from before a reset.
+      const control = await readPreprodControl(tx);
+      if (
+        control.state === "unavailable" ||
+        busy.some((row) => row.preprodGeneration === control.generation)
+      )
+        return null;
+    }
     const [row] = await tx.$queryRaw<{ id: string; fence: number }[]>`
       UPDATE ${MENTION}
       SET "status" = 'sent',
@@ -513,7 +530,8 @@ export async function claimPullTurn(
         WHERE mention."coworkerId" = ${key.coworkerId}
           AND message."roomId" = ${key.roomId}::uuid
           AND message."deletedAt" IS NULL
-          AND COALESCE(mention."network", 'mainnet') = ${key.network}
+          AND message."senderUserId" = ${ownerId}
+          AND ${turnStampWhere(stamp)}
           AND mention."runtimeStartedAt" IS NULL
           AND mention."runtimeQueuedUntil" > ${DB_NOW}
           AND (mention."status" = 'pending'
@@ -528,6 +546,38 @@ export async function claimPullTurn(
   return claimed
     ? { mentionId: claimed.id, fence: claimed.fence, leaseMs }
     : null;
+}
+
+function turnStampWhere(stamp: Awaited<ReturnType<typeof networkStamp>>) {
+  return PrismaRaw.sql`COALESCE("network", 'mainnet') = ${stamp.network}
+    AND "preprodGeneration" IS NOT DISTINCT FROM ${stamp.preprodGeneration ?? null}::int`;
+}
+
+async function activeTurnStamp(
+  tx: Prisma.TransactionClient,
+  key: ChatRuntimeKey,
+  mentionId: string,
+) {
+  if (key.network === "mainnet") return { network: key.network };
+  const mention = await tx.chatRoomMention.findUnique({
+    where: { id: mentionId },
+    select: { network: true, preprodGeneration: true },
+  });
+  if (mention?.network !== key.network || mention.preprodGeneration === null) {
+    turnInactive("This turn's Network is no longer active");
+  }
+  return networkStamp(
+    {
+      network: key.network,
+      expectedPreprodGeneration: mention.preprodGeneration,
+    },
+    tx,
+  ).catch((error: unknown) => {
+    if (error instanceof DetachedNetworkRefusal) {
+      turnInactive("This turn's Network is no longer active");
+    }
+    throw error;
+  });
 }
 
 /**
@@ -555,7 +605,9 @@ export async function renewPullTurn(
   await requireRuntimeAccess(key);
   await markRuntimeSeen(key.keyId);
   // Never past the hard deadline: the queue deadline before start, the turn bound after.
-  const [renewed] = await prisma.$queryRaw<{ leaseMs: number }[]>`
+  const [renewed] = await prisma.$transaction(async (tx) => {
+    const stamp = await activeTurnStamp(tx, key, mentionId);
+    return tx.$queryRaw<{ leaseMs: number }[]>`
     UPDATE ${MENTION}
     SET "runtimeLeaseExpiresAt" = LEAST(
           ${DB_NOW} + ${interval(CHAT_RUNTIME_BOUNDS.leaseMs)},
@@ -563,9 +615,11 @@ export async function renewPullTurn(
             ELSE "runtimeStartedAt" + ${interval(CHAT_RUNTIME_BOUNDS.turnMs)} END),
         "updatedAt" = ${DB_NOW}
     WHERE ${heldByClaim(mentionId, key, claim)}
+      AND ${turnStampWhere(stamp)}
       AND (("runtimeStartedAt" IS NULL AND "runtimeQueuedUntil" > ${DB_NOW})
         OR "runtimeStartedAt" > ${DB_NOW} - ${interval(CHAT_RUNTIME_BOUNDS.turnMs)})
     RETURNING GREATEST(1, FLOOR(EXTRACT(EPOCH FROM ("runtimeLeaseExpiresAt" - ${DB_NOW})) * 1000))::int AS "leaseMs"`;
+  });
   if (!renewed) turnInactive("This turn is no longer yours to run");
   return { leaseMs: renewed.leaseMs };
 }
@@ -588,8 +642,6 @@ export async function startPullTurn(
       runtimeKeyId: key.keyId,
     },
     select: {
-      network: true,
-      preprodGeneration: true,
       message: {
         select: {
           id: true,
@@ -610,22 +662,24 @@ export async function startPullTurn(
     !mention ||
     mention.message.roomId !== key.roomId ||
     mention.message.deletedAt != null ||
+    chatMessageSource(mention.message.metadata) !== null ||
     mention.message.senderUserId !== ownerId
   ) {
     turnInactive("This turn can no longer start");
   }
-  await mentionTurnProvenance(mention).catch(() =>
-    turnInactive("This turn's Network is no longer active"),
-  );
   const leaseMs = CHAT_RUNTIME_BOUNDS.leaseMs;
-  const started = await prisma.$executeRaw`
+  const started = await prisma.$transaction(async (tx) => {
+    const stamp = await activeTurnStamp(tx, key, mentionId);
+    return tx.$executeRaw`
     UPDATE ${MENTION}
     SET "runtimeStartedAt" = ${DB_NOW},
         "runtimeLeaseExpiresAt" = ${DB_NOW} + ${interval(leaseMs)},
         "updatedAt" = ${DB_NOW}
     WHERE ${heldByClaim(mentionId, key, claim)}
+      AND ${turnStampWhere(stamp)}
       AND "runtimeStartedAt" IS NULL
       AND "runtimeQueuedUntil" > ${DB_NOW}`;
+  });
   if (started !== 1) turnInactive("This turn can no longer start");
 
   const threadRootId = mention.message.parentMessageId;
@@ -688,6 +742,7 @@ export async function finishPullTurn(
 ): Promise<{ replyId: string | null; effects: PullTurnEffects }> {
   await requireRuntimeAccess(key);
   const result = await prisma.$transaction(async (tx) => {
+    const stamp = await activeTurnStamp(tx, key, mentionId);
     const [row] = await tx.$queryRaw<
       {
         status: string;
@@ -703,6 +758,7 @@ export async function finishPullTurn(
         (${heldByClaim(mentionId, key, claim)}) AS "held"
       FROM ${MENTION}
       WHERE "id" = ${mentionId}::uuid AND "coworkerId" = ${key.coworkerId}
+        AND ${turnStampWhere(stamp)}
       FOR UPDATE`;
     if (!row) turnInactive("This turn is no longer yours to finish");
     const source = await tx.chatRoomMessage.findUniqueOrThrow({
