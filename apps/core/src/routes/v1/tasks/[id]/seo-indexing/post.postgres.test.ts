@@ -1220,6 +1220,60 @@ describe.skipIf(!enabled)("Task-bound SEO indexing on PostgreSQL", () => {
     );
   });
 
+  it("freezes related pages after the running audit saved its Search Console rows", async () => {
+    await approveDiscovery();
+    const { pageIds } = await prisma.projectSeoAnalysis.findUniqueOrThrow({
+      where: { taskId },
+    });
+    await prisma.projectSeoObservation.createMany({
+      data: [
+        ["audit_search_performance", `audit-search-console:${taskId}`],
+        ["audit_page_search_series", `audit-page-series:${taskId}`],
+      ].map(([kind, sourceKey]) => ({
+        auditId,
+        kind: kind!,
+        source: "search_console",
+        sourceKey: sourceKey!,
+        sourceTaskId: taskId,
+        ownerId,
+        visibility: "PRIVATE",
+        pageIds,
+        artifactHash: sourceKey!,
+        payload: {},
+        observedAt: new Date(),
+      })),
+    });
+    const frozen = await selectPages();
+    expect(frozen.status, await frozen.clone().text()).toBe(200);
+    expect((await frozen.json()).data.inspectionPageUrls).toEqual([
+      ...PAGE_URLS,
+      "https://example.test/related",
+    ]);
+  });
+
+  it("refuses new related pages once the audit saved an index inspection", async () => {
+    await approveDiscovery();
+    await prisma.task.update({
+      where: { id: taskId },
+      data: { status: "COMPLETED" },
+    });
+    await receipt();
+    expect(
+      await prisma.projectSeoObservation.count({
+        where: { sourceTaskId: taskId, kind: "index_inspection" },
+      }),
+    ).toBe(1);
+    await prisma.task.update({
+      where: { id: taskId },
+      data: { status: "RUNNING" },
+    });
+    const refused = await selectPages();
+    expect(refused.status).toBe(409);
+    expect((await refused.json()).message).toBe(
+      "An audit with saved evidence cannot change its indexing targets",
+    );
+  });
+
   it("keeps the primary inspection working when a related URL is outside its selected property", async () => {
     await approveDiscovery([PAGE_URLS[1]!]);
     expect(
