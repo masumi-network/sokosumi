@@ -29,6 +29,7 @@ import {
 } from "@/schemas/admin-seo-alerts.schema";
 import {
   SEO_LIGHT_AUDIT_PRICE,
+  seoAuditTimelineSchema,
   seoFullAuditCostDetailSchema,
   seoFullAuditRecoverySchema,
 } from "@/schemas/seo-audit-price.schema";
@@ -93,6 +94,14 @@ function connectionOrder(sort: Sort, order: Order) {
 }
 
 // Full audits and explicitly approved paid Light audits are billed runs, each on its own stored terms; custom checks stay out.
+const visibleAudit = PrismaRaw.sql`(a.kind = 'audit_full' OR (a.kind = 'audit_lite' AND a.request -> 'lightAudit' = 'true'::jsonb)) AND au."deletedAt" IS NULL AND au."archivedAt" IS NULL`;
+function meteredAudit() {
+  const newPrice = JSON.stringify(seoFullAuditPrice());
+  const cappedPrice = JSON.stringify(seoFullAuditPrice(SEO_FULL_AUDIT_CREDITS));
+  const lightPrice = JSON.stringify(SEO_LIGHT_AUDIT_PRICE);
+  return PrismaRaw.sql`coalesce((a.request -> 'price') IN (${newPrice}::jsonb, ${cappedPrice}::jsonb, ${lightPrice}::jsonb), false)`;
+}
+
 /** Project-only analyses predate named audits. Each is a distinct run. */
 export async function listAdminSeoAlerts(
   {
@@ -106,9 +115,6 @@ export async function listAdminSeoAlerts(
   }: z.output<typeof adminSeoAlertQuery>,
   client: Pick<Prisma.TransactionClient, "$queryRaw"> = prisma,
 ) {
-  const newPrice = JSON.stringify(seoFullAuditPrice());
-  const cappedPrice = JSON.stringify(seoFullAuditPrice(SEO_FULL_AUDIT_CREDITS));
-  const lightPrice = JSON.stringify(SEO_LIGHT_AUDIT_PRICE);
   const stateFilter =
     state === "open"
       ? PrismaRaw.sql`handled IS NULL`
@@ -139,7 +145,7 @@ export async function listAdminSeoAlerts(
         t.status AS task_status, a.request #>> '{fullAuditBillingContext,coworkerId}' AS approved_worker, coalesce(au."workspaceId", p."workspaceId") AS workspace, w."workspaceOrganizationSlug", w."workspaceUserId", w."workspaceName",
         terminal."coworkerId" = t."assigneeId" AS worker_failed,
         terminal."coworkerId" AS event_coworker,
-        coalesce((a.request -> 'price') IN (${newPrice}::jsonb, ${cappedPrice}::jsonb, ${lightPrice}::jsonb), false) AS metered,
+        ${meteredAudit()} AS metered,
         a.kind = 'audit_lite' AND a.request -> 'lightAudit' = 'true'::jsonb AS light_audit,
         marker."createdAt" IS NOT NULL AND marker.status IS NULL AND t.status NOT IN ('COMPLETED','FAILED','CANCELED') AS price_pending,
         marker.status = 'OUT_OF_CREDITS' AND t.status NOT IN ('OUT_OF_CREDITS','COMPLETED','FAILED','CANCELED') AS balance_retry,
@@ -167,7 +173,7 @@ export async function listAdminSeoAlerts(
           AND NOT EXISTS(SELECT 1 FROM ${sharedTable("taskEvent")} closed WHERE closed."taskId"=t.id
             AND closed.status IN ('FAILED','COMPLETED','CANCELED') AND closed."createdAt" >= e."createdAt")
         ORDER BY e."createdAt" DESC, e.id DESC LIMIT 1) marker ON true
-      WHERE (a.kind = 'audit_full' OR (a.kind = 'audit_lite' AND a.request -> 'lightAudit' = 'true'::jsonb)) AND au."deletedAt" IS NULL AND au."archivedAt" IS NULL
+      WHERE ${visibleAudit}
     ), progress AS (
       SELECT *, (metered AND balance_retry) IS TRUE AS retrying, (metered AND task_status = 'OUT_OF_CREDITS' AND event_coworker=approved_worker AND attempted_charge > 0) IS TRUE AS needs_credits,
         (status NOT IN ('completed','failed') AND task_status = 'RUNNING' AND worker_failed
@@ -186,7 +192,8 @@ export async function listAdminSeoAlerts(
       SELECT * FROM ranked_runs WHERE ${period === "all" ? PrismaRaw.sql`true` : PrismaRaw.sql`id IN (SELECT id FROM ranked_runs WHERE ${periodCondition})`}
     ), billing_runs AS (
       SELECT run AS id,"taskId","auditId","projectId",workspace AS "workspaceId","workspaceName","workspaceOrganizationSlug","workspaceUserId","auditName","siteUrl",at,"approvedMaxCredits",
-        billing_status AS status,cost,CASE WHEN cost IS NOT NULL THEN request -> 'fullAuditCostDetail' END AS "costDetail",request -> 'fullAuditRecovery' AS recovery,attempted_credits AS "attemptedCredits",charged_credits AS "chargedCredits",data_budget AS "dataBudgetUsd",billing_attention
+        billing_status AS status,cost,CASE WHEN cost IS NOT NULL AND jsonb_typeof(request -> 'fullAuditCostDetail')='object' THEN (request -> 'fullAuditCostDetail') - 'timeline' END AS "costDetail",
+        coalesce(cost IS NOT NULL AND jsonb_typeof(request #> '{fullAuditCostDetail,timeline}')='object', false) AS "hasTimeline",request -> 'fullAuditRecovery' AS recovery,attempted_credits AS "attemptedCredits",charged_credits AS "chargedCredits",data_budget AS "dataBudgetUsd",billing_attention
       FROM priced_runs WHERE metered ${periodFilter}
     ), current_connections AS (
       SELECT c.id,c."userId",u.name AS "userName",u.email AS "userEmail",c.provider,c.status,c."updatedAt",c."workspaceId",w."workspaceOrganizationSlug",w."workspaceUserId",w."workspaceName",audits.n AS "auditCount"
@@ -326,7 +333,7 @@ export async function listAdminSeoAlerts(
       (SELECT count(*)::int FROM billing_runs) AS "billingTotal",
       (SELECT count(*)::int FROM billing_runs WHERE billing_attention OR status IN ('receiptsPending','needsCredits','retrying')) AS "pricingAttention",
       coalesce((SELECT jsonb_agg(to_jsonb(b) - 'ord' ORDER BY b.ord) FROM (
-        SELECT id,"taskId","auditId","projectId","workspaceId","workspaceName","workspaceOrganizationSlug","workspaceUserId","auditName","siteUrl","approvedMaxCredits",status,cost,"costDetail",recovery,"attemptedCredits","chargedCredits","dataBudgetUsd",to_char(at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
+        SELECT id,"taskId","auditId","projectId","workspaceId","workspaceName","workspaceOrganizationSlug","workspaceUserId","auditName","siteUrl","approvedMaxCredits",status,cost,"costDetail","hasTimeline",recovery,"attemptedCredits","chargedCredits","dataBudgetUsd",to_char(at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
           row_number() OVER (ORDER BY ${billingOrder(sort, order)}) AS ord FROM billing_runs
         ORDER BY ord LIMIT ${view === "billing" ? SEO_ALERTS_PAGE_SIZE : 0} OFFSET ${(page - 1) * SEO_ALERTS_PAGE_SIZE}) b), '[]'::jsonb) AS billing,
       (SELECT count(*)::int FROM current_connections) AS "connectionTotal",
@@ -362,4 +369,39 @@ export async function listAdminSeoAlerts(
     failurePercent: SEO_PAGE_FAILURE_PERCENT,
     importGraceMinutes: SEO_IMPORT_GRACE_MINUTES,
   });
+}
+
+/** One run per request. A billing page can contain 25 large timelines. */
+export async function readAdminSeoTimeline(
+  runId: string,
+  client: Pick<Prisma.TransactionClient, "$queryRaw"> = prisma,
+) {
+  return (await readSeoRecording(runId, client))?.timeline;
+}
+
+export async function readSeoRecording(
+  runId: string,
+  client: Pick<Prisma.TransactionClient, "$queryRaw"> = prisma,
+) {
+  const [row] = await client.$queryRaw<
+    {
+      timeline: unknown;
+      taskId: string | null;
+      auditId: string | null;
+      projectId: string | null;
+      workspaceId: string | null;
+      organizationId: string | null;
+    }[]
+  >(PrismaRaw.sql`
+    SELECT a.request #> '{fullAuditCostDetail,timeline}' AS timeline, a."taskId",a."auditId",a."projectId",
+      w.id AS "workspaceId", w."organizationId"
+    FROM ${sharedTable("project_seo_analysis")} a
+    LEFT JOIN ${sharedTable("seo_audit")} au ON au.id = a."auditId"
+    LEFT JOIN ${sharedTable("project")} p ON p.id=coalesce(a."projectId",au."projectId")
+    LEFT JOIN ${sharedTable("workspace")} w ON w.id=coalesce(au."workspaceId",p."workspaceId")
+    WHERE a.id = ${runId}::uuid AND ${visibleAudit} AND ${meteredAudit()}
+      AND (a.request ? 'fullAuditCost' OR a.request ? 'pendingFullAuditCost')
+  `);
+  const timeline = seoAuditTimelineSchema.safeParse(row?.timeline).data;
+  return row && timeline ? { ...row, timeline } : undefined;
 }

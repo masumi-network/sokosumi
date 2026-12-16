@@ -429,6 +429,7 @@ const PARAMETERS: Record<string, string> = {
   projectId: WORLD.project,
   taskId: WORLD.task,
   jobId: WORLD.job,
+  index: "0",
   coworkerId: WORLD.coworker,
   provider: "github",
   channel: "linkedin",
