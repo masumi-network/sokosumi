@@ -29,7 +29,12 @@ export const SEO_MULTI_PAGE_REPORT_MAX_BYTES = 8 * 1024 * 1024;
 export const SEO_ARTIFACT_TIMEOUT_MS = 20_000;
 export const sha256 = (value: string): string =>
   createHash("sha256").update(value).digest("hex");
+/** A workspace read normalizes every finding's, check's and keyword's URL: the same few pages thousands of times. */
+const normalizedSeoUrls = new Map<string, string>();
+const NORMALIZED_SEO_URL_CACHE_SIZE = 10_000;
 export function normalizeSeoUrl(value: string): string {
+  const cached = normalizedSeoUrls.get(value);
+  if (cached !== undefined) return cached;
   const url = new URL(value);
   if (
     !["http:", "https:"].includes(url.protocol) ||
@@ -38,6 +43,9 @@ export function normalizeSeoUrl(value: string): string {
   )
     throw badRequest("Use a public page URL without credentials");
   url.hash = "";
+  if (normalizedSeoUrls.size >= NORMALIZED_SEO_URL_CACHE_SIZE)
+    normalizedSeoUrls.clear();
+  normalizedSeoUrls.set(value, url.href);
   return url.href;
 }
 export type SeoWorkspaceActor = Pick<

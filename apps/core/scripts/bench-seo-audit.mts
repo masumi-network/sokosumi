@@ -176,6 +176,116 @@ async function seed() {
       },
     });
   }
+  // 52 Search Console syncs: 4 daily metrics, 50 query rows, 49 tracked
+  // keywords, 25 countries and 5 index verdicts, about 26 KB each.
+  const day = (offset: number) =>
+    new Date(Date.UTC(2026, 11, 15) - offset * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+  const series = (days: number, end: number) =>
+    Array.from({ length: days }, (_, index) => day(end + days - 1 - index));
+  for (let index = 0; index < 52; index++) {
+    const end = index * 2;
+    const dates = series(90, end);
+    const keyword = (number: number) => ({
+      keyword: `bench keyword ${number}`,
+      countryCode: "DE",
+      points: series(3, end).map((date) => ({
+        date,
+        clicks: number % 4,
+        impressions: 20 + number,
+        position: 4 + (number % 9),
+      })),
+    });
+    const observedAt = new Date(Date.parse(day(end)) + 43_200_000);
+    await prisma.projectSeoObservation.createMany({
+      data: {
+        auditId: audit.id,
+        kind: "metrics",
+        source: "search_console",
+        sourceKey: `bench:${randomUUID()}`,
+        ownerId: userId,
+        visibility: "PRIVATE",
+        pageIds,
+        artifactHash: randomUUID(),
+        observedAt,
+        payload: {
+          provider: "search_console",
+          propertyId: "sc-domain:example.test",
+          pageUrls: urls,
+          channel: "organic",
+          from: dates[0],
+          to: dates.at(-1),
+          timeZone: "America/Los_Angeles",
+          observedAt: observedAt.toISOString(),
+          collectedAt: observedAt.toISOString(),
+          coverage: "complete",
+          notes: [],
+          metrics: ["clicks", "impressions", "ctr", "position"].map(
+            (key, metric) => ({
+              key,
+              label: key,
+              unit: ["count", "count", "ratio", "position"][metric],
+              value: 10 + metric,
+              points: dates.map((date, point) => ({
+                date,
+                value: metric === 2 ? 0.05 : 3 + ((point * 7) % 40),
+              })),
+            }),
+          ),
+          queries: {
+            rowLimit: 250,
+            truncated: false,
+            rows: Array.from({ length: 50 }, (_, row) => ({
+              query: `bench query ${row}`,
+              pageUrl: urls[row % urls.length],
+              clicks: row % 5,
+              impressions: 40 + row,
+              ctr: 0.05,
+              averagePosition: 3 + (row % 20),
+            })),
+          },
+          keywordSeries: {
+            rowLimit: 10_000,
+            truncated: false,
+            keywords: Array.from({ length: 25 }, (_, number) =>
+              keyword(number),
+            ),
+          },
+          keywordSeriesMore: Array.from({ length: 24 }, (_, number) =>
+            keyword(25 + number),
+          ),
+          countries: {
+            rowLimit: 250,
+            truncated: false,
+            rows: Array.from({ length: 25 }, (_, row) => ({
+              key: String.fromCharCode(65 + (row % 26), 65 + ((row * 7) % 26)),
+              clicks: row,
+              impressions: 50 + row,
+              ctr: 0.04,
+              averagePosition: 5,
+            })),
+          },
+          indexedPages: urls.slice(0, 5).map((pageUrl) => ({
+            pageUrl,
+            verdict: "PASS",
+            coverageState: "Submitted and indexed",
+            robotsTxtState: "ALLOWED",
+            lastCrawlTime: observedAt.toISOString(),
+            googleCanonical: pageUrl,
+            userCanonical: pageUrl,
+          })),
+          inspectionCache: {
+            key: "a".repeat(64),
+            readUrls: urls.slice(0, 5),
+            checkedAt: Object.fromEntries(
+              urls.slice(0, 5).map((url) => [url, observedAt.toISOString()]),
+            ),
+          },
+        },
+      },
+    });
+  }
   return { auditId: audit.id, userId, workspaceId };
 }
 
