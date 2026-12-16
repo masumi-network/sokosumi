@@ -2,6 +2,7 @@ import { ssrfSafeFetch, ssrfSafeStreamFetch } from "@sokosumi/net";
 import type { Browser, HTTPRequest, HTTPResponse, Page } from "puppeteer-core";
 
 import { getEnv } from "@/config/env";
+import { Slot, takeHeavySlot } from "@/lib/heavy-work";
 import {
   classifySiteHost,
   FIRST_PARTY_CRAWL_SUBDOMAINS,
@@ -129,87 +130,104 @@ async function openSlot(): Promise<() => void> {
 }
 
 /**
- * Chromium sessions on this instance. Each takes hundreds of MB, and every
- * caller (site capture during video preparation, cards during settlement,
- * CMO research, the creative harness) shares the instance's 4 GB: unbounded
- * launches beside settlement killed Core on Dec 14, 2026.
+ * Chromium on this instance, one at a time. Outside a heavy step it also
+ * takes the instance's heavy slot (`lib/heavy-work.ts`), so it never runs
+ * beside a settlement or a video's preparation; inside one (a settlement's
+ * cards, a preparation's site capture) it runs under that step's hold.
  */
-let browserBusy = false;
-const browserQueue: (() => void)[] = [];
+const browserSlot = new Slot();
 
-async function takeBrowserSlot(signal?: AbortSignal): Promise<() => void> {
-  signal?.throwIfAborted();
-  if (browserBusy) {
-    await new Promise<void>((resolve, reject) => {
-      const onAbort = () => {
-        browserQueue.splice(browserQueue.indexOf(turn), 1);
-        reject(signal?.reason);
-      };
-      const turn = () => {
-        signal?.removeEventListener("abort", onAbort);
-        resolve();
-      };
-      browserQueue.push(turn);
-      signal?.addEventListener("abort", onAbort, { once: true });
+/**
+ * No browser was free before the caller's signal ended its wait. Capacity,
+ * not a broken page: retry later instead of going on without the source.
+ */
+export class BrowserBusy extends Error {
+  constructor(cause: unknown) {
+    super("Every browser on this instance stayed busy", { cause });
+    this.name = "BrowserBusy";
+  }
+}
+
+const browserBusy = (reason: unknown) => new BrowserBusy(reason);
+
+async function launchBrowser(softwareRendering?: boolean): Promise<Browser> {
+  const env = getEnv();
+  const puppeteer = await import("puppeteer-core");
+  const args = softwareRendering ? ["--disable-gpu"] : [];
+  if (env.CHROMIUM_EXECUTABLE_PATH) {
+    return await puppeteer.launch({
+      headless: true,
+      args,
+      executablePath: env.CHROMIUM_EXECUTABLE_PATH,
     });
   }
-  // A released slot passes straight to the next waiter, so it stays busy.
-  browserBusy = true;
-  return () => {
-    const next = browserQueue.shift();
-    if (next) next();
-    else browserBusy = false;
-  };
+  const chromium = (await import("@sparticuz/chromium-min")).default;
+  chromium.setGraphicsMode = false;
+  return await puppeteer.launch({
+    args: [...chromium.args, ...args],
+    headless: true,
+    executablePath: await chromium.executablePath(env.CHROMIUM_EXECUTABLE_URL),
+  });
 }
 
 /**
  * Runs `work` with a headless Chromium: a local Chrome when
  * `CHROMIUM_EXECUTABLE_PATH` is set, else the `@sparticuz/chromium-min` pack
  * (Vercel). One at a time per instance; the rest wait their turn. The
- * browser always closes. `signal` bounds the wait as well as the work:
- * aborted, a waiter leaves the queue and a running browser is closed, so its
- * slot frees even when the caller has stopped waiting for it.
+ * browser always closes.
+ *
+ * `signal` is the caller's whole budget, wait and work together. Aborted
+ * while waiting, it throws `BrowserBusy`. Aborted later, it rejects at once
+ * with the signal's reason, closes the browser (once it is up, if it was
+ * still starting) and only then frees the slot: `work` may still be in
+ * non-browser steps, but no second Chromium starts beside this one.
  */
 export async function withBrowser<T>(
   work: (browser: Browser) => Promise<T>,
   options?: { softwareRendering?: boolean; signal?: AbortSignal },
 ): Promise<T> {
   const signal = options?.signal;
-  const release = await takeBrowserSlot(signal);
+  const heavy = await takeHeavySlot(signal, browserBusy);
+  let releaseBrowser: () => void;
   try {
-    signal?.throwIfAborted();
-    const env = getEnv();
-    const puppeteer = await import("puppeteer-core");
-    const args = options?.softwareRendering ? ["--disable-gpu"] : [];
-    let browser: Browser;
-    if (env.CHROMIUM_EXECUTABLE_PATH) {
-      browser = await puppeteer.launch({
-        headless: true,
-        args,
-        executablePath: env.CHROMIUM_EXECUTABLE_PATH,
-      });
-    } else {
-      const chromium = (await import("@sparticuz/chromium-min")).default;
-      chromium.setGraphicsMode = false;
-      browser = await puppeteer.launch({
-        args: [...chromium.args, ...args],
-        headless: true,
-        executablePath: await chromium.executablePath(
-          env.CHROMIUM_EXECUTABLE_URL,
-        ),
-      });
-    }
-    const close = () => void browser.close().catch(() => undefined);
-    signal?.addEventListener("abort", close, { once: true });
+    releaseBrowser = await browserSlot.take(signal, browserBusy);
+  } catch (error) {
+    heavy.release();
+    throw error;
+  }
+  const browser = launchBrowser(options?.softwareRendering);
+  const shut = async () => {
+    const open = await browser.catch(() => undefined);
+    await open?.close().catch(() => undefined);
+    releaseBrowser();
+    heavy.release();
+  };
+  const run = heavy.run(() => browser.then(work));
+  if (!signal) {
     try {
-      signal?.throwIfAborted();
-      return await work(browser);
+      return await run;
     } finally {
-      signal?.removeEventListener("abort", close);
-      await browser.close().catch(() => undefined);
+      await shut();
     }
+  }
+  // Settled by the race below; a late rejection of either must not go unhandled.
+  run.catch(() => undefined);
+  let onAbort = () => {};
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => {
+      void shut();
+      reject(signal.reason);
+    };
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  });
+  aborted.catch(() => undefined);
+  try {
+    return await Promise.race([run, aborted]);
   } finally {
-    release();
+    signal.removeEventListener("abort", onAbort);
+    // An abort already started `shut`; the caller does not wait for it.
+    if (!signal.aborted) await shut();
   }
 }
 

@@ -1,7 +1,7 @@
 import { ssrfSafeFetch } from "@sokosumi/net";
 import { isOwnedProjectLogoUrl } from "@sokosumi/utils";
 
-import { capturePage, withBrowser } from "@/lib/site-capture";
+import { BrowserBusy, capturePage, withBrowser } from "@/lib/site-capture";
 
 import { END_CARD_LOGO_BOX } from "./talking-video-edit";
 
@@ -21,31 +21,36 @@ const PHONE = { width: 360, height: 640, scale: 3, screens: 3 } as const;
 const DESKTOP_PAGE = { width: 1280, height: 720, scale: 1.5, screens: 3 };
 const WIDE_FRAME = { width: 1920, height: 1080 } as const;
 const CAPTURE_TIMEOUT_MS = 40_000;
+const BROWSER_WAIT_MS = 20_000;
 const LOGO_TIMEOUT_MS = 15_000;
 const MAX_LOGO_BYTES = 5_000_000;
 
 /**
  * The site's first screens as a phone shows them, as a JPEG 1080 wide and at
  * least 1920 high, or as a desktop shows them, 1920 wide and at least 1080
- * high. Null when the page does not load in time.
+ * high. Null when the page does not load in time. Throws `BrowserBusy` when
+ * no browser on this instance came free in time.
  */
 export async function captureTalkingVideoSitePage(
   websiteUrl: string,
   device: "phone" | "desktop" = "phone",
 ): Promise<Uint8Array | null> {
   const desktop = device === "desktop";
-  // The signal frees the browser slot at the deadline: the race alone left a
-  // timed-out capture holding Chromium.
-  const capture = await Promise.race([
-    withBrowser(
-      (browser) =>
+  // The wait for the instance's browser has its own budget: running out of it
+  // is capacity (`BrowserBusy` propagates), not a page that did not load.
+  const capture = await withBrowser(
+    (browser) =>
+      Promise.race([
         capturePage(browser, websiteUrl, desktop ? DESKTOP_PAGE : PHONE),
-      { signal: AbortSignal.timeout(CAPTURE_TIMEOUT_MS) },
-    ).catch(() => null),
-    new Promise<null>((resolve) =>
-      setTimeout(() => resolve(null), CAPTURE_TIMEOUT_MS),
-    ),
-  ]);
+        new Promise<null>((resolve) =>
+          setTimeout(() => resolve(null), CAPTURE_TIMEOUT_MS).unref(),
+        ),
+      ]),
+    { signal: AbortSignal.timeout(BROWSER_WAIT_MS + CAPTURE_TIMEOUT_MS) },
+  ).catch((error: unknown) => {
+    if (error instanceof BrowserBusy) throw error;
+    return null;
+  });
   if (!capture) return null;
   try {
     return await fitSitePage(capture.screenshot, desktop ? WIDE_FRAME : FRAME);

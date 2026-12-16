@@ -40,9 +40,11 @@ const {
   loadStudioBrandMock,
   jobCreateManyMock,
   assetCreateMock,
+  jobFindManyMock,
   transaction,
 } = vi.hoisted(() => ({
   jobCreateMock: vi.fn(),
+  jobFindManyMock: vi.fn(),
   jobFindUniqueMock: vi.fn(),
   jobFindUniqueOrThrowMock: vi.fn(),
   jobUpdateMock: vi.fn(),
@@ -104,6 +106,7 @@ vi.mock("@/lib/db/prisma", () => {
       update: jobUpdateMock,
       updateMany: jobUpdateManyMock,
       createMany: jobCreateManyMock,
+      findMany: jobFindManyMock,
     },
     project: { findUnique: projectFindUniqueMock },
     projectImageAsset: {
@@ -198,9 +201,11 @@ vi.mock("@/services/image-studio-assets.service", () => ({
 
 import type { MainnetScope } from "@/lib/db/network-scope";
 import { fitVideoPicture } from "@/lib/image-studio/talking-video";
+import { BrowserBusy } from "@/lib/site-capture";
 import {
   createShortVideoJob,
   reconcileJob,
+  recoverUnclaimedReservations,
   requestVideoShape,
   settleWithMedia,
 } from "@/services/image-studio-jobs.service";
@@ -403,7 +408,7 @@ describe("starting a short", () => {
         submittedAt: null,
         AND: { falRequestId: null },
       }),
-      data: { submitAttempts: 0, submitLeaseAt: null },
+      data: { submitAttempts: 0, submitLeaseAt: expect.any(Date) },
     });
 
     finishStoryboard();
@@ -417,6 +422,70 @@ describe("starting a short", () => {
       idempotencyKey: "key-third-short",
     });
     expect(speakVoiceoverMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("defers a site-only short unpaid when no browser comes free, and recovery sends it once one does", async () => {
+    const siteOnly = {
+      ...CMO_INPUT,
+      format: "site_tour" as const,
+      pictures: { assetIds: [], fileIds: [] },
+    };
+    captureSitePageMock.mockRejectedValue(new BrowserBusy("queue timeout"));
+
+    const deferred = await createShortVideoJob(siteOnly);
+
+    // Capacity, not a missing site: nothing bought, nothing failed.
+    expect(speakVoiceoverMock).not.toHaveBeenCalled();
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+    expect(deferred.status).toBe("PENDING");
+    expect(jobUpdateManyMock).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        id: "job-1",
+        status: "PENDING",
+        submitAttempts: 1,
+        submittedAt: null,
+      }),
+      data: { submitAttempts: 0, submitLeaseAt: expect.any(Date) },
+    });
+
+    // Past the 30-minute limit for a dead process, a deferred video still
+    // gets its attempt. Deferred again, it is not counted as sent.
+    const row = {
+      id: "job-1",
+      createdAt: new Date(Date.now() - 45 * 60_000),
+      submitLeaseAt: new Date(Date.now() - 5 * 60_000),
+      projectId: "project-1",
+      requestedByUserId: "user-1",
+      kind: "TALKING_VIDEO",
+      settings: stored.settings,
+    };
+    jobFindManyMock.mockImplementation(async ({ where }) =>
+      where.status === "PENDING" ? [row] : [],
+    );
+    stored = { ...stored, status: "PENDING", submitAttempts: 0 };
+    expect(await recoverUnclaimedReservations()).toEqual({
+      submitted: 0,
+      abandoned: 0,
+      denied: 0,
+    });
+    expect(jobFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderBy: [
+          { submitLeaseAt: { sort: "asc", nulls: "first" } },
+          { createdAt: "asc" },
+        ],
+      }),
+    );
+    expect(speakVoiceoverMock).not.toHaveBeenCalled();
+
+    captureSitePageMock.mockResolvedValue(new Uint8Array([5]));
+    stored = { ...stored, status: "PENDING", submitAttempts: 0 };
+    expect(await recoverUnclaimedReservations()).toMatchObject({
+      submitted: 1,
+      abandoned: 0,
+    });
+    expect(speakVoiceoverMock).toHaveBeenCalledOnce();
+    expect(submitToQueueMock).toHaveBeenCalledOnce();
   });
 
   it("quotes music, voice and timing, and sends the music as its one request", async () => {

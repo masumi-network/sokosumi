@@ -142,6 +142,9 @@ body:has(.end)::after{top:66%;background:radial-gradient(ellipse 78% 64% at 50% 
 </div></div></body></html>`;
 }
 
+/** Up to a minute for a free browser, then the page's own 30 seconds. */
+const VOICEOVER_CARDS_BUDGET_MS = 90_000;
+
 /** All beats use one offline page. Text enters the DOM only as text. */
 export async function renderVoiceoverCards(
   cards: readonly VoiceoverCard[],
@@ -218,6 +221,11 @@ export async function renderVoiceoverCards(
         await page.close().catch(() => undefined);
       }
     },
-    { softwareRendering: true },
+    // Wait and render together. Settlement treats a wait that runs out
+    // (`BrowserBusy`) as capacity and retries the job later.
+    {
+      softwareRendering: true,
+      signal: AbortSignal.timeout(VOICEOVER_CARDS_BUDGET_MS),
+    },
   );
 }
