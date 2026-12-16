@@ -467,6 +467,66 @@ describe("cmoPlanMonthSlots", () => {
     expect(slots).toHaveLength(slotsAt("steady", sparse).length);
   });
 
+  it("deduplicates overlapping customer proof bullets and enforces 7-day cross-channel cooldown", () => {
+    const proofHeavy = plan({
+      channels: [
+        { channel: "x", cadence: "2 a day" },
+        { channel: "instagram", cadence: "1 a day" },
+      ],
+      mix: [{ approach: "social-proof", share: 100, why: "Customer outcomes" }],
+    });
+    const slots = cmoPlanMonthSlots({
+      plan: proofHeavy,
+      level: "steady",
+      start: START,
+      proof: [
+        "Martin Lawrence sold 30 VIP NFTs for his Hollywood red carpet event, bringing in 30,000 ADA.",
+        "Martin Lawrence sold 30 VIP NFTs for his Hollywood red carpet event, minted with NMKR.",
+      ],
+    });
+    const stories = slots.filter((slot) => slot.approach === "social-proof");
+    // Two overlapping Martin Lawrence bullets collapse to one proof family (max 2 posts total).
+    expect(stories).toHaveLength(2);
+    const dayDiff = Math.abs(
+      Math.round(
+        (Date.parse(`${stories[1]!.date}T00:00:00Z`) -
+          Date.parse(`${stories[0]!.date}T00:00:00Z`)) /
+          86_400_000,
+      ),
+    );
+    expect(dayDiff).toBeGreaterThanOrEqual(7);
+    // Overflow slots convert to varied product-led angles, not 100% walkthrough.
+    const convertedAngles = new Set(
+      slots
+        .filter((slot) => slot.approach === "product-led")
+        .map((slot) => slot.angle),
+    );
+    expect(convertedAngles.size).toBeGreaterThanOrEqual(3);
+  });
+
+  it("keeps distinct customer case studies separate even when sharing platform wording", () => {
+    const proofHeavy = plan({
+      channels: [{ channel: "x", cadence: "1 a day" }],
+      mix: [{ approach: "social-proof", share: 100, why: "Customer outcomes" }],
+    });
+    const slots = cmoPlanMonthSlots({
+      plan: proofHeavy,
+      level: "steady",
+      start: START,
+      proof: [
+        "Clay Nation launched a Cardano NFT collection with NMKR.",
+        "SpaceBudz launched a Cardano NFT collection with NMKR.",
+        "Book.io launched a Cardano NFT collection with NMKR.",
+      ],
+    });
+    const seeds = new Set(
+      slots
+        .filter((slot) => slot.approach === "social-proof")
+        .map((slot) => slot.seed),
+    );
+    expect(seeds.size).toBe(3);
+  });
+
   it("hands each pillar's research items out in turn", () => {
     const slots = cmoPlanMonthSlots({
       plan: plan(),
