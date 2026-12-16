@@ -243,17 +243,21 @@ export async function runChatRuntimeCommand({
       // Short values (`NO_BROWSER=1`) are flags, not secrets: redacting them would mangle answers.
       secrets: [
         apiKey,
+        ...serve.secrets,
         ...Object.values(agentEnv).filter(
           (value): value is string => value !== undefined && value.length >= 8,
         ),
       ],
-      openSession: ({ signal: turnSignal }): Promise<AcpSession> =>
-        open({
+      openSession: ({ signal: turnSignal }): Promise<AcpSession> => {
+        // Each turn starts from a fresh writable home: nothing one turn writes reaches the next.
+        serve.reset();
+        return open({
           command: serve.command,
           cwd: serve.cwd,
           env: serve.env,
           signal: turnSignal,
-        }),
+        });
+      },
     });
   } catch (error) {
     throw new Error(redactErrorMessage(error, apiKey ? [apiKey] : []));

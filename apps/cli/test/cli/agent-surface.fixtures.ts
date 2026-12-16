@@ -137,6 +137,8 @@ export const UNCONFINED_RUNTIME: RuntimeDependencies = {
     command: options.command,
     cwd: options.cwd,
     env: options.env,
+    secrets: [],
+    reset: () => undefined,
     close: async () => undefined,
   }),
 };

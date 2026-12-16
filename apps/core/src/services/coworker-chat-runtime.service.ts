@@ -565,7 +565,7 @@ export async function renewPullTurn(
     WHERE ${heldByClaim(mentionId, key, claim)}
       AND (("runtimeStartedAt" IS NULL AND "runtimeQueuedUntil" > ${DB_NOW})
         OR "runtimeStartedAt" > ${DB_NOW} - ${interval(CHAT_RUNTIME_BOUNDS.turnMs)})
-    RETURNING FLOOR(EXTRACT(EPOCH FROM ("runtimeLeaseExpiresAt" - ${DB_NOW})) * 1000)::int AS "leaseMs"`;
+    RETURNING GREATEST(1, FLOOR(EXTRACT(EPOCH FROM ("runtimeLeaseExpiresAt" - ${DB_NOW})) * 1000))::int AS "leaseMs"`;
   if (!renewed) turnInactive("This turn is no longer yours to run");
   return { leaseMs: renewed.leaseMs };
 }

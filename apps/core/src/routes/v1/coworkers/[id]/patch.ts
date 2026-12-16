@@ -1,4 +1,5 @@
 import { createRoute } from "@hono/zod-openapi";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 
 import { coworkerInclude, mapCoworker } from "@/helpers/coworker";
 import { badRequest, notFound } from "@/helpers/error";
@@ -73,6 +74,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     }
 
     const coworker = await prisma.$transaction(async (tx) => {
+      // Locked before the owner is read: a concurrent owner change or key
+      // creation (`api-keys` POST locks the same row) waits, so the
+      // comparison below sees the owner this write replaces.
+      await tx.$queryRaw`
+        SELECT "id" FROM ${sharedTable("coworker")}
+        WHERE "id" = ${id} FOR NO KEY UPDATE`;
       const existingCoworker = await tx.coworker.findFirst({
         where: mutationWhere,
         select: {

@@ -23,13 +23,14 @@ The prompt starts with a notice that the answer is posted to a shared channel. O
 
 `runtime serve` starts the agent only inside a macOS Seatbelt profile (`src/coworker/agent-sandbox.ts`). On any other system it refuses before it reads the key. The profile holds the agent and every process it starts:
 
-- Reads: the system, the Node install, the agent's install directory (up to its first `node_modules`) and `--cwd`. Nothing else in your home folder.
-- Writes: only `--agent-home` (its `HOME` and `TMPDIR`), or a fresh temporary directory removed after `serve`. `--cwd` is read-only.
-- Runs: only Node and executables in the agent's install directory. `/bin/sh`, `curl` and other tools are denied, so Codex cannot run shell commands. Codex reads files through its shell, so it cannot read `--cwd` either.
-- Network: none, except a CONNECT proxy in the CLI that tunnels to each `--allow-inference-host` (port 443 unless given). Codex with a ChatGPT login needs `chatgpt.com`; with an API key, `api.openai.com`.
-- Environment: `PATH`, `HOME`, `TMPDIR`, the proxy variables and each `--agent-env` name. Never `SOKOSUMI_*`. Answers that repeat the runtime key or an `--agent-env` value are redacted before they reach the Room.
+- Reads: system libraries, Node and the libraries it loads, the agent's `node_modules` directory, `--cwd` and `--agent-home`. Not `/Library`, keychain files or anything else in your home folder.
+- Writes: only a fresh per-turn home (`HOME` and `TMPDIR`) that mirrors `--agent-home` through links. `--agent-home` and `--cwd` stay read-only, so nothing one turn writes (config, `AGENTS.md`, tokens) reaches the next. A refreshed ChatGPT login token lasts only for its turn; use an API key, or log in again when the saved token expires.
+- Runs: only Node and executables inside the agent's `node_modules`. `/bin/sh`, `/usr/bin/env`, `curl` and other tools are denied, so Codex cannot run shell commands. Codex reads files through its shell, so it cannot read `--cwd` either.
+- Network: none, except a CONNECT proxy in the CLI that tunnels to each `--allow-inference-host` (port 443 unless given). The proxy resolves the host itself and refuses private and loopback addresses. Codex with a ChatGPT login needs `chatgpt.com`; with an API key, `api.openai.com`.
+- Environment: `PATH`, `HOME`, `TMPDIR`, the proxy variables and each `--agent-env` name. Never `SOKOSUMI_*`.
+- Credentials: the agent must read its own model credentials to call the model; Seatbelt cannot hide them from it. Answers are redacted before they reach the Room: the runtime key, `--agent-env` values, string values in `--agent-home` JSON files, and bare provider keys, Sokosumi keys, JWTs and private keys.
 
-`--cwd`, `--agent-home` and the install directory must not be `/` or contain your home folder, and `--agent-home` must not overlap the others. The client also offers no file system, terminal or MCP capability and rejects every `session/request_permission`. Codex's only reject option ends the turn, so a request for a command can end that turn with "The agent asked to run a command or change files".
+`--cwd`, `--agent-home` and the install directory must not be `/`, a system or temporary folder, or contain your home folder, and `--agent-home` must not overlap the others. The client also offers no file system, terminal or MCP capability and rejects every `session/request_permission`. Codex's only reject option ends the turn, so a request for a command can end that turn with "The agent asked to run a command or change files".
 
 ## Local demo (isolated)
 

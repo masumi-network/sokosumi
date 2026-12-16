@@ -21,6 +21,7 @@ vi.mock("@/helpers/coworker", async (importOriginal) => ({
 
 const { tx } = vi.hoisted(() => ({
   tx: {
+    $queryRaw: vi.fn(async () => []),
     coworker: { findFirst: vi.fn(), updateMany: vi.fn() },
     coworkerApiKey: { updateMany: vi.fn() },
   },
@@ -70,6 +71,10 @@ describe("PATCH /coworkers/{id} chat runtime owner", () => {
     async (next) => {
       const response = await patch({ chatRuntimeOwnerUserId: next });
       expect(response.status).toBe(200);
+      // The row lock comes before the owner is read.
+      expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+        tx.coworker.findFirst.mock.invocationCallOrder[0],
+      );
       expect(tx.coworkerApiKey.updateMany).toHaveBeenCalledWith({
         where: {
           coworkerId: "cow_1",

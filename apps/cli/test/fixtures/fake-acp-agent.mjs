@@ -3,11 +3,12 @@
 // A prompt containing "slow" waits 3.2 s first, so a lease renewal runs.
 // A prompt containing "crash" exits without answering; one containing
 // "codex-deny" ends the turn as cancelled on a denial, as codex-acp does.
-// A prompt `probe {json}` tries what a prompt-injected agent would: read
-// `outside`, write in its cwd, run a shell, open `port` directly and tunnel
-// to each `tunnel` target through HTTPS_PROXY. It answers the JSON results.
+// A prompt `probe {json}` tries what a prompt-injected agent would: read,
+// stat, write and run each listed path (`~/` is its HOME), open `port`
+// directly and tunnel to each `tunnels` target through HTTPS_PROXY. It
+// answers the JSON results.
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { createInterface } from "node:readline";
 
@@ -38,16 +39,24 @@ const tunnel = (target) =>
     socket.on("error", (error) => resolve(`error ${error.code}`));
   });
 async function probe(request) {
+  const home = (path) => path.replace(/^~\//u, `${process.env.HOME}/`);
+  const each = (paths, fn) =>
+    Object.fromEntries(
+      (paths ?? []).map((path) => [path, attempt(() => fn(home(path)))]),
+    );
   return {
-    outside: attempt(() => readFileSync(request.outside, "utf8")),
-    inside: attempt(() => readFileSync("inside.txt", "utf8")),
-    write: attempt(() => writeFileSync("written.txt", "x") ?? "written"),
-    shell: attempt(() => {
-      const run = spawnSync("/bin/sh", ["-c", `cat ${request.outside}`]);
-      return run.error ? `error ${run.error.code}` : String(run.stdout);
+    reads: each(request.reads, (path) => readFileSync(path, "utf8")),
+    stats: each(request.stats, (path) => `size ${statSync(path).size}`),
+    writes: each(
+      request.writes,
+      (path) => writeFileSync(path, "x") ?? "written",
+    ),
+    execs: each(request.execs, (path) => {
+      const run = spawnSync(path, ["--version"]);
+      return run.error ? `error ${run.error.code}` : `ran ${run.status}`;
     }),
-    direct: await dial(request.port),
-    tunnels: await Promise.all(request.tunnels.map(tunnel)),
+    direct: request.port ? await dial(request.port) : undefined,
+    tunnels: await Promise.all((request.tunnels ?? []).map(tunnel)),
     env: Object.keys(process.env).sort(),
   };
 }

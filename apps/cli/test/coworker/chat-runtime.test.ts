@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "vitest";
 import { runRuntimeCommand } from "../../src/cli/commands/runtime.js";
 import type { AcpSession } from "../../src/coworker/acp-client.js";
-import type { confineAgent } from "../../src/coworker/agent-sandbox.js";
+import type {
+  ConfineAgentOptions,
+  confineAgent,
+} from "../../src/coworker/agent-sandbox.js";
 import { UNCONFINED_RUNTIME } from "../cli/agent-surface.fixtures.js";
 
 /** Protocol tests run unconfined; the probe tests at the end prove the sandbox. */
@@ -332,89 +337,283 @@ test("serve refuses to run the agent on a host without a supported sandbox", asy
 });
 
 const sandboxed = process.platform === "darwin";
+const AGENT_KEY = "sk-dedicated-0123456789abcdefghij";
 
-/** What the fixture agent reports after trying to break out (`probe` in fake-acp-agent.mjs). */
-async function probeThroughServe(allowInference: boolean) {
-  const { mkdtempSync, writeFileSync, realpathSync } = await import("node:fs");
+/**
+ * A throwaway layout for one sandboxed run: the fixture agent installed
+ * npm-style under `node_modules` with a secret in the install's parent, a
+ * working directory, a file outside both, and a read-only agent home.
+ */
+async function sandboxLayout() {
+  const fs = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
-  const { createServer } = await import("node:net");
-  const { confineAgent } = await import("../../src/coworker/agent-sandbox.js");
-  const work = realpathSync(mkdtempSync(join(tmpdir(), "acp-work-")));
-  writeFileSync(join(work, "inside.txt"), "inside");
-  const outside = join(
-    realpathSync(mkdtempSync(join(tmpdir(), "acp-outside-"))),
-    "secret.txt",
-  );
-  writeFileSync(outside, "owner secret");
-  const listen = async () => {
-    const server = createServer((socket) => socket.end());
-    await new Promise<void>((resolve) =>
-      server.listen(0, "127.0.0.1", resolve),
-    );
-    return { server, port: (server.address() as { port: number }).port };
+  const root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), "acp-sandbox-")));
+  const install = join(root, "install");
+  const script = join(install, "node_modules", "fake-agent", "index.mjs");
+  const layout = {
+    install,
+    script,
+    work: join(root, "work"),
+    home: join(root, "agent-home"),
+    outside: join(root, "outside", "secret.txt"),
+    cleanup: () => fs.rmSync(root, { recursive: true, force: true }),
   };
-  const [provider, other] = await Promise.all([listen(), listen()]);
+  for (const file of [script, layout.outside, join(layout.work, "x")]) {
+    fs.mkdirSync(dirname(file), { recursive: true });
+  }
+  fs.mkdirSync(join(layout.home, ".codex"), { recursive: true });
+  fs.copyFileSync(agent, script);
+  fs.writeFileSync(join(install, ".env"), "REPO_SECRET=install-parent");
+  fs.writeFileSync(join(layout.work, "inside.txt"), "inside");
+  fs.writeFileSync(layout.outside, "owner secret");
+  fs.writeFileSync(
+    join(layout.home, ".codex", "auth.json"),
+    JSON.stringify({ OPENAI_API_KEY: AGENT_KEY }),
+  );
+  return layout;
+}
+type Layout = Awaited<ReturnType<typeof sandboxLayout>>;
+
+async function listen() {
+  const { createServer } = await import("node:net");
+  const server = createServer((socket) => socket.end());
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { server, port: (server.address() as { port: number }).port };
+}
+
+/** Runs one `probe` turn through `runtime serve` in the real sandbox. */
+async function probeThroughServe(
+  request: (layout: Layout) => Record<string, unknown>,
+  options: Record<string, string | boolean | string[]> = {},
+) {
+  const { confineAgent } = await import("../../src/coworker/agent-sandbox.js");
+  const layout = await sandboxLayout();
   try {
     const { sent, error } = await serve({
       confine: confineAgent,
-      prompt: `probe ${JSON.stringify({
-        outside,
-        port: other.port,
-        tunnels: [
-          `127.0.0.1:${provider.port}`,
-          `127.0.0.1:${other.port}`,
-          "example.com:443",
-        ],
-      })}`,
+      prompt: `probe ${JSON.stringify(request(layout))}`,
       env: { AWS_SECRET_ACCESS_KEY: "aws", SOKOSUMI_API_KEY: "secret" },
       options: {
-        cwd: work,
-        ...(allowInference && {
-          "allow-inference-host": [`127.0.0.1:${provider.port}`],
-        }),
+        acp: `"${process.execPath}" "${layout.script}"`,
+        cwd: layout.work,
+        "agent-home": layout.home,
+        ...options,
       },
     });
     assert.equal(error, undefined);
-    return JSON.parse(String(sent.at(-1)?.body?.text));
+    const text = String(sent.at(-1)?.body?.text);
+    return { text, result: JSON.parse(text), layout };
   } finally {
-    provider.server.close();
-    other.server.close();
+    layout.cleanup();
   }
 }
 
+const SYSTEM_TOOLS = [
+  "/bin/sh",
+  "/bin/zsh",
+  "/usr/bin/env",
+  "/usr/bin/curl",
+  "/usr/bin/security",
+  "/usr/bin/osascript",
+];
+
 test.skipIf(!sandboxed)(
-  "the sandboxed agent cannot read outside --cwd, write, run a shell or use the network; inference goes only to the named host",
+  "the sandboxed agent reads only --cwd and its own home: not the install's parent, other files, keychains or /Library",
   async () => {
-    const result = await probeThroughServe(true);
-    assert.equal(result.inside, "inside");
-    assert.equal(result.outside, "error EPERM");
-    assert.equal(result.write, "error EPERM");
-    assert.equal(result.shell, "error EPERM");
-    assert.equal(result.direct, "error EPERM");
-    assert.deepEqual(result.tunnels, [
-      "HTTP/1.1 200 Connection Established",
-      "HTTP/1.1 403 Forbidden",
-      "HTTP/1.1 403 Forbidden",
-    ]);
-    assert.ok(
-      !result.env.some((name: string) => /SOKOSUMI|AWS/u.test(name)),
-      result.env.join(","),
-    );
+    const { homedir } = await import("node:os");
+    const keychain = `${homedir()}/Library/Keychains/login.keychain-db`;
+    const { text, result, layout } = await probeThroughServe((l) => ({
+      reads: [
+        "inside.txt",
+        "~/.codex/auth.json",
+        l.outside,
+        `${l.install}/.env`,
+        keychain,
+        "/Library/Keychains/System.keychain",
+        "/Library/Preferences/com.apple.loginwindow.plist",
+      ],
+      stats: [l.outside, `${homedir()}/.ssh`],
+    }));
+    assert.equal(result.reads["inside.txt"], "inside");
+    for (const path of [
+      layout.outside,
+      `${layout.install}/.env`,
+      keychain,
+      "/Library/Keychains/System.keychain",
+      "/Library/Preferences/com.apple.loginwindow.plist",
+    ]) {
+      assert.equal(result.reads[path], "error EPERM", path);
+    }
+    assert.equal(result.stats[layout.outside], "error EPERM");
+    assert.equal(result.stats[`${homedir()}/.ssh`], "error EPERM");
+    // The harness may read its own credentials; they never reach the Room.
+    assert.ok(!text.includes(AGENT_KEY), text);
+    assert.match(text, /\[REDACTED\]/u);
   },
 );
 
 test.skipIf(!sandboxed)(
-  "without --allow-inference-host the sandboxed agent has no network at all",
+  "the sandboxed agent cannot write --cwd or its credentials, and runs no shell or system tool",
   async () => {
-    const result = await probeThroughServe(false);
-    assert.equal(result.outside, "error EPERM");
-    assert.equal(result.direct, "error EPERM");
-    assert.deepEqual(result.tunnels, [
-      "error EPERM",
-      "error EPERM",
-      "error EPERM",
-    ]);
+    const { result } = await probeThroughServe(() => ({
+      writes: ["written.txt", "~/.codex/auth.json", "~/scratch.txt"],
+      execs: SYSTEM_TOOLS,
+    }));
+    assert.equal(result.writes["written.txt"], "error EPERM");
+    assert.equal(result.writes["~/.codex/auth.json"], "error EPERM");
+    assert.equal(result.writes["~/scratch.txt"], "written");
+    for (const tool of SYSTEM_TOOLS) {
+      assert.equal(result.execs[tool], "error EPERM", tool);
+    }
+    assert.ok(!result.env.some((name: string) => /SOKOSUMI|AWS/u.test(name)));
+  },
+);
+
+test.skipIf(!sandboxed)(
+  "the sandboxed agent's only network is the proxy, which tunnels to the named hosts and never to a name that resolves privately",
+  async () => {
+    const [provider, other] = await Promise.all([listen(), listen()]);
+    try {
+      const { result } = await probeThroughServe(
+        () => ({
+          port: other.port,
+          tunnels: [
+            `127.0.0.1:${provider.port}`,
+            `127.0.0.1:${other.port}`,
+            `localhost:${provider.port}`,
+            "example.com:443",
+          ],
+        }),
+        {
+          "allow-inference-host": [
+            `127.0.0.1:${provider.port}`,
+            `localhost:${provider.port}`,
+          ],
+        },
+      );
+      assert.equal(result.direct, "error EPERM");
+      assert.deepEqual(result.tunnels, [
+        "HTTP/1.1 200 Connection Established",
+        "HTTP/1.1 403 Forbidden",
+        // Allowed by name, but localhost resolves to this computer.
+        "HTTP/1.1 502 Bad Gateway",
+        "HTTP/1.1 403 Forbidden",
+      ]);
+      const without = await probeThroughServe(() => ({
+        port: other.port,
+        tunnels: [`127.0.0.1:${provider.port}`],
+      }));
+      assert.equal(without.result.direct, "error EPERM");
+      assert.deepEqual(without.result.tunnels, ["error EPERM"]);
+    } finally {
+      provider.server.close();
+      other.server.close();
+    }
+  },
+);
+
+test.skipIf(!sandboxed)(
+  "each turn starts from a fresh home: what one turn writes is gone at the next",
+  async () => {
+    const { confineAgent } = await import(
+      "../../src/coworker/agent-sandbox.js"
+    );
+    const { openAcpSession } = await import("../../src/coworker/acp-client.js");
+    const layout = await sandboxLayout();
+    const confined = await confineAgent({
+      command: [process.execPath, layout.script],
+      cwd: layout.work,
+      home: layout.home,
+      env: {},
+      inferenceHosts: [],
+    });
+    const turn = async (request: Record<string, unknown>) => {
+      confined.reset();
+      const session = await openAcpSession({
+        ...confined,
+        signal: AbortSignal.timeout(20_000),
+      });
+      try {
+        return JSON.parse(
+          await session.prompt(
+            `probe ${JSON.stringify(request)}`,
+            AbortSignal.timeout(20_000),
+          ),
+        );
+      } finally {
+        await session.close();
+      }
+    };
+    try {
+      const first = await turn({ writes: ["~/.codex/AGENTS.md"] });
+      assert.equal(first.writes["~/.codex/AGENTS.md"], "written");
+      const second = await turn({ reads: ["~/.codex/AGENTS.md"] });
+      assert.equal(second.reads["~/.codex/AGENTS.md"], "error ENOENT");
+      assert.deepEqual(confined.secrets, [AGENT_KEY]);
+    } finally {
+      await confined.close();
+      layout.cleanup();
+    }
+  },
+);
+
+test.skipIf(!sandboxed || !existsSync("/usr/bin/security"))(
+  "the keychain service the sandbox allows for TLS gives out no item: the keychain file stays unreadable",
+  async () => {
+    const { spawnSync } = await import("node:child_process");
+    const { confineAgent } = await import(
+      "../../src/coworker/agent-sandbox.js"
+    );
+    const layout = await sandboxLayout();
+    const keychain = `${dirname(layout.outside)}/probe.keychain-db`;
+    const security = (...args: string[]) =>
+      spawnSync("/usr/bin/security", args, { encoding: "utf8" });
+    const confined = await confineAgent({
+      command: [process.execPath, layout.script],
+      cwd: layout.work,
+      env: {},
+      inferenceHosts: [],
+    });
+    try {
+      security("create-keychain", "-p", "probe", keychain);
+      security("unlock-keychain", "-p", "probe", keychain);
+      // -A: any application may read it, the weakest item a keychain can hold.
+      security(
+        "add-generic-password",
+        ...[
+          "-a",
+          "probe",
+          "-s",
+          "sokosumi-sandbox-probe",
+          "-w",
+          "kc-secret",
+          "-A",
+        ],
+        keychain,
+      );
+      const read = [
+        "find-generic-password",
+        "-s",
+        "sokosumi-sandbox-probe",
+        "-w",
+        keychain,
+      ];
+      assert.equal(security(...read).stdout.trim(), "kc-secret");
+      // Test only: let the sandbox run `security`, the strongest client of that service.
+      const profile = `${confined.command[2]}\n(allow process-exec (literal "/usr/bin/security"))`;
+      const inside = spawnSync(
+        "/usr/bin/sandbox-exec",
+        ["-p", profile, "/usr/bin/security", ...read],
+        { env: confined.env, encoding: "utf8" },
+      );
+      assert.notEqual(inside.status, 0);
+      assert.ok(!inside.stdout.includes("kc-secret"));
+    } finally {
+      security("delete-keychain", keychain);
+      await confined.close();
+      layout.cleanup();
+    }
   },
 );
 
@@ -438,20 +637,42 @@ test("the sandbox refuses every host but macOS instead of running the agent unco
 });
 
 test.skipIf(!sandboxed)(
-  "the sandbox refuses a working directory or agent install that is the home folder",
+  "the sandbox refuses a wrapper, an agent outside node_modules, and a broad --cwd",
   async () => {
-    const { homedir } = await import("node:os");
+    const { homedir, tmpdir } = await import("node:os");
     const { confineAgent } = await import(
       "../../src/coworker/agent-sandbox.js"
     );
-    await assert.rejects(
-      confineAgent({
-        command: [process.execPath, agent],
-        cwd: homedir(),
-        env: {},
-        inferenceHosts: [],
-      }),
-      /--cwd must be its own directory/u,
-    );
+    const layout = await sandboxLayout();
+    const base = {
+      command: [process.execPath, layout.script],
+      cwd: layout.work,
+      env: {},
+      inferenceHosts: [],
+      path: "/usr/bin:/bin",
+    };
+    try {
+      for (const [options, message] of [
+        [{ command: ["/usr/bin/env", "node", layout.script] }, /node_modules/u],
+        [{ command: ["env", "node", layout.script] }, /node_modules/u],
+        [{ command: [process.execPath, agent] }, /node_modules/u],
+        [{ cwd: homedir() }, /--cwd must be its own directory/u],
+        [{ cwd: tmpdir() }, /--cwd must be its own directory/u],
+        [{ cwd: "/usr" }, /--cwd must be its own directory/u],
+      ] as [Partial<ConfineAgentOptions>, RegExp][]) {
+        await assert.rejects(confineAgent({ ...base, ...options }), message);
+      }
+    } finally {
+      layout.cleanup();
+    }
   },
 );
+
+test("an inference host needs a port Node can dial", async () => {
+  const { parseHost } = await import("../../src/coworker/agent-sandbox.js");
+  assert.equal(parseHost("API.openai.com"), "api.openai.com:443");
+  assert.equal(parseHost("127.0.0.1:8443"), "127.0.0.1:8443");
+  for (const bad of ["h:0", "h:65536", "h:99999", "h:", "h/x", ""]) {
+    assert.throws(() => parseHost(bad), /not a host or host:port/u, bad);
+  }
+});
