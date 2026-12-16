@@ -65,7 +65,7 @@ export const CLI_COMMAND_CATALOG = [
   {
     command: "coworkers setup",
     usage:
-      "[--coworker-id ID] [--vendor-id ID] [--workspace-id ID] [--chat-room-id ID] [--name NAME] [--vendor-name NAME] [--agent-dir DIR] [--agent-home DIR] [--cwd DIR] [--allow-inference-host HOST] [--key-days N] [--yes] [--check]",
+      "[--coworker-id ID] [--vendor-id ID] [--workspace-id ID] [--chat-room-id ID] [--name NAME] [--vendor-name NAME] [--agent-dir DIR] [--agent-home DIR] [--cwd DIR] [--allow-inference-host HOST] [--key-days N] [--renew-key] [--yes] [--check]",
   },
   {
     command: "coworkers api-key",

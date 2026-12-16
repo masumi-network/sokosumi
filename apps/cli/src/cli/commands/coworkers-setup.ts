@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -27,7 +27,9 @@ import {
 } from "../../api/services/vendor-service.js";
 import type { CliTargetConfig, RequestNetwork } from "../../auth/config.js";
 import type { CredentialStore } from "../../auth/secure-store.js";
+import { checkAgentFolders } from "../../coworker/agent-sandbox.js";
 import {
+  CHOICE_INFERENCE_HOSTS,
   type ChatRuntimeChoices,
   codexAcpCommand,
   readChatRuntimeChoices,
@@ -51,6 +53,7 @@ import {
   optionBoolean,
   optionString,
   parsePositiveInteger,
+  shellSingleQuote,
   writeJson,
 } from "./command-helpers.js";
 
@@ -58,15 +61,11 @@ export const CODEX_ACP_PACKAGE = "@agentclientprotocol/codex-acp@2.16.0";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_KEY_DAYS = 30;
 const MAX_KEY_DAYS = 365;
-/** A stored key with less left than this is renewed. */
+/** A stored key with less left than this is flagged for `--renew-key`. */
 const RENEW_BEFORE_DAYS = 7;
 const INFERENCE_HOSTS = [
-  {
-    host: "api.openai.com",
-    label: "OpenAI API key",
-    login: ["--with-api-key"],
-  },
-  { host: "chatgpt.com", label: "ChatGPT login", login: [] },
+  { host: "api.openai.com", label: "OpenAI API key" },
+  { host: "chatgpt.com", label: "ChatGPT login" },
 ] as const;
 const STEPS = [
   "Vendor",
@@ -195,6 +194,17 @@ export async function runCoworkersSetup({
     throw new Error(
       "The old Preprod host is frozen. Chat Coworkers use https://api.sokosumi.com with SOKOSUMI_NETWORK=preprod.",
     );
+  // Setup acts in the Workspace --workspace-id names; these scope flags would be ignored.
+  for (const flag of ["organization-id", "organization-slug", "personal"])
+    if (option(options, flag) !== undefined)
+      throw new Error(
+        `coworkers setup does not take --${flag}. Name the Organization Workspace with --workspace-id ORGANIZATION_ID.`,
+      );
+  // The runtime and its vault entry use the origin, so a base path would send the key elsewhere.
+  if (new URL(apiUrl).pathname.replace(/\/+$/u, "") !== "")
+    throw new Error(
+      `coworkers setup needs a Core URL without a path, such as https://api.sokosumi.com; ${apiUrl} has one.`,
+    );
   const check = optionBoolean(options, "check");
   const yes = optionBoolean(options, "yes");
   const interactive = context.interactive && !json && !check;
@@ -304,6 +314,7 @@ export async function runCoworkersSetup({
   let choices: ChatRuntimeChoices = {};
   let stored: ChatRuntimeCredential | undefined;
   let enabled: boolean | null = null;
+  let pipeServe = "";
   const save = (update: ChatRuntimeChoices) => {
     choices = { ...choices, ...update };
     if (!check) writeChatRuntimeChoices(runtime, choices, context.homeDir);
@@ -487,13 +498,102 @@ export async function runCoworkersSetup({
         `Access in ${orgName} is ${status}. An owner or admin of ${orgName} must restore it.`,
         "PERMISSION_DENIED",
       );
+
+    // 4 (read first): the channel is chosen before access is requested, so a
+    // missing answer stops before anything in Core changes.
+    step = "Channel";
+    if (!organization.slug)
+      throw new Error(`Core returned no slug for ${orgName}.`);
+    const orgClient = clientFor(organization.slug);
+    const orgId = organization.organizationId;
+    const usable = (room: Record<string, unknown>) =>
+      room.kind !== "direct" &&
+      room.organizationId === orgId &&
+      (room.discoverability === "public" ||
+        room.discoverability === "private") &&
+      room.myAccess === "member" &&
+      room.isReadOnly !== true;
+    const joined = (room: Record<string, unknown>) =>
+      Array.isArray(room.coworkerMembers) &&
+      room.coworkerMembers.some((member) => asRecord(member).id === id);
+    /** One Room by ID in this Workspace, or undefined when Core has none for you. */
+    const readRoom = async (roomId: string) => {
+      try {
+        const room = asRecord(
+          asRecord(
+            await orgClient.get<unknown>(
+              `/v1/chats/rooms/${encodeURIComponent(roomId)}`,
+              signal,
+            ),
+          ).data,
+        );
+        return usable(room) ? room : undefined;
+      } catch (error) {
+        if (asRecord(error).status === 404 || asRecord(error).status === 403)
+          return undefined;
+        throw error;
+      }
+    };
+    const wanted = optionString(options, "chat-room-id")?.trim();
+    let room = wanted
+      ? await readRoom(wanted)
+      : choices.roomId
+        ? await readRoom(choices.roomId)
+        : undefined;
+    if (wanted && !room)
+      throw new Halt(
+        "stopped",
+        `Room ${wanted} is no internal channel of ${orgName} you are in.`,
+      );
+    const channels: Record<string, unknown>[] = [];
+    if (!room) {
+      // Every page: the list is newest first, so the Coworker's channel may be far down.
+      let cursor: string | undefined;
+      for (let page = 0; page < 50; page += 1) {
+        const listed = asRecord(
+          await orgClient.get<unknown>(
+            `/v1/chats/rooms?kind=channel&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+            signal,
+          ),
+        );
+        const rows = (Array.isArray(listed.data) ? listed.data : []).map(
+          asRecord,
+        );
+        channels.push(...rows.filter(usable));
+        room = channels.find(joined);
+        const next = asRecord(listed.pagination).nextCursor;
+        if (room || typeof next !== "string" || !next) break;
+        cursor = next;
+      }
+    }
+    const newSlug = slugify(coworker.slug ?? name) || "coworker";
+    const createNew = `Create a new private channel #${newSlug}`;
+    if (!room && !yes) {
+      if (!interactive)
+        throw new Halt(
+          check ? "todo" : "stopped",
+          `Choose the channel: add --chat-room-id ROOM_ID, or --yes to create #${newSlug}.`,
+        );
+      room = await pick(
+        "Pick a channel you are in, or create one:",
+        "chat-room-id",
+        [...channels, undefined],
+        (item) =>
+          item
+            ? `#${String(item.slug ?? item.name)} (${String(item.discoverability)})`
+            : createNew,
+      );
+    }
+
+    // 3. Workspace access, now that every answer up to the channel is known.
+    step = "Workspace access";
     if (status === undefined) {
       todo(`Setup requests access in ${orgName}.`);
       ({ status } = (
         await grantCoworkerWorkspaceAccess(
           client,
           id,
-          { organizationId: organization.organizationId },
+          { organizationId: orgId },
           signal,
         )
       ).access);
@@ -511,60 +611,10 @@ export async function runCoworkersSetup({
         "PERMISSION_DENIED",
       );
     record(step, "done", `GRANTED in ${orgName}`);
-    save({ organizationId: organization.organizationId });
+    save({ organizationId: orgId });
 
     // 4. An internal channel you and the Coworker are both in.
     step = "Channel";
-    if (!organization.slug)
-      throw new Error(`Core returned no slug for ${orgName}.`);
-    const orgClient = clientFor(organization.slug);
-    const listed = asRecord(
-      await orgClient.get<unknown>(
-        "/v1/chats/rooms?kind=channel&limit=100",
-        signal,
-      ),
-    ).data;
-    const channels = (Array.isArray(listed) ? listed : [])
-      .map(asRecord)
-      .filter(
-        (room) =>
-          room.organizationId === organization?.organizationId &&
-          (room.discoverability === "public" ||
-            room.discoverability === "private") &&
-          room.myAccess === "member" &&
-          room.isReadOnly !== true,
-      );
-    const joined = (room: Record<string, unknown>) =>
-      Array.isArray(room.coworkerMembers) &&
-      room.coworkerMembers.some((member) => asRecord(member).id === id);
-    const wanted = optionString(options, "chat-room-id")?.trim();
-    let room =
-      channels.find((item) => item.id === (wanted ?? choices.roomId)) ??
-      (wanted ? undefined : channels.find(joined));
-    if (wanted && !room)
-      throw new Halt(
-        "stopped",
-        `Room ${wanted} is no internal channel of ${orgName} you are in.`,
-      );
-    const newSlug = slugify(coworker.slug ?? name) || "coworker";
-    const createNew = `Create a new private channel #${newSlug}`;
-    if (!room && !yes) {
-      if (!interactive)
-        throw new Halt(
-          check ? "todo" : "stopped",
-          `Choose the channel: add --chat-room-id ROOM_ID, or --yes to create #${newSlug}.`,
-        );
-      const chosen = await pick(
-        "Pick a channel you are in, or create one:",
-        "chat-room-id",
-        [...channels, undefined],
-        (item) =>
-          item
-            ? `#${String(item.slug ?? item.name)} (${String(item.discoverability)})`
-            : createNew,
-      );
-      room = chosen;
-    }
     if (!room) {
       todo(`Setup creates the private channel #${newSlug} with ${name}.`);
       const created = asRecord(
@@ -606,66 +656,96 @@ export async function runCoworkersSetup({
     // 5. The Room's runtime key, from Core straight into the OS vault.
     step = "Runtime key";
     const store = context.chatCredentialStore(runtime);
-    const keyImport = `${cli} coworkers api-key ${id} --chat-room-id ${roomId} --key-days ${keyDays} --json | ${envPrefix}sokosumi runtime key-import --chat --coworker-id ${id} --api-key-stdin${apiFlag}`;
-    if (store.isSupported === false)
-      throw new Halt(
-        check ? "todo" : "stopped",
-        `This computer has no OS vault Setup can store the key in. Run \`runtime serve\` with --api-key-stdin, fed from: ${keyImport.split(" | ")[0]}`,
-        "UNKNOWN",
-      );
-    try {
-      stored = readChatRuntimeCredential(store);
-    } catch {
-      stored = undefined;
-    }
-    const until = stored?.expiresAt ? Date.parse(stored.expiresAt) : Number.NaN;
-    if (
-      stored?.roomId === roomId &&
-      until - context.now() > RENEW_BEFORE_DAYS * DAY_MS
-    )
+    // Without a vault the key goes from Core into serve's stdin, never to the screen.
+    pipeServe = `${cli} coworkers api-key ${id} --chat-room-id ${roomId} --key-days ${keyDays} --json | ${envPrefix}sokosumi runtime serve --coworker-id ${id} --api-key-stdin${apiFlag}`;
+    if (store.isSupported === false) {
       record(
         step,
-        "done",
-        `Stored in the OS vault, valid until ${new Date(until).toISOString().slice(0, 10)}`,
+        "waiting",
+        "This computer has no OS vault to keep the key in. Start the runtime with the command below: it creates a key and hands it to runtime serve without showing it.",
       );
-    else {
-      todo(
-        stored?.roomId === roomId
-          ? "Setup renews the stored key."
-          : `Setup creates a key for ${roomName} and stores it in the OS vault.`,
-      );
-      const { apiKey } = await createCoworkerApiKey(
-        client,
-        id,
-        {
-          name: "coworkers setup",
-          chatRoomId: roomId,
-          expiresAt: new Date(context.now() + keyDays * DAY_MS).toISOString(),
-        },
-        signal,
-      );
-      const credential = {
-        apiKey: String(asRecord(apiKey).token ?? ""),
-        roomId,
-        expiresAt:
-          typeof apiKey.expiresAt === "string" ? apiKey.expiresAt : null,
-      };
+    } else {
+      let raw: unknown;
       try {
-        saveChatRuntimeCredential(credential, store);
+        raw = store.read();
       } catch {
-        // The key Core just made is replaced, and so revoked, by the next run.
+        // Not "missing": a new key would revoke the one a running runtime uses.
         throw new Halt(
           "stopped",
-          `Core created a key, but the OS vault did not store it. Unlock the vault and run setup again, or use: ${keyImport}`,
+          "The OS vault could not be read. Unlock it (or sign in to the desktop session) and run setup again. Setup does not replace a key it cannot see.",
           "UNKNOWN",
         );
       }
-      stored = credential;
-      record(
-        step,
-        "changed",
-        `Created a key valid until ${credential.expiresAt?.slice(0, 10) ?? "unknown"} and stored it in the OS vault`,
-      );
+      stored = raw ? readChatRuntimeCredential(store) : undefined;
+      const until = stored?.expiresAt
+        ? Date.parse(stored.expiresAt)
+        : Number.NaN;
+      const left = until - context.now();
+      const renew = optionBoolean(options, "renew-key");
+      const keep =
+        stored?.roomId === roomId &&
+        !renew &&
+        (Number.isNaN(until) || left > 0);
+      if (keep && stored)
+        record(
+          step,
+          "done",
+          Number.isNaN(until)
+            ? "Stored in the OS vault (imported; expiry unknown)"
+            : left > RENEW_BEFORE_DAYS * DAY_MS
+              ? `Stored in the OS vault, valid until ${new Date(until).toISOString().slice(0, 10)}`
+              : `Stored in the OS vault, but it expires ${new Date(until).toISOString().slice(0, 10)}. Renew with --renew-key, then restart runtime serve.`,
+        );
+      else {
+        todo(
+          stored?.roomId === roomId
+            ? "Setup renews the stored key."
+            : `Setup creates a key for ${roomName} and stores it in the OS vault.`,
+        );
+        // A new key revokes the old one in Core: prove the vault takes a write first.
+        if (raw) {
+          try {
+            store.write(raw as ChatRuntimeCredential);
+          } catch {
+            throw new Halt(
+              "stopped",
+              "The OS vault refused a write. Unlock it and run setup again; the stored key was left in place.",
+              "UNKNOWN",
+            );
+          }
+        }
+        const { apiKey } = await createCoworkerApiKey(
+          client,
+          id,
+          {
+            name: "coworkers setup",
+            chatRoomId: roomId,
+            expiresAt: new Date(context.now() + keyDays * DAY_MS).toISOString(),
+          },
+          signal,
+        );
+        const credential = {
+          apiKey: String(asRecord(apiKey).token ?? ""),
+          roomId,
+          expiresAt:
+            typeof apiKey.expiresAt === "string" ? apiKey.expiresAt : null,
+        };
+        try {
+          saveChatRuntimeCredential(credential, store);
+        } catch {
+          throw new Halt(
+            "stopped",
+            "Core created a key, but the OS vault did not store it. Unlock the vault and run setup again; the next key replaces this one.",
+            "UNKNOWN",
+          );
+        }
+        stored = credential;
+        record(
+          step,
+          "changed",
+          `${stored.roomId === roomId && renew ? "Renewed" : "Created"} a key valid until ${credential.expiresAt?.slice(0, 10) ?? "unknown"} and stored it in the OS vault${renew ? ". Restart runtime serve: the old key is revoked" : ""}`,
+        );
+      }
     }
 
     // 6. The local agent: install, its own home and model login, a working folder.
@@ -692,7 +772,7 @@ export async function runCoworkersSetup({
       if (!install)
         throw new Halt(
           "stopped",
-          `Install it with \`npm install --prefix ${JSON.stringify(agentDir)} ${CODEX_ACP_PACKAGE}\`, or add --yes.`,
+          `Install it with \`npm install --prefix ${shellSingleQuote(agentDir)} ${CODEX_ACP_PACKAGE}\`, or add --yes.`,
         );
       mkdirSync(agentDir, { recursive: true });
       if (
@@ -720,9 +800,41 @@ export async function runCoworkersSetup({
       ),
       context.homeDir,
     );
+    const cwd = absolute(
+      await choose(
+        "Working folder the agent may read",
+        "cwd",
+        optionString(options, "cwd") ?? choices.cwd,
+        join(context.homeDir, ".sokosumi", "agents", "workdir"),
+      ),
+      context.homeDir,
+    );
+    if (!check) {
+      mkdirSync(agentHome, { recursive: true, mode: 0o700 });
+      mkdirSync(cwd, { recursive: true });
+    }
+    // The rules runtime serve enforces, before the login and before Ready.
+    if (!check || [agentHome, cwd].every((path) => existsSync(path)))
+      try {
+        checkAgentFolders(
+          realpathSync(cwd),
+          realpathSync(join(agentDir, "node_modules")),
+          realpathSync(agentHome),
+        );
+      } catch (error) {
+        throw new Halt(
+          "stopped",
+          `${error instanceof Error ? error.message : String(error)}. Choose other folders with --agent-dir, --agent-home and --cwd.`,
+        );
+      }
     let inferenceHost =
       asArray(option(options, "allow-inference-host"))[0] ??
       choices.inferenceHost;
+    if (inferenceHost && !CHOICE_INFERENCE_HOSTS.includes(inferenceHost))
+      throw new Halt(
+        "stopped",
+        `Setup knows Codex's two inference hosts: --allow-inference-host ${CHOICE_INFERENCE_HOSTS.join(" or ")}. Pass any other to runtime serve yourself.`,
+      );
     if (!inferenceHost) {
       if (interactive) {
         const answer = await context.ask(
@@ -741,85 +853,97 @@ export async function runCoworkersSetup({
     const codexHome = join(agentHome, ".codex");
     // Only whether the login exists: Setup never reads the model credential.
     if (!existsSync(join(codexHome, "auth.json"))) {
-      const login =
-        INFERENCE_HOSTS.find((item) => item.host === inferenceHost)?.login ??
-        INFERENCE_HOSTS[0].login;
+      const apiKeyLogin = inferenceHost !== "chatgpt.com";
       const codex = join(agentDir, "node_modules", ".bin", "codex");
-      const command = `CODEX_HOME=${JSON.stringify(codexHome)} ${JSON.stringify(codex)} login${login.length ? ` ${login.join(" ")}` : ""}`;
-      todo(
-        `Codex is not signed in inside the agent home. Setup runs: ${command}`,
-      );
+      const login = `CODEX_HOME=${shellSingleQuote(codexHome)} ${shellSingleQuote(codex)} login`;
+      // Codex reads an API key only from a pipe, never from a terminal.
+      const command = apiKeyLogin
+        ? `printenv OPENAI_API_KEY | ${login} --with-api-key`
+        : login;
+      todo(`Codex is not signed in inside the agent home: ${command}`);
       if (!interactive)
         throw new Halt(
           "stopped",
-          `Sign Codex in inside the agent home, then run setup again: ${command}${login.length ? " (paste the key, then press Ctrl-D)" : ""}`,
+          `Sign Codex in inside the agent home, then run setup again: ${command}${apiKeyLogin ? " (with OPENAI_API_KEY set in that shell)" : ""}`,
         );
       mkdirSync(codexHome, { recursive: true, mode: 0o700 });
       say(
-        login.length
-          ? "  Paste your OpenAI API key, then press Ctrl-D. It goes to Codex; Sokosumi does not see it."
+        apiKeyLogin
+          ? "  Paste your OpenAI API key and press Enter (it is not shown). It goes to Codex; Sokosumi does not see it."
           : "  Codex opens the ChatGPT login. Sokosumi does not see it.",
       );
-      if (
-        context.run(codex, ["login", ...login], { CODEX_HOME: codexHome }) !== 0
-      )
+      const status = apiKeyLogin
+        ? // A shell of its own reads the key hidden and pipes it to Codex.
+          context.run(
+            "/bin/sh",
+            [
+              "-c",
+              'trap "stty echo 2>/dev/null" EXIT; stty -echo 2>/dev/null; IFS= read -r key; printf "%s\\n" "$key" | "$0" login --with-api-key',
+              codex,
+            ],
+            { CODEX_HOME: codexHome },
+          )
+        : context.run(codex, ["login"], { CODEX_HOME: codexHome });
+      if (status !== 0 || !existsSync(join(codexHome, "auth.json")))
         throw new Halt(
           "stopped",
-          `Codex sign-in did not finish. Run it yourself: ${command}`,
+          `Codex sign-in did not finish. Run it yourself, then run setup again: ${command}`,
         );
     }
-    if (!check) mkdirSync(agentHome, { recursive: true, mode: 0o700 });
-    save({ agentHome, inferenceHost });
-    const cwd = absolute(
-      await choose(
-        "Working folder the agent may read",
-        "cwd",
-        optionString(options, "cwd") ?? choices.cwd,
-        join(context.homeDir, ".sokosumi", "agents", "workdir"),
-      ),
-      context.homeDir,
-    );
-    if (!check) mkdirSync(cwd, { recursive: true });
-    save({ cwd });
+    save({ agentHome, inferenceHost, cwd });
     record(
       step,
       "done",
       `${local(agentDir)}, home ${local(agentHome)}, folder ${local(cwd)}, ${inferenceHost}`,
     );
 
-    // 7. Whether Core serves chat runtimes, read with the stored key.
+    // 7. Whether this computer and Core can run it.
     step = "Check";
-    try {
-      const runtimeClient = createCoworkerHttpClient({
-        apiKey: stored.apiKey,
-        fetchImpl: context.fetchImpl,
-        apiUrl: runtime.origin,
-        network: runtime.named,
-      });
-      await runtimeClient.get<unknown>("/v1/coworkers/me/chat-runtime", signal);
-      enabled = true;
-      record(step, "done", "Ready");
-    } catch (error) {
-      const body = asRecord(asRecord(error).body);
-      if (body.kind !== "chat_runtime_unavailable") throw error;
-      enabled = false;
+    if (context.platform !== "darwin")
       record(
         step,
         "waiting",
-        "Chat runtimes are switched off on this server (COWORKER_CHAT_RUNTIME_ENABLED). Ask Sokosumi to turn them on; nothing else is left.",
+        "runtime serve runs only on macOS: it starts the agent in a macOS sandbox. Run it on a Mac.",
       );
-    }
-    if (context.platform !== "darwin")
-      say(
-        "  runtime serve runs on macOS only: it starts the agent in a macOS sandbox.",
+    else if (!stored)
+      record(
+        step,
+        "waiting",
+        "No key on this computer to check with. The command below checks it when it starts.",
       );
+    else
+      try {
+        const runtimeClient = createCoworkerHttpClient({
+          apiKey: stored.apiKey,
+          fetchImpl: context.fetchImpl,
+          apiUrl: runtime.origin,
+          network: runtime.named,
+        });
+        await runtimeClient.get<unknown>(
+          "/v1/coworkers/me/chat-runtime",
+          signal,
+        );
+        enabled = true;
+        record(step, "done", "Ready");
+      } catch (error) {
+        const body = asRecord(asRecord(error).body);
+        if (body.kind !== "chat_runtime_unavailable") throw error;
+        enabled = false;
+        record(
+          step,
+          "waiting",
+          "Chat runtimes are switched off on this server (COWORKER_CHAT_RUNTIME_ENABLED). Ask Sokosumi to turn them on; nothing else is left.",
+        );
+      }
   } catch (error) {
     const secrets = stored?.apiKey ? [stored.apiKey] : [];
     if (!(error instanceof Halt))
       throw new Error(redactErrorMessage(error, secrets));
     record(step, error.status, error.message);
-    for (const later of STEPS.slice(STEPS.indexOf(step) + 1))
-      results.push({ step: later, status: "waiting", detail: "" });
+    for (const other of STEPS)
+      if (!results.some((result) => result.step === other))
+        results.push({ step: other, status: "waiting", detail: "" });
+    results.sort((a, b) => STEPS.indexOf(a.step) - STEPS.indexOf(b.step));
     // A stop is an error: `--json` callers get it as the one error object.
     if (error.status === "stopped" && !check)
       throw new CliError(
@@ -836,11 +960,13 @@ export async function runCoworkersSetup({
     return;
   }
 
-  const serve = `${envPrefix}sokosumi runtime serve --coworker-id ${id}${apiFlag}`;
+  const serve = stored
+    ? `${envPrefix}sokosumi runtime serve --coworker-id ${id}${apiFlag}`
+    : pipeServe;
   const mention = `@coworker:${coworker.slug ?? slugify(name)} hello`;
   if (json)
     writeJson(stdout, {
-      ready: enabled === true,
+      ready: enabled === true && context.platform === "darwin",
       chatRuntimeEnabled: enabled,
       coworkerId: id,
       vendorId: vendor.id,

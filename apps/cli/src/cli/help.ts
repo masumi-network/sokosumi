@@ -283,6 +283,7 @@ export const HELP_GROUPS: readonly HelpGroup[] = [
       "  It creates what is missing (Vendor, Coworker, Workspace access, a private channel, the channel's key",
       "  in the OS vault), installs Codex for runtime serve and resumes where it stopped. Rerun it any time.",
       "  --yes takes every default; --check only reads and reports. Each question has a flag (help coworkers setup).",
+      "  --renew-key replaces a valid channel key (the old one is revoked: restart runtime serve).",
       "The same steps by hand:",
       "  1. Create your Vendor once: sokosumi vendors create --name NAME --slug SLUG",
       "  2. Create the Coworker: sokosumi coworkers provision --vendor-id VENDOR_ID --name NAME --capability chat",

@@ -449,6 +449,33 @@ function snapshotHome(source: string, snapshot: string, target: string): void {
  * supported; ACP permission answers alone do not hold a harness that
  * runs its own tools.
  */
+/**
+ * The folder rules `confineAgent` enforces, on real paths: `--cwd`, the
+ * install's `node_modules` and `--agent-home` are each their own folder and do
+ * not overlap. `coworkers setup` checks them before it reports Ready.
+ */
+export function checkAgentFolders(
+  cwd: string,
+  modules: string,
+  home: string | undefined,
+): void {
+  refuseBroad(cwd, "--cwd");
+  refuseBroad(dirname(modules), "The agent's install directory");
+  if (within(cwd, modules) || within(modules, cwd)) {
+    throw new Error("--cwd must not overlap the agent's install");
+  }
+  if (home) {
+    refuseBroad(home, "--agent-home");
+    if (
+      [cwd, modules].some((path) => within(home, path) || within(path, home))
+    ) {
+      throw new Error(
+        "--agent-home must not overlap --cwd or the agent's install",
+      );
+    }
+  }
+}
+
 export async function confineAgent(
   options: ConfineAgentOptions,
 ): Promise<ConfinedAgent> {
@@ -476,21 +503,8 @@ export async function confineAgent(
       : [executable, ...args];
   }
   const modules = packageRoot(agentFile);
-  if (within(cwd, modules) || within(modules, cwd)) {
-    throw new Error("--cwd must not overlap the agent's install");
-  }
-
   const home = options.home === undefined ? undefined : real(options.home);
-  if (home) {
-    refuseBroad(home, "--agent-home");
-    if (
-      [cwd, modules].some((path) => within(home, path) || within(path, home))
-    ) {
-      throw new Error(
-        "--agent-home must not overlap --cwd or the agent's install",
-      );
-    }
-  }
+  checkAgentFolders(cwd, modules, home);
   const readFiles = nodeFiles(node);
   const state = real(mkdtempSync(join(tmpdir(), "sokosumi-agent-")));
   const proxy = options.inferenceHosts.length

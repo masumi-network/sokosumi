@@ -147,6 +147,8 @@ const BOOLEAN_OPTION_NAMES = [
   "chat",
   /** `runtime serve --once`: answer one turn, then exit. */
   "once",
+  /** `coworkers setup --renew-key`: replace a valid stored chat key (revokes the old one). */
+  "renew-key",
 ] as const;
 
 export const GLOBAL_BOOLEAN_FLAG_BY_TOKEN = {

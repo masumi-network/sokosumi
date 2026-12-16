@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,6 +28,7 @@ import {
 import { runRuntimeCommand } from "../../src/cli/commands/runtime.js";
 import { classifyError } from "../../src/cli/errors.js";
 import type { ConfineAgentOptions } from "../../src/coworker/agent-sandbox.js";
+import { writeChatRuntimeChoices } from "../../src/coworker/runtime-choices.js";
 import type { ChatRuntimeCredential } from "../../src/coworker/runtime-credentials.js";
 
 const USER = "user-ana";
@@ -38,6 +44,7 @@ interface CoreState {
   rooms: Record<string, unknown>[];
   keys: number;
   enabled: boolean;
+  pageSize?: number;
 }
 
 /** A scripted Core holding the state setup reads and writes. */
@@ -78,8 +85,23 @@ function fakeCore(state: CoreState) {
               ]
             : [],
         } as T;
-      if (path === "/v1/chats/rooms?kind=channel&limit=100")
-        return { data: state.rooms } as T;
+      if (path.startsWith("/v1/chats/rooms?kind=channel&limit=100")) {
+        // Pages of `pageSize`, newest first, like Core's cursor list.
+        const size = state.pageSize ?? 100;
+        const start = Number(
+          new URLSearchParams(path.split("?")[1]).get("cursor") ?? 0,
+        );
+        const page = state.rooms.slice(start, start + size);
+        const next =
+          start + size < state.rooms.length ? String(start + size) : null;
+        return { data: page, pagination: { nextCursor: next } } as T;
+      }
+      const room = path.match(/^\/v1\/chats\/rooms\/([^/?]+)$/u);
+      if (room) {
+        const found = state.rooms.find((item) => item.id === room[1]);
+        if (!found) throw createApiError(404, { message: "Room not found" });
+        return { data: found } as T;
+      }
       throw new Error(`Unexpected GET ${path}`);
     },
     post: async <T>(path: string, body?: unknown) => {
@@ -190,6 +212,45 @@ function fresh(): CoreState {
   };
 }
 
+/** An owner whose Coworker has access and a channel: the state after steps 1 to 4. */
+function readyState(): CoreState {
+  return {
+    ...fresh(),
+    vendors: [{ id: "vendor-1", name: "Ana agents", role: "admin" }],
+    coworkers: [
+      {
+        id: "cw-1",
+        slug: "ana-codex",
+        name: "Ana Codex",
+        vendorId: "vendor-1",
+        chatRuntimeOwnerUserId: USER,
+      },
+    ],
+    access: "GRANTED",
+    rooms: [
+      {
+        id: "room-1",
+        slug: "ana-codex",
+        organizationId: ORG.id,
+        discoverability: "private",
+        myAccess: "member",
+        coworkerMembers: [{ id: "cw-1" }],
+      },
+    ],
+  };
+}
+
+/** Codex's login as far as setup sees it: a key from a pipe makes the login file. */
+const FAKE_CODEX = `#!/bin/sh
+[ "$1" = login ] || exit 2
+if [ "$2" = --with-api-key ]; then
+  [ -t 0 ] && exit 1
+  IFS= read -r key
+  [ -n "$key" ] || exit 1
+fi
+echo '{}' > "$CODEX_HOME/auth.json"
+`;
+
 /** A temp home, an in-memory vault, scripted answers and programs. */
 function local(answers: string[] = [], interactive = answers.length > 0) {
   const homeDir = mkdtempSync(join(tmpdir(), "coworkers-setup-"));
@@ -207,7 +268,9 @@ function local(answers: string[] = [], interactive = answers.length > 0) {
     },
     homeDir,
     run: (command, args, env) => {
-      ran.push([command, ...args].join(" "));
+      ran.push(
+        command === "/bin/sh" ? `sh ${args[2]}` : [command, ...args].join(" "),
+      );
       if (command === "npm") {
         const bin = join(
           args[args.indexOf("--prefix") + 1],
@@ -216,11 +279,18 @@ function local(answers: string[] = [], interactive = answers.length > 0) {
         );
         mkdirSync(bin, { recursive: true });
         writeFileSync(join(bin, "codex-acp"), "");
-        writeFileSync(join(bin, "codex"), "");
-      } else {
-        writeFileSync(join(String(env?.CODEX_HOME), "auth.json"), "{}");
+        writeFileSync(join(bin, "codex"), FAKE_CODEX, { mode: 0o755 });
+        return 0;
       }
-      return 0;
+      // The terminal: Codex 0.177 refuses to read an API key from it.
+      if (args.includes("--with-api-key")) return 1;
+      // The person types the key into the shell's hidden read.
+      return (
+        spawnSync(command, args, {
+          input: "sk-typed-by-the-person\n",
+          env: { ...process.env, ...env },
+        }).status ?? 1
+      );
     },
     chatCredentialStore: () => ({
       read: () => vault.value,
@@ -283,8 +353,8 @@ test("a first interactive run goes from no Vendor to a stored key and an install
     "", // agent folder
     "y", // install
     "", // agent home
-    "1", // OpenAI API key
     "", // working folder
+    "1", // OpenAI API key
   ]);
   const { stdout, error } = await setup(core, run.context);
   assert.equal(error, undefined);
@@ -311,8 +381,20 @@ test("a first interactive run goes from no Vendor to a stored key and an install
   );
   assert.deepEqual(run.ran, [
     `npm install --prefix ${run.homeDir}/.sokosumi/agents/codex-acp --no-fund --no-audit @agentclientprotocol/codex-acp@2.16.0`,
-    `${run.homeDir}/.sokosumi/agents/codex-acp/node_modules/.bin/codex login --with-api-key`,
+    `sh ${run.homeDir}/.sokosumi/agents/codex-acp/node_modules/.bin/codex`,
   ]);
+  assert.ok(
+    existsSync(
+      join(
+        run.homeDir,
+        ".sokosumi",
+        "agents",
+        "codex-home",
+        ".codex",
+        "auth.json",
+      ),
+    ),
+  );
   // The key went from Core into the vault only, with its Room and expiry.
   assert.deepEqual(run.vault.value, {
     apiKey: KEY,
@@ -412,7 +494,7 @@ test("--yes on a host without a terminal stops at the Codex login with the exact
   const { error } = await setup(core, run.context, { yes: true });
   assert.match(
     String(error),
-    /Stopped at step 6 of 7 \(Local agent\): Sign Codex in inside the agent home, then run setup again: CODEX_HOME=".*\/codex-home\/\.codex" ".*\/node_modules\/\.bin\/codex" login --with-api-key/u,
+    /Stopped at step 6 of 7 \(Local agent\): Sign Codex in inside the agent home, then run setup again: printenv OPENAI_API_KEY \| CODEX_HOME='.*\/codex-home\/\.codex' '.*\/node_modules\/\.bin\/codex' login --with-api-key \(with OPENAI_API_KEY set in that shell\)/u,
   );
   assert.equal(run.vault.value?.apiKey, KEY);
   assert.doesNotMatch(String(error), new RegExp(KEY, "u"));
@@ -439,31 +521,8 @@ test("--check reads only and reports the first step to do", async () => {
   assert.equal(existsSync(join(run.homeDir, ".sokosumi")), false);
 });
 
-test("a key with under 7 days left is renewed; one for the same Room with more is kept", async () => {
-  const state: CoreState = {
-    ...fresh(),
-    vendors: [{ id: "vendor-1", name: "Ana agents", role: "admin" }],
-    coworkers: [
-      {
-        id: "cw-1",
-        slug: "ana-codex",
-        name: "Ana Codex",
-        vendorId: "vendor-1",
-        chatRuntimeOwnerUserId: USER,
-      },
-    ],
-    access: "GRANTED",
-    rooms: [
-      {
-        id: "room-1",
-        slug: "ana-codex",
-        organizationId: ORG.id,
-        discoverability: "private",
-        myAccess: "member",
-        coworkerMembers: [{ id: "cw-1" }],
-      },
-    ],
-  };
+test("a valid stored key is never replaced unless --renew-key asks; an expired one is", async () => {
+  const state = readyState();
   const core = fakeCore(state);
   const run = local();
   run.vault.value = {
@@ -471,19 +530,72 @@ test("a key with under 7 days left is renewed; one for the same Room with more i
     roomId: "room-1",
     expiresAt: new Date(NOW + 3 * DAY).toISOString(),
   };
-  const { error } = await setup(core, run.context, {
+  // Three days left: kept, with the way to renew. A runtime may hold it.
+  const kept = await setup(core, run.context, { yes: true, "key-days": "90" });
+  assert.match(String(kept.error), /Local agent/u);
+  assert.match(kept.stdout, /expires 2026-12-19\. Renew with --renew-key/u);
+  assert.deepEqual(core.writes, []);
+
+  // An imported key with no known expiry is kept too.
+  run.vault.value = { ...run.vault.value!, expiresAt: null };
+  await setup(core, run.context, { yes: true });
+  assert.deepEqual(core.writes, []);
+  assert.equal(run.vault.value?.apiKey, "coworker_old_key_0123456789");
+
+  // --renew-key replaces it.
+  await setup(core, run.context, {
     yes: true,
+    "renew-key": true,
     "key-days": "90",
   });
-  assert.match(String(error), /Local agent/u);
   assert.deepEqual(core.writes, ["POST /v1/coworkers/cw-1/api-keys"]);
   assert.equal(
     run.vault.value?.expiresAt,
     new Date(NOW + 90 * DAY).toISOString(),
   );
 
+  // An expired key is replaced without asking: nothing can still use it.
   core.writes.length = 0;
+  run.vault.value = {
+    ...run.vault.value!,
+    expiresAt: new Date(NOW - DAY).toISOString(),
+  };
   await setup(core, run.context, { yes: true });
+  assert.deepEqual(core.writes, ["POST /v1/coworkers/cw-1/api-keys"]);
+});
+
+test("a vault that cannot be read or written stops before Core revokes the stored key", async () => {
+  const core = fakeCore(readyState());
+  const run = local();
+  run.vault.value = {
+    apiKey: "coworker_old_key_0123456789",
+    roomId: "room-1",
+    expiresAt: new Date(NOW - DAY).toISOString(),
+  };
+  const locked = {
+    ...run.context,
+    chatCredentialStore: () => ({
+      read: () => {
+        throw new Error("locked");
+      },
+      write: () => {},
+      clear: () => {},
+    }),
+  };
+  const unreadable = await setup(core, locked, { yes: true });
+  assert.match(String(unreadable.error), /OS vault could not be read/u);
+  const readOnly = {
+    ...run.context,
+    chatCredentialStore: () => ({
+      read: () => run.vault.value,
+      write: () => {
+        throw new Error("locked");
+      },
+      clear: () => {},
+    }),
+  };
+  const unwritable = await setup(core, readOnly, { yes: true });
+  assert.match(String(unwritable.error), /OS vault refused a write/u);
   assert.deepEqual(core.writes, []);
 });
 
@@ -533,4 +645,238 @@ test("setup refuses the frozen Preprod host and a key longer than 365 days", asy
     );
   }
   assert.deepEqual(core.reads, []);
+});
+
+test("the choices file is written by rename, never through a link, and serve refuses one it cannot trust", async () => {
+  const core = fakeCore(readyState());
+  const run = local();
+  run.vault.value = {
+    apiKey: KEY,
+    roomId: "room-1",
+    expiresAt: new Date(NOW + 20 * DAY).toISOString(),
+  };
+  const folder = join(run.homeDir, ".sokosumi", "chat-runtime");
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const victim = join(run.homeDir, "notes.txt");
+  writeFileSync(victim, "keep me");
+  const file = join(
+    folder,
+    `${Buffer.from("https://api.sokosumi.com:mainnet:cw-1").toString("hex")}.json`,
+  );
+  symlinkSync(victim, file);
+  const refused = await setup(core, run.context, { yes: true });
+  assert.match(String(refused.error), /are not safe to use/u);
+  assert.equal(readFileSync(victim, "utf8"), "keep me");
+  // The writer replaces a link in place of the file; it never writes through it.
+  writeChatRuntimeChoices(
+    {
+      origin: "https://api.sokosumi.com",
+      network: "mainnet",
+      coworkerId: "cw-1",
+    },
+    { roomId: "room-1" },
+    run.homeDir,
+  );
+  assert.equal(readFileSync(victim, "utf8"), "keep me");
+  assert.equal(lstatSync(file).isSymbolicLink(), false);
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+
+  const serve = (homeDir: string) =>
+    runRuntimeCommand({
+      positionals: ["runtime", "serve"],
+      options: { "coworker-id": "cw-1" },
+      stdout: { write: () => true },
+      dependencies: {
+        env: {},
+        homeDir,
+        confine: async () => {
+          throw new Error("confined");
+        },
+      },
+    });
+  const saved = JSON.parse(readFileSync(file, "utf8"));
+  for (const [change, mode] of [
+    [{ agentDir: "relative/dir" }, 0o600],
+    [{ inferenceHost: "evil.example" }, 0o600],
+    [{ coworkerId: "cw-2" }, 0o600],
+    [{}, 0o644],
+  ] as const) {
+    rmSync(file);
+    writeFileSync(file, JSON.stringify({ ...saved, ...change }), { mode });
+    chmodSync(file, mode);
+    await assert.rejects(serve(run.homeDir), /are not safe to use/u);
+  }
+  rmSync(file);
+  symlinkSync(victim, file);
+  await assert.rejects(serve(run.homeDir), /are not safe to use/u);
+});
+
+test("setup refuses scope flags it would ignore and a Core URL with a path, before any request", async () => {
+  const core = fakeCore(fresh());
+  const { context } = local();
+  for (const [input, message] of [
+    [
+      { options: { "organization-id": "org-b" } },
+      /does not take --organization-id/u,
+    ],
+    [{ options: { personal: true } }, /does not take --personal/u],
+    [
+      { target: "custom" as const, apiUrl: "https://gateway.example/soko" },
+      /without a path/u,
+    ],
+  ] as const) {
+    await assert.rejects(
+      runCoworkersSetup({
+        client: core.client,
+        clientFor: () => core.client,
+        stdout: { write: () => true },
+        json: false,
+        apiUrl: "https://api.sokosumi.com",
+        context,
+        ...input,
+      }),
+      message,
+    );
+  }
+  assert.deepEqual(core.reads, []);
+});
+
+test("without a terminal, a missing channel answer stops before Workspace access is requested", async () => {
+  const state = { ...readyState(), access: undefined, rooms: [] };
+  const core = fakeCore(state);
+  const { error } = await setup(core, local().context);
+  assert.match(
+    String(error),
+    /Stopped at step 4 of 7 \(Channel\): Choose the channel/u,
+  );
+  assert.deepEqual(core.writes, []);
+});
+
+test("the Coworker's channel and a named Room are found past the first page", async () => {
+  const state = readyState();
+  const joinedRoom = state.rooms[0];
+  const others = Array.from({ length: 5 }, (_, index) => ({
+    ...joinedRoom,
+    id: `room-x${index}`,
+    slug: `other-${index}`,
+    coworkerMembers: [],
+  }));
+  state.rooms = [...others, joinedRoom];
+  state.pageSize = 2;
+  const core = fakeCore(state);
+  const run = local();
+  const found = await setup(core, run.context, { yes: true });
+  assert.match(found.stdout, /#ana-codex, Ana Codex is in it/u);
+  assert.deepEqual(
+    core.writes.filter((write) => write.includes("rooms")),
+    [],
+  );
+
+  const named = await setup(core, local().context, {
+    yes: true,
+    "chat-room-id": "room-x4",
+  });
+  assert.match(named.stdout, /Added Ana Codex to #other-4/u);
+});
+
+test("without an OS vault setup mints nothing and hands the key straight to runtime serve", async () => {
+  const core = fakeCore(readyState());
+  const run = local();
+  const { stdout, error } = await setup(
+    core,
+    {
+      ...run.context,
+      chatCredentialStore: () => ({
+        isSupported: false,
+        read: () => null,
+        write: () => {},
+        clear: () => {},
+      }),
+    },
+    {
+      yes: true,
+      "agent-dir": join(run.homeDir, "agent"),
+      "agent-home": join(run.homeDir, "home"),
+      cwd: join(run.homeDir, "work"),
+    },
+  );
+  // The login is the person's; give it, then rerun.
+  assert.match(String(error), /Sign Codex in/u);
+  mkdirSync(join(run.homeDir, "home", ".codex"), { recursive: true });
+  writeFileSync(join(run.homeDir, "home", ".codex", "auth.json"), "{}");
+  const again = await setup(
+    core,
+    {
+      ...run.context,
+      chatCredentialStore: () => ({
+        isSupported: false,
+        read: () => null,
+        write: () => {},
+        clear: () => {},
+      }),
+    },
+    {
+      yes: true,
+      "agent-dir": join(run.homeDir, "agent"),
+      "agent-home": join(run.homeDir, "home"),
+      cwd: join(run.homeDir, "work"),
+    },
+  );
+  assert.equal(again.error, undefined);
+  assert.match(stdout, /no OS vault/u);
+  assert.match(
+    again.stdout,
+    /Start it now: {2}sokosumi coworkers api-key cw-1 --chat-room-id room-1 --key-days 30 --json \| sokosumi runtime serve --coworker-id cw-1 --api-key-stdin\n/u,
+  );
+  assert.doesNotMatch(again.stdout, /Ready/u);
+  assert.deepEqual(core.writes, []);
+});
+
+test("Ready needs a Mac and folders runtime serve accepts", async () => {
+  const state = { ...readyState(), enabled: true };
+  const core = fakeCore(state);
+  const run = local();
+  run.vault.value = {
+    apiKey: KEY,
+    roomId: "room-1",
+    expiresAt: new Date(NOW + 20 * DAY).toISOString(),
+  };
+  mkdirSync(join(run.homeDir, "agent", "node_modules", ".bin"), {
+    recursive: true,
+  });
+  writeFileSync(
+    join(run.homeDir, "agent", "node_modules", ".bin", "codex-acp"),
+    "",
+  );
+  mkdirSync(join(run.homeDir, "home", ".codex"), { recursive: true });
+  writeFileSync(join(run.homeDir, "home", ".codex", "auth.json"), "{}");
+  const flags = {
+    yes: true,
+    "agent-dir": join(run.homeDir, "agent"),
+    "agent-home": join(run.homeDir, "home"),
+  };
+
+  const overlap = await setup(core, run.context, {
+    ...flags,
+    cwd: join(run.homeDir, "home"),
+  });
+  assert.match(String(overlap.error), /--agent-home must not overlap --cwd/u);
+
+  const linux = await setup(
+    core,
+    { ...run.context, platform: "linux" },
+    { ...flags, cwd: join(run.homeDir, "work") },
+    true,
+  );
+  const result = JSON.parse(linux.stdout);
+  assert.equal(result.ready, false);
+  assert.match(result.steps[6].detail, /runs only on macOS/u);
+
+  const mac = await setup(
+    core,
+    run.context,
+    { ...flags, cwd: join(run.homeDir, "work") },
+    true,
+  );
+  assert.equal(JSON.parse(mac.stdout).ready, true);
 });
