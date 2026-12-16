@@ -10284,13 +10284,78 @@ dialog.trend-sheet::backdrop {
   }
 }
 
-/* Compact slim strip for unconnected channel placeholders below a week's real cards. */
+/* Collapsed single-row bar for unconnected channel posts below a week's real cards. */
 .cal-parked-week {
   display: grid;
   gap: 8px;
   margin-top: 12px;
   padding-top: 12px;
   border-top: 1px solid var(--border);
+}
+
+.cal-parked-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.cal-parked-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+}
+
+.cal-parked-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 0.8125rem;
+}
+
+button.cal-parked-pill {
+  cursor: pointer;
+}
+
+button.cal-parked-pill:hover {
+  border-color: var(--control-line-strong);
+}
+
+button.cal-parked-pill:focus-visible,
+.cal-parked-toggle:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.cal-parked-toggle {
+  margin-left: auto;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.cal-parked-toggle:hover {
+  color: var(--foreground);
 }
 
 .cal-parked-strip {

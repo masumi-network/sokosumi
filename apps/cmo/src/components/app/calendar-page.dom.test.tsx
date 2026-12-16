@@ -378,6 +378,13 @@ it("renders unconnected placeholders in a compact strip below each week and reve
       />,
     ),
   );
+  // Starts collapsed into a compact single-row bar instead of a vertical wall.
+  expect(container.querySelector(".cal-parked-strip")).toBeNull();
+  const bar = container.querySelector(".cal-parked-bar");
+  expect(bar?.textContent).toContain("3 waiting for connection");
+  expect(bar?.textContent).toContain("Instagram");
+
+  await press("Show 3");
   const strip = container.querySelector(".cal-parked-strip");
   expect(strip).not.toBeNull();
   const card = [...container.querySelectorAll("button.cal-placeholder")].find(
@@ -594,14 +601,16 @@ it("hides both parked placeholders and already-made posts waiting on unconnected
     );
 
   // Before hiding: already-made Facebook and TikTok drafts wait for connection,
-  // and parked placeholders render alongside connected posts.
+  // and parked placeholders sit collapsed in the summary bar below connected posts.
   expect(cardByTitle("Meet the crew")?.textContent).toContain(
     "Waiting for Facebook",
   );
   expect(cardByTitle("60-second rocket demo")?.textContent).toContain(
     "Waiting for TikTok",
   );
-  expect(cardByTitle("Why launches slip")).toBeTruthy();
+  expect(container.querySelector(".cal-parked-bar")?.textContent).toContain(
+    "3 waiting for connection",
+  );
   expect(cardByTitle("Inside the test stand")).toBeTruthy();
 
   // Filter to an unconnected channel that has only an already-made post (not parked).
@@ -616,6 +625,7 @@ it("hides both parked placeholders and already-made posts waiting on unconnected
   await press("Hide unconnected");
   expect(cardByTitle("Meet the crew")).toBeUndefined();
   expect(cardByTitle("60-second rocket demo")).toBeUndefined();
+  expect(container.querySelector(".cal-parked-bar")).toBeNull();
   expect(cardByTitle("Why launches slip")).toBeUndefined();
   expect(cardByTitle("60-second test burn walkthrough")).toBeUndefined();
   expect(cardByTitle("Three, two, one")).toBeUndefined();
@@ -628,11 +638,13 @@ it("hides both parked placeholders and already-made posts waiting on unconnected
   // Count matches all hidden unconnected entries (3 parked + Facebook draft + TikTok draft + Instagram scheduled = 6).
   expect(text()).toContain("Show unconnected (6)");
 
-  // Toggling back restores both parked placeholders and already-made waiting posts.
+  // Toggling back restores both the collapsed parked bar and already-made waiting posts.
   await press("Show unconnected (6)");
   expect(cardByTitle("Meet the crew")).toBeTruthy();
   expect(cardByTitle("60-second rocket demo")).toBeTruthy();
-  expect(cardByTitle("Why launches slip")).toBeTruthy();
+  expect(container.querySelector(".cal-parked-bar")?.textContent).toContain(
+    "3 waiting for connection",
+  );
 });
 
 it("shows Hide unconnected even when no entries are parked and only already-made unconnected posts exist", async () => {
