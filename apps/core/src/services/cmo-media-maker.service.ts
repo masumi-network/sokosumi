@@ -128,6 +128,7 @@ import {
 } from "@/services/image-studio-drive.service";
 import {
   CMO_MONTH_JOB_KEY_PREFIX,
+  CREATIVE_HARNESS_LAMBDA_BUDGET_MS,
   type CreativeHarnessChainBudget,
   createCreativeHarnessJob,
   createImageJob,
@@ -827,6 +828,15 @@ export function isCmoPieceHarnessEligible(piece: HarnessCandidate): boolean {
   return !piece.shortFormat && cmoPieceTakesStyle(piece);
 }
 
+/** Minimum remaining Lambda budget to launch a first Short Video Harness attempt (`h1`). */
+const SHORT_VIDEO_HARNESS_MIN_H1_BUDGET_MS = 200_000;
+/** Minimum remaining Lambda budget to launch a retry Short Video Harness attempt (`h2`, requires 800s sync). */
+const SHORT_VIDEO_HARNESS_MIN_H2_BUDGET_MS = 360_000;
+
+function isHarnessAttemptId(attempt: string | number): boolean {
+  return attempt === "h1" || attempt === "h2";
+}
+
 /**
  * Whether Core routes this vertical short video (Reel, TikTok, YouTube Short,
  * or talking video) through the Short Video Piece Harness (`CMO_PIECE_HARNESS_MODE=all`)
@@ -1251,21 +1261,46 @@ export function cmoSlotAction(
       sourceAssetId: null,
     };
   }
-  const shortHarnessJob = jobs.find(
+  const shortHarnessJobs = jobs.filter(
     (job) =>
-      (job.step === "short" || job.step === "talking") && job.attempt === "h1",
+      (job.step === "short" || job.step === "talking") &&
+      isHarnessAttemptId(job.attempt),
   );
-  if (shortHarnessJob) {
-    if (isCmoMediaJobLive(shortHarnessJob)) return { kind: "wait" };
-    if (
-      shortHarnessJob.status === ProjectImageJobStatus.SUCCEEDED &&
-      shortHarnessJob.assetId &&
-      !shortHarnessJob.rejected
-    ) {
-      return { kind: "attach", job: shortHarnessJob };
+  if (shortHarnessJobs.length > 0) {
+    if (shortHarnessJobs.some(isCmoMediaJobLive)) return { kind: "wait" };
+    const succeededShortHarness = shortHarnessJobs.find(
+      (job) =>
+        job.status === ProjectImageJobStatus.SUCCEEDED &&
+        job.assetId &&
+        !job.rejected,
+    );
+    if (succeededShortHarness) {
+      return { kind: "attach", job: succeededShortHarness };
     }
-    // Failed, canceled, or rejected short video harness attempt falls through
-    // transparently to the legacy talking / short / video path below.
+    const shortHarnessRetryPending =
+      !shortHarnessJobs.some((job) => job.attempt === "h2") &&
+      !shortHarnessJobs.some((job) => job.rejected);
+    if (options.shortVideoHarness && shortHarnessRetryPending) {
+      return {
+        kind: "start",
+        step: cmoPieceIsTalking(piece) ? "talking" : "short",
+        attempt: "h2",
+        sourceAssetId: null,
+      };
+    }
+    if (
+      shortHarnessRetryPending &&
+      piece.videoOf &&
+      cmoPieceHarnessMode() === "all" &&
+      !isCmoShapedVideoFormat(piece.channel, piece.format) &&
+      (cmoPieceIsVideo(piece) || cmoPieceIsTalking(piece))
+    ) {
+      // Wait for the parent piece to run its h2 Short Video Harness retry
+      // rather than letting a cross-post launch legacy attempt 1 after h1 fails.
+      return { kind: "wait" };
+    }
+    // Exhausted (or explicitly rejected) short video harness attempts fall
+    // through transparently to the legacy talking / short / video path below.
   } else if (options.shortVideoHarness) {
     return {
       kind: "start",
@@ -1279,7 +1314,7 @@ export function cmoSlotAction(
     !isCmoShapedVideoFormat(piece.channel, piece.format) &&
     (cmoPieceIsVideo(piece) || cmoPieceIsTalking(piece))
   ) {
-    // Wait for the parent piece to start or finish its h1 Short Video Harness
+    // Wait for the parent piece to start or finish its h1/h2 Short Video Harness
     // job rather than letting a cross-post launch a duplicate legacy attempt 1.
     return { kind: "wait" };
   }
@@ -1296,7 +1331,7 @@ export function cmoSlotAction(
     sourceAssetId: string | null,
   ): CmoSlotAction => {
     const tried = jobs.filter(
-      (job) => job.step === name && job.attempt !== "h1",
+      (job) => job.step === name && !isHarnessAttemptId(job.attempt),
     );
     const last = tried.at(-1);
     if (last && isCmoMediaJobLive(last)) return { kind: "wait" };
@@ -1491,11 +1526,11 @@ function slotJobs(
     cmoPieceIsTalking(piece)
       ? job.step === "talking" &&
         (job.visualKey === key ||
-          (job.attempt === "h1" && job.visualKey === madeUnder))
+          (isHarnessAttemptId(job.attempt) && job.visualKey === madeUnder))
       : job.pieceId === mediaPieceId(piece) &&
         job.slot === slot &&
         (job.visualKey === key ||
-          (job.attempt === "h1" && job.visualKey === madeUnder)),
+          (isHarnessAttemptId(job.attempt) && job.visualKey === madeUnder)),
   );
 }
 
@@ -2956,11 +2991,11 @@ export async function advanceCmoMedia(
   );
   const picker = context.picksPictures === true;
   const inFlightHarness = jobs.filter(
-    (job) => job.attempt === "h1" && isCmoMediaJobLive(job),
+    (job) => isHarnessAttemptId(job.attempt) && isCmoMediaJobLive(job),
   ).length;
   const inFlightShortVideoHarness = jobs.filter(
     (job) =>
-      job.attempt === "h1" &&
+      isHarnessAttemptId(job.attempt) &&
       (job.step === "short" || job.step === "talking") &&
       isCmoMediaJobLive(job),
   ).length;
@@ -2968,10 +3003,16 @@ export async function advanceCmoMedia(
   const harnessChain: CreativeHarnessChainBudget = context.harnessChain
     ? { ...context.harnessChain }
     : { startedAtMs: Date.now(), localJobsStarted: 0 };
+  const chainCutoffMs =
+    context.harnessChain?.lambdaBudgetMs !== undefined
+      ? Math.max(
+          LIMITS.CMO_CREATIVE_HARNESS_CHAIN_CUTOFF_MS,
+          context.harnessChain.lambdaBudgetMs - 180_000,
+        )
+      : LIMITS.CMO_CREATIVE_HARNESS_CHAIN_CUTOFF_MS;
   const chainExhausted =
     context.harnessChain !== undefined &&
-    (Date.now() - context.harnessChain.startedAtMs >=
-      LIMITS.CMO_CREATIVE_HARNESS_CHAIN_CUTOFF_MS ||
+    (Date.now() - context.harnessChain.startedAtMs >= chainCutoffMs ||
       (isLocalHarness &&
         context.harnessChain.localJobsStarted >=
           LIMITS.CMO_LOCAL_CREATIVE_HARNESS_MAX_PER_INVOCATION));
@@ -3139,8 +3180,8 @@ export async function advanceCmoMedia(
           action.kind === "start" &&
           rejectionReasons.some(Boolean);
         const isHarnessAction =
-          (action.kind === "start" && action.attempt === "h1") ||
-          (action.kind === "attach" && action.job.attempt === "h1");
+          (action.kind === "start" && isHarnessAttemptId(action.attempt)) ||
+          (action.kind === "attach" && isHarnessAttemptId(action.job.attempt));
         if (!isHarnessAction && (treatment === "card" || rejectedPhoto)) {
           if (action.kind !== "start") break;
           stage = "card";
@@ -3219,8 +3260,9 @@ export async function advanceCmoMedia(
               drive,
               piece,
               action.job,
-              action.job.attempt !== "h1" &&
+              !isHarnessAttemptId(action.job.attempt) &&
                 (styled(piece) || feedTreatment(piece) === "photo") &&
+                action.job.step !== "short" &&
                 action.job.step !== "video" &&
                 action.job.step !== "talking"
                 ? await brandFor()
@@ -3244,18 +3286,27 @@ export async function advanceCmoMedia(
               });
           }
           // A harness job puts every slide on at once.
-          if (action.job.attempt === "h1") break;
+          if (isHarnessAttemptId(action.job.attempt)) break;
           continue;
         }
         inOrder = false;
         if (action.kind !== "start" || capacity <= 0) continue;
-        const isHarnessAttempt = action.attempt === "h1";
+        const isHarnessAttempt = isHarnessAttemptId(action.attempt);
         const isShortVideoHarnessAttempt =
           isHarnessAttempt &&
           (action.step === "short" || action.step === "talking");
         if (isHarnessAttempt && harnessCapacity <= 0) continue;
-        if (isShortVideoHarnessAttempt && shortVideoHarnessCapacity <= 0)
-          continue;
+        if (isShortVideoHarnessAttempt) {
+          if (shortVideoHarnessCapacity <= 0) continue;
+          const remainingLambdaBudgetMs =
+            (harnessChain.lambdaBudgetMs ?? CREATIVE_HARNESS_LAMBDA_BUDGET_MS) -
+            (Date.now() - harnessChain.startedAtMs);
+          const minBudgetMs =
+            action.attempt === "h2"
+              ? SHORT_VIDEO_HARNESS_MIN_H2_BUDGET_MS
+              : SHORT_VIDEO_HARNESS_MIN_H1_BUDGET_MS;
+          if (remainingLambdaBudgetMs < minBudgetMs) continue;
+        }
         const startKey = jobKey(
           context.versionId,
           piece,
@@ -3331,24 +3382,23 @@ export async function advanceCmoMedia(
             // screenshots are no longer stamped on top of styled still artwork
             // via placeScreen (the grey browser-frame overlay covered headlines
             // and tables on both NMKR and CMO.xyz, 2026-12-10).
-            references:
-              attempt === "h1"
-                ? piece.visualFileIds?.length
-                  ? references(piece, availablePictures)
-                  : []
-                : action.step === "short"
-                  ? cmoShortPictures(piece, [
-                      ...availablePictures,
-                      ...cmoBrandVideoStills(availableVideos),
-                    ])
-                  : action.step === "video" ||
-                      action.step === "talking" ||
-                      isCmoMemePiece(piece) ||
-                      feedTreatment(piece) === "photo"
-                    ? []
-                    : styled(piece)
-                      ? (styledMedia?.photos ?? [])
-                      : references(piece, availablePictures),
+            references: isHarnessAttemptId(attempt)
+              ? piece.visualFileIds?.length
+                ? references(piece, availablePictures)
+                : []
+              : action.step === "short"
+                ? cmoShortPictures(piece, [
+                    ...availablePictures,
+                    ...cmoBrandVideoStills(availableVideos),
+                  ])
+                : action.step === "video" ||
+                    action.step === "talking" ||
+                    isCmoMemePiece(piece) ||
+                    feedTreatment(piece) === "photo"
+                  ? []
+                  : styled(piece)
+                    ? (styledMedia?.photos ?? [])
+                    : references(piece, availablePictures),
             screen: false,
             noScreens: Boolean(styledMedia && styledMedia.screens.length > 0),
             colours: styleMeta?.colours ?? [],
@@ -3365,12 +3415,15 @@ export async function advanceCmoMedia(
             brandPictures: availablePictures,
             brandVideos: availableVideos,
             previousFailure,
-            ...(attempt === "h1"
+            ...(isHarnessAttemptId(attempt)
               ? {
                   harnessChain: {
                     startedAtMs: harnessChain.startedAtMs,
                     localJobsStarted:
                       harnessChain.localJobsStarted + (isLocalHarness ? 1 : 0),
+                    ...(harnessChain.lambdaBudgetMs !== undefined
+                      ? { lambdaBudgetMs: harnessChain.lambdaBudgetMs }
+                      : {}),
                   },
                 }
               : {}),
@@ -3380,7 +3433,7 @@ export async function advanceCmoMedia(
           // later pieces in the month are not starved.
           if (outcome === "started") {
             capacity -= 1;
-            if (attempt === "h1") {
+            if (isHarnessAttemptId(attempt)) {
               harnessCapacity -= 1;
               if (isShortVideoHarnessAttempt) {
                 shortVideoHarnessCapacity -= 1;
@@ -4048,7 +4101,7 @@ async function start(
   try {
     if (
       (action.step === "short" || action.step === "talking") &&
-      action.attempt === "h1"
+      isHarnessAttemptId(action.attempt)
     ) {
       const { namedReferenceFiles, extraReferenceFileIds } =
         buildCmoHarnessNamedReferences({
@@ -4366,7 +4419,7 @@ async function start(
       // One entry per piece: a month can refuse several on one event.
       { cmoPieces: [{ id: piece.id, failure: messageSafeErrorFields(error) }] },
     );
-    if (action.attempt === "h1" && error.status === 429) {
+    if (isHarnessAttemptId(action.attempt) && error.status === 429) {
       // Harness concurrency cap (2/project) only stops further harness starts
       // so non-harness pieces in the same round keep their general capacity.
       return "stop_harness";
@@ -4714,7 +4767,7 @@ async function attachFile(
   }
   if (
     !piece.videoOf &&
-    job.attempt === "h1" &&
+    isHarnessAttemptId(job.attempt) &&
     (job.step === "short" || job.step === "talking")
   ) {
     const outcome = await readPieceHarnessOutcome({

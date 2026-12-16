@@ -129,7 +129,10 @@ vi.mock("@/lib/image-studio/fal-catalog-refresh", () => ({
 }));
 vi.mock("@/services/image-studio-jobs.service", () => ({
   CMO_MONTH_JOB_KEY_PREFIX: "cmo-media",
+  CREATIVE_HARNESS_LAMBDA_BUDGET_MS: 240_000,
+  CREATIVE_HARNESS_SYNC_LAMBDA_BUDGET_MS: 680_000,
   createCreativeHarnessJob,
+  createShortVideoHarnessJob: createShortVideoJob,
   readPieceHarnessOutcome,
   createImageJob,
   createVideoJob,
@@ -5707,7 +5710,7 @@ describe("a cmo-v11 picture", () => {
         sourceAssetId: null,
       });
 
-      // Failed h1 short harness falls through transparently to legacy short attempt 1.
+      // Failed h1 short harness retries h2 once before falling through to legacy short attempt 1.
       const failedShortH1: CmoMediaJob = {
         id: "j-sv-fail",
         pieceId: reel.id,
@@ -5726,8 +5729,46 @@ describe("a cmo-v11 picture", () => {
       ).toEqual({
         kind: "start",
         step: "short",
+        attempt: "h2",
+        sourceAssetId: null,
+      });
+
+      // A cross-post waits for its parent's h2 retry after h1 fails instead of launching legacy attempt 1.
+      await withHarnessMode("all", () => {
+        expect(
+          cmoSlotAction(crossPost, [failedShortH1], {
+            shortVideoHarness: false,
+          }),
+        ).toEqual({ kind: "wait" });
+      });
+
+      // After both h1 and h2 fail, fall through transparently to legacy short attempt 1.
+      const failedShortH2: CmoMediaJob = {
+        ...failedShortH1,
+        id: "j-sv-fail-2",
+        attempt: "h2",
+      };
+      expect(
+        cmoSlotAction(reel, [failedShortH1, failedShortH2], {
+          shortVideoHarness: true,
+        }),
+      ).toEqual({
+        kind: "start",
+        step: "short",
         attempt: 1,
         sourceAssetId: null,
+      });
+      await withHarnessMode("all", () => {
+        expect(
+          cmoSlotAction(crossPost, [failedShortH1, failedShortH2], {
+            shortVideoHarness: false,
+          }),
+        ).toEqual({
+          kind: "start",
+          step: "short",
+          attempt: 1,
+          sourceAssetId: null,
+        });
       });
     });
 

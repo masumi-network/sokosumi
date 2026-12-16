@@ -2597,7 +2597,7 @@ describe("stalled submission sweep", () => {
         where: {
           model: CREATIVE_HARNESS_MODEL,
           status: { in: ["PENDING", "SUBMITTING", "RUNNING"] },
-          createdAt: { lt: new Date("2026-09-25T11:54:00.000Z") },
+          createdAt: { lt: new Date("2026-09-25T11:45:00.000Z") },
         },
         data: expect.objectContaining({
           status: "FAILED",
@@ -2663,7 +2663,7 @@ describe("stalled submission sweep", () => {
           projectId: "project-1",
           model: CREATIVE_HARNESS_MODEL,
           status: { in: ["PENDING", "SUBMITTING", "RUNNING"] },
-          createdAt: { lt: new Date("2026-09-25T11:54:00.000Z") },
+          createdAt: { lt: new Date("2026-09-25T11:45:00.000Z") },
         },
       }),
     );

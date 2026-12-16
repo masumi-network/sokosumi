@@ -107,6 +107,11 @@ import {
   scheduleCmoSitePages,
 } from "@/services/cmo-site-pages.service";
 import {
+  CREATIVE_HARNESS_LAMBDA_BUDGET_MS,
+  CREATIVE_HARNESS_SYNC_LAMBDA_BUDGET_MS,
+  type CreativeHarnessChainBudget,
+} from "@/services/image-studio-jobs.service";
+import {
   approvedMarketingStrategy,
   entryMedia,
   isMarketingFilePiece,
@@ -1079,7 +1084,7 @@ export interface AdvanceCmoProductionOptions {
    */
   onlyForEntryIds?: readonly string[];
   /** Invocation-scoped creative harness budget threaded from `waitUntil` completions. */
-  harnessChain?: { startedAtMs: number; localJobsStarted: number };
+  harnessChain?: CreativeHarnessChainBudget;
 }
 
 /** Whether a production piece (or its parent video entry) belongs to a scoped entry-ID set. */
@@ -2323,7 +2328,7 @@ const waitingKicks = new Map<
   {
     entries: OwedEntry[];
     done: Promise<void>;
-    harnessChain: { startedAtMs: number; localJobsStarted: number } | undefined;
+    harnessChain: CreativeHarnessChainBudget | undefined;
   }
 >();
 
@@ -2375,7 +2380,18 @@ export async function kickCmoProduction(
       // A fresh request/webhook brings a fresh invocation budget; clear any aging harness chain.
       equal.harnessChain = undefined;
     } else if (equal.harnessChain) {
-      // Merge conservatively so concurrent completions never under-count invocation age or local starts.
+      // Merge conservatively so concurrent completions never under-count invocation age,
+      // local starts, or assume an 800s sync budget when either side is a 240s default invocation.
+      const mergedBudgetMs =
+        equal.harnessChain.lambdaBudgetMs === undefined &&
+        options.harnessChain.lambdaBudgetMs === undefined
+          ? undefined
+          : Math.min(
+              equal.harnessChain.lambdaBudgetMs ??
+                CREATIVE_HARNESS_LAMBDA_BUDGET_MS,
+              options.harnessChain.lambdaBudgetMs ??
+                CREATIVE_HARNESS_LAMBDA_BUDGET_MS,
+            );
       equal.harnessChain = {
         startedAtMs: Math.min(
           equal.harnessChain.startedAtMs,
@@ -2385,6 +2401,9 @@ export async function kickCmoProduction(
           equal.harnessChain.localJobsStarted,
           options.harnessChain.localJobsStarted,
         ),
+        ...(mergedBudgetMs !== undefined
+          ? { lambdaBudgetMs: mergedBudgetMs }
+          : {}),
       };
     }
     waitUntil(equal.done);
@@ -2658,6 +2677,7 @@ export async function syncCmoProduction(
   shouldContinue: () => boolean = () => true,
   now: Date = new Date(),
 ): Promise<{ checked: number; skipped: number }> {
+  const syncStartedAtMs = Date.now();
   await pauseSeoAuditsOfEndedCusos();
   // A hiring strategy left short gets its next finish turn (or its fit).
   await import("@/services/cmo-strategy.service")
@@ -2688,7 +2708,13 @@ export async function syncCmoProduction(
     try {
       await keepCmoRhythmsWithRunner(cuso);
       await serializeCmoPass(cuso.sokoBotId, async () => {
-        await advanceCmoProduction(cuso);
+        await advanceCmoProduction(cuso, undefined, {
+          harnessChain: {
+            startedAtMs: syncStartedAtMs,
+            localJobsStarted: 0,
+            lambdaBudgetMs: CREATIVE_HARNESS_SYNC_LAMBDA_BUDGET_MS,
+          },
+        });
       });
       await retryOwedCmoScopes(cuso, now.getTime());
       await keepCmoSeo(cuso, now);

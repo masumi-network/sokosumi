@@ -496,4 +496,78 @@ describe("cmo-short-video-harness.service", () => {
     expect(result.manifest.rationale).toContain("Auto-finalized");
     expect(result.manifest.renders).toBe(1);
   });
+
+  it("fails fast with scriptAuditCodes instead of deadlocking once MAX_SCRIPT_DRAFTS is exhausted", async () => {
+    const badDraft = {
+      caption:
+        "Your marketing calendar writes, designs and schedules itself while you approve in one tap.",
+      hook: "Zero agency status calls — today",
+      voiceover: "Skip Monday agency threads.",
+      beats: [
+        {
+          kind: "site_capture" as const,
+          durationSec: 4,
+          siteAsset: "site-1.png",
+        },
+        {
+          kind: "html_card" as const,
+          durationSec: 4,
+          html: "<div>Try acme.example</div>",
+        },
+        {
+          kind: "html_card" as const,
+          durationSec: 4,
+          html: "<div>Second card</div>",
+        },
+      ],
+    };
+
+    let prepareStepCalls = 0;
+    agentGenerateMock.mockImplementationOnce(async (cfg) => {
+      for (let i = 0; i < 8; i += 1) {
+        prepareStepCalls += 1;
+        cfg.prepareStep({ stepNumber: i });
+        await cfg.tools.draft_video_script!.execute(badDraft);
+      }
+    });
+
+    const mockRenderer: CreativeRenderer = {
+      backend: "browser",
+      render: vi.fn(),
+      renderBatch: vi.fn(),
+    };
+
+    let caught: unknown;
+    try {
+      await runShortVideoPieceHarness({
+        brief: "Show founders autonomous marketing",
+        channel: "instagram",
+        verifiedFacts: [
+          "CMO plans, writes, designs and schedules social posts.",
+        ],
+        assets: { "site-1.png": await tinyPng("#111111") },
+        renderer: mockRenderer,
+        reviewFinalVideo: false,
+        reviewCreative: false,
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(prepareStepCalls).toBe(6);
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).name).toBe("CreativeHarnessRunError");
+    expect(
+      (caught as { diagnostics?: Record<string, unknown> }).diagnostics,
+    ).toEqual(
+      expect.objectContaining({
+        stage: "script",
+        scriptDrafts: 5,
+        scriptAuditCodes: expect.arrayContaining([
+          "copy_slop",
+          "copy_incomplete",
+        ]),
+      }),
+    );
+  });
 });
