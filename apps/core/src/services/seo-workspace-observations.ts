@@ -1,4 +1,5 @@
 import { reportObject } from "@/helpers/project-seo-public-report";
+import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
 import prisma from "@/lib/db/prisma";
 import {
   seoGoogleDataOwnerId,
@@ -92,15 +93,28 @@ export async function loadSeoWorkspaceObservations(
           includeTaskPlans !== "shared_chat",
         )
       : new Map();
+  // Each public Report is parsed here once: the projection, index, site evidence and action verification read it.
+  const parseStarted = performance.now();
+  const reports = evidence.map((row) => {
+    const plan = plans.get(row.id)?.plan;
+    const read = plan
+      ? { ...row, payload: { ...reportObject(row.payload), plan } }
+      : row;
+    return row.kind === "page_change" ||
+      row.kind === "metrics" ||
+      PRIVATE_AUDIT_KINDS.has(row.kind)
+      ? read
+      : {
+          ...read,
+          report: publicSeoPayloadSchema.safeParse(read.payload).data ?? null,
+        };
+  });
+  const parseMs = performance.now() - parseStarted;
   return {
     taskPlans: plans,
+    parseMs,
     observations: [
-      ...evidence.map((row) => {
-        const plan = plans.get(row.id)?.plan;
-        return plan
-          ? { ...row, payload: { ...reportObject(row.payload), plan } }
-          : row;
-      }),
+      ...reports,
       ...metrics,
       ...(await projectLegacyIndexingProvenance(actor, indexing)),
     ].sort((a, b) => b.observedAt.getTime() - a.observedAt.getTime()),

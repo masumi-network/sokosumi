@@ -39,7 +39,8 @@ import { type NativeSeoMetrics } from "@/schemas/project-seo-native-metrics.sche
 import { AUDIT_PERFORMANCE_KIND } from "@/schemas/seo-audit-performance.schema";
 import { seoDerivedSearchConsoleResultSchema } from "@/schemas/seo-derived.schema";
 import { seoAuditSearchConsoleAccessSchema } from "@/schemas/seo-task-indexing.schema";
-import { expectCoreLog } from "@/test/core-log";
+import { coreLogEvents, expectCoreLog } from "@/test/core-log";
+import { inRequest } from "@/test/in-request";
 import { testNetworkScope } from "@/test-fixtures/network-scope";
 import {
   focusedRankingsReport,
@@ -336,6 +337,22 @@ describe.skipIf(!enabled)(
       } finally {
         getEnv().SEO_ANALYSIS_DISPATCH_ENABLED = previous;
       }
+    });
+
+    it("puts the read's time per phase on the request event", async () => {
+      await inRequest(() => getProjectSeoWorkspace(actor));
+      const ms = expect.any(Number);
+      expect(coreLogEvents().at(-1)?.seoWorkspaceRead).toEqual({
+        accessMs: ms,
+        loadMs: ms,
+        parseMs: ms,
+        contextMs: ms,
+        projectionMs: ms,
+        actionsMs: ms,
+        performanceMs: ms,
+        rankingsMs: ms,
+        observations: expect.any(Number),
+      });
     });
 
     it("retains workspace context through nested statistics routes without a bot", async () => {

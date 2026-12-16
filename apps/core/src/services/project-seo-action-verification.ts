@@ -1,7 +1,7 @@
 import type { ProjectSeoObservation } from "@sokosumi/database";
 import {
   type PublicSeoPayload,
-  publicSeoPayloadSchema,
+  seoRowReport,
 } from "@/helpers/project-seo-report";
 import { normalizeSeoUrl } from "./project-seo-store";
 
@@ -51,9 +51,8 @@ function passAfter(
       observation.createdAt <= after
     )
       continue;
-    const parsed = publicSeoPayloadSchema.safeParse(observation.payload);
-    if (!parsed.success) continue;
-    const data = parsed.data;
+    const data = seoRowReport(observation);
+    if (!data) continue;
     if (
       data.countryCode !== source.countryCode ||
       data.languageCode !== source.languageCode ||

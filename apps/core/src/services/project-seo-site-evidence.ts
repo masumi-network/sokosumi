@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { ProjectSeoObservation } from "@sokosumi/database";
 import { isPublicSeoSitemapPage } from "@sokosumi/utils";
-import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
+import { seoRowReport } from "@/helpers/project-seo-report";
 import { googleReturnedUnknown } from "@/lib/seo/inspection-provenance";
 import { seoPageComparisonKey as key } from "@/lib/seo/related-page-selection";
 import type {
@@ -300,13 +300,12 @@ export function projectSiteEvidence(
         !row.ownerId &&
         matchesSeoPeriod(row.observedAt, query)
       ) {
-        const report = publicSeoPayloadSchema.safeParse(row.payload);
+        const report = seoRowReport(row);
         if (
-          report.success &&
-          report.data.pageUrls.some((url) => selected.has(url)) &&
+          report?.pageUrls.some((url) => selected.has(url)) &&
           !publicAudits.has(taskId)
         )
-          publicAudits.set(taskId, report.data.pageUrls);
+          publicAudits.set(taskId, report.pageUrls);
       }
       if (
         row.kind === "index_inspection" &&

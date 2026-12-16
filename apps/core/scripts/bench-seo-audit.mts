@@ -11,7 +11,8 @@
  * Create one with `createdb sokosumi_bench` and `pnpm --filter
  * @sokosumi/database prisma:apply-baselines <url>`. RUNS sets the timed
  * reads (default 20), TOP prints the slowest statements, PROFILE=<file>
- * writes a CPU profile.
+ * writes a CPU profile, OUT=<file> the response body. Pass the ids a seeded
+ * run prints to read the same audit again.
  */
 
 import { randomUUID } from "node:crypto";
@@ -120,6 +121,7 @@ async function seed() {
     select: { id: true },
   });
   const pageIds = pages.map((page) => page.id);
+  const checkTasks: string[] = [];
   for (let index = 0; index < 24; index++) {
     const task = await prisma.task.create({
       data: {
@@ -129,6 +131,7 @@ async function seed() {
         status: "COMPLETED",
       },
     });
+    checkTasks.push(task.id);
     await prisma.projectSeoAnalysis.createMany({
       data: {
         auditId: audit.id,
@@ -148,19 +151,22 @@ async function seed() {
   const onPage = <T extends { pageUrl: string }>(items: T[], url: string) =>
     items.map((item) => ({
       ...item,
-      pageUrl: item.pageUrl.replace(site, url),
+      // The report's root URL ends in a slash; a selected page does not.
+      pageUrl: item.pageUrl.replace(site, url).replace(/\/$/, ""),
     }));
   const full = (url: string) => url.replace(/\/page-\d+$/, "");
   for (let index = 0; index < 17; index++) {
     const observedAt = new Date(Date.now() - index * 86_400_000);
     const kind = index % 6 === 5 ? "page_check" : "audit_full";
     const covered = kind === "audit_full" ? urls : urls.slice(0, 1);
-    await prisma.projectSeoObservation.createMany({
+    const row = await prisma.projectSeoObservation.create({
       data: {
         auditId: audit.id,
         kind,
         source: "seo_coworker",
         sourceKey: `bench:${randomUUID()}`,
+        // Production's audits come from Tasks: the index and site evidence reads parse those.
+        sourceTaskId: checkTasks[index],
         pageIds: kind === "audit_full" ? pageIds : pageIds.slice(0, 1),
         artifactHash: randomUUID(),
         payload: {
@@ -170,6 +176,8 @@ async function seed() {
           observedAt: observedAt.toISOString(),
           checks: covered.flatMap((url) => onPage(report.checks, url)),
           findings: covered.flatMap((url) => onPage(report.findings, url)),
+          // In scope, so each read verifies the actions that have a Task.
+          actions: onPage(report.actions, urls[0]),
           keywords:
             kind === "audit_full"
               ? covered.flatMap((url, page) =>
@@ -186,6 +194,33 @@ async function seed() {
         observedAt,
       },
     });
+    // Every action of an older full audit has a Task completed an hour later.
+    if (kind === "audit_full" && index > 0)
+      for (const action of report.actions) {
+        const task = await prisma.task.create({
+          data: {
+            name: `SEO bench fix ${index} ${action.id}`,
+            workspaceId,
+            ownerId: userId,
+            status: "COMPLETED",
+            events: {
+              create: {
+                status: "COMPLETED",
+                createdAt: new Date(observedAt.getTime() + 3_600_000),
+              },
+            },
+          },
+        });
+        await prisma.projectSeoActionTask.create({
+          data: {
+            auditId: audit.id,
+            observationId: row.id,
+            actionId: action.id,
+            taskId: task.id,
+            idempotencyKey: randomUUID(),
+          },
+        });
+      }
   }
   // 52 Search Console syncs: 4 daily metrics, 50 query rows, 49 tracked
   // keywords, 25 countries and 5 index verdicts, about 26 KB each.
@@ -297,6 +332,7 @@ async function seed() {
       },
     });
   }
+  console.log(`seeded: ${audit.id} ${userId} ${workspaceId}`);
   return { auditId: audit.id, userId, workspaceId };
 }
 
@@ -344,7 +380,9 @@ const read = async () => {
   return body;
 };
 
-await read(); // warm the pool, the Prisma clients and the schemas
+// OUT=<file> keeps one response body, to compare two versions of the read.
+const first = await read(); // warm the pool, the Prisma clients and the schemas
+if (process.env.OUT) await writeFile(process.env.OUT, first);
 const times: number[] = [];
 const cpu: number[] = [];
 const counts: number[] = [];

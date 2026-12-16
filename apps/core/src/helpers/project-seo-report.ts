@@ -135,6 +135,22 @@ export const publicSeoPayloadSchema = publicSeoPayload.transform(
 );
 export type PublicSeoPayload = z.infer<typeof publicSeoPayloadSchema>;
 
+/** A stored row with the public Report the workspace load parsed once (null: unreadable). Other rows have none. */
+export interface SeoReportRow {
+  payload: unknown;
+  report?: PublicSeoPayload | null;
+}
+
+/**
+ * The row's public Report, null when unreadable. Parsing a full audit is the read's main CPU cost, so every reader of
+ * a workspace row takes the one the load parsed; only rows read elsewhere parse here.
+ */
+export function seoRowReport(row: SeoReportRow): PublicSeoPayload | null {
+  return row.report !== undefined
+    ? row.report
+    : (publicSeoPayloadSchema.safeParse(row.payload).data ?? null);
+}
+
 const frozenRequest = z.object({
   lightAudit: z.literal(true).optional(),
   pageUrls: z.array(seoUrlSchema).min(1),
