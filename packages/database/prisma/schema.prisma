@@ -6278,6 +6278,18 @@ model FileEvidenceScope {
   backfillCursor String?
   backfilledAt   DateTime?
 
+  /// Whoever is adopting or checking this Drive store holds it until
+  /// `catalogLeaseUntil`. Every adoption write checks the id in its own
+  /// transaction, so a holder that lost the lease writes nothing.
+  catalogLeaseId    String?   @db.Uuid
+  catalogLeaseUntil DateTime?
+  /// When the last check that found the rows equal to Blob started listing.
+  /// Recents reads the rows only while this is set (`drive-catalog-check`).
+  catalogVerifiedAt DateTime?
+  /// When the check should run next; null for a store never checked.
+  catalogDueAt      DateTime?
+  catalogScan       Json?
+
   chunks    FileChunk[]
   labels    FileLabel[]
   links     FileProjectLink[]
@@ -6285,6 +6297,7 @@ model FileEvidenceScope {
 
   @@unique([workspaceId, sourceKind, sourceScope, sourceId], map: "file_evidence_scope_source_key")
   @@index([workspaceId, scopeVersion])
+  @@index([sourceKind, catalogDueAt])
   @@map("file_evidence_scope")
 }
 
@@ -6342,6 +6355,7 @@ model FileResource {
 
   lifecycle    FileResourceLifecycle @default(PENDING)
   tombstonedAt DateTime?
+  catalogSeenScanId String? @db.Uuid
 
   lineageId String?      @db.Uuid
   lineage   FileLineage? @relation(fields: [lineageId], references: [id], onDelete: SetNull)

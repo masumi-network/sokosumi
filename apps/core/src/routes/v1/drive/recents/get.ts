@@ -4,13 +4,17 @@ import {
   buildOrganizationDriveFilePrefix,
   buildUserDriveFilePrefix,
 } from "@sokosumi/utils";
+import { getDeadline, waitUntil } from "@vercel/functions";
 
 import { getEnv } from "@/config/env";
 import { requireCoworkerCapability } from "@/helpers/access-control";
 import { requireAuthorizedUserContext } from "@/helpers/coworker-user-context-binding";
 import { listDataTables, type TableActor } from "@/helpers/data-table";
 import { requireDriveFileAccess } from "@/helpers/drive-file-access";
-import { fetchDriveRecentsPage } from "@/helpers/drive-recents";
+import {
+  driveRecentsCursorSource,
+  fetchDriveRecentsPage,
+} from "@/helpers/drive-recents";
 import {
   findDriveRecentsCatalogEntries,
   findDriveUploadPathnamesWithLabels,
@@ -21,6 +25,7 @@ import {
   fetchDriveTaskOutputRecentsBatch,
 } from "@/helpers/drive-task-output-catalog";
 import { resolveDriveTasksWorkspace } from "@/helpers/drive-tasks-workspace";
+import { fetchDriveUploadRecentsBatch } from "@/helpers/drive-upload-recents";
 import { badRequest, forbidden } from "@/helpers/error";
 import {
   jsonErrorResponse,
@@ -32,6 +37,7 @@ import {
   buildCoworkerTaskListAccessFilter,
   hasGrantedWorkspaceAccess,
 } from "@/helpers/vendor-grants";
+import { runAsBackgroundWork } from "@/lib/evlog";
 import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
@@ -42,6 +48,12 @@ import {
   driveRecentsQuerySchema,
 } from "@/schemas/drive-recents.schema";
 import type { CursorPaginationMeta } from "@/schemas/pagination.schema";
+import {
+  driveStoreCatalogStatus,
+  runDriveCatalogCheck,
+} from "@/services/drive-catalog-check.service";
+
+const CATALOG_CHECK_RESERVE_MS = 60_000;
 
 const route = withCoworkerContextHeaderParameters(
   createRoute({
@@ -73,6 +85,7 @@ const route = withCoworkerContextHeaderParameters(
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
+    const deadline = getDeadline()?.getTime() ?? Date.now() + 300_000;
     const { authContext } = c.var;
     const query = c.req.valid("query");
     const userContext = await requireAuthorizedUserContext(authContext);
@@ -148,6 +161,20 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           .filter((id) => id.length > 0),
       ),
     ].sort();
+    const cursorBinding = {
+      prefix,
+      searchQuery: searchQuery ?? "",
+      ...(labelIds.length > 0 ? { labelIds: labelIds.join(",") } : {}),
+    };
+    // A cursor keeps the source that issued it, so a scroll that spans the
+    // store's switch to its rows neither skips nor repeats a file. Checked
+    // before any other read: a bad cursor costs nothing.
+    const cursorSource = cursor
+      ? driveRecentsCursorSource(cursor, {
+          cursorSecret: env.BETTER_AUTH_SECRET,
+          cursorBinding,
+        })
+      : null;
     const driveFilePathnames =
       labelIds.length > 0
         ? await findDriveUploadPathnamesWithLabels({
@@ -168,19 +195,52 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         }
       : null;
 
+    const store = { workspaceId: workspaceContext.workspaceId, scope, ownerId };
+    const catalog =
+      cursorSource === "blob"
+        ? { readable: false, due: true }
+        : await driveStoreCatalogStatus(store);
+    const scheduleCheck = () =>
+      waitUntil(
+        runAsBackgroundWork(() =>
+          runDriveCatalogCheck(
+            store,
+            () => Date.now() < deadline - CATALOG_CHECK_RESERVE_MS,
+          ),
+        ),
+      );
+    // A catalog cursor cannot continue on Blob: the two date files differently.
+    if (cursorSource === "catalog" && !catalog.readable) {
+      scheduleCheck();
+      throw badRequest("Invalid pagination cursor");
+    }
+    const fromCatalog = catalog.readable;
+
     const page = await fetchDriveRecentsPage({
       prefix,
       limit: take,
       cursor,
       cursorSecret: env.BETTER_AUTH_SECRET,
-      cursorBinding: {
-        prefix,
-        searchQuery: searchQuery ?? "",
-        ...(labelIds.length > 0 ? { labelIds: labelIds.join(",") } : {}),
-      },
+      cursorBinding,
       ...(searchQuery ? { searchQuery } : {}),
       ...(driveFilePathnames ? { driveFilePathnames } : {}),
       hiddenRoomFolders,
+      ...(fromCatalog
+        ? {
+            fetchDriveFiles: (options) =>
+              fetchDriveUploadRecentsBatch({
+                workspaceId: workspaceContext.workspaceId,
+                scope,
+                prefix,
+                ...options,
+                ...(searchQuery ? { searchQuery } : {}),
+                ...(driveFilePathnames
+                  ? { pathnames: driveFilePathnames }
+                  : {}),
+                hiddenRoomFolders,
+              }),
+          }
+        : {}),
       fetchTaskOutputs: ({ cursor: taskCursor, take: taskTake }) =>
         fetchDriveTaskOutputRecentsBatch({
           baseTaskWhere,
@@ -215,7 +275,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         : {}),
     });
 
-    const catalog = await findDriveRecentsCatalogEntries({
+    const entries = await findDriveRecentsCatalogEntries({
       workspaceId: workspaceContext.workspaceId,
       scope,
       pathnames: page.items.flatMap((item) =>
@@ -224,7 +284,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     });
     const items = page.items.map((item) =>
       item.kind === "drive-file"
-        ? { ...item, ...catalog.get(item.pathname) }
+        ? { ...item, ...entries.get(item.pathname) }
         : item,
     );
     const paginationMeta: CursorPaginationMeta = {
@@ -234,6 +294,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       nextCursor: page.nextCursor,
     };
 
-    return ok(c, driveRecentsListSchema.parse(items), paginationMeta);
+    const response = ok(c, driveRecentsListSchema.parse(items), paginationMeta);
+    if (!fromCatalog || catalog.due) scheduleCheck();
+    return response;
   });
 }
