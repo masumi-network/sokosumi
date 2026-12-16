@@ -6,8 +6,12 @@ import {
 import { type CmoVolumeLevel, cmoVolumeLevelForTier } from "@sokosumi/utils";
 import { conflict } from "@/helpers/error";
 import { databaseNow } from "@/lib/db/database-now";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import { isEvalWorkspaceNow } from "@/lib/evals/eval-guard";
-import { liveCmoSubscriptionWhere } from "@/services/cmo-billing.service";
+import {
+  hasCmoTesterCreditsLeft,
+  liveCmoSubscriptionWhere,
+} from "@/services/cmo-billing.service";
 import { LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
 
 export const CMO_COMMERCIAL_PREFIX = "cmo-commercial:";
@@ -133,21 +137,22 @@ export async function nextCmoCommercial(
   const versions = CMO_SOKO_BOT_VERSION_IDS.filter((id) =>
     getSokoBotVersion(id).capabilities?.includes("generate_edited_video"),
   );
+  const eligibleProjectWhere = {
+    testCopyOfProjectId: null,
+    websiteUrl: { not: null },
+    marketingStrategies: { some: { approvedAt: { not: null } } },
+    sokoBots: {
+      some: {
+        ...LIVE_CUSO_WHERE,
+        versionId: { in: versions },
+        status: { in: ["IDLE", "RUNNING"] as ("IDLE" | "RUNNING")[] },
+      },
+    },
+  };
   const subscription = await db.polarSubscription.findFirst({
     where: {
       ...liveCmoSubscriptionWhere(projectId, now),
-      project: {
-        testCopyOfProjectId: null,
-        websiteUrl: { not: null },
-        marketingStrategies: { some: { approvedAt: { not: null } } },
-        sokoBots: {
-          some: {
-            ...LIVE_CUSO_WHERE,
-            versionId: { in: versions },
-            status: { in: ["IDLE", "RUNNING"] },
-          },
-        },
-      },
+      project: eligibleProjectWhere,
     },
     orderBy: [{ currentPeriodEnd: "desc" }, { id: "desc" }],
     select: {
@@ -163,12 +168,49 @@ export async function nextCmoCommercial(
       },
     },
   });
-  if (!subscription?.project) return null;
-  const { workspaceId, imageJobs } = subscription.project;
-  const level = cmoVolumeLevelForTier(subscription.tier);
-  // Month production treats unknown tiers as Scale. Don't auto-buy on one.
-  if (level === "all_in" && subscription.tier.trim().toLowerCase() !== "scale")
-    return null;
+
+  let workspaceId: string;
+  let imageJobs: Array<{ idempotencyKey: string | null }>;
+  let level: CmoVolumeLevel;
+
+  if (subscription?.project) {
+    workspaceId = subscription.project.workspaceId;
+    imageJobs = subscription.project.imageJobs;
+    level = cmoVolumeLevelForTier(subscription.tier);
+    // Month production treats unknown tiers as Scale. Don't auto-buy on one.
+    if (
+      level === "all_in" &&
+      subscription.tier.trim().toLowerCase() !== "scale"
+    )
+      return null;
+  } else {
+    // Allow skipped-subscription / Tester-credit projects to auto-generate
+    // weekly commercials at Scale (`all_in`) cadence, matching `cmoPlanLevel`.
+    const testerProject = db.project
+      ? await db.project.findFirst({
+          where: { id: projectId, ...eligibleProjectWhere },
+          select: {
+            workspaceId: true,
+            imageJobs: {
+              where: { idempotencyKey },
+              select: { idempotencyKey: true },
+            },
+          },
+        })
+      : null;
+    if (!testerProject) return null;
+    const testerCreditsLeft = await hasCmoTesterCreditsLeft(
+      projectId,
+      now,
+      createNetworkScope("mainnet"),
+      db,
+    );
+    if (!testerCreditsLeft) return null;
+    workspaceId = testerProject.workspaceId;
+    imageJobs = testerProject.imageJobs;
+    level = "all_in";
+  }
+
   if (
     index >= WEEKLY_ADS[level] ||
     imageJobs.some((job) => job.idempotencyKey === idempotencyKey) ||

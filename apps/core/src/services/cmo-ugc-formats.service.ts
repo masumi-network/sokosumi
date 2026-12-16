@@ -1,7 +1,10 @@
+import { createHash } from "node:crypto";
 import * as Sentry from "@sentry/node";
 import { z } from "zod";
 import { getEnv } from "@/config/env";
 import { recordCoreWarning } from "@/lib/evlog";
+import { readStudioBlobToken, studioPut } from "@/lib/image-studio/blob-store";
+import { readStoredAssetBytes } from "@/services/image-studio-assets.service";
 
 /**
  * Official UGC Formats MCP endpoint (Streamable HTTP, 18,469+ real TikTok and
@@ -10,17 +13,101 @@ import { recordCoreWarning } from "@/lib/evlog";
 export const UGC_FORMATS_MCP_URL = "https://www.ugcformats.com/api/mcp";
 export const UGC_FORMATS_OAUTH_TOKEN_URL =
   "https://clerk.ugcformats.com/oauth/token";
+export const UGC_FORMATS_OAUTH_BLOB_PATH = "system/ugc-formats-oauth.json";
 const MCP_TIMEOUT_MS = 15_000;
 const SENTRY_EXPIRY_ALERT_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 
 let cachedAccessToken: string | null = null;
 let cachedRefreshToken: string | null = null;
+let loadedPersistedTokens = false;
+let inFlightRefresh: Promise<string | null> | null = null;
 let lastExpiryAlertAtMs = 0;
 
 export function resetUgcFormatsAuthStateForTests(): void {
   cachedAccessToken = null;
   cachedRefreshToken = null;
+  loadedPersistedTokens = false;
+  inFlightRefresh = null;
   lastExpiryAlertAtMs = 0;
+}
+
+function hashRefreshSource(envRefreshToken: string | undefined): string | null {
+  if (!envRefreshToken) return null;
+  return createHash("sha256")
+    .update(envRefreshToken)
+    .digest("hex")
+    .slice(0, 16);
+}
+
+const persistedOAuthSchema = z.object({
+  accessToken: z.string().min(1),
+  refreshToken: z.string().min(1).optional(),
+  sourceRefreshHash: z.string().optional(),
+});
+
+async function loadPersistedUgcTokens(
+  envRefreshToken: string | undefined,
+  forceReload = false,
+): Promise<boolean> {
+  if (loadedPersistedTokens && !forceReload) return true;
+  if (!readStudioBlobToken()) {
+    loadedPersistedTokens = true;
+    return false;
+  }
+  try {
+    const raw = await readStoredAssetBytes(UGC_FORMATS_OAUTH_BLOB_PATH, 16_384);
+    loadedPersistedTokens = true;
+    if (!raw || raw.byteLength === 0) return false;
+    const parsed = persistedOAuthSchema.safeParse(
+      JSON.parse(Buffer.from(raw).toString("utf8")),
+    );
+    if (!parsed.success) return false;
+    const expectedHash = hashRefreshSource(envRefreshToken);
+    // Ignore stale Blob cache if env var was updated with a brand-new re-auth token.
+    if (
+      expectedHash &&
+      parsed.data.sourceRefreshHash &&
+      parsed.data.sourceRefreshHash !== expectedHash
+    ) {
+      return false;
+    }
+    cachedAccessToken = parsed.data.accessToken;
+    if (parsed.data.refreshToken) {
+      cachedRefreshToken = parsed.data.refreshToken;
+    }
+    return true;
+  } catch {
+    // Transient Blob read failure: do not latch loadedPersistedTokens so later calls can retry.
+    return false;
+  }
+}
+
+async function persistUgcTokens(input: {
+  accessToken: string;
+  refreshToken: string | null;
+  envRefreshToken: string | undefined;
+}): Promise<void> {
+  const token = readStudioBlobToken();
+  if (!token) return;
+  try {
+    const sourceHash = hashRefreshSource(input.envRefreshToken);
+    const payload = JSON.stringify({
+      accessToken: input.accessToken,
+      ...(input.refreshToken ? { refreshToken: input.refreshToken } : {}),
+      ...(sourceHash ? { sourceRefreshHash: sourceHash } : {}),
+      updatedAt: new Date().toISOString(),
+    });
+    await studioPut(UGC_FORMATS_OAUTH_BLOB_PATH, Buffer.from(payload, "utf8"), {
+      access: "private",
+      token,
+      addRandomSuffix: false,
+      allowOverwrite: true,
+      contentType: "application/json",
+      abortSignal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    // Non-fatal: in-memory tokens still work for this invocation.
+  }
 }
 
 export interface UgcFormatBeatBlueprint {
@@ -285,43 +372,73 @@ function reportTokenExpiredToSentry(detail: {
 }
 
 async function refreshUgcFormatsAccessToken(input: {
+  failedAccessToken?: string;
   refreshToken?: string | null;
   clientId?: string | null;
 }): Promise<string | null> {
-  const env = getEnv();
-  const refreshToken =
-    input.refreshToken?.trim() ||
-    cachedRefreshToken ||
-    env.UGC_FORMATS_MCP_REFRESH_TOKEN ||
-    null;
-  const clientId =
-    input.clientId?.trim() ?? env.UGC_FORMATS_MCP_CLIENT_ID ?? null;
-  if (!refreshToken || !clientId) return null;
-  try {
-    const body = new URLSearchParams({
-      grant_type: "refresh_token",
-      refresh_token: refreshToken,
-      client_id: clientId,
-      resource: UGC_FORMATS_MCP_URL,
-    });
-    const res = await fetch(UGC_FORMATS_OAUTH_TOKEN_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: body.toString(),
-      signal: AbortSignal.timeout(MCP_TIMEOUT_MS),
-    });
-    if (!res.ok) return null;
-    const tok = (await res.json()) as {
-      access_token?: string;
-      refresh_token?: string;
-    };
-    if (!tok.access_token) return null;
-    cachedAccessToken = tok.access_token;
-    if (tok.refresh_token) cachedRefreshToken = tok.refresh_token;
-    return tok.access_token;
-  } catch {
-    return null;
-  }
+  const hasExplicitOverride = Boolean(input.refreshToken?.trim());
+  const runRefresh = async (): Promise<string | null> => {
+    const env = getEnv();
+    // Before spending a single-use refresh token, check if another Lambda
+    // already rotated and persisted a newer access/refresh token to Blob.
+    if (!hasExplicitOverride) {
+      await loadPersistedUgcTokens(env.UGC_FORMATS_MCP_REFRESH_TOKEN, true);
+      if (
+        cachedAccessToken &&
+        input.failedAccessToken &&
+        cachedAccessToken !== input.failedAccessToken
+      ) {
+        return cachedAccessToken;
+      }
+    }
+    const refreshToken =
+      input.refreshToken?.trim() ||
+      cachedRefreshToken ||
+      env.UGC_FORMATS_MCP_REFRESH_TOKEN ||
+      null;
+    const clientId =
+      input.clientId?.trim() ?? env.UGC_FORMATS_MCP_CLIENT_ID ?? null;
+    if (!refreshToken || !clientId) return null;
+    try {
+      const body = new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+        client_id: clientId,
+        resource: UGC_FORMATS_MCP_URL,
+      });
+      const res = await fetch(UGC_FORMATS_OAUTH_TOKEN_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: body.toString(),
+        signal: AbortSignal.timeout(MCP_TIMEOUT_MS),
+      });
+      if (!res.ok) return null;
+      const tok = (await res.json()) as {
+        access_token?: string;
+        refresh_token?: string;
+      };
+      if (!tok.access_token) return null;
+      if (!hasExplicitOverride) {
+        cachedAccessToken = tok.access_token;
+        if (tok.refresh_token) cachedRefreshToken = tok.refresh_token;
+        await persistUgcTokens({
+          accessToken: tok.access_token,
+          refreshToken: cachedRefreshToken,
+          envRefreshToken: env.UGC_FORMATS_MCP_REFRESH_TOKEN,
+        });
+      }
+      return tok.access_token;
+    } catch {
+      return null;
+    }
+  };
+
+  if (hasExplicitOverride) return runRefresh();
+  if (inFlightRefresh) return inFlightRefresh;
+  inFlightRefresh = runRefresh().finally(() => {
+    inFlightRefresh = null;
+  });
+  return inFlightRefresh;
 }
 
 async function parseMcpResponse(response: Response): Promise<unknown> {
@@ -458,7 +575,10 @@ export async function searchLiveUgcFormatsMcp(input: {
   clientId?: string | null;
 }): Promise<UgcLiveExample[]> {
   const env = getEnv();
-  let token =
+  if (!input.token?.trim()) {
+    await loadPersistedUgcTokens(env.UGC_FORMATS_MCP_REFRESH_TOKEN);
+  }
+  const token =
     input.token?.trim() || cachedAccessToken || env.UGC_FORMATS_MCP_TOKEN || "";
   if (!token) return [];
 
@@ -599,6 +719,7 @@ export async function searchLiveUgcFormatsMcp(input: {
     if (!first.unauthorized) return first.examples;
 
     const refreshed = await refreshUgcFormatsAccessToken({
+      failedAccessToken: token,
       refreshToken: input.refreshToken,
       clientId: input.clientId,
     });

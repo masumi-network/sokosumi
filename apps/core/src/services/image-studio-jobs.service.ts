@@ -306,7 +306,7 @@ import { unsafeSvgReason } from "./soko-bot-svg";
 
 const DRAW_SVG_MODEL = "studio-draw-svg";
 export const CREATIVE_HARNESS_MODEL = "studio-creative-harness";
-const CREATIVE_HARNESS_STALL_MS = 300_000;
+const CREATIVE_HARNESS_STALL_MS = 360_000;
 /** Wall-clock ceiling for creative harness work inside one 300s Vercel invocation. */
 export const CREATIVE_HARNESS_LAMBDA_BUDGET_MS = 240_000;
 const CREATIVE_HARNESS_DEFAULT_TIMEOUT_MS = 180_000;
@@ -5329,7 +5329,13 @@ export async function sweepStalledSubmissions(
     where: {
       ...(scope ? { projectId: scope.projectId } : {}),
       model: CREATIVE_HARNESS_MODEL,
-      status: ProjectImageJobStatus.RUNNING,
+      status: {
+        in: [
+          ProjectImageJobStatus.PENDING,
+          ProjectImageJobStatus.SUBMITTING,
+          ProjectImageJobStatus.RUNNING,
+        ],
+      },
       createdAt: { lt: new Date(now.getTime() - CREATIVE_HARNESS_STALL_MS) },
     },
     data: {
