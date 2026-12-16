@@ -20,7 +20,12 @@ export function AuthPage({
       data-sentry-block={blockReplay || undefined}
     >
       {header}
-      <div className="flex flex-1 flex-col gap-6 p-6 pt-0">{children}</div>
+      <div
+        className="flex flex-1 flex-col gap-6 p-6 pt-0"
+        data-slot="auth-body"
+      >
+        {children}
+      </div>
     </div>
   );
 }

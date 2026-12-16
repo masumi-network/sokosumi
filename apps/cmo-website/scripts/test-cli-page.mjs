@@ -23,6 +23,10 @@ function makeEl(tag, initial = {}) {
     getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
     addEventListener: (name, fn) => handlers.set(name, fn),
     click: () => handlers.get("click")?.(),
+    keydown: (key) => handlers.get("keydown")?.({ key, preventDefault() {} }),
+    focus() {
+      this.focused = true;
+    },
     querySelector: (sel) => (sel === "[data-copy-label]" ? initial.copyLabel || null : null),
     append(...nodes) {
       for (const node of nodes) {
@@ -61,6 +65,7 @@ test("cli.js switches install methods, terminal scenes, MCP snippets, and copies
   const mcpCopyBtn = makeEl("button", { copyLabel: mcpCopyLabel });
 
   const copied = [];
+  let blockClipboard = false;
   const document = {
     createElement: (tag) => makeEl(tag),
     querySelectorAll: (sel) => {
@@ -105,6 +110,7 @@ test("cli.js switches install methods, terminal scenes, MCP snippets, and copies
     navigator: {
       clipboard: {
         writeText: async (text) => {
+          if (blockClipboard) throw new Error("Permission denied");
           copied.push(text);
         },
       },
@@ -116,13 +122,25 @@ test("cli.js switches install methods, terminal scenes, MCP snippets, and copies
   assert.match(termLines.textContent, /release-v2\.4\.md/);
   assert.match(mcpPre.textContent, /https:\/\/mcp\.cmo\.xyz/);
 
-  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+  for (const tabs of [installTabs, termTabs, mcpTabs]) {
+    const last = tabs.at(-1);
+    tabs[0].keydown("ArrowLeft");
+    assert.equal(last.focused, true);
+    assert.equal(last.getAttribute("aria-selected"), "true");
+    assert.equal(last.getAttribute("tabindex"), "0");
+    assert.equal(tabs[0].getAttribute("tabindex"), "-1");
+    last.keydown("ArrowRight");
+    assert.equal(tabs[0].getAttribute("aria-selected"), "true");
+    tabs[0].keydown("End");
+    assert.equal(last.getAttribute("aria-selected"), "true");
+    last.keydown("Home");
+    assert.equal(tabs[0].getAttribute("aria-selected"), "true");
+  }
 
   // Switch install tab to pnpm and copy
   installTabs[2].click();
   assert.equal(installCode.textContent, "pnpm add -g @cmo-xyz/cli && cmo");
-  installCopyBtn.click();
-  await flush();
+  await installCopyBtn.click();
   assert.equal(installCopyLabel.textContent, "Copied");
 
   // Switch terminal scene to Trends & Strategy and verify live breakout adaptation
@@ -133,20 +151,31 @@ test("cli.js switches install methods, terminal scenes, MCP snippets, and copies
   // Switch terminal scene to json and copy
   termTabs[3].click();
   assert.match(termLines.textContent, /"awaitingApproval": 2/);
-  termCopyBtn.click();
-  await flush();
+  await termCopyBtn.click();
 
   // Switch MCP tab to json and copy
   mcpTabs[1].click();
   assert.match(mcpPre.textContent, /"mcpServers"/);
-  mcpCopyBtn.click();
-  await flush();
+  await mcpCopyBtn.click();
 
   assert.deepEqual(copied, [
     "pnpm add -g @cmo-xyz/cli && cmo",
     "cmo drafts --json",
     mcpPre.textContent,
   ]);
+
+  installTabs[1].click();
+  assert.equal(installCopyLabel.textContent, "Copy");
+  const pending = installCopyBtn.click();
+  installTabs[0].click();
+  await pending;
+  assert.equal(installCopyLabel.textContent, "Copy");
+  assert.equal(installCopyBtn.classList.contains("is-copied"), false);
+
+  blockClipboard = true;
+  await termCopyBtn.click();
+  assert.equal(termCopyLabel.textContent, "Blocked");
+  assert.equal(termCopyBtn.classList.contains("is-copied"), false);
 });
 
 test("/cli page renders hero ASCII terminal, keeps only llms.txt sublink, and stays free of Sokosumi branding", () => {

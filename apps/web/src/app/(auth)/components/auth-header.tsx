@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { useTranslations } from "next-intl";
 
 import type { AuthMode } from "@/auth/components/auth-flow";
@@ -20,8 +21,21 @@ export function AuthHeader({ mode, client, invitationId }: AuthHeaderProps) {
   const signUpT = useTranslations("Auth.Pages.SignUp.Header");
 
   return (
-    <div className="p-6 text-center">
+    <div
+      className="p-6 text-center"
+      data-cmo-welcome={client?.brand === "cmo" || undefined}
+    >
       {client ? <OAuthClientBackLink client={client} /> : null}
+      {client?.brand === "cmo" ? (
+        <Image
+          src="/images/logos/cmo-cuso-friendly.svg"
+          alt=""
+          width={96}
+          height={99}
+          className="mx-auto dark:invert"
+          loading="eager"
+        />
+      ) : null}
       <div className="flex items-end justify-center gap-2">
         <h1 className="text-2xl font-light text-balance tracking-tight">
           {client?.brand === "cmo" ? t("titleCmo") : t("title")}

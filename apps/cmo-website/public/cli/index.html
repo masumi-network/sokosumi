@@ -70,13 +70,13 @@
             </div>
             <span class="cli-install__meta" data-install-meta>Node 20+ · Zero install</span>
           </div>
-          <div class="cli-install__cmd-row">
+          <div class="cli-install__cmd-row" role="tabpanel" id="cli-install-panel" aria-label="Install command">
             <code class="cli-install__code">
               <span class="cli-prompt-sigil" aria-hidden="true">$</span>
               <span data-install-code>npx @cmo-xyz/cli</span>
             </code>
             <button class="cli-copy-btn" type="button" data-install-copy data-cta="cli_copy_install">
-              <span data-copy-label>Copy</span>
+              <span data-copy-label aria-live="polite">Copy</span>
             </button>
           </div>
         </div>
@@ -107,7 +107,7 @@
           </button>
         </div>
 
-        <div class="cli-terminal">
+        <div class="cli-terminal" role="tabpanel" id="cli-term-panel" aria-label="Terminal example">
           <div class="cli-terminal__chrome">
             <span class="cli-terminal__dots" aria-hidden="true">
               <span class="cli-dot-r"></span>
@@ -116,7 +116,7 @@
             </span>
             <span class="cli-terminal__title" data-term-title>cmo — ~/acme-app</span>
             <button class="cli-copy-btn cli-copy-btn--term" type="button" data-term-copy data-cta="cli_copy_scene">
-              <span data-copy-label>Copy</span>
+              <span data-copy-label aria-live="polite">Copy</span>
             </button>
           </div>
 
@@ -258,10 +258,10 @@
               <button class="cli-mcp-tab" type="button" role="tab" aria-selected="false" data-mcp-tab="curl">Direct CLI</button>
             </div>
             <button class="cli-copy-btn cli-copy-btn--term" type="button" data-mcp-copy data-cta="cli_copy_mcp">
-              <span data-copy-label>Copy</span>
+              <span data-copy-label aria-live="polite">Copy</span>
             </button>
           </div>
-          <pre class="cli-mcp-box__pre" data-mcp-pre></pre>
+          <pre class="cli-mcp-box__pre" role="tabpanel" id="cli-mcp-panel" aria-label="MCP configuration" data-mcp-pre></pre>
         </div>
       </div>
 

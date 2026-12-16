@@ -112,7 +112,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 18px;
   border: 1px solid transparent;
   border-radius: 5px;
@@ -245,6 +245,7 @@
   margin-top: 20px;
   display: flex;
   align-items: baseline;
+  flex-wrap: wrap;
   gap: 6px;
   min-height: 46px;
 }
@@ -289,7 +290,7 @@
 .pr-card__billing-note {
   margin-top: 6px;
   font-size: 12.5px;
-  color: var(--soft);
+  color: var(--mute);
   min-height: 20px;
   font-variant-numeric: tabular-nums;
 }
@@ -335,19 +336,18 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  flex-wrap: wrap;
 }
 
 .pr-card__net-icon {
-  width: 26px;
-  height: 26px;
+  flex: 0 1 26px;
+  min-width: 0;
+  aspect-ratio: 1;
   border-radius: 6px;
   border: 1px solid var(--line-color);
   background: var(--card);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: none;
 }
 
 .pr-card__list {
@@ -381,6 +381,7 @@
 .pr-card__cta {
   margin-top: 22px;
   width: 100%;
+  padding-inline: 12px;
   text-decoration: none;
 }
 
@@ -748,9 +749,31 @@
 }
 
 /* Responsive */
+@media (min-width: 961px) {
+  .pr-card {
+    display: grid;
+    grid-row: span 9;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+  }
+}
+
+@media (max-width: 360px), (min-width: 961px) and (max-width: 1040px) {
+  .pr-card__price-row {
+    gap: 4px;
+  }
+  .pr-card__unit--vip {
+    padding-inline: 6px;
+  }
+  .pr-card__strike {
+    margin-left: 0;
+    font-size: 13px;
+  }
+}
+
 @media (max-width: 960px) {
   .pr-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .pr-card__desc,
   .pr-card__highlights {
@@ -773,6 +796,15 @@
   }
   .pr-faq-aside {
     position: static;
+  }
+}
+
+@media (max-width: 720px) {
+  .pr-ref-banner {
+    max-width: min(100%, 36ch);
+    flex-direction: column;
+    font-size: 13px;
+    text-wrap: balance;
   }
 }
 
@@ -802,16 +834,15 @@
     height: 72px;
     margin-top: 0;
   }
+  .pr-h1 {
+    font-size: clamp(1.5rem, 8vw, 2.15rem);
+  }
   .pr-h1 .pr-hl {
     padding: 2px 10px 4px;
     border-radius: 8px;
   }
-  .pr-ref-banner {
-    width: 100%;
-    flex-wrap: wrap;
-    justify-content: flex-start;
-    padding: 12px 14px;
-    font-size: 13px;
+  .pr-toggle-wrap {
+    margin-top: 16px;
   }
   .pr-toggle {
     width: 100%;
@@ -853,5 +884,33 @@
   }
   .pr-faq-credits {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 375px) {
+  .pr-toggle:has([data-monthly-vip-badge]:not([hidden])) .pr-toggle__btn {
+    flex-direction: column;
+    min-height: 54px;
+  }
+  .pr-platform-chip {
+    font-size: 12px;
+    gap: 4px;
+    padding-inline: 2px;
+  }
+}
+
+@media (max-width: 640px) and (max-height: 700px) {
+  .pr-hero {
+    padding-top: 0;
+  }
+  .pr-hero-cuso {
+    width: 68px;
+    height: 68px;
+    margin-bottom: 0;
+  }
+  .pr-lead {
+    font-size: 15px;
+    line-height: 1.4;
+    margin-top: 14px;
   }
 }

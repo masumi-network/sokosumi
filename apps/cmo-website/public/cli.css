@@ -139,12 +139,11 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
-  overflow-x: auto;
+  overflow-wrap: anywhere;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 14.5px;
   font-weight: 600;
   color: var(--fg);
-  white-space: nowrap;
 }
 
 .cli-prompt-sigil {
@@ -158,8 +157,10 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  justify-content: center;
   min-height: 32px;
-  padding: 0 12px;
+  min-width: 74px;
+  padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: 7px;
   background: var(--tray);
@@ -459,12 +460,8 @@
 }
 
 .cli-terminal__input-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   min-width: 0;
-  overflow-x: auto;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   color: #ffffff;
 }
 
@@ -660,7 +657,8 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12.5px;
   line-height: 1.6;
-  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   color: #e4e4ec;
 }
 
@@ -721,6 +719,9 @@
   .cli-hero {
     padding-block: 18px 24px;
   }
+  .cli-h1 {
+    font-size: clamp(1.5rem, 8vw, 2rem);
+  }
   .cli-h1 .cli-hl {
     padding: 2px 10px 4px;
     border-radius: 8px;
@@ -728,6 +729,14 @@
   .cli-install__bar {
     flex-direction: column;
     align-items: flex-start;
+  }
+  .cli-install__tabs {
+    width: 100%;
+    flex-wrap: nowrap;
+  }
+  .cli-tab {
+    flex: 1 0 auto;
+    padding-inline: 6px;
   }
   .cli-install__cmd-row {
     padding: 12px;
@@ -746,8 +755,8 @@
   .cli-term-tab {
     width: 100%;
     justify-content: center;
-    min-height: 36px;
-    padding: 0 10px;
+    min-height: 44px;
+    padding: 0 6px;
     font-size: 12px;
   }
   .cli-terminal {
@@ -771,7 +780,7 @@
     padding: 12px 12px 10px;
   }
   .cli-ascii {
-    font-size: clamp(5.2px, 1.9vw, 8.5px);
+    font-size: clamp(5.2px, 1.78vw, 8.5px);
     margin-bottom: 10px;
   }
   .cli-tui-meta {
@@ -815,7 +824,6 @@
   .cli-mcp-box__tabs {
     flex-wrap: nowrap;
     gap: 2px;
-    min-width: 0;
   }
   .cli-mcp-tab {
     padding: 0 7px;
@@ -828,5 +836,34 @@
   .cli-closing-actions .cmo-btn {
     width: 100%;
     justify-content: center;
+  }
+}
+
+@media (max-width: 640px) and (max-height: 640px) {
+  :root { --nav-h: 56px; }
+  .cli-hero { padding-top: 8px; }
+  .cli-lead { margin-top: 12px; line-height: 1.45; }
+  .cli-install { margin-top: 12px; }
+}
+
+@media (max-width: 400px) {
+  .cli-mcp-box__top {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .cli-mcp-box__tabs {
+    justify-content: space-between;
+  }
+}
+
+@media (max-width: 360px) {
+  .cli-term-dot {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .cli-tab, .cli-term-tab, .cli-copy-btn, .cli-mcp-tab {
+    min-height: 44px;
   }
 }

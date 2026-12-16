@@ -160,80 +160,81 @@
     curl: 'cmo status\ncmo trends\ncmo call cuso_seo_read',
   };
 
-  async function copyText(text, btn, idleLabel) {
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(text);
-      }
-    } catch {
-      // Fallback ignored in headless/non-secure contexts
+  function setupTabs(group, render) {
+    const tabs = Array.from(document.querySelectorAll(`[data-${group}-tab]`));
+    if (!tabs.length) return;
+    const copy = document.querySelector(`[data-${group}-copy]`);
+    const label = copy?.querySelector("[data-copy-label]");
+    let command;
+    let version = 0;
+
+    function resetCopy() {
+      version++;
+      copy?.classList.remove("is-copied");
+      if (label) label.textContent = "Copy";
     }
-    if (!btn) return;
-    btn.classList.add("is-copied");
-    const labelEl = btn.querySelector("[data-copy-label]");
-    if (labelEl) {
-      labelEl.textContent = "Copied";
-    } else if (idleLabel) {
-      btn.textContent = "Copied";
+
+    function select(index) {
+      resetCopy();
+      tabs.forEach((tab, i) => {
+        tab.setAttribute("aria-selected", String(i === index));
+        tab.setAttribute("tabindex", i === index ? "0" : "-1");
+      });
+      command = render(tabs[index].dataset[`${group}Tab`]);
     }
-    window.setTimeout(() => {
-      btn.classList.remove("is-copied");
-      if (labelEl) {
-        labelEl.textContent = idleLabel || "Copy";
-      } else if (idleLabel) {
-        btn.textContent = idleLabel;
+
+    tabs.forEach((tab, i) => {
+      tab.setAttribute("aria-controls", `cli-${group}-panel`);
+      tab.addEventListener("click", () => select(i));
+      tab.addEventListener("keydown", (event) => {
+        let next;
+        if (event.key === "ArrowRight") next = (i + 1) % tabs.length;
+        else if (event.key === "ArrowLeft") next = (i + tabs.length - 1) % tabs.length;
+        else if (event.key === "Home") next = 0;
+        else if (event.key === "End") next = tabs.length - 1;
+        else return;
+        event.preventDefault();
+        select(next);
+        tabs[next].focus();
+      });
+    });
+
+    copy?.addEventListener("click", async () => {
+      resetCopy();
+      const attempt = version;
+      try {
+        await navigator.clipboard.writeText(command);
+        if (attempt !== version) return;
+        copy.classList.add("is-copied");
+        label.textContent = "Copied";
+      } catch {
+        if (attempt !== version) return;
+        label.textContent = "Blocked";
       }
-    }, 1600);
+      window.setTimeout(() => {
+        if (attempt === version) resetCopy();
+      }, 1600);
+    });
+
+    select(0);
   }
 
-  // 1. Install switcher
-  const installTabs = Array.from(document.querySelectorAll("[data-install-tab]"));
   const installCode = document.querySelector("[data-install-code]");
   const installMeta = document.querySelector("[data-install-meta]");
-  const installCopyBtn = document.querySelector("[data-install-copy]");
-  let activeInstallKey = "npx";
-
-  function applyInstall(key) {
-    const spec = INSTALL_METHODS[key] || INSTALL_METHODS.npx;
-    activeInstallKey = key;
-    installTabs.forEach((tab) => {
-      const selected = tab.dataset.installTab === key;
-      tab.setAttribute("aria-selected", selected ? "true" : "false");
-    });
+  setupTabs("install", (key) => {
+    const spec = INSTALL_METHODS[key];
     if (installCode) installCode.textContent = spec.command;
     if (installMeta) installMeta.textContent = spec.meta;
-  }
-
-  installTabs.forEach((tab) => {
-    tab.addEventListener("click", () => {
-      applyInstall(tab.dataset.installTab || "npx");
-    });
+    return spec.command;
   });
 
-  if (installCopyBtn) {
-    installCopyBtn.addEventListener("click", () => {
-      const spec = INSTALL_METHODS[activeInstallKey] || INSTALL_METHODS.npx;
-      copyText(spec.command, installCopyBtn, "Copy");
-    });
-  }
-
-  // 2. Hero terminal showcase
-  const termTabs = Array.from(document.querySelectorAll("[data-term-tab]"));
   const termTitle = document.querySelector("[data-term-title]");
   const termBrand = document.querySelector("[data-term-brand]");
   const termConn = document.querySelector("[data-term-conn]");
   const termLines = document.querySelector("[data-term-lines]");
   const termPrompt = document.querySelector("[data-term-prompt]");
-  const termCopyBtn = document.querySelector("[data-term-copy]");
-  let activeSceneKey = "release";
-
-  function applyScene(key) {
-    const scene = TERMINAL_SCENES[key] || TERMINAL_SCENES.release;
-    activeSceneKey = key;
-    termTabs.forEach((tab) => {
-      const selected = tab.dataset.termTab === key;
-      tab.setAttribute("aria-selected", selected ? "true" : "false");
-    });
+  setupTabs("term", (key) => {
+    const scene = TERMINAL_SCENES[key];
     if (termTitle) termTitle.textContent = scene.title;
     if (termBrand) termBrand.textContent = scene.brand;
     if (termConn) {
@@ -266,50 +267,13 @@
         }
       });
     }
-  }
-
-  termTabs.forEach((tab) => {
-    tab.addEventListener("click", () => {
-      applyScene(tab.dataset.termTab || "release");
-    });
+    return scene.copy;
   });
 
-  if (termCopyBtn) {
-    termCopyBtn.addEventListener("click", () => {
-      const scene = TERMINAL_SCENES[activeSceneKey] || TERMINAL_SCENES.release;
-      copyText(scene.copy, termCopyBtn, "Copy");
-    });
-  }
-
-  // 3. MCP config tabs
-  const mcpTabs = Array.from(document.querySelectorAll("[data-mcp-tab]"));
   const mcpPre = document.querySelector("[data-mcp-pre]");
-  const mcpCopyBtn = document.querySelector("[data-mcp-copy]");
-  let activeMcpKey = "claude";
-
-  function applyMcp(key) {
-    const snippet = MCP_SNIPPETS[key] || MCP_SNIPPETS.claude;
-    activeMcpKey = key;
-    mcpTabs.forEach((tab) => {
-      const selected = tab.dataset.mcpTab === key;
-      tab.setAttribute("aria-selected", selected ? "true" : "false");
-    });
+  setupTabs("mcp", (key) => {
+    const snippet = MCP_SNIPPETS[key];
     if (mcpPre) mcpPre.textContent = snippet;
-  }
-
-  mcpTabs.forEach((tab) => {
-    tab.addEventListener("click", () => {
-      applyMcp(tab.dataset.mcpTab || "claude");
-    });
+    return snippet;
   });
-
-  if (mcpCopyBtn) {
-    mcpCopyBtn.addEventListener("click", () => {
-      copyText(MCP_SNIPPETS[activeMcpKey] || MCP_SNIPPETS.claude, mcpCopyBtn, "Copy");
-    });
-  }
-
-  applyInstall("npx");
-  applyScene("release");
-  applyMcp("claude");
 })();
