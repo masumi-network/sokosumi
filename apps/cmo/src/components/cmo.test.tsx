@@ -24,8 +24,9 @@ import {
   StrategyCard,
   UpdateCard,
 } from "./app/cards";
+import { ChannelsPage } from "./app/channels-page";
 import { renderInline } from "./app/cmo-app";
-import { ChannelsPage, ResultsLead, ResultsPage } from "./app/pages";
+import { ResultsLead, ResultsPage } from "./app/pages";
 import { StrategyPage, StrategyVersions } from "./app/strategy-page";
 import { voiceDetail } from "./brand-profile";
 import { Onboarding } from "./onboarding";

@@ -12,6 +12,7 @@ export const CmoPathBaseContext = createContext<string | null>(null);
 
 interface ViewLinkProps extends Omit<ComponentProps<"a">, "href" | "onClick"> {
   view: View;
+  fragment?: string;
   open: (view: View) => void;
 }
 
@@ -19,14 +20,14 @@ interface ViewLinkProps extends Omit<ComponentProps<"a">, "href" | "onClick"> {
  * A link to one of the app's pages, opened in place without a page load. Reaching for it (pointer, touch, focus)
  * warms the page's chunk, so it opens without a wait.
  */
-export function ViewLink({ view, open, ...rest }: ViewLinkProps) {
+export function ViewLink({ view, open, fragment, ...rest }: ViewLinkProps) {
   const intent = viewIntent(view);
   const projectId = useContext(CmoProjectIdContext);
   const base = useContext(CmoPathBaseContext);
   return (
     <a
       {...rest}
-      href={pagePath(view, projectId, base)}
+      href={pagePath(view, projectId, base) + (fragment ? "#" + fragment : "")}
       onPointerEnter={(event) => {
         intent.onPointerEnter();
         rest.onPointerEnter?.(event);

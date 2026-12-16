@@ -7,8 +7,8 @@ import {
   cmoOverview as overview,
 } from "../test-fixtures/cmo";
 import { OutOfCreditsBanner } from "./app/cmo-app";
-import { SettingsPage } from "./app/pages";
 import { PausedBanner, subscribeOffer } from "./app/paused";
+import { SettingsPage } from "./app/settings-page";
 import { CheckoutStep } from "./onboarding/checkout-step";
 import { Refusal } from "./onboarding/refusal";
 import {
@@ -115,7 +115,7 @@ describe("Settings", () => {
     renderToStaticMarkup(
       <SettingsPage
         overview={overview()}
-        compose={() => {}}
+        section="billing"
         name="Ada"
         email="ada@example.com"
         startOver={async () => null}

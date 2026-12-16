@@ -458,10 +458,12 @@ function TomorrowPreview({
 }
 
 function formatUnconnectedCounts(item: UnconnectedChannelNeed): string {
-  const parts: string[] = [];
-  if (item.written > 0) parts.push(`${item.written} written`);
-  if (item.planned > 0) parts.push(`${item.planned} planned`);
-  return parts.length > 0 ? parts.join(" · ") : "Waiting to connect";
+  const { written, planned } = item;
+  const count = written || planned;
+  if (!count) return "Waiting to connect";
+  const posts = count === 1 ? "1 post" : `${count} posts`;
+  if (!written) return `${posts} planned`;
+  return planned ? `${posts} written · ${planned} planned` : `${posts} written`;
 }
 
 function NeedsYouList({
@@ -537,58 +539,69 @@ function NeedsYouList({
         <h2 id="today-needs">Needs you</h2>
         <span className="count num">{badgeCount}</span>
       </div>
-      <ul className="needs">
-        {nonChannelItems.map((item, index) => (
-          <li key={item.id} className="needs-row">
-            <span className="needs-mark" aria-hidden="true">
-              !
-            </span>
-            <span className="needs-text">
-              <b>{item.title}</b>
-              <span className="note">{item.detail}</span>
-            </span>
-            <button
-              type="button"
-              // One primary action on the page: the first thing to do.
-              className={
-                index === 0 ? "button" : "button button-secondary button-small"
-              }
-              {...viewIntent(item.entryId ? "calendar" : item.view)}
-              onClick={() =>
-                item.entryId ? openEntry(item.entryId) : open(item.view)
-              }
-            >
-              {item.action}
-            </button>
-          </li>
-        ))}
-        {unconnectedChannels.map((item, index) => {
-          const name = channelLabel(item.channel);
-          const isPrimary = nonChannelItems.length === 0 && index === 0;
-          return (
-            <li
-              key={`channel-${item.channel}`}
-              className="needs-row needs-channel-row"
-            >
-              <span className="needs-channel-icon" aria-hidden="true">
-                <ChannelIcon channel={item.channel} size={16} />
+      {nonChannelItems.length > 0 ? (
+        <ul className="needs">
+          {nonChannelItems.map((item, index) => (
+            <li key={item.id} className="needs-row">
+              <span className="needs-mark" aria-hidden="true">
+                !
               </span>
               <span className="needs-text">
-                <b>Connect {name}</b>
-                <span className="note num">
-                  {formatUnconnectedCounts(item)}
-                </span>
+                <b>{item.title}</b>
+                <span className="note">{item.detail}</span>
               </span>
-              <span className="needs-channel-actions">
+              <button
+                type="button"
+                // One primary action on the page: the first thing to do.
+                className={
+                  index === 0
+                    ? "button"
+                    : "button button-secondary button-small"
+                }
+                {...viewIntent(item.entryId ? "calendar" : item.view)}
+                onClick={() =>
+                  item.entryId ? openEntry(item.entryId) : open(item.view)
+                }
+              >
+                {item.action}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {unconnectedChannels.length > 0 ? (
+        <ul className="needs" aria-label="Channel connections">
+          {unconnectedChannels.map((item, index) => {
+            const name = channelLabel(item.channel);
+            const isPrimary = nonChannelItems.length === 0 && index === 0;
+            return (
+              <li
+                key={`channel-${item.channel}`}
+                className="needs-row needs-channel-row"
+              >
+                <span className="needs-channel-icon" aria-hidden="true">
+                  <ChannelIcon channel={item.channel} size={18} />
+                </span>
+                <span className="needs-text">
+                  <b>{name}</b>
+                  <span className="note num">
+                    {formatUnconnectedCounts(item)}
+                  </span>
+                </span>
                 {onSetChannelMode && item.planned > 0 ? (
                   <button
                     type="button"
                     className="button button-ghost button-small"
                     disabled={busy !== null}
+                    aria-label={
+                      busy === `dismiss:${item.channel}`
+                        ? `Turning off ${name}…`
+                        : `Turn off ${name}`
+                    }
                     onClick={() => void handleDismiss(item.channel)}
                   >
                     {busy === `dismiss:${item.channel}`
-                      ? "Hiding…"
+                      ? "Turning off…"
                       : "Turn off"}
                   </button>
                 ) : null}
@@ -600,15 +613,20 @@ function NeedsYouList({
                       : "button button-secondary button-small"
                   }
                   disabled={busy !== null}
+                  aria-label={
+                    busy === `connect:${item.channel}`
+                      ? `Opening ${name}…`
+                      : `Connect ${name}`
+                  }
                   onClick={() => void handleConnect(item.channel)}
                 >
                   {busy === `connect:${item.channel}` ? "Opening…" : "Connect"}
                 </button>
-              </span>
-            </li>
-          );
-        })}
-      </ul>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
       {error ? (
         <p className="alert" role="alert">
           {error}

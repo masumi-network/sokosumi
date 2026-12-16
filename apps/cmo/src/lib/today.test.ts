@@ -44,7 +44,7 @@ describe("needsYou", () => {
       ["drafts", "calendar"],
       ["connect", "channels"],
     ]);
-    expect(items[1]?.title).toBe("1 post waits for your OK");
+    expect(items[1]?.title).toBe("1 post needs approval");
     expect(items[2]?.title).toBe("Connect LinkedIn");
     expect(items[2]?.detail).toBe("1 post is written and waits for it.");
   });

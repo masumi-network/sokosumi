@@ -60,12 +60,16 @@ const brain = lazyChunk(
   () => import("./pages").then((module) => module.BrandBrainPage),
 );
 const channels = lazyChunk(
-  dynamic(() => import("./pages").then((module) => module.ChannelsPage)),
-  () => import("./pages").then((module) => module.ChannelsPage),
+  dynamic(() =>
+    import("./channels-page").then((module) => module.ChannelsPage),
+  ),
+  () => import("./channels-page").then((module) => module.ChannelsPage),
 );
 const settings = lazyChunk(
-  dynamic(() => import("./pages").then((module) => module.SettingsPage)),
-  () => import("./pages").then((module) => module.SettingsPage),
+  dynamic(() =>
+    import("./settings-page").then((module) => module.SettingsPage),
+  ),
+  () => import("./settings-page").then((module) => module.SettingsPage),
 );
 
 export const CalendarPage = calendar.Component;

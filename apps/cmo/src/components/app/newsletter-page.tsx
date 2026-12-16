@@ -8,6 +8,7 @@ import type {
 import { Loader2 } from "lucide-react";
 import { useState } from "react";
 import { useLoaded } from "../../hooks/effects/use-loaded";
+import { useScrollIntoViewWhen } from "../../hooks/effects/use-scroll-into-view-when";
 import {
   formatNewsletterRate,
   type NewsletterActions,
@@ -18,6 +19,8 @@ import {
 import { PageLead } from "./page-lead";
 
 interface NewsletterPageProps {
+  focusIssue?: string | null;
+  focusRequest?: number;
   actions: NewsletterActions;
   onListSizeChange?: () => void;
 }
@@ -57,6 +60,8 @@ function formatDateTime(value: Date | string | null, timeZone: string): string {
 }
 
 export function NewsletterPage({
+  focusIssue,
+  focusRequest,
   actions,
   onListSizeChange,
 }: NewsletterPageProps) {
@@ -66,6 +71,12 @@ export function NewsletterPage({
     failed,
     reload,
   } = useLoaded(actions.loadNewsletter);
+
+  useScrollIntoViewWhen(
+    () => document.getElementById("issue-" + focusIssue),
+    !!data && !!focusIssue,
+    { block: "center", resetKey: focusRequest },
+  );
 
   if (failed && !data) {
     return (
@@ -624,7 +635,11 @@ function IssuesSection({
         <div className="stack-sm">
           <p className="label">Drafted by Cuso in your Calendar</p>
           {data.draftPieces.map((piece) => (
-            <div className="li" key={piece.entryId}>
+            <div
+              className="li"
+              id={"issue-piece-" + piece.entryId}
+              key={piece.entryId}
+            >
               <span className="grow">
                 <b>{piece.title}</b>
                 {piece.date ? (
@@ -781,7 +796,7 @@ function IssuesSection({
                 : `${activeCount.toLocaleString("en-US")} active subscribers`;
 
             return (
-              <div className="stack-sm" key={issue.id}>
+              <div className="stack-sm" id={"issue-" + issue.id} key={issue.id}>
                 <div className="li">
                   <span className="grow">
                     <b>{issue.subject}</b>

@@ -5,13 +5,15 @@
 - Adds, switches, or disconnects a social account in Channels; disconnecting asks for inline confirmation first so accidental clicks never drop a connected account.
 - Connects Google Analytics, Search Console or, for a shop, Shopify under "Your numbers" in Channels (also on Results); back from Google, they are on the page they started from and the row says Connected. Search Console is the one place for Google search on Channels; once connected it links to SEO.
 - Adds, edits or removes a competitor (up to 5) in "Who I watch", first on the Competitors tab, or on the Brand Brain's Competitors tile.
-- Opens Settings from their avatar at the top of the sidebar (More on a phone).
-- Reads the CMO Terms, Privacy Policy, DPA and Imprint beside the subscription in Settings.
+- Opens Settings from the account row above Cuso (Account on a phone). Channels opens first. Workspace and Personal group the settings.
+- Opens Tools for Brand Brain, Strategy, Competitors, Trends, SEO, Newsletter and Pictures.
+- Uses the magnifier or Command or Control plus K to search the current business. A match in a post’s text opens that post. Search also covers newsletter issues, recent chat, settings and navigation.
+- Reads the CMO Terms, Privacy Policy, DPA and Imprint under Account in Settings.
 - Changes the plan, checks remaining credits and the per-category breakdown (writing, pictures, short videos, talking videos, SEO audits) from the circular credits ring in the sidebar footer, in Settings, or via "See breakdown" from Chat and Results, tops up credits, opens billing.
 - Changes the time zone.
 - Updates talking and short video preferences under "Video and presenter" in Settings (upload or remove a consented selfie, toggle background music and hook B-roll, choose a default presenter and voice).
 - Opens any unsent piece on the Calendar or Today in the centered native post preview modal to edit copy live, copy or download media, click "Regenerate visual" for a fresh image or video, edit non-social Markdown pieces (articles, newsletters, landing copy) inline, or tap the bottom-right mini Cuso launcher to send a scoped quick-chat change request with suggestion chips or custom text.
-- Connects Claude, Cursor, Codex, OpenClaw, or another MCP agent from the "Connect your own agent" CTA at the bottom of the sidebar (which opens a setup modal) or under "Connect your agent" in Settings (`https://mcp.cmo.xyz`, client snippets, and a brand-tailored starter prompt).
+- Connects Claude, Cursor, Codex, OpenClaw, or another MCP agent from the "Connect your own agent" item in the account menu (which opens a setup modal) or under Integrations in Settings (`https://mcp.cmo.xyz`, client snippets, and a brand-tailored starter prompt).
 - Hires a second Cuso for another website, and switches between them.
 - Reads the AI content notice and can add cmo.xyz as a preferred Google source in Settings.
 - Starts over (archives this Cuso).

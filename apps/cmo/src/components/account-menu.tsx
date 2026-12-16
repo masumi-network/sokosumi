@@ -20,8 +20,8 @@ interface AccountMenuProps {
   cusoPicker?: boolean;
   /** The button's content in place of the label pill: the person's avatar. */
   trigger?: ReactNode;
-  /** Items above the theme switch (the person, Settings); `close` shuts the menu. */
-  children?: (close: () => void) => ReactNode;
+  /** Items above the theme switch (the person, Settings) can now also follow it; `close` shuts the menu. */
+  children?: (close: () => void, theme: ReactNode) => ReactNode;
 }
 
 /**
@@ -37,6 +37,7 @@ export function AccountMenu({
   trigger: person,
   children,
 }: AccountMenuProps) {
+  const theme = <ThemeToggle className="ob-who-item" withLabel />;
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -71,8 +72,7 @@ export function AccountMenu({
       </button>
       {open ? (
         <div className="ob-who-menu">
-          {children?.(() => setOpen(false))}
-          <ThemeToggle className="ob-who-item" withLabel />
+          {children ? children(() => setOpen(false), theme) : theme}
           {cusoPicker ? (
             <a className="ob-who-item" href="/?cusos=1">
               <Users size={14} aria-hidden="true" />

@@ -34,21 +34,23 @@ afterEach(async () => {
 });
 
 const tabs = () =>
-  [...container.querySelectorAll<HTMLElement>(".tabbar > .tab")].map(
+  [...container.querySelectorAll<HTMLElement>(".tabbar .tab")].map(
     (tab) => tab.textContent,
   );
 
-it("puts Today, Calendar, Results and More under the thumb", async () => {
+it("puts Today, Calendar, Results, Tools and Account under the thumb", async () => {
   await act(async () => root.render(<FixtureApp view="today" />));
-  expect(tabs()).toEqual(["2Today", "Calendar", "Results", "More"]);
+  expect(tabs()).toEqual(["2Today", "Calendar", "Results", "Tools", "Account"]);
   expect(container.querySelector(".tabbar .tab.active")?.textContent).toBe(
     "2Today",
   );
 });
 
-it("opens every other page from More, and closes on a pick or Escape", async () => {
+it("opens Settings from Account, and closes on a pick or Escape", async () => {
   await act(async () => root.render(<FixtureApp view="today" />));
-  const more = container.querySelector<HTMLButtonElement>(".tabbar button.tab");
+  const more = container.querySelector<HTMLButtonElement>(
+    ".tabbar > button.tab",
+  );
   await act(async () => more?.click());
   expect(more?.getAttribute("aria-expanded")).toBe("true");
   const links = [
@@ -67,10 +69,10 @@ it("opens every other page from More, and closes on a pick or Escape", async () 
   // Settings itself is on screen, not Today kept while its chunk loads.
   expect(
     [...container.querySelectorAll(".page-body h3")].map((h) => h.textContent),
-  ).toContain("Credits");
+  ).toContain("Connected channels");
   // A page under More marks More as where you are.
   expect(container.querySelector(".tabbar .tab.active")?.textContent).toBe(
-    "More",
+    "Account",
   );
 
   await act(async () => more?.click());
@@ -78,4 +80,33 @@ it("opens every other page from More, and closes on a pick or Escape", async () 
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
   });
   expect(container.querySelector(".tabbar-more")).toBeNull();
+});
+
+it("finds a Settings section by its contents and keeps the fixture URL", async () => {
+  await act(async () => root.render(<FixtureApp view="today" />));
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>(".phonebar .app-search-trigger")
+      ?.click(),
+  );
+  const field = container.querySelector<HTMLInputElement>(
+    ".global-search input",
+  );
+  if (!field) throw new Error("Missing search field");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(field, "time zone");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () =>
+    container
+      .querySelector<HTMLElement>('[role="option"][aria-selected="true"]')
+      ?.click(),
+  );
+  expect(window.location.hash).toBe("#cuso");
+  expect(container.querySelector(".settings-detail")?.textContent).toContain(
+    "What Cuso does when",
+  );
 });

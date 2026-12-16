@@ -1,17 +1,14 @@
 "use client";
 
-import { LogOut, Menu, Users } from "lucide-react";
+import { CircleUserRound, LogOut, Plug, Settings, Users } from "lucide-react";
 import { useRef, useState } from "react";
 import { useEventListener } from "../../hooks/effects/use-event-listener";
 import { AGENT_NAME } from "../../lib/agent";
 import type { View } from "../../lib/views";
 import { ThemeToggle } from "../theme-toggle";
-import { isBrandPage } from "./brand-menu";
-import { VIEWS } from "./sidebar";
+import { ToolsMenu } from "./brand-menu";
+import { MAIN } from "./sidebar";
 import { ViewLink } from "./view-link";
-
-/** The places an owner goes most; the rest sit under More, and the chat floats over every page. */
-const TABS: readonly View[] = ["today", "calendar", "results"];
 
 interface TabBarProps {
   view: View;
@@ -19,26 +16,30 @@ interface TabBarProps {
   /** What needs the owner, counted on Today. */
   needs: number;
   manyCusos?: boolean;
+  onConnectAgent: () => void;
   signOut?: () => Promise<void>;
 }
 
 /**
  * The phone's navigation: a bar at the bottom within the thumb's reach,
- * Today, Calendar and Results, and More for every other page.
+ * Today, Calendar and Results, and More for every other page in the original layout. Tools and Account now separate those destinations.
  */
 export function TabBar({
   view,
   onSelect,
   needs,
   manyCusos = false,
+  onConnectAgent,
   signOut,
 }: TabBarProps) {
   const [open, setOpen] = useState(false);
-  const root = useRef<HTMLElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   const more = useRef<HTMLButtonElement>(null);
 
   useEventListener(open ? "document" : null, "pointerdown", (event) => {
-    if (root.current?.contains(event.target as Node)) return;
+    const target = event.target as Node;
+    if (more.current?.contains(target) || menu.current?.contains(target))
+      return;
     setOpen(false);
   });
   useEventListener(open ? "document" : null, "keydown", (event) => {
@@ -51,33 +52,39 @@ export function TabBar({
     setOpen(false);
     onSelect(next);
   };
-  // The brand's pages open from the top bar's brand menu, not from More.
-  const inMore = !TABS.includes(view) && !isBrandPage(view);
+  // The brand's pages open from Tools instead of the top bar's brand menu or More.
+  const inMore = view === "settings" || view === "channels";
   return (
-    <nav className="tabbar" aria-label="Main" ref={root}>
+    <nav className="tabbar" aria-label="Main">
       {open ? (
-        <div className="tabbar-more" id="tabbar-more">
-          {VIEWS.filter(([id]) => !TABS.includes(id) && !isBrandPage(id)).map(
-            ([id, label, Icon]) => (
-              <ViewLink
-                key={id}
-                view={id}
-                open={pick}
-                className={view === id ? "active" : ""}
-                aria-current={view === id ? "page" : undefined}
-              >
-                <Icon size={16} aria-hidden="true" />
-                {label}
-              </ViewLink>
-            ),
-          )}
+        <div className="tabbar-more" id="tabbar-more" ref={menu}>
           {manyCusos ? (
             <a href="/?cusos=1">
               <Users size={16} aria-hidden="true" />
               Your {AGENT_NAME}s
             </a>
           ) : null}
+          <button
+            type="button"
+            className="tabbar-more-item"
+            onClick={() => {
+              setOpen(false);
+              onConnectAgent();
+            }}
+          >
+            <Plug size={16} aria-hidden="true" />
+            Connect your own agent
+          </button>
           <ThemeToggle className="tabbar-more-item" withLabel />
+          <ViewLink
+            view="channels"
+            open={pick}
+            className={inMore ? "active" : ""}
+            aria-current={inMore ? "page" : undefined}
+          >
+            <Settings size={16} aria-hidden="true" />
+            Settings
+          </ViewLink>
           {signOut ? (
             <form action={signOut}>
               <button type="submit" className="tabbar-more-item">
@@ -88,7 +95,8 @@ export function TabBar({
           ) : null}
         </div>
       ) : null}
-      {VIEWS.filter(([id]) => TABS.includes(id)).map(([id, label, Icon]) => (
+      {/* The places an owner goes most; the rest sit under More in the original layout, and the chat floats over every page. */}
+      {MAIN.map(([id, label, Icon]) => (
         <ViewLink
           key={id}
           view={id}
@@ -107,18 +115,19 @@ export function TabBar({
           {label}
         </ViewLink>
       ))}
+      <ToolsMenu mobile view={view} onSelect={pick} />
       <button
         ref={more}
         type="button"
-        className={inMore ? "tab active" : "tab"}
+        className={open || inMore ? "tab active" : "tab"}
         aria-expanded={open}
-        aria-controls="tabbar-more"
+        aria-controls={open ? "tabbar-more" : undefined}
         onClick={() => setOpen((value) => !value)}
       >
         <span className="tab-icon">
-          <Menu size={20} aria-hidden="true" />
+          <CircleUserRound size={20} aria-hidden="true" />
         </span>
-        More
+        Account
       </button>
     </nav>
   );

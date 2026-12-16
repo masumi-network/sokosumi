@@ -92,9 +92,7 @@ it("opens on Today: the greeting, the month, the week, what needs the owner befo
     (draft) => draft.status === "NEEDS_APPROVAL",
   ).length;
   expect(needs).toContain(
-    waiting === 1
-      ? "1 post waits for your OK"
-      : `${waiting} posts wait for your OK`,
+    waiting === 1 ? "1 post needs approval" : `${waiting} posts need approval`,
   );
   expect(
     container.querySelectorAll(".needs-channel-row").length,

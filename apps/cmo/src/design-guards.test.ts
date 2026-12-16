@@ -544,7 +544,7 @@ describe("buttons act, pickers pick", () => {
 
   it("draws the pick where it shows: the card fill on a tinted row, an answer pressed in", () => {
     // The sidebar and the phone's top bar are already the tint (--surface).
-    for (const selector of [".nav a.active", ".brand-button[data-active]"]) {
+    for (const selector of [".nav a.active", ".tools-button[data-active]"]) {
       expect(rule(selector), selector).toMatch(/background:\s*var\(--card\)/);
     }
     // An answer already given stays pressed in, on a white or a grey row.
@@ -627,7 +627,7 @@ describe("buttons act, pickers pick", () => {
       ),
     ).toEqual([]);
     expect(
-      offLookPicks('.brand-menu a[aria-current="page"] { font-weight: 600; }'),
+      offLookPicks('.tools-menu a[aria-current="page"] { font-weight: 600; }'),
     ).toEqual([]);
   });
 });
@@ -1005,19 +1005,17 @@ describe("Banner contrast", () => {
     expect(stripOverrides).toContain(".button-ghost:hover");
   });
 
-  it("keeps --press opaque and gives .needs buttons a dark focus ring in both themes", () => {
+  it("keeps --press opaque and gives .needs buttons a contrasting focus ring in both themes", () => {
     const pressToken = /^\s*--press:\s*([^;]+);/m.exec(css)?.[1]?.trim() ?? "";
     expect(pressToken).not.toBe("");
-    // Semi-transparent press fills let yellow (.needs) and strip (.banner) surfaces bleed through.
+    // Semi-transparent press fills let coloured surfaces like the warning disc and strip (.banner) bleed through.
     expect(pressToken).not.toMatch(/\/|rgba|hsla/);
 
     const needsFocus = rulesOf(css)
       .filter((r) => r.selector === ".needs :is(.button, a):focus-visible")
       .map((r) => r.body)
       .join("\n");
-    expect(needsFocus).toMatch(
-      /outline:\s*2px solid var\(--primary-foreground\)/,
-    );
+    expect(needsFocus).toMatch(/outline:\s*2px solid var\(--foreground\)/);
 
     const buttonHover = rulesOf(css).some(
       (r) => r.selector === ".button:hover:not(:disabled)",

@@ -1220,38 +1220,47 @@ textarea:focus {
 }
 
 .brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--foreground);
+  text-decoration: none;
   position: relative;
   flex: 1;
   min-width: 0;
 }
 
-/* The business is a menu button: the brand's pages and its site. */
-.brand-button {
+/* The business is a menu button: the brand's pages and its site. Tools now owns the picker, and the brand links to the site. */
+.tools-button {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 4px 8px 4px 4px;
+  padding: 0 12px;
+  justify-content: space-between;
+  height: 40px;
   border: 1px solid var(--clear);
   border-radius: var(--radius);
   background: none;
   color: var(--foreground);
   font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
   text-align: left;
   cursor: pointer;
 }
 
-.brand-button:hover:not(:disabled),
-.brand-button[aria-expanded="true"] {
+.tools-button:hover:not(:disabled),
+.tools-button[aria-expanded="true"] {
   border-color: var(--control-line-strong);
   background: var(--surface);
 }
 
-.brand-button:active:not(:disabled) {
+.tools-button:active:not(:disabled) {
   background: var(--press);
 }
 
-.brand-button:focus-visible {
+.tools-button:focus-visible {
   outline: 2px solid var(--foreground);
   outline-offset: 2px;
 }
@@ -1260,7 +1269,8 @@ textarea:focus {
  * One of the brand's pages is open: it reads as the page you are on. The
  * sidebar and the phone's top bar are already the tint, so it takes the card.
  */
-.brand-button[data-active] {
+.tools-button[data-active] {
+  font-weight: 600;
   border-color: var(--control-line-strong);
   background: var(--card);
 }
@@ -1289,31 +1299,71 @@ textarea:focus {
   font-size: 0.75rem;
 }
 
-.brand-chevron {
-  flex: none;
-  color: var(--muted);
-  transition: transform 150ms;
-}
-
-.brand-button[aria-expanded="true"] .brand-chevron {
-  transform: rotate(180deg);
-}
-
-.brand-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  z-index: 6;
+.app-search-trigger {
   display: grid;
-  gap: 2px;
-  width: max(100%, 220px);
-  padding: 6px;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  margin-left: auto;
+  color: var(--muted);
+  border: 1px solid var(--clear);
+  background: none;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.app-search-trigger:hover,
+.app-search-trigger:focus-visible {
+  color: var(--foreground);
+  border-color: var(--control-line-strong);
+}
+.tools-button svg {
+  color: var(--muted);
+}
+.tools-menu {
+  position: fixed;
+  top: clamp(8px, calc(100dvh - 424px), 256px);
+  left: calc(var(--side-width) + 6px);
+  max-height: calc(100dvh - 20px);
+  overflow: auto;
+  z-index: 6;
+  width: 248px;
+  padding: 8px;
   border: var(--line-width) solid var(--line);
   border-radius: var(--radius);
   background: var(--card);
 }
-
-.brand-menu a {
+@supports (top: anchor(top)) {
+  .side .tools-button {
+    anchor-name: --tools-trigger;
+  }
+  .side .tools-menu {
+    position-anchor: --tools-trigger;
+    top: clamp(8px, anchor(top), 100dvh - 424px);
+  }
+}
+.tools-menu [role="group"] + [role="group"] {
+  border-top: 1px solid var(--border);
+  margin-top: 6px;
+  padding-top: 6px;
+}
+.tools-menu .note {
+  padding: 5px 10px 4px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.nav .tools-menu a {
+  border: 0;
+  white-space: normal;
+}
+.nav .tools-menu a:active {
+  transform: none;
+}
+.nav .tools-menu a:hover {
+  background: var(--surface);
+}
+.tools-menu a {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1325,21 +1375,21 @@ textarea:focus {
   text-decoration: none;
 }
 
-.brand-menu a:hover,
-.brand-menu a:focus-visible {
+.tools-menu a:hover,
+.tools-menu a:focus-visible {
   background: var(--surface);
 }
 
-.brand-menu a:focus-visible {
+.tools-menu a:focus-visible {
   outline: 2px solid var(--foreground);
   outline-offset: -2px;
 }
 
-.brand-menu a[aria-current="page"] {
+.tools-menu a[aria-current="page"] {
   font-weight: 600;
 }
 
-.brand-menu a[aria-current="page"]::after {
+.tools-menu a[aria-current="page"]::after {
   margin-left: auto;
   width: 8px;
   height: 8px;
@@ -1348,33 +1398,54 @@ textarea:focus {
   content: "";
 }
 
-.brand-menu .brand-menu-site {
-  margin-top: 4px;
-  border-top: 1px solid var(--border);
-  border-radius: 0 0 var(--radius) var(--radius);
-  color: var(--muted);
-}
-
 /* A phone's top bar: only the brand's menu (desktop has the sidebar). */
 .phonebar {
   display: none;
 }
 
 .side .ob-who {
+  margin: 0 16px 12px;
   position: relative;
   flex: none;
 }
 
-.who-button {
+.account-name {
+  flex: 1;
+  min-width: 0;
   display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
+  gap: 1px;
+  text-align: left;
+}
+.account-name > * {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.account-name span {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.who-button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 10px;
+  padding: 5px 10px 5px 5px;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 0.875rem;
+  border: 1px solid var(--clear);
+  border-radius: var(--radius);
   background: none;
   cursor: pointer;
 }
 
+.who-button:hover,
+.who-button[aria-expanded="true"],
+.who-button:has(.avatar-ring-active) {
+  background: var(--card);
+  border-color: var(--control-line-strong);
+}
 .who-button:focus-visible {
   outline: 2px solid var(--foreground);
   outline-offset: 2px;
@@ -1423,12 +1494,19 @@ textarea:focus {
   background: var(--stage);
 }
 
+.side .ob-who-menu .ob-who-item {
+  font-size: 0.875rem;
+  min-height: 40px;
+}
 .side .ob-who-menu {
-  top: calc(100% + 6px);
+  top: auto;
+  bottom: calc(100% + 6px);
+  max-height: max(120px, calc(100dvh - 320px));
+  overflow-y: auto;
   right: 0;
   left: auto;
   z-index: 4;
-  width: 260px;
+  width: 100%;
 }
 
 .ob-who-person {
@@ -1518,19 +1596,11 @@ textarea:focus {
 }
 
 /* The chat, set apart above the pages in Cuso's Iris: always there, so it
-   reads as the way to Cuso, not one more page to pick. */
+   reads as the way to Cuso, not one more page to pick. Iris now stays on
+   his face, aligned with the count and the Tools chevron. */
 .nav a.nav-chat {
-  margin-bottom: 16px;
-  padding-left: 8px;
-  border-color: var(--line);
-  background: var(--primary);
-  color: var(--primary-foreground);
-  font-weight: 600;
-}
-
-.nav a.nav-chat:hover {
-  border-color: var(--line);
-  background: var(--primary-hover);
+  margin-bottom: 4px;
+  padding-right: 9px;
 }
 
 .nav-chat .cuso-face {
@@ -1867,7 +1937,7 @@ button.cuso-says:focus-visible {
   border-radius: 50%;
   background: var(--card);
   background-clip: padding-box;
-  box-shadow: var(--shadow-button);
+  box-shadow: var(--shadow);
   color: var(--foreground);
   cursor: pointer;
   transition:
@@ -2606,11 +2676,13 @@ button.cuso-says:focus-visible {
 
 /* Cuso speaks from the left and keeps clear of the right edge; the owner's
    words sit on the right in a flat bubble and keep clear of the left. */
-.thread > .msg-cuso {
+.thread > .msg-cuso,
+.thread-anchor > .msg-cuso {
   padding-right: clamp(24px, 10%, 88px);
 }
 
-.thread > .msg-mine {
+.thread > .msg-mine,
+.thread-anchor > .msg-mine {
   padding-left: clamp(48px, 18%, 160px);
 }
 
@@ -3795,7 +3867,7 @@ video.draft-media {
   }
 
   .phonebar .brand {
-    flex: 0 1 auto;
+    flex: 1 1 auto;
     max-width: 100%;
   }
 
@@ -6740,6 +6812,9 @@ button.cal-card.cal-placeholder:hover {
   padding: 20px 24px;
 }
 
+.today-month .today-section-head {
+  padding-right: 60px;
+}
 .today-month .month {
   padding: 0;
   border: 0;
@@ -6963,12 +7038,12 @@ button.cal-card.cal-placeholder:hover {
     display: grid;
   }
 
-  .needs .needs-row {
+  .today-needs .needs .needs-row {
     padding: 10px 16px;
   }
 }
 
-/* Cuso's pill points here: the box blinks to the card's ground twice, at
+/* Cuso's pill points here: the box pulses twice between the card and the neutral press tint, at
    any window height. */
 @media (prefers-reduced-motion: no-preference) {
   .needs[data-flash],
@@ -6980,12 +7055,10 @@ button.cal-card.cal-placeholder:hover {
 @keyframes needs-flash {
   25%,
   75% {
-    background: var(--card);
+    background: var(--press);
   }
-  0%,
-  50%,
-  100% {
-    background: var(--warn);
+  50% {
+    background: var(--card);
   }
 }
 
@@ -7029,7 +7102,7 @@ button.cal-card.cal-placeholder:hover {
   margin-left: auto;
 }
 
-/* What needs the owner: one yellow card, a row each. */
+/* What needs the owner: one neutral card per group, a row each, with yellow reserved for the alert disc. */
 .needs {
   display: grid;
   margin: 0;
@@ -7037,86 +7110,113 @@ button.cal-card.cal-placeholder:hover {
   overflow: hidden;
   border: var(--line-width) solid var(--line);
   border-radius: var(--radius);
-  background: var(--warn);
-  color: var(--primary-foreground);
+  background: var(--card);
+  color: var(--foreground);
   list-style: none;
 }
 
+.today-needs {
+  container-type: inline-size;
+}
+
 .needs .needs-row {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 12px 16px;
+  gap: 6px 12px;
   max-width: none;
-  padding: 16px 20px;
+  padding: 13px 18px;
 }
 
 .needs-row + .needs-row {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border);
 }
 
-.needs-mark {
+.needs-mark,
+.needs-channel-icon {
   display: grid;
-  flex: none;
   place-items: center;
   width: 28px;
   height: 28px;
-  border: var(--line-width) solid var(--line);
+  border: var(--line-width) solid var(--border);
   border-radius: 50%;
-  background: var(--card);
-  color: var(--foreground);
+  background: var(--surface);
+}
+
+.needs-mark {
+  background: var(--warn);
+  color: var(--primary-foreground);
   font-weight: 600;
 }
 
 .needs-text {
   display: grid;
-  flex: 1 1 220px;
   gap: 2px;
-  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.needs-text .note {
-  color: var(--primary-foreground);
+.needs-text b {
+  font-weight: 600;
 }
 
-.needs .button-secondary {
-  margin-left: auto;
+.needs-row > .button:last-child {
+  grid-column: 4;
+  min-width: 118px;
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 0.8125rem;
 }
 
-.needs .button-ghost {
-  color: var(--primary-foreground);
+.needs-row .button-secondary {
+  box-shadow: none;
+  border-color: var(--field-line);
 }
 
-.needs .button-ghost:hover:not(:disabled) {
-  color: var(--primary-foreground);
+.needs-row .button-secondary:active:not(:disabled) {
+  transform: none;
 }
 
-.needs-channel-icon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: var(--line-width) solid var(--line);
-  border-radius: 50%;
-  background: var(--card);
+.needs-row .button-ghost {
+  font-weight: 500;
+  padding-inline: 4px;
 }
 
-.needs-channel-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
+@container (max-width: 520px) {
+  .needs .needs-row {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    gap: 0 10px;
+    padding: 12px 14px;
+  }
+
+  .needs-row > .button:last-child {
+    grid-column: 3;
+    grid-row: 1;
+    min-width: 80px;
+    min-height: 40px;
+  }
+
+  .needs-row .button-ghost {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: start;
+    padding-inline: 0;
+  }
+
+  .needs-row:not(.needs-channel-row) .needs-text {
+    grid-column: 2 / -1;
+  }
+
+  .needs-row:not(.needs-channel-row) > .button:last-child {
+    grid-column: 2 / -1;
+    grid-row: 2;
+    justify-self: start;
+    margin-top: 10px;
+  }
 }
 
-.needs-channel-actions .button-secondary {
-  margin-left: 0;
-}
-
-/* The Needs you card stays yellow in dark mode, so focus rings must use dark ink. */
+/* The Needs you card follows the theme, so focus rings use the matching foreground in both modes. */
 .needs :is(.button, a):focus-visible {
-  outline: 2px solid var(--primary-foreground);
+  outline: 2px solid var(--foreground);
   outline-offset: 3px;
 }
 
@@ -8022,10 +8122,46 @@ button.week-more {
 }
 
 @media (max-width: 860px) {
+  .tabbar:has(.tools-menu, .tabbar-more) {
+    z-index: 24;
+  }
+  .tabbar:has(.tools-menu, .tabbar-more)
+    .tab.active:not([aria-expanded="true"])
+    .tab-icon {
+    border-color: var(--clear);
+    background: none;
+  }
+  .tabbar:has(.tools-menu, .tabbar-more)
+    .tab.active:not([aria-expanded="true"]) {
+    color: var(--muted);
+    font-weight: 500;
+  }
+  .tabbar:has(.tools-menu, .tabbar-more)::before {
+    content: "";
+    position: fixed;
+    inset: 0 0 calc(64px + env(safe-area-inset-bottom));
+    background: var(--scrim);
+    pointer-events: auto;
+  }
+  .tabbar .tools .tab {
+    width: 100%;
+  }
+  .tabbar .tools-menu {
+    top: auto;
+    bottom: calc(100% + 12px);
+    left: 8px;
+    right: 8px;
+    width: auto;
+    position: absolute;
+    max-height: calc(100dvh - 100px);
+  }
+  .tabbar .tools-menu a {
+    min-height: 44px;
+  }
   .tabbar {
     position: relative;
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
     border-top: var(--line-width) solid var(--line);
     background: var(--surface);
@@ -8501,55 +8637,6 @@ button.week-more {
   gap: 8px;
   margin-top: auto;
   padding-top: 12px;
-}
-
-.side-mcp-cta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  padding: 10px 12px;
-  border: var(--line-width) solid var(--line);
-  border-radius: var(--radius);
-  background: var(--card);
-  color: var(--foreground);
-  text-align: left;
-  cursor: pointer;
-  transition:
-    background-color 140ms ease,
-    transform 140ms ease;
-}
-
-.side-mcp-cta:hover {
-  background: var(--surface);
-  transform: translateY(-1px);
-}
-
-.side-mcp-cta-body {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.side-mcp-cta-head {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.8125rem;
-  font-weight: 700;
-  line-height: 1.2;
-}
-
-.side-mcp-cta-sub {
-  color: var(--muted);
-  font-size: 0.75rem;
-  line-height: 1.25;
-}
-
-.side-mcp-cta-arrow {
-  flex: none;
-  color: var(--muted);
 }
 
 .side-foot-row {
