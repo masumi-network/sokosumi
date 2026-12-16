@@ -357,6 +357,90 @@ function makeNormalizer(runStart: number, generatedSince: number) {
   return { normalize, header, text };
 }
 
+const DAY = 24 * HOUR;
+const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+/**
+ * `GET /v1/transactions/daily` answers the 30 UTC days that end today, so its
+ * dates and the places of its amounts move at midnight. A series of 30
+ * consecutive days that ends on the day of the request is compared as its
+ * stored days with spend, the sum of the days since the suite started, and
+ * every other field of its entries. Any other answer stays as it is.
+ */
+function normalizeDailySpend(
+  body: unknown,
+  sentAt: number,
+  receivedAt: number,
+  generatedSince: number,
+): unknown {
+  const data = (body as { data?: unknown } | null)?.data;
+  if (!Array.isArray(data) || data.length !== 30) return body;
+  const days = data as { date: string; credits: number }[];
+  const first = Date.parse(days[0]?.date ?? "");
+  const last = days.at(-1)?.date;
+  if (
+    Number.isNaN(first) ||
+    days.some((day, index) => day.date !== utcDay(first + index * DAY)) ||
+    (last !== utcDay(sentAt) && last !== utcDay(receivedAt))
+  ) {
+    return body;
+  }
+  const since = utcDay(generatedSince);
+  return {
+    ...(body as object),
+    data: {
+      entries: [
+        ...new Set(
+          days.map(({ date, credits, ...rest }) => JSON.stringify(rest)),
+        ),
+      ],
+      stored: days.filter((day) => day.date < since && day.credits !== 0),
+      sinceStart: days
+        .filter((day) => day.date >= since)
+        .reduce((sum, day) => sum + day.credits, 0),
+    },
+  };
+}
+
+describe("first-rule daily spend normalization", () => {
+  const beforeMidnight = Date.parse("2026-12-15T23:59:50.000Z");
+  const afterMidnight = Date.parse("2026-12-16T00:00:10.000Z");
+  const series = (now: number, spend: Record<string, number>) => ({
+    data: Array.from({ length: 30 }, (_, index) => {
+      const date = utcDay(now - (29 - index) * DAY);
+      return { date, credits: spend[date] ?? 0, network: "mainnet" };
+    }),
+  });
+  const normalized = (now: number, spend: Record<string, number>) =>
+    normalizeDailySpend(series(now, spend), now, now, beforeMidnight);
+
+  it("gives one answer on both sides of midnight", () => {
+    const stored = { "2026-12-01": 2 };
+    const before = normalized(beforeMidnight, { ...stored, "2026-12-15": 6 });
+    expect(normalized(afterMidnight, { ...stored, "2026-12-16": 6 })).toEqual(
+      before,
+    );
+    // A run that charged before midnight and reads after it.
+    expect(
+      normalized(afterMidnight, {
+        ...stored,
+        "2026-12-15": 3,
+        "2026-12-16": 3,
+      }),
+    ).toEqual(before);
+  });
+
+  it("keeps a difference in the amounts, and a series that does not end today", () => {
+    expect(normalized(afterMidnight, { "2026-12-16": 3 })).not.toEqual(
+      normalized(afterMidnight, { "2026-12-16": 6 }),
+    );
+    const stale = series(beforeMidnight - DAY, {});
+    expect(
+      normalizeDailySpend(stale, afterMidnight, afterMidnight, beforeMidnight),
+    ).toBe(stale);
+  });
+});
+
 describe("first-rule timestamp normalization", () => {
   const firstStart = Date.parse("2026-12-01T10:00:00.000Z");
   const stateStarts = [0, 20_000, 40_000, 60_000].map(
@@ -899,24 +983,30 @@ async function runState(
         });
       }
       outside.current = `${credential.name} ${method} ${path}`;
+      const sentAt = Date.now();
       const response = await app.fetch(request);
       const text = await response.text();
       await drain();
       run.requests += 1;
       run.statusHistogram[response.status] =
         (run.statusHistogram[response.status] ?? 0) + 1;
+      const receivedAt = Date.now();
       // One normalizer per answer: a generated id is numbered by its first position in it.
       const normalizer = makeNormalizer(runStart, generatedSince);
+      // OpenAPI examples are fixed data, including dates in the future.
+      const parsed =
+        method === "GET" && path === "/v1/openapi.json"
+          ? JSON.parse(text)
+          : jsonOrText(text, normalizer);
       const answer: Answer = {
         status: response.status,
         headers: [...response.headers.entries()]
           .map(([name, value]) => normalizer.header(name, value))
           .sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1])),
-        // OpenAPI examples are fixed data, including dates in the future.
         body:
-          method === "GET" && path === "/v1/openapi.json"
-            ? JSON.parse(text)
-            : jsonOrText(text, normalizer),
+          method === "GET" && path === "/v1/transactions/daily"
+            ? normalizeDailySpend(parsed, sentAt, receivedAt, generatedSince)
+            : parsed,
       };
       rawHeaders.set(answer, response.headers);
       try {
