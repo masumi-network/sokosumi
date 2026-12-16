@@ -77,7 +77,7 @@ describe("adoptDriveStoreIfPending", () => {
   it("logs a failed adoption without the file names or secrets its error quotes", async () => {
     const warnings = expectCoreLogWhys(
       "warn",
-      "Could not adopt the Drive store; the search served the catalog",
+      "Could not adopt the Drive store; the read served what it had",
       ["Listing or recording the Drive store failed"],
     );
     // A Blob or database error can quote the pathname it was working on.

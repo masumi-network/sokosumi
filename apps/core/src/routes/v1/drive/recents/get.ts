@@ -21,6 +21,7 @@ import {
   fetchDriveTaskOutputRecentsBatch,
 } from "@/helpers/drive-task-output-catalog";
 import { resolveDriveTasksWorkspace } from "@/helpers/drive-tasks-workspace";
+import { fetchDriveUploadRecentsBatch } from "@/helpers/drive-upload-recents";
 import { badRequest, forbidden } from "@/helpers/error";
 import {
   jsonErrorResponse,
@@ -42,6 +43,7 @@ import {
   driveRecentsQuerySchema,
 } from "@/schemas/drive-recents.schema";
 import type { CursorPaginationMeta } from "@/schemas/pagination.schema";
+import { adoptDriveStoreIfPending } from "@/services/file-backfill.service";
 
 const route = withCoworkerContextHeaderParameters(
   createRoute({
@@ -168,6 +170,16 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         }
       : null;
 
+    // Rows list every file once the store is adopted; until then (or when
+    // adoption fails) Blob is walked as before.
+    const adoption = await adoptDriveStoreIfPending({
+      workspaceId: workspaceContext.workspaceId,
+      scope,
+      ownerId,
+    });
+    const rowsComplete =
+      !adoption.ran || ("outcome" in adoption && adoption.outcome.complete);
+
     const page = await fetchDriveRecentsPage({
       prefix,
       limit: take,
@@ -181,6 +193,22 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       ...(searchQuery ? { searchQuery } : {}),
       ...(driveFilePathnames ? { driveFilePathnames } : {}),
       hiddenRoomFolders,
+      ...(rowsComplete
+        ? {
+            fetchDriveFiles: (options) =>
+              fetchDriveUploadRecentsBatch({
+                workspaceId: workspaceContext.workspaceId,
+                scope,
+                prefix,
+                ...options,
+                ...(searchQuery ? { searchQuery } : {}),
+                ...(driveFilePathnames
+                  ? { pathnames: driveFilePathnames }
+                  : {}),
+                hiddenRoomFolders,
+              }),
+          }
+        : {}),
       fetchTaskOutputs: ({ cursor: taskCursor, take: taskTake }) =>
         fetchDriveTaskOutputRecentsBatch({
           baseTaskWhere,

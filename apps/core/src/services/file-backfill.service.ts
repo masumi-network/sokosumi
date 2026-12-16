@@ -318,10 +318,9 @@ export async function adoptDriveStoreIfPending(input: {
         workspace: { id: input.workspaceId },
       },
       {
-        message:
-          "Could not adopt the Drive store; the search served the catalog",
+        message: "Could not adopt the Drive store; the read served what it had",
         why: "Listing or recording the Drive store failed",
-        fix: "Search keeps working from the catalog and the next search retries the adoption. If it keeps failing, look up the error name and code under failure.",
+        fix: "Search keeps working from the catalog, Recents lists Blob, and the next read retries the adoption. If it keeps failing, look up the error name and code under failure.",
       },
       {
         driveStore: { scope: input.scope },

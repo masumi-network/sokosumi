@@ -88,6 +88,19 @@ vi.mock("@/helpers/vendor-grants", () => ({
   buildCoworkerTaskListAccessFilter: vi.fn().mockReturnValue({}),
 }));
 
+// A store still being adopted: Recents walks Blob, which these cases cover.
+// `drive-upload-recents.postgres.test.ts` covers the catalog rows.
+const { adoptionMock, uploadRecentsMock } = vi.hoisted(() => ({
+  adoptionMock: vi.fn(),
+  uploadRecentsMock: vi.fn(),
+}));
+vi.mock("@/services/file-backfill.service", () => ({
+  adoptDriveStoreIfPending: adoptionMock,
+}));
+vi.mock("@/helpers/drive-upload-recents", () => ({
+  fetchDriveUploadRecentsBatch: uploadRecentsMock,
+}));
+
 vi.mock("@vercel/blob", () => ({
   list: listMock,
   head: vi.fn(async (pathname: string) => {
@@ -153,6 +166,10 @@ function createRecentsApp(
 describe("GET /v1/drive/recents", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    adoptionMock.mockResolvedValue({
+      ran: true,
+      outcome: { scanned: 0, adopted: 0, complete: false },
+    });
     workspaceRepositoryMock.resolveWorkspaceForContext.mockResolvedValue({
       id: "ws_personal",
       userId: "user_123",
@@ -178,6 +195,46 @@ describe("GET /v1/drive/recents", () => {
       hasMore: false,
       cursor: undefined,
     });
+  });
+
+  it("reads an adopted store's files from their rows, not Blob", async () => {
+    adoptionMock.mockResolvedValue({ ran: false });
+    uploadRecentsMock.mockResolvedValue({
+      items: [
+        {
+          kind: "drive-file",
+          name: "row.pdf",
+          fileUrl: "https://blob.example/row.pdf",
+          pathname: "drive/users/user_123/row.pdf",
+          size: 1,
+          activityAt: "2026-08-20T12:00:00.000Z",
+          resourceId: "0199f1c2-7a3b-7c1d-9e2f-3a4b5c6d7e8f",
+          category: null,
+          tags: [],
+          dataRoom: false,
+        },
+      ],
+      hasMore: false,
+      nextCursor: null,
+    });
+
+    const response = await createRecentsApp().request(
+      "/?scope=me&limit=20&q=row",
+    );
+    expect(response.status).toBe(200);
+    expect(
+      (await response.json()).data.map((item: { name: string }) => item.name),
+    ).toEqual(["row.pdf"]);
+    expect(listMock).not.toHaveBeenCalled();
+    expect(uploadRecentsMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceId: "ws_personal",
+        scope: "user",
+        prefix: "drive/users/user_123/",
+        searchQuery: "row",
+        hiddenRoomFolders: [],
+      }),
+    );
   });
 
   it("returns merged recents sorted by activityAt descending", async () => {

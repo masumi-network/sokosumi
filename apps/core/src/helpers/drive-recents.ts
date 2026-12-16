@@ -369,6 +369,15 @@ export async function fetchDriveRecentsPage(input: {
   }>;
   /** Newest first and already filtered by the search query. */
   fetchTables?: DriveRecentsSource;
+  /**
+   * Drive files newest first, from their catalog rows, starting at `notAfter`
+   * (the page boundary). Without it the Blob store is walked to the end.
+   */
+  fetchDriveFiles?: (options: {
+    cursor?: string;
+    take: number;
+    notAfter?: Date;
+  }) => Promise<DriveRecentsBatch>;
 }): Promise<DriveRecentsPageResult> {
   const searchQuery = input.searchQuery?.trim() ?? "";
   const cursorBinding: DriveRecentsCursorBinding = {
@@ -470,24 +479,34 @@ export async function fetchDriveRecentsPage(input: {
   }
 
   // Blob pages come in pathname order, so that source is read to the end.
-  // Task outputs and tables come newest first and stop once they can only
-  // add items older than a full pool: a workspace with thousands of task
-  // files no longer reads every one of them on each visit.
+  // Catalog rows, task outputs and tables come newest first and stop once
+  // they can only add items older than a full pool: a workspace with
+  // thousands of files no longer reads every one of them on each visit.
+  const { fetchDriveFiles } = input;
+  const notAfter = pageState.lastItem
+    ? new Date(pageState.lastItem.activityAt)
+    : undefined;
   const sources: Array<{
     fetch: DriveRecentsSource;
     cursor?: string;
     hasMore: boolean;
     newestFirst?: boolean;
   }> = [
-    {
-      fetch: ({ cursor, take }) =>
-        fetchDriveBlobRecentsBatch({
-          prefix: input.prefix,
-          cursor,
-          take,
-        }),
-      hasMore: true,
-    },
+    fetchDriveFiles
+      ? {
+          fetch: (options) => fetchDriveFiles({ ...options, notAfter }),
+          hasMore: true,
+          newestFirst: true,
+        }
+      : {
+          fetch: ({ cursor, take }) =>
+            fetchDriveBlobRecentsBatch({
+              prefix: input.prefix,
+              cursor,
+              take,
+            }),
+          hasMore: true,
+        },
   ];
   if (!driveFilePathnames) {
     sources.push({
