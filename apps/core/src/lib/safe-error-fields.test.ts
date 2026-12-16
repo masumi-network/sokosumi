@@ -304,4 +304,13 @@ describe("messageSafeErrorFields", () => {
       code: "snapshot_region_mismatch",
     });
   });
+
+  it("preserves CreativeHarnessRunError as a known safe error name", () => {
+    const err = Object.assign(new Error("secret prompt text"), {
+      name: "CreativeHarnessRunError",
+    });
+    expect(messageSafeErrorFields(err)).toEqual({
+      errorName: "CreativeHarnessRunError",
+    });
+  });
 });

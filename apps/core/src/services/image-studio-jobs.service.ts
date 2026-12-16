@@ -2764,6 +2764,14 @@ export async function createShortVideoHarnessJob(
         });
         nudgeCmoMonth(job.id, { harnessChain });
       } catch (error) {
+        const harnessDiagnostics =
+          error instanceof CreativeHarnessRunError
+            ? error.diagnostics
+            : undefined;
+        const harnessCause =
+          error instanceof Error && error.cause
+            ? messageSafeErrorFields(error.cause)
+            : undefined;
         emitCoreWarning(
           {
             operation: "short_video_harness_job",
@@ -2774,7 +2782,11 @@ export async function createShortVideoHarnessJob(
             why: "The short video harness did not produce an accepted MP4",
             fix: "Marked failed with 0 Studio credits charged; calendar slots fall back to the legacy short/talking video pipeline.",
           },
-          { failure: messageSafeErrorFields(error) },
+          {
+            failure: messageSafeErrorFields(error),
+            ...(harnessCause ? { cause: harnessCause } : {}),
+            ...(harnessDiagnostics ? { harness: harnessDiagnostics } : {}),
+          },
         );
         await failImageJob(
           scope,
