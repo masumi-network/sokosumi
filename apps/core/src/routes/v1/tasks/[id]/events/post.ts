@@ -101,7 +101,11 @@ import { createTaskEventRoute, type TaskEventRouteMode } from "./event-route";
 import { mapCreatedTaskEventForResponse } from "./map-created-event";
 import { requireSeoAdmission } from "./seo-admission";
 import { settleTaskEventCharge } from "./settle-charge";
-import { requireAllowedStatusChange } from "./validate-status-change";
+import {
+  lockExpectedTaskRow,
+  requireAllowedStatusChange,
+  requireExpectedTaskStatus,
+} from "./validate-status-change";
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   mountTaskEventRoute(app, "standard");
@@ -244,6 +248,7 @@ function mountTaskEventRoute(
         );
       }
 
+      requireExpectedTaskStatus(task.status, body.expectedStatus);
       if (status !== undefined)
         comment = requireAllowedStatusChange({
           task,
@@ -460,6 +465,8 @@ function mountTaskEventRoute(
           expectedStatus: task.status,
           eventStatus,
         });
+      } else if (body.expectedStatus && !admission && !expectedContext) {
+        await lockExpectedTaskRow(tx, taskId);
       }
 
       const payment =

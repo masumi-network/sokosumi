@@ -190,6 +190,10 @@ export function createTaskEventRequestSchema(
       status: taskStatusSchema
         .optional()
         .openapi({ example: TaskStatus.RUNNING }),
+      // Optional precondition on the Task's current status: mismatches return 409 (kind: task_status_conflict) before charging.
+      expectedStatus: taskStatusSchema
+        .optional()
+        .openapi({ example: TaskStatus.RUNNING }),
       comment: z
         .string()
         .optional()

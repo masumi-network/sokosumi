@@ -129328,6 +129328,7 @@ export type GetTasksByIdEventsResponse = GetTasksByIdEventsResponses[keyof GetTa
 export type PostTasksByIdEventsData = {
     body?: {
         status?: TaskStatus;
+        expectedStatus?: TaskStatus;
         comment?: string;
         /**
          * Optional SEO recovery outcomes. Invalid display data is dropped without changing the charge.
@@ -129510,6 +129511,7 @@ export type PostTasksByIdEventsResponse = PostTasksByIdEventsResponses[keyof Pos
 export type PostTasksByIdEventsContextV1Data = {
     body?: {
         status?: TaskStatus;
+        expectedStatus?: TaskStatus;
         comment?: string;
         /**
          * Optional SEO recovery outcomes. Invalid display data is dropped without changing the charge.
@@ -130021,6 +130023,7 @@ export type PostTasksByIdEventsStartAdmissionV1Response = PostTasksByIdEventsSta
 export type PostTasksByIdEventsSeoSettlementV1Data = {
     body?: {
         status?: TaskStatus;
+        expectedStatus?: TaskStatus;
         comment?: string;
         /**
          * Optional SEO recovery outcomes. Invalid display data is dropped without changing the charge.

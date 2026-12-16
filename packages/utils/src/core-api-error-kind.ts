@@ -151,6 +151,8 @@ export const CORE_API_ERROR_KINDS = {
   TASK_STATUS_NOT_CHARGEABLE: "task_status_not_chargeable",
   /** Non-grandfathered third-party coworker attempted to call a blocked non-task route. */
   THIRD_PARTY_ROUTE_FORBIDDEN: "third_party_route_forbidden",
+  /** The Task moved to another status than the caller's `expectedStatus` precondition. */
+  TASK_STATUS_CONFLICT: "task_status_conflict",
   WORKSPACE_HAS_DEPENDENTS: "workspace_has_dependents",
   CHANNEL_SLUG_TAKEN: "channel_slug_taken",
   PROJECT_IDENTIFIER_TAKEN: "project_identifier_taken",
