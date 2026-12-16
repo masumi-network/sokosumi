@@ -357,6 +357,139 @@ function makeNormalizer(runStart: number, generatedSince: number) {
   return { normalize, header, text };
 }
 
+const DAY = 24 * HOUR;
+const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+/** A row of the state's own `GET /v1/transactions` that took credits. */
+interface LedgerSpend {
+  consumedAt: string;
+  credits: number;
+}
+
+/**
+ * `GET /v1/transactions/daily` answers the 30 UTC days that end today, so its
+ * dates and the places of its amounts move at midnight. A series of 30
+ * consecutive days that ends on the day of the request is compared as its
+ * stored days with spend, the sum of the days since the suite started, and
+ * every other field of its entries. It is summed only when each of those days
+ * holds what the state's own ledger dates on it. Any other answer stays as it
+ * is.
+ */
+function normalizeDailySpend(
+  body: unknown,
+  sentAt: number,
+  receivedAt: number,
+  generatedSince: number,
+  ledger: LedgerSpend[],
+): unknown {
+  const data = (body as { data?: unknown } | null)?.data;
+  if (!Array.isArray(data) || data.length !== 30) return body;
+  const days = data as { date: string; credits: number }[];
+  const first = Date.parse(days[0]?.date ?? "");
+  const last = days.at(-1)?.date;
+  const since = utcDay(generatedSince);
+  const spentOn = (date: string) =>
+    ledger
+      .filter((row) => utcDay(Date.parse(row.consumedAt)) === date)
+      .reduce((sum, row) => sum + row.credits, 0);
+  if (
+    Number.isNaN(first) ||
+    days.some((day, index) => day.date !== utcDay(first + index * DAY)) ||
+    (last !== utcDay(sentAt) && last !== utcDay(receivedAt)) ||
+    // `null` or a string is not `===` to a sum.
+    days.some((day) => day.date >= since && day.credits !== spentOn(day.date))
+  ) {
+    return body;
+  }
+  return {
+    ...(body as object),
+    data: {
+      entries: [
+        ...new Set(
+          days.map(({ date, credits, ...rest }) => JSON.stringify(rest)),
+        ),
+      ],
+      stored: days.filter((day) => day.date < since && day.credits !== 0),
+      sinceStart: days
+        .filter((day) => day.date >= since)
+        .reduce((sum, day) => sum + day.credits, 0),
+    },
+  };
+}
+
+describe("first-rule daily spend normalization", () => {
+  const beforeMidnight = Date.parse("2026-12-15T23:59:50.000Z");
+  const afterMidnight = Date.parse("2026-12-16T00:00:10.000Z");
+  const series = (now: number, spend: Record<string, number | null>) => ({
+    data: Array.from({ length: 30 }, (_, index) => {
+      const date = utcDay(now - (29 - index) * DAY);
+      const credits = date in spend ? spend[date] : 0;
+      return { date, credits, network: "mainnet" };
+    }),
+  });
+  /** `ledger`: the credits the state's transactions date on each day. */
+  const normalized = (
+    now: number,
+    spend: Record<string, number | null>,
+    ledger = spend,
+  ) =>
+    normalizeDailySpend(
+      series(now, spend),
+      now,
+      now,
+      beforeMidnight,
+      Object.entries(ledger).map(([date, credits]) => ({
+        consumedAt: `${date}T12:00:00.000Z`,
+        credits: credits ?? 0,
+      })),
+    );
+  const stored = { "2026-12-01": 2 };
+  const straddling = { ...stored, "2026-12-15": 3, "2026-12-16": 3 };
+
+  it("gives one answer on both sides of midnight", () => {
+    const before = normalized(beforeMidnight, { ...stored, "2026-12-15": 6 });
+    expect(normalized(afterMidnight, { ...stored, "2026-12-16": 6 })).toEqual(
+      before,
+    );
+    // A run that charged before midnight and reads after it.
+    expect(normalized(afterMidnight, straddling)).toEqual(before);
+  });
+
+  it("keeps a day that holds other than its ledger", () => {
+    const summed = normalized(afterMidnight, straddling);
+    for (const spend of [
+      { ...stored, "2026-12-16": 6 },
+      { ...stored, "2026-12-15": null, "2026-12-16": 3 },
+    ]) {
+      const answer = normalized(afterMidnight, spend, straddling);
+      expect(answer).toEqual(series(afterMidnight, spend));
+      expect(answer).not.toEqual(summed);
+    }
+    // `null` for a day without spend is not zero.
+    const ledger = { ...stored, "2026-12-16": 6 };
+    const empty = { ...ledger, "2026-12-15": null };
+    expect(normalized(afterMidnight, empty, ledger)).toEqual(
+      series(afterMidnight, empty),
+    );
+  });
+
+  it("keeps a difference in the amounts, and a series that does not end today", () => {
+    expect(normalized(afterMidnight, { "2026-12-16": 3 })).not.toEqual(
+      normalized(afterMidnight, { "2026-12-16": 6 }),
+    );
+    const stale = series(beforeMidnight - DAY, {});
+    expect(
+      normalizeDailySpend(
+        stale,
+        afterMidnight,
+        afterMidnight,
+        beforeMidnight,
+        [],
+      ),
+    ).toBe(stale);
+  });
+});
+
 describe("first-rule timestamp normalization", () => {
   const firstStart = Date.parse("2026-12-01T10:00:00.000Z");
   const stateStarts = [0, 20_000, 40_000, 60_000].map(
@@ -859,6 +992,43 @@ async function runState(
       }
     };
 
+    // The `mcp` credential is not a header: its route authenticates the request.
+    function preAuthenticate(credential: string, request: Request) {
+      if (credential === "mcp") {
+        preAuthenticatedRequests.set(request, {
+          isAuthenticated: true,
+          authContext: {
+            actor: "user",
+            userId: WORLD.user,
+            organizationId: null,
+            role: "user",
+            authenticationMethod: "oauth",
+          },
+        });
+      }
+    }
+
+    /** What the credential's own transaction list dates, all on one page. */
+    async function ledgerSpend(
+      credential: string,
+      headers: Record<string, string>,
+    ): Promise<LedgerSpend[]> {
+      const request = new Request(`${BASE}/v1/transactions?limit=100`, {
+        headers,
+      });
+      preAuthenticate(credential, request);
+      const response = await app.fetch(request);
+      const { data, meta } = (await response.json()) as {
+        data: (LedgerSpend & { kind: string })[];
+        meta: { pagination: { nextCursor: string | null } };
+      };
+      await drain();
+      if (response.status !== 200 || meta.pagination.nextCursor !== null) {
+        throw new Error(`No whole ledger for ${credential}`);
+      }
+      return data.filter((row) => row.kind !== "topUp");
+    }
+
     async function send(
       credential: Credential | { row: number; name: string },
       method: string,
@@ -886,37 +1056,43 @@ async function runState(
         body:
           options.body === undefined ? undefined : JSON.stringify(options.body),
       });
-      if (credential.name === "mcp") {
-        preAuthenticatedRequests.set(request, {
-          isAuthenticated: true,
-          authContext: {
-            actor: "user",
-            userId: WORLD.user,
-            organizationId: null,
-            role: "user",
-            authenticationMethod: "oauth",
-          },
-        });
-      }
+      preAuthenticate(credential.name, request);
       outside.current = `${credential.name} ${method} ${path}`;
+      const sentAt = Date.now();
       const response = await app.fetch(request);
       const text = await response.text();
       await drain();
       run.requests += 1;
       run.statusHistogram[response.status] =
         (run.statusHistogram[response.status] ?? 0) + 1;
+      const receivedAt = Date.now();
+      const ledger =
+        method === "GET" &&
+        path === "/v1/transactions/daily" &&
+        response.status === 200
+          ? await ledgerSpend(credential.name, headers)
+          : null;
       // One normalizer per answer: a generated id is numbered by its first position in it.
       const normalizer = makeNormalizer(runStart, generatedSince);
+      // OpenAPI examples are fixed data, including dates in the future.
+      const parsed =
+        method === "GET" && path === "/v1/openapi.json"
+          ? JSON.parse(text)
+          : jsonOrText(text, normalizer);
       const answer: Answer = {
         status: response.status,
         headers: [...response.headers.entries()]
           .map(([name, value]) => normalizer.header(name, value))
           .sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1])),
-        // OpenAPI examples are fixed data, including dates in the future.
-        body:
-          method === "GET" && path === "/v1/openapi.json"
-            ? JSON.parse(text)
-            : jsonOrText(text, normalizer),
+        body: ledger
+          ? normalizeDailySpend(
+              parsed,
+              sentAt,
+              receivedAt,
+              generatedSince,
+              ledger,
+            )
+          : parsed,
       };
       rawHeaders.set(answer, response.headers);
       try {
