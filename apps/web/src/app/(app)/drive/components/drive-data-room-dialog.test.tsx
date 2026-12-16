@@ -63,13 +63,11 @@ describe("DriveDataRoomDialog", () => {
 
   it("makes the folder a data room and opens it to invite people", async () => {
     api.createDataRoom.mockResolvedValue({ ...room, storage: "moving_in" });
-    const onChanged = vi.fn();
     const { client } = renderWithClient(
       <DriveDataRoomDialog
         store={store}
         folder={{ path: "Series A", name: "Series A", room: undefined }}
         onOpenChange={() => {}}
-        onChanged={onChanged}
       />,
     );
     client.setQueryData(driveQueryKeys.dataRooms(store), []);
@@ -79,11 +77,10 @@ describe("DriveDataRoomDialog", () => {
       store,
       folderPath: "Series A",
     });
-    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("made"));
     expect(
       client.getQueryState(driveQueryKeys.dataRooms(store))?.isInvalidated,
     ).toBe(true);
-    expect(toast.success).toHaveBeenCalledWith("made");
     expect(router.push).toHaveBeenCalledWith(
       "/company/data-rooms/room-1?invite=1",
     );
@@ -98,7 +95,6 @@ describe("DriveDataRoomDialog", () => {
         store={store}
         folder={{ path: "Deals", name: "Deals", room: undefined }}
         onOpenChange={() => {}}
-        onChanged={() => {}}
       />,
     );
     await userEvent.click(screen.getByRole("button", { name: "make" }));
@@ -117,7 +113,6 @@ describe("DriveDataRoomDialog", () => {
         store={store}
         folder={{ path: "Series A", name: "Series A", room }}
         onOpenChange={() => {}}
-        onChanged={() => {}}
       />,
     );
     client.setQueryData(driveQueryKeys.dataRooms(store), [room]);
@@ -144,7 +139,6 @@ describe("DriveDataRoomDialog", () => {
         store={store}
         folder={{ path: "Series A/Legal", name: "Legal", room }}
         onOpenChange={() => {}}
-        onChanged={() => {}}
       />,
     );
     expect(screen.getByText("insideRoom")).toBeInTheDocument();

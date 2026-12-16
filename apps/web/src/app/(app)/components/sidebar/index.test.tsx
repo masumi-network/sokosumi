@@ -73,7 +73,6 @@ function renderSidebar(path = "/agents") {
     <SidebarProvider defaultOpen>
       <Sidebar
         workspaceSwitcher={<button type="button">Workspace</button>}
-        accountFooter={<div>account</div>}
         chatList={<nav aria-label="chatList" />}
         newsletterEnabled={false}
         companyManage={false}

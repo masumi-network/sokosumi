@@ -78,15 +78,9 @@ export interface FileDetailViewProps {
    * the sheet puts nothing, because a sheet closes rather than navigating back.
    */
   leading?: ReactNode;
-  /** The heading element, so a sheet can satisfy its own labelling contract. */
-  headingAs?: "h1" | "h2";
 }
 
-export function FileDetailView({
-  resourceId,
-  leading,
-  headingAs = "h1",
-}: FileDetailViewProps) {
+export function FileDetailView({ resourceId, leading }: FileDetailViewProps) {
   const t = useTranslations("App.Drive.Files");
   const queryClient = useQueryClient();
   const { data: session, isPending: sessionPending } = useSession();
@@ -216,7 +210,6 @@ export function FileDetailView({
   // Computed here rather than inline, so the clamp it carries has one
   // place to live and one place to be read.
   const partialPercent = coveragePercent(resource.extractionCoverage);
-  const Heading = headingAs;
 
   return (
     <div className="flex flex-col gap-6" data-testid="file-detail">
@@ -226,9 +219,9 @@ export function FileDetailView({
           <FileTypeIcon extension={fileExtension(resource.displayName)} />
         </span>
         <div className="min-w-0">
-          <Heading className="truncate text-lg font-semibold">
+          <h1 className="truncate text-lg font-semibold">
             {resource.displayName}
-          </Heading>
+          </h1>
           <p className="text-muted-foreground text-xs">
             {resource.mimeType ?? t("unknownType")}
             {resource.sizeBytes !== null

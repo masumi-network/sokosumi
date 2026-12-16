@@ -35,9 +35,6 @@ interface CreateProjectWizardProps {
   initialName?: string;
   creationSource?: ProjectCreationSource;
   onSuccess?: (projectId: string, name: string, project?: Project) => void;
-  /** The brand step's "Open project" button; without it the button only closes. */
-  onOpenProject?: (projectId: string) => void;
-  onSubmittingChange?: (isSubmitting: boolean) => void;
   onCloseAutoFocus?: (event: Event) => void;
 }
 
@@ -47,8 +44,6 @@ export function CreateProjectWizard({
   initialName = "",
   creationSource,
   onSuccess,
-  onOpenProject,
-  onSubmittingChange,
   onCloseAutoFocus,
 }: CreateProjectWizardProps) {
   const t = useTranslations("App.Projects");
@@ -65,11 +60,6 @@ export function CreateProjectWizard({
   const isWebsiteValid = isEmptyOrValidWebsiteUrl(website);
   const canContinueFromName = trimmedName.length > 0 && isWebsiteValid;
   const isBrandStep = createdProjectId !== null && Boolean(normalizedWebsite);
-
-  function updateSubmitting(nextIsSubmitting: boolean) {
-    setIsSubmitting(nextIsSubmitting);
-    onSubmittingChange?.(nextIsSubmitting);
-  }
 
   function storeCreatedProject(project: Project | null) {
     createdProjectRef.current = project;
@@ -113,17 +103,12 @@ export function CreateProjectWizard({
     onOpenChange(nextOpen);
   }
 
-  function handleOpenProject() {
-    completeCreatedProject();
-    if (createdProjectId) onOpenProject?.(createdProjectId);
-  }
-
   async function handleCreate() {
     if (!canContinueFromName || isSubmitting) {
       return;
     }
 
-    updateSubmitting(true);
+    setIsSubmitting(true);
     try {
       const result = await createProject({
         name: trimmedName,
@@ -155,7 +140,7 @@ export function CreateProjectWizard({
       console.error("Failed to create project", error);
       toast.error(t("Detail.errors.create"));
     } finally {
-      updateSubmitting(false);
+      setIsSubmitting(false);
     }
   }
 
@@ -335,7 +320,7 @@ export function CreateProjectWizard({
                 variant="primary"
                 size="lg"
                 className="h-11 px-6"
-                onClick={handleOpenProject}
+                onClick={completeCreatedProject}
               >
                 {t("Wizard.nav.openProject")}
               </Button>

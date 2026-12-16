@@ -127,14 +127,12 @@ export function StudioComposer({
   onCopiesChange,
   parentAssetId,
   target,
-  showTemplates = true,
   onUndoTemplate,
   modeSwitch,
 }: {
   /** The Image / Video switch, when the catalog has video models. */
   modeSwitch?: React.ReactNode;
   busy: boolean;
-  showTemplates?: boolean;
   /**
    * Present while a template's brief can still be swapped back for the one it
    * replaced. It sits on the toolbar, so offering it never moves the gallery.
@@ -736,12 +734,10 @@ export function StudioComposer({
                 uploading={uploadingPhoto}
               />
             ) : null}
-            {showTemplates ? (
-              <StudioTemplateMenu
-                labels={labels}
-                onApplyTemplate={onApplyTemplate}
-              />
-            ) : null}
+            <StudioTemplateMenu
+              labels={labels}
+              onApplyTemplate={onApplyTemplate}
+            />
 
             <Popover>
               <PopoverTrigger asChild>
