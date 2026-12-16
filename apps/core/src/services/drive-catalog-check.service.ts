@@ -14,6 +14,7 @@ import {
   buildUserDriveFolderPrefix,
   isDriveFolderMarker,
 } from "@sokosumi/utils";
+import { BlobError } from "@vercel/blob";
 import { z } from "zod";
 
 import prisma from "@/lib/db/prisma";
@@ -31,7 +32,7 @@ import {
  * the rows newest first instead of walking Blob in pathname order.
  *
  * Recents reads the rows only while the store is readable
- * (`isDriveStoreCatalogReadable`): the last check passed, no reservation is
+ * (`driveStoreCatalogStatus`): the last check passed, no reservation is
  * unresolved since it listed, and no data room is moving. Anything else reads
  * Blob, so the read path never looks up bytes or guesses an address.
  *
@@ -218,23 +219,27 @@ const unsettledReservation = PrismaRaw.sql`
  * listed (its bytes may have landed after), and no data room moving (its
  * bytes sit in either store). One statement plus the cached room list.
  */
-export async function isDriveStoreCatalogReadable(
+export async function driveStoreCatalogStatus(
   key: DriveStoreKey,
-): Promise<boolean> {
+): Promise<{ readable: boolean; due: boolean }> {
   const sourceScope = sourceScopeOf(key.scope);
-  const [found] = await prisma.$queryRaw<{ readable: boolean }[]>`
+  const [found] = await prisma.$queryRaw<{ readable: boolean; due: boolean }[]>`
     SELECT fes."catalogVerifiedAt" IS NOT NULL
-      AND COALESCE(fes."catalogDueAt" > ${utc(new Date())}, false)
-      AND NOT EXISTS (${unsettledReservation}) AS readable
+      AND NOT EXISTS (${unsettledReservation}) AS readable,
+      COALESCE(fes."catalogDueAt" <= ${utc(new Date())}, true) AS due
     FROM ${sharedTable("file_evidence_scope")} fes
     WHERE fes."workspaceId" = ${key.workspaceId}::uuid
       AND fes."sourceKind" = ${FileSourceKind.DRIVE_UPLOAD}::${sharedType("FileSourceKind")}
       AND fes."sourceScope" = ${sourceScope}::${sharedType("FileSourceScope")}
       AND fes."sourceId" = ${key.ownerId}
   `;
-  if (!found?.readable) return false;
+  if (!found) return { readable: false, due: true };
+  if (!found.readable) return found;
   const rooms = await driveRoomsOf(sourceScope, key.ownerId);
-  return rooms.every((room) => room.storage === DataRoomStorage.PRIVATE);
+  return {
+    ...found,
+    readable: rooms.every((room) => room.storage === DataRoomStorage.PRIVATE),
+  };
 }
 
 export interface DriveCatalogCheckResult {
@@ -290,10 +295,11 @@ async function checkDriveStoreCatalog(
     missingBytes: 0,
     verified: false,
   };
-  const stop = async (reset = false) => {
+  const stop = async (
+    data: Parameters<typeof releaseDriveStoreLease>[1] = {},
+  ) => {
     await releaseDriveStoreLease(lease, {
-      ...(reset ? { catalogScan: PrismaRaw.DbNull } : {}),
-      catalogVerifiedAt: null,
+      ...data,
       catalogDueAt: new Date(Date.now() + DRIVE_CATALOG_RESUME_MS),
     });
     return result;
@@ -304,7 +310,7 @@ async function checkDriveStoreCatalog(
     select: { folderPath: true, storage: true },
   });
   if (rooms.some((room) => room.storage !== DataRoomStorage.PRIVATE))
-    return stop(true);
+    return stop({ catalogScan: PrismaRaw.DbNull, catalogVerifiedAt: null });
 
   const scan = catalogScanSchema.safeParse(store.catalogScan).data ?? {
     id: randomUUID(),
@@ -329,7 +335,20 @@ async function checkDriveStoreCatalog(
       cursor: scan.cursor ?? undefined,
       limit: LIST_PAGE_SIZE,
       rooms,
+    }).catch((error: unknown) => {
+      // The SDK exposes cursor rejections as BlobError with the API's error text.
+      if (scan.cursor && error instanceof BlobError) {
+        const message = error.message;
+        if (
+          /^Vercel Blob: Bad request\.?$/i.test(message) ||
+          (/\bcursor\b/i.test(message) &&
+            /\b(?:invalid|expired|malformed|decode)\b/i.test(message))
+        )
+          return null;
+      }
+      throw error;
     });
+    if (!listed) return stop({ catalogScan: PrismaRaw.DbNull });
     const files = listed.blobs.filter(
       ({ pathname }) => !isDriveFolderMarker(pathname),
     );
@@ -382,7 +401,7 @@ async function checkDriveStoreCatalog(
         seen.push({ id, pathname, revision: observed?.contentRevision ?? 1 });
     }
     if (listed.hasMore && (!listed.cursor || listed.cursor === scan.cursor))
-      return stop(true);
+      return stop({ catalogScan: PrismaRaw.DbNull });
     scan.cursor = listed.cursor ?? null;
     scan.listed = !listed.hasMore;
     await saveScanProgress(lease, scan, seen);
@@ -516,7 +535,6 @@ export async function runDriveCatalogCheck(
     if (lease) {
       // If the database is unavailable, the lease expires on its own.
       await releaseDriveStoreLease(lease, {
-        catalogVerifiedAt: null,
         catalogDueAt: new Date(Date.now() + RETRY_MS),
       }).catch(() => undefined);
     }

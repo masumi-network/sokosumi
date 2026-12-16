@@ -6,7 +6,7 @@ import {
   FileSourceKind,
   FileSourceScope,
 } from "@sokosumi/database";
-import { list } from "@vercel/blob";
+import { BlobError, list } from "@vercel/blob";
 import {
   afterAll,
   beforeAll,
@@ -22,7 +22,8 @@ const { blobs, BlobNotFoundError } = vi.hoisted(() => ({
   blobs: new Map<string, number>(),
   BlobNotFoundError: class BlobNotFoundError extends Error {},
 }));
-vi.mock("@vercel/blob", () => ({
+vi.mock("@vercel/blob", async (importOriginal) => ({
+  BlobError: (await importOriginal<typeof import("@vercel/blob")>()).BlobError,
   BlobNotFoundError,
   list: vi.fn(
     async ({
@@ -81,7 +82,7 @@ import {
   adoptUnderDriveStoreLease,
   claimDriveStoreLease,
   DriveStoreLeaseLostError,
-  isDriveStoreCatalogReadable,
+  driveStoreCatalogStatus,
   runDriveCatalogCheck,
 } from "@/services/drive-catalog-check.service";
 import { backfillDriveStore } from "@/services/file-backfill.service";
@@ -105,6 +106,8 @@ let userId = "";
 let workspaceId = "";
 let prefix = "";
 const store = () => ({ workspaceId, scope: "user" as const, ownerId: userId });
+const isDriveStoreCatalogReadable = async (key: ReturnType<typeof store>) =>
+  (await driveStoreCatalogStatus(key)).readable;
 
 async function scopeRow() {
   return prisma.fileEvidenceScope.upsert({
@@ -315,7 +318,10 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
       },
     });
 
-    expect(await isDriveStoreCatalogReadable(store())).toBe(false);
+    expect(await driveStoreCatalogStatus(store())).toEqual({
+      readable: true,
+      due: true,
+    });
     expect(await runCheck()).toMatchObject({ complete: true, verified: false });
     expect(await isDriveStoreCatalogReadable(store())).toBe(false);
   });
@@ -630,6 +636,95 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
     });
     expect(await isDriveStoreCatalogReadable(store())).toBe(true);
     expect(await extractions()).toBe(102);
+  });
+
+  it("keeps a large verified store readable across daily refresh slices", async () => {
+    const { id } = await scopeRow();
+    const previous = new Date(Date.now() - 25 * 3_600_000);
+    for (let i = 0; i < 51; i += 1) {
+      const file = `file-${String(i).padStart(3, "0")}.pdf`;
+      blobs.set(`${prefix}${file}`, 5);
+      await row(file, FileResourceLifecycle.ACTIVE);
+    }
+    await prisma.fileEvidenceScope.update({
+      where: { id },
+      data: {
+        catalogVerifiedAt: previous,
+        catalogDueAt: new Date(Date.now() - 1),
+      },
+    });
+    expect(await driveStoreCatalogStatus(store())).toEqual({
+      readable: true,
+      due: true,
+    });
+    expect(await runCheck()).toMatchObject({ complete: false, adopted: 0 });
+    expect(await driveStoreCatalogStatus(store())).toEqual({
+      readable: true,
+      due: false,
+    });
+    expect((await scopeRow()).catalogVerifiedAt).toEqual(previous);
+    expect(await runCheck()).toBeNull();
+
+    await prisma.fileEvidenceScope.update({
+      where: { id },
+      data: { catalogDueAt: new Date(Date.now() - 1) },
+    });
+    expect(await runCheck()).toMatchObject({
+      complete: true,
+      verified: true,
+      adopted: 0,
+    });
+    expect((await scopeRow()).catalogVerifiedAt!.getTime()).toBeGreaterThan(
+      previous.getTime(),
+    );
+    expect(await extractions()).toBe(0);
+  });
+
+  it("fences an uncataloged delete and drops a rejected cursor without clearing verification", async () => {
+    const { id } = await scopeRow();
+    for (let i = 0; i < 51; i += 1) {
+      blobs.set(`${prefix}file-${String(i).padStart(3, "0")}.pdf`, 5);
+    }
+    expect(await runCheck()).toMatchObject({ complete: false, adopted: 50 });
+    const checkpoint = (await scopeRow()).catalogScan;
+    const verifiedAt = new Date();
+    const { catalogDueAt } = await prisma.fileEvidenceScope.update({
+      where: { id },
+      data: {
+        catalogVerifiedAt: verifiedAt,
+        catalogDueAt: new Date(Date.now() - 1),
+      },
+    });
+    const lease = await claimDriveStoreLease(id);
+    const pathname = `${prefix}file-050.pdf`;
+    blobs.delete(pathname);
+    await tombstoneDriveUploadResource({ ...store(), pathname });
+    expect(await lease?.renew()).toBe(false);
+    expect(await scopeRow()).toMatchObject({
+      catalogScan: checkpoint,
+      catalogVerifiedAt: verifiedAt,
+      catalogDueAt,
+    });
+
+    vi.mocked(list).mockRejectedValueOnce(
+      new BlobError("Invalid pagination cursor"),
+    );
+    expect(await runCheck()).toMatchObject({ complete: false });
+    expect(await scopeRow()).toMatchObject({
+      catalogScan: null,
+      catalogVerifiedAt: verifiedAt,
+    });
+    expect(await isDriveStoreCatalogReadable(store())).toBe(true);
+    await prisma.fileEvidenceScope.update({
+      where: { id },
+      data: { catalogDueAt: new Date(Date.now() - 1) },
+    });
+    expect(await runCheck()).toMatchObject({
+      complete: true,
+      verified: true,
+      adopted: 0,
+    });
+    expect(await extractions()).toBe(50);
   });
 
   it("restarts when an uncataloged file moves behind the saved cursor", async () => {

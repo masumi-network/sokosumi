@@ -90,15 +90,15 @@ vi.mock("@/helpers/vendor-grants", () => ({
 
 // A store not yet verified: Recents walks Blob, which most cases cover.
 // `drive-upload-recents.postgres.test.ts` covers the catalog rows.
-const { verifiedMock, uploadRecentsMock, runCheckMock, waitUntilMock } =
+const { catalogStatusMock, uploadRecentsMock, runCheckMock, waitUntilMock } =
   vi.hoisted(() => ({
-    verifiedMock: vi.fn(),
+    catalogStatusMock: vi.fn(),
     uploadRecentsMock: vi.fn(),
     runCheckMock: vi.fn(),
     waitUntilMock: vi.fn(),
   }));
 vi.mock("@/services/drive-catalog-check.service", () => ({
-  isDriveStoreCatalogReadable: verifiedMock,
+  driveStoreCatalogStatus: catalogStatusMock,
   runDriveCatalogCheck: runCheckMock,
 }));
 vi.mock("@vercel/functions", async (importOriginal) => ({
@@ -174,7 +174,7 @@ function createRecentsApp(
 describe("GET /v1/drive/recents", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    verifiedMock.mockResolvedValue(false);
+    catalogStatusMock.mockResolvedValue({ readable: false, due: true });
     runCheckMock.mockResolvedValue(null);
     workspaceRepositoryMock.resolveWorkspaceForContext.mockResolvedValue({
       id: "ws_personal",
@@ -222,8 +222,8 @@ describe("GET /v1/drive/recents", () => {
     }
   });
 
-  it("reads an adopted store's files from their rows, not Blob", async () => {
-    verifiedMock.mockResolvedValue(true);
+  it.each([false, true])("reads catalog rows (due: %s)", async (due) => {
+    catalogStatusMock.mockResolvedValue({ readable: true, due });
     uploadRecentsMock.mockResolvedValue({
       items: [
         {
@@ -251,6 +251,7 @@ describe("GET /v1/drive/recents", () => {
       (await response.json()).data.map((item: { name: string }) => item.name),
     ).toEqual(["row.pdf"]);
     expect(listMock).not.toHaveBeenCalled();
+    expect(waitUntilMock).toHaveBeenCalledTimes(due ? 1 : 0);
     expect(uploadRecentsMock).toHaveBeenCalledWith(
       expect.objectContaining({
         workspaceId: "ws_personal",
@@ -278,7 +279,7 @@ describe("GET /v1/drive/recents", () => {
     expect(blobCursor).toBeTruthy();
 
     // The store is verified between the two pages: the Blob scroll goes on.
-    verifiedMock.mockResolvedValue(true);
+    catalogStatusMock.mockResolvedValue({ readable: true, due: false });
     listMock.mockClear();
     const second = await app.request(
       `/?scope=me&limit=1&cursor=${encodeURIComponent(blobCursor)}`,
@@ -289,11 +290,11 @@ describe("GET /v1/drive/recents", () => {
     ).toEqual(["file-0.pdf"]);
     expect(listMock).toHaveBeenCalled();
     expect(uploadRecentsMock).not.toHaveBeenCalled();
-    expect(verifiedMock).toHaveBeenCalledTimes(1);
+    expect(catalogStatusMock).toHaveBeenCalledTimes(1);
   });
 
   it("ends a catalog scroll once the store is no longer readable", async () => {
-    verifiedMock.mockResolvedValue(true);
+    catalogStatusMock.mockResolvedValue({ readable: true, due: false });
     uploadRecentsMock.mockImplementation(async () => ({
       items: ["new.pdf", "old.pdf"].map((name, index) => ({
         kind: "drive-file",
@@ -316,7 +317,7 @@ describe("GET /v1/drive/recents", () => {
     expect(catalogCursor).toBeTruthy();
 
     // A check failed, a reservation is unsettled or a room started moving.
-    verifiedMock.mockResolvedValue(false);
+    catalogStatusMock.mockResolvedValue({ readable: false, due: true });
     uploadRecentsMock.mockClear();
     const second = await app.request(
       `/?scope=me&limit=1&cursor=${encodeURIComponent(catalogCursor)}`,
@@ -331,7 +332,7 @@ describe("GET /v1/drive/recents", () => {
       "/?scope=me&limit=1&cursor=not-a-cursor",
     );
     expect(response.status).toBe(400);
-    expect(verifiedMock).not.toHaveBeenCalled();
+    expect(catalogStatusMock).not.toHaveBeenCalled();
     expect(listMock).not.toHaveBeenCalled();
     expect(uploadRecentsMock).not.toHaveBeenCalled();
   });

@@ -352,7 +352,16 @@ export async function tombstoneDriveUploadResource(input: {
     if (!resource && !isDriveFolderMarker(input.pathname)) {
       const owner = driveOwnerOf(input.pathname);
       if (owner) {
-        await invalidateDriveCatalogScan(tx, owner);
+        // Deleting an unseen object cannot invalidate earlier pages.
+        await tx.fileEvidenceScope.updateMany({
+          where: {
+            sourceKind: FileSourceKind.DRIVE_UPLOAD,
+            sourceScope: owner.sourceScope,
+            sourceId: owner.ownerId,
+            catalogLeaseId: { not: null },
+          },
+          data: { catalogLeaseId: null, catalogLeaseUntil: null },
+        });
         // Adoption may have committed while the mutation waited for the lease row.
         resource = await findResource();
       }

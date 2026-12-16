@@ -49,7 +49,7 @@ import {
 } from "@/schemas/drive-recents.schema";
 import type { CursorPaginationMeta } from "@/schemas/pagination.schema";
 import {
-  isDriveStoreCatalogReadable,
+  driveStoreCatalogStatus,
   runDriveCatalogCheck,
 } from "@/services/drive-catalog-check.service";
 
@@ -196,8 +196,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       : null;
 
     const store = { workspaceId: workspaceContext.workspaceId, scope, ownerId };
-    const catalogReadable =
-      cursorSource !== "blob" && (await isDriveStoreCatalogReadable(store));
+    const catalog =
+      cursorSource === "blob"
+        ? { readable: false, due: true }
+        : await driveStoreCatalogStatus(store);
     const scheduleCheck = () =>
       waitUntil(
         runAsBackgroundWork(() =>
@@ -208,11 +210,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         ),
       );
     // A catalog cursor cannot continue on Blob: the two date files differently.
-    if (cursorSource === "catalog" && !catalogReadable) {
+    if (cursorSource === "catalog" && !catalog.readable) {
       scheduleCheck();
       throw badRequest("Invalid pagination cursor");
     }
-    const fromCatalog = catalogReadable;
+    const fromCatalog = catalog.readable;
 
     const page = await fetchDriveRecentsPage({
       prefix,
@@ -273,7 +275,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         : {}),
     });
 
-    const catalog = await findDriveRecentsCatalogEntries({
+    const entries = await findDriveRecentsCatalogEntries({
       workspaceId: workspaceContext.workspaceId,
       scope,
       pathnames: page.items.flatMap((item) =>
@@ -282,7 +284,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     });
     const items = page.items.map((item) =>
       item.kind === "drive-file"
-        ? { ...item, ...catalog.get(item.pathname) }
+        ? { ...item, ...entries.get(item.pathname) }
         : item,
     );
     const paginationMeta: CursorPaginationMeta = {
@@ -293,7 +295,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     };
 
     const response = ok(c, driveRecentsListSchema.parse(items), paginationMeta);
-    if (!fromCatalog) scheduleCheck();
+    if (!fromCatalog || catalog.due) scheduleCheck();
     return response;
   });
 }

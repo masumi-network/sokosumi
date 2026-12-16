@@ -13,7 +13,7 @@ import type { DriveRecentsItem } from "@/schemas/drive-recents.schema";
  *
  * Blob lists a store in pathname order, so Recents had to walk all of it on
  * every request (12 s at p95). Recents reads these rows only while
- * `isDriveStoreCatalogReadable` says they match Blob: verified by a check, no
+ * `driveStoreCatalogStatus` says they match Blob: verified by a check, no
  * reservation unsettled, no data room moving. So this reads live rows alone,
  * looks up no bytes, and every room's files are in the private store.
  */

@@ -235,7 +235,7 @@ describe.skipIf(!enabled)("Drive Recents from catalog rows", () => {
     const hoursAgo = (hours: number) =>
       new Date(Date.now() - hours * 3_600_000).toISOString();
     // A reservation, landed or not, keeps Recents on Blob until a check
-    // settles it (`isDriveStoreCatalogReadable`): the rows never list it.
+    // settles it (`driveStoreCatalogStatus`): the rows never list it.
     await file("landed.pdf", hoursAgo(1), {
       lifecycle: FileResourceLifecycle.PENDING,
     });
