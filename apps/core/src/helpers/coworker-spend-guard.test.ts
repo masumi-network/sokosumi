@@ -733,4 +733,48 @@ describe("enforceCoworkerSpendGuard", () => {
       cause: { kind: CORE_API_ERROR_KINDS.COWORKER_SPEND_DISABLED },
     });
   });
+
+  it("rejects PENDING grants even when scopes and spendPolicy would otherwise allow spend", async () => {
+    const tx = makeMainTx();
+    const pendingGrant = {
+      id: "g_pending",
+      status: CoworkerGrantStatus.PENDING,
+      pausedAt: null,
+      expiresAt: null,
+      scopes: ["tasks.collaborate", "credits.spend_agents"],
+      spendPolicy: CoworkerSpendPolicy.UNLIMITED,
+    } as never;
+
+    vi.mocked(tx.coworkerGrant.findUnique).mockResolvedValueOnce(pendingGrant);
+    await expect(
+      assertCoworkerGrantActiveForSpend({
+        authContext: thirdPartyAuth,
+        workspaceId: "ws_1",
+        network: "mainnet",
+        tx,
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      cause: { kind: CORE_API_ERROR_KINDS.COWORKER_SPEND_DISABLED },
+    });
+
+    vi.mocked(tx.coworkerGrant.findUnique).mockResolvedValueOnce(pendingGrant);
+    await expect(
+      enforceCoworkerSpendGuard({
+        guard: {
+          authContext: thirdPartyAuth,
+          workspaceId: "ws_1",
+          taskId: "tsk_1",
+          rail: TaskSpendApprovalRail.JOB,
+          agentId: "agent_1",
+        },
+        scope,
+        quotedCents: 2n * CENTS,
+        tx,
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      cause: { kind: CORE_API_ERROR_KINDS.COWORKER_SPEND_DISABLED },
+    });
+  });
 });

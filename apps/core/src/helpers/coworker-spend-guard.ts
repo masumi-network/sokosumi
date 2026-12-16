@@ -368,6 +368,15 @@ function assertGrantAllowsSpend(
 ): CoworkerSpendPolicy {
   assertGrantNotBlocked(grant, now);
 
+  if (grant !== null && grant.status !== CoworkerGrantStatus.GRANTED) {
+    throw forbidden(
+      "This Coworker grant is not active and cannot authorize spending",
+      {
+        kind: CORE_API_ERROR_KINDS.COWORKER_SPEND_DISABLED,
+      },
+    );
+  }
+
   if (grant !== null && !grant.scopes.includes("credits.spend_agents")) {
     throw forbidden(
       "This Coworker grant does not include permission to spend credits on agents",
