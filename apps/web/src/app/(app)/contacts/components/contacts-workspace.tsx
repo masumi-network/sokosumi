@@ -731,7 +731,6 @@ export function ContactsWorkspace({
                     <div className="hidden md:block">
                       <ContactsGrid
                         contacts={contacts}
-                        lists={lists.data ?? []}
                         selected={selected}
                         onSelectedChange={(next) =>
                           setSelected((current) =>

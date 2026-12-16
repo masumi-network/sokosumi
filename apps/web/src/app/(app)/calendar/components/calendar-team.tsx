@@ -56,7 +56,6 @@ export function CalendarTeam({
   currentUserId,
   todayKey,
   timeZone,
-  selectedId: _selectedId,
   onSelect,
   onOpenDay,
   compact,
@@ -67,7 +66,6 @@ export function CalendarTeam({
   currentUserId: string | null;
   todayKey: string;
   timeZone: string;
-  selectedId: string | null;
   onSelect: (entry: WorkspaceCalendarEntry, from?: Element | null) => void;
   onOpenDay: (day: string, personId: string) => void;
   compact: boolean;

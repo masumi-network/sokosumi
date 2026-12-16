@@ -75,8 +75,6 @@ interface FilterDropdownMenuProps {
   searchPlaceholder: string;
   emptyResultsLabel: string;
   sections: FilterDropdownMenuSection[];
-  /** Direct choices appear above the expandable filter sections. */
-  quickFilters?: { menu: ReactNode; sheet: ReactNode };
   dropdownOpen?: boolean;
   onDropdownOpenChange?: (open: boolean) => void;
   showMobileLabel?: boolean;
@@ -112,7 +110,6 @@ export function FilterDropdownMenu({
   searchPlaceholder,
   emptyResultsLabel,
   sections,
-  quickFilters,
   dropdownOpen: dropdownOpenProp,
   onDropdownOpenChange,
   showMobileLabel = false,
@@ -145,7 +142,7 @@ export function FilterDropdownMenu({
     onSheetOpenChange?.(open);
   }
 
-  if (sections.length === 0 && !quickFilters) {
+  if (sections.length === 0) {
     return null;
   }
 
@@ -189,10 +186,6 @@ export function FilterDropdownMenu({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align={align} className="w-64">
-          {quickFilters?.menu}
-          {quickFilters && sections.length > 0 ? (
-            <DropdownMenuSeparator />
-          ) : null}
           {sections.map((section) => (
             <FilterDropdownMenuSectionItem
               key={section.id}
@@ -252,7 +245,6 @@ export function FilterDropdownMenu({
             className="h-[calc(80dvh-5rem)] min-w-0 w-full px-4"
           >
             <div className="mt-4 w-full min-w-0 space-y-4">
-              {quickFilters?.sheet}
               {sections.map((section) => (
                 <FilterDropdownMenuSectionMobile
                   key={section.id}

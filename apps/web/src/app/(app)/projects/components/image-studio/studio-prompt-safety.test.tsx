@@ -39,7 +39,6 @@ function Harness({
       onTargetChange={setTarget}
       prompt={prompt}
       referenceAssets={[]}
-      showTemplates={false}
       target={target}
     />
   );

@@ -12,7 +12,6 @@ import {
   postWorkspacesCalendarEvents,
   type SocialPostCalendarItem,
   type WorkspaceCalendarEntry,
-  type WorkspaceCalendarSource,
 } from "@sokosumi/core-client";
 import {
   ChevronLeft,
@@ -138,21 +137,17 @@ import { useRunChanges } from "./use-run-changes";
 export type CalendarEmbed = "social" | "leave";
 
 export interface WorkspaceCalendarProps {
-  activeOrganizationId: string | null;
   currentUserId: string | null;
   workspaceId: string;
   /** `yyyy-MM-dd` the view is on. */
   initialDate: string;
   todayKey: string;
-  /** The view the server read the range for. */
-  loadedView: CalendarView | null;
   /** The days Find a time may suggest in; absent or null turns it off. */
   freeTimeRange?: { fromDay: string; toDay: string } | null;
   items: WorkspaceCalendarEntry[];
   latestDate: string;
   newsletterEnabled?: boolean;
   renderedTimezone: string;
-  sources: WorkspaceCalendarSource[];
   people: CalendarTeamPerson[];
   canViewAs: boolean;
   connections?: CalendarConnection[];
@@ -240,18 +235,15 @@ function errorMessage(error: unknown): string | null {
 }
 
 function WorkspaceCalendarView({
-  activeOrganizationId: _activeOrganizationId,
   currentUserId,
   workspaceId,
   initialDate,
   todayKey,
-  loadedView: _loadedView,
   freeTimeRange,
   items,
   latestDate,
   newsletterEnabled = false,
   renderedTimezone,
-  sources: _sources,
   people,
   canViewAs,
   connections = [],
@@ -497,9 +489,6 @@ function WorkspaceCalendarView({
           : isMobile
             ? dayKeys(cursor, 3)
             : dayKeys(weekStart, 7);
-  const inView = visible.filter((entry) =>
-    days.includes(dayKeyOf(entry.scheduledAt, timeZone)),
-  );
   const day = (key: string, options: DateTimeFormatOptions) =>
     format.dateTime(new Date(`${key}T12:00:00Z`), {
       ...options,
@@ -1298,7 +1287,6 @@ function WorkspaceCalendarView({
         }
         onSelect={select}
         people={people.filter((person) => shownPeople.includes(person.id))}
-        selectedId={selectedId}
         timeZone={timeZone}
         todayKey={todayKey}
       />
@@ -1367,7 +1355,6 @@ function WorkspaceCalendarView({
         actions={detailActions}
         className="bg-transparent"
         entry={selected}
-        onClose={() => setPanel(null)}
         timeZone={timeZone}
       />
     ) : null;
@@ -1399,7 +1386,6 @@ function WorkspaceCalendarView({
               connections={connections}
               currentUserId={currentUserId}
               cursorDay={cursor}
-              entries={inView}
               hiddenCalendars={hiddenCalendars}
               miniMonth={
                 view === "week" || view === "team"

@@ -57,7 +57,6 @@ export default async function CalendarPage({
       <RefreshPrefetchedPage />
       <SocialCalendarPreviewProvider>
         <WorkspaceCalendar
-          activeOrganizationId={page.activeOrganizationId}
           calendarKey={page.calendarKey}
           canViewAs={page.canViewAs}
           connections={page.connections}
@@ -66,13 +65,11 @@ export default async function CalendarPage({
           items={page.items}
           latestDate={page.latestDate}
           freeTimeRange={page.freeTimeRange}
-          loadedView={page.view}
           missingCalendars={page.missingCalendars}
           newsletterEnabled={page.newsletterEnabled}
           people={page.people}
           prefs={prefs}
           renderedTimezone={page.renderedTimezone}
-          sources={page.sources}
           todayKey={page.todayKey}
           workspaceId={page.workspaceId}
         />

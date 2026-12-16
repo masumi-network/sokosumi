@@ -14,21 +14,14 @@ import {
 
 interface CalendarClientUpgradeModalProps {
   open: boolean;
-  onReload?: () => void;
 }
 
 export function CalendarClientUpgradeModal({
   open,
-  onReload,
 }: CalendarClientUpgradeModalProps) {
   const t = useTranslations("Components.Modals.CalendarClientUpgradeModal");
 
   function handleReload() {
-    if (onReload) {
-      onReload();
-      return;
-    }
-
     window.location.reload();
   }
 

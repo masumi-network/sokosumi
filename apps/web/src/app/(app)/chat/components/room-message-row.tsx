@@ -1063,7 +1063,6 @@ function MessageActionControls({
   showEditButton,
   showDeleteButton,
   collapseSecondary = false,
-  onAfterAction,
   onMoreOpenChange,
 }: {
   message: ChatRoomMessage;
@@ -1092,7 +1091,6 @@ function MessageActionControls({
   showEditButton: boolean;
   showDeleteButton: boolean;
   collapseSecondary?: boolean;
-  onAfterAction?: () => void;
   onMoreOpenChange?: (open: boolean) => void;
 }) {
   const t = useTranslations("App.Channels");
@@ -1138,7 +1136,6 @@ function MessageActionControls({
                 aria-pressed={reacted}
                 onClick={() => {
                   onToggleReaction(message, emoji);
-                  onAfterAction?.();
                 }}
               >
                 {/* Only the glyph grows, so the hover circle keeps its size. */}
@@ -1158,7 +1155,6 @@ function MessageActionControls({
             triggerClassName="size-10 rounded-full md:size-8"
             onPick={(emoji) => {
               onToggleReaction(message, emoji);
-              onAfterAction?.();
             }}
           />
         </>
@@ -1173,7 +1169,6 @@ function MessageActionControls({
           aria-label={t("Edit.action")}
           onClick={() => {
             onEdit(message);
-            onAfterAction?.();
           }}
         >
           <Pencil className="size-4" aria-hidden />
@@ -1189,7 +1184,6 @@ function MessageActionControls({
           aria-label={t("Quote.action")}
           onClick={() => {
             onQuote(message);
-            onAfterAction?.();
           }}
         >
           <Quote className="size-4" aria-hidden />
@@ -1207,7 +1201,6 @@ function MessageActionControls({
           }
           onClick={() => {
             onPin?.(message);
-            onAfterAction?.();
           }}
         >
           {isPinned ? (
@@ -1227,7 +1220,6 @@ function MessageActionControls({
           aria-label={t("Copy.action")}
           onClick={() => {
             onCopy?.();
-            onAfterAction?.();
           }}
         >
           <Copy className="size-4" aria-hidden />
@@ -1243,7 +1235,6 @@ function MessageActionControls({
           aria-label={t("Thread.open")}
           onClick={() => {
             onOpenThread(message);
-            onAfterAction?.();
           }}
         >
           <MessageCircle className="size-4" aria-hidden />
@@ -1259,7 +1250,6 @@ function MessageActionControls({
           aria-label={t("Message.delete")}
           onClick={() => {
             onDelete?.(message);
-            onAfterAction?.();
           }}
         >
           <Trash2 className="size-4" aria-hidden />
@@ -1284,7 +1274,6 @@ function MessageActionControls({
               <DropdownMenuItem
                 onSelect={() => {
                   onPin?.(message);
-                  onAfterAction?.();
                 }}
               >
                 {isPinned ? (
@@ -1299,7 +1288,6 @@ function MessageActionControls({
               <DropdownMenuItem
                 onSelect={() => {
                   onCopyLink?.();
-                  onAfterAction?.();
                 }}
               >
                 <Link2 className="size-4" aria-hidden />
@@ -1310,7 +1298,6 @@ function MessageActionControls({
               <DropdownMenuItem
                 onSelect={() => {
                   onReplyPrivately();
-                  onAfterAction?.();
                 }}
               >
                 <MessageSquareLock className="size-4" aria-hidden />
@@ -1321,7 +1308,6 @@ function MessageActionControls({
               <DropdownMenuItem
                 onSelect={() => {
                   onSendToSelf();
-                  onAfterAction?.();
                 }}
               >
                 <Send className="size-4" aria-hidden />
@@ -1332,7 +1318,6 @@ function MessageActionControls({
               <DropdownMenuItem
                 onSelect={() => {
                   onSaveForLater();
-                  onAfterAction?.();
                 }}
               >
                 <Bookmark className="size-4" aria-hidden />
@@ -1343,7 +1328,6 @@ function MessageActionControls({
               <DropdownMenuItem
                 onSelect={() => {
                   onCopy?.();
-                  onAfterAction?.();
                 }}
               >
                 <Copy className="size-4" aria-hidden />
@@ -1355,7 +1339,6 @@ function MessageActionControls({
                 variant="destructive"
                 onSelect={() => {
                   onDelete?.(message);
-                  onAfterAction?.();
                 }}
               >
                 <Trash2 className="size-4" aria-hidden />

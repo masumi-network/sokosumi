@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { type ReactNode, useId, useRef } from "react";
+import { useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { useSeoHighlightedScroll } from "@/hooks/effects/use-seo-highlighted-scroll";
@@ -28,15 +28,12 @@ export function SeoPlanFirstWave({
   message,
   reportId,
   focusLever,
-  actions,
 }: {
   model: SeoWorkspaceModel;
   message: SeoPlanMessageModel;
   reportId?: string;
   /** Optional strategic focus filter from the Actions tab; hides steps outside this category. */
   focusLever?: SeoPlanLeverKey | null;
-  /** Optional header action (e.g. CSV export) when no secondary worklist section renders below. */
-  actions?: ReactNode;
 }) {
   const ui = useTranslations("App.Seo");
   const headingId = useId();
@@ -96,7 +93,6 @@ export function SeoPlanFirstWave({
               })}
             </p>
           ) : null}
-          {actions}
         </div>
       </div>
       <div
