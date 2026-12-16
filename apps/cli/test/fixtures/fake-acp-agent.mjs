@@ -83,6 +83,8 @@ const ask = (method, params) =>
     send({ id, method, params });
   });
 
+/** The `_meta` the client sent with `session/new`. */
+let sessionMeta = null;
 createInterface({ input: process.stdin }).on("line", async (line) => {
   const message = JSON.parse(line);
   if (message.method === undefined) {
@@ -95,11 +97,26 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
       result: { protocolVersion: 1, agentCapabilities: {} },
     });
   } else if (message.method === "session/new") {
+    sessionMeta = message.params._meta ?? null;
     send({ id: message.id, result: { sessionId: "session-1" } });
   } else if (message.method === "session/prompt") {
     const { sessionId, prompt } = message.params;
     const text = prompt.map((block) => block.text).join("");
     if (text.includes("crash")) process.exit(3);
+    if (text === "session-meta") {
+      send({
+        method: "session/update",
+        params: {
+          sessionId,
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: JSON.stringify(sessionMeta) },
+          },
+        },
+      });
+      send({ id: message.id, result: { stopReason: "end_turn" } });
+      return;
+    }
     if (text.startsWith("probe ")) {
       const result = await probe(JSON.parse(text.slice(6)));
       send({

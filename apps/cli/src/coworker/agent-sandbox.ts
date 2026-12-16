@@ -549,7 +549,7 @@ export async function confineAgent(
       try {
         mkdirSync(turnHome, { recursive: true });
         if (home && snapshot) snapshotHome(home, snapshot, turnHome);
-        mkdirSync(join(turnHome, "tmp"), { recursive: true });
+        mkdirSync(join(turnHome, "tmp"), { recursive: true, mode: 0o700 });
         return {
           command: [
             SANDBOX_EXEC,
@@ -564,6 +564,8 @@ export async function confineAgent(
             PATH: [dirname(node), "/usr/bin", "/bin"].join(delimiter),
             HOME: turnHome,
             TMPDIR: join(turnHome, "tmp"),
+            // Claude Code ignores TMPDIR and wants a private /tmp/claude-UID otherwise.
+            CLAUDE_CODE_TMPDIR: join(turnHome, "tmp"),
             ...(proxyUrl && {
               HTTPS_PROXY: proxyUrl,
               HTTP_PROXY: proxyUrl,

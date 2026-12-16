@@ -265,7 +265,13 @@ const runPrintedLogin = (question: string) => {
   return "";
 };
 
-function local(answers: Answer[] = [], interactive = answers.length > 0) {
+const CLAUDE_KEY = "sk-ant-api03-dedicated-coworker-key-0123456789";
+
+function local(
+  answers: Answer[] = [],
+  interactive = answers.length > 0,
+  stdin = "",
+) {
   const homeDir = mkdtempSync(join(tmpdir(), "coworkers-setup-"));
   const vault: { value: ChatRuntimeCredential | null } = { value: null };
   const ran: string[] = [];
@@ -279,6 +285,14 @@ function local(answers: Answer[] = [], interactive = answers.length > 0) {
         throw new Error(`Unexpected question: ${question}`);
       return typeof answer === "function" ? answer(question) : answer;
     },
+    askSecret: async (question) => {
+      asked.push(`(hidden) ${question}`);
+      const answer = answers.shift();
+      if (typeof answer !== "string")
+        throw new Error(`Unexpected secret question: ${question}`);
+      return answer;
+    },
+    readStdin: async () => stdin,
     homeDir,
     run: (command, args, env) => {
       ran.push([command, ...args].join(" "));
@@ -290,6 +304,7 @@ function local(answers: Answer[] = [], interactive = answers.length > 0) {
         );
         mkdirSync(bin, { recursive: true });
         writeFileSync(join(bin, "codex-acp"), "");
+        writeFileSync(join(bin, "claude-agent-acp"), "");
         writeFileSync(join(bin, "codex"), FAKE_CODEX, { mode: 0o755 });
         return 0;
       }
@@ -354,6 +369,7 @@ test("a first interactive run goes from no Vendor to a stored key and an install
     "", // Vendor name: default
     "Ana Codex",
     "1", // the only choice: create a channel
+    "", // agent: Codex, the default
     "", // agent folder
     "y", // install
     "", // agent home
@@ -417,6 +433,7 @@ test("a first interactive run goes from no Vendor to a stored key and an install
     coworkerId: "cw-1",
     roomId: "room-1",
     organizationId: ORG.id,
+    agent: "codex",
     agentDir: `${run.homeDir}/.sokosumi/agents/codex-acp`,
     agentHome: `${run.homeDir}/.sokosumi/agents/codex-home`,
     cwd: `${run.homeDir}/.sokosumi/agents/workdir`,
@@ -702,6 +719,9 @@ test("the choices file is written by rename, never through a link, and serve ref
   for (const [change, mode] of [
     [{ agentDir: "relative/dir" }, 0o600],
     [{ inferenceHost: "evil.example" }, 0o600],
+    [{ agent: "evil" }, 0o600],
+    // Codex's hosts are not Claude Code's.
+    [{ agent: "claude-code", inferenceHost: "api.openai.com" }, 0o600],
     [{ coworkerId: "cw-2" }, 0o600],
     [{}, 0o644],
   ] as const) {
@@ -874,4 +894,192 @@ test("Ready needs a Mac and folders runtime serve accepts", async () => {
     true,
   );
   assert.equal(JSON.parse(mac.stdout).ready, true);
+});
+
+test("an interactive run with Claude Code installs its adapter, saves the dedicated credential privately and says the agent can read it", async () => {
+  const core = fakeCore(fresh());
+  const run = local([
+    "", // Vendor name: default
+    "Ana Claude",
+    "1", // create a channel
+    "2", // agent: Claude Code
+    "", // agent folder
+    "y", // install
+    "", // agent home
+    "", // working folder
+    CLAUDE_KEY, // pasted, hidden
+  ]);
+  const { stdout, error } = await setup(core, run.context);
+  assert.equal(error, undefined);
+  assert.deepEqual(run.ran, [
+    `npm install --prefix ${run.homeDir}/.sokosumi/agents/claude-agent-acp --no-fund --no-audit @agentclientprotocol/claude-agent-acp@0.118.1`,
+  ]);
+  assert.ok(run.asked.some((question) => question.startsWith("(hidden)")));
+  assert.match(
+    run.asked.find((question) => question.startsWith("(hidden)")) ?? "",
+    /not your personal Claude login.*console\.anthropic\.com.*claude setup-token/su,
+  );
+  const settings = join(
+    run.homeDir,
+    ".sokosumi",
+    "agents",
+    "claude-home",
+    ".claude",
+    "settings.json",
+  );
+  assert.deepEqual(JSON.parse(readFileSync(settings, "utf8")), {
+    env: { ANTHROPIC_API_KEY: CLAUDE_KEY },
+  });
+  assert.equal(statSync(settings).mode & 0o777, 0o600);
+  assert.match(
+    stdout,
+    /Claude Code in ~\/\.sokosumi\/agents\/claude-agent-acp, .*api\.anthropic\.com; the agent can read its model credential in ~\/\.sokosumi\/agents\/claude-home\/\.claude\/settings\.json ✓/u,
+  );
+  assert.doesNotMatch(stdout, new RegExp(CLAUDE_KEY, "u"));
+  const [file] = filesUnder(join(run.homeDir, ".sokosumi", "chat-runtime"));
+  const choices = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(choices.agent, "claude-code");
+  assert.equal(choices.inferenceHost, "api.anthropic.com");
+  assert.doesNotMatch(JSON.stringify(choices), new RegExp(CLAUDE_KEY, "u"));
+
+  let confined: ConfineAgentOptions | undefined;
+  await assert.rejects(
+    runRuntimeCommand({
+      positionals: ["runtime", "serve"],
+      options: { "coworker-id": "cw-1" },
+      stdout: { write: () => true },
+      dependencies: {
+        env: {},
+        homeDir: run.homeDir,
+        confine: async (options) => {
+          confined = options;
+          throw new Error("confined");
+        },
+      },
+    }),
+    /confined/u,
+  );
+  assert.deepEqual(confined?.command, [
+    `${run.homeDir}/.sokosumi/agents/claude-agent-acp/node_modules/.bin/claude-agent-acp`,
+  ]);
+  assert.equal(confined?.home, `${run.homeDir}/.sokosumi/agents/claude-home`);
+  assert.deepEqual(confined?.inferenceHosts, ["api.anthropic.com"]);
+  // The model credential reaches the agent only through its home, never its environment.
+  assert.deepEqual(confined?.env, {});
+});
+
+test("without a terminal, Claude Code setup stops with how to create the credential, then takes it from stdin", async () => {
+  const core = fakeCore(readyState());
+  const run = local();
+  run.vault.value = {
+    apiKey: KEY,
+    roomId: "room-1",
+    expiresAt: new Date(NOW + 20 * DAY).toISOString(),
+  };
+  const flags = { yes: true, agent: "claude-code" };
+  const stopped = await setup(core, run.context, flags);
+  assert.match(
+    String(stopped.error),
+    /Stopped at step 6 of 7 \(Local agent\): Create a model credential only for this Coworker.*Then run: printenv ANTHROPIC_API_KEY \| sokosumi coworkers setup --agent claude-code --agent-home '.*claude-home' --cwd '.*workdir' --model-key-stdin/su,
+  );
+
+  const wrong = await setup(core, local([], false, "my-password").context, {
+    ...flags,
+    "model-key-stdin": true,
+  });
+  assert.match(String(wrong.error), /Nothing was saved/u);
+
+  const token = "sk-ant-oat01-long-lived-setup-token-0123456789";
+  const piped = { ...run.context, readStdin: async () => `${token}\n` };
+  const done = await setup(core, piped, { ...flags, "model-key-stdin": true });
+  assert.equal(done.error, undefined);
+  assert.doesNotMatch(done.stdout, new RegExp(token, "u"));
+  const settings = join(
+    run.homeDir,
+    ".sokosumi",
+    "agents",
+    "claude-home",
+    ".claude",
+    "settings.json",
+  );
+  assert.deepEqual(JSON.parse(readFileSync(settings, "utf8")).env, {
+    CLAUDE_CODE_OAUTH_TOKEN: token,
+  });
+  // A rerun finds the credential and asks for nothing.
+  const again = await setup(core, run.context, {}, true);
+  assert.equal(again.error, undefined);
+  assert.equal(JSON.parse(again.stdout).steps[5].status, "done");
+});
+
+test("switching a Codex Coworker to Claude Code uses Claude Code's own folders, and a legacy Codex choices file keeps serving Codex", async () => {
+  const core = fakeCore(readyState());
+  const run = local();
+  run.vault.value = {
+    apiKey: KEY,
+    roomId: "room-1",
+    expiresAt: new Date(NOW + 20 * DAY).toISOString(),
+  };
+  const target = {
+    origin: "https://api.sokosumi.com",
+    network: "mainnet" as const,
+    coworkerId: "cw-1",
+  };
+  const codexDir = join(run.homeDir, ".sokosumi", "agents", "codex-acp");
+  mkdirSync(join(run.homeDir, ".sokosumi", "agents", "workdir"), {
+    recursive: true,
+  });
+  mkdirSync(join(run.homeDir, ".sokosumi", "agents", "codex-home"));
+  // Written by CLI 2.3.0: no `agent`.
+  writeChatRuntimeChoices(
+    target,
+    {
+      agentDir: codexDir,
+      agentHome: join(run.homeDir, ".sokosumi", "agents", "codex-home"),
+      cwd: join(run.homeDir, ".sokosumi", "agents", "workdir"),
+      inferenceHost: "chatgpt.com",
+    },
+    run.homeDir,
+  );
+  const commandFor = async () => {
+    let confined: ConfineAgentOptions | undefined;
+    await assert.rejects(
+      runRuntimeCommand({
+        positionals: ["runtime", "serve"],
+        options: { "coworker-id": "cw-1" },
+        stdout: { write: () => true },
+        dependencies: {
+          env: {},
+          homeDir: run.homeDir,
+          confine: async (options) => {
+            confined = options;
+            throw new Error("confined");
+          },
+        },
+      }),
+      /confined/u,
+    );
+    return confined;
+  };
+  const legacy = await commandFor();
+  assert.deepEqual(legacy?.command, [
+    `${codexDir}/node_modules/.bin/codex-acp`,
+  ]);
+  assert.deepEqual(legacy?.inferenceHosts, ["chatgpt.com"]);
+
+  const switched = await setup(
+    { ...core },
+    { ...run.context, readStdin: async () => CLAUDE_KEY },
+    { yes: true, agent: "claude-code", "model-key-stdin": true },
+  );
+  assert.equal(switched.error, undefined);
+  const now = await commandFor();
+  assert.match(String(now?.command[0]), /claude-agent-acp\/node_modules/u);
+  assert.equal(
+    now?.home,
+    join(run.homeDir, ".sokosumi", "agents", "claude-home"),
+  );
+  assert.deepEqual(now?.inferenceHosts, ["api.anthropic.com"]);
+
+  const bad = await setup(core, run.context, { yes: true, agent: "gpt" });
+  assert.match(String(bad.error), /--agent takes one of: codex, claude-code/u);
 });

@@ -101,6 +101,8 @@ export interface OpenAcpSessionOptions {
   cwd: string;
   env: NodeJS.ProcessEnv;
   signal: AbortSignal;
+  /** `_meta` for `session/new`: an adapter's own session options. */
+  sessionMeta?: Record<string, unknown>;
   spawnImpl?: typeof spawn;
 }
 
@@ -292,7 +294,15 @@ export async function openAcpSession(
       );
     }
     const opened = record(
-      await request("session/new", { cwd: options.cwd, mcpServers: [] }, setup),
+      await request(
+        "session/new",
+        {
+          cwd: options.cwd,
+          mcpServers: [],
+          ...(options.sessionMeta && { _meta: options.sessionMeta }),
+        },
+        setup,
+      ),
     );
     if (typeof opened.sessionId !== "string") {
       throw new Error("The agent opened no session");

@@ -37,6 +37,7 @@ async function serve({
   env = {},
   openSession,
   confine = unconfined,
+  homeDir,
 }: {
   prompt?: string;
   answer?: Record<string, Response | (() => Response)>;
@@ -44,6 +45,8 @@ async function serve({
   env?: Record<string, string>;
   openSession?: () => Promise<AcpSession>;
   confine?: typeof confineAgent;
+  /** Where `coworkers setup` choices are read from. */
+  homeDir?: string;
 }) {
   const sent: Sent[] = [];
   let stdout = "";
@@ -98,6 +101,7 @@ async function serve({
         env: { PATH: process.env.PATH, ...env },
         confine,
         ...(openSession && { openSession }),
+        ...(homeDir && { homeDir }),
       },
     });
   } catch (caught) {
@@ -124,6 +128,37 @@ test("serve answers one turn through the ACP agent, denying its permission reque
   assert.ok(!stdout.includes(key));
   // No SOKOSUMI_NETWORK: Core reads no header as Mainnet.
   assert.ok(sent.every((s) => s.network === null));
+});
+
+test("a Claude Code Coworker opens its session with no tools and only the agent home's settings; Codex gets no _meta", async () => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { writeChatRuntimeChoices } = await import(
+    "../../src/coworker/runtime-choices.js"
+  );
+  const target = {
+    origin: "https://api.sokosumi.com",
+    network: "mainnet" as const,
+    coworkerId: "cw-1",
+  };
+  const metaFor = async (agent?: "codex" | "claude-code") => {
+    const homeDir = mkdtempSync(join(tmpdir(), "chat-runtime-meta-"));
+    try {
+      writeChatRuntimeChoices(target, { agent }, homeDir);
+      const { sent, error } = await serve({ prompt: "session-meta", homeDir });
+      assert.equal(error, undefined);
+      return JSON.parse(String(sent.at(-1)?.body?.text));
+    } finally {
+      rmSync(homeDir, { recursive: true, force: true });
+    }
+  };
+  assert.deepEqual(await metaFor("claude-code"), {
+    claudeCode: { options: { tools: [], settingSources: ["user"] } },
+  });
+  assert.equal(await metaFor("codex"), null);
+  // A choices file from before Claude Code: Codex.
+  assert.equal(await metaFor(), null);
 });
 
 test("serve names the Network SOKOSUMI_NETWORK names on every request", async () => {

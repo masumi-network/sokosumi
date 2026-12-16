@@ -17,7 +17,8 @@ import {
 import { confineAgent } from "../../coworker/agent-sandbox.js";
 import { serveChatRuntime } from "../../coworker/chat-runtime.js";
 import {
-  codexAcpCommand,
+  agentAcpCommand,
+  CLAUDE_CODE_SESSION_META,
   readChatRuntimeChoices,
 } from "../../coworker/runtime-choices.js";
 import {
@@ -198,7 +199,9 @@ export async function runChatRuntimeCommand({
             optionString(options, "acp") ??
               (saved.agentDir
                 ? // Quoted: a home folder may hold spaces.
-                  JSON.stringify(codexAcpCommand(saved.agentDir))
+                  JSON.stringify(
+                    agentAcpCommand(saved.agent ?? "codex", saved.agentDir),
+                  )
                 : ""),
           ),
           cwd: workingDirectory(optionString(options, "cwd") ?? saved.cwd),
@@ -254,6 +257,8 @@ export async function runChatRuntimeCommand({
     }
     if (!serve) return;
     const open = dependencies.openSession ?? openAcpSession;
+    const sessionMeta =
+      saved.agent === "claude-code" ? CLAUDE_CODE_SESSION_META : undefined;
     await serveChatRuntime({
       client,
       stdout,
@@ -270,7 +275,8 @@ export async function runChatRuntimeCommand({
       prepareTurn: (turnSignal) => {
         const { command, cwd, env, secrets, close } = serve.prepareTurn();
         return {
-          openSession: () => open({ command, cwd, env, signal: turnSignal }),
+          openSession: () =>
+            open({ command, cwd, env, signal: turnSignal, sessionMeta }),
           secrets,
           close,
         };
