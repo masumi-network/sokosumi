@@ -110,3 +110,59 @@ it("finds a Settings section by its contents and keeps the fixture URL", async (
     "What Cuso does when",
   );
 });
+
+it("returns to the routines section after closing full-page chat", async () => {
+  await act(async () => root.render(<FixtureApp view="today" />));
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>(
+        ".today-autopilot .today-section-head button",
+      )
+      ?.click(),
+  );
+  expect(window.location.hash).toBe("#cuso");
+  await act(async () =>
+    container.querySelector<HTMLAnchorElement>(".nav-chat")?.click(),
+  );
+  expect(window.location.pathname).toMatch(/\/chat$/);
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('.chat-dock [aria-label="Close chat"]')
+      ?.click(),
+  );
+  expect(window.location.pathname).toMatch(/\/settings$/);
+  expect(window.location.hash).toBe("#cuso");
+  expect(container.querySelector(".settings-detail")?.textContent).toContain(
+    "What Cuso does when",
+  );
+});
+
+it("keeps saved email choices when switching settings before the next refresh", async () => {
+  await act(async () => root.render(<FixtureApp view="channels" />));
+  const select = (section: string) =>
+    act(async () =>
+      container
+        .querySelector<HTMLAnchorElement>(
+          `.settings-split nav a[href$="#${section}"]`,
+        )
+        ?.click(),
+    );
+  await select("notifications");
+  const toggles = () => [
+    ...container.querySelectorAll<HTMLButtonElement>(
+      ".settings-detail .setting-toggle button",
+    ),
+  ];
+  const choices = toggles().filter(
+    (button) => button.getAttribute("aria-pressed") === "false",
+  );
+  expect(choices).toHaveLength(2);
+  for (const button of choices) await act(async () => button.click());
+  await select("account");
+  await select("notifications");
+  expect(
+    toggles()
+      .filter((button) => button.getAttribute("aria-pressed") === "true")
+      .map((button) => button.textContent),
+  ).toEqual(choices.map((button) => button.textContent));
+});

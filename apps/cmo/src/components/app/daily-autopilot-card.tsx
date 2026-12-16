@@ -14,7 +14,6 @@ import {
   upcomingEntryIds,
 } from "../../lib/parked";
 import { strategyApproved } from "../../lib/strategy";
-import type { View } from "../../lib/views";
 import { viewIntent } from "./view-chunks";
 
 function formatRoutineNext(
@@ -65,10 +64,10 @@ function compactCadence(when: string | undefined, fallback: string): string {
  */
 export function DailyAutopilotCard({
   overview,
-  open,
+  openRoutines,
 }: {
   overview: CmoOverview;
-  open: (view: View) => void;
+  openRoutines: () => void;
 }) {
   if (!overview.approvedStrategy && !strategyApproved(overview)) return null;
 
@@ -146,7 +145,7 @@ export function DailyAutopilotCard({
           type="button"
           className="button button-ghost button-small"
           {...viewIntent("settings")}
-          onClick={() => open("settings")}
+          onClick={openRoutines}
         >
           All routines
         </button>

@@ -45,6 +45,7 @@ import { DailyAutopilotCard } from "./daily-autopilot-card";
 import type { DraftActions } from "./draft-post";
 import { FirstCommentAlert, type RetryComment } from "./first-comment-alert";
 import { PublishingStatus } from "./publishing-status";
+import type { Section } from "./settings-layout";
 import { CommentsList } from "./today-comments";
 import { MonthBar } from "./today-month";
 import { WeekStrip } from "./today-week";
@@ -123,7 +124,7 @@ interface TodayPageProps {
   overview: CmoOverview;
   firstName: string;
   onRetryComment?: RetryComment;
-  open: (view: View) => void;
+  open: (view: View, section?: Section) => void;
   /** Opens one post of the month on the Calendar. */
   openEntry: (entryId: string) => void;
   /** Sends Cuso a quick-chat request scoped to a post opened from Today. */
@@ -311,7 +312,10 @@ export function TodayPage({
         </section>
       ) : null}
 
-      <DailyAutopilotCard overview={overview} open={open} />
+      <DailyAutopilotCard
+        overview={overview}
+        openRoutines={() => open("settings", "cuso")}
+      />
 
       <CommentsList
         comments={overview.comments}

@@ -506,6 +506,25 @@ export function CmoApp({
     },
     [commitOverview],
   );
+
+  async function saveEmailChoice(
+    field: "enabled" | "recoveryEmails",
+    enabled: boolean,
+  ) {
+    const error =
+      field === "enabled"
+        ? await actions.setEmailAsks(enabled)
+        : await actions.setRecoveryEmails(enabled);
+    if (!error) {
+      const current = overviewRef.current;
+      setOverview({
+        ...current,
+        emailAsks: { ...current.emailAsks, [field]: enabled },
+      });
+    }
+    return error;
+  }
+
   // The overview whose revisions the last poll named. Revisions apply only
   // while that overview is still on screen, so an overview an action handed
   // back since is never swapped for an older one.
@@ -652,13 +671,13 @@ export function CmoApp({
   );
   useEventListener("window", "popstate", () => {
     setChatTarget(null);
-    setSettingsHash(window.location.hash);
     const next = viewAtPath(window.location.pathname, pathBase) ?? "today";
     if (next === "chat") {
       showChat(true);
       setChatFull(true);
       return;
     }
+    setSettingsHash(window.location.hash);
     setChatFull(false);
     const switched = next !== view;
     whenReady(next, () => {
@@ -1019,7 +1038,7 @@ export function CmoApp({
                         onRetryComment={onRetryComment}
                         overview={overview}
                         firstName={name.trim().split(/\s+/)[0] ?? ""}
-                        open={go}
+                        open={(next, setting) => go(next, null, setting)}
                         openEntry={openOnCalendar}
                         onAsk={async (text) => {
                           await actions.sendMessage(text);
@@ -1299,8 +1318,12 @@ export function CmoApp({
                           adminRestart={actions.adminRestart}
                           mayHire={mayHire}
                           setTimeZone={actions.setTimeZone}
-                          setEmailAsks={actions.setEmailAsks}
-                          setRecoveryEmails={actions.setRecoveryEmails}
+                          setEmailAsks={(enabled) =>
+                            saveEmailChoice("enabled", enabled)
+                          }
+                          setRecoveryEmails={(enabled) =>
+                            saveEmailChoice("recoveryEmails", enabled)
+                          }
                           signOut={actions.signOut}
                           topUp={topUp}
                           plans={plans}
@@ -1333,7 +1356,8 @@ export function CmoApp({
                 window.history.replaceState(
                   null,
                   "",
-                  pagePath(view, overview.projectId, pathBase),
+                  pagePath(view, overview.projectId, pathBase) +
+                    (view === "settings" ? settingsHash : ""),
                 );
               }
             }}

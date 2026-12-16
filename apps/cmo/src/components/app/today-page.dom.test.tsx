@@ -626,7 +626,7 @@ it("shows Next 7 days and Every day on autopilot details when future posts wait 
   await act(async () => {
     routinesBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
-  expect(open).toHaveBeenCalledWith("settings");
+  expect(open).toHaveBeenCalledWith("settings", "cuso");
 });
 
 it("expands Comments on Today to load full history, filter by status and channel, load more, and collapse back to 4", async () => {

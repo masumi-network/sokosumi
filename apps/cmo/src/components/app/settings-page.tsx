@@ -145,11 +145,13 @@ export function SettingsPage({
         <section className="card">
           <h3>Email</h3>
           <EmailAsksSetting
+            key={`asks-${overview.emailAsks.enabled}`}
             enabled={overview.emailAsks.enabled}
             email={email}
             setEmailAsks={setEmailAsks}
           />
           <RecoveryEmailsSetting
+            key={`reminders-${overview.emailAsks.recoveryEmails}`}
             enabled={overview.emailAsks.recoveryEmails}
             email={email}
             setRecoveryEmails={setRecoveryEmails}
