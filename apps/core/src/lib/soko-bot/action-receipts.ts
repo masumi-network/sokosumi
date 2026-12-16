@@ -4,13 +4,6 @@ import type { Prisma } from "@sokosumi/database";
 import { z } from "zod";
 import { enqueueSokoBotEffect } from "@/services/soko-bot-effect-outbox.service";
 
-export {
-  ACTION_CAPABILITIES,
-  ACTION_RECEIPT_CAPABILITIES,
-  EXTERNAL_EFFECT_CAPABILITIES,
-  isExternalEffectToolCall,
-} from "./tool-effects";
-
 /** A Google campaign id: digits only. */
 const adCampaignIdSchema = z.string().regex(/^\d{1,20}$/);
 

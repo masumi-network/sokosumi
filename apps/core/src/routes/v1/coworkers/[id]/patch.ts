@@ -1,7 +1,12 @@
 import { createRoute } from "@hono/zod-openapi";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 
-import { coworkerInclude, mapCoworker } from "@/helpers/coworker";
-import { notFound, unprocessableEntity } from "@/helpers/error";
+import {
+  coworkerInclude,
+  mapManagedCoworker,
+  RETIRED_RUNTIME_COWORKER_METADATA,
+} from "@/helpers/coworker";
+import { badRequest, notFound, unprocessableEntity } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { nullableJsonInput } from "@/helpers/prisma-json";
 import { ok } from "@/helpers/response";
@@ -19,6 +24,7 @@ import {
 
 import { mergeCoworkerMetadata, normalizeCoworkerMetadata } from "../metadata";
 import { patchCoworkerRequestSchema } from "../schema";
+import { requireSelfServicePatch } from "../self-service";
 import { paramsSchema } from "./schema";
 
 const route = createRoute({
@@ -38,6 +44,7 @@ const route = createRoute({
   },
   responses: {
     200: jsonSuccessResponse(coworkerSchema, "Update coworker"),
+    400: jsonErrorResponse("Bad Request"),
     401: jsonErrorResponse("Unauthorized"),
     403: jsonErrorResponse("Forbidden"),
     404: jsonErrorResponse("Not Found"),
@@ -52,10 +59,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       id,
     );
     const body = c.req.valid("json");
-    const allowArchived = hasAdminRole(userAuth.role);
-    const mutationWhere = buildCoworkerMutationWhere(id, allowArchived);
+    const admin = hasAdminRole(userAuth.role);
+    const mutationWhere = buildCoworkerMutationWhere(id, admin);
 
-    if (body.priority !== undefined) {
+    if (
+      body.priority !== undefined ||
+      body.chatRuntimeOwnerUserId !== undefined
+    ) {
       requireAdminAuthContext(c.var.authContext);
     }
     if (body.legacyUnrestricted !== undefined) {
@@ -66,20 +76,41 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         );
       }
     }
+    if (
+      body.chatRuntimeOwnerUserId &&
+      !(await prisma.user.findUnique({
+        where: { id: body.chatRuntimeOwnerUserId },
+        select: { id: true },
+      }))
+    ) {
+      throw badRequest("chatRuntimeOwnerUserId names no user");
+    }
 
     const coworker = await prisma.$transaction(async (tx) => {
+      // Locked before the owner is read: a concurrent owner change or key
+      // creation (`api-keys` POST locks the same row) waits, so the
+      // comparison below sees the owner this write replaces.
+      await tx.$queryRaw`
+        SELECT "id" FROM ${sharedTable("coworker")}
+        WHERE "id" = ${id} FOR NO KEY UPDATE`;
       const existingCoworker = await tx.coworker.findFirst({
         where: mutationWhere,
         select: {
           metadata: true,
+          chatRuntimeOwnerUserId: true,
         },
       });
 
       if (!existingCoworker) {
         throw notFound("Coworker not found");
       }
+      // Read under the row lock, so a concurrent PATCH cannot slip a
+      // provider URL or capability past the check.
+      if (!admin) {
+        requireSelfServicePatch(existingCoworker, body);
+      }
 
-      const metadata = nullableJsonInput(
+      const normalizedMetadata =
         body.metadata === undefined
           ? undefined
           : normalizeCoworkerMetadata(
@@ -89,7 +120,17 @@ export default function mount(app: OpenAPIHonoWithAuth) {
                     existingCoworker.metadata as CoworkerMetadata | null,
                     body.metadata,
                   ),
-            ),
+            );
+      const existingMetadata = existingCoworker.metadata;
+      const retired =
+        existingMetadata !== null &&
+        typeof existingMetadata === "object" &&
+        !Array.isArray(existingMetadata) &&
+        existingMetadata.retiredWithRuntimeOwner === true;
+      const metadata = nullableJsonInput(
+        retired && normalizedMetadata !== undefined
+          ? { ...RETIRED_RUNTIME_COWORKER_METADATA, ...normalizedMetadata }
+          : normalizedMetadata,
       );
 
       const updatedCount = await tx.coworker.updateMany({
@@ -109,12 +150,26 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           ...(body.legacyUnrestricted === false && {
             legacyUnrestricted: false,
           }),
+          ...(body.chatRuntimeOwnerUserId !== undefined && {
+            chatRuntimeOwnerUserId: body.chatRuntimeOwnerUserId,
+          }),
           ...(metadata !== undefined && { metadata }),
         },
       });
 
       if (updatedCount.count === 0) {
         throw notFound("Coworker not found");
+      }
+
+      // A chat runtime key acts for the owner who minted it; a new owner starts with none.
+      if (
+        body.chatRuntimeOwnerUserId !== undefined &&
+        body.chatRuntimeOwnerUserId !== existingCoworker.chatRuntimeOwnerUserId
+      ) {
+        await tx.coworkerApiKey.updateMany({
+          where: { coworkerId: id, chatRoomId: { not: null }, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
       }
 
       const updatedCoworker = await tx.coworker.findFirst({
@@ -129,6 +184,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       return updatedCoworker;
     });
 
-    return ok(c, mapCoworker(coworker));
+    return ok(c, mapManagedCoworker(coworker));
   });
 }

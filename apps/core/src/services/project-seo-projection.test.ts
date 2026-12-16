@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   type PublicSeoPayload,
   parsePublicSeoArtifact,
+  seoRowReport,
 } from "@/helpers/project-seo-report";
 import { normalizeGscStatistics } from "@/lib/seo/native-statistics";
 import { nativeSeoMetricsSchema } from "@/schemas/project-seo-native-metrics.schema";
@@ -2289,6 +2290,23 @@ describe("stored SEO workspace projections", () => {
         JSON.stringify(tasks),
       ).toHaveLength(0);
     }
+  });
+
+  it("reads each Report the workspace load parsed instead of parsing its payload again", () => {
+    const { input, pass } = actionFixture();
+    const expected = projectSeoProjection(input, now);
+    // An unreadable payload proves no reader parses it: each takes the parsed Report.
+    input.observations = input.observations.map((row) => ({
+      ...row,
+      payload: {},
+      report: seoRowReport(row),
+    }));
+    const projected = projectSeoProjection(input, now);
+    expect(projected).toEqual(expected);
+    expect(projected.actions[0]).toMatchObject({
+      status: "verified",
+      verifiedAt: pass.observedAt.toISOString(),
+    });
   });
 
   it("requires a later compatible explicit pass to verify an implemented action", () => {

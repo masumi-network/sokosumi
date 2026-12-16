@@ -117,9 +117,10 @@ function createApp(options: AppOptions = {}) {
 function mockTransaction(tx: TransactionMock) {
   prismaTransactionMock.mockImplementation(async (callback) => {
     return await callback({
-      $queryRaw: vi.fn().mockResolvedValue([]),
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "owner" }]),
       vendorMember: { findFirst: vi.fn().mockResolvedValue(null) },
       ...tx,
+      coworker: { count: vi.fn().mockResolvedValue(0), ...tx.coworker },
     });
   });
 }

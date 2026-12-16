@@ -1,10 +1,8 @@
 import type { TrendPatternExtraction } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  TrendProviderCircuitBreaker,
-  TrendProviderError,
-  TrendProviderRegistry,
-} from "@/clients/trend-providers";
+import { TrendProviderCircuitBreaker } from "@/clients/trend-providers/circuit-breaker";
+import { TrendProviderRegistry } from "@/clients/trend-providers/registry";
+import { TrendProviderError } from "@/clients/trend-providers/types";
 import { expectCoreLogWhys } from "@/test/core-log";
 
 const {

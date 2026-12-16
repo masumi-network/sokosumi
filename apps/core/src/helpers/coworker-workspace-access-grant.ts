@@ -3,7 +3,7 @@ import {
   MemberRole,
   type Prisma,
 } from "@sokosumi/database";
-import { badRequest, notFound } from "@/helpers/error";
+import { badRequest, forbidden, notFound } from "@/helpers/error";
 import { deletePendingCoworkerAccessNotifications } from "@/helpers/notifications";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { requireVendorAdminMembership } from "@/helpers/vendor-membership";
@@ -135,7 +135,7 @@ export async function upsertCoworkerWorkspaceAccess(
       id: params.coworkerId,
       archivedAt: null,
     },
-    select: { id: true, vendorId: true },
+    select: { id: true, vendorId: true, chatRuntimeOwnerUserId: true },
   });
 
   if (!coworker) {
@@ -167,6 +167,26 @@ export async function upsertCoworkerWorkspaceAccess(
   }
 
   await requireVendorAdminMembership(params.actorUserId, coworker.vendorId, tx);
+
+  // A person's own runtime answers this Coworker: keep it to their Workspaces.
+  if (
+    coworker.chatRuntimeOwnerUserId != null &&
+    workspace.userId !== params.actorUserId &&
+    !(
+      workspace.organizationId &&
+      (await tx.member.findFirst({
+        where: {
+          organizationId: workspace.organizationId,
+          userId: params.actorUserId,
+        },
+        select: { id: true },
+      }))
+    )
+  ) {
+    throw forbidden(
+      "A Coworker answered by a person's own runtime joins only Workspaces you belong to",
+    );
+  }
 
   const canGrant = await userCanGrantCoworkerWorkspaceAccess(
     params.actorUserId,

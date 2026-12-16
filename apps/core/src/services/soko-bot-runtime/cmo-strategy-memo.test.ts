@@ -488,6 +488,32 @@ describe("cmoStrategyStepPrompt with memo and owner directives", () => {
     expect(system).toContain("Research ID Provenance:");
     expect(system).toContain("pillars[].sourceIds");
     expect(system).toContain("calendar[].sourceIds");
+
+    for (const s of [
+      CMO_STRATEGIST_SYSTEM,
+      CMO_STRATEGY_CRITIC_SYSTEM,
+      system,
+    ]) {
+      expect(s).toContain("3-Month Durability Test");
+      expect(s).toContain("standard marketing pillar roles");
+      expect(s).toContain("no single pillar above 40%");
+    }
+  });
+
+  it("names a varied visual direction for each flagship example and bans headshots and blank wireframes", () => {
+    for (const system of [CMO_STRATEGIST_SYSTEM, CMO_STRATEGY_CRITIC_SYSTEM]) {
+      expect(system).toContain("editorial campaign photograph or poster");
+      expect(system).toContain("real product screen");
+      expect(system).toContain("sharp contrast or diagram");
+      expect(system).toContain("relatable meme");
+      expect(system).toMatch(/Never suggest a founder or team headshot/);
+      expect(system).toMatch(/blank form, an empty checklist or a wireframe/);
+      expect(system).toContain("No two pillars share a subject");
+      expect(system).not.toMatch(/[\u2014\u2013]/);
+    }
+    expect(CMO_STRATEGY_CRITIC_SYSTEM).toContain(
+      "check Section 4 (Flagship Example Posts)",
+    );
   });
 
   it("keeps the Core Thesis and positioning brand-led rather than anchored in a single customer case study", () => {
@@ -593,7 +619,7 @@ describe("cmoStrategyStepPrompt with memo and owner directives", () => {
 });
 
 describe("human-first lean cmoWriterSystem and cmoSaidLines", () => {
-  it("includes human-first post craft guide and caps system calendar overview at 40 entries", () => {
+  it("includes human-first post craft guide and caps system calendar overview at 24 entries", () => {
     const manyEntries = Array.from({ length: 120 }, (_, i) => ({
       id: `entry-${i}`,
       date: "2026-12-10",
@@ -628,7 +654,7 @@ describe("human-first lean cmoWriterSystem and cmoSaidLines", () => {
     );
     expect(system).toContain("Leave internal sourcing notes out of the post");
     expect(system).not.toContain("This general prelaunch test comes from");
-    expect(system).toContain("(40 of 120 pieces");
+    expect(system).toContain("(24 of 120 pieces");
     expect(system).toContain("Post number 0");
     expect(system).toContain("Post number 1");
     expect(system).not.toContain("Post number 20\n");

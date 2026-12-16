@@ -588,7 +588,8 @@ function mapUnreadThreadRow(row: UnreadThreadRow): ChatRoomUnreadThreadPreview {
 
 /**
  * The top unread Threads per room AND each room's total `threadUnreadCount`
- * in one pass over `sqlUnreadThreadRepliesCtes`.
+ * in one pass over `sqlUnreadThreadRepliesCtes`. Threads are ranked by newest
+ * unread reply and capped per room.
  */
 export async function listChatRoomUnreadThreadsWithCounts(
   roomIds: readonly string[],
@@ -668,24 +669,6 @@ export async function listChatRoomUnreadThreadsWithCounts(
     }
   }
   return { threadsByRoom, threadCountsByRoom };
-}
-
-/**
- * The top unread Threads per room, for the sidebar's inset rows.
- *
- * Ranked by newest unread reply and capped per room.
- */
-export async function listChatRoomUnreadThreads(
-  roomIds: readonly string[],
-  userId: string,
-  tx: Prisma.TransactionClient,
-): Promise<Map<string, ChatRoomUnreadThreads>> {
-  const { threadsByRoom } = await listChatRoomUnreadThreadsWithCounts(
-    roomIds,
-    userId,
-    tx,
-  );
-  return threadsByRoom;
 }
 
 /**
@@ -819,24 +802,6 @@ export async function listUnreadThreadsAcrossRooms(
     nextCursor: hasMore ? (threads.at(-1)?.parentMessageId ?? null) : null,
     total: Number(rows[0]?.totalThreadCount ?? 0),
   };
-}
-
-/**
- * The unread Threads of the rooms that have any, going by their counts.
- *
- * The list is a second scan of the same replies the counts just read, so it
- * is kept to the rooms where that scan can find something. The sidebar polls
- * the room list, and most polls find no Thread unread at all.
- */
-export async function listUnreadThreadsOfRoomsWithThreadUnread(
-  unreadCounts: ReadonlyMap<string, ChatRoomUnreadBreakdown>,
-  userId: string,
-  tx: Prisma.TransactionClient,
-): Promise<Map<string, ChatRoomUnreadThreads>> {
-  const roomIds = [...unreadCounts]
-    .filter(([, breakdown]) => breakdown.thread > 0)
-    .map(([roomId]) => roomId);
-  return listChatRoomUnreadThreads(roomIds, userId, tx);
 }
 
 interface RoomSidebarPayloadExtras {

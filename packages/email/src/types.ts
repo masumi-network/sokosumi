@@ -302,7 +302,7 @@ export interface CusoRecoveryEmailProps extends LocalizedEmailProps {
   /** Cuso's subject and body, checked by Core. */
   subject: string;
   body: string;
-  /** The step that waits: Brand Brain (b), strategy (c), checkout (d) or accounts (e). */
+  /** The step that waits: Brand Brain (b), strategy (c), checkout (d), accounts (e) or CMO unopened (f). */
   stage: CusoRecoveryStage;
   /** The one button: that Cuso's step in CMO, with its UTM tags. */
   buttonUrl: string;

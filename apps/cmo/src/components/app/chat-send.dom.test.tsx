@@ -161,6 +161,32 @@ it("takes no second message while one is still sending: Enter waits like the but
   expect(thread()).toContain("Post about the launch");
 });
 
+it("tells Cuso the page a message is sent from", async () => {
+  const sendMessage = vi.fn(async () => stored);
+  render(cmoOverview(), { sendMessage }, "calendar");
+  await act(async () =>
+    host
+      .querySelector(".chat-bubble")
+      ?.dispatchEvent(new MouseEvent("click", { bubbles: true })),
+  );
+  await act(async () => {
+    type("Move this to Friday");
+  });
+  expect(sendMessage).toHaveBeenLastCalledWith(
+    "Move this to Friday",
+    expect.objectContaining({ title: "Calendar", path: "/calendar" }),
+  );
+});
+
+it("sends no page from the chat page: the chat is all that is on it", async () => {
+  const sendMessage = vi.fn(async () => stored);
+  render(cmoOverview(), { sendMessage }, "chat");
+  await act(async () => {
+    type("What is next?");
+  });
+  expect(sendMessage).toHaveBeenLastCalledWith("What is next?", null);
+});
+
 it("replays an in-flight Chat refresh interrupted by sending a message", async () => {
   const overview = cmoOverview();
   const stale =
@@ -171,10 +197,8 @@ it("replays an in-flight Chat refresh interrupted by sending a message", async (
     .mockResolvedValueOnce({ overview, messages: [stored], work: [] });
   render(overview, { loadApp, sendMessage: async () => stored }, "calendar");
 
-  const chat = Array.from(host.querySelectorAll("a, button")).find((el) =>
-    el.textContent?.trim().startsWith("Chat"),
-  );
-  expect(chat).toBeTruthy();
+  const chat = host.querySelector<HTMLButtonElement>(".chat-bubble");
+  expect(chat?.getAttribute("aria-label")).toBe("Chat with Cuso");
   await act(async () =>
     chat?.dispatchEvent(new MouseEvent("click", { bubbles: true })),
   );

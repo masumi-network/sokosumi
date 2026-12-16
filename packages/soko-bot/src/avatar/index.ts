@@ -20,7 +20,6 @@ export {
   originalAvatarLook,
   parseAvatarCode,
   randomAvatarLook,
-  rgbDistance,
 } from "./code.js";
 export {
   AVATAR_DONE_MS,

@@ -15,7 +15,7 @@
 - Hires a second Cuso for another website, and switches between them.
 - Reads the AI content notice and can add cmo.xyz as a preferred Google source in Settings.
 - Starts over (archives this Cuso).
-- Platform admins can also run "Restart from scratch (Admin)" in Settings to clear Brand Brain, strategy, unsent posts, and Cuso's runtime session/memory in place while keeping the subscription, credits, connected accounts, published posts, and current Cuso version, then walk straight through Brand Brain -> Strategy -> Today without paying again.
+- Platform admins can also run "Restart from scratch (Admin)" in Settings to clear Brand Brain, strategy, unsent posts, Cuso's chat history and pre-restart work cards, stale cached Brand research files (forcing a fresh site and video capture), and Cuso's runtime session/memory in place while keeping the subscription, credits, connected accounts, published posts, and current Cuso version, then walk straight through Brand Brain -> Strategy -> Today without paying again.
 - On Strategy, taps "Ask the marketing council" (or picks the marketing council suggestion in Chat) to open Chat prefilled to stress-test the strategy across competing Marketing Council advisor viewpoints (`cmo-v30` loads only the relevant subset from 12 advisors) before changing anything.
 - On Results, taps "Ask Cuso what worked" to review performance, missing measurements, and what to expand or drop next.
 - Asks Cuso in chat for a change to the month.

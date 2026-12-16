@@ -120,8 +120,15 @@ export async function listCmoChatSeoWork(
   cuso: Target,
   now: Date = new Date(),
   slim = false,
+  sinceOverride?: Date,
 ): Promise<CmoChatSeoWork[]> {
-  const since = new Date(now.getTime() - SHOWN_DAYS * 24 * 60 * 60 * 1000);
+  const defaultSince = new Date(
+    now.getTime() - SHOWN_DAYS * 24 * 60 * 60 * 1000,
+  );
+  const since =
+    sinceOverride && sinceOverride > defaultSince
+      ? sinceOverride
+      : defaultSince;
   const [calls, audits, saved] = await Promise.all([
     prisma.sokoBotToolCall.findMany({
       where: {

@@ -31,6 +31,11 @@ type IssuingAuth = NonNullable<
 
 const CMO_PENDING_AGENT_TOKEN_TTL_MS = 30 * 60 * 1_000;
 const CMO_ACTIVE_AGENT_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1_000;
+/**
+ * How often a used agent token stamps `lastRequest`: CMO's quiet-month email
+ * reads it as the person's last use of Cuso (docs/features/cmo-recovery-emails.md).
+ */
+const CMO_AGENT_TOKEN_USE_STAMP_MS = 60 * 60 * 1_000;
 
 export type CmoAgentTokenStatus = "pending_payment" | "active";
 
@@ -298,6 +303,7 @@ async function verifyCmoAgentToken(
       referenceId: true,
       expiresAt: true,
       metadata: true,
+      lastRequest: true,
     },
   });
   if (!row) {
@@ -316,6 +322,16 @@ async function verifyCmoAgentToken(
   });
   if (!isActiveUser(user)) {
     return { status: "invalid_token" };
+  }
+  const now = new Date();
+  if (
+    !row.lastRequest ||
+    now.getTime() - row.lastRequest.getTime() >= CMO_AGENT_TOKEN_USE_STAMP_MS
+  ) {
+    // Losing a stamp only delays it to the next use: never fail the call.
+    await prisma.apikey
+      .update({ where: { id: row.id }, data: { lastRequest: now } })
+      .catch(() => undefined);
   }
   return {
     status: "active",

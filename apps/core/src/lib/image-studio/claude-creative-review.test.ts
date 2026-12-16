@@ -1,0 +1,81 @@
+import { describe, expect, it, vi } from "vitest";
+
+const generateTextMock = vi.fn();
+
+vi.mock("ai", async () => {
+  const actual = await vi.importActual<typeof import("ai")>("ai");
+  return {
+    ...actual,
+    generateText: (...args: unknown[]) => generateTextMock(...args),
+  };
+});
+
+vi.mock("@/lib/soko-bot/model-policy", () => ({
+  sokoBotModelRequest: vi.fn(() => ({ model: "mock-claude" })),
+}));
+
+import {
+  reviewShortVideoCreativeWithClaude,
+  reviewStillOrCarouselWithClaude,
+} from "./claude-creative-review";
+
+describe("claude-creative-review", () => {
+  it("blocks pass on a still when Claude reports a p0 repetition finding", async () => {
+    generateTextMock.mockResolvedValueOnce({
+      text: JSON.stringify({
+        pass: true,
+        craftScore: 6,
+        summary: "Repeats the same 4-box flowchart as two recent posts.",
+        findings: [
+          {
+            severity: "p0",
+            category: "repetition",
+            detail: "Identical URL -> Profile -> Strategy -> Queue flowchart.",
+            fix: "Re-art-direct with a tactile editorial photo metaphor.",
+          },
+        ],
+      }),
+      providerMetadata: { gateway: { cost: "0.0055" } },
+    });
+
+    const out = await reviewStillOrCarouselWithClaude({
+      previewPngs: [{ label: "Render", png: Buffer.from("png") }],
+      caption: "Test",
+      headline: "Start with your site",
+      brief: "Test brief",
+      brandName: "Acme",
+      recentPieces: ["Start with your site flowchart"],
+    });
+
+    expect(out.pass).toBe(false);
+    expect(out.craftScore).toBe(6);
+    expect(out.costUsd).toBe(0.0055);
+  });
+
+  it("passes a high-craft Reel when Claude approves with score >= 8", async () => {
+    generateTextMock.mockResolvedValueOnce({
+      text: JSON.stringify({
+        pass: true,
+        craftScore: 9,
+        summary: "Authentic UGC hook, legible mobile capture, clean captions.",
+        findings: [],
+      }),
+      providerMetadata: { gateway: { cost: "0.0061" } },
+    });
+
+    const out = await reviewShortVideoCreativeWithClaude({
+      contactSheetPng: Buffer.from("sheet"),
+      mobileBeat1Png: Buffer.from("beat1"),
+      hook: "Stop guessing posts",
+      voiceover: "Stop guessing posts every Monday.",
+      caption: "Real caption.",
+      brief: "UGC hook + demo",
+      brandName: "Acme",
+      durationSeconds: 14,
+      beatKinds: ["talking_character_clip", "site_capture", "html_card"],
+    });
+
+    expect(out.pass).toBe(true);
+    expect(out.craftScore).toBe(9);
+  });
+});

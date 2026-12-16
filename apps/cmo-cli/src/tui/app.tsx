@@ -15,9 +15,7 @@ import {
 } from "../harness/engine.js";
 import type { OnboardingOverview } from "../onboarding/state.js";
 import { CmoOnboardingWizard } from "../onboarding/wizard.js";
-
-const IRIS = "#FF51FF";
-const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+import { IRIS, SPINNER_FRAMES } from "./theme.js";
 
 const CMO_LOGO_LINES: ReadonlyArray<{ cmo: string; xyz: string }> = [
   {

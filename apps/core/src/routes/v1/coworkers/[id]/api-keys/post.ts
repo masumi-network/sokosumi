@@ -1,6 +1,7 @@
 import { createRoute } from "@hono/zod-openapi";
 
-import { notFound } from "@/helpers/error";
+import { selfServiceCoworkerWhere } from "@/helpers/coworker";
+import { badRequest, forbidden, notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { created } from "@/helpers/response";
 import {
@@ -10,6 +11,7 @@ import {
 } from "@/lib/coworker-api-key";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { hasAdminRole } from "@/middleware/auth";
 import {
   createCoworkerApiKeyRequestSchema,
   createCoworkerApiKeyResponseSchema,
@@ -21,7 +23,8 @@ import { paramsSchema } from "../schema";
 const route = createRoute({
   method: "post",
   path: "/{id}/api-keys",
-  description: "Create coworker API key",
+  description:
+    "Create coworker API key. On a Coworker with a runtime owner, anyone but a platform admin may create only chat runtime keys (`chatRoomId`).",
   tags: ["Coworkers"],
   request: {
     params: paramsSchema,
@@ -50,6 +53,9 @@ const route = createRoute({
         },
       },
     ),
+    400: jsonErrorResponse(
+      "The Coworker or Room cannot take a chat runtime key",
+    ),
     401: jsonErrorResponse("Unauthorized"),
     403: jsonErrorResponse("Forbidden"),
     404: jsonErrorResponse("Not Found"),
@@ -59,8 +65,11 @@ const route = createRoute({
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { id } = c.req.valid("param");
-    await requireCoworkerManagementAccess(c.var.authContext, id);
+    const caller = await requireCoworkerManagementAccess(c.var.authContext, id);
     const body = c.req.valid("json");
+    const chatRoomId = body.chatRoomId ?? null;
+    // Read only for a chat runtime key: it refuses a Network the caller may not use.
+    const network = chatRoomId ? c.var.networkScope.network : null;
 
     const token = generateCoworkerApiKeyToken();
     const keyHash = await hashApiKey(token);
@@ -82,9 +91,57 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         throw notFound("Coworker not found");
       }
 
+      // A self-service Coworker acts only through its chat runtime: any
+      // other key could call Task and chat routes as the Coworker.
+      if (!chatRoomId && !hasAdminRole(caller.role)) {
+        const pull = await tx.coworker.findFirst({
+          where: { id, ...selfServiceCoworkerWhere },
+          select: { id: true },
+        });
+        if (pull) {
+          throw forbidden(
+            "A Coworker answered by a local runtime takes only chat runtime keys (chatRoomId). Ask a platform admin for any other key.",
+          );
+        }
+      }
+
+      if (chatRoomId) {
+        const room = await tx.chatRoom.findFirst({
+          where: {
+            id: chatRoomId,
+            kind: "channel",
+            archivedAt: null,
+            organizationId: { not: null },
+            discoverability: { in: ["public", "private"] },
+            // The key's holder reads the Room's context: only its owner, in the Room.
+            userMembers: { some: { userId: caller.userId } },
+            coworkerMembers: {
+              some: {
+                coworkerId: id,
+                coworker: { chatRuntimeOwnerUserId: caller.userId },
+              },
+            },
+          },
+          select: { id: true },
+        });
+        if (!room) {
+          throw badRequest(
+            "Only the Coworker's runtime owner can create its chat runtime key, for an internal channel both are in",
+          );
+        }
+        // Rotation: the earlier key's claims stop at its next write. Per Network,
+        // so a Preprod key leaves the Mainnet runtime running.
+        await tx.coworkerApiKey.updateMany({
+          where: { coworkerId: id, chatRoomId, network, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
+
       return await tx.coworkerApiKey.create({
         data: {
           coworkerId: id,
+          chatRoomId,
+          network,
           name: body.name ?? null,
           keyHash,
           keyStart,
@@ -98,6 +155,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           id: true,
           name: true,
           expiresAt: true,
+          chatRoomId: true,
         },
       });
     });
@@ -109,6 +167,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         token,
         name: apiKey.name,
         expiresAt: apiKey.expiresAt,
+        chatRoomId: apiKey.chatRoomId,
       }),
     );
   });

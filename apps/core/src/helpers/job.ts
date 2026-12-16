@@ -27,7 +27,7 @@ import { convertCreditsToCents } from "@sokosumi/utils";
 import { v4 as uuidv4 } from "uuid";
 import { openrouterClient } from "@/clients/openrouter.client";
 import { requireCoworkerCapability } from "@/helpers/access-control";
-import { isCardanoV2SourceReady, toMasumiAgent } from "@/helpers/agent";
+import { toMasumiAgent } from "@/helpers/agent";
 import { notifyLowBalanceAfterCharge } from "@/helpers/billing-notifications";
 import {
   assertMasumiPaymentTimestamps,
@@ -40,6 +40,7 @@ import {
 import { registerJobPurchase } from "@/helpers/job-purchase-registration";
 import { requireOwnerSeat } from "@/helpers/owner-seat";
 import { type WorkCreator } from "@/helpers/work-creator";
+import { isCardanoV2SourceReady } from "@/lib/agent-catalog/availability";
 import {
   aggregateAmountsByUnit,
   isV2HireAgent,

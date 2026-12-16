@@ -7,6 +7,11 @@ import type {
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { internalServerError } from "@/helpers/error";
+import {
+  type PublicSeoPayload,
+  type SeoReportRow,
+  seoRowReport,
+} from "@/helpers/project-seo-report";
 import { storedSeoAnalysisBatch } from "@/lib/seo/analysis-batch";
 import { seoGoogleDataOwnerId } from "@/lib/seo/data-visibility";
 import type {
@@ -18,7 +23,7 @@ import {
   BATCH_CHECK_KINDS,
   type SeoCheckSummary,
   seoBatchCheckIssues,
-  seoCheckSummary,
+  seoReportCheckSummary,
   storedSeoCheckSummary,
 } from "./project-seo-check-summary";
 import { seoLinkedTaskWhere, seoOwnerWhere } from "./project-seo-store";
@@ -78,7 +83,7 @@ async function newestResults(
 async function checkSummaries(
   db: Prisma.TransactionClient,
   checks: { result: BatchResult; scope: Set<string> }[],
-  loaded: ProjectSeoObservation[],
+  loaded: Array<ProjectSeoObservation & SeoReportRow>,
 ) {
   const summaries = new Map<string, SeoCheckSummary>();
   const stale = checks.filter(({ result, scope }) => {
@@ -86,12 +91,12 @@ async function checkSummaries(
     if (stored) summaries.set(result.id, stored);
     return !stored;
   });
-  const payloads = new Map(loaded.map((row) => [row.id, row.payload]));
+  const rows = new Map<string, SeoReportRow>(
+    loaded.map((row) => [row.id, row]),
+  );
   const missing = [
     ...new Set(
-      stale.flatMap(({ result }) =>
-        payloads.has(result.id) ? [] : [result.id],
-      ),
+      stale.flatMap(({ result }) => (rows.has(result.id) ? [] : [result.id])),
     ),
   ];
   if (missing.length)
@@ -99,9 +104,16 @@ async function checkSummaries(
       where: { id: { in: missing } },
       select: { id: true, payload: true },
     }))
-      payloads.set(row.id, row.payload);
+      rows.set(row.id, row);
+  // A result summarised for several checks is parsed once; a loaded one not at all, the workspace load did.
+  const reports = new Map<string, PublicSeoPayload | null>();
+  const reportOf = (id: string) => {
+    if (!reports.has(id))
+      reports.set(id, seoRowReport(rows.get(id) ?? { payload: undefined }));
+    return reports.get(id) ?? null;
+  };
   for (const { result, scope } of stale) {
-    const summary = seoCheckSummary(payloads.get(result.id), scope);
+    const summary = seoReportCheckSummary(reportOf(result.id), scope);
     if (!summary)
       throw internalServerError("Stored SEO evidence is not readable");
     summaries.set(result.id, summary);

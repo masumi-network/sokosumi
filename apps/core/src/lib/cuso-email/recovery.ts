@@ -26,7 +26,12 @@ export const CMO_RECOVERY_DELAYS_MS: Record<
   d: [2 * HOUR_MS, 1 * DAY_MS, 3 * DAY_MS],
   // Paid, no social network connected.
   e: [1 * DAY_MS, 3 * DAY_MS, 7 * DAY_MS],
+  // Hired and running, the founder has not opened CMO: day 14, day 28, stop.
+  f: [14 * DAY_MS, 28 * DAY_MS],
 };
+
+/** How long without a visit before F, and the window its posts out count in. */
+export const CMO_RECOVERY_IDLE_MS = 14 * DAY_MS;
 
 /** Local hours an email may go out: from 09:00 to before 18:00. */
 const DAY_STARTS_AT = 9;
@@ -53,6 +58,13 @@ export interface CmoRecoveryState {
   /** The Cuso's `ingestTimezone`; UTC for stage A. */
   timeZone: string;
   exclusion: CmoRecoveryExclusion | null;
+  /** F only: posts that went out in the last 14 days. F waits while none do. */
+  postsOut?: number;
+  /**
+   * F only: the hirer's newest use of Cuso through a CMO MCP client (Claude,
+   * Cursor, Codex). It counts as opening CMO, so F waits on it too.
+   */
+  lastMcpUse?: { id: string; at: Date } | null;
 }
 
 /** A recovery email already claimed for the person, sent or dropped. */
@@ -133,6 +145,35 @@ function localDayAndHour(at: Date, timeZone: string) {
 }
 
 /**
+ * Where the Cuso's step started. For F, the later of the hirer's last CMO
+ * visit (or the plan's start) and their last use of Cuso through MCP, and
+ * never before launch: a founder idle since before it counts from it.
+ */
+export function cmoRecoveryStepStart(
+  state: Pick<
+    CmoRecoveryState,
+    "stage" | "stepStartedAt" | "stepStartId" | "lastMcpUse"
+  >,
+): Pick<CmoRecoveryState, "stepStartedAt" | "stepStartId"> {
+  const own = {
+    stepStartedAt: state.stepStartedAt,
+    stepStartId: state.stepStartId,
+  };
+  if (state.stage !== "f") return own;
+  const mcp = state.lastMcpUse;
+  const start =
+    mcp && mcp.at > state.stepStartedAt
+      ? { stepStartedAt: mcp.at, stepStartId: mcp.id }
+      : own;
+  return start.stepStartedAt < CMO_RECOVERY_LAUNCH_AT
+    ? {
+        stepStartedAt: CMO_RECOVERY_LAUNCH_AT,
+        stepStartId: `${start.stepStartId}@launch`,
+      }
+    : start;
+}
+
+/**
  * The email the Cuso's step is due for now: the latest one whose time has
  * passed after the last one sent, so a step that waited past several sends
  * only the newest, never a burst. Null when none is due.
@@ -159,7 +200,8 @@ function dueEmail(
 
 /**
  * Recovery emails went live then (decision 10): a step that started before
- * it is never due, so nobody stuck before launch is emailed. Phases 2 and 3
+ * it is never due, so nobody stuck before launch is emailed. F, which has
+ * no end, counts from it instead (`cmoRecoveryStepStart`). Phases 2 and 3
  * share it. Set to the release date.
  */
 export const CMO_RECOVERY_LAUNCH_AT = new Date("2026-12-16T00:00:00Z");
@@ -177,9 +219,11 @@ export function cmoRecoveryEmailDue(
 ): CmoRecoveryEmailDue | null {
   const due = states.flatMap((state) => {
     if (state.exclusion !== null || state.stage === null) return [];
-    if (state.stepStartedAt < CMO_RECOVERY_LAUNCH_AT) return [];
+    if (state.stage === "f" && !state.postsOut) return [];
     const stage = state.stage;
-    const number = dueEmail({ ...state, stage }, sent, now);
+    const started = { ...state, ...cmoRecoveryStepStart(state), stage };
+    if (started.stepStartedAt < CMO_RECOVERY_LAUNCH_AT) return [];
+    const number = dueEmail(started, sent, now);
     if (number === null) return [];
     if (!isCmoRecoveryDaytime(now, state.timeZone)) return [];
     const local = localDayAndHour(now, state.timeZone);
@@ -189,7 +233,7 @@ export function cmoRecoveryEmailDue(
         localDayAndHour(row.createdAt, state.timeZone).day === local.day,
     );
     if (sentToday) return [];
-    return [{ state, stage, number }];
+    return [{ state: started, stage, number }];
   });
   due.sort(
     (a, b) =>

@@ -70,12 +70,26 @@ const UNBILLED_STATUSES = new Set([401, 403, 429]);
 /** The voice service said no, so nothing was made or charged. */
 export class VoiceoverRefusedError extends Error {}
 
+export interface VoiceoverWordTiming {
+  word: string;
+  start: number;
+  end: number;
+}
+
+export interface VoiceoverSentenceTiming {
+  start: number;
+  end: number;
+  text: string;
+}
+
 export interface Voiceover {
   bytes: Uint8Array;
   costUsd: number;
   durationSeconds: number | null;
-  /** When each sentence starts, for timing scenes to the narration. */
-  sentences: { start: number; text: string }[];
+  /** When each sentence starts and ends, for timing scenes and lip-synced cuts to the narration. */
+  sentences: VoiceoverSentenceTiming[];
+  /** Word-level start/end timestamps in seconds for synced Reel captions. */
+  words: VoiceoverWordTiming[];
 }
 
 /** Speaks `text` and returns the mp3 with its timing. */
@@ -124,29 +138,80 @@ export async function speakVoiceover(input: {
     durationSeconds:
       timings.length > 0 ? round(timings.at(-1)?.end ?? 0) : null,
     sentences: sentenceStarts(timings),
+    words: wordStarts(timings),
   };
 }
 
 /**
- * Groups timings into sentences, each with the time it starts. The model
- * times words or single characters; both read the same way here.
+ * Groups character or word timings into clean word-level start/end spans for
+ * synced short-video captions.
+ */
+export function wordStarts(timings: readonly Timing[]): VoiceoverWordTiming[] {
+  if (timings.length === 0) return [];
+  const byCharacter = timings.every((timing) => timing.text.length <= 1);
+  if (!byCharacter) {
+    return timings
+      .map((t) => ({
+        word: t.text.trim(),
+        start: round(t.start),
+        end: round(t.end),
+      }))
+      .filter((w) => w.word.length > 0);
+  }
+  const words: VoiceoverWordTiming[] = [];
+  let buf = "";
+  let start: number | null = null;
+  let end = 0;
+  const flush = () => {
+    const clean = buf.trim();
+    if (clean && start !== null) {
+      words.push({ word: clean, start: round(start), end: round(end) });
+    }
+    buf = "";
+    start = null;
+  };
+  for (const t of timings) {
+    if (/^\s+$/.test(t.text)) {
+      flush();
+      continue;
+    }
+    if (start === null) start = t.start;
+    end = t.end;
+    buf += t.text;
+  }
+  flush();
+  return words;
+}
+
+/**
+ * Groups timings into sentences, each with the time it starts and ends. The
+ * model times words or single characters; both read the same way here.
  */
 export function sentenceStarts(
-  timings: readonly { text: string; start: number }[],
-): { start: number; text: string }[] {
+  timings: readonly { text: string; start: number; end?: number }[],
+): VoiceoverSentenceTiming[] {
   const byCharacter = timings.every((timing) => timing.text.length <= 1);
-  const sentences: { start: number; text: string }[] = [];
+  const sentences: VoiceoverSentenceTiming[] = [];
   let start: number | null = null;
+  let end = 0;
   let text = "";
   const close = () => {
     if (start !== null && text.trim())
-      sentences.push({ start: round(start), text: text.trim() });
+      sentences.push({
+        start: round(start),
+        end: round(Math.max(start, end)),
+        text: text.trim(),
+      });
     start = null;
+    end = 0;
     text = "";
   };
   for (const timing of timings) {
     if (!timing.text.trim() && start === null) continue;
     start ??= timing.start;
+    if (timing.text.trim()) {
+      end = timing.end ?? timing.start;
+    }
     text += byCharacter ? timing.text : `${timing.text} `;
     if (/[.!?]["')\]]*$/.test(timing.text.trim())) close();
   }

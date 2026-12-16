@@ -316,7 +316,7 @@ function serializeCompetitorMoves(
 }
 
 /**
- * Registers Phase 2 CMO.xyz MCP intelligence and self-serve capabilities with
+ * Registers CMO.xyz MCP intelligence and self-serve capabilities with
  * clean read-only vs write/destructive tool boundaries:
  * - Trend Radar (`cuso_trends_watchlist_list`, `cuso_trends_watchlist_manage`,
  *   `cuso_trends_breakouts`, `cuso_trends_post_detail`, `cuso_trends_refresh`)
@@ -1064,7 +1064,7 @@ export function registerCmoMcpIntelligenceSurface(
   );
 
   // ===========================================================================
-  // Live read-only Phase 2 MCP Resources (`cuso://`) via shared helper
+  // Live read-only MCP Resources (`cuso://`) via shared helper
   // ===========================================================================
   server.registerResource(
     "cmo-project-trends-breakouts",

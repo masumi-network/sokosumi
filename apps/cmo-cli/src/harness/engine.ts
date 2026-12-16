@@ -233,7 +233,6 @@ export function formatHelpText(): string {
 
 export class CmoHarness {
   private config: CmoConfig;
-  private readonly mcpUrlOverride?: string;
   private readonly tokenOverride?: string;
   private readonly projectIdOverride?: string;
   private readonly cwd: string;
@@ -245,7 +244,6 @@ export class CmoHarness {
 
   private constructor(config: CmoConfig, options: CmoHarnessOptions) {
     this.config = config;
-    this.mcpUrlOverride = options.mcpUrl;
     this.tokenOverride = options.token;
     this.projectIdOverride = options.projectId;
     this.cwd = options.cwd ?? process.cwd();

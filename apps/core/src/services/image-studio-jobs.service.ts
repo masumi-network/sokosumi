@@ -79,6 +79,12 @@ import {
 import { failOpen } from "@/lib/fail-open";
 import type { FileActor } from "@/lib/files/actor";
 import {
+  DecodeBusy,
+  decodeImage,
+  runBefore,
+  tryTakeHeavySlot,
+} from "@/lib/heavy-work";
+import {
   type ProjectAccess,
   requireProjectAccess,
   requireProjectAccessForUser,
@@ -100,9 +106,11 @@ import {
   commercialShots,
   creditsPerCommercialVideo,
   type Film,
+  fallbackFailedShotToGateway,
   filmCredits,
   filmSchema,
   nextTake,
+  retryFailedShot,
 } from "@/lib/image-studio/commercial-board";
 import { CREATIVE_SAFE_ASSET_NAME } from "@/lib/image-studio/creative-harness-renderer";
 import {
@@ -203,6 +211,10 @@ import {
   videoModel,
 } from "@/lib/image-studio/video-catalog";
 import {
+  generateGatewayVideoClip,
+  isGatewayVideoFallbackAvailable,
+} from "@/lib/image-studio/video-gateway-fallback";
+import {
   buildFalVideoInput,
   creditsPerVideo,
   defaultVideoSettings,
@@ -213,6 +225,7 @@ import {
 import { directVoiceover } from "@/lib/image-studio/voiceover-story";
 import { layoutBlockMap } from "@/lib/reference-library/layout";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { BrowserBusy } from "@/lib/site-capture";
 import { speakVoiceover } from "@/lib/soko-bot/voiceover";
 import {
   type ImageStudioRoute,
@@ -222,6 +235,12 @@ import {
 } from "@/schemas/image-studio-route.schema";
 import type { StudioProductIdentity } from "@/schemas/studio-product.schema";
 import { enqueueAdEval } from "@/services/ad-eval.service";
+import {
+  attachBrandCastPoseAssets,
+  ensureBrandCastForProject,
+  loadBrandCastForProject,
+  pickBrandCastCharacter,
+} from "@/services/cmo-brand-cast-store.service";
 import {
   CMO_COMMERCIAL_PREFIX,
   requireCmoCommercialSlot,
@@ -238,10 +257,16 @@ import { isCmoProject } from "@/services/cmo-cuso.service";
 import {
   type PieceHarnessInput,
   type PieceHarnessOutcome,
-  type PieceHarnessResult,
   pieceHarnessOutcomeSchema,
   runPieceHarness,
 } from "@/services/cmo-piece-harness.service";
+import {
+  ensureBrandMusicBedForProject,
+  generateShortVideoHeyGenClips,
+  loadHarnessBrandVideos,
+} from "@/services/cmo-short-video-audio.service";
+import { runShortVideoPieceHarness } from "@/services/cmo-short-video-harness.service";
+import { resolveUgcFormatForPiece } from "@/services/cmo-ugc-formats.service";
 import {
   readAssetBytes,
   readStoredAssetBytes,
@@ -274,7 +299,9 @@ import { unsafeSvgReason } from "./soko-bot-svg";
  * 2. **A row whose submission outcome is unknown is never resubmitted.** Once
  *    `submitAttempts` is non-zero the row can only move forward. A crash
  *    during preparation leaves a claimed PENDING row. From the first paid
- *    call onward, a stalled SUBMITTING row has an uncertain outcome.
+ *    call onward, a stalled SUBMITTING row has an uncertain outcome. The
+ *    one way back to zero is a video refused for preparation capacity
+ *    (`returnToReservations`), before anything was prepared or bought.
  */
 
 const DRAW_SVG_MODEL = "studio-draw-svg";
@@ -1389,7 +1416,7 @@ async function buildReferenceUrls(
       await uploadReference(
         job.styleLayoutOnly
           ? {
-              bytes: await layoutBlockMap(reference.bytes),
+              bytes: await decodeImage(() => layoutBlockMap(reference.bytes)),
               contentType: "image/png",
               fileName: `layout-${id}.png`,
             }
@@ -1530,9 +1557,14 @@ async function uploadReferenceBytes(
 ): Promise<string> {
   if (onPaper && mimeType === "image/png") {
     const { default: sharp } = await import("sharp");
-    const background = await flattenSurfaceColor(bytes);
+    const flat = await decodeImage(async () =>
+      sharp(bytes)
+        .flatten({ background: await flattenSurfaceColor(bytes) })
+        .png()
+        .toBuffer(),
+    );
     return await uploadReference({
-      bytes: await sharp(bytes).flatten({ background }).png().toBuffer(),
+      bytes: flat,
       contentType: "image/png",
       fileName: `${fileId}.png`,
     });
@@ -1626,7 +1658,7 @@ async function readProductCutout(
     userId: job.requestedByUserId,
     organizationId,
   });
-  await validateStudioProductCutout(bytes);
+  await decodeImage(() => validateStudioProductCutout(bytes));
   return {
     bytes,
     checksum: crypto.createHash("sha256").update(bytes).digest("hex"),
@@ -1795,6 +1827,9 @@ export interface CreateCreativeHarnessJobInput
     | "seedCopy"
     | "verifiedFacts"
     | "recentChannelArchetypes"
+    | "angle"
+    | "trendFormat"
+    | "styleReference"
   >;
 }
 
@@ -1827,7 +1862,10 @@ export async function readPieceHarnessOutcome(job: {
 /** Stores a carousel's later slides and the outcome record of a piece job. */
 async function storePieceHarnessOutcome(
   job: { projectId: string; id: string },
-  piece: Pick<PieceHarnessResult, "mode" | "copy" | "archetypeUsed"> & {
+  piece: {
+    mode: PieceHarnessOutcome["mode"];
+    copy: PieceHarnessOutcome["copy"];
+    archetypeUsed: string;
     frames: readonly { png: Buffer; visibleText: string }[];
   },
   seedCaption: string | null,
@@ -2113,6 +2151,13 @@ export async function createCreativeHarnessJob(
           initialAssets: input.assets,
           initialAssetDescriptions: input.assetDescriptions,
         });
+        const cachedCast = await loadBrandCastForProject(input.projectId);
+        const castCharacter = pickBrandCastCharacter(
+          cachedCast,
+          job.idempotencyKey ?? job.id,
+          input.piece?.angle ?? null,
+        );
+        attachBrandCastPoseAssets(castCharacter, assets, assetDescriptions);
         const shared = {
           jobId: job.id,
           brief: input.prompt,
@@ -2268,6 +2313,496 @@ export async function createCreativeHarnessJob(
             await recordSokoBotCheckUsage({
               sokoBotId,
               key: `cmo-creative-harness-partial:${job.id}`,
+              costUsd: partialUsd,
+            }).catch(() => undefined);
+          }
+        }
+      }
+    }),
+  );
+
+  return job;
+}
+
+export interface CreateShortVideoHarnessJobInput
+  extends Pick<
+    CreateImageJobInput,
+    | "projectId"
+    | "workspaceId"
+    | "userId"
+    | "prompt"
+    | "experimentArm"
+    | "idempotencyKey"
+    | "forCmoMonth"
+    | "monthConcurrency"
+    | "referenceFileIds"
+  > {
+  scope?: MainnetScope;
+  channel?: string | null;
+  angle?: string | null;
+  trendFormat?: string | null;
+  seedCaption?: string | null;
+  seedScript?: string | null;
+  seedHook?: string | null;
+  languageCode?: string | null;
+  verifiedFacts: readonly string[];
+  recentPieces?: readonly string[];
+  brand?: CreativeHarnessBrandContext | null;
+  audience?: string | null;
+  namedReferenceFiles?: readonly NamedHarnessReferenceFile[];
+  brandVideoFileIds?: readonly string[];
+  maxUsd?: number;
+  sokoBotId?: string | null;
+  harnessChain?: CreativeHarnessChainBudget;
+}
+
+const SHORT_VIDEO_HARNESS_DEFAULT_MAX_USD = 2.2;
+const SHORT_VIDEO_HARNESS_TIMEOUT_MS = 300_000;
+const SHORT_VIDEO_HARNESS_MIN_TIMEOUT_MS = 120_000;
+
+/**
+ * Reserves a durable Studio job for the Short Video Piece Harness (vertical
+ * 9:16 Reels, TikToks, and YouTube Shorts with persistent Brand Cast
+ * characters, live ugcformats.com blueprints, audio-first ElevenLabs
+ * voiceover, per-beat HeyGen Avatar 6 Turbo lip-sync, real moving B-roll, and
+ * multimodal Gemini + Claude Creative Director review).
+ *
+ * Fails cleanly to `creative_harness_failed` so calendar slots fall back
+ * transparently to the legacy short/talking video path if anything fails.
+ */
+export async function createShortVideoHarnessJob(
+  input: CreateShortVideoHarnessJobInput,
+) {
+  const access = await requireProjectAccess(input);
+  const token = requireStudioBlobToken();
+  const scope = input.scope ?? createNetworkScope("mainnet");
+  const env = getEnv();
+  const maxUsd =
+    input.maxUsd ??
+    Math.max(
+      env.CMO_CREATIVE_HARNESS_MAX_USD,
+      SHORT_VIDEO_HARNESS_DEFAULT_MAX_USD,
+    );
+  const maxCreditsQuote = creativeHarnessQuoteCredits(maxUsd);
+  const isEval = await isEvalWorkspaceNow(prisma, input.workspaceId);
+  const settings: ImageJobSettings = {
+    ...DEFAULT_SETTINGS,
+    outputFormat: "png",
+    aspectRatio: "9:16",
+  };
+
+  const { job, created } = await reserveJob({
+    ...input,
+    settings,
+    model: CREATIVE_HARNESS_MODEL,
+    kind: ProjectImageJobKind.GENERATE,
+    sessionId: null,
+    parentAssetId: null,
+    referenceAssetIds: [],
+    referenceFileIds: input.referenceFileIds ?? [],
+    organizationId: access.organizationId,
+    chargedCredits: isEval ? 0 : maxCreditsQuote,
+  });
+  if (!created) return job;
+
+  if (isEval) {
+    try {
+      const stub = await stubVideo();
+      const mp4 = Buffer.from(stub.bytes);
+      const checksum = crypto.createHash("sha256").update(mp4).digest("hex");
+      const objectPath = studioObjectPath(job);
+      const blob = await putStudioBlob(
+        `${objectPath}-${checksum.slice(0, 16)}.mp4`,
+        mp4,
+        "video/mp4",
+        token,
+      );
+      await storePieceHarnessOutcome(
+        job,
+        {
+          mode: "still",
+          archetypeUsed: "short_video_harness",
+          copy: {
+            caption: input.seedCaption?.trim() || input.prompt,
+            headline: input.seedHook?.trim() || null,
+          },
+          frames: [{ png: Buffer.alloc(0), visibleText: "" }],
+        },
+        input.seedCaption?.trim() || null,
+        token,
+      );
+      const delivered = await insertAsset({
+        isRender: false,
+        startsRender: false,
+        scope,
+        job: {
+          ...job,
+          chargedCents: 0n,
+          organizationId: access.organizationId,
+        },
+        blobPathname: blob.pathname,
+        contentType: "video/mp4",
+        mediaType: ProjectImageMediaType.VIDEO,
+        aiGenerated: true,
+        durationSeconds: 12,
+        width: 1080,
+        height: 1920,
+        bytes: mp4.byteLength,
+        checksum,
+      });
+      if (delivered) {
+        waitUntil(
+          runAsBackgroundWork(() =>
+            publishStudioAssetToFiles({
+              assetId: delivered.assetId,
+              jobId: job.id,
+              workspaceId: job.workspaceId,
+              organizationId: access.organizationId,
+              userId: input.userId,
+              prompt: job.prompt,
+              bytes: mp4,
+              contentType: "video/mp4",
+            }),
+          ),
+        );
+        nudgeCmoMonth(job.id);
+      }
+      return await prisma.projectImageJob.findUniqueOrThrow({
+        where: { id: job.id },
+      });
+    } catch {
+      await failImageJob(scope, job.id, "creative_harness_failed");
+      return await prisma.projectImageJob.findUniqueOrThrow({
+        where: { id: job.id },
+      });
+    }
+  }
+
+  const harnessChain: CreativeHarnessChainBudget = input.harnessChain ?? {
+    startedAtMs: Date.now(),
+    localJobsStarted: env.CMO_CREATIVE_RENDER_SNAPSHOT_ID ? 0 : 1,
+  };
+
+  waitUntil(
+    runAsBackgroundWork(async () => {
+      let harnessSettledUsd = 0;
+      try {
+        const recordProjectCheckUsage = async (
+          key: string,
+          costUsd: number,
+        ) => {
+          const sokoBotId =
+            input.sokoBotId ??
+            (
+              await prisma.sokoBot.findFirst({
+                where: { projectId: input.projectId },
+                select: { id: true },
+              })
+            )?.id ??
+            null;
+          if (sokoBotId) {
+            await recordSokoBotCheckUsage({
+              sokoBotId,
+              key,
+              costUsd,
+            }).catch(() => undefined);
+          }
+        };
+        const [
+          { assets, assetDescriptions },
+          videoAssets,
+          brandCast,
+          brandMusicAudio,
+        ] = await Promise.all([
+          loadHarnessReferenceAssets({
+            workspaceId: input.workspaceId,
+            userId: input.userId,
+            organizationId: access.organizationId,
+            referenceFileIds: input.referenceFileIds ?? [],
+            namedReferenceFiles: input.namedReferenceFiles,
+          }),
+          loadHarnessBrandVideos({
+            workspaceId: input.workspaceId,
+            userId: input.userId,
+            organizationId: access.organizationId,
+            fileIds: input.brandVideoFileIds ?? [],
+          }),
+          input.brand?.businessName
+            ? ensureBrandCastForProject({
+                projectId: input.projectId,
+                businessName: input.brand.businessName,
+                website: input.brand.website ?? null,
+                brandSummary: input.brand.brandSummary ?? null,
+                audience: input.audience ?? null,
+                voiceTone: input.brand.voiceTone ?? null,
+                designDirection: input.brand.designDirection ?? null,
+                colours: input.brand.colours,
+                onGeneratedCost: (costUsd) =>
+                  recordProjectCheckUsage(
+                    `cmo-brand-cast:${input.projectId}`,
+                    costUsd,
+                  ),
+              })
+            : Promise.resolve([]),
+          ensureBrandMusicBedForProject({
+            projectId: input.projectId,
+            signal: AbortSignal.timeout(45_000),
+            onGeneratedCost: (costUsd) =>
+              recordProjectCheckUsage(
+                `cmo-brand-music:${input.projectId}`,
+                costUsd,
+              ),
+          }),
+        ]);
+
+        // Compute the harness timeout AFTER cold-path Brand Cast generation so
+        // the video run never overshoots the Lambda budget and gets hard-killed.
+        const remainingBudgetMs =
+          CREATIVE_HARNESS_LAMBDA_BUDGET_MS -
+          (Date.now() - harnessChain.startedAtMs);
+        if (remainingBudgetMs < 45_000) {
+          throw new Error(
+            "Insufficient Lambda budget remaining after Brand Cast setup",
+          );
+        }
+        const timeoutMs = Math.min(
+          SHORT_VIDEO_HARNESS_TIMEOUT_MS,
+          Math.max(
+            45_000,
+            Math.min(SHORT_VIDEO_HARNESS_MIN_TIMEOUT_MS, remainingBudgetMs),
+            remainingBudgetMs,
+          ),
+        );
+        const runSignal = AbortSignal.timeout(timeoutMs);
+
+        const character = pickBrandCastCharacter(
+          brandCast,
+          job.idempotencyKey ?? job.id,
+          input.angle ?? null,
+        );
+        attachBrandCastPoseAssets(character, assets, assetDescriptions);
+
+        const ugcFormat = await resolveUgcFormatForPiece({
+          brief: input.prompt,
+          hasCharacter: Boolean(character),
+          hasWebsiteVideo: Object.keys(videoAssets).length > 0,
+        }).catch(() => null);
+
+        const clipCache = new Map<string, Buffer>();
+        const result = await runShortVideoPieceHarness({
+          jobId: job.id,
+          brief: input.prompt,
+          channel: input.channel,
+          angle: input.angle ?? null,
+          trendFormat: input.trendFormat ?? null,
+          seedCaption: input.seedCaption ?? null,
+          seedScript: input.seedScript ?? null,
+          seedHook: input.seedHook ?? null,
+          verifiedFacts: input.verifiedFacts,
+          recentPieces: input.recentPieces,
+          brand: input.brand,
+          ugcFormat,
+          brandCharacter: character
+            ? {
+                id: character.id,
+                name: character.name,
+                role: character.role,
+                vibe: character.vibe,
+                voice: character.voice,
+                portraitPng: character.portraitPng,
+              }
+            : null,
+          assets,
+          ...(Object.keys(assetDescriptions).length > 0
+            ? { assetDescriptions }
+            : {}),
+          ...(Object.keys(videoAssets).length > 0 ? { videoAssets } : {}),
+          musicAudio: brandMusicAudio,
+          maxUsd,
+          timeoutMs,
+          signal: runSignal,
+          prepareVoiceover: async ({ voiceover, character: chosen }) => {
+            const voice = chosen?.voice ?? DEFAULT_TALKING_VIDEO_VOICE;
+            const tts = await speakVoiceover({
+              text: voiceover,
+              voice,
+              languageCode: input.languageCode ?? "en",
+            });
+            const voiceoverAudio = Buffer.from(tts.bytes);
+            const durationSeconds =
+              tts.durationSeconds ??
+              Math.max(4, voiceoverAudio.byteLength / MP3_BYTES_PER_SECOND);
+            return {
+              voiceoverAudio,
+              durationSeconds,
+              wordTimings: tts.words,
+              sentenceTimings: tts.sentences,
+              costUsd: tts.costUsd,
+            };
+          },
+          prepareAudioAndCharacter: async ({
+            usesTalkingCharacter,
+            talkingWindows,
+            character: chosen,
+            existingVoiceover,
+          }) => {
+            if (
+              !usesTalkingCharacter ||
+              !chosen?.portraitPng ||
+              !existingVoiceover ||
+              talkingWindows.length === 0
+            ) {
+              return { musicAudio: brandMusicAudio, costUsd: 0 };
+            }
+            const generated = await generateShortVideoHeyGenClips({
+              portraitPng: chosen.portraitPng,
+              voiceoverMp3: existingVoiceover.audio,
+              voiceoverDurationSec: existingVoiceover.durationSeconds,
+              talkingWindows,
+              clipCache,
+              signal: runSignal,
+            });
+            return {
+              musicAudio: brandMusicAudio,
+              talkingCharacterClips: generated.clips,
+              costUsd: generated.costUsd,
+            };
+          },
+        });
+
+        harnessSettledUsd = result.settledUsd;
+        const checksum = crypto
+          .createHash("sha256")
+          .update(result.mp4)
+          .digest("hex");
+        const objectPath = studioObjectPath(job);
+        await storePieceHarnessOutcome(
+          job,
+          {
+            mode: "still",
+            archetypeUsed: ugcFormat?.id ?? "short_video_harness",
+            copy: {
+              caption: result.script.caption,
+              headline: result.script.hook,
+            },
+            frames: [
+              { png: result.posterPng, visibleText: result.script.hook },
+            ],
+          },
+          input.seedCaption?.trim() || null,
+          token,
+        );
+        await putStudioBlob(
+          `${objectPath}-manifest.json`,
+          Buffer.from(JSON.stringify(result.manifest, null, 2), "utf8"),
+          "application/json",
+          token,
+        );
+        await putStudioBlob(
+          `${objectPath}-sheet.png`,
+          result.contactSheetPng,
+          "image/png",
+          token,
+        );
+        const blob = await putStudioBlob(
+          `${objectPath}-${checksum.slice(0, 16)}.mp4`,
+          result.mp4,
+          "video/mp4",
+          token,
+        );
+        const meteredCredits = Math.ceil(
+          result.totalUsd * getEnv().SOKO_BOT_CREDITS_PER_USD,
+        );
+        const settledCredits = Math.min(
+          maxCreditsQuote,
+          Math.max(1, meteredCredits),
+        );
+        const delivered = await insertAsset({
+          isRender: false,
+          startsRender: false,
+          scope,
+          job: {
+            ...job,
+            chargedCents: convertCreditsToCents(settledCredits),
+            organizationId: access.organizationId,
+          },
+          blobPathname: blob.pathname,
+          contentType: "video/mp4",
+          mediaType: ProjectImageMediaType.VIDEO,
+          aiGenerated: true,
+          durationSeconds: Math.max(1, Math.round(result.durationSeconds)),
+          width: result.manifest.width,
+          height: result.manifest.height,
+          bytes: result.mp4.byteLength,
+          checksum,
+        });
+        if (!delivered) {
+          throw new Error("The short video harness job is closed");
+        }
+        await publishStudioAssetToFiles({
+          assetId: delivered.assetId,
+          jobId: job.id,
+          workspaceId: job.workspaceId,
+          organizationId: access.organizationId,
+          userId: input.userId,
+          prompt: job.prompt,
+          bytes: result.mp4,
+          contentType: "video/mp4",
+        }).catch((publishError: unknown) => {
+          emitCoreWarning(
+            {
+              operation: "short_video_harness_publish",
+              imageJobs: [{ id: job.id }],
+            },
+            {
+              message: "Could not publish short video harness MP4 to Files",
+              why: "publishStudioAssetToFiles threw after settlement",
+              fix: "The asset stays in Studio and is copied lazily when read.",
+            },
+            { failure: messageSafeErrorFields(publishError) },
+          );
+        });
+        nudgeCmoMonth(job.id, { harnessChain });
+      } catch (error) {
+        emitCoreWarning(
+          {
+            operation: "short_video_harness_job",
+            imageJobs: [{ id: job.id }],
+          },
+          {
+            message: "Short video harness job failed",
+            why: "The short video harness did not produce an accepted MP4",
+            fix: "Marked failed with 0 Studio credits charged; calendar slots fall back to the legacy short/talking video pipeline.",
+          },
+          { failure: messageSafeErrorFields(error) },
+        );
+        await failImageJob(
+          scope,
+          job.id,
+          "creative_harness_failed",
+          undefined,
+          undefined,
+          { harnessChain },
+        );
+        const partialUsd =
+          error instanceof CreativeHarnessBudgetError ||
+          error instanceof CreativeHarnessRunError
+            ? error.settledUsd
+            : harnessSettledUsd;
+        if (partialUsd > 0) {
+          const sokoBotId =
+            input.sokoBotId ??
+            (
+              await prisma.sokoBot.findFirst({
+                where: { projectId: input.projectId },
+                select: { id: true },
+              })
+            )?.id ??
+            null;
+          if (sokoBotId) {
+            await recordSokoBotCheckUsage({
+              sokoBotId,
+              key: `cmo-short-video-harness-partial:${job.id}`,
               costUsd: partialUsd,
             }).catch(() => undefined);
           }
@@ -2942,6 +3477,236 @@ async function prepareCommercial(
   });
 }
 
+/** What the provider is asked for one shot of a film. */
+async function commercialShotInput(film: Film, take: Film["takes"][number]) {
+  const shot = commercialShots(film.brief.durationSeconds).find(
+    (s) => s.name === take.name,
+  )!;
+  const imageUrl =
+    take.name === "payoff" && film.reference
+      ? await uploadReference({
+          bytes: await readAssetBytes(film.reference),
+          contentType: "image/png",
+          fileName: "hero.png",
+        })
+      : null;
+  return buildFalVideoInput(shot.model, {
+    prompt: take.prompt,
+    settings: { ...shot.settings, aspectRatio: film.brief.aspectRatio },
+    imageUrl,
+  });
+}
+
+/**
+ * Sends a commercial's shot again when the provider failed it, once per film,
+ * so one dropped take does not end the week's commercial. True when the job
+ * lives on and must not be failed.
+ *
+ * Under the settlement lease, as the next shot is sent: the film is saved as
+ * `processing` before the request, so a worker that dies here leaves a film
+ * no one sends again, and the next verdict on the old request fails the job.
+ * The retry is the same take, so the film's credits stay within its quote.
+ */
+async function retryCommercialShot(
+  jobId: string,
+  requestId: string,
+): Promise<boolean> {
+  const waiting = await prisma.projectImageJob.findUnique({
+    where: { id: jobId },
+    select: { settings: true },
+  });
+  if (!waiting || !("commercialBrief" in readSettingsRecord(waiting.settings)))
+    return false;
+  const lease = await claimForSettlement(jobId, requestId);
+  if (!lease) {
+    // Another worker holds this request: a second verdict on it must not fail
+    // the job under that worker. A job that settled meanwhile fails as before.
+    const held = await prisma.projectImageJob.findFirst({
+      where: {
+        id: jobId,
+        falRequestId: requestId,
+        status: { in: [...LIVE_STATUSES] },
+      },
+      select: { id: true },
+    });
+    return held !== null;
+  }
+  const where = {
+    id: jobId,
+    settleLeaseOwner: lease,
+    falRequestId: requestId,
+    status: { in: [...LIVE_STATUSES] },
+  };
+  try {
+    const job = await prisma.projectImageJob.findUnique({
+      where: { id: jobId },
+    });
+    const record = readSettingsRecord(job?.settings);
+    const parsed = filmSchema.safeParse(record.film);
+    const film = parsed.success ? parsed.data : null;
+    if (!job || !film || job.cancelRequestedAt) {
+      await releaseSettlementLease(jobId, lease);
+      return false;
+    }
+    const settings = () => jsonInput({ ...record, film });
+    const rescueViaGateway = async (
+      take: Film["takes"][number],
+    ): Promise<boolean> => {
+      if (!isGatewayVideoFallbackAvailable()) return false;
+      // Payoff shots require image-to-video continuity against film.reference.
+      if (take.name === "payoff" && film.reference) return false;
+      film.processing = true;
+      const saved = await prisma.projectImageJob.updateMany({
+        where: { ...where, cancelRequestedAt: null },
+        data: { settings: settings(), settleLeaseAt: new Date() },
+      });
+      if (saved.count !== 1) return false;
+      const clip = await generateGatewayVideoClip({
+        prompt: take.prompt,
+        aspectRatio: film.brief.aspectRatio,
+        durationSeconds: take.seconds,
+        timeoutMs: 110_000,
+      });
+      film.processing = false;
+      const cleared = await prisma.projectImageJob.updateMany({
+        where: { ...where, cancelRequestedAt: null },
+        data: { settings: settings(), settleLeaseAt: new Date() },
+      });
+      if (cleared.count !== 1) {
+        checkPaidLeaseWrite(cleared, jobId, "commercial_gateway_rescue", null);
+        return true;
+      }
+      recordCoreWarning(
+        {
+          operation: "image_job_settle",
+          imageJobs: [{ id: jobId, failureReason: "provider_error" }],
+        },
+        {
+          message:
+            "Rescued a commercial's failed shot through Vercel AI Gateway video fallback",
+          why: `fal did not deliver the shot; generated via ${clip.modelId}`,
+          fix: "Nothing to do: the film continues within its original quote.",
+        },
+      );
+      await continueCommercial(job, film, lease, clip.bytes);
+      return true;
+    };
+
+    const take = retryFailedShot(film);
+    if (!take) {
+      const gatewayTake = fallbackFailedShotToGateway(film);
+      if (
+        gatewayTake &&
+        gatewayTake.model === job.model &&
+        convertCreditsToCents(filmCredits(film)) <= (job.chargedCents ?? 0n) &&
+        (await rescueViaGateway(gatewayTake))
+      ) {
+        return true;
+      }
+      await releaseSettlementLease(jobId, lease);
+      return false;
+    }
+    if (
+      take.model !== job.model ||
+      convertCreditsToCents(filmCredits(film)) > (job.chargedCents ?? 0n)
+    ) {
+      await releaseSettlementLease(jobId, lease);
+      return false;
+    }
+    // A lost response must never cause a second paid submission.
+    film.processing = true;
+    const saved = await prisma.projectImageJob.updateMany({
+      where: { ...where, cancelRequestedAt: null },
+      data: { settings: settings() },
+    });
+    if (saved.count !== 1) {
+      await releaseSettlementLease(jobId, lease);
+      return false;
+    }
+    const outcome = await submitToQueue({
+      model: take.model,
+      input: await commercialShotInput(film, take),
+      webhookUrl: webhookUrl(),
+    });
+    if (outcome.kind === "rejected") {
+      film.processing = false;
+      const gatewayTake = fallbackFailedShotToGateway(film);
+      if (gatewayTake && (await rescueViaGateway(gatewayTake))) {
+        return true;
+      }
+      await prisma.projectImageJob.updateMany({
+        where,
+        data: { settings: settings() },
+      });
+      await releaseSettlementLease(jobId, lease);
+      return false;
+    }
+    if (outcome.kind === "uncertain") {
+      const marked = await prisma.projectImageJob.updateMany({
+        where,
+        data: {
+          falRequestId: null,
+          status: ProjectImageJobStatus.SUBMISSION_UNCERTAIN,
+          error: imageJobFailureMessage("submission_uncertain"),
+          failureReason: "submission_uncertain",
+          settleLeaseOwner: null,
+          settleLeaseAt: null,
+        },
+      });
+      checkPaidLeaseWrite(marked, jobId, "commercial_retry_uncertain", null);
+      return true;
+    }
+    film.processing = false;
+    const queued = await prisma.projectImageJob.updateMany({
+      where,
+      data: {
+        settings: settings(),
+        falRequestId: outcome.requestId,
+        status: ProjectImageJobStatus.RUNNING,
+        settleLeaseOwner: null,
+        settleLeaseAt: null,
+      },
+    });
+    checkPaidLeaseWrite(queued, jobId, "commercial_retry", outcome.requestId);
+    recordCoreWarning(
+      {
+        operation: "image_job_settle",
+        imageJobs: [{ id: jobId, failureReason: "provider_error" }],
+      },
+      {
+        message: "Sent a commercial's shot again after the provider failed it",
+        why: "fal reported one shot of the film as failed",
+        fix: "Nothing to do: the film goes on within its quote. A second failed shot fails the job and nothing is charged.",
+      },
+    );
+    return true;
+  } catch (error) {
+    await releaseSettlementLease(jobId, lease);
+    const activeElsewhere = await prisma.projectImageJob.findFirst({
+      where: {
+        id: jobId,
+        falRequestId: requestId,
+        status: { in: [...LIVE_STATUSES] },
+        settleLeaseOwner: { not: null },
+      },
+      select: { id: true },
+    });
+    if (activeElsewhere) return true;
+    recordCoreWarning(
+      {
+        operation: "image_job_settle",
+        imageJobs: [{ id: jobId, failure: messageSafeErrorFields(error) }],
+      },
+      {
+        message: "Could not send a commercial's failed shot again",
+        why: "Reading the film's reference or submitting the shot threw",
+        fix: "The job is marked failed and nothing is charged.",
+      },
+    );
+    return false;
+  }
+}
+
 async function continueCommercial(
   job: ProjectImageJob,
   film: Film,
@@ -2968,7 +3733,7 @@ async function continueCommercial(
   const checkpoint = async () => {
     const saved = await prisma.projectImageJob.updateMany({
       where: { ...where, cancelRequestedAt: null },
-      data: { settings: settings() },
+      data: { settings: settings(), settleLeaseAt: new Date() },
     });
     if (saved.count !== 1) throw new Error("Lost commercial lease");
   };
@@ -3016,22 +3781,7 @@ async function continueCommercial(
   const model = next?.model ?? TALKING_VIDEO_MUSIC_ENDPOINT;
   let input: Record<string, unknown>;
   if (next) {
-    const shot = commercialShots(film.brief.durationSeconds).find(
-      (s) => s.name === next.name,
-    )!;
-    const imageUrl =
-      next.name === "payoff" && film.reference
-        ? await uploadReference({
-            bytes: await readAssetBytes(film.reference),
-            contentType: "image/png",
-            fileName: "hero.png",
-          })
-        : null;
-    input = buildFalVideoInput(shot.model, {
-      prompt: next.prompt,
-      settings: { ...shot.settings, aspectRatio: film.brief.aspectRatio },
-      imageUrl,
-    });
+    input = await commercialShotInput(film, next);
   } else {
     input = {
       ...buildTalkingVideoMusicInput(),
@@ -3334,8 +4084,10 @@ async function prepareTalkingVideo(
   step: (reason: ImageJobFailureReason) => void,
 ): Promise<Record<string, unknown>> {
   const settings = readTalkingVideoSettings(job.settings);
-  // Started first: the page loads while the voice is made.
+  // Started first: the page loads while the presenter is framed. Awaited
+  // before the voice is bought, so a busy browser defers an unpaid job.
   const sitePage = storeTalkingVideoSitePages(job, settings);
+  sitePage.catch(() => undefined);
   step("reference_not_sendable");
   const stock = settings.presenterId
     ? findTalkingVideoPresenter(settings.presenterId)
@@ -3360,17 +4112,15 @@ async function prepareTalkingVideo(
     });
   }
 
+  const pages = await sitePage;
   step("voice_unavailable");
   const { voiceBlobPathname, audioUrl, spokenSeconds, words, hookLine } =
     await speakScript(job, settings);
   const broll = settings.broll ? plannedBroll(words, spokenSeconds) : null;
   // Finish the prompt before renewing so neither paid extra waits on it.
-  const [pages, prompt] = await Promise.all([
-    sitePage,
-    broll
-      ? writeTalkingVideoBrollPrompt({ script: job.prompt, ...broll })
-      : null,
-  ]);
+  const prompt = broll
+    ? await writeTalkingVideoBrollPrompt({ script: job.prompt, ...broll })
+    : null;
   if (prompt || settings.music) await markProviderCall(job.id);
   const [brollRequestId, musicRequestId] = await Promise.all([
     prompt
@@ -3572,8 +4322,19 @@ async function prepareShortVideo(
   const settings = readTalkingVideoSettings(job.settings);
   const format = settings.format!;
   const sitePage = storeTalkingVideoSitePages(job, settings);
+  sitePage.catch(() => undefined);
   step("reference_not_sendable");
   const pictures = await storeShortVideoPictures(job, organizationId);
+  // Both sources before the voice is bought: a busy browser defers the short
+  // unpaid, and a short with nothing to show fails before it costs anything.
+  const pages = await sitePage;
+  const { storyboardPending, ...prepared } = settings;
+  if (
+    (!storyboardPending || settings.shapes.length > 0) &&
+    !pictures.length &&
+    !pages.siteShots
+  )
+    throw new Error("The short has neither pictures nor a site to show.");
   let words: SpokenWord[];
   let seconds: number;
   let hookLine: string | null = null;
@@ -3592,14 +4353,6 @@ async function prepareShortVideo(
       ? spoken.words
       : readingTimings(job.prompt, seconds);
   }
-  const pages = await sitePage;
-  const { storyboardPending, ...prepared } = settings;
-  if (
-    (!storyboardPending || settings.shapes.length > 0) &&
-    !pictures.length &&
-    !pages.siteShots
-  )
-    throw new Error("The short has neither pictures nor a site to show.");
   step("request_not_supported");
   const storyboard = storyboardPending
     ? await directVoiceover({
@@ -3745,7 +4498,9 @@ async function storeTalkingVideoSitePage(
       },
     );
     return stored.pathname;
-  } catch {
+  } catch (error) {
+    // No browser came free: capacity, retried later, not a site to go without.
+    if (error instanceof BrowserBusy) throw error;
     return null;
   }
 }
@@ -3872,6 +4627,30 @@ async function sendClaimedJob(
   }
 }
 
+/**
+ * Hand a claimed job back to reservation recovery, before anything was
+ * prepared or bought. Answers at once: a POST or a sync never waits behind
+ * another preparation, and the sweep's `recoverReservation` claims it again.
+ */
+async function returnToReservations(jobId: string) {
+  const returned = await prisma.projectImageJob.updateMany({
+    where: {
+      id: jobId,
+      ...CLAIMED_SUBMISSION,
+      status: ProjectImageJobStatus.PENDING,
+      submittedAt: null,
+    },
+    // `submitLeaseAt` on an unclaimed row marks the deferral; recovery gives
+    // such a row its attempt instead of abandoning it (`recoverReservation`).
+    data: { submitAttempts: 0, submitLeaseAt: new Date() },
+  });
+  // Null once a paid call was marked: then it is no longer provably unsent.
+  if (returned.count !== 1) return null;
+  return await prisma.projectImageJob.findUniqueOrThrow({
+    where: { id: jobId },
+  });
+}
+
 async function prepareAndSend(
   jobId: string,
   organizationId: string | null,
@@ -3890,6 +4669,18 @@ async function prepareAndSend(
   // Keep preparation errors separate from a lost provider response. A
   // withdrawn model, for example, can make buildFalInput throw before send.
   if (job.kind === ProjectImageJobKind.TALKING_VIDEO) {
+    // A video's preparation renders a preview, captures the site and decodes
+    // every picture: it holds the instance's heavy slot, which settlement and
+    // Chromium share (`lib/heavy-work.ts`). Busy, the video goes back to
+    // reservation recovery at once; a POST or a sync never waits for it.
+    const heavy = tryTakeHeavySlot();
+    if (!heavy) {
+      const deferred = await returnToReservations(job.id);
+      if (deferred) return deferred;
+      return await prisma.projectImageJob.findUniqueOrThrow({
+        where: { id: job.id },
+      });
+    }
     // No assembled prompt and no snapshot: the script is spoken as written.
     let reason: ImageJobFailureReason = "reference_not_sendable";
     let request: Record<string, unknown>;
@@ -3902,18 +4693,39 @@ async function prepareAndSend(
         : readTalkingVideoSettings(job.settings).format
           ? prepareShortVideo
           : prepareTalkingVideo;
-      request = await prepare(job, organizationId, (step) => {
-        reason = step;
-      });
+      request = await heavy.run(() =>
+        prepare(job, organizationId, (step) => {
+          reason = step;
+        }),
+      );
     } catch (error) {
       if (error instanceof SubmissionClosed) throw error;
+      // Sources are read before the first paid call, so a busy browser
+      // defers the video unpaid; past a paid call it fails as before.
+      const deferred =
+        error instanceof BrowserBusy
+          ? await returnToReservations(job.id)
+          : null;
+      if (deferred) return deferred;
       return await failBeforeSend(job, reason, error);
     } finally {
       stopRenewing();
+      heavy.release();
     }
     return await submitPreparedJob(job, request);
   }
+  // Decodes wait for their lane only within the first half of the 90 s
+  // submission lease, so the upload and the send still fit (`decodeImage`).
+  return await runBefore(Date.now() + SUBMIT_LEASE_MS / 2, () =>
+    prepareAndSendImage(job, organizationId, preparePrompt),
+  );
+}
 
+async function prepareAndSendImage(
+  job: ProjectImageJob,
+  organizationId: string | null,
+  preparePrompt?: () => Promise<string>,
+) {
   const makeRealistic = readImageStudioRoute(job.settings) === "make_realistic";
   const letteringEdit =
     job.lettering === "ideogram" && job.letteringQuoteCents == null;
@@ -3952,8 +4764,9 @@ async function prepareAndSend(
     }
     let flatCutout = false;
     if (job.useProductCutout) {
-      const { checksum, bytes } = await readProductCutout(job, organizationId);
-      flatCutout = await isFlatStudioCutout(bytes);
+      const cutout = await readProductCutout(job, organizationId);
+      flatCutout = await decodeImage(() => isFlatStudioCutout(cutout.bytes));
+      const { checksum } = cutout;
       if (job.productCutoutChecksum && job.productCutoutChecksum !== checksum)
         throw unprocessableEntity("The original product photo has changed.");
       if (!job.productCutoutChecksum) {
@@ -4078,11 +4891,14 @@ async function prepareAndSend(
             "Ideogram lettering needs the delivered backdrop as a reference.",
           );
         }
+        const backdropUrl = imageUrls[0];
         const backdrop = await downloadMedia(
-          imageUrls[0],
+          backdropUrl,
           LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES,
         );
-        const mask = await renderHeadlineMask(backdrop.bytes);
+        const mask = await decodeImage(() =>
+          renderHeadlineMask(backdrop.bytes),
+        );
         if (job.exportHeadline)
           finalPrompt = buildStudioLetteringPrompt(
             job.exportHeadline,
@@ -4155,6 +4971,11 @@ async function prepareAndSend(
       variationIndex: job.variationIndex ?? null,
     };
   } catch (error) {
+    // No decode turn before the deadline: capacity, so the image goes back
+    // to reservations unpaid instead of failing.
+    const deferred =
+      error instanceof DecodeBusy ? await returnToReservations(job.id) : null;
+    if (deferred) return deferred;
     return await failBeforeSend(job, preflightReason, error);
   }
 
@@ -4963,6 +5784,12 @@ export async function failImageJob(
   requestId?: string,
   nudgeOptions?: { harnessChain?: CreativeHarnessChainBudget },
 ): Promise<void> {
+  if (
+    reason === "provider_error" &&
+    requestId &&
+    (await retryCommercialShot(jobId, requestId))
+  )
+    return;
   const job = await prisma.projectImageJob.findUnique({
     where: { id: jobId },
     select: {
@@ -5113,7 +5940,8 @@ type SettlementDeferReason =
   | "download_unreachable"
   | "storage_unreachable"
   | "access_unavailable"
-  | "asset_already_attached";
+  | "asset_already_attached"
+  | "browser_busy";
 
 function warnSettlementDeferred(
   jobId: string,
@@ -5666,7 +6494,13 @@ async function storeMedia(
     warnSettlementDeferred(job.id, "lease_busy", requests?.fromReconcile);
     return false;
   }
-  if (settlingMedia.size >= LIMITS.IMAGE_STUDIO_SETTLEMENTS_PER_INSTANCE) {
+  // The heavy slot also keeps out a video's preparation and Chromium beside
+  // it (`lib/heavy-work.ts`); the settlement's own cards run under its hold.
+  const heavy =
+    settlingMedia.size < LIMITS.IMAGE_STUDIO_SETTLEMENTS_PER_INSTANCE
+      ? tryTakeHeavySlot()
+      : null;
+  if (!heavy) {
     await keepRefusedMedia(job, sourceUrl, mediaInfo, requests?.requestId);
     throw serviceUnavailable("Image settlement is busy. Please retry.", {
       retryAfterSeconds: 10,
@@ -5675,9 +6509,12 @@ async function storeMedia(
   }
   settlingMedia.add(job.id);
   try {
-    return await storeLiveMedia(scope, job, sourceUrl, mediaInfo, requests);
+    return await heavy.run(() =>
+      storeLiveMedia(scope, job, sourceUrl, mediaInfo, requests),
+    );
   } finally {
     settlingMedia.delete(job.id);
+    heavy.release();
   }
 }
 
@@ -6320,6 +7157,19 @@ async function storeLiveMedia(
     } catch (error) {
       if (error instanceof VideoReviewError)
         return endVideo({ reviewError: error });
+      if (error instanceof BrowserBusy) {
+        // Capacity, not a broken short: keep the delivery and let the sweep
+        // settle it once a browser is free, as a refused settlement is.
+        await keepRefusedMedia(
+          job,
+          sourceUrl,
+          mediaInfo,
+          requests?.requestId ?? job.falRequestId ?? undefined,
+        );
+        await releaseSettlementLease(job.id, lease);
+        warnSettlementDeferred(job.id, "browser_busy", requests?.fromReconcile);
+        return false;
+      }
       // Its music alone is no short. Nothing is delivered, so nothing is charged.
       recordCoreWarning(
         {
@@ -7843,27 +8693,63 @@ export async function recoverUnclaimedReservations(
   return recovery;
 }
 
-function unclaimedReservations(now: Date, projectId?: string) {
-  return prisma.projectImageJob.findMany({
-    where: {
-      ...(projectId ? { projectId } : {}),
-      status: ProjectImageJobStatus.PENDING,
-      submitAttempts: 0,
-      createdAt: { lt: new Date(now.getTime() - PENDING_RECOVERY_AFTER_MS) },
-    },
-    orderBy: { createdAt: "asc" },
-    take: 20,
-    select: {
-      id: true,
-      createdAt: true,
-      kind: true,
-      parentAssetId: true,
-      idempotencyKey: true,
-      settings: true,
-      projectId: true,
-      requestedByUserId: true,
-    },
-  });
+const RESERVATIONS_PER_SWEEP = 20;
+
+/**
+ * Up to 20 reservations, half of them kept for videos deferred for capacity
+ * (least recently deferred first), so a stream of new rows cannot push one
+ * past its abandon limit unattempted. A share either group leaves unused
+ * goes to the other.
+ */
+async function unclaimedReservations(now: Date, projectId?: string) {
+  const where = {
+    ...(projectId ? { projectId } : {}),
+    status: ProjectImageJobStatus.PENDING,
+    submitAttempts: 0,
+    createdAt: { lt: new Date(now.getTime() - PENDING_RECOVERY_AFTER_MS) },
+  } satisfies Prisma.ProjectImageJobWhereInput;
+  const select = {
+    id: true,
+    createdAt: true,
+    submitLeaseAt: true,
+    kind: true,
+    parentAssetId: true,
+    idempotencyKey: true,
+    settings: true,
+    projectId: true,
+    requestedByUserId: true,
+  } satisfies Prisma.ProjectImageJobSelect;
+  const read = (deferred: boolean) =>
+    prisma.projectImageJob.findMany({
+      where: { ...where, submitLeaseAt: deferred ? { not: null } : null },
+      orderBy: deferred
+        ? [{ submitLeaseAt: "asc" }, { id: "asc" }]
+        : [{ createdAt: "asc" }, { id: "asc" }],
+      take: RESERVATIONS_PER_SWEEP,
+      select,
+    });
+  const [fresh, deferred] = await Promise.all([read(false), read(true)]);
+  return sweepShare(deferred, fresh);
+}
+
+/**
+ * At least half of a sweep for videos deferred on capacity, the rest for
+ * fresh reservations; either side gets what the other leaves. Alternated, so
+ * a sweep that stops at its deadline reaches both.
+ */
+export function sweepShare<T>(deferred: T[], fresh: T[]): T[] {
+  const deferredTake = Math.max(
+    RESERVATIONS_PER_SWEEP / 2,
+    RESERVATIONS_PER_SWEEP - fresh.length,
+  );
+  const picked = deferred.slice(0, deferredTake);
+  const rest = fresh.slice(0, RESERVATIONS_PER_SWEEP - picked.length);
+  return Array.from(
+    { length: Math.max(picked.length, rest.length) },
+    (_, index) => [picked[index], rest[index]],
+  )
+    .flat()
+    .filter((job): job is T => job !== undefined);
 }
 
 async function recoverReservation(
@@ -7872,8 +8758,13 @@ async function recoverReservation(
   recovery: { submitted: number; abandoned: number; denied: number },
 ) {
   // Past this age the person who asked has long gone; releasing the slot is
-  // kinder than buying an image nobody is waiting for.
-  if (job.createdAt.getTime() < now.getTime() - PENDING_ABANDON_AFTER_MS) {
+  // kinder than buying an image nobody is waiting for. A job deferred for
+  // capacity (`returnToReservations`) was asked for and is still wanted: it
+  // keeps getting attempts until the longer limit.
+  const abandonAfterMs = job.submitLeaseAt
+    ? DEFERRED_ABANDON_AFTER_MS
+    : PENDING_ABANDON_AFTER_MS;
+  if (job.createdAt.getTime() < now.getTime() - abandonAfterMs) {
     const released = await finishWithoutAsset(
       job,
       {
@@ -7939,7 +8830,11 @@ async function recoverReservation(
   if (!(await claimForSubmission(job.id))) return;
   try {
     const recovered = await sendClaimedJob(job.id, access.organizationId);
-    if (recovered.status !== ProjectImageJobStatus.FAILED)
+    // PENDING again: deferred for capacity, not sent.
+    if (
+      recovered.status !== ProjectImageJobStatus.FAILED &&
+      recovered.status !== ProjectImageJobStatus.PENDING
+    )
       recovery.submitted += 1;
   } catch (error) {
     // Sending builds the prompt, which its errors can quote.
@@ -7978,6 +8873,8 @@ function isAccessDenied(error: unknown): boolean {
 const PENDING_RECOVERY_AFTER_MS = 60_000;
 /** Old enough that sending it would surprise somebody. */
 const PENDING_ABANDON_AFTER_MS = 30 * 60_000;
+/** A capacity-deferred video waits this long from its creation. */
+const DEFERRED_ABANDON_AFTER_MS = 2 * 60 * 60_000;
 
 /**
  * The provider's own figures, when they are usable.

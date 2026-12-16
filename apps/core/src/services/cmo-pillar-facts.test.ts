@@ -296,4 +296,129 @@ describe("cmoTopicPillarFacts and supportChecklist rejection", () => {
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatch(/"Buyer Wallet Readiness"/);
   });
+
+  it("flags delegation-boundary reassurance and waitlist FAQ pillars on both topic and brand review paths", async () => {
+    const topicAsk = vi.fn().mockResolvedValue({
+      output: {
+        pillars: [
+          {
+            id: "p1",
+            overlapWith: null,
+            itemIds: ["i1", "i2", "i3"],
+            productStep: false,
+            supportChecklist: false,
+            reassurance: true,
+          },
+          {
+            id: "p2",
+            overlapWith: null,
+            itemIds: ["b1", "b2", "b3"],
+            productStep: false,
+            supportChecklist: true,
+            reassurance: false,
+          },
+        ],
+      },
+      costUsd: 0.001,
+    });
+
+    const topicResult = await cmoTopicPillarFacts(
+      {
+        pillars: [
+          {
+            name: "The Founder's Call",
+            share: 50,
+            why: "Makes clear which marketing decisions stay the founder's.",
+          },
+          {
+            name: "Inside the Waitlist",
+            share: 50,
+            why: "Explains what happens after a founder leaves a work email.",
+          },
+        ],
+        offer: undefined,
+      } as never,
+      [
+        { id: "i1", point: "Founders worry about losing brand voice." },
+        { id: "i2", point: "Approval steps build trust." },
+        { id: "i3", point: "Teams review before publishing." },
+      ],
+      topicAsk as never,
+      [
+        { id: "b1", point: "Waitlist email confirmation." },
+        { id: "b2", point: "Invite wave timing." },
+        { id: "b3", point: "Preview link arrives by email." },
+      ],
+    );
+
+    expect(topicResult.pillars[0]?.reassurance).toBe(true);
+    expect(topicResult.pillars[1]?.supportChecklist).toBe(true);
+    const topicProblems = cmoPillarFactProblems(
+      topicResult.pillars,
+      "industry",
+    );
+    expect(topicProblems).toEqual([
+      expect.stringContaining('"Inside the Waitlist" is a narrow support'),
+      expect.stringContaining('"The Founder\'s Call" is a reassurance line'),
+    ]);
+
+    const brandAsk = vi.fn().mockResolvedValue({
+      output: {
+        facts: [
+          { id: "f1", fact: "Waitlist signup sends a preview link" },
+          { id: "f2", fact: "Invite waves open weekly" },
+          { id: "f3", fact: "Starter billed yearly" },
+        ],
+        pillars: [
+          {
+            id: "p1",
+            overlapWith: null,
+            factIds: ["f1", "f2", "f3"],
+            reassurance: false,
+            supportChecklist: true,
+          },
+        ],
+      },
+      costUsd: 0.001,
+    });
+    const brandResult = await cmoPillarFacts(
+      {
+        pillars: [
+          {
+            name: "Inside the Waitlist",
+            share: 100,
+            why: "Explains what happens after signing up.",
+          },
+        ],
+        offer: undefined,
+      } as never,
+      { products: [], offers: [] } as never,
+      brandAsk as never,
+    );
+    expect(brandResult.pillars[0]?.supportChecklist).toBe(true);
+    expect(cmoPillarFactProblems(brandResult.pillars, "brand")).toEqual([
+      expect.stringContaining('"Inside the Waitlist" is a narrow support'),
+    ]);
+
+    // When a pillar is flagged as both supportChecklist and reassurance, emit one finding rather than duplicates.
+    expect(
+      cmoPillarFactProblems(
+        [
+          {
+            name: "Waitlist Approval Steps",
+            share: 50,
+            facts: ["a", "b", "c"],
+            supportChecklist: true,
+            reassurance: true,
+          },
+          { name: "Product Craft", share: 50, facts: ["d", "e", "f"] },
+        ],
+        "industry",
+      ),
+    ).toEqual([
+      expect.stringContaining(
+        '"Waitlist Approval Steps" is a narrow support, billing, or QA checklist',
+      ),
+    ]);
+  });
 });

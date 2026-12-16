@@ -6,7 +6,6 @@ import { cn } from "@/lib/utils";
 interface StarRatingProps {
   averageRating: number;
   totalRatings?: number; // If provided, shows full display; if not, shows only stars
-  showRatingNumber?: boolean; // If false, hides the rating number (e.g., "3.7")
   size?: "xs" | "sm" | "md" | "lg";
   className?: string;
 }
@@ -14,7 +13,6 @@ interface StarRatingProps {
 export function StarRating({
   averageRating,
   totalRatings,
-  showRatingNumber = true,
   size = "md",
   className,
 }: StarRatingProps) {
@@ -63,11 +61,9 @@ export function StarRating({
 
   return (
     <div className={cn("flex items-center gap-1", className)}>
-      {showRatingNumber && (
-        <span className={cn("font-medium", textSizeClasses[size])}>
-          {averageRating.toFixed(1)}
-        </span>
-      )}
+      <span className={cn("font-medium", textSizeClasses[size])}>
+        {averageRating.toFixed(1)}
+      </span>
 
       <div className={cn("flex items-center", gapClasses[size])}>
         {starFills.map((fillPercentage, index) => (

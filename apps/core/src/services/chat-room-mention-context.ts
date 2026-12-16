@@ -14,7 +14,7 @@ export interface RoomContextMessage {
   content: string;
 }
 
-function formatContextLine(message: RoomContextMessage): string {
+export function formatContextLine(message: RoomContextMessage): string {
   const flattened = message.content.replace(/\s+/g, " ").trim();
   const truncated =
     flattened.length > ROOM_CONTEXT_MESSAGE_MAX_CHARS

@@ -975,6 +975,34 @@ describe.runIf(enabled)("connected calendar sync", () => {
     expect(await syncRow()).toBeNull();
   });
 
+  it('syncs every account with "*", and clears the copies a list no longer covers', async () => {
+    provider.set(connection, [event("a")]);
+    provider.set(teammateConnection, [event("t")]);
+    let owners: "*" | string[] = "*";
+    const everyone = createConnectedCalendarEvents(provider.adapter, {
+      syncEnabled: () => true,
+      syncUserIds: () => owners,
+    });
+    await everyone.sync(UNTIMED);
+    expect(await titles()).toEqual([["a", "Event a"]]);
+    expect(await titles(teammateConnection)).toEqual([["t", "Event t"]]);
+    expect((await everyone.syncStatus(ownerId, [connection])).size).toBe(1);
+    const readsBefore = provider.reads.length;
+    const [read] = await everyone.read(scope(), RANGE, { wait: false });
+    // From the copy: no provider read.
+    expect(provider.reads.length).toBe(readsBefore);
+    expect(read?.state).toBe("read");
+
+    owners = [teammateId];
+    expect(await everyone.sync(UNTIMED)).toMatchObject({ cleared: 1 });
+    expect(await syncRow()).toBeNull();
+    expect(await syncRow(teammateConnection)).not.toBeNull();
+
+    owners = [];
+    expect(await everyone.sync(UNTIMED)).toMatchObject({ cleared: 1 });
+    expect(await syncRow(teammateConnection)).toBeNull();
+  });
+
   it("deletes the copy with the connection, on disconnect", async () => {
     provider.set(connection, [event("a")]);
     await calendars.sync(UNTIMED);

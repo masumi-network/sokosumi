@@ -5,6 +5,7 @@ import { jsonInput } from "@/helpers/prisma-json";
 import { buildSeoProductCompetitors } from "@/helpers/project-seo-product-competitors";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
+import { tryUseLiveLogger } from "@/lib/evlog";
 import { findSeoAnalysisExecutor } from "@/lib/seo/analysis-dispatch";
 import type { AuditDiscoveryRead } from "@/lib/seo/audit-page-discovery";
 import { preserveAuditPerformance } from "@/lib/seo/audit-performance-retry";
@@ -489,14 +490,31 @@ export async function getProjectSeoWorkspace(
     actionImpact?: { days?: number; ownerId?: string };
   } = {},
 ) {
+  // Milliseconds per phase on the request event, so production shows where a slow read spends its time.
+  const phases: Record<string, number> = {};
+  let phaseStarted = performance.now();
+  const lap = (phase: string) => {
+    const now = performance.now();
+    phases[phase] = Math.round(now - phaseStarted);
+    phaseStarted = now;
+  };
   await requireSeoOwner(actor);
   const scope = await resolveSeoScope(actor, query);
   const privateMetricsAllowed = await canReadPrivateSeoMetrics(actor);
   const executor = await findSeoAnalysisExecutor(actor);
+  lap("accessMs");
   const [
     pages,
     scopes,
-    { observations, historyLimited, evidenceLimited, diffBaselines, taskPlans },
+    {
+      observations,
+      historyLimited,
+      evidenceLimited,
+      diffBaselines,
+      taskPlans,
+      parseMs,
+      baselineReports,
+    },
     keywords,
     competitors,
     actionTasks,
@@ -541,6 +559,7 @@ export async function getProjectSeoWorkspace(
     observations,
     privateMetricsAllowed && options.includePrivateIndexing !== false,
   );
+  lap("loadMs");
   // One snapshot for the active check, the checks and their Tasks and batches: they never disagree.
   const checkSnapshot = readSeoCheckSnapshot(actor, {
     pageIds: scope.pageIds,
@@ -620,6 +639,12 @@ export async function getProjectSeoWorkspace(
       ? listTrackedCompetitors(linkedProjectId)
       : null,
   ]);
+  const dispatch = await seoDispatchInputs(actor, executor, {
+    query,
+    scope,
+    pages,
+  });
+  lap("contextMs");
   const workspace = projectSeoProjection({
     project: currentOwner,
     sharing: seoSharingFor(actor),
@@ -657,9 +682,10 @@ export async function getProjectSeoWorkspace(
         .map((task) => task.id),
     ),
     privateMetricsAllowed,
-    ...(await seoDispatchInputs(actor, executor, { query, scope, pages })),
+    ...dispatch,
     monitors,
   });
+  lap("projectionMs");
   const reviewed = await readSeoActionState(actor, workspace, privateReviews);
   const impact =
     options.actionImpact ??
@@ -668,6 +694,7 @@ export async function getProjectSeoWorkspace(
     impact && privateMetricsAllowed
       ? await withSeoActionImpact(actor, reviewed, impact)
       : reviewed;
+  lap("actionsMs");
   const sourceTask = new Map(
     observations.map((row) => [row.id, row.sourceTaskId]),
   );
@@ -729,10 +756,18 @@ export async function getProjectSeoWorkspace(
       };
     }),
   };
+  lap("performanceMs");
   const productCompetitors = buildSeoProductCompetitors(
     monitored.strategy,
     trackedProductCompetitors ?? [],
   );
+  // The history loads its own rows; those the workspace load or the run-diff baselines also read keep that parse.
+  const parsed = new Map([
+    ...baselineReports,
+    ...observations.flatMap((row) =>
+      row.report !== undefined ? [[row.id, row.report] as const] : [],
+    ),
+  ]);
   const ranked = withSeoRankings(
     {
       ...monitored,
@@ -740,9 +775,20 @@ export async function getProjectSeoWorkspace(
         ? { productCompetitors }
         : {}),
     },
-    rankSources,
+    rankSources.map((row) =>
+      parsed.has(row.id) ? { ...row, report: parsed.get(row.id) } : row,
+    ),
     await loadSeoRankPoints(actor, seoRankKeys(monitored), query),
   );
+  lap("rankingsMs");
+  tryUseLiveLogger()?.set({
+    // loadMs includes parseMs: the load parses each public Report once.
+    seoWorkspaceRead: {
+      ...phases,
+      parseMs: Math.round(parseMs),
+      observations: observations.length,
+    },
+  });
   return {
     ...ranked,
     ...(brandTerms

@@ -576,42 +576,46 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
         ? async () => ({ data: emptyTrendBreakouts, error: null })
         : fixtureActions.trends.loadBreakouts;
   return (
-    <CmoApp
-      overview={data.overview}
-      messages={data.messages}
-      work={view === "chat" ? chat.work : []}
-      name="Francis Luz"
-      email="francis@acme.io"
-      // The quiet state shows an account with its own picture.
-      image={state === "quiet" ? "/apple-icon.png" : null}
-      initialView={view}
-      plans={cmoPlans}
-      mayHire
-      actions={{
-        ...fixtureActions,
-        loadApp: async () => ({
-          ...data,
-          overview: applyDisconnected(data.overview),
-          work: view === "chat" ? chat.work : [],
-        }),
-        disconnectChannel: async (socialConnectionId) => {
-          disconnectedIdsRef.current.add(socialConnectionId);
-          return { overview: applyDisconnected(data.overview), error: null };
-        },
-        ...(state === "blocked"
-          ? {
-              sendMessage: async () => {
-                throw new Error("Could not send the message");
-              },
-            }
-          : {}),
-        competitors: { ...fixtureActions.competitors, loadCompetitors },
-        trends: {
-          ...fixtureActions.trends,
-          loadWatchlist: loadTrendWatchlist,
-          loadBreakouts: loadTrendBreakouts,
-        },
-      }}
-    />
+    <>
+      <CmoApp
+        // Its own address, so a reload stays on the fixture, not the signed-in page.
+        pathBase="/design-system/app"
+        overview={data.overview}
+        messages={data.messages}
+        work={chat.work}
+        name="Francis Luz"
+        email="francis@acme.io"
+        // The quiet state shows an account with its own picture.
+        image={state === "quiet" ? "/apple-icon.png" : null}
+        initialView={view}
+        plans={cmoPlans}
+        mayHire
+        actions={{
+          ...fixtureActions,
+          loadApp: async () => ({
+            ...data,
+            overview: applyDisconnected(data.overview),
+            work: chat.work,
+          }),
+          disconnectChannel: async (socialConnectionId) => {
+            disconnectedIdsRef.current.add(socialConnectionId);
+            return { overview: applyDisconnected(data.overview), error: null };
+          },
+          ...(state === "blocked"
+            ? {
+                sendMessage: async () => {
+                  throw new Error("Could not send the message");
+                },
+              }
+            : {}),
+          competitors: { ...fixtureActions.competitors, loadCompetitors },
+          trends: {
+            ...fixtureActions.trends,
+            loadWatchlist: loadTrendWatchlist,
+            loadBreakouts: loadTrendBreakouts,
+          },
+        }}
+      />
+    </>
   );
 }

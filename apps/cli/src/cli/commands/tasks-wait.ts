@@ -1,13 +1,16 @@
 import type { CoreHttpClient } from "../../api/http-client.js";
 import { parseApiResponse } from "../../api/models/api-response.js";
-import { listResponse, nextCursor } from "../../api/models/parse-helpers.js";
+import {
+  asRecord,
+  listResponse,
+  nextCursor,
+} from "../../api/models/parse-helpers.js";
 import { fetchTasks, resolveTaskId } from "../../api/services/task-service.js";
 import { CliError } from "../errors.js";
 import {
   type CommandContext,
   type CommandOptions,
   optionString,
-  record,
   shellSingleQuote,
   targetFlags,
   truncate,
@@ -87,7 +90,7 @@ async function readPages(
     const response = listResponse(
       parseApiResponse(await client.get<unknown>(path(cursor), signal)),
     );
-    for (const item of response.data.map(record)) {
+    for (const item of response.data.map(asRecord)) {
       if (until(item)) return items;
       items.push(item);
     }
@@ -115,7 +118,7 @@ function taskWatcher(
         parseApiResponse(await client.get<unknown>(base, signal)),
       );
       const newest = data.at(-1);
-      last = newest === undefined ? undefined : String(record(newest).id);
+      last = newest === undefined ? undefined : String(asRecord(newest).id);
       started = true;
     },
     async poll(pollSignal) {
@@ -203,7 +206,7 @@ function inboxWatcher(
             await client.get<unknown>("/v1/notifications?limit=1", signal),
           ),
         );
-        mark = data.length ? watermarkOf(record(data[0])) : null;
+        mark = data.length ? watermarkOf(asRecord(data[0])) : null;
         started = true;
       }
       mentioned = new Set(
@@ -239,7 +242,7 @@ function inboxWatcher(
 
 /** Only what an agent acts on; Core's full rows carry links and payloads. */
 export function projectEvent(event: Item): Item {
-  const actor = record(event.actor);
+  const actor = asRecord(event.actor);
   const type = typeof actor.type === "string" ? actor.type : null;
   return {
     id: event.id,
@@ -247,12 +250,12 @@ export function projectEvent(event: Item): Item {
     status: event.status ?? null,
     comment: event.comment ?? null,
     agentName: event.agentName ?? null,
-    author: type ? { type, name: record(actor[type]).name ?? null } : null,
+    author: type ? { type, name: asRecord(actor[type]).name ?? null } : null,
   };
 }
 
 export function eventByline(event: Item): string {
-  const author = record(event.author).name;
+  const author = asRecord(event.author).name;
   if (!event.agentName) return author ? String(author) : "";
   return author
     ? `${author}, via ${event.agentName}`

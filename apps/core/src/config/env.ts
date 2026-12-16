@@ -464,6 +464,16 @@ const baseEnvSchema = z.object({
     .default("true")
     .transform((value) => value === "true"),
 
+  /**
+   * Lets pull Coworkers take @mentions through `sokosumi runtime serve`.
+   * Off: their mentions answer that the Coworker is off, no runtime can claim,
+   * and running turns are fenced. The one switch Core on-call turns.
+   */
+  COWORKER_CHAT_RUNTIME_ENABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
+
   // First-party Soko Bot control plane and Eve runtime.
   SOKO_BOT_ENABLED: z
     .string()
@@ -488,15 +498,28 @@ const baseEnvSchema = z.object({
   /**
    * User ids whose connected calendars are synced and read from the copy
    * while CONNECTED_CALENDAR_SYNC_ENABLED is on. Comma-separated; empty, no
-   * account. Taking an id off deletes its copy on the next sync run.
+   * account; `*` alone, every account. Taking an id off (or `*` back to a
+   * list) deletes the copies no longer covered on the next sync run.
    */
   CONNECTED_CALENDAR_SYNC_USER_IDS: z
     .string()
     .default("")
-    .transform((value: string) =>
-      value.trim() === "" ? [] : value.split(",").map((id) => id.trim()),
-    )
-    .pipe(z.array(z.string().min(1))),
+    .transform((value: string) => {
+      const trimmed = value.trim();
+      if (trimmed === "*") return "*" as const;
+      return trimmed === "" ? [] : trimmed.split(",").map((id) => id.trim());
+    })
+    .pipe(
+      z.union([
+        z.literal("*"),
+        z.array(
+          z
+            .string()
+            .min(1)
+            .refine((id) => id !== "*", '"*" must stand alone'),
+        ),
+      ]),
+    ),
   /** Composio brokers OAuth for Soko Bot integrations (Gmail, Outlook, …). */
   COMPOSIO_API_KEY: z.string().min(1).optional(),
   COMPOSIO_API_BASE_URL: z.url().optional(),
@@ -568,13 +591,19 @@ const baseEnvSchema = z.object({
     .finite()
     .positive()
     .max(2)
-    .default(0.25),
+    .default(0.35),
   /** Maximum flagship calendar pieces routed to the creative harness per month. */
   CMO_CREATIVE_HARNESS_MAX_PER_MONTH: z.coerce
     .number()
     .int()
     .nonnegative()
     .default(12),
+  /** Optional OAuth access token for https://www.ugcformats.com/api/mcp. */
+  UGC_FORMATS_MCP_TOKEN: optionalTrimmedSecretSchema,
+  /** Optional OAuth refresh token to auto-renew UGC_FORMATS_MCP_TOKEN before expiry. */
+  UGC_FORMATS_MCP_REFRESH_TOKEN: optionalTrimmedSecretSchema,
+  /** OAuth client_id paired with UGC_FORMATS_MCP_REFRESH_TOKEN. */
+  UGC_FORMATS_MCP_CLIENT_ID: optionalTrimmedSecretSchema,
   SOKO_BOT_CREDITS_PER_USD: z.coerce.number().positive().default(100),
   SOKO_BOT_MIN_TURN_CREDITS: z.coerce.number().positive().default(0.1),
   /**

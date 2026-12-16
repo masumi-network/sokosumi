@@ -217,6 +217,17 @@ export function CalendarPage({
   const [channel, setChannel] = useState<string | null>(null);
   const [pillar, setPillar] = useState<string | null>(null);
   const [showParked, setShowParked] = useState(true);
+  const [expandedParkedWeeks, setExpandedParkedWeeks] = useState<
+    ReadonlySet<string>
+  >(() => new Set());
+  const toggleParkedWeek = (weekKey: string) => {
+    setExpandedParkedWeeks((prev) => {
+      const next = new Set(prev);
+      if (next.has(weekKey)) next.delete(weekKey);
+      else next.add(weekKey);
+      return next;
+    });
+  };
   const [openId, setOpenId] = useState<string | null>(initialOpenId);
   const [queuedIds, setQueuedIds] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -769,25 +780,87 @@ export function CalendarPage({
                 )}
               </ul>
             ) : null}
-            {parkedItems.length > 0 ? (
-              <div className="cal-parked-week">
-                <span className="note">
-                  Unconnected channels ({parkedItems.length})
-                </span>
-                <ul className="cal-parked-strip">
-                  {parkedItems.map((item) => (
-                    <li key={item.key}>
-                      <PiecePlaceholder
-                        entry={item.entry}
-                        open={item.entry.id === openId}
-                        onOpen={() => setOpenId(item.entry.id)}
-                        today={item.entry.date === today}
-                      />
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
+            {parkedItems.length > 0
+              ? (() => {
+                  const weekKey = week.start;
+                  const stripId = `cal-parked-strip-${weekKey}`;
+                  const filteringUnconnectedOnly =
+                    channel !== null && mainItems.length === 0;
+                  const parkedExpanded =
+                    filteringUnconnectedOnly ||
+                    expandedParkedWeeks.has(weekKey);
+                  const canConnect = Boolean(onConnect || onConnectChannel);
+                  const channelCounts = new Map<string, number>();
+                  for (const item of parkedItems) {
+                    const key = item.entry.channel.toLowerCase();
+                    channelCounts.set(key, (channelCounts.get(key) ?? 0) + 1);
+                  }
+                  const weekChannels = [...channelCounts.entries()].sort(
+                    (a, b) => b[1] - a[1],
+                  );
+                  return (
+                    <div className="cal-parked-week">
+                      <div className="cal-parked-bar">
+                        <span className="note">
+                          {parkedItems.length} waiting for connection
+                        </span>
+                        <div className="cal-parked-pills">
+                          {weekChannels.map(([ch, count]) =>
+                            canConnect ? (
+                              <button
+                                key={ch}
+                                type="button"
+                                className="cal-parked-pill"
+                                aria-label={`Connect ${channelLabel(ch)} (${count} waiting)`}
+                                onClick={() => {
+                                  void startConnect(ch);
+                                }}
+                              >
+                                <ChannelIcon channel={ch} size={14} />
+                                <span>{channelLabel(ch)}</span>
+                                <span className="note num">{count}</span>
+                              </button>
+                            ) : (
+                              <span key={ch} className="cal-parked-pill">
+                                <ChannelIcon channel={ch} size={14} />
+                                <span>{channelLabel(ch)}</span>
+                                <span className="note num">{count}</span>
+                              </span>
+                            ),
+                          )}
+                        </div>
+                        {!filteringUnconnectedOnly ? (
+                          <button
+                            type="button"
+                            className="cal-parked-toggle"
+                            aria-expanded={parkedExpanded}
+                            aria-controls={stripId}
+                            onClick={() => toggleParkedWeek(weekKey)}
+                          >
+                            {parkedExpanded
+                              ? "Hide"
+                              : `Show ${parkedItems.length}`}
+                          </button>
+                        ) : null}
+                      </div>
+                      {parkedExpanded ? (
+                        <ul id={stripId} className="cal-parked-strip">
+                          {parkedItems.map((item) => (
+                            <li key={item.key}>
+                              <PiecePlaceholder
+                                entry={item.entry}
+                                open={item.entry.id === openId}
+                                onOpen={() => setOpenId(item.entry.id)}
+                                today={item.entry.date === today}
+                              />
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </div>
+                  );
+                })()
+              : null}
           </section>
         );
       })}

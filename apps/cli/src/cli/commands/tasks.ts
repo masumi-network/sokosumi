@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { asRecord } from "../../api/models/parse-helpers.js";
 import type { Task } from "../../api/models/task.js";
 import {
   fetchPersonalWorkspaceAccess,
@@ -36,7 +37,6 @@ import {
   optionBoolean,
   optionString,
   parsePositiveInteger,
-  record,
   shellSingleQuote,
   targetFlags,
   truncate,
@@ -165,8 +165,8 @@ function taskAssignee(task: Record<string, unknown>): string {
  * resolve through `workspace`.
  */
 function taskWorkspaceOrganizationId(data: unknown): string | null {
-  const workspace = record(data).workspace;
-  const organizationId = record(workspace).organizationId;
+  const workspace = asRecord(data).workspace;
+  const organizationId = asRecord(workspace).organizationId;
   if (
     !workspace ||
     typeof workspace !== "object" ||
@@ -227,7 +227,7 @@ async function labelUpdate(
 
 function taskLabels(task: Record<string, unknown>): string {
   return (Array.isArray(task.workspaceTags) ? task.workspaceTags : [])
-    .map((tag) => String(record(tag).displayName))
+    .map((tag) => String(asRecord(tag).displayName))
     .join(", ");
 }
 
@@ -238,7 +238,7 @@ function printTaskList(
   if (!tasks.length) return writeText(stdout, ["No tasks found."]);
   const lines = ["Tasks"];
   for (const raw of tasks) {
-    const task = record(raw);
+    const task = asRecord(raw);
     lines.push(
       `${String(task.name || task.identifier || task.id || "Unnamed Task")} [${taskRef(task)}]`,
     );
@@ -259,7 +259,7 @@ function printJobList(
   if (!jobs.length) return writeText(stdout, ["No jobs found."]);
   const lines = ["Jobs"];
   for (const raw of jobs) {
-    const job = record(raw);
+    const job = asRecord(raw);
     lines.push(
       `${String(job.name || job.id || "Unnamed Job")} [${String(job.id || "unknown")}]`,
     );
@@ -275,7 +275,7 @@ function printTask(
   task: unknown,
   details: Record<string, unknown>,
 ): void {
-  const value = record(task);
+  const value = asRecord(task);
   const events = Array.isArray(details.events) ? details.events : [];
   writeText(stdout, [
     `Task ${taskRef(value)}`,
@@ -301,10 +301,10 @@ function printTask(
       ? `events: ${details.events.length}`
       : undefined,
     events.length
-      ? `latest event: ${truncate(record(events.at(-1)).comment || record(events.at(-1)).message || record(events.at(-1)).status || record(events.at(-1)).id, 160)}`
+      ? `latest event: ${truncate(asRecord(events.at(-1)).comment || asRecord(events.at(-1)).message || asRecord(events.at(-1)).status || asRecord(events.at(-1)).id, 160)}`
       : undefined,
     Array.isArray(details.detailsErrors) && details.detailsErrors.length
-      ? `detail errors: ${details.detailsErrors.map((item) => String(record(item).resource)).join(", ")}`
+      ? `detail errors: ${details.detailsErrors.map((item) => String(asRecord(item).resource)).join(", ")}`
       : undefined,
   ]);
 }
@@ -316,7 +316,7 @@ function printEvents(
   if (!events.length) return writeText(stdout, ["No events found."]);
   const lines = ["Events"];
   for (const raw of events) {
-    const event = record(raw);
+    const event = asRecord(raw);
     lines.push(String(event.id || "(event)"));
     const author = eventByline(projectEvent(event));
     if (author) lines.push(`  author: ${author}`);
@@ -337,8 +337,8 @@ function printLinks(
   if (!links.length) return writeText(stdout, ["No links found."]);
   const lines = ["Links"];
   for (const raw of links) {
-    const link = record(raw);
-    const peer = record(link.peerTask);
+    const link = asRecord(raw);
+    const peer = asRecord(link.peerTask);
     lines.push(
       `${String(link.relation || "-")} ${String(peer.identifier || peer.id || "-")} ${String(peer.name || "")}`.trim(),
     );
@@ -356,8 +356,8 @@ function findLink(
   ambiguousHint: string,
 ): Record<string, unknown> {
   const toPeer = links
-    .map(record)
-    .filter((link) => record(link.peerTask).id === peerId);
+    .map(asRecord)
+    .filter((link) => asRecord(link.peerTask).id === peerId);
   const matches = relation
     ? toPeer.filter((link) => link.relation === relation)
     : toPeer;
@@ -550,9 +550,9 @@ export async function runTasksCommand({
     let { task } = created;
     if (
       personalUser &&
-      (record(response.data).ownerId !== personalUser.id ||
-        record(response.data).organizationId !== null ||
-        record(record(response.data).workspace).organizationId !== null)
+      (asRecord(response.data).ownerId !== personalUser.id ||
+        asRecord(response.data).organizationId !== null ||
+        asRecord(asRecord(response.data).workspace).organizationId !== null)
     )
       throw new Error(
         `Task ${task.id ?? "(ID unavailable)"} creation did not confirm your personal Workspace. Creation may have succeeded. Inspect this Task before retrying.`,
@@ -561,7 +561,7 @@ export async function runTasksCommand({
       try {
         await verifyPersonalWorkspace(
           client,
-          String(record(record(response.data).workspace).id ?? ""),
+          String(asRecord(asRecord(response.data).workspace).id ?? ""),
           signal,
         );
       } catch {
@@ -601,11 +601,11 @@ export async function runTasksCommand({
         if (status === undefined) throw new CliError(code, message);
         throw Object.assign(new Error(message, { cause: error }), {
           status,
-          body: record(error).body,
+          body: asRecord(error).body,
         });
       }
     }
-    const id = record(task).id;
+    const id = asRecord(task).id;
     const details =
       typeof id === "string" && id
         ? await collectTaskDetails(client, id, signal)
@@ -658,8 +658,8 @@ export async function runTasksCommand({
     if (json) writeJson(stdout, { event });
     else
       writeText(stdout, [
-        `Created task event ${String(record(event).id || "")}`.trim(),
-        eventByline(projectEvent(record(event))) || undefined,
+        `Created task event ${String(asRecord(event).id || "")}`.trim(),
+        eventByline(projectEvent(asRecord(event))) || undefined,
         status ? `status: ${status}` : undefined,
         comment ? `comment: ${truncate(comment, 220)}` : undefined,
       ]);

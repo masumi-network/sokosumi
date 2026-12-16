@@ -4,6 +4,7 @@ import { coworkerInclude } from "@/helpers/coworker";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import type { AuthenticationContext } from "@/middleware/auth";
 import { testVendor } from "@/test-fixtures/vendor";
+import { buildRuntimeCoworkerVisibilityWhere } from "../self-service";
 import mountGetCoworkerById from "./get";
 
 vi.mock("@/middleware/auth", async (importOriginal) => {
@@ -66,6 +67,14 @@ describe("GET /coworkers/{id}", () => {
     expect(coworkerFindFirstMock).toHaveBeenCalledWith({
       where: {
         id: "cow_123",
+        AND: [
+          buildRuntimeCoworkerVisibilityWhere({
+            actor: "user",
+            userId: "user_123",
+            organizationId: null,
+            role: "user",
+          }),
+        ],
       },
       include: coworkerInclude,
     });
@@ -95,6 +104,35 @@ describe("GET /coworkers/{id}", () => {
     expect(body.data.priority).toBe(10);
     expect(body.data.capabilities).toEqual(["chat"]);
     expect(body.data.baseURL).toBeNull();
+  });
+
+  it.each([
+    [
+      "names the runtime owner only on an owned read",
+      "?scope=owned",
+      "owner_1",
+    ],
+    ["hides the runtime owner on a plain read", "", undefined],
+  ])("%s", async (_name, query, owner) => {
+    coworkerFindFirstMock.mockResolvedValue({
+      id: "cow_123",
+      createdAt: new Date("2026-02-25T10:00:00.000Z"),
+      updatedAt: new Date("2026-02-25T10:00:00.000Z"),
+      archivedAt: null,
+      isWhitelisted: false,
+      priority: 0,
+      capabilities: ["chat"],
+      slug: "ops-agent",
+      name: "Ops Agent",
+      baseURL: null,
+      chatRuntimeOwnerUserId: "owner_1",
+      vendor: testVendor,
+    });
+    const response = await createApp().request(
+      `http://localhost/cow_123${query}`,
+    );
+    expect(response.status).toBe(200);
+    expect((await response.json()).data.chatRuntimeOwnerUserId).toBe(owner);
   });
 
   it("returns archived coworker when it exists", async () => {
@@ -142,7 +180,10 @@ describe("GET /coworkers/{id}", () => {
 
     expect(response.status).toBe(200);
     expect(coworkerFindFirstMock).toHaveBeenCalledWith({
-      where: { id: "cow_123" },
+      where: {
+        id: "cow_123",
+        AND: [buildRuntimeCoworkerVisibilityWhere(coworkerAuth)],
+      },
       include: coworkerInclude,
     });
   });

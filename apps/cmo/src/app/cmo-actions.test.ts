@@ -1167,6 +1167,32 @@ describe("the Cuso on screen", () => {
     });
   });
 
+  it("sends the page the owner wrote from with the message", async () => {
+    standardRoutes.postChatsRoomsByIdMessages.mockResolvedValue({
+      error: { message: "Forbidden" },
+    });
+    const page = {
+      title: "Calendar",
+      path: "/calendar",
+      summary: "the month's posts by day.",
+    };
+    await sendMessage(
+      "project-2",
+      { roomId: "room-2", sokoBotId: "bot-2", organizationSlug: "beta" },
+      "move this",
+      page,
+    ).catch(() => null);
+    expect(standardRoutes.postChatsRoomsByIdMessages).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: {
+          content: "move this",
+          mentionedSokoBotIds: ["bot-2"],
+          pageContext: page,
+        },
+      }),
+    );
+  });
+
   it("refuses a send Core turned down, so the words go back to the box", async () => {
     standardRoutes.postChatsRoomsByIdMessages.mockResolvedValue({
       error: { message: "Forbidden" },

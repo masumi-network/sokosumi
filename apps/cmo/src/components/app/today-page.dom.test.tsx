@@ -209,9 +209,11 @@ it("keeps a week without posts short and says nothing needs the owner", async ()
 });
 
 it("speaks about each page while nothing needs the owner", async () => {
-  await act(async () => root.render(<FixtureApp view="chat" state="quiet" />));
+  await act(async () =>
+    root.render(<FixtureApp view="competitors" state="quiet" />),
+  );
   expect(container.querySelector(".cuso-says")?.textContent).toContain(
-    "I'm listening",
+    "I check them every week",
   );
 });
 
@@ -349,7 +351,9 @@ it("offers Ask Cuso what worked on Results and prefills Chat", async () => {
 
   await act(async () => askWorked?.click());
 
-  expect(container.querySelector(".nav a.active")?.textContent).toBe("Chat");
+  // The chat opens over Results; the page stays.
+  expect(container.querySelector(".chat-dock[open]")).not.toBeNull();
+  expect(container.querySelector(".nav a.active")?.textContent).toBe("Results");
   const textarea = container.querySelector<HTMLTextAreaElement>(
     "form.composer textarea",
   );

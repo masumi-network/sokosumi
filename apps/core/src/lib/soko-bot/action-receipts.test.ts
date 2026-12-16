@@ -2,10 +2,9 @@ import { ACTION_LABELS } from "@sokosumi/soko-bot";
 import { describe, expect, it } from "vitest";
 import {
   ACTION_CAPABILITIES,
-  actionInputHash,
   EXTERNAL_EFFECT_CAPABILITIES,
-  externalActionReceipt,
-} from "./action-receipts";
+} from "@/lib/soko-bot/tool-effects";
+import { actionInputHash, externalActionReceipt } from "./action-receipts";
 
 describe("Task Schedule actions", () => {
   it("count as actions with a label, so the reply can claim them", () => {

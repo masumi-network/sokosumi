@@ -28,6 +28,7 @@ export function reasoningOptions(
     case "openai/gpt-6-luna":
     case "openai/gpt-6.1-terra":
     case "openai/gpt-6.2-sol":
+    case "openai/gpt-6.3-astra":
       return { ...base, openai: { ...base.openai, reasoningEffort: effort } };
     case "anthropic/claude-sonnet-5":
     case "anthropic/claude-opus-5.5":

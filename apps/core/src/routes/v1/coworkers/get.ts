@@ -4,7 +4,11 @@ import type { Prisma } from "@sokosumi/database";
 import { convertCentsToCredits } from "@sokosumi/utils";
 
 import { buildCoworkerUsableInWorkspaceWhere } from "@/helpers/access-control";
-import { coworkerInclude, mapCoworker } from "@/helpers/coworker";
+import {
+  coworkerInclude,
+  mapCoworker,
+  mapManagedCoworker,
+} from "@/helpers/coworker";
 import { COWORKER_CAPABILITIES } from "@/helpers/coworker-capability";
 import {
   computeSuggestedTaskCapCents,
@@ -26,6 +30,8 @@ import {
 import { requireUserAuthContext } from "@/middleware/auth";
 import { requireWorkspaceContext } from "@/middleware/workspace";
 import { coworkerSchema } from "@/schemas/coworker.schema";
+
+import { buildRuntimeCoworkerVisibilityWhere } from "./self-service";
 
 const capabilityQuerySchema = z
   .preprocess(
@@ -107,9 +113,15 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         ...(scope === "whitelisted" ? { isWhitelisted: true } : {}),
       };
     }
+    // `owned` and `available` already limit rows to the caller's own.
+    const visibility =
+      scope === "owned" || scope === "available"
+        ? null
+        : buildRuntimeCoworkerVisibilityWhere(authContext);
     const where: Prisma.CoworkerWhereInput = {
       ...baseScope,
       ...(capability ? { capabilities: { hasEvery: capability } } : {}),
+      ...(visibility ? { AND: [visibility] } : {}),
     };
 
     const coworkers = await prisma.coworker.findMany({
@@ -174,6 +186,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       return ok(c, enriched);
     }
 
-    return ok(c, coworkers.map(mapCoworker));
+    return ok(
+      c,
+      scope === "owned"
+        ? coworkers.map(mapManagedCoworker)
+        : coworkers.map(mapCoworker),
+    );
   });
 }

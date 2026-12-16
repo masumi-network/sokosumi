@@ -20,9 +20,11 @@ const env = vi.hoisted(() => ({
 }));
 vi.mock("@/config/env", () => ({ getEnv: () => env.value }));
 const db = vi.hoisted(() => {
+  const updateRoom = vi.fn();
   const tx = {
     driveShare: { deleteMany: vi.fn() },
-    dataRoom: { create: vi.fn() },
+    dataRoom: { create: vi.fn(), update: updateRoom },
+    fileEvidenceScope: { updateMany: vi.fn() },
     driveFolder: { createMany: vi.fn() },
   };
   return {
@@ -30,11 +32,12 @@ const db = vi.hoisted(() => {
     dataRoom: {
       findMany: vi.fn(),
       findFirst: vi.fn(),
-      update: vi.fn(),
+      update: updateRoom,
       updateMany: vi.fn(),
       deleteMany: vi.fn(),
     },
     dataRoomColleague: { findUnique: vi.fn() },
+    driveFolder: { findUnique: vi.fn(async () => null) },
     member: { findUnique: vi.fn() },
     $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
   };

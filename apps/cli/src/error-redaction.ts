@@ -15,12 +15,18 @@ const SENSITIVE_KEYS: Record<string, true> = {
 const CREDENTIAL_ASSIGNMENT =
   /((?:authorization|access[\s._-]*token|api[\s._-]*key|auth[\s._-]*token|client[\s._-]*secret|password|refresh[\s._-]*token|secret|token))["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|Bearer\s+\S+|[^\s,;}\]]+)/gi;
 
+/** Credentials that stand alone in text: provider and Sokosumi keys, JWTs, private keys. */
+const BARE_CREDENTIAL =
+  /\b(?:sk-[A-Za-z0-9_-]{20,}|(?:coworker|soko)_[A-Za-z0-9_-]{16,}|eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g;
+
 function redactString(value: string, knownSecrets: readonly string[]): string {
   let redacted = value;
   for (const secret of knownSecrets) {
     if (secret.length > 0) redacted = redacted.split(secret).join(REDACTED);
   }
-  return redacted.replace(CREDENTIAL_ASSIGNMENT, "$1: [REDACTED]");
+  return redacted
+    .replace(BARE_CREDENTIAL, REDACTED)
+    .replace(CREDENTIAL_ASSIGNMENT, "$1: [REDACTED]");
 }
 
 export function redactSensitive(

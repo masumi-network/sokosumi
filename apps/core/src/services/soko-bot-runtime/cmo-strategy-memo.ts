@@ -18,6 +18,7 @@ import { RuntimeEventLog, runtimeEvent } from "@/lib/soko-bot/turn-loop";
 import {
   EDITORIAL_GROUNDING,
   EDITORIAL_SLATE,
+  FLAGSHIP_VISUALS,
   PILLAR_MIX,
 } from "../cmo-editorial-context";
 
@@ -296,7 +297,7 @@ export function distillCmoStrategyDossier(
 }
 
 export const PILLAR_EVIDENCE =
-  "For each pillar, identify three distinct supporting facts from the Brand Brain, site or verified research. Three phrasings of one fact count once. Documented buyer friction, team decisions, founder experiences and work samples count alongside product and customer facts. Humor, questions and opinions can draw on those facts. Never invent an incident, quote, result or number. Safety, control, privacy and approval are supporting details. If evidence runs thin, broaden, merge or replace the theme, keep the jobs distinct, rebalance shares to 100% and reassign examples.";
+  "For each pillar, identify three distinct supporting facts from the Brand Brain, site or verified research. Three phrasings of one fact count once. Documented buyer friction, industry shifts, team decisions, founder experiences and work samples count alongside product and customer facts. Humor, questions and opinions can draw on those facts. Never invent an incident, quote, result or number. Use these facts to ground a broad, durable pillar; NEVER shrink a pillar down to one narrow site fact, waitlist step, fee calculation, upload screen, or approval disclaimer just to satisfy the fact count. Safety, control, privacy and approval are supporting details, never a pillar. If a theme only supports 1 to 3 posts or evidence runs thin, lift, broaden, merge or replace it into a buyer-level umbrella pillar, keep the jobs distinct, rebalance shares to 100% and reassign examples.";
 
 export const CMO_STRATEGIST_SYSTEM = `You are a world-class VP of Marketing writing a sharp, opinionated 30-day marketing strategy memo for one specific business.
 
@@ -317,8 +318,8 @@ Core principles:
 Output a tight, punchy Markdown Strategic Memo (600-850 words total, bullet points, zero filler) with these 7 sections:
 1. **Unfair Wedge & Core Thesis** (who, positioning, how we attract them, exact entry offer, and the 1-sentence brand-led thesis anchored in the business's own product mechanic, market wedge, pricing truth, or category differentiation, never a single customer or case study)
 2. **Buyer Barrier & 2 Competing Alternatives We Rejected** (exact barrier + 2 real alternative strategies and when each would win)
-3. **Content Pillars** (name, share %, primary job, buyer question, evidence and any Trend Radar mechanic)
-4. **4 Concrete Flagship Example Posts** (covering different angles, active networks, and AIDA stages, each with exact channel, format, hook/title, concrete real-artifact visual/content brief, and core claim)
+3. **Content Pillars** (name, internal mix role [educational / product-led / social-proof / people-led / thought-leadership / entertainment; never print role slugs in founder-facing copy], share %, primary job, buyer question, evidence and any Trend Radar mechanic)
+4. **4 Concrete Flagship Example Posts** (covering different angles, active networks, and AIDA stages, each with exact channel, format, hook/title, one named visual direction with its content brief, and core claim). ${FLAGSHIP_VISUALS}
 5. **Channel Focus & Priorities** (which networks lead, why, honoring all Owner exclusions)
 6. **Top 3 Website / Offer Fixes** (exact URL, what is weak today, exact fix, why it lifts conversion)
 7. **30-Day Campaign, Measurement & One Clean A/B Experiment** (primary conversion metric, activation metric, decision rules, one testable bet, and 2 sharp yes/no assumptions to check with the owner)`;
@@ -332,7 +333,15 @@ The 5 filters:
 1. **Logo-Swap Test (Brand-Led, Never Single-Customer):** Could you swap the company name for a competitor and the thesis, campaign name, or content angles still read the same? If so, sharpen them around THIS company's own product mechanic, market wedge, pricing truth, category differentiation, or build-in-public reality. Equally critical: if the Core Thesis or positioning is anchored around a single customer, client, or case study, rewrite the thesis around the business itself and move that named customer into Customer Proof (Social Proof pillar) or an example post.
 ${EDITORIAL_SLATE}
 2. **Scroll-Stop & Pillar Altitude Test:** ${PILLAR_MIX}
-Compare the pillars in pairs. Could you swap their example posts? Would removing one secondary feature erase both? If they overlap, keep the stronger idea and replace the other with a different job and subject. Rebalance shares to 100% and rewrite affected examples. Keep each job, buyer question and supporting evidence in the memo. Reject generic advice and support checklists.
+Compare the pillars in pairs and apply the 3-Month Durability Test (can each pillar sustain 15+ distinct posts over 3 months?). Could you swap their example posts? Would removing one secondary feature erase both? Kill and replace:
+- Narrow micro-topics that only sustain 1 to 3 posts (single fee calculations, drop-size tips, pre-boost checks): lift them into a broad Educational / Buyer Playbook pillar.
+- Waitlist, signup, onboarding-step, or billing-FAQ pillars ("Inside the Waitlist", "What Happens After Signup", "Check the Cost"): move offer details into post invites and replace the pillar with Social Proof, Behind the Scenes, or Point of View.
+- Control, safety, approval, or delegation-boundary reassurance pillars ("The Founder's Call", "Still on You", "What Stays Yours", "which jobs still need you"): NEVER let these pose as Point of View; keep control as a supporting line and replace with a genuine Point of View that challenges the industry status quo or a painful buyer myth.
+- Lazy 50%+ dumps onto a single pillar or a single SKU of a multi-product brand: cap every pillar at 40% max and prefer 4 distinct standard roles (e.g. 35/25/20/20 or 30/30/25/15) when evidence supports them.
+- Dry UI click-path or file-upload tutorials ("Collection on Screen"): lift into outcome-driven Product-Led / Craft in Action.
+- Product-only slates where 3+ pillars are just variations of how the product works: enforce at least three distinct standard roles across the plan.
+If pillars overlap or fail altitude, keep the stronger idea and replace the other with a different standard role and subject. Rebalance shares to 100% and rewrite affected examples. Keep each standard role, job, buyer question and supporting evidence in the memo. Reject generic advice and support checklists.
+Then check Section 4 (Flagship Example Posts). ${FLAGSHIP_VISUALS} Rewrite any example that breaks this.
 3. **Zero Fictional Props / Strict Grounding:** Did the draft invent a fictional user/planner, unverified stat, or ungrounded claim? Cut it ruthlessly and ground every example in real product screens, real pricing, real site pages, or named proof from the dossier.
 4. **Owner-Directive Fidelity:** Did the draft respect EVERY Hard Owner Directive (especially excluded channels and ad budget)? Fix any violation or contradiction immediately.
 5. **Plain Human Language:** Strip every scrap of marketing jargon (no ICP, CTA, GTM, TOFU/BOFU, omnichannel, funnel-speak, value proposition, conversion rate, thought leadership, KPI, ROI) and any em dashes.

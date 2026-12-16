@@ -3,7 +3,6 @@
 import type {
   CalendarConnection,
   CalendarTeamPerson,
-  WorkspaceCalendarEntry,
 } from "@sokosumi/core-client";
 import { ChevronLeft, ChevronRight, Ellipsis, Plus } from "lucide-react";
 import Link from "next/link";
@@ -26,8 +25,6 @@ import { cn } from "@/lib/utils";
 const PEOPLE_SHOWN = 6;
 
 export interface CalendarRailProps {
-  /** The entries of the days in view, for the busy dots. */
-  entries: readonly WorkspaceCalendarEntry[];
   people: readonly CalendarTeamPerson[];
   shownPeople: readonly string[];
   /** What each person shares, as a short phrase. */
@@ -64,7 +61,6 @@ function Heading({ children }: { children: string }) {
 
 /** What the sidebar shows under the Calendar row: a mini month, the viewer's calendars, the people. */
 export function CalendarRail({
-  entries,
   people,
   shownPeople,
   hints,

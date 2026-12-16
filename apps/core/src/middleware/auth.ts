@@ -87,7 +87,15 @@ export interface CoworkerAuthenticationContext {
   /** Request network stamped by route-policy middleware so downstream authz fails closed on Preprod. */
   requestNetwork?: "mainnet" | "preprod";
   context?: WorkspaceActorRequestContext;
+  /**
+   * Set for a chat runtime key (`CoworkerApiKey.chatRoomId`), which works on
+   * `CHAT_RUNTIME_PATH` only; every other key is refused there.
+   */
+  chatRuntime?: { keyId: string; roomId: string; network: Network };
 }
+
+/** The only routes a chat runtime key may call. */
+export const CHAT_RUNTIME_PATH = "/v1/coworkers/me/chat-runtime";
 
 interface SokoBotAuthenticationContextBase {
   actor: "sokoBot";
@@ -601,6 +609,18 @@ async function verifyAgentApiKey(
   const authContext = await resolveAgentApiKeyAuthContext(token);
   if (!authContext) {
     return false;
+  }
+  const path = c.req.path;
+  const runtimePath =
+    path === CHAT_RUNTIME_PATH || path.startsWith(`${CHAT_RUNTIME_PATH}/`);
+  const runtimeKey =
+    authContext.actor === "coworker" && authContext.chatRuntime !== undefined;
+  if (runtimeKey !== runtimePath) {
+    throw forbidden(
+      runtimeKey
+        ? "A chat runtime key works only on the Coworker chat runtime routes"
+        : "The Coworker chat runtime routes need a chat runtime key",
+    );
   }
 
   setAuthContext(c, { isAuthenticated: true, authContext });

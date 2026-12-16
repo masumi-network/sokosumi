@@ -45,7 +45,7 @@ describe("renderCusoRecoveryEmail", () => {
     expect(rendered.html).not.toContain('href="https://evil.example"');
   });
 
-  it.each(["b", "c", "d", "e"] as const)(
+  it.each(["b", "c", "d", "e", "f"] as const)(
     "links only to the step, the unsubscribe page and cmo.xyz, in every locale (stage %s)",
     async (stage) => {
       for (const locale of ["en", "de", "es"]) {
@@ -60,6 +60,8 @@ describe("renderCusoRecoveryEmail", () => {
         expect(links).toEqual([BUTTON_URL, UNSUBSCRIBE_URL, "https://cmo.xyz"]);
         expect(rendered.html).not.toMatch(/sokosumi/i);
         expect(rendered.text).not.toMatch(/—/);
+        // A stage without its button text would show the bare key.
+        expect(rendered.text).not.toContain("cusoRecovery.");
       }
     },
   );

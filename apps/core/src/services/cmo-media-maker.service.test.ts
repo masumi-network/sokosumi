@@ -232,6 +232,7 @@ vi.mock("@/services/soko-bot-billing.service", () => ({
 vi.mock("@/services/cmo-brand-visual.service", () => ({
   brandLookFromDesignMd: () => ({ colors: [], fonts: [], siteName: null }),
   cmoBrandVisual: async () => null,
+  designMdDescription: () => null,
   designMdIsDarkSurface: () => false,
 }));
 vi.mock("@vercel/blob", () => ({
@@ -289,6 +290,7 @@ import {
   finishCmoChatPicture,
   isCmoCreativeHarnessPiece,
   isCmoPieceHarnessEligible,
+  isCmoShortVideoHarnessEligible,
   listCmoMediaJobs,
   loadStyleBrand,
   logoForPicture,
@@ -691,6 +693,18 @@ describe("a cmo-v20 short video piece", () => {
         brandVideos: videos,
       }).brandVideos?.map((entry) => entry.name),
     ).toEqual(["video-1.mp4", "video-2.webm", "video-3.mp4", "video-4.mp4"]);
+    expect(
+      buildCmoHarnessBrand({
+        cuso: { businessName: "Acme" },
+        colours: ["#11f250"],
+        darkSurface: false,
+        designDirection:
+          "  Clean light Swiss layout with electric green accents. ",
+      }),
+    ).toMatchObject({
+      darkSurface: false,
+      designDirection: "Clean light Swiss layout with electric green accents.",
+    });
     expect(
       buildCmoHarnessBrand({ cuso: { businessName: "Acme" }, colours: [] }),
     ).not.toHaveProperty("brandVideos");
@@ -5637,6 +5651,83 @@ describe("a cmo-v11 picture", () => {
       expect(cmoPieceHarnessModeOf(deck)).toBe("carousel");
     });
 
+    it("routes short and talking videos to the Short Video Piece Harness in mode all and falls back cleanly on failure", async () => {
+      const reel: CmoMediaPiece = {
+        id: "reel-1",
+        channel: "instagram",
+        format: "reel",
+        shortFormat: "voiceover",
+        script: "Stop wasting Tuesday afternoon guessing what to post.",
+        title: "Stop guessing",
+        visual: "Founder at desk",
+        status: "draft",
+        media: [],
+      };
+      const talkingPiece: CmoMediaPiece = {
+        id: "talk-1",
+        channel: "tiktok",
+        format: "talking_video",
+        script: "Stop wasting Tuesday afternoon guessing what to post.",
+        title: "Stop guessing",
+        status: "draft",
+        media: [],
+      };
+      const crossPost: CmoMediaPiece = {
+        ...reel,
+        id: "reel-2",
+        videoOf: "reel-1",
+      };
+
+      await withHarnessMode("all", () => {
+        expect(isCmoShortVideoHarnessEligible(reel)).toBe(true);
+        expect(isCmoShortVideoHarnessEligible(talkingPiece)).toBe(true);
+        expect(isCmoShortVideoHarnessEligible(crossPost)).toBe(false);
+        expect(isCmoShortVideoHarnessEligible(still)).toBe(false);
+      });
+      await withHarnessMode("stills_and_decks", () => {
+        expect(isCmoShortVideoHarnessEligible(reel)).toBe(false);
+        expect(isCmoShortVideoHarnessEligible(talkingPiece)).toBe(false);
+      });
+
+      expect(cmoSlotAction(reel, [], { shortVideoHarness: true })).toEqual({
+        kind: "start",
+        step: "short",
+        attempt: "h1",
+        sourceAssetId: null,
+      });
+      expect(
+        cmoSlotAction(talkingPiece, [], { shortVideoHarness: true }),
+      ).toEqual({
+        kind: "start",
+        step: "talking",
+        attempt: "h1",
+        sourceAssetId: null,
+      });
+
+      // Failed h1 short harness falls through transparently to legacy short attempt 1.
+      const failedShortH1: CmoMediaJob = {
+        id: "j-sv-fail",
+        pieceId: reel.id,
+        slot: 0,
+        step: "short",
+        visualKey: cmoVisualKey(reel),
+        attempt: "h1",
+        status: "FAILED",
+        assetId: null,
+        prompt: "p",
+        rejected: false,
+        createdAt: new Date(),
+      };
+      expect(
+        cmoSlotAction(reel, [failedShortH1], { shortVideoHarness: true }),
+      ).toEqual({
+        kind: "start",
+        step: "short",
+        attempt: 1,
+        sourceAssetId: null,
+      });
+    });
+
     it("drops the monthly cap in stills_and_decks", async () => {
       const month = Array.from({ length: 20 }, (_, index) => ({
         ...(index % 5 === 0 ? deck : index % 7 === 0 ? meme : still),
@@ -5653,7 +5744,7 @@ describe("a cmo-v11 picture", () => {
       });
     });
 
-    it("names both logos, three site captures and two brand photos", () => {
+    it("names both logos, three site captures and up to four brand photos", () => {
       const picture = (fileId: string, kind: "page" | "photo") => ({
         fileId,
         kind,
@@ -5671,6 +5762,8 @@ describe("a cmo-v11 picture", () => {
           picture("photo-a", "photo"),
           picture("photo-b", "photo"),
           picture("photo-c", "photo"),
+          picture("photo-d", "photo"),
+          picture("photo-e", "photo"),
         ] as Parameters<
           typeof buildCmoHarnessNamedReferences
         >[0]["brandPictures"],
@@ -5684,6 +5777,8 @@ describe("a cmo-v11 picture", () => {
         "site-3.png",
         "photo-1.png",
         "photo-2.png",
+        "photo-3.png",
+        "photo-4.png",
       ]);
       expect(
         namedReferenceFiles.find((file) => file.name === "logo-light.png")

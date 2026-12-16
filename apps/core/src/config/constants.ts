@@ -181,6 +181,14 @@ export const LIMITS = {
    */
   SELF_SERVICE_VENDOR_LIMIT_PER_USER: 1,
 
+  /**
+   * Maximum active Coworkers with a runtime owner in one Vendor that a
+   * non-admin may create (`POST /v1/coworkers`). Platform admins are not capped.
+   */
+  SELF_SERVICE_COWORKER_LIMIT_PER_VENDOR: 3,
+  /** Every Coworker of a Vendor, archived included, before self-service stops. */
+  SELF_SERVICE_COWORKER_TOTAL_PER_VENDOR: 10,
+
   /** Maximum length of a vendor logo string (URL or path). */
   VENDOR_LOGO_MAX_LENGTH: 2048,
 

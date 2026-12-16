@@ -39,7 +39,8 @@ import { type NativeSeoMetrics } from "@/schemas/project-seo-native-metrics.sche
 import { AUDIT_PERFORMANCE_KIND } from "@/schemas/seo-audit-performance.schema";
 import { seoDerivedSearchConsoleResultSchema } from "@/schemas/seo-derived.schema";
 import { seoAuditSearchConsoleAccessSchema } from "@/schemas/seo-task-indexing.schema";
-import { expectCoreLog } from "@/test/core-log";
+import { coreLogEvents, expectCoreLog } from "@/test/core-log";
+import { inRequest } from "@/test/in-request";
 import { testNetworkScope } from "@/test-fixtures/network-scope";
 import {
   focusedRankingsReport,
@@ -336,6 +337,22 @@ describe.skipIf(!enabled)(
       } finally {
         getEnv().SEO_ANALYSIS_DISPATCH_ENABLED = previous;
       }
+    });
+
+    it("puts the read's time per phase on the request event", async () => {
+      await inRequest(() => getProjectSeoWorkspace(actor));
+      const ms = expect.any(Number);
+      expect(coreLogEvents().at(-1)?.seoWorkspaceRead).toEqual({
+        accessMs: ms,
+        loadMs: ms,
+        parseMs: ms,
+        contextMs: ms,
+        projectionMs: ms,
+        actionsMs: ms,
+        performanceMs: ms,
+        rankingsMs: ms,
+        observations: expect.any(Number),
+      });
     });
 
     it("retains workspace context through nested statistics routes without a bot", async () => {
@@ -4099,7 +4116,7 @@ describe.skipIf(!enabled)(
       const first = await put(0, true);
       for (let i = 1; i <= SEO_RUN_DIFF_BASELINES; i++) await put(i, false);
       const recent = await put(SEO_RUN_DIFF_BASELINES + 1, true);
-      const rows = await loadSeoRunDiffBaselines(
+      const { baselines: rows } = await loadSeoRunDiffBaselines(
         { projectId, pageIds: { has: page.id } },
         [recent],
         1,
@@ -4143,16 +4160,45 @@ describe.skipIf(!enabled)(
           observedAt: new Date("2026-10-01T00:00:00Z"),
         })),
       });
+      // Past the list too, and unreadable: the history leaves it out.
+      const unreadable = "2026-09-03T09:00:00.000Z";
+      await prisma.projectSeoObservation.create({
+        data: {
+          projectId,
+          source: "seo_coworker",
+          kind: "rankings",
+          sourceKey: randomUUID(),
+          pageIds: [page.id],
+          artifactHash: "rank-history",
+          payload: { kind: "rankings", observedAt: unreadable },
+          observedAt: new Date(unreadable),
+        },
+      });
       const newest = await storeResult(
         page.id,
         rankingsPayload(page.url, "2026-11-01T09:00:00.000Z", { position: 2 }),
       );
+      using parse = vi.spyOn(publicSeoPayloadSchema, "safeParse");
       const workspace = await getProjectSeoWorkspace(actor, {
         pageId: page.id,
       });
       expect(workspace.observations.some((row) => row.id === older[0].id)).toBe(
         false,
       );
+      // The run-diff baselines load the older results too: the history takes their parse, an unreadable one included.
+      for (const observedAt of [
+        "2026-09-01T09:00:00.000Z",
+        "2026-09-02T09:00:00.000Z",
+        unreadable,
+      ])
+        expect(
+          parse.mock.calls.filter(
+            ([payload]) =>
+              (payload as { observedAt?: string } | null)?.observedAt ===
+              observedAt,
+          ),
+          observedAt,
+        ).toHaveLength(1);
       const row = workspace.keywords.find(
         (item) => item.observationId === newest.id,
       );
@@ -4165,6 +4211,45 @@ describe.skipIf(!enabled)(
         [older[0].id, 9],
         [older[1].id, 7],
         [newest.id, 2],
+      ]);
+    });
+
+    it("reads the rank history from the Reports the workspace load parsed", async () => {
+      const page = await addProjectSeoPage(actor, {
+        url: "https://example.test/rank-parse-once",
+        relationship: "primary",
+      });
+      const older = await storeResult(
+        page.id,
+        rankingsPayload(page.url, "2026-09-02T09:00:00.000Z", { position: 6 }),
+      );
+      const newest = await storeResult(
+        page.id,
+        rankingsPayload(page.url, "2026-11-02T09:00:00.000Z", { position: 3 }),
+      );
+      using parse = vi.spyOn(publicSeoPayloadSchema, "safeParse");
+      const workspace = await getProjectSeoWorkspace(actor, {
+        pageId: page.id,
+      });
+      const parsesOf = (observedAt: string) =>
+        parse.mock.calls.filter(
+          ([payload]) =>
+            (payload as { observedAt?: string } | null)?.observedAt ===
+            observedAt,
+        ).length;
+      // The history loads both results again; it takes the Reports the workspace load parsed.
+      expect(parsesOf("2026-09-02T09:00:00.000Z")).toBe(1);
+      expect(parsesOf("2026-11-02T09:00:00.000Z")).toBe(1);
+      expect(
+        workspace.keywords
+          .find((item) => item.observationId === newest.id)
+          ?.positionHistory?.map((point) => [
+            point.observationId,
+            point.position,
+          ]),
+      ).toEqual([
+        [older.id, 6],
+        [newest.id, 3],
       ]);
     });
 

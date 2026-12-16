@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   FileMetadataState,
   FileResourceLifecycle,
@@ -7,14 +8,17 @@ import { ssrfSafeFetch } from "@sokosumi/net";
 import { type BrandBrain, brandBrainSchema } from "@sokosumi/soko-bot";
 import { head, list } from "@vercel/blob";
 import { waitUntil } from "@vercel/functions";
+import pTimeout from "p-timeout";
 import type { Browser } from "puppeteer-core";
 import { z } from "zod";
 
+import { getEnv } from "@/config/env";
 import prisma from "@/lib/db/prisma";
 import { driveOwnerOf } from "@/lib/drive-blob";
 import { isEvalProjectNow } from "@/lib/evals/eval-lane-lookup";
 import { emitCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
 import { nudgeFileIndexing } from "@/lib/files/in-process-indexer";
+import { getRedisClient } from "@/lib/redis";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
   capturePage,
@@ -746,9 +750,23 @@ async function readCachedSiteIndex(blob: {
 type ResearchBlobs = Map<string, { url: string; uploadedAt: Date }>;
 const RESEARCH_BLOB_CACHE_MS = 30_000;
 const RESEARCH_BLOB_CACHE_SIZE = 200;
+const RESEARCH_BLOB_REDIS_TIMEOUT_MS = 50;
+const researchBlobSnapshotSchema = z.object({
+  expiresAt: z.number(),
+  blobs: z.array(
+    z.tuple([
+      z.string(),
+      z.object({ url: z.string(), uploadedAt: z.iso.datetime() }),
+    ]),
+  ),
+});
 const researchBlobCache = new Map<
   string,
-  { revision: string; expiresAt: number; blobs: Promise<ResearchBlobs> }
+  {
+    revision: string;
+    expiry: { expiresAt: number };
+    blobs: Promise<ResearchBlobs>;
+  }
 >();
 
 async function listResearchBlobs(prefix: string): Promise<ResearchBlobs> {
@@ -756,9 +774,63 @@ async function listResearchBlobs(prefix: string): Promise<ResearchBlobs> {
   let cursor: string | undefined;
   do {
     const page = await list({ prefix, cursor });
-    for (const blob of page.blobs) blobs.set(blob.pathname, blob);
+    for (const { pathname, url, uploadedAt } of page.blobs) {
+      blobs.set(pathname, { url, uploadedAt });
+    }
     cursor = page.hasMore ? page.cursor : undefined;
   } while (cursor);
+  return blobs;
+}
+
+async function loadResearchBlobs(
+  projectId: string,
+  prefix: string,
+  revision: string,
+  entry: { expiresAt: number },
+): Promise<ResearchBlobs> {
+  const redis = getRedisClient();
+  if (!redis) return listResearchBlobs(prefix);
+
+  const hash = createHash("sha256")
+    .update(JSON.stringify([getEnv().BLOB_READ_WRITE_TOKEN, revision]))
+    .digest("hex");
+  const key = `cmo:brand-research:blobs:${projectId}:${hash}`;
+  const raw = await pTimeout(redis.get(key), {
+    milliseconds: RESEARCH_BLOB_REDIS_TIMEOUT_MS,
+  }).catch(() => undefined);
+  if (raw) {
+    try {
+      const snapshot = researchBlobSnapshotSchema.parse(JSON.parse(raw));
+      if (snapshot.expiresAt > Date.now()) {
+        entry.expiresAt = snapshot.expiresAt;
+        return new Map(
+          snapshot.blobs.map(([pathname, blob]) => [
+            pathname,
+            { url: blob.url, uploadedAt: new Date(blob.uploadedAt) },
+          ]),
+        );
+      }
+    } catch {
+      // Rebuild an unreadable snapshot from Blob.
+    }
+  }
+
+  const blobs = await listResearchBlobs(prefix);
+  const remainingMs = entry.expiresAt - Date.now();
+  if (raw !== undefined && remainingMs > 0) {
+    waitUntil(
+      pTimeout(
+        redis.set(
+          key,
+          JSON.stringify({ expiresAt: entry.expiresAt, blobs: [...blobs] }),
+          "PX",
+          remainingMs,
+          "NX",
+        ),
+        { milliseconds: RESEARCH_BLOB_REDIS_TIMEOUT_MS },
+      ).catch(() => null),
+    );
+  }
   return blobs;
 }
 
@@ -778,22 +850,25 @@ function readResearchBlobs(
   );
   const now = Date.now();
   const cached = researchBlobCache.get(projectId);
-  if (cached?.revision === revision && cached.expiresAt > now) {
+  if (cached?.revision === revision && cached.expiry.expiresAt > now) {
     return cached.blobs;
   }
-  const blobs = listResearchBlobs(prefix).catch((error) => {
-    if (researchBlobCache.get(projectId)?.blobs === blobs) {
-      researchBlobCache.delete(projectId);
-    }
-    throw error;
-  });
+  const expiry = { expiresAt: now + RESEARCH_BLOB_CACHE_MS };
+  const blobs = loadResearchBlobs(projectId, prefix, revision, expiry).catch(
+    (error) => {
+      if (researchBlobCache.get(projectId)?.blobs === blobs) {
+        researchBlobCache.delete(projectId);
+      }
+      throw error;
+    },
+  );
   if (researchBlobCache.size >= RESEARCH_BLOB_CACHE_SIZE) {
     const oldest = researchBlobCache.keys().next().value;
     if (oldest !== undefined) researchBlobCache.delete(oldest);
   }
   researchBlobCache.set(projectId, {
     revision,
-    expiresAt: now + RESEARCH_BLOB_CACHE_MS,
+    expiry,
     blobs,
   });
   return blobs;
@@ -1389,6 +1464,20 @@ function saveShot(
   );
 }
 
+const HOMEPAGE_CAPTURE_TIMEOUT_MS = 120_000;
+/** Past its budget, a crawl's page in flight gets this long to finish. */
+const CRAWL_GRACE_MS = 15_000;
+
+/**
+ * The crawl's whole budget, its wait for the instance's browser included:
+ * the browser closes this long after the deadline its loop already checks.
+ */
+export function crawlSignal(deadline: number): AbortSignal {
+  return AbortSignal.timeout(
+    Math.max(0, deadline - Date.now()) + CRAWL_GRACE_MS,
+  );
+}
+
 /**
  * The homepage, on a desktop and on a phone, the moment Cuso is hired: it
  * needs nothing from research, so the Brand Brain opens with it. Each shot is
@@ -1401,25 +1490,29 @@ export async function captureCmoHomepage(
   if (!drive) return;
   const home = new URL("/", cuso.websiteUrl).href;
   if (!(await readRobots(home)).allows("/")) return;
-  await withBrowser(async (browser: Browser) => {
-    await Promise.all([
-      capturePage(browser, home).then(
-        (capture) =>
-          capture &&
-          saveShot(drive, CMO_BRAND_MEDIA_FOLDER, "home", capture.screenshot),
-      ),
-      capturePage(browser, home, MOBILE).then(
-        (capture) =>
-          capture &&
-          saveShot(
-            drive,
-            CMO_BRAND_MEDIA_FOLDER,
-            "home-mobile",
-            capture.screenshot,
-          ),
-      ),
-    ]);
-  });
+  await withBrowser(
+    async (browser: Browser) => {
+      await Promise.all([
+        capturePage(browser, home).then(
+          (capture) =>
+            capture &&
+            saveShot(drive, CMO_BRAND_MEDIA_FOLDER, "home", capture.screenshot),
+        ),
+        capturePage(browser, home, MOBILE).then(
+          (capture) =>
+            capture &&
+            saveShot(
+              drive,
+              CMO_BRAND_MEDIA_FOLDER,
+              "home-mobile",
+              capture.screenshot,
+            ),
+        ),
+      ]);
+      // Bounds the wait for the instance's one browser as well as the shots.
+    },
+    { signal: AbortSignal.timeout(HOMEPAGE_CAPTURE_TIMEOUT_MS) },
+  );
   nudgeFileIndexing();
 }
 
@@ -1622,107 +1715,110 @@ export async function captureCmoBrandMedia(sokoBotId: string): Promise<void> {
   let ownPagesMissed = 0;
   let stopped = false;
   try {
-    const media = await withBrowser(async (browser: Browser) => {
-      step = "home";
-      const home = robots.allows("/")
-        ? await capturePage(browser, site.href, {
+    const media = await withBrowser(
+      async (browser: Browser) => {
+        step = "home";
+        const home = robots.allows("/")
+          ? await capturePage(browser, site.href, {
+              ...DESKTOP,
+              fullScreens: FULL_PAGE_SCREENS,
+              sections: HOME_SECTIONS,
+            })
+          : null;
+        if (home) await saveOwnPage("Home", home);
+        else if (robots.allows("/")) ownPagesMissed += 1;
+        step = "pages";
+        // The site's own header and footer say which pages matter; its sitemap
+        // fills in what they leave out.
+        const found = home
+          ? [
+              ...home.links.map((link) => link.url),
+              ...(await readSitemapPages(site.origin, robots)),
+            ]
+          : [];
+        const ownPages = cmoOwnPages(cuso.websiteUrl, brain.data, found)
+          .slice(1)
+          .filter((page) => robots.allows(new URL(page.url).pathname));
+        const rest = await inBatches(ownPages, async (page) => {
+          if (!inTime()) return null;
+          const capture = await capturePage(browser, page.url, {
             ...DESKTOP,
             fullScreens: FULL_PAGE_SCREENS,
-            sections: HOME_SECTIONS,
-          })
-        : null;
-      if (home) await saveOwnPage("Home", home);
-      else if (robots.allows("/")) ownPagesMissed += 1;
-      step = "pages";
-      // The site's own header and footer say which pages matter; its sitemap
-      // fills in what they leave out.
-      const found = home
-        ? [
-            ...home.links.map((link) => link.url),
-            ...(await readSitemapPages(site.origin, robots)),
-          ]
-        : [];
-      const ownPages = cmoOwnPages(cuso.websiteUrl, brain.data, found)
-        .slice(1)
-        .filter((page) => robots.allows(new URL(page.url).pathname));
-      const rest = await inBatches(ownPages, async (page) => {
-        if (!inTime()) return null;
-        const capture = await capturePage(browser, page.url, {
-          ...DESKTOP,
-          fullScreens: FULL_PAGE_SCREENS,
-          sections: PAGE_SECTIONS,
+            sections: PAGE_SECTIONS,
+          });
+          if (!capture) ownPagesMissed += 1;
+          return capture && (await saveOwnPage(page.label, capture))
+            ? { label: page.label, capture }
+            : null;
         });
-        if (!capture) ownPagesMissed += 1;
-        return capture && (await saveOwnPage(page.label, capture))
-          ? { label: page.label, capture }
-          : null;
-      });
-      const own = [
-        ...(home ? [{ label: "Home", capture: home }] : []),
-        ...rest.filter(
-          (entry): entry is { label: string; capture: PageCapture } =>
-            entry !== null,
-        ),
-      ];
-      step = "phones";
-      await inBatches(index.pages, async (page) => {
-        if (!inTime()) return;
-        const phone = await capturePage(browser, page.url, MOBILE);
-        if (phone) {
-          await saveShot(
-            drive,
-            CMO_BRAND_MEDIA_FOLDER,
-            `${page.name}${MOBILE_SUFFIX}`,
-            phone.screenshot,
-            failures,
-          );
-        }
-      });
-      step = "competitors";
-      await inBatches(competitorPages, async (page) => {
-        if (!inTime() || !(await readRobots(page.url)).allows("/")) return;
-        const capture = await capturePage(browser, page.url);
-        if (capture) {
-          await saveShot(
-            drive,
-            `${CMO_BRAND_MEDIA_FOLDER}/Competitors`,
-            page.name,
-            capture.screenshot,
-            failures,
-          );
-        }
-      });
-      step = "pictures";
-      const seen = new Set<string>();
-      const candidates = own
-        .flatMap(({ label, capture }) =>
-          (capture.images ?? []).filter(
-            (image) =>
-              !isCmoPeopleOrAvatarPicture({
-                alt: image.alt,
-                url: image.url,
-                pageLabel: label,
-              }),
+        const own = [
+          ...(home ? [{ label: "Home", capture: home }] : []),
+          ...rest.filter(
+            (entry): entry is { label: string; capture: PageCapture } =>
+              entry !== null,
           ),
-        )
-        .filter((image) => {
-          const key = image.url.split("?")[0] ?? image.url;
-          if (seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        })
-        .slice(0, MAX_PICTURES);
-      const pictures: { image: SiteImage; body: Buffer }[] = [];
-      for (const image of candidates) {
-        const picture = await downloadPicture(image);
-        const body = picture ? await asJpeg(browser, picture) : null;
-        if (body) pictures.push({ image, body });
-      }
-      return {
-        pictures,
-        videos: own.flatMap(({ capture }) => capture.videos ?? []),
-      };
-    });
+        ];
+        step = "phones";
+        await inBatches(index.pages, async (page) => {
+          if (!inTime()) return;
+          const phone = await capturePage(browser, page.url, MOBILE);
+          if (phone) {
+            await saveShot(
+              drive,
+              CMO_BRAND_MEDIA_FOLDER,
+              `${page.name}${MOBILE_SUFFIX}`,
+              phone.screenshot,
+              failures,
+            );
+          }
+        });
+        step = "competitors";
+        await inBatches(competitorPages, async (page) => {
+          if (!inTime() || !(await readRobots(page.url)).allows("/")) return;
+          const capture = await capturePage(browser, page.url);
+          if (capture) {
+            await saveShot(
+              drive,
+              `${CMO_BRAND_MEDIA_FOLDER}/Competitors`,
+              page.name,
+              capture.screenshot,
+              failures,
+            );
+          }
+        });
+        step = "pictures";
+        const seen = new Set<string>();
+        const candidates = own
+          .flatMap(({ label, capture }) =>
+            (capture.images ?? []).filter(
+              (image) =>
+                !isCmoPeopleOrAvatarPicture({
+                  alt: image.alt,
+                  url: image.url,
+                  pageLabel: label,
+                }),
+            ),
+          )
+          .filter((image) => {
+            const key = image.url.split("?")[0] ?? image.url;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          })
+          .slice(0, MAX_PICTURES);
+        const pictures: { image: SiteImage; body: Buffer }[] = [];
+        for (const image of candidates) {
+          const picture = await downloadPicture(image);
+          const body = picture ? await asJpeg(browser, picture) : null;
+          if (body) pictures.push({ image, body });
+        }
+        return {
+          pictures,
+          videos: own.flatMap(({ capture }) => capture.videos ?? []),
+        };
+      },
+      { signal: crawlSignal(deadline) },
+    );
     step = "save pictures";
     for (const [index, { image, body }] of media.pictures.entries()) {
       const slot = String(index + 1).padStart(2, "0");

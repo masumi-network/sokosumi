@@ -2789,7 +2789,7 @@
       {
         "autocommit": [
           {
-            "sql": "SELECT \"public\".\"coworker_api_key\".\"id\", \"public\".\"coworker_api_key\".\"lastUsedAt\", \"public\".\"coworker_api_key\".\"coworkerId\", \"public\".\"coworker_api_key\".\"sokoBotId\", \"public\".\"coworker_api_key\".\"revokedAt\", \"public\".\"coworker_api_key\".\"expiresAt\" FROM \"public\".\"coworker_api_key\" WHERE (\"public\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"public\".\"coworker_api_key\".\"id\", \"public\".\"coworker_api_key\".\"lastUsedAt\", \"public\".\"coworker_api_key\".\"coworkerId\", \"public\".\"coworker_api_key\".\"sokoBotId\", \"public\".\"coworker_api_key\".\"revokedAt\", \"public\".\"coworker_api_key\".\"expiresAt\", \"public\".\"coworker_api_key\".\"chatRoomId\", \"public\".\"coworker_api_key\".\"network\" FROM \"public\".\"coworker_api_key\" WHERE (\"public\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["HgFvuGcByZM5hiwrb6tBVWs8hgcN2316it-QYA2evzA", "1", "0"],
             "after": []
           },

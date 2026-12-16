@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   bannedCopyProblems,
+  bareBulletOpenerProblem,
   SOCIAL_POST_WRITING_GUIDES,
   socialPostFormattingError,
   stackedCaveatsProblem,
   tagOwnLinks,
+  thirdPartyFirstPersonProblem,
   youtubeTitleProblem,
 } from "./social-post-writing";
 
@@ -504,5 +506,57 @@ describe("tagOwnLinks", () => {
       text +
         "&utm_medium=social&utm_campaign=cmo-2026-11&utm_content=post_abc_body_1",
     );
+  });
+});
+
+describe("thirdPartyFirstPersonProblem", () => {
+  it("flags first-person 'our' metrics when citing an external study or publisher URL", () => {
+    expect(
+      thirdPartyFirstPersonProblem({
+        headline: "Our AI clicks are up. Total clicks are down.",
+        text: "AI referrals grew while total clicks fell across nine sites. Source in the reply.",
+        firstComment:
+          "Search Engine Land nine-site analysis: https://searchengineland.com/ai-clicks-study",
+        brandWebsiteUrl: "https://cmo.xyz",
+      }),
+    ).toMatch(/attributes third-party research or metrics to "our"/);
+
+    expect(
+      thirdPartyFirstPersonProblem({
+        text: "Our study across 12 sites found search referrals fell 30% according to Search Engine Land.",
+        brandWebsiteUrl: "https://cmo.xyz",
+      }),
+    ).toMatch(/Our study/);
+  });
+
+  it("allows genuine first-party brand data when no external study is cited", () => {
+    expect(
+      thirdPartyFirstPersonProblem({
+        text: "Our data shows founders who approve posts on Monday publish 3x more consistently.",
+        firstComment: "Start at https://cmo.xyz/pricing",
+        brandWebsiteUrl: "https://cmo.xyz",
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("bareBulletOpenerProblem", () => {
+  it("flags posts that open directly on a bare bullet list without a human hook line", () => {
+    expect(
+      bareBulletOpenerProblem(
+        "• Titles released: Book.io put out more than 70 using our API.\n• NFTs sold: count copies across the catalog.\n• Unique buyers: count repeat buyers once.",
+      ),
+    ).toMatch(/bare bullet list/);
+    expect(bareBulletOpenerProblem("- First item\n- Second item")).toMatch(
+      /bare bullet list/,
+    );
+  });
+
+  it("allows bulleted posts that lead with a concrete opening sentence", () => {
+    expect(
+      bareBulletOpenerProblem(
+        "Before you size your next collection, pull three real numbers:\n- Titles released: Book.io shipped 70+ via our API.\n- Unique buyers vs repeat wallets.",
+      ),
+    ).toBeNull();
   });
 });

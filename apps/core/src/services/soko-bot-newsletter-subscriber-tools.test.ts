@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ACTION_CAPABILITIES,
   EXTERNAL_EFFECT_CAPABILITIES,
-} from "@/lib/soko-bot/action-receipts";
+} from "@/lib/soko-bot/tool-effects";
 import { newsletterConsentSchema } from "@/schemas/newsletter.schema";
 import {
   NEWSLETTER,

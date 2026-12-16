@@ -17454,6 +17454,36 @@ export const CreateChatRoomMessageRequestSchema = {
             example: [
                 'vercel-labs/agent-skills/vercel-react-best-practices'
             ]
+        },
+        pageContext: {
+            type: 'object',
+            properties: {
+                title: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 80,
+                    description: 'The page\'s name as the sender sees it.',
+                    example: 'Calendar'
+                },
+                path: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 200,
+                    description: 'The page\'s address in the sending app.',
+                    example: '/calendar'
+                },
+                summary: {
+                    type: 'string',
+                    maxLength: 500,
+                    description: 'What the page shows, in a sentence.',
+                    example: 'The month\'s posts by day, each opening its draft.'
+                }
+            },
+            required: [
+                'title',
+                'path'
+            ],
+            description: 'The page the sender is on in the app they write from. User senders only. Stored in metadata and handed to the Soko Bots the message reaches, so a question about this page is read as one; never shown to readers.'
         }
     },
     required: [
@@ -90666,6 +90696,14 @@ export const CoworkerSchema = {
         },
         suggestedTaskMaxCredits: {
             type: 'number'
+        },
+        chatRuntimeOwnerUserId: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'The user whose own `sokosumi runtime serve` answers this Coworker, or null for a provider Coworker. Returned only to callers who manage the Coworker: on create, update and `GET /coworkers/{id}?scope=owned`.',
+            example: null
         }
     },
     required: [
@@ -90956,6 +90994,189 @@ export const CoworkerUsageSchema = {
     ]
 } as const;
 
+export const ChatRuntimeScopeSchema = {
+    type: 'object',
+    properties: {
+        coworker: {
+            type: 'object',
+            properties: {
+                id: {
+                    type: 'string'
+                },
+                name: {
+                    type: 'string'
+                }
+            },
+            required: [
+                'id',
+                'name'
+            ]
+        },
+        room: {
+            type: 'object',
+            properties: {
+                id: {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                name: {
+                    type: 'string'
+                }
+            },
+            required: [
+                'id',
+                'name'
+            ]
+        },
+        network: {
+            type: 'string',
+            enum: [
+                'mainnet',
+                'preprod'
+            ]
+        }
+    },
+    required: [
+        'coworker',
+        'room',
+        'network'
+    ]
+} as const;
+
+export const ChatRuntimeClaimSchema = {
+    type: 'object',
+    properties: {
+        turn: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                mentionId: {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                fence: {
+                    type: 'integer',
+                    exclusiveMinimum: 0
+                },
+                leaseMs: {
+                    type: 'integer',
+                    exclusiveMinimum: 0
+                }
+            },
+            required: [
+                'mentionId',
+                'fence',
+                'leaseMs'
+            ],
+            description: 'The claimed turn, or null when none waits.'
+        }
+    },
+    required: [
+        'turn'
+    ]
+} as const;
+
+export const ChatRuntimeLeaseSchema = {
+    type: 'object',
+    properties: {
+        leaseMs: {
+            type: 'integer',
+            exclusiveMinimum: 0,
+            description: 'How long the claim lives from Core\'s answer. The runtime renews well before it ends and stops the turn when it cannot.',
+            example: 30000
+        }
+    },
+    required: [
+        'leaseMs'
+    ]
+} as const;
+
+export const ChatRuntimeTurnClaimSchema = {
+    type: 'object',
+    properties: {
+        fence: {
+            type: 'integer',
+            exclusiveMinimum: 0,
+            example: 1
+        },
+        runnerId: {
+            type: 'string',
+            minLength: 8,
+            maxLength: 64,
+            pattern: '^[A-Za-z0-9_-]+$',
+            description: 'Identifies one running `sokosumi runtime serve` process.',
+            example: 'run_01J9Z8Q6W3'
+        }
+    },
+    required: [
+        'fence',
+        'runnerId'
+    ]
+} as const;
+
+export const ChatRuntimeStartSchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/ChatRuntimeLease'
+        },
+        {
+            type: 'object',
+            properties: {
+                prompt: {
+                    type: 'string',
+                    description: 'The addressed message with its sender and bounded Channel or Thread context, as plain text.'
+                }
+            },
+            required: [
+                'prompt'
+            ]
+        }
+    ]
+} as const;
+
+export const ChatRuntimeFinishedSchema = {
+    type: 'object',
+    properties: {
+        replyId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid'
+        }
+    },
+    required: [
+        'replyId'
+    ]
+} as const;
+
+export const ChatRuntimeFinishSchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/ChatRuntimeTurnClaim'
+        },
+        {
+            type: 'object',
+            properties: {
+                text: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 32000,
+                    description: 'The final answer. Send exactly one of text and error.'
+                },
+                error: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 500,
+                    description: 'Why the runtime gives up on this turn.'
+                }
+            }
+        }
+    ]
+} as const;
+
 export const CoworkerApiKeySchema = {
     type: 'object',
     properties: {
@@ -91052,13 +91273,23 @@ export const CreateCoworkerApiKeyResponseSchema = {
             ],
             format: 'date-time',
             example: '2026-12-31T23:59:59.000Z'
+        },
+        chatRoomId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid',
+            description: 'The Room of a chat runtime key; null for other keys.',
+            example: null
         }
     },
     required: [
         'id',
         'token',
         'name',
-        'expiresAt'
+        'expiresAt',
+        'chatRoomId'
     ]
 } as const;
 

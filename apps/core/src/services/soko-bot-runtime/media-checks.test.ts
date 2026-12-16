@@ -1623,7 +1623,7 @@ describe("resolveImageProjectId and projectless generate_image ergonomics", () =
         {
           projectId: "project-1",
           prompt: "Launch graphic comparing old and new workflow",
-          maxCredits: 25,
+          maxCredits: 35,
           design: {
             kind: "comparison_diagram",
             headline: "Two clicks instead of twelve",
@@ -1634,7 +1634,7 @@ describe("resolveImageProjectId and projectless generate_image ergonomics", () =
         "call-design-ok",
       );
       expect(checked.model.id).toBe("studio-creative-harness");
-      expect(checked.credits).toBe(25);
+      expect(checked.credits).toBe(35);
       expect(checked.settings.aspectRatio).toBe("16:9");
       expect(checked.design).toEqual({
         kind: "comparison_diagram",
@@ -1657,7 +1657,7 @@ describe("resolveImageProjectId and projectless generate_image ergonomics", () =
           },
           "call-design-low-budget",
         ),
-      ).rejects.toThrow(/requires maxCredits of at least 25/);
+      ).rejects.toThrow(/requires maxCredits of at least 35/);
     });
 
     it("refuses design mode for non-Cuso bots", async () => {

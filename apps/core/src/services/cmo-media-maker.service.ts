@@ -82,6 +82,7 @@ import {
 } from "@/services/cmo-brand-media.service";
 import {
   brandLookFromDesignMd,
+  designMdDescription,
   designMdIsDarkSurface,
 } from "@/services/cmo-brand-visual.service";
 import { feedLogo, feedSupportingCopy } from "@/services/cmo-coded-graphics";
@@ -130,6 +131,7 @@ import {
   type CreativeHarnessChainBudget,
   createCreativeHarnessJob,
   createImageJob,
+  createShortVideoHarnessJob,
   createShortVideoJob,
   createTalkingVideoJob,
   createVideoJob,
@@ -757,7 +759,12 @@ export interface CmoMediaPiece
       | "mediaRegenNote"
       | "coAuthored"
     >,
-    Partial<Pick<CmoCalendarEntry, "angle" | "draft" | "date" | "time">> {
+    Partial<
+      Pick<
+        CmoCalendarEntry,
+        "angle" | "trendFormat" | "draft" | "date" | "time"
+      >
+    > {
   /** What is on it already: a post's file pathnames, a file piece's file ids. */
   media: readonly string[];
   /** Optional owner video preferences attached at load time for pure key hashing. */
@@ -795,6 +802,25 @@ export function isCmoPieceHarnessEligible(piece: HarnessCandidate): boolean {
   const mode = cmoPieceHarnessMode();
   if (mode !== "stills_and_decks" && mode !== "all") return false;
   return !piece.shortFormat && cmoPieceTakesStyle(piece);
+}
+
+/**
+ * Whether Core routes this vertical short video (Reel, TikTok, YouTube Short,
+ * or talking video) through the Short Video Piece Harness (`CMO_PIECE_HARNESS_MODE=all`)
+ * with persistent Brand Cast characters, live ugcformats.com blueprints,
+ * audio-first voiceover, HeyGen lip-sync, and multimodal Gemini + Claude review.
+ * Cross-posts (`videoOf`) reuse their parent's finished MP4.
+ */
+export function isCmoShortVideoHarnessEligible(
+  piece: Pick<
+    CmoMediaPiece,
+    "channel" | "format" | "shortFormat" | "script" | "videoOf"
+  >,
+): boolean {
+  if (cmoPieceHarnessMode() !== "all") return false;
+  if (piece.videoOf) return false;
+  if (isCmoShapedVideoFormat(piece.channel, piece.format)) return false;
+  return cmoPieceIsVideo(piece) || cmoPieceIsTalking(piece);
 }
 
 /** The Piece Harness mode a piece is made in. */
@@ -1174,6 +1200,8 @@ export function cmoSlotAction(
     pick?: CmoSlotPick | null;
     /** Route this flagship slot through the Creative Sandbox Harness first. */
     creativeHarness?: boolean;
+    /** Route this short/talking video slot through the Short Video Piece Harness first. */
+    shortVideoHarness?: boolean;
   } = {},
 ): CmoSlotAction {
   const harnessJob = jobs.find(
@@ -1197,6 +1225,38 @@ export function cmoSlotAction(
       attempt: "h1",
       sourceAssetId: null,
     };
+  }
+  const shortHarnessJob = jobs.find(
+    (job) =>
+      (job.step === "short" || job.step === "talking") && job.attempt === "h1",
+  );
+  if (shortHarnessJob) {
+    if (LIVE.has(shortHarnessJob.status)) return { kind: "wait" };
+    if (
+      shortHarnessJob.status === ProjectImageJobStatus.SUCCEEDED &&
+      shortHarnessJob.assetId &&
+      !shortHarnessJob.rejected
+    ) {
+      return { kind: "attach", job: shortHarnessJob };
+    }
+    // Failed, canceled, or rejected short video harness attempt falls through
+    // transparently to the legacy talking / short / video path below.
+  } else if (options.shortVideoHarness) {
+    return {
+      kind: "start",
+      step: cmoPieceIsTalking(piece) ? "talking" : "short",
+      attempt: "h1",
+      sourceAssetId: null,
+    };
+  } else if (
+    piece.videoOf &&
+    cmoPieceHarnessMode() === "all" &&
+    !isCmoShapedVideoFormat(piece.channel, piece.format) &&
+    (cmoPieceIsVideo(piece) || cmoPieceIsTalking(piece))
+  ) {
+    // Wait for the parent piece to start or finish its h1 Short Video Harness
+    // job rather than letting a cross-post launch a duplicate legacy attempt 1.
+    return { kind: "wait" };
   }
   const picker =
     piece.styleReferenceId &&
@@ -1403,7 +1463,9 @@ function slotJobs(
       : null;
   return jobs.filter((job) =>
     cmoPieceIsTalking(piece)
-      ? job.step === "talking" && job.visualKey === key
+      ? job.step === "talking" &&
+        (job.visualKey === key ||
+          (job.attempt === "h1" && job.visualKey === madeUnder))
       : job.pieceId === mediaPieceId(piece) &&
         job.slot === slot &&
         (job.visualKey === key ||
@@ -2397,10 +2459,12 @@ interface StyleBrand {
   logoFileIsDark?: boolean;
   /** True when DESIGN.md declares a dark surface or only a light-on-dark logo exists. */
   darkSurface?: boolean;
+  /** Visual design-language description from DESIGN.md. */
+  designDirection?: string | null;
 }
 
 const MAX_HARNESS_SITE_CAPTURES = 3;
-const MAX_HARNESS_BRAND_PHOTOS = 2;
+const MAX_HARNESS_BRAND_PHOTOS = 4;
 const MAX_HARNESS_VIDEO_STILLS = 2;
 /** Videos named to the harness: enough to know the site, short in its prompt. */
 const MAX_HARNESS_BRAND_VIDEOS = 8;
@@ -2564,6 +2628,7 @@ export function buildCmoHarnessBrand(input: {
   colours: readonly string[];
   fonts?: readonly string[];
   darkSurface?: boolean;
+  designDirection?: string | null;
   brandVideos?: readonly CmoBrandVideo[];
 }): CreativeHarnessBrandContext {
   const parsed = parseBrandBrain(input.cuso.brandBrain);
@@ -2599,6 +2664,9 @@ export function buildCmoHarnessBrand(input: {
     colours: input.colours,
     fonts: input.fonts ?? [],
     darkSurface: input.darkSurface === true,
+    ...(input.designDirection?.trim()
+      ? { designDirection: input.designDirection.trim() }
+      : {}),
     ...(voiceTone ? { voiceTone } : {}),
     ...(brandSummary ? { brandSummary } : {}),
   };
@@ -2748,6 +2816,7 @@ export async function loadStyleBrand(projectId: string): Promise<StyleBrand> {
     darkLogoFileId: saved.darkFileId ?? null,
     logoFileIsDark: useDarkLogoFile || (!logo && Boolean(saved.dark)),
     darkSurface,
+    designDirection: designMdDescription(designMd),
   };
 }
 
@@ -2961,10 +3030,22 @@ export async function advanceCmoMedia(
         let rejectionReasons: (string | null | undefined)[] = existingJobs
           .filter((candidate) => candidate.rejected)
           .map((candidate) => candidate.rejectionReason);
+        const parentInWanted =
+          Boolean(piece.videoOf) &&
+          wanted.some((candidate) => candidate.id === piece.videoOf);
+        const allowShortHarness =
+          slot === 0 &&
+          (isCmoShortVideoHarnessEligible(piece) ||
+            (Boolean(piece.videoOf) &&
+              !parentInWanted &&
+              cmoPieceHarnessMode() === "all" &&
+              !isCmoShapedVideoFormat(piece.channel, piece.format) &&
+              (cmoPieceIsVideo(piece) || cmoPieceIsTalking(piece))));
         let action = cmoSlotAction(piece, existingJobs, {
           picker: picker && styled(piece),
           pick,
           creativeHarness: slot === 0 && creativeHarnessIds.has(piece.id),
+          shortVideoHarness: allowShortHarness,
         });
         currentAction = action;
         // The deck's one job is not started yet, or starts in this pass: its
@@ -3109,7 +3190,9 @@ export async function advanceCmoMedia(
         started.add(startKey);
         stage = "layout";
         const availablePictures =
-          piece.shortFormat === "voiceover" && !piece.visualFileIds?.length
+          !isHarnessAttempt &&
+          piece.shortFormat === "voiceover" &&
+          !piece.visualFileIds?.length
             ? []
             : (brandPictures ??= await listCmoBrandPictures(projectId));
         // The site's videos ground a harness design, and a short may show
@@ -3152,9 +3235,10 @@ export async function advanceCmoMedia(
             ? cmoRetryFeedback(rejectionReasons)
             : null;
         const styleMeta =
-          (isHarnessAttempt || styled(piece)) &&
-          action.step !== "video" &&
-          action.step !== "talking"
+          isHarnessAttempt ||
+          (styled(piece) &&
+            action.step !== "video" &&
+            action.step !== "talking")
             ? await brandFor()
             : null;
         for (const attempt of attempts) {
@@ -3193,6 +3277,7 @@ export async function advanceCmoMedia(
             colours: styleMeta?.colours ?? [],
             fonts: styleMeta?.fonts ?? [],
             darkSurface: styleMeta?.darkSurface === true,
+            designDirection: styleMeta?.designDirection ?? null,
             logoFileId: styleMeta?.logoFileId ?? null,
             onLightLogoFileId: styleMeta?.lightLogoFileId ?? null,
             onDarkLogoFileId: styleMeta?.darkLogoFileId ?? null,
@@ -3771,12 +3856,18 @@ async function talkingVoiceAndPresenter(
   // Prefer the owner's consented photo unless they explicitly picked a stock
   // default presenter in Video settings.
   const hasOwnerPhoto = await hasConsentedCmoPresenter(context.cuso.projectId);
-  const requested =
+  const rawRequested =
     piece.presenter === "owner" ||
     (hasOwnerPhoto &&
       (defaultPresenter === null || defaultPresenter === "owner"))
       ? "owner"
       : (piece.presenter ?? defaultPresenter ?? "");
+  // Keep carpentry-workshop stock presenter "david" out of software/digital
+  // brands unless the owner explicitly selected him in Video settings.
+  const requested =
+    rawRequested === "david" && defaultPresenter !== "david"
+      ? "jonas"
+      : rawRequested;
   // Without a consented photo, "owner" falls back to the first stock presenter.
   const presenter = (await talkingVideoPresenter({
     projectId: context.cuso.projectId,
@@ -3832,6 +3923,8 @@ async function start(
     fonts?: string[];
     /** Whether the brand's primary surface is dark. */
     darkSurface?: boolean;
+    /** Visual design-language description from DESIGN.md. */
+    designDirection?: string | null;
     /** The brand's logo file, a styled picture's second image. */
     logoFileId?: string | null;
     /** The logos for a light and for a dark background, for a harness job. */
@@ -3872,6 +3965,75 @@ async function start(
     forCmoMonth: true,
   };
   try {
+    if (
+      (action.step === "short" || action.step === "talking") &&
+      action.attempt === "h1"
+    ) {
+      const { namedReferenceFiles, extraReferenceFileIds } =
+        buildCmoHarnessNamedReferences({
+          logoFileId: input.logoFileId,
+          onLightLogoFileId: input.onLightLogoFileId,
+          onDarkLogoFileId: input.onDarkLogoFileId,
+          brandPictures: input.brandPictures,
+          brandVideos: input.brandVideos,
+          explicitReferenceIds: input.references,
+        });
+      const brandVideoFileIds = (input.brandVideos ?? []).map(
+        (video) => video.fileId,
+      );
+      const brief = [
+        piece.title,
+        visualWithRegenNote(piece.visual?.trim(), piece.mediaRegenNote),
+        piece.draft?.trim(),
+      ]
+        .filter((part): part is string => Boolean(part))
+        .join("\n\n");
+      const parsedBrain = context.cuso.brandBrain
+        ? parseBrandBrain(context.cuso.brandBrain)
+        : null;
+      const audience =
+        parsedBrain?.audience
+          ?.map((entry) => entry.trim())
+          .filter(Boolean)
+          .join(", ") || null;
+      await createShortVideoHarnessJob({
+        projectId: scope.projectId,
+        workspaceId: scope.workspaceId,
+        userId: scope.userId,
+        idempotencyKey,
+        forCmoMonth: true,
+        ...(context.picksPictures
+          ? {
+              monthConcurrency:
+                LIMITS.CMO_PICKED_MONTH_CONCURRENT_JOBS_PER_PROJECT,
+            }
+          : {}),
+        sokoBotId: context.cuso.sokoBotId,
+        prompt: brief || piece.title,
+        channel: piece.channel,
+        ...(piece.angle ? { angle: piece.angle } : {}),
+        ...(piece.trendFormat ? { trendFormat: piece.trendFormat } : {}),
+        seedCaption: piece.draft?.trim() || null,
+        seedScript: piece.script?.trim() || null,
+        seedHook: piece.hookLine?.trim() || piece.headline?.trim() || null,
+        languageCode: piece.languageCode ?? "en",
+        verifiedFacts: cmoPieceVerifiedFacts(context, piece),
+        referenceFileIds: extraReferenceFileIds,
+        ...(namedReferenceFiles.length > 0 ? { namedReferenceFiles } : {}),
+        ...(brandVideoFileIds.length > 0 ? { brandVideoFileIds } : {}),
+        brand: buildCmoHarnessBrand({
+          cuso: context.cuso,
+          colours: input.colours,
+          fonts: input.fonts ?? [],
+          darkSurface: input.darkSurface === true,
+          designDirection: input.designDirection ?? null,
+          brandVideos: input.brandVideos,
+        }),
+        audience,
+        ...(input.harnessChain ? { harnessChain: input.harnessChain } : {}),
+      });
+      return "started";
+    }
     if (action.step === "talking") {
       const vs = piece.videoSettings;
       await createTalkingVideoJob({
@@ -3939,6 +4101,13 @@ async function start(
           explicitReferenceIds: input.references,
         });
       const coAuthored = isCmoPieceHarnessEligible(piece);
+      const [refImage, refTraits] =
+        coAuthored && piece.styleReferenceId && referenceLibraryAvailable()
+          ? await Promise.all([
+              readReferenceImage(piece.styleReferenceId).catch(() => null),
+              readStyleTraits(piece.styleReferenceId).catch(() => null),
+            ])
+          : [null, null];
       await createCreativeHarnessJob({
         ...(coAuthored
           ? {
@@ -3957,6 +4126,19 @@ async function start(
                 },
                 verifiedFacts: cmoPieceVerifiedFacts(context, piece),
                 recentChannelArchetypes: input.recentChannelArchetypes ?? [],
+                ...(piece.angle ? { angle: piece.angle } : {}),
+                ...(piece.trendFormat
+                  ? { trendFormat: piece.trendFormat }
+                  : {}),
+                ...(refImage
+                  ? {
+                      styleReference: {
+                        png: refImage.bytes,
+                        description: refImage.description,
+                        traits: refTraits,
+                      },
+                    }
+                  : {}),
               },
             }
           : {}),
@@ -3988,6 +4170,7 @@ async function start(
           colours: input.colours,
           fonts: input.fonts ?? [],
           darkSurface: input.darkSurface === true,
+          designDirection: input.designDirection ?? null,
           brandVideos: input.brandVideos,
         }),
         ...(input.harnessChain ? { harnessChain: input.harnessChain } : {}),
@@ -4102,11 +4285,7 @@ async function start(
       // One entry per piece: a month can refuse several on one event.
       { cmoPieces: [{ id: piece.id, failure: messageSafeErrorFields(error) }] },
     );
-    if (
-      action.step === "image" &&
-      action.attempt === "h1" &&
-      error.status === 429
-    ) {
+    if (action.attempt === "h1" && error.status === 429) {
       // Harness concurrency cap (2/project) only stops further harness starts
       // so non-harness pieces in the same round keep their general capacity.
       return "stop_harness";
@@ -4450,6 +4629,33 @@ async function attachFile(
     // template path instead of posting its cover alone.
     if (slotsOf(piece) > 1) {
       return rejectCoAuthoredPiece(job, "the deck's slide record is missing");
+    }
+  }
+  if (
+    !piece.videoOf &&
+    job.attempt === "h1" &&
+    (job.step === "short" || job.step === "talking")
+  ) {
+    const outcome = await readPieceHarnessOutcome({
+      projectId: context.cuso.projectId,
+      id: job.id,
+    });
+    if (outcome) {
+      const alreadySaved =
+        piece.coAuthored?.sourceVisualKey === job.visualKey &&
+        piece.coAuthored.visualKey === cmoVisualKey(piece);
+      if (!alreadySaved) {
+        const saved = await saveCoAuthoredCopy(
+          context,
+          drive,
+          piece,
+          job,
+          outcome,
+        );
+        if (typeof saved === "object") {
+          return rejectCoAuthoredPiece(job, saved.rejected);
+        }
+      }
     }
   }
   const layoutOnly =

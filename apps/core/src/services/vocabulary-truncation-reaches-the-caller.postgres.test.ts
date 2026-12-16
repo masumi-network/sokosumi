@@ -22,8 +22,8 @@ import { writeVersionChunks } from "@/services/file-index.service";
 import {
   processFileSuggestionJobs,
   runSuggestionJob,
-  SUGGESTION_VOCABULARY_MAX,
 } from "@/services/file-suggestions.service";
+import { SUGGESTION_VOCABULARY_MAX } from "@/services/file-vocabulary-allocation";
 
 /**
  * A cap that fires and tells nobody, one frame further along.

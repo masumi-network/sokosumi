@@ -749,16 +749,15 @@ export async function getCmoOverview(
     viewerCanApproveRead,
     billingRead,
     billingRead.then((state) =>
-      limit(() =>
-        readCmoCreditUsage({
-          projectId: cuso.projectId,
-          sokoBotId: cuso.sokoBotId,
-          tier: state.paid.subscribed ? state.paid.tier : null,
-          periodStart: state.periodStart,
-          now,
-          scope: mainnetScope,
-        }),
-      ),
+      readCmoCreditUsage({
+        projectId: cuso.projectId,
+        sokoBotId: cuso.sokoBotId,
+        tier: state.paid.subscribed ? state.paid.tier : null,
+        periodStart: state.periodStart,
+        now,
+        scope: mainnetScope,
+        limit,
+      }),
     ),
     billingRead.then((state) =>
       limit(() =>
@@ -1699,16 +1698,15 @@ export async function getCmoOverviewShell(
     viewerCanApproveRead,
     billingRead,
     billingRead.then((state) =>
-      limit(() =>
-        readCmoCreditUsage({
-          projectId: cuso.projectId,
-          sokoBotId: cuso.sokoBotId,
-          tier: state.paid.subscribed ? state.paid.tier : null,
-          periodStart: state.periodStart,
-          now,
-          scope: mainnetScope,
-        }),
-      ),
+      readCmoCreditUsage({
+        projectId: cuso.projectId,
+        sokoBotId: cuso.sokoBotId,
+        tier: state.paid.subscribed ? state.paid.tier : null,
+        periodStart: state.periodStart,
+        now,
+        scope: mainnetScope,
+        limit,
+      }),
     ),
     billingRead.then((state) =>
       limit(() =>

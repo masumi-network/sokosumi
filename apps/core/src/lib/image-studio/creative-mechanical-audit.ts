@@ -1,4 +1,8 @@
 import sharp from "sharp";
+import {
+  bareBulletOpenerProblem,
+  thirdPartyFirstPersonProblem,
+} from "@/lib/social-post-writing";
 import type { PieceHarnessMode } from "./poster-archetypes";
 
 export const LOGO_MIN_CONTRAST = 3;
@@ -25,12 +29,13 @@ export const MECHANICAL_FINDING_CODES = [
   "caption_too_long",
   "copy_slop",
   "copy_incomplete",
+  "studio_poster_audit",
 ] as const;
 export type MechanicalFindingCode = (typeof MECHANICAL_FINDING_CODES)[number];
 
 /** Blocking findings only a new render clears; new words never do. */
 export const VISUAL_ONLY_FINDING_CODES: ReadonlySet<MechanicalFindingCode> =
-  new Set(["broken_image", "logo_contrast"]);
+  new Set(["broken_image", "logo_contrast", "studio_poster_audit"]);
 
 export interface MechanicalFinding {
   code: MechanicalFindingCode;
@@ -351,6 +356,9 @@ export function auditPieceCopy(input: {
   /** Most characters the caption may have on its network, when known. */
   captionLimit?: number | null;
   captionLength?: (text: string) => number;
+  /** Optional brand site URL so external citations are distinguished from own links. */
+  brandWebsiteUrl?: string | null;
+  angle?: string | null;
 }): MechanicalFinding[] {
   const { copy, mode } = input;
   const findings: MechanicalFinding[] = [];
@@ -380,6 +388,28 @@ export function auditPieceCopy(input: {
         message: `The copy uses ${name}. Rewrite that line in plain words.`,
       });
     }
+  }
+  const bareBullets = bareBulletOpenerProblem(copy.caption);
+  if (bareBullets) {
+    findings.push({
+      code: "copy_slop",
+      severity: "p0",
+      message: `The caption ${bareBullets}.`,
+    });
+  }
+  const thirdPartyOur = thirdPartyFirstPersonProblem({
+    text: copy.caption,
+    headline: copy.headline,
+    firstComment: copy.firstComment,
+    brandWebsiteUrl: input.brandWebsiteUrl,
+    angle: input.angle,
+  });
+  if (thirdPartyOur) {
+    findings.push({
+      code: "copy_slop",
+      severity: "p0",
+      message: `The copy ${thirdPartyOur}.`,
+    });
   }
   const loose = ungroundedNumbers(written, input.verifiedFacts);
   if (loose.length > 0) {

@@ -47,6 +47,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("local Coworker chat runtimes", () => {
+  it("are off unless switched on", () => {
+    vi.stubEnv("COWORKER_CHAT_RUNTIME_ENABLED", undefined);
+    expect(validateEnv().COWORKER_CHAT_RUNTIME_ENABLED).toBe(false);
+    vi.stubEnv("COWORKER_CHAT_RUNTIME_ENABLED", "true");
+    expect(validateEnv().COWORKER_CHAT_RUNTIME_ENABLED).toBe(true);
+  });
+});
+
 describe("automatic ad eval configuration", () => {
   it("defaults off with bounded daily budgets", () => {
     for (const key of [
@@ -462,6 +471,23 @@ describe("CMO hire allowlist", () => {
       "tester@acme.io",
       "@qa.io",
     ]);
+  });
+});
+
+describe("connected calendar sync accounts", () => {
+  it.each([
+    [undefined, []],
+    ["", []],
+    [" u1 , u2 ", ["u1", "u2"]],
+    [" * ", "*"],
+  ])("parses %j as %j", (value, owners) => {
+    vi.stubEnv("CONNECTED_CALENDAR_SYNC_USER_IDS", value);
+    expect(validateEnv().CONNECTED_CALENDAR_SYNC_USER_IDS).toEqual(owners);
+  });
+
+  it("rejects * inside a list", () => {
+    vi.stubEnv("CONNECTED_CALENDAR_SYNC_USER_IDS", "u1,*");
+    expectInvalidEnvironment('\\"*\\" must stand alone');
   });
 });
 

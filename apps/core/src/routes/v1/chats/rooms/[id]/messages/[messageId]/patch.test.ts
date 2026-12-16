@@ -121,6 +121,7 @@ function createApp(
 
 const userAuthContext: AuthVariables["authContext"] = {
   actor: "user",
+  authenticationMethod: "session",
   userId: USER_ID,
   organizationId: "org_1",
   role: "user",
@@ -233,6 +234,31 @@ describe("PATCH /chats/rooms/:id/messages/:messageId", () => {
       expect(response.status).toBe(200);
     },
   );
+
+  it("stamps delegated edits while preserving message metadata", async () => {
+    messageFindFirstMock.mockResolvedValue({
+      ...mappedMessage,
+      metadata: { client_message_id: "client-id" },
+    });
+    const response = await patchMessage(
+      { content: "delegated edit" },
+      {
+        ...userAuthContext,
+        authenticationMethod: "api_key",
+      },
+    );
+    expect(response.status).toBe(200);
+    expect(messageUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          metadata: {
+            client_message_id: "client-id",
+            source: "delegated_user",
+          },
+        }),
+      }),
+    );
+  });
 
   it("updates content and sets editedAt when content changes", async () => {
     const response = await patchMessage({ content: "hello fixed" });

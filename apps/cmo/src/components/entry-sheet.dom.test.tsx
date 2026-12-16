@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cmoOverview } from "../test-fixtures/cmo";
 import { EntrySheet } from "./entry-sheet";
 
+const mockPresent = vi.hoisted(() => ({ value: true }));
+
 // The sheet's entrance has nothing to animate in a test DOM.
 vi.mock("motion/react", () => {
   const plain =
@@ -21,6 +23,7 @@ vi.mock("motion/react", () => {
   return {
     AnimatePresence: ({ children }: { children: ReactNode }) => children,
     motion: { div: plain("div"), aside: plain("aside") },
+    useIsPresent: () => mockPresent.value,
   };
 });
 
@@ -28,6 +31,7 @@ let root: Root;
 let host: HTMLDivElement;
 
 beforeEach(() => {
+  mockPresent.value = true;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   host = document.createElement("div");
   document.body.append(host);
@@ -209,6 +213,58 @@ describe("EntrySheet PostPreview", () => {
       );
     });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes no press and no key while it fades out after Escape, so the next press reaches the page", async () => {
+    const onClose = vi.fn();
+    const onPrev = vi.fn();
+    const scrim = () => host.querySelector<HTMLElement>(".sheet-scrim");
+    const dialog = () => host.querySelector<HTMLElement>('[role="dialog"]');
+
+    // The page keeps the sheet mounted while it fades out.
+    await act(async () => {
+      root.render(
+        <EntrySheet
+          entry={baseEntry}
+          overview={cmoOverview()}
+          onClose={onClose}
+          onPrev={onPrev}
+        />,
+      );
+    });
+    expect(scrim()?.style.pointerEvents).toBe("");
+    expect(dialog()?.style.pointerEvents).toBe("");
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(scrim()?.style.pointerEvents).toBe("none");
+    expect(dialog()?.style.pointerEvents).toBe("none");
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft" }));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onPrev).not.toHaveBeenCalled();
+
+    // Opened on another post, it works again.
+    await act(async () => {
+      root.render(
+        <EntrySheet
+          entry={{ ...baseEntry, id: "cal-2" }}
+          overview={cmoOverview()}
+          onClose={onClose}
+          onPrev={onPrev}
+        />,
+      );
+    });
+    expect(scrim()?.style.pointerEvents).toBe("");
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft" }));
+    });
+    expect(onPrev).toHaveBeenCalledTimes(1);
   });
 
   it("triggers one-click Regenerate visual on an unsent social post with media", async () => {
@@ -732,5 +788,47 @@ describe("EntrySheet native platform previews and corner Cuso quick-chat", () =>
       );
     });
     expect(host.querySelector(".cuso-corner-pop")).toBeNull();
+  });
+
+  it("re-enables interaction when the same entry is reopened mid-exit", async () => {
+    const overview = cmoOverview();
+    const onClose = vi.fn();
+    const entry = { ...baseEntry, id: "same-1", channel: "x", format: "post" };
+
+    await act(async () => {
+      root.render(
+        <EntrySheet entry={entry} overview={overview} onClose={onClose} />,
+      );
+    });
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(
+      host.querySelector<HTMLElement>(".sheet-scrim")?.style.pointerEvents,
+    ).toBe("none");
+
+    // Simulate AnimatePresence exiting, then reopening the same entry mid-exit.
+    mockPresent.value = false;
+    await act(async () => {
+      root.render(
+        <EntrySheet entry={entry} overview={overview} onClose={onClose} />,
+      );
+    });
+    mockPresent.value = true;
+    await act(async () => {
+      root.render(
+        <EntrySheet entry={entry} overview={overview} onClose={onClose} />,
+      );
+    });
+
+    expect(
+      host.querySelector<HTMLElement>(".sheet-scrim")?.style.pointerEvents,
+    ).toBe("");
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });

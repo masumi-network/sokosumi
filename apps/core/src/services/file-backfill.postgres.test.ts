@@ -234,7 +234,7 @@ describe.skipIf(!enabled)("Drive store backfill", () => {
     listMock.mockRejectedValue(new Error("Blob store unavailable"));
     const warnings = expectCoreLogWhys(
       "warn",
-      "Could not adopt the Drive store; the search served the catalog",
+      "Could not adopt the Drive store; the read served what it had",
       [
         "Listing or recording the Drive store failed",
         "Listing or recording the Drive store failed",

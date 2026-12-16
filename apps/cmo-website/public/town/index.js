@@ -20,13 +20,6 @@ async function init() {
   sheet.replaceSync(styles);
   content.querySelector(".row").insertAdjacentHTML("afterbegin", street);
   content.querySelector(".walker").innerHTML = poses;
-  const figure = document.querySelector("#painter .cuso-figure");
-  if (figure) {
-    const greeting = content.querySelector(".walker svg").cloneNode(true);
-    greeting.querySelector('[data-pose="walk"]').remove();
-    greeting.querySelector('[data-pose="friendly"]').removeAttribute("visibility");
-    figure.replaceChildren(greeting);
-  }
   const strip = content.querySelector(".channel-strip");
   const platforms = content.querySelector(".platforms");
   for (const source of host.querySelectorAll("[data-shortcut]")) {
@@ -60,7 +53,8 @@ async function init() {
   const row = find(".row");
   const modal = find("dialog");
   const mobile = matchMedia("(max-width: 720px)");
-  const smooth = () => (find("#motion").dataset.paused === "true" ? "instant" : "smooth");
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const smooth = () => (reducedMotion.matches ? "instant" : "smooth");
   let current = 0;
   let entry = null;
   const facades = [
@@ -96,7 +90,7 @@ async function init() {
     marks,
     icon,
     notice,
-  } = createFeeds({ feeds, modal, find, tabs, smooth });
+  } = createFeeds({ feeds, modal, find, tabs, smooth, reducedMotion });
   const timelines = new Map();
   const featured = {
     instagram: 0,
@@ -228,16 +222,16 @@ async function init() {
   modal.onclose = () => {
     stopReels();
     host.removeAttribute("data-open");
-    if (entry?.closest(".channel-strip")) {
-      entry.focus({ preventScroll: true });
-      return;
-    }
-    const shop = shops[current];
-    shop.focus({ preventScroll: true });
-    const bounds = shop.getBoundingClientRect();
+    const fromStrip = entry?.closest(".channel-strip");
+    const target = fromStrip ? entry : shops[current];
+    target.focus({ preventScroll: true });
+    const bounds = target.getBoundingClientRect();
     const outer = viewport.getBoundingClientRect();
-    if (bounds.left < outer.left - 2 || bounds.right > outer.right + 2)
-      shop.scrollIntoView({ block: "nearest", inline: "center", behavior: smooth() });
+    const center = bounds.top + bounds.height / 2;
+    const offscreen = center < 0 || center > window.innerHeight;
+    if (offscreen || (!fromStrip && (bounds.left < outer.left - 2 || bounds.right > outer.right + 2))) {
+      target.scrollIntoView({ block: offscreen ? "center" : "nearest", inline: "center", behavior: smooth() });
+    }
   };
   find("#left").onclick = () => pan(-1);
   find("#right").onclick = () => pan(1);
@@ -251,7 +245,7 @@ async function init() {
   mobile.addEventListener("change", resize);
   resize();
   animateStreet({
-    find,
+    reducedMotion,
     scene,
     row,
     viewport,

@@ -219,6 +219,8 @@ export async function failMentionThoughtPlaceholder(params: {
   sourceMessageId: string;
   mentionId: string;
   onlyWhenFailed?: boolean;
+  /** `mention_failure.kind`, for a card that says why (Web `FailedMentionCard`). */
+  failureKind?: string;
 }): Promise<void> {
   if (!params.placeholderId) return;
 
@@ -240,6 +242,9 @@ export async function failMentionThoughtPlaceholder(params: {
           in_reply_to_message_id: params.sourceMessageId,
           mention_id: params.mentionId,
           mention_failed: true,
+          ...(params.failureKind && {
+            mention_failure: { kind: params.failureKind },
+          }),
         },
       },
     });
@@ -297,6 +302,7 @@ export async function failMentionWithCoworkerShell(params: {
   sokoBotId?: string | null;
   existingPlaceholderId: string | null;
   error: unknown;
+  failureKind?: string;
 }): Promise<void> {
   let placeholderId = params.existingPlaceholderId;
   if (placeholderId) {
@@ -326,6 +332,7 @@ export async function failMentionWithCoworkerShell(params: {
       placeholderId,
       sourceMessageId: params.sourceMessageId,
       mentionId: params.mentionId,
+      failureKind: params.failureKind,
     });
   } catch (publishError) {
     emitCoreError(

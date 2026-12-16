@@ -164,6 +164,80 @@ export function stackedCaveatsProblem(text: string): string | null {
     : null;
 }
 
+const THIRD_PARTY_OUR_METRIC_RE =
+  /\bour\s+(?:ai\s+)?(?:clicks|traffic|impressions|visits|sessions|ctr|study|survey|report|benchmark|analysis|data|research|findings)\b/i;
+
+const EXTERNAL_RESEARCH_CITE_RE =
+  /\b(?:nine-site|multi-site|\d+-site|search engine land|according to|new study|study\s+(?:by|from|of|tracked|found)|survey\s+(?:by|from|of|found)|report\s+(?:by|from|found)|analysis\s+(?:by|from|of|found)|research\s+(?:by|from|found))\b/i;
+
+function normalizeHost(rawUrl: string | null | undefined): string | null {
+  if (!rawUrl?.trim()) return null;
+  try {
+    return new globalThis.URL(
+      /^https?:\/\//i.test(rawUrl.trim())
+        ? rawUrl.trim()
+        : `https://${rawUrl.trim()}`,
+    ).hostname.replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
+
+function hasExternalSourceUrl(
+  text: string | null | undefined,
+  brandHost: string | null,
+): boolean {
+  if (!text || !brandHost) return false;
+  for (const [raw] of text.matchAll(LINK)) {
+    const clean = raw.slice(0, raw.length - trailingLength(raw));
+    const host = normalizeHost(clean);
+    if (!host) continue;
+    if (host !== brandHost && !host.endsWith(`.${brandHost}`)) return true;
+  }
+  return false;
+}
+
+/**
+ * Flags posts or headlines that attach first-person "our" to third-party
+ * studies, publisher research, or external metrics (e.g. "Our AI clicks are up"
+ * when citing a Search Engine Land multi-site study).
+ */
+export function thirdPartyFirstPersonProblem(input: {
+  text: string;
+  headline?: string | null;
+  firstComment?: string | null;
+  brandWebsiteUrl?: string | null;
+  angle?: string | null;
+}): string | null {
+  const checked = [input.headline, input.text].filter(Boolean).join("\n");
+  const match = checked.match(THIRD_PARTY_OUR_METRIC_RE);
+  if (!match) return null;
+  const brandHost = normalizeHost(input.brandWebsiteUrl);
+  const combined = [input.headline, input.text, input.firstComment]
+    .filter(Boolean)
+    .join("\n");
+  const citesExternal =
+    input.angle === "news_share" ||
+    input.angle === "breaking_news" ||
+    EXTERNAL_RESEARCH_CITE_RE.test(combined) ||
+    hasExternalSourceUrl(input.firstComment, brandHost) ||
+    (brandHost !== null && hasExternalSourceUrl(input.text, brandHost));
+  if (!citesExternal) return null;
+  return `attributes third-party research or metrics to "our" ("${match[0]}"); attribute external studies and numbers to the named source or publisher instead of "we"/"our"`;
+}
+
+const BARE_BULLET_LINE_RE = /^\s*(?:[-•*])\s+/;
+
+/**
+ * Flags posts that open directly on a bare bullet list (e.g. glossary bullets)
+ * with no human opening hook sentence ahead of bullet 1.
+ */
+export function bareBulletOpenerProblem(text: string): string | null {
+  const firstLine = text.split(/\r?\n/).find((line) => line.trim().length > 0);
+  if (!firstLine || !BARE_BULLET_LINE_RE.test(firstLine)) return null;
+  return 'starts straight on a bare bullet list without an opening sentence; open with one concrete human line stating the stake before any bullets (and avoid dry "Term: definition" glossary bullets)';
+}
+
 /** What a text breaks of the copy rules every bot's writing guide states. */
 export function bannedCopyProblems(text: string): string[] {
   const problems = BANNED_COPY.filter(({ pattern }) => pattern.test(text)).map(

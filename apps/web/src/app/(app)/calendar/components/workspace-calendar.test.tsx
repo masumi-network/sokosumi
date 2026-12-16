@@ -268,7 +268,6 @@ function renderCalendar(
       <CalendarSidebarSlot />
       <LinkFromSearch />
       <WorkspaceCalendar
-        activeOrganizationId="org"
         canViewAs
         connections={[
           {
@@ -286,11 +285,9 @@ function renderCalendar(
         initialDate="2026-12-01"
         items={ITEMS}
         latestDate="2027-02-28"
-        loadedView="week"
         newsletterEnabled
         people={[PATRICK, ALBINA]}
         renderedTimezone="UTC"
-        sources={[]}
         todayKey="2026-11-30"
         workspaceId="ws"
         {...props}

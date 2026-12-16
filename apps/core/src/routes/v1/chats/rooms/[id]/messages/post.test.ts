@@ -279,6 +279,7 @@ function createApp(
 
 const userAuthContext: AuthVariables["authContext"] = {
   actor: "user",
+  authenticationMethod: "session",
   userId: USER_ID,
   organizationId: "org_1",
   role: "user",
@@ -530,6 +531,47 @@ afterEach(async () => {
 });
 
 describe("POST /chats/rooms/{id}/messages", () => {
+  it.each([
+    { authenticationMethod: "api_key" as const, delegated: true },
+    { authenticationMethod: "oauth" as const, delegated: true },
+    {
+      authenticationMethod: "oauth" as const,
+      firstPartyClient: true,
+      delegated: false,
+    },
+    {
+      authenticationMethod: "session" as const,
+      impersonatedBy: "admin",
+      delegated: true,
+    },
+    { authenticationMethod: "session" as const, delegated: false },
+  ])(
+    "stamps delegated posts from $authenticationMethod ($delegated)",
+    async ({ delegated, ...auth }) => {
+      roomFindFirstMock.mockResolvedValue(
+        roomWithMembers({
+          kind: "channel",
+          userMembers: [{ userId: USER_ID, user: { name: USER_ID } }],
+        }),
+      );
+      messageCreateMock.mockResolvedValue(
+        createdMessage({ senderUserId: USER_ID }),
+      );
+      const response = await createApp({ ...userAuthContext, ...auth }).request(
+        `/${ROOM_ID}/messages`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content: "Hello" }),
+        },
+      );
+      expect(response.status).toBe(201);
+      expect(messageCreateMock.mock.calls[0]?.[0].data.metadata?.source).toBe(
+        delegated ? "delegated_user" : undefined,
+      );
+    },
+  );
+
   it.each([
     { kind: "channel" as const, recipients: [ALICE_ID, BOB_ID] },
     { kind: "direct" as const, recipients: [ALICE_ID] },
@@ -2040,6 +2082,42 @@ describe("POST /chats/rooms/{id}/messages", () => {
 
       expect(response.status).toBe(400);
       expect(prismaTransactionMock).not.toHaveBeenCalled();
+    });
+
+    it("keeps the sender's page for AI readers and out of the reply", async () => {
+      const page = {
+        title: "Calendar",
+        path: "/calendar",
+        summary: "The month's posts by day.",
+      };
+      roomFindFirstMock.mockResolvedValue(roomWithMembers());
+      messageCreateMock.mockResolvedValue(
+        createdMessage({
+          senderUserId: USER_ID,
+          metadata: { page_context: page },
+        }),
+      );
+
+      const app = createApp(userAuthContext);
+      const response = await app.request(`/${ROOM_ID}/messages`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          content: "move the second post",
+          pageContext: page,
+        }),
+      });
+
+      expect(response.status).toBe(201);
+      const body = await response.json();
+      expect(body.data.metadata).toBeNull();
+      expect(messageCreateMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            metadata: { page_context: page },
+          }),
+        }),
+      );
     });
 
     it("refuses more than three skills", async () => {

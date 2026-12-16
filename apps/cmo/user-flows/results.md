@@ -14,7 +14,7 @@
 
 - Pre-CMO history (up to 90 days) sits cleanly beside post-CMO performance with a clear **Before CMO.xyz | After CMO.xyz** vertical cutoff at the date Cuso started.
 - Only real reported numbers appear: missing counters stay omitted, follower lines forward-fill strictly between observed daily snapshots (never fabricated before the first snapshot), and a newly published post without numbers yet says `"Numbers arrive after the daily sync"`.
-- In-progress generating cards stay compact with a loading spinner (never hiding behind a full-height empty media box or showing unfinished titles), and unconnected channel placeholders sit in a compact strip below each week's real cards.
+- In-progress generating cards stay compact with a loading spinner (never hiding behind a full-height empty media box or showing unfinished titles), and unconnected channel placeholders sit collapsed by default in a single-row hairline summary bar below each week's real cards (with per-channel connect pills and a "Show N" / "Hide" disclosure toggle).
 
 ## Missing today
 
