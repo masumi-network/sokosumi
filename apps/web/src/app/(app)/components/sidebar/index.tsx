@@ -85,7 +85,6 @@ export function mapAccountCreditsChrome(
 
 interface SidebarProps {
   workspaceSwitcher: ReactNode;
-  accountFooter?: ReactNode;
   chatList: ReactNode;
   newsletterEnabled: boolean;
   companyManage: boolean;

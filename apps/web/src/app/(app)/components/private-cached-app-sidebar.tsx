@@ -10,7 +10,6 @@ import WorkspaceSwitcherMenu from "./workspace-switcher/workspace-switcher-menu.
 interface PrivateCachedAppSidebarProps {
   sessionUser: SessionUser;
   activeOrganizationId: string | null;
-  adminMenuEnabled: boolean;
   newsletterEnabled: boolean;
   companyManage: boolean;
   omiBetaEnabled?: boolean;

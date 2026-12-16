@@ -45,7 +45,6 @@ export default async function CompanyHolidaysPage({
       company={company}
       calendar={
         <WorkspaceCalendar
-          activeOrganizationId={calendar.activeOrganizationId}
           calendarKey={calendar.calendarKey}
           canViewAs={false}
           currentUserId={calendar.currentUserId}
@@ -53,11 +52,9 @@ export default async function CompanyHolidaysPage({
           initialDate={calendar.initialDate}
           items={calendar.items}
           latestDate={calendar.latestDate}
-          loadedView={calendar.view}
           people={calendar.people}
           preset="leave"
           renderedTimezone={calendar.renderedTimezone}
-          sources={calendar.sources}
           todayKey={calendar.todayKey}
           workspaceId={calendar.workspaceId}
         />

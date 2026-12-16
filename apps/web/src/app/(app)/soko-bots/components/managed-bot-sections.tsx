@@ -210,13 +210,11 @@ export function ArchivedBotRows({
  */
 export async function ManagedBotSections({
   title,
-  note,
   action,
   bots,
   emptyText,
 }: {
   title: string;
-  note?: string;
   action?: ReactNode;
   bots: ManagedBot[];
   emptyText: string;
@@ -231,12 +229,7 @@ export async function ManagedBotSections({
 
   return (
     <>
-      <AgentsSection
-        id="soko-bots-manage"
-        title={title}
-        note={note}
-        action={action}
-      >
+      <AgentsSection id="soko-bots-manage" title={title} action={action}>
         {live.length > 0 ? (
           <LiveBotRows bots={live} t={t} tDir={tDir} />
         ) : (

@@ -11,15 +11,17 @@ vi.mock("next-intl", () => ({
 describe("CalendarClientUpgradeModal", () => {
   it("requires the user to reload before continuing", async () => {
     const user = userEvent.setup();
-    const handleReload = vi.fn();
+    const reload = vi.fn();
+    vi.stubGlobal("location", { ...window.location, reload });
 
-    render(<CalendarClientUpgradeModal open onReload={handleReload} />);
+    render(<CalendarClientUpgradeModal open />);
 
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "reload" }));
 
-    expect(handleReload).toHaveBeenCalledOnce();
+    expect(reload).toHaveBeenCalledOnce();
+    vi.unstubAllGlobals();
   });
 });

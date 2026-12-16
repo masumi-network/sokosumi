@@ -9,7 +9,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { cn } from "@/lib/utils";
 
 /** The id of a SeoField's help text, for the input's aria-describedby. */
 export function seoFieldHelpId(id: string) {
@@ -51,8 +50,6 @@ export function SeoSelect({
   required,
   disabled,
   lang,
-  size = "default",
-  triggerClassName,
 }: {
   id: string;
   name?: string;
@@ -64,8 +61,6 @@ export function SeoSelect({
   required?: boolean;
   disabled?: boolean;
   lang?: string;
-  size?: "sm" | "default";
-  triggerClassName?: string;
 }) {
   return (
     <Select
@@ -76,12 +71,7 @@ export function SeoSelect({
       required={required}
       disabled={disabled}
     >
-      <SelectTrigger
-        id={id}
-        lang={lang}
-        size={size}
-        className={cn("w-full", triggerClassName)}
-      >
+      <SelectTrigger id={id} lang={lang} className="w-full">
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent lang={lang}>

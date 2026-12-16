@@ -265,7 +265,6 @@ function SocialCalendar({
   // status chips and network icons are how that layer draws its entries.
   return (
     <WorkspaceCalendar
-      activeOrganizationId={calendar.activeOrganizationId}
       calendarKey={calendar.calendarKey}
       canViewAs={false}
       currentUserId={calendar.currentUserId}
@@ -273,12 +272,10 @@ function SocialCalendar({
       initialDate={calendar.initialDate}
       items={calendar.items}
       latestDate={calendar.latestDate}
-      loadedView={calendar.view}
       lockedProjectId={lockedProjectId}
       people={calendar.people}
       preset="social"
       renderedTimezone={calendar.renderedTimezone}
-      sources={calendar.sources}
       todayKey={calendar.todayKey}
       workspaceId={calendar.workspaceId}
     />

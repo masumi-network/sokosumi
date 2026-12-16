@@ -22,11 +22,7 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useBrowseChannelsSearch } from "@/hooks/effects/use-browse-channels-search";
 
-export function BrowseChannelsDialog({
-  triggerClassName,
-}: {
-  triggerClassName?: string;
-}) {
+export function BrowseChannelsDialog() {
   const t = useTranslations("App.Channels.Browse");
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -78,10 +74,7 @@ export function BrowseChannelsDialog({
           type="button"
           variant="ghost"
           size="icon"
-          className={
-            triggerClassName ??
-            "text-muted-foreground press hover:bg-sidebar-hover hover:text-sidebar-accent-foreground relative size-8 rounded-md after:absolute after:-inset-1.5 md:size-7 md:after:-inset-0.5"
-          }
+          className="text-muted-foreground press hover:bg-sidebar-hover hover:text-sidebar-accent-foreground relative size-8 rounded-md after:absolute after:-inset-1.5 md:size-7 md:after:-inset-0.5"
           aria-label={t("trigger")}
           title={t("trigger")}
         >

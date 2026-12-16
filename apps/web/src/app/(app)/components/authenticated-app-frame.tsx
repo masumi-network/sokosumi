@@ -258,7 +258,6 @@ export default async function AuthenticatedAppFrame({
                             <PrivateCachedAppSidebar
                               sessionUser={session.user}
                               activeOrganizationId={activeOrganizationId}
-                              adminMenuEnabled={adminMenuEnabled}
                               newsletterEnabled={newsletterEnabled}
                               companyManage={companyManage}
                               omiBetaEnabled={omiBetaEnabled}

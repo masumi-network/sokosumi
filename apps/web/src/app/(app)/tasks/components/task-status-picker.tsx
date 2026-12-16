@@ -54,7 +54,6 @@ interface TaskStatusPickerProps {
   /** Form-state gates that Core cannot know about yet (assignee or schedule being edited). */
   isOptionDisabled?: (status: TaskStatus) => boolean;
   isPending?: boolean;
-  disabled?: boolean;
   /** Single letter that opens the picker from anywhere on the page, like Linear's S. */
   openShortcutKey?: string;
   align?: "start" | "end";
@@ -75,7 +74,6 @@ export function TaskStatusPicker({
   onSelect,
   isOptionDisabled,
   isPending = false,
-  disabled = false,
   openShortcutKey,
   align = "end",
   variant = "pill",
@@ -98,7 +96,7 @@ export function TaskStatusPicker({
   }, [value, options, isOptionDisabled]);
 
   useEventListener(
-    openShortcutKey && !disabled && !isPending ? "window" : null,
+    openShortcutKey && !isPending ? "window" : null,
     "keydown",
     (event) => {
       if (event.defaultPrevented || event.repeat) return;
@@ -154,7 +152,7 @@ export function TaskStatusPicker({
           ? `${labels.ariaLabel}: ${labels.statusLabels[value]}`
           : labels.ariaLabel
       }
-      disabled={disabled || isPending}
+      disabled={isPending}
       data-filled={variant === "composer" || undefined}
       className={
         variant === "composer"

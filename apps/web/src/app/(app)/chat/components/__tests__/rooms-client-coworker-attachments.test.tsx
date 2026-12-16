@@ -1,6 +1,6 @@
 import "./rooms-client-harness";
 import type { ChatRoom, ChatRoomMessage } from "@sokosumi/core-client";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { type ReactNode, type Ref, useImperativeHandle } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { TestQueryProvider } from "@/test/query-provider";
@@ -84,12 +84,7 @@ vi.mock("../room-message-row", () => ({
 }));
 
 vi.mock("../thread-panel", () => ({
-  ThreadPanel: ({ allowAttachments }: { allowAttachments?: boolean }) => (
-    <aside
-      data-testid="thread-panel"
-      data-allow-attachments={String(allowAttachments ?? true)}
-    />
-  ),
+  ThreadPanel: () => <aside data-testid="thread-panel" />,
 }));
 
 vi.mock("../thread-list-panel", () => ({
@@ -206,16 +201,5 @@ describe("RoomsClient coworker DM attachments", () => {
       "data-enabled",
       "true",
     );
-  });
-
-  it("allows attachments in a coworker direct room thread", async () => {
-    renderRoom(coworkerDirectRoom());
-    fireEvent.click(screen.getByTestId("open-thread-msg-parent"));
-    await waitFor(() => {
-      expect(screen.getByTestId("thread-panel")).toHaveAttribute(
-        "data-allow-attachments",
-        "true",
-      );
-    });
   });
 });

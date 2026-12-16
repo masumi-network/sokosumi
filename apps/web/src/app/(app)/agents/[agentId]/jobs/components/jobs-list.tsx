@@ -53,7 +53,6 @@ interface JobsListProps {
   agentId: string;
   /** The active Workspace, whose Jobs the list shows; null without one. */
   workspaceId: string | null;
-  selectedJobId?: string;
   /** Rendered above the search field. */
   header?: ReactNode;
 }
@@ -101,7 +100,6 @@ function NetworkJobsList({
   userId,
   agentId,
   workspaceId,
-  selectedJobId,
   header,
 }: JobsListProps) {
   const network = useCoreNetwork();
@@ -121,7 +119,7 @@ function NetworkJobsList({
   const { searchValue, handleInputChange, handleClear } = useJobsSearchQuery();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [isLoadingMore, startLoadMoreTransition] = useTransition();
-  const activeJobId = selectedJobId ?? routeParams.jobId;
+  const activeJobId = routeParams.jobId;
 
   const nextCursor =
     loadMoreCursor === undefined ? jobsNextCursor : loadMoreCursor;

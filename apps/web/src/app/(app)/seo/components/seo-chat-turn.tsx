@@ -80,13 +80,11 @@ const ORB_ACTIVE_SPEED = 1.2;
  * interactive orbs keep a continuous calm idle loop and smoothly wake with lively expressions + short quips on hover/click.
  */
 export function SeoAgentOrb({
-  live = false,
   thinking = false,
   interactive = true,
   quipPlacement = "top",
   className,
 }: {
-  live?: boolean;
   thinking?: boolean;
   /** Decorative inline icons inside headings disable interaction to keep semantic HTML valid. */
   interactive?: boolean;
@@ -115,9 +113,9 @@ export function SeoAgentOrb({
       <AssistantOrb
         seed={SEO_AGENT_SEED}
         size={ORB_DRAW_PX}
-        animate={(live || thinking) && !still}
-        speed={live || thinking ? ORB_ACTIVE_SPEED : ORB_IDLE_SPEED}
-        expression={thinking ? "thinking" : live ? "happy" : "idle"}
+        animate={thinking && !still}
+        speed={thinking ? ORB_ACTIVE_SPEED : ORB_IDLE_SPEED}
+        expression={thinking ? "thinking" : "idle"}
         className={cn(
           "ring-border size-8 shrink-0 rounded-full ring-1",
           className,
@@ -137,7 +135,7 @@ export function SeoAgentOrb({
     });
   };
 
-  const awake = live || thinking || hovered || Boolean(reaction);
+  const awake = thinking || hovered || Boolean(reaction);
   const speed = awake ? ORB_ACTIVE_SPEED : ORB_IDLE_SPEED;
   const expression: OrbExpression = thinking
     ? "thinking"
@@ -145,9 +143,7 @@ export function SeoAgentOrb({
       ? reaction.event.expr
       : hovered
         ? "curious"
-        : live
-          ? "happy"
-          : "idle";
+        : "idle";
 
   return (
     <span className={cn("relative inline-flex size-8 shrink-0", className)}>
