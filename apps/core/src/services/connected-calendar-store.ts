@@ -100,11 +100,19 @@ export const storable = () => PrismaRaw.sql`
 `;
 
 /**
- * The connection belongs to one of the accounts the sync is on for
- * (`CONNECTED_CALENDAR_SYNC_USER_IDS`); `b` is its bot.
+ * The accounts the sync is on for (`CONNECTED_CALENDAR_SYNC_USER_IDS`): the
+ * listed user ids, or `"*"` for every account.
  */
-const ownedBy = (owners: readonly string[]) =>
-  PrismaRaw.sql`b."userId" = ANY(${[...owners]}::text[])`;
+export type SyncOwners = readonly string[] | "*";
+
+export const syncsOwner = (owners: SyncOwners, userId: string) =>
+  owners === "*" || owners.includes(userId);
+
+/** The connection belongs to one of `owners`; `b` is its bot. */
+const ownedBy = (owners: SyncOwners) =>
+  owners === "*"
+    ? PrismaRaw.sql`TRUE`
+    : PrismaRaw.sql`b."userId" = ANY(${[...owners]}::text[])`;
 
 export const connectionJoin = () => PrismaRaw.sql`
   JOIN ${sharedTable("soko_bot")} b ON b.id = i."sokoBotId"
@@ -113,7 +121,7 @@ export const connectionJoin = () => PrismaRaw.sql`
 
 /** Gives every storable connection of `owners` (or the one given) a sync row, due now. */
 export async function ensureSyncRows(
-  owners: readonly string[],
+  owners: SyncOwners,
   integrationId?: string,
 ): Promise<void> {
   await prisma.$executeRaw`
@@ -144,7 +152,7 @@ export interface ClaimedConnection extends ActiveIntegration {
 export async function claimConnections(options: {
   now: Date;
   limit: number;
-  owners: readonly string[];
+  owners: SyncOwners;
   force?: boolean;
   integrationId?: string;
 }): Promise<ClaimedConnection[]> {
@@ -203,9 +211,7 @@ export async function claimConnections(options: {
  * deleted bot, whose owner left the workspace, or whose owner is no longer
  * among `owners`. Returns how many connections it cleared.
  */
-export async function sweepUnstorable(
-  owners: readonly string[],
-): Promise<number> {
+export async function sweepUnstorable(owners: SyncOwners): Promise<number> {
   // The events go with their sync row.
   return prisma.$executeRaw`
     DELETE FROM ${sharedTable("connected_calendar_sync")} s
@@ -259,7 +265,7 @@ async function lockConnection(
   integrationId: string,
   composioAccountId: string,
   leaseId: string | null,
-  owners: readonly string[],
+  owners: SyncOwners,
 ): Promise<boolean> {
   const [connection] = await tx.$queryRaw<{ id: string }[]>`
     SELECT i.id
@@ -285,7 +291,7 @@ async function lockConnection(
 const holdsLease = (
   tx: Tx,
   connection: ClaimedConnection,
-  owners: readonly string[],
+  owners: SyncOwners,
 ) =>
   lockConnection(
     tx,
@@ -428,7 +434,7 @@ export async function saveSync(
   events: SokoBotCalendarEvent[],
   window: EventRange,
   startedAt: Date,
-  owners: readonly string[],
+  owners: SyncOwners,
 ): Promise<boolean | null> {
   const ids = events.map((event) => event.id).filter(Boolean);
   return prisma.$transaction(async (tx) => {
@@ -482,7 +488,7 @@ export async function saveSync(
 export async function recordSyncFailure(
   connection: ClaimedConnection,
   failure: { code: string; revoked: boolean },
-  owners: readonly string[],
+  owners: SyncOwners,
 ): Promise<boolean> {
   const now = new Date();
   return prisma.$transaction(async (tx) => {
@@ -610,10 +616,14 @@ export async function readStoredEvents(
   integrationIds: string[],
   range: EventRange,
   scope: { workspaceId: string; viewerId: string; ownOnly?: boolean },
-  fresh: { since: Date; owners: readonly string[] },
+  fresh: { since: Date; owners: SyncOwners },
 ): Promise<Map<string, StoredConnection>> {
   const byId = new Map<string, StoredConnection>();
-  if (integrationIds.length === 0 || fresh.owners.length === 0) return byId;
+  if (
+    integrationIds.length === 0 ||
+    (fresh.owners !== "*" && fresh.owners.length === 0)
+  )
+    return byId;
   const visible = scope.ownOnly
     ? PrismaRaw.sql`b."userId" = ${scope.viewerId}`
     : PrismaRaw.sql`(
@@ -730,7 +740,7 @@ export async function readStoredEvents(
 export async function pressRefresh(
   integrationId: string,
   now: Date,
-  owners: readonly string[],
+  owners: SyncOwners,
 ): Promise<{ retryAfterSeconds: number } | null> {
   await ensureSyncRows(owners, integrationId);
   const since = new Date(now.getTime() - REFRESH_EVERY_MS);
@@ -776,9 +786,9 @@ export interface OwnWriteConnection {
 export async function putOwnEvent(
   connection: OwnWriteConnection,
   event: SokoBotCalendarEvent,
-  owners: readonly string[],
+  owners: SyncOwners,
 ): Promise<boolean> {
-  if (!owners.includes(connection.ownerId)) return false;
+  if (!syncsOwner(owners, connection.ownerId)) return false;
   return prisma.$transaction(async (tx) => {
     if (
       !(await lockConnection(
@@ -804,9 +814,9 @@ export async function putOwnEvent(
 export async function dropOwnEvent(
   connection: OwnWriteConnection,
   providerEventId: string,
-  owners: readonly string[],
+  owners: SyncOwners,
 ): Promise<boolean> {
-  if (!owners.includes(connection.ownerId)) return false;
+  if (!syncsOwner(owners, connection.ownerId)) return false;
   const now = new Date();
   return prisma.$transaction(async (tx) => {
     if (

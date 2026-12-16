@@ -488,15 +488,28 @@ const baseEnvSchema = z.object({
   /**
    * User ids whose connected calendars are synced and read from the copy
    * while CONNECTED_CALENDAR_SYNC_ENABLED is on. Comma-separated; empty, no
-   * account. Taking an id off deletes its copy on the next sync run.
+   * account; `*` alone, every account. Taking an id off (or `*` back to a
+   * list) deletes the copies no longer covered on the next sync run.
    */
   CONNECTED_CALENDAR_SYNC_USER_IDS: z
     .string()
     .default("")
-    .transform((value: string) =>
-      value.trim() === "" ? [] : value.split(",").map((id) => id.trim()),
-    )
-    .pipe(z.array(z.string().min(1))),
+    .transform((value: string) => {
+      const trimmed = value.trim();
+      if (trimmed === "*") return "*" as const;
+      return trimmed === "" ? [] : trimmed.split(",").map((id) => id.trim());
+    })
+    .pipe(
+      z.union([
+        z.literal("*"),
+        z.array(
+          z
+            .string()
+            .min(1)
+            .refine((id) => id !== "*", '"*" must stand alone'),
+        ),
+      ]),
+    ),
   /** Composio brokers OAuth for Soko Bot integrations (Gmail, Outlook, …). */
   COMPOSIO_API_KEY: z.string().min(1).optional(),
   COMPOSIO_API_BASE_URL: z.url().optional(),
