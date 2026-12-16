@@ -7516,15 +7516,15 @@ model FileEvidenceScope {
   backfilledAt   DateTime?
 
   /// Whoever is adopting or checking this Drive store holds it until
-  /// `catalogLeaseUntil`, so two adoptions never run at once and a file's
-  /// extraction is queued once.
+  /// `catalogLeaseUntil`. Every adoption write checks the id in its own
+  /// transaction, so a holder that lost the lease writes nothing.
   catalogLeaseId    String?   @db.Uuid
   catalogLeaseUntil DateTime?
-  /// When the last check of the catalog against Blob finished.
-  catalogCheckedAt  DateTime?
-  /// When that check found a live row for every Blob object and a Blob object
-  /// for every live row. Recents reads the rows only while this is set.
+  /// When the last check that found the rows equal to Blob started listing.
+  /// Recents reads the rows only while this is set (`drive-catalog-check`).
   catalogVerifiedAt DateTime?
+  /// When the check should run next; null for a store never checked.
+  catalogDueAt      DateTime?
 
   chunks    FileChunk[]
   labels    FileLabel[]
@@ -7533,7 +7533,7 @@ model FileEvidenceScope {
 
   @@unique([workspaceId, sourceKind, sourceScope, sourceId], map: "file_evidence_scope_source_key")
   @@index([workspaceId, scopeVersion])
-  @@index([sourceKind, catalogCheckedAt])
+  @@index([sourceKind, catalogDueAt])
   @@map("file_evidence_scope")
 }
 

@@ -6,6 +6,8 @@ import {
   FileSourceKind,
   FileSourceScope,
 } from "@sokosumi/database";
+import { PrismaRaw } from "@sokosumi/database/client";
+import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 import {
   buildOrganizationDriveFolderPrefix,
   buildUserDriveFolderPrefix,
@@ -23,19 +25,29 @@ import { adoptDriveUploadResource } from "@/services/file-catalog.service";
  * Proves a Drive store's catalog rows match Blob, so Drive Recents can read
  * the rows newest first instead of walking Blob in pathname order.
  *
- * A check holds the store's lease (`catalogLeaseId`), so it never overlaps
- * another check or a search's adoption: each file is adopted, and its paid
- * extraction queued, once. It lists the whole store, adopts objects without a
- * row, activates reservations whose bytes landed (a lost finalize), and then
- * sets `catalogVerifiedAt` only when every live row still has bytes.
+ * Recents reads the rows only while the store is readable
+ * (`isDriveStoreCatalogReadable`): the last check passed, no reservation is
+ * unresolved since it listed, and no data room is moving. Anything else reads
+ * Blob, so the read path never looks up bytes or guesses an address.
+ *
+ * A check holds the store's lease. Each adoption checks the lease in its own
+ * transaction (a fence), so a holder that lost it writes nothing, and each
+ * file's paid extraction is queued once, with its activation.
  */
 
 /** How long a lease lasts without renewal. Renewed on every page and write. */
 export const DRIVE_CATALOG_LEASE_MS = 5 * 60 * 1000;
-/** A checked store is checked again after this, to catch drift. */
-export const DRIVE_CATALOG_RECHECK_MS = 24 * 60 * 60 * 1000;
-/** A check that threw is tried again after this. */
-const RETRY_AFTER_FAILURE_MS = 60 * 60 * 1000;
+/**
+ * Far above an upload grant's 15 minutes: a reservation this old has its bytes
+ * or never will, so a check that listed after it saw its final state.
+ */
+export const DRIVE_RESERVATION_SETTLE_MS = 60 * 60 * 1000;
+/** A verified store is checked again after this, to catch drift. */
+const RECHECK_MS = 24 * 60 * 60 * 1000;
+/** A check that found rows without bytes, or threw, runs again after this. */
+const RETRY_MS = 60 * 60 * 1000;
+/** A check that stopped early (time, a moving room) resumes after this. */
+const RESUME_MS = 15 * 60 * 1000;
 const LIST_PAGE_SIZE = 1_000;
 /** A larger store stays on Blob: the check would not finish in one run. */
 const MAX_LIST_PAGES = 100;
@@ -62,9 +74,19 @@ export interface DriveStoreLease {
   renew(): Promise<boolean>;
 }
 
+/** A write found the lease gone: whoever holds it now owns the store. */
+export class DriveStoreLeaseLostError extends Error {}
+
+function sourceScopeOf(scope: "user" | "organization"): FileSourceScope {
+  return scope === "user" ? FileSourceScope.USER : FileSourceScope.ORGANIZATION;
+}
+
 function scopeOf(sourceScope: FileSourceScope): "user" | "organization" {
   return sourceScope === FileSourceScope.USER ? "user" : "organization";
 }
+
+const utc = (date: Date) =>
+  PrismaRaw.sql`(${date.toISOString()}::timestamptz AT TIME ZONE 'UTC')`;
 
 export function driveStorePrefix(
   scope: "user" | "organization",
@@ -110,16 +132,32 @@ export async function claimDriveStoreLease(
 /** Give the lease back, writing `data` only while it is still ours. */
 export async function releaseDriveStoreLease(
   lease: DriveStoreLease,
-  data: {
-    catalogCheckedAt?: Date;
-    catalogVerifiedAt?: Date | null;
-    backfilledAt?: Date;
-    backfillCursor?: null;
-  } = {},
+  data: { catalogDueAt?: Date; catalogVerifiedAt?: Date | null } = {},
 ): Promise<void> {
   await prisma.fileEvidenceScope.updateMany({
     where: { id: lease.scopeId, catalogLeaseId: lease.leaseId },
     data: { ...data, catalogLeaseId: null, catalogLeaseUntil: null },
+  });
+}
+
+/**
+ * Adopt one object only while `lease` is held. The lease check, the row and
+ * its extraction job commit together; the check locks the scope row, so a
+ * takeover waits for this write and this write fails after one.
+ */
+export async function adoptUnderDriveStoreLease(
+  lease: DriveStoreLease,
+  input: Omit<Parameters<typeof adoptDriveUploadResource>[0], "client">,
+): Promise<string> {
+  return prisma.$transaction(async (client) => {
+    const fenced = await client.fileEvidenceScope.updateMany({
+      where: { id: lease.scopeId, catalogLeaseId: lease.leaseId },
+      data: {
+        catalogLeaseUntil: new Date(Date.now() + DRIVE_CATALOG_LEASE_MS),
+      },
+    });
+    if (fenced.count !== 1) throw new DriveStoreLeaseLostError();
+    return adoptDriveUploadResource({ ...input, client });
   });
 }
 
@@ -134,10 +172,7 @@ export async function withDriveStoreLease<T>(
   const scope = await ensureEvidenceScope({
     workspaceId: key.workspaceId,
     sourceKind: FileSourceKind.DRIVE_UPLOAD,
-    sourceScope:
-      key.scope === "user"
-        ? FileSourceScope.USER
-        : FileSourceScope.ORGANIZATION,
+    sourceScope: sourceScopeOf(key.scope),
     sourceId: key.ownerId,
   });
   const lease = await claimDriveStoreLease(scope.id);
@@ -149,36 +184,52 @@ export async function withDriveStoreLease<T>(
   }
 }
 
-/** Whether Recents may read this store's rows instead of Blob. */
-export async function isDriveStoreCatalogVerified(
+/** A reservation made or reused since `fes`'s verified listing, less the settle window. */
+const unsettledReservation = PrismaRaw.sql`
+  SELECT 1 FROM ${sharedTable("file_resource")} fr
+  WHERE fr."workspaceId" = fes."workspaceId"
+    AND fr."sourceKind" = fes."sourceKind"
+    AND fr."sourceScope" = fes."sourceScope"
+    AND fr.lifecycle = 'PENDING'::${sharedType("FileResourceLifecycle")}
+    AND fr."updatedAt" > fes."catalogVerifiedAt" - make_interval(secs => ${DRIVE_RESERVATION_SETTLE_MS / 1000})
+`;
+
+/**
+ * Whether Recents may read this store's rows: verified by a check, with no
+ * reservation made or reused within the settle window before that check
+ * listed (its bytes may have landed after), and no data room moving (its
+ * bytes sit in either store). One statement plus the cached room list.
+ */
+export async function isDriveStoreCatalogReadable(
   key: DriveStoreKey,
 ): Promise<boolean> {
-  const sourceScope =
-    key.scope === "user" ? FileSourceScope.USER : FileSourceScope.ORGANIZATION;
-  const scope = await prisma.fileEvidenceScope.findUnique({
-    where: {
-      workspaceId_sourceKind_sourceScope_sourceId: {
-        workspaceId: key.workspaceId,
-        sourceKind: FileSourceKind.DRIVE_UPLOAD,
-        sourceScope,
-        sourceId: key.ownerId,
-      },
-    },
-    select: { catalogVerifiedAt: true },
-  });
-  if (scope) return scope.catalogVerifiedAt !== null;
-  // Queue the store for its first check; a race with a writer is harmless.
-  await ensureEvidenceScope({
-    workspaceId: key.workspaceId,
-    sourceKind: FileSourceKind.DRIVE_UPLOAD,
-    sourceScope,
-    sourceId: key.ownerId,
-  }).catch(() => undefined);
-  return false;
+  const sourceScope = sourceScopeOf(key.scope);
+  const [found] = await prisma.$queryRaw<{ readable: boolean }[]>`
+    SELECT fes."catalogVerifiedAt" IS NOT NULL
+      AND NOT EXISTS (${unsettledReservation}) AS readable
+    FROM ${sharedTable("file_evidence_scope")} fes
+    WHERE fes."workspaceId" = ${key.workspaceId}::uuid
+      AND fes."sourceKind" = ${FileSourceKind.DRIVE_UPLOAD}::${sharedType("FileSourceKind")}
+      AND fes."sourceScope" = ${sourceScope}::${sharedType("FileSourceScope")}
+      AND fes."sourceId" = ${key.ownerId}
+  `;
+  if (!found) {
+    // Queue the store for its first check; a race with a writer is harmless.
+    await ensureEvidenceScope({
+      workspaceId: key.workspaceId,
+      sourceKind: FileSourceKind.DRIVE_UPLOAD,
+      sourceScope,
+      sourceId: key.ownerId,
+    }).catch(() => undefined);
+    return false;
+  }
+  if (!found.readable) return false;
+  const rooms = await driveRoomsOf(sourceScope, key.ownerId);
+  return rooms.every((room) => room.storage === DataRoomStorage.PRIVATE);
 }
 
 export interface DriveCatalogCheckResult {
-  /** False when the run stopped before a verdict: nothing was recorded. */
+  /** False when the run stopped before a verdict. */
   complete: boolean;
   objects: number;
   adopted: number;
@@ -187,7 +238,11 @@ export interface DriveCatalogCheckResult {
   verified: boolean;
 }
 
-/** Check one store under `lease`. Records the verdict and releases nothing. */
+/**
+ * Check one store under `lease` and release it with the verdict and when to
+ * run next. A run that stops early keeps the last verdict (the next run lists
+ * again; what it adopted stays adopted) and is due again in `RESUME_MS`.
+ */
 export async function checkDriveStoreCatalog(
   store: StoreRow,
   lease: DriveStoreLease,
@@ -196,19 +251,25 @@ export async function checkDriveStoreCatalog(
   const shouldContinue = options.shouldContinue ?? (() => true);
   const scope = scopeOf(store.sourceScope);
   const prefix = driveStorePrefix(scope, store.sourceId);
-  const incomplete = {
+  const result = {
     complete: false,
     objects: 0,
     adopted: 0,
     missingBytes: 0,
     verified: false,
   };
+  const stop = async (dueInMs: number) => {
+    await releaseDriveStoreLease(lease, {
+      catalogDueAt: new Date(Date.now() + dueInMs),
+    });
+    return result;
+  };
 
   // A room that is moving has its bytes in both stores, listed merged and
   // capped: wait until it settles.
   const rooms = await driveRoomsOf(store.sourceScope, store.sourceId);
   if (rooms.some((room) => room.storage !== DataRoomStorage.PRIVATE))
-    return incomplete;
+    return stop(RESUME_MS);
 
   // Rows first: a file deleted while Blob is listed still has its live row
   // here, so it is not adopted again; one written meanwhile is found by
@@ -225,14 +286,16 @@ export async function checkDriveStoreCatalog(
         select: { sourceId: true, lifecycle: true },
       })
       .then((found) => found.filter((row) => row.sourceId.startsWith(prefix)));
+  const listedFrom = new Date();
   const rows = await liveRows();
   const lifecycleOf = new Map(rows.map((row) => [row.sourceId, row.lifecycle]));
 
   const objects = new Map<string, { size: number; uploadedAt: Date }>();
   let cursor: string | undefined;
   for (let page = 0; ; page += 1) {
-    if (page === MAX_LIST_PAGES || !shouldContinue()) return incomplete;
-    if (!(await lease.renew())) return incomplete;
+    if (page === MAX_LIST_PAGES) return stop(RECHECK_MS);
+    if (!shouldContinue()) return stop(RESUME_MS);
+    if (!(await lease.renew())) return result;
     const listed = await driveList({ prefix, cursor, limit: LIST_PAGE_SIZE });
     for (const blob of listed.blobs)
       if (!isDriveFolderMarker(blob.pathname))
@@ -243,87 +306,99 @@ export async function checkDriveStoreCatalog(
     if (!listed.hasMore) break;
     cursor = listed.cursor;
   }
+  result.objects = objects.size;
 
   // Adopt each object with no row, and activate a reservation whose bytes
-  // landed. Both queue extraction, once: the lease keeps a second adoption
-  // out, and a later check finds the row active.
-  let adopted = 0;
+  // landed (a lost finalize, or a reused reservation).
   for (const [pathname, blob] of objects) {
-    const lifecycle = lifecycleOf.get(pathname);
-    if (lifecycle === FileResourceLifecycle.ACTIVE) continue;
-    if (!shouldContinue() || !(await lease.renew())) return incomplete;
-    await adoptDriveUploadResource({
-      key: {
-        workspaceId: store.workspaceId,
-        scope,
-        ownerId: store.sourceId,
-        pathname,
-      },
-      displayName: pathname.split("/").pop() ?? pathname,
-      mimeType: null,
-      sizeBytes: blob.size,
-      uploadedAt: blob.uploadedAt,
-    });
-    adopted += 1;
+    if (lifecycleOf.get(pathname) === FileResourceLifecycle.ACTIVE) continue;
+    if (!shouldContinue()) return stop(RESUME_MS);
+    try {
+      await adoptUnderDriveStoreLease(lease, {
+        key: {
+          workspaceId: store.workspaceId,
+          scope,
+          ownerId: store.sourceId,
+          pathname,
+        },
+        displayName: pathname.split("/").pop() ?? pathname,
+        mimeType: null,
+        sizeBytes: blob.size,
+        uploadedAt: blob.uploadedAt,
+      });
+    } catch (error) {
+      if (error instanceof DriveStoreLeaseLostError) return result;
+      throw error;
+    }
+    result.adopted += 1;
   }
 
   // A live row Blob did not list was written or moved during the listing, or
   // its bytes are gone. Look again before calling it missing.
-  let missingBytes = 0;
   let lookups = 0;
   for (const row of await liveRows()) {
     if (row.lifecycle !== FileResourceLifecycle.ACTIVE) continue;
     if (objects.has(row.sourceId)) continue;
     if (lookups === MAX_MISSING_LOOKUPS) {
-      missingBytes += 1;
+      result.missingBytes += 1;
       continue;
     }
     lookups += 1;
-    if (!(await driveHead(row.sourceId))) missingBytes += 1;
+    if (!(await driveHead(row.sourceId))) result.missingBytes += 1;
   }
 
-  const now = new Date();
-  const verified = missingBytes === 0;
-  await releaseDriveStoreLease(lease, {
-    catalogCheckedAt: now,
-    catalogVerifiedAt: verified ? now : null,
-    // The listing ran to its end, so adoption is complete as well.
-    backfilledAt: now,
-    backfillCursor: null,
+  result.complete = true;
+  result.verified = result.missingBytes === 0;
+  // The listing ran to its end, so a search's adoption has nothing left.
+  await prisma.fileEvidenceScope.updateMany({
+    where: { id: store.id, backfilledAt: null },
+    data: { backfilledAt: new Date(), backfillCursor: null },
   });
-  return {
-    complete: true,
-    objects: objects.size,
-    adopted,
-    missingBytes,
-    verified,
-  };
+  await releaseDriveStoreLease(lease, {
+    // When the listing started: a reservation after it is not yet resolved.
+    catalogVerifiedAt: result.verified ? listedFrom : null,
+    catalogDueAt: new Date(
+      Date.now() + (result.verified ? RECHECK_MS : RETRY_MS),
+    ),
+  });
+  return result;
 }
 
-/** The cron: check due stores, least recently checked first. */
+/**
+ * Stores due now: never checked, past their due time, or holding a
+ * reservation that has settled since the last verified listing, so a store
+ * Recents left on Blob for it is checked within the hour, not the day.
+ */
+function dueStores(limit: number, workspaceId?: string) {
+  const now = new Date();
+  const settled = new Date(now.getTime() - DRIVE_RESERVATION_SETTLE_MS);
+  return prisma.$queryRaw<StoreRow[]>`
+    SELECT fes.id::text AS id, fes."workspaceId"::text AS "workspaceId",
+      fes."sourceScope"::text AS "sourceScope", fes."sourceId"
+    FROM ${sharedTable("file_evidence_scope")} fes
+    WHERE fes."sourceKind" = ${FileSourceKind.DRIVE_UPLOAD}::${sharedType("FileSourceKind")}
+      ${workspaceId ? PrismaRaw.sql`AND fes."workspaceId" = ${workspaceId}::uuid` : PrismaRaw.empty}
+      AND (fes."catalogLeaseUntil" IS NULL OR fes."catalogLeaseUntil" < ${utc(now)})
+      AND (
+        fes."catalogDueAt" IS NULL
+        OR fes."catalogDueAt" <= ${utc(now)}
+        OR (fes."catalogVerifiedAt" IS NOT NULL AND EXISTS (
+          ${unsettledReservation} AND fr."updatedAt" <= ${utc(settled)}
+        ))
+      )
+    ORDER BY fes."catalogDueAt" ASC NULLS FIRST
+    LIMIT ${limit}
+  `;
+}
+
+/** The cron: check due stores, the longest due first. */
 export async function runDriveCatalogChecks(options: {
   shouldContinue: () => boolean;
   limit?: number;
   /** One workspace's stores only, for a test sharing its database. */
   workspaceId?: string;
 }): Promise<{ checked: number; verified: number; skipped: number }> {
-  const due = await prisma.fileEvidenceScope.findMany({
-    where: {
-      sourceKind: FileSourceKind.DRIVE_UPLOAD,
-      ...(options.workspaceId ? { workspaceId: options.workspaceId } : {}),
-      OR: [
-        { catalogCheckedAt: null },
-        {
-          catalogCheckedAt: {
-            lt: new Date(Date.now() - DRIVE_CATALOG_RECHECK_MS),
-          },
-        },
-      ],
-    },
-    orderBy: { catalogCheckedAt: { sort: "asc", nulls: "first" } },
-    take: options.limit ?? 20,
-    select: { id: true, workspaceId: true, sourceScope: true, sourceId: true },
-  });
+  const due = await dueStores(options.limit ?? 20, options.workspaceId);
 
   let checked = 0;
   let verified = 0;
@@ -356,15 +431,11 @@ export async function runDriveCatalogChecks(options: {
           failure: messageSafeErrorFields(error),
         },
       );
-      // Again within the hour, not on every tick ahead of other stores.
       await releaseDriveStoreLease(lease, {
-        catalogCheckedAt: new Date(
-          Date.now() - DRIVE_CATALOG_RECHECK_MS + RETRY_AFTER_FAILURE_MS,
-        ),
+        catalogDueAt: new Date(Date.now() + RETRY_MS),
       });
-      continue;
     } finally {
-      // A check that stopped early gives the store back without a verdict.
+      // Whatever happened, the lease goes back.
       await releaseDriveStoreLease(lease);
     }
   }

@@ -41,6 +41,8 @@ vi.mock("@vercel/blob", () => ({
     return { pathname, size, url: `https://store/${pathname}` };
   }),
 }));
+// Pass-through, so a case can make one enqueue fail.
+vi.mock("@/lib/files/index-jobs", { spy: true });
 vi.mock("@/config/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/config/env")>();
   return {
@@ -53,14 +55,19 @@ vi.mock("@/config/env", async (importOriginal) => {
   };
 });
 
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import prisma from "@/lib/db/prisma";
 import { forgetDriveRooms } from "@/lib/drive-blob";
+import * as indexJobs from "@/lib/files/index-jobs";
 import {
+  adoptUnderDriveStoreLease,
   claimDriveStoreLease,
-  isDriveStoreCatalogVerified,
+  DriveStoreLeaseLostError,
+  isDriveStoreCatalogReadable,
   runDriveCatalogChecks,
 } from "@/services/drive-catalog-check.service";
 import { backfillDriveStore } from "@/services/file-backfill.service";
+import { expectCoreLog } from "@/test/core-log";
 
 /**
  * Recents reads a store's rows only after a leased check proved they match
@@ -98,9 +105,14 @@ async function scopeRow() {
   });
 }
 
-async function row(path: string, lifecycle: FileResourceLifecycle) {
+async function row(
+  path: string,
+  lifecycle: FileResourceLifecycle,
+  options: { revision?: number; updatedAt?: Date } = {},
+) {
   const sourceId = `${prefix}${path}`;
-  await prisma.fileResource.create({
+  const revision = options.revision ?? 1;
+  const created = await prisma.fileResource.create({
     data: {
       workspaceId,
       sourceKind: FileSourceKind.DRIVE_UPLOAD,
@@ -110,9 +122,20 @@ async function row(path: string, lifecycle: FileResourceLifecycle) {
       displayName: path,
       normalizedName: path.toLowerCase(),
       lifecycle,
-      versions: { create: { revision: 1, objectKey: sourceId } },
+      contentRevision: revision,
+      versions: {
+        create: Array.from({ length: revision }, (_, index) => ({
+          revision: index + 1,
+          objectKey: sourceId,
+        })),
+      },
     },
+    select: { id: true },
   });
+  // `@updatedAt` cannot be set through Prisma.
+  if (options.updatedAt)
+    await prisma.$executeRaw`UPDATE ${sharedTable("file_resource")} SET "updatedAt" = ${options.updatedAt.toISOString()}::timestamptz AT TIME ZONE 'UTC' WHERE id = ${created.id}::uuid`;
+  return created.id;
 }
 
 async function lifecycles() {
@@ -190,9 +213,12 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
     blobs.set(`${prefix}Folder/__drive_folder__`, 0); // a folder marker, not a file
     await row("landed.pdf", FileResourceLifecycle.PENDING);
     await row("live.pdf", FileResourceLifecycle.ACTIVE);
-    await row("abandoned.pdf", FileResourceLifecycle.PENDING); // no bytes
+    // Reserved two hours ago, never uploaded: settled before the check lists.
+    await row("abandoned.pdf", FileResourceLifecycle.PENDING, {
+      updatedAt: new Date(Date.now() - 2 * 3_600_000),
+    });
     await scopeRow();
-    expect(await isDriveStoreCatalogVerified(store())).toBe(false);
+    expect(await isDriveStoreCatalogReadable(store())).toBe(false);
 
     expect(await runAll()).toEqual({ checked: 1, verified: 1, skipped: 0 });
 
@@ -202,14 +228,14 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
       "live.pdf": FileResourceLifecycle.ACTIVE,
       "abandoned.pdf": FileResourceLifecycle.PENDING,
     });
-    expect(await isDriveStoreCatalogVerified(store())).toBe(true);
+    expect(await isDriveStoreCatalogReadable(store())).toBe(true);
     expect(await extractions()).toBe(2);
 
     // Checked again a day later, and by a search: extraction is not queued
     // a second time.
     await prisma.fileEvidenceScope.updateMany({
       where: { workspaceId },
-      data: { catalogCheckedAt: new Date(0), backfilledAt: null },
+      data: { catalogDueAt: null, backfilledAt: null },
     });
     await runAll();
     await backfillDriveStore(store());
@@ -226,7 +252,8 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
       adopted: 0,
       complete: false,
     });
-    expect(await runAll()).toEqual({ checked: 0, verified: 0, skipped: 1 });
+    // A leased store is not due.
+    expect(await runAll()).toEqual({ checked: 0, verified: 0, skipped: 0 });
     expect(await lifecycles()).toEqual({});
   });
 
@@ -240,7 +267,7 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
     });
 
     expect(await runAll()).toEqual({ checked: 1, verified: 0, skipped: 0 });
-    expect(await isDriveStoreCatalogVerified(store())).toBe(false);
+    expect(await isDriveStoreCatalogReadable(store())).toBe(false);
   });
 
   it("waits while a data room moves", async () => {
@@ -261,7 +288,202 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
     expect(await runAll()).toEqual({ checked: 0, verified: 0, skipped: 1 });
     expect(await lifecycles()).toEqual({});
     const scope = await scopeRow();
-    expect(scope.catalogCheckedAt).toBeNull();
     expect(scope.catalogLeaseId).toBeNull();
+    // Due again later, so it does not hold the head of the queue.
+    expect(scope.catalogDueAt?.getTime()).toBeGreaterThan(Date.now());
+    expect(await runAll()).toEqual({ checked: 0, verified: 0, skipped: 0 });
+  });
+
+  it("reads rows only while no reservation is unsettled and no room moves", async () => {
+    const verifiedAt = new Date(Date.now() - 3 * 3_600_000);
+    const { id } = await scopeRow();
+    await prisma.fileEvidenceScope.update({
+      where: { id },
+      data: {
+        catalogVerifiedAt: verifiedAt,
+        catalogDueAt: new Date(Date.now() + 3_600_000),
+      },
+    });
+    // Settled long before that check listed: its state was final.
+    await row("old-abandoned.pdf", FileResourceLifecycle.PENDING, {
+      updatedAt: new Date(verifiedAt.getTime() - 2 * 3_600_000),
+    });
+    expect(await isDriveStoreCatalogReadable(store())).toBe(true);
+
+    // Reserved just before that check listed: its bytes may have landed after.
+    const late = await row("late.pdf", FileResourceLifecycle.PENDING, {
+      updatedAt: new Date(verifiedAt.getTime() - 60_000),
+    });
+    expect(await isDriveStoreCatalogReadable(store())).toBe(false);
+    await prisma.fileResource.delete({ where: { id: late } });
+    expect(await isDriveStoreCatalogReadable(store())).toBe(true);
+
+    // Reusing an old reservation counts as a new one.
+    await prisma.fileResource.updateMany({
+      where: { workspaceId, sourceId: `${prefix}old-abandoned.pdf` },
+      data: { displayName: "old-abandoned.pdf" },
+    });
+    expect(await isDriveStoreCatalogReadable(store())).toBe(false);
+  });
+
+  it("checks a store again once its reservation settles, and lists what landed", async () => {
+    blobs.set(`${prefix}landed.pdf`, 6);
+    const verifiedAt = new Date(Date.now() - 3 * 3_600_000);
+    const { id } = await scopeRow();
+    await prisma.fileEvidenceScope.update({
+      where: { id },
+      data: {
+        catalogVerifiedAt: verifiedAt,
+        catalogDueAt: new Date(Date.now() + 20 * 3_600_000),
+      },
+    });
+    // Uploaded after that check, finalize lost, settled now.
+    await row("landed.pdf", FileResourceLifecycle.PENDING, {
+      updatedAt: new Date(Date.now() - 2 * 3_600_000),
+    });
+    expect(await isDriveStoreCatalogReadable(store())).toBe(false);
+
+    expect(await runAll()).toEqual({ checked: 1, verified: 1, skipped: 0 });
+    expect(await lifecycles()).toEqual({
+      "landed.pdf": FileResourceLifecycle.ACTIVE,
+    });
+    expect(await isDriveStoreCatalogReadable(store())).toBe(true);
+  });
+
+  it("reads Blob while a data room moves", async () => {
+    const { id } = await scopeRow();
+    await prisma.fileEvidenceScope.update({
+      where: { id },
+      data: { catalogVerifiedAt: new Date() },
+    });
+    const room = await prisma.dataRoom.create({
+      data: {
+        workspaceId,
+        sourceScope: FileSourceScope.USER,
+        ownerId: userId,
+        folderPath: "Deal",
+        createdByUserId: userId,
+        token: `t-${randomUUID()}`,
+        storage: DataRoomStorage.PRIVATE,
+      },
+    });
+    expect(await isDriveStoreCatalogReadable(store())).toBe(true);
+    for (const storage of [
+      DataRoomStorage.MOVING_IN,
+      DataRoomStorage.MOVING_OUT,
+    ]) {
+      await prisma.dataRoom.update({
+        where: { id: room.id },
+        data: { storage },
+      });
+      forgetDriveRooms();
+      expect(await isDriveStoreCatalogReadable(store())).toBe(false);
+    }
+  });
+
+  it("writes nothing for a holder that lost the lease", async () => {
+    blobs.set(`${prefix}old.pdf`, 5);
+    const { id } = await scopeRow();
+    const lease = await claimDriveStoreLease(id);
+    await prisma.fileEvidenceScope.update({
+      where: { id },
+      data: { catalogLeaseUntil: new Date(Date.now() - 1) },
+    });
+    expect(await claimDriveStoreLease(id)).not.toBeNull();
+
+    await expect(
+      adoptUnderDriveStoreLease(lease!, {
+        key: { ...store(), pathname: `${prefix}old.pdf` },
+        displayName: "old.pdf",
+        mimeType: null,
+        sizeBytes: 5,
+        uploadedAt: new Date(),
+      }),
+    ).rejects.toBeInstanceOf(DriveStoreLeaseLostError);
+    expect(await lifecycles()).toEqual({});
+    expect(await extractions()).toBe(0);
+  });
+
+  it("activates a reservation and queues its current revision together", async () => {
+    blobs.set(`${prefix}reused.pdf`, 6);
+    // A reservation reused once: its bytes are revision 2.
+    const resourceId = await row("reused.pdf", FileResourceLifecycle.PENDING, {
+      revision: 2,
+    });
+    await scopeRow();
+
+    // The enqueue fails once: the activation rolls back with it.
+    vi.mocked(indexJobs.enqueueFileIndexJob).mockRejectedValueOnce(
+      new Error("queue down"),
+    );
+    expectCoreLog(
+      "warn",
+      "Could not check a Drive store's catalog against Blob",
+    );
+    await runAll();
+    expect(await lifecycles()).toEqual({
+      "reused.pdf": FileResourceLifecycle.PENDING,
+    });
+    expect(await extractions()).toBe(0);
+
+    // The retry activates it and queues revision 2.
+    await prisma.fileEvidenceScope.updateMany({
+      where: { workspaceId },
+      data: { catalogDueAt: null },
+    });
+    await runAll();
+    expect(await lifecycles()).toEqual({
+      "reused.pdf": FileResourceLifecycle.ACTIVE,
+    });
+    expect(
+      await prisma.fileIndexJob.findMany({
+        where: { resourceId, pipeline: "EXTRACT" },
+        select: { contentRevision: true },
+      }),
+    ).toEqual([{ contentRevision: 2 }]);
+  });
+
+  it("does not let a store that keeps stopping starve the next one", async () => {
+    blobs.set(`${prefix}Deal/a.pdf`, 5);
+    await scopeRow();
+    await prisma.dataRoom.create({
+      data: {
+        workspaceId,
+        sourceScope: FileSourceScope.USER,
+        ownerId: userId,
+        folderPath: "Deal",
+        createdByUserId: userId,
+        token: `t-${randomUUID()}`,
+        storage: DataRoomStorage.MOVING_IN,
+      },
+    });
+    // A second store in the same workspace, queued after the first.
+    const orgId = `org-${suffix}`;
+    await prisma.fileEvidenceScope.create({
+      data: {
+        workspaceId,
+        sourceKind: FileSourceKind.DRIVE_UPLOAD,
+        sourceScope: FileSourceScope.ORGANIZATION,
+        sourceId: orgId,
+        actorKinds: [],
+        catalogDueAt: new Date(Date.now() - 1),
+      },
+    });
+    const one = () =>
+      runDriveCatalogChecks({
+        shouldContinue: () => true,
+        workspaceId,
+        limit: 1,
+      });
+
+    expect(await one()).toEqual({ checked: 0, verified: 0, skipped: 1 });
+    expect(await one()).toEqual({ checked: 1, verified: 1, skipped: 0 });
+    expect(
+      await isDriveStoreCatalogReadable({
+        workspaceId,
+        scope: "organization",
+        ownerId: orgId,
+      }),
+    ).toBe(true);
   });
 });

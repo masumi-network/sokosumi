@@ -357,7 +357,13 @@ export async function adoptDriveUploadResource(input: {
   uploadedAt: Date;
   client?: Prisma.TransactionClient;
 }): Promise<string> {
-  const client = input.client ?? prisma;
+  // One transaction: a failed enqueue must not leave an ACTIVE row that no
+  // check activates again and nothing extracts.
+  if (!input.client)
+    return prisma.$transaction((client) =>
+      adoptDriveUploadResource({ ...input, client }),
+    );
+  const client = input.client;
   const sourceScope = toSourceScope(input.key.scope);
 
   await ensureDriveFoldersHolding(
@@ -375,23 +381,29 @@ export async function adoptDriveUploadResource(input: {
         sourceId: input.key.pathname,
       },
     },
-    select: { id: true, lifecycle: true },
+    select: { id: true, lifecycle: true, contentRevision: true },
   });
 
   if (existing) {
     if (existing.lifecycle === FileResourceLifecycle.PENDING) {
-      await client.fileResource.update({
-        where: { id: existing.id },
+      // A reused reservation is past revision 1: extract the bytes it holds.
+      const activated = await client.fileResource.updateMany({
+        where: {
+          id: existing.id,
+          lifecycle: FileResourceLifecycle.PENDING,
+          contentRevision: existing.contentRevision,
+        },
         data: { lifecycle: FileResourceLifecycle.ACTIVE },
       });
-      await enqueueFileIndexJob(
-        {
-          resourceId: existing.id,
-          pipeline: FileIndexJobPipeline.EXTRACT,
-          contentRevision: 1,
-        },
-        client,
-      );
+      if (activated.count === 1)
+        await enqueueFileIndexJob(
+          {
+            resourceId: existing.id,
+            pipeline: FileIndexJobPipeline.EXTRACT,
+            contentRevision: existing.contentRevision,
+          },
+          client,
+        );
     }
     return existing.id;
   }

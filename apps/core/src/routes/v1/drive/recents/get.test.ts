@@ -95,7 +95,7 @@ const { verifiedMock, uploadRecentsMock } = vi.hoisted(() => ({
   uploadRecentsMock: vi.fn(),
 }));
 vi.mock("@/services/drive-catalog-check.service", () => ({
-  isDriveStoreCatalogVerified: verifiedMock,
+  isDriveStoreCatalogReadable: verifiedMock,
 }));
 vi.mock("@/helpers/drive-upload-recents", () => ({
   fetchDriveUploadRecentsBatch: uploadRecentsMock,
@@ -262,6 +262,40 @@ describe("GET /v1/drive/recents", () => {
     expect(listMock).toHaveBeenCalled();
     expect(uploadRecentsMock).not.toHaveBeenCalled();
     expect(verifiedMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends a catalog scroll once the store is no longer readable", async () => {
+    verifiedMock.mockResolvedValue(true);
+    uploadRecentsMock.mockImplementation(async () => ({
+      items: ["new.pdf", "old.pdf"].map((name, index) => ({
+        kind: "drive-file",
+        name,
+        fileUrl: `https://blob.example/${name}`,
+        pathname: `drive/users/user_123/${name}`,
+        size: 1,
+        activityAt: `2026-08-2${1 - index}T12:00:00.000Z`,
+        resourceId: null,
+        category: null,
+        tags: [],
+        dataRoom: false,
+      })),
+      hasMore: false,
+      nextCursor: null,
+    }));
+    const app = createRecentsApp();
+    const first = await (await app.request("/?scope=me&limit=1")).json();
+    const catalogCursor = first.meta.pagination.nextCursor;
+    expect(catalogCursor).toBeTruthy();
+
+    // A check failed, a reservation is unsettled or a room started moving.
+    verifiedMock.mockResolvedValue(false);
+    uploadRecentsMock.mockClear();
+    const second = await app.request(
+      `/?scope=me&limit=1&cursor=${encodeURIComponent(catalogCursor)}`,
+    );
+    expect(second.status).toBe(400);
+    expect(uploadRecentsMock).not.toHaveBeenCalled();
+    expect(listMock).not.toHaveBeenCalled();
   });
 
   it("rejects a bad cursor before reading the store", async () => {

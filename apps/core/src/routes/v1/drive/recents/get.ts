@@ -46,7 +46,7 @@ import {
   driveRecentsQuerySchema,
 } from "@/schemas/drive-recents.schema";
 import type { CursorPaginationMeta } from "@/schemas/pagination.schema";
-import { isDriveStoreCatalogVerified } from "@/services/drive-catalog-check.service";
+import { isDriveStoreCatalogReadable } from "@/services/drive-catalog-check.service";
 
 const route = withCoworkerContextHeaderParameters(
   createRoute({
@@ -187,17 +187,22 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         }
       : null;
 
-    // Rows only once a background check proved them equal to Blob
-    // (`drive-catalog-check.service.ts`); Recents itself adopts nothing.
-    const fromCatalog =
-      (cursorSource ??
-        ((await isDriveStoreCatalogVerified({
-          workspaceId: workspaceContext.workspaceId,
-          scope,
-          ownerId,
-        }))
-          ? "catalog"
-          : "blob")) === "catalog";
+    // Rows only while a background check vouches for them
+    // (`drive-catalog-check.service.ts`), asked on every page: a check that
+    // failed, a reservation not yet settled or a moving room sends the store
+    // back to Blob. Recents adopts nothing and looks up no bytes.
+    const catalogReadable =
+      cursorSource !== "blob" &&
+      (await isDriveStoreCatalogReadable({
+        workspaceId: workspaceContext.workspaceId,
+        scope,
+        ownerId,
+      }));
+    // A Blob scroll stays on Blob. A catalog scroll cannot go on from Blob
+    // (the two date files differently), so it starts over.
+    if (cursorSource === "catalog" && !catalogReadable)
+      throw badRequest("Invalid pagination cursor");
+    const fromCatalog = catalogReadable;
 
     const page = await fetchDriveRecentsPage({
       prefix,

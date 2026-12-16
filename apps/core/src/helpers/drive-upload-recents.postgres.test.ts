@@ -231,33 +231,20 @@ describe.skipIf(!enabled)("Drive Recents from catalog rows", () => {
     });
   });
 
-  it("lists a young reservation once Blob has its bytes", async () => {
+  it("lists live rows only, and never asks Blob", async () => {
     const hoursAgo = (hours: number) =>
       new Date(Date.now() - hours * 3_600_000).toISOString();
-    // Uploaded, finalize not arrived yet (or lost).
+    // A reservation, landed or not, keeps Recents on Blob until a check
+    // settles it (`isDriveStoreCatalogReadable`): the rows never list it.
     await file("landed.pdf", hoursAgo(1), {
-      lifecycle: FileResourceLifecycle.PENDING,
-    });
-    // Reserved, the upload never came.
-    await file("abandoned.pdf", hoursAgo(2), {
-      lifecycle: FileResourceLifecycle.PENDING,
-    });
-    // Older than the window: the background check activates it if it landed.
-    await file("old-landed.pdf", hoursAgo(72), {
       lifecycle: FileResourceLifecycle.PENDING,
     });
     await file("live.pdf", hoursAgo(3));
 
     const { items } = await batch();
 
-    expect(items.map((item) => [item.name, item.size])).toEqual([
-      ["landed.pdf", 77],
-      ["live.pdf", 10],
-    ]);
-    expect(items[0]?.fileUrl).toBe(
-      `https://pubstore.public.blob.vercel-storage.com/${prefix}landed.pdf`,
-    );
-    expect(headMock).toHaveBeenCalledTimes(2);
+    expect(items.map((item) => item.name)).toEqual(["live.pdf"]);
+    expect(headMock).not.toHaveBeenCalled();
   });
 
   it("finds a name as JavaScript folds it, final sigma included", async () => {
@@ -270,41 +257,6 @@ describe.skipIf(!enabled)("Drive Recents from catalog rows", () => {
 
     expect(await names("οδος")).toEqual(["ΟΔΟΣ 1.pdf"]);
     expect(await names("ΟΔΟΣ")).toEqual(["ΟΔΟΣ 1.pdf"]);
-  });
-
-  it("reads a room's files through Core while they move in or out", async () => {
-    for (const [folder, storage] of [
-      ["In", DataRoomStorage.MOVING_IN],
-      ["Private", DataRoomStorage.PRIVATE],
-      ["Out", DataRoomStorage.MOVING_OUT],
-    ] as const) {
-      await file(`${folder}/doc.pdf`, "2026-01-01T00:00:00.000Z");
-      await prisma.dataRoom.create({
-        data: {
-          workspaceId,
-          sourceScope: FileSourceScope.USER,
-          ownerId: userId,
-          folderPath: folder,
-          createdByUserId: userId,
-          token: `t-${randomUUID()}`,
-          storage,
-        },
-      });
-    }
-    await file("Public/doc.pdf", "2026-01-01T00:00:00.000Z");
-
-    const byFolder = Object.fromEntries(
-      (await batch()).items.map((item) => [
-        item.pathname.slice(prefix.length).split("/")[0],
-        [item.dataRoom, new URL(item.fileUrl).hostname],
-      ]),
-    );
-    expect(byFolder).toEqual({
-      In: [true, "privstore.private.blob.vercel-storage.com"],
-      Private: [true, "privstore.private.blob.vercel-storage.com"],
-      Out: [true, "pubstore.public.blob.vercel-storage.com"],
-      Public: [false, "pubstore.public.blob.vercel-storage.com"],
-    });
   });
 
   it("pages every file exactly once, ties included", async () => {

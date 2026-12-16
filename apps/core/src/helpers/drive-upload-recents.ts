@@ -1,37 +1,22 @@
-import {
-  DataRoomStorage,
-  FileSourceKind,
-  FileSourceScope,
-} from "@sokosumi/database";
+import { FileSourceKind, FileSourceScope } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 
 import { getEnv } from "@/config/env";
 import { driveRecentsDriveFileNameMatchesSearch } from "@/helpers/drive-recents";
 import prisma from "@/lib/db/prisma";
-import {
-  driveHead,
-  driveOwnerOf,
-  driveRoomsOf,
-  roomContaining,
-} from "@/lib/drive-blob";
+import { driveOwnerOf, driveRoomsOf, roomContaining } from "@/lib/drive-blob";
 import type { DriveRecentsItem } from "@/schemas/drive-recents.schema";
 
 /**
  * Drive files for Recents, newest first, from their catalog rows.
  *
  * Blob lists a store in pathname order, so Recents had to walk all of it on
- * every request (12 s at p95). Recents reads these rows only for a store whose
- * rows a leased background check has proven to match Blob
- * (`catalogVerifiedAt`, `drive-catalog-check.service.ts`).
+ * every request (12 s at p95). Recents reads these rows only while
+ * `isDriveStoreCatalogReadable` says they match Blob: verified by a check, no
+ * reservation unsettled, no data room moving. So this reads live rows alone,
+ * looks up no bytes, and every room's files are in the private store.
  */
-
-/**
- * A reservation this young may have bytes whose finalize has not arrived yet,
- * so it is listed when Blob has them. The background check, at most a day
- * apart, activates an older one that has bytes.
- */
-export const DRIVE_RECENTS_PENDING_WINDOW_MS = 48 * 60 * 60 * 1000;
 
 /** Rows read per statement while a name search filters them. */
 const SEARCH_SCAN_ROWS = 500;
@@ -47,7 +32,6 @@ interface Row {
   sourceId: string;
   sizeBytes: number | null;
   activityAt: Date;
-  pending: boolean;
 }
 
 /** A read-write token is `vercel_blob_rw_{storeId}_{secret}`. */
@@ -79,7 +63,6 @@ async function readRows(input: {
   pathnames?: ReadonlySet<string>;
   hiddenPrefixes: string[];
 }): Promise<Row[]> {
-  const pendingSince = new Date(Date.now() - DRIVE_RECENTS_PENDING_WINDOW_MS);
   // Blob's `uploadedAt` is when the bytes last landed: the first upload, or
   // the newest version after a replace or edit. An adopted file's resource
   // carries its Blob `uploadedAt` as `createdAt`; its version row does not.
@@ -91,7 +74,6 @@ async function readRows(input: {
         fr.id::text AS id,
         fr."sourceId",
         fr."sizeBytes",
-        fr.lifecycle = 'PENDING'::${sharedType("FileResourceLifecycle")} AS pending,
         CASE WHEN fr."contentRevision" > 1 AND fv."createdAt" IS NOT NULL
           THEN fv."createdAt" ELSE fr."createdAt" END AS "activityAt"
       FROM ${sharedTable("file_resource")} fr
@@ -100,13 +82,7 @@ async function readRows(input: {
       WHERE fr."workspaceId" = ${input.workspaceId}::uuid
         AND fr."sourceKind" = ${FileSourceKind.DRIVE_UPLOAD}::${sharedType("FileSourceKind")}
         AND fr."sourceScope" = ${input.sourceScope}::${sharedType("FileSourceScope")}
-        AND (
-          fr.lifecycle = 'ACTIVE'::${sharedType("FileResourceLifecycle")}
-          OR (
-            fr.lifecycle = 'PENDING'::${sharedType("FileResourceLifecycle")}
-            AND fr."createdAt" >= ${utc(pendingSince)}
-          )
-        )
+        AND fr.lifecycle = 'ACTIVE'::${sharedType("FileResourceLifecycle")}
         AND fr."tombstonedAt" IS NULL
         AND starts_with(fr."sourceId", ${input.prefix})
         ${input.pathnames ? PrismaRaw.sql`AND fr."sourceId" = ANY(${[...input.pathnames]}::text[])` : PrismaRaw.empty}
@@ -195,43 +171,24 @@ export async function fetchDriveUploadRecentsBatch(input: {
     ? await driveRoomsOf(owner.sourceScope, owner.ownerId)
     : [];
 
-  // A reservation is listed once Blob has its bytes, at Blob's address.
-  const landed = new Map(
-    await Promise.all(
-      matched
-        .filter((row) => row.pending)
-        .map(async (row) => [row.id, await driveHead(row.sourceId)] as const),
-    ),
-  );
-
-  const items = matched.flatMap((row) => {
-    const head = landed.get(row.id);
-    if (row.pending && !head) return [];
+  const items = matched.map((row) => {
     const room = roomContaining(rooms, driveOwnerOf(row.sourceId)?.path ?? "");
-    // While a room's files move in or out, its bytes can sit in either store,
-    // so any room file is read through Core (`dataRoom`), never `fileUrl`.
-    const dataRoom = head ? head.access === "private" || !!room : !!room;
-    const privateBytes =
-      !!room && !!privateStoreId && room.storage !== DataRoomStorage.MOVING_OUT;
-    const fileUrl =
-      head?.url ??
-      (privateBytes
+    // No room is moving here, so a room's files are in the private store.
+    const dataRoom = !!room && !!privateStoreId;
+    return {
+      kind: "drive-file" as const,
+      name: row.name,
+      fileUrl: dataRoom
         ? blobUrl(privateStoreId, "private", row.sourceId)
-        : blobUrl(publicStoreId, "public", row.sourceId));
-    return [
-      {
-        kind: "drive-file" as const,
-        name: row.name,
-        fileUrl,
-        pathname: row.sourceId,
-        size: head?.size ?? row.sizeBytes ?? 0,
-        activityAt: row.activityAt.toISOString(),
-        resourceId: row.id,
-        category: null,
-        tags: [],
-        dataRoom,
-      },
-    ];
+        : blobUrl(publicStoreId, "public", row.sourceId),
+      pathname: row.sourceId,
+      size: row.sizeBytes ?? 0,
+      activityAt: row.activityAt.toISOString(),
+      resourceId: row.id,
+      category: null,
+      tags: [],
+      dataRoom,
+    };
   });
 
   return {

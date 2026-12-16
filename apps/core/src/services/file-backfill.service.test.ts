@@ -38,9 +38,8 @@ vi.mock("@/services/drive-catalog-check.service", () => ({
     _key: unknown,
     work: (lease: { renew: () => Promise<boolean> }) => Promise<unknown>,
   ) => ({ held: true, result: await work({ renew: async () => true }) }),
-}));
-vi.mock("@/services/file-catalog.service", () => ({
-  adoptDriveUploadResource: vi.fn(),
+  adoptUnderDriveStoreLease: vi.fn(),
+  DriveStoreLeaseLostError: class DriveStoreLeaseLostError extends Error {},
 }));
 
 import {

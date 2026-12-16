@@ -4,12 +4,12 @@
 SET lock_timeout = '5s';
 
 -- AlterTable
-ALTER TABLE "file_evidence_scope" ADD COLUMN     "catalogCheckedAt" TIMESTAMP(3),
+ALTER TABLE "file_evidence_scope" ADD COLUMN     "catalogDueAt" TIMESTAMP(3),
 ADD COLUMN     "catalogLeaseId" UUID,
 ADD COLUMN     "catalogLeaseUntil" TIMESTAMP(3),
 ADD COLUMN     "catalogVerifiedAt" TIMESTAMP(3);
 
 -- CreateIndex
-CREATE INDEX "file_evidence_scope_sourceKind_catalogCheckedAt_idx" ON "file_evidence_scope"("sourceKind", "catalogCheckedAt");
+CREATE INDEX "file_evidence_scope_sourceKind_catalogDueAt_idx" ON "file_evidence_scope"("sourceKind", "catalogDueAt");
 
 RESET lock_timeout;

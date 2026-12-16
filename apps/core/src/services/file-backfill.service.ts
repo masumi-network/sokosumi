@@ -12,10 +12,11 @@ import { recordCoreWarning } from "@/lib/evlog";
 import { ensureEvidenceScope } from "@/lib/files/evidence-scope";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
+  adoptUnderDriveStoreLease,
   type DriveStoreLease,
+  DriveStoreLeaseLostError,
   withDriveStoreLease,
 } from "@/services/drive-catalog-check.service";
-import { adoptDriveUploadResource } from "@/services/file-catalog.service";
 
 /**
  * Give existing Drive objects a catalog identity.
@@ -146,18 +147,25 @@ async function adoptUnderLease(
       const segments = blob.pathname.split("/");
       const displayName = segments[segments.length - 1] ?? blob.pathname;
 
-      await adoptDriveUploadResource({
-        key: {
-          workspaceId: input.workspaceId,
-          scope: input.scope,
-          ownerId: input.ownerId,
-          pathname: blob.pathname,
-        },
-        displayName,
-        mimeType: null,
-        sizeBytes: blob.size,
-        uploadedAt: blob.uploadedAt,
-      });
+      try {
+        await adoptUnderDriveStoreLease(lease, {
+          key: {
+            workspaceId: input.workspaceId,
+            scope: input.scope,
+            ownerId: input.ownerId,
+            pathname: blob.pathname,
+          },
+          displayName,
+          mimeType: null,
+          sizeBytes: blob.size,
+          uploadedAt: blob.uploadedAt,
+        });
+      } catch (error) {
+        // Whoever took the store over carries on; record nothing.
+        if (error instanceof DriveStoreLeaseLostError)
+          return { scanned, adopted, complete: false };
+        throw error;
+      }
       known.add(blob.pathname);
       adopted += 1;
     }
