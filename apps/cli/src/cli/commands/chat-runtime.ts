@@ -17,6 +17,10 @@ import {
 import { confineAgent } from "../../coworker/agent-sandbox.js";
 import { serveChatRuntime } from "../../coworker/chat-runtime.js";
 import {
+  codexAcpCommand,
+  readChatRuntimeChoices,
+} from "../../coworker/runtime-choices.js";
+import {
   type ChatRuntimeCredential,
   type ChatRuntimeTarget,
   createChatRuntimeCredentialStore,
@@ -42,6 +46,8 @@ export interface ChatRuntimeDependencies {
   /** Tests that exercise the ACP protocol, not the sandbox, pass the command through. */
   confine?: typeof confineAgent;
   pollMs?: number;
+  /** Where `coworkers setup` saved its choices (`~/.sokosumi/chat-runtime`); tests pass a temp folder. */
+  homeDir?: string;
 }
 
 const KEY_IMPORT_OPTIONS = new Set([
@@ -73,7 +79,7 @@ function isLoopback(hostname: string): boolean {
  * `SOKOSUMI_NETWORK` names (Mainnet without it). The frozen Preprod host is
  * refused: chat runtimes never use it.
  */
-function chatRuntimeTarget(
+export function chatRuntimeTarget(
   options: CommandOptions,
   env: CliEnvironment,
   coworkerId: string,
@@ -169,6 +175,13 @@ export async function runChatRuntimeCommand({
     network: target.network,
     coworkerId,
   });
+  // What `coworkers setup` chose fills each serve flag left out.
+  const saved =
+    command === "serve"
+      ? readChatRuntimeChoices(target, dependencies.homeDir)
+      : {};
+  const agentHome = optionString(options, "agent-home") ?? saved.agentHome;
+  const inferenceHosts = asArray(options["allow-inference-host"]);
   const fromStdin = options["api-key-stdin"] === true;
   if (command === "key-import" && !fromStdin) {
     throw new Error("runtime key-import --chat requires --api-key-stdin");
@@ -177,19 +190,27 @@ export async function runChatRuntimeCommand({
     command === "serve"
       ? agentEnvironment(asArray(options["agent-env"]), env)
       : {};
-  const agentHome = optionString(options, "agent-home");
   // The sandbox is set up before the key is read: a host that cannot confine the agent stops here.
   const serve =
     command === "serve"
       ? await (dependencies.confine ?? confineAgent)({
-          command: splitAgentCommand(optionString(options, "acp") ?? ""),
-          cwd: workingDirectory(optionString(options, "cwd")),
+          command: splitAgentCommand(
+            optionString(options, "acp") ??
+              (saved.agentDir
+                ? // Quoted: a home folder may hold spaces.
+                  JSON.stringify(codexAcpCommand(saved.agentDir))
+                : ""),
+          ),
+          cwd: workingDirectory(optionString(options, "cwd") ?? saved.cwd),
           home:
             agentHome === undefined
               ? undefined
               : workingDirectory(agentHome, "--agent-home"),
           env: agentEnv,
-          inferenceHosts: asArray(options["allow-inference-host"]),
+          inferenceHosts:
+            inferenceHosts.length || !saved.inferenceHost
+              ? inferenceHosts
+              : [saved.inferenceHost],
           path: env.PATH,
         })
       : undefined;

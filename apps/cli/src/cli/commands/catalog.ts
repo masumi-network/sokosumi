@@ -63,6 +63,11 @@ export const CLI_COMMAND_CATALOG = [
   { command: "coworkers connect", usage: "COWORKER_ID [--personal] [options]" },
   { command: "coworkers update", usage: "COWORKER_ID [options]" },
   {
+    command: "coworkers setup",
+    usage:
+      "[--coworker-id ID] [--vendor-id ID] [--workspace-id ID] [--chat-room-id ID] [--name NAME] [--vendor-name NAME] [--agent-dir DIR] [--agent-home DIR] [--cwd DIR] [--allow-inference-host HOST] [--key-days N] [--renew-key] [--yes] [--check]",
+  },
+  {
     command: "coworkers api-key",
     usage:
       "COWORKER_ID [--chat-room-id ROOM_ID] [--key-days N | --api-key-expires-at ISO_DATE] [--api-key-name NAME]",

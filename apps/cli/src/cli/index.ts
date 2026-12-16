@@ -29,6 +29,11 @@ import {
 import { printCommandHelp } from "./commands/command-help.js";
 import type { CommandOutput } from "./commands/command-helpers.js";
 import { runCoworkersCommand } from "./commands/coworkers.js";
+import {
+  type CoworkerSetupContext,
+  defaultCoworkerSetupContext,
+  runCoworkersSetup,
+} from "./commands/coworkers-setup.js";
 import { runDiscoverCommand } from "./commands/discover.js";
 import { runEvalsCommand } from "./commands/evals.js";
 import { runGenericCommand } from "./commands/generic.js";
@@ -89,6 +94,8 @@ export interface CliDependencies {
   update?: UpdateContext;
   /** Skill folders and prompts for `skills install`; tests pass a stub. */
   skills?: SkillsContext;
+  /** Prompts, vault and programs for `coworkers setup`; tests pass a stub. */
+  coworkerSetup?: CoworkerSetupContext;
   /**
    * A person at a terminal: bare `sokosumi` opens the TUI. Otherwise it prints
    * the help overview. Defaults to stdin and stdout being TTYs.
@@ -322,11 +329,13 @@ export async function runCli(
   const installFlag = (
     ["agent", "skill", "global", "project", "yes"] as const
   ).find((name) => options[name] !== undefined);
+  const setup = positionals[0] === "coworkers" && positionals[1] === "setup";
   const misplaced = options.all
     ? "--all only works with sokosumi help."
     : installFlag &&
-        !(positionals[0] === "skills" && positionals[1] === "install")
-      ? `--${installFlag} only works with sokosumi skills install.`
+        !(positionals[0] === "skills" && positionals[1] === "install") &&
+        !(installFlag === "yes" && setup)
+      ? `--${installFlag} only works with sokosumi skills install${installFlag === "yes" ? " and coworkers setup" : ""}.`
       : undefined;
   if (misplaced) {
     const error = new Error(misplaced);
@@ -662,6 +671,22 @@ export async function runCli(
         subcommand: command,
         positionalId,
         options,
+      });
+      return {};
+    }
+    if (setup) {
+      if (positionalId !== undefined)
+        throw new Error(`Unexpected argument: ${positionalId}`);
+      await runCoworkersSetup({
+        client: clientFor(),
+        clientFor,
+        stdout,
+        json: options.json === true,
+        target: config.target,
+        apiUrl: config.apiUrl,
+        network: session.network,
+        options,
+        context: dependencies.coworkerSetup ?? defaultCoworkerSetupContext(),
       });
       return {};
     }
