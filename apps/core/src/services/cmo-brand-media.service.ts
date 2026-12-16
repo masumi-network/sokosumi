@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   FileMetadataState,
   FileResourceLifecycle,
@@ -7,14 +8,17 @@ import { ssrfSafeFetch } from "@sokosumi/net";
 import { type BrandBrain, brandBrainSchema } from "@sokosumi/soko-bot";
 import { head, list } from "@vercel/blob";
 import { waitUntil } from "@vercel/functions";
+import pTimeout from "p-timeout";
 import type { Browser } from "puppeteer-core";
 import { z } from "zod";
 
+import { getEnv } from "@/config/env";
 import prisma from "@/lib/db/prisma";
 import { driveOwnerOf } from "@/lib/drive-blob";
 import { isEvalProjectNow } from "@/lib/evals/eval-lane-lookup";
 import { emitCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
 import { nudgeFileIndexing } from "@/lib/files/in-process-indexer";
+import { getRedisClient } from "@/lib/redis";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
   capturePage,
@@ -746,9 +750,23 @@ async function readCachedSiteIndex(blob: {
 type ResearchBlobs = Map<string, { url: string; uploadedAt: Date }>;
 const RESEARCH_BLOB_CACHE_MS = 30_000;
 const RESEARCH_BLOB_CACHE_SIZE = 200;
+const RESEARCH_BLOB_REDIS_TIMEOUT_MS = 50;
+const researchBlobSnapshotSchema = z.object({
+  expiresAt: z.number(),
+  blobs: z.array(
+    z.tuple([
+      z.string(),
+      z.object({ url: z.string(), uploadedAt: z.iso.datetime() }),
+    ]),
+  ),
+});
 const researchBlobCache = new Map<
   string,
-  { revision: string; expiresAt: number; blobs: Promise<ResearchBlobs> }
+  {
+    revision: string;
+    expiry: { expiresAt: number };
+    blobs: Promise<ResearchBlobs>;
+  }
 >();
 
 async function listResearchBlobs(prefix: string): Promise<ResearchBlobs> {
@@ -756,9 +774,63 @@ async function listResearchBlobs(prefix: string): Promise<ResearchBlobs> {
   let cursor: string | undefined;
   do {
     const page = await list({ prefix, cursor });
-    for (const blob of page.blobs) blobs.set(blob.pathname, blob);
+    for (const { pathname, url, uploadedAt } of page.blobs) {
+      blobs.set(pathname, { url, uploadedAt });
+    }
     cursor = page.hasMore ? page.cursor : undefined;
   } while (cursor);
+  return blobs;
+}
+
+async function loadResearchBlobs(
+  projectId: string,
+  prefix: string,
+  revision: string,
+  entry: { expiresAt: number },
+): Promise<ResearchBlobs> {
+  const redis = getRedisClient();
+  if (!redis) return listResearchBlobs(prefix);
+
+  const hash = createHash("sha256")
+    .update(JSON.stringify([getEnv().BLOB_READ_WRITE_TOKEN, revision]))
+    .digest("hex");
+  const key = `cmo:brand-research:blobs:${projectId}:${hash}`;
+  const raw = await pTimeout(redis.get(key), {
+    milliseconds: RESEARCH_BLOB_REDIS_TIMEOUT_MS,
+  }).catch(() => undefined);
+  if (raw) {
+    try {
+      const snapshot = researchBlobSnapshotSchema.parse(JSON.parse(raw));
+      if (snapshot.expiresAt > Date.now()) {
+        entry.expiresAt = snapshot.expiresAt;
+        return new Map(
+          snapshot.blobs.map(([pathname, blob]) => [
+            pathname,
+            { url: blob.url, uploadedAt: new Date(blob.uploadedAt) },
+          ]),
+        );
+      }
+    } catch {
+      // Rebuild an unreadable snapshot from Blob.
+    }
+  }
+
+  const blobs = await listResearchBlobs(prefix);
+  const remainingMs = entry.expiresAt - Date.now();
+  if (raw !== undefined && remainingMs > 0) {
+    waitUntil(
+      pTimeout(
+        redis.set(
+          key,
+          JSON.stringify({ expiresAt: entry.expiresAt, blobs: [...blobs] }),
+          "PX",
+          remainingMs,
+          "NX",
+        ),
+        { milliseconds: RESEARCH_BLOB_REDIS_TIMEOUT_MS },
+      ).catch(() => null),
+    );
+  }
   return blobs;
 }
 
@@ -778,22 +850,25 @@ function readResearchBlobs(
   );
   const now = Date.now();
   const cached = researchBlobCache.get(projectId);
-  if (cached?.revision === revision && cached.expiresAt > now) {
+  if (cached?.revision === revision && cached.expiry.expiresAt > now) {
     return cached.blobs;
   }
-  const blobs = listResearchBlobs(prefix).catch((error) => {
-    if (researchBlobCache.get(projectId)?.blobs === blobs) {
-      researchBlobCache.delete(projectId);
-    }
-    throw error;
-  });
+  const expiry = { expiresAt: now + RESEARCH_BLOB_CACHE_MS };
+  const blobs = loadResearchBlobs(projectId, prefix, revision, expiry).catch(
+    (error) => {
+      if (researchBlobCache.get(projectId)?.blobs === blobs) {
+        researchBlobCache.delete(projectId);
+      }
+      throw error;
+    },
+  );
   if (researchBlobCache.size >= RESEARCH_BLOB_CACHE_SIZE) {
     const oldest = researchBlobCache.keys().next().value;
     if (oldest !== undefined) researchBlobCache.delete(oldest);
   }
   researchBlobCache.set(projectId, {
     revision,
-    expiresAt: now + RESEARCH_BLOB_CACHE_MS,
+    expiry,
     blobs,
   });
   return blobs;
