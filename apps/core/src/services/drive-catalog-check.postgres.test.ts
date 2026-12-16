@@ -618,24 +618,53 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
 
     await makeDue();
     expect(await runCheck()).toMatchObject({
-      complete: false,
-      adopted: 1,
-      verified: false,
-    });
-    await makeDue();
-    expect(await runCheck()).toMatchObject({
-      complete: false,
-      adopted: 0,
-      verified: false,
-    });
-    await makeDue();
-    expect(await runCheck()).toMatchObject({
       complete: true,
-      adopted: 0,
+      adopted: 1,
       verified: true,
     });
     expect(await isDriveStoreCatalogReadable(store())).toBe(true);
     expect(await extractions()).toBe(102);
+  });
+
+  it("verifies a large cataloged store in one visit", async () => {
+    // A visit runs page by page until its time budget ends, not a fixed slice.
+    for (let i = 0; i < 160; i += 1) {
+      const file = `file-${String(i).padStart(3, "0")}.pdf`;
+      blobs.set(`${prefix}${file}`, 5);
+      await row(file, FileResourceLifecycle.ACTIVE);
+    }
+    expect(await runCheck()).toMatchObject({
+      complete: true,
+      objects: 160,
+      adopted: 0,
+      verified: true,
+    });
+    expect(await isDriveStoreCatalogReadable(store())).toBe(true);
+  });
+
+  it("confirms every row written behind the cursor in one visit", async () => {
+    const { id } = await scopeRow();
+    for (let i = 0; i < 60; i += 1) {
+      const file = `late-${String(i).padStart(3, "0")}.pdf`;
+      blobs.set(`${prefix}${file}`, 5);
+      await row(file, FileResourceLifecycle.ACTIVE);
+    }
+    // The listing already passed these pathnames; only HEAD can confirm them.
+    await prisma.fileEvidenceScope.update({
+      where: { id },
+      data: {
+        catalogScan: {
+          id: randomUUID(),
+          startedAt: new Date().toISOString(),
+          cursor: null,
+          listed: true,
+        },
+      },
+    });
+    expect(await runCheck()).toMatchObject({
+      complete: true,
+      verified: true,
+    });
   });
 
   it("keeps a large verified store readable across daily refresh slices", async () => {
@@ -657,7 +686,11 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
       readable: true,
       due: true,
     });
-    expect(await runCheck()).toMatchObject({ complete: false, adopted: 0 });
+    // The visit's time budget ends on the second page.
+    let steps = 30;
+    expect(
+      await runDriveCatalogCheck(store(), () => steps-- > 0),
+    ).toMatchObject({ complete: false, adopted: 0 });
     expect(await driveStoreCatalogStatus(store())).toEqual({
       readable: true,
       due: false,
@@ -748,7 +781,7 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
       where: { id },
       data: { catalogDueAt: new Date(Date.now() - 1) },
     });
-    expect(await runCheck()).toMatchObject({ complete: false, adopted: 1 });
+    expect(await runCheck()).toMatchObject({ complete: true, adopted: 1 });
     expect((await lifecycles())["a-moved.pdf"]).toBe(
       FileResourceLifecycle.ACTIVE,
     );
