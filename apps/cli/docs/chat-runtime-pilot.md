@@ -45,6 +45,8 @@ Needs Node 26, a logged-in `codex` (`~/.codex`), PostgreSQL and a worktree with 
 - Core error bodies are JSON. The CLI reads a non-JSON body as a transport error and retries. A test fixture that answers 403 with plain text makes `serve` loop instead of stopping.
 - Task `runtime *` commands never read the environment. Chat commands read `SOKOSUMI_NETWORK`, so `runCli` passes `env` only to `serve` and `key-import --chat`.
 
+- The agent API key lookup in `middleware/auth` is in the recorded Network parity baselines. Adding a selected column changes their SQL, so re-record them (`apps/core/src/test/recorded-parity-baselines.md`). Here that meant `task-credits-spend` and `task-x402-payment-spend`, plus `task-payment-catalog`, which the recorder rewrote.
+
 ## Not in this pilot
 
 Streaming partial answers, other ACP agents, retargeting Task runtimes off the frozen Preprod host, listing a key's Room in `GET /coworkers/{id}/api-keys`, and a Web control for the owner and key.
