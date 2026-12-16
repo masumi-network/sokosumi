@@ -31,10 +31,12 @@ import {
   recordSyncFailure,
   releaseLease,
   SYNC_EVERY_MS,
+  type SyncOwners,
   type SyncState,
   saveSync,
   storable,
   sweepUnstorable,
+  syncsOwner,
   syncWindow,
 } from "@/services/connected-calendar-store";
 import {
@@ -400,17 +402,16 @@ export function createConnectedCalendarEvents(
   {
     /** Read the Calendar from the stored copy and sync it (ADR 0096). */
     syncEnabled = () => false,
-    /** The accounts whose calendars are synced and read from the copy; empty, none. */
+    /** The accounts whose calendars are synced and read from the copy: empty, none; `"*"`, all. */
     syncUserIds = () => [],
   }: {
     syncEnabled?: () => boolean;
-    syncUserIds?: () => readonly string[];
+    syncUserIds?: () => SyncOwners;
   } = {},
 ) {
   /** The accounts the sync is on for: none while it is off. */
-  const syncOwners = (): readonly string[] =>
-    syncEnabled() ? syncUserIds() : [];
-  const syncsFor = (userId: string) => syncOwners().includes(userId);
+  const syncOwners = (): SyncOwners => (syncEnabled() ? syncUserIds() : []);
+  const syncsFor = (userId: string) => syncsOwner(syncOwners(), userId);
 
   const cache = new Map<string, CacheEntry>();
   let cachedEventCount = 0;
@@ -705,7 +706,7 @@ export function createConnectedCalendarEvents(
     const answers = new Map<string, StoredRead>();
     const firsts: Promise<boolean>[] = [];
     const owners = syncOwners();
-    const listed = rows.filter((row) => owners.includes(row.ownerId));
+    const listed = rows.filter((row) => syncsOwner(owners, row.ownerId));
     if (listed.length === 0) return { rows, answers, firsts };
     const stored = await readStoredEvents(
       listed.map((row) => row.id),
@@ -714,7 +715,7 @@ export function createConnectedCalendarEvents(
       { since: new Date(Date.now() - STORED_FRESH_MS), owners },
     );
     const kept = rows.flatMap((row) => {
-      if (!owners.includes(row.ownerId)) return [row];
+      if (!syncsOwner(owners, row.ownerId)) return [row];
       const now = stored.get(row.id);
       if (!now) return [];
       if (now.events)
