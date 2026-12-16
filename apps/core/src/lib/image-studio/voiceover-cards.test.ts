@@ -107,8 +107,10 @@ describe.runIf(Boolean(chrome))("voiceover card pixels", () => {
     ];
     const images = await renderVoiceoverCards(cards, ["#1300aa"]);
     expect(withBrowser).toHaveBeenCalledTimes(1);
+    // The budget covers the wait for the instance's browser and the render.
     expect(withBrowser).toHaveBeenCalledWith(expect.any(Function), {
       softwareRendering: true,
+      signal: expect.any(AbortSignal),
     });
     expect(images).toHaveLength(cards.length);
     expect(Buffer.from(images[0]!).equals(images.at(-1)!)).toBe(true);
