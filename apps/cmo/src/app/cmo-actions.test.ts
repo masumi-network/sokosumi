@@ -193,6 +193,17 @@ describe("onboard", () => {
     );
   });
 
+  it("opens optional Google setup only after the new Project exists", async () => {
+    const data = form("acme.io");
+    data.set("setupGoogle", "on");
+    await expect(onboard(EMPTY, data)).rejects.toThrow(
+      "redirect /?project=project-9&from=research",
+    );
+    expect(startCmoOnboarding).toHaveBeenCalledWith(
+      expect.objectContaining({ body: { websiteUrl: "https://acme.io/" } }),
+    );
+  });
+
   it("hires a test copy of the Cuso the hire form names", async () => {
     const data = form("acme.io");
     data.set("testCopyOf", "project-source");

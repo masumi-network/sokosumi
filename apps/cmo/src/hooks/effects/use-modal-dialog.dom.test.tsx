@@ -42,8 +42,14 @@ describe("useModalDialog", () => {
     expect(dialog).not.toBeNull();
     expect(dialog?.open).toBe(true);
 
+    // A queued close from a previous opening must not dismiss the current one.
     await act(async () => {
       dialog?.dispatchEvent(new Event("close"));
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => {
+      dialog?.close();
     });
     expect(onClose).toHaveBeenCalledTimes(1);
 

@@ -106,7 +106,7 @@ type Source = CmoOverview["measurement"][number];
 /** Where Cuso reads the numbers, not connected yet. */
 export function measurementToConnect(overview: CmoOverview): Source[] {
   return (overview.measurement ?? []).filter(
-    (source) => source.status !== "connected",
+    (source) => !source.readOnly && source.status !== "connected",
   );
 }
 

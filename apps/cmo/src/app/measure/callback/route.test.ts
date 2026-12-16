@@ -56,6 +56,29 @@ describe("measure callback", () => {
     );
   });
 
+  it("reopens the wizard dialog on the same project even when Google is cancelled", async () => {
+    const response = await callback(
+      "provider=google_analytics&from=research&project=project-2&status=cancelled",
+    );
+    expect(finalizeMeasurement).not.toHaveBeenCalled();
+    expect(response.headers.get("location")).toBe(
+      "http://localhost:3110/?from=research&measure=failed&project=project-2",
+    );
+  });
+
+  it.each(["google_analytics", "google_search_console"])(
+    "returns %s to SEO after connecting",
+    async (provider) => {
+      finalizeMeasurement.mockResolvedValue(true);
+      const response = await callback(
+        `provider=${provider}&from=seo&project=project-2`,
+      );
+      expect(response.headers.get("location")).toBe(
+        "http://localhost:3110/seo?project=project-2",
+      );
+    },
+  );
+
   it("returns to the Results page in the app", async () => {
     finalizeMeasurement.mockResolvedValue(true);
     const response = await callback(

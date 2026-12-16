@@ -38,6 +38,7 @@ export async function GET(request: NextRequest) {
   const page = from ? IN_APP.get(from) : undefined;
   // From Launch the founder returns to Launch, which is where Core has them.
   const back = new URL(page ?? "/", request.nextUrl);
+  if (from === "research") back.searchParams.set("from", "research");
   if (!connected) back.searchParams.set("measure", "failed");
   if (project) back.searchParams.set("project", project);
   return NextResponse.redirect(back);

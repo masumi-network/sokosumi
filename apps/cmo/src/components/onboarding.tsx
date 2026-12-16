@@ -142,6 +142,19 @@ export function Onboarding({
               </span>
             )}
           </div>
+          {!testCopyOf ? (
+            <label className="ob-google-choice">
+              <input
+                type="checkbox"
+                name="setupGoogle"
+                defaultChecked={state.setupGoogle}
+              />
+              <span>
+                Set up Google Analytics and Search Console{" "}
+                <span className="muted">(optional)</span>
+              </span>
+            </label>
+          ) : null}
           {organizations.length > 0 && !testCopyOf ? (
             <fieldset className="ob-where">
               <legend>Where</legend>

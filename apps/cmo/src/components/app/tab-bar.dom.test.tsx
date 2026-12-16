@@ -111,6 +111,32 @@ it("finds a Settings section by its contents and keeps the fixture URL", async (
   );
 });
 
+it("leaves full-page chat closed on navigation and browser history, even with a dock preference", async () => {
+  window.localStorage.setItem("cmo-chat-docked", "1");
+  try {
+    await act(async () => root.render(<FixtureApp view="today" />));
+    const chat = () => container.querySelector(".chat-dock[open]");
+    const click = async (selector: string) =>
+      act(async () => container.querySelector<HTMLElement>(selector)?.click());
+    await click(".nav-chat");
+    expect(chat()?.classList.contains("full")).toBe(true);
+    await click(".nav-main a");
+    expect(chat()).toBeNull();
+    expect(container.querySelector("[data-chat-docked]")).toBeNull();
+    for (const view of ["chat", "today"]) {
+      await act(async () => {
+        window.history.replaceState(null, "", "/design-system/app/" + view);
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      expect(Boolean(chat())).toBe(view === "chat");
+    }
+    await click(".chat-bubble");
+    expect(chat()?.classList.contains("docked")).toBe(true);
+  } finally {
+    window.localStorage.removeItem("cmo-chat-docked");
+  }
+});
+
 it("returns to the routines section after closing full-page chat", async () => {
   await act(async () => root.render(<FixtureApp view="today" />));
   await act(async () =>

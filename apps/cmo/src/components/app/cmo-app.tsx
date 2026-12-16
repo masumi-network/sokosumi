@@ -42,7 +42,7 @@ import {
   stoppedNote,
   withoutPictureLine,
 } from "../../lib/production";
-import { withPageTurn, withViewTransition } from "../../lib/scoped-transition";
+import { bounceControl, withPageTurn } from "../../lib/scoped-transition";
 import { strategyApproved } from "../../lib/strategy";
 import { buildThread, type ThreadItem } from "../../lib/thread";
 import { monthMade, todayAttention } from "../../lib/today";
@@ -119,9 +119,7 @@ import {
 } from "./view-chunks";
 import { CmoPathBaseContext, CmoProjectIdContext } from "./view-link";
 
-export interface CmoAppActions
-  extends AdActions,
-    Omit<SeoActions, "connectSearchConsole"> {
+export interface CmoAppActions extends AdActions, SeoActions {
   /**
    * Lightweight shell poll + conditional slice fetches. Leaves heavy slices out
    * while the page holds matching revision tokens, and skips chat-work/messages
@@ -401,7 +399,9 @@ export function CmoApp({
   const [chatOpen, setChatOpen] = useState(initialView === "chat");
   // The chat as a full page beside the sidebar (/chat): the sidebar's chat
   // row is current, and any page picked shows that page.
-  const [chatFull, setChatFull] = useState(initialView === "chat");
+  // Keep the last presentation through close so a page never animates out as a panel.
+  const [chatPage, setChatPage] = useState(initialView === "chat");
+  const chatFull = chatOpen && chatPage;
   // Read by the poll, outside React's render: set with the state.
   const chatOpenRef = useRef(chatOpen);
   // Docked: the open chat takes a column beside the page, saved per browser.
@@ -443,7 +443,9 @@ export function CmoApp({
               current.view === "channels" ? null : current.connectError,
             adsError: current.view === "channels" ? null : current.adsError,
             measureError:
-              current.view === "results" || current.view === "channels"
+              current.view === "results" ||
+              current.view === "channels" ||
+              current.view === "seo"
                 ? null
                 : current.measureError,
           },
@@ -611,36 +613,38 @@ export function CmoApp({
   // A post picked on Today or Pictures opens on the Calendar, once: any
   // other way onto the Calendar opens it with nothing selected.
   const showChat = useCallback(
-    (open: boolean) => {
+    (open: boolean, asPage = false) => {
+      if (open) setChatPage(asPage);
       chatOpenRef.current = open;
       setChatOpen(open);
       if (open) void runRefresh(viewRef.current);
     },
     [runRefresh, viewRef],
   );
+  const leaveChatPage = useCallback(() => {
+    // The full-page chat gives way to the page. Only a deliberately opened
+    // desktop panel stays open, floating or docked as the owner left it.
+    // A page picked from the phone's full-screen chat shows the page.
+    if (chatFull || window.matchMedia("(max-width: 860px)").matches)
+      showChat(false);
+  }, [chatFull, showChat]);
   const go = useCallback(
     (next: View, entryId: string | null = null, setting?: Section) => {
       const hash = setting && setting !== "billing" ? "#" + setting : "";
       setChatTarget(next === "chat" && entryId ? { id: entryId } : null);
       if (next === "chat") {
-        withViewTransition(() => {
-          showChat(true);
-          setChatFull(true);
-        });
+        wanted.current = next;
+        showChat(true, true);
         const target = pagePath("chat", overview.projectId, pathBase);
         if (window.location.pathname !== target) {
           window.history.pushState(null, "", target);
         }
         return;
       }
-      // The full-page chat gives way to the page: it stays open, floating or
-      // docked as the owner left it.
-      setChatFull(false);
-      // A page picked from the phone's full-screen chat shows the page.
-      if (window.matchMedia("(max-width: 860px)").matches) showChat(false);
       whenReady(next, () => {
         const switched = next !== view;
         turnPage(next, () => {
+          leaveChatPage();
           setSettingsHash(hash);
           if (entryId) setFocusRequest((n) => n + 1);
           setFocusEntry(entryId);
@@ -659,6 +663,7 @@ export function CmoApp({
       });
     },
     [
+      leaveChatPage,
       overview.projectId,
       pathBase,
       refresh,
@@ -673,15 +678,15 @@ export function CmoApp({
     setChatTarget(null);
     const next = viewAtPath(window.location.pathname, pathBase) ?? "today";
     if (next === "chat") {
-      showChat(true);
-      setChatFull(true);
+      wanted.current = next;
+      showChat(true, true);
       return;
     }
     setSettingsHash(window.location.hash);
-    setChatFull(false);
     const switched = next !== view;
     whenReady(next, () => {
       turnPage(next, () => {
+        leaveChatPage();
         setFocusEntry(null);
         selectView(next);
       });
@@ -707,7 +712,12 @@ export function CmoApp({
 
   // A connection redirect lands on /?step=connect; show the page's own address
   // while keeping ?project= pinned for multi-tab isolation.
-  useCmoAppInitialUrl(startView, overview.projectId, pathBase, setSettingsHash);
+  useCmoAppInitialUrl(
+    initialView,
+    overview.projectId,
+    pathBase,
+    setSettingsHash,
+  );
 
   function openSearch() {
     if (searchOpen) return;
@@ -756,11 +766,11 @@ export function CmoApp({
   const compose = useCallback(
     (text: string) => {
       // Over the page it was asked from, not the chat's own page.
-      showChat(true);
+      showChat(true, chatFull);
       setDraft(text);
       window.setTimeout(() => input.current?.focus(), 0);
     },
-    [showChat],
+    [chatFull, showChat],
   );
 
   // Core writes Polar's answer before the change returns, so the card reads
@@ -922,23 +932,23 @@ export function CmoApp({
       <CmoPathBaseContext.Provider value={pathBase ?? null}>
         <div
           className="app"
+          onClickCapture={(event) => bounceControl(event.target)}
           data-chat-docked={
             chatOpen && chatDocked && !chatFull ? "" : undefined
           }
         >
-          {searchOpen ? (
-            <GlobalSearch
-              overview={overview}
-              thread={thread}
-              webOrigin={webOriginOf(overview)}
-              newsletter={actions.newsletter}
-              onClose={() => setSearchOpen(false)}
-              onPick={(hit) => {
-                setSearchOpen(false);
-                go(hit.view, hit.target ?? null, hit.section);
-              }}
-            />
-          ) : null}
+          <GlobalSearch
+            open={searchOpen}
+            overview={overview}
+            thread={thread}
+            webOrigin={webOriginOf(overview)}
+            newsletter={actions.newsletter}
+            onClose={() => setSearchOpen(false)}
+            onPick={(hit) => {
+              setSearchOpen(false);
+              go(hit.view, hit.target ?? null, hit.section);
+            }}
+          />
           <Sidebar
             onSearch={openSearch}
             overview={overview}
@@ -1218,14 +1228,9 @@ export function CmoApp({
                   ) : view === "seo" ? (
                     <SeoPage
                       timeZone={overview.timeZone}
-                      actions={{
-                        ...actions,
-                        connectSearchConsole: () =>
-                          actions.connectMeasurement(
-                            "google_search_console",
-                            "seo",
-                          ),
-                      }}
+                      actions={actions}
+                      measurement={overview.measurement}
+                      measureError={nav.measureError}
                     />
                   ) : view === "results" ? (
                     <ResultsPage
@@ -1352,7 +1357,6 @@ export function CmoApp({
               if (open) window.setTimeout(() => input.current?.focus(), 0);
               // Shut from its full page: the address goes back to the page.
               if (!open && chatFull) {
-                setChatFull(false);
                 window.history.replaceState(
                   null,
                   "",
@@ -1361,7 +1365,7 @@ export function CmoApp({
                 );
               }
             }}
-            full={chatFull}
+            full={chatPage}
             docked={chatDocked}
             onDockedChange={setChatDocked}
             working={cusoWorking}
@@ -1884,9 +1888,8 @@ interface CusoSaysProps {
 function CusoSays({ at, children }: CusoSaysProps) {
   return (
     <div className="msg msg-cuso">
-      <CusoFace size={36} />
       <div className="mbody">
-        <MessageMeta author={AGENT_NAME} at={at} />
+        <MessageMeta author={AGENT_NAME} at={at} fromCuso />
         {children}
       </div>
     </div>
@@ -1897,13 +1900,16 @@ function MessageMeta({
   author,
   at,
   byEmail = false,
+  fromCuso = false,
 }: {
+  fromCuso?: boolean;
   author: string;
   at?: string;
   byEmail?: boolean | undefined;
 }) {
   return (
     <span className="meta">
+      {fromCuso ? <CusoFace size={26} /> : null}
       <b>{author}</b>
       {at ? <LocalStamp at={at} /> : null}
       {byEmail ? <span className="meta-via">by email</span> : null}

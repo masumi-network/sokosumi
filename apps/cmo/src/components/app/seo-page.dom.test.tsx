@@ -5,7 +5,7 @@ import { Activity, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { seo } from "../../app/design-system/app/fixtures";
+import { overview, seo } from "../../app/design-system/app/fixtures";
 import { type SeoActions, SeoPage } from "./seo-page";
 
 let container: HTMLDivElement;
@@ -41,14 +41,20 @@ function actions(data: CmoSeo | null, patch: Partial<SeoActions> = {}) {
     setSeoSuggestionStatus: vi.fn(async () => null),
     markLandingPageLive: vi.fn(async () => ({ note: null, error: null })),
     askCusoForArticles: vi.fn(async () => null),
-    connectSearchConsole: vi.fn(async () => ({ url: null, error: null })),
+    connectMeasurement: vi.fn(async () => ({ url: null, error: null })),
     ...patch,
   } satisfies SeoActions;
 }
 
 async function render(page: SeoActions) {
   await act(async () =>
-    root.render(<SeoPage actions={page} timeZone="Europe/Berlin" />),
+    root.render(
+      <SeoPage
+        measurement={overview.measurement}
+        actions={page}
+        timeZone="Europe/Berlin"
+      />,
+    ),
   );
 }
 
@@ -60,7 +66,11 @@ it("refreshes on mount, every 20s, and immediately on Activity reveal", async ()
     act(async () =>
       root.render(
         <Activity mode={mode}>
-          <SeoPage actions={page} timeZone="Europe/Berlin" />
+          <SeoPage
+            measurement={overview.measurement}
+            actions={page}
+            timeZone="Europe/Berlin"
+          />
         </Activity>,
       ),
     );
@@ -267,6 +277,66 @@ it("marks a page change done and asks Cuso for more ideas and a full article", a
     false,
   );
   expect(text()).toMatch(/is writing it/);
+});
+
+it("offers both Google connections before the first audit without requiring them", async () => {
+  const page = actions({
+    ...seo,
+    audit: { ...seo.audit, latest: null },
+    searchConsole: {
+      ...seo.searchConsole,
+      status: "not_connected",
+      totals: null,
+    },
+  });
+  const measurement = overview.measurement.map((source) => ({
+    ...source,
+    status: "none" as const,
+  }));
+  await act(async () =>
+    root.render(
+      <SeoPage
+        measurement={measurement}
+        actions={page}
+        timeZone="Europe/Berlin"
+      />,
+    ),
+  );
+  const buttons = container.querySelectorAll<HTMLButtonElement>(
+    ".google-sources button",
+  );
+  expect(
+    [...buttons].map((button) => button.getAttribute("aria-label")),
+  ).toEqual(["Connect Google Analytics", "Connect Google Search Console"]);
+  for (const connect of buttons) await act(async () => connect.click());
+  expect(page.connectMeasurement).toHaveBeenNthCalledWith(
+    1,
+    "google_analytics",
+    "seo",
+  );
+  expect(page.connectMeasurement).toHaveBeenNthCalledWith(
+    2,
+    "google_search_console",
+    "seo",
+  );
+  expect(text()).toContain("No audit yet");
+});
+
+it("offers a different account when Search Console lacks this website", async () => {
+  await render(
+    actions({
+      ...seo,
+      searchConsole: {
+        ...seo.searchConsole,
+        status: "no_property",
+        totals: null,
+      },
+    }),
+  );
+  expect(button("Reconnect").getAttribute("aria-label")).toBe(
+    "Reconnect Google Search Console",
+  );
+  expect(text()).toContain("Add acme.io in Search Console");
 });
 
 it("says plainly when a week was skipped for credits and offers Search Console when it is not connected", async () => {

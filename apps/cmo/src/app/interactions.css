@@ -1,0 +1,141 @@
+/* Leave the focus order and hit testing as soon as the menu closes. */
+:is(.ob-who-menu, .tools-menu, .tabbar-more)[inert],
+:is(.global-search, .google-dialog):not([open]),
+:is(.global-search, .google-dialog):not([open])::backdrop,
+.credits-pop:not(:popover-open, [data-open]) {
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .who-button > svg,
+  .tools-button > svg {
+    transition: transform 180ms cubic-bezier(0.2, 0.9, 0.3, 1.25);
+  }
+
+  .tools-button[aria-expanded="true"] > svg {
+    transform: translateX(3px);
+  }
+
+  .ob-who-menu,
+  .tabbar-more,
+  .tabbar .tools-menu,
+  .credits-pop {
+    --popup-offset: 0 8px;
+    transform-origin: bottom center;
+  }
+
+  .side .tools-menu {
+    --popup-offset: -10px 0;
+    transform-origin: left 18px;
+  }
+
+  :is(.global-search, .google-dialog) {
+    --popup-offset: 0 -12px;
+    transform-origin: top center;
+  }
+
+  .tabbar::before {
+    transition: opacity 140ms ease-out;
+  }
+
+  /* Keep the browser's top layer for the duration of a dialog or popover exit. */
+  :is(
+    .ob-who-menu,
+    .tools-menu,
+    .tabbar-more,
+    .global-search,
+    .google-dialog,
+    .credits-pop
+  ) {
+    --popup-time: 190ms;
+    --popup-curve: cubic-bezier(0.18, 0.88, 0.26, 1.15);
+    transition:
+      opacity 130ms ease-out,
+      translate var(--popup-time) var(--popup-curve),
+      scale var(--popup-time) var(--popup-curve),
+      display var(--popup-time),
+      overlay var(--popup-time);
+    transition-behavior: allow-discrete;
+  }
+
+  :is(.ob-who-menu, .tools-menu, .tabbar-more)[inert],
+  :is(.global-search, .google-dialog):not([open]),
+  .credits-pop:not(:popover-open, [data-open]) {
+    --popup-time: 125ms;
+    --popup-curve: cubic-bezier(0.4, 0, 0.8, 0.4);
+    opacity: 0;
+    translate: var(--popup-offset);
+    scale: 0.975;
+  }
+
+  :is(.global-search, .google-dialog)::backdrop {
+    opacity: 0;
+    transition:
+      opacity 130ms ease-out,
+      display 130ms,
+      overlay 130ms;
+    transition-behavior: allow-discrete;
+  }
+  :is(.global-search, .google-dialog)[open]::backdrop {
+    opacity: 1;
+  }
+
+  @starting-style {
+    :is(.ob-who-menu, .tools-menu, .tabbar-more):not([inert]),
+    :is(.global-search, .google-dialog)[open],
+    .credits-pop:is(:popover-open, [data-open]) {
+      opacity: 0;
+      translate: var(--popup-offset);
+      scale: 0.96;
+    }
+    :is(.global-search, .google-dialog)[open]::backdrop {
+      opacity: 0;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Grow a pixel-edged disc from the sun or moon over the previous theme. */
+  :root:active-view-transition-type(theme)::view-transition-old(root),
+  :root:active-view-transition-type(theme)::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+
+  :root:active-view-transition-type(theme)::view-transition-new(root) {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 0h6v1h3v1h2v2h2v2h1v3h1v6h-1v3h-1v2h-2v2h-2v1h-3v1H9v-1H6v-1H4v-2H2v-2H1v-3H0V9h1V6h1V4h2V2h2V1h3Z'/%3E%3C/svg%3E");
+    mask-repeat: no-repeat;
+    animation: theme-reveal 440ms cubic-bezier(0.35, 0, 0.2, 1) both;
+  }
+
+  @keyframes theme-reveal {
+    from {
+      mask-position: var(--theme-x) var(--theme-y);
+      mask-size: 0 0;
+    }
+    to {
+      mask-position: calc(var(--theme-x) - var(--theme-radius))
+        calc(var(--theme-y) - var(--theme-radius));
+      mask-size: calc(2 * var(--theme-radius)) calc(2 * var(--theme-radius));
+    }
+  }
+
+  /* Keep the hard shadow press. Give the cap a small spring on release. */
+  .app
+    :is(
+      .button,
+      .chip,
+      .tab,
+      .app-search-trigger,
+      .tools-button,
+      .who-button,
+      .ob-who-item,
+      .tabbar-more-item,
+      .nav a,
+      .settings-split nav a,
+      .global-search button,
+      .credits-ring-trigger
+    ):active:not(:disabled) {
+    scale: 0.97;
+  }
+}

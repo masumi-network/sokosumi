@@ -37,6 +37,8 @@ export function useModalDialog(
     if (!open) return;
 
     const onDialogClose = () => {
+      // A close event from Strict Mode cleanup can arrive after the dialog reopened.
+      if (dialog.open) return;
       dialog.returnValue = "";
       handleClose();
     };

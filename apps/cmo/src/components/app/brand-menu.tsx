@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useCallback, useId, useRef, useState } from "react";
 import { useEventListener } from "../../hooks/effects/use-event-listener";
+import { usePopupPresence } from "../../hooks/effects/use-popup-presence";
 import type { View } from "../../lib/views";
 import { hostOf } from "../brand-profile";
 import { BusinessMark, businessDisplayName } from "../business-mark";
@@ -119,12 +120,16 @@ export function ToolsMenu({ mobile, view, onSelect }: ToolsMenuProps) {
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const menuId = useId();
+  const menuRef = useRef<HTMLDivElement>(null);
+  const present = usePopupPresence(open, menuRef);
   const focusMenu = useCallback(
     (menu: HTMLDivElement | null) => {
+      menuRef.current = menu;
+      if (!open) return;
       const first = menu?.querySelector<HTMLElement>("[role=menuitem]");
       (fromKeys ? first : menu)?.focus();
     },
-    [fromKeys],
+    [fromKeys, open],
   );
 
   const close = (focusButton: boolean) => {
@@ -196,8 +201,9 @@ export function ToolsMenu({ mobile, view, onSelect }: ToolsMenuProps) {
         Tools
         {!mobile ? <ChevronRight size={16} aria-hidden="true" /> : null}
       </button>
-      {open ? (
+      {present ? (
         <div
+          inert={!open}
           id={menuId}
           role="menu"
           aria-label="Tools"

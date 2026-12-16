@@ -154,6 +154,12 @@ export const cmoMeasurementSchema = z
     name: z.string(),
     measures: z.string(),
     status: z.enum(["connected", "pending", "none"]),
+    readOnly: z
+      .boolean()
+      .optional()
+      .describe(
+        "A test copy uses the original Cuso’s accounts and cannot connect its own.",
+      ),
   })
   .openapi("CmoMeasurement");
 

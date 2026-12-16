@@ -544,9 +544,20 @@ describe("buttons act, pickers pick", () => {
 
   it("draws the pick where it shows: the card fill on a tinted row, an answer pressed in", () => {
     // The sidebar and the phone's top bar are already the tint (--surface).
-    for (const selector of [".nav a.active", ".tools-button[data-active]"]) {
-      expect(rule(selector), selector).toMatch(/background:\s*var\(--card\)/);
+    expect(rule(".nav a.active")).toMatch(/background:\s*var\(--card\)/);
+    // Tools opens a group. The chosen page is marked inside the flyout.
+    expect(rule(".tools-button")).toMatch(/color:\s*var\(--foreground\)/);
+    for (const selector of [
+      ".tools-button[data-active]",
+      '.tools-button[aria-expanded="true"]',
+    ]) {
+      expect(rule(selector), selector).not.toMatch(
+        /border-color:|font-weight:\s*[6-9]00/,
+      );
     }
+    expect(rule('.tools-menu a[aria-current="page"]::after')).toMatch(
+      /background:\s*var\(--foreground\)/,
+    );
     // An answer already given stays pressed in, on a white or a grey row.
     const answered = rule('.button[aria-pressed="true"]:not(.button-ghost)');
     expect(answered).toMatch(

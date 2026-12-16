@@ -3,6 +3,7 @@
 import { CircleUserRound, LogOut, Plug, Settings, Users } from "lucide-react";
 import { useRef, useState } from "react";
 import { useEventListener } from "../../hooks/effects/use-event-listener";
+import { usePopupPresence } from "../../hooks/effects/use-popup-presence";
 import { AGENT_NAME } from "../../lib/agent";
 import type { View } from "../../lib/views";
 import { ThemeToggle } from "../theme-toggle";
@@ -34,6 +35,7 @@ export function TabBar({
 }: TabBarProps) {
   const [open, setOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
+  const present = usePopupPresence(open, menu);
   const more = useRef<HTMLButtonElement>(null);
 
   useEventListener(open ? "document" : null, "pointerdown", (event) => {
@@ -56,8 +58,8 @@ export function TabBar({
   const inMore = view === "settings" || view === "channels";
   return (
     <nav className="tabbar" aria-label="Main">
-      {open ? (
-        <div className="tabbar-more" id="tabbar-more" ref={menu}>
+      {present ? (
+        <div inert={!open} className="tabbar-more" id="tabbar-more" ref={menu}>
           {manyCusos ? (
             <a href="/?cusos=1">
               <Users size={16} aria-hidden="true" />

@@ -282,6 +282,7 @@ export interface OnboardFormState {
   websiteUrl: string;
   /** Where Cuso goes: an organization's id, or "" for a new organization. */
   organizationId?: string;
+  setupGoogle?: boolean;
   errors: { websiteUrl?: string; form?: string };
   /** Refused for an unpaid Cuso: where to continue with him instead. */
   unpaidCuso?: { href: string; businessName: string };
@@ -318,6 +319,9 @@ export async function onboard(
     attempt: previous.attempt + 1,
     websiteUrl: typed,
     organizationId,
+    ...(!testCopyOf && formData.has("setupGoogle")
+      ? { setupGoogle: true }
+      : {}),
   };
 
   const timeZone = knownTimeZone(formData.get("timeZone"));
@@ -371,7 +375,8 @@ export async function onboard(
   const { projectId } = data.data;
   (await cookies()).set(...lastCusoCookie(projectId));
   revalidatePath("/");
-  redirect(`/?project=${encodeURIComponent(projectId)}`);
+  const setup = result.setupGoogle ? "&from=research" : "";
+  redirect(`/?project=${encodeURIComponent(projectId)}${setup}`);
 }
 
 /**
@@ -1761,7 +1766,7 @@ export async function setAdCampaignStatus(
 export async function connectMeasurement(
   projectId: string,
   provider: CmoMeasurement["provider"],
-  from: "launch" | "app" | "seo" | "channels",
+  from: "research" | "launch" | "app" | "seo" | "channels",
 ): Promise<{ url: string | null; error: string | null }> {
   const core = await requireCore();
   const { data, error } = await connectCmoMeasurementForProject({

@@ -3,6 +3,7 @@
 import type { CmoOverview } from "@sokosumi/core-client";
 import { useId, useRef, useState } from "react";
 import { useEventListener } from "../../hooks/effects/use-event-listener";
+import { usePopupPresence } from "../../hooks/effects/use-popup-presence";
 import type { View } from "../../lib/views";
 import { StatusDisc } from "../status";
 import { type StartTopUp, TopUpButton } from "../top-up";
@@ -48,6 +49,7 @@ export function SidebarCreditsRing({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
 
+  const present = usePopupPresence(open, popoverRef);
   const summary = creditSummary(billing);
   const arcOffset = creditsArcOffset(summary.remainingRatio);
 
@@ -158,7 +160,7 @@ export function SidebarCreditsRing({
           setOpen(event.newState === "open");
         }}
       >
-        {open ? (
+        {present ? (
           <>
             <div className="credits-pop-head">
               <div className="credits-pop-title-row">

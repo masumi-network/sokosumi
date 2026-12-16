@@ -1,7 +1,6 @@
 "use client";
 
 import type { CmoKeywordSearch, CmoSeo } from "@sokosumi/core-client";
-import { Loader2 } from "lucide-react";
 import { useState } from "react";
 import { AGENT_NAME } from "../../lib/agent";
 import { SubmitButton } from "../submit-button";
@@ -14,56 +13,8 @@ import {
   pagePath,
 } from "./seo-research-format";
 
-export function SearchConsoleCard({
-  seo,
-  connect,
-}: {
-  seo: CmoSeo;
-  connect: SeoActions["connectSearchConsole"];
-}) {
+export function SearchConsoleCard({ seo }: { seo: CmoSeo }) {
   const gsc = seo.searchConsole;
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const start = async () => {
-    setPending(true);
-    const { url, error } = await connect();
-    if (url) window.location.assign(url);
-    else {
-      setError(error);
-      setPending(false);
-    }
-  };
-  if (gsc.status !== "connected")
-    return (
-      <section className="card card-focus">
-        <h3>Google Search Console</h3>
-        <p className="muted">
-          {gsc.status === "no_property"
-            ? `The Google account you connected has no Search Console property for ${pagePath(seo.websiteUrl)}. Add the site in Search Console, or connect the account that has it.`
-            : gsc.status === "unavailable"
-              ? "Search Console did not answer just now. It is read again on your next visit."
-              : `Connect it and ${AGENT_NAME} sees the searches that already find your site: clicks, how often you show up and where you rank. Everything here works without it, with less to go on.`}
-        </p>
-        {error ? (
-          <p className="alert" role="alert">
-            {error}
-          </p>
-        ) : null}
-        <div>
-          <button
-            type="button"
-            className="button button-secondary button-small"
-            disabled={pending}
-            onClick={start}
-          >
-            {pending ? (
-              <Loader2 size={14} className="spin" aria-hidden="true" />
-            ) : null}
-            {gsc.status === "not_connected" ? "Connect" : "Reconnect"}
-          </button>
-        </div>
-      </section>
-    );
   const rows = (
     title: string,
     items: CmoSeo["searchConsole"]["nearFirstPage"],

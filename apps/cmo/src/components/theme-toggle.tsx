@@ -4,6 +4,7 @@ import { Moon, Sun } from "lucide-react";
 import { useSyncExternalStore } from "react";
 
 import { useMediaQuery } from "../hooks/use-media-query";
+import { withViewTransition } from "../lib/scoped-transition";
 import { THEME_COOKIE, type Theme } from "../lib/theme";
 
 const themeListeners = new Set<() => void>();
@@ -55,10 +56,25 @@ export function ThemeToggle({
       className={className}
       aria-label={withLabel ? undefined : label}
       title={withLabel ? undefined : label}
-      onClick={() => {
-        document.documentElement.dataset.theme = next;
-        document.cookie = `${THEME_COOKIE}=${next}; path=/; max-age=31536000; samesite=lax`;
-        for (const listener of themeListeners) listener();
+      onClick={(event) => {
+        const root = document.documentElement;
+        const icon =
+          event.currentTarget.querySelector("svg") ?? event.currentTarget;
+        const box = icon.getBoundingClientRect();
+        const x = box.left + box.width / 2;
+        const y = box.top + box.height / 2;
+        // The stepped edge needs a little extra radius to clear the far corner.
+        const radius =
+          1.12 *
+          Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+        withViewTransition(() => {
+          root.style.setProperty("--theme-x", `${x}px`);
+          root.style.setProperty("--theme-y", `${y}px`);
+          root.style.setProperty("--theme-radius", `${radius}px`);
+          root.dataset.theme = next;
+          document.cookie = `${THEME_COOKIE}=${next}; path=/; max-age=31536000; samesite=lax`;
+          for (const listener of themeListeners) listener();
+        }, "theme");
       }}
     >
       {next === "dark" ? (

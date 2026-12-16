@@ -4,8 +4,8 @@ import "./onboarding/onboarding.css";
 
 import { ChevronDown, LogOut, Users } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
-
 import { useEventListener } from "../hooks/effects/use-event-listener";
+import { usePopupPresence } from "../hooks/effects/use-popup-presence";
 import { AGENT_NAME } from "../lib/agent";
 import { StartOver } from "./start-over";
 import { ThemeToggle } from "./theme-toggle";
@@ -39,6 +39,8 @@ export function AccountMenu({
 }: AccountMenuProps) {
   const theme = <ThemeToggle className="ob-who-item" withLabel />;
   const [open, setOpen] = useState(false);
+  const menu = useRef<HTMLDivElement>(null);
+  const present = usePopupPresence(open, menu);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
 
@@ -70,8 +72,8 @@ export function AccountMenu({
           </>
         )}
       </button>
-      {open ? (
-        <div className="ob-who-menu">
+      {present ? (
+        <div className="ob-who-menu" ref={menu} inert={!open}>
           {children ? children(() => setOpen(false), theme) : theme}
           {cusoPicker ? (
             <a className="ob-who-item" href="/?cusos=1">

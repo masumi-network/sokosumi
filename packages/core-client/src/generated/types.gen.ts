@@ -19173,6 +19173,10 @@ export type CmoMeasurement = {
     name: string;
     measures: string;
     status: 'connected' | 'pending' | 'none';
+    /**
+     * A test copy uses the original Cuso’s accounts and cannot connect its own.
+     */
+    readOnly?: boolean;
 };
 
 /**

@@ -4,7 +4,7 @@ import type { CmoOverview } from "@sokosumi/core-client";
 import {
   CalendarDays,
   ChartLine,
-  ChevronsUpDown,
+  ChevronUp,
   Gift,
   House,
   type LucideIcon,
@@ -114,8 +114,8 @@ export function Sidebar({
           className={view === "chat" ? "nav-chat active" : "nav-chat"}
           aria-current={view === "chat" ? "page" : undefined}
         >
-          <span className="nav-label">Chat with {AGENT_NAME}</span>
           <CusoFace size={26} />
+          <span className="nav-label">Chat with {AGENT_NAME}</span>
         </ViewLink>
         <div className="nav-main">
           {MAIN.map(link)}
@@ -175,7 +175,7 @@ export function Sidebar({
               <b>{name || email}</b>
               <span>Account &amp; settings</span>
             </span>
-            <ChevronsUpDown size={16} aria-hidden="true" />
+            <ChevronUp size={16} aria-hidden="true" />
           </>
         }
       >

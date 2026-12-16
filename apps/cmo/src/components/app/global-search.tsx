@@ -13,6 +13,7 @@ import {
 import { useId, useMemo, useRef, useState } from "react";
 import { useLoaded } from "../../hooks/effects/use-loaded";
 import { useModalDialog } from "../../hooks/effects/use-modal-dialog";
+import { usePopupPresence } from "../../hooks/effects/use-popup-presence";
 import { useScrollIntoViewWhen } from "../../hooks/effects/use-scroll-into-view-when";
 import { AGENT_NAME } from "../../lib/agent";
 import { brandProfile } from "../../lib/brand-sections";
@@ -319,6 +320,26 @@ interface SearchProps {
 }
 
 export function GlobalSearch({
+  open,
+  ...props
+}: SearchProps & { open: boolean }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useModalDialog(dialog, open, props.onClose);
+  const present = usePopupPresence(open, dialog);
+  if (!present) return null;
+  return (
+    <dialog
+      className="global-search"
+      aria-label={"Search " + props.overview.businessName}
+      ref={dialog}
+      {...({ closedby: "any" } as Record<string, string>)}
+    >
+      <SearchContent {...props} />
+    </dialog>
+  );
+}
+
+function SearchContent({
   overview,
   thread,
   webOrigin,
@@ -330,11 +351,6 @@ export function GlobalSearch({
   const [filter, setFilter] = useState<Filter>("All");
   const [index, setIndex] = useState(0);
   const input = useRef<HTMLInputElement>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
-  useModalDialog(dialog, true, () => {
-    // A close event from Strict Mode cleanup can arrive after the dialog reopened.
-    if (!dialog.current?.open) onClose();
-  });
   const id = useId();
   const {
     value: news,
@@ -357,12 +373,7 @@ export function GlobalSearch({
     resetKey: selectedId + filter + query,
   });
   return (
-    <dialog
-      className="global-search"
-      aria-label={"Search " + overview.businessName}
-      ref={dialog}
-      {...({ closedby: "any" } as Record<string, string>)}
-    >
+    <>
       <div className="global-search-field">
         <Search size={19} aria-hidden="true" />
         <input
@@ -466,6 +477,6 @@ export function GlobalSearch({
         <span>↵ Open</span>
         <span>Esc Close</span>
       </div>
-    </dialog>
+    </>
   );
 }

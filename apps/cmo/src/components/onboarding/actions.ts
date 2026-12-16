@@ -91,7 +91,7 @@ export interface OnboardingConnectActions {
   ) => Promise<{ url: string | null; error: string | null }>;
   connectMeasurement: (
     provider: CmoOverview["measurement"][number]["provider"],
-    from: "launch",
+    from: "research" | "launch",
   ) => Promise<{ url: string | null; error: string | null }>;
   connectAds: AdActions["connectAds"];
 }

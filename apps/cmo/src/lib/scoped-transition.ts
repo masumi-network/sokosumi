@@ -1,6 +1,7 @@
 import { flushSync } from "react-dom";
 
 interface ScopedViewTransition {
+  types?: { add: (type: string) => void };
   ready: Promise<void>;
   finished: Promise<void>;
 }
@@ -47,12 +48,14 @@ export function withScopedTransition(
  * again while it plays. Applied at once without the API or with reduced
  * motion. Returns whether a transition ran.
  */
-export function withViewTransition(update: () => void): boolean {
+export function withViewTransition(update: () => void, type?: string): boolean {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
     update();
     return false;
   }
-  return startScoped(document, update) !== null;
+  const transition = startScoped(document, update);
+  if (type) transition?.types?.add(type);
+  return transition !== null;
 }
 
 // The page turn still playing in each main column.
@@ -135,4 +138,21 @@ export function withPageTurn(main: HTMLElement | null, update: () => void) {
   void Promise.allSettled(animations.map((a) => a.finished)).then(() => {
     if (turning.get(main) === animations) turning.delete(main);
   });
+}
+
+/** A short release even for keyboard activation and clicks between frames. */
+export function bounceControl(target: EventTarget) {
+  if (!(target instanceof Element)) return;
+  const control = target.closest<HTMLElement>(
+    "button:not(:disabled), a.button, .nav a, a.tab, .ob-who-item, .settings-split nav a",
+  );
+  if (
+    !control?.animate ||
+    matchMedia("(prefers-reduced-motion: reduce)").matches
+  )
+    return;
+  control.animate(
+    [{ scale: "0.97" }, { scale: "1.012", offset: 0.56 }, { scale: "1" }],
+    { duration: 185, easing: "ease-out" },
+  );
 }
