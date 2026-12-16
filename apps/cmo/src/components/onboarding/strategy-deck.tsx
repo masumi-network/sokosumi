@@ -631,13 +631,6 @@ export function StrategyDeck({
                   <span className="ob-deck-box-label">
                     What they hear from us
                   </span>
-                  {mix.length > 0 ? (
-                    <span className="ob-small muted">
-                      {mix
-                        .map((item) => `${item.share}% ${item.approach}`)
-                        .join(" · ")}
-                    </span>
-                  ) : null}
                 </div>
                 {totalPillarShare > 0 ? (
                   <div className="ob-deck-mix-bar" aria-hidden="true">
@@ -674,6 +667,14 @@ export function StrategyDeck({
                     );
                   })}
                 </ul>
+                {mix.length > 0 ? (
+                  <p className="ob-small muted">
+                    Content mix:{" "}
+                    {mix
+                      .map((item) => `${item.share}% ${item.approach}`)
+                      .join(" · ")}
+                  </p>
+                ) : null}
               </div>
             ) : null}
 

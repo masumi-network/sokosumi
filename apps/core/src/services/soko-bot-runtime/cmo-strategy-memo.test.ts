@@ -488,6 +488,16 @@ describe("cmoStrategyStepPrompt with memo and owner directives", () => {
     expect(system).toContain("Research ID Provenance:");
     expect(system).toContain("pillars[].sourceIds");
     expect(system).toContain("calendar[].sourceIds");
+
+    for (const s of [
+      CMO_STRATEGIST_SYSTEM,
+      CMO_STRATEGY_CRITIC_SYSTEM,
+      system,
+    ]) {
+      expect(s).toContain("3-Month Durability Test");
+      expect(s).toContain("standard marketing pillar roles");
+      expect(s).toContain("no single pillar above 40%");
+    }
   });
 
   it("names a varied visual direction for each flagship example and bans headshots and blank wireframes", () => {
