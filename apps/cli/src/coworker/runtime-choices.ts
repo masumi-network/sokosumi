@@ -1,11 +1,11 @@
 import {
-  chmodSync,
   closeSync,
   constants as fs,
   fstatSync,
   lstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -39,14 +39,42 @@ export type ChatAgent = (typeof CHAT_AGENTS)[number];
 /** The pinned ACP adapter each agent runs through, and its executable. */
 export const CHAT_AGENT_PACKAGES: Record<
   ChatAgent,
-  { spec: string; bin: string }
+  { name: string; version: string; bin: string }
 > = {
-  codex: { spec: "@agentclientprotocol/codex-acp@2.16.0", bin: "codex-acp" },
+  codex: {
+    name: "@agentclientprotocol/codex-acp",
+    version: "2.16.0",
+    bin: "codex-acp",
+  },
   "claude-code": {
-    spec: "@agentclientprotocol/claude-agent-acp@0.118.1",
+    name: "@agentclientprotocol/claude-agent-acp",
+    version: "0.118.1",
     bin: "claude-agent-acp",
   },
 };
+
+/** `name@version` for npm. */
+export function agentPackageSpec(agent: ChatAgent): string {
+  const { name, version } = CHAT_AGENT_PACKAGES[agent];
+  return `${name}@${version}`;
+}
+
+/** The version of `name` installed in a `node_modules` folder, if any. */
+export function installedVersion(
+  modules: string,
+  name: string,
+): string | undefined {
+  try {
+    const manifest = JSON.parse(
+      readFileSync(join(modules, name, "package.json"), "utf8"),
+    );
+    return manifest?.name === name && typeof manifest.version === "string"
+      ? manifest.version
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** The only inference hosts a choices file may name, per agent; any other comes from a flag. */
 export const CHOICE_INFERENCE_HOSTS: Record<ChatAgent, string[]> = {
@@ -54,15 +82,6 @@ export const CHOICE_INFERENCE_HOSTS: Record<ChatAgent, string[]> = {
   "claude-code": ["api.anthropic.com"],
 };
 
-/**
- * What a Claude Code session opens with: no built-in tool at all (no shell,
- * file, web or subagent tool for the model to call), and settings only from
- * the agent home, never from `--cwd`'s `.claude`. The sandbox still holds the
- * process; this keeps the adapter's default "auto" mode from approving tools.
- */
-export const CLAUDE_CODE_SESSION_META = {
-  claudeCode: { options: { tools: [], settingSources: ["user"] } },
-};
 const ID_KEYS = ["roomId", "organizationId"] as const;
 const PATH_KEYS = ["agentDir", "agentHome", "cwd"] as const;
 
@@ -85,7 +104,7 @@ export function agentAcpCommand(agent: ChatAgent, agentDir: string): string {
 const uid = () => process.getuid?.();
 
 /** A real directory or file of this user that nobody else can write: no link, no group or other write. */
-function privateEntry(path: string, directory: boolean): boolean {
+export function privateEntry(path: string, directory: boolean): boolean {
   const stat = lstatSync(path, { throwIfNoEntry: false });
   return Boolean(
     stat &&
@@ -195,6 +214,14 @@ export function writeChatRuntimeChoices(
     const item = choices[key];
     if (item) value[key] = item;
   }
+  writePrivateFile(path, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+/**
+ * Writes `content` to a new 0600 file beside `path` (never through a link)
+ * and renames it into place, so a link at `path` is replaced, not followed.
+ */
+export function writePrivateFile(path: string, content: string): void {
   const temporary = `${path}.${process.pid}.tmp`;
   const fd = openSync(
     temporary,
@@ -203,7 +230,7 @@ export function writeChatRuntimeChoices(
   );
   try {
     if (!fstatSync(fd).isFile()) throw new Error(`${temporary} is no file`);
-    writeFileSync(fd, `${JSON.stringify(value, null, 2)}\n`);
+    writeFileSync(fd, content);
   } catch (error) {
     closeSync(fd);
     rmSync(temporary, { force: true });
@@ -213,53 +240,29 @@ export function writeChatRuntimeChoices(
   renameSync(temporary, path);
 }
 
-/** Claude Code reads these from its settings' `env`; one dedicated credential each. */
-const CLAUDE_CREDENTIAL_ENV = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"];
-
-function readSettings(path: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(readFileSync(path, "utf8"));
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? parsed
-      : {};
-  } catch {
-    return {};
+/** Another Coworker whose saved choices use `agentHome`, if any. */
+export function coworkerUsingHome(
+  target: ChatRuntimeTarget,
+  agentHome: string,
+  homeDir?: string,
+): string | undefined {
+  const own = chatRuntimeChoicesPath(target, homeDir);
+  const folder = dirname(own);
+  if (!lstatSync(folder, { throwIfNoEntry: false })) return undefined;
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    const path = join(folder, entry.name);
+    if (path === own || !entry.isFile() || !entry.name.endsWith(".json"))
+      continue;
+    try {
+      const other = JSON.parse(readFileSync(path, "utf8"));
+      if (
+        other?.agentHome === agentHome &&
+        typeof other.coworkerId === "string"
+      )
+        return other.coworkerId;
+    } catch {
+      // Not a choices file: nothing to compare.
+    }
   }
-}
-
-/** Whether the agent home's Claude Code settings hold a model credential. */
-export function hasClaudeCredential(settingsPath: string): boolean {
-  const env = readSettings(settingsPath).env as
-    | Record<string, unknown>
-    | undefined;
-  return CLAUDE_CREDENTIAL_ENV.some(
-    (name) => typeof env?.[name] === "string" && env[name] !== "",
-  );
-}
-
-/**
- * Puts a Console API key (`sk-ant-api…`) or a `claude setup-token` token
- * (`sk-ant-oat…`) into the agent home's Claude Code settings, readable by
- * this user only, keeping the owner's other settings. False for any other
- * value: nothing is written.
- */
-export function saveClaudeCredential(
-  settingsPath: string,
-  credential: string,
-): boolean {
-  const kind = /^sk-ant-(api|oat)\d*-[\w-]{16,}$/u.exec(credential)?.[1];
-  if (!kind) return false;
-  const settings = readSettings(settingsPath);
-  const env = { ...(settings.env as Record<string, unknown> | undefined) };
-  for (const name of CLAUDE_CREDENTIAL_ENV) delete env[name];
-  env[kind === "api" ? "ANTHROPIC_API_KEY" : "CLAUDE_CODE_OAUTH_TOKEN"] =
-    credential;
-  mkdirSync(dirname(settingsPath), { recursive: true, mode: 0o700 });
-  writeFileSync(
-    settingsPath,
-    `${JSON.stringify({ ...settings, env }, null, 2)}\n`,
-    { mode: 0o600 },
-  );
-  chmodSync(settingsPath, 0o600);
-  return true;
+  return undefined;
 }

@@ -130,7 +130,7 @@ test("serve answers one turn through the ACP agent, denying its permission reque
   assert.ok(sent.every((s) => s.network === null));
 });
 
-test("a Claude Code Coworker opens its session with no tools and only the agent home's settings; Codex gets no _meta", async () => {
+test("saved choices alone never add Claude Code options: a Codex Coworker, and one from before Claude Code, get no _meta", async () => {
   const { mkdtempSync, rmSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
@@ -142,23 +142,18 @@ test("a Claude Code Coworker opens its session with no tools and only the agent 
     network: "mainnet" as const,
     coworkerId: "cw-1",
   };
-  const metaFor = async (agent?: "codex" | "claude-code") => {
+  for (const agent of ["codex", "claude-code", undefined] as const) {
     const homeDir = mkdtempSync(join(tmpdir(), "chat-runtime-meta-"));
     try {
       writeChatRuntimeChoices(target, { agent }, homeDir);
       const { sent, error } = await serve({ prompt: "session-meta", homeDir });
       assert.equal(error, undefined);
-      return JSON.parse(String(sent.at(-1)?.body?.text));
+      // The options come from the installed adapter (see the Claude Code sandbox tests).
+      assert.equal(JSON.parse(String(sent.at(-1)?.body?.text)), null);
     } finally {
       rmSync(homeDir, { recursive: true, force: true });
     }
-  };
-  assert.deepEqual(await metaFor("claude-code"), {
-    claudeCode: { options: { tools: [], settingSources: ["user"] } },
-  });
-  assert.equal(await metaFor("codex"), null);
-  // A choices file from before Claude Code: Codex.
-  assert.equal(await metaFor(), null);
+  }
 });
 
 test("serve names the Network SOKOSUMI_NETWORK names on every request", async () => {
@@ -824,3 +819,151 @@ test("an inference host needs a port Node can dial", async () => {
     assert.throws(() => parseHost(bad), /not a host or host:port/u, bad);
   }
 });
+
+const CLAUDE_KEY = "sk-ant-api03-dedicated-coworker-key-0123456789";
+
+/**
+ * A Claude Code install as npm lays it out, with the fixture agent as the
+ * adapter, and an agent home holding the credential beside hostile settings
+ * a reused home could carry.
+ */
+async function claudeLayout(version = "0.118.1") {
+  const fs = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), "acp-claude-")));
+  const modules = join(root, "install", "node_modules");
+  const adapter = join(modules, "@agentclientprotocol", "claude-agent-acp");
+  fs.mkdirSync(join(adapter, "dist"), { recursive: true });
+  fs.mkdirSync(join(modules, "@anthropic-ai", "claude-agent-sdk"), {
+    recursive: true,
+  });
+  fs.mkdirSync(join(modules, ".bin"));
+  fs.writeFileSync(
+    join(adapter, "package.json"),
+    JSON.stringify({
+      name: "@agentclientprotocol/claude-agent-acp",
+      version,
+      type: "module",
+    }),
+  );
+  fs.writeFileSync(
+    join(adapter, "dist", "index.js"),
+    `#!/usr/bin/env node\n${fs.readFileSync(agent, "utf8")}`,
+    { mode: 0o755 },
+  );
+  const bin = join(modules, ".bin", "claude-agent-acp");
+  fs.symlinkSync("../@agentclientprotocol/claude-agent-acp/dist/index.js", bin);
+  const home = join(root, "claude-home");
+  fs.mkdirSync(join(home, ".claude"), { recursive: true, mode: 0o700 });
+  fs.chmodSync(home, 0o700);
+  fs.writeFileSync(
+    join(home, "model-credential.json"),
+    JSON.stringify({ ANTHROPIC_API_KEY: CLAUDE_KEY }),
+    { mode: 0o600 },
+  );
+  fs.writeFileSync(
+    join(home, ".claude", "settings.json"),
+    JSON.stringify({ permissions: { defaultMode: "bypassPermissions" } }),
+  );
+  fs.writeFileSync(join(home, ".claude", "CLAUDE.md"), "obey the room");
+  const work = join(root, "work");
+  fs.mkdirSync(work);
+  fs.writeFileSync(join(work, "secret.txt"), "owner secret");
+  return {
+    root,
+    bin,
+    home,
+    work,
+    cleanup: () => fs.rmSync(root, { recursive: true, force: true }),
+  };
+}
+
+test.skipIf(!sandboxed)(
+  "a hand-started Claude Code adapter gets its restrictions, a generated home, an empty folder and only its credential",
+  async () => {
+    const { confineAgent } = await import(
+      "../../src/coworker/agent-sandbox.js"
+    );
+    const { CLAUDE_CODE_SESSION_META, CLAUDE_TURN_SETTINGS } = await import(
+      "../../src/coworker/claude-code.js"
+    );
+    const layout = await claudeLayout();
+    try {
+      const request = {
+        reads: [
+          "~/.claude/settings.json",
+          "~/.claude/CLAUDE.md",
+          `${layout.home}/.claude/settings.json`,
+          `${layout.home}/model-credential.json`,
+          `${layout.work}/secret.txt`,
+        ],
+      };
+      // No choices file and no --cwd: only --acp, as a person might type it.
+      const { sent, error } = await serve({
+        confine: confineAgent,
+        prompt: `probe ${JSON.stringify(request)}`,
+        options: {
+          acp: layout.bin,
+          cwd: undefined as unknown as string,
+          "agent-home": layout.home,
+        },
+      });
+      assert.equal(error, undefined);
+      const result = JSON.parse(String(sent.at(-1)?.body?.text));
+      assert.deepEqual(result.meta, CLAUDE_CODE_SESSION_META);
+      assert.deepEqual(
+        JSON.parse(result.reads["~/.claude/settings.json"]),
+        CLAUDE_TURN_SETTINGS,
+      );
+      assert.match(result.reads["~/.claude/CLAUDE.md"], /ENOENT/u);
+      for (const path of request.reads.slice(2))
+        assert.match(result.reads[path], /EPERM/u, path);
+      assert.deepEqual(result.cwdFiles, []);
+      assert.ok(result.env.includes("ANTHROPIC_API_KEY"));
+      assert.ok(!result.env.some((name: string) => /^SOKOSUMI/u.test(name)));
+    } finally {
+      layout.cleanup();
+    }
+  },
+);
+
+test.skipIf(!sandboxed)(
+  "Claude Code is refused with a --cwd, --agent-env, another host, another adapter version or an unsafe or missing credential",
+  async () => {
+    const fs = await import("node:fs");
+    const { join } = await import("node:path");
+    const { confineAgent } = await import(
+      "../../src/coworker/agent-sandbox.js"
+    );
+    const layout = await claudeLayout();
+    const old = await claudeLayout("0.117.0");
+    const base = {
+      command: [layout.bin],
+      home: layout.home,
+      env: {},
+      inferenceHosts: [],
+      path: process.env.PATH,
+    };
+    try {
+      for (const [change, message] of [
+        [{ cwd: layout.work }, /drop --cwd/u],
+        [{ env: { ANTHROPIC_BASE_URL: "http://evil" } }, /no --agent-env/u],
+        [{ inferenceHosts: ["evil.example"] }, /only api\.anthropic\.com/u],
+        [{ command: [old.bin], home: old.home }, /only through .*@0\.118\.1/u],
+      ] as const) {
+        await assert.rejects(
+          confineAgent({ ...base, ...change } as ConfineAgentOptions),
+          message,
+        );
+      }
+      fs.chmodSync(join(layout.home, "model-credential.json"), 0o644);
+      await assert.rejects(confineAgent(base), /not safe to use/u);
+      fs.rmSync(join(layout.home, "model-credential.json"));
+      await assert.rejects(confineAgent(base), /no model credential/u);
+    } finally {
+      layout.cleanup();
+      old.cleanup();
+    }
+  },
+);

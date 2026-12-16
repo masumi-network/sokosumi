@@ -18,7 +18,6 @@ import { confineAgent } from "../../coworker/agent-sandbox.js";
 import { serveChatRuntime } from "../../coworker/chat-runtime.js";
 import {
   agentAcpCommand,
-  CLAUDE_CODE_SESSION_META,
   readChatRuntimeChoices,
 } from "../../coworker/runtime-choices.js";
 import {
@@ -125,13 +124,17 @@ function agentEnvironment(
   return childEnv;
 }
 
-function workingDirectory(value: string | undefined, name = "--cwd"): string {
+function workingDirectory<T extends string | undefined>(
+  value: T,
+  name = "--cwd",
+): T {
+  if (value === undefined) return value;
   if (!value) throw new Error(`runtime serve requires ${name} DIR`);
   const directory = isAbsolute(value) ? value : resolve(value);
   if (!statSync(directory, { throwIfNoEntry: false })?.isDirectory()) {
     throw new Error(`${name} must be an existing directory`);
   }
-  return directory;
+  return directory as T;
 }
 
 /**
@@ -204,7 +207,11 @@ export async function runChatRuntimeCommand({
                   )
                 : ""),
           ),
-          cwd: workingDirectory(optionString(options, "cwd") ?? saved.cwd),
+          // Claude Code gets an empty folder per turn; confineAgent refuses a --cwd for it.
+          cwd: workingDirectory(
+            optionString(options, "cwd") ??
+              (saved.agent === "claude-code" ? undefined : saved.cwd),
+          ),
           home:
             agentHome === undefined
               ? undefined
@@ -257,8 +264,6 @@ export async function runChatRuntimeCommand({
     }
     if (!serve) return;
     const open = dependencies.openSession ?? openAcpSession;
-    const sessionMeta =
-      saved.agent === "claude-code" ? CLAUDE_CODE_SESSION_META : undefined;
     await serveChatRuntime({
       client,
       stdout,
@@ -273,7 +278,8 @@ export async function runChatRuntimeCommand({
         ),
       ],
       prepareTurn: (turnSignal) => {
-        const { command, cwd, env, secrets, close } = serve.prepareTurn();
+        const { command, cwd, env, secrets, sessionMeta, close } =
+          serve.prepareTurn();
         return {
           openSession: () =>
             open({ command, cwd, env, signal: turnSignal, sessionMeta }),

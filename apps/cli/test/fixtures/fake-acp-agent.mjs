@@ -8,7 +8,7 @@
 // directly and tunnel to each `tunnels` target through HTTPS_PROXY. It
 // answers the JSON results.
 import { spawn, spawnSync } from "node:child_process";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { createInterface } from "node:readline";
 
@@ -69,6 +69,9 @@ async function probe(request) {
     direct: request.port ? await dial(request.port) : undefined,
     tunnels: await Promise.all((request.tunnels ?? []).map(tunnel)),
     env: Object.keys(process.env).sort(),
+    cwd: process.cwd(),
+    cwdFiles: attempt(() => readdirSync(process.cwd())),
+    meta: sessionMeta,
   };
 }
 

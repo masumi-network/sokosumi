@@ -13,6 +13,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { createServer, type Server } from "node:http";
 import {
@@ -24,6 +25,15 @@ import {
 } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
+
+import {
+  CLAUDE_CODE_SESSION_META,
+  CLAUDE_TURN_SETTINGS,
+  claudeAdapterEntry,
+  isClaudeInstall,
+  readClaudeCredential,
+} from "./claude-code.js";
+import { CHAT_AGENT_PACKAGES, installedVersion } from "./runtime-choices.js";
 
 const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 
@@ -59,8 +69,11 @@ const TUNNEL_CONNECT_MS = 10_000;
 export interface ConfineAgentOptions {
   /** The owner's `--acp` words: executable and arguments. */
   command: string[];
-  /** The agent's working directory; it may read it, never write it. */
-  cwd: string;
+  /**
+   * The agent's working directory; it may read it, never write it. Claude
+   * Code takes none: it gets an empty one per turn.
+   */
+  cwd?: string;
   /**
    * The owner's dedicated agent configuration and credentials. Read-only:
    * each turn sees a snapshot of its files through a fresh writable home.
@@ -80,6 +93,8 @@ interface ConfinedTurn {
   env: NodeJS.ProcessEnv;
   /** Credential values found in `home`, never to be posted to the Room. */
   secrets: string[];
+  /** `_meta` for `session/new`: Claude Code's restrictions, bound to the adapter. */
+  sessionMeta?: Record<string, unknown>;
   close(): void;
 }
 
@@ -455,25 +470,67 @@ function snapshotHome(source: string, snapshot: string, target: string): void {
  * not overlap. `coworkers setup` checks them before it reports Ready.
  */
 export function checkAgentFolders(
-  cwd: string,
+  cwd: string | undefined,
   modules: string,
   home: string | undefined,
 ): void {
-  refuseBroad(cwd, "--cwd");
+  if (cwd) refuseBroad(cwd, "--cwd");
   refuseBroad(dirname(modules), "The agent's install directory");
-  if (within(cwd, modules) || within(modules, cwd)) {
+  if (cwd && (within(cwd, modules) || within(modules, cwd))) {
     throw new Error("--cwd must not overlap the agent's install");
   }
   if (home) {
     refuseBroad(home, "--agent-home");
     if (
-      [cwd, modules].some((path) => within(home, path) || within(path, home))
+      [cwd, modules].some(
+        (path) => path && (within(home, path) || within(path, home)),
+      )
     ) {
       throw new Error(
         "--agent-home must not overlap --cwd or the agent's install",
       );
     }
   }
+}
+
+const CLAUDE_HOST = "api.anthropic.com:443";
+
+/**
+ * The rules for an install that runs Claude Code, decided by the install,
+ * not by saved choices or flags: only the pinned adapter, no `--cwd`, no
+ * `--agent-env`, only `api.anthropic.com`, and the credential from the agent
+ * home's private credential file.
+ */
+function claudeProfile(
+  options: ConfineAgentOptions,
+  agentFile: string,
+  modules: string,
+  home: string | undefined,
+) {
+  const { name, version } = CHAT_AGENT_PACKAGES["claude-code"];
+  const entry = claudeAdapterEntry(modules);
+  if (
+    !existsSync(entry) ||
+    agentFile !== real(entry) ||
+    installedVersion(modules, name) !== version
+  )
+    throw new Error(
+      `Claude Code runs only through ${name}@${version}. Install it with \`sokosumi coworkers setup --agent claude-code\`.`,
+    );
+  if (options.cwd !== undefined)
+    throw new Error(
+      "Claude Code gets an empty working folder of its own: drop --cwd.",
+    );
+  if (Object.keys(options.env).length)
+    throw new Error("Claude Code takes no --agent-env.");
+  if (options.inferenceHosts.some((host) => parseHost(host) !== CLAUDE_HOST))
+    throw new Error("Claude Code reaches only api.anthropic.com.");
+  const credential = home && readClaudeCredential(home);
+  if (!credential)
+    throw new Error(
+      "Claude Code has no model credential in its agent home. Run `sokosumi coworkers setup --agent claude-code`.",
+    );
+  return { credential };
 }
 
 export async function confineAgent(
@@ -484,8 +541,6 @@ export async function confineAgent(
       "runtime serve runs the agent only inside an OS sandbox, and this computer has none it supports (macOS). The agent was not started.",
     );
   }
-  const cwd = real(options.cwd);
-  refuseBroad(cwd, "--cwd");
   const node = real(process.execPath);
   const [word, ...args] = options.command;
   const executable = real(resolveExecutable(word, options.path));
@@ -504,18 +559,25 @@ export async function confineAgent(
   }
   const modules = packageRoot(agentFile);
   const home = options.home === undefined ? undefined : real(options.home);
+  const claude = isClaudeInstall(modules)
+    ? claudeProfile(options, agentFile, modules, home)
+    : undefined;
+  if (!claude && options.cwd === undefined)
+    throw new Error("runtime serve requires --cwd DIR");
+  const cwd = options.cwd === undefined ? undefined : real(options.cwd);
   checkAgentFolders(cwd, modules, home);
+  const inferenceHosts = claude ? [CLAUDE_HOST] : options.inferenceHosts;
   const readFiles = nodeFiles(node);
   const state = real(mkdtempSync(join(tmpdir(), "sokosumi-agent-")));
-  const proxy = options.inferenceHosts.length
-    ? await startInferenceProxy(options.inferenceHosts).catch((error) => {
+  const proxy = inferenceHosts.length
+    ? await startInferenceProxy(inferenceHosts).catch((error) => {
         rmSync(state, { recursive: true, force: true });
         throw error;
       })
     : undefined;
-  const profileFor = (write: string, snapshot?: string) =>
+  const profileFor = (write: string, read: string) =>
     seatbeltProfile({
-      read: [cwd, modules, ...(snapshot ? [snapshot] : [])],
+      read: [read, modules],
       readFiles,
       write,
       exec: [modules],
@@ -527,7 +589,7 @@ export async function confineAgent(
   const base = { OPENSSL_CONF: "/dev/null" };
   const probe = spawnSync(
     SANDBOX_EXEC,
-    ["-p", profileFor(join(state, "probe")), node, "-e", ""],
+    ["-p", profileFor(join(state, "probe"), cwd ?? state), node, "-e", ""],
     { env: base },
   );
   if (probe.status !== 0) {
@@ -545,22 +607,44 @@ export async function confineAgent(
       const turn = join(state, `turn-${++nextTurn}`);
       const close = () => rmSync(turn, { recursive: true, force: true });
       const turnHome = join(turn, "home");
-      const snapshot = home ? join(turn, "snapshot") : undefined;
+      // Claude Code: a generated home and an empty working folder, so no
+      // owner settings, CLAUDE.md, MCP config or plugin reaches the session.
+      const snapshot = home && !claude ? join(turn, "snapshot") : undefined;
+      const turnCwd = claude ? join(turn, "cwd") : (cwd as string);
       try {
         mkdirSync(turnHome, { recursive: true });
         if (home && snapshot) snapshotHome(home, snapshot, turnHome);
         mkdirSync(join(turnHome, "tmp"), { recursive: true, mode: 0o700 });
+        if (claude) {
+          mkdirSync(turnCwd);
+          mkdirSync(join(turnHome, ".claude"));
+          writeFileSync(
+            join(turnHome, ".claude", "settings.json"),
+            JSON.stringify(CLAUDE_TURN_SETTINGS),
+          );
+        }
         return {
           command: [
             SANDBOX_EXEC,
             "-p",
-            profileFor(turnHome, snapshot),
+            seatbeltProfile({
+              read: [turnCwd, modules, ...(snapshot ? [snapshot] : [])],
+              readFiles,
+              write: turnHome,
+              exec: [modules],
+              execFiles: [node],
+              proxyPort: proxy?.port,
+            }),
             ...command,
           ],
-          cwd,
+          cwd: turnCwd,
           env: {
             ...options.env,
             ...base,
+            ...(claude && {
+              [claude.credential.name]: claude.credential.value,
+              CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+            }),
             PATH: [dirname(node), "/usr/bin", "/bin"].join(delimiter),
             HOME: turnHome,
             TMPDIR: join(turnHome, "tmp"),
@@ -575,7 +659,12 @@ export async function confineAgent(
               all_proxy: proxyUrl,
             }),
           },
-          secrets: snapshot ? credentialValues(snapshot) : [],
+          ...(claude && { sessionMeta: CLAUDE_CODE_SESSION_META }),
+          secrets: claude
+            ? [claude.credential.value]
+            : snapshot
+              ? credentialValues(snapshot)
+              : [],
           close,
         };
       } catch (error) {
