@@ -4,6 +4,7 @@ import {
   buildOrganizationDriveFilePrefix,
   buildUserDriveFilePrefix,
 } from "@sokosumi/utils";
+import { getDeadline, waitUntil } from "@vercel/functions";
 
 import { getEnv } from "@/config/env";
 import { requireCoworkerCapability } from "@/helpers/access-control";
@@ -36,6 +37,7 @@ import {
   buildCoworkerTaskListAccessFilter,
   hasGrantedWorkspaceAccess,
 } from "@/helpers/vendor-grants";
+import { runAsBackgroundWork } from "@/lib/evlog";
 import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
@@ -46,7 +48,12 @@ import {
   driveRecentsQuerySchema,
 } from "@/schemas/drive-recents.schema";
 import type { CursorPaginationMeta } from "@/schemas/pagination.schema";
-import { isDriveStoreCatalogReadable } from "@/services/drive-catalog-check.service";
+import {
+  isDriveStoreCatalogReadable,
+  runDriveCatalogCheck,
+} from "@/services/drive-catalog-check.service";
+
+const CATALOG_CHECK_RESERVE_MS = 60_000;
 
 const route = withCoworkerContextHeaderParameters(
   createRoute({
@@ -78,6 +85,7 @@ const route = withCoworkerContextHeaderParameters(
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
+    const deadline = getDeadline()?.getTime() ?? Date.now() + 300_000;
     const { authContext } = c.var;
     const query = c.req.valid("query");
     const userContext = await requireAuthorizedUserContext(authContext);
@@ -187,21 +195,23 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         }
       : null;
 
-    // Rows only while a background check vouches for them
-    // (`drive-catalog-check.service.ts`), asked on every page: a check that
-    // failed, a reservation not yet settled or a moving room sends the store
-    // back to Blob. Recents adopts nothing and looks up no bytes.
+    const store = { workspaceId: workspaceContext.workspaceId, scope, ownerId };
     const catalogReadable =
-      cursorSource !== "blob" &&
-      (await isDriveStoreCatalogReadable({
-        workspaceId: workspaceContext.workspaceId,
-        scope,
-        ownerId,
-      }));
-    // A Blob scroll stays on Blob. A catalog scroll cannot go on from Blob
-    // (the two date files differently), so it starts over.
-    if (cursorSource === "catalog" && !catalogReadable)
+      cursorSource !== "blob" && (await isDriveStoreCatalogReadable(store));
+    const scheduleCheck = () =>
+      waitUntil(
+        runAsBackgroundWork(() =>
+          runDriveCatalogCheck(
+            store,
+            () => Date.now() < deadline - CATALOG_CHECK_RESERVE_MS,
+          ),
+        ),
+      );
+    // A catalog cursor cannot continue on Blob: the two date files differently.
+    if (cursorSource === "catalog" && !catalogReadable) {
+      scheduleCheck();
       throw badRequest("Invalid pagination cursor");
+    }
     const fromCatalog = catalogReadable;
 
     const page = await fetchDriveRecentsPage({
@@ -282,6 +292,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       nextCursor: page.nextCursor,
     };
 
-    return ok(c, driveRecentsListSchema.parse(items), paginationMeta);
+    const response = ok(c, driveRecentsListSchema.parse(items), paginationMeta);
+    if (!fromCatalog) scheduleCheck();
+    return response;
   });
 }

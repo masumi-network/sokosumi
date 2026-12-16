@@ -90,12 +90,20 @@ vi.mock("@/helpers/vendor-grants", () => ({
 
 // A store not yet verified: Recents walks Blob, which most cases cover.
 // `drive-upload-recents.postgres.test.ts` covers the catalog rows.
-const { verifiedMock, uploadRecentsMock } = vi.hoisted(() => ({
-  verifiedMock: vi.fn(),
-  uploadRecentsMock: vi.fn(),
-}));
+const { verifiedMock, uploadRecentsMock, runCheckMock, waitUntilMock } =
+  vi.hoisted(() => ({
+    verifiedMock: vi.fn(),
+    uploadRecentsMock: vi.fn(),
+    runCheckMock: vi.fn(),
+    waitUntilMock: vi.fn(),
+  }));
 vi.mock("@/services/drive-catalog-check.service", () => ({
   isDriveStoreCatalogReadable: verifiedMock,
+  runDriveCatalogCheck: runCheckMock,
+}));
+vi.mock("@vercel/functions", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@vercel/functions")>()),
+  waitUntil: waitUntilMock,
 }));
 vi.mock("@/helpers/drive-upload-recents", () => ({
   fetchDriveUploadRecentsBatch: uploadRecentsMock,
@@ -167,6 +175,7 @@ describe("GET /v1/drive/recents", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     verifiedMock.mockResolvedValue(false);
+    runCheckMock.mockResolvedValue(null);
     workspaceRepositoryMock.resolveWorkspaceForContext.mockResolvedValue({
       id: "ws_personal",
       userId: "user_123",
@@ -192,6 +201,25 @@ describe("GET /v1/drive/recents", () => {
       hasMore: false,
       cursor: undefined,
     });
+  });
+
+  it("returns Blob results while the visited store's check is still pending", async () => {
+    const { promise, resolve } = Promise.withResolvers();
+    runCheckMock.mockReturnValueOnce(promise);
+    try {
+      const response = await createRecentsApp().request("/?scope=me");
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        data: [{ pathname: "drive/users/user_123/report.pdf" }],
+      });
+      expect(runCheckMock).toHaveBeenCalledExactlyOnceWith(
+        { workspaceId: "ws_personal", scope: "user", ownerId: "user_123" },
+        expect.any(Function),
+      );
+      expect(waitUntilMock).toHaveBeenCalledExactlyOnceWith(promise);
+    } finally {
+      resolve(null);
+    }
   });
 
   it("reads an adopted store's files from their rows, not Blob", async () => {

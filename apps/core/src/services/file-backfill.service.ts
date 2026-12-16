@@ -353,7 +353,7 @@ export async function adoptDriveStoreIfPending(input: {
       {
         message: "Could not adopt the Drive store; the read served what it had",
         why: "Listing or recording the Drive store failed",
-        fix: "Search keeps working from the catalog, and the next search or the /sync/drive-catalog check retries the adoption. If it keeps failing, look up the error name and code under failure.",
+        fix: "Search keeps working from the catalog, and a later search or Recents visit retries the adoption. If it keeps failing, look up the error name and code under failure.",
       },
       {
         driveStore: { scope: input.scope },

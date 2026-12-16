@@ -100,12 +100,14 @@ export function driveStorePrefix(
 /** Take the store's lease when nobody holds it, or theirs has run out. */
 export async function claimDriveStoreLease(
   scopeId: string,
+  due?: { catalogDueAt: Date | null },
 ): Promise<DriveStoreLease | null> {
   const leaseId = randomUUID();
   const now = new Date();
   const { count } = await prisma.fileEvidenceScope.updateMany({
     where: {
       id: scopeId,
+      ...due,
       OR: [{ catalogLeaseUntil: null }, { catalogLeaseUntil: { lt: now } }],
     },
     data: {
@@ -206,6 +208,7 @@ export async function isDriveStoreCatalogReadable(
   const sourceScope = sourceScopeOf(key.scope);
   const [found] = await prisma.$queryRaw<{ readable: boolean }[]>`
     SELECT fes."catalogVerifiedAt" IS NOT NULL
+      AND COALESCE(fes."catalogDueAt" > ${utc(new Date())}, false)
       AND NOT EXISTS (${unsettledReservation}) AS readable
     FROM ${sharedTable("file_evidence_scope")} fes
     WHERE fes."workspaceId" = ${key.workspaceId}::uuid
@@ -213,17 +216,7 @@ export async function isDriveStoreCatalogReadable(
       AND fes."sourceScope" = ${sourceScope}::${sharedType("FileSourceScope")}
       AND fes."sourceId" = ${key.ownerId}
   `;
-  if (!found) {
-    // Queue the store for its first check; a race with a writer is harmless.
-    await ensureEvidenceScope({
-      workspaceId: key.workspaceId,
-      sourceKind: FileSourceKind.DRIVE_UPLOAD,
-      sourceScope,
-      sourceId: key.ownerId,
-    }).catch(() => undefined);
-    return false;
-  }
-  if (!found.readable) return false;
+  if (!found?.readable) return false;
   const rooms = await driveRoomsOf(sourceScope, key.ownerId);
   return rooms.every((room) => room.storage === DataRoomStorage.PRIVATE);
 }
@@ -240,15 +233,14 @@ export interface DriveCatalogCheckResult {
 
 /**
  * Check one store under `lease` and release it with the verdict and when to
- * run next. A run that stops early keeps the last verdict (the next run lists
- * again; what it adopted stays adopted) and is due again in `RESUME_MS`.
+ * run next. A run that stops early clears the verdict and retries from the
+ * start after the cooldown. Committed adoptions survive the retry.
  */
-export async function checkDriveStoreCatalog(
+async function checkDriveStoreCatalog(
   store: StoreRow,
   lease: DriveStoreLease,
-  options: { shouldContinue?: () => boolean } = {},
+  shouldContinue: () => boolean,
 ): Promise<DriveCatalogCheckResult> {
-  const shouldContinue = options.shouldContinue ?? (() => true);
   const scope = scopeOf(store.sourceScope);
   const prefix = driveStorePrefix(scope, store.sourceId);
   const result = {
@@ -260,6 +252,7 @@ export async function checkDriveStoreCatalog(
   };
   const stop = async (dueInMs: number) => {
     await releaseDriveStoreLease(lease, {
+      catalogVerifiedAt: null,
       catalogDueAt: new Date(Date.now() + dueInMs),
     });
     return result;
@@ -347,6 +340,7 @@ export async function checkDriveStoreCatalog(
   for (const row of await liveRows()) {
     if (row.lifecycle !== FileResourceLifecycle.ACTIVE) continue;
     if (objects.has(row.sourceId)) continue;
+    if (!shouldContinue()) return stop(RESUME_MS);
     if (lookups === MAX_MISSING_LOOKUPS) {
       result.missingBytes += 1;
       continue;
@@ -355,11 +349,12 @@ export async function checkDriveStoreCatalog(
     if (!(await driveHead(row.sourceId))) result.missingBytes += 1;
   }
 
+  if (!shouldContinue()) return stop(RESUME_MS);
   result.complete = true;
   result.verified = result.missingBytes === 0;
   // The listing ran to its end, so a search's adoption has nothing left.
   await prisma.fileEvidenceScope.updateMany({
-    where: { id: store.id, backfilledAt: null },
+    where: { id: store.id, catalogLeaseId: lease.leaseId, backfilledAt: null },
     data: { backfilledAt: new Date(), backfillCursor: null },
   });
   await releaseDriveStoreLease(lease, {
@@ -374,20 +369,19 @@ export async function checkDriveStoreCatalog(
 
 /**
  * Stores due now: never checked, past their due time, or holding a
- * reservation that has settled since the last verified listing, so a store
- * Recents left on Blob for it is checked within the hour, not the day.
+ * reservation that has settled since the last verified listing. A visit can
+ * expedite that check while the daily recheck is still beyond the cooldown.
  */
-function dueStores(limit: number, workspaceId?: string) {
+function dueStore(scopeId: string) {
   const now = new Date();
   const settled = new Date(now.getTime() - DRIVE_RESERVATION_SETTLE_MS);
   // Only expedite the daily recheck. Stops and errors use shorter cooldowns.
   const cooldownEnd = new Date(now.getTime() + Math.max(RETRY_MS, RESUME_MS));
-  return prisma.$queryRaw<StoreRow[]>`
+  return prisma.$queryRaw<(StoreRow & { catalogDueAt: Date | null })[]>`
     SELECT fes.id::text AS id, fes."workspaceId"::text AS "workspaceId",
-      fes."sourceScope"::text AS "sourceScope", fes."sourceId"
+      fes."sourceScope"::text AS "sourceScope", fes."sourceId", fes."catalogDueAt"
     FROM ${sharedTable("file_evidence_scope")} fes
-    WHERE fes."sourceKind" = ${FileSourceKind.DRIVE_UPLOAD}::${sharedType("FileSourceKind")}
-      ${workspaceId ? PrismaRaw.sql`AND fes."workspaceId" = ${workspaceId}::uuid` : PrismaRaw.empty}
+    WHERE fes.id = ${scopeId}::uuid
       AND (fes."catalogLeaseUntil" IS NULL OR fes."catalogLeaseUntil" < ${utc(now)})
       AND (
         fes."catalogDueAt" IS NULL
@@ -396,58 +390,51 @@ function dueStores(limit: number, workspaceId?: string) {
           ${unsettledReservation} AND fr."updatedAt" <= ${utc(settled)}
         ))
       )
-    ORDER BY fes."catalogDueAt" ASC NULLS FIRST
-    LIMIT ${limit}
   `;
 }
 
-/** The cron: check due stores, the longest due first. */
-export async function runDriveCatalogChecks(options: {
-  shouldContinue: () => boolean;
-  limit?: number;
-  /** One workspace's stores only, for a test sharing its database. */
-  workspaceId?: string;
-}): Promise<{ checked: number; verified: number; skipped: number }> {
-  const due = await dueStores(options.limit ?? 20, options.workspaceId);
+/** Check only the store visited by Recents, without blocking its response. */
+export async function runDriveCatalogCheck(
+  key: DriveStoreKey,
+  shouldContinue: () => boolean,
+): Promise<DriveCatalogCheckResult | null> {
+  if (!shouldContinue()) return null;
 
-  let checked = 0;
-  let verified = 0;
-  let skipped = 0;
-  for (const store of due) {
-    if (!options.shouldContinue()) break;
-    const lease = await claimDriveStoreLease(store.id);
-    if (!lease) {
-      skipped += 1;
-      continue;
-    }
-    try {
-      const result = await checkDriveStoreCatalog(store, lease, options);
-      if (result.complete) checked += 1;
-      else skipped += 1;
-      if (result.verified) verified += 1;
-    } catch (error) {
-      recordCoreWarning(
-        {
-          operation: "drive_catalog_check",
-          workspace: { id: store.workspaceId },
-        },
-        {
-          message: "Could not check a Drive store's catalog against Blob",
-          why: "Listing Blob or recording the catalog failed",
-          fix: "Recents keeps its last verdict for this store and the check runs again within the hour. If it keeps failing, look up the error name and code under failure.",
-        },
-        {
-          driveStore: { scope: scopeOf(store.sourceScope) },
-          failure: messageSafeErrorFields(error),
-        },
-      );
+  let lease: DriveStoreLease | null = null;
+  try {
+    const { id } = await ensureEvidenceScope({
+      workspaceId: key.workspaceId,
+      sourceKind: FileSourceKind.DRIVE_UPLOAD,
+      sourceScope: sourceScopeOf(key.scope),
+      sourceId: key.ownerId,
+    });
+    const [store] = await dueStore(id);
+    if (!store || !shouldContinue()) return null;
+    lease = await claimDriveStoreLease(id, {
+      catalogDueAt: store.catalogDueAt,
+    });
+    if (!lease) return null;
+    return await checkDriveStoreCatalog(store, lease, shouldContinue);
+  } catch (error) {
+    recordCoreWarning(
+      { operation: "drive_catalog_check", workspace: { id: key.workspaceId } },
+      {
+        message: "Could not check a Drive store's catalog against Blob",
+        why: "Listing Blob or recording the catalog failed",
+        fix: "Recents uses Blob until a later visit can retry the check. If it keeps failing, look up the error name and code under failure.",
+      },
+      {
+        driveStore: { scope: key.scope },
+        failure: messageSafeErrorFields(error),
+      },
+    );
+    if (lease) {
+      // If the database is unavailable, the lease expires on its own.
       await releaseDriveStoreLease(lease, {
+        catalogVerifiedAt: null,
         catalogDueAt: new Date(Date.now() + RETRY_MS),
-      });
-    } finally {
-      // Whatever happened, the lease goes back.
-      await releaseDriveStoreLease(lease);
+      }).catch(() => undefined);
     }
+    return null;
   }
-  return { checked, verified, skipped };
 }

@@ -65,7 +65,7 @@ import {
   claimDriveStoreLease,
   DriveStoreLeaseLostError,
   isDriveStoreCatalogReadable,
-  runDriveCatalogChecks,
+  runDriveCatalogCheck,
 } from "@/services/drive-catalog-check.service";
 import { backfillDriveStore } from "@/services/file-backfill.service";
 import { tombstoneDriveUploadResource } from "@/services/file-catalog.service";
@@ -155,8 +155,7 @@ const extractions = () =>
     where: { resource: { workspaceId }, pipeline: "EXTRACT" },
   });
 
-const runAll = () =>
-  runDriveCatalogChecks({ shouldContinue: () => true, workspaceId });
+const runCheck = () => runDriveCatalogCheck(store(), () => true);
 
 describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
   beforeAll(async () => {
@@ -222,7 +221,7 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
     await scopeRow();
     expect(await isDriveStoreCatalogReadable(store())).toBe(false);
 
-    expect(await runAll()).toEqual({ checked: 1, verified: 1, skipped: 0 });
+    expect(await runCheck()).toMatchObject({ complete: true, verified: true });
 
     expect(await lifecycles()).toEqual({
       "old.pdf": FileResourceLifecycle.ACTIVE,
@@ -239,7 +238,7 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
       where: { workspaceId },
       data: { catalogDueAt: null, backfilledAt: null },
     });
-    await runAll();
+    await runCheck();
     await backfillDriveStore(store());
     expect(await extractions()).toBe(2);
   });
@@ -255,7 +254,7 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
       complete: false,
     });
     // A leased store is not due.
-    expect(await runAll()).toEqual({ checked: 0, verified: 0, skipped: 0 });
+    expect(await runCheck()).toBeNull();
     expect(await lifecycles()).toEqual({});
   });
 
@@ -273,7 +272,7 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
       return page;
     });
 
-    expect(await runAll()).toEqual({ checked: 1, verified: 1, skipped: 0 });
+    expect(await runCheck()).toMatchObject({ complete: true, verified: true });
     expect(await lifecycles()).toEqual({});
     expect(
       await prisma.fileResource.findUnique({ where: { id } }),
@@ -290,10 +289,14 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
     await row("gone.pdf", FileResourceLifecycle.ACTIVE);
     await prisma.fileEvidenceScope.update({
       where: { id: (await scopeRow()).id },
-      data: { catalogVerifiedAt: new Date() },
+      data: {
+        catalogVerifiedAt: new Date(),
+        catalogDueAt: new Date(Date.now() - 1),
+      },
     });
 
-    expect(await runAll()).toEqual({ checked: 1, verified: 0, skipped: 0 });
+    expect(await isDriveStoreCatalogReadable(store())).toBe(false);
+    expect(await runCheck()).toMatchObject({ complete: true, verified: false });
     expect(await isDriveStoreCatalogReadable(store())).toBe(false);
   });
 
@@ -326,7 +329,10 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
         },
       });
 
-      expect(await runAll()).toEqual({ checked: 0, verified: 0, skipped: 1 });
+      expect(await runCheck()).toMatchObject({
+        complete: false,
+        verified: false,
+      });
       expect(await lifecycles()).toEqual(
         settledReservation
           ? { "Deal/a.pdf": FileResourceLifecycle.PENDING }
@@ -336,7 +342,7 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
       expect(scope.catalogLeaseId).toBeNull();
       // Due again later, so it does not hold the head of the queue.
       expect(scope.catalogDueAt?.getTime()).toBeGreaterThan(Date.now());
-      expect(await runAll()).toEqual({ checked: 0, verified: 0, skipped: 0 });
+      expect(await runCheck()).toBeNull();
     },
   );
 
@@ -389,7 +395,7 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
     });
     expect(await isDriveStoreCatalogReadable(store())).toBe(false);
 
-    expect(await runAll()).toEqual({ checked: 1, verified: 1, skipped: 0 });
+    expect(await runCheck()).toMatchObject({ complete: true, verified: true });
     expect(await lifecycles()).toEqual({
       "landed.pdf": FileResourceLifecycle.ACTIVE,
     });
@@ -400,7 +406,10 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
     const { id } = await scopeRow();
     await prisma.fileEvidenceScope.update({
       where: { id },
-      data: { catalogVerifiedAt: new Date() },
+      data: {
+        catalogVerifiedAt: new Date(),
+        catalogDueAt: new Date(Date.now() + 3_600_000),
+      },
     });
     const room = await prisma.dataRoom.create({
       data: {
@@ -466,7 +475,7 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
       "warn",
       "Could not check a Drive store's catalog against Blob",
     );
-    await runAll();
+    await runCheck();
     expect(await lifecycles()).toEqual({
       "reused.pdf": FileResourceLifecycle.PENDING,
     });
@@ -477,7 +486,7 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
       where: { workspaceId },
       data: { catalogDueAt: null },
     });
-    await runAll();
+    await runCheck();
     expect(await lifecycles()).toEqual({
       "reused.pdf": FileResourceLifecycle.ACTIVE,
     });
@@ -489,47 +498,58 @@ describe.skipIf(!enabled)("Drive catalog check on PostgreSQL", () => {
     ).toEqual([{ contentRevision: 2 }]);
   });
 
-  it("does not let a store that keeps stopping starve the next one", async () => {
-    blobs.set(`${prefix}Deal/a.pdf`, 5);
+  it("checks only the visited store and adopts each object once", async () => {
+    blobs.set(`${prefix}old.pdf`, 5);
     await scopeRow();
-    await prisma.dataRoom.create({
-      data: {
-        workspaceId,
-        sourceScope: FileSourceScope.USER,
-        ownerId: userId,
-        folderPath: "Deal",
-        createdByUserId: userId,
-        token: `t-${randomUUID()}`,
-        storage: DataRoomStorage.MOVING_IN,
-      },
-    });
-    // A second store in the same workspace, queued after the first.
     const orgId = `org-${suffix}`;
-    await prisma.fileEvidenceScope.create({
+    const unvisited = await prisma.fileEvidenceScope.create({
       data: {
         workspaceId,
         sourceKind: FileSourceKind.DRIVE_UPLOAD,
         sourceScope: FileSourceScope.ORGANIZATION,
         sourceId: orgId,
         actorKinds: [],
-        catalogDueAt: new Date(Date.now() - 1),
       },
     });
-    const one = () =>
-      runDriveCatalogChecks({
-        shouldContinue: () => true,
-        workspaceId,
-        limit: 1,
-      });
 
-    expect(await one()).toEqual({ checked: 0, verified: 0, skipped: 1 });
-    expect(await one()).toEqual({ checked: 1, verified: 1, skipped: 0 });
+    const results = await Promise.all([runCheck(), runCheck()]);
+    expect(results.filter(Boolean)).toEqual([
+      {
+        complete: true,
+        objects: 1,
+        adopted: 1,
+        missingBytes: 0,
+        verified: true,
+      },
+    ]);
+    expect(await extractions()).toBe(1);
     expect(
-      await isDriveStoreCatalogReadable({
-        workspaceId,
-        scope: "organization",
-        ownerId: orgId,
+      await prisma.fileEvidenceScope.findUnique({
+        where: { id: unvisited.id },
       }),
-    ).toBe(true);
+    ).toMatchObject({ catalogVerifiedAt: null, catalogDueAt: null });
+  });
+
+  it("keeps prior adoptions when a check runs out of time", async () => {
+    blobs.set(`${prefix}a.pdf`, 5);
+    blobs.set(`${prefix}b.pdf`, 5);
+    const { id } = await scopeRow();
+    let remainingSteps = 4;
+    expect(
+      await runDriveCatalogCheck(store(), () => remainingSteps-- > 0),
+    ).toMatchObject({ complete: false, adopted: 1, verified: false });
+    expect(await isDriveStoreCatalogReadable(store())).toBe(false);
+    expect(await runCheck()).toBeNull();
+
+    await prisma.fileEvidenceScope.update({
+      where: { id },
+      data: { catalogDueAt: new Date(Date.now() - 1) },
+    });
+    expect(await runCheck()).toMatchObject({
+      complete: true,
+      adopted: 1,
+      verified: true,
+    });
+    expect(await extractions()).toBe(2);
   });
 });

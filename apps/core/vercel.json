@@ -77,10 +77,6 @@
       "schedule": "* * * * *"
     },
     {
-      "path": "/sync/drive-catalog",
-      "schedule": "*/5 * * * *"
-    },
-    {
       "path": "/sync/drive-google-sheets",
       "schedule": "*/10 * * * *"
     },
