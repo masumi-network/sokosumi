@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   getChatRoomThreadAggregates,
   getChatRoomUnreadCounts,
-  listChatRoomUnreadThreads,
+  listChatRoomUnreadThreadsWithCounts,
   listEarlierThreadsAcrossRooms,
   listUnreadThreadsAcrossRooms,
   markAllChatRoomThreadsRead,
@@ -702,7 +702,7 @@ describe("listUnreadThreadsAcrossRooms", () => {
   });
 });
 
-describe("listChatRoomUnreadThreads", () => {
+describe("listChatRoomUnreadThreadsWithCounts", () => {
   it("states a room's Thread mentions past the cap, not only the listed ones", async () => {
     const queryRawUnsafe = vi.fn().mockResolvedValue([
       {
@@ -717,11 +717,13 @@ describe("listChatRoomUnreadThreads", () => {
       },
     ]);
 
-    const byRoom = await listChatRoomUnreadThreads(["room-a"], "user_1", {
-      $queryRawUnsafe: queryRawUnsafe,
-    } as never);
+    const { threadsByRoom } = await listChatRoomUnreadThreadsWithCounts(
+      ["room-a"],
+      "user_1",
+      { $queryRawUnsafe: queryRawUnsafe } as never,
+    );
 
-    expect(byRoom.get("room-a")).toMatchObject({
+    expect(threadsByRoom.get("room-a")).toMatchObject({
       unreadThreadCount: 4,
       unreadThreadMentionCount: 2,
     });

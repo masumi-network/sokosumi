@@ -14,6 +14,7 @@ import {
   tableQuerySchema,
   tableValuesSchema,
   tableViewDefinitionSchema,
+  validateTableValues as validateValues,
   withColumnDefaults,
 } from "@sokosumi/utils";
 import { z } from "zod";
@@ -21,7 +22,6 @@ import {
   type DataTableListOptions,
   readDataTablePage,
 } from "@/helpers/data-table-list";
-import { validateTableValues } from "@/helpers/data-table-values";
 import {
   conflict,
   forbidden,
@@ -40,6 +40,16 @@ import {
   tableRowSchema,
 } from "@/schemas/data-table.schema";
 import { requireNotCmoProject } from "@/services/cmo-cuso.service";
+
+function validateTableValues(...args: Parameters<typeof validateValues>): void {
+  try {
+    validateValues(...args);
+  } catch (error) {
+    throw unprocessableEntity(
+      error instanceof Error ? error.message : "Invalid table values",
+    );
+  }
+}
 
 export interface TableActor {
   workspaceId: string;

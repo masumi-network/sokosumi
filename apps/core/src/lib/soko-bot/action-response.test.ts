@@ -9,7 +9,7 @@ import prisma from "@/lib/db/prisma";
 import {
   ACTION_CAPABILITIES,
   ACTION_RECEIPT_CAPABILITIES,
-} from "./action-receipts";
+} from "@/lib/soko-bot/tool-effects";
 import {
   buildActionResponse as buildScopedActionResponse,
   HELD_BACK_REPLY,

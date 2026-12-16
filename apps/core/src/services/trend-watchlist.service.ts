@@ -16,7 +16,7 @@ import {
   canonicalizeTrendHandle,
   PLATFORM_URL_HOSTS,
   sanitizeHttpUrl,
-} from "@/clients/trend-providers";
+} from "@/clients/trend-providers/normalize";
 import { notFound, unprocessableEntity } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import { isEvalCusoProject } from "@/lib/evals/eval-guard";

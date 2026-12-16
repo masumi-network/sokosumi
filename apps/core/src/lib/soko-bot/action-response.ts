@@ -18,14 +18,16 @@ import {
   networkUsesSharedSchema,
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import {
+  ACTION_CAPABILITIES,
+  ACTION_RECEIPT_CAPABILITIES,
+} from "@/lib/soko-bot/tool-effects";
 import { cursorPaginationMetaSchema } from "@/schemas/pagination.schema";
 import {
   ACCOUNT_QUESTION_HEADING,
   showAccountQuestion,
 } from "./account-question";
 import {
-  ACTION_CAPABILITIES,
-  ACTION_RECEIPT_CAPABILITIES,
   STUDIO_JOB_CAPABILITIES,
   verifyTaskArchiveReceipt,
 } from "./action-receipts";

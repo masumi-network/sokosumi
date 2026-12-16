@@ -44,14 +44,6 @@ import {
   type VocabularyTruncation,
 } from "./file-vocabulary-allocation";
 
-export {
-  allocateVocabularySlots,
-  SUGGESTION_KIND_FLOOR,
-  SUGGESTION_VOCABULARY_MAX,
-  type VocabularySlots,
-  type VocabularyTruncation,
-} from "./file-vocabulary-allocation";
-
 /**
  * Taxonomy and project suggestions.
  *

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { validateTableValues } from "./data-table-values";
+import { validateTableValues } from "./table-value-validation";
 
 const id = randomUUID();
 describe("table typed values", () => {

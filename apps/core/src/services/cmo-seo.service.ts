@@ -23,14 +23,13 @@ import {
   requireCuso,
   startCmoTurn,
 } from "@/services/cmo-cuso.service";
+import { keywordSearchesLeft } from "@/services/cmo-keyword-purchases";
 import {
   type CmoSeoLandingPageInput,
   checkCmoLandingPage,
   landingPageSources,
 } from "@/services/cmo-seo-landing-pages.service";
-
 import { normalizeSeoUrl } from "@/services/project-seo-store";
-
 import {
   auditSuggestionKey,
   latestCmoSeoAudit,
@@ -38,9 +37,7 @@ import {
   readCmoSeoAudit,
 } from "./cmo-seo-audit.service";
 import { cmoSeoMarket } from "./cmo-seo-market";
-
 import {
-  keywordSearchesLeft,
   normalizeKeyword,
   readCmoSearchConsole,
   recentKeywordSearches,

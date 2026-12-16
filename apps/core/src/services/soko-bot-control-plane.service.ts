@@ -130,10 +130,7 @@ import {
   sokoBotScheduleActingUserId,
   sokoBotScheduleActingUserWhere,
 } from "@/lib/soko-bot/acting-user";
-import {
-  ACTION_CAPABILITIES,
-  actionInputHash,
-} from "@/lib/soko-bot/action-receipts";
+import { actionInputHash } from "@/lib/soko-bot/action-receipts";
 import { buildActionResponse } from "@/lib/soko-bot/action-response";
 import {
   adminActionOperationId,
@@ -204,6 +201,7 @@ import {
   presetRouteAllows,
   withOwnScheduleTools,
 } from "@/lib/soko-bot/system-routes";
+import { ACTION_CAPABILITIES } from "@/lib/soko-bot/tool-effects";
 import {
   chooseTurnModel,
   chooseTurnReasoningEffort,

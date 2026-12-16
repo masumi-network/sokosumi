@@ -12,6 +12,9 @@ import { describe, expect, it, vi } from "vitest";
 import {
   AGENT_PRICING_READ_TRANSACTION_OPTIONS,
   buildAvailableAgentWhereClause,
+  isCardanoV2SourceReady,
+} from "@/lib/agent-catalog/availability";
+import {
   getAgentApiBaseUrl,
   getAgentAuthorImage,
   getAgentDescription,
@@ -21,7 +24,6 @@ import {
   getCardanoV2ReadySources,
   getCreditCostsOrThrow,
   getJobDetailsAgentOverrideFields,
-  isCardanoV2SourceReady,
   toMasumiAgent,
   toMasumiAgentForJob,
 } from "./agent";
