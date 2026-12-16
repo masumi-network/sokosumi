@@ -134,11 +134,13 @@ const API = ["--api-url", "https://fixture.invalid"];
  */
 export const UNCONFINED_RUNTIME: RuntimeDependencies = {
   confine: async (options) => ({
-    command: options.command,
-    cwd: options.cwd,
-    env: options.env,
-    secrets: [],
-    reset: () => undefined,
+    prepareTurn: () => ({
+      command: options.command,
+      cwd: options.cwd,
+      env: options.env,
+      secrets: [],
+      close: () => undefined,
+    }),
     close: async () => undefined,
   }),
 };

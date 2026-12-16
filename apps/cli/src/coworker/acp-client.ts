@@ -159,7 +159,11 @@ export async function openAcpSession(
   child.once("error", () =>
     fail(new Error("The agent command could not start")),
   );
-  child.once("exit", () => fail(new Error("The agent process exited")));
+  child.once("exit", () => {
+    // The ACP process can exit on EOF while its children are still running.
+    killTree(child);
+    fail(new Error("The agent process exited"));
+  });
   child.stdin?.on("error", () => undefined);
 
   const request = (

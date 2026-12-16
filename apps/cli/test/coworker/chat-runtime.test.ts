@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import { runRuntimeCommand } from "../../src/cli/commands/runtime.js";
 import type { AcpSession } from "../../src/coworker/acp-client.js";
 import type {
@@ -471,7 +471,7 @@ test.skipIf(!sandboxed)(
 );
 
 test.skipIf(!sandboxed)(
-  "the sandboxed agent's only network is the proxy, which tunnels to the named hosts and never to a name that resolves privately",
+  "the sandbox proxy rejects private addresses even when the literal or hostname is allowlisted",
   async () => {
     const [provider, other] = await Promise.all([listen(), listen()]);
     try {
@@ -494,7 +494,7 @@ test.skipIf(!sandboxed)(
       );
       assert.equal(result.direct, "error EPERM");
       assert.deepEqual(result.tunnels, [
-        "HTTP/1.1 200 Connection Established",
+        "HTTP/1.1 403 Forbidden",
         "HTTP/1.1 403 Forbidden",
         // Allowed by name, but localhost resolves to this computer.
         "HTTP/1.1 502 Bad Gateway",
@@ -514,7 +514,7 @@ test.skipIf(!sandboxed)(
 );
 
 test.skipIf(!sandboxed)(
-  "each turn starts from a fresh home: what one turn writes is gone at the next",
+  "closing a turn kills its child and the next turn uses a different home",
   async () => {
     const { confineAgent } = await import(
       "../../src/coworker/agent-sandbox.js"
@@ -529,30 +529,98 @@ test.skipIf(!sandboxed)(
       inferenceHosts: [],
     });
     const turn = async (request: Record<string, unknown>) => {
-      confined.reset();
+      const prepared = confined.prepareTurn();
       const session = await openAcpSession({
-        ...confined,
+        ...prepared,
         signal: AbortSignal.timeout(20_000),
       });
       try {
-        return JSON.parse(
+        const result = JSON.parse(
           await session.prompt(
             `probe ${JSON.stringify(request)}`,
             AbortSignal.timeout(20_000),
           ),
         );
+        return { ...result, home: prepared.env.HOME };
       } finally {
         await session.close();
+        prepared.close();
       }
     };
+    let childPid: number | undefined;
     try {
-      const first = await turn({ writes: ["~/.codex/AGENTS.md"] });
+      const first = await turn({ child: true, writes: ["~/.codex/AGENTS.md"] });
+      const pid = first.childPid as number | undefined;
+      assert.ok(pid);
+      childPid = pid;
+      await vi.waitFor(() =>
+        assert.throws(() => process.kill(pid, 0), { code: "ESRCH" }),
+      );
+      childPid = undefined;
       assert.equal(first.writes["~/.codex/AGENTS.md"], "written");
       const second = await turn({ reads: ["~/.codex/AGENTS.md"] });
       assert.equal(second.reads["~/.codex/AGENTS.md"], "error ENOENT");
-      assert.deepEqual(confined.secrets, [AGENT_KEY]);
+      assert.notEqual(first.home, second.home);
+      assert.equal(existsSync(first.home), false);
     } finally {
+      if (childPid) {
+        try {
+          process.kill(childPid, "SIGKILL");
+        } catch {
+          /* Already gone. */
+        }
+      }
       await confined.close();
+      layout.cleanup();
+    }
+  },
+);
+
+test.skipIf(!sandboxed)(
+  "serve redacts a refreshed credential from the same snapshot the agent reads",
+  async () => {
+    const { confineAgent } = await import(
+      "../../src/coworker/agent-sandbox.js"
+    );
+    const { writeFileSync } = await import("node:fs");
+    const layout = await sandboxLayout();
+    const refreshed = "opaque-login-refresh-before-turn";
+    const during = "opaque-login-refresh-during-turn";
+    const save = (token: string) =>
+      writeFileSync(
+        `${layout.home}/.codex/auth.json`,
+        JSON.stringify({ token }),
+      );
+    try {
+      const { sent, error } = await serve({
+        confine: confineAgent,
+        options: {
+          acp: `"${process.execPath}" "${layout.script}"`,
+          cwd: layout.work,
+          "agent-home": layout.home,
+        },
+        answer: {
+          "/v1/coworkers/me/chat-runtime/claim": () => {
+            save(refreshed);
+            return Response.json({
+              data: { turn: { mentionId: MENTION, fence: 2, leaseMs: 30_000 } },
+            });
+          },
+          [`${TURN}/start`]: () => {
+            save(during);
+            return Response.json({
+              data: { prompt: 'probe {"reads":["~/.codex/auth.json"]}' },
+            });
+          },
+        },
+      });
+      assert.equal(error, undefined);
+      const result = JSON.parse(String(sent.at(-1)?.body?.text));
+      assert.equal(
+        result.reads["~/.codex/auth.json"],
+        '{"token":"[REDACTED]"}',
+      );
+    } finally {
       layout.cleanup();
     }
   },
@@ -601,11 +669,12 @@ test.skipIf(!sandboxed || !existsSync("/usr/bin/security"))(
       ];
       assert.equal(security(...read).stdout.trim(), "kc-secret");
       // Test only: let the sandbox run `security`, the strongest client of that service.
-      const profile = `${confined.command[2]}\n(allow process-exec (literal "/usr/bin/security"))`;
+      const turn = confined.prepareTurn();
+      const profile = `${turn.command[2]}\n(allow process-exec (literal "/usr/bin/security"))`;
       const inside = spawnSync(
         "/usr/bin/sandbox-exec",
         ["-p", profile, "/usr/bin/security", ...read],
-        { env: confined.env, encoding: "utf8" },
+        { env: turn.env, encoding: "utf8" },
       );
       assert.notEqual(inside.status, 0);
       assert.ok(!inside.stdout.includes("kc-secret"));

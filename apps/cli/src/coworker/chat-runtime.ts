@@ -5,11 +5,7 @@ import type { CoreHttpClient } from "../api/http-client.js";
 import { asRecord } from "../api/models/parse-helpers.js";
 import type { CommandOutput } from "../cli/commands/command-helpers.js";
 import { redactSensitive } from "../error-redaction.js";
-import {
-  ACP_PERMISSION_DENIED,
-  type AcpSession,
-  type OpenAcpSessionOptions,
-} from "./acp-client.js";
+import { ACP_PERMISSION_DENIED, type AcpSession } from "./acp-client.js";
 
 const BASE = "/v1/coworkers/me/chat-runtime";
 const POLL_MS = 2_000;
@@ -19,9 +15,11 @@ const LEASE_MARGIN_MS = 5_000;
 
 export interface ChatRuntimeOptions {
   client: CoreHttpClient;
-  openSession: (
-    options: Pick<OpenAcpSessionOptions, "signal">,
-  ) => Promise<AcpSession>;
+  prepareTurn: (signal: AbortSignal) => {
+    openSession(): Promise<AcpSession>;
+    secrets: string[];
+    close(): void;
+  };
   stdout: CommandOutput;
   signal: AbortSignal;
   once: boolean;
@@ -109,8 +107,10 @@ async function runTurn(
   }, renewEvery);
 
   let session: AcpSession | undefined;
+  let prepared: ReturnType<ChatRuntimeOptions["prepareTurn"]> | undefined;
   try {
-    session = await options.openSession({ signal });
+    prepared = options.prepareTurn(signal);
+    session = await prepared.openSession();
     if (signal.aborted || now() >= deadline) return "lease lost before start";
     const startSentAt = now();
     let prompt: string;
@@ -133,7 +133,10 @@ async function runTurn(
     let outcome: { text: string } | { error: string };
     try {
       const text = String(
-        redactSensitive(await session.prompt(prompt, signal), options.secrets),
+        redactSensitive(await session.prompt(prompt, signal), [
+          ...options.secrets,
+          ...prepared.secrets,
+        ]),
       );
       outcome = text ? { text } : { error: "The agent returned no answer" };
     } catch (error) {
@@ -168,7 +171,11 @@ async function runTurn(
   } finally {
     clearInterval(renewer);
     stop.abort();
-    await session?.close();
+    try {
+      await session?.close();
+    } finally {
+      prepared?.close();
+    }
   }
 }
 

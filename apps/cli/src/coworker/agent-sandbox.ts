@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { lookup as dnsLookup } from "node:dns";
 import {
+  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -14,7 +15,13 @@ import {
   symlinkSync,
 } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { BlockList, connect, type LookupFunction, type Socket } from "node:net";
+import {
+  BlockList,
+  connect,
+  isIP,
+  type LookupFunction,
+  type Socket,
+} from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 
@@ -56,7 +63,7 @@ export interface ConfineAgentOptions {
   cwd: string;
   /**
    * The owner's dedicated agent configuration and credentials. Read-only:
-   * each turn sees its files through a fresh writable home.
+   * each turn sees a snapshot of its files through a fresh writable home.
    */
   home?: string;
   /** Variables the owner passes on purpose (`--agent-env`), already resolved. */
@@ -67,14 +74,17 @@ export interface ConfineAgentOptions {
   path?: string;
 }
 
-export interface ConfinedAgent {
+interface ConfinedTurn {
   command: string[];
   cwd: string;
   env: NodeJS.ProcessEnv;
   /** Credential values found in `home`, never to be posted to the Room. */
   secrets: string[];
-  /** Replaces the writable home with a fresh one; call before each turn. */
-  reset(): void;
+  close(): void;
+}
+
+export interface ConfinedAgent {
+  prepareTurn(): ConfinedTurn;
   close(): Promise<void>;
 }
 
@@ -223,7 +233,7 @@ export interface SeatbeltPolicy {
 
 /**
  * The Seatbelt profile: deny by default. Read the system libraries, Node,
- * the agent's `node_modules`, `--cwd` and the read-only agent home; write
+ * the agent's `node_modules`, `--cwd` and the read-only snapshot; write
  * only this turn's home; run only Node and the agent's own executables;
  * connect only to the parent's proxy. Children inherit it, so a shell or
  * tool the agent starts is held too.
@@ -289,8 +299,7 @@ for (const [network, prefix, type] of [
 
 /**
  * Resolves an allowed hostname to its public addresses only, so DNS cannot
- * point the agent at this computer or the owner's network. An address the
- * owner wrote as the entry is dialled as written and never looked up.
+ * point the agent at this computer or the owner's network.
  */
 const publicLookup: LookupFunction = (hostname, options, callback) => {
   dnsLookup(hostname, { ...options, all: true }, (error, addresses) => {
@@ -335,6 +344,11 @@ async function startInferenceProxy(
     }
     const at = target.lastIndexOf(":");
     const host = target.slice(0, at);
+    // Node skips the lookup callback for IP literals.
+    if (isIP(host) && PRIVATE.check(host)) {
+      client.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+      return;
+    }
     const upstream = connect({
       host,
       port: Number(target.slice(at + 1)),
@@ -392,10 +406,10 @@ function credentialValues(home: string): string[] {
     else if (value && typeof value === "object")
       for (const item of Object.values(value)) collect(item);
   };
-  const visit = (directory: string, depth: number) => {
+  const visit = (directory: string) => {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       const path = join(directory, entry.name);
-      if (entry.isDirectory() && depth < 2) visit(path, depth + 1);
+      if (entry.isDirectory()) visit(path);
       else if (entry.isFile() && entry.name.endsWith(".json")) {
         try {
           if (statSync(path).size <= 1_000_000)
@@ -406,26 +420,23 @@ function credentialValues(home: string): string[] {
       }
     }
   };
-  visit(home, 0);
+  visit(home);
   return [...values];
 }
 
-/**
- * Shows the read-only agent home's files in a writable home: its folders
- * are recreated and their files linked, so the agent reads its credentials
- * and config but anything it writes is gone at the next reset.
- */
-function mirrorHome(source: string, target: string): void {
+/** Copy configuration files into a read-only snapshot and link to it from the writable home. */
+function snapshotHome(source: string, snapshot: string, target: string): void {
+  mkdirSync(snapshot);
   for (const entry of readdirSync(source, { withFileTypes: true })) {
     const from = join(source, entry.name);
+    const copy = join(snapshot, entry.name);
     const to = join(target, entry.name);
     if (entry.isDirectory()) {
       mkdirSync(to);
-      for (const child of readdirSync(from)) {
-        symlinkSync(join(from, child), join(to, child));
-      }
-    } else {
-      symlinkSync(from, to);
+      snapshotHome(from, copy, to);
+    } else if (entry.isFile()) {
+      copyFileSync(from, copy);
+      symlinkSync(copy, to);
     }
   }
 }
@@ -478,32 +489,31 @@ export async function confineAgent(
       );
     }
   }
+  const readFiles = nodeFiles(node);
   const state = real(mkdtempSync(join(tmpdir(), "sokosumi-agent-")));
-  const turnHome = join(state, "home");
-  const reset = () => {
-    rmSync(turnHome, { recursive: true, force: true });
-    mkdirSync(join(turnHome, "tmp"), { recursive: true });
-    if (home) mirrorHome(home, turnHome);
-  };
-  reset();
-
   const proxy = options.inferenceHosts.length
-    ? await startInferenceProxy(options.inferenceHosts)
+    ? await startInferenceProxy(options.inferenceHosts).catch((error) => {
+        rmSync(state, { recursive: true, force: true });
+        throw error;
+      })
     : undefined;
-  const profile = seatbeltProfile({
-    read: [cwd, modules, ...(home ? [home] : [])],
-    readFiles: nodeFiles(node),
-    write: turnHome,
-    exec: [modules],
-    execFiles: [node],
-    proxyPort: proxy?.port,
-  });
-  // A profile this macOS rejects, or a Node it cannot load, fails here, not on the first turn.
+  const profileFor = (write: string, snapshot?: string) =>
+    seatbeltProfile({
+      read: [cwd, modules, ...(snapshot ? [snapshot] : [])],
+      readFiles,
+      write,
+      exec: [modules],
+      execFiles: [node],
+      proxyPort: proxy?.port,
+    });
+  // A profile this macOS rejects, or a Node it cannot load, fails before the key is read.
   // Homebrew's OpenSSL reads its config from /opt/homebrew/etc; the agent gets none.
   const base = { OPENSSL_CONF: "/dev/null" };
-  const probe = spawnSync(SANDBOX_EXEC, ["-p", profile, node, "-e", ""], {
-    env: base,
-  });
+  const probe = spawnSync(
+    SANDBOX_EXEC,
+    ["-p", profileFor(join(state, "probe")), node, "-e", ""],
+    { env: base },
+  );
   if (probe.status !== 0) {
     await proxy?.close();
     rmSync(state, { recursive: true, force: true });
@@ -513,27 +523,48 @@ export async function confineAgent(
   }
 
   const proxyUrl = proxy && `http://127.0.0.1:${proxy.port}`;
-  const env: NodeJS.ProcessEnv = {
-    ...options.env,
-    ...base,
-    PATH: [dirname(node), "/usr/bin", "/bin"].join(delimiter),
-    HOME: turnHome,
-    TMPDIR: join(turnHome, "tmp"),
-    ...(proxyUrl && {
-      HTTPS_PROXY: proxyUrl,
-      HTTP_PROXY: proxyUrl,
-      ALL_PROXY: proxyUrl,
-      https_proxy: proxyUrl,
-      http_proxy: proxyUrl,
-      all_proxy: proxyUrl,
-    }),
-  };
+  let nextTurn = 0;
   return {
-    command: [SANDBOX_EXEC, "-p", profile, ...command],
-    cwd,
-    env,
-    secrets: home ? credentialValues(home) : [],
-    reset,
+    prepareTurn() {
+      const turn = join(state, `turn-${++nextTurn}`);
+      const close = () => rmSync(turn, { recursive: true, force: true });
+      const turnHome = join(turn, "home");
+      const snapshot = home ? join(turn, "snapshot") : undefined;
+      try {
+        mkdirSync(turnHome, { recursive: true });
+        if (home && snapshot) snapshotHome(home, snapshot, turnHome);
+        mkdirSync(join(turnHome, "tmp"), { recursive: true });
+        return {
+          command: [
+            SANDBOX_EXEC,
+            "-p",
+            profileFor(turnHome, snapshot),
+            ...command,
+          ],
+          cwd,
+          env: {
+            ...options.env,
+            ...base,
+            PATH: [dirname(node), "/usr/bin", "/bin"].join(delimiter),
+            HOME: turnHome,
+            TMPDIR: join(turnHome, "tmp"),
+            ...(proxyUrl && {
+              HTTPS_PROXY: proxyUrl,
+              HTTP_PROXY: proxyUrl,
+              ALL_PROXY: proxyUrl,
+              https_proxy: proxyUrl,
+              http_proxy: proxyUrl,
+              all_proxy: proxyUrl,
+            }),
+          },
+          secrets: snapshot ? credentialValues(snapshot) : [],
+          close,
+        };
+      } catch (error) {
+        close();
+        throw error;
+      }
+    },
     async close() {
       await proxy?.close();
       rmSync(state, { recursive: true, force: true });

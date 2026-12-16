@@ -7,7 +7,7 @@
 // stat, write and run each listed path (`~/` is its HOME), open `port`
 // directly and tunnel to each `tunnels` target through HTTPS_PROXY. It
 // answers the JSON results.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { createInterface } from "node:readline";
@@ -44,7 +44,18 @@ async function probe(request) {
     Object.fromEntries(
       (paths ?? []).map((path) => [path, attempt(() => fn(home(path)))]),
     );
+  let child;
+  if (request.child) {
+    child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30_000)"], {
+      stdio: "ignore",
+    });
+    await new Promise((resolve, reject) => {
+      child.once("spawn", resolve);
+      child.once("error", reject);
+    });
+  }
   return {
+    childPid: child?.pid,
     reads: each(request.reads, (path) => readFileSync(path, "utf8")),
     stats: each(request.stats, (path) => `size ${statSync(path).size}`),
     writes: each(
