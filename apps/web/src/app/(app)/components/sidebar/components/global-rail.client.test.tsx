@@ -1,3 +1,4 @@
+import type { ChatRoom } from "@sokosumi/core-client";
 import {
   fireEvent,
   render,
@@ -8,6 +9,7 @@ import {
 import Link from "next/link";
 import type { ComponentProps } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { publishMembershipVisibleRooms } from "@/components/chat/membership-visible-rooms-store";
 import { Sidebar, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { SIDEBAR_ROW_LINK_CLASS } from "@/components/ui/sidebar-classes";
 import { SIDEBAR_COMPACT_MEDIA_QUERY } from "@/lib/ui-preferences/sidebar-state";
@@ -35,6 +37,10 @@ beforeEach(() => {
     pathname = new URL(href, window.location.origin).pathname;
   });
   localStorage.clear();
+  publishMembershipVisibleRooms(
+    [workspaceRoom("test", SCOPE.organizationId)],
+    SCOPE.organizationId,
+  );
   pathname = "/chat/rooms/test";
   mobile = false;
   compact = false;
@@ -48,6 +54,18 @@ beforeEach(() => {
   );
 });
 afterEach(() => vi.restoreAllMocks());
+
+function workspaceRoom(id: string, organizationId: string): ChatRoom {
+  return {
+    id,
+    organizationId,
+    kind: "channel",
+    discoverability: "public",
+    myAccess: "member",
+    coworkerMembers: [],
+    sokoBotMembers: [],
+  } as unknown as ChatRoom;
+}
 
 vi.mock("next/navigation", () => ({
   usePathname: () => pathname,
@@ -350,4 +368,17 @@ it("reopens the last chat from Chats after another section and a reload", () => 
 
   expect(pathname).toBe("/chat/rooms/test");
   expect(screen.getByText("Room list")).toBeVisible();
+});
+
+it("keeps the workspace's last chat when an Elsewhere room of another workspace opens", () => {
+  const { rerender } = render(<Fixture />);
+  pathname = "/chat/rooms/elsewhere";
+  rerender(<Fixture />);
+  pathname = "/company";
+  rerender(<Fixture />);
+
+  expect(screen.getByRole("link", { name: "chats" })).toHaveAttribute(
+    "href",
+    "/chat/rooms/test",
+  );
 });

@@ -183,8 +183,17 @@ const JOURNEYS = {
       await room.waitFor({ timeout: 60_000 });
       await page.waitForTimeout(2000);
       await dismissCookies(page);
-      await room.click();
-      await page.waitForURL(/\/chat\/rooms\//, { timeout: 30_000 });
+      // A click right after the workspace switch can land before hydration.
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        await room.click();
+        const opened = await page
+          .waitForURL(/\/chat\/rooms\//, { timeout: 10_000 })
+          .then(
+            () => true,
+            () => false,
+          );
+        if (opened) break;
+      }
       const roomPath = new URL(page.url()).pathname;
       note(`opened ${roomPath}`);
       await page.waitForTimeout(1500);

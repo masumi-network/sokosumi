@@ -13,8 +13,13 @@ import { useChatTabUnreadPresence } from "@/app/chat/components/use-chat-tab-unr
 import {
   CHAT_WELCOME_PATH,
   isChatShellPathname,
+  roomIdFromPath,
 } from "@/app/chat/utils/chat-route-base";
 import { useProjectScope } from "@/app/components/project-scope/use-project-scope";
+import {
+  getMembershipVisibleRooms,
+  subscribeMembershipVisibleRooms,
+} from "@/components/chat/membership-visible-rooms-store";
 import { useNavPathname } from "@/components/navigation-progress.client";
 import { RestingIntentLink } from "@/components/resting-intent-link";
 import { Button } from "@/components/ui/button";
@@ -27,6 +32,7 @@ import {
   useRememberCalendarView,
 } from "@/hooks/effects/use-remember-calendar-view";
 import { useRememberSidebarDestination } from "@/hooks/effects/use-remember-sidebar-destination";
+import { isRoomOfWorkspace } from "@/lib/chat/room-workspace-scope";
 import { cn } from "@/lib/utils";
 import { useSidebarPanel } from "./sidebar-context-panel";
 import {
@@ -86,13 +92,26 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
       destination.group !== "calendar" &&
       destinationIsActive(destination, pathname, searchParams),
   );
-  // Chats reopens the last chat page: a room, Catch up or Home.
+  const workspaceId = scope?.organizationId ?? null;
+  const getWorkspaceRooms = () => getMembershipVisibleRooms(workspaceId);
+  const workspaceRooms = useSyncExternalStore(
+    subscribeMembershipVisibleRooms,
+    getWorkspaceRooms,
+    getWorkspaceRooms,
+  );
+  const roomId = roomIdFromPath(pathname);
+  // Chats reopens the last chat page: a room, Catch up or Home. An Elsewhere
+  // room belongs to another workspace, so it never becomes this one's target.
+  const isWorkspaceChat =
+    (pathname === "/" || isChatShellPathname(pathname)) &&
+    (!roomId ||
+      workspaceRooms.some(
+        (room) => room.id === roomId && isRoomOfWorkspace(room, workspaceId),
+      ));
   useRememberSidebarDestination(
     scope,
     currentDestination ??
-      (pathname === "/" || isChatShellPathname(pathname)
-        ? { group: "chats", key: pathname }
-        : undefined),
+      (isWorkspaceChat ? { group: "chats", key: pathname } : undefined),
   );
   useCloseCompactSidebarOnNavigation(!mobile && isCompact, setOpen);
   useEventListener(
