@@ -635,10 +635,11 @@ function buildTotalLedgerSql(
     hasKinds: boolean;
     hasProject: boolean;
     hasTask: boolean;
+    hasCoworker: boolean;
     hasCandidates: boolean;
   },
 ): PrismaRaw.Sql {
-  const { hasKinds, hasProject, hasTask, hasCandidates } = options;
+  const { hasKinds, hasProject, hasTask, hasCoworker, hasCandidates } = options;
   const scope = params.billingScope;
   const shared = sharedReceiptJoins(scope);
 
@@ -702,13 +703,18 @@ function buildTotalLedgerSql(
           ? PrismaRaw.sql`, COALESCE(te."taskId", j."taskId", rtk."id", rj."taskId") AS "taskRef"`
           : PrismaRaw.empty
       }
+      ${
+        hasCoworker
+          ? PrismaRaw.sql`, COALESCE(t."coworkerId", cu."coworkerId") AS "coworkerId"`
+          : PrismaRaw.empty
+      }
     FROM ${scope.networkTable("Transaction")} AS t
     ${hasCandidates ? PrismaRaw.sql`JOIN candidate_txs AS cand ON cand."id" = t."id"` : PrismaRaw.empty}
     ${needsJob ? PrismaRaw.sql`LEFT JOIN ${scope.networkTable("Job")} AS j ON j."transactionId" = t."id"` : PrismaRaw.empty}
     ${needsImage ? PrismaRaw.sql`LEFT JOIN ${sharedTable("project_image_job")} AS pij ON ${shared.image}` : PrismaRaw.empty}
     ${taskEventJoin}
     ${needsTask ? PrismaRaw.sql`LEFT JOIN ${sharedTable("task")} AS tk ON tk."id" = te."taskId"` : PrismaRaw.empty}
-    ${hasKinds ? PrismaRaw.sql`LEFT JOIN ${scope.networkTable("coworker_usage")} AS cu ON cu."transactionId" = t."id"` : PrismaRaw.empty}
+    ${hasKinds || hasCoworker ? PrismaRaw.sql`LEFT JOIN ${scope.networkTable("coworker_usage")} AS cu ON cu."transactionId" = t."id"` : PrismaRaw.empty}
     ${needsSeoChat ? PrismaRaw.sql`LEFT JOIN ${sharedTable("seo_audit_chat_turn")} AS sch ON ${shared.seoChat}` : PrismaRaw.empty}
     ${hasKinds ? PrismaRaw.sql`LEFT JOIN ${scope.networkTable("soko_bot_usage")} AS sbu ON sbu."transactionId" = t."id"` : PrismaRaw.empty}
     ${hasKinds ? PrismaRaw.sql`LEFT JOIN ${sharedTable("contact_people_search")} AS cps ON ${shared.contacts}` : PrismaRaw.empty}
@@ -761,6 +767,7 @@ export async function sumTransactionHistory(
   const hasKinds = Boolean(params.kinds && params.kinds.length > 0);
   const hasProject = params.projectId !== undefined;
   const hasTask = Boolean(params.taskId);
+  const hasCoworker = Boolean(params.coworkerId);
   const hasSearch = Boolean(params.q);
 
   let rows: Array<{ count: bigint; net: bigint | null }>;
@@ -768,6 +775,7 @@ export async function sumTransactionHistory(
   if (
     !hasProject &&
     !hasTask &&
+    !hasCoworker &&
     !hasSearch &&
     (!hasKinds || (params.kinds?.length === 1 && params.kinds[0] === "topUp"))
   ) {
@@ -829,6 +837,7 @@ export async function sumTransactionHistory(
           hasKinds,
           hasProject,
           hasTask,
+          hasCoworker,
           hasCandidates,
         })}) AS ledger
         ${buildWhereSql(outerFilters)}

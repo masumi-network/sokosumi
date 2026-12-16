@@ -12426,6 +12426,12 @@ export const TaskSpendApprovalSummarySchema = {
         },
         suggestedTaskMaxCredits: {
             type: 'number'
+        },
+        currentDailyMaxCredits: {
+            type: [
+                'number',
+                'null'
+            ]
         }
     },
     required: [

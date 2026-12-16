@@ -12,6 +12,7 @@ const {
   requireWorkspaceConsentAccessMock,
   resolveBillingWorkspaceIdMock,
   isWorkspaceAdminForWorkspaceMock,
+  isWorkspaceMemberForWorkspaceMock,
   taskFindUniqueMock,
   taskEventFindUniqueMock,
   taskEventCreateMock,
@@ -31,6 +32,7 @@ const {
   requireWorkspaceConsentAccessMock: vi.fn(),
   resolveBillingWorkspaceIdMock: vi.fn(),
   isWorkspaceAdminForWorkspaceMock: vi.fn(),
+  isWorkspaceMemberForWorkspaceMock: vi.fn(),
   taskFindUniqueMock: vi.fn(),
   taskEventFindUniqueMock: vi.fn(),
   taskEventCreateMock: vi.fn().mockResolvedValue({ id: "evt_dispute" }),
@@ -59,6 +61,7 @@ vi.mock("@/helpers/coworker-grants", () => ({
   pauseCoworkerGrant: pauseCoworkerGrantMock,
   resolveBillingWorkspaceId: resolveBillingWorkspaceIdMock,
   isWorkspaceAdminForWorkspace: isWorkspaceAdminForWorkspaceMock,
+  isWorkspaceMemberForWorkspace: isWorkspaceMemberForWorkspaceMock,
 }));
 
 vi.mock("@/routes/v1/workspaces/[id]/ad-data-consent/access", () => ({
@@ -155,6 +158,7 @@ describe("Masumi TaskPaymentClaim dispute routes & 24h unviewed reminder", () =>
         fallbackWorkspaceId,
     );
     isWorkspaceAdminForWorkspaceMock.mockResolvedValue(true);
+    isWorkspaceMemberForWorkspaceMock.mockResolvedValue(true);
     claimUpdateManyMock.mockResolvedValue({ count: 1 });
     refundMock.mockResolvedValue("tx_refund_1");
     createNotificationMock.mockResolvedValue({ created: true });
@@ -428,6 +432,7 @@ describe("Masumi TaskPaymentClaim dispute routes & 24h unviewed reminder", () =>
       agentId: "agent_1",
       blockchainIdentifier: "bc_fail",
       status: TaskPaymentClaimStatus.PURCHASED,
+      disputeRequestedAt: null,
       createdAt: new Date("2026-12-07T00:00:00Z"),
       purchasePayload: { unlockTime: unlockFutureSec },
       transaction: { amount: -35_000_000_000n },
@@ -480,6 +485,7 @@ describe("Masumi TaskPaymentClaim dispute routes & 24h unviewed reminder", () =>
       agentId: "agent_1",
       blockchainIdentifier: "bc_already",
       status: TaskPaymentClaimStatus.PURCHASED,
+      disputeRequestedAt: null,
       createdAt: new Date("2026-12-07T00:00:00Z"),
       purchasePayload: { unlockTime: unlockFutureSec },
       transaction: { amount: -35_000_000_000n },
@@ -505,7 +511,10 @@ describe("Masumi TaskPaymentClaim dispute routes & 24h unviewed reminder", () =>
     purchaseByIdentifierMock.mockResolvedValueOnce({
       isErr: () => false,
       isOk: () => true,
-      value: { onChainState: "RefundRequested" },
+      value: {
+        onChainState: "FundsLocked",
+        NextAction: { requestedAction: "SetRefundRequestedRequested" },
+      },
     });
 
     const { app } = createApp(ownerAuth);
@@ -520,5 +529,79 @@ describe("Masumi TaskPaymentClaim dispute routes & 24h unviewed reminder", () =>
 
     expect(res.status).toBe(200);
     expect(claimUpdateManyMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("forbids a removed org member (former task.ownerId) from filing a dispute", async () => {
+    taskFindUniqueMock.mockResolvedValue({
+      id: "tsk_1",
+      ownerId: "user_owner",
+      organizationId: "org_1",
+      workspaceId: WORKSPACE_ID,
+      assigneeId: "cow_tp",
+    });
+    isWorkspaceAdminForWorkspaceMock.mockResolvedValueOnce(false);
+    isWorkspaceMemberForWorkspaceMock.mockResolvedValueOnce(false);
+
+    const { app } = createApp({ ...ownerAuth, organizationId: "org_1" });
+    const res = await app.request(
+      "http://localhost/tsk_1/payments/claim_1/dispute",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: "Unauthorized" }),
+      },
+    );
+
+    expect(res.status).toBe(403);
+    expect(requestRefundMock).not.toHaveBeenCalled();
+  });
+
+  it("reverts CAS when requestRefund fails on ResultSubmitted without queued refund action", async () => {
+    const unlockFutureSec = Math.floor((Date.now() + 3 * 86_400_000) / 1000);
+    taskFindUniqueMock.mockResolvedValue({
+      id: "tsk_1",
+      ownerId: "user_owner",
+      organizationId: null,
+      workspaceId: WORKSPACE_ID,
+      assigneeId: "cow_tp",
+    });
+    claimFindFirstMock.mockResolvedValue({
+      id: "claim_1",
+      taskEventId: "evt_1",
+      agentId: "agent_1",
+      blockchainIdentifier: "bc_result_sub",
+      status: TaskPaymentClaimStatus.PURCHASED,
+      disputeRequestedAt: null,
+      createdAt: new Date("2026-12-07T00:00:00Z"),
+      purchasePayload: { unlockTime: unlockFutureSec },
+      transaction: { amount: -35_000_000_000n },
+      agent: { name: "Audit Agent" },
+    });
+    requestRefundMock.mockResolvedValueOnce({
+      isErr: () => true,
+      isOk: () => false,
+      error: "transient",
+    });
+    purchaseByIdentifierMock.mockResolvedValueOnce({
+      isErr: () => false,
+      isOk: () => true,
+      value: {
+        onChainState: "ResultSubmitted",
+        NextAction: { requestedAction: "None" },
+      },
+    });
+
+    const { app } = createApp(ownerAuth);
+    const res = await app.request(
+      "http://localhost/tsk_1/payments/claim_1/dispute",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: "Bad result" }),
+      },
+    );
+
+    expect(res.status).toBe(422);
+    expect(claimUpdateManyMock).toHaveBeenCalledTimes(2);
   });
 });

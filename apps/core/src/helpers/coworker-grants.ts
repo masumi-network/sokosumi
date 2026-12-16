@@ -135,6 +135,7 @@ export async function getCoworkerGrant(
 export {
   boundTaskCapForActor,
   isWorkspaceAdminForWorkspace,
+  isWorkspaceMemberForWorkspace,
   lockCoworkerGrantPolicies,
   lockCoworkerGrantPolicy,
   lockTaskSpendPolicy,

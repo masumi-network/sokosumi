@@ -157,6 +157,7 @@ export const taskSpendApprovalSummarySchema = z
     approvedAt: dateTimeSchema.nullable(),
     consumedAt: dateTimeSchema.nullable(),
     suggestedTaskMaxCredits: z.number().optional(),
+    currentDailyMaxCredits: z.number().nullable().optional(),
   })
   .openapi("TaskSpendApprovalSummary");
 

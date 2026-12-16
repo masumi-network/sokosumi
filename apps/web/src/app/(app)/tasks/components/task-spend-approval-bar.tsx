@@ -48,14 +48,24 @@ export function TaskSpendApprovalBar({
   const [resolvedState, setResolvedState] = useState<
     "approved" | "denied" | null
   >(null);
-  const [dailyCapInput, setDailyCapInput] = useState<string>(() =>
-    String(
-      Math.max(
-        Math.ceil(approval.quotedCredits * 2),
-        approval.suggestedTaskMaxCredits ?? 10,
-      ),
-    ),
-  );
+  const existingDailyCap =
+    approval.currentDailyMaxCredits !== null &&
+    approval.currentDailyMaxCredits !== undefined
+      ? approval.currentDailyMaxCredits
+      : null;
+  const minimumRaisedDailyCap =
+    existingDailyCap !== null ? existingDailyCap + 0.01 : 0.01;
+  const [dailyCapInput, setDailyCapInput] = useState<string>(() => {
+    const baseDefault = Math.max(
+      Math.ceil(approval.quotedCredits * 2),
+      approval.suggestedTaskMaxCredits ?? 10,
+    );
+    const raisedFromExisting =
+      existingDailyCap !== null
+        ? Math.ceil(existingDailyCap + Math.max(approval.quotedCredits, 1))
+        : 0;
+    return String(Math.max(baseDefault, raisedFromExisting));
+  });
   const popoverId = useId();
   const anchorName = `--spend-approval-${popoverId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -72,9 +82,10 @@ export function TaskSpendApprovalBar({
     approval.quotedCredits,
     formatter.number,
   );
-  const suggestedCap =
-    approval.suggestedTaskMaxCredits ??
-    Math.max(10, Math.ceil(approval.quotedCredits * 1.25));
+  const suggestedCap = Math.max(
+    approval.suggestedTaskMaxCredits ?? 10,
+    Math.ceil(approval.quotedCredits * 1.25),
+  );
   const suggestedCapLabel = formatCreditNumber(suggestedCap, formatter.number);
   const isMasumi = approval.rail === TaskSpendApprovalRail.MASUMI_PAYMENT;
 
@@ -144,7 +155,11 @@ export function TaskSpendApprovalBar({
   function handleRaiseCapSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const parsed = Number.parseFloat(dailyCapInput);
-    if (!Number.isFinite(parsed) || parsed <= 0) {
+    if (
+      !Number.isFinite(parsed) ||
+      parsed <= 0 ||
+      (existingDailyCap !== null && parsed <= existingDailyCap)
+    ) {
       toast.error(t("invalidDailyCap"));
       return;
     }
@@ -295,7 +310,7 @@ export function TaskSpendApprovalBar({
             <Input
               type="number"
               inputMode="decimal"
-              min="0.01"
+              min={String(minimumRaisedDailyCap)}
               step="any"
               value={dailyCapInput}
               onChange={(event) => setDailyCapInput(event.target.value)}

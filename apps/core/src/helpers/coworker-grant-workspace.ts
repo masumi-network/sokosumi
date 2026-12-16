@@ -83,6 +83,36 @@ export async function isWorkspaceAdminForWorkspace(
 }
 
 /**
+ * Returns whether `userId` is currently a member of `workspaceId` (an active
+ * organization Member for org workspaces, or the owner of a personal workspace).
+ */
+export async function isWorkspaceMemberForWorkspace(
+  params: { workspaceId: string; userId: string },
+  tx: SharedDb = prisma,
+): Promise<boolean> {
+  const workspace = await tx.workspace.findUnique({
+    where: { id: params.workspaceId },
+    select: { userId: true, organizationId: true },
+  });
+  if (!workspace) {
+    return false;
+  }
+  if (workspace.organizationId) {
+    const member = await tx.member.findUnique({
+      where: {
+        userId_organizationId: {
+          userId: params.userId,
+          organizationId: workspace.organizationId,
+        },
+      },
+      select: { id: true },
+    });
+    return member !== null;
+  }
+  return workspace.userId === params.userId;
+}
+
+/**
  * Bounds a non-admin member's Task credit cap by the workspace CoworkerGrant
  * ceiling (`defaultTaskMaxCents ?? maxDailyCents`). Returns the bounded value
  * or throws 403 if a non-admin tries to remove the cap while enabling

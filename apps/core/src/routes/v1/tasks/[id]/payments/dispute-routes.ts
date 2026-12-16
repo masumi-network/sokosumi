@@ -10,6 +10,7 @@ import { masumiClients } from "@/clients/masumi";
 import { normalizeMasumiTimestampToMs } from "@/helpers/coworker-credit-safety";
 import {
   isWorkspaceAdminForWorkspace,
+  isWorkspaceMemberForWorkspace,
   pauseCoworkerGrant,
   resolveBillingWorkspaceId,
 } from "@/helpers/coworker-grants";
@@ -234,9 +235,17 @@ export default function mount(app: OpenAPIHonoWithAuth) {
             userId: userContext.userId,
           });
 
-    if (task.ownerId !== userContext.userId && !isBillingWorkspaceAdmin) {
+    const isActiveOwner =
+      task.ownerId === userContext.userId &&
+      (isBillingWorkspaceAdmin ||
+        (await isWorkspaceMemberForWorkspace({
+          workspaceId: billingWorkspaceId,
+          userId: userContext.userId,
+        })));
+
+    if (!isActiveOwner && !isBillingWorkspaceAdmin) {
       throw forbidden(
-        "Only the Task owner or a workspace owner/admin may request a Masumi payment dispute",
+        "Only an active Task owner or a workspace owner/admin may request a Masumi payment dispute",
       );
     }
 
@@ -268,9 +277,14 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       throw notFound("Task payment claim not found");
     }
 
-    if (claim.status !== TaskPaymentClaimStatus.PURCHASED) {
+    if (
+      claim.status !== TaskPaymentClaimStatus.PURCHASED ||
+      claim.disputeRequestedAt != null
+    ) {
       throw conflict(
-        `Cannot dispute a payment claim in status ${claim.status}`,
+        claim.disputeRequestedAt != null
+          ? "A dispute has already been requested for this payment claim"
+          : `Cannot dispute a payment claim in status ${claim.status}`,
       );
     }
 
@@ -290,6 +304,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       where: {
         id: claim.id,
         status: TaskPaymentClaimStatus.PURCHASED,
+        disputeRequestedAt: null,
       },
       data: {
         status: TaskPaymentClaimStatus.DISPUTE_REQUESTED,
@@ -320,17 +335,20 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         lookup.isOk() && lookup.value
           ? String(lookup.value.NextAction?.requestedAction ?? "")
           : null;
+      const isRefundRequestQueued =
+        requestedAction === "SetRefundRequestedRequested" ||
+        requestedAction === "SetRefundRequestedInitiated";
       const alreadyDisputedOnNode =
         onChain === "Disputed" ||
         onChain === "RefundRequested" ||
         onChain === "RefundWithdrawn" ||
         onChain === "DisputedWithdrawn" ||
-        requestedAction === "SetRefundRequested";
+        isRefundRequestQueued;
 
       if (alreadyDisputedOnNode) {
         // Recoverable success: the dispute is already recorded on the node;
         // keep DISPUTE_REQUESTED so the sweep reconciles the refund.
-      } else if (onChain === "FundsLocked") {
+      } else if (onChain === "FundsLocked" || onChain === "ResultSubmitted") {
         // Deterministic pre-dispute failure confirmed by node: safely revert CAS.
         await db.taskPaymentClaim.updateMany({
           where: {

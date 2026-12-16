@@ -116,7 +116,11 @@ function createTransactionClient(
       findFirst: vi.fn(),
     },
     workspace: {
+      findFirst: vi.fn().mockResolvedValue(null),
       findUnique: vi.fn(),
+    },
+    coworkerGrant: {
+      findUnique: vi.fn().mockResolvedValue(null),
     },
     member: {
       findFirst: vi.fn(),

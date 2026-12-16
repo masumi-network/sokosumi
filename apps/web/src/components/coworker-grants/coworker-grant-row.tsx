@@ -98,6 +98,12 @@ export function CoworkerGrantRow({
   const isThirdParty = grant.coworker.vendorTrustTier === "THIRD_PARTY";
   const isPaused = Boolean(grant.pausedAt);
   const isRevoked = grant.status === CoworkerGrantStatus.REVOKED;
+  const isDenied = grant.status === CoworkerGrantStatus.DENIED;
+  const isPendingGrant = grant.status === CoworkerGrantStatus.PENDING;
+  const isExpired =
+    grant.expiresAt !== null && new Date(grant.expiresAt) <= new Date();
+  const isInactive =
+    isRevoked || isDenied || isPendingGrant || isExpired || isPaused;
 
   const isDirty =
     spendPolicy !== grant.spendPolicy ||
@@ -232,9 +238,15 @@ export function CoworkerGrantRow({
 
   const statusBadgeText = isRevoked
     ? t("statusRevoked")
-    : isPaused
-      ? t("statusPaused")
-      : t(`spendPolicy.${grant.spendPolicy}`);
+    : isDenied
+      ? t("statusDenied")
+      : isPendingGrant
+        ? t("statusPending")
+        : isExpired
+          ? t("statusExpired")
+          : isPaused
+            ? t("statusPaused")
+            : t(`spendPolicy.${grant.spendPolicy}`);
 
   return (
     <div className="border-border bg-background rounded-lg border">
@@ -250,7 +262,7 @@ export function CoworkerGrantRow({
             <span
               className={cn(
                 "rounded-full px-2 py-0.5 text-2xs font-medium",
-                isRevoked || isPaused
+                isInactive
                   ? "bg-semantic-warning text-semantic-warning-foreground"
                   : "bg-muted text-muted-foreground",
               )}

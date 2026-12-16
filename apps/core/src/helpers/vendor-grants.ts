@@ -12,6 +12,7 @@ import {
 } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { VENDOR_GRANT_PENDING_MESSAGE_KEY } from "@sokosumi/utils";
+import { getEnv } from "@/config/env";
 import { assertWorkspaceThirdPartyTaskAddAllowed } from "@/helpers/coworker-grants";
 import {
   badRequest,
@@ -26,6 +27,7 @@ import {
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { buildCoworkerPrivateTaskVisibilityWhere } from "@/helpers/task-visibility";
 import prisma from "@/lib/db/prisma";
+import { NETWORK_BY_NAME, type Network } from "@/lib/network";
 
 export const VendorPermissionApi = {
   WORKSPACE: "workspace",
@@ -508,6 +510,7 @@ export async function unparkTasksForGrant(
   grantId: string,
   tx: Prisma.TransactionClient = prisma,
   resolvedById: string | null = null,
+  network: Network = NETWORK_BY_NAME[getEnv().NETWORK],
 ): Promise<number> {
   const parkedTasks = await tx.task.findMany({
     where: {
@@ -533,6 +536,7 @@ export async function unparkTasksForGrant(
             workspaceId: task.workspaceId,
             coworkerId: task.assigneeId,
             actorKind: "coworker",
+            network,
           },
           tx,
         );

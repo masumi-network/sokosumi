@@ -142,10 +142,12 @@ const ALLOWED_SUBPATHS_BY_GROUP: Readonly<
     },
   ],
   workspaces: [
-    // Exclude /workspaces/calendar* and /workspaces/design-md*
+    // Only allow GET /workspaces/{uuid}; explicitly prevents slug endpoints
+    // such as /calendar*, /design-md*, and /social-posts from matching.
     {
       methods: ["GET"],
-      pattern: /^\/(?!calendar(?:\/|$)|design-md(?:\/|$))[^/]+$/,
+      pattern:
+        /^\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
     },
   ],
   // Projects and Drive are denied by default and opened strictly per granted CoworkerGrant scope.
@@ -301,9 +303,10 @@ export function thirdPartyCoworkerRoutePolicyMiddleware(
       );
     }
 
-    // Resolve CoworkerGrant when context headers are present to enforce
-    // pause/revoke kill switches (including chat replies) and optional scopes.
-    if (requiredScope || group === "chats") {
+    // Resolve CoworkerGrant whenever context headers are present (or a scoped
+    // route requires them) to enforce pause/revoke/expiry kill switches across
+    // every contextual route and check optional scopes.
+    if (requiredScope || authContext.context) {
       if (!authContext.context) {
         if (requiredScope) {
           throw forbidden(
@@ -337,6 +340,11 @@ export function thirdPartyCoworkerRoutePolicyMiddleware(
             grant.status === CoworkerGrantStatus.DENIED)
         ) {
           throw forbidden("This Coworker grant was revoked or denied", {
+            kind: CORE_API_ERROR_KINDS.COWORKER_GRANT_REVOKED,
+          });
+        }
+        if (grant?.expiresAt && grant.expiresAt <= new Date()) {
+          throw forbidden("This Coworker grant has expired", {
             kind: CORE_API_ERROR_KINDS.COWORKER_GRANT_REVOKED,
           });
         }

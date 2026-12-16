@@ -36,6 +36,8 @@ import {
 } from "@/middleware/workspace";
 import type { CoworkerCapability } from "./coworker-capability";
 import { isLegacyUnrestrictedCoworker } from "./coworker-credit-safety";
+import { resolveBillingWorkspaceId } from "./coworker-grants";
+import { assertCoworkerGrantNotBlocked } from "./coworker-spend-guard";
 import { badRequest, forbidden, notFound } from "./error";
 import { resolveMemberOrganizationById } from "./organization";
 import { requireAssignedOrganizationSeat } from "./organization-assigned-seat";
@@ -1426,6 +1428,37 @@ export async function requireJobCollaboration(
 
     await assertJobAssignedToCoworker(job, coworker.coworkerId, sharedDb);
     await requireParentTaskNotParked(job, scope, sharedDb);
+
+    let billingWorkspaceId: string | undefined;
+    let placementWorkspaceId = job.workspaceId;
+    if (job.taskId) {
+      const parentTask = await sharedDb.task.findUnique({
+        where: { id: job.taskId },
+        select: {
+          ownerId: true,
+          organizationId: true,
+          workspaceId: true,
+        },
+      });
+      if (parentTask) {
+        placementWorkspaceId = parentTask.workspaceId;
+        billingWorkspaceId = await resolveBillingWorkspaceId(
+          {
+            ownerId: parentTask.ownerId,
+            organizationId: parentTask.organizationId,
+            fallbackWorkspaceId: parentTask.workspaceId,
+          },
+          sharedDb,
+        );
+      }
+    }
+    await assertCoworkerGrantNotBlocked({
+      authContext,
+      workspaceId: placementWorkspaceId,
+      billingWorkspaceId: billingWorkspaceId ?? job.workspaceId,
+      network: scope.network,
+      tx: sharedDb,
+    });
 
     return job;
   }

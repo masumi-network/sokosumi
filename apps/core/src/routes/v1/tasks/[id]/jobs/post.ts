@@ -108,6 +108,14 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       taskContext: {
         taskId,
       },
+      authorize: async (tx) => {
+        const currentTask = await requireTaskCollaboration(
+          authContext,
+          taskId,
+          tx,
+        );
+        requireTaskStatusChargeable(currentTask.status);
+      },
       masumiDisputeWindowAuthContext: authContext,
       ...(isCoworkerAuthContext(authContext)
         ? {

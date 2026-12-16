@@ -190,6 +190,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           throw conflict("Task Calendar source changed during workspace move");
         }
       }
+      // Acquire task spend-policy advisory lock BEFORE task row locks to keep
+      // one global lock order with Spend Guard and task-event charges (no AB-BA).
+      await lockTaskSpendPolicy(id, tx);
       if (!(await lockTaskRows(tx, [movedTask.id]))) {
         throw conflict("Task changed during workspace move");
       }
@@ -251,7 +254,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         );
       }
 
-      await lockTaskSpendPolicy(id, tx);
       await tx.task.update({
         where: {
           id,

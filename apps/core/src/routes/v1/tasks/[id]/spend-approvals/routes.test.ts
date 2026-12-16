@@ -1,4 +1,6 @@
 import {
+  CoworkerGrantStatus,
+  CoworkerSpendPolicy,
   MemberRole,
   TaskSpendApprovalRail,
   TaskSpendApprovalReason,
@@ -30,6 +32,8 @@ const {
   coworkerGrantUpsertMock,
   requireWorkspaceConsentAccessMock,
   dispatchTaskNotificationMock,
+  requireTaskReadForRouteVarsMock,
+  getCoworkerGrantMock,
 } = vi.hoisted(() => ({
   prismaTransactionMock: vi.fn(),
   prismaExecuteRawMock: vi.fn(),
@@ -50,6 +54,8 @@ const {
   coworkerGrantUpsertMock: vi.fn(),
   requireWorkspaceConsentAccessMock: vi.fn(),
   dispatchTaskNotificationMock: vi.fn().mockResolvedValue(undefined),
+  requireTaskReadForRouteVarsMock: vi.fn(),
+  getCoworkerGrantMock: vi.fn(),
 }));
 
 vi.mock("@/middleware/auth", async (importOriginal) => {
@@ -98,12 +104,21 @@ vi.mock("@/routes/v1/workspaces/[id]/ad-data-consent/access", () => ({
   requireWorkspaceConsentAccess: requireWorkspaceConsentAccessMock,
 }));
 
+vi.mock("@/helpers/access-control", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/helpers/access-control")>();
+  return {
+    ...actual,
+    requireTaskReadForRouteVars: requireTaskReadForRouteVarsMock,
+  };
+});
+
 vi.mock("@/helpers/coworker-grants", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@/helpers/coworker-grants")>();
   return {
     ...actual,
-    getCoworkerGrant: vi.fn().mockResolvedValue(null),
+    getCoworkerGrant: getCoworkerGrantMock,
   };
 });
 
@@ -152,7 +167,13 @@ describe("Task spend-approval & viewed routes", () => {
     prismaExecuteRawMock.mockResolvedValue(1);
     prismaQueryRawMock.mockResolvedValue([{ id: APPROVAL_ID }]);
     coworkerGrantFindUniqueMock.mockResolvedValue(null);
+    getCoworkerGrantMock.mockResolvedValue(null);
     approvalUpdateManyMock.mockResolvedValue({ count: 1 });
+    taskUpdateManyMock.mockResolvedValue({ count: 1 });
+    requireTaskReadForRouteVarsMock.mockResolvedValue({
+      id: "tsk_1",
+      ownerId: "user_owner",
+    });
     workspaceFindFirstMock.mockResolvedValue({ id: WORKSPACE_ID });
     workspaceFindUniqueMock.mockResolvedValue({
       userId: "user_owner",
@@ -395,9 +416,9 @@ describe("Task spend-approval & viewed routes", () => {
         }),
       }),
     );
-    expect(taskUpdateMock).toHaveBeenCalledWith(
+    expect(taskUpdateManyMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "tsk_1" },
+        where: { id: "tsk_1", status: TaskStatus.APPROVAL_REQUIRED },
         data: { status: TaskStatus.READY },
       }),
     );
@@ -465,7 +486,7 @@ describe("Task spend-approval & viewed routes", () => {
   });
 
   it("records ownerLastViewedAt on POST /{id}/viewed for the Task owner", async () => {
-    taskFindFirstMock.mockResolvedValue({
+    requireTaskReadForRouteVarsMock.mockResolvedValueOnce({
       id: "tsk_1",
       ownerId: "user_owner",
     });
@@ -484,6 +505,159 @@ describe("Task spend-approval & viewed routes", () => {
       expect.objectContaining({
         where: { id: "tsk_1" },
         data: { ownerLastViewedAt: expect.any(Date) },
+      }),
+    );
+  });
+
+  it("forbids a removed org member who is still task.ownerId from approving org spend", async () => {
+    stubPendingApproval("org_1");
+    memberFindUniqueMock.mockResolvedValue(null);
+    const app = createApp({ ...ownerAuth, organizationId: "org_1" });
+
+    const res = await app.request(
+      `http://localhost/tsk_1/spend-approvals/${APPROVAL_ID}/approve`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "once" }),
+      },
+    );
+
+    expect(res.status).toBe(403);
+    expect(approvalUpdateManyMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects approval when persisted grant is PENDING or expired", async () => {
+    stubPendingApproval();
+    getCoworkerGrantMock.mockResolvedValueOnce({
+      id: "g_pending",
+      status: CoworkerGrantStatus.PENDING,
+      pausedAt: null,
+      expiresAt: null,
+      scopes: ["credits.spend_agents"],
+      spendPolicy: CoworkerSpendPolicy.CAPPED,
+    });
+    const app = createApp(ownerAuth);
+
+    const pendingRes = await app.request(
+      `http://localhost/tsk_1/spend-approvals/${APPROVAL_ID}/approve`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "once" }),
+      },
+    );
+    expect(pendingRes.status).toBe(403);
+
+    getCoworkerGrantMock.mockResolvedValueOnce({
+      id: "g_expired",
+      status: CoworkerGrantStatus.GRANTED,
+      pausedAt: null,
+      expiresAt: new Date(Date.now() - 60_000),
+      scopes: ["credits.spend_agents"],
+      spendPolicy: CoworkerSpendPolicy.CAPPED,
+    });
+    const expiredRes = await app.request(
+      `http://localhost/tsk_1/spend-approvals/${APPROVAL_ID}/approve`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "once" }),
+      },
+    );
+    expect(expiredRes.status).toBe(403);
+  });
+
+  it("rejects mode=auto_approve_task when requested cap is below quoted amount and rejects mode=raise_grant_cap when new daily cap is not higher", async () => {
+    stubPendingApproval();
+    const app = createApp(ownerAuth);
+
+    // Quoted amount in stubPendingApproval is 3.5 credits (35_000_000_000n cents).
+    const lowAutoRes = await app.request(
+      `http://localhost/tsk_1/spend-approvals/${APPROVAL_ID}/approve`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "auto_approve_task",
+          newTaskMaxCredits: 2,
+        }),
+      },
+    );
+    expect(lowAutoRes.status).toBe(400);
+
+    getCoworkerGrantMock.mockResolvedValueOnce({
+      id: "g_1",
+      status: CoworkerGrantStatus.GRANTED,
+      pausedAt: null,
+      expiresAt: null,
+      scopes: ["credits.spend_agents"],
+      spendPolicy: CoworkerSpendPolicy.CAPPED,
+      maxDailyCents: 100n * CENTS,
+    });
+    const lowerDailyRes = await app.request(
+      `http://localhost/tsk_1/spend-approvals/${APPROVAL_ID}/approve`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "raise_grant_cap",
+          newDailyMaxCredits: 50,
+        }),
+      },
+    );
+    expect(lowerDailyRes.status).toBe(400);
+    expect(coworkerGrantUpsertMock).not.toHaveBeenCalled();
+  });
+
+  it("commits EXPIRED status and unlocks Task before returning 403 on expired approval", async () => {
+    stubPendingApproval();
+    approvalFindFirstMock
+      .mockResolvedValueOnce({
+        coworkerId: "cow_tp",
+        workspaceId: WORKSPACE_ID,
+      })
+      .mockResolvedValueOnce({
+        id: APPROVAL_ID,
+        createdAt: new Date("2026-12-07T12:00:00Z"),
+        taskId: "tsk_1",
+        coworkerId: "cow_tp",
+        workspaceId: WORKSPACE_ID,
+        network: "mainnet",
+        rail: TaskSpendApprovalRail.MASUMI_PAYMENT,
+        agentId: "agent_1",
+        agentName: "Research Agent",
+        quotedCents: 35_000_000_000n,
+        reason: TaskSpendApprovalReason.APPROVE_EACH,
+        overageCents: null,
+        status: TaskSpendApprovalStatus.PENDING,
+        expiresAt: new Date(Date.now() - 60_000),
+        approvedAt: null,
+        consumedAt: null,
+        coworker: { name: "External Bot" },
+      })
+      .mockResolvedValueOnce(null);
+
+    const app = createApp(ownerAuth);
+    const res = await app.request(
+      `http://localhost/tsk_1/spend-approvals/${APPROVAL_ID}/approve`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "once" }),
+      },
+    );
+
+    expect(res.status).toBe(403);
+    expect(approvalUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { status: TaskSpendApprovalStatus.EXPIRED },
+      }),
+    );
+    expect(taskUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "tsk_1", status: TaskStatus.APPROVAL_REQUIRED },
+        data: { status: TaskStatus.READY },
       }),
     );
   });

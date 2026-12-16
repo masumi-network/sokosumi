@@ -108,6 +108,20 @@ describe("thirdPartyCoworkerRoutePolicyMiddleware", () => {
         "/v1/workspaces/design-md",
       ),
     ).toBe(false);
+    expect(
+      isThirdPartyCoworkerRouteAllowed(
+        "workspaces",
+        "GET",
+        "/v1/workspaces/social-posts",
+      ),
+    ).toBe(false);
+    expect(
+      isThirdPartyCoworkerRouteAllowed(
+        "workspaces",
+        "GET",
+        "/v1/workspaces/22222222-2222-4222-8222-222222222222",
+      ),
+    ).toBe(true);
   });
 
   it("allows task collaboration, listed agent hire, and existing chat room reply paths", () => {

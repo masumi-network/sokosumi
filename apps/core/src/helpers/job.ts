@@ -31,9 +31,13 @@ import { isCardanoV2SourceReady, toMasumiAgent } from "@/helpers/agent";
 import { notifyLowBalanceAfterCharge } from "@/helpers/billing-notifications";
 import {
   assertMasumiPaymentTimestamps,
+  isLegacyUnrestrictedCoworker,
   isRestrictedThirdPartyCoworker,
 } from "@/helpers/coworker-credit-safety";
-import type { CoworkerSpendGuardContext } from "@/helpers/coworker-spend-guard";
+import {
+  type CoworkerSpendGuardContext,
+  preflightCoworkerSpendGuard,
+} from "@/helpers/coworker-spend-guard";
 import { registerJobPurchase } from "@/helpers/job-purchase-registration";
 import { requireOwnerSeat } from "@/helpers/owner-seat";
 import { type WorkCreator } from "@/helpers/work-creator";
@@ -111,6 +115,12 @@ interface CreateAgentJobInput {
   masumiDisputeWindowAuthContext?: AuthenticationContext;
   /** Optional Phase 2 Spend Guard context for third-party coworker job hires. */
   coworkerSpendGuard?: CoworkerSpendGuardContext;
+  /**
+   * Optional in-transaction re-authorization run inside the Job creation
+   * `serializableTransaction` (e.g. re-verifying Task assignment and chargeable
+   * status after external `start_job` HTTP dispatch completes).
+   */
+  authorize?: (tx: Prisma.TransactionClient) => Promise<void>;
   /**
    * The Project whose credits pay for the Job, ahead of the pool (ADR 0067).
    * A Soko Bot's hire passes its bot's Project, even for a Job with none.
@@ -293,6 +303,23 @@ export async function createAgentJobForUser(
     taskId: taskContext?.taskId,
   };
   const creditProjectId = resolveCreditProjectId(jobInput);
+
+  // Preflight Spend Guard BEFORE OpenRouter name generation and seller dispatch
+  // so unapproved or over-cap third-party coworkers cannot orphan seller jobs.
+  if (
+    input.coworkerSpendGuard &&
+    cost.cents > 0n &&
+    agent.pricing.pricingType === PricingType.FIXED
+  ) {
+    await preflightCoworkerSpendGuard({
+      guard: {
+        ...input.coworkerSpendGuard,
+        agentName: agent.metadataOverride?.name ?? agent.name,
+      },
+      scope,
+      quotedCents: cost.cents,
+    });
+  }
 
   // Complete fallible local preflight before seller dispatch. Final balance
   // validation still runs in Job creation transaction to close spend races.
@@ -593,6 +620,7 @@ export async function createAgentJobForUser(
   }
 
   const job = await serializableTransaction(async (tx) => {
+    await input.authorize?.(tx);
     await requireOwnerSeat(owner.ownerId, owner.organizationId, tx);
     await validateCreditBalance(
       scope,
@@ -721,13 +749,15 @@ export async function createAgentJobForUser(
   return job;
 }
 
-// Delegated coworkers only see jobs on Tasks assigned to them or on
-// private Tasks assigned to a same-vendor sibling.
+// Delegated coworkers only see jobs on Tasks assigned to them (plus
+// same-vendor private Task siblings for Mainnet-grandfathered coworkers).
 export function jobListActorFilter(authContext: AuthenticationContext) {
   if (isCoworkerAuthContext(authContext)) {
     return {
       coworkerId: authContext.coworkerId,
-      coworkerVendorId: authContext.vendorId,
+      coworkerVendorId: isLegacyUnrestrictedCoworker(authContext)
+        ? authContext.vendorId
+        : undefined,
     };
   }
   if (isSokoBotAuthContext(authContext)) {
@@ -1022,6 +1052,7 @@ export async function getUserJobs(
               buildCoworkerJobParentTaskWhere({
                 coworkerId,
                 vendorId: coworkerVendorId,
+                allowVendorSiblings: true,
               }),
             ]
           : [{ task: { assigneeId: coworkerId } }]

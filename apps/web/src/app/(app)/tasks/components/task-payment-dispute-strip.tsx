@@ -18,6 +18,7 @@ interface TaskPaymentDisputeStripProps {
   coworkerName: string | null;
   claims: TaskPaymentClaimSummary[];
   canDispute: boolean;
+  canPauseCoworker: boolean;
 }
 
 export function TaskPaymentDisputeStrip({
@@ -25,6 +26,7 @@ export function TaskPaymentDisputeStrip({
   coworkerName,
   claims,
   canDispute,
+  canPauseCoworker,
 }: TaskPaymentDisputeStripProps) {
   const t = useTranslations("App.Tasks.Detail.DisputeWindow");
   const formatter = useFormatter();
@@ -78,7 +80,7 @@ export function TaskPaymentDisputeStrip({
         taskId,
         claimId,
         ...(reason.trim() ? { reason: reason.trim() } : {}),
-        pauseCoworker,
+        pauseCoworker: canPauseCoworker ? pauseCoworker : false,
       });
       if (!result.ok) {
         toast.error(t("error"));
@@ -200,7 +202,7 @@ export function TaskPaymentDisputeStrip({
             />
           </label>
 
-          {coworkerName ? (
+          {coworkerName && canPauseCoworker ? (
             <label
               htmlFor={pauseId}
               className="flex cursor-pointer items-center gap-2 text-sm select-none"

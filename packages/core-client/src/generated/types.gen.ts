@@ -3166,6 +3166,7 @@ export type TaskSpendApprovalSummary = {
     approvedAt: Date | null;
     consumedAt: Date | null;
     suggestedTaskMaxCredits?: number;
+    currentDailyMaxCredits?: number | null;
 } | null;
 
 export const TaskSpendApprovalRail = {
@@ -131202,6 +131203,21 @@ export type ApproveTaskSpendApprovalData = {
 };
 
 export type ApproveTaskSpendApprovalErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
     /**
      * Unauthorized
      */

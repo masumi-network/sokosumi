@@ -11,7 +11,10 @@ import { sharedTable } from "@sokosumi/database/sql-tables";
 import { CORE_API_ERROR_KINDS, convertCentsToCredits } from "@sokosumi/utils";
 
 import type { CoworkerCapAlertCheck } from "@/helpers/coworker-cap-alerts";
-import { isRestrictedThirdPartyCoworker } from "@/helpers/coworker-credit-safety";
+import {
+  isRestrictedThirdPartyCoworker,
+  requireTaskStatusChargeable,
+} from "@/helpers/coworker-credit-safety";
 import {
   getCoworkerGrant,
   getCoworkerRollingSpendCents,
@@ -426,6 +429,9 @@ export async function enforceCoworkerSpendGuard(params: {
       ownerId: true,
       organizationId: true,
       workspaceId: true,
+      status: true,
+      archivedAt: true,
+      assigneeId: true,
       maxCents: true,
       autoApproveSpendWithinCap: true,
     },
@@ -471,10 +477,25 @@ export async function enforceCoworkerSpendGuard(params: {
         ownerId: true,
         organizationId: true,
         workspaceId: true,
+        status: true,
+        archivedAt: true,
+        assigneeId: true,
         maxCents: true,
         autoApproveSpendWithinCap: true,
       },
     })) ?? initialTask;
+
+  if (task?.archivedAt !== null && task?.archivedAt !== undefined) {
+    throw forbidden("Cannot charge credits on an archived Task");
+  }
+  if (task?.status !== undefined) {
+    requireTaskStatusChargeable(task.status);
+  }
+  if (task?.assigneeId !== undefined && task.assigneeId !== coworkerId) {
+    throw forbidden(
+      "You can only spend credits on Tasks assigned to your coworker",
+    );
+  }
 
   const placementWorkspaceId = task?.workspaceId ?? initialPlacementWorkspaceId;
   if (

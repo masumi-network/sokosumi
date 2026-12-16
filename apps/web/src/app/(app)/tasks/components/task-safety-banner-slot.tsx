@@ -127,6 +127,7 @@ export async function TaskSafetyBannerSlot({
           coworkerName={assigneeName}
           claims={paymentClaims}
           canDispute={canActOnSpend}
+          canPauseCoworker={canApproveWorkspace}
         />
       ) : null}
     </>

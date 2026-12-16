@@ -311,6 +311,16 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         }
       }
 
+      // Acquire task spend-policy advisory lock BEFORE task row locks to keep
+      // one global lock order with Spend Guard and task-event charges (no AB-BA).
+      const editsAssignee =
+        assigneeId !== undefined ||
+        assigneeSokoBotId !== undefined ||
+        assigneeUserId !== undefined;
+      if (editsBudget || editsAssignee) {
+        await lockTaskSpendPolicy(id, tx);
+      }
+
       if (
         !(await lockCalendarScope(
           tx,
@@ -574,9 +584,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           workspaceTagIds,
           dismissedWorkspaceTagIds,
         );
-      }
-      if (editsBudget || assigneeWrite) {
-        await lockTaskSpendPolicy(id, tx);
       }
       const jobScope = requestJobScope(c.var.networkScope);
       let updatedTask = await withTaskResponseJobs(

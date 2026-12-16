@@ -348,6 +348,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       );
       const requestedMaxCents = optionalCreditsToCents(body.maxCredits) ?? null;
       const requestedAutoApprove = body.autoApproveSpendWithinCap ?? false;
+      if (requestedAutoApprove && !body.assigneeId) {
+        throw badRequest(
+          "autoApproveSpendWithinCap requires an assigned Coworker",
+        );
+      }
       const boundedMaxCents =
         domainActor.kind === "user" &&
         body.assigneeId &&

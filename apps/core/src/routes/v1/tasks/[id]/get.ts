@@ -2,7 +2,11 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { TaskSpendApprovalStatus } from "@sokosumi/database";
 import { convertCentsToCredits } from "@sokosumi/utils";
 import { requireTaskReadForRouteVars } from "@/helpers/access-control";
-import { computeSuggestedTaskCapCents } from "@/helpers/coworker-grants";
+import {
+  computeSuggestedTaskCapCents,
+  getCoworkerGrant,
+  getCoworkerRollingSpendCents,
+} from "@/helpers/coworker-grants";
 import { badRequest, notFound } from "@/helpers/error";
 import { requestJobScope } from "@/helpers/job-projection";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -164,16 +168,38 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       ]);
     let pendingSpendApproval = null;
     if (pendingApproval) {
-      const suggestedCents = await computeSuggestedTaskCapCents({
-        coworkerId: pendingApproval.coworkerId,
-        workspaceId: pendingApproval.workspaceId,
-        networkScope: c.var.networkScope,
-      }).catch(() => null);
+      const [suggestedCents, rolling, activeGrant] = await Promise.all([
+        computeSuggestedTaskCapCents({
+          coworkerId: pendingApproval.coworkerId,
+          workspaceId: pendingApproval.workspaceId,
+          networkScope: c.var.networkScope,
+        }).catch(() => null),
+        getCoworkerRollingSpendCents({
+          coworkerId: pendingApproval.coworkerId,
+          workspaceId: pendingApproval.workspaceId,
+          taskId: task.id,
+          networkScope: c.var.networkScope,
+        }).catch(() => null),
+        getCoworkerGrant({
+          coworkerId: pendingApproval.coworkerId,
+          workspaceId: pendingApproval.workspaceId,
+        }).catch(() => null),
+      ]);
+      const requiredTaskCapCents =
+        (rolling?.taskSpentCents ?? 0n) + pendingApproval.quotedCents;
+      const effectiveSuggestedCents =
+        suggestedCents !== null && suggestedCents >= requiredTaskCapCents
+          ? suggestedCents
+          : requiredTaskCapCents;
+      const currentDailyMaxCredits =
+        activeGrant?.maxDailyCents !== null &&
+        activeGrant?.maxDailyCents !== undefined
+          ? convertCentsToCredits(activeGrant.maxDailyCents)
+          : null;
       pendingSpendApproval = {
         ...mapTaskSpendApprovalToSummary(pendingApproval),
-        ...(suggestedCents !== null
-          ? { suggestedTaskMaxCredits: convertCentsToCredits(suggestedCents) }
-          : {}),
+        suggestedTaskMaxCredits: convertCentsToCredits(effectiveSuggestedCents),
+        currentDailyMaxCredits,
       };
     }
     return ok(

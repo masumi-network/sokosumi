@@ -132,238 +132,306 @@ export async function sweepMasumiDisputesAndReminders(
   const db = scope.networkDb;
   let settledRefunds = 0;
   let remindersSent = 0;
+  const maxBatches = 10;
 
   // 1. Reconcile DISPUTE_REQUESTED claims against Masumi payment service.
-  const disputedClaims = await db.taskPaymentClaim.findMany({
-    where: {
-      status: TaskPaymentClaimStatus.DISPUTE_REQUESTED,
-      refundTransactionId: null,
-    },
-    include: {
-      transaction: {
-        select: {
-          id: true,
-          amount: true,
-          userId: true,
-          organizationId: true,
-          coworkerId: true,
-          workspaceId: true,
-          taskId: true,
-          ...COMPENSATED_SPEND_CONSUMPTIONS_SELECT,
+  // Paginate deterministically by (createdAt, id) and retire terminal
+  // non-refund outcomes so 50 stuck/seller-won rows can never starve newer refunds.
+  let disputeCursorId: string | undefined;
+  for (let batch = 0; batch < maxBatches; batch += 1) {
+    const disputedClaims = await db.taskPaymentClaim.findMany({
+      where: {
+        status: TaskPaymentClaimStatus.DISPUTE_REQUESTED,
+        refundTransactionId: null,
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      ...(disputeCursorId ? { cursor: { id: disputeCursorId }, skip: 1 } : {}),
+      include: {
+        transaction: {
+          select: {
+            id: true,
+            amount: true,
+            userId: true,
+            organizationId: true,
+            coworkerId: true,
+            workspaceId: true,
+            taskId: true,
+            ...COMPENSATED_SPEND_CONSUMPTIONS_SELECT,
+          },
         },
       },
-    },
-    take: DISPUTE_SWEEP_BATCH,
-  });
+      take: DISPUTE_SWEEP_BATCH,
+    });
+    if (disputedClaims.length === 0) break;
+    disputeCursorId = disputedClaims[disputedClaims.length - 1]?.id;
 
-  for (const claim of disputedClaims) {
-    try {
-      const lookup = await masumiClients(
-        scope.network,
-      ).payment.getPurchaseByBlockchainIdentifier(claim.blockchainIdentifier);
-      if (lookup.isErr() || !lookup.value) continue;
+    for (const claim of disputedClaims) {
+      try {
+        const lookup = await masumiClients(
+          scope.network,
+        ).payment.getPurchaseByBlockchainIdentifier(claim.blockchainIdentifier);
+        if (lookup.isErr() || !lookup.value) continue;
 
-      const onChain = String(lookup.value.onChainState ?? "");
-      const requestedAction = String(
-        lookup.value.NextAction?.requestedAction ?? "",
-      );
-      // Outbox self-heal: if Core crashed between durable CAS to
-      // DISPUTE_REQUESTED and the external requestRefund call, submit the
-      // refund while the dispute window is still open.
-      if (
-        onChain === "FundsLocked" &&
-        requestedAction !== "SetRefundRequested"
-      ) {
-        const unlockTime = extractMasumiUnlockTime(claim.purchasePayload);
-        if (unlockTime && now < unlockTime) {
-          await masumiClients(scope.network).payment.requestRefund(
-            claim.blockchainIdentifier,
-          );
-        }
-        continue;
-      }
-
-      const withdrawnForSeller = lookup.value.WithdrawnForSeller ?? [];
-      const withdrawnForBuyer = lookup.value.WithdrawnForBuyer ?? [];
-      // Refund only when funds were actually returned to the buyer:
-      // RefundWithdrawn always refunds the buyer; DisputedWithdrawn can settle
-      // to the seller (see coworker-task-receipt.ts), so require buyer proceeds
-      // with no seller payout before restoring credits.
-      const buyerRefundedOnChain =
-        onChain === "RefundWithdrawn" ||
-        (onChain === "DisputedWithdrawn" &&
-          withdrawnForSeller.length === 0 &&
-          withdrawnForBuyer.length > 0);
-      if (!buyerRefundedOnChain) {
-        continue;
-      }
-
-      const runNetworkTx = <T>(
-        work: (tx: Prisma.TransactionClient | NetworkDb) => Promise<T>,
-      ): Promise<T> =>
-        networkUsesSharedSchema()
-          ? prisma.$transaction(work)
-          : scope.netTransactionOnce(work, { timeout: 5_000 });
-
-      const refundedThisClaim = await runNetworkTx(async (tx) => {
-        const claimed = await tx.taskPaymentClaim.updateMany({
-          where: {
-            id: claim.id,
-            status: TaskPaymentClaimStatus.DISPUTE_REQUESTED,
-            refundTransactionId: null,
-          },
-          data: { status: TaskPaymentClaimStatus.REFUNDED },
-        });
-        if (claimed.count !== 1) {
-          return false;
-        }
-
-        const refundTransactionId = await refund({
-          scope,
-          tx,
-          charge: claim.transaction,
-          referenceId: `task-payment-claim-dispute:${claim.id}`,
-          record: `Task payment claim ${claim.id}`,
-        });
-
-        if (refundTransactionId) {
-          await tx.taskPaymentClaim.update({
-            where: { id: claim.id },
-            data: { refundTransactionId },
-          });
-        }
-        return true;
-      });
-      if (!refundedThisClaim) {
-        continue;
-      }
-      settledRefunds += 1;
-
-      if (claim.transaction.userId && claim.transaction.taskId) {
-        const refundedCredits = convertCentsToCredits(
-          claim.transaction.amount < 0n
-            ? -claim.transaction.amount
-            : claim.transaction.amount,
+        const onChain = String(lookup.value.onChainState ?? "");
+        const requestedAction = String(
+          lookup.value.NextAction?.requestedAction ?? "",
         );
-        await createNotification({
-          userId: claim.transaction.userId,
-          kind: NotificationKind.BILLING,
-          referenceId: claim.transaction.taskId,
-          eventId: `masumi-dispute-refunded:${claim.id}`,
-          messageKey: "Notifications.Billing.masumiDisputeRefunded",
-          messageParams: {
-            credits: refundedCredits,
-          },
-          metadata: {
-            taskId: claim.transaction.taskId,
-            workspaceId: claim.transaction.workspaceId,
-          },
-        }).catch(() => undefined);
+        const isRefundRequestQueued =
+          requestedAction === "SetRefundRequestedRequested" ||
+          requestedAction === "SetRefundRequestedInitiated";
+        // Outbox self-heal: if Core crashed between durable CAS to
+        // DISPUTE_REQUESTED and the external requestRefund call, submit the
+        // refund while the dispute window is still open (both FundsLocked and
+        // ResultSubmitted accept refund requests before unlockTime).
+        if (
+          (onChain === "FundsLocked" || onChain === "ResultSubmitted") &&
+          !isRefundRequestQueued
+        ) {
+          const unlockTime = extractMasumiUnlockTime(claim.purchasePayload);
+          if (unlockTime && now < unlockTime) {
+            await masumiClients(scope.network).payment.requestRefund(
+              claim.blockchainIdentifier,
+            );
+          } else {
+            // Window closed without an on-chain refund request: retire out of
+            // DISPUTE_REQUESTED while keeping disputeRequestedAt for audit.
+            await db.taskPaymentClaim.updateMany({
+              where: {
+                id: claim.id,
+                status: TaskPaymentClaimStatus.DISPUTE_REQUESTED,
+                refundTransactionId: null,
+              },
+              data: {
+                status: TaskPaymentClaimStatus.PURCHASED,
+                disputeReminderSentAt: now,
+              },
+            });
+          }
+          continue;
+        }
+
+        const withdrawnForSeller = lookup.value.WithdrawnForSeller ?? [];
+        const withdrawnForBuyer = lookup.value.WithdrawnForBuyer ?? [];
+        // Refund only when funds were actually returned to the buyer:
+        // RefundWithdrawn always refunds the buyer; DisputedWithdrawn can settle
+        // to the seller (see coworker-task-receipt.ts), so require buyer proceeds
+        // with no seller payout before restoring credits.
+        const buyerRefundedOnChain =
+          onChain === "RefundWithdrawn" ||
+          (onChain === "DisputedWithdrawn" &&
+            withdrawnForSeller.length === 0 &&
+            withdrawnForBuyer.length > 0);
+        if (!buyerRefundedOnChain) {
+          const terminalNonBuyerSettlement =
+            onChain === "Withdrawn" ||
+            (onChain === "DisputedWithdrawn" &&
+              (withdrawnForSeller.length > 0 ||
+                withdrawnForBuyer.length === 0));
+          if (terminalNonBuyerSettlement) {
+            // Seller won or settled without buyer payout: retire from active
+            // dispute sweep while preserving disputeRequestedAt metadata.
+            await db.taskPaymentClaim.updateMany({
+              where: {
+                id: claim.id,
+                status: TaskPaymentClaimStatus.DISPUTE_REQUESTED,
+                refundTransactionId: null,
+              },
+              data: {
+                status: TaskPaymentClaimStatus.PURCHASED,
+                disputeReminderSentAt: now,
+              },
+            });
+          }
+          continue;
+        }
+
+        const runNetworkTx = <T>(
+          work: (tx: Prisma.TransactionClient | NetworkDb) => Promise<T>,
+        ): Promise<T> =>
+          networkUsesSharedSchema()
+            ? prisma.$transaction(work)
+            : scope.netTransactionOnce(work, { timeout: 5_000 });
+
+        const refundedThisClaim = await runNetworkTx(async (tx) => {
+          const claimed = await tx.taskPaymentClaim.updateMany({
+            where: {
+              id: claim.id,
+              status: TaskPaymentClaimStatus.DISPUTE_REQUESTED,
+              refundTransactionId: null,
+            },
+            data: { status: TaskPaymentClaimStatus.REFUNDED },
+          });
+          if (claimed.count !== 1) {
+            return false;
+          }
+
+          const refundTransactionId = await refund({
+            scope,
+            tx,
+            charge: claim.transaction,
+            referenceId: `task-payment-claim-dispute:${claim.id}`,
+            record: `Task payment claim ${claim.id}`,
+          });
+
+          if (refundTransactionId) {
+            await tx.taskPaymentClaim.update({
+              where: { id: claim.id },
+              data: { refundTransactionId },
+            });
+          }
+          return true;
+        });
+        if (!refundedThisClaim) {
+          continue;
+        }
+        settledRefunds += 1;
+
+        if (claim.transaction.userId && claim.transaction.taskId) {
+          const refundedCredits = convertCentsToCredits(
+            claim.transaction.amount < 0n
+              ? -claim.transaction.amount
+              : claim.transaction.amount,
+          );
+          await createNotification({
+            userId: claim.transaction.userId,
+            kind: NotificationKind.BILLING,
+            referenceId: claim.transaction.taskId,
+            eventId: `masumi-dispute-refunded:${claim.id}`,
+            messageKey: "Notifications.Billing.masumiDisputeRefunded",
+            messageParams: {
+              credits: refundedCredits,
+            },
+            metadata: {
+              taskId: claim.transaction.taskId,
+              workspaceId: claim.transaction.workspaceId,
+            },
+          }).catch(() => undefined);
+        }
+      } catch {
+        // Keep claim in DISPUTE_REQUESTED for next cron tick.
       }
-    } catch {
-      // Keep claim in DISPUTE_REQUESTED for next cron tick.
     }
+
+    if (disputedClaims.length < DISPUTE_SWEEP_BATCH) break;
   }
 
   // 2. Smart 24h pre-expiry Masumi dispute reminder (UX #2: ONLY if Task not viewed since payment).
-  const openClaims = await db.taskPaymentClaim.findMany({
-    where: {
-      status: TaskPaymentClaimStatus.PURCHASED,
-      disputeReminderSentAt: null,
-      taskEventId: { not: null },
-    },
-    include: {
-      agent: { select: { name: true } },
-      transaction: { select: { amount: true } },
-    },
-    take: DISPUTE_SWEEP_BATCH,
-  });
-
+  // Paginate deterministically and stamp expired/no-unlock claims so historical
+  // rows never permanently fill the batch and starve active 24h reminders.
   const windowCutoffMs = now.getTime() + REMINDER_WINDOW_MS;
-  for (const claim of openClaims) {
-    const unlockTime = extractMasumiUnlockTime(claim.purchasePayload);
-    if (!unlockTime) continue;
-    const unlockMs = unlockTime.getTime();
-    if (unlockMs <= now.getTime() || unlockMs > windowCutoffMs) continue;
-    if (!claim.taskEventId) continue;
+  let reminderCursorId: string | undefined;
+  for (let batch = 0; batch < maxBatches; batch += 1) {
+    const openClaims = await db.taskPaymentClaim.findMany({
+      where: {
+        status: TaskPaymentClaimStatus.PURCHASED,
+        disputeReminderSentAt: null,
+        taskEventId: { not: null },
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      ...(reminderCursorId
+        ? { cursor: { id: reminderCursorId }, skip: 1 }
+        : {}),
+      include: {
+        agent: { select: { name: true } },
+        transaction: { select: { amount: true } },
+      },
+      take: DISPUTE_SWEEP_BATCH,
+    });
+    if (openClaims.length === 0) break;
+    reminderCursorId = openClaims[openClaims.length - 1]?.id;
 
-    const event = await prisma.taskEvent.findUnique({
-      where: { id: claim.taskEventId },
-      select: {
-        task: {
-          select: {
-            id: true,
-            name: true,
-            ownerId: true,
-            workspaceId: true,
-            ownerLastViewedAt: true,
-            assignee: { select: { name: true } },
+    for (const claim of openClaims) {
+      const unlockTime = extractMasumiUnlockTime(claim.purchasePayload);
+      if (!unlockTime || unlockTime.getTime() <= now.getTime()) {
+        await db.taskPaymentClaim.updateMany({
+          where: { id: claim.id, disputeReminderSentAt: null },
+          data: { disputeReminderSentAt: now },
+        });
+        continue;
+      }
+      if (unlockTime.getTime() > windowCutoffMs) continue;
+      if (!claim.taskEventId) continue;
+
+      const event = await prisma.taskEvent.findUnique({
+        where: { id: claim.taskEventId },
+        select: {
+          task: {
+            select: {
+              id: true,
+              name: true,
+              ownerId: true,
+              workspaceId: true,
+              ownerLastViewedAt: true,
+              assignee: { select: { name: true } },
+            },
           },
         },
-      },
-    });
-    const task = event?.task;
-    if (!task?.ownerId) continue;
+      });
+      const task = event?.task;
+      if (!task?.ownerId) continue;
 
-    // Suppress reminder if the Task Owner already viewed the Task after this payment landed.
-    if (task.ownerLastViewedAt && task.ownerLastViewedAt >= claim.createdAt) {
+      // Suppress reminder if the Task Owner already viewed the Task after this payment landed.
+      if (task.ownerLastViewedAt && task.ownerLastViewedAt >= claim.createdAt) {
+        await db.taskPaymentClaim.update({
+          where: { id: claim.id },
+          data: { disputeReminderSentAt: now },
+        });
+        continue;
+      }
+
+      const credits = convertCentsToCredits(
+        claim.transaction.amount < 0n
+          ? -claim.transaction.amount
+          : claim.transaction.amount,
+      );
+      const coworkerName = task.assignee?.name ?? "Coworker";
+      const messageParams = {
+        taskName: task.name,
+        coworkerName,
+        agentName: claim.agent?.name ?? "Agent",
+        credits,
+        unlockTime: unlockTime.toISOString(),
+      };
+
+      const { created } = await createNotification({
+        userId: task.ownerId,
+        kind: NotificationKind.BILLING,
+        referenceId: task.id,
+        eventId: `masumi-dispute-reminder:${claim.id}`,
+        messageKey: "Notifications.Billing.masumiDisputeWindowExpiring",
+        messageParams,
+        metadata: {
+          taskId: task.id,
+          workspaceId: task.workspaceId,
+        },
+      });
+
       await db.taskPaymentClaim.update({
         where: { id: claim.id },
         data: { disputeReminderSentAt: now },
       });
-      continue;
-    }
 
-    const credits = convertCentsToCredits(
-      claim.transaction.amount < 0n
-        ? -claim.transaction.amount
-        : claim.transaction.amount,
-    );
-    const coworkerName = task.assignee?.name ?? "Coworker";
-    const messageParams = {
-      taskName: task.name,
-      coworkerName,
-      agentName: claim.agent?.name ?? "Agent",
-      credits,
-      unlockTime: unlockTime.toISOString(),
-    };
-
-    const { created } = await createNotification({
-      userId: task.ownerId,
-      kind: NotificationKind.BILLING,
-      referenceId: task.id,
-      eventId: `masumi-dispute-reminder:${claim.id}`,
-      messageKey: "Notifications.Billing.masumiDisputeWindowExpiring",
-      messageParams,
-      metadata: {
-        taskId: task.id,
-        workspaceId: task.workspaceId,
-      },
-    });
-
-    await db.taskPaymentClaim.update({
-      where: { id: claim.id },
-      data: { disputeReminderSentAt: now },
-    });
-
-    if (created) {
-      remindersSent += 1;
-      const user = await prisma.user.findUnique({
-        where: { id: task.ownerId },
-        select: { email: true, name: true },
-      });
-      if (user?.email) {
-        const taskUrl = `${getWebAppBaseUrl()}/tasks/${task.id}`;
-        await sendEmail({
-          to: user.email,
-          tag: "masumi-dispute-reminder",
-          subject: `24h left to review ${credits} credits spent on "${task.name}"`,
-          html: `<p>Hi ${escapeHtml(user.name)},</p>
+      if (created) {
+        remindersSent += 1;
+        const user = await prisma.user.findUnique({
+          where: { id: task.ownerId },
+          select: { email: true, name: true },
+        });
+        if (user?.email) {
+          const taskUrl = `${getWebAppBaseUrl()}/tasks/${task.id}`;
+          await sendEmail({
+            to: user.email,
+            tag: "masumi-dispute-reminder",
+            subject: `24h left to review ${credits} credits spent on "${task.name}"`,
+            html: `<p>Hi ${escapeHtml(user.name)},</p>
 <p>You haven't reviewed task <strong>${escapeHtml(task.name)}</strong> since <strong>${escapeHtml(coworkerName)}</strong> spent <strong>${credits} credits</strong>. Your 7-day Masumi escrow dispute window closes at <strong>${escapeHtml(unlockTime.toISOString())}</strong>.</p>
 <p><a href="${escapeHtml(taskUrl)}">Review task or request a dispute</a></p>`,
-        }).catch(() => undefined);
+          }).catch(() => undefined);
+        }
       }
     }
+
+    if (openClaims.length < DISPUTE_SWEEP_BATCH) break;
   }
 
   return { settledRefunds, remindersSent };

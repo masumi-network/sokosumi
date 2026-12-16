@@ -326,6 +326,24 @@ export async function createTaskForActor(
     },
     tx,
   );
+  // Also enforce workspace third-party policy and pause/revoke/grant checks
+  // against the ACTING coworker so a paused/revoked/ungranted third-party
+  // coworker cannot create tasks assigned to humans, FIRST_PARTY coworkers, or
+  // DRAFTs (or trigger GRANT_PENDING notifications in BLOCK_THIRD_PARTY rooms).
+  if (
+    input.actor.kind === "coworker" &&
+    input.actor.coworkerId !== input.assigneeId
+  ) {
+    await assertWorkspaceThirdPartyTaskAddAllowed(
+      {
+        workspaceId: input.workspaceId,
+        coworkerId: input.actor.coworkerId,
+        actorKind: input.actor.kind,
+        network: input.network,
+      },
+      tx,
+    );
+  }
   const pendingGrant = await resolvePendingGrant(input, tx);
   const status = pendingGrant ? TaskStatus.GRANT_PENDING : input.status;
   // GRANT_PENDING is agent-only. A delegated create that parks for a vendor
@@ -698,6 +716,8 @@ export async function updateTaskForActor(
     await requireSubtreeCanChangeProject(tx, task.id);
   }
   const changedStatus = status !== undefined && status !== task.status;
+  const assigneeChanged =
+    assigneeWrite !== null && nextAssigneeId !== task.assigneeId;
   return tx.task.update({
     where: {
       id: task.id,
@@ -710,6 +730,9 @@ export async function updateTaskForActor(
       ...(description !== undefined ? { description } : {}),
       ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
       ...(assigneeWrite ?? {}),
+      ...(assigneeChanged
+        ? { maxCents: null, autoApproveSpendWithinCap: false }
+        : {}),
       ...(status !== undefined ? { status } : {}),
       // Record a status event only for a real transition; a Soko Bot
       // re-assignment that keeps DRAFT must not spam the task timeline.
