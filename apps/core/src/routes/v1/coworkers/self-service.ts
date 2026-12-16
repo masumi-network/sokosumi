@@ -1,6 +1,6 @@
-import { CoworkerWorkspaceAccessStatus, Prisma } from "@sokosumi/database";
+import { CoworkerWorkspaceAccessStatus, type Prisma } from "@sokosumi/database";
 
-import { RETIRED_RUNTIME_COWORKER_METADATA } from "@/helpers/coworker";
+import { coworkerNotRetiredWhere } from "@/helpers/coworker";
 import { forbidden } from "@/helpers/error";
 import { buildAccessibleCoworkerMembershipOr } from "@/helpers/vendor-membership";
 import {
@@ -89,10 +89,7 @@ export function buildRuntimeCoworkerVisibilityWhere(
     {
       chatRuntimeOwnerUserId: null,
       // A self-service Coworker retired with its deleted owner stays private.
-      OR: [
-        { metadata: { equals: Prisma.DbNull } },
-        { NOT: { metadata: { equals: RETIRED_RUNTIME_COWORKER_METADATA } } },
-      ],
+      ...coworkerNotRetiredWhere,
     },
   ];
   if (isCoworkerAuthContext(authContext)) {

@@ -91,15 +91,21 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           }
           // The write holds what the read saw, on the database clock: a key
           // that expires or is revoked meanwhile is not brought back.
+          await tx.$queryRaw`
+            SELECT "id" FROM ${sharedTable("coworker_api_key")}
+            WHERE "id" = ${keyId} AND "coworkerId" = ${id}
+            FOR NO KEY UPDATE
+          `;
           const renewed = await tx.$executeRaw`
             UPDATE ${sharedTable("coworker_api_key")} AS k
-            SET "expiresAt" = ${new Date(body.expiresAt)}, "updatedAt" = now()
+            SET "expiresAt" = ${new Date(body.expiresAt)},
+                "updatedAt" = clock_timestamp() AT TIME ZONE 'UTC'
             FROM ${sharedTable("coworker")} AS c
             WHERE k."id" = ${keyId}
               AND k."coworkerId" = ${id}
               AND k."chatRoomId" IS NOT NULL
               AND k."revokedAt" IS NULL
-              AND k."expiresAt" > now()
+              AND k."expiresAt" > (clock_timestamp() AT TIME ZONE 'UTC')
               AND c."id" = k."coworkerId"
               AND c."archivedAt" IS NULL
               AND c."chatRuntimeOwnerUserId" = ${userId}

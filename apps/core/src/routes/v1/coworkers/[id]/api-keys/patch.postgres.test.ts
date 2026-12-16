@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorHandler } from "@/helpers/error-handler";
 import prisma from "@/lib/db/prisma";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { client, waiterOn } from "@/test-fixtures/preprod-task-payment";
 
 import mountPatchCoworkerApiKey from "./patch";
 
@@ -50,7 +52,7 @@ describe.skipIf(!enabled)("chat runtime key renewal", () => {
     });
   }
 
-  function key(overrides: { revokedAt?: Date } = {}) {
+  function key(overrides: { revokedAt?: Date; expiresAt?: Date } = {}) {
     const id = randomUUID();
     return prisma.coworkerApiKey.create({
       data: {
@@ -145,4 +147,33 @@ describe.skipIf(!enabled)("chat runtime key renewal", () => {
         .expiresAt,
     ).toEqual(expiresAt);
   });
+
+  it("does not renew a key that expires while waiting on its row lock", async () => {
+    const expiresAt = new Date(Date.now() + 2_000);
+    const { id } = await key({ expiresAt });
+    const watch = await client();
+    let renewal: ReturnType<typeof renew> | undefined;
+    try {
+      await prisma.$transaction(async (tx) => {
+        const [holder] = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pg_backend_pid() AS pid`;
+        await tx.$queryRaw`
+          SELECT "id" FROM ${sharedTable("coworker_api_key")}
+          WHERE "id" = ${id} FOR UPDATE`;
+        renewal = renew(id, new Date(Date.now() + 30 * DAY_MS));
+        await waiterOn(watch, holder.pid);
+        await watch.query("SELECT pg_sleep_until($1::timestamptz)", [
+          expiresAt.toISOString(),
+        ]);
+      });
+    } finally {
+      await watch.end();
+    }
+
+    expect((await renewal)?.status).toBe(400);
+    expect(
+      (await prisma.coworkerApiKey.findUniqueOrThrow({ where: { id } }))
+        .expiresAt,
+    ).toEqual(expiresAt);
+  }, 15_000);
 });

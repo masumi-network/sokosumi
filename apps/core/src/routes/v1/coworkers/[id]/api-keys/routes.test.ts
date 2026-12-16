@@ -55,6 +55,7 @@ vi.mock("@/lib/db/prisma", () => ({
 
 interface TransactionMock {
   $executeRaw?: ReturnType<typeof vi.fn>;
+  $queryRaw?: ReturnType<typeof vi.fn>;
   chatRoom?: { findFirst: ReturnType<typeof vi.fn> };
   coworker: {
     updateMany: ReturnType<typeof vi.fn>;
@@ -382,6 +383,7 @@ describe("coworker API key protected endpoints", () => {
     async (_name, existing, userId, expiresAt, status) => {
       const tx: TransactionMock = {
         $executeRaw: vi.fn().mockResolvedValue(1),
+        $queryRaw: vi.fn().mockResolvedValue([{ id: "cokey_123" }]),
         coworker: { updateMany: vi.fn() },
         coworkerApiKey: {
           create: vi.fn(),
@@ -427,6 +429,7 @@ describe("coworker API key protected endpoints", () => {
   ])("chat runtime key renewal %s", async (_name, written, status) => {
     const tx: TransactionMock = {
       $executeRaw: vi.fn().mockResolvedValue(written),
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "cokey_123" }]),
       coworker: { updateMany: vi.fn() },
       coworkerApiKey: {
         create: vi.fn(),
@@ -450,7 +453,9 @@ describe("coworker API key protected endpoints", () => {
     // The write itself holds the key live, unrevoked and owned, on the database clock.
     const sql = tx.$executeRaw!.mock.calls[0]![0].join("?");
     expect(sql).toContain('"revokedAt" IS NULL');
-    expect(sql).toContain('"expiresAt" > now()');
+    expect(sql).toContain(
+      "\"expiresAt\" > (clock_timestamp() AT TIME ZONE 'UTC')",
+    );
     expect(sql).toContain('"chatRuntimeOwnerUserId" = ?');
     expect(tx.$executeRaw!.mock.calls[0]).toContain("owner_123");
     // Only the name goes through the ordinary update.

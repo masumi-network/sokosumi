@@ -1,4 +1,4 @@
-import type { Prisma } from "@sokosumi/database";
+import { Prisma } from "@sokosumi/database";
 
 import { mapVendor } from "@/helpers/vendor";
 import { coworkerSchema } from "@/schemas/coworker.schema";
@@ -27,6 +27,13 @@ export const RETIRED_RUNTIME_COWORKER_METADATA = {
   channels: {},
   retiredWithRuntimeOwner: true,
 };
+
+export const coworkerNotRetiredWhere = {
+  OR: [
+    { metadata: { path: ["retiredWithRuntimeOwner"], equals: Prisma.AnyNull } },
+    { metadata: { path: ["retiredWithRuntimeOwner"], not: true } },
+  ],
+} satisfies Prisma.CoworkerWhereInput;
 
 export const coworkerInclude = {
   vendor: true,

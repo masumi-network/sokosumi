@@ -1,7 +1,11 @@
 import { createRoute } from "@hono/zod-openapi";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 
-import { coworkerInclude, mapManagedCoworker } from "@/helpers/coworker";
+import {
+  coworkerInclude,
+  mapManagedCoworker,
+  RETIRED_RUNTIME_COWORKER_METADATA,
+} from "@/helpers/coworker";
 import { badRequest, notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { nullableJsonInput } from "@/helpers/prisma-json";
@@ -98,7 +102,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         requireSelfServicePatch(existingCoworker, body);
       }
 
-      const metadata = nullableJsonInput(
+      const normalizedMetadata =
         body.metadata === undefined
           ? undefined
           : normalizeCoworkerMetadata(
@@ -108,7 +112,17 @@ export default function mount(app: OpenAPIHonoWithAuth) {
                     existingCoworker.metadata as CoworkerMetadata | null,
                     body.metadata,
                   ),
-            ),
+            );
+      const existingMetadata = existingCoworker.metadata;
+      const retired =
+        existingMetadata !== null &&
+        typeof existingMetadata === "object" &&
+        !Array.isArray(existingMetadata) &&
+        existingMetadata.retiredWithRuntimeOwner === true;
+      const metadata = nullableJsonInput(
+        retired && normalizedMetadata !== undefined
+          ? { ...RETIRED_RUNTIME_COWORKER_METADATA, ...normalizedMetadata }
+          : normalizedMetadata,
       );
 
       const updatedCount = await tx.coworker.updateMany({

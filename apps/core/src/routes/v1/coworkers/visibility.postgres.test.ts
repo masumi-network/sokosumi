@@ -1,10 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { RETIRED_RUNTIME_COWORKER_METADATA } from "@/helpers/coworker";
 import { errorHandler } from "@/helpers/error-handler";
 import prisma from "@/lib/db/prisma";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 
 import mountGetCoworkerById from "./[id]/get";
+import mountPatchCoworker from "./[id]/patch";
+import mountUnarchiveCoworker from "./[id]/unarchive/post";
 import mountPostWorkspaceAccess from "./[id]/workspace-access/post";
 import mountGetCoworkers from "./get";
 
@@ -54,6 +57,8 @@ describe.skipIf(!enabled)("runtime Coworker visibility", () => {
     instance.onError(errorHandler);
     mountGetCoworkers(instance);
     mountGetCoworkerById(instance);
+    mountPatchCoworker(instance);
+    mountUnarchiveCoworker(instance);
     mountPostWorkspaceAccess(instance);
     return instance;
   }
@@ -165,6 +170,66 @@ describe.skipIf(!enabled)("runtime Coworker visibility", () => {
       );
       expect(response.status).toBe(status);
     }
+  });
+
+  it.each([
+    ["clearing", null],
+    ["editing", { channels: { email: "agent@example.test" } }],
+  ])(
+    "keeps a retired Coworker private after %s its metadata",
+    async (_, metadata) => {
+      const id = randomUUID();
+      await prisma.coworker.create({
+        data: {
+          id,
+          name: "Retired Coworker",
+          slug: id,
+          vendorId,
+          archivedAt: new Date(),
+          metadata: RETIRED_RUNTIME_COWORKER_METADATA,
+        },
+      });
+
+      const adminApp = app(admin, "admin");
+      const url = `http://localhost/${id}`;
+      const patch = await adminApp.request(url, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ metadata }),
+      });
+      expect(patch.status).toBe(200);
+      expect((await patch.json()).data.metadata.channels).toEqual(
+        metadata?.channels ?? {},
+      );
+      expect((await app(stranger).request(url)).status).toBe(404);
+      expect(await listed(stranger, "archived")).not.toContain(id);
+      expect(
+        (await adminApp.request(`${url}/unarchive`, { method: "POST" })).status,
+      ).toBe(404);
+      expect(await listed(admin, "archived", "admin")).toContain(id);
+    },
+  );
+
+  it("allows an admin to unarchive a Coworker with ordinary metadata", async () => {
+    const id = randomUUID();
+    await prisma.coworker.create({
+      data: {
+        id,
+        name: "Archived Coworker",
+        slug: id,
+        vendorId,
+        archivedAt: new Date(),
+        metadata: { channels: { email: "agent@example.test" } },
+      },
+    });
+
+    expect(await listed(stranger, "archived")).toContain(id);
+    const response = await app(admin, "admin").request(
+      `http://localhost/${id}/unarchive`,
+      { method: "POST" },
+    );
+    expect(response.status).toBe(200);
+    expect(await listed(stranger, "all")).toContain(id);
   });
 
   it("is offered only to a Workspace its requester belongs to", async () => {
