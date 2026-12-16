@@ -215,6 +215,7 @@ describe("GET /v1/drive/recents", () => {
       expect(runCheckMock).toHaveBeenCalledExactlyOnceWith(
         { workspaceId: "ws_personal", scope: "user", ownerId: "user_123" },
         expect.any(Function),
+        expect.any(AbortSignal),
       );
       expect(waitUntilMock).toHaveBeenCalledExactlyOnceWith(promise);
     } finally {

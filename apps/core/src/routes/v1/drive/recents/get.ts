@@ -54,6 +54,8 @@ import {
 } from "@/services/drive-catalog-check.service";
 
 const CATALOG_CHECK_RESERVE_MS = 60_000;
+/** A Blob call still running here is aborted, leaving time to release the lease. */
+const CATALOG_CHECK_ABORT_MS = 30_000;
 
 const route = withCoworkerContextHeaderParameters(
   createRoute({
@@ -206,6 +208,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           runDriveCatalogCheck(
             store,
             () => Date.now() < deadline - CATALOG_CHECK_RESERVE_MS,
+            AbortSignal.timeout(
+              Math.max(0, deadline - CATALOG_CHECK_ABORT_MS - Date.now()),
+            ),
           ),
         ),
       );
