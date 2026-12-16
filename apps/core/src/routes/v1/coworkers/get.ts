@@ -2,7 +2,11 @@ import { createRoute, z } from "@hono/zod-openapi";
 import type { Prisma } from "@sokosumi/database";
 
 import { buildCoworkerUsableInWorkspaceWhere } from "@/helpers/access-control";
-import { coworkerInclude, mapCoworker } from "@/helpers/coworker";
+import {
+  coworkerInclude,
+  mapCoworker,
+  mapManagedCoworker,
+} from "@/helpers/coworker";
 import { COWORKER_CAPABILITIES } from "@/helpers/coworker-capability";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import {
@@ -119,6 +123,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       include: coworkerInclude,
     });
 
-    return ok(c, coworkers.map(mapCoworker));
+    return ok(
+      c,
+      scope === "owned"
+        ? coworkers.map(mapManagedCoworker)
+        : coworkers.map(mapCoworker),
+    );
   });
 }

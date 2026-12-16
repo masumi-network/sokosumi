@@ -143,6 +143,37 @@ describe("GET /coworkers", () => {
   });
 
   it.each([
+    ["owned", "user_owner"],
+    ["all", undefined],
+  ])(
+    "returns the runtime owner for scope=%s only to its managers",
+    async (scope, expected) => {
+      coworkerFindManyMock.mockResolvedValue([
+        {
+          id: "cow_123",
+          createdAt: new Date("2026-02-25T10:00:00.000Z"),
+          updatedAt: new Date("2026-02-25T10:00:00.000Z"),
+          archivedAt: null,
+          isWhitelisted: false,
+          priority: 0,
+          capabilities: ["chat"],
+          slug: "own-agent",
+          name: "Own Agent",
+          baseURL: null,
+          chatRuntimeOwnerUserId: "user_owner",
+          vendor: sampleVendor,
+        },
+      ]);
+      const response = await createApp().request(
+        `http://localhost/?scope=${scope}`,
+      );
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      expect(body.data[0].chatRuntimeOwnerUserId).toBe(expected);
+    },
+  );
+
+  it.each([
     ["no channels key", { profile: { llm: ["GPT-5"] } }],
     ["null channels", { channels: null, profile: { llm: ["GPT-5"] } }],
   ])(
