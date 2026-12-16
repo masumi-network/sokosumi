@@ -151,11 +151,11 @@ describe("the instance's one browser", () => {
     expect(tryTakeHeavySlot()).toBeNull();
     await expect(step.run(async () => tryTakeHeavySlot())).resolves.toBeNull();
 
-    await step.release();
+    step.release();
     await expect(outside).resolves.toBe("outside");
     const after = tryTakeHeavySlot();
     expect(after).not.toBeNull();
-    await after!.release();
+    after!.release();
   });
 
   it("keeps the slot until a joined browser aborted mid-start has closed", async () => {
@@ -179,20 +179,16 @@ describe("the instance's one browser", () => {
     controller.abort(new Error("budget"));
     await expect(nested).rejects.toBeInstanceOf(BrowserBusy);
 
-    let released = false;
-    const releasing = step.release().then(() => {
-      released = true;
-    });
+    // The step's release returns at once; the slot waits for the browser.
+    step.release();
     await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(released).toBe(false);
     expect(tryTakeHeavySlot()).toBeNull();
 
     started();
-    await releasing;
-    expect(browsers[0]!.close).toHaveBeenCalled();
+    await vi.waitFor(() => expect(browsers[0]!.close).toHaveBeenCalled());
     const next = tryTakeHeavySlot();
     expect(next).not.toBeNull();
-    await next!.release();
+    next!.release();
   });
 
   it("keeps the slot for a browser background work opened while the hold was live, and not after", async () => {
@@ -213,21 +209,66 @@ describe("the instance's one browser", () => {
     });
     await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce());
 
-    let released = false;
-    const releasing = step.release().then(() => {
-      released = true;
-    });
+    step.release();
     // Opened by the same context after release: waits for the slot.
     const afterRelease = step.run(() => later());
     await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(released).toBe(false);
     expect(launch).toHaveBeenCalledOnce();
 
     finish();
     await expect(detached.running).resolves.toBe("background");
-    await releasing;
     await expect(afterRelease).resolves.toBe("after");
     expect(peak).toBe(1);
+  });
+
+  it("counts a joined browser still waiting for its turn when the step releases", async () => {
+    const step = tryTakeHeavySlot()!;
+    let finishFirst!: () => void;
+    const { first, second } = await step.run(async () => ({
+      first: withBrowser(
+        () =>
+          new Promise<string>((resolve) => {
+            finishFirst = () => resolve("first");
+          }),
+      ),
+      // Waits for the one browser behind the first when the step releases.
+      second: withBrowser(async () => "second"),
+    }));
+    await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce());
+    step.release();
+
+    finishFirst();
+    await expect(first).resolves.toBe("first");
+    // The second browser has not finished: the slot stays held for it.
+    expect(tryTakeHeavySlot()).toBeNull();
+    await expect(second).resolves.toBe("second");
+    await vi.waitFor(() => expect(browsers[1]!.close).toHaveBeenCalled());
+    const next = tryTakeHeavySlot();
+    expect(next).not.toBeNull();
+    next!.release();
+    expect(peak).toBe(1);
+  });
+
+  it("kills a browser whose close hangs instead of waiting for it", async () => {
+    vi.useFakeTimers();
+    try {
+      const kill = vi.fn();
+      launch.mockImplementationOnce(async () => ({
+        close: () => new Promise(() => undefined),
+        process: () => ({ exitCode: null, signalCode: null, kill }),
+      }));
+      let done = false;
+      const running = withBrowser(async () => "done").finally(() => {
+        done = true;
+      });
+      for (let second = 0; second < 10 && !done; second += 1)
+        await vi.advanceTimersByTimeAsync(1_000);
+      await expect(running).resolves.toBe("done");
+      expect(kill).toHaveBeenCalledWith("SIGKILL");
+    } finally {
+      vi.useRealTimers();
+    }
+    await expect(withBrowser(async () => "next")).resolves.toBe("next");
   });
 
   it("stops a browser at the invocation's deadline as BrowserBusy", async () => {

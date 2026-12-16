@@ -4,7 +4,7 @@ import type { VideoShape } from "@sokosumi/utils";
 
 import { emitCoreWarning } from "@/lib/evlog";
 import { CAPTION_FONT_FAMILY, captionFontsDir } from "@/lib/ffmpeg";
-import { withBrowser } from "@/lib/site-capture";
+import { BrowserBusy, withBrowser } from "@/lib/site-capture";
 
 import { relativeLuminance } from "./palette";
 import { MIN_VIDEO_TYPE_SIZE, VIDEO_LAYOUTS } from "./video-layout";
@@ -202,6 +202,7 @@ export async function fallbackFontRule(): Promise<string> {
  * even at `MIN_CARD_SCALE`, or Chromium cannot draw them all in time: the
  * video is then made without its cards, as it is without a site it cannot
  * load. At the deadline the browser is closed, so no card is drawn after.
+ * Throws `BrowserBusy` when the browser stopped for capacity instead.
  */
 export async function renderVideoCards(
   cards: readonly VideoCard[],
@@ -282,15 +283,17 @@ export async function renderVideoCards(
   };
   try {
     const result = await Promise.race([
-      work().catch((error: unknown) =>
-        timedOut
-          ? null
-          : failed(
-              "Could not draw a video's cards",
-              "Chromium failed while drawing a card",
-              error,
-            ),
-      ),
+      work().catch((error: unknown) => {
+        if (timedOut) return null;
+        // Capacity (the run's deadline, a starved start): the caller retries
+        // the video later rather than making it without its cards.
+        if (error instanceof BrowserBusy) throw error;
+        return failed(
+          "Could not draw a video's cards",
+          "Chromium failed while drawing a card",
+          error,
+        );
+      }),
       new Promise<"timeout">((resolve) => {
         timer = setTimeout(() => {
           timedOut = true;

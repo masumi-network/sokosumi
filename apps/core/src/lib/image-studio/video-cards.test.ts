@@ -2,11 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cardFontDir } from "@/test/card-font";
 import { causeMessage, expectCoreLog } from "@/test/core-log";
 
-const { withBrowser, captionFontsDir } = vi.hoisted(() => ({
+const { withBrowser, captionFontsDir, BrowserBusy } = vi.hoisted(() => ({
   withBrowser: vi.fn(),
   captionFontsDir: vi.fn(),
+  BrowserBusy: class BrowserBusy extends Error {},
 }));
-vi.mock("@/lib/site-capture", () => ({ withBrowser }));
+vi.mock("@/lib/site-capture", () => ({ withBrowser, BrowserBusy }));
 vi.mock("@/config/env", () => ({ getEnv: () => ({}) }));
 vi.mock("@/lib/ffmpeg", () => ({
   CAPTION_FONT_FAMILY: "Montserrat Black",
@@ -122,6 +123,19 @@ describe("rendering cards past the deadline", () => {
     release();
     await expect(finished).resolves.toBeNull();
     expect(newPage).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a browser stopped for capacity", () => {
+  it("throws BrowserBusy instead of making the video without its cards", async () => {
+    withBrowser.mockRejectedValueOnce(new BrowserBusy("deadline"));
+    await expect(
+      renderVideoCards(
+        [{ kind: "title", text: "One" }],
+        { colors: [], font: null },
+        "9:16",
+      ),
+    ).rejects.toBeInstanceOf(BrowserBusy);
   });
 });
 

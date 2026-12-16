@@ -226,6 +226,7 @@ import type {
   MainnetScope,
   NetworkScope,
 } from "@/lib/db/network-scope";
+import { decodeImage, runBefore } from "@/lib/heavy-work";
 import { imageModel } from "@/lib/image-studio/catalog";
 import { STUDIO_PROMPT_ASSEMBLY_VERSION } from "@/lib/image-studio/studio-brand";
 import {
@@ -2155,45 +2156,56 @@ describe("image studio job submission", () => {
     expect(JSON.stringify(submitted)).not.toContain("image-studio/secret");
   });
 
-  it("reads one preparation's reference pictures at a time per instance", async () => {
-    jobFindUniqueOrThrowMock.mockResolvedValue(
-      jobRow({
-        kind: "EDIT",
-        model: DEFAULT_IMAGE_ENDPOINT_EDIT,
-        referenceAssetIds: ["asset-1"],
+  it("waits only for the decode, and returns an image whose decode found no turn in time to reservations", async () => {
+    const bytes = await (await import("sharp"))
+      .default({
+        create: { width: 32, height: 32, channels: 3, background: "red" },
+      })
+      .png()
+      .toBuffer();
+    readReferenceImageMock.mockResolvedValue({
+      bytes,
+      contentType: "image/png",
+    });
+    uploadReferenceMock.mockResolvedValue("https://v3b.fal.media/files/b.png");
+    const styled = jobRow({
+      kind: "EDIT",
+      model: "google/nano-banana-2.1/edit",
+      styleLayoutOnly: true,
+      referenceLibraryIds: ["0199c1f0-0000-7000-8000-000000000001"],
+      prompt:
+        "Image 1 is a block map of a layout: grey shapes mark where the headline sits.",
+    });
+    jobFindUniqueOrThrowMock.mockResolvedValue(styled);
+    // Another preparation's decode holds the lane past the deadline.
+    let finishDecode!: () => void;
+    const decoding = decodeImage(
+      () =>
+        new Promise<void>((resolve) => {
+          finishDecode = resolve;
+        }),
+    );
+
+    const job = await runBefore(Date.now() + 30, () =>
+      createImageJob(BASE_INPUT),
+    );
+
+    // The reference was read before the lane, not behind it.
+    expect(readReferenceImageMock).toHaveBeenCalledOnce();
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+    expect(job.status).toBe("PENDING");
+    expect(jobUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { submitAttempts: 0, submitLeaseAt: expect.any(Date) },
       }),
     );
-    assetFindManyMock.mockResolvedValue([
-      { id: "asset-1", blobPathname: "p", contentType: "image/png", bytes: 10 },
-    ]);
-    let finishFirst!: () => void;
-    readAssetBytesMock
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            finishFirst = () => resolve(new Uint8Array([1]));
-          }),
-      )
-      .mockResolvedValue(new Uint8Array([2]));
-    uploadReferenceMock.mockResolvedValue("https://v3b.fal.media/files/z.png");
-    submitToQueueMock.mockResolvedValue({ kind: "queued", requestId: "fal-3" });
-
-    const first = createImageJob({
-      ...BASE_INPUT,
-      referenceAssetIds: ["asset-1"],
-    });
-    await vi.waitFor(() => expect(readAssetBytesMock).toHaveBeenCalledOnce());
-    const second = createImageJob({
-      ...BASE_INPUT,
-      idempotencyKey: "key-second",
-      referenceAssetIds: ["asset-1"],
-    });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(readAssetBytesMock).toHaveBeenCalledOnce();
-
-    finishFirst();
-    await Promise.all([first, second]);
-    expect(readAssetBytesMock).toHaveBeenCalledTimes(2);
+    expect(jobUpdateMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "FAILED" }),
+      }),
+    );
+    finishDecode();
+    await decoding;
   });
 
   it("returns the winning row when two callers race the same key into the index", async () => {

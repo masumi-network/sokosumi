@@ -78,7 +78,12 @@ import {
 } from "@/lib/evlog";
 import { failOpen } from "@/lib/fail-open";
 import type { FileActor } from "@/lib/files/actor";
-import { tryTakeHeavySlot } from "@/lib/heavy-work";
+import {
+  DecodeBusy,
+  decodeImage,
+  runBefore,
+  tryTakeHeavySlot,
+} from "@/lib/heavy-work";
 import {
   type ProjectAccess,
   requireProjectAccess,
@@ -1399,7 +1404,7 @@ async function buildReferenceUrls(
       await uploadReference(
         job.styleLayoutOnly
           ? {
-              bytes: await layoutBlockMap(reference.bytes),
+              bytes: await decodeImage(() => layoutBlockMap(reference.bytes)),
               contentType: "image/png",
               fileName: `layout-${id}.png`,
             }
@@ -1540,9 +1545,14 @@ async function uploadReferenceBytes(
 ): Promise<string> {
   if (onPaper && mimeType === "image/png") {
     const { default: sharp } = await import("sharp");
-    const background = await flattenSurfaceColor(bytes);
+    const flat = await decodeImage(async () =>
+      sharp(bytes)
+        .flatten({ background: await flattenSurfaceColor(bytes) })
+        .png()
+        .toBuffer(),
+    );
     return await uploadReference({
-      bytes: await sharp(bytes).flatten({ background }).png().toBuffer(),
+      bytes: flat,
       contentType: "image/png",
       fileName: `${fileId}.png`,
     });
@@ -1636,7 +1646,7 @@ async function readProductCutout(
     userId: job.requestedByUserId,
     organizationId,
   });
-  await validateStudioProductCutout(bytes);
+  await decodeImage(() => validateStudioProductCutout(bytes));
   return {
     bytes,
     checksum: crypto.createHash("sha256").update(bytes).digest("hex"),
@@ -4106,16 +4116,7 @@ async function sendClaimedJob(
 }
 
 /**
- * Image preparation's decodes (product cutout, references, lettering mask),
- * one at a time per instance, beside at most one heavy step
- * (`lib/heavy-work.ts`). Each decodes a few pictures within
- * `MAX_IMAGE_PIXELS`; unbounded, a CMO burst could run many at once. They wait
- * rather than defer: each takes seconds, and the request is waiting on it.
- */
-const imageDecodes = pLimit(1);
-
-/**
- * Hand a claimed video back to reservation recovery, before anything was
+ * Hand a claimed job back to reservation recovery, before anything was
  * prepared or bought. Answers at once: a POST or a sync never waits behind
  * another preparation, and the sweep's `recoverReservation` claims it again.
  */
@@ -4197,11 +4198,22 @@ async function prepareAndSend(
       return await failBeforeSend(job, reason, error);
     } finally {
       stopRenewing();
-      await heavy.release();
+      heavy.release();
     }
     return await submitPreparedJob(job, request);
   }
+  // Decodes wait for their lane only within the first half of the 90 s
+  // submission lease, so the upload and the send still fit (`decodeImage`).
+  return await runBefore(Date.now() + SUBMIT_LEASE_MS / 2, () =>
+    prepareAndSendImage(job, organizationId, preparePrompt),
+  );
+}
 
+async function prepareAndSendImage(
+  job: ProjectImageJob,
+  organizationId: string | null,
+  preparePrompt?: () => Promise<string>,
+) {
   const makeRealistic = readImageStudioRoute(job.settings) === "make_realistic";
   const letteringEdit =
     job.lettering === "ideogram" && job.letteringQuoteCents == null;
@@ -4240,11 +4252,9 @@ async function prepareAndSend(
     }
     let flatCutout = false;
     if (job.useProductCutout) {
-      const { checksum } = await imageDecodes(async () => {
-        const cutout = await readProductCutout(job, organizationId);
-        flatCutout = await isFlatStudioCutout(cutout.bytes);
-        return cutout;
-      });
+      const cutout = await readProductCutout(job, organizationId);
+      flatCutout = await decodeImage(() => isFlatStudioCutout(cutout.bytes));
+      const { checksum } = cutout;
       if (job.productCutoutChecksum && job.productCutoutChecksum !== checksum)
         throw unprocessableEntity("The original product photo has changed.");
       if (!job.productCutoutChecksum) {
@@ -4264,7 +4274,7 @@ async function prepareAndSend(
       (!(letteringEdit && job.exportHeadline) && !styled) ||
       job.model === RECRAFT_VECTOR_ENDPOINT;
     const [imageUrls, brand] = await Promise.all([
-      imageDecodes(() => buildReferenceUrls(job, organizationId)),
+      buildReferenceUrls(job, organizationId),
       loadStudioBrand(job.projectId, { includeWebsiteLook }),
     ]);
     preflightReason = "request_not_supported";
@@ -4370,15 +4380,12 @@ async function prepareAndSend(
           );
         }
         const backdropUrl = imageUrls[0];
-        const mask = await imageDecodes(async () =>
-          renderHeadlineMask(
-            (
-              await downloadMedia(
-                backdropUrl,
-                LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES,
-              )
-            ).bytes,
-          ),
+        const backdrop = await downloadMedia(
+          backdropUrl,
+          LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES,
+        );
+        const mask = await decodeImage(() =>
+          renderHeadlineMask(backdrop.bytes),
         );
         if (job.exportHeadline)
           finalPrompt = buildStudioLetteringPrompt(
@@ -4452,6 +4459,11 @@ async function prepareAndSend(
       variationIndex: job.variationIndex ?? null,
     };
   } catch (error) {
+    // No decode turn before the deadline: capacity, so the image goes back
+    // to reservations unpaid instead of failing.
+    const deferred =
+      error instanceof DecodeBusy ? await returnToReservations(job.id) : null;
+    if (deferred) return deferred;
     return await failBeforeSend(job, preflightReason, error);
   }
 
@@ -5990,7 +6002,7 @@ async function storeMedia(
     );
   } finally {
     settlingMedia.delete(job.id);
-    await heavy.release();
+    heavy.release();
   }
 }
 
@@ -8234,7 +8246,7 @@ async function recoverReservation(
   recovery: { submitted: number; abandoned: number; denied: number },
 ) {
   // Past this age the person who asked has long gone; releasing the slot is
-  // kinder than buying an image nobody is waiting for. A video deferred for
+  // kinder than buying an image nobody is waiting for. A job deferred for
   // capacity (`returnToReservations`) was asked for and is still wanted: it
   // keeps getting attempts until the longer limit.
   const abandonAfterMs = job.submitLeaseAt

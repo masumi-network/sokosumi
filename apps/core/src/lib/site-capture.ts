@@ -3,7 +3,7 @@ import type { Browser, HTTPRequest, HTTPResponse, Page } from "puppeteer-core";
 
 import { getEnv } from "@/config/env";
 import {
-  invocationDeadline,
+  deadlineSignal,
   Slot,
   takeHeavySlotForBrowser,
 } from "@/lib/heavy-work";
@@ -193,57 +193,44 @@ async function launchBrowser(softwareRendering?: boolean): Promise<Browser> {
  * (waiting, or Chromium still starting), or by the deadline, it throws
  * `BrowserBusy`: capacity, retried later. Aborted later by the caller's own
  * budget, it rejects with that reason. Either way it rejects at once, closes
- * the browser (once it is up, if it was still starting) and only then frees
- * the slot: `work` may still be in non-browser steps, but no second Chromium
- * starts beside this one.
+ * the browser (once it is up, if it was still starting; killed if `close`
+ * hangs) and only then frees the slot: `work` may still be in non-browser
+ * steps, but no second Chromium starts beside this one.
  */
 export async function withBrowser<T>(
   work: (browser: Browser) => Promise<T>,
   options?: { softwareRendering?: boolean; signal?: AbortSignal },
 ): Promise<T> {
-  const deadline = invocationDeadline();
-  const deadlineSignal =
-    deadline === undefined
-      ? undefined
-      : AbortSignal.timeout(Math.max(0, deadline - Date.now()));
-  const signals = [options?.signal, deadlineSignal].filter(
+  const deadline = deadlineSignal();
+  const signals = [options?.signal, deadline].filter(
     (candidate): candidate is AbortSignal => candidate !== undefined,
   );
   const signal = signals.length ? AbortSignal.any(signals) : undefined;
-  const heavy = await takeHeavySlotForBrowser(signal, browserBusy);
+  // Before any await: a step's hold counts this browser from the call on.
+  const leaveHeavy = await takeHeavySlotForBrowser(signal, browserBusy);
   let releaseBrowser: () => void;
   try {
     releaseBrowser = await browserSlot.take(signal, browserBusy);
   } catch (error) {
-    await heavy.release();
+    leaveHeavy();
     throw error;
   }
-  let closed!: () => void;
-  // A browser inside a step's hold: the step's release waits for this.
-  heavy.track(
-    new Promise<void>((resolve) => {
-      closed = resolve;
-    }),
-  );
   const browser = launchBrowser(options?.softwareRendering);
   let shutting: Promise<void> | undefined;
   const shut = () => {
     shutting ??= (async () => {
       const open = await browser.catch(() => undefined);
-      await open?.close().catch(() => undefined);
+      if (open) await closeBrowser(open);
       releaseBrowser();
-      closed();
-      await heavy.release();
+      leaveHeavy();
     })();
     return shutting;
   };
   let started = false;
-  const run = heavy.run(() =>
-    browser.then((open) => {
-      started = true;
-      return work(open);
-    }),
-  );
+  const run = browser.then((open) => {
+    started = true;
+    return work(open);
+  });
   if (!signal) {
     try {
       return await run;
@@ -258,7 +245,7 @@ export async function withBrowser<T>(
     onAbort = () => {
       void shut();
       reject(
-        !started || deadlineSignal?.aborted
+        !started || deadline?.aborted
           ? new BrowserBusy(signal.reason)
           : signal.reason,
       );
@@ -274,6 +261,28 @@ export async function withBrowser<T>(
     // An abort already started `shut`; the caller does not wait for it.
     if (!signal.aborted) await shut();
   }
+}
+
+/** How long `close()` may take before the process is killed. */
+const CLOSE_GRACE_MS = 5_000;
+
+/** Closes `browser` within `CLOSE_GRACE_MS`, else kills its process. */
+async function closeBrowser(browser: Browser): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const closed = await Promise.race([
+    browser.close().then(
+      () => true,
+      () => false,
+    ),
+    new Promise<false>((resolve) => {
+      timer = setTimeout(() => resolve(false), CLOSE_GRACE_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+  if (closed) return;
+  const child = browser.process();
+  if (child && child.exitCode === null && child.signalCode === null)
+    child.kill("SIGKILL");
 }
 
 /**
