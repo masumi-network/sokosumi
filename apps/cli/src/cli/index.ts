@@ -71,7 +71,6 @@ import {
   REPEATED_VALUE_OPTIONS,
   VALUE_OPTIONS,
 } from "./option-names.js";
-import { requirePreprodCoworkerRegistration } from "./registration-authority.js";
 
 type CliOptionValue = string | string[];
 
@@ -247,13 +246,6 @@ function writeJsonError(
   const message = redactErrorMessage(error, knownSecrets);
   stdout.write(`${JSON.stringify(buildJsonError(message, error))}\n`);
 }
-function isCoworkerRegistration(words: string[]): boolean {
-  return (
-    words[0] === "coworkers" &&
-    ["register", "provision", "connect"].includes(words[1] ?? "")
-  );
-}
-
 /** Help for no words (the overview), a group, or one command. */
 async function printHelp(
   words: string[],
@@ -268,7 +260,7 @@ async function printHelp(
           environment: dependencies.env || process.env,
           loadFiles: dependencies.env === undefined,
           preprod: options.preprod,
-          preprodDefault: isCoworkerRegistration(words) || words[0] === "admin",
+          preprodDefault: words[0] === "admin",
           apiUrl: options["api-url"],
           authManager: dependencies.authManager,
           // Help prints what main prints, whatever SOKOSUMI_NETWORK holds.
@@ -353,7 +345,6 @@ export async function runCli(
   const genericRow = GENERIC_ROWS.find(
     (entry) => entry.command === positionals.slice(0, 2).join(" "),
   );
-  const coworkerRegistration = isCoworkerRegistration(positionals);
   const adminOnboarding = positionals[0] === "admin";
 
   const commandRow = COMMAND_ROWS.get(positionals.slice(0, 2).join(" "));
@@ -522,7 +513,7 @@ export async function runCli(
       environment: dependencies.env || process.env,
       loadFiles: dependencies.env === undefined,
       preprod: options.preprod,
-      preprodDefault: coworkerRegistration || adminOnboarding,
+      preprodDefault: adminOnboarding,
       apiUrl: options["api-url"],
       authUrl: options["auth-url"],
       clientId: options["client-id"],
@@ -616,9 +607,6 @@ export async function runCli(
     if (rest.length > 0) {
       throw new Error(`Unexpected argument: ${rest[0]}`);
     }
-    if (coworkerRegistration) {
-      requirePreprodCoworkerRegistration(config.target);
-    }
     if (adminOnboarding) {
       validateAdminCommand({
         target: config.target,
@@ -683,6 +671,7 @@ export async function runCli(
         stdout,
         json: options.json,
         target: config.target,
+        apiUrl: config.apiUrl,
         subcommand: command,
         positionalId,
         options,

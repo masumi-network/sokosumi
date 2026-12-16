@@ -1,6 +1,10 @@
 import { createRoute } from "@hono/zod-openapi";
 
-import { coworkerInclude, mapCoworker } from "@/helpers/coworker";
+import {
+  coworkerInclude,
+  coworkerNotRetiredWhere,
+  mapCoworker,
+} from "@/helpers/coworker";
 import { notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
@@ -37,6 +41,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         where: {
           id,
           archivedAt: { not: null },
+          ...coworkerNotRetiredWhere,
         },
         data: {
           archivedAt: null,

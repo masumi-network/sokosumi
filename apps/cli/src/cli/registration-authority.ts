@@ -7,7 +7,7 @@ export function describeRegistrationWorkspaceRequirement(): string {
 
 /** Vendor-admin gate copy. Unblock with `vendors create`; do not send blocked users to Web Vendors. */
 export function describeRegistrationAdminVendorRequirement(): string {
-  return "Registration requires Vendor role admin. Check memberships under Vendors here or `sokosumi vendors me`. Create one with `sokosumi vendors create --name NAME --slug SLUG`. On Preprod, provision a private Coworker with `sokosumi coworkers provision --vendor-id VENDOR_ID --name NAME --capability tasks --preprod`. In the Sokosumi web app, Developer shows Docs, OAuth clients, API keys, Coworkers, and Tasks. Vendors appears only after you already have admin.";
+  return "Registration requires Vendor role admin. Check memberships under Vendors here or `sokosumi vendors me`. Create one with `sokosumi vendors create --name NAME --slug SLUG`. Then create a chat Coworker your own runtime answers with `sokosumi coworkers provision --vendor-id VENDOR_ID --name NAME --capability chat`. In the Sokosumi web app, Developer shows Docs, OAuth clients, API keys, Coworkers, and Tasks. Vendors appears only after you already have admin.";
 }
 
 export function requireOrganizationWorkspacesForRegistration(
@@ -37,22 +37,6 @@ export function requireSelectedOrganizationWorkspace(
     );
   }
   return workspace;
-}
-
-export function isPreprodCoworkerRegistrationTarget(
-  target: string | undefined,
-): boolean {
-  return target === "preprod";
-}
-
-export function requirePreprodCoworkerRegistration(
-  target: string | undefined,
-): void {
-  if (!isPreprodCoworkerRegistrationTarget(target)) {
-    throw new Error(
-      "Coworker registration is Preprod only. Select Preprod with --preprod.",
-    );
-  }
 }
 
 export function requireAdministeredVendorForRegistration(

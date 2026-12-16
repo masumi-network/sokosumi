@@ -64,7 +64,8 @@ export const CLI_COMMAND_CATALOG = [
   { command: "coworkers update", usage: "COWORKER_ID [options]" },
   {
     command: "coworkers api-key",
-    usage: "COWORKER_ID [--api-key-name NAME] [--api-key-expires-at ISO_DATE]",
+    usage:
+      "COWORKER_ID [--chat-room-id ROOM_ID] [--key-days N | --api-key-expires-at ISO_DATE] [--api-key-name NAME]",
   },
   {
     command: "coworkers list-api-keys",

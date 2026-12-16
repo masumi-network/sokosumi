@@ -21252,6 +21252,10 @@ export type Coworker = {
     capabilities: Array<'chat' | 'tasks'>;
     image?: string | null;
     metadata?: CoworkerMetadata;
+    /**
+     * The user whose own `sokosumi runtime serve` answers this Coworker, or null for a provider Coworker. Returned only to callers who manage the Coworker: on create, update and `GET /coworkers/{id}?scope=owned`.
+     */
+    chatRuntimeOwnerUserId?: string | null;
 };
 
 export type CoworkerMetadata = {
@@ -113851,7 +113855,7 @@ export type PostSokoBotsByIdApiKeysData = {
         name?: string | null;
         expiresAt?: Date | null;
         /**
-         * Issue a chat runtime key for a pull Coworker in this internal channel, on the Network the request names. It needs `expiresAt`, works only for `sokosumi runtime serve`, and revokes the Coworker's earlier chat runtime keys for the Room.
+         * Issue a chat runtime key for a pull Coworker in this internal channel, on the Network the request names. It needs `expiresAt`, at most 365 days ahead, works only for `sokosumi runtime serve`, and revokes the Coworker's earlier chat runtime keys for the Room.
          */
         chatRoomId?: string;
     };
@@ -120949,6 +120953,10 @@ export type PostCoworkersData = {
          * Enabled coworker capabilities. Empty array means the coworker has no enabled capabilities.
          */
         capabilities?: Array<'chat' | 'tasks'>;
+        /**
+         * Makes this a pull Coworker that this user's `sokosumi runtime serve` answers. Platform admins may name any user; anyone else gets themselves whether or not they send it.
+         */
+        chatRuntimeOwnerUserId?: string;
     };
     path?: never;
     query?: never;
@@ -121833,7 +121841,7 @@ export type PostCoworkersByIdApiKeysData = {
         name?: string | null;
         expiresAt?: Date | null;
         /**
-         * Issue a chat runtime key for a pull Coworker in this internal channel, on the Network the request names. It needs `expiresAt`, works only for `sokosumi runtime serve`, and revokes the Coworker's earlier chat runtime keys for the Room.
+         * Issue a chat runtime key for a pull Coworker in this internal channel, on the Network the request names. It needs `expiresAt`, at most 365 days ahead, works only for `sokosumi runtime serve`, and revokes the Coworker's earlier chat runtime keys for the Room.
          */
         chatRoomId?: string;
     };
@@ -122015,6 +122023,21 @@ export type PatchCoworkersByIdApiKeysByKeyIdData = {
 };
 
 export type PatchCoworkersByIdApiKeysByKeyIdErrors = {
+    /**
+     * A chat runtime key cannot be renewed: expired, revoked, no expiry, or more than 365 days after its creation
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
     /**
      * Unauthorized
      */

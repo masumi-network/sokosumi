@@ -206,5 +206,10 @@ export const coworkerSchema = z
       }
       return val;
     }, coworkerMetadataSchema.nullable()),
+    chatRuntimeOwnerUserId: z.string().nullable().optional().openapi({
+      description:
+        "The user whose own `sokosumi runtime serve` answers this Coworker, or null for a provider Coworker. Returned only to callers who manage the Coworker: on create, update and `GET /coworkers/{id}?scope=owned`.",
+      example: null,
+    }),
   })
   .openapi("Coworker");

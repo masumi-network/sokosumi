@@ -65,7 +65,6 @@ const DISPATCH_CASES: Readonly<Record<string, DispatchCase>> = {
       "--json",
     ],
     reachesCore: true,
-    oldHost: true,
   },
   "tasks relink": {
     argv: [

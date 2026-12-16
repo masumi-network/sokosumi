@@ -38,8 +38,24 @@ Needs macOS, Node 26, PostgreSQL and a worktree with `pnpm install`.
 
 1. Build a database from the baselines and seed the auth fixtures, as `local-stack up` does (`.agents/skills/verify-sokosumi/bin/local-stack`).
 2. Start Core with `COWORKER_CHAT_RUNTIME_ENABLED=true`.
-3. Create a Vendor, a Coworker with `capabilities = {chat}`, and an internal channel with the owner and the Coworker as members.
-4. As an admin, run `PATCH /v1/coworkers/{id}` with `{"chatRuntimeOwnerUserId": OWNER}`. Then, as that owner (who must manage the Coworker's Vendor and be in the Room), run `POST /v1/coworkers/{id}/api-keys` with `{"chatRoomId": ROOM, "expiresAt": ...}`. A new key revokes the previous key for that Room and Network, and changing the owner revokes all of them.
+3. As the owner (no platform admin needed), create a Vendor and a chat Coworker, give it Workspace access, then add it to an internal channel you are in:
+
+   ```bash
+   sokosumi vendors create --name NAME --slug SLUG
+   sokosumi coworkers provision --vendor-id VENDOR --name NAME --capability chat
+   sokosumi coworkers connect COWORKER --vendor-id VENDOR --workspace-id ORGANIZATION
+   sokosumi chats add-members ROOM --input-json '{"coworkerIds":["COWORKER"]}'
+   ```
+
+   Against the local stack add `--api-url http://localhost:PORT` to each command. Core makes the caller its runtime owner and keeps it chat only with no provider URL; at most 3 active and 10 in total, archived included, per Vendor. A platform admin may name another owner (`--chat-runtime-owner EMAIL`) or set it later with `coworkers update ID --chat-runtime-owner USER_ID|none`. Only a platform admin changes the owner. Deleting the owner's account archives the Coworker and revokes its keys. Changing the owner revokes every chat runtime key.
+4. Mint the Room's key and store it without printing it. A new key revokes the previous key for that Room and Network. It lasts 30 days unless `--key-days N` (at most 365 from creation) says longer. Only the runtime owner renews it, and only before it expires:
+
+   ```bash
+   sokosumi coworkers api-key COWORKER --chat-room-id ROOM --json \
+     | sokosumi runtime key-import --chat --coworker-id COWORKER --api-key-stdin
+   ```
+
+   On a Coworker with a runtime owner, only a platform admin can create any other kind of key.
 5. Install the agent in its own directory: `npm install @agentclientprotocol/codex-acp@2.16.0`.
 6. Give the agent its own home with dedicated credentials, not your `~/.codex`: `CODEX_HOME="$AGENT_HOME/.codex" codex login --with-api-key < openai-key.txt`.
 7. Run:
@@ -68,4 +84,4 @@ Needs macOS, Node 26, PostgreSQL and a worktree with `pnpm install`.
 
 ## Not in this pilot
 
-Linux and Windows hosts, a once-only owner approval of a shell command, streaming partial answers, other ACP agents, retargeting Task runtimes off the frozen Preprod host, listing a key's Room in `GET /coworkers/{id}/api-keys`, and a Web control for the owner and key.
+A wizard that runs these steps (`coworkers setup`), Linux and Windows hosts, a once-only owner approval of a shell command, streaming partial answers, other ACP agents, retargeting Task runtimes off the frozen Preprod host, listing a key's Room in `GET /coworkers/{id}/api-keys`, and a Web control for the owner and key.

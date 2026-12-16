@@ -1,7 +1,11 @@
 import { createRoute } from "@hono/zod-openapi";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 
-import { coworkerInclude, mapCoworker } from "@/helpers/coworker";
+import {
+  coworkerInclude,
+  mapManagedCoworker,
+  RETIRED_RUNTIME_COWORKER_METADATA,
+} from "@/helpers/coworker";
 import { badRequest, notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { nullableJsonInput } from "@/helpers/prisma-json";
@@ -20,6 +24,7 @@ import {
 
 import { mergeCoworkerMetadata, normalizeCoworkerMetadata } from "../metadata";
 import { patchCoworkerRequestSchema } from "../schema";
+import { requireSelfServicePatch } from "../self-service";
 import { paramsSchema } from "./schema";
 
 const route = createRoute({
@@ -54,8 +59,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       id,
     );
     const body = c.req.valid("json");
-    const allowArchived = hasAdminRole(userAuth.role);
-    const mutationWhere = buildCoworkerMutationWhere(id, allowArchived);
+    const admin = hasAdminRole(userAuth.role);
+    const mutationWhere = buildCoworkerMutationWhere(id, admin);
 
     if (
       body.priority !== undefined ||
@@ -91,8 +96,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       if (!existingCoworker) {
         throw notFound("Coworker not found");
       }
+      // Read under the row lock, so a concurrent PATCH cannot slip a
+      // provider URL or capability past the check.
+      if (!admin) {
+        requireSelfServicePatch(existingCoworker, body);
+      }
 
-      const metadata = nullableJsonInput(
+      const normalizedMetadata =
         body.metadata === undefined
           ? undefined
           : normalizeCoworkerMetadata(
@@ -102,7 +112,17 @@ export default function mount(app: OpenAPIHonoWithAuth) {
                     existingCoworker.metadata as CoworkerMetadata | null,
                     body.metadata,
                   ),
-            ),
+            );
+      const existingMetadata = existingCoworker.metadata;
+      const retired =
+        existingMetadata !== null &&
+        typeof existingMetadata === "object" &&
+        !Array.isArray(existingMetadata) &&
+        existingMetadata.retiredWithRuntimeOwner === true;
+      const metadata = nullableJsonInput(
+        retired && normalizedMetadata !== undefined
+          ? { ...RETIRED_RUNTIME_COWORKER_METADATA, ...normalizedMetadata }
+          : normalizedMetadata,
       );
 
       const updatedCount = await tx.coworker.updateMany({
@@ -153,6 +173,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       return updatedCoworker;
     });
 
-    return ok(c, mapCoworker(coworker));
+    return ok(c, mapManagedCoworker(coworker));
   });
 }

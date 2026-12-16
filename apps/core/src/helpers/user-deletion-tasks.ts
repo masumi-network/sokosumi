@@ -17,6 +17,10 @@ import {
   lockWorkspaceCalendarForErasure,
 } from "@/helpers/calendar-erasure";
 import {
+  RETIRED_RUNTIME_COWORKER_METADATA,
+  selfServiceCoworkerWhere,
+} from "@/helpers/coworker";
+import {
   lastVendorAdminBlockerWhere,
   USER_DELETION_MESSAGES,
 } from "@/helpers/deletion-evaluate";
@@ -554,6 +558,34 @@ export async function prepareTasksForUserDeletion(
 
           await tx.chatRoom.delete({
             where: { id: room.id },
+          });
+        }
+
+        // A self-service Coworker keeps its limits only while it has an
+        // owner, and the delete below clears it: retire it and its keys with
+        // the account, marked so it stays private. An admin-configured one
+        // only loses its owner.
+        const runtimeCoworkers = await tx.coworker.findMany({
+          where: {
+            ...selfServiceCoworkerWhere,
+            chatRuntimeOwnerUserId: userId,
+          },
+          select: { id: true },
+        });
+        if (runtimeCoworkers.length > 0) {
+          const retiredAt = new Date();
+          const coworkerIds = runtimeCoworkers.map(({ id }) => id);
+          await tx.coworker.updateMany({
+            where: { id: { in: coworkerIds }, archivedAt: null },
+            data: { archivedAt: retiredAt },
+          });
+          await tx.coworker.updateMany({
+            where: { id: { in: coworkerIds } },
+            data: { metadata: RETIRED_RUNTIME_COWORKER_METADATA },
+          });
+          await tx.coworkerApiKey.updateMany({
+            where: { coworkerId: { in: coworkerIds }, revokedAt: null },
+            data: { revokedAt: retiredAt },
           });
         }
 

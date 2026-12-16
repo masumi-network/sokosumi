@@ -1,6 +1,7 @@
 import { createRoute } from "@hono/zod-openapi";
 
-import { badRequest, notFound } from "@/helpers/error";
+import { selfServiceCoworkerWhere } from "@/helpers/coworker";
+import { badRequest, forbidden, notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { created } from "@/helpers/response";
 import {
@@ -10,6 +11,7 @@ import {
 } from "@/lib/coworker-api-key";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { hasAdminRole } from "@/middleware/auth";
 import {
   createCoworkerApiKeyRequestSchema,
   createCoworkerApiKeyResponseSchema,
@@ -21,7 +23,8 @@ import { paramsSchema } from "../schema";
 const route = createRoute({
   method: "post",
   path: "/{id}/api-keys",
-  description: "Create coworker API key",
+  description:
+    "Create coworker API key. On a Coworker with a runtime owner, anyone but a platform admin may create only chat runtime keys (`chatRoomId`).",
   tags: ["Coworkers"],
   request: {
     params: paramsSchema,
@@ -86,6 +89,20 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
       if (activeCoworkerCount.count === 0) {
         throw notFound("Coworker not found");
+      }
+
+      // A self-service Coworker acts only through its chat runtime: any
+      // other key could call Task and chat routes as the Coworker.
+      if (!chatRoomId && !hasAdminRole(caller.role)) {
+        const pull = await tx.coworker.findFirst({
+          where: { id, ...selfServiceCoworkerWhere },
+          select: { id: true },
+        });
+        if (pull) {
+          throw forbidden(
+            "A Coworker answered by a local runtime takes only chat runtime keys (chatRoomId). Ask a platform admin for any other key.",
+          );
+        }
       }
 
       if (chatRoomId) {

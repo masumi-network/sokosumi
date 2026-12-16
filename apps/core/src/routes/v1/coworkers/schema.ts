@@ -40,6 +40,11 @@ export const createCoworkerRequestSchema = coworkerEditableFieldsSchema
       description: "Vendor that owns this coworker.",
     }),
     capabilities: coworkerCapabilitiesSchema.optional().default([]),
+    chatRuntimeOwnerUserId: z.string().min(1).optional().openapi({
+      description:
+        "Makes this a pull Coworker that this user's `sokosumi runtime serve` answers. Platform admins may name any user; anyone else gets themselves whether or not they send it.",
+      example: "user_123",
+    }),
   })
   .strict();
 
