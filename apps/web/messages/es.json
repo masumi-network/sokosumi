@@ -10936,6 +10936,11 @@
         "failed": "{name} no pudo responder",
         "failedBody": "La respuesta se detuvo antes de terminar.",
         "failedSaved": "La respuesta se detuvo antes de terminar. Tu mensaje está guardado.",
+        "offline": "{name} está desconectado",
+        "offlineBody": "Su entorno de ejecución no está activo, así que nadie recogió tu mensaje. Vuelve a preguntar cuando esté de vuelta.",
+        "interrupted": "{name} se detuvo a mitad de la respuesta",
+        "interruptedBody": "Su entorno de ejecución se detuvo antes de responder. Vuelve a preguntar en un mensaje nuevo.",
+        "ownerOnly": "Por ahora, solo el propietario de {name} puede preguntarle.",
         "retry": "Reintentar"
       },
       "Outbound": {

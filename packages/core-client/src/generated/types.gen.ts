@@ -21314,6 +21314,66 @@ export type CoworkerUsage = {
     transactionId: string;
 };
 
+export type ChatRuntimeScope = {
+    coworker: {
+        id: string;
+        name: string;
+    };
+    room: {
+        id: string;
+        name: string;
+    };
+    network: 'mainnet' | 'preprod';
+};
+
+export type ChatRuntimeClaim = {
+    /**
+     * The claimed turn, or null when none waits.
+     */
+    turn: {
+        mentionId: string;
+        fence: number;
+        leaseMs: number;
+    } | null;
+};
+
+export type ChatRuntimeLease = {
+    /**
+     * How long the claim lives from Core's answer. The runtime renews well before it ends and stops the turn when it cannot.
+     */
+    leaseMs: number;
+};
+
+export type ChatRuntimeTurnClaim = {
+    fence: number;
+    /**
+     * Identifies one running `sokosumi runtime serve` process.
+     */
+    runnerId: string;
+};
+
+export type ChatRuntimeStart = ChatRuntimeLease & {
+    /**
+     * The addressed message with its sender and bounded Channel or Thread context, as plain text.
+     */
+    prompt: string;
+};
+
+export type ChatRuntimeFinished = {
+    replyId: string | null;
+};
+
+export type ChatRuntimeFinish = ChatRuntimeTurnClaim & {
+    /**
+     * The final answer. Send exactly one of text and error.
+     */
+    text?: string;
+    /**
+     * Why the runtime gives up on this turn.
+     */
+    error?: string;
+};
+
 export type CoworkerApiKey = {
     id: string;
     coworkerId: string;
@@ -21334,6 +21394,10 @@ export type CreateCoworkerApiKeyResponse = {
     token: string;
     name: string | null;
     expiresAt: Date | null;
+    /**
+     * The Room of a chat runtime key; null for other keys.
+     */
+    chatRoomId: string | null;
 };
 
 export type CoworkerWorkspaceAccessTarget = {
@@ -113786,6 +113850,10 @@ export type PostSokoBotsByIdApiKeysData = {
     body?: {
         name?: string | null;
         expiresAt?: Date | null;
+        /**
+         * Issue a chat runtime key for a pull Coworker in this internal channel, on the Network the request names. It needs `expiresAt`, works only for `sokosumi runtime serve`, and revokes the Coworker's earlier chat runtime keys for the Room.
+         */
+        chatRoomId?: string;
     };
     path: {
         id: string;
@@ -121264,6 +121332,427 @@ export type PostCoworkersMeUsageResponses = {
 
 export type PostCoworkersMeUsageResponse = PostCoworkersMeUsageResponses[keyof PostCoworkersMeUsageResponses];
 
+export type GetCoworkersMeChatRuntimeData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/coworkers/me/chat-runtime';
+};
+
+export type GetCoworkersMeChatRuntimeErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not a chat runtime key, another Network, or the Coworker can no longer answer in its Room
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetCoworkersMeChatRuntimeError = GetCoworkersMeChatRuntimeErrors[keyof GetCoworkersMeChatRuntimeErrors];
+
+export type GetCoworkersMeChatRuntimeResponses = {
+    /**
+     * Chat runtime scope
+     */
+    200: {
+        data: ChatRuntimeScope;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetCoworkersMeChatRuntimeResponse = GetCoworkersMeChatRuntimeResponses[keyof GetCoworkersMeChatRuntimeResponses];
+
+export type PostCoworkersMeChatRuntimeClaimData = {
+    body?: {
+        /**
+         * Identifies one running `sokosumi runtime serve` process.
+         */
+        runnerId: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/coworkers/me/chat-runtime/claim';
+};
+
+export type PostCoworkersMeChatRuntimeClaimErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not a chat runtime key, another Network, or the Coworker can no longer answer in its Room
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostCoworkersMeChatRuntimeClaimError = PostCoworkersMeChatRuntimeClaimErrors[keyof PostCoworkersMeChatRuntimeClaimErrors];
+
+export type PostCoworkersMeChatRuntimeClaimResponses = {
+    /**
+     * Claimed turn or none
+     */
+    200: {
+        data: ChatRuntimeClaim;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostCoworkersMeChatRuntimeClaimResponse = PostCoworkersMeChatRuntimeClaimResponses[keyof PostCoworkersMeChatRuntimeClaimResponses];
+
+export type PostCoworkersMeChatRuntimeTurnsByMentionIdRenewData = {
+    body?: ChatRuntimeTurnClaim;
+    path: {
+        mentionId: string;
+    };
+    query?: never;
+    url: '/coworkers/me/chat-runtime/turns/{mentionId}/renew';
+};
+
+export type PostCoworkersMeChatRuntimeTurnsByMentionIdRenewErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not a chat runtime key, another Network, or the Coworker can no longer answer in its Room
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The claim lost its lease, the turn ended, or it already started
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostCoworkersMeChatRuntimeTurnsByMentionIdRenewError = PostCoworkersMeChatRuntimeTurnsByMentionIdRenewErrors[keyof PostCoworkersMeChatRuntimeTurnsByMentionIdRenewErrors];
+
+export type PostCoworkersMeChatRuntimeTurnsByMentionIdRenewResponses = {
+    /**
+     * Renewed lease
+     */
+    200: {
+        data: ChatRuntimeLease;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostCoworkersMeChatRuntimeTurnsByMentionIdRenewResponse = PostCoworkersMeChatRuntimeTurnsByMentionIdRenewResponses[keyof PostCoworkersMeChatRuntimeTurnsByMentionIdRenewResponses];
+
+export type PostCoworkersMeChatRuntimeTurnsByMentionIdStartData = {
+    body?: ChatRuntimeTurnClaim;
+    path: {
+        mentionId: string;
+    };
+    query?: never;
+    url: '/coworkers/me/chat-runtime/turns/{mentionId}/start';
+};
+
+export type PostCoworkersMeChatRuntimeTurnsByMentionIdStartErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not a chat runtime key, another Network, or the Coworker can no longer answer in its Room
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The claim lost its lease, the turn ended, or it already started
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostCoworkersMeChatRuntimeTurnsByMentionIdStartError = PostCoworkersMeChatRuntimeTurnsByMentionIdStartErrors[keyof PostCoworkersMeChatRuntimeTurnsByMentionIdStartErrors];
+
+export type PostCoworkersMeChatRuntimeTurnsByMentionIdStartResponses = {
+    /**
+     * Start granted
+     */
+    200: {
+        data: ChatRuntimeStart;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostCoworkersMeChatRuntimeTurnsByMentionIdStartResponse = PostCoworkersMeChatRuntimeTurnsByMentionIdStartResponses[keyof PostCoworkersMeChatRuntimeTurnsByMentionIdStartResponses];
+
+export type PostCoworkersMeChatRuntimeTurnsByMentionIdFinishData = {
+    body?: ChatRuntimeFinish;
+    path: {
+        mentionId: string;
+    };
+    query?: never;
+    url: '/coworkers/me/chat-runtime/turns/{mentionId}/finish';
+};
+
+export type PostCoworkersMeChatRuntimeTurnsByMentionIdFinishErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not a chat runtime key, another Network, or the Coworker can no longer answer in its Room
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The claim lost its lease, the turn ended, or it already started
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostCoworkersMeChatRuntimeTurnsByMentionIdFinishError = PostCoworkersMeChatRuntimeTurnsByMentionIdFinishErrors[keyof PostCoworkersMeChatRuntimeTurnsByMentionIdFinishErrors];
+
+export type PostCoworkersMeChatRuntimeTurnsByMentionIdFinishResponses = {
+    /**
+     * Turn finished
+     */
+    200: {
+        data: ChatRuntimeFinished;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostCoworkersMeChatRuntimeTurnsByMentionIdFinishResponse = PostCoworkersMeChatRuntimeTurnsByMentionIdFinishResponses[keyof PostCoworkersMeChatRuntimeTurnsByMentionIdFinishResponses];
+
 export type GetCoworkersByIdApiKeysData = {
     body?: never;
     path: {
@@ -121343,6 +121832,10 @@ export type PostCoworkersByIdApiKeysData = {
     body?: {
         name?: string | null;
         expiresAt?: Date | null;
+        /**
+         * Issue a chat runtime key for a pull Coworker in this internal channel, on the Network the request names. It needs `expiresAt`, works only for `sokosumi runtime serve`, and revokes the Coworker's earlier chat runtime keys for the Room.
+         */
+        chatRoomId?: string;
     };
     path: {
         id: string;
@@ -121352,6 +121845,21 @@ export type PostCoworkersByIdApiKeysData = {
 };
 
 export type PostCoworkersByIdApiKeysErrors = {
+    /**
+     * The Coworker or Room cannot take a chat runtime key
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
     /**
      * Unauthorized
      */
@@ -121761,6 +122269,10 @@ export type PatchCoworkersByIdData = {
          * Enabled coworker capabilities. Empty array means the coworker has no enabled capabilities.
          */
         capabilities?: Array<'chat' | 'tasks'>;
+        /**
+         * Platform admins only. Makes this a pull Coworker that `sokosumi runtime serve` answers, for @mentions by this one user; null makes it a provider Coworker again.
+         */
+        chatRuntimeOwnerUserId?: string | null;
     };
     path: {
         id: string;
@@ -121770,6 +122282,21 @@ export type PatchCoworkersByIdData = {
 };
 
 export type PatchCoworkersByIdErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
     /**
      * Unauthorized
      */

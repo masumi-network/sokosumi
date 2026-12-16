@@ -261,7 +261,7 @@ export function createCoreHttpClient({
   });
 }
 
-function coworkerRequestUrl(pathname: string): string {
+function coworkerRequestUrl(pathname: string, apiUrl: string): string {
   const errorMessage = "Coworker runtime requests require a /v1/ Core path";
   if (!pathname.startsWith("/v1/") || /[\s\\#]/u.test(pathname)) {
     throw new Error(errorMessage);
@@ -277,17 +277,25 @@ function coworkerRequestUrl(pathname: string): string {
       throw new Error(errorMessage);
     }
   }
-  return `${PREPROD_API_URL}${pathname}`;
+  return `${apiUrl}${pathname}`;
 }
 
+/**
+ * A client that sends a Coworker key. Task runtime commands keep the legacy
+ * Preprod host; a chat runtime passes its trusted origin and Network.
+ */
 export function createCoworkerHttpClient({
   apiKey,
   fetchImpl = fetch,
   contextUserId,
+  apiUrl = PREPROD_API_URL,
+  network,
 }: {
   apiKey: string;
   fetchImpl?: typeof fetch;
   contextUserId?: string;
+  apiUrl?: string;
+  network?: RequestNetwork;
 }): CoreHttpClient {
   if (
     typeof apiKey !== "string" ||
@@ -304,11 +312,13 @@ export function createCoworkerHttpClient({
     (!contextUserId.trim() || /[\p{Cc}\p{Cf}]/u.test(contextUserId))
   )
     throw new Error("Invalid Coworker personal context user ID");
+  const origin = apiUrl.trim().replace(/\/+$/g, "");
   return createHttpClient({
-    resolveUrl: coworkerRequestUrl,
+    resolveUrl: (pathname) => coworkerRequestUrl(pathname, origin),
     getToken: () => apiKey,
     fetchImpl,
     rejectRedirects: true,
     contextUserId,
+    network,
   });
 }

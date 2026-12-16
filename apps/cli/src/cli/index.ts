@@ -465,7 +465,11 @@ export async function runCli(
         options,
         stdout,
         readStdin: dependencies.readStdin,
-        dependencies: dependencies.runtime,
+        // Only chat runtimes read the environment (SOKOSUMI_NETWORK); Task runtimes never do.
+        dependencies:
+          positionals[1] === "serve" || options.chat
+            ? { env: dependencies.env, ...dependencies.runtime }
+            : dependencies.runtime,
       });
       return {};
     } catch (error) {

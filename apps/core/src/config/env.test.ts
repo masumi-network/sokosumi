@@ -47,6 +47,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("local Coworker chat runtimes", () => {
+  it("are off unless switched on", () => {
+    vi.stubEnv("COWORKER_CHAT_RUNTIME_ENABLED", undefined);
+    expect(validateEnv().COWORKER_CHAT_RUNTIME_ENABLED).toBe(false);
+    vi.stubEnv("COWORKER_CHAT_RUNTIME_ENABLED", "true");
+    expect(validateEnv().COWORKER_CHAT_RUNTIME_ENABLED).toBe(true);
+  });
+});
+
 describe("automatic ad eval configuration", () => {
   it("defaults off with bounded daily budgets", () => {
     for (const key of [

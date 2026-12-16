@@ -125,6 +125,45 @@ export function core(request: string): unknown {
 }
 
 const API = ["--api-url", "https://fixture.invalid"];
+
+const MENTION = "01a20919-0000-7000-8000-0000000000c1";
+/** `runtime serve --once` answering one turn through test/fixtures/fake-acp-agent.mjs. */
+function chatRuntimeFixture(prompt: string): CliSurfaceFixture {
+  return {
+    argv: [
+      "runtime",
+      "serve",
+      "--coworker-id",
+      "cw-1",
+      "--api-key-stdin",
+      "--acp",
+      `"${process.execPath}" "${fileURLToPath(new URL("../fixtures/fake-acp-agent.mjs", import.meta.url))}"`,
+      "--cwd",
+      fileURLToPath(new URL("../fixtures", import.meta.url)),
+      "--once",
+    ],
+    stdin: "coworker_fixture_key",
+    response: (request) =>
+      ({
+        "GET /coworkers/me/chat-runtime": {
+          data: {
+            coworker: { id: "cw-1", name: "Codex" },
+            room: { id: "01a20919-0000-7000-8000-0000000000a1", name: "Pilot" },
+            network: "mainnet",
+          },
+        },
+        "POST /coworkers/me/chat-runtime/claim": {
+          data: { turn: { mentionId: MENTION, fence: 1, leaseMs: 9_000 } },
+        },
+        [`POST /coworkers/me/chat-runtime/turns/${MENTION}/renew`]: {
+          data: { leaseMs: 9_000 },
+        },
+        [`POST /coworkers/me/chat-runtime/turns/${MENTION}/start`]: {
+          data: { prompt, leaseMs: 9_000 },
+        },
+      })[request] ?? { data: { replyId: null } },
+  };
+}
 const ADMIN = ["--preprod", "admin"];
 const TASK_ARGS = (command: string, ...rest: string[]) => [
   ...API,
@@ -3780,4 +3819,13 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "01a20919-0000-7000-8000-000000000011",
     ],
   },
+  "GET /coworkers/me/chat-runtime": chatRuntimeFixture("A question."),
+  "POST /coworkers/me/chat-runtime/claim": chatRuntimeFixture("A question."),
+  "POST /coworkers/me/chat-runtime/turns/{mentionId}/start":
+    chatRuntimeFixture("A question."),
+  "POST /coworkers/me/chat-runtime/turns/{mentionId}/finish":
+    chatRuntimeFixture("A question."),
+  // The fake agent waits 3.2 s on "slow", past the first renewal.
+  "POST /coworkers/me/chat-runtime/turns/{mentionId}/renew":
+    chatRuntimeFixture("A slow question."),
 };

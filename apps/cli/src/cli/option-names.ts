@@ -57,6 +57,12 @@ const VALUE_OPTION_NAMES = [
   "hermes-home",
   "runtime-directory",
   "timeout-ms",
+  /** `runtime serve --acp "<agent command>"`. */
+  "acp",
+  /** `runtime serve --cwd DIR`: the agent's working directory. */
+  "cwd",
+  /** `runtime serve --agent-env NAME`, repeatable: a variable the agent inherits. */
+  "agent-env",
   "result-file",
   "email",
   "slug",
@@ -100,6 +106,7 @@ const REPEATED_VALUE_OPTION_NAMES = [
   "query",
   "label",
   "remove-label",
+  "agent-env",
 ] as const satisfies readonly ValueOptionName[];
 
 const BOOLEAN_OPTION_NAMES = [
@@ -121,6 +128,10 @@ const BOOLEAN_OPTION_NAMES = [
   "global",
   "project",
   "yes",
+  /** `runtime key-import --chat`: a chat runtime key. */
+  "chat",
+  /** `runtime serve --once`: answer one turn, then exit. */
+  "once",
 ] as const;
 
 export const GLOBAL_BOOLEAN_FLAG_BY_TOKEN = {

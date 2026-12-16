@@ -293,11 +293,13 @@ describe("every command that reaches Core, with and without SOKOSUMI_NETWORK", (
     assert.ok(named > 0, "no fixture sent a request that names Preprod");
   });
 
-  // `runtime *` commands return from `runCli` before the session is built:
-  // they use the Coworker client, never name a Network, and a value they
-  // ignore must not stop a Coworker's events or usage report.
+  // Task `runtime *` commands return from `runCli` before the session is
+  // built: they use the Coworker client, never name a Network, and a value
+  // they ignore must not stop a Coworker's events or usage report.
+  // `runtime serve` is the exception: a chat runtime key belongs to one
+  // Network, so it reads SOKOSUMI_NETWORK like every person's command.
   const isRuntime = (fixture: CliSurfaceFixture) =>
-    fixture.argv[0] === "runtime";
+    fixture.argv[0] === "runtime" && fixture.argv[1] !== "serve";
 
   test("with an invalid SOKOSUMI_NETWORK no request is sent and the run fails with exit code 2", async () => {
     const failures: string[] = [];

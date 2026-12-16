@@ -325,10 +325,15 @@ describe("POST /chats/rooms/:id/messages/:messageId/mentions/:mentionId/retry", 
         id: MENTION_ID,
         messageId: MESSAGE_ID,
         status: "failed",
+        runtimeStartedAt: null,
       },
       data: {
         status: "pending",
         error: null,
+        runtimeQueuedUntil: null,
+        runtimeKeyId: null,
+        runtimeRunnerId: null,
+        runtimeLeaseExpiresAt: null,
       },
       select: { network: true, preprodGeneration: true },
     });
@@ -386,6 +391,20 @@ describe("POST /chats/rooms/:id/messages/:messageId/mentions/:mentionId/retry", 
     const response = await retryMention();
 
     expect(response.status).toBe(409);
+    expect(dispatchChatRoomMention).not.toHaveBeenCalled();
+  });
+
+  it("returns 409 for a pull turn its runtime already started", async () => {
+    mentionResetMock.mockResolvedValue([]);
+    mentionFindFirstMock.mockResolvedValue({
+      id: MENTION_ID,
+      runtimeStartedAt: new Date("2026-07-01T12:01:00.000Z"),
+    });
+
+    const response = await retryMention();
+
+    expect(response.status).toBe(409);
+    expect(await response.text()).toMatch(/Ask again/);
     expect(dispatchChatRoomMention).not.toHaveBeenCalled();
   });
 

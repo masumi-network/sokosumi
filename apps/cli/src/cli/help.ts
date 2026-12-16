@@ -320,6 +320,12 @@ export const HELP_GROUPS: readonly HelpGroup[] = [
       "  Optional overrides: --provider NAME --model NAME --hermes-path EXECUTABLE --timeout-ms MS (default: 300000).",
       "  Run one READY Task using the developer's configured Hermes profile.",
       "  The adapter preserves the profile's tools and model. It does not poll for more work.",
+      "Chat runtime (answers @mentions in one internal Room, no credits):",
+      "  runtime key-import --chat --coworker-id ID --api-key-stdin [--api-url URL] stores a Room chat key.",
+      "  runtime serve --coworker-id ID --acp 'AGENT COMMAND' --cwd DIR [--agent-env NAME]... [--once] [--api-url URL]",
+      "  polls for mentions and answers each once through an ACP agent. Preprod: SOKOSUMI_NETWORK=preprod.",
+      "  The agent gets no file system, terminal or MCP access from Sokosumi, and every permission request is denied.",
+      "  A started turn never runs twice: if the runtime stops mid-turn, the Room shows it as interrupted.",
     ],
   },
   {

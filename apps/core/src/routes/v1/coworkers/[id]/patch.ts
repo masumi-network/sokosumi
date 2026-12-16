@@ -1,7 +1,7 @@
 import { createRoute } from "@hono/zod-openapi";
 
 import { coworkerInclude, mapCoworker } from "@/helpers/coworker";
-import { notFound } from "@/helpers/error";
+import { badRequest, notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { nullableJsonInput } from "@/helpers/prisma-json";
 import { ok } from "@/helpers/response";
@@ -38,6 +38,7 @@ const route = createRoute({
   },
   responses: {
     200: jsonSuccessResponse(coworkerSchema, "Update coworker"),
+    400: jsonErrorResponse("Bad Request"),
     401: jsonErrorResponse("Unauthorized"),
     403: jsonErrorResponse("Forbidden"),
     404: jsonErrorResponse("Not Found"),
@@ -55,8 +56,20 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const allowArchived = hasAdminRole(userAuth.role);
     const mutationWhere = buildCoworkerMutationWhere(id, allowArchived);
 
-    if (body.priority !== undefined) {
+    if (
+      body.priority !== undefined ||
+      body.chatRuntimeOwnerUserId !== undefined
+    ) {
       requireAdminAuthContext(c.var.authContext);
+    }
+    if (
+      body.chatRuntimeOwnerUserId &&
+      !(await prisma.user.findUnique({
+        where: { id: body.chatRuntimeOwnerUserId },
+        select: { id: true },
+      }))
+    ) {
+      throw badRequest("chatRuntimeOwnerUserId names no user");
     }
 
     const coworker = await prisma.$transaction(async (tx) => {
@@ -98,6 +111,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
             capabilities: body.capabilities,
           }),
           ...(body.priority !== undefined && { priority: body.priority }),
+          ...(body.chatRuntimeOwnerUserId !== undefined && {
+            chatRuntimeOwnerUserId: body.chatRuntimeOwnerUserId,
+          }),
           ...(metadata !== undefined && { metadata }),
         },
       });

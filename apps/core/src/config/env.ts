@@ -464,6 +464,16 @@ const baseEnvSchema = z.object({
     .default("true")
     .transform((value) => value === "true"),
 
+  /**
+   * Lets pull Coworkers take @mentions through `sokosumi runtime serve`.
+   * Off: their mentions answer that the Coworker is off, no runtime can claim,
+   * and running turns are fenced. The one switch Core on-call turns.
+   */
+  COWORKER_CHAT_RUNTIME_ENABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
+
   // First-party Soko Bot control plane and Eve runtime.
   SOKO_BOT_ENABLED: z
     .string()

@@ -4165,6 +4165,12 @@ model Coworker {
   sokoBotId String?  @unique @db.Uuid
   sokoBot   SokoBot? @relation(fields: [sokoBotId], references: [id], onDelete: Cascade)
 
+  /// Set only on a pull Coworker, which a local runtime (`sokosumi runtime
+  /// serve`) answers instead of a provider URL: the one person whose own
+  /// @mentions it takes. Platform admins set it.
+  chatRuntimeOwnerUserId String?
+  chatRuntimeOwner       User?   @relation("CoworkerChatRuntimeOwner", fields: [chatRuntimeOwnerUserId], references: [id], onDelete: SetNull)
+
   coworkerApiKeys CoworkerApiKey[]
   assignments     CoworkerAssignment[]
   workspaceAccess CoworkerWorkspaceAccess[]
@@ -5461,9 +5467,19 @@ model CoworkerApiKey {
   sokoBotId String?  @db.Uuid
   sokoBot   SokoBot? @relation(fields: [sokoBotId], references: [id], onDelete: Cascade)
 
+  /// Set on a chat runtime key: it works only on the Coworker chat runtime
+  /// routes, for this Room, on `network`. Other keys never claim chat turns.
+  /// SQL-only CHECK `coworker_api_key_chat_runtime_check`.
+  chatRoomId    String?   @db.Uuid
+  chatRoom      ChatRoom? @relation(fields: [chatRoomId], references: [id], onDelete: Cascade)
+  network       String?
+  /// Last claim poll of a chat runtime key: the runtime is online.
+  runtimeSeenAt DateTime?
+
   @@index([coworkerId])
   @@index([sokoBotId])
   @@index([revokedAt, expiresAt])
+  @@index([chatRoomId])
   @@map("coworker_api_key")
 }
 
@@ -6008,6 +6024,7 @@ model ChatRoom {
   messageSignals   ChatMessageSignal[]
   teamStandups     TeamStandup[]
   cusoEmailThreads CusoEmailThread[]
+  chatRuntimeKeys  CoworkerApiKey[]
 
   // The Channel/Direct slug and directKey CHECKs live in SQL migrations only:
   // Prisma cannot express CHECK constraints.
@@ -6355,6 +6372,19 @@ model ChatRoomMention {
   network           String?
   /// Preprod generation the mention was posted under; null on every Mainnet row.
   preprodGeneration Int?
+
+  /// Pull Coworker turn state. Set when Core admits the mention: a runtime
+  /// may claim it until then, else it answers that the Coworker is offline.
+  runtimeQueuedUntil    DateTime?
+  /// Each claim raises the fence; every runtime write names the fence,
+  /// runner and key of a live lease.
+  runtimeFence          Int       @default(0)
+  runtimeKeyId          String?
+  runtimeRunnerId       String?
+  runtimeLeaseExpiresAt DateTime?
+  /// Set once, when Core grants the one `session/prompt`. A started turn is
+  /// never claimed or retried again.
+  runtimeStartedAt      DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -9280,6 +9310,7 @@ model User {
   // Vendor membership and coworker assignments
   vendorMembers           VendorMember[]
   coworkerAssignments     CoworkerAssignment[]
+  chatRuntimeCoworkers    Coworker[]           @relation("CoworkerChatRuntimeOwner")
   createdVendors          Vendor[]             @relation("VendorCreatedBy")
   vendorMemberInvitesSent VendorMemberInvite[] @relation("VendorMemberInviteInvitedBy")
   vendorMemberInvitesGot  VendorMemberInvite[] @relation("VendorMemberInviteAcceptedBy")

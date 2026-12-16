@@ -3601,6 +3601,50 @@ describe("ChatMessageRow coworker Thought", () => {
     );
   });
 
+  it.each([
+    [
+      "runtime_offline",
+      "MentionStatus.offline",
+      "MentionStatus.offlineBody",
+      true,
+    ],
+    [
+      "runtime_interrupted",
+      "MentionStatus.interrupted",
+      "MentionStatus.interruptedBody",
+      false,
+    ],
+    [
+      "runtime_owner_only",
+      "MentionStatus.failed",
+      "MentionStatus.ownerOnly",
+      false,
+    ],
+  ])(
+    "says why a Coworker runtime did not answer (%s)",
+    (kind, title, body, retry) => {
+      renderRow({
+        message: coworkerMessage({
+          content: "",
+          metadata: {
+            mention_id: "mention_1",
+            mention_failed: true,
+            mention_failure: { kind },
+            in_reply_to_message_id: "source-1",
+          },
+        }),
+        onRetryMention: vi.fn(),
+      });
+
+      const card = screen.getByTestId("coworker-mention-failed");
+      expect(card).toHaveTextContent(title);
+      expect(card).toHaveTextContent(body);
+      expect(screen.queryByTestId("coworker-mention-retry") !== null).toBe(
+        retry,
+      );
+    },
+  );
+
   it("shows the Thought header on empty stream overlay, not the pixel grid", () => {
     renderRow({
       message: coworkerMessage({

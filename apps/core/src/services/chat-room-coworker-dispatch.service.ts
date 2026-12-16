@@ -68,6 +68,7 @@ import {
   failUnclaimedSokoBotMention,
   runSokoBotMentionDispatch,
 } from "./chat-room-soko-bot-dispatch.service";
+import { dispatchPullMention } from "./coworker-chat-runtime.service";
 
 /** Cap Ably thought updates; first beat always publishes. */
 const MENTION_THOUGHT_PUBLISH_MIN_INTERVAL_MS = 250;
@@ -164,6 +165,7 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
           slug: true,
           name: true,
           baseURL: true,
+          chatRuntimeOwnerUserId: true,
         },
       },
       sokoBot: {
@@ -367,6 +369,41 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
 
     if (!mention.coworker) {
       await failWithShell("Mention target is no longer available");
+      return;
+    }
+
+    const runtimeOwnerUserId = mention.coworker.chatRuntimeOwnerUserId;
+    if (runtimeOwnerUserId) {
+      const coworkerId = mention.coworker.id;
+      await dispatchPullMention({
+        mention: {
+          id: mention.id,
+          messageId: mention.message.id,
+          responseMessageId: mention.responseMessageId,
+          runtimeQueuedUntil: mention.runtimeQueuedUntil,
+          network: mention.network,
+          coworkerId,
+          ownerUserId: runtimeOwnerUserId,
+          message: {
+            roomId: mention.message.roomId,
+            parentMessageId: mention.message.parentMessageId,
+            senderUserId: mention.message.senderUserId,
+          },
+        },
+        workspaceId,
+        askedByBot,
+        fail: (error, failureKind) =>
+          failMentionWithCoworkerShell({
+            mentionId,
+            sourceMessageId: mention.message.id,
+            roomId: mention.message.roomId,
+            parentMessageId: mention.message.parentMessageId,
+            coworkerId,
+            existingPlaceholderId: mention.responseMessageId,
+            error,
+            failureKind,
+          }),
+      });
       return;
     }
 

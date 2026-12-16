@@ -110,20 +110,31 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           id: mentionId,
           messageId,
           status: "failed",
+          // A local runtime may already have run a started turn.
+          runtimeStartedAt: null,
         },
         data: {
           status: "pending",
           error: null,
+          runtimeQueuedUntil: null,
+          runtimeKeyId: null,
+          runtimeRunnerId: null,
+          runtimeLeaseExpiresAt: null,
         },
         select: { network: true, preprodGeneration: true },
       });
       if (!reset) {
         const mention = await tx.chatRoomMention.findFirst({
           where: { id: mentionId, messageId },
-          select: { id: true },
+          select: { id: true, runtimeStartedAt: true },
         });
         if (!mention) {
           throw notFound("Mention not found");
+        }
+        if (mention.runtimeStartedAt) {
+          throw conflict(
+            "This request may already have run on the Coworker's computer. Ask again in a new message.",
+          );
         }
         throw conflict("Mention is not failed");
       }
