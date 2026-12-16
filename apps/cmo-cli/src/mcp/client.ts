@@ -14,7 +14,6 @@ export interface McpProgressEvent {
 
 export interface McpToolCallResult<T = unknown> {
   raw: Record<string, unknown>;
-  isError: boolean;
   text: string;
   data: T | null;
 }
@@ -384,5 +383,5 @@ function readToolResult<T>(
     throw new McpToolError(name, message, data ?? text);
   }
 
-  return { raw: result, isError, text, data };
+  return { raw: result, text, data };
 }

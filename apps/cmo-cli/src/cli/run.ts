@@ -236,9 +236,9 @@ export async function runCmoCli(options: RunCliOptions): Promise<number> {
       // Headless / status / JSON / non-TTY mode
       if (parsed.status || parsed.json || !io.isTTY) {
         const authenticated = harness.isAuthenticated;
-        const cusos = authenticated
-          ? await harness.syncProjects().catch(() => [])
-          : [];
+        if (authenticated) {
+          await harness.syncProjects().catch(() => []);
+        }
 
         // If caller passed a website URL while authenticated in non-interactive mode (without --status), hire it directly
         if (authenticated && initialUrl && !parsed.status) {
@@ -270,7 +270,6 @@ export async function runCmoCli(options: RunCliOptions): Promise<number> {
 
         const payload = buildOnboardingStatusPayload({
           authenticated,
-          cusos,
           overview,
         });
         emitResult({

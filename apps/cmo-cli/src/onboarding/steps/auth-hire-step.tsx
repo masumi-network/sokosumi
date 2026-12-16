@@ -2,8 +2,7 @@ import { Box, Text, useInput } from "ink";
 import { type ReactElement, useEffect, useEffectEvent, useState } from "react";
 import type { CmoHarness } from "../../harness/engine.js";
 import type { CusoProjectSummary } from "../../harness/format.js";
-
-const IRIS = "#FF51FF";
+import { IRIS } from "../../tui/theme.js";
 
 export interface AuthHireStepProps {
   harness: CmoHarness;

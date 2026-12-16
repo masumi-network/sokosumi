@@ -1,10 +1,8 @@
 import { Box, Text, useInput } from "ink";
 import { type ReactElement, useEffect, useState } from "react";
 import type { CmoHarness } from "../../harness/engine.js";
+import { IRIS, SPINNER_FRAMES } from "../../tui/theme.js";
 import type { OnboardingOverview } from "../state.js";
-
-const IRIS = "#FF51FF";
-const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 export interface ResearchStepProps {
   harness: CmoHarness;
@@ -32,7 +30,7 @@ export function ResearchStep({
   useEffect(() => {
     if (failed) return;
     const spin = setInterval(() => {
-      setSpinnerIdx((i) => (i + 1) % SPINNER.length);
+      setSpinnerIdx((i) => (i + 1) % SPINNER_FRAMES.length);
     }, 90);
     const clock = setInterval(() => {
       setElapsedSec((s) => s + 1);
@@ -117,7 +115,7 @@ export function ResearchStep({
       <Box justifyContent="space-between">
         <Box gap={1}>
           <Text color={failed ? "red" : IRIS}>
-            {failed ? "!" : SPINNER[spinnerIdx]}
+            {failed ? "!" : SPINNER_FRAMES[spinnerIdx]}
           </Text>
           <Text bold>
             {failed

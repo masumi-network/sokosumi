@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import type { CoreHttpClient } from "../../../src/api/http-client.js";
-import {
-  type CommandOptions,
-  record,
-} from "../../../src/cli/commands/command-helpers.js";
+import { asRecord } from "../../../src/api/models/parse-helpers.js";
+import { type CommandOptions } from "../../../src/cli/commands/command-helpers.js";
 import { runTasksCommand } from "../../../src/cli/commands/tasks.js";
 import { classifyError, EXIT_CODES } from "../../../src/cli/errors.js";
 
@@ -1253,7 +1251,7 @@ test("tasks create attaches labels after Core accepts the Task, in its Workspace
     "POST /v1/drive/labels",
     `PATCH /v1/tasks/${TASK_UUID}`,
   ]);
-  assert.equal(record(calls[0].body).workspaceTagIds, undefined);
+  assert.equal(asRecord(calls[0].body).workspaceTagIds, undefined);
   assert.deepEqual(
     calls.find(
       (call) => call.method === "POST" && call.path === "/v1/drive/labels",

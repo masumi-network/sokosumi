@@ -1,4 +1,5 @@
 import type { CoworkerWorkspaceAccess } from "../../api/models/coworker-workspace-access.js";
+import { asRecord } from "../../api/models/parse-helpers.js";
 import { hasPlatformAdminRole } from "../../api/models/user-identity.js";
 import {
   createCoworker,
@@ -35,7 +36,6 @@ import {
   parseInteger,
   parsePositiveInteger,
   readOptionalJsonObject,
-  record,
   truncate,
   writeJson,
   writeText,
@@ -60,7 +60,7 @@ function rethrowCoworkerCreationError(
   const failure = error instanceof Error ? error : new Error(String(error));
   const status = "status" in failure ? failure.status : undefined;
   if (status === 403) {
-    const body = "body" in failure ? record(failure.body) : {};
+    const body = "body" in failure ? asRecord(failure.body) : {};
     const guidance = [
       "Check the signed-in Preprod account with `sokosumi --preprod auth whoami --json`.",
     ];
@@ -89,7 +89,7 @@ function rethrowWorkspaceAccessError(
     "status" in error &&
     error.status === 400 &&
     "body" in error &&
-    record(error.body).message === TERMINAL_ACCESS_MESSAGE
+    asRecord(error.body).message === TERMINAL_ACCESS_MESSAGE
   )
     throw new Error(
       `Coworker ${coworkerId} Workspace access was denied or revoked. Keep this Coworker ID. Ask a Workspace owner or admin to restore access. Do not register again.`,
@@ -162,7 +162,7 @@ function printCoworkerList(
   }
   const lines = ["Coworkers"];
   for (const raw of coworkers) {
-    const coworker = record(raw);
+    const coworker = asRecord(raw);
     const capabilities =
       Array.isArray(coworker.capabilities) && coworker.capabilities.length
         ? coworker.capabilities.join(", ")
@@ -173,7 +173,7 @@ function printCoworkerList(
     lines.push(`  capabilities: ${capabilities}`);
     if (coworker.company) lines.push(`  company: ${String(coworker.company)}`);
     if (coworker.baseURL) lines.push(`  baseURL: ${String(coworker.baseURL)}`);
-    const channels = record(coworker.metadata).channels;
+    const channels = asRecord(coworker.metadata).channels;
     if (channels && typeof channels === "object" && !Array.isArray(channels)) {
       const values = Object.entries(channels)
         .map(([provider, value]) => `${provider}=${String(value)}`)
@@ -191,8 +191,8 @@ function printCoworker(
   coworker: unknown,
   heading = "",
 ): void {
-  const value = record(coworker);
-  const channels = record(value.metadata).channels;
+  const value = asRecord(coworker);
+  const channels = asRecord(value.metadata).channels;
   const channelText =
     channels && typeof channels === "object" && !Array.isArray(channels)
       ? Object.entries(channels)
@@ -233,7 +233,7 @@ export async function runCoworkersCommand({
       search: option(options, "search"),
       limit,
       fields: (item) => {
-        const value = record(item);
+        const value = asRecord(item);
         return [
           value.id,
           value.slug,
@@ -278,7 +278,7 @@ export async function runCoworkersCommand({
     try {
       const created = await createCoworker(client, payload, signal);
       coworker = created.coworker;
-      isWhitelisted = record(created.response.data).isWhitelisted;
+      isWhitelisted = asRecord(created.response.data).isWhitelisted;
     } catch (error) {
       if (
         error instanceof Error &&
@@ -351,7 +351,7 @@ export async function runCoworkersCommand({
         workspace.connectionOptions,
       );
     }
-    const coworkerId = String(record(coworker).id || "");
+    const coworkerId = String(asRecord(coworker).id || "");
     let workspaceAccess: CoworkerWorkspaceAccess;
     try {
       ({ access: workspaceAccess } = await grantCoworkerWorkspaceAccess(
@@ -408,7 +408,7 @@ export async function runCoworkersCommand({
     }
     if (json) writeJson(stdout, { coworker, workspaceAccess, apiKey });
     else {
-      const coworkerValue = record(coworker);
+      const coworkerValue = asRecord(coworker);
       writeText(stdout, [
         workspaceAccess.status === "PENDING"
           ? `Workspace approval requested for Coworker ${coworkerId}. Access ID: ${workspaceAccess.id}. Keep this Coworker ID. Do not register again.`
@@ -423,13 +423,13 @@ export async function runCoworkersCommand({
         Array.isArray(coworkerValue.capabilities)
           ? `capabilities: ${coworkerValue.capabilities.join(", ")}`
           : undefined,
-        record(apiKey).token
-          ? `coworker api key: ${maskSecret(record(apiKey).token)}`
+        asRecord(apiKey).token
+          ? `coworker api key: ${maskSecret(asRecord(apiKey).token)}`
           : undefined,
-        record(apiKey).token
+        asRecord(apiKey).token
           ? "WARNING: Token is partially masked in text output. Use --json to retrieve the full token."
           : undefined,
-        record(apiKey).token
+        asRecord(apiKey).token
           ? "Store this token securely. It is only returned once."
           : undefined,
       ]);
@@ -522,7 +522,7 @@ export async function runCoworkersCommand({
       printCoworker(
         stdout,
         coworker,
-        `Updated coworker ${String(record(coworker).name || record(coworker).id)} [${String(record(coworker).id)}]`,
+        `Updated coworker ${String(asRecord(coworker).name || asRecord(coworker).id)} [${String(asRecord(coworker).id)}]`,
       );
     return;
   }
@@ -546,10 +546,10 @@ export async function runCoworkersCommand({
     else
       writeText(stdout, [
         `Created API key for coworker ${id}`,
-        record(apiKey).name
-          ? `name: ${String(record(apiKey).name)}`
+        asRecord(apiKey).name
+          ? `name: ${String(asRecord(apiKey).name)}`
           : undefined,
-        `token: ${maskSecret(record(apiKey).token)}`,
+        `token: ${maskSecret(asRecord(apiKey).token)}`,
         "WARNING: Token is partially masked in text output. Use --json to retrieve the full token.",
         "Store this token securely. It is only returned once.",
       ]);

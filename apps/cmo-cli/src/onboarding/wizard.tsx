@@ -8,6 +8,7 @@ import {
 } from "react";
 import type { CmoHarness } from "../harness/engine.js";
 import type { CusoProjectSummary } from "../harness/format.js";
+import { IRIS } from "../tui/theme.js";
 import {
   deriveWizardStep,
   type OnboardingOverview,
@@ -21,7 +22,6 @@ import { ResearchStep } from "./steps/research-step.js";
 import { StrategyStep } from "./steps/strategy-step.js";
 import { SubscribeStep } from "./steps/subscribe-step.js";
 
-const IRIS = "#FF51FF";
 const STEPPER_LABELS = [
   "1 Research",
   "2 Brand",
@@ -137,7 +137,6 @@ export function CmoOnboardingWizard({
 
   const step: WizardStep = deriveWizardStep({
     authenticated,
-    cusos,
     overview,
     launchAcknowledged,
   });

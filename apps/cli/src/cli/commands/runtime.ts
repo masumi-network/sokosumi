@@ -1,5 +1,6 @@
 import { closeSync, openSync, readSync } from "node:fs";
 import { createCoworkerHttpClient } from "../../api/http-client.js";
+import { asRecord } from "../../api/models/parse-helpers.js";
 import { verifyPersonalWorkspace } from "../../api/services/personal-workspace-service.js";
 import {
   createTaskX402Job,
@@ -28,7 +29,6 @@ import {
   optionString,
   parsePositiveInteger,
   readJsonObject,
-  record,
   writeJson,
 } from "./command-helpers.js";
 import {
@@ -362,13 +362,13 @@ export async function runRuntimeCommand({
       return;
     }
     if (command === "receipt") {
-      const response = record(
+      const response = asRecord(
         await client.get(
           `/v1/tasks/${encodeURIComponent(taskId)}/receipt`,
           signal,
         ),
       );
-      const receipt = record(response.data);
+      const receipt = asRecord(response.data);
       const safe = redactSensitive(receipt, [apiKey]);
       if (options.json) {
         writeJson(stdout, safe);
@@ -382,8 +382,8 @@ export async function runRuntimeCommand({
       return;
     }
     if (command === "key-import") {
-      const response = record(await client.get("/v1/coworkers/me", signal));
-      const coworker = record(response.data);
+      const response = asRecord(await client.get("/v1/coworkers/me", signal));
+      const coworker = asRecord(response.data);
       if (
         coworker.id !== coworkerId ||
         coworker.archivedAt !== null ||

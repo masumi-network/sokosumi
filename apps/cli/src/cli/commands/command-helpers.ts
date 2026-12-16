@@ -244,12 +244,6 @@ export function maskSecret(value: unknown): string {
   return token ? `${token.slice(0, 8)}..${token.slice(-4)}` : "(none)";
 }
 
-export function record(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
 /** POSIX single-quote so a pasted command cannot expand `$`, backticks, or `$(...)`. */
 export function shellSingleQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
