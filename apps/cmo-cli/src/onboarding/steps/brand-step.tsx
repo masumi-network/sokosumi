@@ -1,10 +1,9 @@
 import { Box, Text, useInput } from "ink";
 import { type ReactElement, useCallback, useEffect, useState } from "react";
 import type { CmoHarness } from "../../harness/engine.js";
+import { IRIS } from "../../tui/theme.js";
 import { formatBrandQuickRead } from "../formatters.js";
 import type { BrandBrainStatusResponse, OnboardingOverview } from "../state.js";
-
-const IRIS = "#FF51FF";
 
 type BrandMode = "review" | "note_for_no" | "edit_summary" | "request_fix";
 

@@ -1,11 +1,9 @@
 import { Box, Text, useInput } from "ink";
 import { type ReactElement, useCallback, useEffect, useState } from "react";
 import type { CmoHarness } from "../../harness/engine.js";
+import { IRIS, SPINNER_FRAMES } from "../../tui/theme.js";
 import { formatStrategySlide, STRATEGY_SLIDE_TITLES } from "../formatters.js";
 import type { OnboardingOverview, StrategyStatusResponse } from "../state.js";
-
-const IRIS = "#FF51FF";
-const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 type StrategyMode =
   | "deck"
@@ -51,7 +49,7 @@ export function StrategyStep({
   useEffect(() => {
     if (!waitingForPlan && mode !== "waiting_browser_approve" && !busy) return;
     const t = setInterval(() => {
-      setSpinnerIdx((i) => (i + 1) % SPINNER.length);
+      setSpinnerIdx((i) => (i + 1) % SPINNER_FRAMES.length);
     }, 90);
     return () => clearInterval(t);
   }, [waitingForPlan, mode, busy]);
@@ -390,7 +388,7 @@ export function StrategyStep({
     return (
       <Box flexDirection="column" gap={1}>
         <Box gap={1}>
-          <Text color={IRIS}>{SPINNER[spinnerIdx]}</Text>
+          <Text color={IRIS}>{SPINNER_FRAMES[spinnerIdx]}</Text>
           <Text bold>Writing your 4-week marketing strategy...</Text>
         </Box>
         <Box paddingLeft={2}>
@@ -538,7 +536,7 @@ export function StrategyStep({
           paddingX={1}
         >
           <Box gap={1}>
-            <Text color={IRIS}>{SPINNER[spinnerIdx]}</Text>
+            <Text color={IRIS}>{SPINNER_FRAMES[spinnerIdx]}</Text>
             <Text bold>
               Waiting for 1-click confirmation in your browser...
             </Text>

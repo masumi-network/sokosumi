@@ -263,7 +263,7 @@ export function deriveWizardStep(input: {
 }): WizardStep {
   if (!input.authenticated) return "auth";
   if (!input.overview) {
-    return input.cusos.length === 0 ? "hire" : "hire";
+    return "hire";
   }
 
   const { overview } = input;

@@ -1,6 +1,7 @@
 import { Box, Text, useInput } from "ink";
 import { type ReactElement, useCallback, useEffect, useState } from "react";
 import type { CmoHarness } from "../../harness/engine.js";
+import { IRIS, SPINNER_FRAMES } from "../../tui/theme.js";
 import {
   buildLaunchChannelRows,
   type LaunchChannelRow,
@@ -11,9 +12,6 @@ import {
   readSelfiePhotoBase64,
   type StrategyStatusResponse,
 } from "../state.js";
-
-const IRIS = "#FF51FF";
-const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 type LaunchMode =
   | "list"
@@ -93,7 +91,7 @@ export function LaunchStep({
   useEffect(() => {
     if (mode !== "connecting" && !busy) return;
     const t = setInterval(() => {
-      setSpinnerIdx((i) => (i + 1) % SPINNER.length);
+      setSpinnerIdx((i) => (i + 1) % SPINNER_FRAMES.length);
     }, 90);
     return () => clearInterval(t);
   }, [mode, busy]);
@@ -427,7 +425,7 @@ export function LaunchStep({
           paddingX={1}
         >
           <Box gap={1}>
-            <Text color={IRIS}>{SPINNER[spinnerIdx]}</Text>
+            <Text color={IRIS}>{SPINNER_FRAMES[spinnerIdx]}</Text>
             <Text bold>
               Waiting for {connectingProvider} OAuth in browser...
             </Text>
