@@ -13,7 +13,7 @@ import {
   markAdminSeoAlertHandled,
   reopenAdminSeoAlert,
 } from "./admin-seo-alert-handled";
-import { listAdminSeoAlerts } from "./admin-seo-alerts";
+import { listAdminSeoAlerts, readAdminSeoTimeline } from "./admin-seo-alerts";
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -493,7 +493,22 @@ it.skipIf(!enabled)(
         failures: [{ url: "https://shop.test/blocked", reason: "unresolved" }],
       };
       await tx.$executeRaw`UPDATE project_seo_analysis SET request=request || jsonb_build_object('fullAuditRecovery',${JSON.stringify(recovery)}::jsonb) WHERE "taskId"='metered31'`;
+      const timeline = {
+        spans: [
+          { step: "vendor", page: 8, startMs: 100, endMs: 185, records: 2 },
+        ],
+        omitted: 0,
+      };
+      const detail = { version: 1, models: [], steps: [], dataForSeo: [] };
+      await tx.$executeRaw`UPDATE project_seo_analysis SET request=request || jsonb_build_object('fullAuditCostDetail',${JSON.stringify({ ...detail, timeline })}::jsonb) WHERE "taskId"='metered31'`;
       const done = await billing();
+      const saved = done.billing.find((row) => row.taskId === "metered31")!;
+      expect(saved.hasTimeline).toBe(true);
+      expect(saved.costDetail).toEqual(detail);
+      expect(await readAdminSeoTimeline(saved.id, tx)).toEqual(timeline);
+      await tx.$executeRaw`UPDATE seo_audit SET "archivedAt"=now() WHERE id=${id(31)}::uuid`;
+      expect(await readAdminSeoTimeline(saved.id, tx)).toBeUndefined();
+      await tx.$executeRaw`UPDATE seo_audit SET "archivedAt"=NULL WHERE id=${id(31)}::uuid`;
       expect(done.pricingAttention).toBe(1);
       expect(await incident("metered32")).toMatchObject({
         severity: "critical",

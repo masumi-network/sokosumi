@@ -282,6 +282,9 @@ export const AdminSeoAlertsSchema = {
                         ],
                         additionalProperties: false
                     },
+                    hasTimeline: {
+                        type: 'boolean'
+                    },
                     costDetail: {
                         anyOf: [
                             {
@@ -952,6 +955,9 @@ export const SeoFullAuditCostDetailSchema = {
                 1
             ]
         },
+        timeline: {
+            $ref: '#/components/schemas/SeoAuditTimeline'
+        },
         models: {
             type: 'array',
             items: {
@@ -1104,6 +1110,399 @@ export const SeoFullAuditCostDetailSchema = {
         'models',
         'dataForSeo',
         'steps'
+    ],
+    additionalProperties: false
+} as const;
+
+export const SeoAuditTimelineSchema = {
+    type: 'object',
+    properties: {
+        spans: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    step: {
+                        type: 'string',
+                        pattern: '^[a-zA-Z0-9_.:/@-]{1,120}$'
+                    },
+                    startMs: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 9007199254740991
+                    },
+                    endMs: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 9007199254740991
+                    },
+                    page: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 9007199254740991
+                    },
+                    failed: {
+                        type: 'boolean'
+                    },
+                    records: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 9007199254740991
+                    },
+                    gaps: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 9007199254740991
+                    },
+                    model: {
+                        type: 'string',
+                        pattern: '^[a-zA-Z0-9_.:/@-]{1,120}$'
+                    },
+                    provider: {
+                        type: 'string',
+                        pattern: '^[a-zA-Z0-9_.:/@-]{1,120}$'
+                    },
+                    attempt: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 9007199254740991
+                    },
+                    inputTokens: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 9007199254740991
+                    },
+                    outputTokens: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 9007199254740991
+                    },
+                    cacheTokens: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 9007199254740991
+                    },
+                    microUsd: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 9007199254740991
+                    },
+                    input: {
+                        type: 'object',
+                        properties: {
+                            urls: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    maxLength: 180,
+                                    pattern: '^https?:\\/\\/[^?#@\\s]+$'
+                                },
+                                maxItems: 6
+                            },
+                            amounts: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    pattern: '^(?:[$€£]\\d{1,6}(?:[.,]\\d{1,2})?|\\d{1,6}(?:[.,]\\d{1,2})?(?:USD|EUR|GBP))$'
+                                },
+                                maxItems: 12
+                            },
+                            items: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            refs: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            steps: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            keywords: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            features: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            topics: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            actions: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            pages: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            competitors: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            ideas: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            queries: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            products: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            links: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            candidates: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            hosts: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            rows: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            ok: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            errors: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            walls: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            empty: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            checks: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            cases: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            findings: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            seeds: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            forms: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            }
+                        },
+                        additionalProperties: false
+                    },
+                    results: {
+                        type: 'object',
+                        properties: {
+                            urls: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    maxLength: 180,
+                                    pattern: '^https?:\\/\\/[^?#@\\s]+$'
+                                },
+                                maxItems: 6
+                            },
+                            amounts: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    pattern: '^(?:[$€£]\\d{1,6}(?:[.,]\\d{1,2})?|\\d{1,6}(?:[.,]\\d{1,2})?(?:USD|EUR|GBP))$'
+                                },
+                                maxItems: 12
+                            },
+                            items: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            refs: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            steps: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            keywords: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            features: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            topics: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            actions: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            pages: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            competitors: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            ideas: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            queries: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            products: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            links: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            candidates: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            hosts: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            rows: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            ok: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            errors: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            walls: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            empty: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            checks: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            cases: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            findings: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            seeds: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            forms: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            }
+                        },
+                        additionalProperties: false
+                    }
+                },
+                required: [
+                    'step',
+                    'startMs',
+                    'endMs'
+                ],
+                additionalProperties: false
+            },
+            minItems: 1,
+            maxItems: 1500
+        },
+        omitted: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 9007199254740991
+        }
+    },
+    required: [
+        'spans',
+        'omitted'
     ],
     additionalProperties: false
 } as const;

@@ -135,6 +135,7 @@ export const adminSeoBillingRow = z.object({
   dataBudgetUsd: z.number().nonnegative().nullable(),
   chargedCredits: z.number().nonnegative().nullable(),
   cost: seoFullAuditCostSchema.nullable(),
+  hasTimeline: z.boolean().optional(),
   costDetail: z.union([seoFullAuditCostDetailSchema, z.null()]).optional(),
   recovery: z.union([seoFullAuditRecoverySchema, z.null()]).optional(),
 });

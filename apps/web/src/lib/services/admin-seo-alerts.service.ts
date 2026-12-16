@@ -1,6 +1,7 @@
 import "server-only";
 
 import {
+  getAdminSeoAuditTimeline,
   type ListAdminSeoActionImpactData,
   type ListAdminSeoAlertsData,
   listAdminSeoActionImpact,
@@ -58,4 +59,14 @@ export async function reopenSeoAlert(id: string, seenAt: Date) {
       reopenAdminSeoAlert({ client, path: { id }, query: { seenAt } }),
     "Failed to reopen the SEO audit alert",
   );
+}
+
+export async function readAdminSeoAuditTimeline(id: string) {
+  const result = await executeCoreOperation(
+    createCoreGeneratedClient,
+    (client) =>
+      getAdminSeoAuditTimeline({ client, path: { id }, cache: "no-store" }),
+    "Failed to load the SEO audit timeline",
+  );
+  return result.data;
 }

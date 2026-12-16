@@ -76,6 +76,7 @@ export type AdminSeoAlerts = {
             dataForSeoMicroUsd: number;
             otherApiMicroUsd: number;
         } | null;
+        hasTimeline?: boolean;
         costDetail?: SeoFullAuditCostDetail | null;
         recovery?: {
             version: 1;
@@ -167,6 +168,7 @@ export type AdminSeoAlerts = {
 
 export type SeoFullAuditCostDetail = {
     version: 1;
+    timeline?: SeoAuditTimeline;
     models: Array<{
         /**
          * 1 to 200 characters, with no NUL character and no unpaired UTF-16 surrogate.
@@ -204,6 +206,84 @@ export type SeoFullAuditCostDetail = {
         dataForSeoMicroUsd: number;
         otherApiMicroUsd: number;
     }>;
+};
+
+export type SeoAuditTimeline = {
+    spans: Array<{
+        step: string;
+        startMs: number;
+        endMs: number;
+        page?: number;
+        failed?: boolean;
+        records?: number;
+        gaps?: number;
+        model?: string;
+        provider?: string;
+        attempt?: number;
+        inputTokens?: number;
+        outputTokens?: number;
+        cacheTokens?: number;
+        microUsd?: number;
+        input?: {
+            urls?: Array<string>;
+            amounts?: Array<string>;
+            items?: number;
+            refs?: number;
+            steps?: number;
+            keywords?: number;
+            features?: number;
+            topics?: number;
+            actions?: number;
+            pages?: number;
+            competitors?: number;
+            ideas?: number;
+            queries?: number;
+            products?: number;
+            links?: number;
+            candidates?: number;
+            hosts?: number;
+            rows?: number;
+            ok?: number;
+            errors?: number;
+            walls?: number;
+            empty?: number;
+            checks?: number;
+            cases?: number;
+            findings?: number;
+            seeds?: number;
+            forms?: number;
+        };
+        results?: {
+            urls?: Array<string>;
+            amounts?: Array<string>;
+            items?: number;
+            refs?: number;
+            steps?: number;
+            keywords?: number;
+            features?: number;
+            topics?: number;
+            actions?: number;
+            pages?: number;
+            competitors?: number;
+            ideas?: number;
+            queries?: number;
+            products?: number;
+            links?: number;
+            candidates?: number;
+            hosts?: number;
+            rows?: number;
+            ok?: number;
+            errors?: number;
+            walls?: number;
+            empty?: number;
+            checks?: number;
+            cases?: number;
+            findings?: number;
+            seeds?: number;
+            forms?: number;
+        };
+    }>;
+    omitted: number;
 };
 
 export type AdminSeoActionImpact = {
@@ -23807,6 +23887,84 @@ export type ListAdminSeoAlertsResponses = {
 };
 
 export type ListAdminSeoAlertsResponse = ListAdminSeoAlertsResponses[keyof ListAdminSeoAlertsResponses];
+
+export type GetAdminSeoAuditTimelineData = {
+    body?: never;
+    path: {
+        /**
+         * Analysis run id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/admin/seo-alerts/{id}/timeline';
+};
+
+export type GetAdminSeoAuditTimelineErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * No recording for this run
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetAdminSeoAuditTimelineError = GetAdminSeoAuditTimelineErrors[keyof GetAdminSeoAuditTimelineErrors];
+
+export type GetAdminSeoAuditTimelineResponses = {
+    /**
+     * Recorded audit steps
+     */
+    200: {
+        data: SeoAuditTimeline;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetAdminSeoAuditTimelineResponse = GetAdminSeoAuditTimelineResponses[keyof GetAdminSeoAuditTimelineResponses];
 
 export type ReopenAdminSeoAlertData = {
     body?: never;

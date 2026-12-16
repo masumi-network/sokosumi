@@ -127,6 +127,28 @@ describe("admin router (real mount, real auth + admin guard)", () => {
     getOrgBySlugMock.mockResolvedValue(null);
   });
 
+  it("only lets an admin retrieve the selected run's recorded timeline", async () => {
+    const url =
+      "http://localhost/seo-alerts/01960001-0001-7001-8001-000000000002/timeline";
+    getSessionMock.mockResolvedValue(null);
+    expect((await adminRouter.request(url)).status).toBe(401);
+    mockSession("user");
+    expect((await adminRouter.request(url)).status).toBe(403);
+    expect(queryRawMock).not.toHaveBeenCalled();
+    mockSession("admin");
+    const timeline = {
+      spans: [{ step: "vendor", page: 8, startMs: 10, endMs: 90, records: 2 }],
+      omitted: 0,
+    };
+    queryRawMock
+      .mockResolvedValueOnce([{ timeline }])
+      .mockResolvedValueOnce([]);
+    const response = await adminRouter.request(url);
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).toEqual(timeline);
+    expect((await adminRouter.request(url)).status).toBe(404);
+  });
+
   it("serves SEO alert counts only to an authenticated admin", async () => {
     getSessionMock.mockResolvedValue(null);
     expect(
