@@ -18,6 +18,7 @@ import { AccountMenu } from "../account-menu";
 import { CusoFace } from "../cuso";
 import type { StartTopUp } from "../top-up";
 import { BRAND_PAGES, BrandIdentity, ToolsMenu } from "./brand-menu";
+import { ChatCount } from "./chat-count";
 import { CusoStatus } from "./cuso-status";
 import { SidebarCreditsRing } from "./sidebar-credits-ring";
 import { ViewLink } from "./view-link";
@@ -43,6 +44,7 @@ export function initial(text: string): string {
 }
 
 interface SidebarProps {
+  unread?: number;
   overview: CmoOverview;
   view: View;
   onSelect: (view: View) => void;
@@ -70,6 +72,7 @@ interface SidebarProps {
  * puts the person above the stage and separates the tools from the Business.
  */
 export function Sidebar({
+  unread = 0,
   overview,
   view,
   onSelect,
@@ -116,6 +119,7 @@ export function Sidebar({
         >
           <CusoFace size={26} />
           <span className="nav-label">Chat with {AGENT_NAME}</span>
+          <ChatCount count={unread} />
         </ViewLink>
         <div className="nav-main">
           {MAIN.map(link)}

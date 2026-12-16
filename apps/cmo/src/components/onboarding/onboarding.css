@@ -255,6 +255,7 @@ body:has(.cookie-panel) .ob-hire {
 }
 
 .ob-main > .ob-hire {
+  gap: 16px;
   --ob-col: 820px;
 }
 
@@ -1156,20 +1157,145 @@ body:has(.cookie-panel) .ob-hire {
   max-width: 520px;
 }
 
-.ob-hire .ob-google-choice {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  width: min(100%, 520px);
-  text-align: left;
-  cursor: pointer;
-}
-.ob-google-choice input {
-  flex: none;
-  margin: 4px 0 0;
-  accent-color: var(--primary);
+.ob-hire-intro {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
 }
 
+.ob-hire-intro .ob-display {
+  margin: 0;
+  font-size: clamp(1.75rem, 4vw, 2.75rem);
+}
+
+.ob-google {
+  width: min(100%, 520px);
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+  text-align: left;
+}
+
+.ob-google-sources {
+  min-width: 0;
+  margin: 0;
+  padding: 0 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.ob-google-intro {
+  padding: 16px 0 14px;
+}
+
+.ob-google-intro strong {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.ob-google-intro p,
+.ob-google-sources small {
+  display: block;
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.ob-google-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 62px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.ob-google-row b {
+  font-weight: 600;
+}
+.ob-google-row small {
+  margin-top: 2px;
+}
+label.ob-google-row {
+  cursor: pointer;
+}
+.ob-google-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.ob-google-row input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--foreground);
+}
+.ob-google-row:has(:focus-visible) {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+.ob-google-sources .ob-google-hint {
+  padding: 12px 0;
+  margin: 0;
+  border-top: 1px solid var(--border);
+  font-size: 0.75rem;
+}
+.ob-google-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.ob-google-actions .ob-link {
+  min-height: 40px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+}
+
+.ob-google-actions .button {
+  margin-left: auto;
+  order: 1;
+}
+.ob-google-actions .button-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 540px) {
+  .ob-google-actions {
+    justify-content: center;
+  }
+  .ob-google-actions .button {
+    order: 0;
+    width: 100%;
+  }
+  .ob-google-sources {
+    padding-inline: 12px;
+  }
+  .ob-google-row {
+    gap: 8px;
+  }
+  .ob-google-row .status-text {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
 .ob-hire-row {
   display: flex;
   flex-wrap: wrap;
@@ -1178,12 +1304,6 @@ body:has(.cookie-panel) .ob-hire {
 
 .ob-hire-row input {
   flex: 1 1 220px;
-}
-
-.ob-hire-lead {
-  max-width: 46ch;
-  font-size: 1rem;
-  line-height: 1.5rem;
 }
 
 /* Quiet capability pills under the hire intro: wrap cleanly on any screen. */

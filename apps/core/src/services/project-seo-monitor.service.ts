@@ -367,7 +367,16 @@ export async function releaseSeoMonitorRun(
   const saved =
     !manualApproval && packet.requiresApprovalRecord
       ? await readMonitorApproval(tx, actor, schedule.id)
-      : undefined;
+      : !manualApproval &&
+          packet.analysis.kind === "audit_full" &&
+          actor.owner.kind === "project"
+        ? await (await import("./cmo-audit-access")).cmoMonitorApproval(
+            tx,
+            actor,
+            schedule.id,
+            input.pageIds ?? [],
+          )
+        : undefined;
   const analysis = await requestProjectSeoAnalysisInTransaction(
     actor,
     input,

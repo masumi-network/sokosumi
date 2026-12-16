@@ -2018,29 +2018,51 @@ button.cuso-says:focus-visible {
   width: 64px;
   height: 64px;
   padding: 0;
-  border: var(--line-width) solid var(--line);
-  border-radius: 50%;
-  background: var(--card);
-  background-clip: padding-box;
-  box-shadow: var(--shadow);
+  border: 0;
+  background: transparent;
   color: var(--foreground);
   cursor: pointer;
-  transition:
-    background-color 80ms,
-    border-color 80ms,
-    box-shadow 80ms,
-    transform 80ms;
+  transition: transform 80ms;
 }
 
-.chat-bubble:hover {
-  border-color: var(--control-line-strong);
-  background: var(--surface);
+.chat-bubble-icon {
+  filter: drop-shadow(var(--shadow));
 }
 
 .chat-bubble:active {
   transform: translate(var(--offset), var(--offset));
-  box-shadow: none;
-  background: var(--press);
+}
+
+.chat-bubble:active .chat-bubble-icon {
+  filter: none;
+}
+
+.chat-count {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 26px;
+  height: 22px;
+  padding-inline: 5px;
+  border: var(--line-width) solid var(--face-ink);
+  border-radius: var(--radius);
+  background: var(--warn);
+  color: var(--primary-foreground);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.chat-bubble .chat-count {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat-count {
+    animation: chat-bubble-cuso-in 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
 }
 
 .chat-bubble:focus-visible {
@@ -2057,7 +2079,7 @@ button.cuso-says:focus-visible {
   height: 12px;
   border: var(--line-width) solid var(--line);
   border-radius: 50%;
-  background: var(--primary);
+  background: var(--ok);
 }
 
 /* Open, Cuso stays in the bubble and a small X on his corner says a press
@@ -2498,13 +2520,15 @@ button.cuso-says:focus-visible {
   transform-origin: 50% 90%;
 }
 
-/* His face fills the round bubble. */
+/* His face fills the round bubble. The launcher now follows the sidebar’s stepped speech bubble. */
 .chat-bubble-icon,
 .chat-bubble-face {
   place-self: stretch;
 }
 
 .chat-bubble-face .cuso-face-live {
+  border: 0;
+  border-radius: 0;
   width: 100%;
   height: 100%;
 }
@@ -2544,6 +2568,7 @@ button.cuso-says:focus-visible {
 
 /* His face in parts (`ChatBubbleFace`): each part moves about its own centre. */
 .cuso-face-live .cf-skin {
+  stroke: var(--here);
   fill: var(--iris);
 }
 .cuso-face-live .cf-black {

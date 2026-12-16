@@ -139,6 +139,11 @@ function sqlText(first: unknown): string {
 
 const mockPrisma = vi.hoisted(() => ({
   $transaction: vi.fn(),
+  $queryRawUnsafe: vi.fn(async () =>
+    trackDb(async () => [
+      { count: 2, updatedAt: new Date("2026-01-05T09:00:00Z") },
+    ]),
+  ),
   $queryRaw: vi.fn(async (first: unknown) => {
     const sql = sqlText(first);
     // `findCusoOverviewForMember` runs before the bounded fan-out phase.
@@ -650,6 +655,13 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     expect(data.workspaceId).toBe(WORKSPACE_ID);
     expect(data.sokoBotId).toBe(BOT_ID);
     expect(data.roomId).toBe(ROOM_ID);
+    expect(data.chatUnreadCount).toBe(2);
+    expect(data.chatRoomRevision).toBe("2026-01-05T09:00:00.000Z");
+    expect(mockPrisma.$queryRawUnsafe).toHaveBeenCalledWith(
+      expect.any(String),
+      ROOM_ID,
+      "user-1",
+    );
     expect(data.strategyVersion?.id).toBe(STRATEGY_ID);
     expect(data.mailingListSize).toBe(42);
     expect(data.postRevisions).toEqual({ [POST_ID]: 2 });
@@ -775,6 +787,8 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     const { data } = await response.json();
 
     expect(data.projectId).toBe(PROJECT_ID);
+    expect(data.chatUnreadCount).toBe(2);
+    expect(data.chatRoomRevision).toBe("2026-01-05T09:00:00.000Z");
     expect(data.calendarRevision).toContain("|3|");
     expect(data.updatesRevision).toBe("0::::");
     expect(data).not.toHaveProperty("strategy");

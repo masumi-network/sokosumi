@@ -375,17 +375,49 @@ it("offers both Google sources during Research without blocking the questions", 
   await press("Connect Google");
   const dialog = container.querySelector("dialog[open]");
   expect(dialog?.textContent).not.toContain("Shopify");
-  const buttons =
-    dialog?.querySelectorAll<HTMLButtonElement>(".sc-sources button");
-  expect(buttons).toHaveLength(2);
-  for (const connect of buttons ?? []) await act(async () => connect.click());
+  const choices = dialog?.querySelectorAll<HTMLInputElement>(
+    'input[name="setupGoogle"]',
+  );
+  expect(choices).toHaveLength(2);
+  const submit = dialog?.querySelector<HTMLButtonElement>(
+    'button[type="submit"]',
+  );
+  await act(async () => submit?.click());
+  expect(text()).toContain("Try again.");
+  await act(async () => choices?.[0]?.click());
+  await act(async () => submit?.click());
   expect(connectMeasurement.mock.calls).toEqual([
-    ["google_analytics", "research"],
-    ["google_search_console", "research"],
+    ["google_analytics", "research", true, "both"],
+    ["google_search_console", "research", false, "search_console"],
   ]);
   await press("Back to setup");
   await press("Yes");
   expect(text()).toContain("2 of 2");
+});
+
+it("reuses Analytics and offers only the missing Search Console connection", async () => {
+  const overview = asking();
+  overview.measurement = cmoOverview().measurement;
+  const connectMeasurement = vi.fn(async () => ({ url: null, error: null }));
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={overview}
+        messages={[]}
+        actions={actionsFor({ connectMeasurement })}
+      />,
+    ),
+  );
+  await press("Connect Google Search Console");
+  const dialog = container.querySelector("dialog[open]");
+  expect(dialog?.textContent).toContain("Connected");
+  expect(dialog?.querySelectorAll('input[name="setupGoogle"]')).toHaveLength(1);
+  await act(async () =>
+    dialog?.querySelector<HTMLButtonElement>('button[type="submit"]')?.click(),
+  );
+  expect(connectMeasurement.mock.calls).toEqual([
+    ["google_search_console", "research", false, "both"],
+  ]);
 });
 
 it("does not offer to connect accounts inherited by a test copy", async () => {
@@ -426,10 +458,12 @@ it("ignores a late Google redirect once setup is dismissed", async () => {
       ),
     );
     const connect = container.querySelector<HTMLButtonElement>(
-      ".google-dialog .sc-sources button",
+      '.google-dialog button[type="submit"]',
     );
     expect(connect).toBeTruthy();
-    await act(async () => connect?.click());
+    act(() => {
+      connect?.click();
+    });
     await press("Back to setup");
     await act(async () =>
       resolve({ url: "https://example.test/authorize", error: null }),

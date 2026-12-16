@@ -22,6 +22,7 @@ import {
   measureReturnError,
 } from "../lib/connect-return";
 import { asSignedInPersonInPage, renderRequestHeaders } from "../lib/core";
+import { GOOGLE_SOURCES } from "../lib/google-setup";
 import { LAST_CUSO_COOKIE } from "../lib/last-cuso";
 import { monthRevision } from "../lib/month";
 import { isValidPersonName, personName } from "../lib/person-name";
@@ -85,6 +86,7 @@ import {
   loadTrendBreakouts,
   loadTrendPost,
   loadTrendWatchlist,
+  markChatRead,
   markLandingPageLive,
   markUpgradeSeen,
   onboard,
@@ -108,6 +110,7 @@ import {
   sendNewsletterTestEmail,
   setAdBudget,
   setAdCampaignStatus,
+  setAuditAccess,
   setChannelMode,
   setEmailAsks,
   setNewsletterSendingDomain,
@@ -240,6 +243,7 @@ export interface HomeSearchParams {
   connect?: string | string[];
   ads?: string | string[];
   measure?: string | string[];
+  retry?: string | string[];
   from?: string | string[];
   signed_in?: string | string[];
   /** Optional weekly commercial job id to open directly on the Calendar. */
@@ -356,6 +360,7 @@ export async function Home({ searchParams, view }: HomeProps) {
   const room = cusoRoom(overview);
   const adsError = adsReturnErrorFromCode(first(params.ads) ?? null);
   const measureError = measureReturnError(first(params.measure) ?? null);
+  const retry = first(params.retry);
   if (overview.onboardingStep !== "done" || backInHiring) {
     const skipped = await skippedSteps(projectId);
     // The app's pages open once onboarding ends; until then it is the first run.
@@ -378,7 +383,14 @@ export async function Home({ searchParams, view }: HomeProps) {
             : await loadPlans().catch(() => [])
         }
         googleSetup={
-          first(params.from) === "research" ? { error: measureError } : null
+          first(params.from) === "research"
+            ? {
+                error: measureError,
+                initial: GOOGLE_SOURCES.filter(
+                  (source) => !retry || retry === "both" || retry === source,
+                ),
+              }
+            : null
         }
         returnedFromCheckout={step === "subscribed"}
         actions={{
@@ -460,6 +472,7 @@ export async function Home({ searchParams, view }: HomeProps) {
       measureError={measureError}
       actions={{
         loadApp: loadApp.bind(null, projectId),
+        markChatRead: markChatRead.bind(null, room),
         loadComments: loadComments.bind(null, projectId),
         loadChatWorkText: loadChatWorkText.bind(null, projectId),
         loadChatWorkTable: loadChatWorkTable.bind(null, projectId),
@@ -471,6 +484,7 @@ export async function Home({ searchParams, view }: HomeProps) {
         scheduleCommercial: scheduleCommercial.bind(null, projectId),
         loadResults: loadResults.bind(null, projectId),
         loadSeo: loadSeo.bind(null, projectId),
+        setAuditAccess: setAuditAccess.bind(null, projectId),
         searchKeywords: searchKeywords.bind(null, projectId),
         setSeoSuggestionStatus: setSeoSuggestionStatus.bind(null, projectId),
         markLandingPageLive: markLandingPageLive.bind(null, projectId),

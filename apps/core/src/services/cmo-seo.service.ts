@@ -592,34 +592,47 @@ export async function readCmoSeo(
 ): Promise<CmoSeo> {
   const cuso = "sokoBotId" in target ? target : await requireCuso(target);
   const latestAudit = latestCmoSeoAudit(cuso.projectId);
-  const [market, audit, [searchConsole, site], suggestions, searches, left] =
-    await Promise.all([
-      cmoSeoMarket(cuso),
-      readCmoSeoAudit(cuso, latestAudit),
-      readCmoSearchConsole(cuso, now).then(
-        async (searchConsole) =>
-          [
-            searchConsole,
-            await siteSearchesFor(cuso.projectId, latestAudit),
-          ] as const,
-      ),
-      latestAudit.then(async (latest) => {
-        await seedAuditPageChanges(cuso.projectId, latest);
-        return prisma.projectSeoSuggestion.findMany({
-          where: { projectId: cuso.projectId, status: { not: "dismissed" } },
-          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-          take: 100,
-        });
-      }),
-      recentKeywordSearches(cuso.projectId, KEYWORD_SEARCHES_SHOWN),
-      keywordSearchesLeft(cuso.projectId, now),
-    ]);
+  const [
+    market,
+    audit,
+    [searchConsole, site],
+    suggestions,
+    searches,
+    left,
+    googleAuditAccess,
+  ] = await Promise.all([
+    cmoSeoMarket(cuso),
+    readCmoSeoAudit(cuso, latestAudit),
+    readCmoSearchConsole(cuso, now).then(
+      async (searchConsole) =>
+        [
+          searchConsole,
+          await siteSearchesFor(cuso.projectId, latestAudit),
+        ] as const,
+    ),
+    latestAudit.then(async (latest) => {
+      await seedAuditPageChanges(cuso.projectId, latest);
+      return prisma.projectSeoSuggestion.findMany({
+        where: { projectId: cuso.projectId, status: { not: "dismissed" } },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 100,
+      });
+    }),
+    recentKeywordSearches(cuso.projectId, KEYWORD_SEARCHES_SHOWN),
+    keywordSearchesLeft(cuso.projectId, now),
+    "userId" in target
+      ? import("./cmo-audit-access").then(({ readCmoAuditAccess }) =>
+          readCmoAuditAccess(cuso, target.userId),
+        )
+      : undefined,
+  ]);
   const all = suggestions.map(toSuggestion);
   return {
     websiteUrl: cuso.websiteUrl,
     countryCode: market.countryCode,
     languageCode: market.languageCode,
     audit,
+    ...(googleAuditAccess && { googleAuditAccess }),
     searchConsole,
     articles: all.filter((item) => item.kind === "article"),
     pageChanges: all.filter((item) => item.kind === "page_change"),

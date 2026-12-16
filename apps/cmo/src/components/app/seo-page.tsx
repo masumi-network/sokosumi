@@ -1,6 +1,7 @@
 "use client";
 
 import type {
+  CmoAuditAccess,
   CmoKeywordSearch,
   CmoMeasurement,
   CmoSeo,
@@ -52,6 +53,7 @@ import {
 
 export interface SeoActions {
   loadSeo: () => Promise<CmoSeo | null>;
+  setAuditAccess?: (access: CmoAuditAccess) => Promise<string | null>;
   searchKeywords: (
     topic: string,
   ) => Promise<{ search: CmoKeywordSearch | null; error: string | null }>;
@@ -72,6 +74,8 @@ export interface SeoActions {
   connectMeasurement: (
     provider: CmoMeasurement["provider"],
     from: "seo",
+    alsoSearchConsole?: boolean,
+    audit?: "both" | "search_console",
   ) => Promise<{
     url: string | null;
     error: string | null;
@@ -799,9 +803,21 @@ export function SeoPage({
           <GoogleConnections
             seo={seo}
             sources={measurement}
-            onConnect={(provider) =>
-              actions.connectMeasurement(provider, "seo")
+            onConnect={(provider, alsoSearchConsole, audit) =>
+              actions.connectMeasurement(
+                provider,
+                "seo",
+                alsoSearchConsole,
+                ...(audit ? ([audit] as const) : []),
+              )
             }
+            {...(actions.setAuditAccess && {
+              onAuditAccess: async (access: CmoAuditAccess) => {
+                const error = await actions.setAuditAccess!(access);
+                await refresh();
+                return error;
+              },
+            })}
             measureError={measureError}
           />
         </section>

@@ -110,6 +110,8 @@ export async function collectSeoAuditPerformance(
     return;
   }
   const { actor, access, pages, period } = binding;
+  if (access.cmo && (requestPropertyTotals || requestPageDiscovery))
+    throw conflict("CMO approval covers the audited pages only.");
   const authorize = async (tx: Prisma.TransactionClient) => {
     const current = await readAuditSearchConsoleBinding(tx, taskId, requester);
     if (JSON.stringify(current) !== JSON.stringify(binding))
@@ -132,6 +134,7 @@ export async function collectSeoAuditPerformance(
     {
       taskId,
       connectionVersion: access.connectionVersion,
+      ...(access.cmo && { cmoProof: { ...access, cmo: access.cmo } }),
       pageDiscovery: Boolean(
         access.includePageDiscovery ||
           (requester && requestPageDiscovery && requestPropertyTotals),

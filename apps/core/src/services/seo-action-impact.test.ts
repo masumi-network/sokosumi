@@ -51,7 +51,7 @@ vi.mock("@/lib/db/transaction", () => ({
 }));
 vi.mock("./seo-connections.service", async (original) => ({
   ...(await original<typeof import("./seo-connections.service")>()),
-  resolveSeoStatisticsIntegration: boundary.integration,
+  resolveAuditSearchConsole: boundary.integration,
 }));
 vi.mock("./project-seo-statistics.service", () => ({
   readNativeSeoTool: boundary.read,

@@ -147,7 +147,7 @@ export function screenOverview(screen: Screen): CmoOverview {
           ...source,
           status: "none",
         })),
-        work: work("research", { sectionsSaved: 3 }),
+        work: work("research", { sectionsSaved: 3, startedAt: new Date() }),
       });
     case "writing": {
       const research = work("research", { sectionsSaved: 19 });
