@@ -20,19 +20,17 @@ import { finishAuthInPlace } from "@/lib/auth/finish-auth.client";
 
 import { AuthPage, AuthPageHeader } from "./auth-page";
 
-/** Core's refusals of `POST /auth/claude/sign-up`. */
 type Refusal = "expired" | "exists";
-const REFUSALS = new Map<string, Refusal>([
-  ["X_SIGN_UP_EXPIRED", "expired"],
-  ["x_account_exists", "exists"],
-]);
 
+/** Core's refusals of `POST /auth/claude/sign-up`. */
 function refusalOf(error: unknown): Refusal | undefined {
   const code =
     typeof error === "object" && error !== null && "code" in error
       ? error.code
       : undefined;
-  return typeof code === "string" ? REFUSALS.get(code) : undefined;
+  if (code === "X_SIGN_UP_EXPIRED") return "expired";
+  if (code === "x_account_exists") return "exists";
+  return undefined;
 }
 
 /**
