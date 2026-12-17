@@ -1,9 +1,10 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { asks, recovery, signUps, acquire, release, pending, env } = vi.hoisted(
-  () => ({
+const { asks, welcome, recovery, signUps, acquire, release, pending, env } =
+  vi.hoisted(() => ({
     asks: vi.fn(),
+    welcome: vi.fn(),
     recovery: vi.fn(),
     signUps: vi.fn(),
     acquire: vi.fn(),
@@ -14,13 +15,15 @@ const { asks, recovery, signUps, acquire, release, pending, env } = vi.hoisted(
       LOCK_TIMEOUT: 5000,
       LOCK_TIMEOUT_BUFFER: 1000,
     },
-  }),
-);
+  }));
 vi.mock("@/config/env", () => ({ getEnv: () => env }));
 vi.mock("@/services/cuso-email-asks.service", () => ({
   sendCusoEmailAsks: asks,
   sendCusoRecoveryEmails: recovery,
   sendCmoSignupRecoveryEmails: signUps,
+}));
+vi.mock("@/services/cmo-welcome-email.service", () => ({
+  sendCmoWelcomeEmails: welcome,
 }));
 vi.mock("@/services/sync-lock.service", () => ({
   syncLockService: { acquireLock: acquire, releaseLock: release },
@@ -42,9 +45,10 @@ beforeEach(() => {
 });
 
 describe("Cuso email sync", () => {
-  it("sends email A before the hirer pass, which can bear the deadline", async () => {
+  it("sends the welcome, then email A, before the hirer pass, which can bear the deadline", async () => {
     const order: string[] = [];
     asks.mockImplementation(async () => order.push("asks"));
+    welcome.mockImplementation(async () => order.push("welcome"));
     signUps.mockImplementation(async () => order.push("a"));
     recovery.mockImplementation(async () => order.push("hirers"));
     const app = new Hono();
@@ -54,6 +58,6 @@ describe("Cuso email sync", () => {
     });
     expect(response.status).toBe(200);
     await Promise.all(pending);
-    expect(order).toEqual(["asks", "a", "hirers"]);
+    expect(order).toEqual(["asks", "welcome", "a", "hirers"]);
   });
 });

@@ -43,3 +43,15 @@ export function cmoEmailFrom(
     : env.RESEND_FROM_EMAIL;
   return `CMO.XYZ <${address}>`;
 }
+
+/**
+ * Who Patrick's welcome comes from: `patrick@` on Cuso's verified domain, a
+ * real inbox, so a reply reaches him. Null while Cuso email is off, as there
+ * is no verified CMO domain to send from.
+ */
+export function cmoFounderEmailFrom(
+  env: Pick<EnvConfig, "CUSO_EMAIL_FROM">,
+): string | null {
+  if (!env.CUSO_EMAIL_FROM) return null;
+  return `Patrick <patrick@${sendingDomainOf(env.CUSO_EMAIL_FROM)}>`;
+}
