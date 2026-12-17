@@ -18365,6 +18365,10 @@ export type CmoOverview = {
      */
     chatRoomRevision?: string;
     /**
+     * When unread messages became readable, newest first (Unix milliseconds, latest 100).
+     */
+    chatUnreadAt?: Array<number>;
+    /**
      * Unread top-level messages in this Cuso's room for the current member.
      */
     chatUnreadCount?: number;
@@ -19750,6 +19754,10 @@ export type CmoOverviewShell = {
      * Opaque room revision for a conditional read acknowledgement.
      */
     chatRoomRevision?: string;
+    /**
+     * When unread messages became readable, newest first (Unix milliseconds, latest 100).
+     */
+    chatUnreadAt?: Array<number>;
     /**
      * Unread top-level messages in this Cuso's room for the current member.
      */

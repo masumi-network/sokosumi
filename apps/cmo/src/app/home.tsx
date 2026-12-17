@@ -443,6 +443,7 @@ export async function Home({ searchParams, view }: HomeProps) {
   ]);
   return (
     <LazyCmoApp
+      viewerId={person.data.data.id}
       overview={overview}
       monthRevision={revision}
       manyCusos={manyCusos}

@@ -1179,6 +1179,12 @@ export const cmoOverviewSchema = z
       .string()
       .optional()
       .describe("Opaque room revision for a conditional read acknowledgement."),
+    chatUnreadAt: z
+      .array(z.number())
+      .optional()
+      .describe(
+        "When unread messages became readable, newest first (Unix milliseconds, latest 100).",
+      ),
     chatUnreadCount: z
       .number()
       .int()

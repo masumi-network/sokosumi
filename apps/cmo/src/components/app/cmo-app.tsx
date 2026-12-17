@@ -18,6 +18,7 @@ import { withoutSokosumiLinks } from "@sokosumi/utils";
 import { ArrowUp, CalendarDays, Gift } from "lucide-react";
 import { useCallback, useRef, useState, useTransition } from "react";
 import { useAnalytics, useAppEvents } from "../../hooks/effects/use-analytics";
+import { useChatUnread } from "../../hooks/effects/use-chat-unread";
 import { useCmoAppInitialUrl } from "../../hooks/effects/use-cmo-app-initial-url";
 import { useEventListener } from "../../hooks/effects/use-event-listener";
 import { useInterval } from "../../hooks/effects/use-interval";
@@ -265,6 +266,7 @@ export interface CmoAppActions extends AdActions, SeoActions {
 }
 
 interface CmoAppProps {
+  viewerId?: string;
   overview: CmoOverview;
   /** Names the month `overview` carries, so the first poll can leave it out. */
   monthRevision?: string;
@@ -383,6 +385,7 @@ function suggestions(overview: CmoOverview): string[] {
 }
 
 export function CmoApp({
+  viewerId,
   overview: initialOverview,
   monthRevision: initialMonthRevision,
   messages: initialMessages,
@@ -436,7 +439,8 @@ export function CmoApp({
         ? "account"
         : requested;
   const [searchOpen, setSearchOpen] = useState(false);
-  const unread = chatOpen ? 0 : (overview.chatUnreadCount ?? 0);
+  const { count, read: rememberRead } = useChatUnread(overview, viewerId);
+  const unread = chatOpen ? 0 : count;
   const searchOpenRef = useLatestRef(searchOpen);
   const [focusRequest, setFocusRequest] = useState(0);
   const [chatTarget, setChatTarget] = useState<{ id: string } | null>(null);
@@ -618,11 +622,12 @@ export function CmoApp({
           !searchOpenRef.current &&
           document.visibilityState === "visible"
         ) {
+          rememberRead(next);
           const read = await actionsRef.current
             .markChatRead?.(next.chatRoomRevision)
             .catch(() => false);
           if (read && overviewRef.current === next) {
-            const seen = { ...next, chatUnreadCount: 0 };
+            const seen = { ...next, chatUnreadCount: 0, chatUnreadAt: [] };
             if (named.current?.overview === next) named.current.overview = seen;
             commitOverview(seen);
           }
@@ -632,7 +637,7 @@ export function CmoApp({
         await runRefresh();
       }
     },
-    [actionsRef, commitOverview, searchOpenRef],
+    [actionsRef, commitOverview, rememberRead, searchOpenRef],
   );
   const refresh = useCallback(
     (targetView?: View) => runRefresh(targetView ?? viewRef.current),
@@ -772,8 +777,19 @@ export function CmoApp({
   useInterval(poll, POLL_MS, {
     resetKey: overview,
     onStart: () => {
-      if (overview === initialOverview && chatOpen && overview.chatUnreadCount)
+      if (
+        overview === initialOverview &&
+        chatOpen &&
+        overview.chatUnreadCount
+      ) {
+        if (
+          initialMessages.length &&
+          !searchOpen &&
+          document.visibilityState === "visible"
+        )
+          rememberRead(overview);
         poll();
+      }
     },
   });
   useEventListener("document", "visibilitychange", poll);

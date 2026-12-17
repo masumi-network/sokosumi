@@ -2,7 +2,7 @@
 
 Open **Chat with Cuso** in the sidebar. Cuso's messages sit on the left and yours on the right. Each bubble includes the sender and time. Choose a suggestion to fill the draft. Switch to Calendar and check that chat closes. Go back to Chat and check that the draft is still there. The corner button opens the floating or docked panel only when you choose it.
 
-Close chat before Cuso replies. The pink speech bubble and sidebar chat link should both show +1, then +2 for a second message. Open search and check that both counts stay. Open either chat and return to Today. Both counts should clear after the messages load.
+Open CMO in a fresh browser with an existing chat. Neither badge should count earlier messages. Close chat before Cuso replies. The pink speech bubble and sidebar chat link should both show +1, then +2 for a second message. Open search and check that both counts stay. Open either chat and return to Today. Both counts should clear after the messages load and stay clear after refreshing. The next reply starts at +1.
 
 1. The owner types a question or a change in the chat and presses Enter.
 2. Their message shows in the thread at once, muted with "Sending…" under it, and the box clears.
