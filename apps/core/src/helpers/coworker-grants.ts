@@ -140,6 +140,7 @@ export {
   lockCoworkerGrantPolicy,
   lockTaskSpendPolicy,
   resolveBillingWorkspaceId,
+  tryLockCoworkerGrantPolicy,
 } from "@/helpers/coworker-grant-workspace";
 
 function withGrantPolicyTx<T>(

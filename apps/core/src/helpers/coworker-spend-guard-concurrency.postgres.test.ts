@@ -49,6 +49,7 @@ import {
 import {
   consumeTaskSpendApproval,
   enforceCoworkerSpendGuard,
+  preflightCoworkerSpendGuard,
 } from "@/helpers/coworker-spend-guard";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
@@ -778,6 +779,86 @@ describe.runIf(ON_POSTGRES)(
         where: { id: approvedVoucher.id },
       });
       expect(consumedRow.status).toBe(TaskSpendApprovalStatus.CONSUMED);
+    });
+
+    it("serializes preflightCoworkerSpendGuard without deadlocking when a Task moves into a workspace whose grant is being paused", async () => {
+      const fx = await seedFixture();
+      const scope = createNetworkScope("mainnet");
+
+      // Create a destination org workspace where the coworker is paused while
+      // holding its grant policy advisory lock.
+      const destOrg = await prisma.organization.create({
+        data: {
+          id: uuidv7(),
+          name: "Dest Move Org",
+          slug: `dest-move-${uuidv7()}`,
+        },
+      });
+      const destWorkspace = await prisma.workspace.create({
+        data: {
+          id: uuidv7(),
+          organizationId: destOrg.id,
+        },
+      });
+      await upsertCoworkerGrant({
+        coworkerId: fx.coworkerId,
+        workspaceId: destWorkspace.id,
+        actorUserId: fx.userId,
+        status: CoworkerGrantStatus.GRANTED,
+        scopes: ["tasks.collaborate", "credits.spend_agents"],
+        spendPolicy: CoworkerSpendPolicy.CAPPED,
+        maxDailyCents: 1_000n,
+      });
+
+      // Move task to destWorkspace so billingWorkspaceId !== placementWorkspaceId.
+      await prisma.task.update({
+        where: { id: fx.taskId },
+        data: { workspaceId: destWorkspace.id },
+      });
+
+      const pauseHeld = createDeferred<number>();
+      const releasePause = createDeferred();
+
+      const pauseDestTx = prisma.$transaction(async (tx) => {
+        const pid = await backendPid(tx);
+        await pauseCoworkerGrant(
+          {
+            coworkerId: fx.coworkerId,
+            workspaceId: destWorkspace.id,
+            actorUserId: fx.userId,
+          },
+          tx,
+        );
+        pauseHeld.resolve(pid);
+        await releasePause.promise;
+      });
+      pauseDestTx.catch((error) => pauseHeld.reject(error));
+
+      const pausePid = await pauseHeld.promise;
+
+      const preflightPromise = preflightCoworkerSpendGuard({
+        guard: {
+          authContext: fx.authContext,
+          workspaceId: fx.billingWorkspaceId,
+          taskId: fx.taskId,
+          rail: TaskSpendApprovalRail.X402_JOB,
+        },
+        scope,
+        quotedCents: 100n,
+      });
+
+      await waitForBlockedWaiter(observer, pausePid);
+      releasePause.resolve();
+
+      const [, preflightErr] = await Promise.all([
+        pauseDestTx,
+        catchHttpError(preflightPromise),
+      ]);
+
+      expect(preflightErr.status).toBe(403);
+      expect(preflightErr.kind).toBe(
+        CORE_API_ERROR_KINDS.COWORKER_GRANT_PAUSED,
+      );
     });
   },
 );

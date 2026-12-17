@@ -37,6 +37,11 @@ export default function mount(app: Hono) {
           });
           const disputeSweep = await sweepMasumiDisputesAndReminders(
             context.scope,
+            undefined,
+            {
+              abortSignal: context.abortSignal,
+              shouldContinue: context.shouldContinue,
+            },
           );
           context.log.set({ result, disputeSweep });
         },
