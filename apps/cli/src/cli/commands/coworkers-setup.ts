@@ -416,7 +416,7 @@ export async function runCoworkersSetup({
   let choices: ChatRuntimeChoices = {};
   let stored: ChatRuntimeCredential | undefined;
   let enabled: boolean | null = null;
-  let switchedAgent = false;
+  let switching = false;
   /** A model credential setup was handed: redacted from any error. */
   let modelSecret = "";
   const save = (update: ChatRuntimeChoices) => {
@@ -558,7 +558,7 @@ export async function runCoworkersSetup({
     const savedAgent = choices.agentDir
       ? (choices.agent ?? "codex")
       : undefined;
-    const switching =
+    switching =
       requestedAgent !== undefined &&
       savedAgent !== undefined &&
       requestedAgent !== savedAgent;
@@ -1015,6 +1015,7 @@ export async function runCoworkersSetup({
       mkdirSync(agentHome, { recursive: true, mode: 0o700 });
       if (cwd) mkdirSync(cwd, { recursive: true });
     }
+    const installCwd = cwd ?? prior.cwd;
     const owner = credentialOwner(runtime);
     // The rules runtime serve enforces, before any install, the login and Ready.
     const folders = () => {
@@ -1026,7 +1027,7 @@ export async function runCoworkersSetup({
       )
         return;
       try {
-        checkAgentFolders(cwd, modules, agentHome);
+        checkAgentFolders(installNow ? installCwd : cwd, modules, agentHome);
       } catch (error) {
         throw new Halt(
           "stopped",
@@ -1038,11 +1039,7 @@ export async function runCoworkersSetup({
     // npm writes the whole install folder, not only its node_modules.
     if (installNow)
       try {
-        checkInstallPrefix(
-          agentDir,
-          cwd ?? (switching ? prior.cwd : undefined),
-          agentHome,
-        );
+        checkInstallPrefix(agentDir, installCwd, agentHome);
       } catch (error) {
         throw new Halt(
           "stopped",
@@ -1220,7 +1217,6 @@ export async function runCoworkersSetup({
         );
       }
     if (switching) commit();
-    switchedAgent = switching && !check;
   } catch (error) {
     const secrets = [stored?.apiKey, modelSecret].filter(
       (value): value is string => Boolean(value),
@@ -1264,11 +1260,11 @@ export async function runCoworkersSetup({
       steps: results,
       next: { serve, mention },
     });
-  else
+  else if (!check || !switching)
     say(
       [
         "",
-        ...(switchedAgent
+        ...(switching
           ? [
               "The agent changed: stop any running runtime serve and start it again to use it.",
             ]

@@ -1475,7 +1475,7 @@ test("runCli switches one Coworker between agents, keeping its key, working fold
     "agent-home": mid.agentHome!,
   });
   assert.equal(check.error, undefined);
-  assert.match(check.stdout, /Start it now/u);
+  assert.doesNotMatch(check.stdout, /Start it now/u);
   assert.doesNotMatch(check.stdout, /The agent changed/u);
   assert.equal(readChatRuntimeChoices(target, run.homeDir).agent, "codex");
   assert.equal(JSON.stringify(run.vault.value), key);
@@ -1551,6 +1551,50 @@ test("switching to Claude refuses an npm prefix inside the saved Codex working f
   });
   assert.match(String(error), /--cwd must not overlap/u);
   assert.deepEqual(run.ran, []);
+});
+
+test("Claude re-setup refuses an npm prefix inside the retained Codex working folder", async () => {
+  const run = local([], false, CLAUDE_KEY);
+  const { target, own } = savedCodex(run);
+  const core = fakeCore(readyState());
+  const switched = await setup(core, run.context, SWITCH);
+  assert.equal(switched.error, undefined);
+  assert.equal(
+    readChatRuntimeChoices(target, run.homeDir).agent,
+    "claude-code",
+  );
+
+  run.ran.length = 0;
+  const { error } = await setup(core, run.context, {
+    ...SWITCH,
+    "agent-dir": join(own.cwd, "claude"),
+  });
+  assert.match(String(error), /--cwd must not overlap/u);
+  assert.deepEqual(run.ran, []);
+});
+
+test("Claude setup refuses node_modules linked into the retained Codex working folder before npm runs", async () => {
+  const run = local([], false, CLAUDE_KEY);
+  const { own } = savedCodex(run);
+  const agentDir = join(run.homeDir, "claude");
+  mkdirSync(agentDir);
+  symlinkSync(own.cwd, join(agentDir, "node_modules"));
+  const { error } = await setup(fakeCore(readyState()), run.context, {
+    ...SWITCH,
+    "agent-dir": agentDir,
+  });
+  assert.match(String(error), /--cwd must not overlap/u);
+  assert.deepEqual(run.ran, []);
+});
+
+test("an install prefix that is a dangling symlink is rejected with a trailing slash", () => {
+  const run = local();
+  const link = join(run.homeDir, "dangling");
+  symlinkSync(join(run.homeDir, "missing"), link);
+  assert.throws(
+    () => checkInstallPrefix(link + "/", undefined, undefined),
+    /is a link that cannot be resolved/u,
+  );
 });
 
 test("a switch stops before the runtime request if the key expires during local setup", async () => {

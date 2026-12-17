@@ -124,13 +124,13 @@ function real(path: string): string {
  * existing parent. A link that cannot be resolved is unsafe, not absent.
  */
 function seen(path: string): string {
-  if (lstatSync(path, { throwIfNoEntry: false }))
+  const absolute = resolve(path);
+  if (lstatSync(absolute, { throwIfNoEntry: false }))
     try {
-      return real(path);
+      return real(absolute);
     } catch {
       throw new Error(`${path} is a link that cannot be resolved`);
     }
-  const absolute = resolve(path);
   const parent = dirname(absolute);
   return parent === absolute
     ? absolute
