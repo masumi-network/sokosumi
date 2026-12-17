@@ -54,6 +54,11 @@ export async function DeveloperVendorsList({
   return (
     <ul className="bg-background divide-border divide-y rounded-lg border">
       <PageSearchRows
+        empty={
+          <li className="text-muted-foreground py-8 text-center text-sm">
+            {t("List.noMatches")}
+          </li>
+        }
         rows={adminVendors.map((vendor) => {
           const logos = getVendorLogoUrls(vendor);
 

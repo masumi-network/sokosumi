@@ -38,6 +38,16 @@ describe("DeveloperListPageSkeleton", () => {
 });
 
 describe("DeveloperSectionContentSkeleton", () => {
+  it("draws the heading bones on the page background", () => {
+    render(<DeveloperSectionContentSkeleton />);
+
+    const heading = screen.getByTestId("developer-section-content-loading")
+      .firstElementChild as HTMLElement;
+    for (const bone of heading.children) {
+      expect(bone).toHaveClass("bg-background");
+    }
+  });
+
   it("renders content and list skeleton regions", () => {
     render(<DeveloperSectionContentSkeleton />);
 
@@ -49,6 +59,16 @@ describe("DeveloperSectionContentSkeleton", () => {
 });
 
 describe("DeveloperSectionRowsSkeleton", () => {
+  // The gray holder and a bone share one neutral step, so rows sit on the page
+  // background like the loaded rows, or their bones vanish.
+  it("puts each row on the page background", () => {
+    render(<DeveloperSectionRowsSkeleton rows={2} />);
+
+    const rows = screen.getByTestId("developer-section-loading-list").children;
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(row).toHaveClass("bg-background");
+  });
+
   it("renders list rows only", () => {
     const { container } = render(<DeveloperSectionRowsSkeleton rows={3} />);
 

@@ -69,6 +69,11 @@ export function OAuthClientsList({
 
   return (
     <div className="space-y-3">
+      {visible.length === 0 ? (
+        <p className="text-muted-foreground py-8 text-center text-sm">
+          {t("noMatches")}
+        </p>
+      ) : null}
       {visible.map((client) => {
         const name = client.client_name || client.client_id;
         const issuedAt = client.client_id_issued_at

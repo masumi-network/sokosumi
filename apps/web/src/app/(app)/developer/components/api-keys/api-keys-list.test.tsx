@@ -93,6 +93,25 @@ it("puts a key name ahead of newer status matches on both the table and the phon
   expect(screen.queryByText("Hidden job")).not.toBeInTheDocument();
 });
 
+it("says so in the phone list when the filter hides every key", () => {
+  render(
+    <PageListSearchContext.Provider
+      value={{ query: "zebra", register: () => () => {} }}
+    >
+      <ApiKeysList
+        apiKeys={[apiKey]}
+        isInitialLoading={false}
+        error={null}
+        onRetry={vi.fn()}
+        onToggleStatus={vi.fn()}
+        onDeleteClick={vi.fn()}
+      />
+    </PageListSearchContext.Provider>,
+  );
+
+  expect(screen.getByRole("listitem")).toHaveTextContent("noMatches");
+});
+
 // Better Auth stamps `lastRequest` on each verified request. An empty one is
 // "no recorded use", never "never used": old keys may not be tracked.
 it("shows when each key was last used, or that no use is recorded", () => {

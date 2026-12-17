@@ -149,9 +149,17 @@ function SearchToolbar({
           }
         }}
       />
-      {lists > 0 && query.trim() && (
-        <span role="status" className="text-muted-foreground text-sm">
-          {t(partial ? "loadedResults" : "results", { count: hits })}
+      {/* Mounted, empty, before the query: a live region added with its text
+          is often not announced. sr-only, not hidden: a hidden region leaves
+          the accessibility tree. */}
+      {lists > 0 && (
+        <span
+          role="status"
+          className="text-muted-foreground text-sm empty:sr-only"
+        >
+          {query.trim()
+            ? t(partial ? "loadedResults" : "results", { count: hits })
+            : null}
         </span>
       )}
       {finding && (
