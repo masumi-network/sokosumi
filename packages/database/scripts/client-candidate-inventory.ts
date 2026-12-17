@@ -60,6 +60,11 @@ const COMPUTED_SITES: { from: string; expression: string; reason: string }[] = [
     expression: "import(resolved)",
     reason: "Fixture tool: Core dependency resolution",
   },
+  {
+    from: "scripts/ci/web-affected-tests.mjs",
+    expression: 'import(\n    requireWeb.resolve("vitest/node")\n  )',
+    reason: "CI: resolve the fixed Vitest runner from Web's peer set",
+  },
 ];
 
 export function inventoryCandidateImports(
