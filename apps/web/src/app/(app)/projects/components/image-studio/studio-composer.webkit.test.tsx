@@ -315,8 +315,7 @@ describe("Content Studio composer toolbar", () => {
       await showComposer(width, { mode });
       // On a phone the target reaches 8px past the 28px pill (44px); from md
       // up it is the pill itself.
-      const phone = width < 768;
-      const offset = phone ? 7.5 : 2;
+      const extension = width < 768 ? 8 : 0;
       for (const name of ["Image", "Video"]) {
         const radio = page.getByRole("radio", { name, exact: true });
         expect((await radio.boundingBox())?.height).toBe(28);
@@ -324,17 +323,17 @@ describe("Content Studio composer toolbar", () => {
           await radio.evaluate((element, reach) => {
             const rect = element.getBoundingClientRect();
             const x = rect.x + rect.width / 2;
-            return [rect.top - reach, rect.bottom + reach].map(
+            const top = rect.top - reach;
+            const bottom = rect.bottom + reach;
+            // Probe the first and last target pixels and their neighbors.
+            return [top - 1, top, bottom - 1, bottom].map(
               (y) =>
                 document.elementFromPoint(x, y)?.closest("[role=radio]") ===
                 element,
             );
-          }, offset),
-        ).toEqual(phone ? [true, true] : [false, false]);
+          }, extension),
+        ).toEqual([false, true, true, false]);
       }
-      expect((await page.getByRole("radiogroup").boundingBox())?.height).toBe(
-        phone ? 44 : 28,
-      );
       // The video toolbar is one row that scrolls sideways by design, so only
       // the image toolbar must fit without overlap.
       if (mode === "image") await expectToolbarFits();
