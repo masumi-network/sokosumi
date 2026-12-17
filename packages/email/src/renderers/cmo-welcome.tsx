@@ -3,6 +3,7 @@ import type { CSSProperties } from "react";
 
 import { CMO_PRODUCT_NAME } from "../components/cmo-shell.js";
 import { createEmailTranslator } from "../i18n/translate.js";
+import { FONT_STACK, CMO_LIGHT_PALETTE as P } from "../theme/index.js";
 import type { LocalizedEmailProps, RenderedEmailWithText } from "../types.js";
 
 const SCOPE = "cmoWelcome";
@@ -42,10 +43,9 @@ export async function renderCmoWelcomeEmail(
         style={{
           margin: 0,
           padding: "24px",
-          backgroundColor: "#ffffff",
-          color: "#111111",
-          fontFamily:
-            "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif",
+          backgroundColor: P.surface,
+          color: P.text,
+          fontFamily: FONT_STACK,
           fontSize: "15px",
           lineHeight: 1.55,
         }}
@@ -56,7 +56,7 @@ export async function renderCmoWelcomeEmail(
           <p style={PARAGRAPH}>{reply}</p>
           <p style={PARAGRAPH}>
             {chat}{" "}
-            <a href={CHAT_URL} style={{ color: "#111111" }}>
+            <a href={CHAT_URL} style={{ color: P.ink }}>
               {CHAT_LABEL}
             </a>
           </p>
