@@ -70,14 +70,46 @@ function hasUsableExpiry(expiresAt: string | null | undefined): boolean {
 
 const REFRESH_TIMEOUT_MS = 30_000;
 
-function waitFor<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+function validateOAuthCredentials(credentials: OAuthCredentials): void {
+  if (
+    !credentials ||
+    typeof credentials !== "object" ||
+    typeof credentials.authToken !== "string" ||
+    credentials.authToken.trim().length === 0
+  ) {
+    throw new TypeError("authToken is required");
+  }
+}
+
+interface ActiveRefresh {
+  abort: AbortController;
+  promise: Promise<string>;
+  waiters: number;
+}
+
+function waitFor<T>(
+  promise: Promise<T>,
+  signal?: AbortSignal,
+  onCallerAbort?: () => void,
+): Promise<T> {
   if (!signal) return promise;
   return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(signal.reason);
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise
-      .then(resolve, reject)
-      .finally(() => signal.removeEventListener("abort", onAbort));
+    const onAbort = () => {
+      reject(signal.reason);
+      onCallerAbort?.();
+    };
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -89,9 +121,7 @@ export class AuthManager {
   private credentials: OAuthCredentials | null | undefined;
   private apiKeyCredentials: UserApiKeyCredentials | null | undefined;
   private apiKeyPersistent: boolean;
-  private refreshPromise: Promise<string | null> | null;
-  private refreshAbort: AbortController | null = null;
-  private refreshWaiters = 0;
+  private activeRefresh: ActiveRefresh | null = null;
 
   constructor({
     credentialStore = createCredentialStore<OAuthCredentials>(),
@@ -108,7 +138,6 @@ export class AuthManager {
     this.credentials = undefined;
     this.apiKeyCredentials = undefined;
     this.apiKeyPersistent = true;
-    this.refreshPromise = null;
   }
 
   // Each OS vault read can trigger a macOS keychain prompt, so read lazily.
@@ -127,14 +156,7 @@ export class AuthManager {
   }
 
   saveCredentials(credentials: OAuthCredentials): OAuthCredentials {
-    if (
-      !credentials ||
-      typeof credentials !== "object" ||
-      typeof credentials.authToken !== "string" ||
-      credentials.authToken.trim().length === 0
-    ) {
-      throw new TypeError("authToken is required");
-    }
+    validateOAuthCredentials(credentials);
     this.credentialStore.write(credentials);
     this.credentials = credentials;
     return credentials;
@@ -164,7 +186,7 @@ export class AuthManager {
     this.credentials = null;
     this.apiKeyCredentials = null;
     this.apiKeyPersistent = true;
-    this.refreshPromise = null;
+    this.activeRefresh = null;
     this.credentialStore.clear();
     this.apiKeyStore.clear();
   }
@@ -230,9 +252,10 @@ export class AuthManager {
     // before the credentials are read.
     for (;;) {
       signal?.throwIfAborted();
-      if (!(this.refreshPromise && this.refreshAbort?.signal.aborted)) break;
+      const refresh = this.activeRefresh;
+      if (!refresh?.abort.signal.aborted) break;
       await waitFor(
-        this.refreshPromise.catch(() => null),
+        refresh.promise.catch(() => null),
         signal,
       );
     }
@@ -254,11 +277,9 @@ export class AuthManager {
     // abort by the first caller would fail every caller that joined it. It
     // keeps its own bounded timeout; each caller only stops waiting on its own
     // signal. The connection closes early only when no caller is left waiting.
-    if (!this.refreshPromise) {
-      const refreshAbort = new AbortController();
-      this.refreshAbort = refreshAbort;
-      this.refreshWaiters = 0;
-      this.refreshPromise = (async () => {
+    if (!this.activeRefresh) {
+      const abort = new AbortController();
+      const promise = (async () => {
         let refreshed: Awaited<ReturnType<RefreshTokenFn>>;
         try {
           refreshed = await this.refreshTokenFn({
@@ -271,7 +292,7 @@ export class AuthManager {
               undefined,
             refreshToken,
             signal: AbortSignal.any([
-              refreshAbort.signal,
+              abort.signal,
               AbortSignal.timeout(REFRESH_TIMEOUT_MS),
             ]),
           });
@@ -286,32 +307,29 @@ export class AuthManager {
           authToken: refreshed.authToken,
           refreshToken: refreshed.refreshToken || refreshToken,
         };
-        this.saveCredentials(nextCredentials);
+        validateOAuthCredentials(nextCredentials);
+        // The server already rotated the token, even if the vault write fails.
+        this.credentials = nextCredentials;
+        this.credentialStore.write(nextCredentials);
         return nextCredentials.authToken;
       })();
-      const created = this.refreshPromise;
+      const refresh: ActiveRefresh = { abort, promise, waiters: 0 };
+      this.activeRefresh = refresh;
       // Clear on settle so a later caller never joins a stale refresh.
       const settled = () => {
-        if (this.refreshPromise === created) this.refreshPromise = null;
+        if (this.activeRefresh === refresh) this.activeRefresh = null;
       };
-      created.then(settled, settled);
+      promise.then(settled, settled);
     }
 
-    const shared = this.refreshPromise;
-    this.refreshWaiters += 1;
-    const abort = this.refreshAbort;
-    if (!signal) return shared;
-    return new Promise<string | null>((resolve, reject) => {
-      const onAbort = () => {
-        reject(signal.reason);
-        if (--this.refreshWaiters === 0 && this.refreshPromise === shared)
-          abort?.abort(signal.reason);
-      };
-      signal.addEventListener("abort", onAbort, { once: true });
-      shared
-        .then(resolve, reject)
-        .finally(() => signal.removeEventListener("abort", onAbort));
+    const refresh = this.activeRefresh;
+    refresh.waiters += 1;
+    const token = await waitFor(refresh.promise, signal, () => {
+      if (this.activeRefresh === refresh && --refresh.waiters === 0)
+        refresh.abort.abort(signal?.reason);
     });
+    signal?.throwIfAborted();
+    return token;
   }
 
   getCredentials(): OAuthCredentials | null {

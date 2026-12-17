@@ -370,6 +370,7 @@ test("a refresh timeout classifies as TIMEOUT", async () => {
 
 function rotatingManager(
   refreshTokenFn: (request: RefreshTokenRequest) => Promise<OAuthCredentials>,
+  write?: CredentialStore<OAuthCredentials>["write"],
 ): AuthManager {
   let stored: OAuthCredentials = {
     authToken: "expired-access-token",
@@ -379,9 +380,11 @@ function rotatingManager(
   return new AuthManager({
     credentialStore: {
       read: () => stored,
-      write: (credentials) => {
-        stored = credentials;
-      },
+      write:
+        write ??
+        ((credentials) => {
+          stored = credentials;
+        }),
       clear: () => {},
     },
     apiKeyStore: emptyApiKeyStore,
@@ -458,4 +461,131 @@ test("a caller aborted in the microtask after the wait neither refreshes nor suc
     /late gone/,
   );
   assert.equal(calls, 1);
+});
+
+function pendingRefresh() {
+  let resolve!: (credentials: OAuthCredentials) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<OAuthCredentials>(
+    (resolvePromise, rejectPromise) => {
+      resolve = resolvePromise;
+      reject = rejectPromise;
+    },
+  );
+  return { promise, resolve, reject };
+}
+
+test("an abort after a failed refresh settles leaves the next refresh's waiters intact", async () => {
+  const firstRefresh = pendingRefresh();
+  const nextRefresh = pendingRefresh();
+  let calls = 0;
+  let nextSignal: AbortSignal | undefined;
+  const manager = expiredManager((request) => {
+    if (++calls === 1) return firstRefresh.promise;
+    nextSignal = request.signal;
+    return nextRefresh.promise;
+  });
+  const first = new AbortController();
+  const firstResult = assert.rejects(
+    manager.getAuthTokenAsync({ ...refreshArgs, signal: first.signal }),
+    /refresh failed/,
+  );
+  firstRefresh.reject(new Error("refresh failed"));
+  // Let the refresh reject and the manager clear it before the old listener's cleanup.
+  await Promise.resolve();
+  await Promise.resolve();
+
+  const remaining = manager.getAuthTokenAsync(refreshArgs);
+  const leaving = new AbortController();
+  const leavingResult = assert.rejects(
+    manager.getAuthTokenAsync({ ...refreshArgs, signal: leaving.signal }),
+    /leaving/,
+  );
+  assert.equal(calls, 2);
+  first.abort(new Error("stale abort"));
+  leaving.abort(new Error("leaving"));
+  nextRefresh.resolve({ authToken: "fresh" });
+
+  const [, , token] = await Promise.all([
+    firstResult,
+    leavingResult,
+    remaining,
+  ]);
+  assert.equal(nextSignal?.aborted, false);
+  assert.equal(token, "fresh");
+});
+
+test.each([true, false])(
+  "retains rotated credentials after a vault write fails (caller aborted: %s)",
+  async (callerAborted) => {
+    const vaultError = new Error("vault is locked");
+    const rotation = pendingRefresh();
+    const seenTokens: string[] = [];
+    const manager = rotatingManager(
+      ({ refreshToken }) => {
+        seenTokens.push(refreshToken);
+        assert.equal(refreshToken, "refresh-1", "old token replayed");
+        return rotation.promise;
+      },
+      () => {
+        throw vaultError;
+      },
+    );
+    const first = new AbortController();
+    const abortError = new Error("first gone");
+    const firstResult = assert.rejects(
+      manager.getAuthTokenAsync({ ...refreshArgs, signal: first.signal }),
+      callerAborted ? abortError : vaultError,
+    );
+    if (callerAborted) first.abort(abortError);
+    const late = callerAborted ? manager.getAuthTokenAsync(refreshArgs) : null;
+    rotation.resolve({
+      authToken: "fresh",
+      refreshToken: "refresh-2",
+      expiresAt: "2099-01-01T00:00:00.000Z",
+    });
+
+    await firstResult;
+    assert.equal(
+      await (late ?? manager.getAuthTokenAsync(refreshArgs)),
+      "fresh",
+    );
+    assert.deepEqual(seenTokens, ["refresh-1"]);
+    assert.equal(manager.getCredentials()?.refreshToken, "refresh-2");
+  },
+);
+
+test("a caller aborted as its shared refresh settles rejects with its abort reason", async () => {
+  const refresh = pendingRefresh();
+  const manager = expiredManager(() => refresh.promise);
+  const caller = new AbortController();
+  const error = new Error("caller gone at settlement");
+  const result = assert.rejects(
+    manager.getAuthTokenAsync({ ...refreshArgs, signal: caller.signal }),
+    error,
+  );
+
+  refresh.resolve({ authToken: "fresh" });
+  await Promise.resolve();
+  await Promise.resolve();
+  caller.abort(error);
+
+  await result;
+});
+
+test("a synchronous caller abort during refresh startup also aborts the unattended request", async () => {
+  const caller = new AbortController();
+  const error = new Error("caller gone during startup");
+  let refreshSignal: AbortSignal | undefined;
+  const manager = expiredManager((request) => {
+    refreshSignal = request.signal;
+    caller.abort(error);
+    return Promise.resolve({ authToken: "fresh" });
+  });
+
+  await assert.rejects(
+    manager.getAuthTokenAsync({ ...refreshArgs, signal: caller.signal }),
+    error,
+  );
+  assert.equal(refreshSignal?.reason, error);
 });
