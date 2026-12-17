@@ -29,7 +29,12 @@ import { AGENT_NAME } from "../../lib/agent";
 import { isSocialProvider } from "../../lib/calendar";
 import { changeIdeas } from "../../lib/change-ideas";
 import type { CusoMessage } from "../../lib/chat-messages";
-import type { ChatTable, ChatWork } from "../../lib/chat-work";
+import {
+  CHAT_WORK_NOUN,
+  type ChatTable,
+  type ChatWork,
+  isMedia,
+} from "../../lib/chat-work";
 import type { ScheduleCommercialInput } from "../../lib/commercials";
 import { type PolledOverview, withHeldMonth } from "../../lib/month";
 import type { NewsletterActions } from "../../lib/newsletter";
@@ -779,10 +784,36 @@ export function CmoApp({
     work,
   );
   const threadLength = thread.length;
-  // What Cuso is doing sits under the thread, so it scrolls into view too.
-  const cusoWorking =
-    overview.botStatus === "RUNNING" || awaitingReply !== null;
-  const working = cusoWorking ? (overview.activity?.step ?? "") : null;
+  // Keep the thread's working row visible while a chat-started picture, video
+  // or voice-over is still generating between Turn 1 and Turn 2 (avoiding
+  // non-chat background jobs and skipping when the making card is already the
+  // last rendered item so we never stack two identical animated rows).
+  const hiredAtIso = overview.hiredAt
+    ? new Date(overview.hiredAt).toISOString()
+    : null;
+  const activeMediaWork = work.find(
+    (made) =>
+      made.state === "making" &&
+      isMedia(made) &&
+      Boolean(made.sourceTurnId) &&
+      (!hiredAtIso || new Date(made.at).toISOString() > hiredAtIso),
+  );
+  const botBusy = overview.botStatus === "RUNNING" || awaitingReply !== null;
+  const lastItem = thread.at(-1);
+  const makingCardAtBottom =
+    lastItem?.kind === "work" && lastItem.work.state === "making";
+  const activeWorkStep =
+    !botBusy && activeMediaWork && isMedia(activeMediaWork)
+      ? `Making your ${CHAT_WORK_NOUN[activeMediaWork.kind]}`
+      : null;
+  const showWorkingRow =
+    botBusy || (activeMediaWork !== undefined && !makingCardAtBottom);
+  // Closed chat stops polling `work`, so the closed-bubble dot tracks live bot
+  // status/reply state rather than potentially stale `work`.
+  const dockWorking = botBusy || (chatOpen && activeMediaWork !== undefined);
+  const working = showWorkingRow
+    ? (overview.activity?.step ?? activeWorkStep ?? "")
+    : null;
   useScrollIntoViewWhen(
     () => document.getElementById("chat-item-" + chatTarget?.id),
     chatFull && !!chatTarget,
@@ -1401,7 +1432,7 @@ export function CmoApp({
             full={chatPage}
             docked={chatDocked}
             onDockedChange={setChatDocked}
-            working={cusoWorking}
+            working={dockWorking}
           >
             <div className="scroll chat">
               <div className="thread">
@@ -1424,9 +1455,12 @@ export function CmoApp({
                     />
                   </div>
                 ))}
-                {cusoWorking ? (
+                {showWorkingRow ? (
                   <CusoSays>
-                    <Working activity={overview.activity} />
+                    <Working
+                      activity={overview.activity}
+                      fallbackStep={activeWorkStep}
+                    />
                   </CusoSays>
                 ) : null}
               </div>
@@ -1698,11 +1732,13 @@ function ThreadEntry({
                 new Date(overview.strategyVersion?.approvedAt)
             }
             superseded={
-              overview.strategyVersion?.approvedAt != null &&
-              new Date(item.update.at) <
-                new Date(overview.strategyVersion?.approvedAt)
+              item.superseded === true ||
+              (overview.strategyVersion?.approvedAt != null &&
+                new Date(item.update.at) <
+                  new Date(overview.strategyVersion?.approvedAt))
             }
           />
+          {item.trace ? <HowIGotHere trace={item.trace} /> : null}
         </div>
       );
       break;
