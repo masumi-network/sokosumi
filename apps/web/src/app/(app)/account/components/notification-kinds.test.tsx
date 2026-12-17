@@ -2276,24 +2276,80 @@ describe("NotificationKinds", () => {
     });
   });
 
-  /**
-   * One wording for every failure on screen, so the real reason has to reach
-   * the console: a refused prompt and a failed Core write look identical here.
-   */
-  it("logs why the push failed, since the reader is told one thing", async () => {
+  it("keeps the previous preset until retry activates push and saves the choice", async () => {
     expectConsole("error", "Failed to activate push from a delivery control");
     const logged = vi.spyOn(console, "error");
     isAccountEnabled = false;
-    setAccountEnabled.mockRejectedValue(new Error("refused"));
+    isDeviceEnabled = false;
+    setAccountEnabled.mockRejectedValueOnce(
+      new DOMException("private details", "AbortError"),
+    );
+    renderKinds(
+      MATRIX.map((cell) =>
+        cell.channel === "OS_BANNER" ? { ...cell, enabled: false } : cell,
+      ),
+    );
+
+    await pickPreset("groupChat", "presetEssential");
+
+    expect(patchMyPreferences).not.toHaveBeenCalled();
+    expect(presetButton("groupChat")).toHaveTextContent("presetAppOnly");
+    expect(screen.getByText("pushEnableError")).toBeVisible();
+    expect(logged).toHaveBeenCalledWith(
+      "Failed to activate push from a delivery control",
+      "AbortError",
+    );
+    logged.mockRestore();
+
+    await userEvent.click(screen.getByRole("button", { name: "pushRetry" }));
+    await waitFor(() => expect(patchMyPreferences).toHaveBeenCalledTimes(1));
+    expect(setAccountEnabled).toHaveBeenCalledTimes(2);
+    expect(written("CHAT_MENTION", "OS_BANNER")).toBe(true);
+    expect(screen.queryByText("pushEnableError")).toBeNull();
+  });
+
+  it("retries a failed device activation from the phone cell", async () => {
+    expectConsole("error", "Failed to activate push from a delivery control");
+    isDeviceEnabled = false;
+    setDeviceEnabled.mockRejectedValueOnce(new Error("registration failed"));
     renderKinds();
 
     await toggle("kindSystem", "channelPush");
+    expect(patchMyPreferences).not.toHaveBeenCalled();
+    expect(cellFor("kindSystem", "channelPush")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "pushRetry" }));
+    expect(setDeviceEnabled).toHaveBeenCalledTimes(2);
+    expect(written("SYSTEM", "OS_BANNER")).toBe(true);
+  });
 
-    await waitFor(() => {
-      expect(vi.mocked(toast.error)).toHaveBeenCalledWith("pushEnableError");
-    });
-    expect(logged).toHaveBeenCalled();
-    logged.mockRestore();
+  it("retries the browser banner without changing the saved channels", async () => {
+    expectConsole("error", "Failed to activate push from a delivery control");
+    isDeviceEnabled = false;
+    setDeviceEnabled.mockRejectedValueOnce(new Error("registration failed"));
+    renderKinds();
+    await userEvent.click(
+      screen.getByRole("button", { name: "pushBannerAction" }),
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("pushEnableError");
+    await userEvent.click(screen.getByRole("button", { name: "pushRetry" }));
+    expect(setDeviceEnabled).toHaveBeenCalledTimes(2);
+    expect(patchMyPreferences).not.toHaveBeenCalled();
+    expect(screen.queryByText("pushRetry")).toBeNull();
+  });
+
+  it("discards a failed preset when the reader chooses another delivery", async () => {
+    expectConsole("error", "Failed to activate push from a delivery control");
+    isAccountEnabled = false;
+    setAccountEnabled.mockRejectedValueOnce(new Error("registration failed"));
+    renderKinds();
+    await pickPreset("groupChat", "presetMost");
+    expect(screen.getByRole("alert")).toHaveTextContent("pushEnableError");
+    await pickPreset("groupChat", "presetAppOnly");
+    expect(screen.queryByText("pushRetry")).toBeNull();
+    expect(written("CHAT_MENTION", "OS_BANNER")).toBe(false);
   });
 
   it("does not ask for push when the write leaves no push on", async () => {
@@ -2505,6 +2561,7 @@ describe("NotificationKinds", () => {
 
   it("puts the group back on its answer when a group write fails", async () => {
     expectConsole("error", "Failed to update the notification preference");
+    const logged = vi.spyOn(console, "error");
     patchMyPreferences.mockRejectedValueOnce(new Error("nope"));
     renderKinds();
 
@@ -2513,6 +2570,11 @@ describe("NotificationKinds", () => {
     await waitFor(() => {
       expect(vi.mocked(toast.error)).toHaveBeenCalled();
     });
+    expect(logged).toHaveBeenCalledWith(
+      "Failed to update the notification preference",
+      "Error",
+    );
+    logged.mockRestore();
     expect(presetButton("groupChat")).toHaveTextContent("presetEssential");
   });
 

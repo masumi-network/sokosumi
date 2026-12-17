@@ -76,6 +76,7 @@ export interface NotificationDelivery {
   pushWanted: boolean;
   /** A push write is in flight, so the banner's button waits for it. */
   pushSaving: boolean;
+  pushFailed: boolean;
   /**
    * Subscribes this browser, asking the browser for the permission if it has
    * not been asked. The same path a push cell takes, from the banner instead.
@@ -144,6 +145,11 @@ export function useNotificationDelivery(): NotificationDelivery {
   } = useQuery(getMyPreferencesQueryOptions(userId));
   const push = usePushPreference(userId);
   const [saving, setSaving] = useState<readonly NotificationCategory[]>([]);
+
+  const [failedPush, setFailedPush] = useState<{
+    userId: string;
+    changes: readonly DeliveryChange[];
+  } | null>(null);
 
   const cells = preferences?.data.notificationPreferences ?? [];
   const present = new Set(cells.map((cell) => cell.category));
@@ -222,13 +228,15 @@ export function useNotificationDelivery(): NotificationDelivery {
    * that holds no subscription subscribes here, under the same press. Without
    * that, the cells would sit on and this browser would never push again.
    */
-  async function activatePushIfNeeded(): Promise<boolean> {
+  async function activatePushIfNeeded(
+    changes: readonly DeliveryChange[],
+  ): Promise<boolean> {
     // One push write at a time, across every row. The busy flag the rows hold
     // is per kind, so two kinds can ask within one write of each other: the
     // second would read the same stale answer as the first, subscribe on top
     // of it, and release the shared row while the first is still running.
-    if (push.isSaving || !push.canToggleAccount) {
-      return true;
+    if (!userId || push.isSaving || !push.canToggleAccount) {
+      return false;
     }
 
     const env = getEnvPublicConfig();
@@ -270,16 +278,12 @@ export function useNotificationDelivery(): NotificationDelivery {
       );
       return true;
     } catch (error) {
-      // A refused prompt lands here as well, and reads as a failure on
-      // purpose: the reader asked this browser for a push and will not get
-      // one. The cell itself carries the reason from the next render on.
-      //
-      // Its own message, because a refusal is the likely way in and the way
-      // back is the browser's own settings. The other push failure on this
-      // page is the opposite press, where that advice would be wrong.
-      console.error("Failed to activate push from a delivery control", error);
-      toast.error(t("pushEnableError"));
-      return true;
+      console.error(
+        "Failed to activate push from a delivery control",
+        error instanceof Error ? error.name : "UnknownError",
+      );
+      setFailedPush({ userId, changes });
+      return false;
     }
   }
 
@@ -352,6 +356,16 @@ export function useNotificationDelivery(): NotificationDelivery {
       (change) => change.channel === "OS_BANNER" && change.enabled,
     );
 
+    // A later edit to the same rows supersedes their pending retry.
+    if (
+      failedPush?.changes.some(({ category }) =>
+        categories.includes(category),
+      ) &&
+      !asksForPush
+    ) {
+      setFailedPush(null);
+    }
+
     // Marked busy before the prompt, which waits on a person. A second press
     // on the same group while it stands would land its write, then have this
     // one overwrite it on the way back.
@@ -359,9 +373,8 @@ export function useNotificationDelivery(): NotificationDelivery {
 
     try {
       if (asksForPush) {
-        if (!(await activatePushIfNeeded())) {
-          return;
-        }
+        if (!(await activatePushIfNeeded(changes))) return;
+        setFailedPush(null);
       }
 
       // Painted after the consent, never before it. Recording the consent
@@ -385,7 +398,10 @@ export function useNotificationDelivery(): NotificationDelivery {
       });
       await releasePushIfSilent();
     } catch (error) {
-      console.error("Failed to update the notification preference", error);
+      console.error(
+        "Failed to update the notification preference",
+        error instanceof Error ? error.name : "UnknownError",
+      );
       paint(previous);
       toast.error(t("error"));
 
@@ -464,13 +480,20 @@ export function useNotificationDelivery(): NotificationDelivery {
     }
   }
 
+  const retry = failedPush?.userId === userId ? failedPush : null;
+
   return {
     groups,
     pushBlock,
     pushWanted,
     pushSaving: push.isSaving,
+    pushFailed: retry !== null,
     activatePush: async () => {
-      await activatePushIfNeeded();
+      if (retry?.changes.length) {
+        await setDeliveries(retry.changes);
+      } else if (await activatePushIfNeeded([])) {
+        setFailedPush(null);
+      }
     },
     // Only while a push is actually arriving here. A row for a browser
     // nothing is trying to reach answers a question nobody asked, and every
@@ -479,7 +502,7 @@ export function useNotificationDelivery(): NotificationDelivery {
     // offers to stop it. `pushBlock` being null is the whole of "this browser
     // is subscribed and can push", so it carries the rest of the sentence.
     device:
-      pushWanted && push.isDeviceEnabled && pushBlock === null
+      !retry && pushWanted && push.isDeviceEnabled && pushBlock === null
         ? {
             saving: push.isSaving,
             onSilence: () => {

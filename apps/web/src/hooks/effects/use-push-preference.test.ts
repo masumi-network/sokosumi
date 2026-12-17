@@ -431,6 +431,20 @@ describe("usePushPreference", () => {
     expect(consoleError).not.toHaveLength(0);
   });
 
+  it("does not record opt-in when registration is cancelled after permission", async () => {
+    activatePushMock.mockResolvedValueOnce(false);
+    const { result } = renderHook(() => usePushPreference("user_1"), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.isSupported).toBe(true));
+    await act(async () => {
+      await expect(result.current.setAccountEnabled(true)).rejects.toThrow(
+        "The browser did not enable push",
+      );
+    });
+    expect(patchMyPreferencesMock).not.toHaveBeenCalled();
+  });
+
   it("reports cancelled device activation as unsuccessful", async () => {
     setAccountOptIn(true);
     activatePushMock.mockResolvedValueOnce(false);
