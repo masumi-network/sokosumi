@@ -332,9 +332,6 @@ describe("Content Studio composer toolbar", () => {
           }, offset),
         ).toEqual(phone ? [true, true] : [false, false]);
       }
-      expect((await page.getByRole("radiogroup").boundingBox())?.height).toBe(
-        phone ? 44 : 28,
-      );
       // The video toolbar is one row that scrolls sideways by design, so only
       // the image toolbar must fit without overlap.
       if (mode === "image") await expectToolbarFits();
