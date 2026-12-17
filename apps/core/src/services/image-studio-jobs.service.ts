@@ -114,6 +114,7 @@ import {
   nextTake,
   retryFailedShot,
 } from "@/lib/image-studio/commercial-board";
+import type { CommercialRenderStage } from "@/lib/image-studio/commercial-edit";
 import { CREATIVE_SAFE_ASSET_NAME } from "@/lib/image-studio/creative-harness-renderer";
 import {
   type ImageJobFailureReason,
@@ -227,7 +228,9 @@ import {
 import { directVoiceover } from "@/lib/image-studio/voiceover-story";
 import { layoutBlockMap } from "@/lib/reference-library/layout";
 import {
+  classifyFromErrorChain,
   messageSafeErrorFields,
+  safeCauseErrorNames,
   safeErrorCode,
   safeErrorName,
 } from "@/lib/safe-error-fields";
@@ -1217,7 +1220,12 @@ const CLAIMED_SUBMISSION = {
   AND: { falRequestId: null },
 } satisfies Prisma.ProjectImageJobWhereInput;
 
-class SubmissionClosed extends Error {}
+class SubmissionClosed extends Error {
+  constructor(message?: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "SubmissionClosed";
+  }
+}
 
 /** A single preview render can outlive the lease. Keep the claim without
  * advancing the send marker or moving a newer provider lease backwards. */
@@ -3495,10 +3503,20 @@ async function isCmoVideoJob(
   );
 }
 
+type CommercialPrepStage =
+  | "brief"
+  | "sources"
+  | "direction"
+  | CommercialRenderStage
+  | "blob_upload"
+  | "voice"
+  | "voice_limit"
+  | "persist";
+
 async function prepareCommercial(
   job: ProjectImageJob,
   organizationId: string | null,
-  step: (reason: ImageJobFailureReason) => void,
+  step: (reason: ImageJobFailureReason, stage?: CommercialPrepStage) => void,
 ) {
   const { directCommercial } = await import(
     "@/lib/image-studio/commercial-direction"
@@ -3506,10 +3524,12 @@ async function prepareCommercial(
   const { renderCommercial } = await import(
     "@/lib/image-studio/commercial-edit"
   );
+  step("reference_not_sendable", "brief");
   const brief = briefSchema.parse(
     readSettingsRecord(job.settings).commercialBrief,
   );
   const settings = readTalkingVideoSettings(job.settings);
+  step("reference_not_sendable", "sources");
   const [pages, picturePathnames, brand, isCmo] = await Promise.all([
     storeTalkingVideoSitePages(job, settings),
     storeShortVideoPictures(job, organizationId).then((pictures) =>
@@ -3525,15 +3545,19 @@ async function prepareCommercial(
   const colors = brand.look?.colors.length
     ? brand.look.colors
     : (brand.designColors ?? []);
-  step("creative_harness_failed");
+  step("creative_harness_failed", "direction");
   const { story, planningTokens } = await directCommercial(
     brief,
     sources.brand + "\n" + studioBrandPromptBlock(brand),
     colors,
     isCmo,
   );
-  const preview = await renderCommercial({ ...sources, brief, story, colors });
-  step("storage_unavailable");
+  const preview = await renderCommercial(
+    { ...sources, brief, story, colors },
+    undefined,
+    (renderStage) => step("creative_harness_failed", renderStage),
+  );
+  step("storage_unavailable", "blob_upload");
   const stored = await putStudioBlob(
     studioObjectPath(job) + "-preview.mp4",
     preview,
@@ -3550,11 +3574,12 @@ async function prepareCommercial(
     takes: [hero],
     processing: false,
   };
-  step("voice_unavailable");
+  step("voice_unavailable", "voice");
   const spoken = await speakScript(
     { ...job, prompt: story.narration },
     { ...settings, languageCode: story.languageCode, hookLine: story.hook },
   );
+  step("voice_unavailable", "voice_limit");
   const voiceLimit = brief.durationSeconds === 15 ? 9.25 : 19;
   if (
     !spoken.words.length ||
@@ -3562,6 +3587,7 @@ async function prepareCommercial(
     spoken.spokenSeconds > Math.ceil(voiceLimit)
   )
     throw new Error("The narration leaves no room for the payoff");
+  step("voice_unavailable", "persist");
   await prisma.projectImageJob.update({
     where: { id: job.id, ...CLAIMED_SUBMISSION },
     data: {
@@ -3871,7 +3897,12 @@ async function continueCommercial(
       take.name === "payoff" && film.reference
         ? await readAssetBytes(film.reference)
         : undefined;
-    const review = await reviewCommercialTake(take, inspected.sheet, reference);
+    const review = await reviewCommercialTake(
+      take,
+      inspected.sheet,
+      reference,
+      (await isCmoVideoJob(job)) ? { isCmo: true } : undefined,
+    );
     Object.assign(take, review);
     if (!take.defect) {
       take.path = (
@@ -4018,30 +4049,80 @@ const KNOWN_MODEL_DEFECT_CATEGORIES = new Set([
   "identity_mismatch",
 ]);
 
+function classifySpecificCommercialError(error: unknown): string | undefined {
+  const safeName = safeErrorName(error);
+  const safeCode = safeErrorCode(error);
+  let message = "";
+  try {
+    if (error instanceof Error && typeof error.message === "string") {
+      message = error.message;
+    }
+  } catch {
+    message = "";
+  }
+  const known = COMMERCIAL_ERROR_CODES.get(message);
+  if (known) return known;
+  if (safeName === "ZodError") return "schema_validation";
+  if (safeName === "AiGatewayBudgetError") return "ai_budget_exceeded";
+  if (safeName === "SokoBotModelPolicyError") return "model_policy";
+  if (safeName === "VideoReviewError") return "video_review";
+  if (safeName === "BrowserBusy" || safeName === "DecodeBusy") {
+    return "capacity_busy";
+  }
+  if (safeName.startsWith("Blob")) return "blob_storage";
+  if (
+    safeName === "GatewayTimeoutError" ||
+    safeName === "TimeoutError" ||
+    safeName === "AbortError"
+  ) {
+    return "prep_timeout";
+  }
+  if (safeName.startsWith("Gateway")) return "gateway_error";
+  if (
+    /^Download of .* failed \(\d+\)$/.test(message) ||
+    message.endsWith("does not match its pinned hash") ||
+    message.startsWith("Set FFMPEG_PATH ")
+  ) {
+    return "ffmpeg_setup";
+  }
+  if (message.startsWith("ffmpeg exited with ") || safeCode === "ENOENT") {
+    return "ffmpeg_error";
+  }
+  if (
+    safeCode === "EACCES" ||
+    safeCode === "EPERM" ||
+    safeCode === "ENOSPC" ||
+    safeCode === "ENOMEM"
+  ) {
+    return "runtime_resource_error";
+  }
+  if (
+    message === "Commercial edit exceeds source" ||
+    message === "Commercial edit has the wrong length"
+  ) {
+    return "edit_timeline";
+  }
+  if (
+    /\b(?:extract|composite|unsupported image format|Input buffer|Input image|pixel limit|sharp|Vips)\b/i.test(
+      message,
+    )
+  ) {
+    return "render_image_error";
+  }
+  return undefined;
+}
+
 function classifyCommercialErrorCode(error: unknown): string {
   try {
-    const safeName = safeErrorName(error);
-    const safeCode = safeErrorCode(error);
-    const message = error instanceof Error ? error.message : "";
-    const known = COMMERCIAL_ERROR_CODES.get(message);
-    if (known) return known;
-    if (safeName === "ZodError") return "schema_validation";
-    if (safeName.startsWith("Blob")) return "blob_storage";
-    if (safeName.startsWith("AI_")) return "model_direction_error";
-    if (safeName === "TimeoutError" || safeName === "AbortError") {
-      return "prep_timeout";
-    }
-    if (message.startsWith("ffmpeg exited with ") || safeCode === "ENOENT") {
-      return "ffmpeg_error";
-    }
-    if (
-      /\b(?:extract|composite|unsupported image format|Input buffer)\b/i.test(
-        message,
-      )
-    ) {
-      return "render_image_error";
-    }
-    return "unknown";
+    return (
+      classifyFromErrorChain(error, classifySpecificCommercialError) ??
+      classifyFromErrorChain(error, (entry) =>
+        safeErrorName(entry).startsWith("AI_")
+          ? "model_direction_error"
+          : undefined,
+      ) ??
+      "unknown"
+    );
   } catch {
     return "unknown";
   }
@@ -4882,20 +4963,27 @@ async function prepareAndSend(
       });
     }
     // No assembled prompt and no snapshot: the script is spoken as written.
+    const isCommercial = Boolean(
+      readSettingsRecord(job.settings).commercialBrief,
+    );
     let reason: ImageJobFailureReason = "reference_not_sendable";
+    let commercialStage: CommercialPrepStage | undefined = isCommercial
+      ? "brief"
+      : undefined;
     let request: Record<string, unknown>;
     const stopRenewing = holdVideoPreparationLease(job.id);
     try {
       // The voice is bought here, before the video: a few cents the studio
       // carries when a later step fails, since only a delivery is charged.
-      const prepare = readSettingsRecord(job.settings).commercialBrief
+      const prepare = isCommercial
         ? prepareCommercial
         : readTalkingVideoSettings(job.settings).format
           ? prepareShortVideo
           : prepareTalkingVideo;
       request = await heavy.run(() =>
-        prepare(job, organizationId, (step) => {
+        prepare(job, organizationId, (step, stage) => {
           reason = step;
+          if (stage) commercialStage = stage;
         }),
       );
     } catch (error) {
@@ -4907,7 +4995,7 @@ async function prepareAndSend(
           ? await returnToReservations(job.id)
           : null;
       if (deferred) return deferred;
-      return await failBeforeSend(job, reason, error);
+      return await failBeforeSend(job, reason, error, commercialStage);
     } finally {
       stopRenewing();
       heavy.release();
@@ -5327,8 +5415,11 @@ async function failBeforeSend(
   job: RenderJobIdentity,
   reason: ImageJobFailureReason,
   error: unknown,
+  commercialStage?: CommercialPrepStage,
 ) {
   const jobId = job.id;
+  const commercialErrorCode = classifyCommercialErrorCode(error);
+  const causeErrorNames = commercialStage ? safeCauseErrorNames(error) : [];
   // The error can quote the prompt it was building, so no cause.
   recordCoreWarning(
     {
@@ -5338,8 +5429,15 @@ async function failBeforeSend(
           id: jobId,
           failureReason: reason,
           failure: messageSafeErrorFields(error),
-          ...(classifyCommercialErrorCode(error) !== "unknown"
-            ? { commercialErrorCode: classifyCommercialErrorCode(error) }
+          ...(commercialErrorCode !== "unknown" ? { commercialErrorCode } : {}),
+          ...(commercialStage
+            ? {
+                commercialPrep: {
+                  stage: commercialStage,
+                  code: commercialErrorCode,
+                  ...(causeErrorNames.length ? { causeErrorNames } : {}),
+                },
+              }
             : {}),
         },
       ],

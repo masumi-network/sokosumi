@@ -1,6 +1,7 @@
 import { convertCreditsToCents } from "@sokosumi/utils";
+import { RetryError } from "ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
+import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
 import { expectCoreLog } from "@/test/core-log";
 
 /**
@@ -2963,5 +2964,142 @@ describe("commercial production", () => {
     });
     expect(filmMocks.renderCommercial).toHaveBeenCalledTimes(2);
     expect(submitToQueueMock).toHaveBeenCalledTimes(5);
+  });
+
+  it("logs commercialPrep stage, classified code, and safe causeErrorNames on Gateway/AI failures", async () => {
+    const logged = expectCoreLog(
+      "warn",
+      "An image generation failed before it was sent",
+    );
+    const timeoutCause = Object.assign(new Error("secret prompt leaked"), {
+      name: "GatewayTimeoutError",
+    });
+    filmMocks.directCommercial.mockRejectedValueOnce(
+      new RetryError({
+        message: "retry failed with secret prompt",
+        reason: "maxRetriesExceeded",
+        errors: [timeoutCause],
+      }),
+    );
+
+    const out = await createCommercialVideoJob(request);
+
+    expect(out).toMatchObject({ status: "FAILED" });
+    expect(logged[0]?.event.imageJobs).toEqual([
+      expect.objectContaining({
+        id: "job-1",
+        failureReason: "creative_harness_failed",
+        commercialErrorCode: "prep_timeout",
+        commercialPrep: {
+          stage: "direction",
+          code: "prep_timeout",
+          causeErrorNames: ["GatewayTimeoutError"],
+        },
+      }),
+    ]);
+    expect(JSON.stringify(logged[0])).not.toContain("secret prompt");
+  });
+
+  it("classifies AiGatewayBudgetError cleanly during direction", async () => {
+    const logged = expectCoreLog(
+      "warn",
+      "An image generation failed before it was sent",
+    );
+    filmMocks.directCommercial.mockRejectedValueOnce(
+      new AiGatewayBudgetError(),
+    );
+
+    const out = await createCommercialVideoJob(request);
+
+    expect(out).toMatchObject({ status: "FAILED" });
+    expect(logged[0]?.event.imageJobs).toEqual([
+      expect.objectContaining({
+        id: "job-1",
+        failureReason: "creative_harness_failed",
+        commercialErrorCode: "ai_budget_exceeded",
+        commercialPrep: {
+          stage: "direction",
+          code: "ai_budget_exceeded",
+        },
+      }),
+    ]);
+  });
+
+  it("tracks renderCommercial stage and classifies ffmpeg setup errors", async () => {
+    const logged = expectCoreLog(
+      "warn",
+      "An image generation failed before it was sent",
+    );
+    filmMocks.renderCommercial.mockImplementationOnce(
+      async (_input, _master, onStage) => {
+        onStage?.("render_fonts");
+        throw new Error("Download of https://example.com/ffmpeg failed (503)");
+      },
+    );
+
+    await createCommercialVideoJob(request);
+
+    expect(logged[0]?.event.imageJobs).toEqual([
+      expect.objectContaining({
+        id: "job-1",
+        failureReason: "creative_harness_failed",
+        commercialErrorCode: "ffmpeg_setup",
+        commercialPrep: {
+          stage: "render_fonts",
+          code: "ffmpeg_setup",
+        },
+      }),
+    ]);
+  });
+
+  it("tracks render_ffmpeg stage and classifies ffmpeg runtime errors", async () => {
+    const logged = expectCoreLog(
+      "warn",
+      "An image generation failed before it was sent",
+    );
+    filmMocks.renderCommercial.mockImplementationOnce(
+      async (_input, _master, onStage) => {
+        onStage?.("render_ffmpeg");
+        throw new Error("ffmpeg exited with 1: /tmp/secret");
+      },
+    );
+
+    await createCommercialVideoJob(request);
+
+    expect(logged[0]?.event.imageJobs).toEqual([
+      expect.objectContaining({
+        id: "job-1",
+        failureReason: "creative_harness_failed",
+        commercialErrorCode: "ffmpeg_error",
+        commercialPrep: {
+          stage: "render_ffmpeg",
+          code: "ffmpeg_error",
+        },
+      }),
+    ]);
+  });
+
+  it("passes isCmo option only when reviewing takes of a CMO commercial", async () => {
+    const deliver = await startCommercial();
+    stored.idempotencyKey = "cmo-commercial:2026-12-17:1";
+    await deliver();
+
+    expect(filmMocks.reviewCommercialTake).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.any(Buffer),
+      undefined,
+      { isCmo: true },
+    );
+
+    filmMocks.reviewCommercialTake.mockClear();
+    stored.idempotencyKey = "commercial-non-cmo:1";
+    await deliver();
+
+    expect(filmMocks.reviewCommercialTake).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.any(Buffer),
+      undefined,
+      undefined,
+    );
   });
 });

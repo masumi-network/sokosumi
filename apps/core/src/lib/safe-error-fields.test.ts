@@ -7,8 +7,13 @@ import {
   TypeValidationError,
 } from "ai";
 import { describe, expect, it } from "vitest";
-
-import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
+import { VideoReviewError } from "@/lib/image-studio/talking-video-edit";
+import {
+  classifyFromErrorChain,
+  messageSafeErrorFields,
+  safeCauseErrorNames,
+} from "@/lib/safe-error-fields";
 
 const SUBJECT = "Confidential merger with Acme";
 const KEY = "sk_live_abc123";
@@ -321,4 +326,92 @@ describe("messageSafeErrorFields", () => {
       expect(messageSafeErrorFields(err)).toEqual({ errorName: name });
     },
   );
+
+  it.each([
+    "AiGatewayBudgetError",
+    "VideoReviewError",
+    "BrowserBusy",
+    "DecodeBusy",
+    "SubmissionClosed",
+    "GatewayAuthenticationError",
+    "GatewayTimeoutError",
+    "GatewayRateLimitError",
+    "GatewayInternalServerError",
+  ])(
+    "preserves %s as a known safe error name without leaking message text",
+    (name) => {
+      const err = Object.assign(new Error(`${SUBJECT} ${KEY}`), { name });
+      const fields = messageSafeErrorFields(err);
+      expect(fields).toEqual({ errorName: name });
+      expect(leaks(fields, SUBJECT, KEY)).toEqual([]);
+    },
+  );
+
+  it("preserves real AiGatewayBudgetError and VideoReviewError instances without leaking message text", () => {
+    const budgetFields = messageSafeErrorFields(new AiGatewayBudgetError());
+    expect(budgetFields).toEqual({
+      errorName: "AiGatewayBudgetError",
+      code: "ai_budget_exceeded",
+    });
+
+    const reviewFields = messageSafeErrorFields(
+      new VideoReviewError(`${SUBJECT} ${KEY}`),
+    );
+    expect(reviewFields).toEqual({ errorName: "VideoReviewError" });
+    expect(leaks(reviewFields, SUBJECT, KEY)).toEqual([]);
+  });
+
+  it.each(["ENOENT", "EACCES", "EPERM", "ENOSPC", "ENOMEM"])(
+    "preserves POSIX error code %s without leaking message text",
+    (code) => {
+      const err = Object.assign(new Error(`${SUBJECT} ${KEY}`), { code });
+      const fields = messageSafeErrorFields(err);
+      expect(fields).toEqual({ errorName: "Error", code });
+      expect(leaks(fields, SUBJECT, KEY)).toEqual([]);
+    },
+  );
+});
+
+describe("safeCauseErrorNames and classifyFromErrorChain", () => {
+  it("extracts unique safe cause error names across .cause and RetryError chains", () => {
+    const rootCause = Object.assign(new Error(`inner ${SUBJECT}`), {
+      name: "GatewayTimeoutError",
+    });
+    const middleCause = Object.assign(new Error(`mid ${KEY}`), {
+      name: "CustomUntrustedErrorName",
+      cause: rootCause,
+    });
+    const retryError = new RetryError({
+      message: `retry ${SUBJECT}`,
+      reason: "maxRetriesExceeded",
+      errors: [middleCause],
+    });
+    const names = safeCauseErrorNames(retryError);
+    expect(names).toEqual(["GatewayTimeoutError"]);
+    expect(leaks(names, SUBJECT, KEY, "CustomUntrustedErrorName")).toEqual([]);
+  });
+
+  it("classifies the first matching entry along the error chain", () => {
+    const rootCause = Object.assign(new Error("Team budget exceeded"), {
+      name: "AiGatewayBudgetError",
+    });
+    const retryError = new RetryError({
+      message: "failed",
+      reason: "maxRetriesExceeded",
+      errors: [
+        Object.assign(new Error("wrapper"), {
+          name: "GatewayInternalServerError",
+          cause: rootCause,
+        }),
+      ],
+    });
+    expect(
+      classifyFromErrorChain(retryError, (entry) =>
+        entry instanceof Error && entry.name === "AiGatewayBudgetError"
+          ? "ai_budget_exceeded"
+          : undefined,
+      ),
+    ).toBe("ai_budget_exceeded");
+    expect(classifyFromErrorChain(retryError, () => undefined)).toBeUndefined();
+  });
 });

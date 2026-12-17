@@ -1,5 +1,9 @@
+import { RetryError } from "ai";
 import { expect, it, vi } from "vitest";
+import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
+import { incrementRedisRateLimit } from "@/lib/redis-rate-limit";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import { expectCoreLog } from "@/test/core-log";
 import { briefSchema, nextTake, type Story } from "./commercial-board";
 import { directCommercial, reviewCommercialTake } from "./commercial-direction";
 
@@ -10,6 +14,9 @@ vi.mock("ai", async (original) => ({
 }));
 vi.mock("@/lib/soko-bot/model-policy", () => ({
   sokoBotModelRequest: vi.fn(),
+}));
+vi.mock("@/lib/redis-rate-limit", () => ({
+  incrementRedisRateLimit: vi.fn(),
 }));
 
 const brief = briefSchema.parse({
@@ -207,4 +214,88 @@ it("asks for repair when cinematography fields exceed storySchema bounds and fit
   expect(result.story.continuity.length).toBeLessThanOrEqual(280);
   expect(result.story.actions.hero.length).toBeLessThanOrEqual(350);
   expect(result.story.hook).toBe(story.hook);
+});
+
+it("uses google/gemini-3.8-flash with low thinking and cmo Gateway purpose when isCmo is true", async () => {
+  generate.mockClear();
+  vi.mocked(sokoBotModelRequest).mockClear();
+  const gateway = {
+    inferenceRegion: { scope: "zone" as const, geoRegion: "eu" },
+    only: ["vertex"],
+  };
+  vi.mocked(sokoBotModelRequest).mockReturnValueOnce({
+    model: "mock-model" as never,
+    maxRetries: 0,
+    providerOptions: { gateway },
+  });
+  generate.mockResolvedValueOnce({
+    output: story,
+    usage: { totalTokens: 420 },
+  });
+
+  await directCommercial(brief, brand, ["#112244"], true);
+
+  expect(sokoBotModelRequest).toHaveBeenCalledWith({
+    role: "agent",
+    model: "google/gemini-3.8-flash",
+    purpose: "cmo",
+  });
+  expect(generate).toHaveBeenCalledWith(
+    expect.objectContaining({
+      providerOptions: {
+        gateway,
+        google: { thinkingConfig: { thinkingLevel: "low" } },
+      },
+    }),
+  );
+});
+
+it("routes CMO take reviews through cmo Gateway purpose and low thinking", async () => {
+  generate.mockClear();
+  vi.mocked(sokoBotModelRequest).mockClear();
+  generate.mockResolvedValueOnce({
+    output: { accepted: true, category: "none", reason: "Clean motion." },
+    usage: { totalTokens: 120 },
+  });
+
+  const take = nextTake(brief, story, "hero");
+  const sheet = new Uint8Array([1, 2, 3]);
+  const review = await reviewCommercialTake(take, sheet, undefined, {
+    isCmo: true,
+  });
+
+  expect(review.reviewTokens).toBe(120);
+  expect(sokoBotModelRequest).toHaveBeenCalledWith({
+    role: "judge",
+    model: "google/gemini-3.8-flash",
+    purpose: "cmo",
+  });
+  expect(generate).toHaveBeenCalledWith(
+    expect.objectContaining({
+      providerOptions: {
+        google: { thinkingConfig: { thinkingLevel: "low" } },
+      },
+    }),
+  );
+});
+
+it("rethrows Gateway budget errors as AiGatewayBudgetError", async () => {
+  generate.mockClear();
+  vi.mocked(incrementRedisRateLimit).mockResolvedValueOnce(1);
+  expectCoreLog("error", "AI Gateway budget exhausted");
+  const gatewayError = Object.assign(
+    new Error("Team budget exceeded for test-team"),
+    { name: "GatewayInternalServerError" },
+  );
+  generate.mockRejectedValueOnce(
+    new RetryError({
+      message: "Model call failed",
+      reason: "maxRetriesExceeded",
+      errors: [gatewayError],
+    }),
+  );
+
+  await expect(
+    directCommercial(brief, brand, ["#112244"], true),
+  ).rejects.toBeInstanceOf(AiGatewayBudgetError);
 });

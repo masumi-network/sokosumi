@@ -1,7 +1,20 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import sharp from "sharp";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { captionFontsDir, runFfmpeg } from "@/lib/ffmpeg";
 import { briefSchema, type Story } from "./commercial-board";
-import { plates } from "./commercial-edit";
+import {
+  type CommercialRenderStage,
+  plates,
+  renderCommercial,
+} from "./commercial-edit";
+
+vi.mock(import("@/lib/ffmpeg"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  captionFontsDir: vi.fn(),
+  runFfmpeg: vi.fn(),
+}));
 
 const baseStory: Story = {
   person: "a founder",
@@ -78,5 +91,49 @@ describe("commercial plates", () => {
         story: baseStory,
       }),
     ).rejects.toThrow("No real product images");
+  });
+
+  it("reports render stages in execution order during preview rendering", async () => {
+    vi.mocked(captionFontsDir).mockResolvedValueOnce("/tmp/fonts");
+    vi.mocked(runFfmpeg).mockImplementationOnce(
+      async (args: string[], options?: { cwd?: string }) => {
+        const out = args.at(-1);
+        if (out && options?.cwd) {
+          await writeFile(join(options.cwd, out), Buffer.from("mp4"));
+        }
+      },
+    );
+    const validPng = await sharp({
+      create: { width: 400, height: 300, channels: 3, background: "#2244aa" },
+    })
+      .png()
+      .toBuffer();
+    const stages: CommercialRenderStage[] = [];
+
+    const out = await renderCommercial(
+      {
+        brand: "Acme",
+        colors: ["#2244aa"],
+        pictures: [validPng],
+        page: null,
+        card: null,
+        brief: briefSchema.parse({
+          prompt: "Show live analytics",
+          aspectRatio: "9:16",
+          durationSeconds: 15,
+        }),
+        story: baseStory,
+      },
+      undefined,
+      (stage) => stages.push(stage),
+    );
+
+    expect(out.toString()).toBe("mp4");
+    expect(stages).toEqual([
+      "render_plates",
+      "render_subtitles",
+      "render_fonts",
+      "render_ffmpeg",
+    ]);
   });
 });

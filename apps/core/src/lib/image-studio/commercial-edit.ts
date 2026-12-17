@@ -154,7 +154,18 @@ export async function plates(input: Sources) {
   return { images: result, card: await card.png().toBuffer() };
 }
 
-export async function renderCommercial(input: Sources, master?: Master) {
+export type CommercialRenderStage =
+  | "render_plates"
+  | "render_subtitles"
+  | "render_fonts"
+  | "render_ffmpeg"
+  | "render_verify";
+
+export async function renderCommercial(
+  input: Sources,
+  master?: Master,
+  onStage?: (stage: CommercialRenderStage) => void,
+) {
   const cwd = await mkdtemp(join(tmpdir(), "commercial-"));
   try {
     const { aspectRatio, durationSeconds: seconds } = input.brief;
@@ -163,6 +174,7 @@ export async function renderCommercial(input: Sources, master?: Master) {
     const { width, height } = layout.frame;
     const size = master ? `${width}:${height}` : `${width / 3}:${height / 3}`;
     const fps = FILM_FPS;
+    onStage?.("render_plates");
     const { images, card } = await plates(input);
     const proof = timeline.find((c) => c.source === "proof")!;
     const demo = timeline.find((c) => c.source === "demo")!;
@@ -244,6 +256,7 @@ export async function renderCommercial(input: Sources, master?: Master) {
       }
     }
     const cardStart = edit.at(-1)!.start / fps;
+    onStage?.("render_subtitles");
     const captions = talkingVideoSubtitles(
       {
         cuts: [],
@@ -264,6 +277,7 @@ export async function renderCommercial(input: Sources, master?: Master) {
       talkingVideoCaptionAccent(input.colors),
     );
     await writeFile(join(cwd, "captions.ass"), captions);
+    onStage?.("render_fonts");
     const fonts = await captionFontsDir();
     graph.push(
       edit.map((_, i) => "[v" + i + "]").join("") +
@@ -295,6 +309,7 @@ export async function renderCommercial(input: Sources, master?: Master) {
         "[mix][cue0][cue1]amix=inputs=3:duration=first:normalize=0,loudnorm=I=-15:TP=-2:LRA=11,aresample=48000[audio]",
       );
     }
+    onStage?.("render_ffmpeg");
     await runFfmpeg(
       [
         "-xerror",
@@ -327,7 +342,10 @@ export async function renderCommercial(input: Sources, master?: Master) {
       { cwd, timeoutMs: 110000 },
     );
     const file = join(cwd, "film.mp4");
-    if (master) await verifyVideoMaster(file, seconds, fps);
+    if (master) {
+      onStage?.("render_verify");
+      await verifyVideoMaster(file, seconds, fps);
+    }
     return await readFile(file);
   } finally {
     await rm(cwd, { recursive: true, force: true });
