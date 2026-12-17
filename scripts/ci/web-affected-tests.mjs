@@ -22,6 +22,7 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
@@ -401,7 +402,12 @@ function sourceProbes(dirs) {
 
 async function main() {
   const since = process.env.WEB_TESTS_CHANGED_SINCE;
-  const { startVitest, createVitest } = await import("vitest/node");
+  // Browser Mode gives Web a separate Vitest peer graph. Mixing the root
+  // runner with Web's matchers breaks rejects.toThrow in happy-dom.
+  const requireWeb = createRequire(path.join(WEB_ROOT, "package.json"));
+  const { startVitest, createVitest } = await import(
+    requireWeb.resolve("vitest/node")
+  );
   const options = { run: true, watch: false };
   let result = { reason: "WEB_TESTS_CHANGED_SINCE is unset", level: null };
 
