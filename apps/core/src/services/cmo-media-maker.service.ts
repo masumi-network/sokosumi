@@ -786,7 +786,7 @@ export interface CmoMediaPiece
     Partial<
       Pick<
         CmoCalendarEntry,
-        "angle" | "trendFormat" | "draft" | "date" | "time"
+        "angle" | "trendFormat" | "draft" | "brief" | "date" | "time"
       >
     > {
   /** What is on it already: a post's file pathnames, a file piece's file ids. */
@@ -826,6 +826,20 @@ export function isCmoPieceHarnessEligible(piece: HarnessCandidate): boolean {
   const mode = cmoPieceHarnessMode();
   if (mode !== "stills_and_decks" && mode !== "all") return false;
   return !piece.shortFormat && cmoPieceTakesStyle(piece);
+}
+
+/**
+ * Whether Core routes this text-only X post (`post` or `reply`) through the
+ * standalone Text Piece Harness (`runTextPieceHarness`) when the Piece Harness
+ * is enabled (`stills_and_decks` or `all`), so text-only X posts get the same
+ * Astra + mechanical audit + Claude Creative Director clarity loop as visuals.
+ */
+export function isCmoTextPieceHarnessEligible(
+  piece: Pick<CmoMediaPiece, "channel" | "format">,
+): boolean {
+  const mode = cmoPieceHarnessMode();
+  if (mode !== "stills_and_decks" && mode !== "all") return false;
+  return piece.channel === "x" && !cmoPieceNeedsMedia(piece);
 }
 
 /** Minimum remaining Lambda budget to launch a first Short Video Harness attempt (`h1`). */
@@ -2807,8 +2821,10 @@ export function brandBrainFacts(brandBrain: unknown): string[] {
 }
 
 /**
- * What a piece may state: its own brief and first draft, and the Brand
- * Brain. The harness holds every number it writes or draws against these.
+ * What a piece may state: its own brief and visual plan, and the Brand Brain.
+ * The harness holds every number it writes or draws against these — never the
+ * month writer's rough `piece.draft`, so awkward seed phrasing cannot masquerade
+ * as an authoritative source of truth.
  */
 function cmoPieceVerifiedFacts(
   context: Pick<MediaContext, "cuso">,
@@ -2816,7 +2832,7 @@ function cmoPieceVerifiedFacts(
 ): string[] {
   return [
     piece.title,
-    piece.draft,
+    piece.brief,
     piece.visual,
     piece.headline,
     ...(piece.slides ?? []),

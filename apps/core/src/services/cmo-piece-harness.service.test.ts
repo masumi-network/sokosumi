@@ -47,7 +47,9 @@ import {
   PIECE_HARNESS_INSTRUCTIONS,
   PIECE_HARNESS_PRESCREEN_MODEL_ID,
   runPieceHarness,
+  runTextPieceHarness,
   studioPosterPromptSuffix,
+  TEXT_PIECE_HARNESS_INSTRUCTIONS,
 } from "./cmo-piece-harness.service";
 
 const WIDTH = 400;
@@ -1163,5 +1165,283 @@ describe("cmo-piece-harness.service", () => {
         renderer: renderer(),
       }),
     ).rejects.toThrow("stopped without a finalized piece");
+  });
+
+  it("treats seedCopy as optionalRoughSeedNotes and re-requires inspect_visual after copy changes", async () => {
+    const frame = await makeFrame("#0b0f19");
+    const render = vi.fn().mockResolvedValue(rendered(frame, "130,000 NFTs"));
+    const reviewCreative = vi
+      .fn()
+      .mockResolvedValueOnce({
+        pass: false,
+        craftScore: 5,
+        summary: "Caption mentions an unexplained internal persona.",
+        findings: [
+          {
+            severity: "p0" as const,
+            category: "copy_clarity",
+            detail: "A cold reader has no idea who Alexa is.",
+            fix: "Explain the product action in plain English without internal names.",
+          },
+        ],
+        costUsd: 0.005,
+        modelId: "anthropic/claude-sonnet-5",
+      })
+      .mockResolvedValue({
+        pass: true,
+        craftScore: 9,
+        summary: "Clear, crisp, and grounded.",
+        findings: [],
+        costUsd: 0.005,
+        modelId: "anthropic/claude-sonnet-5",
+      });
+
+    const steps = script([
+      toolCall("draft_copy", {
+        caption: "Alexa handles 130,000 NFTs for creators.",
+        headline: "130,000 NFTs",
+      }),
+      toolCall("render_html", {
+        name: "a.png",
+        archetype: "metric_data_poster",
+        html: "<div>A</div>",
+        review: "Option A",
+      }),
+      toolCall("inspect_visual", { render: "a.png" }),
+      // Rewrite caption after Claude copy_clarity p0 — forces re-inspection!
+      toolCall("draft_copy", {
+        caption: "Creators sold 130,000 NFTs with zero custom minting code.",
+        headline: "130,000 NFTs",
+      }),
+      toolCall("inspect_visual", { render: "a.png" }),
+      toolCall("render_html", {
+        name: "b.png",
+        archetype: "swiss_editorial_poster",
+        html: "<div>B</div>",
+        review: "Option B",
+      }),
+      toolCall("inspect_visual", { render: "b.png" }),
+      toolCall("finalize_piece", {
+        render: "b.png",
+        rationale: "Clear copy and strong option B",
+        review: "Cold reader understands immediately",
+      }),
+    ]);
+
+    const result = await runPieceHarness({
+      mode: "still",
+      brief: "Show creators sold 130,000 NFTs without writing minting code",
+      channel: "x",
+      width: WIDTH,
+      height: HEIGHT,
+      seedCopy: { caption: "Alexa handles your mint." },
+      verifiedFacts: FACTS,
+      allowPhoto: false,
+      renderer: renderer({ render }),
+      reviewCreative,
+    });
+
+    expect(steps[0]?.text).toContain('"optionalRoughSeedNotes"');
+    expect(steps[0]?.text).not.toContain('"seedCopy"');
+    expect(steps[4]?.toolNames).toEqual(["inspect_visual"]);
+    expect(reviewCreative).toHaveBeenCalledTimes(3);
+    expect(result.copy.caption).toBe(
+      "Creators sold 130,000 NFTs with zero custom minting code.",
+    );
+  });
+});
+
+describe("runTextPieceHarness", () => {
+  beforeEach(() => {
+    doGenerateMock.mockReset();
+    sokoBotModelRequestMock.mockReset();
+    sokoBotModelRequestMock.mockReturnValue({
+      model: {
+        specificationVersion: "v3",
+        provider: "gateway",
+        modelId: CREATIVE_HARNESS_MODEL_ID,
+        supportedUrls: {},
+        doGenerate: doGenerateMock,
+        doStream: vi.fn(),
+      },
+      providerOptions: {},
+    });
+  });
+
+  it("enforces draft_copy -> review_copy -> repair on Claude copy_clarity p0 -> finalize_text_piece", async () => {
+    const reviewText = vi
+      .fn()
+      .mockResolvedValueOnce({
+        pass: false,
+        craftScore: 5,
+        summary: "Unexplained internal link mechanic.",
+        findings: [
+          {
+            severity: "p0" as const,
+            category: "copy_clarity",
+            detail: "A cold reader does not know what 'a link I sign' means.",
+            fix: "State the concrete marketing job in plain English.",
+          },
+        ],
+        costUsd: 0.004,
+        modelId: "anthropic/claude-sonnet-5",
+      })
+      .mockResolvedValueOnce({
+        pass: true,
+        craftScore: 9,
+        summary: "Sharp, self-contained, and unmistakable.",
+        findings: [],
+        costUsd: 0.004,
+        modelId: "anthropic/claude-sonnet-5",
+      });
+
+    const steps = script([
+      // Draft 1 has an ungrounded number -> blocked by mechanical audit
+      toolCall("draft_copy", {
+        caption: "Creators sold 999,999 NFTs using a link I sign.",
+      }),
+      // Draft 2 passes mechanical audit, fails Claude copy_clarity p0
+      toolCall("draft_copy", {
+        caption: "Creators sold 130,000 NFTs using a link I sign.",
+      }),
+      toolCall("review_copy", {}),
+      // Draft 3 fixes clarity -> passes Claude review
+      toolCall("draft_copy", {
+        caption:
+          "Creators sold 130,000 NFTs without writing a single line of minting code.",
+      }),
+      toolCall("review_copy", {}),
+      toolCall("finalize_text_piece", {
+        review: "Clear to any cold reader and grounded in verified facts.",
+      }),
+    ]);
+
+    const result = await runTextPieceHarness({
+      brief: "Explain how creators sell NFTs without building minting code",
+      channel: "x",
+      format: "post",
+      seedCopy: { caption: "A link I sign runs your drop." },
+      verifiedFacts: FACTS,
+      recentPieces: ["Stop building minting infrastructure from scratch."],
+      brand: { businessName: "NMKR", website: "https://nmkr.io" },
+      captionLimit: 280,
+      reviewText,
+    });
+
+    expect(TEXT_PIECE_HARNESS_INSTRUCTIONS).toContain("Cold-stranger clarity");
+    expect(steps[0]?.toolNames).toEqual(["draft_copy"]);
+    expect(steps[0]?.text).toContain('"optionalRoughSeedNotes"');
+    expect(steps[1]?.toolNames).toEqual(["draft_copy"]);
+    expect(steps[2]?.toolNames).toEqual(["review_copy"]);
+    expect(steps[3]?.toolNames).toEqual(["draft_copy"]);
+    expect(steps[4]?.toolNames).toEqual(["review_copy"]);
+    expect(steps[5]?.toolNames).toEqual(["finalize_text_piece"]);
+    expect(reviewText).toHaveBeenCalledTimes(2);
+    expect(result.caption).toBe(
+      "Creators sold 130,000 NFTs without writing a single line of minting code.",
+    );
+    expect(result.drafts).toBe(3);
+    expect(result.claudeReview?.pass).toBe(true);
+  });
+
+  it("requires firstComment on X reply thread posts", async () => {
+    const reviewText = vi.fn().mockResolvedValue({
+      pass: true,
+      craftScore: 9,
+      summary: "Clean thread.",
+      findings: [],
+      costUsd: 0.003,
+      modelId: "anthropic/claude-sonnet-5",
+    });
+
+    const steps = script([
+      toolCall("draft_copy", {
+        caption: "Creators sold 130,000 NFTs without custom code.",
+      }),
+      toolCall("draft_copy", {
+        caption: "Creators sold 130,000 NFTs without custom code.",
+        firstComment: "Full breakdown of how the minting pipeline works.",
+      }),
+      toolCall("review_copy", {}),
+      toolCall("finalize_text_piece", {
+        review: "Clean post and reply.",
+      }),
+    ]);
+
+    const result = await runTextPieceHarness({
+      brief: "Thread on code-free NFT drops",
+      channel: "x",
+      format: "reply",
+      verifiedFacts: FACTS,
+      captionLimit: 280,
+      requireFirstComment: true,
+      reviewText,
+    });
+
+    expect(steps[1]?.toolNames).toEqual(["draft_copy"]);
+    expect(steps[1]?.text).toContain("firstComment");
+    expect(result.firstComment).toBe(
+      "Full breakdown of how the minting pipeline works.",
+    );
+  });
+
+  it("stops immediately after 3 mechanically blocked drafts instead of looping", async () => {
+    const steps = script(
+      Array.from({ length: 8 }, () =>
+        toolCall("draft_copy", {
+          caption: "Creators sold 999,999 NFTs — game-changing.",
+        }),
+      ),
+    );
+    await expect(
+      runTextPieceHarness({
+        brief: "NFT sales",
+        channel: "x",
+        format: "post",
+        verifiedFacts: FACTS,
+        captionLimit: 255,
+        reviewText: false,
+      }),
+    ).rejects.toThrow("did not produce a clean finalized draft");
+    expect(steps).toHaveLength(3);
+  });
+
+  it("does not re-run review_copy when a follow-up draft_copy is mechanically refused", async () => {
+    const reviewText = vi.fn().mockResolvedValue({
+      pass: true,
+      craftScore: 9,
+      summary: "Clear and grounded.",
+      findings: [],
+      costUsd: 0.003,
+      modelId: "anthropic/claude-sonnet-5",
+    });
+    const steps = script([
+      toolCall("draft_copy", {
+        caption: "Creators sold 130,000 NFTs without writing minting code.",
+      }),
+      toolCall("review_copy", {}),
+      // Refused follow-up draft (em dash) keeps prior clean reviewed draft
+      toolCall("draft_copy", {
+        caption: "Creators sold 130,000 NFTs — zero minting code.",
+      }),
+      toolCall("finalize_text_piece", {
+        review: "Kept prior clean reviewed draft.",
+      }),
+    ]);
+
+    const result = await runTextPieceHarness({
+      brief: "NFT sales",
+      channel: "x",
+      format: "post",
+      verifiedFacts: FACTS,
+      captionLimit: 255,
+      reviewText,
+    });
+
+    expect(reviewText).toHaveBeenCalledTimes(1);
+    expect(steps[3]?.toolNames).toContain("finalize_text_piece");
+    expect(result.caption).toBe(
+      "Creators sold 130,000 NFTs without writing minting code.",
+    );
   });
 });

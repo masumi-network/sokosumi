@@ -295,6 +295,7 @@ import {
   isCmoMediaJobLive,
   isCmoPieceHarnessEligible,
   isCmoShortVideoHarnessEligible,
+  isCmoTextPieceHarnessEligible,
   listCmoMediaJobs,
   loadStyleBrand,
   logoForPicture,
@@ -5655,6 +5656,27 @@ describe("a cmo-v11 picture", () => {
       expect(cmoPieceHarnessModeOf(still)).toBe("still");
       expect(cmoPieceHarnessModeOf(meme)).toBe("meme");
       expect(cmoPieceHarnessModeOf(deck)).toBe("carousel");
+    });
+
+    it("routes text-only X posts and replies to the text piece harness when stills_and_decks or all is active", async () => {
+      const xPost = { channel: "x", format: "post" };
+      const xReply = { channel: "x", format: "reply" };
+      const xImage = { channel: "x", format: "image" };
+      const linkedinPost = { channel: "linkedin", format: "post" };
+      for (const mode of ["stills_and_decks", "all", undefined] as const) {
+        await withHarnessMode(mode, () => {
+          expect(isCmoTextPieceHarnessEligible(xPost)).toBe(true);
+          expect(isCmoTextPieceHarnessEligible(xReply)).toBe(true);
+          expect(isCmoTextPieceHarnessEligible(xImage)).toBe(false);
+          expect(isCmoTextPieceHarnessEligible(linkedinPost)).toBe(false);
+        });
+      }
+      for (const mode of ["flagship", "off"] as const) {
+        await withHarnessMode(mode, () => {
+          expect(isCmoTextPieceHarnessEligible(xPost)).toBe(false);
+          expect(isCmoTextPieceHarnessEligible(xReply)).toBe(false);
+        });
+      }
     });
 
     it("routes short and talking videos to the Short Video Piece Harness in mode all and falls back cleanly on failure", async () => {

@@ -5,7 +5,7 @@ import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
 export const CLAUDE_CREATIVE_REVIEW_MODEL = "anthropic/claude-sonnet-5";
 
 const JSON_CONTRACT =
-  'Return ONLY a raw JSON object (no prose outside JSON) matching: {"pass": boolean, "craftScore": 1..10, "summary": "1 concise sentence", "findings": [{"severity": "p0"|"warn", "category": "hierarchy"|"repetition"|"readability"|"brand_fit"|"visual_slop"|"copy_visual_gap"|"ugc_authenticity"|"hook_strength"|"pacing", "detail": "specific 1-sentence observation", "fix": "concrete 1-sentence repair"}]}. Include at most 3 findings, prioritizing real p0 craft blockers.';
+  'Return ONLY a raw JSON object (no prose outside JSON) matching: {"pass": boolean, "craftScore": 1..10, "summary": "1 concise sentence", "findings": [{"severity": "p0"|"warn", "category": "hierarchy"|"repetition"|"readability"|"brand_fit"|"visual_slop"|"copy_visual_gap"|"copy_clarity"|"ugc_authenticity"|"hook_strength"|"pacing", "detail": "specific 1-sentence observation", "fix": "concrete 1-sentence repair"}]}. Include at most 3 findings, prioritizing real p0 craft blockers.';
 
 function extractJsonObject(text: string): unknown {
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1];
@@ -67,7 +67,19 @@ const STILL_CRITIQUE_RUBRIC = [
   "4. brand_fit (p0 if off-brand): Are the real logo and brand palette accent honored cleanly while still feeling vivid and alive? (A light brand should still use rich environmental photography, bold color worlds, sky, architecture, human moments, and graphic poster craft rather than turning every post into a white desk flat-lay.)",
   "5. visual_slop (p0 if generic/boring/clipart): Does it feel genuinely scroll-stopping and art-directed (cinematic location, dramatic lens/light, bold editorial poster design, authentic creator moment, or crisp real UI proof), or like sterile stationery wallpaper / generic AI clipart?",
   "6. copy_visual_gap (warn/p0): Do image and caption complement each other rather than parrot the exact same sentence?",
-  "Flag p0 ONLY for real flaws worth fixing on the next render; if the piece is genuinely scroll-stopping, visually fresh, and crisp (craftScore >= 8), set pass: true with empty or minor warn findings.",
+  "7. copy_clarity (p0 if confusing/cryptic/awkward): Read the feed caption and visual headline as a cold stranger scrolling their feed who has NEVER seen this product's dashboard, onboarding flow, or landing-page mockups. Does it make 100% immediate, concrete, natural sense on its own? Flag p0 if it references unexplained internal personas or names (like 'Alexa' without introducing who that is), unexplained internal UI mechanics ('a link I sign', 'a draft card'), weird landing-page disclaimers ('fictional homepage results'), robotic jargon, or awkward phrasing where a normal reader would ask 'wait, what does that mean?'",
+  "Flag p0 ONLY for real flaws worth fixing on the next render; if the piece is genuinely scroll-stopping, visually fresh, clear, and crisp (craftScore >= 8), set pass: true with empty or minor warn findings.",
+].join("\n");
+
+const TEXT_PIECE_CRITIQUE_RUBRIC = [
+  "You are a ruthless, world-class Social Copywriter and Creative Director reviewing ONE standalone text-only post (typically on X) before it ships to a real brand's audience.",
+  "Do NOT rubber-stamp generic, vague, or awkward copy. Read the post as a cold founder or buyer scrolling X at high speed who has NEVER seen this product's internal dashboard, onboarding flow, or landing-page mockups.",
+  "Evaluate the caption (and optional first reply) against the brief, verified facts, and recent posts on this channel:",
+  "1. copy_clarity (p0 if confusing/cryptic/awkward): Does the post make 100% immediate, self-contained plain-English sense in 2 seconds with zero insider context? Flag p0 if it references unexplained internal personas or first names (e.g. 'Alexa' without saying who/what that is), unexplained internal UI mechanics ('a link I sign', 'a draft card'), weird landing-page disclaimers ('fictional homepage results'), awkward broken syntax, or vague phrasing where a cold reader would wonder 'what are they even talking about?'",
+  "2. hook_strength (p0 if flat/generic/glossary): Does the opening line earn a stop-scroll and sound like a sharp human operator? Flag p0 if it reads like a dry newsletter blurb, corporate press release, bare glossary bullet list, or timid throat-clearing.",
+  "3. brand_fit (p0 if ungrounded/off-brand): Does every product claim, number, and customer name stay strictly grounded in the brief and verified facts? Never attribute third-party research or publisher metrics to 'we' or 'our'. Never print internal strategy pillar labels as copy.",
+  "4. repetition (p0 if repetitive): Does it avoid repeating the same opening line, claim, or rhetorical template already used in recentPieces?",
+  "Flag p0 ONLY for real flaws worth fixing on the next draft; if the post is crisp, unmistakably clear to a cold stranger, human, and scroll-stopping (craftScore >= 8), set pass: true with empty or minor warn findings.",
 ].join("\n");
 
 const REEL_CRITIQUE_RUBRIC = [
@@ -80,7 +92,8 @@ const REEL_CRITIQUE_RUBRIC = [
   "4. brand_fit (p0 if stale/wrong): Is the closing CTA card crisp, modern, and accurate to the brief and brand palette? (Do not penalize real live buttons captured inside an authentic website screenshot; judge the author's own CTA, framing, and copy.)",
   "5. repetition (p0 if repetitive): Does this feel distinct from recentPieces?",
   "6. pacing / lip_sync (defer to Gemini report, elevate any real viewer-visible awkwardness to p0).",
-  "If the Reel genuinely feels sharp, native, clean, readable, and scroll-stopping (craftScore >= 8), return pass: true. Otherwise flag concrete p0 fixes so the director can repair the exact beats.",
+  "7. copy_clarity (p0 for confusing/cryptic on-screen hook or beat text; warn for caption-only tweaks since re-renders edit beats/hooks): Read the on-screen hook, spoken script, and caption as a cold stranger scrolling Reels/TikTok who has NEVER seen this product's dashboard. Flag unexplained internal personas/names, unexplained internal UI mechanics, or landing-page disclaimers.",
+  "If the Reel genuinely feels sharp, native, clean, readable, clear, and scroll-stopping (craftScore >= 8), return pass: true. Otherwise flag concrete p0 fixes so the director can repair the exact beats.",
 ].join("\n");
 
 export async function reviewStillOrCarouselWithClaude(input: {
@@ -200,6 +213,71 @@ export async function reviewShortVideoCreativeWithClaude(input: {
     maxOutputTokens: 1_800,
     abortSignal: input.abortSignal,
     messages: [{ role: "user", content }],
+  });
+  const verdict = claudeCreativeVerdictSchema.parse(
+    extractJsonObject(res.text),
+  );
+  const hasP0 = verdict.findings.some((f) => f.severity === "p0");
+  return {
+    pass: verdict.pass && !hasP0 && verdict.craftScore >= 7,
+    craftScore: verdict.craftScore,
+    summary: verdict.summary,
+    findings: verdict.findings,
+    costUsd: extractGatewayCostUsd(res.providerMetadata),
+    modelId: CLAUDE_CREATIVE_REVIEW_MODEL,
+  };
+}
+
+export async function reviewTextPieceWithClaude(input: {
+  caption: string;
+  firstComment?: string | null;
+  brief: string;
+  brandName: string;
+  channel: string;
+  format?: string | null;
+  verifiedFacts?: readonly string[];
+  recentPieces?: readonly string[];
+  abortSignal?: AbortSignal;
+}): Promise<ClaudeCreativeReviewResult> {
+  const req = sokoBotModelRequest({
+    role: "judge",
+    model: CLAUDE_CREATIVE_REVIEW_MODEL,
+    purpose: "cmo",
+  });
+  const text = [
+    TEXT_PIECE_CRITIQUE_RUBRIC,
+    "",
+    `Brand: ${input.brandName}`,
+    `Channel: ${input.channel}${input.format ? ` (${input.format})` : ""}`,
+    `Brief: ${input.brief}`,
+    `Post caption:\n${input.caption}`,
+    input.firstComment?.trim()
+      ? `First reply:\n${input.firstComment.trim()}`
+      : "",
+    input.verifiedFacts && input.verifiedFacts.length > 0
+      ? `Verified brand & brief facts:\n${input.verifiedFacts
+          .slice(0, 14)
+          .map((fact) => `- ${fact.slice(0, 500)}`)
+          .join("\n")}`
+      : "",
+    input.recentPieces && input.recentPieces.length > 0
+      ? `Recent posts already written for this channel (DO NOT repeat their opening, angle, or phrasing):\n${input.recentPieces
+          .slice(0, 12)
+          .map((p) => `- ${p.slice(0, 260)}`)
+          .join("\n")}`
+      : "",
+    "",
+    JSON_CONTRACT,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const res = await generateText({
+    ...req,
+    telemetry: { functionId: "cmo-claude-creative-review-text" },
+    maxOutputTokens: 1_200,
+    abortSignal: input.abortSignal,
+    messages: [{ role: "user", content: text }],
   });
   const verdict = claudeCreativeVerdictSchema.parse(
     extractJsonObject(res.text),
