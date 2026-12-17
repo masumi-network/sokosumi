@@ -60,6 +60,14 @@ function readCapability(): PrimerCapability {
   return isServiceWorkerSupported() ? "in-app" : "none";
 }
 
+/** The browser's push service rejected the subscription: retrying cannot work. */
+function isPushServiceError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    (error.name === "AbortError" || /push service error/i.test(error.message))
+  );
+}
+
 interface NotificationBrowserPermissionPrimerProps {
   variant?: "panel" | "page";
   /** Closes the surrounding panel, which navigation does not unmount. */
@@ -79,6 +87,9 @@ export function NotificationBrowserPermissionPrimer({
   );
   const capability: PrimerCapability = isClient ? readCapability() : "none";
   const [isRequesting, setIsRequesting] = useState(false);
+  const [restoreFailure, setRestoreFailure] = useState<
+    "unavailable" | "retry" | null
+  >(null);
   const { data: session } = useSession();
   /**
    * What the app-open repair left this browser in. An external store rather
@@ -118,6 +129,7 @@ export function NotificationBrowserPermissionPrimer({
 
     const teardownVersion = getPushTeardownVersion();
     setIsRequesting(true);
+    setRestoreFailure(null);
     // Loaded on the press that needs it. The Ably SDK stays off the app shell
     // for every reader whose browser is not quiet, the same boundary the
     // account page and the app-open repair keep.
@@ -130,6 +142,7 @@ export function NotificationBrowserPermissionPrimer({
       })
       .catch((error: unknown) => {
         console.error("Failed to restore the push subscription", error);
+        setRestoreFailure(isPushServiceError(error) ? "unavailable" : "retry");
       })
       .finally(() =>
         // This card is only drawn for a browser Ably held a registration for,
@@ -233,25 +246,32 @@ export function NotificationBrowserPermissionPrimer({
 
     return card({
       title: t("pushQuietTitle"),
-      description: t("pushQuietDescription"),
-      action: (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className={notificationRequestActionClassName}
-          onPointerDown={(event) => {
-            // Keep the panel open while the subscription is being restored.
-            if (variant === "panel") {
-              event.preventDefault();
-            }
-          }}
-          onClick={handleRestorePush}
-          loading={isRequesting}
-        >
-          {t("pushQuietRestore")}
-        </Button>
-      ),
+      description:
+        restoreFailure === "unavailable"
+          ? t("pushQuietUnavailable")
+          : restoreFailure === "retry"
+            ? t("pushQuietRetryFailed")
+            : t("pushQuietDescription"),
+      // A push service the browser lacks stays missing until the page reloads.
+      action:
+        restoreFailure === "unavailable" ? undefined : (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className={notificationRequestActionClassName}
+            onPointerDown={(event) => {
+              // Keep the panel open while the subscription is being restored.
+              if (variant === "panel") {
+                event.preventDefault();
+              }
+            }}
+            onClick={handleRestorePush}
+            loading={isRequesting}
+          >
+            {t("pushQuietRestore")}
+          </Button>
+        ),
     });
   }
 

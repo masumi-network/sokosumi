@@ -359,7 +359,46 @@ describe("NotificationBrowserPermissionPrimer", () => {
         teardownVersion: expect.any(String),
       }),
     );
-    expect(screen.getByText("pushQuietDescription")).toBeInTheDocument();
+    expect(screen.getByText("pushQuietRetryFailed")).toBeInTheDocument();
+  });
+
+  it("explains a browser without a push service and stops offering the button", async () => {
+    expectConsole("error", "Failed to restore the push subscription");
+    setNotificationPermission("granted");
+    repairOutcome = "quiet";
+    activatePushMock.mockRejectedValue(
+      new DOMException(
+        "Registration failed - push service error",
+        "AbortError",
+      ),
+    );
+    render(<NotificationBrowserPermissionPrimer />);
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "pushQuietRestore" }),
+    );
+
+    expect(screen.getByText("pushQuietUnavailable")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "pushQuietRestore" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the button and says the retry failed on other errors", async () => {
+    expectConsole("error", "Failed to restore the push subscription");
+    setNotificationPermission("granted");
+    repairOutcome = "quiet";
+    activatePushMock.mockRejectedValue(new Error("network down"));
+    render(<NotificationBrowserPermissionPrimer />);
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "pushQuietRestore" }),
+    );
+
+    expect(screen.getByText("pushQuietRetryFailed")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "pushQuietRestore" }),
+    ).toBeEnabled();
   });
 
   /**
