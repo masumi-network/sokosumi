@@ -44,6 +44,7 @@ const {
   adEventCreateMock,
   readReferenceImageMock,
   runCreativeHarnessMock,
+  runShortVideoHarnessMock,
   recordSokoBotCheckUsageMock,
   sokoBotFindFirstMock,
 } = vi.hoisted(() => ({
@@ -78,6 +79,7 @@ const {
     () => Promise<{ bytes: Uint8Array; contentType: string } | null>
   >(async () => null),
   runCreativeHarnessMock: vi.fn(),
+  runShortVideoHarnessMock: vi.fn(),
   recordSokoBotCheckUsageMock: vi.fn(async () => undefined),
   sokoBotFindFirstMock: vi.fn(async () => null),
 }));
@@ -99,6 +101,17 @@ const {
 const observation = vi.hoisted(() => ({ reserving: false }));
 
 vi.mock("@vercel/functions", () => ({ waitUntil: waitUntilMock }));
+vi.mock("@/services/cmo-short-video-harness.service", () => ({
+  runShortVideoPieceHarness: runShortVideoHarnessMock,
+  SHORT_VIDEO_HARNESS_TIMEOUT_MS: 540_000,
+}));
+vi.mock("@/services/cmo-short-video-audio.service", () => ({
+  loadHarnessBrandVideos: vi.fn(async () => ({})),
+  ensureBrandMusicBedForProject: vi.fn(async () => null),
+}));
+vi.mock("@/services/cmo-ugc-formats.service", () => ({
+  resolveUgcFormatForPiece: vi.fn(async () => null),
+}));
 vi.mock("@/lib/evals/eval-guard", () => ({
   isEvalWorkspace: isEvalWorkspaceMock,
   isEvalWorkspaceNow: (_db: unknown, workspaceId: string) =>
@@ -234,6 +247,7 @@ import {
   createCreativeHarnessJob,
   createDrawnSvgJob,
   createImageJob,
+  createShortVideoHarnessJob,
   creativeHarnessQuoteCredits,
   failImageJob,
   readPieceHarnessOutcome,
@@ -918,6 +932,122 @@ describe("image studio job submission", () => {
 
     afterEach(() => {
       studioPutSpy.mockRestore();
+    });
+
+    const videoInput = {
+      ...harnessInput,
+      channel: "instagram",
+      idempotencyKey: "cmo-media:v1:p1:0:short:abc1234567:h1",
+      languageCode: "de",
+      recentPieces: ["Alte Bücher"],
+      verifiedFacts: [],
+      seedCaption: "Entwurf",
+      crossPostCaptions: { tiktok: "Anderer Entwurf" },
+    };
+
+    it("sends the language and recent posts to the video writer and stores the final narration with the MP4", async () => {
+      jobCreateMock.mockImplementation(({ data }) =>
+        jobRow({ ...data, id: "video-1" }),
+      );
+      const script = {
+        caption: "Hier kommt ein neues Buch.",
+        hook: "Neu im Regal",
+        voiceover: "Dein nächstes Buch wartet schon auf dich.",
+      };
+      const visibleText = [script.hook, "Der neue Roman", "Jetzt lesen"];
+      runShortVideoHarnessMock.mockResolvedValueOnce({
+        script,
+        visibleText,
+        mp4: Buffer.from("mp4"),
+        posterPng: Buffer.from("poster"),
+        contactSheetPng: Buffer.from("sheet"),
+        manifest: { width: 1080, height: 1920 },
+        totalUsd: 0.04,
+        settledUsd: 0.04,
+        durationSeconds: 14,
+      });
+      const startedAtMs = Date.now();
+      await createShortVideoHarnessJob({
+        ...videoInput,
+        harnessChain: {
+          startedAtMs,
+          lambdaBudgetMs: 200_000,
+          localJobsStarted: 1,
+        },
+      });
+      await Promise.all(waitUntilMock.mock.calls.map(([work]) => work));
+      expect(runShortVideoHarnessMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          deadlineMs: startedAtMs + 200_000,
+          languageCode: "de",
+          recentPieces: ["Alte Bücher"],
+        }),
+      );
+      const record = studioPutSpy.mock.calls.find(([path]) =>
+        path.endsWith("-piece.json"),
+      );
+      expect(record).toBeDefined();
+      readStoredAssetBytesMock.mockResolvedValueOnce(record![1]);
+      await expect(
+        readPieceHarnessOutcome({ id: "video-1", projectId: "project-1" }),
+      ).resolves.toMatchObject({
+        script: script.voiceover,
+        hookLine: script.hook,
+        visibleText,
+        extraSlides: [],
+        copy: { caption: script.caption },
+        seedCaption: "Entwurf",
+        crossPostCaptions: { tiktok: "Anderer Entwurf" },
+      });
+    });
+
+    it.each(["budget", "run"])(
+      "caps partial video debits at the quote on %s errors",
+      async (kind) => {
+        const { CreativeHarnessBudgetError, CreativeHarnessRunError } =
+          await import("@/services/cmo-creative-harness.service");
+        jobCreateMock.mockImplementation(({ data }) =>
+          jobRow({ ...data, id: "video-failed" }),
+        );
+        runShortVideoHarnessMock.mockRejectedValueOnce(
+          kind === "budget"
+            ? new CreativeHarnessBudgetError("over", {
+                settledUsd: 2.6,
+                spentOrHeldUsd: 2.8,
+                maxUsd: 2.2,
+              })
+            : new CreativeHarnessRunError("bad cut", 2.6),
+        );
+        expectCoreLog("warn", "Short video harness job failed", 1);
+        await createShortVideoHarnessJob({ ...videoInput, maxUsd: 2.2 });
+        await Promise.all(waitUntilMock.mock.calls.map(([work]) => work));
+        expect(recordSokoBotCheckUsageMock).toHaveBeenCalledExactlyOnceWith({
+          sokoBotId: "bot-1",
+          key: "cmo-short-video-harness-partial:video-failed",
+          costUsd: 2.2,
+        });
+        expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it("fails a video with unresolved review defects without charging Studio credits", async () => {
+      jobCreateMock.mockImplementation(({ data }) => jobRow(data));
+      runShortVideoHarnessMock.mockRejectedValueOnce(
+        new Error("No time to repair p0 defects"),
+      );
+      expectCoreLog("warn", "Short video harness job failed", 1);
+      await createShortVideoHarnessJob(videoInput);
+      await Promise.all(waitUntilMock.mock.calls.map(([work]) => work));
+      expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
+      expect(studioPutSpy).not.toHaveBeenCalled();
+      expect(jobUpdateManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: "FAILED",
+            failureReason: "creative_harness_failed",
+          }),
+        }),
+      );
     });
 
     it("settles eval workspaces immediately with 0 credits and stub PNG", async () => {

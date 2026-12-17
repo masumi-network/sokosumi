@@ -464,13 +464,13 @@ export function createCmoIndustrySeedDistributor(
       const perChannelBuckets = channelBucketCount.get(net);
       const recentTokens = channelRecentTokens.get(net) ?? [];
 
-      const candidates =
+      const active =
         input.excludeIds && input.excludeIds.size > 0
           ? indexed.filter(
               (candidate) => !input.excludeIds!.has(candidate.item.id),
             )
           : indexed;
-      const active = candidates.length > 0 ? candidates : indexed;
+      if (active.length === 0) return null;
 
       let best = active[0]!;
       let bestScore: number[] | null = null;

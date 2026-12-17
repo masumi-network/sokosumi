@@ -285,6 +285,7 @@ const brandBrainFields = {
     tone: shortText,
     do: z.array(shortText).max(12),
     dont: z.array(shortText).max(12),
+    neverSay: z.array(shortText).optional(),
     /** Real or approved lines that sound like the brand. */
     examples: z.array(longText).max(8),
   }),

@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { writeFile } from "node:fs/promises";
+import sharp from "sharp";
+import { describe, expect, it, vi } from "vitest";
+import { captionFontsDir, runFfmpeg } from "@/lib/ffmpeg";
 import { wordStarts } from "../soko-bot/voiceover";
 import {
   auditShortVideoAudioSync,
@@ -8,7 +11,96 @@ import {
   buildShortVideoVoiceMusicMuxArgs,
   buildSubtitlePhraseCues,
   pickShortVideoLogoAsset,
+  type RenderShortVideoBeatsInput,
+  renderShortVideoBeats,
 } from "./short-video-harness-renderer";
+
+vi.mock("@/lib/ffmpeg", async (original) => ({
+  ...(await original<typeof import("@/lib/ffmpeg")>()),
+  runFfmpeg: vi.fn(),
+  captionFontsDir: vi.fn(),
+}));
+
+describe("short-video-harness-renderer talking beats", () => {
+  it.each(["portrait", "registered pose"])(
+    "uses a moving %s with overlays and subtitles only until the missing lip-sync clip arrives",
+    async (source) => {
+      const png = await sharp({
+        create: { width: 12, height: 20, channels: 3, background: "#504030" },
+      })
+        .png()
+        .toBuffer();
+      vi.mocked(captionFontsDir).mockResolvedValue("/fonts");
+      const ffmpeg = vi
+        .mocked(runFfmpeg)
+        .mockReset()
+        .mockImplementation(async (args) => {
+          const output = args.at(-1)!;
+          await writeFile(
+            output,
+            output.endsWith(".png") ? png : Buffer.from("clip"),
+          );
+        });
+      const input: RenderShortVideoBeatsInput = {
+        beats: [
+          {
+            kind: "talking_character_clip",
+            durationSec: 3,
+            onScreenText: "Plan together",
+          },
+          { kind: "talking_character_clip", durationSec: 3 },
+        ],
+        renderer: {
+          backend: "browser",
+          render: vi.fn().mockResolvedValue({ png }),
+          renderBatch: vi.fn(),
+        },
+        assets:
+          source === "registered pose" ? { "char-mara-candid.png": png } : {},
+        portraitPng: source === "portrait" ? png : undefined,
+        wordTimings: [{ start: 0.5, end: 1.5, word: "Hello" }],
+        talkingCharacterClips: new Map([[1, Buffer.from("second")]]),
+      };
+      const fallback = await renderShortVideoBeats(input);
+      expect(fallback.beats.map((b) => b.kind)).toEqual([
+        "character_pose",
+        "talking_character_clip",
+      ]);
+      const commands = ffmpeg.mock.calls.map(([args]) => args.join(" "));
+      expect(
+        commands.some(
+          (command) =>
+            command.includes("zoompan=") && command.includes("overlay="),
+        ),
+      ).toBe(true);
+      expect(
+        commands.some((command) => command.includes("ass=captions.ass")),
+      ).toBe(true);
+
+      const retried = await renderShortVideoBeats({
+        ...input,
+        previousBeats: new Map(fallback.beats.map((beat) => [beat.hash, beat])),
+        talkingCharacterClips: new Map([
+          [0, Buffer.from("first")],
+          [1, Buffer.from("second")],
+        ]),
+      });
+      expect(retried.beats[0]?.kind).toBe("talking_character_clip");
+      expect(retried.beats[0]?.hash).not.toBe(fallback.beats[0]?.hash);
+      expect(retried.beats[1]?.hash).toBe(fallback.beats[1]?.hash);
+    },
+  );
+
+  it("reports the missing portrait if a talking beat has no usable media", async () => {
+    await expect(
+      renderShortVideoBeats({
+        beats: [{ kind: "talking_character_clip", durationSec: 3 }],
+        renderer: { backend: "browser", render: vi.fn(), renderBatch: vi.fn() },
+        assets: {},
+      }),
+    ).rejects.toThrow(/Beat 1.*portrait/);
+  });
+});
 
 describe("short-video-harness-renderer logo selection", () => {
   it("prefers logo-light.png when present, falling back to logo-dark.png and logo.png", () => {

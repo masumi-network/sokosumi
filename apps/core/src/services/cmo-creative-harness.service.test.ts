@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { APICallError } from "ai";
 import sharp from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CreativeRenderer } from "@/lib/image-studio/creative-harness-renderer";
@@ -24,6 +25,7 @@ vi.mock("ai", async (importOriginal) => {
 });
 
 vi.mock("@/lib/ai-gateway-purpose", () => ({
+  aiGatewayApiKey: () => "gateway",
   aiGateway: () => ({
     image: aiGatewayImageMock,
   }),
@@ -36,8 +38,10 @@ vi.mock("@/lib/soko-bot/model-policy", () => ({
 import {
   CREATIVE_HARNESS_MODEL_ID,
   CREATIVE_HARNESS_PHOTO_MODEL_ID,
+  CreativeBudgetLedger,
   CreativeHarnessBudgetError,
   creativeHarnessDimensions,
+  generateMusePhoto,
   HARNESS_INSTRUCTIONS,
   readGatewayCostUsd,
   runCreativeHarness,
@@ -104,6 +108,72 @@ describe("cmo-creative-harness.service", () => {
         gateway: { zeroDataRetention: true, disallowPromptTraining: true },
       },
     });
+  });
+
+  it("settles each hold once even if a later failure retries with no metadata", () => {
+    const ledger = new CreativeBudgetLedger(0.08);
+    const hold = ledger.reserve(1, "photo", 0.03);
+    const first = ledger.settleUsd(hold, 0.011, 10);
+    const duplicate = ledger.settle({ ...hold }, undefined, undefined, 20);
+    expect(duplicate).toBe(first);
+    expect(ledger.charges()).toEqual([first]);
+    expect(ledger.settledUsd()).toBe(0.011);
+    expect(ledger.remainingUsd()).toBe(0.069);
+  });
+
+  it("retains provider costs but caps settlement at the quote", () => {
+    const ledger = new CreativeBudgetLedger(0.08);
+    ledger.settleUsd(ledger.reserve(1, "voiceover", 0.03), 0.03, 10);
+    ledger.settleUsd(ledger.reserve(2, "avatar", 0.05), 0.08, 20);
+    expect(ledger.charges().map((charge) => charge.settledUsd)).toEqual([
+      0.03, 0.08,
+    ]);
+    expect(ledger.settledUsd()).toBe(0.08);
+    expect(ledger.spentOrHeldUsd()).toBe(0.08);
+    expect(ledger.remainingUsd()).toBe(0);
+    expect(() => ledger.reserve(3, "repair", 0.01)).toThrow(
+      CreativeHarnessBudgetError,
+    );
+  });
+
+  it("keeps the single reported Muse charge when its image cannot decode", async () => {
+    const ledger = new CreativeBudgetLedger(0.08);
+    generateImageMock.mockResolvedValueOnce({
+      image: { uint8Array: Buffer.from("invalid png") },
+      providerMetadata: { gateway: { cost: "0.012" } },
+    });
+    await expect(
+      generateMusePhoto(ledger, 1, {
+        prompt: "A market stall",
+        aspectRatio: "4:5",
+        abortSignal: new AbortController().signal,
+      }),
+    ).rejects.toThrow();
+    expect(ledger.charges()).toMatchObject([
+      { kind: CREATIVE_HARNESS_PHOTO_MODEL_ID, settledUsd: 0.012 },
+    ]);
+    expect(ledger.settledUsd()).toBe(0.012);
+  });
+
+  it("releases the Muse hold when Gateway refuses the request", async () => {
+    const ledger = new CreativeBudgetLedger(0.08);
+    generateImageMock.mockRejectedValueOnce(
+      new APICallError({
+        message: "Invalid prompt",
+        url: "https://ai-gateway.vercel.sh",
+        requestBodyValues: {},
+        statusCode: 422,
+      }),
+    );
+    await expect(
+      generateMusePhoto(ledger, 1, {
+        prompt: "A market stall",
+        aspectRatio: "4:5",
+        abortSignal: new AbortController().signal,
+      }),
+    ).rejects.toThrow("Invalid prompt");
+    expect(ledger.charges()).toMatchObject([{ settledUsd: 0 }]);
+    expect(ledger.remainingUsd()).toBe(0.08);
   });
 
   it("parses valid Gateway costs and rejects empty, whitespace, or non-numeric values", () => {
@@ -529,6 +599,15 @@ describe("cmo-creative-harness.service", () => {
         colours: ["#111111", "#6c5ce7"],
         fonts: ["Inter"],
         voiceTone: "Direct, founder-led",
+        contentLanguage: "German",
+        voiceExamples: ["Prüfe deine Freigaben."],
+        voiceNeverSay: ["Ganz ohne Risiko"],
+        offer: {
+          what: "Testzugang",
+          why: "Vorab prüfen",
+          proof: ["Täglich kündbar"],
+          action: "Jetzt starten",
+        },
         brandSummary: "Automated workflow QA for engineering teams.",
         brandVideos: [
           {
@@ -580,6 +659,13 @@ describe("cmo-creative-harness.service", () => {
 
     expect(promptText).toContain("Website: https://acme.example");
     expect(promptText).toContain("Voice tone: Direct, founder-led");
+    expect(promptText).toContain("Write all audience-facing words in German");
+    expect(promptText).toContain("Voice examples: Prüfe deine Freigaben.");
+    expect(promptText).toContain("Never say: Ganz ohne Risiko");
+    expect(promptText).toContain("Offer: Testzugang");
+    expect(promptText).toContain("Vorab prüfen");
+    expect(promptText).toContain("Täglich kündbar");
+    expect(promptText).toContain("Jetzt starten");
     expect(promptText).toContain(
       "Brand summary: Automated workflow QA for engineering teams.",
     );

@@ -1,3 +1,4 @@
+import { TALKING_VIDEO_PRICE } from "@sokosumi/utils";
 import { z } from "zod";
 import { getEnv } from "@/config/env";
 import { downloadMedia } from "@/lib/image-studio/fal-client";
@@ -5,7 +6,7 @@ import { downloadMedia } from "@/lib/image-studio/fal-client";
 /** ElevenLabs' expressive model on fal: delivery steered by audio tags. */
 export const VOICEOVER_MODEL = "elevenlabs/tts/eleven-v4";
 /** fal's price for it, per 1,000 characters (November 2026). */
-const USD_PER_1000_CHARACTERS = 0.08;
+const USD_PER_1000_CHARACTERS = TALKING_VIDEO_PRICE.voicePer1000CharactersUsd;
 const DEFAULT_VOICE = "Brian";
 const SPEAK_TIMEOUT_MS = 120_000;
 /** A 5,000-character mp3 at 128 kbps is about 5 MB. */
@@ -92,11 +93,16 @@ export interface Voiceover {
   words: VoiceoverWordTiming[];
 }
 
+export function voiceoverCostUsd(text: string): number {
+  return (text.length / 1000) * USD_PER_1000_CHARACTERS;
+}
+
 /** Speaks `text` and returns the mp3 with its timing. */
 export async function speakVoiceover(input: {
   text: string;
   voice?: string;
   languageCode?: string;
+  signal?: AbortSignal;
 }): Promise<Voiceover> {
   const key = getEnv().FAL_KEY;
   if (!key) throw new VoiceoverRefusedError("Voice-overs are not configured");
@@ -113,7 +119,9 @@ export async function speakVoiceover(input: {
       output_format: "mp3_44100_128",
       timestamps: true,
     }),
-    signal: AbortSignal.timeout(SPEAK_TIMEOUT_MS),
+    signal: input.signal
+      ? AbortSignal.any([input.signal, AbortSignal.timeout(SPEAK_TIMEOUT_MS)])
+      : AbortSignal.timeout(SPEAK_TIMEOUT_MS),
   });
   if (!response.ok) {
     // fal's error says what was wrong with the request (a voice, the text).
@@ -134,7 +142,7 @@ export async function speakVoiceover(input: {
   const timings = (parsed.data.timestamps ?? []).flatMap(readTimings);
   return {
     bytes,
-    costUsd: (input.text.length / 1000) * USD_PER_1000_CHARACTERS,
+    costUsd: voiceoverCostUsd(input.text),
     durationSeconds:
       timings.length > 0 ? round(timings.at(-1)?.end ?? 0) : null,
     sentences: sentenceStarts(timings),

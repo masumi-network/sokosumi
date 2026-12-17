@@ -1316,6 +1316,14 @@ describe("quiet holidays, campaigns and newsletter slots", () => {
       pillar: "Chain Choice",
     });
     expect(picked?.id).toBe("i2");
+    expect(
+      distributor.pick({
+        channel: "x",
+        date: "2026-12-02",
+        pillar: "Chain Choice",
+        excludeIds: new Set(["i1", "i2"]),
+      }),
+    ).toBeNull();
   });
 
   it("classifies nuanced meme/joke guidance as balanced while keeping hard humor bans formal", () => {

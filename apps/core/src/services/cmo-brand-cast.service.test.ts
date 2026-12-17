@@ -4,7 +4,8 @@ const { generateTextMock } = vi.hoisted(() => ({
   generateTextMock: vi.fn(),
 }));
 
-vi.mock("ai", () => ({
+vi.mock("ai", async (orig) => ({
+  ...(await orig<typeof import("ai")>()),
   generateText: generateTextMock,
 }));
 
@@ -24,6 +25,7 @@ import {
   generateAdditionalCharacterPoses,
   generateBrandCast,
 } from "./cmo-brand-cast.service";
+import { CreativeBudgetLedger } from "./cmo-creative-harness.service";
 
 describe("cmo-brand-cast.service", () => {
   beforeEach(() => {
@@ -52,6 +54,7 @@ describe("cmo-brand-cast.service", () => {
       bestForAngles: ["founder_confession", "product_demo"],
     });
     generateTextMock.mockResolvedValue({
+      providerMetadata: { gateway: { cost: 0.01 } },
       text: JSON.stringify({
         characters: [
           makeChar("nina-patel", "Nina Patel", "female", "Roger"),
@@ -77,7 +80,9 @@ describe("cmo-brand-cast.service", () => {
       }),
     );
 
+    const ledger = new CreativeBudgetLedger(1.2);
     const res = await generateBrandCast({
+      ledger,
       businessName: "CMO.XYZ",
       website: "https://cmo.xyz",
       brandSummary: "Autonomous AI CMO for founders",
@@ -104,6 +109,23 @@ describe("cmo-brand-cast.service", () => {
     expect(nina.poses[1]!.model).toBe(BRAND_CAST_POSE_EDIT_ENDPOINT);
     expect(generatePortrait).toHaveBeenCalledTimes(9);
     expect(res.totalCostUsd).toBeCloseTo(0.9, 4);
+    expect(ledger.settledUsd()).toBeCloseTo(0.91);
+    expect(ledger.charges()).toHaveLength(10);
+  });
+
+  it("settles a failed planner call before falling back to video without a cast", async () => {
+    const ledger = new CreativeBudgetLedger(1);
+    generateTextMock.mockRejectedValueOnce(new Error("planner timed out"));
+    await expect(
+      generateBrandCast({
+        businessName: "CMO.XYZ",
+        website: "https://cmo.xyz",
+        brandSummary: "Autonomous AI CMO for founders",
+        ledger,
+      }),
+    ).rejects.toThrow("planner timed out");
+    expect(ledger.charges()).toHaveLength(1);
+    expect(ledger.spentOrHeldUsd()).toBe(ledger.settledUsd());
   });
 
   it("forwards hero portrait bytes as referenceImages when generating additional poses", async () => {

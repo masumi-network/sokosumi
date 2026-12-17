@@ -199,7 +199,7 @@ export function cmoOfferLinkProblem(
     LINK_IN_COMMENT.has(net) &&
     !/https?:\/\//.test(written.firstComment ?? "")
   )
-    return "It is an offer piece: put the link in firstComment by choosing the matching offerDestination number. Match the invitation to that page.";
+    return "This offer needs an approved destination for firstComment. Match the invitation to that page.";
   if (LINK_IN_BIO.has(net) && !/\bbio\b/i.test(written.draft))
     return "It is an offer piece: end with the offer's action and say the link is in the bio.";
   return null;

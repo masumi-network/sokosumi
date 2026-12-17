@@ -12,6 +12,7 @@ import {
   type CmoCalendarEntry,
   type CmoVideoSettings,
   getSokoBotVersion,
+  type MarketingStrategyPlan,
   PICTURE_KINDS,
   type PictureKind,
   REFERENCE_KINDS,
@@ -47,6 +48,7 @@ import {
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { jsonInput } from "@/helpers/prisma-json";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
+import { cmoLanguageCode } from "@/lib/cmo-strategy-language";
 import prisma from "@/lib/db/prisma";
 import { readDesignMdContent } from "@/lib/design-md-blob";
 import { isEvalProjectNow } from "@/lib/evals/eval-lane-lookup";
@@ -77,6 +79,7 @@ import {
 } from "@/lib/reference-library/layout";
 import { checkStyledPicture } from "@/lib/reference-library/style-check";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { shortVideoCaption } from "@/lib/social-post-writing";
 import type { StudioLogoPosition } from "@/schemas/project-image-studio.schema";
 import { parseBrandBrain } from "@/services/brand-brain.service";
 import {
@@ -94,9 +97,10 @@ import {
   designMdIsDarkSurface,
 } from "@/services/cmo-brand-visual.service";
 import { feedLogo, feedSupportingCopy } from "@/services/cmo-coded-graphics";
-import type {
-  CreativeHarnessBrandContext,
-  CreativeHarnessBrandVideo,
+import {
+  type CreativeHarnessBrandContext,
+  type CreativeHarnessBrandVideo,
+  creativeHarnessCopyProblems,
 } from "@/services/cmo-creative-harness.service";
 import type { Cuso } from "@/services/cmo-cuso.service";
 import { groundedFeedCopy, groundedFeedKicker } from "@/services/cmo-feed-copy";
@@ -162,6 +166,7 @@ import {
 import {
   botSocialPostUpdateProblems,
   scheduleSocialPost,
+  type UpdateSocialPostInput,
   updateSocialPost,
 } from "@/services/social-posts.service";
 import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
@@ -842,6 +847,32 @@ function isHarnessAttemptId(attempt: string | number): boolean {
   return attempt === "h1" || attempt === "h2";
 }
 
+function isVideoHarnessJob(job: CmoMediaJob): boolean {
+  return (
+    (job.step === "short" || job.step === "talking") &&
+    isHarnessAttemptId(job.attempt)
+  );
+}
+
+export function cmoActiveVideoHarnessIds(
+  pieces: readonly CmoMediaPiece[],
+  jobs: readonly CmoMediaJob[] = [],
+): Set<string> {
+  const active = (jobs ?? []).filter(
+    (job) =>
+      isVideoHarnessJob(job) &&
+      !job.rejected &&
+      (isCmoMediaJobLive(job) ||
+        (job.status === ProjectImageJobStatus.SUCCEEDED && job.assetId)),
+  );
+  const ids = new Set<string>();
+  if (!active.length) return ids;
+  for (const piece of pieces) {
+    if (!piece.videoOf && slotJobs(piece, 0, active).length) ids.add(piece.id);
+  }
+  return ids;
+}
+
 /**
  * Whether Core routes this vertical short video (Reel, TikTok, YouTube Short,
  * or talking video) through the Short Video Piece Harness (`CMO_PIECE_HARNESS_MODE=all`)
@@ -1266,13 +1297,10 @@ export function cmoSlotAction(
       sourceAssetId: null,
     };
   }
-  const shortHarnessJobs = jobs.filter(
-    (job) =>
-      (job.step === "short" || job.step === "talking") &&
-      isHarnessAttemptId(job.attempt),
-  );
+  const shortHarnessJobs = jobs.filter(isVideoHarnessJob);
   if (shortHarnessJobs.length > 0) {
-    if (shortHarnessJobs.some(isCmoMediaJobLive)) return { kind: "wait" };
+    if (shortHarnessJobs.some((job) => isCmoMediaJobLive(job)))
+      return { kind: "wait" };
     const succeededShortHarness = shortHarnessJobs.find(
       (job) =>
         job.status === ProjectImageJobStatus.SUCCEEDED &&
@@ -2442,6 +2470,9 @@ function styleBrandMedia(
 }
 
 interface MediaContext {
+  strategy?: Pick<MarketingStrategyPlan, "contentLanguage" | "offer"> | null;
+  pieceEntryIds?: ReadonlyMap<string, string>;
+  channelHistory?: readonly CmoMediaPiece[];
   cuso: Pick<Cuso, "projectId" | "workspaceId" | "sokoBotId" | "businessName"> &
     Partial<Pick<Cuso, "websiteUrl" | "brandBrain">>;
   versionId: string;
@@ -2473,6 +2504,7 @@ interface ActiveProjectConnections {
 }
 
 interface ResolvedMediaContext extends MediaContext {
+  videoOutcomes: Map<string, PieceHarnessOutcome | null>;
   activeConnectionsFor: () => Promise<ActiveProjectConnections>;
   /** Tracks last overdue rescheduled timestamp (ms) per `provider:connectionId` to enforce 30m spacing. */
   overdueRescheduleCursor: Map<string, number>;
@@ -2696,6 +2728,8 @@ export function buildCmoHarnessNamedReferences(input: {
  * voice tone, and summary alongside DESIGN.md colours and fonts.
  */
 export function buildCmoHarnessBrand(input: {
+  strategy?: MediaContext["strategy"];
+  languageCode?: string;
   cuso: Pick<Cuso, "businessName"> &
     Partial<Pick<Cuso, "websiteUrl" | "brandBrain">>;
   colours: readonly string[];
@@ -2712,7 +2746,12 @@ export function buildCmoHarnessBrand(input: {
     !Array.isArray(input.cuso.brandBrain)
       ? (input.cuso.brandBrain as {
           summary?: unknown;
-          voice?: { tone?: unknown; style?: unknown };
+          voice?: {
+            tone?: unknown;
+            style?: unknown;
+            neverSay?: unknown;
+            examples?: unknown;
+          };
         })
       : null;
   const rawTone =
@@ -2728,6 +2767,11 @@ export function buildCmoHarnessBrand(input: {
     parsed?.summary ??
     (typeof raw?.summary === "string" ? raw.summary : undefined);
   const brandSummary = rawSummary?.trim().slice(0, 320);
+  const contentLanguage =
+    input.strategy?.contentLanguage?.trim() || input.languageCode;
+  const voice = parsed?.voice ?? raw?.voice;
+  const voiceNeverSay = voiceLines(voice?.neverSay);
+  const voiceExamples = voiceLines(voice?.examples);
   const website = input.cuso.websiteUrl?.trim();
   const brandVideos = cmoHarnessBrandVideos(input.brandVideos ?? []);
   return {
@@ -2741,8 +2785,21 @@ export function buildCmoHarnessBrand(input: {
       ? { designDirection: input.designDirection.trim() }
       : {}),
     ...(voiceTone ? { voiceTone } : {}),
+    ...(contentLanguage ? { contentLanguage } : {}),
+    ...(input.strategy?.offer ? { offer: input.strategy.offer } : {}),
+    ...(voiceNeverSay.length ? { voiceNeverSay } : {}),
+    ...(voiceExamples.length ? { voiceExamples } : {}),
     ...(brandSummary ? { brandSummary } : {}),
   };
+}
+
+function voiceLines(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter(
+        (line): line is string =>
+          typeof line === "string" && Boolean(line.trim()),
+      )
+    : [];
 }
 
 const VERIFIED_BRAND_BRAIN_MAX_CHARS = 12_000;
@@ -2783,15 +2840,15 @@ function brandBrainSectionFacts(name: string, value: unknown): string[] {
  * profile's sections each count as one), proof first. As one JSON string the
  * designer saw only its first `VERIFIED_FACT_MAX_CHARS`.
  */
-export function brandBrainFacts(brandBrain: unknown): string[] {
-  if (
-    !brandBrain ||
-    typeof brandBrain !== "object" ||
-    Array.isArray(brandBrain)
-  ) {
-    return [];
-  }
-  const { profile, ...rest } = brandBrain as Record<string, unknown>;
+export function brandBrainFacts(
+  brandBrain: unknown,
+  offer?: MarketingStrategyPlan["offer"],
+): string[] {
+  const brain: Record<string, unknown> =
+    brandBrain && typeof brandBrain === "object" && !Array.isArray(brandBrain)
+      ? (brandBrain as Record<string, unknown>)
+      : {};
+  const { profile, ...rest } = brain;
   const sections = Object.entries(
     profile && typeof profile === "object" && !Array.isArray(profile)
       ? { ...profile, ...rest }
@@ -2801,9 +2858,10 @@ export function brandBrainFacts(brandBrain: unknown): string[] {
     const at = BRAND_BRAIN_FACTS_FIRST.indexOf(key);
     return at === -1 ? BRAND_BRAIN_FACTS_FIRST.length : at;
   };
-  const facts: string[] = [];
-  let chars = 0;
+  const facts = brandBrainSectionFacts("strategy.offer", offer);
+  let chars = facts.reduce((total, fact) => total + fact.length, 0);
   for (const [key, value] of sections.sort(([a], [b]) => rank(a) - rank(b))) {
+    if (key === "voice") continue;
     for (const fact of brandBrainSectionFacts(key, value)) {
       chars += fact.length;
       if (chars > VERIFIED_BRAND_BRAIN_MAX_CHARS) return facts;
@@ -2820,7 +2878,7 @@ export function brandBrainFacts(brandBrain: unknown): string[] {
  * as an authoritative source of truth.
  */
 function cmoPieceVerifiedFacts(
-  context: Pick<MediaContext, "cuso">,
+  context: Pick<MediaContext, "cuso" | "strategy">,
   piece: CmoMediaPiece,
 ): string[] {
   return [
@@ -2830,24 +2888,56 @@ function cmoPieceVerifiedFacts(
     piece.headline,
     ...(piece.slides ?? []),
     ...(piece.slideHeadlines ?? []),
-    ...brandBrainFacts(context.cuso.brandBrain),
+    ...brandBrainFacts(context.cuso.brandBrain, context.strategy?.offer),
   ].filter((fact): fact is string => Boolean(fact?.trim()));
 }
 
 /** The archetypes of a channel's co-authored pieces, newest first. */
-function recentChannelArchetypes(
+function recentChannelWork(
   pieces: readonly CmoMediaPiece[],
-  piece: Pick<CmoMediaPiece, "channel">,
-): string[] {
-  return pieces
-    .filter((other) => other.channel === piece.channel && other.coAuthored)
-    .sort((a, b) =>
-      `${b.date ?? ""}${b.time ?? ""}`.localeCompare(
-        `${a.date ?? ""}${a.time ?? ""}`,
-      ),
+  piece: CmoMediaPiece,
+  history: readonly CmoMediaPiece[] = [],
+) {
+  const dateTime = (item: CmoMediaPiece) =>
+    `${item.date ?? ""}${item.time ?? ""}`;
+  const byId = new Map([...history, ...pieces].map((item) => [item.id, item]));
+  const recent = [...byId.values()]
+    .filter(
+      (other) =>
+        other.id !== piece.id &&
+        other.channel === piece.channel &&
+        other.status !== "skipped" &&
+        (other.status === "published" ||
+          !piece.date ||
+          dateTime(other) <= dateTime(piece)) &&
+        (other.status === "scheduled" ||
+          other.status === "published" ||
+          other.coAuthored ||
+          other.media.length > 0 ||
+          (!cmoPieceNeedsMedia(other) && other.draft?.trim())),
     )
-    .slice(0, 3)
-    .map((other) => other.coAuthored!.archetypeUsed);
+    .sort((a, b) => dateTime(b).localeCompare(dateTime(a)));
+  return {
+    recentChannelArchetypes: recent
+      .flatMap((other) =>
+        other.coAuthored ? [other.coAuthored.archetypeUsed] : [],
+      )
+      .slice(0, 3),
+    recentPieces: recent
+      .slice(0, 6)
+      .map((other) =>
+        [
+          other.format,
+          other.coAuthored?.archetypeUsed,
+          other.hookLine ?? other.headline,
+          other.draft?.trim() || other.title,
+          other.visual,
+        ]
+          .filter(Boolean)
+          .join(" | ")
+          .slice(0, 480),
+      ),
+  };
 }
 
 /** The brand's colours (DESIGN.md) and logo bytes, read once per run. */
@@ -2970,6 +3060,7 @@ export async function advanceCmoMedia(
   let activeConnectionsPromise: Promise<ActiveProjectConnections> | null = null;
   const resolvedContext: ResolvedMediaContext = {
     ...context,
+    videoOutcomes: new Map(),
     activeConnectionsFor: () =>
       (activeConnectionsPromise ??= loadActiveProjectConnections(
         context.cuso.projectId,
@@ -3003,10 +3094,7 @@ export async function advanceCmoMedia(
     (job) => isHarnessAttemptId(job.attempt) && isCmoMediaJobLive(job),
   ).length;
   const inFlightShortVideoHarness = jobs.filter(
-    (job) =>
-      isHarnessAttemptId(job.attempt) &&
-      (job.step === "short" || job.step === "talking") &&
-      isCmoMediaJobLive(job),
+    (job) => isVideoHarnessJob(job) && isCmoMediaJobLive(job),
   ).length;
   const isLocalHarness = !getEnv().CMO_CREATIVE_RENDER_SNAPSHOT_ID;
   const harnessChain: CreativeHarnessChainBudget = context.harnessChain
@@ -3417,10 +3505,13 @@ export async function advanceCmoMedia(
             logoFileId: styleMeta?.logoFileId ?? null,
             onLightLogoFileId: styleMeta?.lightLogoFileId ?? null,
             onDarkLogoFileId: styleMeta?.darkLogoFileId ?? null,
-            recentChannelArchetypes: recentChannelArchetypes(
-              context.allPieces ?? pieces,
-              piece,
-            ),
+            ...(isHarnessAttempt
+              ? recentChannelWork(
+                  context.allPieces ?? pieces,
+                  piece,
+                  context.channelHistory,
+                )
+              : {}),
             brandPictures: availablePictures,
             brandVideos: availableVideos,
             previousFailure,
@@ -3501,7 +3592,10 @@ export async function advanceCmoMedia(
                 ? "Layout failed"
                 : "Start failed",
         });
-      } else if (currentAction?.kind === "attach") {
+      } else if (
+        currentAction?.kind === "attach" &&
+        !isVideoHarnessJob(currentAction.job)
+      ) {
         await recordCmoJobProcessingFailure(
           context,
           piece.id,
@@ -3534,6 +3628,7 @@ type CmoMediaStage =
   | "attach"
   | "meme"
   | "photo"
+  | "video_outcome"
   | "brand_check"
   | "layout"
   | "start";
@@ -4047,6 +4142,36 @@ export async function hasLiveCmoMediaJob(
 
 type StartMediaOutcome = "started" | "stop" | "stop_harness" | "skip";
 
+async function snapshotVideoCaptions(
+  context: MediaContext,
+  piece: CmoMediaPiece,
+): Promise<Record<string, string | null>> {
+  const parentId = piece.videoOf ?? piece.socialPostId ?? piece.id;
+  const entryId = context.pieceEntryIds?.get(parentId);
+  const posts = await prisma.socialPost.findMany({
+    where: {
+      projectId: context.cuso.projectId,
+      marketingStrategyId: context.versionId,
+      OR: [
+        { id: parentId },
+        { planning: { path: ["videoOf"], equals: parentId } },
+        ...(entryId
+          ? [{ planning: { path: ["videoOf"], equals: entryId } }]
+          : []),
+      ],
+    },
+    select: { id: true, provider: true, text: true, planning: true },
+  });
+  return Object.fromEntries(
+    posts.map((post) => [
+      post.id,
+      postWritten(post, planningMetaOf(post.planning))
+        ? post.text.trim()
+        : null,
+    ]),
+  );
+}
+
 /**
  * Starts one job: `"started"` when accepted, `"stop"` on account/service-wide
  * refusals (402 credits, 429 rate limit, 5xx), or `"skip"` on per-piece 4xx
@@ -4075,6 +4200,7 @@ async function start(
     onDarkLogoFileId?: string | null;
     /** The channel's last poster archetypes, newest first, for a harness job. */
     recentChannelArchetypes?: readonly string[];
+    recentPieces?: readonly string[];
     /** Indexed brand screenshots and photos for Creative Sandbox Harness grounding. */
     brandPictures?: readonly CmoBrandPicture[];
     /** The videos the brand's site plays, for Creative Sandbox Harness grounding. */
@@ -4092,6 +4218,10 @@ async function start(
   },
 ): Promise<StartMediaOutcome> {
   const { piece, slot, action } = input;
+  const language = context.strategy?.contentLanguage?.trim();
+  const languageCode = language
+    ? cmoLanguageCode(language)
+    : piece.languageCode;
   const idempotencyKey = jobKey(
     context.versionId,
     piece,
@@ -4124,10 +4254,15 @@ async function start(
       const brandVideoFileIds = (input.brandVideos ?? []).map(
         (video) => video.fileId,
       );
+      const crossPostCaptions = await snapshotVideoCaptions(context, piece);
+      const postId = piece.socialPostId ?? piece.id;
+      const seedCaption = Object.hasOwn(crossPostCaptions, postId)
+        ? crossPostCaptions[postId]
+        : piece.draft?.trim() || null;
       const brief = [
         piece.title,
         visualWithRegenNote(piece.visual?.trim(), piece.mediaRegenNote),
-        piece.draft?.trim(),
+        seedCaption,
       ]
         .filter((part): part is string => Boolean(part))
         .join("\n\n");
@@ -4156,16 +4291,20 @@ async function start(
         channel: piece.channel,
         ...(piece.angle ? { angle: piece.angle } : {}),
         ...(piece.trendFormat ? { trendFormat: piece.trendFormat } : {}),
-        seedCaption: piece.draft?.trim() || null,
+        seedCaption,
+        crossPostCaptions,
         seedScript: piece.script?.trim() || null,
         seedHook: piece.hookLine?.trim() || piece.headline?.trim() || null,
-        languageCode: piece.languageCode ?? "en",
+        languageCode,
+        recentPieces: input.recentPieces,
         verifiedFacts: cmoPieceVerifiedFacts(context, piece),
         referenceFileIds: extraReferenceFileIds,
         ...(namedReferenceFiles.length > 0 ? { namedReferenceFiles } : {}),
         ...(brandVideoFileIds.length > 0 ? { brandVideoFileIds } : {}),
         brand: buildCmoHarnessBrand({
           cuso: context.cuso,
+          strategy: context.strategy,
+          languageCode,
           colours: input.colours,
           fonts: input.fonts ?? [],
           darkSurface: input.darkSurface === true,
@@ -4187,7 +4326,7 @@ async function start(
         forCmoMonth: true,
         script: piece.script?.trim() ?? "",
         ...(await talkingVoiceAndPresenter(context, drive, piece)),
-        languageCode: piece.languageCode ?? "en",
+        languageCode: languageCode ?? "en",
         // Respect owner video settings (defaults to music + hook B-roll on).
         music: vs?.music ?? true,
         broll: vs?.broll ?? true,
@@ -4211,7 +4350,7 @@ async function start(
         hookLine: piece.hookLine ?? null,
         ...(direction ? { direction } : {}),
         voice: pieceVoice(piece),
-        languageCode: piece.languageCode ?? "en",
+        languageCode: languageCode ?? "en",
         // Its own scene first, then the brand's pictures; the site is
         // captured live, so no screenshot of it is among them.
         pictures: {
@@ -4269,6 +4408,7 @@ async function start(
                 },
                 verifiedFacts: cmoPieceVerifiedFacts(context, piece),
                 recentChannelArchetypes: input.recentChannelArchetypes ?? [],
+                recentPieces: input.recentPieces,
                 ...(piece.angle ? { angle: piece.angle } : {}),
                 ...(piece.trendFormat
                   ? { trendFormat: piece.trendFormat }
@@ -4310,6 +4450,8 @@ async function start(
         ...(namedReferenceFiles.length > 0 ? { namedReferenceFiles } : {}),
         brand: buildCmoHarnessBrand({
           cuso: context.cuso,
+          strategy: context.strategy,
+          languageCode: piece.languageCode,
           colours: input.colours,
           fonts: input.fonts ?? [],
           darkSurface: input.darkSurface === true,
@@ -4451,6 +4593,45 @@ async function start(
   }
 }
 
+interface VideoAttachment {
+  sourceJob: CmoMediaJob;
+  outcome: PieceHarnessOutcome;
+}
+
+async function readVideoOutcome(
+  context: ResolvedMediaContext,
+  pieceId: string,
+  jobId: string,
+): Promise<PieceHarnessOutcome | null> {
+  const cached = context.videoOutcomes.get(jobId);
+  if (cached !== undefined) return cached;
+  const outcome = await readPieceHarnessOutcome({
+    projectId: context.cuso.projectId,
+    id: jobId,
+  });
+  if (
+    outcome?.mode !== "still" ||
+    !outcome.script ||
+    !outcome.hookLine ||
+    !outcome.copy.caption.trim() ||
+    !socialPostPlanningSchema.shape.coAuthored
+      .unwrap()
+      .shape.archetypeUsed.safeParse(outcome.archetypeUsed).success ||
+    outcome.extraSlides.length
+  ) {
+    context.videoOutcomes.set(jobId, null);
+    await recordCmoJobProcessingFailure(
+      context,
+      pieceId,
+      jobId,
+      "video_outcome",
+    );
+    return null;
+  }
+  context.videoOutcomes.set(jobId, outcome);
+  return outcome;
+}
+
 /**
  * Puts a finished picture or video on its piece, then schedules a complete
  * post. True once the file is on the piece.
@@ -4465,9 +4646,15 @@ async function attach(
   onStage?: (stage: CmoMediaStage) => void,
 ): Promise<boolean> {
   if (!job.assetId) return false;
+  let video: VideoAttachment | undefined;
+  if (isVideoHarnessJob(job)) {
+    const outcome = await readVideoOutcome(context, piece.id, job.id);
+    if (!outcome) return false;
+    video = { sourceJob: job, outcome };
+  }
   const shaped = await videoInNetworkShape(context.cuso.projectId, piece, job);
   if (!shaped) return false;
-  return await attachFile(context, drive, piece, shaped, style, onStage);
+  return attachFile(context, drive, piece, shaped, style, onStage, video);
 }
 
 /**
@@ -4521,14 +4708,42 @@ async function rejectCoAuthoredPiece(
  * to write to, or when a check refuses the words, the old words stay, and
  * the picture is kept only if it states nothing they do not hold.
  */
-async function saveCoAuthoredCopy(
+async function coAuthoredUpdate(
   context: ResolvedMediaContext,
   drive: CusoDrive,
   piece: CmoMediaPiece,
   job: CmoMediaJob,
   outcome: PieceHarnessOutcome,
-): Promise<"saved" | "kept" | { rejected: string }> {
-  const { copy } = outcome;
+  post: Awaited<ReturnType<typeof readMediaPost>>,
+): Promise<UpdateSocialPostInput | "kept" | "retry" | { rejected: string }> {
+  const { copy, script, hookLine } = outcome;
+  const caption =
+    script && hookLine
+      ? shortVideoCaption(
+          piece.channel,
+          piece.format,
+          copy.caption,
+          hookLine,
+          script,
+        )
+      : copy.caption;
+  const video = isVideoHarnessJob(job);
+  const { voiceNeverSay } = buildCmoHarnessBrand({
+    cuso: context.cuso,
+    colours: [],
+  });
+  const banned = creativeHarnessCopyProblems(voiceNeverSay, [
+    copy.caption,
+    copy.firstComment,
+    copy.headline,
+    copy.memeTopText,
+    copy.memeBottomText,
+    ...(copy.slideCopy ?? []),
+    script,
+    hookLine,
+    ...outcome.visibleText,
+  ]);
+  if (banned.length) return { rejected: banned.join(" ") };
   const kept = (): "kept" | { rejected: string } => {
     const loose = ungroundedNumbers(
       outcome.visibleText.join("\n"),
@@ -4549,41 +4764,41 @@ async function saveCoAuthoredCopy(
       ? { rejected: "the meme repeats the post's caption" }
       : "kept";
   };
-  if (!piece.socialPostId) return kept();
-  const post = await prisma.socialPost.findUnique({
-    where: { id: piece.socialPostId },
-    select: {
-      id: true,
-      provider: true,
-      marketingStrategyId: true,
-      text: true,
-      revision: true,
-      status: true,
-      planning: true,
-    },
-  });
-  if (!post || (post.status !== "DRAFT" && post.status !== "NEEDS_APPROVAL")) {
-    return kept();
+  if (!post || (!video && post.status === "SCHEDULED")) {
+    return video ? "retry" : kept();
   }
   if (!matchesCarousel(context, piece, post)) return "kept";
   // Words the owner wrote while the job ran are theirs, and stay.
   const current = post.text.trim();
-  const seed = outcome.seedCaption;
-  if (
-    seed !== undefined &&
-    current !== copy.caption.trim() &&
-    (seed === null
-      ? postWritten(post, planningMetaOf(post.planning))
-      : current !== seed.trim())
-  ) {
-    return kept();
+  const seed = video
+    ? outcome.crossPostCaptions?.[post.id]
+    : outcome.seedCaption;
+  const authored = postWritten(post, planningMetaOf(post.planning));
+  const preserve =
+    current !== caption.trim() &&
+    (seed === undefined
+      ? video && authored
+      : seed === null
+        ? authored
+        : current !== seed.trim());
+  if (preserve && !video) return kept();
+  const planning = socialPostPlanningSchema.safeParse(post.planning).data;
+  if (!planning) return video ? "retry" : kept();
+  if (video) {
+    const key = cmoVisualKey({
+      ...planning,
+      videoSettings: piece.videoSettings,
+    });
+    if (
+      key !== job.visualKey &&
+      !(
+        planning.coAuthored?.sourceVisualKey === job.visualKey &&
+        planning.coAuthored.visualKey === key
+      )
+    ) {
+      return "retry";
+    }
   }
-  const planning =
-    post.planning &&
-    typeof post.planning === "object" &&
-    !Array.isArray(post.planning)
-      ? post.planning
-      : null;
   const stamp = {
     archetypeUsed: outcome.archetypeUsed,
     sourceVisualKey: job.visualKey,
@@ -4599,11 +4814,13 @@ async function saveCoAuthoredCopy(
         socialPostPlanningSchema.safeParse({
           ...planning,
           ...words,
+          ...(script ? { script } : {}),
+          ...(hookLine ? { hookLine } : {}),
           coAuthored: stamp,
         }),
       )
       .find((parsed) => parsed.success)?.data ?? null;
-  if (!planning || !next) return kept();
+  if (!next) return video ? "retry" : kept();
   const scope = {
     postId: post.id,
     projectId: context.cuso.projectId,
@@ -4616,63 +4833,64 @@ async function saveCoAuthoredCopy(
     copy.firstComment && provider && socialPostSupportsFirstComment(provider)
       ? copy.firstComment
       : undefined;
-  const problems = await botSocialPostUpdateProblems({
-    ...scope,
-    revision: post.revision,
-    text: copy.caption,
+  const words = {
+    text: caption,
     ...(firstComment ? { firstComment } : {}),
-    allowMonthMediaReuse: true,
-  });
-  if (problems.length > 0) return kept();
-  let updated: Awaited<ReturnType<typeof updateSocialPost>>;
-  try {
-    updated = await updateSocialPost({
-      ...scope,
-      expectedMarketingStrategyId: context.versionId,
-      revision: post.revision,
-      text: copy.caption,
-      ...(firstComment ? { firstComment } : {}),
-    });
-  } catch (error) {
-    if (
-      error instanceof HTTPException &&
-      error.status >= 400 &&
-      error.status < 500 &&
-      error.status !== 409
-    ) {
-      return kept();
-    }
-    throw error;
-  }
+  };
+  const updateCaption =
+    !preserve &&
+    (caption === copy.caption ||
+      !creativeHarnessCopyProblems(voiceNeverSay, [caption]).length) &&
+    (
+      await botSocialPostUpdateProblems({
+        ...scope,
+        revision: post.revision,
+        ...words,
+        allowMonthMediaReuse: true,
+      })
+    ).length === 0;
+  if (!updateCaption && !video) return kept();
   // `next` was read before the words went on: the update marked them as
   // written, and only the revision it left may take the planning record.
-  const stamped = await prisma.socialPost.updateMany({
-    where: {
-      id: post.id,
-      projectId: context.cuso.projectId,
-      marketingStrategyId: context.versionId,
-      revision: updated.revision,
-    },
-    data: {
-      revision: { increment: 1 },
-      planning: jsonInput({
-        ...next,
-        textAuthored: true,
-        coAuthored: {
-          ...stamp,
-          visualKey: cmoVisualKey({
-            ...piece,
-            draft: updated.text,
-            headline: next.headline,
-            slideHeadlines: next.slideHeadlines,
-          }),
-        },
-      }),
+  // Compute the stamp inside that write, after link tagging.
+  return {
+    ...scope,
+    expectedMarketingStrategyId: context.versionId,
+    revision: post.revision,
+    ...(updateCaption ? words : {}),
+    coAuthoredPlanning: (text) => ({
+      ...next,
+      ...(updateCaption ? { textAuthored: true } : {}),
+      coAuthored: {
+        ...stamp,
+        visualKey: cmoVisualKey({ ...piece, ...next, draft: text }),
+      },
+    }),
+  };
+}
+
+async function readMediaPost(id: string) {
+  const post = await prisma.socialPost.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      provider: true,
+      marketingStrategyId: true,
+      socialConnectionId: true,
+      text: true,
+      media: true,
+      revision: true,
+      status: true,
+      scheduledAt: true,
+      planning: true,
     },
   });
-  return stamped.count === 0
-    ? { rejected: "the post was edited while its words were saved" }
-    : "saved";
+  return post &&
+    (post.status === "DRAFT" ||
+      post.status === "NEEDS_APPROVAL" ||
+      post.status === "SCHEDULED")
+    ? post
+    : null;
 }
 
 /**
@@ -4718,9 +4936,26 @@ async function attachCoAuthoredPiece(
     piece.coAuthored?.sourceVisualKey === job.visualKey &&
     piece.coAuthored.visualKey === cmoVisualKey(piece);
   if (!alreadySaved) {
-    const saved = await saveCoAuthoredCopy(context, drive, piece, job, outcome);
-    if (typeof saved === "object") {
-      return rejectCoAuthoredPiece(job, saved.rejected);
+    const update = await coAuthoredUpdate(
+      context,
+      drive,
+      piece,
+      job,
+      outcome,
+      piece.socialPostId ? await readMediaPost(piece.socialPostId) : null,
+    );
+    if (update === "retry") return false;
+    if (update !== "kept") {
+      if ("rejected" in update) {
+        return rejectCoAuthoredPiece(job, update.rejected);
+      }
+      try {
+        await updateSocialPost(update);
+      } catch (error) {
+        if (!(error instanceof HTTPException) || error.status >= 500)
+          throw error;
+        return false;
+      }
     }
   }
   const { default: sharp } = await import("sharp");
@@ -4762,6 +4997,7 @@ async function attachFile(
   job: CmoMediaJob,
   style: StyleBrand | null,
   onStage?: (stage: CmoMediaStage) => void,
+  video?: VideoAttachment,
 ): Promise<boolean> {
   if (!job.assetId) return false;
   if (job.attempt === "h1" && job.step === "image") {
@@ -4778,33 +5014,6 @@ async function attachFile(
     // template path instead of posting its cover alone.
     if (slotsOf(piece) > 1) {
       return rejectCoAuthoredPiece(job, "the deck's slide record is missing");
-    }
-  }
-  if (
-    !piece.videoOf &&
-    isHarnessAttemptId(job.attempt) &&
-    (job.step === "short" || job.step === "talking")
-  ) {
-    const outcome = await readPieceHarnessOutcome({
-      projectId: context.cuso.projectId,
-      id: job.id,
-    });
-    if (outcome) {
-      const alreadySaved =
-        piece.coAuthored?.sourceVisualKey === job.visualKey &&
-        piece.coAuthored.visualKey === cmoVisualKey(piece);
-      if (!alreadySaved) {
-        const saved = await saveCoAuthoredCopy(
-          context,
-          drive,
-          piece,
-          job,
-          outcome,
-        );
-        if (typeof saved === "object") {
-          return rejectCoAuthoredPiece(job, saved.rejected);
-        }
-      }
     }
   }
   const layoutOnly =
@@ -4931,7 +5140,7 @@ async function attachFile(
       mimeType: finished.contentType,
     };
   }
-  return attachDriveFile(context, drive, piece, attachedFile, job.slot);
+  return attachDriveFile(context, drive, piece, attachedFile, job.slot, video);
 }
 
 function feedBrand(context: MediaContext, style: StyleBrand) {
@@ -5019,6 +5228,7 @@ async function attachDriveFile(
     mimeType: string;
   },
   slot: number,
+  video?: VideoAttachment,
 ): Promise<boolean> {
   if (!piece.socialPostId) {
     await prisma.marketingStrategyFile.updateMany({
@@ -5031,24 +5241,7 @@ async function attachDriveFile(
     });
     return true;
   }
-  const readAttachablePost = () =>
-    prisma.socialPost.findUnique({
-      where: { id: piece.socialPostId as string },
-      select: {
-        id: true,
-        provider: true,
-        marketingStrategyId: true,
-        socialConnectionId: true,
-        text: true,
-        media: true,
-        revision: true,
-        status: true,
-        scheduledAt: true,
-        planning: true,
-      },
-    });
-  const isAttachableStatus = (status: string) =>
-    status === "DRAFT" || status === "NEEDS_APPROVAL" || status === "SCHEDULED";
+  const readAttachablePost = () => readMediaPost(piece.socialPostId as string);
   const card = storedCardName(file.pathname);
   const kind = socialPostMediaKindForMime(file.mimeType);
   if (!kind) return false;
@@ -5070,12 +5263,7 @@ async function attachDriveFile(
   if (!cmoPieceAttachments(piece, [attachment]).length) return false;
   for (let tryIndex = 0; tryIndex < 2; tryIndex += 1) {
     const post = await readAttachablePost();
-    if (
-      !post ||
-      !isAttachableStatus(post.status) ||
-      !matchesCarousel(context, piece, post)
-    )
-      return false;
+    if (!post || !matchesCarousel(context, piece, post)) return false;
     const media = cmoPieceAttachments(
       piece,
       parseSocialPostMedia(post.media, post.id),
@@ -5089,10 +5277,28 @@ async function attachDriveFile(
     if (slot !== media.length || slot >= slotsOf(piece)) return false;
     let updated: Awaited<ReturnType<typeof updateSocialPost>>;
     try {
-      updated = await updateSocialPost({
+      let update: UpdateSocialPostInput = {
         ...scope,
         revision: post.revision,
         expectedMarketingStrategyId: context.versionId,
+      };
+      if (video) {
+        const words = await coAuthoredUpdate(
+          context,
+          drive,
+          piece,
+          video.sourceJob,
+          video.outcome,
+          post,
+        );
+        if (typeof words === "string") return false;
+        if ("rejected" in words) {
+          return rejectCoAuthoredPiece(video.sourceJob, words.rejected);
+        }
+        update = words;
+      }
+      updated = await updateSocialPost({
+        ...update,
         media: [...media, attachment],
         prefetchedXSubscriptions: context.prefetchedXSubscriptions,
       });
@@ -5117,7 +5323,12 @@ async function attachDriveFile(
       return false;
     }
     if (post.status === "DRAFT" && updated.media.length >= slotsOf(piece))
-      await schedule(context, scope, { ...post, revision: updated.revision });
+      await schedule(context, scope, {
+        ...post,
+        revision: updated.revision,
+        text: updated.text ?? post.text,
+        planning: updated.planning ?? post.planning,
+      });
     return true;
   }
   return false;

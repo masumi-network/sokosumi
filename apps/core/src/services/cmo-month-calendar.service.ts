@@ -82,7 +82,6 @@ import {
   findRejectedCmoIndustryIds,
   formatChunkStoryThemes,
   gatherCmoStoryBankExternalSources,
-  type PersistedSlotAssignment,
   persistCmoStoryBank,
   resolveCmoStoryBank,
 } from "@/services/cmo-story-bank.service";
@@ -676,6 +675,7 @@ export async function cmoMonthRepeats(
   proofFacts: readonly string[] = [],
 ): Promise<{
   ids: Set<string>;
+  storyCollisions: Set<string>;
   /** What each repeating post repeats: the earlier title or the point. */
   repeated: Map<string, string>;
   /** Points argued by as many posts as one point may have. */
@@ -684,6 +684,7 @@ export async function cmoMonthRepeats(
 }> {
   const live = calendar.filter((entry) => entry.status !== "skipped");
   const ids = new Set<string>();
+  const storyCollisions = new Set<string>();
   const repeated = new Map<string, string>();
   const titles = await find(
     live.map((entry) => entry.title),
@@ -772,18 +773,20 @@ export async function cmoMonthRepeats(
     );
     if (colliding) {
       ids.add(cur.entry.id);
-      if (!repeated.has(cur.entry.id)) {
-        repeated.set(
-          cur.entry.id,
-          `the same-week customer story "${colliding.entry.title}"`,
-        );
-      }
+      storyCollisions.add(cur.entry.id);
+      const reason = `the same-week customer story "${colliding.entry.title}"`;
+      const previous = repeated.get(cur.entry.id);
+      repeated.set(
+        cur.entry.id,
+        previous ? `${previous} and ${reason}` : reason,
+      );
       continue;
     }
     keptStories.push(cur);
   }
   return {
     ids,
+    storyCollisions,
     repeated,
     spent,
     costUsd: titles.costUsd + claims.costUsd,
@@ -1150,60 +1153,82 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
         plan.calendar,
         storyBankResult.slotAssignments,
       )
-    : undefined;
+    : new Map<string, AssignedCmoStory>();
 
   // Persist the bank and slot assignment map so retries/upgrades preserve exact cooldowns.
-  if (
-    storyBankResult &&
-    typeof context.storyBank !== "function" &&
-    (!storyBankResult.cached || (storyAssignments?.size ?? 0) > 0)
-  ) {
-    const mergedSlotAssignments: Record<string, PersistedSlotAssignment> = {
-      ...storyBankResult.slotAssignments,
-    };
-    for (const [slotId, assigned] of storyAssignments ?? []) {
-      mergedSlotAssignments[slotId] = {
+  const persistAssignments = async () => {
+    if (!storyBankResult || typeof context.storyBank === "function") return;
+    if (
+      storyBankResult.cached &&
+      !storyAssignments.size &&
+      !slots.some((slot) => storyBankResult.slotAssignments[slot.id])
+    ) {
+      return;
+    }
+    const mergedSlotAssignments = new Map(
+      Object.entries(storyBankResult.slotAssignments),
+    );
+    for (const slot of slots) mergedSlotAssignments.delete(slot.id);
+    for (const [slotId, assigned] of storyAssignments) {
+      mergedSlotAssignments.set(slotId, {
         ideaId: assigned.idea.id,
         subAngleIndex: assigned.subAngleIndex,
-      };
+      });
     }
     await persistCmoStoryBank({
       cuso,
       versionId: context.versionId,
       createdAt: storyBankResult.createdAt,
       bigIdeas: storyBankResult.bigIdeas,
-      slotAssignments: mergedSlotAssignments,
+      slotAssignments: Object.fromEntries(mergedSlotAssignments),
       ...(rejectedIndustryIds.length > 0
         ? { rejectedSourceIds: rejectedIndustryIds }
         : {}),
     });
-  }
+  };
 
-  const system = cmoMonthCalendarSystem({
+  const brief = {
     businessName: cuso.businessName,
     websiteUrl: cuso.websiteUrl,
     plan,
     brain,
     proof: praise.points,
     industry: filteredIndustry?.items.map(cmoIndustryLine) ?? [],
-    slate: cmoMonthSlate(slots, context.start, storyAssignments, plan.weeks),
     editorial: cmoEditorialContext(
       brain,
       storySources?.sitePages ?? [],
       cuso.websiteUrl,
       praise.points,
     ),
-    hasStoryThemes: (storyAssignments?.size ?? 0) > 0,
-  });
+  };
+  const effectiveSlots = new Map(slots.map((slot) => [slot.id, slot]));
+  const roundSystem = (
+    monthSlots: ReadonlyMap<string, CmoMonthSlot>,
+    assignments: ReadonlyMap<string, AssignedCmoStory>,
+  ) =>
+    cmoMonthCalendarSystem({
+      ...brief,
+      slate: cmoMonthSlate(
+        [...monthSlots.values()],
+        context.start,
+        assignments,
+        plan.weeks,
+      ),
+      hasStoryThemes: assignments.size > 0,
+    });
   const examples = plan.calendar.filter((entry) => entry.status !== "skipped");
   const first = await writeSlots(
     context,
-    system,
+    roundSystem(effectiveSlots, storyAssignments),
     slots,
     () => examples.map((entry) => entry.title),
     "write",
     { gtmModel: brain?.gtmModel, deadlineAtMs, storyAssignments },
-  );
+  ).catch(async (error: unknown) => {
+    storyAssignments.clear();
+    await persistAssignments();
+    throw error;
+  });
   let costUsd = praise.costUsd + storyBankOutcome.costUsd + first.costUsd;
   const written = new Map(first.entries.map((entry) => [entry.id, entry]));
   const order = (entries: Iterable<CmoCalendarEntry>) =>
@@ -1213,9 +1238,17 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
         (a.time ?? "").localeCompare(b.time ?? ""),
     );
   const spentSeedIdsBySlot = new Map<string, Set<string>>();
-  for (const slot of slots) {
-    const id = cmoSeedItemId(slot.seed);
-    if (id) spentSeedIdsBySlot.set(slot.id, new Set([id]));
+  for (const id of storyAssignments.keys()) {
+    if (!written.has(id)) storyAssignments.delete(id);
+  }
+  for (const entry of first.entries) {
+    spentSeedIdsBySlot.set(
+      entry.id,
+      new Set([
+        ...(entry.sourceIds ?? []),
+        ...(storyAssignments.get(entry.id)?.idea.sourceIds ?? []),
+      ]),
+    );
   }
   let repeats = 0;
   let claimRepeats = false;
@@ -1224,7 +1257,9 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
     const month = [...examples, ...order(written.values())];
     const found = await cmoMonthRepeats(month, undefined, praise.points);
     costUsd += found.costUsd;
-    const rawAgain = slots.filter((slot) => found.ids.has(slot.id));
+    const rawAgain = [...effectiveSlots.values()].filter((slot) =>
+      found.ids.has(slot.id),
+    );
     repeats = rawAgain.length;
     claimRepeats = rawAgain.length > 0 && found.spent.length > 0;
     if (rawAgain.length === 0 || Date.now() >= deadlineAtMs) break;
@@ -1237,36 +1272,38 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
             kept,
           )
         : null;
+    const repairStories = new Map(storyAssignments);
     const again = rawAgain.map((slot) => {
-      if (found.repeated.get(slot.id)?.includes("same-week customer story")) {
-        const { seed: _oldSeed, seedId: _oldSeedId, ...cleared } = slot;
-        return cleared;
-      }
-      if (!repairDistributor || !CMO_INDUSTRY_APPROACHES.has(slot.approach)) {
+      const storyConflict = found.storyCollisions.has(slot.id);
+      if (
+        !storyConflict &&
+        (!repairDistributor || !CMO_INDUSTRY_APPROACHES.has(slot.approach))
+      ) {
         return slot;
       }
-      const tried = spentSeedIdsBySlot.get(slot.id) ?? new Set<string>();
-      const fresh = repairDistributor.pick({
+      repairStories.delete(slot.id);
+      const { seed: _oldSeed, seedId: _oldSeedId, ...cleared } = slot;
+      if (storyConflict) return cleared;
+      const fresh = repairDistributor?.pick({
         channel: slot.channel,
         date: slot.date,
         pillar: slot.pillar,
-        excludeIds: tried,
+        excludeIds: spentSeedIdsBySlot.get(slot.id),
       });
-      if (!fresh) return slot;
-      tried.add(fresh.id);
-      spentSeedIdsBySlot.set(slot.id, tried);
-      return { ...slot, seed: fresh.seed, seedId: fresh.id };
+      return fresh ? { ...slot, seed: fresh.seed, seedId: fresh.id } : cleared;
     });
+    const proposedSlots = new Map(effectiveSlots);
+    for (const slot of again) proposedSlots.set(slot.id, slot);
     const rewrite = await writeSlots(
       context,
-      system,
+      roundSystem(proposedSlots, repairStories),
       again,
       (chunk) => pillarTitles(kept, chunk),
       `repair${round}`,
       {
         gtmModel: brain?.gtmModel,
         deadlineAtMs,
-        storyAssignments,
+        storyAssignments: repairStories,
         repair: (chunk) => {
           const pillars = new Set(chunk.map((slot) => slot.pillar));
           return {
@@ -1279,8 +1316,16 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
       },
     ).catch(() => ({ entries: [], costUsd: 0 }));
     costUsd += rewrite.costUsd;
-    for (const entry of rewrite.entries) written.set(entry.id, entry);
+    for (const entry of rewrite.entries) {
+      written.set(entry.id, entry);
+      effectiveSlots.set(entry.id, proposedSlots.get(entry.id)!);
+      if (!repairStories.has(entry.id)) storyAssignments.delete(entry.id);
+      for (const id of entry.sourceIds ?? []) {
+        spentSeedIdsBySlot.get(entry.id)?.add(id);
+      }
+    }
   }
+  await persistAssignments();
   if (repeats > 0 && claimRepeats && Date.now() < deadlineAtMs) {
     const month = [...examples, ...order(written.values())];
     const spreadFacts = [
@@ -1329,7 +1374,7 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
             ideas: storyBankResult.bigIdeas.length,
             week1Only: storyBankResult.bigIdeas.filter((i) => i.week1Only)
               .length,
-            assigned: storyAssignments?.size ?? 0,
+            assigned: storyAssignments.size,
             cached: storyBankResult.cached,
           },
         }

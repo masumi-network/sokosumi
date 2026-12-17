@@ -34285,6 +34285,14 @@ export const BrandBrainSchema = {
                                     },
                                     maxItems: 12
                                 },
+                                neverSay: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 400
+                                    }
+                                },
                                 examples: {
                                     type: 'array',
                                     items: {
@@ -36918,6 +36926,14 @@ export const BrandBrainRequestSchema = {
                                 maxLength: 400
                             },
                             maxItems: 12
+                        },
+                        neverSay: {
+                            type: 'array',
+                            items: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
+                            }
                         },
                         examples: {
                             type: 'array',
@@ -78881,6 +78897,14 @@ export const CmoOverviewSchema = {
                                         maxLength: 400
                                     },
                                     maxItems: 12
+                                },
+                                neverSay: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 400
+                                    }
                                 },
                                 examples: {
                                     type: 'array',

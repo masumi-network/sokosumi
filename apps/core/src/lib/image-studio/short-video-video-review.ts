@@ -69,6 +69,7 @@ function extractGatewayCostUsd(providerMetadata: unknown): number {
 export async function reviewRenderedShortVideo(input: {
   mp4: Buffer;
   voiceover: string;
+  contentLanguage?: string | null;
   hook: string;
   durationSeconds: number;
   beatSummary: string;
@@ -84,6 +85,9 @@ export async function reviewRenderedShortVideo(input: {
     "",
     `Expected total duration: ${input.durationSeconds.toFixed(2)}s`,
     `Expected opening hook: ${input.hook}`,
+    ...(input.contentLanguage
+      ? [`Expected language: ${input.contentLanguage}`]
+      : []),
     `Expected spoken voiceover: ${input.voiceover}`,
     `Timeline beats:\n${input.beatSummary}`,
   ].join("\n");

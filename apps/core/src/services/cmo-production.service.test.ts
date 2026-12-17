@@ -409,13 +409,17 @@ function cuso(
   runs: Run[] = [],
   other: {
     calendar?: CmoCalendarEntry[];
+    contentLanguage?: string;
     files?: Map<string, { fileId: string; media: string[] }>;
   } = {},
 ) {
   approvedStrategy.mockResolvedValue({
     id: "strategy-1",
     projectId: "project-1",
-    plan: strategy(other.calendar ?? []),
+    plan: {
+      ...strategy(other.calendar ?? []),
+      contentLanguage: other.contentLanguage,
+    },
     approvedAt: new Date(APPROVED),
   });
   listPosts.mockResolvedValue(posts);
@@ -1084,6 +1088,37 @@ function stubProduction() {
 
 describe("advanceCmoProduction", () => {
   beforeEach(stubProduction);
+
+  it.each(["short", "talking"])(
+    "tracks the parent of an active %s harness outside a writer batch",
+    async (step) => {
+      const source = post({
+        id: "source",
+        channel: "instagram",
+        format: step === "talking" ? "talking_video" : "reel",
+        shortFormat: step === "short" ? "voiceover" : undefined,
+        script: "Follow your order from pickup to delivery.",
+        draft: "Track your package.",
+      });
+      listMediaJobs.mockResolvedValue([
+        {
+          pieceId: step === "talking" ? "video" : source.entry.id,
+          slot: 0,
+          step,
+          visualKey: cmoVisualKey(source.entry),
+          status: "RUNNING",
+          rejected: false,
+          attempt: "h2",
+        },
+      ]);
+      const read = await readCmoProduction(cuso([source]), {
+        connected: new Set(["instagram"]),
+        subscribed: true,
+        now: NOW,
+      });
+      expect(read.activeVideoHarnessIds).toEqual(new Set(["source"]));
+    },
+  );
 
   it.each(["talking", "short"] as const)(
     "keeps a rejected %s master and its copies out of automatic rewrites until an owner requests a remake",
@@ -2676,10 +2711,28 @@ describe("advanceCmoProduction", () => {
       entryId: "entry-edited-image",
     };
 
+    const published = post({
+      id: "yesterday",
+      date: "2026-11-01",
+      channel: "instagram",
+      format: "image",
+      status: "published",
+      draft: "Yesterday's launch",
+    });
     await advanceCmoProduction(
-      cuso([draftedConnectedPost, draftedImagePost, untouchedSocialPost], [], {
-        calendar: [untouchedSearchAd],
-      }),
+      cuso(
+        [
+          draftedConnectedPost,
+          draftedImagePost,
+          untouchedSocialPost,
+          published,
+        ],
+        [],
+        {
+          calendar: [untouchedSearchAd],
+          contentLanguage: "German",
+        },
+      ),
       NOW,
       {
         onlyIfPending: true,
@@ -2688,6 +2741,10 @@ describe("advanceCmoProduction", () => {
     );
 
     expect(advanceMedia).toHaveBeenCalledTimes(1);
+    expect(advanceMedia.mock.calls[0]?.[0]).toMatchObject({
+      strategy: { contentLanguage: "German" },
+      channelHistory: [{ id: "yesterday", draft: "Yesterday's launch" }],
+    });
     const mediaPieces = advanceMedia.mock.calls[0]?.[1] as Array<{
       id: string;
     }>;

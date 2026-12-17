@@ -302,6 +302,42 @@ describe("social posts service", () => {
     expect(recordAdEventsMock).not.toHaveBeenCalled();
   });
 
+  it("writes the caption, planning and video under the same post revision", async () => {
+    const { updateSocialPost } = await loadService();
+    const planning = {
+      id: "entry",
+      title: "Shipping",
+      format: "video",
+      script: "Track a package with the number on your receipt.",
+      hookLine: "Where is your order?",
+      textAuthored: true,
+    };
+    const coAuthoredPlanning = vi.fn(() => planning);
+    await updateSocialPost({
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      userId: USER_ID,
+      organizationId: null,
+      postId: POST_ID,
+      revision: 0,
+      text: "Track your order.",
+      coAuthoredPlanning,
+      media: [VIDEO_REF],
+    });
+    expect(coAuthoredPlanning).toHaveBeenCalledWith("Track your order.");
+    expect(socialPostUpdateManyMock).toHaveBeenCalledExactlyOnceWith({
+      where: { id: POST_ID, revision: 0 },
+      data: expect.objectContaining({
+        text: "Track your order.",
+        planning,
+        media: expect.arrayContaining([
+          expect.objectContaining({ pathname: VIDEO_REF.pathname }),
+        ]),
+        revision: { increment: 1 },
+      }),
+    });
+  });
+
   it("records a schedule only after its transaction commits", async () => {
     const { createSocialPost } = await loadService();
     transactionMock.mockResolvedValueOnce({

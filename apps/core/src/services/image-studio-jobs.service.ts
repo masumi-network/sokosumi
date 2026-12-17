@@ -249,6 +249,7 @@ import {
   requireCmoCommercialSlot,
 } from "@/services/cmo-commercial";
 import {
+  CreativeBudgetLedger,
   type CreativeDesignKind,
   type CreativeHarnessBrandContext,
   CreativeHarnessBudgetError,
@@ -268,7 +269,10 @@ import {
   generateShortVideoHeyGenClips,
   loadHarnessBrandVideos,
 } from "@/services/cmo-short-video-audio.service";
-import { runShortVideoPieceHarness } from "@/services/cmo-short-video-harness.service";
+import {
+  runShortVideoPieceHarness,
+  SHORT_VIDEO_HARNESS_TIMEOUT_MS,
+} from "@/services/cmo-short-video-harness.service";
 import { resolveUgcFormatForPiece } from "@/services/cmo-ugc-formats.service";
 import {
   readAssetBytes,
@@ -332,6 +336,35 @@ export function creativeHarnessQuoteCredits(maxUsd?: number): number {
   const env = getEnv();
   const usd = maxUsd ?? env.CMO_CREATIVE_HARNESS_MAX_USD;
   return Math.max(1, Math.ceil(usd * env.SOKO_BOT_CREDITS_PER_USD));
+}
+
+async function recordPartialHarnessUsage(
+  input: { projectId: string; sokoBotId?: string | null },
+  key: string,
+  maxUsd: number,
+  error: unknown,
+  settledUsd: number,
+): Promise<void> {
+  const partialUsd =
+    error instanceof CreativeHarnessBudgetError ||
+    error instanceof CreativeHarnessRunError
+      ? Math.max(settledUsd, error.settledUsd)
+      : settledUsd;
+  if (!(partialUsd > 0)) return;
+  const sokoBotId =
+    input.sokoBotId ??
+    (
+      await prisma.sokoBot.findFirst({
+        where: { projectId: input.projectId },
+        select: { id: true },
+      })
+    )?.id;
+  if (!sokoBotId) return;
+  await recordSokoBotCheckUsage({
+    sokoBotId,
+    key,
+    costUsd: Math.min(maxUsd, partialUsd),
+  }).catch(() => undefined);
 }
 
 function studioObjectPath(job: { projectId: string; id: string }) {
@@ -1881,6 +1914,7 @@ export interface CreateCreativeHarnessJobInput
     | "seedCopy"
     | "verifiedFacts"
     | "recentChannelArchetypes"
+    | "recentPieces"
     | "angle"
     | "trendFormat"
     | "styleReference"
@@ -1916,11 +1950,12 @@ export async function readPieceHarnessOutcome(job: {
 /** Stores a carousel's later slides and the outcome record of a piece job. */
 async function storePieceHarnessOutcome(
   job: { projectId: string; id: string },
-  piece: {
-    mode: PieceHarnessOutcome["mode"];
-    copy: PieceHarnessOutcome["copy"];
-    archetypeUsed: string;
+  piece: Omit<
+    PieceHarnessOutcome,
+    "seedCaption" | "extraSlides" | "visibleText"
+  > & {
     frames: readonly { png: Buffer; visibleText: string }[];
+    visibleText?: string[];
   },
   seedCaption: string | null,
   token: string,
@@ -1941,9 +1976,13 @@ async function storePieceHarnessOutcome(
     mode: piece.mode,
     archetypeUsed: piece.archetypeUsed,
     copy: piece.copy,
+    script: piece.script,
+    hookLine: piece.hookLine,
+    crossPostCaptions: piece.crossPostCaptions,
     seedCaption,
     extraSlides,
-    visibleText: piece.frames.map((frame) => frame.visibleText),
+    visibleText:
+      piece.visibleText ?? piece.frames.map((frame) => frame.visibleText),
   };
   await putStudioBlob(
     pieceHarnessOutcomePath(job),
@@ -2350,29 +2389,13 @@ export async function createCreativeHarnessJob(
             harnessChain,
           },
         );
-        const partialUsd =
-          error instanceof CreativeHarnessBudgetError ||
-          error instanceof CreativeHarnessRunError
-            ? error.settledUsd
-            : harnessSettledUsd;
-        if (partialUsd > 0) {
-          const sokoBotId =
-            input.sokoBotId ??
-            (
-              await prisma.sokoBot.findFirst({
-                where: { projectId: input.projectId },
-                select: { id: true },
-              })
-            )?.id ??
-            null;
-          if (sokoBotId) {
-            await recordSokoBotCheckUsage({
-              sokoBotId,
-              key: `cmo-creative-harness-partial:${job.id}`,
-              costUsd: partialUsd,
-            }).catch(() => undefined);
-          }
-        }
+        await recordPartialHarnessUsage(
+          input,
+          `cmo-creative-harness-partial:${job.id}`,
+          maxUsd,
+          error,
+          harnessSettledUsd,
+        );
       }
     }),
   );
@@ -2398,6 +2421,7 @@ export interface CreateShortVideoHarnessJobInput
   angle?: string | null;
   trendFormat?: string | null;
   seedCaption?: string | null;
+  crossPostCaptions?: PieceHarnessOutcome["crossPostCaptions"];
   seedScript?: string | null;
   seedHook?: string | null;
   languageCode?: string | null;
@@ -2413,8 +2437,6 @@ export interface CreateShortVideoHarnessJobInput
 }
 
 const SHORT_VIDEO_HARNESS_DEFAULT_MAX_USD = 2.2;
-const SHORT_VIDEO_HARNESS_TIMEOUT_MS = 540_000;
-const SHORT_VIDEO_HARNESS_MIN_TIMEOUT_MS = 120_000;
 
 /**
  * Reserves a durable Studio job for the Short Video Piece Harness (vertical
@@ -2429,6 +2451,7 @@ const SHORT_VIDEO_HARNESS_MIN_TIMEOUT_MS = 120_000;
 export async function createShortVideoHarnessJob(
   input: CreateShortVideoHarnessJobInput,
 ) {
+  const startedAtMs = Date.now();
   const access = await requireProjectAccess(input);
   const token = requireStudioBlobToken();
   const scope = input.scope ?? createNetworkScope("mainnet");
@@ -2473,16 +2496,23 @@ export async function createShortVideoHarnessJob(
         "video/mp4",
         token,
       );
+      const caption =
+        input.seedCaption?.trim() || input.prompt.trim() || "Video preview";
+      const hookLine = (input.seedHook?.trim() || caption).slice(0, 48);
+      const script = input.seedScript?.trim() || caption;
       await storePieceHarnessOutcome(
         job,
         {
           mode: "still",
           archetypeUsed: "short_video_harness",
-          copy: {
-            caption: input.seedCaption?.trim() || input.prompt,
-            headline: input.seedHook?.trim() || null,
-          },
-          frames: [{ png: Buffer.alloc(0), visibleText: "" }],
+          crossPostCaptions: input.crossPostCaptions,
+          script: pieceHarnessOutcomeSchema.shape.script
+            .unwrap()
+            .catch("This is a preview of the short video.")
+            .parse(script),
+          hookLine,
+          copy: { caption, headline: hookLine },
+          frames: [{ png: Buffer.alloc(0), visibleText: hookLine }],
         },
         input.seedCaption?.trim() || null,
         token,
@@ -2536,35 +2566,25 @@ export async function createShortVideoHarnessJob(
   }
 
   const harnessChain: CreativeHarnessChainBudget = input.harnessChain ?? {
-    startedAtMs: Date.now(),
+    startedAtMs,
     localJobsStarted: env.CMO_CREATIVE_RENDER_SNAPSHOT_ID ? 0 : 1,
   };
+  const deadlineMs = Math.min(
+    startedAtMs + SHORT_VIDEO_HARNESS_TIMEOUT_MS,
+    harnessChain.startedAtMs +
+      (harnessChain.lambdaBudgetMs ?? CREATIVE_HARNESS_LAMBDA_BUDGET_MS),
+  );
 
   waitUntil(
     runAsBackgroundWork(async () => {
+      const ledger = new CreativeBudgetLedger(maxUsd);
       let harnessSettledUsd = 0;
       try {
-        const recordProjectCheckUsage = async (
-          key: string,
-          costUsd: number,
-        ) => {
-          const sokoBotId =
-            input.sokoBotId ??
-            (
-              await prisma.sokoBot.findFirst({
-                where: { projectId: input.projectId },
-                select: { id: true },
-              })
-            )?.id ??
-            null;
-          if (sokoBotId) {
-            await recordSokoBotCheckUsage({
-              sokoBotId,
-              key,
-              costUsd,
-            }).catch(() => undefined);
-          }
-        };
+        const remainingMs = deadlineMs - Date.now();
+        if (remainingMs <= 0) {
+          throw new Error("Short video deadline expired before preparation.");
+        }
+        const runSignal = AbortSignal.timeout(remainingMs);
         const [
           { assets, assetDescriptions },
           videoAssets,
@@ -2594,43 +2614,24 @@ export async function createShortVideoHarnessJob(
                 voiceTone: input.brand.voiceTone ?? null,
                 designDirection: input.brand.designDirection ?? null,
                 colours: input.brand.colours,
-                onGeneratedCost: (costUsd) =>
-                  recordProjectCheckUsage(
-                    `cmo-brand-cast:${input.projectId}`,
-                    costUsd,
-                  ),
+                ledger,
+                signal: runSignal,
               })
             : Promise.resolve([]),
           ensureBrandMusicBedForProject({
             projectId: input.projectId,
-            signal: AbortSignal.timeout(45_000),
-            onGeneratedCost: (costUsd) =>
-              recordProjectCheckUsage(
-                `cmo-brand-music:${input.projectId}`,
-                costUsd,
-              ),
+            signal: runSignal,
+            ledger,
           }),
         ]);
 
         // Compute the harness timeout AFTER cold-path Brand Cast generation so
         // the video run never overshoots the Lambda budget and gets hard-killed.
-        const remainingBudgetMs =
-          (harnessChain.lambdaBudgetMs ?? CREATIVE_HARNESS_LAMBDA_BUDGET_MS) -
-          (Date.now() - harnessChain.startedAtMs);
-        if (remainingBudgetMs < 45_000) {
+        if (deadlineMs - Date.now() < 45_000) {
           throw new Error(
             "Insufficient Lambda budget remaining after Brand Cast setup",
           );
         }
-        const timeoutMs = Math.min(
-          SHORT_VIDEO_HARNESS_TIMEOUT_MS,
-          Math.max(
-            45_000,
-            Math.min(SHORT_VIDEO_HARNESS_MIN_TIMEOUT_MS, remainingBudgetMs),
-            remainingBudgetMs,
-          ),
-        );
-        const runSignal = AbortSignal.timeout(timeoutMs);
 
         const character = pickBrandCastCharacter(
           brandCast,
@@ -2655,10 +2656,11 @@ export async function createShortVideoHarnessJob(
           .catch(() => []);
         const recentFormatIds = (
           await Promise.all(
-            recentShortJobs.map((recent) =>
-              readPieceHarnessOutcome(recent)
-                .then((outcome) => outcome?.archetypeUsed ?? null)
-                .catch(() => null),
+            (Array.isArray(recentShortJobs) ? recentShortJobs : []).map(
+              (recent) =>
+                readPieceHarnessOutcome(recent)
+                  .then((outcome) => outcome?.archetypeUsed ?? null)
+                  .catch(() => null),
             ),
           )
         ).filter((id): id is string => Boolean(id));
@@ -2680,7 +2682,6 @@ export async function createShortVideoHarnessJob(
           recentFormatIds,
         }).catch(() => null);
 
-        const clipCache = new Map<string, Buffer>();
         const result = await runShortVideoPieceHarness({
           jobId: job.id,
           brief: input.prompt,
@@ -2690,6 +2691,7 @@ export async function createShortVideoHarnessJob(
           seedCaption: input.seedCaption ?? null,
           seedScript: input.seedScript ?? null,
           seedHook: input.seedHook ?? null,
+          languageCode: input.languageCode,
           verifiedFacts: input.verifiedFacts,
           recentPieces: input.recentPieces,
           brand: input.brand,
@@ -2711,14 +2713,16 @@ export async function createShortVideoHarnessJob(
           ...(Object.keys(videoAssets).length > 0 ? { videoAssets } : {}),
           musicAudio: brandMusicAudio,
           maxUsd,
-          timeoutMs,
+          ledger,
+          deadlineMs,
           signal: runSignal,
           prepareVoiceover: async ({ voiceover, character: chosen }) => {
             const voice = chosen?.voice ?? DEFAULT_TALKING_VIDEO_VOICE;
             const tts = await speakVoiceover({
               text: voiceover,
               voice,
-              languageCode: input.languageCode ?? "en",
+              languageCode: input.languageCode ?? undefined,
+              signal: runSignal,
             });
             const voiceoverAudio = Buffer.from(tts.bytes);
             const durationSeconds =
@@ -2735,6 +2739,7 @@ export async function createShortVideoHarnessJob(
           prepareAudioAndCharacter: async ({
             usesTalkingCharacter,
             talkingWindows,
+            clipCache,
             character: chosen,
             existingVoiceover,
           }) => {
@@ -2773,13 +2778,15 @@ export async function createShortVideoHarnessJob(
           {
             mode: "still",
             archetypeUsed: ugcFormat?.id ?? "short_video_harness",
+            script: result.script.voiceover,
+            hookLine: result.script.hook,
+            crossPostCaptions: input.crossPostCaptions,
             copy: {
               caption: result.script.caption,
               headline: result.script.hook,
             },
-            frames: [
-              { png: result.posterPng, visibleText: result.script.hook },
-            ],
+            frames: [],
+            visibleText: result.visibleText,
           },
           input.seedCaption?.trim() || null,
           token,
@@ -2889,29 +2896,13 @@ export async function createShortVideoHarnessJob(
           undefined,
           { harnessChain },
         );
-        const partialUsd =
-          error instanceof CreativeHarnessBudgetError ||
-          error instanceof CreativeHarnessRunError
-            ? error.settledUsd
-            : harnessSettledUsd;
-        if (partialUsd > 0) {
-          const sokoBotId =
-            input.sokoBotId ??
-            (
-              await prisma.sokoBot.findFirst({
-                where: { projectId: input.projectId },
-                select: { id: true },
-              })
-            )?.id ??
-            null;
-          if (sokoBotId) {
-            await recordSokoBotCheckUsage({
-              sokoBotId,
-              key: `cmo-short-video-harness-partial:${job.id}`,
-              costUsd: partialUsd,
-            }).catch(() => undefined);
-          }
-        }
+        await recordPartialHarnessUsage(
+          input,
+          `cmo-short-video-harness-partial:${job.id}`,
+          maxUsd,
+          error,
+          Math.max(harnessSettledUsd, ledger.settledUsd()),
+        );
       }
     }),
   );

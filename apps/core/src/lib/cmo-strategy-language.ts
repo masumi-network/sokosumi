@@ -2,18 +2,25 @@
 // their native names when an owner changes the brief in chat.
 const english = new Intl.DisplayNames(["en"], { type: "language" });
 const german = new Intl.DisplayNames(["de"], { type: "language" });
-const languages = new Map<string, string>();
+const languages = new Map<string, { name: string; code: string }>();
 for (const code of "ar bg bn ca cs da de el en es et fa fi fr he hi hr hu id it ja ko lt lv ms nl no pl pt ro ru sk sl sr sv sw ta th tr uk ur vi zh".split(
   " ",
 )) {
   const name = english.of(code)!;
   const native = new Intl.DisplayNames([code], { type: "language" }).of(code)!;
   for (const label of [name, native, german.of(code)!, code])
-    languages.set(label.toLowerCase(), name);
+    languages.set(label.toLowerCase(), { name, code });
 }
 
 export function cmoLanguageName(value: string): string | undefined {
-  return languages.get(value.trim().toLowerCase());
+  return languages.get(value.trim().toLowerCase())?.name;
+}
+
+export function cmoLanguageCode(value: string): string | undefined {
+  const label = value.trim().toLowerCase();
+  return (
+    languages.get(label)?.code ?? /^([a-z]{2})(?:-[a-z]{2})?$/.exec(label)?.[1]
+  );
 }
 
 const languageField =

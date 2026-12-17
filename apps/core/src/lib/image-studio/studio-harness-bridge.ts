@@ -1,8 +1,8 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { APICallError, generateImage } from "ai";
+import { generateImage } from "ai";
 import sharp, { type OverlayOptions } from "sharp";
 import { getEnv } from "@/config/env";
-import { aiGateway } from "@/lib/ai-gateway-purpose";
+import { aiGateway, aiGatewayApiKey } from "@/lib/ai-gateway-purpose";
 import { imageModel } from "@/lib/image-studio/catalog";
 import {
   type AuditRect,
@@ -13,13 +13,17 @@ import {
   buildFalInput,
   cancelQueued,
   downloadMedia,
-  falModelForKind,
   fetchQueueResult,
   fetchQueueStatus,
   submitToQueue,
   uploadReference,
 } from "@/lib/image-studio/fal-client";
-import { readGatewayCostUsd } from "@/services/cmo-creative-harness.service";
+import type { ImageModel } from "@/lib/image-studio/image-model";
+import {
+  type CreativeBudgetLedger,
+  gatewayRefusedRequest,
+  readGatewayCostUsd,
+} from "@/services/cmo-creative-harness.service";
 
 /** The Content Studio models the piece harness may ask for a poster or a scene. */
 export const STUDIO_HARNESS_MODELS = [
@@ -74,6 +78,61 @@ function gatewayImageSizeFor(
 
 const GATEWAY_FALLBACK_MODEL: StudioHarnessModel = "mai-image-2-7";
 
+const FAL_STUDIO_MODELS: Readonly<Record<StudioHarnessModel, string | null>> = {
+  "mai-image-2-7": "mai-image-2-7",
+  "gpt-image-2-6-flare": "gpt-image-2-6",
+  "recraft-v4-1-pro": "recraft-v4-1-pro-text-to-image",
+  "ideogram-v3": "ideogram-v3",
+  "nano-banana-2-1": "nano-banana-2-1",
+  "seedream-5-pro": "seedream-5-pro",
+  "gemini-pro": "gemini-pro",
+  "flux-3-1-image": null,
+};
+
+function falStudioModel(model: StudioHarnessModel): ImageModel | null {
+  const id = FAL_STUDIO_MODELS[model];
+  if (!id) return null;
+  try {
+    return imageModel(id);
+  } catch {
+    return null;
+  }
+}
+
+function supportsFrame(row: ImageModel, aspectRatio?: string): boolean {
+  return (
+    row.resolutions.includes(RESOLUTION) &&
+    (!row.outputFormats.length || row.outputFormats.includes("png")) &&
+    (!aspectRatio || row.aspectRatios.includes(aspectRatio))
+  );
+}
+
+export function availableStudioHarnessModels(
+  aspectRatio?: string,
+): StudioHarnessModel[] {
+  const gatewayKey = aiGatewayApiKey("cmo");
+  const falKey = getEnv().FAL_KEY;
+  return STUDIO_HARNESS_MODELS.filter((model) => {
+    if (gatewayKey && GATEWAY_STUDIO_MODELS[model]) return true;
+    const row = falKey && falStudioModel(model);
+    return Boolean(row && supportsFrame(row, aspectRatio));
+  });
+}
+
+export function studioUsesStylePixels(
+  model: StudioHarnessModel,
+  aspectRatio?: string,
+  referenceCount = 1,
+): boolean {
+  const row = falStudioModel(model);
+  return Boolean(
+    !GATEWAY_STUDIO_MODELS[model] &&
+      row?.editEndpoint &&
+      row.maxReferences >= referenceCount &&
+      supportsFrame(row, aspectRatio),
+  );
+}
+
 /**
  * What one 1K image is held at, in USD. Never below the catalog's own figure:
  * Ideogram v3 is listed at its cheapest tier and billed at the default one.
@@ -96,17 +155,24 @@ const MAX_WAIT_MS = 90_000;
 const POLL_INTERVAL_MS = 1_500;
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 
-export function studioHarnessCostUsd(model: StudioHarnessModel): number {
+function falStudioCostUsd(model: StudioHarnessModel, row: ImageModel): number {
+  const { price } = row;
+  const listed =
+    price.perImageUsd?.[RESOLUTION] ??
+    (price.unit === "images" ? price.unitPriceUsd : 0);
+  return Math.max(STUDIO_HARNESS_COST_USD[model], listed);
+}
+
+export function studioHarnessCostUsd(
+  model: StudioHarnessModel,
+  needsEditor = false,
+): number {
   const estimate = STUDIO_HARNESS_COST_USD[model];
-  try {
-    const { price } = imageModel(model);
-    const listed =
-      price.perImageUsd?.[RESOLUTION] ??
-      (price.unit === "images" ? price.unitPriceUsd : 0);
-    return Math.max(estimate, listed);
-  } catch {
+  if (!needsEditor && GATEWAY_STUDIO_MODELS[model] && aiGatewayApiKey("cmo")) {
     return estimate;
   }
+  const row = falStudioModel(model);
+  return row ? falStudioCostUsd(model, row) : estimate;
 }
 
 /** A Studio image that did not arrive. */
@@ -115,6 +181,8 @@ export class StudioHarnessImageError extends Error {
     message: string,
     /** False only when the provider refused the request before queueing it. */
     readonly mayHaveCharged: boolean,
+    readonly model?: StudioHarnessModel,
+    readonly costUsd: number | undefined = mayHaveCharged ? undefined : 0,
   ) {
     super(message);
   }
@@ -131,6 +199,7 @@ export interface StudioHarnessImage {
 export interface StudioHarnessReferenceImage {
   bytes: Buffer;
   fileName?: string;
+  purpose?: "style" | "subject";
 }
 
 export interface StudioHarnessImageRequest {
@@ -150,6 +219,66 @@ export interface StudioHarnessImageRequest {
   pollIntervalMs?: number;
 }
 
+export function studioHoldUsdFor(
+  model: StudioHarnessModel,
+  hasRefs: boolean,
+): number {
+  return hasRefs
+    ? Math.max(
+        studioHarnessCostUsd(model, true),
+        studioHarnessCostUsd("nano-banana-2-1"),
+      )
+    : studioHarnessCostUsd(model);
+}
+
+/** One Content Studio image, held and settled at its exact price. */
+export async function generateBudgetedStudioImage(
+  ledger: CreativeBudgetLedger,
+  step: number,
+  generate: typeof generateStudioHarnessImage,
+  request: StudioHarnessImageRequest,
+): Promise<StudioHarnessImage> {
+  request.abortSignal?.throwIfAborted();
+  const hasRefs = Boolean(request.referenceImages?.length);
+  const hold = ledger.reserve(
+    step,
+    `studio/${request.model}`,
+    studioHoldUsdFor(request.model, hasRefs),
+  );
+  const started = performance.now();
+  const settle = (usd: number, model = request.model) =>
+    ledger.settleUsd(
+      { ...hold, kind: `studio/${model}` },
+      usd,
+      Math.round(performance.now() - started),
+    );
+  try {
+    const image = await generate(request);
+    settle(image.costUsd, image.model);
+    return image;
+  } catch (error) {
+    const failure = error instanceof StudioHarnessImageError ? error : null;
+    const costUsd =
+      failure?.costUsd ??
+      (failure?.model
+        ? studioHarnessCostUsd(failure.model, hasRefs)
+        : hold.holdUsd);
+    settle(costUsd, failure?.model);
+    throw error;
+  }
+}
+
+async function decodeStudioImage(
+  bytes: Uint8Array,
+  model: StudioHarnessModel,
+  costUsd: number,
+): Promise<StudioHarnessImage> {
+  const { data, info } = await sharp(bytes)
+    .png()
+    .toBuffer({ resolveWithObject: true });
+  return { png: data, width: info.width, height: info.height, costUsd, model };
+}
+
 async function generateViaGateway(
   model: StudioHarnessModel,
   gatewayModelId: string,
@@ -162,6 +291,13 @@ async function generateViaGateway(
     : timeoutSignal;
   let response: Awaited<ReturnType<typeof generateImage>>;
   const explicitSize = gatewayImageSizeFor(model, request.aspectRatio);
+  if (signal.aborted) {
+    throw new StudioHarnessImageError(
+      "Content Studio image was cancelled before submission.",
+      false,
+      model,
+    );
+  }
   try {
     response = await generateImage({
       model: aiGateway("cmo").image(gatewayModelId),
@@ -174,38 +310,29 @@ async function generateViaGateway(
       abortSignal: signal,
     });
   } catch (error) {
-    const clientRefused =
-      APICallError.isInstance(error) &&
-      error.statusCode !== undefined &&
-      error.statusCode >= 400 &&
-      error.statusCode < 500 &&
-      error.statusCode !== 408 &&
-      error.statusCode !== 499;
+    const clientRefused = gatewayRefusedRequest(error);
     throw new StudioHarnessImageError(
       error instanceof Error
         ? `Content Studio gateway image failed: ${error.message}`
         : "Content Studio gateway image failed.",
       !clientRefused,
+      model,
+      clientRefused ? 0 : STUDIO_HARNESS_COST_USD[model],
     );
   }
+  const costUsd =
+    readGatewayCostUsd(response.providerMetadata) ??
+    STUDIO_HARNESS_COST_USD[model];
   try {
-    const { data, info } = await sharp(response.image.uint8Array)
-      .png()
-      .toBuffer({ resolveWithObject: true });
-    const reported = readGatewayCostUsd(response.providerMetadata);
-    return {
-      png: data,
-      width: info.width,
-      height: info.height,
-      costUsd: reported ?? studioHarnessCostUsd(model),
-      model,
-    };
+    return await decodeStudioImage(response.image.uint8Array, model, costUsd);
   } catch (error) {
     throw new StudioHarnessImageError(
       error instanceof Error
         ? `Content Studio gateway image decode failed: ${error.message}`
         : "Content Studio gateway image decode failed.",
       true,
+      model,
+      costUsd,
     );
   }
 }
@@ -222,19 +349,30 @@ export async function generateStudioHarnessImage(
   request: StudioHarnessImageRequest,
 ): Promise<StudioHarnessImage> {
   const { model, abortSignal } = request;
-  const hasGatewayKey = Boolean(getEnv().AI_GATEWAY_API_KEY);
+  const hasGatewayKey = Boolean(aiGatewayApiKey("cmo"));
   const hasFalKey = Boolean(getEnv().FAL_KEY);
   if (!hasGatewayKey && !hasFalKey) {
     throw new StudioHarnessImageError(
       "No image provider API key is configured.",
       false,
+      model,
     );
   }
-  const hasRefs = Boolean(
-    request.referenceImages && request.referenceImages.length > 0,
+  const refs = (request.referenceImages ?? []).filter(
+    (ref) =>
+      ref.purpose !== "style" ||
+      (hasFalKey && studioUsesStylePixels(model, request.aspectRatio)),
   );
+  const hasRefs = refs.length > 0;
+  if (hasRefs && !hasFalKey) {
+    throw new StudioHarnessImageError(
+      "A subject reference needs a configured image editor.",
+      false,
+      model,
+    );
+  }
   const gatewayModelId = GATEWAY_STUDIO_MODELS[model];
-  if (gatewayModelId && hasGatewayKey && !(hasRefs && hasFalKey)) {
+  if (gatewayModelId && hasGatewayKey && !hasRefs) {
     return await generateViaGateway(model, gatewayModelId, request);
   }
 
@@ -246,95 +384,119 @@ export async function generateStudioHarnessImage(
     );
   }
 
-  let effectiveModel: StudioHarnessModel = model;
-  let endpoint: string;
+  const requested = falStudioModel(model);
+  // Resolve an edit-capable Content Studio model; fall back to nano-banana-2-1
+  // (google/nano-banana-2.1/edit) when a model has no edit endpoint or rejects
+  // the requested aspect ratio (e.g. mai-image-2-7/edit on 16:9).
+  const needsFallback =
+    refs.some((ref) => ref.purpose !== "style") &&
+    (!requested?.editEndpoint ||
+      !supportsFrame(requested, request.aspectRatio) ||
+      requested.maxReferences < Math.min(3, refs.length));
+  const effectiveModel = needsFallback ? "nano-banana-2-1" : model;
+  const row = needsFallback ? falStudioModel(effectiveModel) : requested;
+  const endpoint = hasRefs ? row?.editEndpoint : row?.generateEndpoint;
+  if (!row || !endpoint) {
+    throw new StudioHarnessImageError(
+      `Content Studio model ${effectiveModel} is unavailable on fal.`,
+      false,
+      effectiveModel,
+    );
+  }
+  const costUsd = falStudioCostUsd(effectiveModel, row);
+  const failure = (message: string, mayHaveCharged = true) =>
+    new StudioHarnessImageError(
+      message,
+      mayHaveCharged,
+      effectiveModel,
+      mayHaveCharged ? costUsd : 0,
+    );
   let falInput: Record<string, unknown>;
   try {
-    if (hasRefs && request.referenceImages) {
-      const imageUrls: string[] = [];
-      for (let i = 0; i < Math.min(3, request.referenceImages.length); i++) {
-        const ref = request.referenceImages[i]!;
-        const normalized = await sharp(ref.bytes)
-          .resize({
-            width: 1400,
-            height: 1400,
-            fit: "inside",
-            withoutEnlargement: true,
-          })
-          .jpeg({ quality: 90 })
-          .toBuffer();
-        const url = await uploadReference({
-          bytes: normalized,
-          contentType: "image/jpeg",
-          fileName: ref.fileName ?? `ref-${i + 1}.jpg`,
-        });
-        imageUrls.push(url);
-      }
-      // Resolve an edit-capable Content Studio model; fall back to nano-banana-2-1
-      // (google/nano-banana-2.1/edit) when a model has no edit endpoint or rejects
-      // the requested aspect ratio (e.g. mai-image-2-7/edit on 16:9).
-      const editLookupId =
-        model === "gpt-image-2-6-flare" ? "gpt-image-2-6" : model;
-      const editPayload = {
+    const imageUrls: string[] = [];
+    for (const [index, ref] of refs.slice(0, 3).entries()) {
+      abortSignal?.throwIfAborted();
+      const normalized = await sharp(ref.bytes)
+        .resize({
+          width: 1400,
+          height: 1400,
+          fit: "inside",
+          withoutEnlargement: true,
+        })
+        .jpeg({ quality: 90 })
+        .toBuffer();
+      const url = await uploadReference({
+        bytes: normalized,
+        contentType: "image/jpeg",
+        fileName: ref.fileName ?? `ref-${index + 1}.jpg`,
+      });
+      imageUrls.push(url);
+    }
+    falInput = buildFalInput(
+      {
         prompt: request.prompt,
         aspectRatio: request.aspectRatio,
         resolution: RESOLUTION,
         outputFormat: "png",
         seed: null,
         imageUrls,
-      };
-      try {
-        endpoint = falModelForKind("EDIT", editLookupId);
-        falInput = buildFalInput(editPayload, endpoint);
-      } catch {
-        effectiveModel = "nano-banana-2-1";
-        endpoint = falModelForKind("EDIT", effectiveModel);
-        falInput = buildFalInput(editPayload, endpoint);
-      }
-    } else {
-      endpoint = falModelForKind("GENERATE", model);
-      falInput = buildFalInput(
-        {
-          prompt: request.prompt,
-          aspectRatio: request.aspectRatio,
-          resolution: RESOLUTION,
-          outputFormat: "png",
-          seed: null,
-          imageUrls: [],
-        },
-        endpoint,
-      );
-    }
+      },
+      endpoint,
+    );
+    abortSignal?.throwIfAborted();
   } catch (error) {
-    throw new StudioHarnessImageError(
+    throw failure(
       error instanceof Error
-        ? `Content Studio model ${model} is unavailable on fal without AI_GATEWAY_API_KEY: ${error.message}`
-        : `Content Studio model ${model} is unavailable on fal.`,
+        ? `Content Studio could not prepare ${effectiveModel}: ${error.message}`
+        : `Content Studio could not prepare ${effectiveModel}.`,
       false,
     );
   }
-  const submitted = await submitToQueue({
-    model: endpoint,
-    input: falInput,
-    webhookUrl: null,
-  });
-  if (submitted.kind !== "queued") {
-    if (submitted.kind === "rejected" && hasGatewayKey && !hasRefs) {
-      return await generateViaGateway(
-        GATEWAY_FALLBACK_MODEL,
-        GATEWAY_STUDIO_MODELS[GATEWAY_FALLBACK_MODEL]!,
-        request,
+  try {
+    const submitted = await submitToQueue({
+      model: endpoint,
+      input: falInput,
+      webhookUrl: null,
+    });
+    if (submitted.kind !== "queued") {
+      if (submitted.kind === "rejected" && hasGatewayKey && !hasRefs) {
+        return await generateViaGateway(
+          GATEWAY_FALLBACK_MODEL,
+          GATEWAY_STUDIO_MODELS[GATEWAY_FALLBACK_MODEL]!,
+          request,
+        );
+      }
+      throw failure(
+        `Content Studio did not accept the image: ${submitted.message}`,
+        submitted.kind === "uncertain",
       );
     }
-    throw new StudioHarnessImageError(
-      `Content Studio did not accept the image: ${submitted.message}`,
-      submitted.kind === "uncertain",
+    const url = await waitForStudioImage(
+      endpoint,
+      submitted.requestId,
+      request,
+    );
+    const { bytes } = await downloadMedia(url, MAX_IMAGE_BYTES);
+    return await decodeStudioImage(bytes, effectiveModel, costUsd);
+  } catch (error) {
+    if (error instanceof StudioHarnessImageError) throw error;
+    throw failure(
+      error instanceof Error
+        ? `Content Studio image failed: ${error.message}`
+        : "Content Studio image failed.",
     );
   }
-  const { requestId } = submitted;
+}
+
+async function waitForStudioImage(
+  endpoint: string,
+  requestId: string,
+  request: StudioHarnessImageRequest,
+): Promise<string> {
+  const { abortSignal } = request;
   const abandon = async (message: string): Promise<never> => {
     await cancelQueued({ model: endpoint, requestId });
-    throw new StudioHarnessImageError(message, true);
+    throw new Error(message);
   };
 
   const deadline =
@@ -346,47 +508,21 @@ export async function generateStudioHarnessImage(
     }
     const status = await fetchQueueStatus({ model: endpoint, requestId });
     if (status.kind === "error" || status.kind === "not_found") {
-      throw new StudioHarnessImageError(
-        `Content Studio image failed: ${status.kind === "error" ? status.message : "the request was not found"}`,
-        true,
+      throw new Error(
+        status.kind === "error" ? status.message : "the request was not found",
       );
     }
     if (status.kind === "completed") {
       const result = await fetchQueueResult({ model: endpoint, requestId });
       if (result.kind === "error") {
-        throw new StudioHarnessImageError(
-          `Content Studio image failed: ${result.message}`,
-          true,
-        );
+        throw new Error(result.message);
       }
       if (result.kind === "media") {
         const mediaUrl = result.media[0]?.url;
         if (!mediaUrl) {
-          throw new StudioHarnessImageError(
-            "Content Studio returned an empty media list.",
-            true,
-          );
+          throw new Error("Content Studio returned an empty media list.");
         }
-        try {
-          const { bytes } = await downloadMedia(mediaUrl, MAX_IMAGE_BYTES);
-          const { data, info } = await sharp(bytes)
-            .png()
-            .toBuffer({ resolveWithObject: true });
-          return {
-            png: data,
-            width: info.width,
-            height: info.height,
-            costUsd: studioHarnessCostUsd(effectiveModel),
-            model: effectiveModel,
-          };
-        } catch (error) {
-          throw new StudioHarnessImageError(
-            error instanceof Error
-              ? `Content Studio image download/decode failed: ${error.message}`
-              : "Content Studio image download/decode failed.",
-            true,
-          );
-        }
+        return mediaUrl;
       }
     }
     if (Date.now() + interval > deadline) {

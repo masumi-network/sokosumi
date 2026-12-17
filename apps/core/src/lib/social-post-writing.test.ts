@@ -5,12 +5,54 @@ import {
   bannedCopyProblems,
   bareBulletOpenerProblem,
   SOCIAL_POST_WRITING_GUIDES,
+  shortVideoCaption,
   socialPostFormattingError,
   stackedCaveatsProblem,
   tagOwnLinks,
   thirdPartyFirstPersonProblem,
   youtubeTitleProblem,
 } from "./social-post-writing";
+
+describe("short video captions", () => {
+  const hook = "Neu im Regal";
+  const script =
+    "Dein nächstes Buch wartet schon in der Bibliothek auf dich. Hier findest du es.";
+  it("builds a Shorts title from the final hook and narration in the same language", () => {
+    const text = shortVideoCaption(
+      "youtube",
+      "short",
+      "Lies mit uns.",
+      hook,
+      script,
+    );
+    expect(youtubeTitleProblem(text)).toBeNull();
+    expect(text).toMatch(/^Neu im Regal/);
+    expect(text).toContain("\nLies mit uns.");
+  });
+  it("preserves a valid title and applies the network's text limit and formatting", () => {
+    expect(
+      shortVideoCaption(
+        "youtube",
+        "short",
+        "Dein nächstes Buch wartet schon auf dich.\nMehr dazu.",
+        hook,
+        script,
+      ),
+    ).toBe("Dein nächstes Buch wartet schon auf dich.\nMehr dazu.");
+    expect(
+      shortVideoCaption("tiktok", "video", "B".repeat(2300), hook, script),
+    ).toHaveLength(2200);
+    expect(
+      shortVideoCaption(
+        "facebook",
+        "reel",
+        "Lies mit uns. https://acme.com #a #b #c #d",
+        hook,
+        script,
+      ),
+    ).toBe("Lies mit uns. #a #b #c");
+  });
+});
 
 describe("social post writing guides", () => {
   it("covers every network and tells the bot to write plain text", () => {

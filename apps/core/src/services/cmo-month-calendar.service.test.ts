@@ -9,6 +9,8 @@ import * as reasoning from "@/lib/soko-bot/reasoning-effort";
 const generateText = vi.hoisted(() => vi.fn());
 const findRepeats = vi.hoisted(() => vi.fn());
 const findUniqueBot = vi.hoisted(() => vi.fn());
+const customerStory =
+  "Martin Lawrence sold 30 red carpet tickets on launch day";
 
 vi.mock("@/lib/db/prisma", () => ({
   default: { sokoBot: { findUnique: findUniqueBot } },
@@ -48,7 +50,7 @@ vi.mock("@/services/cmo-industry.service", () => ({
 }));
 vi.mock("@/services/cmo-production.service", () => ({
   cmoPraiseOnly: async (points: string[]) => ({ points, costUsd: 0 }),
-  cmoProofPoints: () => ["A drop sold out in an hour"],
+  cmoProofPoints: () => ["A drop sold out in an hour", customerStory],
 }));
 vi.mock("@/services/soko-bot-billing.service", () => ({
   recordSokoBotCheckUsage: vi.fn(async () => ({})),
@@ -79,6 +81,7 @@ import {
   writeCmoMonthCalendar,
 } from "./cmo-month-calendar.service";
 import type { CmoMonthSlot } from "./cmo-month-slots";
+import * as storyBankService from "./cmo-story-bank.service";
 
 const START = "2026-12-01";
 
@@ -180,6 +183,46 @@ const context = (overrides: Partial<MarketingStrategyPlan> = {}) => ({
   start: START,
   key: "test",
 });
+
+const firstSlotId = "m-linkedin-20261202-1";
+
+function cachedStory(approach: "educational" | "promotional") {
+  findUniqueBot.mockResolvedValue({ versionId: "cmo-v38" });
+  const gather = vi.spyOn(
+    storyBankService,
+    "gatherCmoStoryBankExternalSources",
+  );
+  gather.mockResolvedValue({
+    sitePages: [],
+    dailyNewsLines: [],
+    competitorLines: [],
+    searchQueryLines: [],
+    pastWinnerLines: [],
+    cachedBank: {
+      createdAt: "2026-12-01T00:00:00.000Z",
+      rejectedSourceIds: ["i3", "i4"],
+      bigIdeas: [
+        {
+          id: "theme-1",
+          pillar: "Launch planning",
+          approach,
+          week1Only: true,
+          headline: "Launch traffic",
+          coreStance: "Simulate queues",
+          groundedFacts: [customerStory],
+          sitePaths: [],
+          sourceIds: ["i2"],
+          subAngles: ["Size the queue"],
+        },
+      ],
+      slotAssignments: {
+        [firstSlotId]: { ideaId: "theme-1", subAngleIndex: 0 },
+        prior: { ideaId: "theme-2", subAngleIndex: 1 },
+      },
+    },
+  });
+  return vi.spyOn(storyBankService, "persistCmoStoryBank").mockResolvedValue();
+}
 
 beforeEach(() => {
   generateText.mockReset();
@@ -289,6 +332,113 @@ describe("writeCmoMonthCalendar", () => {
     expect(
       result.entries.find((entry) => entry.id.endsWith("20261202-1"))?.title,
     ).toBe("Plan the mint day backwards again");
+  });
+
+  it.each(["title", "same-week customer story"])(
+    "drops the old Story Bank theme and source when repairing a repeated %s",
+    async (collision) => {
+      const customer = collision === "same-week customer story";
+      const persist = cachedStory("educational");
+      answerEvery((id) =>
+        customer && id.endsWith("20261202-1") ? customerStory : `Post ${id}`,
+      );
+      if (!customer) {
+        findRepeats.mockResolvedValueOnce({ repeats: [null, 0], costUsd: 0 });
+      }
+      const result = await writeCmoMonthCalendar(
+        context({
+          calendar: [
+            { ...examples[0]!, sourceIds: ["i2"], story: customerStory },
+          ],
+          pillars: [{ name: "Launch planning", share: 100, why: "Launch" }],
+          mix: [{ approach: "educational", share: 100, why: "Teach" }],
+        }),
+      );
+      const prompts = generateText.mock.calls.map(([call]) =>
+        String(call.prompt),
+      );
+      expect(prompts[0]).toMatch(/20261202-1 · .*Theme theme-1/);
+      const repair = prompts.find((prompt) =>
+        prompt.includes(`Repeated the ${collision}`),
+      );
+      expect(repair).toBeDefined();
+      expect(repair).not.toContain("theme-1");
+      expect(result.storyBank?.assigned).toBe(0);
+      expect(persist.mock.calls.at(-1)?.[0].slotAssignments).toEqual({
+        prior: { ideaId: "theme-2", subAngleIndex: 1 },
+      });
+      const entry = result.entries.find((item) =>
+        item.id.endsWith("20261202-1"),
+      );
+      expect(entry).toBeDefined();
+      if (customer) {
+        expect(repair).not.toContain("Build on");
+        expect(entry?.sourceIds).toBeUndefined();
+      } else {
+        const sourceId = repair?.match(/Build on (i\d+):/)?.[1];
+        expect(sourceId).toBe("i1");
+        expect(entry?.sourceIds).toEqual([sourceId]);
+      }
+    },
+  );
+
+  it("keeps a displaced promotional story out of later title repairs", async () => {
+    const persist = cachedStory("promotional");
+    let writes = 0;
+    answerEvery((id) =>
+      id === firstSlotId && writes++ === 0 ? customerStory : `Post ${id}`,
+    );
+    findRepeats.mockImplementation(async (texts: string[], kind: string) => ({
+      repeats: texts.map((_, i) => (kind === "title" && i === 1 ? 0 : null)),
+      costUsd: 0,
+    }));
+    const result = await writeCmoMonthCalendar(
+      context({
+        calendar: [{ ...examples[0]!, story: customerStory }],
+        pillars: [{ name: "Launch planning", share: 100, why: "Launch" }],
+        mix: [{ approach: "promotional", share: 100, why: "Offer" }],
+      }),
+    );
+    const repairs = generateText.mock.calls
+      .map(([call]) => String(call.prompt))
+      .filter((prompt) => prompt.includes("Repeated the title"));
+    expect(repairs).toHaveLength(2);
+    expect(repairs[0]).toContain("same-week customer story");
+    expect(repairs[1]).not.toContain("same-week customer story");
+    expect(repairs.join(" ")).not.toContain("theme-1");
+    const briefs = generateText.mock.calls.map(([call]) => String(call.system));
+    expect(briefs[0]).toContain("Size the queue");
+    expect(briefs.slice(-2).join(" ")).not.toContain("Size the queue");
+    expect(result.storyBank?.assigned).toBe(0);
+    expect(persist.mock.calls.at(-1)?.[0].slotAssignments).not.toHaveProperty(
+      firstSlotId,
+    );
+  });
+
+  it("keeps the written story and cooldown when its repair returns no entry", async () => {
+    const persist = cachedStory("educational");
+    answerEvery();
+    const answer = generateText.getMockImplementation()!;
+    generateText.mockImplementation(async (input: { prompt: string }) =>
+      input.prompt.includes("Repeated the title")
+        ? { output: { posts: [] }, usage: {}, providerMetadata: {} }
+        : answer(input),
+    );
+    findRepeats.mockResolvedValueOnce({ repeats: [null, 0], costUsd: 0 });
+    const result = await writeCmoMonthCalendar(
+      context({
+        pillars: [{ name: "Launch planning", share: 100, why: "Launch" }],
+        mix: [{ approach: "educational", share: 100, why: "Teach" }],
+      }),
+    );
+    expect(result.storyBank?.assigned).toBe(1);
+    const entry = result.entries.find((item) => item.id === firstSlotId);
+    expect(entry?.sourceIds).toEqual(["i2"]);
+    const assignments = persist.mock.calls.at(-1)?.[0].slotAssignments;
+    expect(assignments?.[firstSlotId]).toEqual({
+      ideaId: "theme-1",
+      subAngleIndex: 0,
+    });
   });
 });
 

@@ -1,7 +1,10 @@
-import { APICallError, experimental_generateVideo } from "ai";
+import { experimental_generateVideo } from "ai";
 import { getEnv } from "@/config/env";
 import { aiGateway } from "@/lib/ai-gateway-purpose";
-import { readGatewayCostUsd } from "@/services/cmo-creative-harness.service";
+import {
+  gatewayRefusedRequest,
+  readGatewayCostUsd,
+} from "@/services/cmo-creative-harness.service";
 
 /**
  * Default Vercel AI Gateway video model used when fal rejects or fails a
@@ -40,6 +43,7 @@ export class GatewayVideoError extends Error {
   constructor(
     message: string,
     readonly mayHaveCharged: boolean,
+    readonly costUsd: number | null = mayHaveCharged ? null : 0,
   ) {
     super(message);
   }
@@ -91,35 +95,30 @@ export async function generateGatewayVideoClip(
         abortSignal: signal,
       });
     } catch (error) {
-      const clientRefused =
-        APICallError.isInstance(error) &&
-        error.statusCode !== undefined &&
-        error.statusCode >= 400 &&
-        error.statusCode < 500 &&
-        error.statusCode !== 408 &&
-        error.statusCode !== 499;
       lastError = new GatewayVideoError(
         error instanceof Error
           ? `AI Gateway video generation failed: ${error.message}`
           : "AI Gateway video generation failed.",
-        !clientRefused,
+        !gatewayRefusedRequest(error),
       );
-      if (signal.aborted) throw lastError;
+      if (lastError.mayHaveCharged || signal.aborted) throw lastError;
       continue;
     }
 
     const video = response.videos?.[0] ?? response.video;
+    const costUsd = readGatewayCostUsd(response.providerMetadata);
     if (!video?.uint8Array?.byteLength) {
-      lastError = new GatewayVideoError(
+      throw new GatewayVideoError(
         "AI Gateway video generation returned no video bytes.",
         true,
+        costUsd,
       );
-      continue;
     }
     if (video.uint8Array.byteLength > MAX_VIDEO_BYTES) {
       throw new GatewayVideoError(
         `AI Gateway video exceeded ${MAX_VIDEO_BYTES} byte limit.`,
         true,
+        costUsd,
       );
     }
 
@@ -127,7 +126,7 @@ export async function generateGatewayVideoClip(
       bytes: video.uint8Array,
       mediaType: video.mediaType || "video/mp4",
       modelId,
-      costUsd: readGatewayCostUsd(response.providerMetadata),
+      costUsd,
     };
   }
 

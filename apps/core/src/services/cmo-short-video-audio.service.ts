@@ -2,8 +2,37 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
+
+function sleep(
+  ms: number,
+  _value?: undefined,
+  options?: { signal?: AbortSignal },
+): Promise<void> {
+  const signal = options?.signal;
+  if (signal?.aborted) {
+    return Promise.reject(
+      signal.reason ??
+        new DOMException("The operation was aborted", "AbortError"),
+    );
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      globalThis.clearTimeout(timer);
+      reject(
+        signal?.reason ??
+          new DOMException("The operation was aborted", "AbortError"),
+      );
+    };
+    const timer = globalThis.setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 import { FileSourceKind } from "@sokosumi/database";
+import { TALKING_VIDEO_PRICE } from "@sokosumi/utils";
 import { getEnv } from "@/config/env";
 import { driveHead, driveReadUrl } from "@/lib/drive-blob";
 import { emitCoreWarning } from "@/lib/evlog";
@@ -25,6 +54,7 @@ import {
   talkingVideoModel,
 } from "@/lib/image-studio/talking-video";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import type { CreativeBudgetLedger } from "@/services/cmo-creative-harness.service";
 import { loadLiveResources } from "@/services/file-search.service";
 import { readStoredAssetBytes } from "@/services/image-studio-assets.service";
 
@@ -32,8 +62,7 @@ const MAX_BRAND_VIDEO_BYTES = 25 * 1024 * 1024;
 const MAX_BRAND_VIDEOS_PER_REEL = 2;
 const HEYGEN_POLL_INTERVAL_MS = 3_000;
 const HEYGEN_CLIP_TIMEOUT_MS = 110_000;
-const HEYGEN_COST_PER_SECOND_USD = 0.05;
-const LYRIA_MUSIC_COST_USD = 0.1;
+const LYRIA_MUSIC_COST_USD = TALKING_VIDEO_PRICE.musicUsd;
 const LYRIA_MUSIC_TIMEOUT_MS = 45_000;
 const MAX_BRAND_MUSIC_BYTES = 25 * 1024 * 1024;
 
@@ -102,20 +131,13 @@ export async function sliceAudioWindowMp3(
   }
 }
 
-async function runFalVideoQueueJob(
+async function pollFalVideoQueueJob(
   endpoint: string,
-  input: Record<string, unknown>,
+  requestId: string,
   signal?: AbortSignal,
   timeoutMs = HEYGEN_CLIP_TIMEOUT_MS,
 ): Promise<string | null> {
   if (signal?.aborted) return null;
-  const submitted = await submitToQueue({
-    model: endpoint,
-    input,
-    webhookUrl: null,
-  });
-  if (submitted.kind !== "queued") return null;
-
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (signal?.aborted) return null;
@@ -126,13 +148,13 @@ async function runFalVideoQueueJob(
     }
     const status = await fetchQueueStatus({
       model: endpoint,
-      requestId: submitted.requestId,
+      requestId,
     });
     if (status.kind === "error" || status.kind === "not_found") return null;
     if (status.kind === "completed") {
       const result = await fetchQueueResult({
         model: endpoint,
-        requestId: submitted.requestId,
+        requestId,
       });
       if (result.kind === "error") return null;
       if (result.kind === "media") {
@@ -142,6 +164,61 @@ async function runFalVideoQueueJob(
     }
   }
   return null;
+}
+
+export interface HeyGenClip {
+  requestId: string | null;
+  url?: string;
+  bytes?: Buffer;
+  costUsd?: number;
+}
+
+export interface TalkingWindow {
+  beatIndex: number;
+  startSec: number;
+  durationSec: number;
+}
+
+export function heyGenCostUsd(durationSec: number): number {
+  return Math.ceil(durationSec) * TALKING_VIDEO_PRICE.perSecondUsd;
+}
+
+export function planHeyGenClips(input: {
+  voiceoverMp3: Buffer;
+  voiceoverDurationSec: number;
+  talkingWindows: readonly TalkingWindow[];
+  clipCache: ReadonlyMap<string, HeyGenClip>;
+}) {
+  const audioHash = createHash("sha256")
+    .update(input.voiceoverMp3)
+    .digest("hex");
+  const windows = new Map<
+    string,
+    { beatIndices: number[]; safeStart: number; sliceDur: number }
+  >();
+  let holdUsd = 0;
+  for (const win of input.talkingWindows) {
+    const safeStart = Math.max(
+      0,
+      Math.min(win.startSec, Math.max(0, input.voiceoverDurationSec - 1.2)),
+    );
+    const sliceDur = Math.min(
+      win.durationSec + 0.25,
+      Math.max(1.2, input.voiceoverDurationSec - safeStart),
+    );
+    const key = `${audioHash}:${safeStart.toFixed(2)}:${sliceDur.toFixed(2)}`;
+    const existing = windows.get(key);
+    if (existing) {
+      existing.beatIndices.push(win.beatIndex);
+      continue;
+    }
+    windows.set(key, { beatIndices: [win.beatIndex], safeStart, sliceDur });
+    const cached = input.clipCache.get(key);
+    if (!cached || (cached.requestId && !cached.url)) {
+      holdUsd += heyGenCostUsd(sliceDur);
+    }
+  }
+  return { windows, holdUsd };
 }
 
 /**
@@ -154,145 +231,89 @@ export async function generateShortVideoHeyGenClips(input: {
   portraitPng: Buffer;
   voiceoverMp3: Buffer;
   voiceoverDurationSec: number;
-  talkingWindows: readonly {
-    beatIndex: number;
-    startSec: number;
-    durationSec: number;
-  }[];
-  clipCache: Map<string, Buffer>;
+  talkingWindows: readonly TalkingWindow[];
+  clipCache: Map<string, HeyGenClip>;
   signal?: AbortSignal;
 }): Promise<{ clips: Map<number, Buffer>; costUsd: number }> {
   const clips = new Map<number, Buffer>();
-  let newBilledSec = 0;
-  let imageUrl: string | null = null;
   const model = talkingVideoModel(DEFAULT_TALKING_VIDEO_MODEL_ID);
-  const audioHash = createHash("sha256")
-    .update(input.voiceoverMp3)
-    .digest("hex")
-    .slice(0, 12);
-
-  const pendingByKey = new Map<
-    string,
-    {
-      beatIndices: number[];
-      safeStart: number;
-      sliceDur: number;
-      cacheKey: string;
-    }
-  >();
-
-  for (const win of input.talkingWindows) {
-    if (input.signal?.aborted) break;
-    const safeStart = Math.max(
-      0,
-      Math.min(win.startSec, Math.max(0, input.voiceoverDurationSec - 1.2)),
-    );
-    const sliceDur = Math.min(
-      win.durationSec + 0.25,
-      Math.max(1.2, input.voiceoverDurationSec - safeStart),
-    );
-    const cacheKey = `${audioHash}:${safeStart.toFixed(1)}:${sliceDur.toFixed(1)}`;
-    const cached = input.clipCache.get(cacheKey);
-    if (cached) {
-      clips.set(win.beatIndex, cached);
-    } else {
-      const existing = pendingByKey.get(cacheKey);
-      if (existing) {
-        existing.beatIndices.push(win.beatIndex);
-      } else {
-        pendingByKey.set(cacheKey, {
-          beatIndices: [win.beatIndex],
-          safeStart,
-          sliceDur,
-          cacheKey,
-        });
-      }
-    }
-  }
-
-  const pendingWindows = [...pendingByKey.values()];
-
-  if (pendingWindows.length > 0 && !input.signal?.aborted) {
-    try {
-      imageUrl = await uploadReference({
-        bytes: input.portraitPng,
-        contentType: "image/png",
-        fileName: "brand-cast-portrait.png",
-      });
-    } catch (error) {
-      emitCoreWarning(
-        {
-          operation: "cmo_short_video_audio.heygen_portrait_upload",
-        },
-        {
-          message:
-            "Skipped Brand Cast HeyGen clips after portrait upload failed",
-          why: "Portrait upload to fal storage threw",
-          fix: "Short video renderer falls back to portrait motion or alternate beats.",
-        },
-        { failure: messageSafeErrorFields(error) },
-      );
-      return { clips, costUsd: 0 };
-    }
-
-    const uploadedImageUrl = imageUrl;
-    await Promise.all(
-      pendingWindows.map(
-        async ({ beatIndices, safeStart, sliceDur, cacheKey }) => {
+  const { windows } = planHeyGenClips(input);
+  let costUsd = 0;
+  let portraitUpload: Promise<string> | undefined;
+  await Promise.all(
+    [...windows].map(async ([key, { beatIndices, safeStart, sliceDur }]) => {
+      if (input.signal?.aborted) return;
+      const primaryBeatIndex = beatIndices[0]!;
+      try {
+        let clip = input.clipCache.get(key);
+        if (!clip) {
+          portraitUpload ??= uploadReference({
+            bytes: input.portraitPng,
+            contentType: "image/png",
+            fileName: "brand-cast-portrait.png",
+          });
+          const imageUrl = await portraitUpload;
+          const audioSlice = await sliceAudioWindowMp3(
+            input.voiceoverMp3,
+            safeStart,
+            sliceDur,
+          );
+          const audioUrl = await uploadReference({
+            bytes: audioSlice,
+            contentType: "audio/mpeg",
+            fileName: `beat-${primaryBeatIndex}-vo.mp3`,
+          });
           if (input.signal?.aborted) return;
-          const primaryBeatIndex = beatIndices[0]!;
-          try {
-            const audioSlice = await sliceAudioWindowMp3(
-              input.voiceoverMp3,
-              safeStart,
-              sliceDur,
-            );
-            const audioUrl = await uploadReference({
-              bytes: audioSlice,
-              contentType: "audio/mpeg",
-              fileName: `beat-${primaryBeatIndex}-vo.mp3`,
-            });
-            const videoUrl = await runFalVideoQueueJob(
-              model.endpoint,
-              buildTalkingVideoInput({ imageUrl: uploadedImageUrl, audioUrl }),
-              input.signal,
-            );
-            if (!videoUrl) return;
-            const { bytes } = await downloadMedia(
-              videoUrl,
-              60_000_000,
-              "video/mp4",
-            );
-            const buf = Buffer.from(bytes);
-            input.clipCache.set(cacheKey, buf);
-            for (const beatIndex of beatIndices) {
-              clips.set(beatIndex, buf);
-            }
-            newBilledSec += sliceDur;
-          } catch (error) {
-            emitCoreWarning(
-              {
-                operation: "cmo_short_video_audio.heygen_clip",
-                beatIndex: primaryBeatIndex,
-              },
-              {
-                message:
-                  "Skipped failed Brand Cast HeyGen lip-sync clip for beat",
-                why: "Audio slice, fal upload, or HeyGen render threw",
-                fix: "Short video renderer falls back to portrait motion or alternate beat.",
-              },
-              { failure: messageSafeErrorFields(error) },
-            );
-          }
-        },
-      ),
-    );
-  }
-
-  return {
-    clips,
-    costUsd: Number((newBilledSec * HEYGEN_COST_PER_SECOND_USD).toFixed(4)),
-  };
+          const submitted = await submitToQueue({
+            model: model.endpoint,
+            input: buildTalkingVideoInput({ imageUrl, audioUrl }),
+            webhookUrl: null,
+          });
+          if (submitted.kind === "rejected") return;
+          clip = {
+            requestId: submitted.kind === "queued" ? submitted.requestId : null,
+          };
+          input.clipCache.set(key, clip);
+        }
+        if (!clip.requestId) return;
+        if (!clip.url) {
+          const url = await pollFalVideoQueueJob(
+            model.endpoint,
+            clip.requestId,
+            input.signal,
+          );
+          if (!url) return;
+          clip.url = url;
+          clip.costUsd = heyGenCostUsd(sliceDur);
+          costUsd += clip.costUsd;
+        }
+        if (!clip.bytes) {
+          const { bytes } = await downloadMedia(
+            clip.url,
+            60_000_000,
+            "video/mp4",
+          );
+          if (!bytes.byteLength) return;
+          clip.bytes = Buffer.from(bytes);
+        }
+        for (const beatIndex of beatIndices) clips.set(beatIndex, clip.bytes);
+      } catch (error) {
+        emitCoreWarning(
+          {
+            operation: "cmo_short_video_audio.heygen_clip",
+            beatIndex: primaryBeatIndex,
+          },
+          {
+            message: "Skipped failed Brand Cast HeyGen lip-sync clip for beat",
+            why: "Audio slice, fal upload, or HeyGen render threw",
+            fix: "Short video renderer falls back to portrait motion or alternate beat.",
+          },
+          { failure: messageSafeErrorFields(error) },
+        );
+      }
+    }),
+  );
+  return { clips, costUsd: Number(costUsd.toFixed(6)) };
 }
 
 /**
@@ -378,7 +399,7 @@ export async function loadHarnessBrandVideos(input: {
 export async function ensureBrandMusicBedForProject(input: {
   projectId: string;
   signal?: AbortSignal;
-  onGeneratedCost?: (costUsd: number) => Promise<void> | void;
+  ledger?: CreativeBudgetLedger;
 }): Promise<Buffer | null> {
   if (input.signal?.aborted) return null;
   const token = readStudioBlobToken();
@@ -413,21 +434,36 @@ export async function ensureBrandMusicBedForProject(input: {
     return null;
   }
 
-  if (!getEnv().FAL_KEY) return null;
+  if (!getEnv().FAL_KEY || input.signal?.aborted) return null;
 
   const pending = inFlightMusicByProject.get(input.projectId);
   if (pending) return raceWithAbort(pending, input.signal);
 
+  if (input.ledger && input.ledger.remainingUsd() < LYRIA_MUSIC_COST_USD) {
+    return null;
+  }
+  const hold = input.ledger?.reserve(0, "ugc/music", LYRIA_MUSIC_COST_USD);
+  const started = performance.now();
   const taskSignal = AbortSignal.timeout(LYRIA_MUSIC_TIMEOUT_MS);
   const task = (async (): Promise<Buffer | null> => {
+    let costUsd = 0;
     try {
-      const audioUrl = await runFalVideoQueueJob(
+      const submitted = await submitToQueue({
+        model: TALKING_VIDEO_MUSIC_ENDPOINT,
+        input: buildTalkingVideoMusicInput(),
+        webhookUrl: null,
+      });
+      if (submitted.kind !== "queued") return null;
+      const audioUrl = await pollFalVideoQueueJob(
         TALKING_VIDEO_MUSIC_ENDPOINT,
-        buildTalkingVideoMusicInput(),
+        submitted.requestId,
         taskSignal,
         LYRIA_MUSIC_TIMEOUT_MS,
       );
       if (!audioUrl) return null;
+      // Record provider cost right after Lyria2 generation + download succeed so
+      // a Blob cache write failure never drops provider spend accounting.
+      costUsd = LYRIA_MUSIC_COST_USD;
       const { bytes, contentType } = await downloadMedia(
         audioUrl,
         MAX_BRAND_MUSIC_BYTES,
@@ -435,13 +471,6 @@ export async function ensureBrandMusicBedForProject(input: {
       );
       const buf = Buffer.from(bytes);
       if (buf.byteLength === 0) return null;
-      // Record provider cost right after Lyria2 generation + download succeed so
-      // a Blob cache write failure never drops provider spend accounting.
-      if (input.onGeneratedCost) {
-        await Promise.resolve(
-          input.onGeneratedCost(LYRIA_MUSIC_COST_USD),
-        ).catch(() => undefined);
-      }
       try {
         await studioPut(pathname, buf, {
           access: "private",
@@ -483,10 +512,18 @@ export async function ensureBrandMusicBedForProject(input: {
       );
       return null;
     } finally {
+      if (hold) {
+        input.ledger?.settleUsd(
+          hold,
+          costUsd,
+          Math.round(performance.now() - started),
+        );
+      }
       inFlightMusicByProject.delete(input.projectId);
     }
   })();
 
   inFlightMusicByProject.set(input.projectId, task);
-  return raceWithAbort(task, input.signal);
+  const result = await task;
+  return input.signal?.aborted ? null : result;
 }
