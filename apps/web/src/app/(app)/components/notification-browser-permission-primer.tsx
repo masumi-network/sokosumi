@@ -60,22 +60,6 @@ function readCapability(): PrimerCapability {
   return isServiceWorkerSupported() ? "in-app" : "none";
 }
 
-/**
- * The browser's push service rejected the subscription, so retrying cannot
- * work. Matched on the message, not on `AbortError`, which Chromium also uses
- * for a network failure that a retry can fix. Ably wraps the cause, so the
- * chain is read.
- */
-function isPushServiceError(error: unknown): boolean {
-  for (let e = error, depth = 0; e instanceof Error && depth < 5; depth++) {
-    if (/push service error/i.test(e.message)) {
-      return true;
-    }
-    e = e.cause;
-  }
-  return false;
-}
-
 interface NotificationBrowserPermissionPrimerProps {
   variant?: "panel" | "page";
   /** Closes the surrounding panel, which navigation does not unmount. */
@@ -97,18 +81,14 @@ export function NotificationBrowserPermissionPrimer({
   const [isRequesting, setIsRequesting] = useState(false);
   // `period` counts the stays in each permission, so a press that settles
   // after the permission moved on cannot write into the new stay.
-  const [restore, setRestore] = useState<{
-    period: number;
-    failure: "unavailable" | "retry" | null;
-  }>({ period: 0, failure: null });
-  const period = restore.period;
-  const restoreFailure = restore.failure;
+  const [restore, setRestore] = useState({ period: 0, failed: false });
+  const { period } = restore;
   // Adjusted during render, not in an effect: a failure belongs to one stay in
   // the granted state, so blocking and re-allowing notifications starts clean.
   const [seenPermission, setSeenPermission] = useState(permission);
   if (seenPermission !== permission) {
     setSeenPermission(permission);
-    setRestore({ period: period + 1, failure: null });
+    setRestore({ period: period + 1, failed: false });
   }
 
   const { data: session } = useSession();
@@ -150,7 +130,7 @@ export function NotificationBrowserPermissionPrimer({
 
     const teardownVersion = getPushTeardownVersion();
     setIsRequesting(true);
-    setRestore({ period, failure: null });
+    setRestore({ period, failed: false });
     // Loaded on the press that needs it. The Ably SDK stays off the app shell
     // for every reader whose browser is not quiet, the same boundary the
     // account page and the app-open repair keep.
@@ -163,9 +143,8 @@ export function NotificationBrowserPermissionPrimer({
       })
       .catch((error: unknown) => {
         console.error("Failed to restore the push subscription", error);
-        const failure = isPushServiceError(error) ? "unavailable" : "retry";
         setRestore((current) =>
-          current.period === period ? { period, failure } : current,
+          current.period === period ? { period, failed: true } : current,
         );
       })
       .finally(() =>
@@ -268,12 +247,7 @@ export function NotificationBrowserPermissionPrimer({
       return null;
     }
 
-    const failureMessage =
-      restoreFailure === "unavailable"
-        ? t("pushQuietUnavailable")
-        : restoreFailure === "retry"
-          ? t("pushQuietRetryFailed")
-          : null;
+    const failureMessage = restore.failed ? t("pushQuietRetryFailed") : null;
 
     return (
       <>
@@ -284,26 +258,24 @@ export function NotificationBrowserPermissionPrimer({
         {card({
           title: t("pushQuietTitle"),
           description: failureMessage ?? t("pushQuietDescription"),
-          // A push service the browser lacks stays missing until the page reloads.
-          action:
-            restoreFailure === "unavailable" ? undefined : (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className={notificationRequestActionClassName}
-                onPointerDown={(event) => {
-                  // Keep the panel open while the subscription is being restored.
-                  if (variant === "panel") {
-                    event.preventDefault();
-                  }
-                }}
-                onClick={handleRestorePush}
-                loading={isRequesting}
-              >
-                {t("pushQuietRestore")}
-              </Button>
-            ),
+          action: (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className={notificationRequestActionClassName}
+              onPointerDown={(event) => {
+                // Keep the panel open while the subscription is being restored.
+                if (variant === "panel") {
+                  event.preventDefault();
+                }
+              }}
+              onClick={handleRestorePush}
+              loading={isRequesting}
+            >
+              {t("pushQuietRestore")}
+            </Button>
+          ),
         })}
       </>
     );

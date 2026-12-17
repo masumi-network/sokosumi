@@ -362,7 +362,7 @@ describe("NotificationBrowserPermissionPrimer", () => {
     expect(screen.getAllByText("pushQuietRetryFailed")).not.toHaveLength(0);
   });
 
-  it("explains a browser without a push service and stops offering the button", async () => {
+  it("keeps retry available after a push registration error", async () => {
     expectConsole("error", "Failed to restore the push subscription");
     setNotificationPermission("granted");
     repairOutcome = "quiet";
@@ -378,50 +378,10 @@ describe("NotificationBrowserPermissionPrimer", () => {
       screen.getByRole("button", { name: "pushQuietRestore" }),
     );
 
-    expect(screen.getAllByText("pushQuietUnavailable")).not.toHaveLength(0);
-    expect(
-      screen.queryByRole("button", { name: "pushQuietRestore" }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("treats a bare AbortError as retryable and keeps the button", async () => {
-    expectConsole("error", "Failed to restore the push subscription");
-    setNotificationPermission("granted");
-    repairOutcome = "quiet";
-    activatePushMock.mockRejectedValue(
-      new DOMException("The operation was aborted", "AbortError"),
-    );
-    render(<NotificationBrowserPermissionPrimer />);
-
-    await userEvent.click(
-      screen.getByRole("button", { name: "pushQuietRestore" }),
-    );
-
-    expect(screen.getAllByText("pushQuietRetryFailed")).not.toHaveLength(0);
+    expect(screen.getAllByText("pushQuietRetryFailed")).toHaveLength(2);
     expect(
       screen.getByRole("button", { name: "pushQuietRestore" }),
     ).toBeEnabled();
-  });
-
-  it("finds the push service error inside a wrapped Ably error", async () => {
-    expectConsole("error", "Failed to restore the push subscription");
-    setNotificationPermission("granted");
-    repairOutcome = "quiet";
-    activatePushMock.mockRejectedValue(
-      new Error("Failed to subscribe", {
-        cause: new Error("Registration failed - push service error"),
-      }),
-    );
-    render(<NotificationBrowserPermissionPrimer />);
-
-    await userEvent.click(
-      screen.getByRole("button", { name: "pushQuietRestore" }),
-    );
-
-    expect(screen.getAllByText("pushQuietUnavailable")).not.toHaveLength(0);
-    expect(
-      screen.queryByRole("button", { name: "pushQuietRestore" }),
-    ).not.toBeInTheDocument();
   });
 
   it("announces the outcome through a live region mounted before the retry", async () => {

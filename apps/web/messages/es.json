@@ -856,7 +856,6 @@
       "pushQuietTitle": "Las notificaciones push se detuvieron en este navegador",
       "pushQuietDescription": "Este navegador perdió su suscripción push, por eso aquí no llegan las novedades. Puede que tus otros dispositivos sigan recibiéndolas.",
       "pushQuietRestore": "Volver a activar push",
-      "pushQuietUnavailable": "Este navegador no puede recibir notificaciones push: su servicio push no está disponible. Usa Chrome, Safari o Firefox, o sigue usando el Centro de notificaciones de la app.",
       "pushQuietRetryFailed": "No se pudo volver a activar push. Inténtalo de nuevo en un momento.",
       "vendorGrantAcceptSuccess": "Acceso de proveedor aprobado",
       "vendorGrantAcceptError": "No se pudo aprobar el acceso de proveedor",
