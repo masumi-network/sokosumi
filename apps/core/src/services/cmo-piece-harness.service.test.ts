@@ -1838,4 +1838,153 @@ describe("runTextPieceHarness", () => {
       "Creators sold 130,000 NFTs without writing minting code.",
     );
   });
+
+  it("auto-finalizes a clean inspected render when runPieceHarness hits a timeout", async () => {
+    const frame = await makeFrame("#0b0f19");
+    const render = vi.fn().mockResolvedValue(rendered(frame, "130,000 NFTs"));
+    const reviewCreative = vi.fn().mockResolvedValue({
+      pass: true,
+      craftScore: 8,
+      summary: "Crisp layout and strong contrast.",
+      findings: [],
+      costUsd: 0.01,
+      modelId: "anthropic/claude-sonnet-5",
+    });
+
+    doGenerateMock.mockReset();
+    doGenerateMock
+      .mockResolvedValueOnce(toolCall("draft_copy", COPY))
+      .mockResolvedValueOnce(
+        toolCall("render_html", {
+          name: "option-a.png",
+          archetype: "swiss_editorial_poster",
+          html: "<div>130,000 NFTs, no code</div>",
+          review: "Bold number focus.",
+        }),
+      )
+      .mockResolvedValueOnce(
+        toolCall("inspect_visual", { render: "option-a.png" }),
+      )
+      .mockRejectedValueOnce(new DOMException("Timed out", "TimeoutError"));
+
+    const result = await runPieceHarness({
+      mode: "still",
+      brief: "Show how many NFTs creators sold without code",
+      channel: "instagram",
+      width: WIDTH,
+      height: HEIGHT,
+      verifiedFacts: FACTS,
+      allowPhoto: false,
+      renderer: renderer({ render }),
+      reviewCreative,
+    });
+
+    expect(result.archetypeUsed).toBe("swiss_editorial_poster");
+    expect(result.copy.caption).toBe(COPY.caption);
+    expect(result.frames).toHaveLength(1);
+    expect(result.manifest.review).toContain("Crisp layout");
+  });
+
+  it("auto-finalizes a mechanically clean draft when runTextPieceHarness times out before review completes", async () => {
+    doGenerateMock.mockReset();
+    doGenerateMock
+      .mockResolvedValueOnce(
+        toolCall("draft_copy", {
+          caption: "Creators sold 130,000 NFTs without writing minting code.",
+        }),
+      )
+      .mockRejectedValueOnce(new DOMException("Timed out", "TimeoutError"));
+
+    const result = await runTextPieceHarness({
+      brief: "Explain how creators sell NFTs without building minting code",
+      channel: "x",
+      format: "post",
+      verifiedFacts: FACTS,
+      brand: { businessName: "NMKR", website: "https://nmkr.io" },
+      captionLimit: 255,
+      reviewText: vi.fn().mockResolvedValue({
+        pass: true,
+        craftScore: 9,
+        summary: "Clear.",
+        findings: [],
+        costUsd: 0.01,
+        modelId: "anthropic/claude-sonnet-5",
+      }),
+    });
+
+    expect(result.caption).toBe(
+      "Creators sold 130,000 NFTs without writing minting code.",
+    );
+    expect(result.review).toContain("timed out");
+  });
+
+  it("blocks 'Link in the reply' on still posts without a reply link and rejects unlinked waitlist CTAs in text harness", async () => {
+    const frame = await makeFrame("#0b0f19");
+    const render = vi.fn().mockResolvedValue(rendered(frame, "130,000 NFTs"));
+    const steps = script([
+      toolCall("draft_copy", {
+        caption: "Creators sold 130,000 NFTs cleanly. Link in the reply.",
+        headline: "130,000 NFTs",
+      }),
+      toolCall("draft_copy", COPY),
+      toolCall("render_html", {
+        name: "a.png",
+        archetype: "swiss_editorial_poster",
+        html: "<div>130,000 NFTs, no code</div>",
+        review: "Clean layout",
+      }),
+      toolCall("inspect_visual", { render: "a.png" }),
+      toolCall("render_html", {
+        name: "b.png",
+        archetype: "metric_data_poster",
+        html: "<div>130,000 NFTs, no code</div>",
+        review: "Clean layout B",
+      }),
+      toolCall("inspect_visual", { render: "b.png" }),
+      toolCall("finalize_piece", {
+        render: "a.png",
+        rationale: "Grounded",
+        review: "Clean",
+      }),
+    ]);
+
+    const stillResult = await runPieceHarness({
+      mode: "still",
+      brief: "Show how creators sold NFTs cleanly",
+      channel: "x",
+      format: "post",
+      width: WIDTH,
+      height: HEIGHT,
+      verifiedFacts: FACTS,
+      allowPhoto: false,
+      renderer: renderer({ render }),
+      reviewCreative: false,
+    });
+    expect(steps[1]?.toolNames).toEqual(["draft_copy"]);
+    expect(steps[1]?.text).toContain("firstComment holds no link");
+    expect(stillResult.copy.caption).toBe(COPY.caption);
+
+    const textSteps = script([
+      toolCall("draft_copy", {
+        caption: "Join the waitlist to get your free first month.",
+      }),
+      toolCall("draft_copy", {
+        caption: "Creators sold 130,000 NFTs without writing minting code.",
+      }),
+      toolCall("finalize_text_piece", { review: "Self-contained." }),
+    ]);
+    const textResult = await runTextPieceHarness({
+      brief: "Explain how creators sell NFTs cleanly",
+      channel: "x",
+      format: "post",
+      verifiedFacts: FACTS,
+      captionLimit: 255,
+      reviewText: false,
+    });
+    expect(textSteps[1]?.toolNames).toEqual(["draft_copy"]);
+    expect(textSteps[1]?.text).toContain("no approved destination URL");
+    expect(textResult.caption).toBe(
+      "Creators sold 130,000 NFTs without writing minting code.",
+    );
+  });
 });

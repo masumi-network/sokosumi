@@ -10,6 +10,7 @@ import {
   stackedCaveatsProblem,
   tagOwnLinks,
   thirdPartyFirstPersonProblem,
+  unlinkedCtaProblem,
   youtubeTitleProblem,
 } from "./social-post-writing";
 
@@ -599,6 +600,30 @@ describe("bareBulletOpenerProblem", () => {
       bareBulletOpenerProblem(
         "Before you size your next collection, pull three real numbers:\n- Titles released: Book.io shipped 70+ via our API.\n- Unique buyers vs repeat wallets.",
       ),
+    ).toBeNull();
+  });
+});
+
+describe("unlinkedCtaProblem", () => {
+  it("flags unlinked waitlist and free-offer CTAs when neither post nor firstComment holds a link", () => {
+    expect(
+      unlinkedCtaProblem({
+        text: "Join the waitlist to get your free first month.",
+        firstComment: null,
+      }),
+    ).toMatch(/no approved destination URL/i);
+    expect(
+      unlinkedCtaProblem({
+        text: "Join the waitlist below.",
+        firstComment: "https://cmo.xyz",
+      }),
+    ).toBeNull();
+    expect(
+      unlinkedCtaProblem({
+        text: "Join the waitlist to lock early access.",
+        firstComment: null,
+        hasOfferLink: true,
+      }),
     ).toBeNull();
   });
 });

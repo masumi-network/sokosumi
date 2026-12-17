@@ -15,10 +15,69 @@ function normalizeWhitespace(value: string): string {
   return value.replace(/\s+/g, " ").trim();
 }
 
+const genLine = z.string().trim().min(1);
+
+/**
+ * Permissive generation schema so minor length overruns reach the repair loop
+ * cleanly instead of throwing before attempt 1 can be corrected.
+ */
+const storyGenerationSchema = z.object({
+  person: genLine.max(600),
+  unfinishedJob: genLine.max(600),
+  obstacle: genLine.max(600),
+  result: genLine.max(600),
+  proof: genLine.max(120),
+  motif: genLine.max(240),
+  continuity: genLine.max(600),
+  hook: genLine.max(120),
+  narration: genLine.max(600),
+  languageCode: z.string().regex(/^[a-z]{2}$/),
+  cta: genLine.max(100),
+  music: genLine.max(240),
+  actions: z.object({
+    hero: genLine.max(600),
+    obstacle: genLine.max(600),
+    detail: genLine.max(600),
+    payoff: genLine.max(600),
+  }),
+});
+
+function clipWordsToMax(value: string, max: number): string {
+  const clean = normalizeWhitespace(value);
+  if (clean.length <= max) return clean;
+  const sliced = clean.slice(0, max);
+  const boundary = sliced.lastIndexOf(" ");
+  return (
+    boundary >= Math.floor(max * 0.6) ? sliced.slice(0, boundary) : sliced
+  )
+    .replace(/[,:;.\s-]+$/, "")
+    .trim();
+}
+
+function fitCinematographyLengths(story: Story): Story {
+  return storySchema.parse({
+    ...story,
+    person: clipWordsToMax(story.person, 180),
+    unfinishedJob: clipWordsToMax(story.unfinishedJob, 180),
+    obstacle: clipWordsToMax(story.obstacle, 180),
+    result: clipWordsToMax(story.result, 180),
+    motif: clipWordsToMax(story.motif, 120),
+    continuity: clipWordsToMax(story.continuity, 280),
+    music: clipWordsToMax(story.music, 120),
+    actions: {
+      hero: clipWordsToMax(story.actions.hero, 350),
+      obstacle: clipWordsToMax(story.actions.obstacle, 350),
+      detail: clipWordsToMax(story.actions.detail, 350),
+      payoff: clipWordsToMax(story.actions.payoff, 350),
+    },
+  });
+}
+
 function commercialCopyViolations(
   story: Story,
   brief: CommercialBrief,
   brand: string,
+  options: { checkSceneLengths?: boolean } = {},
 ): string[] {
   const { durationSeconds: seconds } = brief;
   const copy = [story.hook, story.narration, story.proof, story.cta].join(" ");
@@ -37,6 +96,9 @@ function commercialCopyViolations(
       `Your proof string "${story.proof}" was not a verbatim substring of the brand context or brief; copy a <=32 char product feature verbatim.`,
     );
   }
+  if (normalizedProof.length > 32) {
+    violations.push(`Proof had ${normalizedProof.length} characters (max 32).`);
+  }
   if (posesAsCustomerTestimonial(copy)) {
     violations.push(
       "Copy sounds like a customer testimonial; remove first-person testimonial phrasing.",
@@ -48,9 +110,29 @@ function commercialCopyViolations(
       `Narration had ${story.narration.length} characters (max ${maxNarrationChars}).`,
     );
   }
+  if (story.hook.length > 38) {
+    violations.push(`Hook had ${story.hook.length} characters (max 38).`);
+  }
   const hookWords = story.hook.trim().split(/\s+/).filter(Boolean).length;
   if (hookWords > 6) {
     violations.push(`Hook had ${hookWords} words (max 6).`);
+  }
+  if (story.cta.length > 48) {
+    violations.push(`CTA had ${story.cta.length} characters (max 48).`);
+  }
+  if (options.checkSceneLengths) {
+    if (story.continuity.length > 280) {
+      violations.push(
+        `Continuity had ${story.continuity.length} characters (max 280).`,
+      );
+    }
+    for (const [shot, text] of Object.entries(story.actions)) {
+      if (text.length > 350) {
+        violations.push(
+          `Action "${shot}" had ${text.length} characters (max 350).`,
+        );
+      }
+    }
   }
   const unsupportedNumbers = (copy.match(/\d+(?:[.,]\d+)?%?/g) ?? []).filter(
     (n) => !numbers.has(n),
@@ -94,15 +176,17 @@ Specify one adult's wardrobe and features in person. Put light, palette, materia
       }),
       system,
       prompt,
-      output: Output.object({ schema: storySchema }),
+      output: Output.object({ schema: storyGenerationSchema }),
       maxRetries: 0,
       // DeepSeek reasoning tokens share maxOutputTokens; 2300 truncated before JSON emission (AI_NoObjectGeneratedError).
       maxOutputTokens: 12000,
       abortSignal: AbortSignal.timeout(60000),
     });
-    const parsed = storySchema.parse({
+    const parsed = storyGenerationSchema.parse({
       ...output,
       proof: normalizeWhitespace(output.proof),
+      hook: normalizeWhitespace(output.hook),
+      narration: normalizeWhitespace(output.narration),
       cta: brief.cta ?? output.cta,
     });
     return { story: parsed, tokens: usage.totalTokens ?? 0 };
@@ -111,19 +195,27 @@ Specify one adult's wardrobe and features in person. Put light, palette, materia
   let totalTokens = 0;
   let attempt = await runDirection(basePrompt);
   totalTokens += attempt.tokens;
-  let violations = commercialCopyViolations(attempt.story, brief, brand);
+  let violations = commercialCopyViolations(attempt.story, brief, brand, {
+    checkSceneLengths: true,
+  });
 
   for (let repairs = 0; violations.length > 0 && repairs < 2; repairs += 1) {
     const repairPrompt = `${basePrompt}\n\nFix these validation errors in your previous draft and return the full corrected JSON:\n- ${violations.join("\n- ")}\n\nPrevious draft:\n${JSON.stringify(attempt.story)}`;
     attempt = await runDirection(repairPrompt);
     totalTokens += attempt.tokens;
-    violations = commercialCopyViolations(attempt.story, brief, brand);
+    violations = commercialCopyViolations(attempt.story, brief, brand, {
+      checkSceneLengths: repairs === 0,
+    });
   }
 
-  if (violations.length > 0) {
+  const copyViolations = commercialCopyViolations(attempt.story, brief, brand);
+  if (copyViolations.length > 0) {
     throw new Error("Unsupported or overlong commercial copy");
   }
-  return { story: attempt.story, planningTokens: totalTokens };
+  return {
+    story: fitCinematographyLengths(attempt.story),
+    planningTokens: totalTokens,
+  };
 }
 
 export const COMMERCIAL_REVIEW_CATEGORIES = [

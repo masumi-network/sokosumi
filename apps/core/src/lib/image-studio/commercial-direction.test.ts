@@ -171,3 +171,40 @@ it("truncates long rejection reasons to 170 characters without failing schema va
     ),
   ).rejects.toThrow();
 });
+
+it("asks for repair when cinematography fields exceed storySchema bounds and fits slight overruns cleanly", async () => {
+  generate.mockClear();
+  const longContinuity = `${"Warm amber dusk light across wet cobblestones. ".repeat(7)}extra words`;
+  const longHero = `${"Close shot on damp canvas bag. ".repeat(12)}more`;
+  generate
+    .mockResolvedValueOnce({
+      output: {
+        ...story,
+        continuity: longContinuity,
+        actions: { ...story.actions, hero: longHero },
+      },
+      usage: { totalTokens: 400 },
+    })
+    .mockResolvedValueOnce({
+      output: {
+        ...story,
+        continuity: longContinuity,
+        actions: { ...story.actions, hero: longHero },
+      },
+      usage: { totalTokens: 350 },
+    })
+    .mockResolvedValueOnce({
+      output: {
+        ...story,
+        continuity: longContinuity,
+        actions: { ...story.actions, hero: longHero },
+      },
+      usage: { totalTokens: 300 },
+    });
+
+  const result = await directCommercial(brief, brand, ["#112244"]);
+  expect(generate).toHaveBeenCalledTimes(3);
+  expect(result.story.continuity.length).toBeLessThanOrEqual(280);
+  expect(result.story.actions.hero.length).toBeLessThanOrEqual(350);
+  expect(result.story.hook).toBe(story.hook);
+});

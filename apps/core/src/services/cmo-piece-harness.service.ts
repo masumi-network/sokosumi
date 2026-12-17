@@ -62,7 +62,10 @@ import {
   studioHoldUsdFor,
   studioUsesStylePixels,
 } from "@/lib/image-studio/studio-harness-bridge";
-import { socialPostFormattingError } from "@/lib/social-post-writing";
+import {
+  socialPostFormattingError,
+  unlinkedCtaProblem,
+} from "@/lib/social-post-writing";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
 import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
 import {
@@ -90,6 +93,17 @@ export const PIECE_HARNESS_PRESCREEN_MODEL_ID = "anthropic/claude-haiku-4.5";
 
 const DEFAULT_TIMEOUT_MS = 240_000;
 const PRESCREEN_TIMEOUT_MS = 30_000;
+
+function isAbortOrTimeoutError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (error.name === "AbortError" || error.name === "TimeoutError") return true;
+  const code = (error as { code?: unknown }).code;
+  if (code === "ABORT_ERR" || code === "ETIMEDOUT") return true;
+  if (error.cause && error.cause !== error) {
+    return isAbortOrTimeoutError(error.cause);
+  }
+  return false;
+}
 const PRESCREEN_HOLD_USD = 0.004;
 const MAX_AGENT_STEPS = 16;
 const MAX_COPY_DRAFTS = 4;
@@ -125,9 +139,9 @@ export const PHOTO_NEGATIVE_SUFFIX =
 export function studioPosterPromptSuffix(visibleText: string): string {
   return [
     visibleText
-      ? `Render only this exact text, spelled exactly as written, and no other words, letters or numbers: "${visibleText}". Integrate the lettering into an open, high-contrast area of the continuous scene using natural light, shadow or tonal gradient.`
+      ? `Render only this exact text, spelled exactly as written, and no other words, letters or numbers: "${visibleText}". Integrate the lettering into an open, high-contrast area of the continuous scene using natural light, shadow or tonal gradient, keeping all text well inset from the top, left, right and bottom edges with generous breathing room so zero letters clip at any border.`
       : "Strictly wordless picture: no text, letters or numbers anywhere.",
-    "Do not draw any logo, watermark or brand mark. Leave one calm open corner of natural light or shadow for a logo added afterwards.",
+    "Never draw any logo, watermark, brand name, website URL, corner domain text or brand mark. Leave one calm open corner of natural light or shadow for the official brand logo PNG added afterwards.",
     "Frame one seamless full-bleed composition that continues natural sky, surface, shadow or optical bokeh to every edge.",
   ].join(" ");
 }
@@ -156,7 +170,7 @@ export const PIECE_HARNESS_INSTRUCTIONS = [
   'Place a registered PNG with <img src="asset:filename.png">. Place the brand logo as an <img> so its contrast can be measured: asset:logo-light.png is the logo for dark backgrounds, asset:logo-dark.png the logo for light backgrounds. If neither clears 3 to 1 against what is behind it, set it on a clean pill.',
   "Use real captures (asset:site-*.png), brand photos (asset:photo-*.png), Brand Cast character poses (asset:char-*.png when registered for lifestyle/storytelling posts) and video stills (asset:video-poster-*.png) as proof when they fit. For photographic editorial posters, lifestyle scenes, storytelling campaigns or tactile physical metaphors (especially when no real asset:site-*.png applies or a Style Reference Poster is attached), choose freely between: (A) render_studio_poster when short words live physically inside the photographed scene (e.g. printed on binder tabs, cards, packaging or signage) or for an illustrated meme, OR (B) generate_image (preferring mai-image-2-7, flux-3-1-image or gpt-image-2-6-flare) for a rich full-bleed wordless photograph (or a registered asset:char-*.png lifestyle photo) with bold Montserrat 900 display typography and the official logo set crisply on top in render_html (guaranteed zero text artifacts). A generated photograph via generate_image never shows text, paper, code or a screen.",
   "When a Brand Assets sheet is attached, inspect it before you use any asset:site-*.png, asset:photo-*.png, asset:char-*.png or asset:video-poster-*.png, and use an asset only when what it really shows fits the post. Registered asset:char-*.png files are the brand's own approved Brand Cast creators and MAY be used freely on lifestyle, creator or relatable-hook posts; NEVER place an unrelated website team/founder photo (asset:photo-*.png) showing a real person's face unless the brief is explicitly about the real team or founder.",
-  "For a still or a meme, render_studio_poster (when it is offered) makes a finished Content Studio poster. Model guide: mai-image-2-7 (fast low-cost default for magazine editorial photography with bold integrated display typography), gpt-image-2-6-flare (crisp conceptual objects, editorial illustration and exact short lettering across 1:1, 4:5 and 16:9), recraft-v4-1-pro (2K bold graphic design and poster typography, best at native 1:1, 16:9 and 9:16; keep headlines stacked and inset from edges), flux-3-1-image (high-craft photorealistic 3-plane ads), ideogram-v3 (typography-first graphic posters), nano-banana-2-1 or gemini-pro or seedream-5-pro (high-craft editorial photography). Write prompts like a senior art director: name foreground, midground and architectural background planes, directional light, physical materials and mood, integrate the exact checked headline into open negative space of the continuous scene (never an opaque caption panel), and never write layout words like 'margin', 'band', 'strip' or 'border' in the image prompt. The official logo is placed for you afterwards, so never ask the image model to draw it.",
+  "For a still or a meme, render_studio_poster (when it is offered) makes a finished Content Studio poster. Model guide: mai-image-2-7 (fast low-cost default for magazine editorial photography with bold integrated display typography), gpt-image-2-6-flare (crisp conceptual objects, editorial illustration and exact short lettering across 1:1, 4:5 and 16:9), recraft-v4-1-pro (2K bold graphic design and poster typography, best at native 1:1, 16:9 and 9:16; keep headlines stacked and inset from edges), flux-3-1-image (high-craft photorealistic 3-plane ads), ideogram-v3 (typography-first graphic posters), nano-banana-2-1 or gemini-pro or seedream-5-pro (high-craft editorial photography). Write prompts like a senior art director: name foreground, midground and architectural background planes, directional light, physical materials and mood, keep every display headline well inset with generous top and side breathing room so zero letters touch or clip against any frame edge, integrate the exact checked headline into open negative space of the continuous scene (never an opaque caption panel), and never write layout words like 'margin', 'band', 'strip' or 'border' in the image prompt. The official logo PNG is placed for you afterwards, so never ask the image model to draw any logo, brand name, website URL or corner domain text.",
   "Use pure graphic render_html (without a photograph) ONLY when a product UI spotlight with asset:site-*.png, a verified metric data poster, an architecture or flow diagram, or a crisp split contrast genuinely serves the brief better than editorial photography. NEVER repeat the same boxed flowchart, step list or headline layout already listed in recentPieces. Never write stale 'join the waitlist' copy when live product or pricing facts stand in verifiedFacts.",
   "NEVER draw empty wireframe boxes, blank form lines or generic placeholder cards. Never draw crude inline SVG clipart or cartoon objects (clocks, lightbulbs, rockets, icons masquerading as illustrations) in render_html. When a post calls for a physical object, real-world scene or tactile metaphor (or has no real UI capture and no concrete diagram data), ALWAYS use editorial photography via render_studio_poster or generate_image + bold Chromium display typography.",
   "Fill the frame: no dead empty band in the lower third. Keep every label readable on a 375px wide phone: body text at least 13px there, labels at least 11px.",
@@ -524,23 +538,60 @@ async function runWithRenderer(
     Boolean(latest()?.inspected) &&
     !renders.some(salvageable);
 
-  const auditCopy = (draft: PieceCopy) => [
-    ...brandCopyFindings(input.brand, draft),
-    ...auditPieceCopy({
-      mode,
-      copy: draft,
-      verifiedFacts: input.verifiedFacts,
-      captionLimit: provider ? socialPostTextLimit(provider) : null,
-      brandWebsiteUrl: input.brand?.website ?? null,
-      angle: input.angle ?? null,
-      ...(provider
-        ? {
-            captionLength: (text: string) =>
-              socialPostTextLength(provider, text),
-          }
-        : {}),
-    }),
-  ];
+  const hasLogoAsset = Boolean(
+    assets["logo-light.png"] || assets["logo-dark.png"] || assets["logo.png"],
+  );
+  const auditCopy = (draft: PieceCopy): MechanicalFinding[] => {
+    const effectiveFirstComment =
+      draft.firstComment?.trim() ||
+      input.seedCopy?.firstComment?.trim() ||
+      null;
+    const findings: MechanicalFinding[] = [
+      ...brandCopyFindings(input.brand, draft),
+      ...auditPieceCopy({
+        mode,
+        copy: draft,
+        verifiedFacts: input.verifiedFacts,
+        captionLimit: provider ? socialPostTextLimit(provider) : null,
+        brandWebsiteUrl: input.brand?.website ?? null,
+        angle: input.angle ?? null,
+        ...(provider
+          ? {
+              captionLength: (text: string) =>
+                socialPostTextLength(provider, text),
+            }
+          : {}),
+      }),
+    ];
+    if (provider) {
+      const formattingError = socialPostFormattingError(provider, {
+        texts: [draft.caption, effectiveFirstComment],
+        body: draft.caption,
+        firstComment: effectiveFirstComment,
+        format: input.format,
+      });
+      if (formattingError) {
+        findings.push({
+          code: "copy_slop",
+          severity: "p0",
+          message: formattingError,
+        });
+      }
+    }
+    const unlinkedCta = unlinkedCtaProblem({
+      text: draft.caption,
+      firstComment: effectiveFirstComment,
+      hasOfferLink: Boolean(effectiveFirstComment),
+    });
+    if (unlinkedCta) {
+      findings.push({
+        code: "copy_slop",
+        severity: "p0",
+        message: `Rewrite the caption: ${unlinkedCta}.`,
+      });
+    }
+    return findings;
+  };
 
   const auditFrames = async (
     frames: readonly Pick<
@@ -558,6 +609,7 @@ async function runWithRenderer(
           dom: frame.metrics,
           copy,
           verifiedFacts: input.verifiedFacts,
+          requireLogo: hasLogoAsset,
           ...(mode === "carousel" ? { slide: index + 1 } : {}),
         })),
         ...(frame.auditFindings ?? []),
@@ -1749,17 +1801,69 @@ async function runWithRenderer(
     },
   });
 
+  const pickSalvageRender = (): PieceRender | null => {
+    const candidates = renders.filter(
+      (render) =>
+        render.inspected &&
+        blockingOf(render).length === 0 &&
+        claudeP0Of(render).length === 0 &&
+        !(render.claudeReview && !render.claudeReview.pass),
+    );
+    const pool =
+      candidates.length > 0
+        ? candidates
+        : renders.filter(
+            (render) =>
+              render.inspected &&
+              blockingOf(render).length === 0 &&
+              claudeP0Of(render).length === 0,
+          );
+    if (pool.length === 0) return null;
+    return pool.reduce((best, candidate) =>
+      (candidate.claudeReview?.craftScore ?? 7) >=
+      (best.claudeReview?.craftScore ?? 7)
+        ? candidate
+        : best,
+    );
+  };
+
   try {
     await agent.generate({ prompt: taskSummary, abortSignal });
   } catch (error) {
+    if (activeHold) {
+      ledger.settle(
+        activeHold,
+        undefined,
+        undefined,
+        Math.round(performance.now() - stepStartedAt),
+      );
+      activeHold = null;
+    }
     if (error instanceof CreativeHarnessBudgetError) throw error;
-    throw new CreativeHarnessRunError(
-      error instanceof Error
-        ? error.message
-        : "Piece harness loop failed before finalizing.",
-      ledger.settledUsd(),
-      { cause: error },
-    );
+    const salvaged =
+      (abortSignal.aborted || isAbortOrTimeoutError(error)) &&
+      copy &&
+      !copyBlocked()
+        ? pickSalvageRender()
+        : null;
+    if (salvaged) {
+      outcome.final = {
+        render: salvaged,
+        rationale:
+          "Auto-finalized clean inspected render when the harness reached its wall-clock deadline.",
+        review:
+          salvaged.claudeReview?.summary ??
+          "Auto-finalized clean inspected render before timeout.",
+      };
+    } else {
+      throw new CreativeHarnessRunError(
+        error instanceof Error
+          ? error.message
+          : "Piece harness loop failed before finalizing.",
+        ledger.settledUsd(),
+        { cause: error },
+      );
+    }
   }
 
   const final = outcome.final;
@@ -1880,7 +1984,7 @@ export async function runPieceHarness(
   );
 }
 
-const TEXT_HARNESS_DEFAULT_TIMEOUT_MS = 45_000;
+const TEXT_HARNESS_DEFAULT_TIMEOUT_MS = 75_000;
 const TEXT_HARNESS_DEFAULT_MAX_USD = 0.15;
 const TEXT_HARNESS_MAX_STEPS = 8;
 const TEXT_HARNESS_MAX_DRAFTS = 3;
@@ -2045,6 +2149,18 @@ export async function runTextPieceHarness(
           message: formattingError,
         });
       }
+    }
+    const unlinkedCta = unlinkedCtaProblem({
+      text: draft.caption,
+      firstComment: draft.firstComment ?? input.seedCopy?.firstComment ?? null,
+      hasOfferLink: Boolean(input.offerNote),
+    });
+    if (unlinkedCta) {
+      findings.push({
+        code: "copy_slop",
+        severity: "p0",
+        message: `Rewrite the caption: ${unlinkedCta}.`,
+      });
     }
     return findings;
   };
@@ -2370,17 +2486,36 @@ export async function runTextPieceHarness(
     }
     if (!outcome.final) {
       if (error instanceof CreativeHarnessBudgetError) throw error;
-      throw new CreativeHarnessRunError(
-        error instanceof Error
-          ? error.message
-          : "Text piece harness loop failed before finalizing.",
-        ledger.settledUsd(),
-        { cause: error },
-      );
+      if (
+        (abortSignal.aborted || isAbortOrTimeoutError(error)) &&
+        currentDraft &&
+        !copyBlocked() &&
+        !(claudeReview && !approved())
+      ) {
+        outcome.final = {
+          review: approved()
+            ? "Auto-finalized approved draft on harness timeout."
+            : "Auto-finalized mechanically clean draft when review timed out.",
+        };
+      } else {
+        throw new CreativeHarnessRunError(
+          error instanceof Error
+            ? error.message
+            : "Text piece harness loop failed before finalizing.",
+          ledger.settledUsd(),
+          { cause: error },
+        );
+      }
     }
   }
 
-  if (!outcome.final || !currentDraft || copyBlocked() || !approved()) {
+  if (
+    !outcome.final ||
+    !currentDraft ||
+    copyBlocked() ||
+    Boolean(claudeReview && !approved()) ||
+    (!approved() && !outcome.final.review.includes("timed out"))
+  ) {
     throw new CreativeHarnessRunError(
       "Text piece harness did not produce a clean finalized draft.",
       ledger.settledUsd(),

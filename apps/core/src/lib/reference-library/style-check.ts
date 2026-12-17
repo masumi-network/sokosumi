@@ -54,10 +54,10 @@ const RUBRIC = `You check one picture before it is posted as a brand's ad. The f
 Answer each field from what you see:
 - text: every word, number and letter visible in the picture, exactly as drawn.
 - headlineCorrect: true when the headline given is lettered and spelled exactly, and every other word is one of the lines given (each spelled exactly) or stands in the brand's logo; no other words. The lines are allowed, not required: a missing line is no failure. True when no headline is given and the picture has no words besides those.
-- legible: true when the headline reads at a glance on a phone: strong contrast against what is behind it, not faint, not lost in shadow or glow, and not covered, overlapped, or clipped by any box, frame, browser mockup, or graphic (true when there are no words).
+- legible: true when the headline reads at a glance on a phone: strong contrast against what is behind it, not faint, not lost in shadow or glow, and not covered, overlapped, or clipped at any edge (never cut or cropped along the top, left or right border; true when there are no words).
 - copiedFromReference: true only when the picture reuses the reference's own content: any of its words or numbers, its names, masthead or brand, a recognisable person or character from it, or the same drawing traced or redrawn. Borrowing its layout, composition, kind of chart, pictogram style, technique, lettering style, era or a similar kind of scene is the point and is false.
 - brandColours: true when the brand colours given are clearly present and no colour outside them dominates the picture. It need not use every one; neutral tones, paper and ink are fine. False when a strong colour that is not a brand colour (a red sky, a blue field) covers a large part of the picture.
-- extraMarks: true when it shows any logo, brand mark, emblem, coin or currency symbol, signature or watermark that was not asked for. The brand's own logo is asked for (see logo). A token, NFT or coin the scene asks for is asked for: drawn as a plain object or with a simple shape on it, it is false when the object is unbranded. It is true only when it carries a real currency's or company's symbol or logo.
+- extraMarks: true when it shows any logo, brand mark, emblem, stray duplicate corner domain/URL text (such as a small corner website wordmark rendered alongside or in place of the official logo), coin or currency symbol, signature or watermark that was not asked for. The brand's own logo is asked for (see logo). A token, NFT or coin the scene asks for is asked for: drawn as a plain object or with a simple shape on it, it is false when the object is unbranded. It is true only when it carries a real currency's or company's symbol or logo.
 - logo: "correct" when the brand's logo (the third image, when given) appears once, drawn as it is: same mark, same letters, spelled right, unclipped, and uncovered. "absent" when it does not appear. "wrong" when a version of it appears misdrawn, misspelled, clipped (missing letters), restyled into another mark, covered by a play button or overlay icon, or more than once. Without a logo image: "absent".
 - plainCorner: a corner plain enough to place a small logo on without covering anything important ("top-left", "top-right", "bottom-left" or "bottom-right"), the lower-right if it is one of them; null when none is.
 - garbled: true for fake lettering, misspellings or unreadable glyphs.
@@ -209,7 +209,7 @@ export async function checkStyledPicture(input: {
       (feed ? MOBILE : "") +
       (feed && !photo ? FEED : ""),
     maxRetries: 1,
-    abortSignal: AbortSignal.timeout(60_000),
+    abortSignal: AbortSignal.timeout(90_000),
     messages: [
       {
         role: "user",

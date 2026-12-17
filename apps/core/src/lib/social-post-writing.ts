@@ -290,6 +290,29 @@ const POINTS_TO_LINK_BELOW =
 /** LinkedIn terminology ("first comment") used on X instead of "reply". */
 const X_FIRST_COMMENT_PHRASE = /\bfirst comment\b/i;
 
+const UNLINKED_SIGNUP_CTA_RE =
+  /\b(?:join (?:the |our )?waitlist|get on (?:the )?waitlist|leave (?:your |a )?(?:work )?email|claim (?:your |a )?free (?:first )?(?:month|strategy))\b/i;
+
+/**
+ * Flags a waitlist or free-signup pitch when neither the post nor firstComment
+ * carries an approved destination URL.
+ */
+export function unlinkedCtaProblem(input: {
+  text: string;
+  firstComment?: string | null;
+  hasOfferLink?: boolean;
+}): string | null {
+  if (
+    input.hasOfferLink ||
+    URL.test(input.text) ||
+    URL.test(input.firstComment ?? "")
+  ) {
+    return null;
+  }
+  if (!UNLINKED_SIGNUP_CTA_RE.test(input.text)) return null;
+  return "it pitches joining a waitlist or claiming a free offer, but no approved destination URL or firstComment is attached; keep the post self-contained without an unlinked signup CTA";
+}
+
 const YOUTUBE_TITLE_MIN = 40;
 const YOUTUBE_TITLE_MAX = 70;
 const YOUTUBE_SHORT_TAG_RE = /#shorts?\b/i;

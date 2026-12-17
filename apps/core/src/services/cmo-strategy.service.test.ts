@@ -4787,4 +4787,53 @@ describe("mid-month patch UUID canonicalization and same-turn repair skips", () 
       "i16",
     ]);
   });
+
+  it("strips leaked research IDs from calendar why/claim/story/title and summary/plan why", async () => {
+    cusoFind.mockResolvedValue({
+      sokoBotId: "bot-1",
+      projectId: "project-1",
+      workspaceId: "ws-1",
+      businessName: "NMKR",
+      websiteUrl: "https://nmkr.io",
+      brandBrain: null,
+      brandBrainUpdatedAt: null,
+      brandBrainConfirmedAt: null,
+      createdAt: new Date("2026-12-01T00:00:00Z"),
+    });
+    const saved = await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      {
+        ...strategy,
+        summary: "Show real minting results (i1).",
+        why: "Ground the month in live proof; i4.",
+        pillars: [
+          { name: "Product", share: 100, why: "Real Studio mechanics." },
+        ],
+        calendar: [
+          {
+            ...strategy.calendar[0]!,
+            id: "ex-why-1",
+            title: "Book drops (i3)",
+            brief: "Highlight real Cardano book drops.",
+            why: "Show real Cardano book sales; i2.",
+            claim:
+              "More than 70 book titles shipped via our API (sources: i7).",
+            story: "Book.io used NMKR Studio (i9).",
+          },
+        ],
+      },
+      { turnId: "turn-sanitize-why" },
+    );
+
+    const savedPlan = marketingStrategyPlanSchema.parse(saved.plan);
+    expect(savedPlan.summary).toBe("Show real minting results.");
+    expect(savedPlan.why).toBe("Ground the month in live proof.");
+    expect(savedPlan.calendar[0]).toMatchObject({
+      title: "Book drops",
+      why: "Show real Cardano book sales.",
+      claim: "More than 70 book titles shipped via our API.",
+      story: "Book.io used NMKR Studio.",
+      sourceIds: ["i3", "i2", "i7", "i9"],
+    });
+  });
 });

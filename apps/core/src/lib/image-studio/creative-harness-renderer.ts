@@ -308,14 +308,47 @@ async function collectDomMetrics(): Promise<CreativeRenderMetrics> {
     if (rect.width > 0 && Number.isFinite(px)) {
       textSizes.push({ text: text.trim().slice(0, 80), px });
     }
+    const clippedByAncestor = (el: HTMLElement | null, r: DOMRect) => {
+      for (
+        let cur = el;
+        cur && cur !== document.body && cur !== document.documentElement;
+        cur = cur.parentElement
+      ) {
+        const style = getComputedStyle(cur);
+        const clippedX =
+          style.overflowX === "hidden" || style.overflowX === "clip";
+        const clippedY =
+          style.overflowY === "hidden" || style.overflowY === "clip";
+        if (!clippedX && !clippedY) continue;
+        const box = cur.getBoundingClientRect();
+        if (clippedX && (r.left < box.left - 1 || r.right > box.right + 1)) {
+          return true;
+        }
+        if (clippedY && (r.top < box.top - 1 || r.bottom > box.bottom + 1)) {
+          return true;
+        }
+      }
+      return false;
+    };
     if (
       rect.width > 0 &&
       (rect.left < 0 ||
         rect.right > window.innerWidth + 1 ||
         rect.top < 0 ||
-        rect.bottom > window.innerHeight + 1)
+        rect.bottom > window.innerHeight + 1 ||
+        clippedByAncestor(node.parentElement, rect))
     ) {
       issues.push(`Outside frame: ${text.trim().slice(0, 70)}`);
+    } else if (
+      rect.width > 0 &&
+      Number.isFinite(px) &&
+      px >= 28 &&
+      (rect.top < 12 ||
+        rect.left < 12 ||
+        rect.right > window.innerWidth - 12 ||
+        rect.bottom > window.innerHeight - 12)
+    ) {
+      issues.push(`Tight frame margin: ${text.trim().slice(0, 70)}`);
     }
   }
   textSizes.sort((a, b) => a.px - b.px);
@@ -455,6 +488,18 @@ async function collectMetrics(page) {
     const issues = [];
     const textSizes = [];
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const clippedByAncestor = (el, r) => {
+      for (let cur = el; cur && cur !== document.body && cur !== document.documentElement; cur = cur.parentElement) {
+        const s = getComputedStyle(cur);
+        const cx = s.overflowX === "hidden" || s.overflowX === "clip";
+        const cy = s.overflowY === "hidden" || s.overflowY === "clip";
+        if (!cx && !cy) continue;
+        const box = cur.getBoundingClientRect();
+        if (cx && (r.left < box.left - 1 || r.right > box.right + 1)) return true;
+        if (cy && (r.top < box.top - 1 || r.bottom > box.bottom + 1)) return true;
+      }
+      return false;
+    };
     while (walker.nextNode()) {
       const el = walker.currentNode;
       const txt = el.textContent || "";
@@ -464,8 +509,10 @@ async function collectMetrics(page) {
       const r = range.getBoundingClientRect();
       const px = Number.parseFloat(getComputedStyle(el.parentElement).fontSize);
       if (r.width > 0 && Number.isFinite(px)) textSizes.push({ text: txt.trim().slice(0, 80), px });
-      if (r.width > 0 && (r.left < 0 || r.right > innerWidth + 1 || r.top < 0 || r.bottom > innerHeight + 1)) {
+      if (r.width > 0 && (r.left < 0 || r.right > innerWidth + 1 || r.top < 0 || r.bottom > innerHeight + 1 || clippedByAncestor(el.parentElement, r))) {
         issues.push("Outside frame: " + txt.trim().slice(0, 70));
+      } else if (r.width > 0 && Number.isFinite(px) && px >= 28 && (r.top < 12 || r.left < 12 || r.right > innerWidth - 12 || r.bottom > innerHeight - 12)) {
+        issues.push("Tight frame margin: " + txt.trim().slice(0, 70));
       }
     }
     textSizes.sort((a, b) => a.px - b.px);

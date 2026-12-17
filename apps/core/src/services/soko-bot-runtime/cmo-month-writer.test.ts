@@ -404,7 +404,12 @@ describe("writeCmoMonthPieces", () => {
       ["p3", 3, "Words of p3"],
     ]);
     // Core schedules and starts the pictures at once.
-    expect(m.startCmoProduction).toHaveBeenCalledWith("bot-1");
+    expect(m.startCmoProduction).toHaveBeenCalledWith("bot-1", {
+      harnessChain: {
+        startedAtMs: expect.any(Number),
+        localJobsStarted: 0,
+      },
+    });
     // Each save is its own child call of this one.
     expect(new Set(calls.map((call) => call.toolCallId)).size).toBe(
       calls.length,
@@ -1344,6 +1349,10 @@ describe("writeCmoMonthPieces", () => {
     );
     expect(m.startCmoProduction).toHaveBeenCalledWith("bot-1", {
       onlyForEntryIds: ["entry-new"],
+      harnessChain: {
+        startedAtMs: expect.any(Number),
+        localJobsStarted: 0,
+      },
     });
   });
 
@@ -6149,6 +6158,116 @@ describe("batch sizing, parallel save prefetches, and structured telemetry", () 
         input,
         expect.any(String),
         0.012,
+      );
+    } finally {
+      envSpy.mockRestore();
+    }
+  });
+
+  it("preserves seed firstComment source URL when text harness returns null firstComment on a news post", async () => {
+    const envSpy = vi.spyOn(envMod, "getEnv").mockReturnValue({
+      ...envMod.getEnv(),
+      CMO_CREATIVE_HARNESS_ENABLED: true,
+      CMO_PIECE_HARNESS_MODE: "all",
+    });
+    try {
+      m.brain = {
+        profile: {
+          company: {
+            answer: "NMKR mints NFTs via API.",
+            findings: [],
+            openQuestions: [],
+          },
+        },
+        questions: [],
+        voice: {
+          tone: "Direct",
+          do: [],
+          dont: [],
+          neverSay: ["Magic solution"],
+          examples: ["Build your own mint."],
+        },
+      };
+      m.runTextPieceHarness.mockReset();
+      m.runTextPieceHarness.mockResolvedValueOnce({
+        caption: "Cardano shipped CIP-113 on mainnet today. Link in the reply.",
+        firstComment: null,
+        drafts: 1,
+        review: "Clear news lead.",
+        claudeReview: null,
+        totalUsd: 0.01,
+        settledUsd: 0.01,
+        charges: [],
+      });
+      const post = piece("x-news-1", {
+        channel: "x",
+        format: "post",
+        angle: "news_share",
+        title: "Cardano CIP live",
+        brief: "Explain what changed and include source URL in firstComment.",
+        claim: "CIP-113 launched on Cardano mainnet today.",
+      });
+      const tools = runtime();
+      m.loadCmoProductionTurnSnapshot.mockResolvedValueOnce({
+        versionId: "version-1",
+        approvedAtMs: Date.now() - 60_000,
+        entryIds: [post.id],
+        postRevisions: {},
+      });
+      m.readCmoProduction
+        .mockResolvedValueOnce({
+          version: { id: "version-1" },
+          strategy: { ...strategy, calendar: [post] },
+          pending: [post],
+          failedMedia: new Set<string>(),
+        })
+        .mockResolvedValue({
+          version: { id: "version-1" },
+          strategy: {
+            ...strategy,
+            calendar: [
+              {
+                ...post,
+                draft:
+                  "Cardano shipped CIP-113 on mainnet today. Link in the reply.",
+                firstComment: "https://cardano.org/news/cip-113",
+              },
+            ],
+          },
+          pending: [],
+          failedMedia: new Set<string>(),
+        });
+      m.getSocialPost.mockResolvedValue({
+        id: post.id,
+        provider: "x",
+        revision: 1,
+        marketingStrategyId: "version-1",
+        planning: { format: "post" },
+        socialConnection: { subscriptionType: null },
+      });
+      m.generateText.mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written(post.id, {
+              draft:
+                "Cardano shipped CIP-113 on mainnet today. Link in the reply.",
+              firstComment: "https://cardano.org/news/cip-113",
+            }),
+          ],
+        },
+      });
+
+      await writeCmoMonthPieces(tools as never, input, {
+        turn: { ...authorizedTurn, versionId: "cmo-v38" },
+      } as never);
+
+      expect(
+        tools.executeTool.mock.calls.map(([call]) => call.input),
+      ).toContainEqual(
+        expect.objectContaining({
+          postId: post.id,
+          firstComment: "https://cardano.org/news/cip-113",
+        }),
       );
     } finally {
       envSpy.mockRestore();

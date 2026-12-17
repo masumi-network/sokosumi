@@ -124,6 +124,72 @@ export function cmoPlainWordsLine(): string {
   );
 }
 
+export const CMO_STANDARD_PILLARS = [
+  "Education",
+  "Product",
+  "Social Proof",
+  "Behind the Scenes",
+  "Inspiration",
+  "Entertainment",
+  "Community",
+  "Promotional",
+] as const;
+
+const STANDARD_PILLAR_CANONICAL = new Map<string, string>(
+  CMO_STANDARD_PILLARS.map((name) => [name.toLowerCase(), name]),
+);
+
+/** True when `contentLanguage` is unset or specifies English (`"English"`, `"en"`, `"en-US"`). */
+export function isEnglishCmoContentLanguage(
+  contentLanguage?: string | null,
+): boolean {
+  const trimmed = contentLanguage?.trim();
+  if (!trimmed) return true;
+  return /^(?:en(?:glish)?)(?:[-_\s]|$)/i.test(trimmed);
+}
+
+/**
+ * Checks that every pillar name in an English-language strategy matches one of
+ * the 8 plain standard pillars without duplicates. Returns concrete fix notes.
+ */
+export function cmoNonStandardPillarProblems(
+  pillars: readonly { name: string }[],
+  contentLanguage?: string | null,
+): string[] {
+  if (pillars.length === 0 || !isEnglishCmoContentLanguage(contentLanguage)) {
+    return [];
+  }
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  const nonStandard: string[] = [];
+  const duplicates: string[] = [];
+  for (const pillar of pillars) {
+    const normalized = pillar.name.trim().replace(/\s+/g, " ").toLowerCase();
+    if (!normalized) continue;
+    const canonical = STANDARD_PILLAR_CANONICAL.get(normalized);
+    if (!canonical) {
+      nonStandard.push(pillar.name.trim());
+      continue;
+    }
+    if (seen.has(canonical)) {
+      duplicates.push(pillar.name.trim());
+    } else {
+      seen.add(canonical);
+    }
+  }
+  if (nonStandard.length > 0) {
+    problems.push(
+      `these pillars use invented custom titles (${nonStandard.map((n) => `"${n}"`).join(", ")}) instead of the plain standard pillar names: rename every pillar strictly to one of ${CMO_STANDARD_PILLARS.join(", ")}, put the brand-specific buyer angle in each pillar's why (<= 12 plain words), and move affected calendar entries to the matching standard pillar name.`,
+    );
+  }
+  if (duplicates.length > 0) {
+    problems.push(
+      `duplicate standard pillars (${duplicates.map((n) => `"${n}"`).join(", ")}); keep each pillar on a distinct standard name from ${CMO_STANDARD_PILLARS.join(", ")}.`,
+    );
+  }
+  return problems;
+}
+
 const RESEARCH_ID_RE = /\bi\d{1,4}\b/g;
 const INTERNAL_SLOT_ID_RE =
   /\b(?:m-[a-z]+-\d{8}-\d+|(?:yt|tt|ig|fb|li|x)\d{4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\d{2}-[a-z]{2,4}-[a-z0-9]+|w\d+-\d{1,3})\b/gi;
@@ -199,6 +265,11 @@ export function stripCmoInternalIds(text: string): string {
   // Trailing/inline prepositional refs: "from i23:", "with i17:", "per i16", "citing i3, i7 and i11"
   out = out.replace(
     /\s+\b(?:[Ff]rom|[Ww]ith|[Pp]er|[Vv]ia|[Cc]iting|[Uu]sing|[Oo]n)\s+\bi\d{1,4}\b(?:(?:,\s*(?:(?:and|AND|&)\s+)?|\s+(?:and|AND|&)\s+)\bi\d{1,4}\b)*(?=\s*[:;.,!?]|\s|$)/g,
+    "",
+  );
+  // Bare semicolon/comma/colon citation tails: "; i2.", ": i2, i3.", ", i2."
+  out = out.replace(
+    /\s*[;:,]\s*\bi\d{1,4}\b(?:(?:\s*,\s*|\s+(?:and|AND|&)\s+)\bi\d{1,4}\b)*(?=\s*[.;!?]|\s*$)/g,
     "",
   );
   // Remaining standalone research ids or internal slot ids

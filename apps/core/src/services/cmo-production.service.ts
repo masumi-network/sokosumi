@@ -177,6 +177,8 @@ const RUN_ACTIVE = new Set<SokoBotTurnStatus>([
 /** A Social post of the approved version: its entry and its media files. */
 export type CmoPiece = CmoCalendarEntry & {
   media: readonly string[];
+  /** Non-empty first comment / reply attached to the SocialPost row, if any. */
+  firstComment?: string | null;
   /** Raw SocialPost status when backed by a Social post row. */
   socialPostStatus?: SocialPostStatus;
   videoSettings?: CmoVideoSettings;
@@ -286,6 +288,7 @@ function strategySocialPieces(
 ): CmoPiece[] {
   return posts.map((post) => ({
     ...post.entry,
+    ...(post.firstComment ? { firstComment: post.firstComment } : {}),
     ...(post.status ? { socialPostStatus: post.status } : {}),
     ...(videoSettings ? { videoSettings } : {}),
     media: cmoPieceAttachments(post.entry, post.media).map(cmoMediaSource),
