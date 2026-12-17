@@ -3,7 +3,7 @@ import {
   EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT,
   EMAIL_CODE_SIGN_IN_METHODS_REMOVED,
 } from "@sokosumi/utils";
-import type { BetterAuthPlugin } from "better-auth";
+import type { BetterAuthPlugin, GenericEndpointContext } from "better-auth";
 import {
   APIError,
   createAuthEndpoint,
@@ -14,9 +14,12 @@ import type { emailOTP } from "better-auth/plugins/email-otp";
 
 import { resolveSignUpNameBody } from "./auth-user-name";
 import {
+  CLAUDE_PROVIDER_ID,
   consumeXSignUp,
   expireXSignUpCookie,
   readXSignUp,
+  sameClaudeEmail,
+  signUpProofProvider,
   X_ACCOUNT_EXISTS,
 } from "./auth-x-identity";
 
@@ -47,9 +50,21 @@ function isEmailCodeSignIn(ctx: { path?: string }): boolean {
 export function resolveEmailCodeSignUpLoginMethod(ctx: {
   path?: string;
   body?: { password?: unknown; xSignUpAttempt?: unknown };
-}): "email" | "twitter" | null {
+  getCookie?: GenericEndpointContext["getCookie"];
+  context?: GenericEndpointContext["context"];
+}): "email" | "twitter" | "claude" | null {
   if (!isEmailCodeSignIn(ctx)) return null;
-  if (typeof ctx.body?.xSignUpAttempt === "string") return "twitter";
+  const attempt = ctx.body?.xSignUpAttempt;
+  if (typeof attempt === "string") {
+    // The proof cookie names the provider; the row is gone by now.
+    const { getCookie, context } = ctx;
+    return getCookie &&
+      context &&
+      signUpProofProvider({ getCookie, context }, attempt) ===
+        CLAUDE_PROVIDER_ID
+      ? CLAUDE_PROVIDER_ID
+      : "twitter";
+  }
   return typeof ctx.body?.password === "string" ? "email" : null;
 }
 
@@ -144,7 +159,17 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
                     const found = await internalAdapter.findUserByEmail(
                       ...args,
                     );
-                    if (found) throw existingAccount();
+                    // Proving the address Claude reported is signing in to
+                    // its account once, which links Claude to it (ADR 0097).
+                    if (
+                      found &&
+                      !(
+                        xSignUp?.providerId === CLAUDE_PROVIDER_ID &&
+                        sameClaudeEmail(found.user.email, xSignUp.email)
+                      )
+                    ) {
+                      throw existingAccount();
+                    }
                     return found;
                   },
                 };
@@ -176,7 +201,7 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
                   await consumeXSignUp(ctx, xSignUp.identifier);
                   if (
                     await internalAdapter.findAccountByKey({
-                      providerId: "twitter",
+                      providerId: xSignUp.providerId,
                       accountId: xSignUp.accountId,
                     })
                   ) {
@@ -186,9 +211,11 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
                 const account = xSignUp
                   ? await internalAdapter.createAccount({
                       userId,
-                      providerId: "twitter",
+                      providerId: xSignUp.providerId,
                       accountId: xSignUp.accountId,
-                      providerHandle: xSignUp.providerHandle,
+                      ...(xSignUp.providerHandle
+                        ? { providerHandle: xSignUp.providerHandle }
+                        : {}),
                     })
                   : await internalAdapter.linkAccount({
                       userId,
@@ -206,7 +233,7 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
             if ("error" in result) throw result.error;
             // Publish cookies only after the credential has committed.
             ctx.responseHeaders = result.headers;
-            if (xSignUp) expireXSignUpCookie(ctx);
+            if (xSignUp) expireXSignUpCookie(ctx, xSignUp.providerId);
             return ctx.json(withCreated(result.response));
           } catch (error) {
             ctx.context.newSession = null;

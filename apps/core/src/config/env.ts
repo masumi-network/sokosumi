@@ -188,6 +188,10 @@ const baseEnvSchema = z.object({
   MICROSOFT_CLIENT_SECRET: z.string().min(1),
   X_CLIENT_ID: z.string().trim().optional(),
   X_CLIENT_SECRET: z.string().trim().optional(),
+  // Sign in with Claude on CMO.xyz's MCP server (ADR 0097). Off unless both
+  // are set; `scripts/setup-claude-sign-in.sh` creates the Console app.
+  CLAUDE_SIGN_IN_CLIENT_ID: z.string().trim().optional(),
+  CLAUDE_SIGN_IN_CLIENT_SECRET: z.string().trim().optional(),
   RESEND_API_KEY: z.string().min(1),
   RESEND_FROM_EMAIL: z.email().default("noreply@sokosumi.com"),
 
