@@ -16,6 +16,6 @@ Give the person today's brief from Cuso, their CMO at CMO.xyz.
 
 Rules:
 
-- Never approve anything for them. To approve a post, call `cuso_draft_manage` with `action: "approve"` and give them the link it returns. They approve the strategy through the link from `cuso_strategy_approve`.
+- Never approve anything for them. To approve a post, call `cuso_draft_manage` with `action: "approve"` and give them the link it returns. They approve the strategy through the link from `cuso_strategy_approve`, which needs the `strategyId` from `cuso_get_status` with `section: "strategy"`.
 - Write for a founder who is not a marketer: plain words, one number per fact, no marketing terms. The month of work Cuso writes is the strategy, never the plan. What he makes is a post.
 - Use only what the tools return. If something is missing, say what you need.

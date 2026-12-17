@@ -20,7 +20,7 @@ Nothing goes live because Claude said so. You approve the strategy and each post
 
 ## What data it sends
 
-The plugin itself sends nothing. When you use it, Claude sends your requests to CMO.xyz over the connector: your website address, your email if you sign up through Claude, what you ask Cuso, and the changes you ask for. CMO.xyz sends back your business's Cuso data, such as the Brand Brain, the strategy, posts and channels. Signing in happens on CMO.xyz; Claude never sees your password. To stop, disconnect CMO.xyz in Claude's connector settings.
+The plugin itself sends nothing. When you use it, Claude sends your requests to CMO.xyz over the connector: your website address, your email if you sign up through Claude, what you ask Cuso, and the changes you ask for. CMO.xyz sends back your business's Cuso data, such as the Brand Brain (what Cuso knows about your business), the strategy, posts and channels. Signing in happens on CMO.xyz; Claude never sees your password. To stop, disconnect CMO.xyz in Claude's connector settings.
 
 - Privacy policy: https://www.cmo.xyz/privacy
 - Terms: https://www.cmo.xyz/terms

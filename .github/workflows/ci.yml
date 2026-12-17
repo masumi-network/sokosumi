@@ -50,7 +50,9 @@ jobs:
     # workflow_dispatch has no PR diff, so it runs every leg.
     outputs:
       js: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.js }}
-      web: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.web }}
+      # Also on a `cmo-plugin` match: the Claude plugin's test, which runs
+      # in Test Web, checks that Core still registers the tools it names.
+      web: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.cmo-plugin == 'true' || steps.filter.outputs.web }}
       core: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.core }}
       # Also on a `packages-database` match outside `packages` (Core's
       # crossing keys). Falls back to the raw `packages` value, so an empty

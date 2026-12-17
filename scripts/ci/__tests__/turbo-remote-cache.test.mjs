@@ -402,8 +402,9 @@ describe("GitHub OIDC remote cache wiring", () => {
       assert.match(
         jobBlock(ci, "changes"),
         new RegExp(
-          // `packages` also starts on a `packages-database` match.
-          `\\n      ${output}: \\$\\{\\{ github\\.event_name == 'workflow_dispatch' \\|\\| ${output === "packages" ? "steps\\.filter\\.outputs\\.packages-database == 'true' \\|\\| " : ""}steps\\.filter\\.outputs\\.${output} \\}\\}\\n`,
+          // `packages` also starts on a `packages-database` match, and
+          // `web` on a `cmo-plugin` match.
+          `\\n      ${output}: \\$\\{\\{ github\\.event_name == 'workflow_dispatch' \\|\\| ${{ packages: "steps\\.filter\\.outputs\\.packages-database == 'true' \\|\\| ", web: "steps\\.filter\\.outputs\\.cmo-plugin == 'true' \\|\\| " }[output] ?? ""}steps\\.filter\\.outputs\\.${output} \\}\\}\\n`,
         ),
         `changes must run ${output} on workflow_dispatch`,
       );

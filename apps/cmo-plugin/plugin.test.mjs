@@ -2,10 +2,14 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+// A relative import, not a workspace dependency: every file here ships, and
+// the package.json must not name the platform's packages.
 import { cmoJargonIn } from "../../packages/utils/src/cmo-plain-words.ts";
 
-// The checks `claude plugin validate` and the directory make, so CI catches a
-// broken plugin without the Claude CLI.
+// The plugin's required fields, the directory's README and bin/ rules, and
+// CMO.xyz's naming and voice rules, so CI catches a broken plugin without the
+// Claude CLI. `claude plugin validate apps/cmo-plugin` still checks the full
+// manifest schema.
 const pluginDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(pluginDir, "../..");
 const read = (path) => readFileSync(join(pluginDir, path), "utf8");
@@ -18,7 +22,8 @@ const commandFiles = readdirSync(join(pluginDir, "commands")).map(
 /** Every file the plugin ships, as paths relative to the plugin folder. */
 function pluginFiles(dir = pluginDir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    if (entry.name === "node_modules") return [];
+    // Ignored by Git, so never shipped.
+    if (entry.name === "node_modules" || entry.name === ".turbo") return [];
     const path = join(dir, entry.name);
     return entry.isDirectory()
       ? pluginFiles(path)
