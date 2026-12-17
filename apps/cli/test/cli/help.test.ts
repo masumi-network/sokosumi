@@ -243,6 +243,18 @@ test("--agent goes with coworkers setup, nowhere else", async () => {
   // Past the flag check the run fails for another reason (no login), never the misplaced-flag error.
   const past = await fail(["coworkers", "setup", "--agent", "claude-code"]);
   assert.doesNotMatch(past.message, /only works with/);
+  const other = await fail([
+    "coworkers",
+    "setup",
+    "--agent",
+    "codex",
+    "--skill",
+    "x",
+  ]);
+  assert.match(
+    other.message,
+    /--skill only works with sokosumi skills install/,
+  );
   const { message } = await fail(["tasks", "list", "--agent", "claude-code"]);
   assert.match(message, /--agent only works with sokosumi skills install/);
 });

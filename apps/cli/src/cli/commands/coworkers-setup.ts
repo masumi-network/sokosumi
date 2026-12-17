@@ -382,6 +382,17 @@ export async function runCoworkersSetup({
       "You are in no Organization Workspace. Create or join one in the Sokosumi web app (Workspace switcher), then run `sokosumi coworkers setup` again. Nothing changed.",
     );
 
+  const agentFlag = asArray(option(options, "agent"));
+  if (
+    agentFlag.length > 1 ||
+    (agentFlag[0] !== undefined &&
+      !CHAT_AGENTS.includes(agentFlag[0] as ChatAgent))
+  )
+    throw new CliError(
+      "VALIDATION",
+      `--agent takes one of: ${CHAT_AGENTS.join(", ")}. Nothing changed.`,
+    );
+
   let step: StepName = "Vendor";
   let coworker: Coworker | undefined;
   let id = "";
@@ -533,6 +544,13 @@ export async function runCoworkersSetup({
       id,
     );
     choices = readChatRuntimeChoices(runtime, context.homeDir);
+    const savedAgent = choices.agentDir
+      ? (choices.agent ?? "codex")
+      : undefined;
+    const switching =
+      agentFlag[0] !== undefined &&
+      savedAgent !== undefined &&
+      agentFlag[0] !== savedAgent;
 
     // 3. Workspace access in one Organization Workspace.
     step = "Workspace access";
@@ -766,7 +784,7 @@ export async function runCoworkersSetup({
       const keep =
         stored?.roomId === roomId &&
         !renew &&
-        (Number.isNaN(until) || left > 0);
+        (Number.isNaN(until) || left > 0 || switching);
       if (keep && stored)
         record(
           step,
@@ -831,19 +849,6 @@ export async function runCoworkersSetup({
 
     // 6. The local agent: which one, install, its own home and model login, a working folder.
     step = "Local agent";
-    const agentFlag = asArray(option(options, "agent"));
-    if (
-      agentFlag.length > 1 ||
-      (agentFlag[0] !== undefined &&
-        !CHAT_AGENTS.includes(agentFlag[0] as ChatAgent))
-    )
-      throw new Halt(
-        "stopped",
-        `--agent takes one of: ${CHAT_AGENTS.join(", ")}.`,
-      );
-    const savedAgent = choices.agentDir
-      ? (choices.agent ?? "codex")
-      : undefined;
     let agent = (agentFlag[0] as ChatAgent | undefined) ?? savedAgent;
     if (!agent && interactive) {
       const answer = await context.ask(
@@ -854,8 +859,15 @@ export async function runCoworkersSetup({
     agent ??= "codex";
     // Another agent than last time: its own folders, and the old choices stay
     // on disk until the new agent is ready, so a stop leaves the old one working.
-    const switching = savedAgent !== undefined && agent !== savedAgent;
-    const prior: ChatRuntimeChoices = switching ? {} : choices;
+    // A switch changes the agent and what belongs to it: the saved room,
+    // organization and working folder stay, and the other agent's own
+    // folders, home and host come back when it is chosen again.
+    const prior: ChatRuntimeChoices = switching
+      ? {
+          cwd: choices.cwd,
+          ...(choices.previous?.agent === agent ? choices.previous : {}),
+        }
+      : choices;
     const claude = agent === "claude-code";
     const agentPackage = CHAT_AGENT_PACKAGES[agent];
     const spec = agentPackageSpec(agent);
@@ -894,6 +906,7 @@ export async function runCoworkersSetup({
         return false;
       }
     };
+    let installNow = false;
     if (existsSync(agentAcpCommand(agent, agentDir))) {
       if (!pinnedInstall())
         throw new Halt(
@@ -915,24 +928,8 @@ export async function runCoworkersSetup({
           "stopped",
           `Install it with \`npm install --ignore-scripts --prefix ${shellSingleQuote(agentDir)} ${spec}\`, or add --yes.`,
         );
-      mkdirSync(agentDir, { recursive: true });
-      // No install script runs: npm would run it outside the sandbox.
-      if (
-        context.run("npm", [
-          "install",
-          "--ignore-scripts",
-          "--prefix",
-          agentDir,
-          "--no-fund",
-          "--no-audit",
-          spec,
-        ]) !== 0 ||
-        !existsSync(agentAcpCommand(agent, agentDir)) ||
-        !pinnedInstall()
-      )
-        throw new Error(`npm could not install ${spec} into ${agentDir}.`);
+      installNow = true;
     }
-    if (!switching) save({ agent, agentDir });
     const agentHome = absolute(
       await choose(
         `Agent home (its own model login, not your ${claude ? "~/.claude" : "~/.codex"})`,
@@ -977,11 +974,15 @@ export async function runCoworkersSetup({
       if (cwd) mkdirSync(cwd, { recursive: true });
     }
     const owner = credentialOwner(runtime);
-    // The rules runtime serve enforces, before the login and before Ready.
-    if (
-      !check ||
-      [agentHome, cwd].every((path) => path === undefined || existsSync(path))
-    )
+    // The rules runtime serve enforces, before any install, the login and Ready.
+    const folders = () => {
+      if (
+        check &&
+        ![agentHome, cwd].every(
+          (path) => path === undefined || existsSync(path),
+        )
+      )
+        return;
       try {
         checkAgentFolders(cwd, modules, agentHome);
       } catch (error) {
@@ -990,6 +991,28 @@ export async function runCoworkersSetup({
           `${error instanceof Error ? error.message : String(error)}. Choose other folders with --agent-dir, --agent-home${claude ? "" : " and --cwd"}.`,
         );
       }
+    };
+    folders();
+    if (installNow) {
+      mkdirSync(agentDir, { recursive: true });
+      // No install script runs: npm would run it outside the sandbox.
+      if (
+        context.run("npm", [
+          "install",
+          "--ignore-scripts",
+          "--prefix",
+          agentDir,
+          "--no-fund",
+          "--no-audit",
+          spec,
+        ]) !== 0 ||
+        !existsSync(agentAcpCommand(agent, agentDir)) ||
+        !pinnedInstall()
+      )
+        throw new Error(`npm could not install ${spec} into ${agentDir}.`);
+      folders();
+    }
+    if (!switching) save({ agent, agentDir });
     const hosts = CHOICE_INFERENCE_HOSTS[agent];
     let inferenceHost =
       asArray(option(options, "allow-inference-host"))[0] ??
@@ -1086,7 +1109,24 @@ export async function runCoworkersSetup({
     }
     // A switch is saved only after the Check step, so a failed check leaves the old agent serving.
     const commit = () =>
-      save({ agent, agentDir, agentHome, inferenceHost, cwd });
+      save({
+        agent,
+        agentDir,
+        agentHome,
+        inferenceHost,
+        // Claude Code has no working folder: the saved one waits for Codex.
+        ...(cwd ? { cwd } : {}),
+        ...(switching && savedAgent
+          ? {
+              previous: {
+                agent: savedAgent,
+                agentDir: choices.agentDir,
+                agentHome: choices.agentHome,
+                inferenceHost: choices.inferenceHost,
+              },
+            }
+          : {}),
+      });
     if (!switching) commit();
     record(
       step,

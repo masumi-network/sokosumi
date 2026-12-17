@@ -24,7 +24,15 @@ import {
   type Socket,
 } from "node:net";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import {
+  basename,
+  delimiter,
+  dirname,
+  isAbsolute,
+  join,
+  resolve,
+  sep,
+} from "node:path";
 
 import {
   assertPinnedClaude,
@@ -109,6 +117,13 @@ export interface ConfinedAgent {
 
 function real(path: string): string {
   return realpathSync.native(path);
+}
+
+/** `real`, but a folder not made yet (the install's) counts under its nearest existing parent. */
+function seen(path: string): string {
+  if (existsSync(path)) return real(path);
+  const parent = dirname(resolve(path));
+  return parent === path ? path : join(seen(parent), basename(path));
 }
 
 function within(path: string, parent: string): boolean {
@@ -478,9 +493,9 @@ export function checkAgentFolders(
   modulesPath: string,
   homePath: string | undefined,
 ): void {
-  const cwd = cwdPath === undefined ? undefined : real(cwdPath);
-  const modules = real(modulesPath);
-  const home = homePath === undefined ? undefined : real(homePath);
+  const cwd = cwdPath === undefined ? undefined : seen(cwdPath);
+  const modules = seen(modulesPath);
+  const home = homePath === undefined ? undefined : seen(homePath);
   if (cwd) refuseBroad(cwd, "--cwd");
   refuseBroad(dirname(modules), "The agent's install directory");
   if (cwd && (within(cwd, modules) || within(modules, cwd))) {

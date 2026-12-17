@@ -326,15 +326,19 @@ export async function runCli(
     await printHelp(helpWords, options, dependencies, stdout);
     return { help: true };
   }
+  const setup = positionals[0] === "coworkers" && positionals[1] === "setup";
+  // coworkers setup takes --agent and --yes; every other install flag stays misplaced there.
   const installFlag = (
     ["agent", "skill", "global", "project", "yes"] as const
-  ).find((name) => options[name] !== undefined);
-  const setup = positionals[0] === "coworkers" && positionals[1] === "setup";
+  ).find(
+    (name) =>
+      options[name] !== undefined &&
+      !(setup && (name === "agent" || name === "yes")),
+  );
   const misplaced = options.all
     ? "--all only works with sokosumi help."
     : installFlag &&
-        !(positionals[0] === "skills" && positionals[1] === "install") &&
-        !((installFlag === "yes" || installFlag === "agent") && setup)
+        !(positionals[0] === "skills" && positionals[1] === "install")
       ? `--${installFlag} only works with sokosumi skills install${installFlag === "yes" || installFlag === "agent" ? " and coworkers setup" : ""}.`
       : undefined;
   if (misplaced) {
