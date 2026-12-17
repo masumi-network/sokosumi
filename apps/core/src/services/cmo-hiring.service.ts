@@ -852,16 +852,25 @@ export async function restartCmoInPlace(input: {
             const commercialJobs = await tx.projectImageJob.findMany({
               where: {
                 projectId: cuso.projectId,
-                idempotencyKey: { startsWith: CMO_COMMERCIAL_PREFIX },
+                NOT: { idempotencyKey: { startsWith: "retired:" } },
+                OR: [
+                  { idempotencyKey: { startsWith: CMO_COMMERCIAL_PREFIX } },
+                  {
+                    kind: "TALKING_VIDEO",
+                    settings: {
+                      path: ["commercialBrief"],
+                      not: Prisma.AnyNull,
+                    },
+                  },
+                ],
               },
               select: { id: true, idempotencyKey: true },
             });
             for (const row of commercialJobs) {
-              if (!row.idempotencyKey) continue;
               await tx.projectImageJob.update({
                 where: { id: row.id },
                 data: {
-                  idempotencyKey: `retired:${row.id}:${row.idempotencyKey}`,
+                  idempotencyKey: `retired:${row.id}:${row.idempotencyKey ?? "adhoc"}`,
                 },
               });
             }

@@ -2514,8 +2514,8 @@ describe("commercial production", () => {
   });
   it("requires a real product source, a distinct key and room for a retry before spending", async () => {
     await expect(
-      createCommercialVideoJob({ ...request, maxCredits: 151 }),
-    ).rejects.toThrow("152");
+      createCommercialVideoJob({ ...request, maxCredits: 191 }),
+    ).rejects.toThrow("192");
     await expect(
       createCommercialVideoJob({
         ...request,
@@ -2725,7 +2725,7 @@ describe("commercial production", () => {
       falRequestId: "fal-2",
       settleLeaseOwner: null,
       settleLeaseAt: null,
-      chargedCents: convertCreditsToCents(152),
+      chargedCents: convertCreditsToCents(192),
     });
     const { film } = stored.settings as {
       film: { takes: unknown[]; processing: boolean; providerRetries: number };
@@ -2856,7 +2856,7 @@ describe("commercial production", () => {
       speakVoiceoverMock,
     );
     expect(submitToQueueMock).toHaveBeenCalledTimes(1);
-    expect(stored.chargedCents).toBe(convertCreditsToCents(152));
+    expect(stored.chargedCents).toBe(convertCreditsToCents(192));
     jobFindUniqueMock.mockImplementation(async () => ({ ...stored }));
     await createCommercialVideoJob(request);
     expect(filmMocks.directCommercial).toHaveBeenCalledOnce();

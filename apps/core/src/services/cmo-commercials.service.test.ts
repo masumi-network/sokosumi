@@ -326,6 +326,71 @@ describe("listCmoCommercials", () => {
 
     expect(items.map((item) => item.scheduledDate)).toEqual(["2026-12-11"]);
   });
+
+  it("surfaces active/completed Chat commercials on Calendar, hides failed Chat retries, and replaces stale failed weekly cards", async () => {
+    projectImageJobFindMany.mockResolvedValue([
+      {
+        id: JOB_ID_1,
+        idempotencyKey: "soko-bot:turn-2:call-1",
+        status: "SUCCEEDED",
+        prompt: "Make a fresh 30-second commercial for Acme Pay.",
+        settings: {
+          commercialBrief: {
+            product: "Acme Pay",
+            angle: "Branded checkout",
+            durationSeconds: 30,
+            aspectRatio: "9:16",
+          },
+        },
+        error: null,
+        createdAt: new Date("2026-12-10T10:00:00Z"),
+        asset: { id: "asset-1", durationSeconds: 30 },
+      },
+      {
+        id: JOB_ID_2,
+        idempotencyKey: "soko-bot:turn-1:call-1",
+        status: "FAILED",
+        prompt: "Earlier failed chat retry",
+        settings: {
+          commercialBrief: {
+            product: "Acme Pay",
+            durationSeconds: 30,
+            aspectRatio: "9:16",
+          },
+        },
+        error: "Render failed.",
+        createdAt: new Date("2026-12-10T09:00:00Z"),
+        asset: null,
+      },
+      {
+        id: JOB_ID_3,
+        idempotencyKey: "cmo-commercial:2026-12-07:2",
+        status: "FAILED",
+        prompt: "Make a commercial for Acme.\nFocus on Checkout.",
+        settings: { aspectRatio: "9:16" },
+        error: "Render failed.",
+        createdAt: new Date("2026-12-09T08:00:00Z"),
+        asset: null,
+      },
+    ]);
+
+    const items = await listCmoCommercials({
+      projectId: "proj-1",
+      workspaceId: "ws-1",
+      organizationId: "org-1",
+      userId: "user-1",
+    });
+
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      id: JOB_ID_1,
+      week: "2026-12-07",
+      scheduledDate: "2026-12-10",
+      status: "COMPLETED",
+      title: "Commercial: Acme Pay",
+      videoUrl: "https://blob.example/commercial.mp4",
+    });
+  });
 });
 
 describe("scheduleCmoCommercial", () => {

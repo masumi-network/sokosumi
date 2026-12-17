@@ -113,7 +113,7 @@ Specify one adult's wardrobe and features in person. Put light, palette, materia
   totalTokens += attempt.tokens;
   let violations = commercialCopyViolations(attempt.story, brief, brand);
 
-  if (violations.length > 0) {
+  for (let repairs = 0; violations.length > 0 && repairs < 2; repairs += 1) {
     const repairPrompt = `${basePrompt}\n\nFix these validation errors in your previous draft and return the full corrected JSON:\n- ${violations.join("\n- ")}\n\nPrevious draft:\n${JSON.stringify(attempt.story)}`;
     attempt = await runDirection(repairPrompt);
     totalTokens += attempt.tokens;

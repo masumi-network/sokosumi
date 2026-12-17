@@ -1,4 +1,4 @@
-import type { ProjectImageJobStatus } from "@sokosumi/database";
+import { Prisma, type ProjectImageJobStatus } from "@sokosumi/database";
 import {
   CMO_OWNER_CONFIRMED_CHANNELS,
   type SocialPostMediaRef,
@@ -82,7 +82,50 @@ export interface CmoCommercialItem {
 }
 
 const CMO_COMMERCIALS_SHOWN = 24;
+const CMO_COMMERCIAL_RETIRED_PREFIX = "retired:";
 const STUDIO_JOB_SUFFIX_RE = /-([0-9a-f]{8})\.[a-z0-9]+$/i;
+
+function isCommercialBriefSettings(settings: unknown): boolean {
+  if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
+    return false;
+  }
+  const brief = (settings as Record<string, unknown>).commercialBrief;
+  return Boolean(brief && typeof brief === "object" && !Array.isArray(brief));
+}
+
+function isRetiredCommercialKey(idempotencyKey: string | null): boolean {
+  return (
+    typeof idempotencyKey === "string" &&
+    idempotencyKey.startsWith(CMO_COMMERCIAL_RETIRED_PREFIX)
+  );
+}
+
+function parseJobCommercialSlot(job: {
+  idempotencyKey: string | null;
+  settings: unknown;
+  createdAt: Date;
+}): {
+  week: string;
+  slotIndex: 0 | 1 | 2;
+  scheduledDate: string;
+  isWeekly: boolean;
+} | null {
+  if (isRetiredCommercialKey(job.idempotencyKey)) return null;
+  if (typeof job.idempotencyKey === "string") {
+    const weekly = parseCmoCommercialKey(job.idempotencyKey);
+    if (weekly) return { ...weekly, isWeekly: true };
+  }
+  if (!isCommercialBriefSettings(job.settings)) return null;
+  const day = (job.createdAt.getUTCDay() + 6) % 7;
+  const monday = new Date(job.createdAt);
+  monday.setUTCDate(job.createdAt.getUTCDate() - day);
+  return {
+    week: monday.toISOString().slice(0, 10),
+    slotIndex: day < 2 ? 0 : day < 4 ? 1 : 2,
+    scheduledDate: job.createdAt.toISOString().slice(0, 10),
+    isWeekly: false,
+  };
+}
 const ACTIVE_LINKED_POST_STATUSES = new Set([
   "SCHEDULED",
   "PUBLISHING",
@@ -151,8 +194,15 @@ export async function listCmoCommercials(input: {
   const jobs = await prisma.projectImageJob.findMany({
     where: {
       projectId: input.projectId,
-      idempotencyKey: { startsWith: CMO_COMMERCIAL_PREFIX },
       kind: "TALKING_VIDEO",
+      NOT: { idempotencyKey: { startsWith: CMO_COMMERCIAL_RETIRED_PREFIX } },
+      OR: [
+        { idempotencyKey: { startsWith: CMO_COMMERCIAL_PREFIX } },
+        {
+          status: { notIn: ["FAILED", "CANCELED"] },
+          settings: { path: ["commercialBrief"], not: Prisma.AnyNull },
+        },
+      ],
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: CMO_COMMERCIALS_SHOWN,
@@ -173,12 +223,16 @@ export async function listCmoCommercials(input: {
     },
   });
 
-  const parsedJobs = jobs
+  const candidateJobs = jobs
     .map((job) => {
-      const parsed = parseCmoCommercialKey(job.idempotencyKey);
+      const parsed = parseJobCommercialSlot(job);
       if (!parsed) return null;
-      if (input.from && parsed.scheduledDate < input.from) return null;
-      if (input.to && parsed.scheduledDate > input.to) return null;
+      if (
+        !parsed.isWeekly &&
+        (job.status === "FAILED" || job.status === "CANCELED")
+      ) {
+        return null;
+      }
       return { job, parsed };
     })
     .filter(
@@ -186,9 +240,32 @@ export async function listCmoCommercials(input: {
         entry,
       ): entry is {
         job: (typeof jobs)[number];
-        parsed: NonNullable<ReturnType<typeof parseCmoCommercialKey>>;
+        parsed: NonNullable<ReturnType<typeof parseJobCommercialSlot>>;
       } => entry !== null,
     );
+
+  // If an ad-hoc/Chat commercial (e.g. "Ask Cuso to try again") is active or
+  // completed in the same week on or after a failed weekly slot, hide the stale
+  // failed weekly card so the Calendar shows the replacement cleanly.
+  const latestActiveAdHocByWeek = new Map<string, number>();
+  for (const { job, parsed } of candidateJobs) {
+    if (parsed.isWeekly) continue;
+    const prev = latestActiveAdHocByWeek.get(parsed.week) ?? -Infinity;
+    latestActiveAdHocByWeek.set(
+      parsed.week,
+      Math.max(prev, job.createdAt.getTime()),
+    );
+  }
+  const parsedJobs = candidateJobs.filter(({ job, parsed }) => {
+    if (input.from && parsed.scheduledDate < input.from) return false;
+    if (input.to && parsed.scheduledDate > input.to) return false;
+    if (!parsed.isWeekly) return true;
+    if (job.status !== "FAILED" && job.status !== "CANCELED") return true;
+    const replacementAt = latestActiveAdHocByWeek.get(parsed.week);
+    return (
+      replacementAt === undefined || replacementAt < job.createdAt.getTime()
+    );
+  });
 
   if (parsedJobs.length === 0) return [];
 
@@ -333,8 +410,8 @@ export async function scheduleCmoCommercial(
     where: {
       id: input.jobId,
       projectId: cuso.projectId,
-      idempotencyKey: { startsWith: CMO_COMMERCIAL_PREFIX },
       kind: "TALKING_VIDEO",
+      NOT: { idempotencyKey: { startsWith: CMO_COMMERCIAL_RETIRED_PREFIX } },
     },
     select: {
       id: true,
@@ -353,7 +430,13 @@ export async function scheduleCmoCommercial(
       },
     },
   });
-  if (!job || !parseCmoCommercialKey(job.idempotencyKey)) {
+  if (
+    !job ||
+    isRetiredCommercialKey(job.idempotencyKey) ||
+    ((typeof job.idempotencyKey !== "string" ||
+      !parseCmoCommercialKey(job.idempotencyKey)) &&
+      !isCommercialBriefSettings(job.settings))
+  ) {
     throw new CmoNotFoundError("Weekly commercial not found");
   }
   if (job.status !== "SUCCEEDED" || !job.asset) {

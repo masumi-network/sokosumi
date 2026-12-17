@@ -1,4 +1,4 @@
-import type { Prisma } from "@sokosumi/database";
+import { Prisma } from "@sokosumi/database";
 import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 import {
   type CmoVideoSettings,
@@ -1457,8 +1457,12 @@ export async function readCmoCalendarRevision(
       ? prisma.projectImageJob.aggregate({
           where: {
             projectId,
-            idempotencyKey: { startsWith: CMO_COMMERCIAL_PREFIX },
             kind: "TALKING_VIDEO",
+            NOT: { idempotencyKey: { startsWith: "retired:" } },
+            OR: [
+              { idempotencyKey: { startsWith: CMO_COMMERCIAL_PREFIX } },
+              { settings: { path: ["commercialBrief"], not: Prisma.AnyNull } },
+            ],
           },
           _count: { _all: true },
           _max: { updatedAt: true },

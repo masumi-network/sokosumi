@@ -57,8 +57,42 @@ describe("Cuso's commercial week", () => {
     expect(where.project.sokoBots.some.versionId.in).toContain("cmo-v35");
     expect(where.project.sokoBots.some.versionId.in).not.toContain("cmo-v34");
     expect(select.project.select.imageJobs.where).toEqual({
-      idempotencyKey: key(3),
+      idempotencyKey: { startsWith: `cmo-commercial:${monday}:` },
     });
+  });
+
+  it("grants mid-week Starter and Growth signups their weekly commercial without backfilling", async () => {
+    // Starter signed up on Friday still gets its 1/week commercial (slot 1).
+    expect(
+      await nextCmoCommercial(workspace("starter").db, "project", friday),
+    ).toMatchObject({ index: 0, idempotencyKey: key(1) });
+    // Once slot 1 exists, Starter gets no second commercial that week.
+    expect(
+      await nextCmoCommercial(
+        workspace("starter", [key(1)]).db,
+        "project",
+        friday,
+      ),
+    ).toBeNull();
+    // Growth signed up on Friday gets slot 2 (does not backfill slot 1).
+    expect(
+      await nextCmoCommercial(workspace("growth").db, "project", friday),
+    ).toMatchObject({ index: 1, idempotencyKey: key(2) });
+    expect(
+      await nextCmoCommercial(
+        workspace("growth", [key(2)]).db,
+        "project",
+        friday,
+      ),
+    ).toBeNull();
+    // Downgrading Scale -> Growth after slot 3 ran does not backfill slot 2.
+    expect(
+      await nextCmoCommercial(
+        workspace("growth", [key(3)]).db,
+        "project",
+        friday,
+      ),
+    ).toBeNull();
   });
 
   it.each([

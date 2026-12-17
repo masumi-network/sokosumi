@@ -62,7 +62,7 @@ it.each([
   { hook: "How do you keep the pages dry?" },
   { narration: "voice ".repeat(24) },
 ])(
-  "rejects unsupported or overlong copy %j after 1 repair retry",
+  "rejects unsupported or overlong copy %j after 2 repair retries",
   async (variant) => {
     generate
       .mockResolvedValueOnce({
@@ -72,6 +72,10 @@ it.each([
       .mockResolvedValueOnce({
         output: { ...story, ...variant },
         usage: { totalTokens: 350 },
+      })
+      .mockResolvedValueOnce({
+        output: { ...story, ...variant },
+        usage: { totalTokens: 300 },
       });
     await expect(
       directCommercial(brief, brand + " It changed my life.", []),

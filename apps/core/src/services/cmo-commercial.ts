@@ -103,7 +103,16 @@ export function summarizeCmoCommercialJob(job: {
           ? settings.shape.trim()
           : null;
 
-  const title = pillar ? `Commercial: ${pillar}` : "Weekly commercial";
+  const product =
+    typeof brief?.product === "string" && brief.product.trim().length > 0
+      ? brief.product.trim()
+      : null;
+
+  const title = pillar
+    ? `Commercial: ${pillar}`
+    : product
+      ? `Commercial: ${product}`
+      : "Weekly commercial";
   return {
     title,
     pillar,
@@ -120,6 +129,18 @@ const WEEKLY_ADS: Record<CmoVolumeLevel, number> = {
   all_in: 3,
 };
 
+/**
+ * Active commercial window for the current UTC day of week (`0 = Mon .. 6 = Sun`).
+ * Every day maps to an eligible window for the plan's cadence (Starter: 1/wk all week,
+ * Growth: Mon-Tue slot 1 and Wed-Sun slot 2, Scale: Mon-Tue / Wed-Thu / Fri-Sun),
+ * so mid-week hires still get a commercial while upgrades never backfill earlier slots.
+ */
+function slotIndexForLevel(level: CmoVolumeLevel, day: number): 0 | 1 | 2 {
+  if (level === "steady") return 0;
+  if (level === "active") return day < 2 ? 0 : 1;
+  return day < 2 ? 0 : day < 4 ? 1 : 2;
+}
+
 // Monday, Wednesday and Friday UTC. A strategy revision or plan upgrade
 // must never reopen an earlier slot, including one that failed or was stopped.
 export async function nextCmoCommercial(
@@ -131,9 +152,7 @@ export async function nextCmoCommercial(
   const monday = new Date(now);
   monday.setUTCDate(now.getUTCDate() - day);
   const week = monday.toISOString().slice(0, 10);
-  // Only the current window can start. An upgrade never backfills older slots.
-  const index = day < 2 ? 0 : day < 4 ? 1 : 2;
-  const idempotencyKey = `${CMO_COMMERCIAL_PREFIX}${week}:${index + 1}`;
+  const weekPrefix = `${CMO_COMMERCIAL_PREFIX}${week}:`;
   const versions = CMO_SOKO_BOT_VERSION_IDS.filter((id) =>
     getSokoBotVersion(id).capabilities?.includes("generate_edited_video"),
   );
@@ -161,7 +180,7 @@ export async function nextCmoCommercial(
         select: {
           workspaceId: true,
           imageJobs: {
-            where: { idempotencyKey },
+            where: { idempotencyKey: { startsWith: weekPrefix } },
             select: { idempotencyKey: true },
           },
         },
@@ -192,7 +211,7 @@ export async function nextCmoCommercial(
           select: {
             workspaceId: true,
             imageJobs: {
-              where: { idempotencyKey },
+              where: { idempotencyKey: { startsWith: weekPrefix } },
               select: { idempotencyKey: true },
             },
           },
@@ -211,9 +230,24 @@ export async function nextCmoCommercial(
     level = "all_in";
   }
 
+  const index = slotIndexForLevel(level, day);
+  const idempotencyKey = `${weekPrefix}${index + 1}`;
+  const weekSlotsUsed = imageJobs.filter(
+    (job) =>
+      typeof job.idempotencyKey === "string" &&
+      job.idempotencyKey.startsWith(weekPrefix),
+  );
   if (
     index >= WEEKLY_ADS[level] ||
-    imageJobs.some((job) => job.idempotencyKey === idempotencyKey) ||
+    weekSlotsUsed.length >= WEEKLY_ADS[level] ||
+    weekSlotsUsed.some((job) => {
+      if (job.idempotencyKey === idempotencyKey) return true;
+      const parsed =
+        typeof job.idempotencyKey === "string"
+          ? parseCmoCommercialKey(job.idempotencyKey)
+          : null;
+      return parsed !== null && parsed.slotIndex >= index;
+    }) ||
     (await isEvalWorkspaceNow(db, workspaceId))
   )
     return null;

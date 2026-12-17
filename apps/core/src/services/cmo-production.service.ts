@@ -2630,6 +2630,9 @@ async function keepCmoCommercials(cuso: Cuso, now: Date): Promise<void> {
   ]
     .filter(Boolean)
     .join("\n");
+  const { creditsPerCommercialVideo } = await import(
+    "@/lib/image-studio/commercial-board"
+  );
   const { createCommercialVideoJob } = await import(
     "@/services/image-studio-jobs.service"
   );
@@ -2643,7 +2646,7 @@ async function keepCmoCommercials(cuso: Cuso, now: Date): Promise<void> {
     angle: COMMERCIAL_ANGLES[rotation % COMMERCIAL_ANGLES.length]!,
     durationSeconds: 30,
     aspectRatio: "9:16",
-    maxCredits: 174,
+    maxCredits: creditsPerCommercialVideo(30),
   });
 }
 
