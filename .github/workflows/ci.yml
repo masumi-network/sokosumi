@@ -129,6 +129,32 @@ jobs:
       - name: Run Tests
         run: pnpm exec turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi/mcp-ui --filter=cmo-website --filter=@cmo-xyz/cli
 
+  # Advisory pilot. Keep the image aligned with Web's Playwright pin.
+  web-browser:
+    name: Test Web browsers (advisory)
+    needs: changes
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.web != 'false' }}
+    runs-on: ubuntu-latest
+    container: mcr.microsoft.com/playwright:v1.65.2-noble
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - name: Start timer
+        run: echo "START=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Check browser image matches the installed Playwright
+        run: |
+          version=$(pnpm --filter web exec playwright --version | cut -d ' ' -f 2)
+          grep -Fqx "    container: mcr.microsoft.com/playwright:v$version-noble" .github/workflows/ci.yml
+      - name: Build Web dependencies
+        run: pnpm exec turbo run build prisma:generate --filter=web^... --output-logs=errors-only
+      - name: Run Chromium and WebKit
+        run: pnpm --filter web test:browser --maxWorkers=1
+      - name: Report browser result and elapsed time
+        if: always()
+        run: echo "Web browsers — ${{ job.status }} in $(($(date +%s) - START))s from first step" >> "$GITHUB_STEP_SUMMARY"
+
   # Core's PostgreSQL suites in a job of their own, beside the unit suite in
   # `Test Core` instead of after it: the unit suite no longer waits ~100s on
   # them, and a failure in one does not hide the other. The database is built
