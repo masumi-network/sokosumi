@@ -51,6 +51,19 @@ export default mergeConfig(
           takeBlockedRequests({ page }) {
             return blockedRequests.get(page)?.splice(0) ?? [];
           },
+          async setReducedMotion({ page }, reduce: boolean) {
+            await page.emulateMedia({
+              reducedMotion: reduce ? "reduce" : "no-preference",
+            });
+          },
+          async serveReceiptPicture({ page }, url: string) {
+            await page.route(url, (route) =>
+              route.fulfill({
+                contentType: "image/svg+xml",
+                body: '<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="384"><rect width="1440" height="384" fill="black"/></svg>',
+              }),
+            );
+          },
           async serveClampPicture({ page }) {
             // Playwright matches the most recently registered route first.
             await page.route(

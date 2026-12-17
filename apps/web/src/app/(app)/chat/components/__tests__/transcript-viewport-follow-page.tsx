@@ -247,7 +247,8 @@ function FollowRoom({ messageCount }: { messageCount: number }) {
 export function renderFollowPage({ messageCount = 40 } = {}) {
   const host = document.getElementById("fixture");
   if (!host) throw new Error("Missing follow fixture host");
-  createRoot(host).render(
+  const root = createRoot(host);
+  root.render(
     <NextIntlClientProvider
       locale="en"
       messages={messages}
@@ -259,4 +260,5 @@ export function renderFollowPage({ messageCount = 40 } = {}) {
       </TooltipProvider>
     </NextIntlClientProvider>,
   );
+  return root;
 }
