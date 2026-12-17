@@ -6,6 +6,10 @@ import { relativeLuminance, studioRgbColors } from "./palette";
 import { CARD_PAGE_NAME_SHIM, fallbackFontRule, fitCard } from "./video-cards";
 import { MIN_VIDEO_TYPE_SIZE, VIDEO_LAYOUTS } from "./video-layout";
 
+export const HOOK_VARIANTS = ["orbital", "sheet", "split", "monolith"] as const;
+export type HookVariant = (typeof HOOK_VARIANTS)[number];
+const HOOK_VARIANT_SET = new Set<string>(HOOK_VARIANTS);
+
 export interface VoiceoverCard {
   kind:
     | "hook"
@@ -19,6 +23,7 @@ export interface VoiceoverCard {
   title: string;
   detail: string;
   kicker: string;
+  variant?: HookVariant;
   image?: Uint8Array;
   dark?: boolean;
 }
@@ -79,11 +84,29 @@ p:empty,.frame:not(:has(img[src])){display:none}
 .kicker{color:var(--accent);font:700 40px/1.1 "Inter","${CAPTION_FONT_FAMILY}",sans-serif;text-transform:uppercase;letter-spacing:.06em;padding:12px 24px;border:2px solid ${accent}55;border-radius:30px;background:${accent}0e}
 .title{font-size:${size(126)}}
 .detail{font:700 ${size(58)}/1.1 "Inter","${CAPTION_FONT_FAMILY}",sans-serif;color:#d6dae5;letter-spacing:-.025em}
-body:has(.hook)::before{background:radial-gradient(circle at 104% -6%,#0b0d12 0 290px,${accent}aa 292px,${accent}17 493px,#10121a 495px 534px,${accent}65 536px,transparent 603px),radial-gradient(ellipse 82% 44% at 15% 40%,${accent}1f,transparent)}
-body:has(.hook)::after{top:69%;background:repeating-linear-gradient(-26deg,transparent 0 40px,${accent}22 41px,${accent}aa 147px,transparent 149px);mask-image:linear-gradient(transparent,black)}
-.hook .kicker{background:var(--accent);color:#0b0d12}
-.hook .title{font-size:${size(146)};text-shadow:0 8px 26px #08091166}
-.hook .title::after{content:"";display:block;width:184px;height:18px;margin-top:30px;background:linear-gradient(110deg,var(--accent) 0 65%,transparent 65% 71%,var(--accent) 71% 82%,transparent 82% 88%,var(--accent) 88% 98%,transparent 98%)}
+body:has(.orbital)::before{background:radial-gradient(circle at 104% -6%,#0b0d12 0 290px,${accent}aa 292px,${accent}17 493px,#10121a 495px 534px,${accent}65 536px,transparent 603px),radial-gradient(ellipse 82% 44% at 15% 40%,${accent}1f,transparent)}
+body:has(.orbital)::after{top:69%;background:repeating-linear-gradient(-26deg,transparent 0 40px,${accent}22 41px,${accent}aa 147px,transparent 149px);mask-image:linear-gradient(transparent,black)}
+.orbital .kicker{background:var(--accent);color:#0b0d12}
+.orbital .title{font-size:${size(146)};text-shadow:0 8px 26px #08091166}
+.orbital .title::after{content:"";display:block;width:184px;height:18px;margin-top:30px;background:linear-gradient(110deg,var(--accent) 0 65%,transparent 65% 71%,var(--accent) 71% 82%,transparent 82% 88%,var(--accent) 88% 98%,transparent 98%)}
+body:has(.sheet)::before{background:linear-gradient(142deg,${accent}7a,${accent}1c 36%,transparent 58%)}
+body:has(.sheet)::after{top:68%;background:repeating-linear-gradient(-16deg,${accent}22 0 8px,transparent 8px 72px);mask-image:linear-gradient(transparent,black)}
+.sheet{padding:44px 38px;background:linear-gradient(135deg,#f6f8fb,#e2e7f0);border-left:16px solid var(--accent);border-radius:16px 68px 16px 16px;box-shadow:0 24px 0 #0c1017,0 30px 0 ${accent}88}
+.sheet .kicker{background:#0b0d12;color:var(--accent);border-color:#0b0d12}
+.sheet .title{font-size:${size(134)};color:#0b0d12}
+.sheet .detail{color:#262b36}
+body:has(.split)::before{background:linear-gradient(90deg,${accent}8e 0 6%,transparent 6% 8%,${accent}44 8% 8.5%,transparent 8.5%),linear-gradient(155deg,#1d2230,#0b0d12 58%)}
+body:has(.split)::after{top:72%;background:linear-gradient(180deg,transparent,${accent}33);mask-image:linear-gradient(transparent,black)}
+.split{padding:42px 36px;background:linear-gradient(160deg,#1a1f2c,#10131b);border:2px solid ${accent}66;border-top:16px solid var(--accent);border-radius:26px;box-shadow:0 26px 60px #0008}
+.split .kicker{background:${accent}1a;color:var(--accent);border:2px solid var(--accent)}
+.split .title{font-size:${size(132)}}
+.split .detail{padding-left:20px;border-left:8px solid var(--accent)}
+body:has(.monolith)::before{background:radial-gradient(circle at 50% 34%,#0b0d12 240px,${accent}24 380px,${accent}77 383px,transparent 386px,${accent}44 510px,transparent 513px);mask-image:linear-gradient(black 48%,transparent 58%)}
+body:has(.monolith)::after{top:68%;background:repeating-radial-gradient(ellipse 520px 260px at 50% 112%,transparent 0 54px,${accent}44 57px,transparent 60px);mask-image:linear-gradient(transparent,black)}
+.monolith{align-items:center;text-align:center;padding:44px 36px;background:linear-gradient(180deg,#171b26,#0e1118);border:3px solid ${accent}88;border-radius:36px;box-shadow:0 26px 64px #0008}
+.monolith .kicker{background:var(--accent);color:#0b0d12;border:0}
+.monolith .title{font-size:${size(136)}}
+.monolith .title::after{content:"";display:block;width:120px;height:10px;margin:26px auto 0;border-radius:999px;background:var(--accent)}
 .stat,.end,.photo,.product{align-items:center;text-align:center}
 body:has(.stat)::before{height:1018px;background:repeating-radial-gradient(circle at 110% -16%,transparent 0 47px,#131b2026 49px,transparent 50px),linear-gradient(130deg,#ffffff6b,transparent 70%),var(--accent);border-radius:0 0 92px 92px}
 body:has(.stat)::after{background:none}
@@ -197,7 +220,11 @@ export async function renderVoiceoverCards(
               : null,
             card.kind === "point"
               ? pointLayouts[point++ % pointLayouts.length]
-              : "",
+              : card.kind === "hook"
+                ? card.variant && HOOK_VARIANT_SET.has(card.variant)
+                  ? card.variant
+                  : "orbital"
+                : "",
           );
           const compare = card.kind === "compare";
           if (!(await page.evaluate(fitCard, minScale, compare))) {

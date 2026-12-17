@@ -152,4 +152,49 @@ describe.runIf(Boolean(chrome))("voiceover card pixels", () => {
       expect(spill, kind).toBe(0);
     }
   }, 60000);
+
+  it("renders visually distinct hook templates for identical copy without safe-area spill", async () => {
+    const sharedCopy = {
+      kind: "hook" as const,
+      kicker: "MULTICHAIN MINTS",
+      title: "Adding another chain early?",
+      detail: "Keep buyers on one wallet.",
+    };
+    const variedHooks: VoiceoverCard[] = [
+      { ...sharedCopy, variant: "orbital" },
+      { ...sharedCopy, variant: "sheet" },
+      { ...sharedCopy, variant: "split" },
+      { ...sharedCopy, variant: "monolith" },
+    ];
+
+    const images = await renderVoiceoverCards(variedHooks, ["#11f250"]);
+    expect(images).toHaveLength(variedHooks.length);
+    const uniqueBuffers = new Set(
+      images.map((png) => Buffer.from(png).toString("base64")),
+    );
+    expect(uniqueBuffers.size).toBe(variedHooks.length);
+
+    for (const [index, png] of images.entries()) {
+      const variant = variedHooks[index]!.variant!;
+      const { data, info } = await sharp(png)
+        .removeAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      let foreground = 0;
+      let spill = 0;
+      for (let i = 0; i < data.length; i += 3) {
+        const peak = Math.max(data[i]!, data[i + 1]!, data[i + 2]!);
+        const x = (i / 3) % info.width;
+        const y = Math.floor(i / 3 / info.width);
+        if (peak < 200) continue;
+        if (x < 150 || x >= 866 || y < 270 || y >= 984) {
+          spill += 1;
+        } else {
+          foreground += 1;
+        }
+      }
+      expect(foreground, variant).toBeGreaterThan(5000);
+      expect(spill, variant).toBe(0);
+    }
+  }, 60000);
 });

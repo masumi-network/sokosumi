@@ -2642,7 +2642,6 @@ export async function createShortVideoHarnessJob(
           job.idempotencyKey ?? job.id,
           input.angle ?? null,
         );
-        attachBrandCastPoseAssets(character, assets, assetDescriptions);
 
         const recentShortJobs = await prisma.projectImageJob
           .findMany({

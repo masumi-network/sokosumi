@@ -37,6 +37,7 @@ import {
   SHORT_VIDEO_HEIGHT,
   SHORT_VIDEO_WIDTH,
   type ShortVideoAudioSyncAudit,
+  type ShortVideoBeatKind,
   type ShortVideoBeatSpec,
 } from "@/lib/image-studio/short-video-harness-renderer";
 import {
@@ -122,16 +123,16 @@ export const SHORT_VIDEO_HARNESS_INSTRUCTIONS = [
   "Step 1: call draft_video_script to author the feed caption, a distinct punchy on-screen hook (2 to 5 words that NEVER repeat the caption's opening sentence verbatim), a tight spoken voiceover (30 to 52 words for 12 to 18 seconds, written to sound like natural spoken founder/creator speech), and 4 to 5 fast-paced visual beats (2.0 to 4.0s each, never sluggish slideshow cards). Treat any seedCaption or seedScript strictly as optional rough background notes, never wording to preserve. Write the caption, hook, voiceover and all on-screen text in the brand's content language. Make each line clear to a new viewer. Avoid unexplained internal names, unexplained UI mechanics and landing-page disclaimers.",
   "Write concrete plain language. No em dashes, semicolons, hashtags, emojis or stock marketing phrases. Every metric, customer name and product term must stand in the verified facts or caption. Never write stale 'join the waitlist' CTAs when live pricing or product access exists in verifiedFacts.",
   "Direct genuine TikTok / Reels native UGC, NOT a corporate PowerPoint:",
-  "- Keep raw UGC beats (talking_character_clip, character_pose, ai_video_clip) clean and unbranded: showLogo defaults false so no corporate logo stamps over a talking creator. Put a crisp 2 to 5 word hook on Beat 1 (captionPosition='top') and leave onScreenText EMPTY on middle UGC beats (beats 2 to 4) when burned voiceover subtitles already carry the spoken story. Never double-stack a giant top banner AND subtitles over a creator's face.",
+  "- Keep raw UGC beats (talking_character_clip, ai_video_clip) clean and unbranded: showLogo defaults false so no corporate logo stamps over a talking creator. Put a crisp 2 to 5 word hook on Beat 1 (captionPosition='top') and leave onScreenText EMPTY on middle UGC beats (beats 2 to 4) when burned voiceover subtitles already carry the spoken story. Never double-stack a giant top banner AND subtitles over a creator's face.",
   "- Use talking_character_clip (ONLY when a persistent Brand Cast character is provided for this Reel) for direct-to-camera UGC creator hooks and takeaways. Synced borderless TikTok-native subtitles are burned automatically cleanly below the creator's chin.",
-  "- Use character_pose (when char-candid.png or char-full-body.png is registered for the assigned Brand Cast character) for a cohesive lifestyle/reaction cutaway starring the SAME creator.",
-  "- Use ai_video_clip (real moving 9:16 live-action video via bfl/flux-3.1-video) for dynamic opening hooks or kinetic visual B-roll showing physical motion, human hands, environments or tactile metaphors (write a motion-first videoPrompt describing camera movement and real action; strictly wordless). Use at most 1 ai_video_clip per Reel and pair it with talking_character_clip, character_pose, site_capture and a closing html_card for tight pacing and visual cohesion.",
+  "- NEVER insert a static photograph or frozen frame (character_pose) of the presenter inside a Reel: every appearance of the Brand Cast creator MUST be live speaking talking_character_clip.",
+  "- Use ai_video_clip (real moving 9:16 live-action video via bfl/flux-3.1-video) for dynamic opening hooks or kinetic visual B-roll showing physical motion, human hands, environments or tactile metaphors (write a motion-first videoPrompt describing camera movement and real action; strictly wordless). Use at most 1 ai_video_clip per Reel and pair it with talking_character_clip, site_capture, studio_scene and a closing html_card for tight pacing and real motion on every beat.",
   "- Use website_video_clip ONLY when a registered website video (video-*.mp4) shows genuine moving product proof (skip filler mascot loops or empty dark voids).",
   "- Use site_capture for real product proof: ALWAYS prefer mobile vertical captures (asset:site-mobile-*.png or asset:mobile-site-*.png where height > width) because they scroll full-bleed like a real 100%-readable iPhone screen recording. Use each siteAsset at most once per Reel (never show the same screenshot twice in one video). Leave onScreenText, kicker and subline EMPTY on mobile site_capture beats so the crisp page UI is never darkened or covered by extra titles; use optional scrollStartPct (0.0 = top, 0.45 to 0.9 = lower pricing/feature cards framed cleanly in the upper half above the bottom subtitle zone).",
   "- Use studio_scene (mai-image-2-7, gpt-image-2-6-flare or flux-3-1-image) sparingly as an editorial cutaway, never for the entire Reel.",
   "- Use html_card AT MOST ONCE per Reel, strictly as the final 2.0 to 3.5s branded CTA closing card (1080x1920 bespoke HTML/CSS/SVG using embedded Inter and Montserrat plus asset:logo-light.png or asset:logo-dark.png, honoring brand.darkSurface and brand.colours). Keep all text inside the 9:16 safe zone (top >= 240px, bottom <= 1260px, left >= 120px, right <= 900px) so Reels/TikTok buttons never cover words.",
   "When a UGC FORMAT BLUEPRINT (from ugcformats.com) is provided, follow its hook energy, cut rhythm and shot structure adapted to this brand's real facts. When recentPieces is provided, make sure your hook, visual angle and CTA feel genuinely fresh.",
-  "Inspect the Brand Assets sheet before picking any site-*.png, photo-*.png or char-*.png. NEVER place an unrelated person's portrait unless it is the assigned Brand Cast character or the brief asks for the team/founder.",
+  "Inspect the Brand Assets sheet before picking any site-*.png or photo-*.png. NEVER place an unrelated person's portrait unless it is the assigned Brand Cast character talking live or the brief asks for the team/founder.",
   "Step 2: call render_short_video to build the MP4 and extract a labelled post-subtitle beat-by-beat contact sheet.",
   "Step 3: you MUST call inspect_visual on every render. It returns: (a) the post-subtitle contact sheet + Beat 1 at 375px phone width, (b) the audioSyncAudit timeline, (c) Gemini's multimodal video+audio playback review (watching & listening to the actual MP4 for lip-sync drift, silent mouth movement, audio cutoffs, glitches), and (d) Claude's independent Creative Director critique (craftScore 1-10 + p0 findings on UGC authenticity, phone readability, hook strength, pacing and repetition).",
   "Step 4: when draft_video_script returns real voiceoverDurationSec and sentence start/end timings, cut every talking_character_clip cleanly on exact sentence boundaries (set Beat 1 durationSec >= sentences[0].end + 0.15s so the presenter finishes their sentence before cutting away, and end every talking beat at or before voiceoverDurationSec so the presenter never talks over silence) and make total video duration at least voiceoverDurationSec + 0.5s. Repair every p0 finding from audioSyncAudit, videoReview (Gemini), or claudeReview (Claude) with render_short_video before calling finalize_video.",
@@ -301,7 +302,6 @@ const baseBeatSchema = z.object({
   clipStartSec: z.number().min(0).max(60).optional(),
   siteAsset: z.string().trim().max(64).optional(),
   scrollStartPct: z.number().min(0).max(0.95).optional(),
-  poseAsset: z.string().trim().max(64).optional(),
   html: z.string().trim().max(40_000).optional(),
 });
 
@@ -333,9 +333,6 @@ function normalizeShortVideoBeats(
     ...beat,
     ...(beat.siteAsset !== undefined
       ? { siteAsset: normalizeAssetRef(beat.siteAsset) }
-      : {}),
-    ...(beat.poseAsset !== undefined
-      ? { poseAsset: normalizeAssetRef(beat.poseAsset) }
       : {}),
     ...(beat.videoAsset !== undefined
       ? { videoAsset: normalizeAssetRef(beat.videoAsset) }
@@ -518,16 +515,11 @@ function auditShortScript(input: {
         message: `${label}: ai_video_clip requires a motion-first videoPrompt describing real physical movement.`,
       });
     } else if (beat.kind === "character_pose") {
-      if (
-        !beat.poseAsset ||
-        !Object.hasOwn(input.availableAssets, beat.poseAsset)
-      ) {
-        findings.push({
-          code: "copy_incomplete",
-          severity: "p0",
-          message: `${label}: character_pose references unavailable poseAsset "${beat.poseAsset ?? ""}".`,
-        });
-      }
+      findings.push({
+        code: "copy_incomplete",
+        severity: "p0",
+        message: `${label}: do not insert static character_pose photos of the presenter in a Reel; use live talking_character_clip for the presenter or ai_video_clip, website_video_clip, site_capture, or studio_scene for B-roll.`,
+      });
     } else if (
       beat.kind === "talking_character_clip" &&
       !input.canUseTalkingCharacter
@@ -593,12 +585,18 @@ async function runShortVideoWithRenderer(
   const studioModels = input.generateStudioImage
     ? STUDIO_HARNESS_MODELS
     : availableStudioHarnessModels("9:16");
+  const allowedBeatKinds = SHORT_VIDEO_BEAT_KINDS.filter(
+    (kind) =>
+      kind !== "character_pose" &&
+      (studioModels.length > 0 || kind !== "studio_scene"),
+  ) as [ShortVideoBeatKind, ...ShortVideoBeatKind[]];
   const beatSchema = studioModels.length
-    ? baseBeatSchema.extend({ studioModel: z.enum(studioModels).optional() })
+    ? baseBeatSchema.extend({
+        kind: z.enum(allowedBeatKinds),
+        studioModel: z.enum(studioModels).optional(),
+      })
     : baseBeatSchema.extend({
-        kind: z.enum(
-          SHORT_VIDEO_BEAT_KINDS.filter((kind) => kind !== "studio_scene"),
-        ),
+        kind: z.enum(allowedBeatKinds),
       });
   const scriptSchema = baseScriptSchema.extend({
     beats: z.array(beatSchema).min(MIN_BEATS).max(MAX_BEATS),
@@ -646,8 +644,9 @@ async function runShortVideoWithRenderer(
 
   const studioFn = input.generateStudioImage ?? generateStudioHarnessImage;
   const canUseTalkingCharacter = Boolean(
-    input.talkingCharacterVideo ||
-      (input.brandCharacter && input.prepareAudioAndCharacter),
+    input.talkingCharacterVideo?.byteLength ||
+      (input.brandCharacter?.portraitPng?.byteLength &&
+        input.prepareAudioAndCharacter),
   );
   const canUseAiVideo = Boolean(
     input.generateAiVideoClip || isGatewayVideoFallbackAvailable(),
@@ -1010,7 +1009,7 @@ async function runShortVideoWithRenderer(
             }
             if (ledger.remainingUsd() < AI_VIDEO_CLIP_HOLD_USD) {
               throw new Error(
-                "Remaining short-video budget is below the AI video clip hold; use character_pose, site_capture, or studio_scene instead.",
+                "Remaining short-video budget is below the AI video clip hold; use site_capture, studio_scene, or talking_character_clip instead.",
               );
             }
             checkDeadline();
@@ -1107,7 +1106,7 @@ async function runShortVideoWithRenderer(
               }).holdUsd
             : voiceoverCostUsd(renderScript.voiceover) +
               talkingWindows.reduce(
-                (sum, window) => sum + heyGenCostUsd(window.durationSec + 0.25),
+                (sum, window) => sum + heyGenCostUsd(window.durationSec + 0.45),
                 0,
               );
           checkDeadline();
@@ -1195,6 +1194,26 @@ async function runShortVideoWithRenderer(
                 : null;
           }
 
+          if (
+            usesTalkingCharacter &&
+            !resolvedTalkingVideo?.byteLength &&
+            talkingWindows.some(
+              ({ beatIndex }) =>
+                !resolvedTalkingClips?.get(beatIndex)?.byteLength,
+            )
+          ) {
+            const missing = talkingWindows
+              .filter(
+                ({ beatIndex }) =>
+                  !resolvedTalkingClips?.get(beatIndex)?.byteLength,
+              )
+              .map(({ beatIndex }) => `Beat ${beatIndex + 1}`)
+              .join(", ");
+            return fail(
+              `Lip-sync video was unavailable for ${missing}. Replace those beats with ai_video_clip, website_video_clip, site_capture, or studio_scene instead of freezing the presenter in a still photo.`,
+            );
+          }
+
           const rendered = await renderShortVideoBeats({
             beats: renderScript.beats,
             renderer,
@@ -1209,7 +1228,6 @@ async function runShortVideoWithRenderer(
             musicAudio: resolvedMusicAudio,
             talkingCharacterVideo: resolvedTalkingVideo,
             talkingCharacterClips: resolvedTalkingClips,
-            portraitPng: input.brandCharacter?.portraitPng,
             previousBeats: beatCache,
             aiVideoCache,
             onBeatRendered: (beat) => {
@@ -1352,6 +1370,18 @@ async function runShortVideoWithRenderer(
         }
         const { claudeReview } = reviews;
         if ((reviewFn && !videoReview) || (claudeReviewFn && !claudeReview)) {
+          const tooLateForMissingReview =
+            (Boolean(reviewFn && !videoReview) &&
+              remainingMs() < GEMINI_REVIEW_MIN_REMAINING_SEC * 1000) ||
+            (Boolean(claudeReviewFn && !claudeReview) &&
+              remainingMs() < CLAUDE_REVIEW_MIN_REMAINING_SEC * 1000);
+          if (tooLateForMissingReview) {
+            throw new CreativeHarnessRunError(
+              `Short video ran out of time before completing required review. ${blockingReviewIssues().join(" ")}`.trim(),
+              ledger.settledUsd(),
+              { diagnostics: runDiagnostics() },
+            );
+          }
           return fail(
             `Missing a required review. Retry inspect_visual before finalizing. ${blockingReviewIssues().join(" ")}`,
           );

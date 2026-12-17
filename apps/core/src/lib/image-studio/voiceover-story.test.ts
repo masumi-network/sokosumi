@@ -276,4 +276,96 @@ describe("a vertical voiceover", () => {
       height: 532,
     });
   });
+
+  it("preserves the AI director's chosen hook template variant through the storyboard", async () => {
+    const words = readingTimings(
+      "Seats sell out. Reserve 20 seats. Ask your guests.",
+      6,
+    );
+    generate.mockResolvedValueOnce({
+      output: {
+        beats: [
+          {
+            kind: "hook",
+            variant: "sheet",
+            title: "Seats sell out.",
+            kicker: "Booking",
+            detail: "",
+            source: 0,
+            focus: 50,
+          },
+          {
+            kind: "point",
+            variant: "split",
+            title: "Reserve 20 seats.",
+            kicker: "",
+            detail: "",
+            source: 0,
+            focus: 50,
+          },
+          {
+            kind: "point",
+            title: "Ask your guests.",
+            kicker: "",
+            detail: "",
+            source: 0,
+            focus: 50,
+          },
+        ],
+        useProposedHook: false,
+        cta: "Reserve seats",
+      },
+    });
+    const story = await directVoiceover({ words, seconds: 6, pictures: [] });
+    expect(story.beats[0]?.variant).toBe("sheet");
+    expect(story.beats[1]?.variant).toBeUndefined();
+    expect(readVoiceoverStory(JSON.parse(JSON.stringify(story)))).toEqual(
+      story,
+    );
+    expect(await voiceoverCard(story.beats[0]!, [])).toMatchObject({
+      kind: "hook",
+      variant: "sheet",
+    });
+
+    generate.mockResolvedValueOnce({
+      output: {
+        beats: [
+          {
+            kind: "hook",
+            variant: "monolith",
+            title:
+              "A deliberately oversized opening title that exceeds forty-two characters",
+            kicker: "Booking",
+            detail: "",
+            source: 0,
+            focus: 50,
+          },
+          {
+            kind: "point",
+            title: "Reserve 20 seats.",
+            kicker: "",
+            detail: "",
+            source: 0,
+            focus: 50,
+          },
+          {
+            kind: "point",
+            title: "Ask your guests.",
+            kicker: "",
+            detail: "",
+            source: 0,
+            focus: 50,
+          },
+        ],
+        useProposedHook: false,
+        cta: "Reserve seats",
+      },
+    });
+    const fallbackHookStory = await directVoiceover({
+      words,
+      seconds: 6,
+      pictures: [],
+    });
+    expect(fallbackHookStory.beats[0]?.variant).toBe("monolith");
+  });
 });

@@ -45,7 +45,7 @@ const REVIEW_RUBRIC = [
   "2. audio_cutoff (p0): Does the voiceover get cut off mid-word or mid-sentence at the end, or get drowned out by background music?",
   "3. subtitles (p0 if unreadable/covering mouth or face; warn if minor): Are burned subtitles synced with the spoken audio, legible, clear of the presenter's face/chin/mouth, and absent on the closing CTA card?",
   "4. overlay_collision (p0): Do burned subtitles or beat headlines overlap each other, clip off screen, or sit inside platform chrome?",
-  "5. visual_glitch (p0 if severe): Any garbled/gibberish text inside AI video, distorted faces/hands, frozen frames during an action clip, or blank/broken frames?",
+  "5. visual_glitch (p0 if severe): Any beat showing the human presenter frozen in a still photograph/paused frame while voiceover speaks, garbled/gibberish text inside AI video, distorted faces/hands, frozen frames during an action clip, or blank/broken frames?",
   "6. pacing (warn): Any dead silent pause > 1.5s on a non-CTA beat or jarring visual mismatch?",
   "Be strict on real viewer-visible flaws (p0) and fair when the video is genuinely clean (pass: true, findings: []). Keep each detail and fix concrete and actionable so the editing harness can repair the exact beat.",
 ].join("\n");

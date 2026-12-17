@@ -88,7 +88,7 @@ const REEL_CRITIQUE_RUBRIC = [
   "Judge with real TikTok / Instagram Reels taste, NOT corporate slideshow standards:",
   "1. ugc_authenticity (p0 if cluttered/corporate): Does Beat 1 look like an authentic creator talking to camera, or is it ruined by triple-stacked text (corporate logo + giant static banner + dark subtitle box all fighting over the creator)? Subtitles must NEVER touch or clip the creator's chin, mouth, or eyes.",
   "2. readability (p0 if unreadable): Are any product/site captures actually readable on a 375px phone? A shrunken desktop webpage with 4px text inside a vertical Reel is a p0: demand a mobile-viewport capture, zoomed crop, or real visual beat instead.",
-  "3. hook_strength (p0 if weak/boring): Does the opening 2-3 seconds visually and verbally stop a real founder mid-scroll? Does any beat waste 3-4 seconds on boring filler (like a static mascot waving on a black void)?",
+  "3. hook_strength (p0 if weak/boring): Does the opening 2-3 seconds visually and verbally stop a real founder mid-scroll? Does any beat waste time on static filler or show the human presenter as a frozen still photograph (`character_pose`) instead of live speaking motion or real B-roll/product footage? Flag any still/frozen presenter beat as p0.",
   "4. brand_fit (p0 if stale/wrong): Is the closing CTA card crisp, modern, and accurate to the brief and brand palette? (Do not penalize real live buttons captured inside an authentic website screenshot; judge the author's own CTA, framing, and copy.)",
   "5. repetition (p0 if repetitive): Does this feel distinct from recentPieces?",
   "6. pacing / lip_sync (defer to Gemini report, elevate any real viewer-visible awkwardness to p0).",

@@ -2612,6 +2612,7 @@ export function buildCmoHarnessNamedReferences(input: {
   brandPictures?: readonly CmoBrandPicture[];
   brandVideos?: readonly CmoBrandVideo[];
   explicitReferenceIds?: readonly string[];
+  excludePeoplePhotos?: boolean;
 }): {
   namedReferenceFiles: NamedHarnessReferenceFile[];
   extraReferenceFileIds: string[];
@@ -2669,7 +2670,12 @@ export function buildCmoHarnessNamedReferences(input: {
         description: `Real product/website capture: ${label}`,
       });
       seen.add(pic.fileId);
-    } else if (isPhoto && photoCount < MAX_HARNESS_BRAND_PHOTOS) {
+    } else if (
+      isPhoto &&
+      photoCount < MAX_HARNESS_BRAND_PHOTOS &&
+      (!input.excludePeoplePhotos ||
+        !isCmoPeopleOrAvatarPicture({ alt: pic.alt }))
+    ) {
       photoCount += 1;
       const label = pic.alt?.trim() || "Brand photograph";
       namedReferenceFiles.push({
@@ -4253,6 +4259,7 @@ async function start(
           brandPictures: input.brandPictures,
           brandVideos: input.brandVideos,
           explicitReferenceIds: input.references,
+          excludePeoplePhotos: true,
         });
       const brandVideoFileIds = (input.brandVideos ?? []).map(
         (video) => video.fileId,

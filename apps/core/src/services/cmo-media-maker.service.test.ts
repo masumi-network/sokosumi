@@ -6418,6 +6418,31 @@ describe("a cmo-v11 picture", () => {
         namedReferenceFiles.find((file) => file.name === "logo-light.png")
           ?.fileId,
       ).toBe("logo-white");
+
+      const withoutPeople = buildCmoHarnessNamedReferences({
+        brandPictures: [
+          {
+            fileId: "photo-portrait",
+            kind: "photo",
+            alt: "Founder portrait headshot",
+          },
+          {
+            fileId: "photo-product",
+            kind: "photo",
+            alt: "Hardware desk unit",
+          },
+        ] as Parameters<
+          typeof buildCmoHarnessNamedReferences
+        >[0]["brandPictures"],
+        excludePeoplePhotos: true,
+      });
+      expect(withoutPeople.namedReferenceFiles).toEqual([
+        {
+          name: "photo-1.png",
+          fileId: "photo-product",
+          description: "Real brand photo: Hardware desk unit",
+        },
+      ]);
     });
 
     it("keeps a picture whose words the harness wrote with it, until the piece is edited", () => {
