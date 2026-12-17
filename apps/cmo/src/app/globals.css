@@ -4262,6 +4262,13 @@ video.draft-media {
   padding-left: 0;
 }
 
+.inline-confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 /* Corner mini Cuso quick-chat launcher & inline popover inside the modal */
 .cuso-corner {
   position: absolute;
@@ -6017,6 +6024,10 @@ button.cal-card:disabled {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.cal-thumb video {
+  object-position: center 20%;
 }
 
 .cal-play {

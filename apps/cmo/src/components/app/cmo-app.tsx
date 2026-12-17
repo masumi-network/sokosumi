@@ -1216,6 +1216,7 @@ export function CmoApp({
                           />
                           {entry.status === "published" ? null : (
                             <PauseButton
+                              key={entry.id}
                               pause={async () =>
                                 setOverview(await actions.pauseEntry(entry.id))
                               }
@@ -1529,17 +1530,62 @@ function StrategyLeadAside({
   );
 }
 
-/** Takes a piece out of the plan and cancels its post. */
-function PauseButton({ pause }: { pause: () => Promise<void> }) {
+/** Takes a piece out of the plan and cancels its post after inline confirmation. */
+export function PauseButton({ pause }: { pause: () => Promise<void> }) {
+  const [confirming, setConfirming] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [pending, startTransition] = useTransition();
+  if (confirming) {
+    return (
+      <span className="inline-confirm" role="group" aria-label="Confirm cancel">
+        <span className="note">
+          {failed
+            ? "Could not cancel this post. Try again."
+            : "Cancel this post? It won't go out."}
+        </span>
+        <button
+          type="button"
+          className="button button-secondary button-small"
+          disabled={pending}
+          onClick={() =>
+            startTransition(async () => {
+              setFailed(false);
+              try {
+                await pause();
+                setConfirming(false);
+              } catch {
+                setFailed(true);
+              }
+            })
+          }
+        >
+          {pending ? "Cancelling…" : "Yes, cancel post"}
+        </button>
+        <button
+          type="button"
+          className="button button-ghost button-small"
+          disabled={pending}
+          onClick={() => {
+            setFailed(false);
+            setConfirming(false);
+          }}
+        >
+          Keep
+        </button>
+      </span>
+    );
+  }
   return (
     <button
       type="button"
       className="button button-ghost button-small"
       disabled={pending}
-      onClick={() => startTransition(pause)}
+      onClick={() => {
+        setFailed(false);
+        setConfirming(true);
+      }}
     >
-      {pending ? "Pausing…" : "Pause this post"}
+      Pause this post
     </button>
   );
 }
