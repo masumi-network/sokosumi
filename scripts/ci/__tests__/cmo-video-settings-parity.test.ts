@@ -1,10 +1,15 @@
+// Lives here, not in apps/cmo: it reads Core and soko-bot files, and the cmo/web
+// CI filter excludes apps/core/**, so a Core-only change would skip it there.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { STOCK_PRESENTERS, VOICEOVER_VOICES } from "./video-settings";
+import {
+  STOCK_PRESENTERS,
+  VOICEOVER_VOICES,
+} from "../../../apps/cmo/src/lib/video-settings";
 
-const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 
 describe("CMO video settings catalog parity", () => {
   it("matches Core's TALKING_VIDEO_PRESENTERS ids in order", () => {

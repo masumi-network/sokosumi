@@ -159,8 +159,6 @@ function versionOnly(before, after) {
 
 // Test Web reads these paths directly across workspace boundaries.
 export const WEB_DISK_INPUTS = new Set([
-  "apps/core/src/lib/image-studio/talking-video.ts",
-  "packages/soko-bot/src/tool-contracts.ts",
   "apps/web/src/app/globals.css",
   "packages/utils/src/index.ts",
 ]);
