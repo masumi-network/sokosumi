@@ -8211,7 +8211,28 @@
           "started": "Campaign started"
         }
       },
+      "Experiments": {
+        "exposureConfirmed": "Confirmed use",
+        "title": "A/B tests",
+        "cohort": "{test} · {environment} · Phase {epoch}",
+        "traffic": "Enrollment {enrolled}, with {candidate} of participants assigned to B. Outcomes mature after {days} days.",
+        "release": "Version",
+        "observed": "Rechecked",
+        "mature": "Mature",
+        "assigned": "Assigned",
+        "delivered": "Delivered",
+        "failed": "Failed",
+        "p95": "Time (p95)",
+        "cost": "Mean cost",
+        "unknown": "Unknown",
+        "pending": "Pending",
+        "result": "{rate} ({count})",
+        "limits": "B compared with A. Time {time} (limit {timeLimit}). Cost {cost} (limit {costLimit})."
+      },
       "SeoAlerts": {
+        "verifiedFixes": "Verified fixes",
+        "testContext": "All dates. Each workspace counts once. The rate is the share of mature workspaces with a verified fix for a major or critical issue. Time runs to report import. Cost covers the first audit.",
+        "testAssignment": "{test} · Phase {epoch} · {arm} ({release})",
         "type": "Alert type",
         "impactTab": "Action impact",
         "impactDescription": "Search Console totals for the page of each done SEO action, for the same number of days before and after it. Each entry is one audit and the person whose Search Console data it holds. The figures do not rule out seasonality, other changes on the page or a Google update.",

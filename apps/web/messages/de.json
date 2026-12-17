@@ -8142,7 +8142,28 @@
           "started": "Kampagne gestartet"
         }
       },
+      "Experiments": {
+        "exposureConfirmed": "Nutzung bestätigt",
+        "title": "A/B-Tests",
+        "cohort": "{test} · {environment} · Phase {epoch}",
+        "traffic": "{enrolled} nehmen teil, davon {candidate} in B. Ergebnisse liegen nach {days} Tagen vor.",
+        "release": "Version",
+        "observed": "Nachgeprüft",
+        "mature": "Auswertbar",
+        "assigned": "Zugewiesen",
+        "delivered": "Geliefert",
+        "failed": "Fehlgeschlagen",
+        "p95": "Zeit (p95)",
+        "cost": "Ø Kosten",
+        "unknown": "Unbekannt",
+        "pending": "Ausstehend",
+        "result": "{rate} ({count})",
+        "limits": "B im Vergleich zu A. Zeit {time} (Grenze {timeLimit}). Kosten {cost} (Grenze {costLimit})."
+      },
       "SeoAlerts": {
+        "verifiedFixes": "Bestätigte Korrekturen",
+        "testContext": "Gesamter Zeitraum. Jeder Arbeitsbereich zählt einmal. Die Quote zeigt den Anteil auswertbarer Arbeitsbereiche mit einer bestätigten Korrektur eines schwerwiegenden oder kritischen Problems. Die Zeit endet beim Berichtimport. Die Kosten gelten für die erste Prüfung.",
+        "testAssignment": "{test} · Phase {epoch} · {arm} ({release})",
         "type": "Meldungstyp",
         "impactTab": "Wirkung der Maßnahmen",
         "impactDescription": "Search-Console-Summen für die Seite jeder erledigten SEO-Maßnahme, für gleich viele Tage davor und danach. Jeder Eintrag ist ein Audit und die Person, deren Search-Console-Daten er enthält. Die Zahlen schließen die Saisonalität, andere Änderungen an der Seite und ein Google-Update nicht aus.",

@@ -312,6 +312,25 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
           data: { status: "READY" },
         });
       }
+      // A caller cannot turn the scoped executor's direct-task exception into release selection.
+      env.SEO_ANALYSIS_EXECUTOR = { ...executor, canUsePaidSearchData: false };
+      const forged = {
+        ...full,
+        seoExperiment: {
+          test: "fake",
+          epoch: 1,
+          arm: "B",
+          release: "candidate",
+        },
+      };
+      await prisma.task.update({
+        where: { id: task.id },
+        data: { description: `seo_audit: ${JSON.stringify(forged)}` },
+      });
+      const refused = await start();
+      expect(refused.status).toBe(422);
+      expect((await refused.json()).message).toContain("approved SEO audit");
+
       env.SEO_ANALYSIS_EXECUTOR = executor;
       const focused = seoTaskPacket(
         { ...fullAudit(), kind: "page_check", maxProviderCalls: 0 },

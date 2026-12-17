@@ -1,11 +1,9 @@
 import * as Sentry from "@sentry/node";
 import type { Prisma } from "@sokosumi/database";
-
 import { getEnv } from "@/config/env";
 import { jsonInput } from "@/helpers/prisma-json";
 import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
 import prisma from "@/lib/db/prisma";
-
 import {
   type ActionRecheck,
   contradicts,
@@ -18,6 +16,7 @@ import {
 } from "./project-seo-audit-recheck";
 import { PAGE_RULE_KINDS } from "./project-seo-fix-results";
 import { normalizeSeoUrl } from "./project-seo-store";
+import { saveSeoExperimentResults } from "./seo-experiment-outcomes";
 
 /** The earlier audits a recheck reads. Older open actions leave the compare. */
 const RECHECK_HISTORY = 50;
@@ -286,6 +285,7 @@ async function recheckPendingAudit(
   );
   if (!changed.length) return;
   await writeStatuses(tx, next, changed, prior);
+  await saveSeoExperimentResults(tx, next, changed, earlier);
   const done = changed.filter((item) => item.status === "done");
   if (
     !done.length ||

@@ -2,6 +2,9 @@ import { z } from "@hono/zod-openapi";
 
 /** Kept beside env.ts, which is past the file size limit. */
 export const seoImpactEnvShape = {
+  EXPERIMENT_ROLLOUTS: z.string().optional(),
+  EXPERIMENT_ASSIGNMENT_KEY: z.string().optional(),
+
   // Optional server-to-server access to the worker’s private audit step downloads.
   SEO_AUDIT_SNAPSHOT_ENDPOINT: z.url().optional(),
   SEO_AUDIT_SNAPSHOT_KEY: z

@@ -8142,7 +8142,28 @@
           "started": "Campaña iniciada"
         }
       },
+      "Experiments": {
+        "exposureConfirmed": "Uso confirmado",
+        "title": "Pruebas A/B",
+        "cohort": "{test} · {environment} · Fase {epoch}",
+        "traffic": "Participa el {enrolled}. De ese grupo, el {candidate} recibe B. Los resultados se evalúan tras {days} días.",
+        "release": "Versión",
+        "observed": "Revisados",
+        "mature": "Evaluables",
+        "assigned": "Asignados",
+        "delivered": "Entregados",
+        "failed": "Fallidos",
+        "p95": "Tiempo (p95)",
+        "cost": "Coste medio",
+        "unknown": "Sin datos",
+        "pending": "Pendiente",
+        "result": "{rate} ({count})",
+        "limits": "B frente a A. Tiempo {time} (límite {timeLimit}). Coste {cost} (límite {costLimit})."
+      },
       "SeoAlerts": {
+        "verifiedFixes": "Mejoras verificadas",
+        "testContext": "Todas las fechas. Cada espacio cuenta una vez. La tasa refleja el porcentaje de espacios evaluables con una corrección verificada de un problema grave o crítico. El tiempo termina al importar el informe. El coste corresponde a la primera auditoría.",
+        "testAssignment": "{test} · Fase {epoch} · {arm} ({release})",
         "type": "Tipo de alerta",
         "impactTab": "Efecto de las acciones",
         "impactDescription": "Totales de Search Console de la página de cada acción SEO hecha, para el mismo número de días antes y después. Cada entrada es una auditoría y la persona cuyos datos de Search Console contiene. Las cifras no descartan la estacionalidad, otros cambios en la página ni una actualización de Google.",

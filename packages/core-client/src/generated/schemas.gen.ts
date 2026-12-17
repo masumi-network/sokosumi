@@ -285,6 +285,40 @@ export const AdminSeoAlertsSchema = {
                     hasTimeline: {
                         type: 'boolean'
                     },
+                    experiment: {
+                        type: 'object',
+                        properties: {
+                            test: {
+                                type: 'string',
+                                pattern: '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$'
+                            },
+                            epoch: {
+                                type: 'integer',
+                                exclusiveMinimum: 0
+                            },
+                            arm: {
+                                type: 'string',
+                                enum: [
+                                    'A',
+                                    'B'
+                                ]
+                            },
+                            release: {
+                                type: 'string',
+                                enum: [
+                                    'baseline',
+                                    'candidate'
+                                ]
+                            }
+                        },
+                        required: [
+                            'test',
+                            'epoch',
+                            'arm',
+                            'release'
+                        ],
+                        additionalProperties: false
+                    },
                     costDetail: {
                         anyOf: [
                             {
@@ -429,6 +463,138 @@ export const AdminSeoAlertsSchema = {
                     'dataBudgetUsd',
                     'chargedCredits',
                     'cost'
+                ]
+            }
+        },
+        experiments: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    environment: {
+                        type: 'string'
+                    },
+                    test: {
+                        type: 'string'
+                    },
+                    epoch: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    enrollmentBps: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    candidateBps: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    windowDays: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    timeLimit: {
+                        type: 'number'
+                    },
+                    costLimit: {
+                        type: 'number'
+                    },
+                    timeRatio: {
+                        type: [
+                            'number',
+                            'null'
+                        ]
+                    },
+                    costRatio: {
+                        type: [
+                            'number',
+                            'null'
+                        ]
+                    },
+                    arms: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                arm: {
+                                    type: 'string',
+                                    enum: [
+                                        'A',
+                                        'B'
+                                    ]
+                                },
+                                release: {
+                                    type: 'string'
+                                },
+                                assigned: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                exposureConfirmed: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                mature: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                delivered: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                failed: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                verified: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                observed: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                p95Ms: {
+                                    type: [
+                                        'number',
+                                        'null'
+                                    ]
+                                },
+                                meanCostMicroUsd: {
+                                    type: [
+                                        'number',
+                                        'null'
+                                    ]
+                                }
+                            },
+                            required: [
+                                'arm',
+                                'release',
+                                'assigned',
+                                'exposureConfirmed',
+                                'mature',
+                                'delivered',
+                                'failed',
+                                'verified',
+                                'observed',
+                                'p95Ms',
+                                'meanCostMicroUsd'
+                            ]
+                        }
+                    }
+                },
+                required: [
+                    'environment',
+                    'test',
+                    'epoch',
+                    'enrollmentBps',
+                    'candidateBps',
+                    'windowDays',
+                    'timeLimit',
+                    'costLimit',
+                    'timeRatio',
+                    'costRatio',
+                    'arms'
                 ]
             }
         },

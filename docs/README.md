@@ -2,6 +2,10 @@
 
 This directory contains documentation for the Sokosumi monorepo.
 
+## Product experiments
+
+- [A/B test framework and product adapter checklist](./experiments.md)
+
 ## Coworker integrators
 
 - [`coworker/vendor-workspace-grants-api.md`](./coworker/vendor-workspace-grants-api.md) — Core API behavior for vendor workspace grants (`GRANT_PENDING`, delegated create, 403 kinds)

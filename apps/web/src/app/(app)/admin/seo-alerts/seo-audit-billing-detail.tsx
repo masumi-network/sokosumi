@@ -122,7 +122,7 @@ export function SeoAuditBillingDetail({
             </Field>
           ))}
       </dl>
-      {row.cost && row.hasTimeline && (
+      {row.hasTimeline && (
         <SeoAuditWaterfall
           key={row.id}
           runId={row.id}

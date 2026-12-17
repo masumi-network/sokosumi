@@ -172,6 +172,7 @@ export default async function AdminSeoAlertsPage({
           {view === "billing" ? (
             <SeoAuditBilling
               rows={alerts.billing}
+              experiments={alerts.experiments}
               query={query}
               total={total}
               now={now}

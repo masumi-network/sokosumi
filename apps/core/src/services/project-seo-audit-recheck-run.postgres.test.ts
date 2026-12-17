@@ -5,11 +5,14 @@
  *     pnpm --filter core test src/services/project-seo-audit-recheck-run.postgres.test.ts
  */
 import { randomUUID } from "node:crypto";
+import { seoFullAuditPrice } from "@sokosumi/utils";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-
 import { getEnv } from "@/config/env";
 import type { PublicSeoPayload } from "@/helpers/project-seo-report";
 import prisma from "@/lib/db/prisma";
+import { planExperiment } from "@/lib/seo/experiment";
+import { originalSeoAuditPacket } from "@/lib/seo/related-page-selection";
+import { listAdminSeoAlerts } from "./admin-seo-alerts";
 
 import { listAdminSeoImpactVerdicts } from "./admin-seo-impact";
 import { recheckSeoAudit } from "./project-seo-audit-recheck-run";
@@ -143,6 +146,102 @@ describe.skipIf(!enabled)("SEO audit recheck against PostgreSQL", () => {
     env.SEO_IMPACT_TRACKING_ENABLED = previous;
     await prisma.project.deleteMany({ where: { workspaceId } });
     await prisma.organization.deleteMany({ where: { id: organizationId } });
+  });
+
+  it("keeps a frozen assignment and one verified outcome across rechecks and traffic ramps", async () => {
+    const original = {
+      key: env.EXPERIMENT_ASSIGNMENT_KEY,
+      rollouts: env.EXPERIMENT_ROLLOUTS,
+    };
+    const test = randomUUID(),
+      indexId = randomUUID(),
+      taskId = randomUUID();
+    const settings = (epoch: number, candidateBps: number) =>
+      JSON.stringify({
+        "seo.full.plan.v1": {
+          test,
+          epoch,
+          candidateBps,
+          enrollmentBps: 10000,
+          candidate: "candidate",
+        },
+      });
+    try {
+      env.EXPERIMENT_ASSIGNMENT_KEY = randomUUID();
+      env.EXPERIMENT_ROLLOUTS = settings(1, 10000);
+      const packet = {
+        price: seoFullAuditPrice(),
+        requestId: indexId,
+        pageUrls: [PAGE],
+      };
+      const decision = await prisma.$transaction((tx) =>
+        planExperiment(tx, workspaceId, indexId, packet),
+      );
+      if (!decision) throw new Error("Missing test decision");
+      await prisma.projectSeoAnalysis.create({
+        data: {
+          id: indexId,
+          projectId,
+          taskId,
+          requestedBy: randomUUID(),
+          idempotencyKey: randomUUID(),
+          kind: "audit_full",
+          requestHash: randomUUID(),
+          pageIds: [],
+          createdAt: new Date("2020-01-01T00:00:00Z"),
+          request: {
+            ...decision.packet,
+            fullAuditBillingContext: { workspaceId },
+            experimentAssignment: decision.assignment,
+          },
+        },
+      });
+      env.EXPERIMENT_ROLLOUTS = settings(2, 0);
+      const repeat = await prisma.$transaction((tx) =>
+        planExperiment(tx, workspaceId, randomUUID(), packet),
+      );
+      expect(repeat?.assignment).toEqual(decision.assignment);
+
+      const first = await audit(new Date("2020-01-01T00:01:00Z"), "fired");
+      await prisma.projectSeoObservation.update({
+        where: { id: first.id },
+        data: {
+          sourceTaskId: taskId,
+          createdAt: new Date("2020-01-01T00:02:00Z"),
+        },
+      });
+      const next = await audit(new Date("2020-01-04T00:01:00Z"), "pass");
+      await recheckSeoAudit(next.id);
+      await recheckSeoAudit(next.id);
+      const stored = await prisma.projectSeoAnalysis.findUniqueOrThrow({
+        where: { id: indexId },
+      });
+      expect(originalSeoAuditPacket(stored.request)).toEqual(decision.packet);
+      expect(stored.request).toMatchObject({
+        experimentVerified: {
+          baseline: first.id,
+          check: next.id,
+          row: "title",
+        },
+      });
+      const report = await listAdminSeoAlerts({
+        period: "7",
+        page: 1,
+        view: "billing",
+      });
+      const cohort = report.experiments?.find((item) => item.test === test);
+      expect(cohort?.arms[1]).toMatchObject({
+        assigned: 1,
+        mature: 1,
+        verified: 1,
+        observed: 1,
+        p95Ms: 120000,
+        meanCostMicroUsd: null,
+      });
+    } finally {
+      env.EXPERIMENT_ASSIGNMENT_KEY = original.key;
+      env.EXPERIMENT_ROLLOUTS = original.rollouts;
+    }
   });
 
   it("shows the audit observation dates for the rule that closed", async () => {

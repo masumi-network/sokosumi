@@ -1,5 +1,9 @@
 import { z } from "@hono/zod-openapi";
 import {
+  experimentSummarySchema,
+  seoExperimentSchema,
+} from "./experiment.schema";
+import {
   seoFullAuditCostDetailSchema,
   seoFullAuditCostSchema,
   seoFullAuditRecoverySchema,
@@ -136,6 +140,7 @@ export const adminSeoBillingRow = z.object({
   chargedCredits: z.number().nonnegative().nullable(),
   cost: seoFullAuditCostSchema.nullable(),
   hasTimeline: z.boolean().optional(),
+  experiment: seoExperimentSchema.optional(),
   costDetail: z.union([seoFullAuditCostDetailSchema, z.null()]).optional(),
   recovery: z.union([seoFullAuditRecoverySchema, z.null()]).optional(),
 });
@@ -156,6 +161,7 @@ export const adminSeoAlerts = z
     billingTotal: count,
     pricingAttention: count,
     billing: z.array(adminSeoBillingRow),
+    experiments: z.array(experimentSummarySchema).optional(),
     connectionTotal: count,
     reconnect: count,
     connections: z.array(
