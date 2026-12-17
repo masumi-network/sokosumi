@@ -84,6 +84,14 @@ export function inventoryCandidateImports(
   );
   const excluded = new Set(exclusions);
   const roots = modules.filter((file) => !excluded.has(file));
+  return { roots, exclusions, ...traceImports(root, roots, reviewed) };
+}
+
+export function traceImports(
+  root: string,
+  roots: string[],
+  reviewed = COMPUTED_SITES,
+) {
   const configs = new Map<
     string,
     { options: ts.CompilerOptions; cache: ts.ModuleResolutionCache }
@@ -229,8 +237,6 @@ export function inventoryCandidateImports(
   }
   const available = [...reviewed];
   return {
-    roots,
-    exclusions,
     configs: [...configs.keys()].map((name) =>
       path.isAbsolute(name) ? path.relative(root, name) : name,
     ),
