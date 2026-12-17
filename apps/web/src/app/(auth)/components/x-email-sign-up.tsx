@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type FormEvent, useRef, useState } from "react";
+import TermsNotice from "@/auth/components/terms-notice";
 import {
   EMAIL_CODE_LENGTH,
   EmailCodeField,
@@ -13,6 +14,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { handleUtmConversion } from "@/lib/actions/auth/action";
 import {
   buildAuthPageUrl,
+  type OAuthRequestBrand,
   readAuthPageContext,
   readAuthReturnUrl,
 } from "@/lib/auth/auth.utils";
@@ -21,15 +23,25 @@ import { EmailStep } from "./email-step";
 import { SubmitButton } from "./form/submit-button";
 import { useEmailCode } from "./use-email-code";
 
+/**
+ * A pending sign-up proves an address with the emailed code before its
+ * account exists: X without a confirmed address, and Claude without one
+ * (ADR 0091, ADR 0097). On CMO.xyz's MCP sign-in both providers land here and
+ * the page cannot tell which, so it names neither, nor Sokosumi.
+ */
 export function XEmailSignUp({
   attempt,
   prefilledEmail,
+  brand,
 }: {
   attempt: string;
   prefilledEmail?: string | undefined;
+  brand?: OAuthRequestBrand | undefined;
 }) {
   const t = useTranslations("Auth.XEmailSignUp");
   const errors = useTranslations("Auth.SignInError");
+  const isCmo = brand === "cmo";
+  const accountExists = errors(isCmo ? "accountExistsCmo" : "xAccountExists");
   const searchParams = useSearchParams();
   const pageContext = readAuthPageContext(searchParams);
   const signInHref = buildAuthPageUrl("/signin", pageContext);
@@ -74,14 +86,19 @@ export function XEmailSignUp({
     <AuthPage
       blockReplay
       header={
-        <AuthPageHeader title={t("title")} description={t("description")} />
+        <AuthPageHeader
+          title={t(isCmo ? "titleCmo" : "title")}
+          description={t(isCmo ? "descriptionCmo" : "description")}
+        />
       }
     >
       {refusal ? (
         <Alert variant="destructive">
           <AlertDescription>
             <p>
-              {refusal === "expired" ? t("expired") : errors("xAccountExists")}
+              {refusal === "expired"
+                ? t(isCmo ? "expiredCmo" : "expired")
+                : accountExists}
             </p>
             <Link
               className="underline"
@@ -139,7 +156,7 @@ export function XEmailSignUp({
           detour={{
             when: "exists",
             title: t("alreadyRegistered"),
-            description: errors("xAccountExists"),
+            description: accountExists,
             label: t("signIn"),
             href: signInHref,
           }}
@@ -155,6 +172,7 @@ export function XEmailSignUp({
           }}
         />
       )}
+      {refusal ? null : <TermsNotice mode="signUp" brand={brand} />}
     </AuthPage>
   );
 }

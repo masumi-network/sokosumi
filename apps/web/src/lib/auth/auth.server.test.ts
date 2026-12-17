@@ -971,6 +971,17 @@ describe("auth.server", () => {
       await expect(isXSignInEnabled()).resolves.toBe(true);
     });
 
+    it("reads Claude from the same answer", async () => {
+      fetchMock.mockResolvedValue(Response.json({ claude: true }));
+
+      const { getSignInProviders } = await import("./auth.server");
+
+      await expect(getSignInProviders()).resolves.toEqual({
+        twitter: false,
+        claude: true,
+      });
+    });
+
     it("returns false and skips Sentry when Core answers 404", async () => {
       const consoleWarnSpy = expectConsole(
         "warn",

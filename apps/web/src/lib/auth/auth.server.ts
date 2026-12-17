@@ -26,6 +26,7 @@ import { CORE_AUTH_REQUEST_TIMEOUT_MS } from "./core-auth-timeout";
 import { CoreAuthUnavailableError } from "./errors";
 import {
   CORE_SOCIAL_PROVIDERS_PATH,
+  type CoreSocialProviders,
   CoreSocialProvidersFetchError,
   getCachedCoreSocialProviders,
   isHangingPromiseRejection,
@@ -422,33 +423,44 @@ export async function getEmailChangeStatus(): Promise<
   );
 }
 
-export const isXSignInEnabled = cache(async (): Promise<boolean> => {
-  try {
-    const providers = await getCachedCoreSocialProviders(
-      getServerCoreAppBaseUrl(),
-    );
-    return providers.twitter === true;
-  } catch (error) {
-    if (isHangingPromiseRejection(error)) {
-      throw error;
-    }
+const NO_OPTIONAL_PROVIDERS: CoreSocialProviders = {
+  twitter: false,
+  claude: false,
+};
 
-    if (
-      error instanceof CoreSocialProvidersFetchError &&
-      error.status !== undefined
-    ) {
-      recordCoreAuthHttpFailure(CORE_SOCIAL_PROVIDERS_PATH, error.status, {
-        sentryIgnoreHttpStatuses: [404],
-      });
-      return false;
-    }
+/** The optional sign-in buttons to show; none when Core cannot say. */
+export const getSignInProviders = cache(
+  async (): Promise<CoreSocialProviders> => {
+    try {
+      return await getCachedCoreSocialProviders(getServerCoreAppBaseUrl());
+    } catch (error) {
+      if (isHangingPromiseRejection(error)) {
+        throw error;
+      }
 
-    const causeError =
-      error instanceof CoreSocialProvidersFetchError ? error.causeError : error;
-    recordCoreAuthThrownFailure(CORE_SOCIAL_PROVIDERS_PATH, causeError);
-    return false;
-  }
-});
+      if (
+        error instanceof CoreSocialProvidersFetchError &&
+        error.status !== undefined
+      ) {
+        recordCoreAuthHttpFailure(CORE_SOCIAL_PROVIDERS_PATH, error.status, {
+          sentryIgnoreHttpStatuses: [404],
+        });
+        return NO_OPTIONAL_PROVIDERS;
+      }
+
+      const causeError =
+        error instanceof CoreSocialProvidersFetchError
+          ? error.causeError
+          : error;
+      recordCoreAuthThrownFailure(CORE_SOCIAL_PROVIDERS_PATH, causeError);
+      return NO_OPTIONAL_PROVIDERS;
+    }
+  },
+);
+
+export async function isXSignInEnabled(): Promise<boolean> {
+  return (await getSignInProviders()).twitter;
+}
 
 const getCachedOAuthClientPublic = cache(
   async (

@@ -14,6 +14,9 @@ const getSessionMock = vi.fn();
 const getOAuthClientPublicPreloginMock = vi.fn();
 const getOAuthClientPublicMock = vi.fn();
 const getPendingInvitationMock = vi.fn();
+const getSignInProvidersMock = vi.fn();
+const claudeTermsMock = vi.fn();
+const xEmailSignUpMock = vi.fn();
 
 // The clock reads 10:00:00; Core signs a request for ten minutes.
 const NOW = Date.parse("2026-09-30T10:00:00.000Z");
@@ -98,8 +101,22 @@ vi.mock("@/auth/components/oauth-hand-back", async (importOriginal) => ({
   },
 }));
 
+vi.mock("@/auth/components/claude-terms-sign-up", () => ({
+  ClaudeTermsSignUp: (props: unknown) => {
+    claudeTermsMock(props);
+    return <div data-testid="claude-terms" />;
+  },
+}));
+
+vi.mock("@/auth/components/x-email-sign-up", () => ({
+  XEmailSignUp: (props: unknown) => {
+    xEmailSignUpMock(props);
+    return <div data-testid="x-email-sign-up" />;
+  },
+}));
+
 vi.mock("@/lib/auth/auth.server", () => ({
-  isXSignInEnabled: async () => false,
+  getSignInProviders: () => getSignInProvidersMock(),
   getSession: () => getSessionMock(),
   getOAuthClientPublic: (clientId: string) =>
     getOAuthClientPublicMock(clientId),
@@ -142,6 +159,7 @@ describe.each(PAGES)("renderAuthEntry on the $mode page", ({ mode, load }) => {
       NEXT_PUBLIC_VERCEL_ENV: undefined,
     });
     getSessionMock.mockResolvedValue(null);
+    getSignInProvidersMock.mockResolvedValue({ twitter: false, claude: false });
     getOAuthClientPublicPreloginMock.mockResolvedValue({
       client_id: "cmo",
       client_name: "CMO",
@@ -308,6 +326,7 @@ describe.each(PAGES)("renderAuthEntry on the $mode page", ({ mode, load }) => {
       invitationId: "inv_1",
       lastUsedMethod: null,
       xSignInEnabled: false,
+      claudeSignInEnabled: false,
     });
   });
 
@@ -501,6 +520,128 @@ describe.each(PAGES)("renderAuthEntry on the $mode page", ({ mode, load }) => {
 
     expect(screen.getByTestId("chat-invite-notice")).toHaveTextContent(
       "/chat/join/tok_1",
+    );
+  });
+});
+
+// Sign in with Claude, for CMO.xyz's MCP connector (ADR 0097).
+describe("renderAuthEntry for a CMO.xyz MCP request", () => {
+  // Claude's connector asks for `cmo:mcp` alone.
+  const CMO_MCP = {
+    ...OAUTH_SEARCH_PARAMS,
+    client_id: "claude-connector",
+    redirect_uri: "https://claude.ai/api/mcp/auth_callback",
+    scope: "cmo:mcp",
+  };
+  // A Sokosumi request from the same client: no Claude anywhere.
+  const SOKOSUMI_MCP = { ...CMO_MCP, scope: "mcp" };
+  const ATTEMPT = "a".repeat(64);
+
+  async function renderSignIn(searchParams: AuthEntrySearchParams) {
+    const Page = (await import("@/auth/signin/page")).default;
+    render(await Page({ searchParams: Promise.resolve(searchParams) }));
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    vi.clearAllMocks();
+    cookiesMock.mockResolvedValue({ get: () => undefined });
+    getEnvPublicConfigMock.mockReturnValue({
+      NEXT_PUBLIC_NETWORK: "Preprod",
+      NEXT_PUBLIC_VERCEL_GIT_COMMIT_REF: "",
+      NEXT_PUBLIC_VERCEL_ENV: undefined,
+    });
+    getSessionMock.mockResolvedValue(null);
+    getSignInProvidersMock.mockResolvedValue({ twitter: true, claude: true });
+    getOAuthClientPublicPreloginMock.mockResolvedValue({
+      client_id: "claude-connector",
+      client_name: "Claude",
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("offers Continue with Claude on Log in", async () => {
+    await renderSignIn(CMO_MCP);
+
+    expect(authFlowMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: "signIn",
+        claudeSignInEnabled: true,
+        client: expect.objectContaining({ brand: "cmo" }),
+      }),
+    );
+  });
+
+  it.each([
+    ["a Sokosumi request", SOKOSUMI_MCP, { twitter: true, claude: true }],
+    ["a page without a request", {}, { twitter: true, claude: true }],
+    ["Core with Claude off", CMO_MCP, { twitter: true, claude: false }],
+  ])("offers no Claude for %s", async (_case, searchParams, providers) => {
+    getSignInProvidersMock.mockResolvedValue(providers);
+
+    await renderSignIn(searchParams);
+
+    expect(authFlowMock).toHaveBeenCalledWith(
+      expect.objectContaining({ claudeSignInEnabled: false }),
+    );
+  });
+
+  it("offers no Claude on Register", async () => {
+    const Page = (await import("@/auth/signup/page")).default;
+    render(await Page({ searchParams: Promise.resolve(CMO_MCP) }));
+
+    expect(authFlowMock).toHaveBeenCalledWith(
+      expect.objectContaining({ claudeSignInEnabled: false }),
+    );
+  });
+
+  // Core starts the Claude sign-in for `idp_hint`, once per request. When it
+  // sends the person here instead, that try is used up or failed, so the page
+  // shows the form and never starts it again.
+  it("never starts Claude itself for idp_hint, so a failure cannot loop", async () => {
+    await renderSignIn({ ...CMO_MCP, idp_hint: "claude" });
+
+    expect(screen.getByTestId("auth-flow")).toBeInTheDocument();
+    expect(handBackMock).not.toHaveBeenCalled();
+    expect(claudeTermsMock).not.toHaveBeenCalled();
+  });
+
+  it("shows CMO.xyz's terms step for a new Claude identity", async () => {
+    await renderSignIn({
+      ...CMO_MCP,
+      error: "claude_terms_required",
+      xAttempt: ATTEMPT,
+    });
+
+    expect(screen.getByTestId("claude-terms")).toBeInTheDocument();
+    expect(claudeTermsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ attempt: ATTEMPT }),
+    );
+    expect(screen.queryByTestId("auth-flow")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["a Sokosumi request", { ...SOKOSUMI_MCP, xAttempt: ATTEMPT }],
+    ["a malformed attempt", { ...CMO_MCP, xAttempt: "not-hex" }],
+  ])("shows no terms step for %s", async (_case, searchParams) => {
+    await renderSignIn({ ...searchParams, error: "claude_terms_required" });
+
+    expect(claudeTermsMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId("auth-flow")).toBeInTheDocument();
+  });
+
+  it("gives the email-code step CMO.xyz's look", async () => {
+    await renderSignIn({
+      ...CMO_MCP,
+      error: "x_email_required",
+      xAttempt: ATTEMPT,
+    });
+
+    expect(xEmailSignUpMock).toHaveBeenCalledWith(
+      expect.objectContaining({ attempt: ATTEMPT, brand: "cmo" }),
     );
   });
 });

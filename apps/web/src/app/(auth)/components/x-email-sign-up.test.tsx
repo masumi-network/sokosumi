@@ -21,6 +21,12 @@ vi.mock("next-intl", () => ({
   },
 }));
 vi.mock("@/lib/actions/auth/action", () => ({ handleUtmConversion: vi.fn() }));
+vi.mock("@/auth/components/terms-notice", () => ({
+  __esModule: true,
+  default: ({ brand, mode }: { brand?: string; mode: string }) => (
+    <p data-testid="terms-notice" data-brand={brand} data-mode={mode} />
+  ),
+}));
 vi.mock("@/components/auth-captcha", () => import("@/test/auth-captcha-mock"));
 vi.mock("@/lib/auth/auth.client", () => ({
   authClient: {
@@ -76,5 +82,49 @@ describe("X email sign-up", () => {
       "/signin",
     );
     expect(sendVerificationOtp).not.toHaveBeenCalled();
+  });
+
+  it("shows the terms before the account exists", () => {
+    render(<XEmailSignUp attempt="x-attempt" />);
+
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "title",
+    );
+    expect(screen.getByTestId("terms-notice")).toHaveAttribute(
+      "data-mode",
+      "signUp",
+    );
+  });
+
+  // X and Claude both land here on CMO.xyz's MCP sign-in, and the page cannot
+  // tell which, so it names neither, nor Sokosumi.
+  it("wears CMO.xyz's look and terms for a CMO.xyz request", () => {
+    render(<XEmailSignUp attempt="x-attempt" brand="cmo" />);
+
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "titleCmo",
+    );
+    expect(screen.getByText("descriptionCmo")).toBeVisible();
+    expect(screen.getByTestId("terms-notice")).toHaveAttribute(
+      "data-brand",
+      "cmo",
+    );
+  });
+
+  it("explains an address with an account without naming Sokosumi or X", async () => {
+    emailStatus.mockResolvedValue({
+      data: { exists: true, hasPassword: true, captchaPass: CAPTCHA_PASS },
+      error: null,
+    });
+    render(<XEmailSignUp attempt="x-attempt" brand="cmo" />);
+
+    await userEvent.setup().type(screen.getByLabelText("label"), email);
+    await userEvent.click(
+      screen.getByRole("button", { name: "continueWithEmail" }),
+    );
+
+    const notice = screen.getByTestId("email-step-detour");
+    await waitFor(() => expect(notice).toHaveAttribute("data-state", "open"));
+    expect(notice).toHaveTextContent("accountExistsCmo");
   });
 });
