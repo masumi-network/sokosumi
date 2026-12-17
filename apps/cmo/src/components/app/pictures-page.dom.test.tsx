@@ -5,6 +5,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { adsOverview } from "../../app/design-system/app/ads-fixture";
+import { cmoOverview } from "../../test-fixtures/cmo";
 import { PicturesPage, picturePreviewUrl } from "./pictures-page";
 
 let container: HTMLDivElement;
@@ -74,7 +76,7 @@ describe("PicturesPage", () => {
     await act(async () =>
       root.render(
         <PicturesPage
-          projectId="project-1"
+          overview={cmoOverview({ projectId: "project-1" })}
           actions={{
             loadPictures: async () => ({
               groups,
@@ -118,7 +120,7 @@ describe("PicturesPage", () => {
     await act(async () =>
       root.render(
         <PicturesPage
-          projectId="project-1"
+          overview={cmoOverview({ projectId: "project-1" })}
           actions={{ loadPictures }}
           openPost={() => {}}
         />,
@@ -139,5 +141,47 @@ describe("PicturesPage", () => {
       network: "instagram",
       chosen: true,
     });
+  });
+
+  it("shows generated ads beside pictures and intersects Ads with month without sending a fake network", async () => {
+    const loadPictures = vi.fn(async () => ({
+      groups,
+      networks: ["instagram", "x"],
+      months: ["2026-12"],
+    }));
+    await act(async () =>
+      root.render(
+        <PicturesPage
+          overview={adsOverview}
+          actions={{ loadPictures }}
+          openPost={vi.fn()}
+        />,
+      ),
+    );
+    const press = (label: string) =>
+      act(async () => {
+        [...container.querySelectorAll("button")]
+          .find((button) => button.textContent === label)
+          ?.click();
+      });
+    expect(container.textContent).toContain("Mint now");
+    expect(container.textContent).toContain("Book a launch window");
+    await press("Only pictures on posts");
+    expect(container.textContent).not.toContain("Book a launch window");
+    await press("Ads");
+    expect(container.textContent).not.toContain("Mint now");
+    expect(container.textContent).toContain("Meet the launch team");
+    expect(container.textContent?.match(/Acme trial, search/g)).toHaveLength(1);
+    const select = container.querySelector("select");
+    if (!select) throw new Error("Missing month filter");
+    await act(async () => {
+      select.value = "2026-12";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(container.textContent).toContain("No ads match");
+    expect(loadPictures).toHaveBeenCalledTimes(2);
+    await press("All networks");
+    expect(loadPictures).toHaveBeenLastCalledWith({ month: "2026-12" });
+    expect(container.textContent).toContain("Mint now");
   });
 });

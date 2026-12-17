@@ -1,16 +1,19 @@
 "use client";
 
 import type {
+  CmoOverview,
   CmoPictureAlternative,
   CmoPictureGroup,
   CmoPictures,
 } from "@sokosumi/core-client";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import { useLoaded } from "../../hooks/effects/use-loaded";
+import { generatedAds } from "../../lib/ads";
 import { AGENT_NAME } from "../../lib/agent";
 import { channelLabel } from "../../lib/calendar";
 import { channelTone } from "../../lib/channels";
-import { picturesLead } from "../../lib/page-lead";
+import { generatedContentLead } from "../../lib/page-lead";
+import { AdEntries } from "./ad-entries";
 import { PageLead } from "./page-lead";
 
 export interface PictureFilters {
@@ -24,7 +27,7 @@ export interface PictureActions {
 }
 
 interface PicturesPageProps {
-  projectId: string;
+  overview: CmoOverview;
   actions: PictureActions;
   /** Opens a post on the Calendar. */
   openPost: (postId: string) => void;
@@ -61,52 +64,51 @@ const VERDICT: Record<CmoPictureAlternative["verdict"], string> = {
 };
 
 /**
- * Every picture Cuso made for the month's posts (Settings, Pictures): per
- * post the one that went on it, marked and linked to the post, beside it the
- * alternatives that were not chosen with the check's verdict, and the tries
- * that failed. Filters by network, month and chosen.
+ * Calendar supplies ads. The pictures endpoint only knows about social posts,
+ * so the Ads filter stays local and shares the selected month.
  */
 export function PicturesPage({
-  projectId,
+  overview,
   actions,
   openPost,
 }: PicturesPageProps) {
+  const [adsOnly, setAdsOnly] = useState(false);
   const [filters, setFilters] = useState<PictureFilters>({});
   const { loadPictures } = actions;
   const load = useCallback(
     () => loadPictures(filters),
     [loadPictures, filters],
   );
-  const { value: pictures, failed, reload } = useLoaded(load);
+  const {
+    value: pictures,
+    failed,
+    reload,
+    loading,
+  } = useLoaded(adsOnly ? null : load);
+  const ads = generatedAds(overview);
+  const shownAds =
+    adsOnly || (!filters.network && !filters.chosen)
+      ? ads.filter(
+          (entry) => !filters.month || entry.date.startsWith(filters.month),
+        )
+      : [];
   const groups = pictures?.groups ?? null;
   const seen = {
     networks: pictures?.networks ?? [],
-    months: pictures?.months ?? [],
+    months: [
+      ...new Set([
+        ...(pictures?.months ?? []),
+        ...ads.map((entry) => entry.date.slice(0, 7)),
+      ]),
+    ]
+      .sort()
+      .reverse(),
   };
 
-  const lead = useMemo(() => picturesLead(groups ?? []), [groups]);
-
-  if (failed)
-    return (
-      <>
-        <PageLead
-          kicker="Settings · Pictures"
-          title="Your pictures did not load."
-        />
-        <div className="page-body">
-          <section className="card">
-            <p className="muted">Nothing is lost. Load the page again.</p>
-            <button
-              type="button"
-              className="button button-secondary button-small"
-              onClick={reload}
-            >
-              Try again
-            </button>
-          </section>
-        </div>
-      </>
-    );
+  const lead = generatedContentLead(
+    adsOnly || loading || failed ? [] : (groups ?? []),
+    shownAds.length,
+  );
 
   return (
     <>
@@ -115,13 +117,16 @@ export function PicturesPage({
         <div
           className="pictures-filters"
           role="group"
-          aria-label="Filter pictures"
+          aria-label="Filter generated content"
         >
           <button
             type="button"
             className="chip"
-            aria-pressed={!filters.network}
-            onClick={() => setFilters({ ...filters, network: undefined })}
+            aria-pressed={!adsOnly && !filters.network}
+            onClick={() => {
+              setAdsOnly(false);
+              setFilters({ ...filters, network: undefined });
+            }}
           >
             All networks
           </button>
@@ -130,12 +135,26 @@ export function PicturesPage({
               key={network}
               type="button"
               className="chip"
-              aria-pressed={filters.network === network}
-              onClick={() => setFilters({ ...filters, network })}
+              aria-pressed={!adsOnly && filters.network === network}
+              onClick={() => {
+                setAdsOnly(false);
+                setFilters({ ...filters, network });
+              }}
             >
               {channelLabel(network)}
             </button>
           ))}
+          <button
+            type="button"
+            className="chip"
+            aria-pressed={adsOnly}
+            onClick={() => {
+              setAdsOnly(true);
+              setFilters({ month: filters.month });
+            }}
+          >
+            Ads
+          </button>
           <label className="pictures-month">
             <span className="sr-only">Month</span>
             <select
@@ -156,38 +175,63 @@ export function PicturesPage({
               ))}
             </select>
           </label>
-          <button
-            type="button"
-            className="chip"
-            aria-pressed={filters.chosen === true}
-            onClick={() =>
-              setFilters({
-                ...filters,
-                chosen: filters.chosen ? undefined : true,
-              })
-            }
-          >
-            Only pictures on posts
-          </button>
+          {!adsOnly ? (
+            <button
+              type="button"
+              className="chip"
+              aria-pressed={filters.chosen === true}
+              onClick={() =>
+                setFilters({
+                  ...filters,
+                  chosen: filters.chosen ? undefined : true,
+                })
+              }
+            >
+              Only pictures on posts
+            </button>
+          ) : null}
         </div>
-        {groups === null ? (
+        {shownAds.length ? (
+          <section className="card ads-panel">
+            <h2>Ads</h2>
+            <AdEntries entries={shownAds} openEntry={openPost} />
+          </section>
+        ) : adsOnly ? (
+          <p className="muted">No ads match these filters.</p>
+        ) : null}
+        {adsOnly ? null : failed ? (
+          <section className="card">
+            <p className="muted" role="alert">
+              Your pictures did not load.
+            </p>
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              onClick={reload}
+            >
+              Try again
+            </button>
+          </section>
+        ) : loading || groups === null ? (
           <section className="card" aria-busy="true">
             <p className="muted">Loading every picture {AGENT_NAME} made…</p>
           </section>
         ) : groups.length === 0 ? (
-          <section className="card">
-            <p className="muted">
-              {filters.network || filters.month || filters.chosen
-                ? "No pictures match these filters."
-                : `${AGENT_NAME} has not made a picture for your posts yet. They show here once your month is being made.`}
-            </p>
-          </section>
+          shownAds.length ? null : (
+            <section className="card">
+              <p className="muted">
+                {filters.network || filters.month || filters.chosen
+                  ? "No pictures match these filters."
+                  : `${AGENT_NAME} has not made a picture for your posts yet. They show here once your month is being made.`}
+              </p>
+            </section>
+          )
         ) : (
           groups.map((group) => (
             <PictureGroup
               key={`${group.postId}:${group.slot}:${group.alternatives[0]?.jobId ?? ""}`}
               group={group}
-              projectId={projectId}
+              projectId={overview.projectId}
               openPost={openPost}
             />
           ))

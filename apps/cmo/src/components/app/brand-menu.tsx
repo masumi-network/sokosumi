@@ -10,9 +10,11 @@ import {
   LayoutGrid,
   type LucideIcon,
   Mail,
+  Megaphone,
   Search,
   Target,
   TrendingUp,
+  Wallet,
 } from "lucide-react";
 import { useCallback, useId, useRef, useState } from "react";
 import { useEventListener } from "../../hooks/effects/use-event-listener";
@@ -43,8 +45,14 @@ const GROUPS = [
     links: [
       ["seo", "SEO", Search],
       ["newsletter", "Newsletter", Mail],
-      /** Opens every picture Cuso made. */
-      ["pictures", "Pictures", Images],
+      ["pictures", "Generated content", Images],
+    ],
+  },
+  {
+    title: "Advertising",
+    links: [
+      ["ads", "Ads", Megaphone],
+      ["budget", "Ad budget", Wallet],
     ],
   },
 ] as const satisfies readonly {

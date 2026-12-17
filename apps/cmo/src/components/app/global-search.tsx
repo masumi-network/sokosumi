@@ -95,6 +95,9 @@ function searchItems(
         )
       : "",
     newsletter: news?.newsletter?.name,
+    pictures: "Pictures, images and ads",
+    ads: "Google Search, Meta, campaigns and performance",
+    budget: "Monthly advertising spend",
   };
   for (const [view, title, icon] of VIEWS) {
     hits.push({

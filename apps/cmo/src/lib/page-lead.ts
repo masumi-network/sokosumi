@@ -178,8 +178,11 @@ export function pageLead(
   }
 }
 
-/** Pictures' lead: how many went on posts, from how many made. */
-export function picturesLead(groups: readonly CmoPictureGroup[]): PageLeadText {
+/** The gallery counts ads locally and pictures from the selected filters. */
+export function generatedContentLead(
+  groups: readonly CmoPictureGroup[],
+  ads: number,
+): PageLeadText {
   const made = groups.reduce(
     (sum, group) => sum + group.alternatives.length,
     0,
@@ -187,12 +190,19 @@ export function picturesLead(groups: readonly CmoPictureGroup[]): PageLeadText {
   const posted = groups.filter((group) =>
     group.alternatives.some((alternative) => alternative.chosen),
   ).length;
-  if (groups.length === 0)
-    return { kicker: "Settings · Pictures", title: "No pictures yet." };
+  const counts = [
+    ads ? count(ads, "ad", "ads") : null,
+    groups.length
+      ? `${count(posted, "picture", "pictures")} on your posts.`
+      : null,
+  ].filter(Boolean);
   return {
-    kicker: "Settings · Pictures",
-    title: `${count(posted, "picture", "pictures")} on your posts.`,
-    line: `I made ${count(made, "picture", "pictures")} to choose them: the one on each post, and beside it the ones I left out and why.`,
+    kicker: "Publishing",
+    title: "Generated content",
+    line:
+      !ads && made > posted
+        ? `${counts.join(" ")} I made ${count(made, "picture", "pictures")} to choose them: the one on each post, and beside it the ones I left out and why.`
+        : counts.join(" · "),
   };
 }
 

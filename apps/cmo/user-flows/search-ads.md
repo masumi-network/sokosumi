@@ -1,12 +1,18 @@
 # Search and Meta ads
 
-Approve a monthly ad budget in your strategy and connect the ad account in Channels. An owner or admin controls spending. CMO checks the billing currency and limits combined daily campaign budgets to the approved monthly amount divided by 30. Providers control actual delivery.
+Approve a monthly ad budget in your strategy and connect the ad account in Channels. If you go back before finishing sign-in, choose **Connect** again to retry. An owner or admin controls spending. CMO checks the billing currency and limits combined daily campaign budgets to the approved monthly amount divided by 30. Providers control actual delivery.
+
+## Budget and drafts
+
+1. Open **Tools → Ad budget** to check the approved monthly amount. Request a change in the billing currency and review the new version in **Strategy**. A draft does not replace the approved budget. Entering zero leaves ads out of the strategy. Pause running campaigns separately.
+2. Open **Tools → Ads** or **Results → Manage ads**. Review drafts and check each campaign’s status, daily budget when available, spend, impressions, clicks and reported conversions for the last seven days. A linked ad appears once. Owners and admins can pause running campaigns and resume eligible Google campaigns.
+3. In **Tools → Generated content**, choose **Ads** to see Google and Meta ads for the selected month. **All networks** brings pictures back. **Only pictures on posts** excludes ads. **Review ad** opens the Calendar entry. Calendar also has an **Ads** filter across both providers.
 
 ## Google Search
 
-1. Ask Cuso for Search ads or start from Competitors. Read the buying searches, competitor comparisons, ad copy and landing page in Calendar. Press **Launch** when ready.
+1. Ask Cuso for Search ads or start from Competitors. Calendar cards preview a sample of the headlines, description and display URL. Google chooses the combination when it shows the ad. Open a card to review the buying searches, competitor comparisons, full copy and landing page. Press **Launch** when ready.
 2. Each week, open **Results** to see spend, clicks, conversions and cost per conversion. Qualified lead costs appear when Google reports qualified leads. CMO does not import offline leads from your CRM.
-3. Review pending changes on **Today** or in **Results**. You can exclude an exact search, pause a weak keyword or lower the campaign's maximum cost per click by up to 10%.
+3. Review pending changes on **Today**, in **Ads** or in **Results**. You can exclude an exact search, pause a weak keyword or lower the campaign's maximum cost per click by up to 10%.
 4. Choose **Apply** for each change you want or **Dismiss** to leave Google untouched. A change expires after a week. If the evidence or campaign changed, wait for the next review.
 
 ## Meta

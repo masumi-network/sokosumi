@@ -119,7 +119,9 @@ it("lists the daily pages; Tools opens grouped links to the brand’s pages", as
     "Trends",
     "SEO",
     "Newsletter",
-    "Pictures",
+    "Generated content",
+    "Ads",
+    "Ad budget",
   ]);
   // The first page takes focus; the arrows move through the menu.
   expect(document.activeElement?.textContent).toBe("Brand Brain");
@@ -128,7 +130,7 @@ it("lists the daily pages; Tools opens grouped links to the brand’s pages", as
       new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }),
     );
   });
-  expect(document.activeElement?.textContent).toBe("Pictures");
+  expect(document.activeElement?.textContent).toBe("Ad budget");
   // Escape closes it and gives focus back to the brand.
   await act(async () => {
     menu?.dispatchEvent(

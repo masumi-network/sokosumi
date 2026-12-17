@@ -7,12 +7,14 @@ export const VIEW_PATHS = {
   seo: "/seo",
   newsletter: "/newsletter",
   results: "/results",
+  ads: "/ads",
+  budget: "/ad-budget",
   competitors: "/competitors",
   trends: "/trends",
   brain: "/brand-brain",
   channels: "/channels",
   settings: "/settings",
-  /** Under Settings originally, now in Tools: every picture Cuso made, chosen or not. */
+  /** Keep the original address for the generated content gallery. */
   pictures: "/pictures",
 } as const;
 

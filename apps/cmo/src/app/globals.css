@@ -109,6 +109,11 @@
   --mark-linkedin: #0a66c2;
   --mark-facebook: #0866ff;
   --mark-google-blue: #4285f4;
+  --search-ad-headline: color-mix(
+    in srgb,
+    var(--mark-google-blue) 70%,
+    var(--foreground)
+  );
   --mark-google-yellow: #fbbc04;
   --mark-google-green: #34a853;
   --mark-youtube: #ff0000;
@@ -638,6 +643,20 @@ body:has(.app) .site-header {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+form.ads-actions {
+  align-items: end;
+}
+
+@media (max-width: 767px) {
+  .ads-panel .button-small {
+    min-height: 44px;
+  }
+
+  .ads-panel .crow > .grow {
+    flex-basis: 100%;
+  }
 }
 
 .ads-form {
@@ -1319,7 +1338,7 @@ textarea:focus {
 }
 .tools-menu {
   position: fixed;
-  top: clamp(8px, calc(100dvh - 424px), var(--tools-top, 288px));
+  top: clamp(8px, calc(100dvh - 548px), var(--tools-top, 288px));
   left: calc(var(--side-width) + 6px);
   max-height: calc(100dvh - 20px);
   overflow: auto;
@@ -1336,7 +1355,7 @@ textarea:focus {
   }
   .side .tools-menu {
     position-anchor: --tools-trigger;
-    top: clamp(8px, anchor(top), 100dvh - 424px);
+    top: clamp(8px, anchor(top), 100dvh - 548px);
   }
 }
 .tools-menu [role="group"] + [role="group"] {
@@ -3936,6 +3955,7 @@ video.draft-media {
   gap: 12px;
 }
 
+.page .ads-panel h2,
 .page h3 {
   margin: 0 0 2px;
   font-size: 1rem;
@@ -5912,10 +5932,58 @@ button.cal-card:disabled {
   overflow: hidden;
 }
 
+.cal-thumb.cal-search-ad {
+  grid-template-columns: minmax(0, 1fr);
+  place-items: stretch;
+  align-content: center;
+  gap: 4px;
+  padding: 8px 12px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+.cal-ad-source {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 8px;
+  font-size: 0.75rem;
+}
+
+.cal-ad-source .business-mark {
+  grid-row: 1 / 3;
+  object-fit: contain;
+}
+
+.cal-ad-source > span:not(.business-mark) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cal-ad-headline,
+.cal-ad-description {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.cal-ad-headline {
+  color: var(--search-ad-headline);
+  font-size: 1rem;
+  line-height: 1.25;
+  -webkit-line-clamp: 3;
+}
+
 /* One card a row on a phone: a post's words take their own height, not a
    picture's, so two lines leave no empty box under them. */
 @media (max-width: 560px) {
   .cal-thumb.cal-words,
+  .cal-thumb.cal-search-ad,
   .cal-thumb.x-post:not(.x-post-picture) {
     aspect-ratio: auto;
   }

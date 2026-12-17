@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { CmoApp, type CmoAppActions } from "../../../components/app/cmo-app";
 import type { View } from "../../../lib/views";
 import { cmoPlans } from "../../../test-fixtures/cmo";
+import { adsOverview, loadFixturePictures } from "./ads-fixture";
 import { competitors, noCompetitors } from "./competitors-fixture";
 import {
   busyOverview,
@@ -258,7 +259,7 @@ export const fixtureActions: CmoAppActions = {
   declineDraft: async () => ({ overview, error: null }),
   editDraft: async () => ({ overview, error: null }),
   pictures: {
-    loadPictures: async () => ({ groups: [], networks: [], months: [] }),
+    loadPictures: loadFixturePictures,
   },
   competitors: {
     loadCompetitors: async () => competitors,
@@ -465,13 +466,23 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
   const [chatUnreadCount, setUnread] = useState(state === "unread" ? 1 : 0);
   const [connected, setConnected] = useState<string[]>([]);
   const previewGoogle = view === "seo" && state === "empty";
+  const [advertising, setAdvertising] = useState(adsOverview);
+  const campaignStatus = useRef<"ACTIVE" | "PAUSED">("ACTIVE");
+  const showAds = ["ads", "budget", "pictures", "calendar", "results"].includes(
+    view,
+  );
   const shown =
     state === "quiet"
       ? { overview: quietOverview, messages }
       : view === "chat"
         ? chat
         : {
-            overview: state === "busy" ? busyOverview : overview,
+            overview:
+              state === "busy"
+                ? busyOverview
+                : showAds
+                  ? advertising
+                  : overview,
             messages,
           };
   const data =
@@ -615,6 +626,41 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
         mayHire
         actions={{
           ...fixtureActions,
+          setAdBudget: async (monthly, currency) => {
+            const { strategy, strategyVersion } = shownOverview;
+            if (!strategy?.ads || !strategyVersion)
+              return { overview: null, error: "No strategy yet." };
+            const next = {
+              ...shownOverview,
+              strategy: {
+                ...strategy,
+                ads: { ...strategy.ads, monthly, currency },
+              },
+              strategyVersion: {
+                ...strategyVersion,
+                approvedAt: null,
+                approvedByUserId: null,
+              },
+            };
+            setAdvertising(next);
+            return { overview: next, error: null };
+          },
+          launchAd: async () => ({
+            overview: null,
+            error: "Preview only. No ad was launched.",
+          }),
+          setAdCampaignStatus: async ({ status }) => {
+            campaignStatus.current = status;
+            return { overview: shownOverview, error: null };
+          },
+          loadAdCampaigns: async (range) => {
+            const accounts = await fixtureActions.loadAdCampaigns(range);
+            for (const { campaigns } of accounts) {
+              for (const campaign of campaigns)
+                campaign.status = campaignStatus.current;
+            }
+            return accounts;
+          },
           loadSeo: async () => ({ ...seo, googleAuditAccess: audit }),
           setAuditAccess: async (access) => {
             setAudit(access);

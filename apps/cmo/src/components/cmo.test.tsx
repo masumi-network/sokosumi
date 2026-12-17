@@ -3,7 +3,6 @@ import { join } from "node:path";
 import type { CmoOverview } from "@sokosumi/core-client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-
 import { calendarKind, planRange, planWeeks } from "../lib/calendar";
 import { toCusoMessages } from "../lib/chat-messages";
 import { buildThread, cusoStatus } from "../lib/thread";
@@ -15,7 +14,8 @@ import {
   cmoOverview as overview,
   cmoStrategy as strategy,
 } from "../test-fixtures/cmo";
-import { AdsPanel, SearchAdControl } from "./ads";
+import { SearchAdControl } from "./ads";
+import { AdsPanel } from "./app/ads-panel";
 import { CalendarPage } from "./app/calendar-page";
 import {
   CompetitorWeekCard,
@@ -851,6 +851,22 @@ describe("search ads", () => {
       finalUrl: "https://rst.de/check",
     },
   };
+  it("renders a Search preview in the initial Calendar HTML without linking out", () => {
+    const plan = { ...strategy, calendar: [entry] };
+    const html = renderToStaticMarkup(
+      <CalendarPage
+        overview={overview({ strategy: plan, approvedStrategy: plan })}
+        drafts={noop.drafts}
+        onAsk={async () => {}}
+      />,
+    );
+    expect(html).toContain("Sponsored");
+    expect(html).toContain("rst.de");
+    expect(html).toContain("Fast internet | No cable");
+    expect(html).toContain("Internet over the air.");
+    expect(html).not.toContain('href="https://rst.de/check"');
+  });
+
   const actions = {
     launchAd: async () => ({ overview: null, error: null }),
     setAdCampaignStatus: async () => ({ overview: null, error: null }),
@@ -859,7 +875,14 @@ describe("search ads", () => {
     renderToStaticMarkup(
       <SearchAdControl
         entry={piece}
-        overview={overview({ viewerCanApprove: true, ...patch })}
+        overview={overview({
+          viewerCanApprove: true,
+          approvedStrategy: {
+            ...strategy,
+            ads: { monthly: 300, currency: "EUR", expect: "", without: "" },
+          },
+          ...patch,
+        })}
         actions={actions}
         onChange={() => {}}
       />,
@@ -870,6 +893,15 @@ describe("search ads", () => {
     expect(render({ adProviders: [] })).toContain(
       "Connect Google Ads in Channels",
     );
+  });
+
+  it("keeps the ad readable without offering to spend an unapproved budget", () => {
+    const html = render({
+      adProviders: ["google_ads"],
+      approvedStrategy: null,
+    });
+    expect(html).toContain("Internet over the air.");
+    expect(html).not.toContain("Launch ad");
   });
 
   it("offers pause once launched", () => {

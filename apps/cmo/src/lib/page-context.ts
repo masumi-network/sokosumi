@@ -48,7 +48,12 @@ const PAGES: Record<Exclude<View, "chat">, [string, string]> = {
     "the connected social and ad accounts, and the ones still to connect.",
   ],
   settings: ["Settings", "the account, the plan, credits and preferences."],
-  pictures: ["Pictures", "every picture Cuso made, chosen or not."],
+  ads: ["Ads", "Google Search and Meta drafts, campaigns and their results."],
+  budget: [
+    "Ad budget",
+    "the monthly ad budget and changes awaiting strategy approval.",
+  ],
+  pictures: ["Generated content", "pictures for posts and ads Cuso made."],
 };
 
 export function pageContext(view: View): PageContext | null {
