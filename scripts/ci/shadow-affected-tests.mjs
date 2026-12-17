@@ -51,44 +51,19 @@ function filters() {
   );
 }
 
+export const WEB_WORKSPACES = [
+  "apps/web",
+  "apps/cmo",
+  "apps/cmo-website",
+  "apps/cmo-cli",
+  "packages/mcp-ui",
+];
+
 export function inputGraph() {
-  const { traceImports } = createRequire(import.meta.url)(
-    "../../packages/database/scripts/client-candidate-inventory.ts",
-  );
-  const roots = git("ls-files", "-z", "apps/core/src/*.postgres.test.ts")
-    .split("\0")
-    .filter(Boolean);
-  const graph = traceImports(root, roots, [
-    {
-      from: "apps/core/src/test/core-log.ts",
-      expression: "import(ownCopy)",
-      reason:
-        "The adjacent typeof import traces @/lib/evlog without its query.",
-    },
-  ]);
-  if (
-    !roots.length ||
-    graph.unresolved.length ||
-    graph.computed.some((site) => !site.classification)
-  )
-    throw new Error("Incomplete PostgreSQL graph");
-  const postgres = new Set(roots);
-  for (const { to } of graph.edges) {
-    postgres.add(to);
-    if (to.startsWith("packages/"))
-      postgres.add(to.split("/").slice(0, 2).join("/"));
-  }
   const reach = (roots) => new Set([...roots, ...workspaceDirs(root, roots)]);
   const gates = filters();
   return {
-    postgres,
-    dirs: reach([
-      "apps/web",
-      "apps/cmo",
-      "apps/cmo-website",
-      "apps/cmo-cli",
-      "packages/mcp-ui",
-    ]),
+    dirs: reach(WEB_WORKSPACES),
     core: reach(["apps/core"]),
     full: gates["shadow-full"],
     gates,

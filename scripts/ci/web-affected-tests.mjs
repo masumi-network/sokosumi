@@ -157,10 +157,25 @@ function versionOnly(before, after) {
   );
 }
 
+// Test Web reads these paths directly across workspace boundaries.
+export const WEB_DISK_INPUTS = new Set([
+  "apps/core/src/lib/image-studio/talking-video.ts",
+  "packages/soko-bot/src/tool-contracts.ts",
+  "apps/web/src/app/globals.css",
+  "packages/utils/src/index.ts",
+]);
+
 export function shadowSelection(input) {
   try {
-    const { changes, readManifest, dirs, core, postgres, full } = input;
-    if (![dirs, core, postgres].every((set) => set instanceof Set && set.size))
+    const { changes, readManifest, dirs, core, full } = input;
+    if (
+      !(
+        dirs instanceof Set &&
+        dirs.has("apps/web") &&
+        core instanceof Set &&
+        core.has("apps/core")
+      )
+    )
       return { skip: [], reason: "unreadable input graph" };
     if (!changes.length) return { skip: [], reason: "empty diff" };
     const skip = new Set(["web", "core", "core-postgres", "packages"]);
@@ -189,13 +204,19 @@ export function shadowSelection(input) {
         )
       )
         return { skip: [], reason: "unknown input" };
-      if (dirs.has(dir)) skip.delete("web");
+      if (dirs.has(dir) || WEB_DISK_INPUTS.has(file)) skip.delete("web");
       if (pkg) skip.delete("packages");
-      if (core.has(dir)) skip.delete("core");
-      // Built declarations can hide runtime edges. Retain every Core package
-      // and use the traced source graph only for individual app modules.
-      if ((pkg && core.has(dir)) || postgres.has(file) || postgres.has(dir))
+      // Raw SQL preparation walks Core source outside the test import graph.
+      // Keep both jobs for disk data, except the isolated CLI release metadata.
+      if (
+        core.has(dir) ||
+        (file.endsWith(".json") &&
+          file !== CLI_MANIFEST &&
+          file !== "apps/cli/.release-please-manifest.json")
+      ) {
+        skip.delete("core");
         skip.delete("core-postgres");
+      }
     }
     return { skip: [...skip] };
   } catch {
