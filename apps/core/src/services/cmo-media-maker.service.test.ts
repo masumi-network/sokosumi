@@ -320,6 +320,44 @@ function piece(patch: Partial<CmoMediaPiece> = {}): CmoMediaPiece {
   };
 }
 
+function carouselRow(piece: CmoMediaPiece, version = "version-1") {
+  return {
+    id: piece.socialPostId,
+    provider: piece.channel,
+    marketingStrategyId: version,
+    text: piece.draft ?? piece.title,
+    revision: 1,
+    status: "DRAFT",
+    scheduledAt: null,
+    planning: { ...piece },
+    media: piece.media.map((pathname) => ({
+      pathname,
+      fileUrl: `https://blob/${pathname}`,
+      name: "cover.png",
+      mimeType: "image/png",
+      kind: "image",
+      size: 20,
+    })),
+  };
+}
+
+function mockCarousel(
+  piece: CmoMediaPiece,
+  version = "version-1",
+  text?: string,
+) {
+  const row = carouselRow(piece, version);
+  const prior = updateSocialPost.mock.calls.length;
+  postFindUnique.mockImplementation(async () => ({
+    ...row,
+    text: text ?? row.text,
+    media:
+      updateSocialPost.mock.calls.length > prior
+        ? (updateSocialPost.mock.calls.at(-1)?.[0]?.media ?? row.media)
+        : row.media,
+  }));
+}
+
 function job(patch: Partial<CmoMediaJob>): CmoMediaJob {
   return {
     id: "job-1",
@@ -1783,19 +1821,20 @@ describe("advanceCmoMedia", () => {
       jobCount.mockResolvedValue(1000);
       const card = piece({
         imageTreatment: "card",
-        styleReferenceId: "ref",
+        styleReferenceId: "01a1e700-0000-7000-8000-000000000001",
         channel: "linkedin",
         format: "images",
         slides: ["Mix the ink.", "Print a proof."],
         slideHeadlines: ["First", "Second"],
       });
+      mockCarousel(card);
       await advanceCmoMedia(picked, [card]);
       expect(save.mock.calls.map(([, , image]) => image.slide)).toEqual([
         { index: 0, total: 2, body: "Mix the ink." },
         { index: 1, total: 2, body: "Print a proof." },
       ]);
       const paths = updateSocialPost.mock.calls.map(
-        ([request]) => request.media[0].pathname,
+        ([request]) => request.media.at(-1).pathname,
       );
       expect(paths).toEqual([
         expect.stringMatching(/-0-\w+\.jpg$/),
@@ -1862,6 +1901,7 @@ describe("advanceCmoMedia", () => {
         slides: ["one", "two"],
         slideHeadlines: ["One", "Two"],
       });
+      mockCarousel(card);
       await advanceCmoMedia(picked, [card]);
       expect(saveCusoProjectFile).toHaveBeenCalledTimes(1);
       expect(updateSocialPost).not.toHaveBeenCalled();
@@ -1875,7 +1915,7 @@ describe("advanceCmoMedia", () => {
       );
       const card = piece({
         imageTreatment: "card",
-        styleReferenceId: "ref",
+        styleReferenceId: "01a1e700-0000-7000-8000-000000000001",
         channel: "linkedin",
         format: "images",
         slides: ["one", "two", "three"],
@@ -1892,6 +1932,7 @@ describe("advanceCmoMedia", () => {
         })),
       );
       vi.mocked(saveCusoProjectFile).mockResolvedValueOnce(null);
+      mockCarousel(card);
       postFindUnique.mockResolvedValueOnce(null);
       updateSocialPost.mockRejectedValueOnce(
         new Error("private storage failure"),
@@ -1927,6 +1968,7 @@ describe("advanceCmoMedia", () => {
       expect(cmoFailedVisuals(card, await readJobs())).toBe(1);
       const revised = { ...card, slideHeadlines: ["One", "Revised", "Three"] };
       expect(cmoMediaState(revised, await readJobs())).toBe("making");
+      mockCarousel(revised);
       await advanceCmoMedia(picked, [revised]);
       expect(updateSocialPost).toHaveBeenCalledTimes(3);
       expect(createImageJob).not.toHaveBeenCalled();
@@ -1947,6 +1989,56 @@ describe("advanceCmoMedia", () => {
       }
     });
   });
+
+  it.each(["strategy", "visual", "regeneration", "slot"])(
+    "checks the carousel %s again after losing the attachment revision",
+    async (changed) => {
+      const carousel = piece({
+        channel: "linkedin",
+        format: "images",
+        slides: ["Cover", "Second"],
+        media: ["drive/cover.png"],
+      });
+      const row = carouselRow(carousel);
+      jobFindMany.mockResolvedValue([
+        {
+          id: "job-2",
+          idempotencyKey: `cmo-media:version-1:post-1:1:image:${cmoVisualKey(carousel)}:1`,
+          status: "SUCCEEDED",
+          prompt: "Second",
+          error: null,
+          asset: { id: "asset-2" },
+        },
+      ]);
+      ensureDriveFile.mockResolvedValueOnce({
+        id: "file-2",
+        name: "second.png",
+        pathname: "drive/second.png",
+        mimeType: "image/png",
+        size: 20,
+      });
+      postFindUnique.mockResolvedValueOnce(row).mockResolvedValueOnce({
+        ...row,
+        revision: 2,
+        ...(changed === "strategy" ? { marketingStrategyId: "version-2" } : {}),
+        ...(changed === "visual"
+          ? { planning: { ...row.planning, visual: "Another scene" } }
+          : {}),
+        ...(changed === "regeneration"
+          ? { planning: { ...row.planning, mediaRegenVersion: 1 } }
+          : {}),
+        ...(changed === "slot" ? { media: [] } : {}),
+      });
+      updateSocialPost.mockRejectedValueOnce(new HTTPException(409));
+      await advanceCmoMedia(context, [carousel]);
+      expect(postFindUnique).toHaveBeenCalledTimes(2);
+      expect(updateSocialPost).toHaveBeenCalledTimes(1);
+      expect(updateSocialPost.mock.calls[0]?.[0]).toMatchObject({
+        expectedMarketingStrategyId: "version-1",
+      });
+      expect(scheduleSocialPost).not.toHaveBeenCalled();
+    },
+  );
 
   it("retries media attach once on 409 conflict with fresh revision instead of aborting the month", async () => {
     const p1 = piece({ id: "post-1", socialPostId: "post-1" });
@@ -2355,6 +2447,11 @@ describe("advanceCmoMedia", () => {
       postUpdateMany.mockResolvedValue({ count: 1 });
       jobCount.mockResolvedValue(0);
       const now = made("What does the token grant?");
+      postFindUnique.mockResolvedValueOnce({
+        status: "SCHEDULED",
+        revision: 1,
+        planning: now,
+      });
       await advanceCmoMedia(context, [now]);
       expect(postUpdateMany).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -5481,31 +5578,30 @@ describe("a cmo-v11 picture", () => {
           asset: { id: "asset-old" },
         },
       ]);
-      // First updateMany targets DRAFT/SCHEDULED -> returns 0; second targets NEEDS_APPROVAL -> keeps NEEDS_APPROVAL.
-      postUpdateMany
-        .mockResolvedValueOnce({ count: 0 })
-        .mockResolvedValueOnce({ count: 1 });
+      postFindUnique.mockResolvedValueOnce({
+        status: "NEEDS_APPROVAL",
+        revision: 7,
+        planning: { ...outdated, humanReview: { status: "approved" } },
+      });
+      postUpdateMany.mockResolvedValueOnce({ count: 1 });
       // Cap concurrent jobs so advanceCmoMedia stops cleanly right after clearing outdated media.
       jobCount.mockResolvedValue(100);
 
       await advanceCmoMedia(stage5Context, [outdated]);
 
-      expect(postUpdateMany).toHaveBeenCalledTimes(2);
+      expect(postUpdateMany).toHaveBeenCalledTimes(1);
       expect(postUpdateMany.mock.calls[0]?.[0]).toMatchObject({
         where: {
           id: "post-approval",
           marketingStrategyId: "version-1",
-          status: { in: ["DRAFT", "SCHEDULED"] },
-        },
-        data: expect.objectContaining({ status: "DRAFT", media: [] }),
-      });
-      expect(postUpdateMany.mock.calls[1]?.[0]).toMatchObject({
-        where: {
-          id: "post-approval",
-          marketingStrategyId: "version-1",
           status: "NEEDS_APPROVAL",
+          revision: 7,
         },
-        data: expect.objectContaining({ status: "NEEDS_APPROVAL", media: [] }),
+        data: {
+          status: "NEEDS_APPROVAL",
+          media: [],
+          planning: { humanReview: null },
+        },
       });
     });
 
@@ -5900,7 +5996,7 @@ describe("a cmo-v11 picture", () => {
         status: "draft",
         title: "Three steps",
         visual: "A three slide walkthrough",
-        styleReferenceId: "ref-1",
+        styleReferenceId: "01a1e700-0000-7000-8000-000000000001",
         slides: ["One", "Two", "Three"],
         draft: "Seed caption.",
         socialPostId: "post-deck-1",
@@ -5972,22 +6068,7 @@ describe("a cmo-v11 picture", () => {
         (saveCusoProjectFile as ReturnType<typeof vi.fn>).mockResolvedValue(
           "drive-jpg",
         );
-        postFindUnique.mockResolvedValue({
-          id: "post-deck-1",
-          provider: "instagram",
-          socialConnectionId: "conn-1",
-          text: "Seed caption.",
-          media: [],
-          revision: 1,
-          status: "DRAFT",
-          scheduledAt: new Date("2026-12-20T12:00:00Z"),
-          planning: {
-            id: "ig-deck-1",
-            title: "Three steps",
-            format: "carousel",
-            slides: ["One", "Two", "Three"],
-          },
-        });
+        mockCarousel(carousel, ctx.versionId);
         updateSocialPost.mockResolvedValue({
           id: "post-deck-1",
           revision: 2,
@@ -6049,7 +6130,7 @@ describe("a cmo-v11 picture", () => {
         status: "draft",
         title: "Three steps",
         visual: "A three slide walkthrough",
-        styleReferenceId: "ref-1",
+        styleReferenceId: "01a1e700-0000-7000-8000-000000000001",
         slides: ["One", "Two", "Three"],
         draft: "Seed caption.",
         socialPostId: "post-deck-1",
@@ -6110,23 +6191,7 @@ describe("a cmo-v11 picture", () => {
             mimeType: "image/png",
           });
           save.mockResolvedValue("drive-jpg" as never);
-          postFindUnique.mockResolvedValue({
-            id: "post-deck-1",
-            provider: "instagram",
-            socialConnectionId: "conn-1",
-            text: postText,
-            media: [],
-            revision: 1,
-            status: "DRAFT",
-            scheduledAt: new Date("2026-12-20T12:00:00Z"),
-            planning: {
-              id: "ig-deck-1",
-              title: "Three steps",
-              format: "carousel",
-              slides: ["One", "Two", "Three"],
-              textAuthored: true,
-            },
-          });
+          mockCarousel(deck, ctx.versionId, postText);
           updateSocialPost.mockResolvedValue({
             id: "post-deck-1",
             revision: 2,

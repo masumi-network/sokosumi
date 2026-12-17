@@ -403,9 +403,12 @@ export async function approveCmoDraft(
     throw new CmoConflictError("This post no longer waits for approval.");
   if (post.revision !== input.revision)
     throw new CmoConflictError("This post changed. Look at it again.");
-  if (post.marketingStrategyId && !isOrganizationOwnerOrAdmin(memberRole))
+  if (
+    (post.marketingStrategyId || post.planning?.commercialJobId) &&
+    !isOrganizationOwnerOrAdmin(memberRole)
+  )
     throw new CmoForbiddenError(
-      "Only an owner or admin can approve a strategy post.",
+      "Only an owner or admin can approve this post.",
     );
   const testCopy = Boolean(project.testCopyOfProjectId);
   if (post.provider === "tiktok") {

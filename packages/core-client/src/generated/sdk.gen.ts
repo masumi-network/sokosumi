@@ -7463,7 +7463,7 @@ export const decideCmoAdChange = <ThrowOnError extends boolean = false>(options:
 });
 
 /**
- * Pulls a planned calendar piece ahead of the rolling 7-day generation window and queues immediate writing, visual rendering, and scheduling for it (and any shared-video parent).
+ * Pulls a planned calendar piece ahead of the rolling 7-day generation window and queues immediate writing, visual rendering, and scheduling for it (and any shared-video parent). With action=retryCommercial the id is a failed weekly commercial job UUID and an owner or admin can retry it.
  */
 export const generateCmoCalendarEntryForProject = <ThrowOnError extends boolean = false>(options: Options<GenerateCmoCalendarEntryForProjectData, ThrowOnError>): RequestResult<GenerateCmoCalendarEntryForProjectResponses, GenerateCmoCalendarEntryForProjectErrors, ThrowOnError> => (options.client ?? client).post<GenerateCmoCalendarEntryForProjectResponses, GenerateCmoCalendarEntryForProjectErrors, ThrowOnError>({
     responseTransformer: generateCmoCalendarEntryForProjectResponseTransformer,

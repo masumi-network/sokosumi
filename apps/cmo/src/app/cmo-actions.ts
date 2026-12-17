@@ -157,7 +157,11 @@ import {
   toCusoMessages,
 } from "../lib/chat-messages";
 import type { ChatTable, ChatWork } from "../lib/chat-work";
-import type { ScheduleCommercialInput } from "../lib/commercials";
+import {
+  type CmoCommercial,
+  parseCommercialCalendarId,
+  type ScheduleCommercialInput,
+} from "../lib/commercials";
 import {
   CONNECT_SIGN_IN_COOKIE,
   type ConnectFailure,
@@ -838,6 +842,41 @@ export async function generateEntry(
     };
   }
   return { overview: await overviewOf(core, projectId), error: null };
+}
+
+export async function loadCommercial(
+  projectId: string,
+  commercialId: string,
+): Promise<CmoCommercial | null> {
+  const { data } = await getCmoCalendarForProject({
+    ...(await requireCore()),
+    path: { projectId },
+    query: { commercialId },
+  });
+  return (
+    data?.data.commercials?.find((item) => item.id === commercialId) ?? null
+  );
+}
+
+export async function retryCommercial(
+  projectId: string,
+  jobId: string,
+): Promise<{ replacementId: string | null; error: string | null }> {
+  const { data, error } = await generateCmoCalendarEntryForProject({
+    ...(await requireCore()),
+    path: { projectId, id: jobId },
+    query: { action: "retryCommercial" },
+  });
+  if (error || !data) {
+    return {
+      replacementId: null,
+      error: errorText(error, "Could not retry this commercial."),
+    };
+  }
+  return {
+    replacementId: parseCommercialCalendarId(data.data.affectedEntryIds[0]),
+    error: null,
+  };
 }
 
 /**

@@ -484,7 +484,6 @@ vi.mock("@/services/social-posts.service", () => ({
   updateSocialPost: social.update,
   scheduleSocialPost: social.schedule,
   cancelSocialPost: social.cancel,
-  requireMonthPostPicture: vi.fn(),
   botSocialPostUpdateProblems: social.updateProblems,
   ownMessageProblem: social.ownMessage,
   linkedInOpeningProblem: social.linkedInOpening,

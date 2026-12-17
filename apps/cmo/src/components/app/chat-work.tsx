@@ -240,6 +240,7 @@ function MadeMedia({
     commercialId && openCalendar ? (
       <ViewLink
         view="calendar"
+        query={{ commercial: commercialId }}
         open={() => openCalendar(commercialCalendarId(commercialId))}
         className="button button-secondary button-small"
       >
@@ -298,16 +299,23 @@ function MadeMedia({
   return (
     <div className="made">
       <div className="made-frame">
-        <p className="working-step">This {noun} didn't work out.</p>
+        <p className="working-step">
+          {commercialId
+            ? "This video isn’t available here. Check Calendar for details."
+            : `This ${noun} didn't work out.`}
+        </p>
         <div className="made-acts">
-          {calendarLink}
-          <button
-            type="button"
-            className="button button-secondary button-small"
-            onClick={() => compose(`Make that ${noun} again`)}
-          >
-            Ask {AGENT_NAME} to try again
-          </button>
+          {commercialId ? (
+            calendarLink
+          ) : (
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              onClick={() => compose(`Make that ${noun} again`)}
+            >
+              Ask {AGENT_NAME} to try again
+            </button>
+          )}
         </div>
       </div>
     </div>

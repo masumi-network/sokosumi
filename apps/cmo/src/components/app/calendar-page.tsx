@@ -3,7 +3,8 @@
 import type { CmoOverview } from "@sokosumi/core-client";
 import { Clock, Film, Megaphone, PenLine, Play } from "lucide-react";
 import { AnimatePresence } from "motion/react";
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import { useLoaded } from "../../hooks/effects/use-loaded";
 import { useScrollIntoViewWhen } from "../../hooks/effects/use-scroll-into-view-when";
 import { isGeneratedAd } from "../../lib/ads";
 import { AGENT_NAME } from "../../lib/agent";
@@ -24,6 +25,7 @@ import {
   formatName,
 } from "../../lib/channels";
 import {
+  type CmoCommercial,
   COMMERCIAL_FILTER_KEY,
   commercialCalendarId,
   commercialMatchesPillar,
@@ -189,6 +191,8 @@ export function CalendarPage({
   onConnect,
   onConnectChannel,
   onSetChannelMode,
+  loadCommercial,
+  onRetryCommercial,
   onScheduleCommercial,
   initialOpenId = null,
   now,
@@ -205,6 +209,8 @@ export function CalendarPage({
     channel: string,
     mode: "manual" | "dismissed" | "parked",
   ) => Promise<string | null>;
+  loadCommercial?: (jobId: string) => Promise<CmoCommercial | null>;
+  onRetryCommercial?: (commercial: CmoCommercial) => Promise<string | null>;
   /** Schedules a completed weekly commercial video onto connected channels. */
   onScheduleCommercial?: ScheduleCommercialAction;
   onAsk: (text: string) => Promise<void>;
@@ -315,9 +321,36 @@ export function CalendarPage({
     () => [...new Set(visible.map((entry) => entry.channel))],
     [visible],
   );
+  const openCommercialJobId = strategy?.calendar.some(
+    (entry) => entry.id === openId,
+  )
+    ? null
+    : parseCommercialCalendarId(openId);
+  const missingId =
+    openCommercialJobId &&
+    !overview.commercials?.some((item) => item.id === openCommercialJobId)
+      ? openCommercialJobId
+      : null;
+  const loadFocused = useCallback(
+    () =>
+      missingId && loadCommercial
+        ? loadCommercial(missingId)
+        : Promise.resolve(null),
+    [missingId, loadCommercial],
+  );
+  const { value: loaded } = useLoaded(
+    missingId && loadCommercial ? loadFocused : null,
+    {
+      resetKey: overview.calendarRevision,
+    },
+  );
+  const focused = loaded?.id === missingId ? loaded : null;
   const commercials = useMemo(
-    () => overview.commercials ?? [],
-    [overview.commercials],
+    () =>
+      focused
+        ? [...(overview.commercials ?? []), focused]
+        : (overview.commercials ?? []),
+    [overview.commercials, focused],
   );
   const forChannelCounts = useMemo(
     () =>
@@ -512,7 +545,6 @@ export function CalendarPage({
       pct: r.floor + (bumps.has(r.idx) ? 1 : 0),
     }));
   })();
-  const openCommercialJobId = parseCommercialCalendarId(openId);
   const openCommercial = openCommercialJobId
     ? commercials.find((item) => item.id === openCommercialJobId)
     : undefined;
@@ -1052,11 +1084,16 @@ export function CalendarPage({
             key={`commercial-sheet-${openCommercial.id}`}
             commercial={openCommercial}
             overview={overview}
-            onClose={() => setOpenId(null)}
+            onClose={() =>
+              setOpenId((current) =>
+                current === commercialCalendarId(openCommercial.id)
+                  ? null
+                  : current,
+              )
+            }
             onSchedule={onScheduleCommercial}
             onConnect={onConnect}
-            onAsk={onAsk}
-            onOpenChat={onOpenChat}
+            onRetry={overview.viewerCanApprove ? onRetryCommercial : undefined}
             now={now}
           />
         ) : null}

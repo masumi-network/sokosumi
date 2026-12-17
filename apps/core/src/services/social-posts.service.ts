@@ -39,19 +39,29 @@ import {
   socialProviderWorkspaceForProject,
 } from "@/config/social-providers";
 import {
+  cleanCmoFormatChange,
+  cmoFormatInvalidatesMedia,
+  cmoPostMediaProblem,
+  cmoPostMediaProgress,
+  cmoSlideLimitProblem,
+  commercialJobIdOf,
   placeholderText,
   planningMetaOf,
   postWritten,
+  requireCompatibleCmoPostProvider,
+  requireCompleteCmoPostMedia,
   spokenChanged,
 } from "@/helpers/cmo-post-plan";
 import { requireWorkspaceDriveFileUrl } from "@/helpers/drive-file-ref";
 import {
   badRequest,
   conflict,
+  forbidden,
   internalServerError,
   notFound,
   unprocessableEntity,
 } from "@/helpers/error";
+import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import {
   createPaginationMeta,
   parseCursorPagination,
@@ -77,6 +87,7 @@ import {
   socialPostQuoteSelect,
 } from "@/helpers/social-post-quote";
 import { summarizeSocialPostThread } from "@/helpers/social-post-thread";
+import { organizationRoleInWorkspace } from "@/helpers/soko-bot-management";
 import {
   readChannelReviews,
   requiresChannelReview,
@@ -318,6 +329,7 @@ export interface CreateSocialPostInput
   agent?: boolean;
   sokoBotId?: string;
   cmo?: boolean;
+  commercialJobId?: string;
   text: string;
   firstComment?: string;
   media?: SocialPostMediaRef[];
@@ -503,6 +515,11 @@ export function mapSocialPost(record: SocialPostRecord): SocialPostSummary {
   const provider = isSocialPostProvider(record.provider)
     ? record.provider
     : null;
+  const mediaReady =
+    provider !== null &&
+    !cmoPostMediaProblem(record, media) &&
+    socialPostMeetsMediaRequirement(provider, media) &&
+    validateSocialPostMedia(provider, media).ok;
   const quoteReady =
     socialPostQuotePublishDecision(record, record.quotedPost, new Date())
       .kind === "ready";
@@ -570,20 +587,21 @@ export function mapSocialPost(record: SocialPostRecord): SocialPostSummary {
       !hasStartedThread(record),
     canSchedule:
       providerEnabled &&
+      mediaReady &&
       SCHEDULABLE_STATUSES.includes(record.status) &&
       record.publishingThreadPartPosition == null,
     canCancel: CANCELABLE_STATUSES.includes(record.status),
     canPublishNow:
       providerEnabled &&
+      mediaReady &&
       record.socialConnection !== null &&
       PUBLISH_NOW_STATUSES.includes(record.status) &&
       record.publishingThreadPartPosition == null &&
-      quoteReady &&
-      provider !== null &&
-      socialPostMeetsMediaRequirement(provider, media),
+      quoteReady,
     canDuplicate:
       providerEnabled && DUPLICATABLE_STATUSES.includes(record.status),
-    canApprove: providerEnabled && record.status === "NEEDS_APPROVAL",
+    canApprove:
+      providerEnabled && mediaReady && record.status === "NEEDS_APPROVAL",
     canReject: record.status === "NEEDS_APPROVAL",
     connectionNeedsReconnect:
       RECONNECT_SENSITIVE_POST_STATUSES.includes(record.status) &&
@@ -1219,34 +1237,6 @@ export async function otherClaimArgued(
   };
 }
 
-/**
- * A bot schedules a month post with a picture only once Core put the
- * picture on it: Core attaches pictures to drafts alone, so an X post Cuso
- * scheduled early would have gone out without its image.
- */
-export async function requireMonthPostPicture(
-  tx: Prisma.TransactionClient,
-  input: { postId: string; workspaceId: string },
-): Promise<void> {
-  const post = await tx.socialPost.findFirst({
-    where: { id: input.postId, workspaceId: input.workspaceId },
-    select: { marketingStrategyId: true, planning: true, media: true },
-  });
-  if (!post?.marketingStrategyId) return;
-  const plan = post.planning;
-  if (!plan || typeof plan !== "object" || Array.isArray(plan)) return;
-  const voiceover = plan.shortFormat === "voiceover";
-  if (
-    (voiceover || (typeof plan.visual === "string" && plan.visual.trim())) &&
-    parseSocialPostMedia(post.media, input.postId).length === 0
-  )
-    throw badRequest(
-      voiceover
-        ? "Leave this post as a draft. Core schedules it once the video is attached."
-        : "Leave this post as a draft: Core is making its picture and schedules it once the picture is on it.",
-    );
-}
-
 function firstLine(text: string): string {
   const line = text.trim().split("\n")[0] ?? "";
   return line.length > 80 ? `${line.slice(0, 77)}...` : line;
@@ -1330,6 +1320,16 @@ function normalizeSocialPostMedia(
 /** Prisma Json input wants a plain JSON value; refs are plain objects already. */
 function mediaJson(media: SocialPostMediaRef[]): Prisma.InputJsonValue {
   return media.map((ref) => ({ ...ref }));
+}
+
+function mediaChanged(
+  before: readonly SocialPostMediaRef[],
+  after: readonly SocialPostMediaRef[],
+): boolean {
+  return (
+    before.length !== after.length ||
+    before.some((item, index) => item.pathname !== after[index].pathname)
+  );
 }
 
 function requireThreadPartsAllowed(provider: string, partCount: number): void {
@@ -1608,29 +1608,26 @@ function requireRevision(post: SocialPostRecord, revision: number): void {
   }
 }
 
-/**
- * Optimistic-lock write: the row must still carry the observed revision.
- * Returns the refreshed record; a zero-row update means someone else wrote first.
- */
 function resolveSocialPostTextAndPlanning(input: {
   post: { text: string; planning: Prisma.JsonValue | null };
   currentProvider: SocialPostProvider;
   provider: SocialPostProvider;
   hasMedia: boolean;
+  mediaChanged?: boolean;
   subscriptionType?: string | null;
   nextText?: string;
   tag?: (text: string) => string;
 }): {
   text: string;
   textChanged: boolean;
-  planning: Record<string, unknown> | undefined;
+  planning: Prisma.JsonObject | undefined;
 } {
   const providerChanged = input.provider !== input.currentProvider;
   const planningRecord =
     input.post.planning &&
     typeof input.post.planning === "object" &&
     !Array.isArray(input.post.planning)
-      ? (input.post.planning as Record<string, unknown>)
+      ? input.post.planning
       : null;
   const planningMeta = planningMetaOf(input.post.planning);
   const storedPlanning = planningRecord
@@ -1670,7 +1667,7 @@ function resolveSocialPostTextAndPlanning(input: {
     input.subscriptionType,
   );
 
-  let planning: Record<string, unknown> | undefined;
+  let planning: Prisma.JsonObject | undefined;
   if (planningRecord && (storedPlanning || planningMeta)) {
     const currentAuthored =
       storedPlanning?.textAuthored ?? planningMeta?.textAuthored;
@@ -1697,6 +1694,8 @@ function resolveSocialPostTextAndPlanning(input: {
     }
   }
 
+  if (input.mediaChanged && storedPlanning?.humanReview?.status === "approved")
+    planning = { ...(planning ?? planningRecord), humanReview: null };
   return {
     text,
     textChanged:
@@ -1763,6 +1762,10 @@ async function requireExpectedStrategy(
   return pinnedStrategyId;
 }
 
+/**
+ * Optimistic-lock write: the row must still carry the observed revision.
+ * Returns the refreshed record; a zero-row update means someone else wrote first.
+ */
 async function writeWithRevision(
   input: GetSocialPostInput,
   revision: number,
@@ -2120,11 +2123,34 @@ export async function createSocialPost(
       linkInPost: input.linkInPost,
     });
   const scheduled = input.scheduledAt !== undefined;
+  const planning = input.commercialJobId
+    ? {
+        id: input.commercialJobId,
+        title: "Commercial",
+        format: "commercial",
+        commercialJobId: input.commercialJobId,
+        textAuthored: true,
+      }
+    : null;
+  if (planning)
+    requireCompleteCmoPostMedia(
+      { provider, marketingStrategyId: null, planning },
+      media,
+    );
   if (scheduled) {
     requireMediaRequirement(requireProvider(provider), media);
   }
   const agentDraft = Boolean(
-    input.agent || input.coworkerId || input.sokoBotId,
+    input.agent ||
+      input.coworkerId ||
+      input.sokoBotId ||
+      (planning &&
+        input.scheduledAt &&
+        requiresChannelReview(
+          await readChannelReviews(tx, input.projectId),
+          provider,
+          input.scheduledAt,
+        )),
   );
   await requireSocialPostQuote(
     { ...input, provider, quotedPostId: input.quotedPostId ?? null },
@@ -2134,6 +2160,7 @@ export async function createSocialPost(
   const post = await tx.socialPost.create({
     data: {
       ...(input.cmo ? { id } : {}),
+      ...(planning ? { planning } : {}),
       projectId: input.projectId,
       workspaceId: input.workspaceId,
       socialConnectionId: connection?.id ?? null,
@@ -2351,9 +2378,11 @@ export async function updateSocialPost(
   requireSocialProviderEnabled(provider, post.project);
   const providerChanged = provider !== currentProvider;
   if (providerChanged) {
+    requireCompatibleCmoPostProvider(post, provider);
     data.provider = provider;
   }
-  let media = parseSocialPostMedia(post.media, post.id);
+  const previousMedia = parseSocialPostMedia(post.media, post.id);
+  let media = previousMedia;
   if (input.media !== undefined) {
     media = normalizeSocialPostMedia({
       userId: input.userId,
@@ -2376,10 +2405,46 @@ export async function updateSocialPost(
     currentProvider,
     provider,
     hasMedia: media.length > 0,
+    mediaChanged:
+      input.media !== undefined && mediaChanged(previousMedia, media),
     subscriptionType,
     nextText: input.text,
     tag,
   });
+  const effective = {
+    ...post,
+    provider,
+    planning: resolved.planning ?? post.planning,
+  };
+  const commercial = commercialJobIdOf(effective.planning);
+  if (post.status === "SCHEDULED" || commercial) {
+    const problem = cmoPostMediaProblem(effective, media);
+    if (problem) {
+      // Production can still append missing slides to a legacy schedule in place.
+      if (
+        commercial ||
+        input.media === undefined ||
+        input.scheduledAt ||
+        input.socialConnectionId !== undefined ||
+        cmoPostMediaProgress(effective, media) <=
+          cmoPostMediaProgress(post, previousMedia)
+      )
+        throw conflict(problem);
+      delete data.scheduledAt;
+    }
+    const due = input.scheduledAt ?? post.scheduledAt;
+    if (
+      post.status === "SCHEDULED" &&
+      due &&
+      (post.marketingStrategyId || commercial) &&
+      requiresChannelReview(
+        await readChannelReviews(tx, input.projectId),
+        provider,
+        due,
+      )
+    )
+      data.status = "NEEDS_APPROVAL";
+  }
   const text = resolved.text;
   if (
     resolved.textChanged ||
@@ -2624,7 +2689,8 @@ export async function scheduleSocialPost(
       "A partially published thread must keep its original X account",
     );
   }
-  const media = input.media ?? parseSocialPostMedia(post.media, post.id);
+  const previousMedia = parseSocialPostMedia(post.media, post.id);
+  const media = input.media ?? previousMedia;
   const currentProvider = requireProvider(post.provider);
   const connection = await requireActiveProjectConnection(
     input.projectId,
@@ -2633,6 +2699,8 @@ export async function scheduleSocialPost(
     input.prefetchedXSubscriptions,
   );
   const provider = requireProvider(connection.provider);
+  if (provider !== currentProvider)
+    requireCompatibleCmoPostProvider(post, provider);
   requirePreparedSocialPostProvider(media, provider);
   const tag = await cmoLinkTags(
     tx,
@@ -2660,9 +2728,19 @@ export async function scheduleSocialPost(
       currentProvider,
       provider,
       hasMedia: media.length > 0,
+      mediaChanged:
+        input.media !== undefined && mediaChanged(previousMedia, media),
       subscriptionType: connection.subscriptionType,
       tag,
     });
+    requireCompleteCmoPostMedia(
+      {
+        ...post,
+        provider,
+        planning: resolvedOnSchedule.planning ?? post.planning,
+      },
+      media,
+    );
     requireMediaRequirement(provider, media);
   }
   const firstComment = requireFirstCommentWithinLimit(
@@ -2706,7 +2784,7 @@ export async function scheduleSocialPost(
             input.agent ||
             input.coworkerId ||
             post.status === "NEEDS_APPROVAL" ||
-            (post.marketingStrategyId &&
+            ((post.marketingStrategyId || commercialJobIdOf(post.planning)) &&
               requiresChannelReview(
                 await readChannelReviews(tx, input.projectId),
                 provider,
@@ -3238,12 +3316,14 @@ export interface PlanSocialPostInput extends ProjectScope {
   allowedArchivedCopyProviders?: readonly string[];
 }
 
-const UNWRITE = {
-  status: "DRAFT",
-  scheduledByUserId: null,
-  scheduledByCoworkerId: null,
-  nextAttemptAt: null,
-} as const;
+function holdForProduction(status: SocialPostStatus) {
+  return {
+    status: status === "NEEDS_APPROVAL" ? "NEEDS_APPROVAL" : "DRAFT",
+    scheduledByUserId: null,
+    scheduledByCoworkerId: null,
+    nextAttemptAt: null,
+  } as const;
+}
 
 /**
  * Writes a post's plan, revision-checked: only while it has not gone out.
@@ -3266,19 +3346,32 @@ export async function planSocialPost(
       throw conflict("Only a post that has not gone out can be planned again");
     requireRevision(post, input.revision);
     const stored = socialPostPlanningSchema.safeParse(post.planning).data;
+    if (commercialJobIdOf(post.planning))
+      throw conflict("A commercial cannot be replanned as a strategy post.");
+    const planning = cleanCmoFormatChange(
+      stored,
+      input.planning,
+      post.provider,
+    );
+    const limit = cmoSlideLimitProblem({ ...planning, channel: post.provider });
+    if (limit) throw badRequest(limit);
     // A post without a plan holds the words someone wrote.
     const written = !stored || postWritten(post, stored);
     const rewrite = Boolean(input.rewrite) && written;
-    const spoken = spokenChanged(stored, input.planning);
-    const recorded =
-      spoken && parseSocialPostMedia(post.media, post.id).length > 0;
-    const { textAuthored: _ignoredAuthored, ...nextPlanning } = input.planning;
+    const spoken = spokenChanged(stored, planning);
+    const media = parseSocialPostMedia(post.media, post.id);
+    const incomplete = cmoPostMediaProblem({ ...post, planning }, media);
+    const clearMedia =
+      (spoken && media.length > 0) ||
+      cmoFormatInvalidatesMedia(stored, planning, post.provider, media);
+    const { textAuthored: _ignoredAuthored, ...nextPlanning } = planning;
     const planned = await writeWithRevision(
       input,
       input.revision,
       {
         planning: jsonInput({
           ...nextPlanning,
+          ...(clearMedia || incomplete ? { humanReview: null } : {}),
           ...(written && !rewrite ? { textAuthored: true } : {}),
           applyOpId: input.applyOpId,
           applyCreateOpId: stored?.applyCreateOpId,
@@ -3286,8 +3379,10 @@ export async function planSocialPost(
         ...(!written || rewrite
           ? { text: placeholderText(input.planning, post.provider) }
           : {}),
-        ...(rewrite || recorded ? UNWRITE : {}),
-        ...(recorded ? { media: [] } : {}),
+        ...(rewrite || clearMedia || (incomplete && post.status === "SCHEDULED")
+          ? holdForProduction(post.status)
+          : {}),
+        ...(clearMedia ? { media: [] } : {}),
       },
       tx,
     );
@@ -3299,7 +3394,7 @@ export async function planSocialPost(
               ? input.copyStrategyIds
               : [post.marketingStrategyId],
             stored.id,
-            input.planning,
+            planning,
             input.applyOpId,
             input.expectedCopyRevisions,
             input.allowedArchivedCopyProviders,
@@ -3417,9 +3512,10 @@ async function respeakCopies(
     const written = await tx.socialPost.updateMany({
       where: { id: copy.id, revision: expectedRevision ?? copy.revision },
       data: {
-        ...(recorded ? { ...UNWRITE, media: [] } : {}),
+        ...(recorded ? { ...holdForProduction(copy.status), media: [] } : {}),
         planning: jsonInput({
           ...planning,
+          ...(recorded ? { humanReview: null } : {}),
           script: spoken.script,
           presenter: spoken.presenter,
           voice: spoken.voice,
@@ -3480,11 +3576,30 @@ export async function approveSocialPost(
     throw conflict("Only a post that needs approval can be approved");
   }
   requireRevision(post, input.revision);
-  const due = post.scheduledAt;
+  if (
+    (post.marketingStrategyId || commercialJobIdOf(post.planning)) &&
+    post.project.workspace.organization
+  ) {
+    const role = await organizationRoleInWorkspace(
+      input.userId,
+      input.workspaceId,
+      tx,
+    );
+    if (!role || !isOrganizationOwnerOrAdmin(role))
+      throw forbidden("Only an owner or admin can approve this post.");
+  }
+  const provider = requireProvider(post.provider);
   requireSocialProviderEnabled(post.provider, post.project);
   if (post.socialConnection) {
     requireSocialProviderEnabled(post.socialConnection.provider, post.project);
   }
+  const media = parseSocialPostMedia(post.media, post.id);
+  requireCompleteCmoPostMedia(post, media);
+  requireMediaRequirement(provider, media);
+  const validation = validateSocialPostMedia(provider, media);
+  if (!validation.ok)
+    throw badRequest(mediaValidationMessage(provider, validation.reason));
+  const due = post.scheduledAt;
   // A test copy's approved post sooner than its floor stays a draft.
   const schedule =
     due != null &&

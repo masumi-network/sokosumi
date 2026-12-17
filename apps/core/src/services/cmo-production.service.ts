@@ -30,6 +30,11 @@ import { waitUntil } from "@vercel/functions";
 import pLimit from "p-limit";
 import { sendEmail } from "@/clients/email.client";
 import { getEnv } from "@/config/env";
+import {
+  cmoMediaSource,
+  cmoPieceAttachments,
+  cmoPieceMediaComplete,
+} from "@/helpers/cmo-post-plan";
 import { plainExcerpt } from "@/helpers/job-digest";
 import { jsonInput } from "@/helpers/prisma-json";
 import { toLocalDateKey } from "@/helpers/task-schedule";
@@ -213,10 +218,7 @@ export function cmoPieceReady(
   if (piece.status === "published" || piece.status === "skipped") return true;
   // A piece that is not a Social post keeps its words in its Project file.
   if (!piece.draft?.trim() && !piece.fileId) return false;
-  if (
-    cmoPieceNeedsMedia(piece) &&
-    new Set(piece.media).size < Math.max(1, cmoPieceSlides(piece))
-  )
+  if (cmoPieceNeedsMedia(piece) && !cmoPieceMediaComplete(piece, piece.media))
     return false;
   return (
     !connected.has(piece.channel) ||
@@ -243,7 +245,7 @@ export function cmoProductionSteps(
     if (done(piece)) {
       pictured += 1;
     } else if (
-      files.length >= Math.max(1, cmoPieceSlides(piece)) &&
+      cmoPieceMediaComplete(piece, files) &&
       !usedElsewhere(piece, files, used)
     ) {
       pictured += 1;
@@ -290,24 +292,25 @@ export function cmoProductionPieces(
   videoSettings?: CmoVideoSettings,
 ): CmoPiece[] {
   const today = toLocalDateKey(now, timeZone);
-  const filePieces = calendar.filter(isMarketingFilePiece).map((entry) => ({
-    ...entry,
-    ...(videoSettings ? { videoSettings } : {}),
-    media: entryMedia(entry),
-  }));
-  return [
-    ...posts.map((post) => ({
-      ...post.entry,
-      ...(post.status ? { socialPostStatus: post.status } : {}),
+  const filePieces = calendar
+    .filter((entry) => entry.date >= today && isMarketingFilePiece(entry))
+    .map((entry) => ({
+      ...entry,
       ...(videoSettings ? { videoSettings } : {}),
-      media: post.media.map((file) => file.pathname),
-    })),
+      media: entryMedia(entry),
+    }));
+  return [
+    ...posts
+      .filter((post) => post.entry.date >= today || post.mediaHold)
+      .map((post) => ({
+        ...post.entry,
+        ...(post.status ? { socialPostStatus: post.status } : {}),
+        ...(videoSettings ? { videoSettings } : {}),
+        media: cmoPieceAttachments(post.entry, post.media).map(cmoMediaSource),
+      })),
     ...filePieces,
   ].filter(
-    (piece) =>
-      piece.date >= today &&
-      piece.status !== "published" &&
-      piece.status !== "skipped",
+    (piece) => piece.status !== "published" && piece.status !== "skipped",
   );
 }
 
@@ -2053,8 +2056,7 @@ export function cmoMissingPieceBreakdown(
       continue;
     }
     const needsMedia =
-      cmoPieceNeedsMedia(piece) &&
-      new Set(piece.media).size < Math.max(1, cmoPieceSlides(piece));
+      cmoPieceNeedsMedia(piece) && !cmoPieceMediaComplete(piece, piece.media);
     if (needsMedia) {
       const hasVisual = needsScriptInsteadOfVisual(piece)
         ? Boolean(piece.script?.trim())

@@ -11,7 +11,11 @@ import {
   socialPostTextLimit,
 } from "@sokosumi/utils";
 
-import { postWritten } from "@/helpers/cmo-post-plan";
+import {
+  cmoPostMediaProblem,
+  postWritten,
+  requireCompleteCmoPostMedia,
+} from "@/helpers/cmo-post-plan";
 import { badRequest, conflict, notFound } from "@/helpers/error";
 import { jsonInput } from "@/helpers/prisma-json";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
@@ -116,6 +120,7 @@ export async function listAdminCmoReviewQueue(
       revision: true,
       updatedAt: true,
       media: true,
+      marketingStrategyId: true,
       planning: true,
       project: {
         select: {
@@ -140,6 +145,7 @@ export async function listAdminCmoReviewQueue(
     }
 
     const mediaRefs = parseSocialPostMedia(row.media, row.id);
+    if (cmoPostMediaProblem(row, mediaRefs)) continue;
     const humanReview = planning?.humanReview;
     if (humanReview?.status === "approved") {
       continue;
@@ -205,6 +211,9 @@ export async function approveAdminCmoReviewPost(
       where: { id: postId },
       select: {
         id: true,
+        provider: true,
+        marketingStrategyId: true,
+        media: true,
         status: true,
         revision: true,
         planning: true,
@@ -217,6 +226,10 @@ export async function approveAdminCmoReviewPost(
       throw conflict("Canceled posts cannot be approved");
     }
 
+    requireCompleteCmoPostMedia(
+      post,
+      parseSocialPostMedia(post.media, post.id),
+    );
     const humanReview: SocialPostHumanReview = {
       status: "approved",
       reviewerName: REVIEWER_NAME,
@@ -269,6 +282,7 @@ export async function rewriteAdminCmoReviewPost(
         revision: true,
         planning: true,
         marketingStrategyId: true,
+        media: true,
         socialConnection: {
           select: {
             subscriptionType: true,
@@ -298,6 +312,10 @@ export async function rewriteAdminCmoReviewPost(
       }
     }
 
+    requireCompleteCmoPostMedia(
+      post,
+      parseSocialPostMedia(post.media, post.id),
+    );
     const humanReview: SocialPostHumanReview = {
       status: "approved",
       reviewerName: REVIEWER_NAME,
@@ -418,10 +436,10 @@ export async function regenerateAdminCmoReviewPost(
 
     const rawPlanning = asPlanningRecord(post.planning);
     const parsedPlanning = parseSocialPostPlanning(post.planning);
-    const nextRegenVersion = Math.min(
-      (parsedPlanning?.mediaRegenVersion ?? 0) + 1,
-      20,
-    );
+    const nextRegenVersion = (parsedPlanning?.mediaRegenVersion ?? 0) + 1;
+    if (regenVisual && nextRegenVersion > 20) {
+      throw conflict("This post has reached its visual remake limit.");
+    }
     const { mediaRegenNote: _prevNote, ...planningRest } = rawPlanning;
     const nextPlanning = {
       ...planningRest,

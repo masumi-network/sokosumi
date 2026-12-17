@@ -1,4 +1,5 @@
 import type { CmoOverview } from "@sokosumi/core-client";
+import { CMO_COMMERCIAL_CALENDAR_PREFIX } from "@sokosumi/utils";
 
 export type CmoCommercial = NonNullable<CmoOverview["commercials"]>[number];
 export type CmoCommercialLinkedPost = CmoCommercial["linkedPosts"][number];
@@ -20,7 +21,6 @@ export type ScheduleCommercialAction = (
 ) => Promise<string | null>;
 
 export const COMMERCIAL_FILTER_KEY = "commercial";
-const COMMERCIAL_ID_PREFIX = "commercial:";
 const DAY_MS = 86_400_000;
 
 export const COMMERCIAL_CHANNEL_OPTIONS: ReadonlyArray<{
@@ -44,14 +44,14 @@ export function commercialChannelLabel(provider: string): string {
 
 /** Stable focus id used by Calendar and Chat links to open a commercial sheet. */
 export function commercialCalendarId(jobId: string): string {
-  return `${COMMERCIAL_ID_PREFIX}${jobId}`;
+  return `${CMO_COMMERCIAL_CALENDAR_PREFIX}${jobId}`;
 }
 
 export function parseCommercialCalendarId(
   id: string | null | undefined,
 ): string | null {
-  if (!id || !id.startsWith(COMMERCIAL_ID_PREFIX)) return null;
-  const jobId = id.slice(COMMERCIAL_ID_PREFIX.length).trim();
+  if (!id || !id.startsWith(CMO_COMMERCIAL_CALENDAR_PREFIX)) return null;
+  const jobId = id.slice(CMO_COMMERCIAL_CALENDAR_PREFIX.length).trim();
   return jobId.length > 0 ? jobId : null;
 }
 

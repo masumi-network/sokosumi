@@ -1,0 +1,2 @@
+export const CMO_COMMERCIAL_CALENDAR_PREFIX = "commercial:";
+export const CMO_COMMERCIAL_RETRY_MAX_CREDITS = 234;

@@ -181,7 +181,7 @@ export async function requireOverviewShell(
 /** Windowed calendar, strategy, media, post revisions and production state. */
 export async function requireCalendar(
   target: CusoTarget,
-  options?: { from?: string; to?: string },
+  options?: { from?: string; to?: string; commercialId?: string },
 ) {
   const calendar = await getCmoCalendar(target, options);
   if (!calendar) throw notFound("Cuso is not hired yet");

@@ -732,6 +732,7 @@ export async function getCmoOverview(
         listCmoCommercials({
           projectId: cuso.projectId,
           ...viewer,
+          mayRetry: isOrganizationOwnerOrAdmin(memberRole),
         }),
       ),
     ),
@@ -1854,7 +1855,7 @@ function windowPlan(
  */
 export async function getCmoCalendar(
   target: CusoTarget,
-  options: { from?: string; to?: string } = {},
+  options: { from?: string; to?: string; commercialId?: string } = {},
   now: Date = new Date(),
 ): Promise<CmoCalendarResult | null> {
   const { userId } = target;
@@ -1972,8 +1973,8 @@ export async function getCmoCalendar(
           listCmoCommercials({
             projectId: cuso.projectId,
             ...viewer,
-            from: options.from,
-            to: options.to,
+            mayRetry: isOrganizationOwnerOrAdmin(found.memberRole),
+            ...options,
           }),
         ),
       ),

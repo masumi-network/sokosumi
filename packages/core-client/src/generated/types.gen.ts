@@ -13695,6 +13695,7 @@ export type SocialPost = {
             sourceVisualKey: string;
             visualKey: string;
         };
+        commercialJobId?: string;
         applyOpId?: string;
         applyCreateOpId?: string;
         textAuthored?: boolean;
@@ -19232,7 +19233,8 @@ export type CmoCommercial = {
      * Calendar day (YYYY-MM-DD UTC) for this weekly commercial.
      */
     scheduledDate: string;
-    status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+    status: 'QUEUED' | 'RUNNING' | 'CHECKING' | 'COMPLETED' | 'UNAVAILABLE' | 'FAILED' | 'CANCELLED';
+    canRetry: boolean;
     title: string;
     angle: string | null;
     pillar: string | null;
@@ -106505,7 +106507,9 @@ export type GenerateCmoCalendarEntryForProjectData = {
         projectId: string;
         id: string;
     };
-    query?: never;
+    query?: {
+        action?: 'retryCommercial';
+    };
     url: '/cmo/projects/{projectId}/calendar/{id}/generate';
 };
 
@@ -107236,6 +107240,10 @@ export type GetCmoCalendarForProjectData = {
         projectId: string;
     };
     query?: {
+        /**
+         * Include this commercial even outside the recent list.
+         */
+        commercialId?: string;
         /**
          * YYYY-MM-DD inclusive start date for calendar entries.
          */

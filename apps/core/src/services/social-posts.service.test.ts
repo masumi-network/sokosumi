@@ -19,6 +19,7 @@ import { expectCoreLogWhys } from "@/test/core-log";
 const {
   projectFindFirstMock,
   projectReviewMock,
+  memberFindFirstMock,
   workspaceFindUniqueOrThrowMock,
   socialConnectionFindFirstMock,
   socialAccountPostFindFirstMock,
@@ -38,6 +39,7 @@ const {
 } = vi.hoisted(() => ({
   projectFindFirstMock: vi.fn(),
   projectReviewMock: vi.fn(),
+  memberFindFirstMock: vi.fn(),
   workspaceFindUniqueOrThrowMock: vi.fn(),
   socialConnectionFindFirstMock: vi.fn(),
   socialAccountPostFindFirstMock: vi.fn(),
@@ -72,6 +74,7 @@ vi.mock("@/services/social-post-media-preparation.service", () => ({
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     $transaction: transactionMock,
+    member: { findFirst: memberFindFirstMock },
     projectSocialQueueSlot: { findMany: queueSlotFindManyMock },
     workspace: {
       findUniqueOrThrow: workspaceFindUniqueOrThrowMock,
@@ -1285,6 +1288,8 @@ describe("social posts service", () => {
         ...scheduledPost,
         text: long,
         status: "FAILED",
+        marketingStrategyId: "strategy",
+        planning: { format: "image" },
         publishedExternalId: "1907",
         threadParts: [
           { ...parts[0], text: long, externalPostId: "1908" },
@@ -1324,6 +1329,8 @@ describe("social posts service", () => {
       socialPostFindFirstMock.mockResolvedValue({
         ...scheduledPost,
         status: "FAILED",
+        marketingStrategyId: "strategy",
+        planning: { format: "image" },
         publishedExternalId: "1907",
         threadParts: [{ ...parts[0], error: "Thread part 2 failed" }, parts[1]],
       });
@@ -2416,47 +2423,461 @@ describe("social posts service", () => {
     ).rejects.toMatchObject({ status: 404, message: "Social post not found" });
   });
 
-  it("keeps a bot from scheduling a month post before Core put its picture on", async () => {
-    const { requireMonthPostPicture } = await loadService();
-    const tx = {
-      socialPost: { findFirst: socialPostFindFirstMock },
-    } as unknown as Parameters<typeof requireMonthPostPicture>[0];
-    const scope = { postId: POST_ID, workspaceId: WORKSPACE_ID };
-    socialPostFindFirstMock.mockResolvedValue({
-      marketingStrategyId: "version-1",
-      planning: { visual: "A close-up of the Tree Runner" },
-      media: [],
-    });
-    await expect(requireMonthPostPicture(tx, scope)).rejects.toMatchObject({
-      status: 400,
-    });
-    socialPostFindFirstMock.mockResolvedValue({
-      marketingStrategyId: "version-1",
-      planning: {},
-      media: [],
-    });
-    await expect(requireMonthPostPicture(tx, scope)).resolves.toBeUndefined();
-  });
-
-  it("holds a script-only voiceover copy on X until Core attaches its video", async () => {
-    const { requireMonthPostPicture } = await loadService();
-    const scope = { postId: POST_ID, workspaceId: WORKSPACE_ID };
-    const post = {
-      marketingStrategyId: "version-1",
-      planning: {
-        videoOf: "original",
-        shortFormat: "voiceover",
-        script: "Check the order before you confirm.",
-      },
+  describe("planned media", () => {
+    const scope = {
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      userId: USER_ID,
+      postId: POST_ID,
+      revision: 1,
     };
-    socialPostFindFirstMock.mockResolvedValue({ ...post, media: [] });
-    await expect(requireMonthPostPicture(prisma, scope)).rejects.toMatchObject({
-      status: 400,
+    const planned = {
+      ...scheduledPost,
+      status: "DRAFT",
+      marketingStrategyId: "strategy",
+    };
+    const carousel = {
+      format: "carousel",
+      slides: ["Cover", "One", "Two", "Three"],
+    };
+    const voiceover = {
+      videoOf: "original",
+      shortFormat: "voiceover",
+      script: "Check the order before you confirm.",
+    };
+
+    const picture = { visual: "Our studio" };
+    const partial = [IMAGE_REF, JPEG_REF];
+    const complete = carousel.slides.map((name) => ({
+      ...IMAGE_REF,
+      name: `${name}.png`,
+      pathname: IMAGE_REF.pathname.replace("launch", name),
+      fileUrl: IMAGE_REF.fileUrl.replace("launch", name),
+    }));
+
+    it("keeps commercial origin through review and refuses a caption-only edit on X", async () => {
+      const {
+        createSocialPost,
+        updateSocialPost,
+        scheduleSocialPost,
+        approveSocialPost,
+      } = await loadService();
+      projectReviewMock.mockResolvedValue({
+        cmoChannelReviews: { x: "always" },
+      });
+      socialPostCreateMock.mockImplementationOnce(async ({ data }) => ({
+        ...scheduledPost,
+        ...data,
+      }));
+      const created = await createSocialPost({
+        ...scope,
+        commercialJobId: POST_ID,
+        organizationId: null,
+        socialConnectionId: SOCIAL_CONNECTION_ID,
+        text: "Watch the launch",
+        media: [VIDEO_REF],
+        scheduledAt: FUTURE,
+      });
+      expect(created).toMatchObject({
+        status: "NEEDS_APPROVAL",
+        marketingStrategyId: null,
+        planning: { commercialJobId: POST_ID, format: "commercial" },
+      });
+      expect(queryRawMock.mock.invocationCallOrder[0]).toBeLessThan(
+        projectReviewMock.mock.invocationCallOrder[0],
+      );
+      const post = {
+        ...scheduledPost,
+        planning: created.planning,
+        media: [VIDEO_REF],
+      };
+      socialPostFindFirstMock.mockResolvedValue(post);
+      socialPostFindUniqueMock.mockResolvedValue(post);
+      await expect(
+        updateSocialPost({
+          ...scope,
+          media: [],
+          organizationId: null,
+          sokoBotId: "cuso",
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringContaining("video"),
+      });
+      await scheduleSocialPost({ ...scope, scheduledAt: FUTURE });
+      expect(socialPostUpdateManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ status: "NEEDS_APPROVAL" }),
+        }),
+      );
+      socialPostFindFirstMock.mockResolvedValue({
+        ...post,
+        media: [],
+        status: "NEEDS_APPROVAL",
+      });
+      await expect(approveSocialPost(scope)).rejects.toMatchObject({
+        status: 409,
+      });
+      expect(socialPostUpdateManyMock).toHaveBeenCalledOnce();
     });
-    socialPostFindFirstMock.mockResolvedValue({ ...post, media: [VIDEO_REF] });
-    await expect(
-      requireMonthPostPicture(prisma, scope),
-    ).resolves.toBeUndefined();
+
+    it("also enforces commercial approval permissions through the generic Social route", async () => {
+      const { approveSocialPost } = await loadService();
+      const post = {
+        ...scheduledPost,
+        project: { workspace: { organization: { slug: "team" } } },
+        status: "NEEDS_APPROVAL",
+        media: [VIDEO_REF],
+        planning: { commercialJobId: POST_ID },
+      };
+      socialPostFindFirstMock.mockResolvedValueOnce(post);
+      memberFindFirstMock.mockResolvedValueOnce({ role: "member" });
+      await expect(approveSocialPost(scope)).rejects.toMatchObject({
+        status: 403,
+      });
+      expect(socialPostUpdateManyMock).not.toHaveBeenCalled();
+      memberFindFirstMock.mockResolvedValueOnce({ role: "admin" });
+      socialPostFindFirstMock
+        .mockResolvedValueOnce(post)
+        .mockResolvedValueOnce({
+          ...post,
+          status: "SCHEDULED",
+          revision: 2,
+        });
+      await expect(approveSocialPost(scope)).resolves.toMatchObject({
+        status: "SCHEDULED",
+      });
+    });
+
+    it.each([{ media: [] }, { media: [VIDEO_REF, JPEG_REF] }])(
+      "checks provider media before approving even a timed non-strategy Instagram post (%j)",
+      async ({ media }) => {
+        const { approveSocialPost, getSocialPost } = await loadService();
+        socialPostFindFirstMock.mockResolvedValue({
+          ...scheduledPost,
+          status: "NEEDS_APPROVAL",
+          provider: "instagram",
+          socialConnection: { ...activeConnection, provider: "instagram" },
+          media,
+        });
+        await expect(getSocialPost(scope)).resolves.toMatchObject({
+          canSchedule: false,
+          canApprove: false,
+          canPublishNow: false,
+        });
+        await expect(approveSocialPost(scope)).rejects.toMatchObject({
+          status: 400,
+        });
+        expect(socialPostUpdateManyMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it("rejects moving LinkedIn images to X on both edit and schedule", async () => {
+      const { updateSocialPost, scheduleSocialPost } = await loadService();
+      const post = {
+        ...planned,
+        provider: "linkedin",
+        planning: { format: "images" },
+        media: [IMAGE_REF],
+        socialConnection: { ...activeConnection, provider: "linkedin" },
+      };
+      socialPostFindFirstMock.mockResolvedValue(post);
+      socialPostFindUniqueMock.mockResolvedValue(post);
+      const move = {
+        ...scope,
+        socialConnectionId: "x-account",
+        organizationId: null,
+      };
+      await expect(updateSocialPost(move)).rejects.toMatchObject({
+        status: 409,
+      });
+      await expect(
+        scheduleSocialPost({ ...move, scheduledAt: FUTURE }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(socialPostUpdateManyMock).not.toHaveBeenCalled();
+    });
+
+    it("checks Instagram's three-slide minimum when moving a legacy carousel", async () => {
+      const { scheduleSocialPost, updateSocialPost } = await loadService();
+      const post = {
+        ...scheduledPost,
+        marketingStrategyId: "strategy",
+        provider: "facebook",
+        socialConnection: { ...activeConnection, provider: "facebook" },
+        planning: { id: "slides", format: "carousel", title: "Launch" },
+        media: [
+          JPEG_REF,
+          {
+            ...JPEG_REF,
+            pathname: JPEG_REF.pathname.replace("launch", "closing"),
+            fileUrl: JPEG_REF.fileUrl.replace("launch", "closing"),
+          },
+        ],
+      };
+      socialPostFindFirstMock.mockResolvedValue(post);
+      socialPostFindUniqueMock.mockResolvedValue(post);
+      socialConnectionFindFirstMock.mockResolvedValue({
+        ...activeConnection,
+        id: "instagram-account",
+        provider: "instagram",
+      });
+      const move = {
+        ...scope,
+        socialConnectionId: "instagram-account",
+        organizationId: null,
+      };
+      const refusal = {
+        status: 409,
+        message: expect.stringContaining("3 slides"),
+      };
+      await expect(
+        updateSocialPost({ ...move, text: "The launch" }),
+      ).rejects.toMatchObject(refusal);
+      await expect(
+        scheduleSocialPost({ ...move, scheduledAt: FUTURE }),
+      ).rejects.toMatchObject(refusal);
+      expect(socialPostUpdateManyMock).not.toHaveBeenCalled();
+    });
+
+    it("clears visual approval when the image changes alongside a text edit", async () => {
+      const { updateSocialPost } = await loadService();
+      const post = {
+        ...planned,
+        media: [IMAGE_REF],
+        planning: {
+          id: "cover",
+          title: "Cover",
+          format: "image",
+          humanReview: {
+            status: "approved",
+            reviewerName: "Reviewer",
+            reviewedAt: NOW.toISOString(),
+          },
+        },
+      };
+      socialPostFindFirstMock.mockResolvedValue(post);
+      socialPostFindUniqueMock.mockResolvedValue(post);
+      await updateSocialPost({
+        ...scope,
+        organizationId: null,
+        text: "New caption",
+        media: [JPEG_REF],
+      });
+      expect(
+        socialPostUpdateManyMock.mock.calls[0][0].data.planning,
+      ).toMatchObject({
+        id: "cover",
+        textAuthored: true,
+        humanReview: null,
+      });
+    });
+
+    it("returns a scheduled carousel to draft when the new plan requires video", async () => {
+      const { planSocialPost } = await loadService();
+      const planning = {
+        id: "entry",
+        title: "Four steps",
+        format: "images",
+        slides: carousel.slides,
+      };
+      socialPostFindFirstMock.mockResolvedValue({
+        ...scheduledPost,
+        marketingStrategyId: "strategy",
+        provider: "linkedin",
+        planning,
+        media: complete,
+      });
+      await planSocialPost({
+        ...scope,
+        planning: { ...planning, format: "video" },
+        applyOpId: "change",
+      });
+      const data = socialPostUpdateManyMock.mock.calls[0][0].data;
+      expect(data).toMatchObject({
+        status: "DRAFT",
+        media: [],
+        planning: { format: "video" },
+      });
+      expect(data.planning).not.toHaveProperty("slides");
+    });
+
+    it.each([
+      ["x", picture, [], "image"],
+      ["linkedin", picture, [], "image"],
+      ["facebook", picture, [], "image"],
+      ["x", { format: "image" }, [], "image"],
+      ["x", { format: "image" }, [VIDEO_REF], "image"],
+      ["x", { videoOf: "source", format: "feed_video" }, [IMAGE_REF], "video"],
+      [
+        "linkedin",
+        { format: "video", slides: carousel.slides },
+        partial,
+        "video",
+      ],
+      [
+        "linkedin",
+        { format: "images", slides: carousel.slides },
+        [...partial, ...partial],
+        "4 slides",
+      ],
+      ["x", { script: voiceover.script }, [], "video"],
+      ["x", voiceover, [IMAGE_REF], "video"],
+      ["linkedin", carousel, partial, "4 slides"],
+      ["x", { slides: carousel.slides }, partial, "4 slides"],
+      ["facebook", { format: "carousel" }, [IMAGE_REF], "2 slides"],
+    ] as const)(
+      "cannot schedule or approve an incomplete %s post (%j)",
+      async (provider, planning, media, missing) => {
+        const { scheduleSocialPost, approveSocialPost, getSocialPost } =
+          await loadService();
+        const post = {
+          ...planned,
+          provider,
+          planning,
+          media,
+          socialConnection: { ...scheduledPost.socialConnection, provider },
+        };
+        socialConnectionFindFirstMock.mockResolvedValue({
+          ...activeConnection,
+          provider,
+        });
+        socialPostFindFirstMock.mockResolvedValue(post);
+        const refusal = {
+          status: 409,
+          message: expect.stringContaining(missing),
+        };
+        await expect(getSocialPost(scope)).resolves.toMatchObject({
+          canSchedule: false,
+          canPublishNow: false,
+        });
+        await expect(
+          scheduleSocialPost({ ...scope, scheduledAt: FUTURE }),
+        ).rejects.toMatchObject(refusal);
+        socialPostFindFirstMock.mockResolvedValue({
+          ...post,
+          status: "NEEDS_APPROVAL",
+        });
+        await expect(getSocialPost(scope)).resolves.toMatchObject({
+          canApprove: false,
+        });
+        await expect(approveSocialPost(scope)).rejects.toMatchObject(refusal);
+        expect(socialPostUpdateManyMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      { shortFormat: "voiceover" },
+      { shortFormat: "talking" },
+      { format: "video" },
+      { format: "reel" },
+      { format: "short" },
+      { format: "commercial" },
+    ])(
+      "requires the video even before a script is written (%j)",
+      async (planning) => {
+        const { scheduleSocialPost } = await loadService();
+        socialPostFindFirstMock.mockResolvedValue({ ...planned, planning });
+        await expect(
+          scheduleSocialPost({ ...scope, scheduledAt: FUTURE }),
+        ).rejects.toMatchObject({
+          status: 409,
+          message: expect.stringContaining("video"),
+        });
+      },
+    );
+
+    it.each([
+      { planning: { format: "post" }, media: [] },
+      { planning: voiceover, media: [VIDEO_REF] },
+      { planning: carousel, media: complete },
+    ])(
+      "schedules and approves complete planned posts on X ($planning)",
+      async ({ planning, media }) => {
+        const { scheduleSocialPost, approveSocialPost } = await loadService();
+        const post = { ...planned, planning, media };
+        socialPostFindFirstMock.mockResolvedValue(post);
+        await scheduleSocialPost({ ...scope, scheduledAt: FUTURE });
+        socialPostFindFirstMock.mockResolvedValue({
+          ...post,
+          status: "NEEDS_APPROVAL",
+        });
+        await approveSocialPost(scope);
+        expect(socialPostUpdateManyMock).toHaveBeenCalledTimes(2);
+        for (const [call] of socialPostUpdateManyMock.mock.calls)
+          expect(call.data.status).toBe("SCHEDULED");
+      },
+    );
+
+    it("refuses to strip a scheduled video by editing or rescheduling", async () => {
+      const { scheduleSocialPost, updateSocialPost } = await loadService();
+      const post = {
+        ...planned,
+        status: "SCHEDULED",
+        planning: voiceover,
+        media: [VIDEO_REF],
+      };
+      socialPostFindFirstMock.mockResolvedValue(post);
+      socialPostFindUniqueMock.mockResolvedValue(post);
+      const change = { ...scope, media: [], organizationId: null };
+      const refusal = {
+        status: 409,
+        message: expect.stringContaining("video"),
+      };
+      await expect(
+        scheduleSocialPost({ ...change, scheduledAt: FUTURE }),
+      ).rejects.toMatchObject(refusal);
+      await expect(updateSocialPost(change)).rejects.toMatchObject(refusal);
+      expect(socialPostUpdateManyMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { scheduledAt: new Date(FUTURE.getTime() + 60_000) },
+      { media: [IMAGE_REF] },
+      { media: [IMAGE_REF, JPEG_REF, IMAGE_REF] },
+      { media: complete.slice(0, 3), scheduledAt: FUTURE },
+    ])(
+      "rejects incomplete reschedules or non-progressing edits (%j)",
+      async (change) => {
+        const { updateSocialPost } = await loadService();
+        const post = {
+          ...planned,
+          status: "SCHEDULED",
+          planning: carousel,
+          media: partial,
+        };
+        socialPostFindFirstMock.mockResolvedValue(post);
+        socialPostFindUniqueMock.mockResolvedValue(post);
+        await expect(
+          updateSocialPost({ ...scope, ...change, organizationId: null }),
+        ).rejects.toMatchObject({
+          status: 409,
+          message: expect.stringContaining("4 slides"),
+        });
+        expect(socialPostUpdateManyMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it("lets production add slides to a legacy scheduled post one at a time", async () => {
+      const { updateSocialPost } = await loadService();
+      const post = {
+        ...planned,
+        status: "SCHEDULED",
+        planning: carousel,
+        media: [IMAGE_REF],
+      };
+      socialPostFindFirstMock.mockResolvedValue(post);
+      socialPostFindUniqueMock.mockResolvedValue(post);
+      await updateSocialPost({
+        ...scope,
+        media: partial,
+        organizationId: null,
+      });
+      expect(socialPostUpdateManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ media: partial }),
+        }),
+      );
+    });
   });
 
   it("names the one post whose id ends the same when an id is miscopied", async () => {
