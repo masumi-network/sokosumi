@@ -30,10 +30,7 @@ it.each([
 
 it("retains Web for cross-workspace files even without a manifest edge", () => {
   const dirs = new Set(["apps/web"]);
-  for (const file of [
-    "apps/core/src/lib/image-studio/talking-video.ts",
-    "packages/soko-bot/src/tool-contracts.ts",
-  ]) {
+  for (const file of WEB_DISK_INPUTS) {
     const result = shadowSelection({ ...inputs, dirs, changes: changes(file) });
     assert.ok(!result.skip.includes("web"), file);
   }

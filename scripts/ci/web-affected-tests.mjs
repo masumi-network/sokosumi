@@ -158,10 +158,10 @@ function versionOnly(before, after) {
   );
 }
 
-// Test Web reads these paths directly across workspace boundaries.
+// Files outside their own workspace that Test Web tests read from disk. The
+// shadow selection keeps Web for a change to one; it is not a list of every
+// crossing.
 export const WEB_DISK_INPUTS = new Set([
-  "apps/core/src/lib/image-studio/talking-video.ts",
-  "packages/soko-bot/src/tool-contracts.ts",
   "apps/web/src/app/globals.css",
   "apps/cmo/src/app/globals.css",
   "packages/utils/src/index.ts",
