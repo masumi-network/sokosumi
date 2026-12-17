@@ -224,7 +224,14 @@ describe("restartCmoInPlace", () => {
     expect(mocks.txProjectImageJobFindMany).toHaveBeenCalledExactlyOnceWith({
       where: {
         projectId: PROJECT_ID,
-        idempotencyKey: { startsWith: "cmo-commercial:" },
+        NOT: { idempotencyKey: { startsWith: "retired:" } },
+        OR: [
+          { idempotencyKey: { startsWith: "cmo-commercial:" } },
+          {
+            kind: "TALKING_VIDEO",
+            settings: { path: ["commercialBrief"], not: Prisma.AnyNull },
+          },
+        ],
       },
       select: { id: true, idempotencyKey: true },
     });

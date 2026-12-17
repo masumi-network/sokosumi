@@ -386,7 +386,23 @@ describe.skipIf(!enabled)(
         data: { tier: "growth" },
       });
       expect(await next()).toBeNull();
-      expect((await next(wednesday))?.index).toBe(1);
+      const second = await next(wednesday);
+      expect(second?.index).toBe(1);
+      expect((await next(friday))?.index).toBe(1);
+      await prisma.projectImageJob.create({
+        data: {
+          projectId,
+          workspaceId,
+          requestedByUserId: userId,
+          kind: "TALKING_VIDEO",
+          idempotencyKey: second!.idempotencyKey,
+          model: "test",
+          status: "FAILED",
+          prompt: "Commercial",
+          settings: {},
+          referenceAssetIds: [],
+        },
+      });
       expect(await next(friday)).toBeNull();
       await prisma.polarSubscription.updateMany({
         where: { projectId },

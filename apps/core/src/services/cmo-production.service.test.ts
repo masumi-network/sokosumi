@@ -2824,7 +2824,7 @@ describe("syncCmoProduction", () => {
         userId: "owner-1",
         forCmoMonth: true,
         idempotencyKey: "cmo-commercial:2026-11-16:2",
-        maxCredits: 174,
+        maxCredits: 234,
         durationSeconds: 30,
         aspectRatio: "9:16",
         prompt: expect.stringContaining("Recipes"),

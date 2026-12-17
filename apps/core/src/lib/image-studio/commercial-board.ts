@@ -32,11 +32,20 @@ export function commercialShots(seconds: CommercialLength) {
   });
 }
 
+export function maxCommercialRetakes(seconds: CommercialLength = 15): number {
+  return seconds === 15 ? 2 : 3;
+}
+
 export function creditsPerCommercialVideo(seconds: CommercialLength = 15) {
   const shots = commercialShots(seconds);
+  const retakeReserve = [...shots]
+    .map((shot) => shot.credits)
+    .sort((a, b) => b - a)
+    .slice(0, maxCommercialRetakes(seconds))
+    .reduce((sum, credits) => sum + credits, 0);
   return (
     shots.reduce((sum, shot) => sum + shot.credits, 0) +
-    Math.max(...shots.map((shot) => shot.credits)) +
+    retakeReserve +
     audioCredits(seconds, seconds * 12)
   );
 }
@@ -145,7 +154,7 @@ export const filmSchema = z.object({
   providerRetries: z.number().int().optional(),
   /** Shots rescued via Vercel AI Gateway video fallback; one per film. */
   gatewayFallbacks: z.number().int().optional(),
-  takes: z.array(takeSchema).min(1).max(5),
+  takes: z.array(takeSchema).min(1).max(8),
 });
 export type Film = z.infer<typeof filmSchema>;
 
@@ -220,7 +229,15 @@ export function advanceFilm(film: Film) {
     ? last.name
     : shots[shots.findIndex((s) => s.name === last.name) + 1]?.name;
   if (!next) return null;
-  if (film.takes.filter((t) => t.defect).length > 1)
+  // Allow at most 1 retake per shot, capped at maxCommercialRetakes across the film.
+  const sameShotDefects = film.takes.filter(
+    (t) => t.name === last.name && t.defect,
+  ).length;
+  const totalDefects = film.takes.filter((t) => t.defect).length;
+  if (
+    sameShotDefects > 1 ||
+    totalDefects > maxCommercialRetakes(film.brief.durationSeconds)
+  )
     throw new Error("Commercial retake limit reached");
   const take = nextTake(film.brief, film.story, next, last.defect);
   if (

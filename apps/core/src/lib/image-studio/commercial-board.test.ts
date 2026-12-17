@@ -37,10 +37,10 @@ it.each([15, 30] as const)(
     expect(commercialShots(seconds).map((s) => s.credits)).toEqual(
       seconds === 15 ? [40, 20, 40] : [40, 20, 20, 40],
     );
-    expect(creditsPerCommercialVideo(seconds)).toBe(seconds === 15 ? 152 : 174);
+    expect(creditsPerCommercialVideo(seconds)).toBe(seconds === 15 ? 192 : 234);
   },
 );
-it("keeps the same hero across takes, charges failed attempts and never buys a second retry", () => {
+it("keeps the same hero across takes, allows one retake per shot, and stops when a shot fails twice", () => {
   const brief = briefSchema.parse({ prompt: "restore family recordings" });
   const story = storySchema.parse({
     person: "mother",
@@ -81,7 +81,12 @@ it("keeps the same hero across takes, charges failed attempts and never buys a s
   expect(payoff.prompt).toContain(story.person);
   expect(advanceFilm(film)).toBeNull();
   expect(filmCredits(film)).toBe(131);
+  // A different shot (payoff) can take its own single retake (2 total for 15s),
+  // while a second defect on payoff hits the per-shot retake limit.
   payoff.defect = "another fault";
+  const payoffRetake = advanceFilm(film)!;
+  expect(payoffRetake.name).toBe("payoff");
+  payoffRetake.defect = "still wrong";
   expect(() => advanceFilm(film)).toThrow("retake limit");
 });
 it("sends a shot the provider failed again once, as the same take and at no extra credits", () => {
