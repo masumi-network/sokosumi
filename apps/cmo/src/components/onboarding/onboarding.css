@@ -2926,8 +2926,13 @@ label.ob-google-row {
 }
 
 /* ── Cuso picker ── */
+.ob-top {
+  padding: 20px 32px 0;
+}
+
 .ob-main:has(> .ob-picker) {
   max-width: var(--cuso-picker-width);
+  margin: 0 auto;
 }
 
 .ob-picker {

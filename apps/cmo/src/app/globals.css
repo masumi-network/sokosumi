@@ -6026,8 +6026,12 @@ button.cal-card:disabled {
   object-fit: cover;
 }
 
+/* Fill the 4:3 thumb box directly so a 9:16 Reel does not stretch the grid
+   row past overflow:hidden and disable object-fit/object-position cropping. */
 .cal-thumb video {
-  object-position: center 20%;
+  position: absolute;
+  inset: 0;
+  object-position: center 42%;
 }
 
 .cal-play {
