@@ -13247,6 +13247,7 @@
         "filtered": "Nada programado coincide con estos filtros.",
         "socialOnly": "No hay publicaciones sociales programadas en este periodo.",
         "nothingComing": "Nada planeado. Pulsa C para añadir algo.",
+        "nothingComingTouch": "Nada planeado. Toca + para añadir algo.",
         "noLeave": "No days away yet."
       },
       "agenda": {
@@ -13339,7 +13340,7 @@
         "viewingAs": "Viewing as {name}"
       },
       "week": {
-        "allDay": "all day"
+        "allDay": "todo el día"
       },
       "month": {
         "moreAria": "{count, plural, one {# entrada más} other {# entradas más}}"

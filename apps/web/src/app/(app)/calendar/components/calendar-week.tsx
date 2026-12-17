@@ -454,7 +454,7 @@ export function CalendarWeek({
             );
           })}
           {hasLane ? (
-            <div className="bg-background border-border text-muted-foreground sticky top-16 z-10 border-b pe-2 pt-1 text-end text-xs">
+            <div className="bg-background border-border text-muted-foreground sticky top-16 z-10 border-b pe-2 pt-1 text-end text-xs hyphens-auto">
               {t("week.allDay")}
             </div>
           ) : null}
