@@ -61,6 +61,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         data: {
           name: body.name,
           slug: body.slug,
+          ...(body.trustTier !== undefined
+            ? { trustTier: body.trustTier }
+            : {}),
           ...vendorLogoCreateData(body.logos),
         },
       });

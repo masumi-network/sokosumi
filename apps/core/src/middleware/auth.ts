@@ -1,3 +1,4 @@
+import type { VendorTrustTier } from "@sokosumi/database";
 import {
   CORE_API_ERROR_KINDS,
   hasAdminRole as checkAdminRole,
@@ -79,6 +80,12 @@ export interface CoworkerAuthenticationContext {
   actor: "coworker";
   coworkerId: string;
   vendorId: string;
+  /** Platform-managed trust tier of this coworker's vendor. Fail-closed to THIRD_PARTY when absent. */
+  trustTier?: VendorTrustTier;
+  /** One-way revocable Mainnet grandfathering flag. Fail-closed to false when absent. */
+  legacyUnrestricted?: boolean;
+  /** Request network stamped by route-policy middleware so downstream authz fails closed on Preprod. */
+  requestNetwork?: "mainnet" | "preprod";
   context?: WorkspaceActorRequestContext;
   /**
    * Set for a chat runtime key (`CoworkerApiKey.chatRoomId`), which works on

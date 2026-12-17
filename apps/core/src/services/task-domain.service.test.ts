@@ -539,3 +539,44 @@ describe("restoreTaskRecord", () => {
     expect(eventCreate).not.toHaveBeenCalled();
   });
 });
+
+describe("createTaskForActor autoApproveSpendWithinCap guard", () => {
+  it.each([
+    {
+      label: "coworker",
+      actor: {
+        kind: "coworker" as const,
+        coworkerId: "cow_tp",
+        vendorId: "vendor_tp",
+        enforceWorkspaceGrant: false,
+      },
+    },
+    {
+      label: "soko_bot",
+      actor: { kind: "soko_bot" as const, sokoBotId: "bot_1" },
+    },
+  ])(
+    "forbids non-human $label actor from setting autoApproveSpendWithinCap=true",
+    async ({ actor }) => {
+      const tx = {
+        task: { create: vi.fn() },
+      } as never;
+
+      await expect(
+        createTaskForActor(
+          {
+            actor,
+            ownerId: "user_1",
+            organizationId: null,
+            workspaceId: "ws_1",
+            name: "Self-approved spend bypass attempt",
+            status: TaskStatus.READY,
+            assigneeId: "cow_tp",
+            autoApproveSpendWithinCap: true,
+          },
+          tx,
+        ),
+      ).rejects.toMatchObject({ status: 403 });
+    },
+  );
+});

@@ -32,8 +32,16 @@ A vendor AI actor for Tasks and chat. Discovered on `/agents`. Not an Agent; not
 _Avoid_: Agent (when meaning this), Soko Bot
 
 **Vendor grant**:
-A workspace's decision about whether one vendor's Coworkers may act across that workspace on behalf of its members: pending, granted, denied, or revoked. Denied and revoked stand until a person reopens access. Distinct from Coworker workspace access, which is per Coworker.
+A legacy workspace-level decision about whether one vendor's Coworkers may act across that workspace on behalf of its members: pending, granted, denied, or revoked. Denied and revoked stand until a person reopens access. Distinct from Coworker workspace access (catalog visibility) and Coworker grant (per-Coworker scopes and spend policy).
 _Avoid_: Permission, workspace access (when meaning this)
+
+**Coworker grant**:
+A workspace's per-Coworker permission and spending contract (`CoworkerGrant`): explicit scopes (such as `tasks.collaborate`, `credits.spend_agents`, `tasks.create_and_schedule`, `workspace.data.read`, `workspace.data.write`), a spend policy (`NONE`, `APPROVE_EACH`, `CAPPED`, `UNLIMITED`), optional credit caps, and instant pause or revoke kill switches. Third-party Coworkers never receive `credits.charge_usage`.
+_Avoid_: Vendor grant (vendor-wide legacy access), Coworker workspace access (pickability)
+
+**Task spend approval**:
+A single-use, 24-hour voucher (`TaskSpendApproval`) parked when a third-party Coworker requests a credit charge that needs human approval (either under `APPROVE_EACH` or above a cap). Retrying the charge with its `approvalId` consumes the voucher atomically after verifying exact rail, agent, and price ceiling.
+_Avoid_: Pre-authorization, subscription
 
 ### Soko Bot
 

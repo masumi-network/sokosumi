@@ -42,6 +42,7 @@ export const coworkerInclude = {
 export function mapCoworker(coworker: CoworkerWithVendor) {
   return coworkerSchema.parse({
     ...coworker,
+    legacyUnrestricted: coworker.legacyUnrestricted ?? false,
     vendor: mapVendor(coworker.vendor),
     chatRuntimeOwnerUserId: undefined,
   });

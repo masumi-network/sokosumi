@@ -66,6 +66,8 @@ interface CreateTaskParameters extends AuthenticatedRequest, TaskTagWrite {
   priority?: TaskPriority;
   /** `YYYY-MM-DD`. */
   dueOn?: string;
+  maxCredits?: number | null;
+  autoApproveSpendWithinCap?: boolean;
 }
 
 interface UpdateTaskParameters extends AuthenticatedRequest, TaskTagWrite {
@@ -210,6 +212,8 @@ export const createTask = withSession<CreateTaskParameters, CreateTaskResult>(
     visibility,
     priority,
     dueOn,
+    maxCredits,
+    autoApproveSpendWithinCap,
   }) => {
     try {
       const task = await createTaskFromDescription({
@@ -231,6 +235,8 @@ export const createTask = withSession<CreateTaskParameters, CreateTaskResult>(
         visibility,
         priority,
         dueOn,
+        maxCredits,
+        autoApproveSpendWithinCap,
       });
 
       revalidatePath("/tasks");

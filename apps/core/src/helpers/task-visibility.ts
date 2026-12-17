@@ -281,7 +281,16 @@ export function buildSokoBotReaderJobWhere(
 export function buildCoworkerPrivateTaskVisibilityWhere(params: {
   coworkerId: string;
   vendorId: string;
+  allowVendorSiblings?: boolean;
 }): Prisma.TaskWhereInput & Prisma.TaskScheduleWhereInput {
+  if (params.allowVendorSiblings === false) {
+    return {
+      OR: [
+        { visibility: TaskVisibility.PUBLIC },
+        { visibility: TaskVisibility.PRIVATE, assigneeId: params.coworkerId },
+      ],
+    };
+  }
   return {
     OR: [
       { visibility: TaskVisibility.PUBLIC },
@@ -301,7 +310,11 @@ export function isPrivateTaskVisibleToCoworker(
     assigneeId: string | null;
     assignee?: { vendorId: string } | null;
   },
-  params: { coworkerId: string; vendorId: string },
+  params: {
+    coworkerId: string;
+    vendorId: string;
+    allowVendorSiblings?: boolean;
+  },
 ): boolean {
   if (task.visibility !== TaskVisibility.PRIVATE) {
     return true;
@@ -309,7 +322,11 @@ export function isPrivateTaskVisibleToCoworker(
   if (task.assigneeId === params.coworkerId) {
     return true;
   }
-  if (task.assigneeId != null && task.assignee?.vendorId === params.vendorId) {
+  if (
+    params.allowVendorSiblings !== false &&
+    task.assigneeId != null &&
+    task.assignee?.vendorId === params.vendorId
+  ) {
     return true;
   }
   return false;
@@ -317,13 +334,22 @@ export function isPrivateTaskVisibleToCoworker(
 
 /**
  * Coworker Job lists: Jobs on Tasks assigned to this coworker, plus Jobs on
- * private Tasks assigned to a same-vendor sibling (the vendor-family reader
- * set already used for Task detail).
+ * private Tasks assigned to a same-vendor sibling (only when `allowVendorSiblings` is true).
  */
 export function buildCoworkerJobParentTaskWhere(params: {
   coworkerId: string;
   vendorId: string;
+  allowVendorSiblings?: boolean;
 }): Prisma.JobWhereInput {
+  if (params.allowVendorSiblings === false) {
+    return {
+      task: {
+        is: {
+          assigneeId: params.coworkerId,
+        },
+      },
+    };
+  }
   return {
     task: {
       is: {
@@ -343,12 +369,17 @@ export interface CoworkerTaskAccessSqlParams {
   coworkerId: string;
   vendorId: string;
   hasWorkspaceGrant: boolean;
+  allowVendorSiblings?: boolean;
 }
 
 export function buildCoworkerVendorFamilySql(
   coworkerId: string,
   vendorId: string,
+  allowVendorSiblings = true,
 ): PrismaRaw.Sql {
+  if (!allowVendorSiblings) {
+    return PrismaRaw.sql`(t."assigneeId" = ${coworkerId})`;
+  }
   return PrismaRaw.sql`
     (
       t."assigneeId" = ${coworkerId}
@@ -371,6 +402,7 @@ export function buildCoworkerTaskAccessSql(
   const vendorFamily = buildCoworkerVendorFamilySql(
     params.coworkerId,
     params.vendorId,
+    params.allowVendorSiblings !== false,
   );
 
   if (params.hasWorkspaceGrant) {

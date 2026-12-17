@@ -128,6 +128,7 @@ interface TaskRecord {
 }
 
 interface TransactionMock {
+  $executeRaw?: ReturnType<typeof vi.fn>;
   job: {
     findFirst?: ReturnType<typeof vi.fn>;
     updateMany: ReturnType<typeof vi.fn>;
@@ -295,6 +296,8 @@ function mockTransaction(tx: TransactionMock) {
   prismaTransactionMock.mockImplementation(async (callback) => {
     return await callback({
       ...tx,
+      coworker: { findFirst: async () => null },
+      taskSpendApproval: { updateMany: async () => ({ count: 0 }) },
       projectSeoAnalysis: { findUnique: async () => null },
     });
   });
@@ -375,6 +378,7 @@ describe("PUT /tasks/{id}/workspace", () => {
     );
 
     mockTransaction({
+      $executeRaw: vi.fn().mockResolvedValue(1),
       job: {
         findFirst: jobFindFirstMock,
         updateMany: jobUpdateManyMock,
@@ -456,6 +460,8 @@ describe("PUT /tasks/{id}/workspace", () => {
       data: {
         workspaceId: "11111111-1111-4111-8111-111111111111",
         projectId: null,
+        maxCents: null,
+        autoApproveSpendWithinCap: false,
       },
     });
     expect(jobUpdateManyMock).toHaveBeenCalledWith({
@@ -905,6 +911,7 @@ describe("PUT /tasks/{id}/workspace", () => {
     };
     taskFindUniqueOrThrowMock.mockResolvedValue(currentTaskWithIncludes);
     mockTransaction({
+      $executeRaw: vi.fn().mockResolvedValue(1),
       job: {
         findFirst: jobFindFirstMock,
         updateMany: jobUpdateManyMock,
@@ -996,6 +1003,8 @@ describe("PUT /tasks/{id}/workspace", () => {
       data: {
         workspaceId: "11111111-1111-4111-8111-111111111111",
         projectId: null,
+        maxCents: null,
+        autoApproveSpendWithinCap: false,
       },
     });
   });

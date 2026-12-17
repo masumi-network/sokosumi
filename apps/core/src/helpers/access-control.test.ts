@@ -116,7 +116,11 @@ function createTransactionClient(
       findFirst: vi.fn(),
     },
     workspace: {
+      findFirst: vi.fn().mockResolvedValue(null),
       findUnique: vi.fn(),
+    },
+    coworkerGrant: {
+      findUnique: vi.fn().mockResolvedValue(null),
     },
     member: {
       findFirst: vi.fn(),
@@ -614,6 +618,7 @@ describe("requireTaskReadForRouteVars", () => {
         taskId: "tsk_123",
         coworkerId: "cow_123",
         vendorId: defaultVendorId,
+        allowVendorSiblings: false,
       }),
     });
     expect(tx.task.findUnique).not.toHaveBeenCalled();
@@ -653,6 +658,7 @@ describe("requireTaskReadForRouteVars", () => {
         coworkerId: "cow_123",
         vendorId: defaultVendorId,
         workspaceId,
+        allowVendorSiblings: false,
       }),
     });
     expect(tx.coworker.findFirst).toHaveBeenCalledWith({
@@ -699,6 +705,7 @@ describe("requireTaskReadForRouteVars", () => {
         taskId: "tsk_draft",
         coworkerId: "cow_123",
         vendorId: defaultVendorId,
+        allowVendorSiblings: false,
       }),
     });
   });
@@ -2321,6 +2328,7 @@ describe("requireJobReadForRouteVars", () => {
         coworkerId: "cow_123",
         vendorId: defaultVendorId,
         workspaceId,
+        allowVendorSiblings: false,
       }),
     });
   });

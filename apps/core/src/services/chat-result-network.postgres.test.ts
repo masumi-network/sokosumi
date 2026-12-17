@@ -991,6 +991,7 @@ describe.runIf(Boolean(privateDatabase))(
           actor: "coworker",
           coworkerId: "fixture-result-coworker",
           vendorId: "fixture-result-vendor",
+          trustTier: "FIRST_PARTY",
         },
         "bot key": {
           actor: "sokoBot",

@@ -146,6 +146,7 @@ describe("task payment claims", () => {
         purchasePayload,
         taskEventId: "event-1",
         transactionId: "transaction-1",
+        agentId: null,
       },
       select: { id: true },
     });

@@ -1,4 +1,5 @@
 import { createRoute } from "@hono/zod-openapi";
+import { requireAuthorizedUserContext } from "@/helpers/coworker-user-context-binding";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import {
@@ -26,6 +27,7 @@ const route = withCoworkerContextHeaderParameters(
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
+    await requireAuthorizedUserContext(c.var.authContext);
     const workspace = requireWorkspaceContext(c.var.workspaceContext);
     return ok(
       c,

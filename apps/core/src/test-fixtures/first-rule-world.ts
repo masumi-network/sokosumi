@@ -197,7 +197,12 @@ export async function seedFirstRuleWorld(): Promise<SeededWorld> {
 
   // Row 7: a Coworker key.
   await prisma.vendor.create({
-    data: { id: WORLD.vendor, name: "First rule", slug: "first-rule" },
+    data: {
+      id: WORLD.vendor,
+      name: "First rule",
+      slug: "first-rule",
+      trustTier: "FIRST_PARTY",
+    },
   });
   await prisma.coworker.create({
     data: {

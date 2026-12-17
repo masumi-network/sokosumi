@@ -248,7 +248,12 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
       data: { id: auditId, workspaceId, createdById: userId, name: "Batch" },
     });
     await prisma.vendor.create({
-      data: { id: vendorId, slug: vendorId, name: "SEO batch vendor" },
+      data: {
+        id: vendorId,
+        slug: vendorId,
+        name: "SEO batch vendor",
+        trustTier: "FIRST_PARTY",
+      },
     });
     await prisma.coworker.create({
       data: {
@@ -390,7 +395,7 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     const rows = await analyses();
     const worker = createTaskScheduleTestApp(
       mountTaskEvents,
-      { actor: "coworker", coworkerId, vendorId },
+      { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
       null,
     );
     const expectedContext = {

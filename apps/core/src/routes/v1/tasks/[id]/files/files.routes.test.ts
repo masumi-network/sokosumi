@@ -53,6 +53,8 @@ vi.mock("@/lib/db/prisma", () => ({
         task: { findFirst: taskFindFirstMock, findUnique: taskFindUniqueMock },
         coworker: { findFirst: coworkerFindFirstMock },
         projectSeoAnalysis: { findUnique: async () => null },
+        workspace: { findFirst: async () => null },
+        coworkerGrant: { findUnique: async () => null },
       }),
     task: {
       findFirst: taskFindFirstMock,

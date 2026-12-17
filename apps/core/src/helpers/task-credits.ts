@@ -2,6 +2,7 @@ import { InsufficientBalanceError } from "@sokosumi/database/repositories";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
 
+import type { CoworkerSpendGuardContext } from "@/helpers/coworker-spend-guard";
 import {
   type SpendResult,
   spend,
@@ -28,6 +29,14 @@ interface CreateTaskEventTransactionInput {
   scope: NetworkScope;
   /** The open shared-side transaction the charge commits or rolls back with. */
   tx: SharedDb;
+  /** Optional coworker billing attribution stamped on the debit Transaction row. */
+  attribution?: {
+    coworkerId?: string | null;
+    workspaceId?: string | null;
+    taskId?: string | null;
+  };
+  /** Optional atomic Spend Guard context for third-party coworker debits. */
+  coworkerSpendGuard?: CoworkerSpendGuardContext;
 }
 
 export function isInsufficientBalanceError(error: unknown): boolean {
@@ -66,6 +75,10 @@ export async function createTaskEventTransaction(
       },
       quotedCents: input.cents,
       mode: "in_full",
+      ...(input.attribution ? { attribution: input.attribution } : {}),
+      ...(input.coworkerSpendGuard
+        ? { coworkerSpendGuard: input.coworkerSpendGuard }
+        : {}),
     });
   } catch (error) {
     // Any failure before the write is a 422, a refused scope and a conflict

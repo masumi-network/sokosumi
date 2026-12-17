@@ -1,5 +1,14 @@
 import { createRoute } from "@hono/zod-openapi";
+import { TaskSpendApprovalRail } from "@sokosumi/database";
+import { waitUntil } from "@vercel/functions";
 import { requireTaskCollaboration } from "@/helpers/access-control";
+import {
+  isRestrictedThirdPartyCoworker,
+  requireTaskStatusChargeable,
+} from "@/helpers/coworker-credit-safety";
+import { resolveBillingWorkspaceId } from "@/helpers/coworker-grants";
+import { assertCoworkerGrantActiveForSpend } from "@/helpers/coworker-spend-guard";
+import { emitThirdPartySpendNotice } from "@/helpers/coworker-spend-notices";
 import { forbidden } from "@/helpers/error";
 import { createAgentJobForUser } from "@/helpers/job";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -57,8 +66,26 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     // creation uses POST /agents/{id}/jobs.
     // See SOK-554: per-coworker delegation authz before broadening this.
     const task = await requireTaskCollaboration(authContext, taskId);
+    requireTaskStatusChargeable(task.status);
 
-    const { agentId, inputData, inputSchema, maxCredits, name } =
+    if (
+      isCoworkerAuthContext(authContext) &&
+      isRestrictedThirdPartyCoworker(authContext, c.var.networkScope.network)
+    ) {
+      const billingWorkspaceId = await resolveBillingWorkspaceId({
+        ownerId: task.ownerId,
+        organizationId: task.organizationId,
+        fallbackWorkspaceId: task.workspaceId,
+      });
+      await assertCoworkerGrantActiveForSpend({
+        authContext,
+        workspaceId: task.workspaceId,
+        billingWorkspaceId,
+        network: c.var.networkScope.network,
+      });
+    }
+
+    const { agentId, inputData, inputSchema, maxCredits, name, approvalId } =
       c.req.valid("json");
 
     const job = await createAgentJobForUser({
@@ -81,13 +108,55 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       taskContext: {
         taskId,
       },
+      authorize: async (tx) => {
+        const currentTask = await requireTaskCollaboration(
+          authContext,
+          taskId,
+          tx,
+        );
+        requireTaskStatusChargeable(currentTask.status);
+      },
+      masumiDisputeWindowAuthContext: authContext,
+      ...(isCoworkerAuthContext(authContext)
+        ? {
+            coworkerSpendGuard: {
+              authContext,
+              workspaceId: task.workspaceId,
+              taskId,
+              rail: TaskSpendApprovalRail.JOB,
+              agentId,
+              approvalId: approvalId ?? null,
+            },
+          }
+        : {}),
     });
 
-    return created(
-      c,
-      jobSummarySchema.parse(
-        flattenJob({ ...job, network: c.var.networkScope.network }),
-      ),
-    );
+    const flattened = flattenJob({
+      ...job,
+      network: c.var.networkScope.network,
+    });
+    if (
+      isRestrictedThirdPartyCoworker(authContext, c.var.networkScope.network) &&
+      job.transactionId &&
+      flattened.credits > 0
+    ) {
+      waitUntil(
+        emitThirdPartySpendNotice({
+          recipientUserId: task.ownerId,
+          workspaceId: task.workspaceId,
+          taskId,
+          taskName: task.name,
+          coworkerName: "Coworker",
+          agentName: job.name ?? null,
+          credits: flattened.credits,
+          remainingBudgetCredits: null,
+          unlockTime: job.unlockTime ?? null,
+          rail: "masumi",
+          transactionId: job.transactionId,
+        }),
+      );
+    }
+
+    return created(c, jobSummarySchema.parse(flattened));
   });
 }

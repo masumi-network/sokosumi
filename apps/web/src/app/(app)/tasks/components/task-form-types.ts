@@ -105,6 +105,8 @@ export interface TaskFormCreateInput {
   priority?: TaskPriority;
   /** `YYYY-MM-DD`. */
   dueOn?: string;
+  maxCredits?: number | null;
+  autoApproveSpendWithinCap?: boolean;
 }
 
 export type TaskFormCreateHandler = (

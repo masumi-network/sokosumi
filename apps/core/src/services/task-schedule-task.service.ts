@@ -5,9 +5,12 @@ import {
   type TaskSchedule,
   TaskStatus,
 } from "@sokosumi/database";
+import { getEnv } from "@/config/env";
+import { assertWorkspaceThirdPartyTaskAddAllowed } from "@/helpers/coworker-grants";
 import { taskCreationEvents } from "@/helpers/task-creation-events";
 import { notifyTaskHumanAssignee } from "@/helpers/task-notifications";
 import { publishTaskEventData } from "@/lib/ably/publish";
+import { NETWORK_BY_NAME, type Network } from "@/lib/network";
 import { releaseSeoMonitorRun } from "./project-seo-monitor.service";
 import type { ManualSeoRunApproval } from "./seo-monitor-search-console";
 import type { ReleasedTask } from "./task-schedule-runs.service";
@@ -18,6 +21,7 @@ export async function createTaskFromBlueprint(
   runId: string,
   manual = false,
   approval?: ManualSeoRunApproval,
+  network: Network = NETWORK_BY_NAME[getEnv().NETWORK],
 ) {
   const seoTask = await releaseSeoMonitorRun(
     tx,
@@ -27,6 +31,17 @@ export async function createTaskFromBlueprint(
     approval,
   );
   if (seoTask) return seoTask;
+  if (schedule.assigneeId) {
+    await assertWorkspaceThirdPartyTaskAddAllowed(
+      {
+        workspaceId: schedule.workspaceId,
+        coworkerId: schedule.assigneeId,
+        actorKind: schedule.creatorUserId ? "user" : "coworker",
+        network,
+      },
+      tx,
+    );
+  }
   return tx.task.create({
     data: {
       scheduleId: schedule.id,

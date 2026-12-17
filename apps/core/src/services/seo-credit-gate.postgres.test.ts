@@ -196,7 +196,12 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
       data: { id: auditId, workspaceId, createdById: userId, name: "Credits" },
     });
     await prisma.vendor.create({
-      data: { id: vendorId, slug: vendorId, name: "SEO credit vendor" },
+      data: {
+        id: vendorId,
+        slug: vendorId,
+        name: "SEO credit vendor",
+        trustTier: "FIRST_PARTY",
+      },
     });
     await prisma.coworker.create({
       data: {
@@ -273,7 +278,7 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
     });
     const app = createTaskScheduleTestApp(
       mountTaskEvents,
-      { actor: "coworker", coworkerId, vendorId },
+      { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
       null,
     );
     const start = () =>
@@ -608,7 +613,7 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
       );
       const app = createTaskScheduleTestApp(
         mountTaskEvents,
-        { actor: "coworker", coworkerId, vendorId },
+        { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
         null,
       );
       const start = () =>
@@ -756,7 +761,7 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
       const taskId = analysis.taskId!;
       const app = createTaskScheduleTestApp(
         mountTaskEvents,
-        { actor: "coworker", coworkerId, vendorId },
+        { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
         null,
       );
       const expectedContext = {
@@ -908,7 +913,7 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
     });
     const app = createTaskScheduleTestApp(
       mountTaskEvents,
-      { actor: "coworker", coworkerId, vendorId },
+      { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
       null,
     );
     expect(
@@ -935,7 +940,7 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
     expect(analysis.request).not.toHaveProperty("price");
     const app = createTaskScheduleTestApp(
       mountTaskEvents,
-      { actor: "coworker", coworkerId, vendorId },
+      { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
       null,
     );
     const post = (body: Record<string, unknown>) =>
@@ -988,7 +993,7 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
     const taskId = created.taskId!;
     const app = createTaskScheduleTestApp(
       mountTaskEvents,
-      { actor: "coworker", coworkerId, vendorId },
+      { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
       null,
     );
     const post = (path: string, body: Record<string, unknown>) =>
@@ -1109,7 +1114,7 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
     const { taskId } = await requestProjectSeoAnalysis(actor, fullAudit());
     const app = createTaskScheduleTestApp(
       mountTaskEvents,
-      { actor: "coworker", coworkerId, vendorId },
+      { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
       null,
     );
     const expectedContext = {
@@ -1226,7 +1231,7 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
         .taskId!;
       const app = createTaskScheduleTestApp(
         mountTaskEvents,
-        { actor: "coworker", coworkerId, vendorId },
+        { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
         null,
       );
       const post = (body: Record<string, unknown>) =>
@@ -1377,7 +1382,7 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
     );
     const app = createTaskScheduleTestApp(
       mountTaskEvents,
-      { actor: "coworker", coworkerId, vendorId },
+      { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
       null,
     );
     const post = (body: Record<string, unknown>) =>
@@ -1747,7 +1752,12 @@ describe.skipIf(!enabled)("SEO credit ceiling of a Project's check", () => {
       data: { id: projectId, workspaceId: orgWorkspaceId, name: "Credits" },
     });
     await prisma.vendor.create({
-      data: { id: orgVendorId, slug: orgVendorId, name: "SEO Project vendor" },
+      data: {
+        id: orgVendorId,
+        slug: orgVendorId,
+        name: "SEO Project vendor",
+        trustTier: "FIRST_PARTY",
+      },
     });
     await prisma.coworker.create({
       data: {

@@ -15,6 +15,10 @@ import {
 import { organizationContextMiddleware } from "@/middleware/organization";
 import { organizationProductSeatMiddleware } from "@/middleware/organization-product-seat";
 import {
+  type ThirdPartyCoworkerRouteGroup,
+  thirdPartyCoworkerRoutePolicyMiddleware,
+} from "@/middleware/third-party-coworker-route-policy";
+import {
   type WorkspaceVariables,
   workspaceMiddleware,
 } from "@/middleware/workspace";
@@ -64,6 +68,12 @@ export interface OpenAPIHonoWithAuthOptions {
    * rules for a mixed router.
    */
   mainnetOnly?: boolean | readonly MainnetOnlyRouteRule[];
+  /**
+   * Route group allowlist for non-grandfathered THIRD_PARTY coworkers.
+   * When omitted, every route on this router fails closed with 403
+   * `third_party_route_forbidden` for non-grandfathered THIRD_PARTY coworkers.
+   */
+  coworkerRouteGroup?: ThirdPartyCoworkerRouteGroup;
 }
 
 export type EnvVariables = {
@@ -110,6 +120,7 @@ export class OpenAPIHonoWithAuth<
       includeWorkspaceContext = false,
       requireOrganizationProductSeat = false,
       mainnetOnly = false,
+      coworkerRouteGroup,
     } = options;
 
     super({
@@ -135,6 +146,10 @@ export class OpenAPIHonoWithAuth<
     this.use(organizationContextMiddleware);
     // After the Organization of the request is known: Preprod access depends on it.
     this.use(networkScopeMiddleware);
+    // Run third-party coworker route policy AFTER coworkerContextMiddleware and
+    // networkScopeMiddleware so contextual workspace grants, pause kill switches,
+    // and request network grandfathering are evaluated accurately.
+    this.use(thirdPartyCoworkerRoutePolicyMiddleware(coworkerRouteGroup));
     this.use(workspaceMiddleware(includeWorkspaceContext));
     if (requireOrganizationProductSeat) {
       this.use(organizationProductSeatMiddleware);

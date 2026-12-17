@@ -70,6 +70,11 @@ export const createTaskX402PaymentRequestSchema = z.object({
     description:
       "Maximum credits this payment may cost. Required for dynamically priced agents; optional but strongly recommended for fixed pricing. The runtime 402 demand is compared against it before any debit.",
   }),
+  approvalId: z.string().uuid().optional().openapi({
+    example: "0198b2f4-1111-7000-8000-000000000001",
+    description:
+      "Optional single-use TaskSpendApproval voucher id issued after human approval.",
+  }),
 });
 
 const taskX402PaymentHeaderSchema = z.object({

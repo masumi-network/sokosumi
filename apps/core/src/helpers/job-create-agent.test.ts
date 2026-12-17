@@ -513,6 +513,13 @@ describe("createAgentJobForUser schedule/max-cents behavior", () => {
           cents: BigInt(5),
           consumptions: [],
           createdAt: expect.any(Date),
+          ...(creator.kind === "coworker"
+            ? {
+                coworkerId: creator.coworkerId,
+                workspaceId: "11111111-1111-7111-8111-111111111111",
+                taskId: null,
+              }
+            : {}),
         },
         expect.anything(),
       );

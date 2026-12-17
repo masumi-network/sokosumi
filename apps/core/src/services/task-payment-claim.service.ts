@@ -58,6 +58,8 @@ interface CreateTaskPaymentClaimInput {
   purchasePayload: MasumiTaskPurchaseInput;
   taskEventId: string;
   transactionId: string;
+  /** Catalog Agent resolved during pre-debit Masumi verification. */
+  agentId?: string | null;
   /** The open shared-side transaction of the debit and the event. */
   tx: Prisma.TransactionClient;
 }
@@ -360,6 +362,7 @@ export async function createTaskPaymentClaim(
   input: CreateTaskPaymentClaimInput,
 ): Promise<string> {
   const { scope, tx } = input;
+  const agentId = input.agentId ?? null;
   if (networkUsesSharedSchema()) {
     const claim = await tx.taskPaymentClaim.create({
       data: {
@@ -368,6 +371,7 @@ export async function createTaskPaymentClaim(
         purchasePayload: serializePurchasePayload(input.purchasePayload),
         taskEventId: input.taskEventId,
         transactionId: input.transactionId,
+        agentId,
       },
       select: { id: true },
     });
@@ -381,11 +385,11 @@ export async function createTaskPaymentClaim(
   const rows = await tx.$queryRaw<{ id: string }[]>`
     INSERT INTO ${scope.networkTable("task_payment_claim")}
       (id, "createdAt", "updatedAt", "network", "blockchainIdentifier",
-       "purchasePayload", "nextAttemptAt", "taskEventId", "transactionId")
+       "purchasePayload", "nextAttemptAt", "taskEventId", "transactionId", "agentId")
     VALUES (${id}, ${now}, ${now}, ${CLAIM_NETWORK[scope.network]},
       ${input.blockchainIdentifier},
       ${JSON.stringify(serializePurchasePayload(input.purchasePayload))}::jsonb,
-      ${now}, ${input.taskEventId}, ${input.transactionId})
+      ${now}, ${input.taskEventId}, ${input.transactionId}, ${agentId})
     ON CONFLICT ("network", "blockchainIdentifier") DO NOTHING
     RETURNING id`;
   const claimed = rows[0];
@@ -498,6 +502,9 @@ export async function refundFailedTaskPaymentClaim(
             amount: true,
             userId: true,
             organizationId: true,
+            coworkerId: true,
+            workspaceId: true,
+            taskId: true,
             ...COMPENSATED_SPEND_CONSUMPTIONS_SELECT,
           },
         },

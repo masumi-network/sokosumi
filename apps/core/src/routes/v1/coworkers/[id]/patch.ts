@@ -6,7 +6,7 @@ import {
   mapManagedCoworker,
   RETIRED_RUNTIME_COWORKER_METADATA,
 } from "@/helpers/coworker";
-import { badRequest, notFound } from "@/helpers/error";
+import { badRequest, notFound, unprocessableEntity } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { nullableJsonInput } from "@/helpers/prisma-json";
 import { ok } from "@/helpers/response";
@@ -67,6 +67,14 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       body.chatRuntimeOwnerUserId !== undefined
     ) {
       requireAdminAuthContext(c.var.authContext);
+    }
+    if (body.legacyUnrestricted !== undefined) {
+      requireAdminAuthContext(c.var.authContext);
+      if (body.legacyUnrestricted !== false) {
+        throw unprocessableEntity(
+          "legacyUnrestricted is one-way revocable and cannot be enabled via API",
+        );
+      }
     }
     if (
       body.chatRuntimeOwnerUserId &&
@@ -139,6 +147,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
             capabilities: body.capabilities,
           }),
           ...(body.priority !== undefined && { priority: body.priority }),
+          ...(body.legacyUnrestricted === false && {
+            legacyUnrestricted: false,
+          }),
           ...(body.chatRuntimeOwnerUserId !== undefined && {
             chatRuntimeOwnerUserId: body.chatRuntimeOwnerUserId,
           }),

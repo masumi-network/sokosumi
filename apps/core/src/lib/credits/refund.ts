@@ -4,7 +4,11 @@ import {
   type CompensatingRefundInput,
   createCompensatingRefund,
 } from "@/helpers/compensating-refund";
-import type { MainnetScope, NetworkScope } from "@/lib/db/network-scope";
+import type {
+  MainnetScope,
+  NetworkDb,
+  NetworkScope,
+} from "@/lib/db/network-scope";
 import { chargesCredits } from "./policy";
 
 /** The debit a refund gives back, as the caller read it in its transaction. */
@@ -14,6 +18,9 @@ export interface RefundedCharge {
   userId: string | null;
   organizationId: string | null;
   creditConsumptions: CompensatingRefundInput["consumptions"];
+  coworkerId?: string | null;
+  workspaceId?: string | null;
+  taskId?: string | null;
 }
 
 export interface RefundInput {
@@ -28,7 +35,7 @@ export interface RefundInput {
    * The caller's open transaction: the refund commits or rolls back with the
    * caller's guard and its link to the refund, at the caller's isolation.
    */
-  tx: Prisma.TransactionClient;
+  tx: Prisma.TransactionClient | NetworkDb;
   /**
    * The charge, read by the caller in `tx` together with its own guard, so
    * the refund adds no read of its own.
@@ -77,5 +84,8 @@ export async function refund(input: RefundInput): Promise<string | null> {
     organizationId: charge.organizationId,
     referenceId,
     consumptions: charge.creditConsumptions,
+    coworkerId: charge.coworkerId,
+    workspaceId: charge.workspaceId,
+    taskId: charge.taskId,
   });
 }

@@ -13,6 +13,41 @@
       "mcp": false,
       "reason": "Consent to ad data use is the person's own choice."
     },
+    "GET /workspaces/{id}/coworker-grants": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Coworker grants and spend controls are managed interactively by workspace owners and admins."
+    },
+    "PUT /workspaces/{id}/coworker-grants/{coworkerId}": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Granting Coworker permissions and spend caps requires an interactive human session."
+    },
+    "POST /workspaces/{id}/coworker-grants/{coworkerId}/pause": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Pausing a Coworker grant requires an interactive human session."
+    },
+    "POST /workspaces/{id}/coworker-grants/{coworkerId}/resume": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Resuming a Coworker grant requires an interactive human session."
+    },
+    "POST /workspaces/{id}/coworker-grants/{coworkerId}/revoke": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Revoking a Coworker grant requires an interactive human session."
+    },
+    "GET /workspaces/{id}/third-party-coworker-policy": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Third-party Coworker workspace policy is managed interactively in workspace settings."
+    },
+    "PATCH /workspaces/{id}/third-party-coworker-policy": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Changing third-party Coworker workspace policy requires an interactive human session."
+    },
     "GET /workspaces/design-md": {
       "cli": "workspaces design-md",
       "mcp": "workspaces_design_md"

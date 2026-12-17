@@ -1,5 +1,6 @@
 import type { Prisma } from "@sokosumi/database";
 import { TaskStatus } from "@sokosumi/database";
+import type { CoworkerSpendGuardContext } from "@/helpers/coworker-spend-guard";
 import type { NetworkScope, SharedDb } from "@/lib/db/network-scope";
 import {
   requireSeoTaskReactivation,
@@ -85,6 +86,12 @@ export async function chargeTaskCreditsOrMarkOutOfCredits(params: {
   currentStatus: TaskStatus;
   scope: NetworkScope;
   tx: SharedDb;
+  attribution?: {
+    coworkerId?: string | null;
+    workspaceId?: string | null;
+    taskId?: string | null;
+  };
+  coworkerSpendGuard?: CoworkerSpendGuardContext;
 }): Promise<{
   transactionId: string | null;
   /** When set, the billed status was rejected for balance and replaced. */
@@ -98,6 +105,10 @@ export async function chargeTaskCreditsOrMarkOutOfCredits(params: {
       cents: params.cents,
       scope: params.scope,
       tx: params.tx,
+      ...(params.attribution ? { attribution: params.attribution } : {}),
+      ...(params.coworkerSpendGuard
+        ? { coworkerSpendGuard: params.coworkerSpendGuard }
+        : {}),
     });
     return { transactionId, eventStatus: null };
   } catch (error) {

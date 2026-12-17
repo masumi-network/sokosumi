@@ -390,7 +390,10 @@ describe("PATCH /tasks/{id}", () => {
     mapTaskMock.mockImplementation((task) => createTaskApi(task.projectId));
     prismaTransactionMock.mockImplementation(async (callback) => {
       return await callback({
+        $executeRaw: vi.fn().mockResolvedValue(1),
         projectSeoAnalysis: { findUnique: async () => null },
+        coworker: { findFirst: async () => null },
+        taskSpendApproval: { updateMany: async () => ({ count: 0 }) },
         project: {
           findFirst: projectFindFirstMock,
         },
@@ -896,7 +899,10 @@ describe("PATCH /tasks/{id}", () => {
       notifyTaskStatusEventMock.mockResolvedValue(undefined);
       prismaTransactionMock.mockImplementation(async (callback) =>
         callback({
+          $executeRaw: vi.fn().mockResolvedValue(1),
           projectSeoAnalysis: { findUnique: async () => null },
+          coworker: { findFirst: async () => null },
+          taskSpendApproval: { updateMany: async () => ({ count: 0 }) },
           task: { update: taskUpdateMock },
           taskEvent: {
             findFirst: taskEventFindFirstMock,
@@ -1102,7 +1108,10 @@ describe("PATCH /tasks/{id}", () => {
       mapTaskMock.mockImplementation((task) => createTaskApi(task.projectId));
       prismaTransactionMock.mockImplementation(async (callback) => {
         return await callback({
+          $executeRaw: vi.fn().mockResolvedValue(1),
           projectSeoAnalysis: { findUnique: async () => null },
+          coworker: { findFirst: async () => null },
+          taskSpendApproval: { updateMany: async () => ({ count: 0 }) },
           project: { findFirst: projectFindFirstMock },
           task: { update: taskUpdateMock },
         });
@@ -1649,7 +1658,10 @@ describe("PATCH /tasks/{id} Queued Task with a Run at (ADR 0041)", () => {
     mapTaskMock.mockImplementation((task) => createTaskApi(task.projectId));
     prismaTransactionMock.mockImplementation(async (callback) => {
       return await callback({
+        $executeRaw: vi.fn().mockResolvedValue(1),
         projectSeoAnalysis: { findUnique: async () => null },
+        coworker: { findFirst: async () => null },
+        taskSpendApproval: { updateMany: async () => ({ count: 0 }) },
         project: { findFirst: projectFindFirstMock },
         // No sub-tasks follow the Task to another Project.
         task: { update: taskUpdateMock, findMany: async () => [] },
@@ -1772,7 +1784,10 @@ describe("PATCH /tasks/{id} Run at and workspace tags", () => {
     mapTaskMock.mockImplementation((task) => createTaskApi(task.projectId));
     prismaTransactionMock.mockImplementation(async (callback) => {
       return await callback({
+        $executeRaw: vi.fn().mockResolvedValue(1),
         projectSeoAnalysis: { findUnique: async () => null },
+        coworker: { findFirst: async () => null },
+        taskSpendApproval: { updateMany: async () => ({ count: 0 }) },
         project: { findFirst: projectFindFirstMock },
         task: { update: taskUpdateMock },
         // Never finished, so never reopened.
@@ -2103,7 +2118,10 @@ describe("PATCH /tasks/{id} Seat check of the Owner (ADR 0057)", () => {
     mapTaskMock.mockImplementation((task) => createTaskApi(task.projectId));
     prismaTransactionMock.mockImplementation(async (callback) => {
       return await callback({
+        $executeRaw: vi.fn().mockResolvedValue(1),
         projectSeoAnalysis: { findUnique: async () => null },
+        coworker: { findFirst: async () => null },
+        taskSpendApproval: { updateMany: async () => ({ count: 0 }) },
         project: { findFirst: projectFindFirstMock },
         task: { update: taskUpdateMock },
       });

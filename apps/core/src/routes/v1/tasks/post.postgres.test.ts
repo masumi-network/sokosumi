@@ -81,6 +81,7 @@ const actors = {
     actor: "coworker",
     coworkerId,
     vendorId,
+    trustTier: "FIRST_PARTY",
     context: { userId: adaId, organizationId: ws.organizationId },
   }),
   sokoBot: (ws: Workspace): AuthenticationContext => ({
@@ -156,6 +157,7 @@ describe.skipIf(!enabled)(
           id: vendorId,
           name: "Vendor",
           slug: `vendor-${vendorId}`,
+          trustTier: "FIRST_PARTY",
           coworkers: {
             create: {
               id: coworkerId,

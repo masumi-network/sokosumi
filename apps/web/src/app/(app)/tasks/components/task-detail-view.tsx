@@ -21,10 +21,9 @@ import { TaskMetadataSection } from "@/app/tasks/components/task-detail-metadata
 import { TaskFiles } from "@/app/tasks/components/task-files";
 import { TaskJobs } from "@/app/tasks/components/task-jobs";
 import { TaskRelatedTasks } from "@/app/tasks/components/task-related-tasks";
+import { TaskSafetyBannerSlot } from "@/app/tasks/components/task-safety-banner-slot";
 import { TaskStatusRealtimeListener } from "@/app/tasks/components/task-status-realtime-listener";
 import { TaskSubtaskSection } from "@/app/tasks/components/task-subtask-section";
-import { TaskVendorGrantApprovalBanner } from "@/app/tasks/components/task-vendor-grant-approval-banner";
-import { TaskVendorGrantPendingInfoBanner } from "@/app/tasks/components/task-vendor-grant-pending-info-banner";
 import {
   TASK_DETAIL_GRID_CLASS,
   TASK_DETAIL_MAIN_CLASS,
@@ -47,12 +46,6 @@ import { getProjectFilterOptions } from "@/lib/helpers/project-filter-options";
 import { coworkerService } from "@/lib/services/coworker.service";
 import { designMdService } from "@/lib/services/design-md.service";
 import { userService } from "@/lib/services/user.service";
-import {
-  buildWorkspaceApprovalReviewHref,
-  canApproveWorkspaceAccess,
-  resolveViewerOrganizationMembership,
-  VENDOR_GRANT_REVIEW_HASH,
-} from "@/lib/utils/workspace-approval";
 
 type PrivateReads = ReturnType<typeof startPrivateTaskDetailReads>;
 export type SessionResult = Awaited<PrivateReads["sessionPromise"]>;
@@ -232,7 +225,7 @@ export async function TaskDetailView({
             />
 
             <Suspense fallback={null}>
-              <TaskVendorGrantApprovalBannerSlot
+              <TaskSafetyBannerSlot
                 task={task}
                 forceReadOnly={forceReadOnly}
                 membersPromise={membersPromise}
@@ -389,76 +382,6 @@ function taskAssigneeKindFromTask(
 ): TaskAssigneeKind {
   if (!assignee) return "unset";
   return assignee.type === "user" ? "human" : assignee.type;
-}
-
-async function TaskVendorGrantApprovalBannerSlot({
-  task,
-  forceReadOnly,
-  membersPromise,
-  sessionPromise,
-}: {
-  task: Task;
-  forceReadOnly: boolean;
-  membersPromise: Promise<MembersResult>;
-  sessionPromise: Promise<SessionResult>;
-}) {
-  const tTasks = await getTranslations("App.Tasks");
-  const personalAssistantFallback = tTasks("personalAssistant");
-  if (forceReadOnly || task.status !== "GRANT_PENDING") {
-    return null;
-  }
-
-  const grantId = task.pendingVendorGrantId;
-  if (!grantId) {
-    return null;
-  }
-
-  const [members, session] = await Promise.all([
-    membersPromise,
-    sessionPromise,
-  ]);
-  const orgId = task.workspace.organizationId ?? null;
-  const viewerMembership = resolveViewerOrganizationMembership(orgId, members);
-  if (!session?.user.id) {
-    return null;
-  }
-
-  const canApprove = canApproveWorkspaceAccess({
-    organizationId: orgId,
-    isAuthenticated: true,
-    viewerMembership,
-    taskOwnerId: task.ownerId,
-    sessionUserId: session.user.id,
-  });
-
-  if (!canApprove) {
-    return (
-      <TaskVendorGrantPendingInfoBanner
-        coworkerName={taskAssigneeDisplayName(
-          task.assignee,
-          personalAssistantFallback,
-        )}
-      />
-    );
-  }
-
-  const reviewHref = buildWorkspaceApprovalReviewHref({
-    organizationId: orgId,
-    organizationSlug: viewerMembership?.organization.slug,
-    hash: VENDOR_GRANT_REVIEW_HASH,
-  });
-
-  return (
-    <TaskVendorGrantApprovalBanner
-      grantId={grantId}
-      coworkerName={taskAssigneeDisplayName(
-        task.assignee,
-        personalAssistantFallback,
-      )}
-      organizationId={orgId}
-      reviewHref={reviewHref}
-    />
-  );
 }
 
 async function TaskDescriptionSection({

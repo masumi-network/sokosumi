@@ -1,7 +1,9 @@
+import type { TaskPaymentClaimStatus } from "@sokosumi/database";
 import { convertCentsToCredits } from "@sokosumi/utils";
 import type { AgentPreview, UserPreview } from "@/helpers/history";
 import type { TransactionHistoryRow } from "@/lib/credits/history";
 import { findImageModelForEndpoint } from "@/lib/image-studio/catalog";
+import { deriveTaskPaymentClaimDisputeInfo } from "@/routes/v1/tasks/[id]/payments/dispute-routes";
 
 export interface MapTransactionHistoryRowOptions {
   agentPreviewById?: Map<string, AgentPreview>;
@@ -127,6 +129,13 @@ export function mapTransactionHistoryRow(
   const userPreview = row.userId
     ? options?.userPreviewById?.get(row.userId)
     : undefined;
+  const disputeInfo = row.claimStatus
+    ? deriveTaskPaymentClaimDisputeInfo({
+        status: row.claimStatus as TaskPaymentClaimStatus,
+        purchasePayload: row.claimPurchasePayload ?? null,
+        disputeRequestedAt: row.claimDisputeRequestedAt ?? null,
+      })
+    : null;
   const base = {
     id: row.id,
     // `Transaction.amount` is signed: negative is a spend, positive is a top
@@ -142,6 +151,21 @@ export function mapTransactionHistoryRow(
           image: userPreview.image,
         }
       : null,
+    coworker: row.coworkerId
+      ? {
+          coworkerId: row.coworkerId,
+          name: row.coworkerName ?? "Coworker",
+          image: row.coworkerImage ?? null,
+        }
+      : null,
+    ...(disputeInfo
+      ? {
+          disputeStatus: disputeInfo.disputeStatus,
+          disputeUnlockTime: disputeInfo.unlockTime
+            ? disputeInfo.unlockTime.toISOString()
+            : null,
+        }
+      : {}),
   };
 
   switch (row.kind) {

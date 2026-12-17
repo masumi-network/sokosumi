@@ -308,7 +308,11 @@ describe.runIf(enabled)("Calendar request checks on both routes", () => {
   it("keeps Coworker schedules behind the workspace grant and changes inside its vendor family", async () => {
     vi.setSystemTime(new Date(FROM.getTime() - 3_600_000));
     const vendor = await prisma.vendor.create({
-      data: { name: "Calendar vendor", slug: `calendar-${randomUUID()}` },
+      data: {
+        name: "Calendar vendor",
+        slug: `calendar-${randomUUID()}`,
+        trustTier: "FIRST_PARTY",
+      },
     });
     const coworker = await prisma.coworker.create({
       data: {
@@ -337,10 +341,21 @@ describe.runIf(enabled)("Calendar request checks on both routes", () => {
         assigneeId: coworker.id,
       },
     });
+    const activeBindingTask = await prisma.task.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId,
+        name: "Active binding task",
+        ownerId: world.memberId,
+        status: "READY",
+        assigneeId: coworker.id,
+      },
+    });
     const actor = {
       actor: "coworker",
       coworkerId: coworker.id,
       vendorId: vendor.id,
+      trustTier: "FIRST_PARTY",
       context: { userId: world.memberId, organizationId: world.organizationId },
     } satisfies AuthenticationContext;
     try {
@@ -399,6 +414,7 @@ describe.runIf(enabled)("Calendar request checks on both routes", () => {
       await prisma.taskSchedule.deleteMany({
         where: { workspaceId: world.workspaceId },
       });
+      await prisma.task.delete({ where: { id: activeBindingTask.id } });
       await prisma.task.delete({ where: { id: baseline.id } });
       await prisma.vendorGrant.deleteMany({ where: { vendorId: vendor.id } });
       await prisma.coworker.deleteMany({ where: { vendorId: vendor.id } });

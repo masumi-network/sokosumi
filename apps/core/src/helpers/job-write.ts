@@ -20,13 +20,14 @@ import type {
 } from "@sokosumi/masumi/schemas";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { v7 as uuidv7 } from "uuid";
+import { normalizeMasumiTimestampToMs } from "@/helpers/coworker-credit-safety";
+import type { CoworkerSpendGuardContext } from "@/helpers/coworker-spend-guard";
 import { loadJobSharedRelations } from "@/helpers/job";
 import { creatorFields, type WorkCreator } from "@/helpers/work-creator";
 import { getBalance } from "@/lib/credits/balance";
 import { chargesCredits } from "@/lib/credits/policy";
 import { spend } from "@/lib/credits/spend";
 import type { NetworkScope, SharedDb } from "@/lib/db/network-scope";
-
 import type { AgentCost } from "./agent-cost";
 import {
   badRequest,
@@ -35,6 +36,22 @@ import {
   unprocessableEntity,
 } from "./error";
 import { networkStamp } from "./preprod-control";
+
+function masumiTimestampToDate(value: number | string | bigint | Date): Date {
+  if (value instanceof Date) return value;
+  if (typeof value === "number" && Number.isInteger(value) && value > 0) {
+    return new Date(Number(normalizeMasumiTimestampToMs(value)));
+  }
+  if (typeof value === "bigint") {
+    return new Date(
+      Number(value > 0n ? normalizeMasumiTimestampToMs(value) : value),
+    );
+  }
+  if (typeof value === "string" && /^\d+$/.test(value)) {
+    return new Date(Number(normalizeMasumiTimestampToMs(value)));
+  }
+  return new Date(value);
+}
 
 /**
  * Validates that user or organization has sufficient credit balance.
@@ -114,6 +131,7 @@ export async function createPaidJob(
     /** See `CreateAgentJobInput.creditProjectId`. */
     creditProjectId?: string | null;
     taskId?: string | null;
+    coworkerSpendGuard?: CoworkerSpendGuardContext;
   },
   cost: AgentCost,
   agentJobResponse: StartPaidJobResponseSchemaType,
@@ -129,6 +147,14 @@ export async function createPaidJob(
 ): Promise<JobWithListSummaryRelations> {
   const inputSchemaSnapshot = JSON.stringify(input.inputSchema);
   // The debit first, then the Job that links it, in the same transaction.
+  const jobAttribution =
+    input.creator.kind === "coworker"
+      ? {
+          coworkerId: input.creator.coworkerId,
+          workspaceId: input.workspaceId,
+          taskId: input.taskId ?? null,
+        }
+      : undefined;
   const spent = await spend({
     scope,
     tx,
@@ -143,6 +169,10 @@ export async function createPaidJob(
     },
     quotedCents: cost.cents,
     mode: "in_full",
+    ...(jobAttribution ? { attribution: jobAttribution } : {}),
+    ...(input.coworkerSpendGuard
+      ? { coworkerSpendGuard: input.coworkerSpendGuard }
+      : {}),
   });
   // The balance read just before covered the price, so only a bucket read
   // that counts otherwise falls short: it throws as that read always did.
@@ -190,12 +220,14 @@ export async function createPaidJob(
       },
       transaction: { connect: { id: transactionId } },
       name: input.name,
-      payByTime: new Date(agentJobResponse.payByTime),
-      externalDisputeUnlockTime: new Date(
+      payByTime: masumiTimestampToDate(agentJobResponse.payByTime),
+      externalDisputeUnlockTime: masumiTimestampToDate(
         agentJobResponse.externalDisputeUnlockTime,
       ),
-      submitResultTime: new Date(agentJobResponse.submitResultTime),
-      unlockTime: new Date(agentJobResponse.unlockTime),
+      submitResultTime: masumiTimestampToDate(
+        agentJobResponse.submitResultTime,
+      ),
+      unlockTime: masumiTimestampToDate(agentJobResponse.unlockTime),
       blockchainIdentifier: agentJobResponse.blockchainIdentifier,
       agentBlockchainIdentifier: input.agentBlockchainIdentifier,
       agentApiBaseUrl: input.agentApiBaseUrl,
@@ -304,6 +336,7 @@ export const resetDuringHire = () =>
 
 export type NewJob = Parameters<typeof createFreeJob>[0] & {
   creditProjectId?: string | null;
+  coworkerSpendGuard?: CoworkerSpendGuardContext;
 };
 
 /**
@@ -383,6 +416,14 @@ export async function writeJobOnNetwork(
   let createdAt: Date;
   let transactionId: string | null = null;
   if (start.kind !== "free") {
+    const jobAttribution =
+      input.creator.kind === "coworker"
+        ? {
+            coworkerId: input.creator.coworkerId,
+            workspaceId: input.workspaceId,
+            taskId: input.taskId ?? null,
+          }
+        : undefined;
     const spent = await spend({
       scope,
       tx,
@@ -394,6 +435,10 @@ export async function writeJobOnNetwork(
       },
       quotedCents: start.cost.cents,
       mode: "in_full",
+      ...(jobAttribution ? { attribution: jobAttribution } : {}),
+      ...(input.coworkerSpendGuard
+        ? { coworkerSpendGuard: input.coworkerSpendGuard }
+        : {}),
     });
     if (spent.shortfall) {
       throw new InsufficientBalanceError(
@@ -435,13 +480,17 @@ export async function writeJobOnNetwork(
     purchaseAmounts: paid ? JSON.stringify(paid.purchaseAmounts) : null,
     purchaseAmountMatchRequired: paid?.purchaseAmountMatchRequired ?? false,
     identifierFromPurchaser: paid?.identifierFromPurchaser ?? null,
-    payByTime: paidResponse ? new Date(paidResponse.payByTime) : null,
-    submitResultTime: paidResponse
-      ? new Date(paidResponse.submitResultTime)
+    payByTime: paidResponse
+      ? masumiTimestampToDate(paidResponse.payByTime)
       : null,
-    unlockTime: paidResponse ? new Date(paidResponse.unlockTime) : null,
+    submitResultTime: paidResponse
+      ? masumiTimestampToDate(paidResponse.submitResultTime)
+      : null,
+    unlockTime: paidResponse
+      ? masumiTimestampToDate(paidResponse.unlockTime)
+      : null,
     externalDisputeUnlockTime: paidResponse
-      ? new Date(paidResponse.externalDisputeUnlockTime)
+      ? masumiTimestampToDate(paidResponse.externalDisputeUnlockTime)
       : null,
     sellerVkey: paidResponse?.sellerVKey ?? null,
     transactionId,
@@ -483,7 +532,7 @@ export async function writeJobOnNetwork(
     transactionId === null
       ? [null]
       : await tx.$queryRaw<Transaction[]>`
-          SELECT "id", "createdAt", "updatedAt", "amount", "userId", "organizationId"
+          SELECT "id", "createdAt", "updatedAt", "amount", "userId", "organizationId", "coworkerId", "workspaceId", "taskId"
           FROM ${networkTable("Transaction")}
           WHERE "id" = ${transactionId}
         `;
@@ -518,6 +567,14 @@ export async function createX402Job(
   start: Extract<NewJobStart, { kind: "x402" }>,
   tx: Prisma.TransactionClient,
 ): Promise<JobWithListSummaryRelations> {
+  const jobAttribution =
+    input.creator.kind === "coworker"
+      ? {
+          coworkerId: input.creator.coworkerId,
+          workspaceId: input.workspaceId,
+          taskId: input.taskId ?? null,
+        }
+      : undefined;
   const spent = await spend({
     scope,
     tx,
@@ -529,6 +586,10 @@ export async function createX402Job(
     },
     quotedCents: start.cost.cents,
     mode: "in_full",
+    ...(jobAttribution ? { attribution: jobAttribution } : {}),
+    ...(input.coworkerSpendGuard
+      ? { coworkerSpendGuard: input.coworkerSpendGuard }
+      : {}),
   });
   if (spent.shortfall) {
     throw new InsufficientBalanceError(start.cost.cents, spent.availableCents);

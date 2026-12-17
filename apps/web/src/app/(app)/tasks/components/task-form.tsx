@@ -46,6 +46,7 @@ export type {
   TaskFormLabels,
 } from "./task-form-types";
 
+import { useTaskBudgetState } from "./use-task-budget-state";
 import { useTaskFormModel } from "./use-task-form-model";
 import { useTaskFormSubmission } from "./use-task-form-submission";
 
@@ -69,7 +70,8 @@ function TaskFormContent({
   session: ReturnType<typeof useSession>["data"];
 }) {
   const model = useTaskFormModel(props, session);
-  const handleSave = useTaskFormSubmission(model);
+  const taskBudget = useTaskBudgetState(model.selectedOption);
+  const handleSave = useTaskFormSubmission(model, taskBudget);
   const { createdTask, labels, onCreateAnother, handleGoToTask } = model;
 
   if (createdTask) {
@@ -95,6 +97,7 @@ function TaskFormContent({
     return (
       <TaskComposer
         model={model}
+        taskBudget={taskBudget}
         session={session}
         onSave={() => {
           void handleSave();

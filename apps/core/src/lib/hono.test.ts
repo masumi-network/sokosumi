@@ -5,6 +5,8 @@ const middlewareCalls = vi.hoisted(() => ({
 }));
 
 vi.mock("@/middleware/auth", () => ({
+  isCoworkerAuthContext: (ctx: { actor?: string } | undefined) =>
+    ctx?.actor === "coworker",
   authMiddleware: async (
     c: {
       set: (key: string, value: unknown) => void;

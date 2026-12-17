@@ -111,6 +111,7 @@ describe("GET /vendors", () => {
         updatedAt: "2026-01-01T00:00:00.000Z",
         name: testVendor.name,
         slug: testVendor.slug,
+        trustTier: "THIRD_PARTY",
         logos: {
           light: testVendor.logoLight,
           dark: testVendor.logoDark,

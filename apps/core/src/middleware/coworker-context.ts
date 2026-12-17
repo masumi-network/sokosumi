@@ -83,9 +83,7 @@ export const coworkerContextMiddleware = createMiddleware<AuthEnv>(
     setAuthContext(c, {
       isAuthenticated,
       authContext: {
-        actor: "coworker",
-        coworkerId: authContext.coworkerId,
-        vendorId: authContext.vendorId,
+        ...authContext,
         context,
       },
     });

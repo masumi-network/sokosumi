@@ -771,7 +771,11 @@ async function seedFixtures(loaded: Loaded) {
     "@/lib/coworker-api-key"
   );
   const vendor = await prisma.vendor.create({
-    data: { name: "SEO Worker Vendor", slug: "seo-worker-vendor-28-1" },
+    data: {
+      name: "SEO Worker Vendor",
+      slug: "seo-worker-vendor-28-1",
+      trustTier: "FIRST_PARTY",
+    },
   });
   await prisma.coworker.create({
     data: {

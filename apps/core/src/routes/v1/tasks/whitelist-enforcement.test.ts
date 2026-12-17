@@ -277,6 +277,7 @@ describe("task coworker whitelist enforcement", () => {
 
   it("rejects task update when coworker is not whitelisted", async () => {
     const tx = {
+      $executeRaw: vi.fn().mockResolvedValue(1),
       task: {
         update: vi.fn(),
       },

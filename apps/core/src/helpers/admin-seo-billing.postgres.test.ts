@@ -247,6 +247,7 @@ describe.runIf(onPostgres)(
           id: vendorId,
           name: `SEO Vendor ${tag}`,
           slug: `seo-vendor-${tag}`,
+          trustTier: "FIRST_PARTY",
         },
       });
       await prisma.coworker.createMany({
@@ -799,7 +800,7 @@ describe.runIf(onPostgres)(
     ) =>
       createTaskScheduleTestApp(
         mountTaskEvents,
-        { actor: "coworker", coworkerId, vendorId },
+        { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
         null,
       ).request(
         `http://localhost/${taskId}/events${path}`,
@@ -850,7 +851,12 @@ describe.runIf(onPostgres)(
         data: { id: auditId, workspaceId, createdById: userId, name: "Light" },
       });
       await prisma.vendor.create({
-        data: { id: vendorId, slug: vendorId, name: "SEO Light vendor" },
+        data: {
+          id: vendorId,
+          slug: vendorId,
+          name: "SEO Light vendor",
+          trustTier: "FIRST_PARTY",
+        },
       });
       await prisma.coworker.create({
         data: {

@@ -21,6 +21,9 @@ vi.mock("./account-coworker-access", () => ({
   AccountCoworkerAccess: () => null,
 }));
 vi.mock("./account-vendor-grants", () => ({ AccountVendorGrants: () => null }));
+vi.mock("@/components/coworker-grants/workspace-coworker-grants-card", () => ({
+  WorkspaceCoworkerGrantsCard: () => null,
+}));
 vi.mock("./brand-profile-section", () => ({ BrandProfileSection: () => null }));
 vi.mock("./delete-personal-workspace-form", () => ({
   DeletePersonalWorkspaceForm: () => null,

@@ -70,6 +70,16 @@ globalThis.MESSAGES = {
       "{credits} credits were added to your balance",
     "Notifications.Billing.subscriptionEnding":
       "Your subscription ends when the current period does",
+    "Notifications.Billing.thirdPartyCoworkerSpend":
+      "{coworkerName} spent {credits} credits on {agentName} for {taskName}",
+    "Notifications.Billing.coworkerCapWarning":
+      "{coworkerName} reached {percent}% of its {window} credit cap ({spentCredits} / {limitCredits} credits)",
+    "Notifications.Billing.coworkerCapReached":
+      "{coworkerName} hit 100% of its {window} credit cap ({spentCredits} / {limitCredits} credits)",
+    "Notifications.Billing.masumiDisputeWindowExpiring":
+      "Less than 24 hours left to dispute {credits} credits paid by {coworkerName} on {taskName}",
+    "Notifications.Billing.masumiDisputeRefunded":
+      "{credits} credits were refunded from your Masumi dispute",
     "Notifications.Task.scheduleUpdatedByMember":
       "A teammate updated the schedule for {taskName}",
     "Notifications.Task.scheduleRemovedByMember":
@@ -160,6 +170,16 @@ globalThis.MESSAGES = {
       "{credits} Credits wurden deinem Guthaben hinzugefügt",
     "Notifications.Billing.subscriptionEnding":
       "Dein Abo endet mit der aktuellen Laufzeit",
+    "Notifications.Billing.thirdPartyCoworkerSpend":
+      "{coworkerName} hat {credits} Credits für {agentName} bei {taskName} ausgegeben",
+    "Notifications.Billing.coworkerCapWarning":
+      "{coworkerName} hat {percent} % seines {window}-Credit-Limits erreicht ({spentCredits} / {limitCredits} Credits)",
+    "Notifications.Billing.coworkerCapReached":
+      "{coworkerName} hat 100 % seines {window}-Credit-Limits erreicht ({spentCredits} / {limitCredits} Credits)",
+    "Notifications.Billing.masumiDisputeWindowExpiring":
+      "Weniger als 24 Stunden verbleiben für einen Einspruch zu {credits} Credits von {coworkerName} bei {taskName}",
+    "Notifications.Billing.masumiDisputeRefunded":
+      "{credits} Credits wurden aus deinem Masumi-Einspruch erstattet",
     "Notifications.Task.scheduleUpdatedByMember":
       "Ein Teammitglied hat den Zeitplan für {taskName} aktualisiert",
     "Notifications.Task.scheduleRemovedByMember":
@@ -251,6 +271,16 @@ globalThis.MESSAGES = {
       "Se añadieron {credits} créditos a tu saldo",
     "Notifications.Billing.subscriptionEnding":
       "Tu suscripción termina al final del periodo actual",
+    "Notifications.Billing.thirdPartyCoworkerSpend":
+      "{coworkerName} gastó {credits} créditos en {agentName} para {taskName}",
+    "Notifications.Billing.coworkerCapWarning":
+      "{coworkerName} alcanzó el {percent} % de su límite de créditos de {window} ({spentCredits} / {limitCredits} créditos)",
+    "Notifications.Billing.coworkerCapReached":
+      "{coworkerName} llegó al 100 % de su límite de créditos de {window} ({spentCredits} / {limitCredits} créditos)",
+    "Notifications.Billing.masumiDisputeWindowExpiring":
+      "Quedan menos de 24 horas para disputar {credits} créditos pagados por {coworkerName} en {taskName}",
+    "Notifications.Billing.masumiDisputeRefunded":
+      "Se reembolsaron {credits} créditos de tu disputa Masumi",
     "Notifications.Task.scheduleUpdatedByMember":
       "Un miembro del equipo actualizó la programación de {taskName}",
     "Notifications.Task.scheduleRemovedByMember":

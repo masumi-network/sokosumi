@@ -17,6 +17,17 @@ import { v7 as uuidv7 } from "uuid";
 import { masumiClients } from "@/clients/masumi";
 import { openrouterClient } from "@/clients/openrouter.client";
 import { notifyLowBalanceAfterCharge } from "@/helpers/billing-notifications";
+import { isRestrictedThirdPartyCoworker } from "@/helpers/coworker-credit-safety";
+import {
+  lockCoworkerGrantPolicies,
+  lockTaskSpendPolicy,
+  resolveBillingWorkspaceId,
+} from "@/helpers/coworker-grants";
+import {
+  assertCoworkerGrantActiveForSpend,
+  type CoworkerSpendGuardContext,
+  preflightCoworkerSpendGuard,
+} from "@/helpers/coworker-spend-guard";
 import {
   badGateway,
   badRequest,
@@ -119,6 +130,13 @@ export interface HireX402JobInput {
     billed: BilledParty,
     db: SharedDb,
   ) => Promise<NetworkScope>;
+  /**
+   * Optional check run only for fresh hires (after idempotent replay lookup),
+   * before contacting the external resource or charging credits.
+   */
+  preflightFreshHire?: () => Promise<void> | void;
+  /** Optional Phase 2 Spend Guard context for third-party coworker x402 hires. */
+  coworkerSpendGuard?: CoworkerSpendGuardContext;
   /**
    * Repeats the caller's access check inside each serializable transaction
    * and returns the payer it reads now. A payer other than `owner` is a 409.
@@ -278,7 +296,35 @@ export async function hireX402Job(
       input.catalogScope.network,
     );
   }
-  const release = await admitHire(billed);
+  // Refuse paused, revoked, expired, or spendPolicy=NONE third-party coworkers
+  // BEFORE admission so a blocked coworker cannot burn the payer's shared x402
+  // rate-limit quota or probe external resources.
+  let coworkerConcurrencyKey: string | undefined;
+  let coworkerBillingWorkspaceId: string | undefined;
+  if (
+    input.coworkerSpendGuard &&
+    isRestrictedThirdPartyCoworker(
+      input.coworkerSpendGuard.authContext,
+      input.catalogScope.network,
+    )
+  ) {
+    coworkerBillingWorkspaceId = await resolveBillingWorkspaceId({
+      ownerId: owner.ownerId,
+      organizationId: owner.organizationId,
+      fallbackWorkspaceId: input.coworkerSpendGuard.workspaceId,
+    });
+    await assertCoworkerGrantActiveForSpend({
+      authContext: input.coworkerSpendGuard.authContext,
+      workspaceId: input.coworkerSpendGuard.workspaceId,
+      billingWorkspaceId: coworkerBillingWorkspaceId,
+      network: input.catalogScope.network,
+    });
+    coworkerConcurrencyKey = `${input.coworkerSpendGuard.authContext.coworkerId}:${coworkerBillingWorkspaceId}`;
+  }
+  const release = await admitHire(
+    billed,
+    coworkerConcurrencyKey ? { coworkerConcurrencyKey } : undefined,
+  );
   try {
     return await hireAdmitted(input, idempotencyKey, billed);
   } finally {
@@ -289,7 +335,14 @@ export async function hireX402Job(
 /** The hire input a quote needs: no key, no Creator, no cap. */
 export type X402QuoteInput = Pick<
   HireX402JobInput,
-  "catalogScope" | "agentId" | "owner" | "taskId" | "paymentScope" | "authorize"
+  | "catalogScope"
+  | "agentId"
+  | "owner"
+  | "taskId"
+  | "paymentScope"
+  | "authorize"
+  | "preflightFreshHire"
+  | "coworkerSpendGuard"
 > & {
   request: Pick<
     CreateX402JobRequest,
@@ -316,6 +369,7 @@ export interface X402Quote {
  */
 async function priceHire(input: X402QuoteInput, billed: BilledParty) {
   const { catalogScope, agentId, request, owner } = input;
+  await input.preflightFreshHire?.();
 
   // 2. The agent, its listing gates and the requested resource.
   const resource = normalizeResourceUrl(request.resource);
@@ -374,6 +428,25 @@ async function priceHire(input: X402QuoteInput, billed: BilledParty) {
     catalogScope.sharedDb,
   );
   requireMainnetMasumiPayment(scope);
+  if (
+    input.coworkerSpendGuard &&
+    isRestrictedThirdPartyCoworker(
+      input.coworkerSpendGuard.authContext,
+      scope.network,
+    )
+  ) {
+    const billingWorkspaceId = await resolveBillingWorkspaceId({
+      ownerId: owner.ownerId,
+      organizationId: owner.organizationId,
+      fallbackWorkspaceId: input.coworkerSpendGuard.workspaceId,
+    });
+    await assertCoworkerGrantActiveForSpend({
+      authContext: input.coworkerSpendGuard.authContext,
+      workspaceId: input.coworkerSpendGuard.workspaceId,
+      billingWorkspaceId,
+      network: scope.network,
+    });
+  }
   await preflightPayer(payer, scope, MIN_HIRE_CENTS);
 
   // 4. The unpaid call and its 402.
@@ -531,6 +604,23 @@ async function hireAdmitted(
     requireMainnetMasumiPayment(scope);
   }
   await preflightPayer(payer, scope, cents);
+
+  // Enforce third-party Coworker Spend Guard BEFORE LLM name generation or
+  // signing at the payment node so unapproved, paused, revoked, or over-cap
+  // coworkers cannot burn OpenRouter calls, trigger EIP-3009 signing, or
+  // consume payment-node signing quota. Always display verified catalog
+  // `listed.agent.name` on approvals rather than caller-controlled `request.name`.
+  if (input.coworkerSpendGuard) {
+    await preflightCoworkerSpendGuard({
+      guard: {
+        ...input.coworkerSpendGuard,
+        agentName: listed.agent.name,
+      },
+      scope,
+      quotedCents: cents,
+    });
+  }
+
   const name =
     request.name?.trim() ||
     (
@@ -649,6 +739,14 @@ async function hireAdmitted(
     name,
     projectId,
     taskId: input.taskId,
+    ...(input.coworkerSpendGuard
+      ? {
+          coworkerSpendGuard: {
+            ...input.coworkerSpendGuard,
+            agentName: listed.agent.name,
+          },
+        }
+      : {}),
   };
   const start = {
     kind: "x402" as const,
@@ -668,6 +766,47 @@ async function hireAdmitted(
         WHERE "x402IdempotencyKey" = ${idempotencyKey}
       `;
       if (raced) return false;
+      // Acquire coworker grant and task spend-policy advisory locks BEFORE
+      // lockAndCheckPayer takes task FOR SHARE, preserving global lock order.
+      if (
+        input.coworkerSpendGuard &&
+        isRestrictedThirdPartyCoworker(
+          input.coworkerSpendGuard.authContext,
+          scope.network,
+        )
+      ) {
+        const coworkerId = input.coworkerSpendGuard.authContext.coworkerId;
+        const guardTask = await tx.task.findUnique({
+          where: { id: input.coworkerSpendGuard.taskId },
+          select: {
+            ownerId: true,
+            organizationId: true,
+            workspaceId: true,
+          },
+        });
+        const billingWorkspaceId = guardTask
+          ? await resolveBillingWorkspaceId(
+              {
+                ownerId: guardTask.ownerId,
+                organizationId: guardTask.organizationId,
+                fallbackWorkspaceId:
+                  guardTask.workspaceId ?? input.coworkerSpendGuard.workspaceId,
+              },
+              tx,
+            )
+          : input.coworkerSpendGuard.workspaceId;
+        await lockCoworkerGrantPolicies(
+          {
+            coworkerId,
+            workspaceIds: [
+              billingWorkspaceId,
+              guardTask?.workspaceId ?? input.coworkerSpendGuard.workspaceId,
+            ],
+          },
+          tx,
+        );
+        await lockTaskSpendPolicy(input.coworkerSpendGuard.taskId, tx);
+      }
       await lockAndCheckPayer(tx, payer, scope, cents);
       if (networkUsesSharedSchema()) {
         await createX402Job(scope, jobInput, start, tx);

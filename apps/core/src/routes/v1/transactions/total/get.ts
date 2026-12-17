@@ -51,6 +51,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     );
 
     const total = await view.total({
+      coworkerId: query.coworkerId,
       kinds: query.types,
       projectId: query.projectId === "null" ? null : query.projectId,
       q: query.q,

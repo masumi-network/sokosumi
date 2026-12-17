@@ -219,6 +219,15 @@ export type ChargePhaseOutcome =
       taskOwnerId: string | null;
       /** Set when this request created (and charged) the record just now. */
       chargedScope: NetworkScope | null;
+      /** Optional post-commit third-party spend notice metadata for fresh charges. */
+      thirdPartySpendNotice?: {
+        coworkerId: string;
+        workspaceId: string;
+        taskName: string;
+        agentName: string | null;
+        credits: number;
+        transactionId: string;
+      };
       /**
        * The in-transaction stamp both persisted fences derive from. The
        * dispatch site compares it against the clock so a commit-to-dispatch

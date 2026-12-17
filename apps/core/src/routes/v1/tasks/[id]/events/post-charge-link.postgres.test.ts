@@ -537,8 +537,8 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
         baseBodies[kind],
       );
       const base = onSplitLayout
-        ? { comment: 16, pause: 19, paid: 23, settlement: 36 }
-        : { comment: 16, pause: 20, paid: 24, settlement: 36 };
+        ? { comment: 17, pause: 20, paid: 24, settlement: 37 }
+        : { comment: 17, pause: 21, paid: 25, settlement: 37 };
       const paid = kind === "paid" || kind === "settlement";
       // Today's paid response loads the link in place of the debit's amount.
       const added = kind === "settlement" || (paid && onSplitLayout);
@@ -746,13 +746,14 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
     "writes no link for an event without a debit",
     async () => {
       const totals = await chargeLinkTotals();
-      // A comment, a status alone, and a charge that pauses the Task.
+      // A comment, a status alone, and a charge that pauses a chargeable Task.
       const payer = await owner(record, 0);
       const taskId = await task(record, payer, coworker.id);
       expect((await post(taskId, { comment: "no charge" })).status).toBe(201);
       expect((await post(taskId, { status: "INPUT_REQUIRED" })).status).toBe(
         201,
       );
+      expect((await post(taskId, { status: "READY" })).status).toBe(201);
       const paused = await post(taskId, { credits: 1 });
       expect(paused.status).toBe(422);
       const quoted = await prisma.taskEvent.findFirstOrThrow({
@@ -766,6 +767,7 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
       ).toEqual([
         [null, null],
         ["INPUT_REQUIRED", null],
+        ["READY", null],
         ["OUT_OF_CREDITS", null],
       ]);
       expect(links).toEqual(NO_LINKS);

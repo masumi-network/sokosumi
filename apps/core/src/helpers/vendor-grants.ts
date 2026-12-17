@@ -12,6 +12,8 @@ import {
 } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { VENDOR_GRANT_PENDING_MESSAGE_KEY } from "@sokosumi/utils";
+import { getEnv } from "@/config/env";
+import { assertWorkspaceThirdPartyTaskAddAllowed } from "@/helpers/coworker-grants";
 import {
   badRequest,
   forbidden,
@@ -25,6 +27,7 @@ import {
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { buildCoworkerPrivateTaskVisibilityWhere } from "@/helpers/task-visibility";
 import prisma from "@/lib/db/prisma";
+import { NETWORK_BY_NAME, type Network } from "@/lib/network";
 
 export const VendorPermissionApi = {
   WORKSPACE: "workspace",
@@ -507,6 +510,7 @@ export async function unparkTasksForGrant(
   grantId: string,
   tx: Prisma.TransactionClient = prisma,
   resolvedById: string | null = null,
+  network: Network = NETWORK_BY_NAME[getEnv().NETWORK],
 ): Promise<number> {
   const parkedTasks = await tx.task.findMany({
     where: {
@@ -514,12 +518,33 @@ export async function unparkTasksForGrant(
       archivedAt: null,
       status: TaskStatus.GRANT_PENDING,
     },
-    select: { id: true, grantResumeStatus: true },
+    select: {
+      id: true,
+      grantResumeStatus: true,
+      assigneeId: true,
+      workspaceId: true,
+    },
   });
 
   let unparkedCount = 0;
 
   for (const task of parkedTasks) {
+    if (task.assigneeId) {
+      try {
+        await assertWorkspaceThirdPartyTaskAddAllowed(
+          {
+            workspaceId: task.workspaceId,
+            coworkerId: task.assigneeId,
+            actorKind: "coworker",
+            network,
+          },
+          tx,
+        );
+      } catch {
+        continue;
+      }
+    }
+
     const resumeStatus = task.grantResumeStatus
       ? grantResumeStatusToTaskStatus(task.grantResumeStatus)
       : TaskStatus.READY;
@@ -615,17 +640,24 @@ export function buildCoworkerTaskListAccessFilter(params: {
   coworkerId: string;
   vendorId: string;
   hasWorkspaceGrant: boolean;
+  allowVendorSiblings?: boolean;
 }): Prisma.TaskWhereInput {
-  const baseline: Prisma.TaskWhereInput = {
-    status: { not: TaskStatus.DRAFT },
-    OR: [
-      { assigneeId: params.coworkerId },
-      {
-        assigneeId: { not: params.coworkerId },
-        assignee: { vendorId: params.vendorId },
-      },
-    ],
-  };
+  const baseline: Prisma.TaskWhereInput =
+    params.allowVendorSiblings === false
+      ? {
+          status: { not: TaskStatus.DRAFT },
+          assigneeId: params.coworkerId,
+        }
+      : {
+          status: { not: TaskStatus.DRAFT },
+          OR: [
+            { assigneeId: params.coworkerId },
+            {
+              assigneeId: { not: params.coworkerId },
+              assignee: { vendorId: params.vendorId },
+            },
+          ],
+        };
 
   if (!params.hasWorkspaceGrant) {
     return baseline;
@@ -638,6 +670,7 @@ export function buildCoworkerTaskListAccessFilter(params: {
     ...buildCoworkerPrivateTaskVisibilityWhere({
       coworkerId: params.coworkerId,
       vendorId: params.vendorId,
+      allowVendorSiblings: params.allowVendorSiblings,
     }),
   };
 }

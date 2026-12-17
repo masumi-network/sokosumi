@@ -51,6 +51,10 @@ export const createCoworkerRequestSchema = coworkerEditableFieldsSchema
 export const patchCoworkerRequestSchema = coworkerEditableFieldsSchema
   .extend({
     capabilities: coworkerCapabilitiesSchema.optional(),
+    legacyUnrestricted: z.boolean().optional().openapi({
+      description:
+        "Admin only. One-way revocable: only `false` is accepted to revoke legacy grandfathering.",
+    }),
     chatRuntimeOwnerUserId: z.string().min(1).nullable().optional().openapi({
       description:
         "Platform admins only. Makes this a pull Coworker that `sokosumi runtime serve` answers, for @mentions by this one user; null makes it a provider Coworker again.",
@@ -69,7 +73,8 @@ export const patchCoworkerRequestSchema = coworkerEditableFieldsSchema
       data.description !== undefined ||
       data.capabilities !== undefined ||
       data.priority !== undefined ||
-      data.metadata !== undefined,
+      data.metadata !== undefined ||
+      data.legacyUnrestricted !== undefined,
     {
       message: "At least one coworker field is required",
       path: [
@@ -82,6 +87,7 @@ export const patchCoworkerRequestSchema = coworkerEditableFieldsSchema
         "capabilities",
         "priority",
         "metadata",
+        "legacyUnrestricted",
       ],
     },
   );

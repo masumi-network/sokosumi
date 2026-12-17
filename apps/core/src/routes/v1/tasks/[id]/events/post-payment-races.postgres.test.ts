@@ -74,11 +74,11 @@ vi.mock("@/clients/masumi", async (importOriginal) => ({
 }));
 /** The backend of a transaction, so a waiter can be tied to it. */
 async function backend(tx: {
-  $queryRawUnsafe: <T>(query: string) => Promise<T>;
+  $queryRaw: <T = unknown>(query: TemplateStringsArray) => Promise<T>;
 }) {
-  const [row] = await tx.$queryRawUnsafe<{ pid: number }[]>(
-    "SELECT pg_backend_pid() AS pid",
-  );
+  const [row] = await tx.$queryRaw<
+    { pid: number }[]
+  >`SELECT pg_backend_pid() AS pid`;
   if (!row) throw new Error("no backend pid");
   return row.pid;
 }

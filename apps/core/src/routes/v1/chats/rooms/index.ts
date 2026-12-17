@@ -56,7 +56,9 @@ import mountGetChatRooms from "./get.js";
 import mountPostChatRoom from "./post.js";
 import mountPutStarredChatRooms from "./starred/put.js";
 
-const app = new OpenAPIHonoWithAuth();
+const app = new OpenAPIHonoWithAuth({
+  coworkerRouteGroup: "chats",
+});
 
 mountGetChatRooms(app);
 mountPostChatRoom(app);

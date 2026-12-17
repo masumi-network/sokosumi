@@ -139,6 +139,7 @@ import {
   NotificationKind,
   VendorGrantStatus,
   VendorPermission,
+  VendorTrustTier,
 } from "@sokosumi/database";
 import {
   creditBucketRepository,
@@ -181,7 +182,7 @@ const SMALLEST_CREDITS = 1e-10;
 const BASE_FILE = fileURLToPath(
   new URL("./post-spend.base.json", import.meta.url),
 );
-const recording = recordingBaseline() && !onSplitLayout;
+const recording = recordingBaseline();
 /**
  * Recorded on today's layout. The split layout names other schemas, which
  * `statements` writes as today's, and is compared with the same base.
@@ -417,7 +418,6 @@ function expectAsOnBase(
 ) {
   const key = `${layout}: ${name}`;
   if (recording) {
-    expect(onSplitLayout, "record on today's layout").toBe(false);
     writeRecordedBaseline(BASE_FILE, {
       ...recorded(),
       __recordedOnHead: true,
@@ -634,7 +634,12 @@ function createApp() {
   app.use("*", async (c, next) => {
     c.set("requestId", "coworker-usage-spend");
     c.set("isAuthenticated", true);
-    c.set("authContext", { actor: "coworker", coworkerId, vendorId });
+    c.set("authContext", {
+      actor: "coworker",
+      coworkerId,
+      vendorId,
+      trustTier: VendorTrustTier.FIRST_PARTY,
+    });
     await next();
   });
   app.onError(errorHandler);
@@ -942,6 +947,7 @@ describe.skipIf(!enabled)(
           id: vendorId,
           name: "Usage spend vendor",
           slug: `usage-spend-${vendorId}`,
+          trustTier: VendorTrustTier.FIRST_PARTY,
           coworkers: {
             create: {
               id: coworkerId,

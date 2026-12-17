@@ -1,6 +1,7 @@
 import type { Prisma } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
+import { isRestrictedThirdPartyCoworker } from "@/helpers/coworker-credit-safety";
 import { forbidden } from "@/helpers/error";
 import {
   buildCoworkerJobParentTaskSql,
@@ -63,15 +64,18 @@ function coworkerProjectReaderVisibility(
   authContext: CoworkerAuthenticationContext,
   hasWorkspaceGrant: boolean,
 ): ProjectReaderVisibility {
+  const allowVendorSiblings = !isRestrictedThirdPartyCoworker(authContext);
   return {
     taskWhere: buildCoworkerTaskListAccessFilter({
       coworkerId: authContext.coworkerId,
       vendorId: authContext.vendorId,
       hasWorkspaceGrant,
+      allowVendorSiblings,
     }),
     jobWhere: buildCoworkerJobParentTaskWhere({
       coworkerId: authContext.coworkerId,
       vendorId: authContext.vendorId,
+      allowVendorSiblings,
     }),
   };
 }
@@ -80,21 +84,30 @@ function coworkerProjectReaderSqlVisibility(
   authContext: CoworkerAuthenticationContext,
   hasWorkspaceGrant: boolean,
 ): ProjectReaderSqlVisibility {
+  const { coworkerId, vendorId } = authContext;
+  const allowVendorSiblings: boolean =
+    !isRestrictedThirdPartyCoworker(authContext);
   return {
-    task: buildCoworkerTaskAccessSql({ ...authContext, hasWorkspaceGrant }),
+    task: buildCoworkerTaskAccessSql({
+      ...authContext,
+      hasWorkspaceGrant,
+      allowVendorSiblings,
+    }),
     scopedJob: buildCoworkerJobParentTaskSql(
-      authContext.coworkerId,
-      authContext.vendorId,
+      coworkerId,
+      allowVendorSiblings ? vendorId : undefined,
     ),
     // Same parent-task rule as buildCoworkerJobParentTaskWhere. A workspace
     // grant does not broaden the Job reader set.
-    job: PrismaRaw.sql`AND (
-      t."assigneeId" = ${authContext.coworkerId}
-      OR (t.visibility = 'PRIVATE' AND EXISTS (
-        SELECT 1 FROM ${sharedTable("coworker")} c
-        WHERE c.id = t."assigneeId" AND c."vendorId" = ${authContext.vendorId}::uuid
-      ))
-    )`,
+    job: allowVendorSiblings
+      ? PrismaRaw.sql`AND (
+          t."assigneeId" = ${coworkerId}
+          OR (t.visibility = 'PRIVATE' AND EXISTS (
+            SELECT 1 FROM ${sharedTable("coworker")} c
+            WHERE c.id = t."assigneeId" AND c."vendorId" = ${vendorId}::uuid
+          ))
+        )`
+      : PrismaRaw.sql`AND t."assigneeId" = ${coworkerId}`,
   };
 }
 

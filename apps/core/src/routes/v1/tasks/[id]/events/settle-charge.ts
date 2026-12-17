@@ -4,6 +4,7 @@ import { convertCentsToCredits, convertCreditsToCents } from "@sokosumi/utils";
 
 import { LIMITS } from "@/config/constants";
 import { calculateCentsFromMasumiAmountStrings } from "@/helpers/agent-cost";
+import type { CoworkerSpendGuardContext } from "@/helpers/coworker-spend-guard";
 import { unprocessableEntity } from "@/helpers/error";
 import { requireMasumiPaymentWrites } from "@/helpers/mainnet-masumi-payment";
 import { isV2MasumiTaskPayment } from "@/helpers/masumi-task-payment";
@@ -30,6 +31,12 @@ interface SettleTaskEventChargeParams {
   >["masumiPayment"];
   scope: NetworkScope;
   tx: Prisma.TransactionClient;
+  attribution?: {
+    coworkerId?: string | null;
+    workspaceId?: string | null;
+    taskId?: string | null;
+  };
+  coworkerSpendGuard?: CoworkerSpendGuardContext;
 }
 
 interface SettleTaskEventChargeResult {
@@ -46,6 +53,8 @@ export async function settleTaskEventCharge({
   masumiPayment,
   scope,
   tx,
+  attribution,
+  coworkerSpendGuard,
 }: SettleTaskEventChargeParams): Promise<SettleTaskEventChargeResult> {
   if (masumiPayment) {
     tryUseLiveLogger()?.set({
@@ -111,6 +120,8 @@ export async function settleTaskEventCharge({
       currentStatus: task.status,
       scope,
       tx,
+      ...(attribution ? { attribution } : {}),
+      ...(coworkerSpendGuard ? { coworkerSpendGuard } : {}),
     });
     if (charge.eventStatus != null) {
       return {
@@ -143,6 +154,8 @@ export async function settleTaskEventCharge({
       currentStatus: task.status,
       scope,
       tx,
+      ...(attribution ? { attribution } : {}),
+      ...(coworkerSpendGuard ? { coworkerSpendGuard } : {}),
     });
     if (charge.eventStatus != null) {
       return {

@@ -4,11 +4,14 @@ Guide for **coworker integrators** calling the Sokosumi Core API (`apps/core`). 
 manage grants via org/user vendor-grant routes; coworkers interact with grants
 implicitly through task and job endpoints.
 
-> **Related — not the same as coworker early access.** `VendorGrant` is
-> **vendor × workspace** task access for coworker **actors** (baseline /
+> **Related — not the same as coworker early access or per-coworker safety grants.** `VendorGrant` is
+> legacy **vendor × workspace** task access for coworker **actors** (baseline /
 > `GRANT_PENDING` / delegated create). Making a non-whitelisted coworker
 > pickable in chat/tasks for humans uses `CoworkerWorkspaceAccess` instead —
 > see [`coworker-workspace-access-api.md`](./coworker-workspace-access-api.md).
+> Per-coworker scopes, spend policies, credit caps, and `TaskSpendApproval`
+> vouchers for third-party coworkers use `CoworkerGrant` — see
+> [`coworker-credit-safety-api.md`](./coworker-credit-safety-api.md).
 
 > **Soko Bot** does not authenticate as a coworker. Its sandbox loop
 > ([ADR 0043](../adr/0043-soko-bot-runs-in-per-bot-sandboxes.md)) receives
