@@ -36,6 +36,7 @@ export function CommercialSheet({
   onSchedule,
   onConnect,
   onAsk,
+  onOpenChat,
   now,
 }: {
   commercial: CmoCommercial;
@@ -44,6 +45,7 @@ export function CommercialSheet({
   onSchedule?: ScheduleCommercialAction;
   onConnect?: () => void;
   onAsk?: (text: string) => Promise<void>;
+  onOpenChat?: () => void;
   now?: Date;
 }) {
   const connected = connectedCommercialChannels(overview);
@@ -412,16 +414,27 @@ export function CommercialSheet({
                   disabled={pending}
                   onClick={() =>
                     startTransition(async () => {
-                      await onAsk(
-                        `Make another cut of the commercial "${commercial.title}" from ${commercial.scheduledDate}.`,
-                      );
-                      onClose();
+                      setError(null);
+                      try {
+                        await onAsk(
+                          `Make a fresh 30-second vertical commercial for "${commercial.title}" (${commercial.scheduledDate}). The earlier render did not finish, so start a new commercial from scratch as a draft.`,
+                        );
+                        onClose();
+                        onOpenChat?.();
+                      } catch {
+                        setError("Could not send that to Cuso. Try again.");
+                      }
                     })
                   }
                 >
-                  Ask {AGENT_NAME} for another cut
+                  {pending ? "Sending…" : `Ask ${AGENT_NAME} to try again`}
                 </button>
               </div>
+            ) : null}
+            {error ? (
+              <p className="note" role="alert">
+                {error}
+              </p>
             ) : null}
           </div>
         ) : (

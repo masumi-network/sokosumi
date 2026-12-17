@@ -31,7 +31,7 @@ it("lists the weekly search check with the monitor's next run", async () => {
   expect(await cmoSeoAuditRoutine(cuso, "Europe/Berlin")).toMatchObject({
     key: "cmo-weekly-seo-audit",
     name: "Weekly search check",
-    when: "Every Monday morning",
+    when: "Every week",
     nextRunAt: monday,
     timezone: "Europe/Berlin",
   });

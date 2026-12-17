@@ -171,6 +171,11 @@ it("surfaces completed, rendering, and failed weekly commercials on Calendar wit
   expect(container.textContent).toContain("Rendering video");
   expect(container.textContent).toContain("Couldn't render");
   expect(container.textContent).toContain("On Instagram Reels");
+  if (baseOverview.timeZone) {
+    expect(container.querySelector(".cal-status-bar")?.textContent).toContain(
+      baseOverview.timeZone,
+    );
+  }
 
   // Filter to Commercials only.
   const commercialsFilter = [
@@ -312,4 +317,35 @@ it("omits TikTok from the empty-channel prompt when tiktokEnabled is false", asy
   expect(sheet?.textContent).not.toContain(
     "Connect Instagram, TikTok, YouTube or X",
   );
+});
+
+it("asks Cuso to start a fresh commercial from scratch and opens chat when retrying a failed commercial", async () => {
+  const onAsk = vi.fn<(text: string) => Promise<void>>(async () => {});
+  const onOpenChat = vi.fn();
+  await act(async () =>
+    root.render(
+      <CalendarPage
+        overview={withCommercials([COMMERCIAL_FAILED])}
+        drafts={drafts}
+        onAsk={onAsk}
+        onOpenChat={onOpenChat}
+        initialOpenId={commercialCalendarId(COMMERCIAL_FAILED.id)}
+      />,
+    ),
+  );
+
+  const sheet = container.querySelector(".sheet");
+  expect(sheet).not.toBeNull();
+  const retryBtn = [
+    ...sheet!.querySelectorAll<HTMLButtonElement>("button"),
+  ].find((btn) => btn.textContent?.includes("Ask Cuso to try again"));
+  expect(retryBtn).toBeDefined();
+  await act(async () => retryBtn?.click());
+
+  expect(onAsk).toHaveBeenCalledTimes(1);
+  const prompt = onAsk.mock.calls[0]?.[0] ?? "";
+  expect(prompt).toContain("Make a fresh 30-second vertical commercial");
+  expect(prompt).toContain("from scratch");
+  expect(prompt).not.toContain("Make another cut");
+  expect(onOpenChat).toHaveBeenCalledTimes(1);
 });

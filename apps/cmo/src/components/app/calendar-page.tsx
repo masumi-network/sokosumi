@@ -528,7 +528,10 @@ export function CalendarPage({
         <div className="cal-status-bar">
           <div className="cal-status-summary">
             {statusParts.length > 0 ? (
-              <p className="note num">{statusParts.join(" · ")}</p>
+              <p className="note num">
+                {statusParts.join(" · ")}
+                {overview.timeZone ? ` · ${overview.timeZone}` : ""}
+              </p>
             ) : null}
             {needsApprovalCount > 0 ? (
               <p className="note num cal-approval-note">
@@ -1018,6 +1021,7 @@ export function CalendarPage({
             onSchedule={onScheduleCommercial}
             onConnect={onConnect}
             onAsk={onAsk}
+            onOpenChat={onOpenChat}
             now={now}
           />
         ) : null}
