@@ -149,11 +149,16 @@ describe("feature toolsets", () => {
       "coworkers_remove_image",
     ]);
     expect(names("coworker-access")).toEqual([
+      "tasks_deny_spend_approval",
       "coworkers_list_api_keys",
       "coworkers_revoke_api_key",
       "coworkers_update_api_key",
       "coworkers_list_access",
       "coworkers_revoke_access",
+      "workspaces_coworker_grants",
+      "workspaces_pause_coworker_grant",
+      "workspaces_revoke_coworker_grant",
+      "workspaces_third_party_coworker_policy",
     ]);
   });
 
@@ -324,6 +329,7 @@ const DESTRUCTIVE_TOOLS = [
   "soko_bots_reset_memory",
   "soko_bots_reset_my_memory",
   "tasks_delete_schedule",
+  "tasks_deny_spend_approval",
   "tasks_end_schedule",
   "users_delete_workspace",
   "users_deny_coworker_access",
@@ -337,6 +343,7 @@ const DESTRUCTIVE_TOOLS = [
   "vendors_revoke_invite",
   "vendors_unassign",
   "workspaces_delete_calendar_event",
+  "workspaces_revoke_coworker_grant",
 ];
 
 describe("isDestructive", () => {

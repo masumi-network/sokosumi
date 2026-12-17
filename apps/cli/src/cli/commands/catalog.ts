@@ -425,6 +425,11 @@ export const CLI_COMMAND_CATALOG = [
     usage: "TASK_ID --input-json JSON",
     operation: "POST /tasks/{id}/files",
   },
+  {
+    command: "tasks deny-spend-approval",
+    usage: "TASK_ID APPROVAL_ID --input-json '{}'",
+    operation: "POST /tasks/{id}/spend-approvals/{approvalId}/deny",
+  },
   { command: "jobs list", usage: "[--organization-slug WORKSPACE_SLUG]" },
   {
     command: "jobs get",
@@ -775,6 +780,28 @@ export const CLI_COMMAND_CATALOG = [
     command: "workspaces set-ad-data-consent",
     usage: "WORKSPACE_ID --input-json JSON",
     operation: "PUT /workspaces/{id}/ad-data-consent",
+  },
+  {
+    command: "workspaces coworker-grants",
+    usage: "WORKSPACE_ID",
+    operation: "GET /workspaces/{id}/coworker-grants",
+  },
+  {
+    command: "workspaces pause-coworker-grant",
+    usage: "WORKSPACE_ID COWORKER_ID",
+    operation: "POST /workspaces/{id}/coworker-grants/{coworkerId}/pause",
+    noBody: true,
+  },
+  {
+    command: "workspaces revoke-coworker-grant",
+    usage: "WORKSPACE_ID COWORKER_ID",
+    operation: "POST /workspaces/{id}/coworker-grants/{coworkerId}/revoke",
+    noBody: true,
+  },
+  {
+    command: "workspaces third-party-coworker-policy",
+    usage: "WORKSPACE_ID",
+    operation: "GET /workspaces/{id}/third-party-coworker-policy",
   },
   {
     command: "workspaces design-md",

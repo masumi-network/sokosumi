@@ -1091,6 +1091,18 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       '{"shareForImprovement":false,"allowTraining":false}',
     ],
   },
+  "GET /workspaces/{id}/coworker-grants": {
+    argv: [...API, "workspaces", "coworker-grants", PERSONAL],
+  },
+  "POST /workspaces/{id}/coworker-grants/{coworkerId}/pause": {
+    argv: [...API, "workspaces", "pause-coworker-grant", PERSONAL, "cw-1"],
+  },
+  "POST /workspaces/{id}/coworker-grants/{coworkerId}/revoke": {
+    argv: [...API, "workspaces", "revoke-coworker-grant", PERSONAL, "cw-1"],
+  },
+  "GET /workspaces/{id}/third-party-coworker-policy": {
+    argv: [...API, "workspaces", "third-party-coworker-policy", PERSONAL],
+  },
   "POST /workspaces/{id}/calendar/identity-labels": {
     argv: [
       ...API,
@@ -1247,6 +1259,17 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "task-1",
       "--input-json",
       '{"filename":"brief.pdf","contentType":"application/pdf","size":2048}',
+    ],
+  },
+  "POST /tasks/{id}/spend-approvals/{approvalId}/deny": {
+    argv: [
+      ...API,
+      "tasks",
+      "deny-spend-approval",
+      "task-1",
+      "00000000-0000-4000-8000-000000000099",
+      "--input-json",
+      '{"reason":"Over budget"}',
     ],
   },
   // SOKD-370: categories, history, transactions and notifications.

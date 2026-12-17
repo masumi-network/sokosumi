@@ -353,6 +353,14 @@ export const MCP_TOOLS: readonly McpTool[] = [
       "Get an upload URL for a Task file: `body.filename`, `body.contentType` and `body.size` in bytes (at most 100 MB). PUT the bytes to `uploadUrl` with the returned headers; the file then shows in tasks_files.",
   },
   {
+    name: "tasks_deny_spend_approval",
+    operation: "POST /tasks/{id}/spend-approvals/{approvalId}/deny",
+    toolset: "coworker-access",
+    description:
+      "Deny a pending third-party Coworker spend request on a Task, emitting a denial event and returning the Task to READY. Pass `id`, `approvalId`, and optional `body.reason`. A person approves spend requests in Sokosumi.",
+    destructive: true,
+  },
+  {
     name: "jobs_list",
     operation: "GET /jobs",
     description:
@@ -1031,6 +1039,35 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operation: "GET /workspaces/{id}/ad-data-consent",
     description:
       "Get a workspace's choices on internal use of its ad data. A person changes them in Sokosumi.",
+  },
+  {
+    name: "workspaces_coworker_grants",
+    operation: "GET /workspaces/{id}/coworker-grants",
+    toolset: "coworker-access",
+    description:
+      "List Coworker grants, rolling spend meters, and third-party task policy for a workspace. A person creates, updates, or resumes grants in Sokosumi.",
+  },
+  {
+    name: "workspaces_pause_coworker_grant",
+    operation: "POST /workspaces/{id}/coworker-grants/{coworkerId}/pause",
+    toolset: "coworker-access",
+    description:
+      "Pause a Coworker grant in a workspace, blocking debits, approvals, schedules, and chat replies. A person can resume it in Sokosumi.",
+  },
+  {
+    name: "workspaces_revoke_coworker_grant",
+    operation: "POST /workspaces/{id}/coworker-grants/{coworkerId}/revoke",
+    toolset: "coworker-access",
+    description:
+      "Revoke a Coworker grant in a workspace, canceling pending approvals and GRANT_PENDING tasks, ending schedules, and detaching chat rooms.",
+    destructive: true,
+  },
+  {
+    name: "workspaces_third_party_coworker_policy",
+    operation: "GET /workspaces/{id}/third-party-coworker-policy",
+    toolset: "coworker-access",
+    description:
+      "Get a workspace's policy for adding third-party Coworkers to Tasks. A person changes it in Sokosumi.",
   },
   {
     name: "workspaces_calendar_labels",

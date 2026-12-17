@@ -25,7 +25,7 @@ import { ok } from "@/helpers/response";
 import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { requireInteractiveUserAuthContext } from "@/middleware/auth";
+import { requirePersonApproval } from "@/middleware/auth";
 import { requireWorkspaceConsentAccess } from "@/routes/v1/workspaces/[id]/ad-data-consent/access";
 import {
   requestTaskPaymentDisputeSchema,
@@ -222,8 +222,12 @@ const disputeRoute = createRoute({
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(disputeRoute, async (c) => {
-    const userContext = requireInteractiveUserAuthContext(c.var.authContext);
     const { id: taskId, claimId } = c.req.valid("param");
+    // A person initiates an on-chain Masumi dispute in Sokosumi (ADR 0077).
+    const userContext = requirePersonApproval(
+      c.var.authContext,
+      `/tasks/${encodeURIComponent(taskId)}`,
+    );
     const body = c.req.valid("json");
     const { networkScope } = c.var;
 
