@@ -339,6 +339,14 @@ export function NotificationKinds({
     return group.spec.kinds.length === 1 && kind ? [{ group, kind }] : [];
   });
 
+  const banner = choices.pushFailed
+    ? choices.pushBlock && choices.pushBlock !== "unsubscribed"
+      ? choices.pushBlock
+      : "failed"
+    : choices.pushWanted
+      ? choices.pushBlock
+      : null;
+
   const readNote = choices.failed
     ? t("kindsLoadError")
     : choices.loading
@@ -384,19 +392,11 @@ export function NotificationKinds({
           </p>
         </div>
       ) : null}
-      {/* One line for the whole card, because the browser is one answer for
-          every row. Either face waits for a kind to be asking for a push:
-          with every banner cell off, this browser has nothing to say.
-
-          The two are halves of one answer and exactly one is ever on screen.
-          The warning says a push the reader asked for will not arrive here
-          and offers to fix that; the other says one will, and offers to stop
-          it. `device` is null whenever a block is set, so they cannot both
-          stand. */}
+      {/* A failed first activation needs a retry even with no saved push cells. */}
       <div className="space-y-1">
-        {choices.pushBlock && choices.pushWanted ? (
+        {banner ? (
           <PushBanner
-            block={choices.pushBlock}
+            block={banner}
             saving={choices.pushSaving}
             onEnable={() => {
               void choices.activatePush();

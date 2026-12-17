@@ -234,11 +234,24 @@ export function PushBanner({
   saving,
   onEnable,
 }: {
-  block: PushBlock;
+  block: PushBlock | "failed";
   /** A push write is in flight. The button stays where it is, and waits. */
   saving: boolean;
   onEnable: () => void;
 }) {
+  if (block === "failed") {
+    return (
+      <div role="alert">
+        <BrowserNotice
+          warning
+          icon={AlertTriangle}
+          titleKey="pushEnableError"
+          bodyKey={null}
+          action={{ labelKey: "pushRetry", saving, onPress: onEnable }}
+        />
+      </div>
+    );
+  }
   return (
     <BrowserNotice
       warning={true}
