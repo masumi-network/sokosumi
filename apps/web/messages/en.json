@@ -872,7 +872,6 @@
       "pushQuietTitle": "Push notifications stopped in this browser",
       "pushQuietDescription": "This browser lost its push subscription, so updates do not arrive here. Your other devices may still get them.",
       "pushQuietRestore": "Turn push back on",
-      "pushQuietUnavailable": "This browser cannot receive push notifications: its push service is unavailable. Use Chrome, Safari or Firefox, or keep using the in-app Notification Center.",
       "pushQuietRetryFailed": "Could not turn push back on. Try again in a moment.",
       "vendorGrantAcceptSuccess": "Vendor access approved",
       "vendorGrantAcceptError": "Failed to approve vendor access",

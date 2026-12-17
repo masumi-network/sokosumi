@@ -856,7 +856,6 @@
       "pushQuietTitle": "Push-Benachrichtigungen kommen in diesem Browser nicht mehr an",
       "pushQuietDescription": "Dieser Browser hat sein Push-Abonnement verloren, daher kommen hier keine Updates an. Deine anderen Geräte erhalten sie möglicherweise weiterhin.",
       "pushQuietRestore": "Push wieder einschalten",
-      "pushQuietUnavailable": "Dieser Browser kann keine Push-Benachrichtigungen empfangen: Sein Push-Dienst ist nicht verfügbar. Nutze Chrome, Safari oder Firefox oder bleib beim Benachrichtigungscenter in der App.",
       "pushQuietRetryFailed": "Push konnte nicht wieder eingeschaltet werden. Versuche es gleich noch einmal.",
       "vendorGrantAcceptSuccess": "Vendor-Zugriff genehmigt",
       "vendorGrantAcceptError": "Vendor-Zugriff konnte nicht genehmigt werden",
