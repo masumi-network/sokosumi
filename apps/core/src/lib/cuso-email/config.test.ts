@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cmoEmailFrom, cusoEmailConfig } from "./config";
+import { cmoEmailFrom, cmoFounderEmailFrom, cusoEmailConfig } from "./config";
 
 const ENV = {
   RESEND_INBOUND_WEBHOOK_SECRET: "whsec_x",
@@ -38,5 +38,13 @@ describe("CMO email sender", () => {
         RESEND_FROM_EMAIL: "noreply@example.com",
       }),
     ).toBe("CMO.XYZ <noreply@example.com>");
+  });
+});
+
+describe("Patrick's sender", () => {
+  it("sends from patrick@ on Cuso's verified domain", () => {
+    expect(cmoFounderEmailFrom({ fromAddress: "cuso@sandbox.cmo.xyz" })).toBe(
+      "Patrick <patrick@sandbox.cmo.xyz>",
+    );
   });
 });

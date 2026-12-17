@@ -43,3 +43,13 @@ export function cmoEmailFrom(
     : env.RESEND_FROM_EMAIL;
   return `CMO.XYZ <${address}>`;
 }
+
+/**
+ * Who Patrick's welcome comes from: `patrick@` on Cuso's verified domain, so a
+ * reply goes to Patrick's own address there, never to Cuso.
+ */
+export function cmoFounderEmailFrom(
+  config: Pick<CusoEmailConfig, "fromAddress">,
+): string {
+  return `Patrick <patrick@${sendingDomainOf(config.fromAddress)}>`;
+}
