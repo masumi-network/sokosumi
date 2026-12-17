@@ -27,6 +27,7 @@ const m = vi.hoisted(() => ({
   startCmoProduction: vi.fn(),
   draftProblems: vi.fn(),
   chargeCheck: vi.fn(),
+  runTextPieceHarness: vi.fn(),
   loadCmoProductionTurnSnapshot: vi.fn(),
   referenceFindMany: vi.fn(),
   styles: { on: true },
@@ -123,6 +124,10 @@ vi.mock("@/services/cmo-trend-packet.service", () => ({
 }));
 vi.mock("@/services/social-posts.service", () => ({
   getSocialPost: m.getSocialPost,
+}));
+vi.mock("@/services/cmo-piece-harness.service", async (original) => ({
+  ...(await original<typeof import("@/services/cmo-piece-harness.service")>()),
+  runTextPieceHarness: m.runTextPieceHarness,
 }));
 
 import { X_SINGLE_POST_GUIDE } from "@/services/cmo-post-formats";
@@ -5813,5 +5818,114 @@ describe("batch sizing, parallel save prefetches, and structured telemetry", () 
         "Drei Gruende warum automatisierte Kalender pro Woche vier Stunden sparen und Teams schneller liefern.",
       languageCode: "de",
     });
+  });
+
+  it("routes text-only X posts through runTextPieceHarness when CMO_PIECE_HARNESS_MODE is all", async () => {
+    const envMod = await import("@/config/env");
+    const envSpy = vi.spyOn(envMod, "getEnv").mockReturnValue({
+      ...envMod.getEnv(),
+      CMO_CREATIVE_HARNESS_ENABLED: true,
+      CMO_PIECE_HARNESS_MODE: "all",
+    });
+    try {
+      m.runTextPieceHarness.mockReset();
+      m.runTextPieceHarness.mockResolvedValueOnce({
+        caption:
+          "Minting infrastructure should not eat three weeks of your launch. Connect one API and ship your Cardano drop today.",
+        firstComment: null,
+        drafts: 1,
+        review: "Clear to any cold reader.",
+        claudeReview: null,
+        totalUsd: 0.012,
+        settledUsd: 0.012,
+        charges: [],
+      });
+      const xPiece = piece("x-text-1", {
+        channel: "x",
+        format: "post",
+        title: "Skip custom minting code",
+        brief: "Explain why teams use one API instead of custom minting code.",
+        approach: "educational",
+        claim: "One API replaces custom minting code.",
+      });
+      m.loadCmoProductionTurnSnapshot.mockResolvedValueOnce({
+        versionId: "version-1",
+        approvedAtMs: Date.now() - 60_000,
+        entryIds: ["x-text-1"],
+        postRevisions: {},
+      });
+      m.readCmoProduction
+        .mockResolvedValueOnce({
+          version: { id: "version-1" },
+          strategy: { ...strategy, calendar: [xPiece] },
+          pending: [xPiece],
+          failedMedia: new Set<string>(),
+        })
+        .mockResolvedValue({
+          version: { id: "version-1" },
+          strategy: {
+            ...strategy,
+            calendar: [
+              {
+                ...xPiece,
+                draft:
+                  "Minting infrastructure should not eat three weeks of your launch. Connect one API and ship your Cardano drop today.",
+              },
+            ],
+          },
+          pending: [],
+          failedMedia: new Set<string>(),
+        });
+      m.getSocialPost.mockResolvedValue({
+        id: "x-text-1",
+        provider: "x",
+        revision: 1,
+        marketingStrategyId: "version-1",
+        planning: { format: "post" },
+        socialConnection: { subscriptionType: null },
+      });
+      m.generateText.mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("x-text-1", {
+              draft:
+                "Alexa says a link I sign runs the minting code on Cardano.",
+            }),
+          ],
+        },
+      });
+      const tools = runtime();
+      await writeCmoMonthPieces(tools as never, input, {
+        turn: { ...authorizedTurn, versionId: "cmo-v38" },
+      } as never);
+
+      expect(m.runTextPieceHarness).toHaveBeenCalledTimes(1);
+      const harnessCall = m.runTextPieceHarness.mock.calls[0]?.[0];
+      expect(harnessCall?.channel).toBe("x");
+      expect(harnessCall?.format).toBe("post");
+      expect(harnessCall?.captionLimit).toBe(255);
+      expect(harnessCall?.verifiedFacts).not.toContain(
+        "Alexa says a link I sign runs the minting code on Cardano.",
+      );
+      expect(harnessCall?.verifiedFacts).toContain(
+        "One API replaces custom minting code.",
+      );
+      expect(harnessCall?.seedCopy?.caption).toBe(
+        "Alexa says a link I sign runs the minting code on Cardano.",
+      );
+      const postUpdate = tools.executeTool.mock.calls
+        .map(([call]) => call)
+        .find((call) => call.capability === "update_social_post");
+      expect(postUpdate?.input.text).toBe(
+        "Minting infrastructure should not eat three weeks of your launch. Connect one API and ship your Cardano drop today.",
+      );
+      expect(m.chargeCheck).toHaveBeenCalledWith(
+        input,
+        expect.any(String),
+        0.012,
+      );
+    } finally {
+      envSpy.mockRestore();
+    }
   });
 });

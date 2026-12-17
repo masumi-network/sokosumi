@@ -90,6 +90,11 @@ import {
   listCmoBrandPictures,
 } from "@/services/cmo-brand-media.service";
 import {
+  CREATIVE_HARNESS_MODEL_ID,
+  CreativeHarnessBudgetError,
+  CreativeHarnessRunError,
+} from "@/services/cmo-creative-harness.service";
+import {
   findCusoForBot,
   startCmoProduction,
 } from "@/services/cmo-cuso.service";
@@ -101,6 +106,7 @@ import {
   readCmoIndustry,
 } from "@/services/cmo-industry.service";
 import {
+  brandBrainFacts,
   type CmoKindedPiece,
   cmoAllowedKinds,
   cmoMakesVariedMonth,
@@ -114,6 +120,7 @@ import {
   cmoWritesSceneVisuals,
   cmoWritesShorts,
   isCmoMemePiece,
+  isCmoTextPieceHarnessEligible,
   LAYOUT_KINDS,
   sanitizeCmoSceneVisual,
 } from "@/services/cmo-media-maker.service";
@@ -121,6 +128,7 @@ import {
   classifyCmoVoiceProfile,
   seedTokens,
 } from "@/services/cmo-month-slots";
+import { runTextPieceHarness } from "@/services/cmo-piece-harness.service";
 import {
   cmoDraftProblems,
   samePillar,
@@ -229,6 +237,8 @@ const PIECES_PER_CALL = 24;
 const PIECES_PER_CHUNK = 3;
 const STYLE_PREFETCH_CONCURRENCY = 6;
 const POST_PREFETCH_CONCURRENCY = 6;
+const TEXT_HARNESS_CONCURRENCY = 4;
+const TEXT_HARNESS_MIN_BUDGET_MS = 22_000;
 const MODEL_TIMEOUT_MS = 75_000;
 /**
  * Opt-in strongPostWriter (`openai/gpt-6.2-sol` at `medium`) chunk ceiling.
@@ -2897,6 +2907,180 @@ export async function writeCmoMonthPieces(
               }
             },
           );
+          const harnessedTextById = new Map<
+            string,
+            { draft: string; firstComment: string | null }
+          >();
+          const textHarnessCandidates = draftTargets
+            .map((target, index) => ({
+              target,
+              fetchedPost: prefetchedPosts[index]!,
+            }))
+            .filter(({ target, fetchedPost }) => {
+              if (
+                !fetchedPost.ok ||
+                !isCmoTextPieceHarnessEligible(target.piece)
+              ) {
+                return false;
+              }
+              const expectedRev = expectedPostRevisions.get(target.piece.id);
+              if (
+                (sourceVersionId &&
+                  fetchedPost.post.marketingStrategyId !== sourceVersionId) ||
+                (expectedRev !== undefined &&
+                  fetchedPost.post.revision !== expectedRev)
+              ) {
+                return false;
+              }
+              return true;
+            });
+          if (textHarnessCandidates.length > 0) {
+            const brainFactLines = brandBrainFacts(cuso.brandBrain);
+            const recentXLines = saidForChannel(
+              strategy.calendar.map((entry) =>
+                savedDraftById.has(entry.id)
+                  ? { ...entry, draft: savedDraftById.get(entry.id) }
+                  : entry,
+              ),
+              "x",
+            );
+            await mapWithConcurrency(
+              textHarnessCandidates,
+              TEXT_HARNESS_CONCURRENCY,
+              async ({ target: { piece, written, draft }, fetchedPost }) => {
+                const remainingMs = deadline - Date.now();
+                if (remainingMs < TEXT_HARNESS_MIN_BUDGET_MS) {
+                  droppedOnDeadlineIds.add(piece.id);
+                  return;
+                }
+                const post = fetchedPost.ok ? fetchedPost.post : null;
+                if (!post) return;
+                const postProvider = (
+                  typeof post.provider === "string"
+                    ? post.provider
+                    : piece.channel
+                )
+                  .trim()
+                  .toLowerCase();
+                const postFormat =
+                  typeof post.planning?.format === "string"
+                    ? post.planning.format
+                    : piece.format;
+                const postThreadTexts = Array.isArray(post.threadParts)
+                  ? post.threadParts.map((part) => part.text)
+                  : [];
+                const seedFirstComment = written.firstComment?.trim() || null;
+                const offerLine = offers.get(piece.id) ?? null;
+                const captionLimit =
+                  postProvider === "x" && !postThreadTexts.length
+                    ? X_SINGLE_POST_TARGET
+                    : isSocialPostProvider(postProvider)
+                      ? socialPostTextLimit(
+                          postProvider,
+                          post.socialConnection?.subscriptionType ?? null,
+                        )
+                      : null;
+                const repairReason = repairRefusals?.get(piece.id)?.reason;
+                const verifiedFacts = [
+                  piece.title,
+                  piece.brief,
+                  piece.claim,
+                  piece.story,
+                  offerLine,
+                  ...proof,
+                  ...brainFactLines,
+                ].filter((fact): fact is string => Boolean(fact?.trim()));
+                let harnessed: Awaited<
+                  ReturnType<typeof runTextPieceHarness>
+                > | null = null;
+                let failedSettledUsd = 0;
+                try {
+                  harnessed = await runTextPieceHarness({
+                    brief:
+                      [
+                        slotFocus(piece),
+                        piece.brief,
+                        repairReason
+                          ? `Repair requirement from earlier check: ${repairReason}`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" ") || piece.title,
+                    channel: postProvider,
+                    format: postFormat,
+                    seedCopy: {
+                      caption: draft,
+                      ...(seedFirstComment
+                        ? { firstComment: seedFirstComment }
+                        : {}),
+                    },
+                    verifiedFacts,
+                    recentPieces: [...recentXLines],
+                    angle: piece.angle ?? null,
+                    trendFormat: piece.trendFormat ?? null,
+                    brand: {
+                      businessName: cuso.businessName,
+                      website: cuso.websiteUrl ?? null,
+                      voice: brain?.voice?.tone ?? null,
+                    },
+                    captionLimit,
+                    requireFirstComment:
+                      postFormat === "reply" || Boolean(offerLine),
+                    ...(offerLine
+                      ? {
+                          offerNote: `This is an offer post (${offerLine}). Keep the main X post free of URLs and place the destination link strictly in firstComment${seedFirstComment ? `; current destination: ${seedFirstComment}` : ""}.`,
+                        }
+                      : {}),
+                    timeoutMs: Math.min(35_000, remainingMs - 8_000),
+                  });
+                } catch (error) {
+                  if (
+                    error instanceof CreativeHarnessRunError ||
+                    error instanceof CreativeHarnessBudgetError
+                  ) {
+                    failedSettledUsd = error.settledUsd;
+                  }
+                  emitCoreWarning(
+                    {
+                      operation: "cmo_month_writer",
+                      sokoBot: { id: cuso.sokoBotId },
+                    },
+                    {
+                      message:
+                        "Text piece harness failed; kept month writer draft",
+                      why: "runTextPieceHarness threw for a text-only X post",
+                      fix: "Inspect pieceId and failure if this repeats across chunks.",
+                    },
+                    {
+                      pieceId: piece.id,
+                      failure: messageSafeErrorFields(error),
+                    },
+                  );
+                }
+                const settledUsd = harnessed?.settledUsd ?? failedSettledUsd;
+                if (settledUsd > 0) {
+                  try {
+                    await chargeCheck(
+                      input,
+                      CREATIVE_HARNESS_MODEL_ID,
+                      settledUsd,
+                    );
+                  } catch {
+                    // Best-effort billing log; keep the harnessed copy.
+                  }
+                }
+                if (harnessed) {
+                  harnessedTextById.set(piece.id, {
+                    draft: harnessed.caption,
+                    firstComment:
+                      harnessed.firstComment ??
+                      (offerLine ? seedFirstComment : null),
+                  });
+                  recentXLines.push(harnessed.caption);
+                }
+              },
+            );
+          }
           for (let index = 0; index < draftTargets.length; index += 1) {
             if (Date.now() >= deadline) {
               for (
@@ -2908,8 +3092,13 @@ export async function writeCmoMonthPieces(
               }
               break;
             }
-            const { piece, written, draft } = draftTargets[index]!;
-            const writtenFirstComment = written.firstComment?.trim() || null;
+            const { piece, written, draft: rawDraft } = draftTargets[index]!;
+            if (droppedOnDeadlineIds.has(piece.id)) continue;
+            const harnessed = harnessedTextById.get(piece.id);
+            const draft = harnessed?.draft ?? rawDraft;
+            const writtenFirstComment = harnessed
+              ? harnessed.firstComment
+              : written.firstComment?.trim() || null;
             try {
               const fetchedPost = prefetchedPosts[index]!;
               if (!fetchedPost.ok) throw fetchedPost.error;
@@ -2969,7 +3158,7 @@ export async function writeCmoMonthPieces(
                 );
               if (preflight.length > 0) {
                 refused.set(piece.id, {
-                  draft: written.draft,
+                  draft,
                   reason: preflight.join("\n"),
                   needsEntry: false,
                   needsDraft: true,
@@ -2983,9 +3172,9 @@ export async function writeCmoMonthPieces(
                   projectId: cuso.projectId,
                   postId: piece.id,
                   revision: draftRevision,
-                  text: written.draft,
-                  ...(written.firstComment?.trim()
-                    ? { firstComment: written.firstComment }
+                  text: draft,
+                  ...(writtenFirstComment
+                    ? { firstComment: writtenFirstComment }
                     : {}),
                 },
                 sourceVersionId
@@ -2995,11 +3184,11 @@ export async function writeCmoMonthPieces(
               if (expectedRev !== undefined) {
                 expectedPostRevisions.set(piece.id, draftRevision + 1);
               }
-              savedDrafts.set(piece.id, written.draft!);
-              savedDraftById.set(piece.id, written.draft!);
+              savedDrafts.set(piece.id, draft);
+              savedDraftById.set(piece.id, draft);
             } catch (error) {
               refused.set(piece.id, {
-                draft: written.draft,
+                draft,
                 reason: errorReason(error),
                 needsEntry: false,
                 needsDraft: true,
