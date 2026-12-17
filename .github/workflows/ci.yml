@@ -125,9 +125,10 @@ jobs:
       # CMO rides this leg: a small Next.js app, too small for a job of
       # its own. So does @sokosumi/mcp-ui: its token test compares its
       # fallback tokens with apps/web/src/app/globals.css, and the
-      # `packages` filter skips Web-only changes. The CMO CLI rides it too.
+      # `packages` filter skips Web-only changes. The CMO CLI rides it too,
+      # and so does the CMO.xyz Claude plugin (apps/cmo-plugin).
       - name: Run Tests
-        run: pnpm exec turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi/mcp-ui --filter=cmo-website --filter=@cmo-xyz/cli
+        run: pnpm exec turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi/mcp-ui --filter=cmo-website --filter=@cmo-xyz/cli --filter=@cmo-xyz/claude-plugin
 
   # Advisory pilot. Keep the image aligned with Web's Playwright pin.
   web-browser:

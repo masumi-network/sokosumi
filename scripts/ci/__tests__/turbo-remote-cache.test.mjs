@@ -158,7 +158,7 @@ describe("GitHub OIDC remote cache wiring", () => {
     const test = await readRepoFile(".github", "workflows", "ci.yml");
     assert.match(
       jobBlock(test, "web"),
-      /turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi\/mcp-ui --filter=cmo-website --filter=@cmo-xyz\/cli\n/,
+      /turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi\/mcp-ui --filter=cmo-website --filter=@cmo-xyz\/cli --filter=@cmo-xyz\/claude-plugin\n/,
     );
     assert.match(
       jobBlock(test, "core"),

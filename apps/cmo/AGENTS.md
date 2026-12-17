@@ -10,6 +10,7 @@ CMO is the product at cmo.xyz (see **CMO** and **Sign in with Sokosumi** in [GLO
 - **Written for non-marketers.** Everything an owner reads, in the app and from Cuso, is for a founder who is not a marketer: plain words, the brand, the buyer and the concrete action, one number per fact. Rules and the banned-word list are in [`DESIGN.md`](DESIGN.md) under Voice and tone.
 - **Poll only while the tab is visible.** Every poll from the app renews CMO's access token, and Core reads the newest CMO access token as the last time the founder opened CMO (`lastCmoVisit`; the recovery emails count from it). A timer that refreshes data skips hidden tabs and catches up on `visibilitychange` (`seo-page.tsx`); hiring keeps a slow hidden poll only until the founder is hired (`onboarding/flow.tsx`). Guards: the hidden-tab tests in `seo-page.dom.test.tsx` and `onboarding.dom.test.tsx`.
 - **Submit buttons.** Use `SubmitButton`; it shows the loading bar and keeps the pressed button focused.
+- **Claude plugin.** [`apps/cmo-plugin`](../cmo-plugin/README.md) is the CMO.xyz plugin for Claude: the `mcp.cmo.xyz` connector plus `/cmo:hire` and `/cmo:briefing`. Its `name` (`cmo`) never changes; release by raising `version` in `.claude-plugin/plugin.json`. It bundles no skills, because chat and Claude Code load them from the server (SOKD-817). Every file in it ships, so none may name Sokosumi. Run `claude plugin validate apps/cmo-plugin` after a change; `plugin.test.mjs` checks the same in CI, and that every `cuso_*` tool it names is registered in Core.
 
 ## Product rules by task
 
