@@ -160,7 +160,7 @@ describe("GitHub OIDC remote cache wiring", () => {
     const test = await readRepoFile(".github", "workflows", "ci.yml");
     assert.match(
       jobBlock(test, "web"),
-      /turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi\/mcp-ui --filter=cmo-website --filter=@cmo-xyz\/cli\n/,
+      /turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi\/mcp-ui --filter=cmo-website --filter=@cmo-xyz\/cli --filter=@cmo-xyz\/claude-plugin\n/,
     );
     assert.match(
       jobBlock(test, "core"),
@@ -404,8 +404,9 @@ describe("GitHub OIDC remote cache wiring", () => {
       assert.match(
         jobBlock(ci, "changes"),
         new RegExp(
-          // `packages` also starts on a `packages-database` match.
-          `\\n      ${output}: \\$\\{\\{ github\\.event_name == 'workflow_dispatch' \\|\\| ${output === "packages" ? "steps\\.filter\\.outputs\\.packages-database == 'true' \\|\\| " : ""}steps\\.filter\\.outputs\\.${output} \\}\\}\\n`,
+          // `packages` also starts on a `packages-database` match, and
+          // `web` on a `cmo-plugin` match.
+          `\\n      ${output}: \\$\\{\\{ github\\.event_name == 'workflow_dispatch' \\|\\| ${{ packages: "steps\\.filter\\.outputs\\.packages-database == 'true' \\|\\| ", web: "steps\\.filter\\.outputs\\.cmo-plugin == 'true' \\|\\| " }[output] ?? ""}steps\\.filter\\.outputs\\.${output} \\}\\}\\n`,
         ),
         `changes must run ${output} on workflow_dispatch`,
       );

@@ -110,6 +110,24 @@
     "@sokosumi/mcp-ui#test:ci": {
       "dependsOn": ["^build", "prisma:generate"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/web/src/app/globals.css"]
+    },
+    "@cmo-xyz/claude-plugin#test": {
+      "dependsOn": ["^build", "prisma:generate"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/.claude-plugin/**",
+        "$TURBO_ROOT$/apps/core/src/lib/cmo-mcp/**",
+        "$TURBO_ROOT$/packages/utils/src/cmo-plain-words.ts"
+      ]
+    },
+    "@cmo-xyz/claude-plugin#test:ci": {
+      "dependsOn": ["^build", "prisma:generate"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/.claude-plugin/**",
+        "$TURBO_ROOT$/apps/core/src/lib/cmo-mcp/**",
+        "$TURBO_ROOT$/packages/utils/src/cmo-plain-words.ts"
+      ]
     }
   }
 }

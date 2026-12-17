@@ -1,0 +1,9 @@
+{
+  "name": "cmo",
+  "displayName": "CMO.xyz",
+  "version": "0.1.0",
+  "description": "Hire Cuso, your AI CMO, and get today's marketing brief without leaving Claude. Cuso researches your business, writes a monthly strategy for you to approve, and makes and schedules your posts.",
+  "author": { "name": "Sumico, Inc.", "url": "https://www.cmo.xyz" },
+  "license": "MIT",
+  "privacyPolicyUrl": "https://www.cmo.xyz/privacy"
+}

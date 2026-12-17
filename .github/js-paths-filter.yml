@@ -23,14 +23,15 @@ cli:
 # Per-leg filters for the required test jobs. Each is `js` minus the
 # sibling apps its turbo filter cannot reach: web, core, and cmo share no
 # workspace dependency in any direction, and packages depend on no app.
-# The web leg also tests cmo, cmo-website, @cmo-xyz/cli, and @sokosumi/mcp-ui, whose token test reads
+# The web leg also tests cmo, cmo-website, @cmo-xyz/cli, @cmo-xyz/claude-plugin, and @sokosumi/mcp-ui, whose token test reads
 # apps/web/src/app/globals.css. Root files, packages, and CI changes still
 # run all three.
 #
 # `web` spells out `js` instead of reusing it: `js` drops all Markdown, but
 # Markdown under apps/web and packages can be a Web test input
-# (agents/image-studio/agent/agent.test.ts reads instructions.md). Every
-# other Markdown stays out. dorny matches with `dot: true` and lists paths
+# (agents/image-studio/agent/agent.test.ts reads instructions.md), and so
+# can the Claude plugin's README and commands (apps/cmo-plugin). Every other
+# Markdown stays out. dorny matches with `dot: true` and lists paths
 # with `git diff -z`, so quoted names need no pattern of their own.
 web:
   - "**"
@@ -38,7 +39,7 @@ web:
   - "!docs/**"
   - "!apps/cli/**"
   - "!apps/core/**"
-  - "!{*.md,.*/**/*.md,scripts/**/*.md,skills/**/*.md,apps/!(web)/**/*.md}"
+  - "!{*.md,.*/**/*.md,scripts/**/*.md,skills/**/*.md,apps/!(web|cmo-plugin)/**/*.md}"
 
 core:
   - *js
@@ -60,6 +61,13 @@ packages:
 # whatever this matches.
 packages-database:
   - "{packages/database/**,packages/utils/**,scripts/agent-db/**,apps/core/src/lib/db/crossing-keys.ts,scripts/local-env/**,scripts/ci/migration-order.sh,scripts/ci/sample-postgres-locks.sh,package.json,**/package.json,pnpm-lock.yaml,pnpm-workspace.yaml,.npmrc,.nvmrc,patches/**,tsconfig*.json,**/tsconfig*.json,vitest.config.ts,**/vitest.*,turbo.json,.github/**}"
+
+# Core's CMO MCP tools, which the Claude plugin's test (apps/cmo-plugin)
+# reads from disk. A match also starts `Test Web` (ci.yml folds it into the
+# `web` output), where that test runs; the rest of the leg replays from the
+# Turbo cache. One positive pattern.
+cmo-plugin:
+  - "{apps/core/src/lib/cmo-mcp/**}"
 
 # Advisory legs: the files their Vitest suites import or read.
 # These are positive lists, so `every` needs one pattern each — a file

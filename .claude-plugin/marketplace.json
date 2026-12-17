@@ -1,0 +1,12 @@
+{
+  "name": "cmo-xyz",
+  "owner": { "name": "Sumico, Inc." },
+  "description": "CMO.xyz plugins for Claude, by Sumico, Inc.",
+  "plugins": [
+    {
+      "name": "cmo",
+      "source": "./apps/cmo-plugin",
+      "description": "Hire Cuso, your AI CMO, and get today's marketing brief without leaving Claude."
+    }
+  ]
+}
