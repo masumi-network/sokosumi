@@ -2588,10 +2588,45 @@ export async function createShortVideoHarnessJob(
         );
         attachBrandCastPoseAssets(character, assets, assetDescriptions);
 
+        const recentShortJobs = await prisma.projectImageJob
+          .findMany({
+            where: {
+              projectId: input.projectId,
+              model: CREATIVE_HARNESS_MODEL,
+              status: ProjectImageJobStatus.SUCCEEDED,
+              id: { not: job.id },
+              asset: { is: { contentType: "video/mp4" } },
+            },
+            orderBy: { createdAt: "desc" },
+            take: 2,
+            select: { id: true, projectId: true },
+          })
+          .catch(() => []);
+        const recentFormatIds = (
+          await Promise.all(
+            recentShortJobs.map((recent) =>
+              readPieceHarnessOutcome(recent)
+                .then((outcome) => outcome?.archetypeUsed ?? null)
+                .catch(() => null),
+            ),
+          )
+        ).filter((id): id is string => Boolean(id));
+        const brandContext = [
+          input.brand?.businessName,
+          input.brand?.brandSummary,
+          input.audience,
+        ]
+          .map((v) => v?.trim())
+          .filter((v): v is string => Boolean(v))
+          .join(" — ");
+
         const ugcFormat = await resolveUgcFormatForPiece({
           brief: input.prompt,
+          brandContext: brandContext || null,
+          language: input.languageCode ?? "en",
           hasCharacter: Boolean(character),
           hasWebsiteVideo: Object.keys(videoAssets).length > 0,
+          recentFormatIds,
         }).catch(() => null);
 
         const clipCache = new Map<string, Buffer>();

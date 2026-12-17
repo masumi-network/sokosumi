@@ -554,10 +554,13 @@ export async function readAssetBytes(
 export async function readStoredAssetBytes(
   blobPathname: string,
   maxBytes = Number.POSITIVE_INFINITY,
+  options?: { useCache?: boolean; abortSignal?: AbortSignal },
 ): Promise<Uint8Array | null> {
   const result = await studioGet(blobPathname, {
     access: "private",
     token: requireStudioBlobToken(),
+    ...(options?.useCache === false ? { useCache: false } : {}),
+    ...(options?.abortSignal ? { abortSignal: options.abortSignal } : {}),
   }).catch((error: unknown) => {
     if (error instanceof BlobNotFoundError) return null;
     throw error;
