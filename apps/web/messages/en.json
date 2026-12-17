@@ -1926,8 +1926,6 @@
         "filterActive": "Active",
         "statusActive": "Active",
         "justNow": "Just now",
-        "minutesAgo": "{count} mins ago",
-        "daysAgo": "{count} days ago",
         "deleteDialog": {
           "title": "Delete chat",
           "description": "Are you sure you want to delete this chat? This action cannot be undone.",
@@ -2278,7 +2276,6 @@
         "visibility": "Visibility",
         "properties": "Properties",
         "status": "Status",
-        "pendingApproval": "Pending approval",
         "organization": "Organization",
         "project": "Project",
         "noProject": "No project",
@@ -3730,7 +3727,6 @@
           "title": "Account performance",
           "description": "Statistics for each connected account and posts published directly on its platform, including posts created outside Sokosumi. Publication date filters and displayed publication times use UTC.",
           "platform": "Platform",
-          "allPlatforms": "All platforms",
           "publishedFrom": "Published from (UTC)",
           "publishedUntil": "Published until (UTC)",
           "clearFilters": "Clear filters",
@@ -3787,7 +3783,6 @@
             "exportXlsx": "Export spreadsheet",
             "legendUnknown": "Unknown"
           },
-          "accountsTitle": "Connected accounts",
           "postsTitle": "Published account posts",
           "postsHint": "Imported from connected platforms. Recycle a strong post to share it again.",
           "recycle": {
@@ -3807,20 +3802,12 @@
           "syncAll": "Sync all accounts",
           "syncAccount": "Sync account",
           "resumeSync": "Resume sync",
-          "syncHint": "Sync imports each available page of account history. Platform permissions, retention and API limits can restrict the available metrics or posts.",
-          "syncProgress": "{completed} of {total} accounts processed · {pages} pages imported",
-          "stoppingSync": "Stopping after the current request · {pages} pages imported",
-          "stopSync": "Stop sync",
           "noAccounts": "Connect an account to see its performance.",
           "manageAccounts": "Manage accounts",
           "reconnectHint": "Reconnect this account before syncing statistics.",
-          "accountNotFetched": "Sync this account to retrieve available account metrics.",
           "accountMetricsUnavailable": "Account metrics are unavailable for this account or its current permissions.",
           "accountSyncFailed": "Failed to sync account statistics. Cached results are retained. Check the account permissions and try again.",
-          "importedCount": "{count, plural, one {# imported post} other {# imported posts}}",
           "historyComplete": "All history currently available from the platform has been imported.",
-          "historyPartial": "More platform history is available. Resume sync to import the remaining pages.",
-          "historyNotFetched": "Account history has not been imported.",
           "historyLimited": "History is incomplete or limited by the platform. Check the account permissions and try syncing again.",
           "dateUnavailable": "Publication date unavailable",
           "noPostMetrics": "No metrics reported for this post yet.",
@@ -4072,8 +4059,7 @@
           "viewDetails": "View details",
           "edit": "Edit",
           "close": "Close",
-          "remove": "Remove",
-          "confirmRemoveJob": "Remove this job from the project?"
+          "remove": "Remove"
         },
         "close": {
           "dialog": {
@@ -6676,7 +6662,6 @@
       "personalPlanNoticeCancels": "Your personal plan: {plan}, cancels on {date}",
       "switchToPersonalWorkspace": "Switch to personal workspace",
       "switchToPersonalWorkspaceError": "Could not switch to your personal workspace. Try again.",
-      "billingPortalTitle": "Billing portal",
       "billingPortalDescription": "Open Stripe Billing Portal to manage your subscriptions and invoices.",
       "freePrice": "Free",
       "customPrice": "Custom",
@@ -10093,7 +10078,6 @@
           "errorDescription": "Error description"
         },
         "errors": {
-          "authorizationFailed": "Authorization failed",
           "missingCode": "No authorization code found in the URL",
           "missingCodeVerifier": "Please enter the code verifier",
           "missingCredentials": "Client ID is required. Leave Client secret empty for public clients.",
@@ -12818,11 +12802,8 @@
         },
         "chips": {
           "schedules": "Schedules",
-          "schedulesTooltip": "Prompts it runs on a schedule",
           "memory": "Memory",
-          "memoryTooltip": "What it currently remembers",
           "settings": "Settings",
-          "settingsTooltip": "Settings",
           "settingsDescription": "Identity and danger zone for your Soko Bot."
         },
         "decision": {
@@ -14826,8 +14807,7 @@
           "addresses": "Addresses and contact",
           "euRepresentative": "EU representative (GDPR article 27)",
           "ukRepresentative": "UK representative",
-          "taxAndShares": "Tax and shares",
-          "basicsHint": "How the company presents itself."
+          "taxAndShares": "Tax and shares"
         },
         "fields": {
           "tradingName": "Trading name",

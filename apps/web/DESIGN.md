@@ -435,7 +435,7 @@ prop/state-driven.
   side panel when a panel docks or closes (swapping one panel for another moves them at once),
   with the Web Animations API at the dialog enter pairing (200ms, `--ease-out-strong`).
   `motion`'s `layout` would also animate window resizes, which should stay instant.
-- **Tokens:** animations are `--animate-*` aliases in `@theme` (accordion, roll-up/down,
+- **Tokens:** animations are `--animate-*` aliases in `@theme` (accordion,
   rotate-once, reasoning and shimmer text, the button loading sweep, caret blink, the chat
   input border, and others). Add new keyframes there.
 - **Enter and feedback:** `content-in` / `content-rise` (200ms fade, small rise) for page and list
@@ -449,8 +449,7 @@ prop/state-driven.
   shows none either (`markPageOnScreen`), nor does a search-param change on the same page or a
   Server Action's `redirect()`.
   Under reduced motion the full bar fades in and holds still.
-- **Reduced motion:** respected — heavy/ambient motion slows rather than dies;
-  `agent-card-roll-up` disables under `prefers-reduced-motion`. Use `motion-safe:`/`motion-reduce:`
+- **Reduced motion:** respected — heavy/ambient motion slows rather than dies. Use `motion-safe:`/`motion-reduce:`
   for flourishes. Never animate a focus ring's appearance.
 
 ## Iconography

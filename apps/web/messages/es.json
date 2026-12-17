@@ -1926,8 +1926,6 @@
         "filterActive": "Activos",
         "statusActive": "Activo",
         "justNow": "Ahora mismo",
-        "minutesAgo": "hace {count} min.",
-        "daysAgo": "hace {count} días",
         "deleteDialog": {
           "title": "Eliminar chat",
           "description": "¿Seguro que quieres eliminar este chat? Esta acción no se puede deshacer.",
@@ -2499,7 +2497,6 @@
           "confirm": "Cambiar espacio de trabajo",
           "switchError": "No se pudo cambiar de espacio de trabajo. Inténtalo de nuevo."
         },
-        "pendingApproval": "Aprobación pendiente",
         "VendorGrantApproval": {
           "title": "Se requiere aprobación de acceso del proveedor",
           "description": "Un coworker creó esta tarea pero aún no tiene permiso para crear tareas en este espacio de trabajo. Aprueba el acceso del proveedor para activarla.",
@@ -3730,7 +3727,6 @@
           "title": "Rendimiento de las cuentas",
           "description": "Estadísticas de cada cuenta conectada y publicaciones hechas directamente en su plataforma, incluidas las creadas fuera de Sokosumi. Los filtros y las horas de publicación mostradas usan UTC.",
           "platform": "Plataforma",
-          "allPlatforms": "Todas las plataformas",
           "publishedFrom": "Publicadas desde (UTC)",
           "publishedUntil": "Publicadas hasta (UTC)",
           "clearFilters": "Borrar filtros",
@@ -3787,7 +3783,6 @@
             "exportXlsx": "Exportar hoja de cálculo",
             "legendUnknown": "Desconocido"
           },
-          "accountsTitle": "Cuentas conectadas",
           "postsTitle": "Publicaciones de las cuentas",
           "postsHint": "Importado de las plataformas conectadas. Vuelve a publicar una publicación destacada.",
           "recycle": {
@@ -3807,20 +3802,12 @@
           "syncAll": "Sincronizar todas las cuentas",
           "syncAccount": "Sincronizar cuenta",
           "resumeSync": "Reanudar sincronización",
-          "syncHint": "La sincronización importa cada página disponible del historial de la cuenta. Los permisos, la retención y los límites de las API pueden restringir las métricas o publicaciones disponibles.",
-          "syncProgress": "{completed} de {total} cuentas procesadas · {pages} páginas importadas",
-          "stoppingSync": "Se detendrá tras la solicitud actual · {pages} páginas importadas",
-          "stopSync": "Detener sincronización",
           "noAccounts": "Conecta una cuenta para ver su rendimiento.",
           "manageAccounts": "Gestionar cuentas",
           "reconnectHint": "Vuelve a conectar esta cuenta antes de sincronizar estadísticas.",
-          "accountNotFetched": "Sincroniza esta cuenta para obtener las métricas disponibles.",
           "accountMetricsUnavailable": "Las métricas de la cuenta no están disponibles para esta cuenta o sus permisos actuales.",
           "accountSyncFailed": "No se pudieron sincronizar las estadísticas. Se conservan los resultados guardados. Revisa los permisos de la cuenta y vuelve a intentarlo.",
-          "importedCount": "{count, plural, one {# publicación importada} other {# publicaciones importadas}}",
           "historyComplete": "Se ha importado todo el historial disponible actualmente en la plataforma.",
-          "historyPartial": "Hay más historial disponible. Reanuda la sincronización para importar las páginas restantes.",
-          "historyNotFetched": "Todavía no se ha importado el historial de la cuenta.",
           "historyLimited": "El historial está incompleto o limitado por la plataforma. Revisa los permisos y vuelve a sincronizar.",
           "dateUnavailable": "Fecha de publicación no disponible",
           "noPostMetrics": "Todavía no se han recibido métricas para esta publicación.",
@@ -4072,8 +4059,7 @@
           "viewDetails": "Ver detalles",
           "edit": "Editar",
           "close": "Cerrar",
-          "remove": "Quitar",
-          "confirmRemoveJob": "¿Quitar este job del proyecto?"
+          "remove": "Quitar"
         },
         "close": {
           "dialog": {
@@ -6607,7 +6593,6 @@
       "personalPlanNoticeCancels": "Tu plan personal: {plan}, se cancela el {date}",
       "switchToPersonalWorkspace": "Cambiar al espacio de trabajo personal",
       "switchToPersonalWorkspaceError": "No se pudo cambiar a tu espacio de trabajo personal. Inténtalo de nuevo.",
-      "billingPortalTitle": "Portal de Billing",
       "billingPortalDescription": "Abre el portal de Billing de Stripe para gestionar tus suscripciones y facturas.",
       "freePrice": "Gratis",
       "customPrice": "Personalizado",
@@ -10024,7 +10009,6 @@
           "errorDescription": "Descripción del error"
         },
         "errors": {
-          "authorizationFailed": "Autorización fallida",
           "missingCode": "No se encontró ningún código de autorización en la URL",
           "missingCodeVerifier": "Por favor, introduce el verificador de código",
           "missingCredentials": "Se requiere el Client ID. Deja el Client Secret vacío para clientes públicos.",
@@ -12818,11 +12802,8 @@
         },
         "chips": {
           "schedules": "Programaciones",
-          "schedulesTooltip": "Prompts que ejecuta según una programación",
           "memory": "Memoria",
-          "memoryTooltip": "Lo que recuerda ahora mismo",
           "settings": "Ajustes",
-          "settingsTooltip": "Ajustes",
           "settingsDescription": "Identidad y zona de peligro de tu Soko Bot."
         },
         "decision": {
@@ -14826,8 +14807,7 @@
           "addresses": "Direcciones y contacto",
           "euRepresentative": "Representante en la UE (RGPD artículo 27)",
           "ukRepresentative": "Representante en el Reino Unido",
-          "taxAndShares": "Impuestos y acciones",
-          "basicsHint": "Cómo se presenta la empresa."
+          "taxAndShares": "Impuestos y acciones"
         },
         "fields": {
           "tradingName": "Nombre comercial",
