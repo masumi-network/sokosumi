@@ -224,6 +224,18 @@ export class AuthManager {
     environment?: AuthEnvironment;
     signal?: AbortSignal;
   } = {}): Promise<string | null> {
+    // Never join a refresh that was aborted, and never race it with a second
+    // rotation: wait for it to settle first, then read the credentials it may
+    // have rotated. The signal is re-checked after every wait, with no gap
+    // before the credentials are read.
+    for (;;) {
+      signal?.throwIfAborted();
+      if (!(this.refreshPromise && this.refreshAbort?.signal.aborted)) break;
+      await waitFor(
+        this.refreshPromise.catch(() => null),
+        signal,
+      );
+    }
     const existing = this.getAuthToken(environment);
     if (existing) return existing;
 
@@ -242,15 +254,6 @@ export class AuthManager {
     // abort by the first caller would fail every caller that joined it. It
     // keeps its own bounded timeout; each caller only stops waiting on its own
     // signal. The connection closes early only when no caller is left waiting.
-    signal?.throwIfAborted();
-    // Never join a refresh that was aborted, and never race it with a second
-    // rotation: wait for it to settle, then start fresh.
-    while (this.refreshPromise && this.refreshAbort?.signal.aborted) {
-      await waitFor(
-        this.refreshPromise.catch(() => null),
-        signal,
-      );
-    }
     if (!this.refreshPromise) {
       const refreshAbort = new AbortController();
       this.refreshAbort = refreshAbort;

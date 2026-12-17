@@ -367,3 +367,95 @@ test("a refresh timeout classifies as TIMEOUT", async () => {
   assert.equal(classifyError(error).code, "TIMEOUT");
   assert.equal(classifyError(error).exitCode, 8);
 });
+
+function rotatingManager(
+  refreshTokenFn: (request: RefreshTokenRequest) => Promise<OAuthCredentials>,
+): AuthManager {
+  let stored: OAuthCredentials = {
+    authToken: "expired-access-token",
+    refreshToken: "refresh-1",
+    expiresAt: "2020-01-01T00:00:00.000Z",
+  };
+  return new AuthManager({
+    credentialStore: {
+      read: () => stored,
+      write: (credentials) => {
+        stored = credentials;
+      },
+      clear: () => {},
+    },
+    apiKeyStore: emptyApiKeyStore,
+    refreshTokenFn,
+    environment: {},
+  });
+}
+
+// The refresh is aborted by its only caller but still finishes (the server
+// already rotated), so the settled refresh stores fresh tokens.
+function abortedButRotatingRefresh(
+  onSettle?: () => void,
+): (request: RefreshTokenRequest) => Promise<OAuthCredentials> {
+  return async (request) => {
+    assert.equal(request.refreshToken, "refresh-1", "old token replayed");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    onSettle?.();
+    return {
+      authToken: "rotated-access-token",
+      refreshToken: "refresh-2",
+      expiresAt: "2099-01-01T00:00:00.000Z",
+    };
+  };
+}
+
+test("a late waiter uses the credentials the aborted refresh rotated instead of refreshing again", async () => {
+  let calls = 0;
+  const inner = abortedButRotatingRefresh();
+  const manager = rotatingManager((request) => {
+    calls += 1;
+    return inner(request);
+  });
+  const first = new AbortController();
+  const firstCall = manager.getAuthTokenAsync({
+    ...refreshArgs,
+    signal: first.signal,
+  });
+  first.abort(new Error("first gone"));
+  await assert.rejects(firstCall, /first gone/);
+  assert.equal(
+    await manager.getAuthTokenAsync(refreshArgs),
+    "rotated-access-token",
+  );
+  assert.equal(calls, 1);
+});
+
+test("a caller aborted in the microtask after the wait neither refreshes nor succeeds", async () => {
+  let calls = 0;
+  const late = new AbortController();
+  // Four microtask hops land the abort after the wait resolves, before the
+  // caller continues (found by sweeping the depth).
+  const abortLate = () =>
+    queueMicrotask(() =>
+      queueMicrotask(() =>
+        queueMicrotask(() =>
+          queueMicrotask(() => late.abort(new Error("late gone"))),
+        ),
+      ),
+    );
+  const inner = abortedButRotatingRefresh(abortLate);
+  const manager = rotatingManager((request) => {
+    calls += 1;
+    return inner(request);
+  });
+  const first = new AbortController();
+  const firstCall = manager.getAuthTokenAsync({
+    ...refreshArgs,
+    signal: first.signal,
+  });
+  first.abort(new Error("first gone"));
+  await assert.rejects(firstCall, /first gone/);
+  await assert.rejects(
+    manager.getAuthTokenAsync({ ...refreshArgs, signal: late.signal }),
+    /late gone/,
+  );
+  assert.equal(calls, 1);
+});
