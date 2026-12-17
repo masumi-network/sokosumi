@@ -1,4 +1,4 @@
-import { FileSourceKind } from "@sokosumi/database";
+import { FileSourceKind, ProjectImageMediaType } from "@sokosumi/database";
 import {
   type CmoCalendarEntry,
   sokoBotGenerateImageInputSchema as generateImageInputSchema,
@@ -10,6 +10,7 @@ import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { isEvalWorkspaceNow } from "@/lib/evals/eval-guard";
 import { createCoreLogger, logCoreWarning } from "@/lib/evlog";
+import type { FileActor } from "@/lib/files/actor";
 import { requireProjectAccess } from "@/lib/image-studio/access";
 import {
   DEFAULT_TALKING_VIDEO_VOICE,
@@ -607,6 +608,59 @@ export async function generateVideo(
   };
 }
 
+/**
+ * Splits edited-video picture ids into Content Studio image assets vs Drive
+ * image files (e.g. captured site screenshots or uploaded brand photos listed
+ * in Brand Assets / `list_files`). Unrecognized ids stay in `assetIds` so
+ * downstream validation still fails closed.
+ */
+async function splitEditedVideoPictures(
+  runtime: RuntimeOperations,
+  authorized: AuthorizedSokoBotRuntime,
+  projectId: string,
+  rawIds: readonly string[] | undefined,
+  includeHiddenAssets: boolean,
+): Promise<{ assetIds: string[]; fileIds: string[]; actor?: FileActor }> {
+  const uniqueIds = [...new Set(rawIds ?? [])];
+  if (uniqueIds.length === 0) return { assetIds: [], fileIds: [] };
+  const studioAssets = await prisma.projectImageAsset.findMany({
+    where: {
+      id: { in: uniqueIds },
+      projectId,
+      mediaType: ProjectImageMediaType.IMAGE,
+      ...(includeHiddenAssets ? {} : { hiddenAt: null }),
+    },
+    select: { id: true },
+  });
+  const studioIdSet = new Set(studioAssets.map((asset) => asset.id));
+  const remaining = uniqueIds.filter((id) => !studioIdSet.has(id));
+  if (remaining.length === 0) {
+    return { assetIds: uniqueIds, fileIds: [] };
+  }
+  const drive = await runtime.ownerDrive(authorized);
+  const files = await loadLiveResources({
+    workspaceId: drive.key.workspaceId,
+    actor: drive.actor,
+    resourceIds: remaining,
+  });
+  const fileIdSet = new Set(
+    files
+      .filter(
+        (file) =>
+          file.sourceKind === FileSourceKind.DRIVE_UPLOAD &&
+          file.mimeType?.startsWith("image/"),
+      )
+      .map((file) => file.id),
+  );
+  const assetIds = uniqueIds.filter((id) => !fileIdSet.has(id));
+  const fileIds = uniqueIds.filter((id) => fileIdSet.has(id));
+  return {
+    assetIds,
+    fileIds,
+    ...(fileIds.length > 0 ? { actor: drive.actor } : {}),
+  };
+}
+
 export async function generateEditedVideo(
   runtime: RuntimeOperations,
   authorized: AuthorizedSokoBotRuntime,
@@ -633,6 +687,13 @@ export async function generateEditedVideo(
     idempotencyKey: `soko-bot:${authorized.turn.id}:${toolCallId}`,
   };
   const { edit } = input;
+  const pictures = await splitEditedVideoPictures(
+    runtime,
+    authorized,
+    input.projectId,
+    edit.assetIds,
+    edit.kind === "short",
+  );
   let job: Awaited<ReturnType<typeof createShortVideoJob>>;
   try {
     if (edit.kind === "commercial") {
@@ -640,6 +701,10 @@ export async function generateEditedVideo(
       job = await createCommercialVideoJob({
         ...scope,
         ...brief,
+        ...(edit.assetIds !== undefined ? { assetIds: pictures.assetIds } : {}),
+        ...(pictures.fileIds.length > 0 && pictures.actor
+          ? { files: { ids: pictures.fileIds, actor: pictures.actor } }
+          : {}),
         maxCredits: input.maxCredits,
       });
     } else {
@@ -651,7 +716,11 @@ export async function generateEditedVideo(
         ...(edit.launchDate ? { launchDate: edit.launchDate } : {}),
         voice: edit.voice ?? DEFAULT_TALKING_VIDEO_VOICE,
         languageCode: edit.languageCode ?? "en",
-        pictures: { assetIds: edit.assetIds ?? [], fileIds: [] },
+        pictures: {
+          assetIds: pictures.assetIds,
+          fileIds: pictures.fileIds,
+          ...(pictures.actor ? { actor: pictures.actor } : {}),
+        },
       });
     }
   } catch (error) {
