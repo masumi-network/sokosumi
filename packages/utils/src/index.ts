@@ -195,9 +195,12 @@ export {
   cmoPieceCredits,
 } from "./cmo-month-credits.js";
 export {
+  CMO_STANDARD_PILLARS,
   cmoJargonIn,
+  cmoNonStandardPillarProblems,
   cmoPlainWordsLine,
   extractCmoResearchIds,
+  isEnglishCmoContentLanguage,
   stripCmoInternalIds,
 } from "./cmo-plain-words.js";
 export {

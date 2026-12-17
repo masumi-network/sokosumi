@@ -226,7 +226,11 @@ import {
 } from "@/lib/image-studio/video-model";
 import { directVoiceover } from "@/lib/image-studio/voiceover-story";
 import { layoutBlockMap } from "@/lib/reference-library/layout";
-import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import {
+  messageSafeErrorFields,
+  safeErrorCode,
+  safeErrorName,
+} from "@/lib/safe-error-fields";
 import { BrowserBusy } from "@/lib/site-capture";
 import { speakVoiceover } from "@/lib/soko-bot/voiceover";
 import {
@@ -3522,7 +3526,7 @@ async function prepareCommercial(
   const colors = brand.look?.colors.length
     ? brand.look.colors
     : (brand.designColors ?? []);
-  step("provider_error");
+  step("creative_harness_failed");
   const { story, planningTokens } = await directCommercial(
     brief,
     sources.brand + "\n" + studioBrandPromptBlock(brand),
@@ -3530,6 +3534,7 @@ async function prepareCommercial(
     isCmo,
   );
   const preview = await renderCommercial({ ...sources, brief, story, colors });
+  step("storage_unavailable");
   const stored = await putStudioBlob(
     studioObjectPath(job) + "-preview.mp4",
     preview,
@@ -3995,6 +4000,7 @@ const COMMERCIAL_ERROR_CODES = new Map<string, string>([
   ["Missing accepted shot", "missing_shot"],
   ["Incomplete edit or audio out of sync", "edit_sync"],
   ["Silent video master", "silent_master"],
+  ["BLOB_READ_WRITE_TOKEN is not set", "blob_storage"],
 ]);
 
 const KNOWN_TAKE_DEFECT_KINDS = new Set([
@@ -4015,10 +4021,27 @@ const KNOWN_MODEL_DEFECT_CATEGORIES = new Set([
 
 function classifyCommercialErrorCode(error: unknown): string {
   try {
+    const safeName = safeErrorName(error);
+    const safeCode = safeErrorCode(error);
     const message = error instanceof Error ? error.message : "";
     const known = COMMERCIAL_ERROR_CODES.get(message);
     if (known) return known;
-    if (message.startsWith("ffmpeg exited with ")) return "ffmpeg_error";
+    if (safeName === "ZodError") return "schema_validation";
+    if (safeName.startsWith("Blob")) return "blob_storage";
+    if (safeName.startsWith("AI_")) return "model_direction_error";
+    if (safeName === "TimeoutError" || safeName === "AbortError") {
+      return "prep_timeout";
+    }
+    if (message.startsWith("ffmpeg exited with ") || safeCode === "ENOENT") {
+      return "ffmpeg_error";
+    }
+    if (
+      /\b(?:extract|composite|unsupported image format|Input buffer)\b/i.test(
+        message,
+      )
+    ) {
+      return "render_image_error";
+    }
     return "unknown";
   } catch {
     return "unknown";

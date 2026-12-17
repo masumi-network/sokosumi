@@ -234,4 +234,32 @@ describe("creative mechanical audit", () => {
       }),
     ).toEqual([]);
   });
+
+  it("blocks frames with clipped text issues as p0 and warns when required logo is missing", async () => {
+    const png = await frame("#101010", BUSY_BOTTOM);
+    const findings = await auditRenderedFrame({
+      png,
+      dom: dom({
+        issues: [
+          "Outside frame: Lead...",
+          "Tight frame margin: The whole book",
+        ],
+        logoRects: [],
+        textSizes: [{ text: "Lead...", px: 120 }],
+        visibleText: "Lead",
+      }),
+      copy: { caption: "Lead with real proof." },
+      verifiedFacts: [],
+      requireLogo: true,
+    });
+    expect(findings.filter((f) => f.code === "outside_frame")).toHaveLength(2);
+    expect(
+      findings
+        .filter((f) => f.code === "outside_frame")
+        .every((f) => f.severity === "p0"),
+    ).toBe(true);
+    expect(findings.find((f) => f.code === "missing_logo")?.severity).toBe(
+      "warn",
+    );
+  });
 });

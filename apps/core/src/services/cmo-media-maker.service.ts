@@ -65,6 +65,7 @@ import {
   placeScreen,
   SCREEN_PANEL_WORDS,
 } from "@/lib/image-studio/screen-composite";
+import { compositeLogoOnStudioPoster } from "@/lib/image-studio/studio-harness-bridge";
 import {
   DEFAULT_TALKING_VIDEO_VOICE,
   resolveTalkingVideoVoice,
@@ -787,6 +788,8 @@ export interface CmoMediaPiece
     > {
   /** What is on it already: a post's file pathnames, a file piece's file ids. */
   media: readonly string[];
+  /** Non-empty first comment / reply attached to the SocialPost row, if any. */
+  firstComment?: string | null;
   /** Optional owner video preferences attached at load time for pure key hashing. */
   videoSettings?: CmoVideoSettings;
 }
@@ -4401,6 +4404,9 @@ async function start(
                   ...(piece.draft?.trim()
                     ? { caption: piece.draft.trim() }
                     : {}),
+                  ...(piece.firstComment?.trim()
+                    ? { firstComment: piece.firstComment.trim() }
+                    : {}),
                   headline: piece.headline ?? null,
                   ...(piece.slideHeadlines?.length
                     ? { slideCopy: piece.slideHeadlines }
@@ -5022,7 +5028,12 @@ async function attachFile(
   let memeFinished: { bytes: Buffer; contentType: string } | null = null;
   if (isCmoMemePiece(piece) && job.step === "image") {
     onStage?.("meme");
-    memeFinished = await composeCmoMemeAsset(piece, job.assetId);
+    memeFinished = await composeCmoMemeAsset(
+      piece,
+      job.assetId,
+      context.cuso.projectId,
+      context.cuso.businessName,
+    );
   }
   let finished:
     | { rejected: true; reason: string | null }
@@ -5540,13 +5551,20 @@ async function checkAndBrandParts(
 async function composeCmoMemeAsset(
   piece: Pick<CmoMediaPiece, "id" | "title" | "headline" | "visual" | "draft">,
   assetId: string,
+  projectId?: string,
+  businessName?: string,
 ): Promise<{ bytes: Buffer; contentType: string }> {
   const asset = await prisma.projectImageAsset.findUnique({
     where: { id: assetId },
     select: { blobPathname: true, contentType: true },
   });
   if (!asset) throw new Error("Missing source image for meme captions.");
-  const rawBytes = await readAssetBytes(asset.blobPathname);
+  const [rawBytes, brandLogos] = await Promise.all([
+    readAssetBytes(asset.blobPathname),
+    projectId
+      ? readCmoBrandLogo(projectId).catch(() => null)
+      : Promise.resolve(null),
+  ]);
   const chosenLayout = chooseMemeLayout(piece);
   const captions = deriveMemeCaptions({
     layout: chosenLayout,
@@ -5559,17 +5577,38 @@ async function composeCmoMemeAsset(
       ? "top_bar"
       : chosenLayout;
 
+  const hasPngLogo = Boolean(brandLogos?.logo || brandLogos?.dark);
   const composed = await composeMemeImage({
     sceneBuffer: Buffer.from(rawBytes),
     layout,
     topText: captions.topText,
     bottomText: captions.bottomText,
+    ...(!hasPngLogo && businessName ? { brandTag: businessName } : {}),
     format: asset.contentType === "image/png" ? "png" : "jpeg",
   });
-  return {
-    bytes: composed.buffer,
-    contentType: composed.mimeType,
-  };
+  if (!hasPngLogo || !brandLogos) {
+    return {
+      bytes: composed.buffer,
+      contentType: composed.mimeType,
+    };
+  }
+  const { png } = await compositeLogoOnStudioPoster({
+    posterPng: composed.buffer,
+    width: composed.width,
+    height: composed.height,
+    logoLight: brandLogos.logo,
+    logoDark: brandLogos.dark,
+    logoFallback: brandLogos.logo ?? brandLogos.dark,
+  });
+  if (asset.contentType === "image/png") {
+    return { bytes: png, contentType: "image/png" };
+  }
+  const { default: sharp } = await import("sharp");
+  const jpeg = await sharp(png)
+    .flatten({ background: "#ffffff" })
+    .jpeg({ quality: 92, mozjpeg: true })
+    .toBuffer();
+  return { bytes: jpeg, contentType: "image/jpeg" };
 }
 
 /**

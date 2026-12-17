@@ -19,6 +19,7 @@ import {
 } from "@sokosumi/soko-bot";
 import {
   CMO_COMMERCIAL_CALENDAR_PREFIX,
+  cmoNonStandardPillarProblems,
   extractCmoResearchIds,
   isCmoChannelFormat,
   isCmoOwnerConfirmedChannel,
@@ -1018,6 +1019,10 @@ async function cmoThinPillars(
   round: number,
   rules: PlanReviewOptions,
 ): Promise<string[]> {
+  const nonStandard = cmoNonStandardPillarProblems(
+    plan.pillars,
+    plan.contentLanguage,
+  );
   const brain = parseBrandBrain(cuso.brandBrain);
   const topics = rules.industryTopics
     ? await cmoIndustryPillarProblems(cuso.projectId, plan, brain).catch(
@@ -1030,9 +1035,9 @@ async function cmoThinPillars(
       key: `cmo-pillars:${versionId}:${round}`,
       costUsd: topics.costUsd,
     });
-    return topics.problems;
+    return [...nonStandard, ...topics.problems];
   }
-  if (!brain) return [];
+  if (!brain) return nonStandard;
   const sitePages = await readCmoSitePages(cuso.projectId).catch(() => null);
   const counted = await cmoPillarFacts(
     plan,
@@ -1040,13 +1045,13 @@ async function cmoThinPillars(
     undefined,
     cmoSiteFacts(sitePages?.pages ?? []),
   ).catch(() => null);
-  if (!counted) return [];
+  if (!counted) return nonStandard;
   await recordSokoBotCheckUsage({
     sokoBotId: cuso.sokoBotId,
     key: `cmo-pillars:${versionId}:${round}`,
     costUsd: counted.costUsd,
   });
-  return cmoPillarFactProblems(counted.pillars);
+  return [...nonStandard, ...cmoPillarFactProblems(counted.pillars)];
 }
 
 /**
@@ -1115,7 +1120,7 @@ async function startCmoMonthFinish(
           `Fix the pillars of ${cuso.businessName}'s marketing strategy:`,
           ...pillars.map((problem) => `- ${problem}`),
           PILLAR_MIX,
-          "Each pillar needs three independent facts. Keep reassurance as a supporting detail. Save the pillars whole with save_strategy part patch (their shares add up to 100), then move each calendar entry of a merged or reframed pillar to the pillar it now belongs to, also with part patch, at most 8 entries a call (each entry whole under its id). Change nothing else.",
+          "Name every pillar directly with a plain standard pillar name (Education, Product, Social Proof, Behind the Scenes, Inspiration, Entertainment, Community, Promotional in contentLanguage; never invented column titles), putting the buyer focus in why. Each pillar needs three independent facts. Keep reassurance as a supporting detail. Save the pillars whole with save_strategy part patch (their shares add up to 100), then move each calendar entry of a merged or reframed pillar to the pillar it now belongs to, also with part patch, at most 8 entries a call (each entry whole under its id). Change nothing else.",
         ]
       : weeks < 4
         ? [
@@ -1789,47 +1794,82 @@ function mergeSourceIds(
   return [...seen];
 }
 
+const cleanLeakedProse = (text: string | undefined): string | undefined => {
+  if (!text) return text;
+  if (
+    extractCmoResearchIds(text).length > 0 ||
+    INTERNAL_SLOT_ID_RE.test(text)
+  ) {
+    return stripCmoInternalIds(text);
+  }
+  return text;
+};
+
 /**
- * Moves any raw research IDs (`i3`, `i7`, `i11`) leaked into `pillar.why` or
- * `calendar[].brief` into structured `sourceIds` and strips internal IDs from
- * founder-facing prose before persistence.
+ * Moves any raw research IDs (`i3`, `i7`, `i11`) leaked into founder-facing
+ * prose (`summary`, `why`, `pillar.name`, `pillar.why`, calendar `title`/`brief`/`why`/`claim`/`story`)
+ * into structured `sourceIds` and strips internal IDs before persistence.
  */
 export function sanitizeCmoStrategyProvenance<T extends MarketingStrategyPlan>(
   plan: T,
 ): T {
   const pillars = plan.pillars.map((pillar) => {
-    const extracted = extractCmoResearchIds(pillar.why);
+    const extracted = [
+      ...extractCmoResearchIds(pillar.name),
+      ...extractCmoResearchIds(pillar.why),
+    ];
     const merged = mergeSourceIds(pillar.sourceIds, extracted, 12);
-    const hasLeakedWhy =
-      Boolean(pillar.why) &&
-      (extracted.length > 0 || INTERNAL_SLOT_ID_RE.test(pillar.why!));
-    const nextWhy = hasLeakedWhy
-      ? stripCmoInternalIds(pillar.why!)
-      : pillar.why;
+    const nextName = cleanLeakedProse(pillar.name) || pillar.name;
+    const nextWhy = cleanLeakedProse(pillar.why);
     const { sourceIds: _prevSourceIds, why: _prevWhy, ...rest } = pillar;
     return {
       ...rest,
+      name: nextName,
       ...(nextWhy ? { why: nextWhy } : {}),
       ...(merged.length > 0 ? { sourceIds: merged } : {}),
     };
   });
   const calendar = plan.calendar.map((entry) => {
-    const extracted = extractCmoResearchIds(entry.brief);
+    const extracted = [
+      ...extractCmoResearchIds(entry.title),
+      ...extractCmoResearchIds(entry.brief),
+      ...extractCmoResearchIds(entry.why),
+      ...extractCmoResearchIds(entry.claim),
+      ...extractCmoResearchIds(entry.story),
+    ];
     const merged = mergeSourceIds(entry.sourceIds, extracted, 6);
-    const hasLeakedBrief =
-      Boolean(entry.brief) &&
-      (extracted.length > 0 || INTERNAL_SLOT_ID_RE.test(entry.brief!));
-    const nextBrief = hasLeakedBrief
-      ? stripCmoInternalIds(entry.brief!)
-      : entry.brief;
-    const { sourceIds: _prevSourceIds, brief: _prevBrief, ...rest } = entry;
+    const nextTitle = cleanLeakedProse(entry.title) || entry.title;
+    const nextBrief = cleanLeakedProse(entry.brief);
+    const nextWhy = cleanLeakedProse(entry.why);
+    const nextClaim = cleanLeakedProse(entry.claim);
+    const nextStory = cleanLeakedProse(entry.story);
+    const {
+      sourceIds: _prevSourceIds,
+      brief: _prevBrief,
+      why: _prevWhy,
+      claim: _prevClaim,
+      story: _prevStory,
+      ...rest
+    } = entry;
     return {
       ...rest,
+      title: nextTitle,
       ...(nextBrief ? { brief: nextBrief } : {}),
+      ...(nextWhy ? { why: nextWhy } : {}),
+      ...(nextClaim ? { claim: nextClaim } : {}),
+      ...(nextStory ? { story: nextStory } : {}),
       ...(merged.length > 0 ? { sourceIds: merged } : {}),
     };
   });
-  return { ...plan, pillars, calendar };
+  const nextSummary = cleanLeakedProse(plan.summary) || plan.summary;
+  const nextPlanWhy = cleanLeakedProse(plan.why);
+  return {
+    ...plan,
+    summary: nextSummary,
+    ...(nextPlanWhy !== undefined ? { why: nextPlanWhy } : {}),
+    pillars,
+    calendar,
+  };
 }
 
 /**

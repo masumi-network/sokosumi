@@ -313,4 +313,12 @@ describe("messageSafeErrorFields", () => {
       errorName: "CreativeHarnessRunError",
     });
   });
+
+  it.each(["ZodError", "BlobAccessError", "BlobStoreNotFoundError"])(
+    "preserves %s as a known safe error name without leaking message text",
+    (name) => {
+      const err = Object.assign(new Error(SUBJECT), { name });
+      expect(messageSafeErrorFields(err)).toEqual({ errorName: name });
+    },
+  );
 });

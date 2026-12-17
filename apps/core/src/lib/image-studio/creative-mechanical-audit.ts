@@ -29,6 +29,7 @@ export const MECHANICAL_FINDING_CODES = [
   "caption_too_long",
   "copy_slop",
   "copy_incomplete",
+  "missing_logo",
   "studio_poster_audit",
 ] as const;
 export type MechanicalFindingCode = (typeof MECHANICAL_FINDING_CODES)[number];
@@ -441,6 +442,7 @@ export async function auditRenderedFrame(input: {
   dom: AuditDomFacts;
   copy: PieceCopy | null;
   verifiedFacts: readonly string[];
+  requireLogo?: boolean;
   slide?: number;
 }): Promise<MechanicalFinding[]> {
   const { dom, copy } = input;
@@ -458,8 +460,17 @@ export async function auditRenderedFrame(input: {
     findings.push({
       ...at,
       code: "outside_frame",
-      severity: "warn",
+      severity: "p0",
       message: issue,
+    });
+  }
+  if (input.requireLogo && dom.logoRects.length === 0) {
+    findings.push({
+      ...at,
+      code: "missing_logo",
+      severity: "warn",
+      message:
+        'No official brand logo was placed in the layout. Place <img src="asset:logo-dark.png"> or <img src="asset:logo-light.png"> cleanly in a calm corner.',
     });
   }
   for (const rect of dom.logoRects) {

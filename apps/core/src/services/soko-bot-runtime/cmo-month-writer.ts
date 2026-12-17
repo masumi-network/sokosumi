@@ -64,6 +64,7 @@ import {
   socialPostFormattingError,
   stackedCaveatsProblem,
   thirdPartyFirstPersonProblem,
+  unlinkedCtaProblem,
 } from "@/lib/social-post-writing";
 import { gatewayCallUsage } from "@/lib/soko-bot/gateway-cost";
 import { SOKO_BOT_JEV_MODEL } from "@/lib/soko-bot/jev";
@@ -641,6 +642,16 @@ function cmoWriterDraftPreflightProblems(input: {
         );
       }
     }
+    if (
+      normalizedProvider === "x" &&
+      (input.format === "reply" || input.format === "thread") &&
+      !input.firstComment?.trim() &&
+      !(input.threadTexts && input.threadTexts.length > 0)
+    ) {
+      problems.push(
+        "this X reply/thread post needs a non-empty firstComment carrying the follow-up point or link",
+      );
+    }
     const formatting = socialPostFormattingError(normalizedProvider, {
       texts,
       body: input.draft,
@@ -649,6 +660,12 @@ function cmoWriterDraftPreflightProblems(input: {
     });
     if (formatting) problems.push(formatting);
   }
+  const unlinkedCta = unlinkedCtaProblem({
+    text: input.draft,
+    firstComment: input.firstComment,
+    hasOfferLink: Boolean(input.offerDestinations?.length),
+  });
+  if (unlinkedCta) problems.push(`Rewrite the post: ${unlinkedCta}.`);
   const caveats = stackedCaveatsProblem(input.draft);
   if (caveats) problems.push(`Rewrite the post: it ${caveats}.`);
   const bareBullets = bareBulletOpenerProblem(input.draft);
@@ -3063,13 +3080,20 @@ export async function writeCmoMonthPieces(
                     trendFormat: piece.trendFormat ?? null,
                     brand,
                     captionLimit,
-                    requireFirstComment: postFormat === "reply" || isOffer,
+                    requireFirstComment:
+                      postFormat === "reply" ||
+                      postFormat === "thread" ||
+                      isOffer ||
+                      postThreadTexts.length > 0,
                     ...(isOffer
                       ? {
                           offerNote: `Write one invitation that matches the approved page. Keep URLs out of the X post. Set firstComment to the exact URL ${seedFirstComment}`,
                         }
                       : {}),
-                    timeoutMs: Math.min(35_000, remainingMs - 8_000),
+                    timeoutMs: Math.min(
+                      75_000,
+                      Math.max(TEXT_HARNESS_MIN_BUDGET_MS, remainingMs - 8_000),
+                    ),
                   });
                 } catch (error) {
                   if (
@@ -3112,7 +3136,7 @@ export async function writeCmoMonthPieces(
                     draft: harnessed.caption,
                     firstComment: isOffer
                       ? written.firstComment
-                      : harnessed.firstComment,
+                      : (harnessed.firstComment ?? seedFirstComment),
                   });
                   recentXLines.push(harnessed.caption);
                 }
@@ -3807,13 +3831,17 @@ export async function writeCmoMonthPieces(
     }
 
     // Core schedules what was saved and starts the pictures now, not at the
-    // next sync.
+    // next sync. Share `startedAt` so waitUntil harnesses respect this 300s invocation budget.
+    const writerHarnessChain = { startedAtMs: startedAt, localJobsStarted: 0 };
     if (turnSnapshot?.entryIds) {
       await startCmoProduction(cuso.sokoBotId, {
         onlyForEntryIds: turnSnapshot.entryIds,
+        harnessChain: writerHarnessChain,
       });
     } else {
-      await startCmoProduction(cuso.sokoBotId);
+      await startCmoProduction(cuso.sokoBotId, {
+        harnessChain: writerHarnessChain,
+      });
     }
     const afterReadResult = await read();
     const afterScopedPending = scopePending(afterReadResult);

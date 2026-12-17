@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  CMO_STANDARD_PILLARS,
   cmoJargonIn,
+  cmoNonStandardPillarProblems,
   cmoPlainWordsLine,
   extractCmoResearchIds,
   stripCmoInternalIds,
@@ -135,6 +137,8 @@ describe("stripCmoInternalIds & extractCmoResearchIds", () => {
       "Show how real creator launches avoid bottlenecks citing i3, i7 and i11.",
       "Show how real creator launches avoid bottlenecks.",
     ],
+    ["Show real Cardano book sales; i2.", "Show real Cardano book sales."],
+    ["Compare launch costs, i4, i9.", "Compare launch costs."],
   ])("cleans leaked internal brief %j into plain English", (raw, expected) => {
     expect(stripCmoInternalIds(raw)).toBe(expected);
   });
@@ -143,5 +147,42 @@ describe("stripCmoInternalIds & extractCmoResearchIds", () => {
     const clean =
       "Support i18n, iOS 18, B2B teams, ISO 27001 compliance, and v2.4 release notes.";
     expect(stripCmoInternalIds(clean)).toBe(clean);
+  });
+});
+
+describe("cmoNonStandardPillarProblems", () => {
+  it("flags invented English pillar names and duplicate standard pillars, while allowing German translations", () => {
+    expect(
+      cmoNonStandardPillarProblems(
+        CMO_STANDARD_PILLARS.slice(0, 4).map((name) => ({ name })),
+        "English",
+      ),
+    ).toEqual([]);
+
+    const custom = cmoNonStandardPillarProblems(
+      [
+        { name: "Education" },
+        { name: "One URL Later" },
+        { name: "The Founder's Call" },
+      ],
+      "English",
+    );
+    expect(custom).toHaveLength(1);
+    expect(custom[0]).toContain("One URL Later");
+    expect(custom[0]).toContain("The Founder's Call");
+
+    const dup = cmoNonStandardPillarProblems(
+      [{ name: "Education" }, { name: "education" }, { name: "Product" }],
+      undefined,
+    );
+    expect(dup).toHaveLength(1);
+    expect(dup[0]).toContain("duplicate standard pillars");
+
+    expect(
+      cmoNonStandardPillarProblems(
+        [{ name: "Bildung" }, { name: "Produkt" }, { name: "Kundenbeweise" }],
+        "German",
+      ),
+    ).toEqual([]);
   });
 });

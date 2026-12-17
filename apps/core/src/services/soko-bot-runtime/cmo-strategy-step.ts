@@ -24,6 +24,10 @@ import {
   type SokoBotVersion,
   socialPostPlanningSchema,
 } from "@sokosumi/soko-bot";
+import {
+  CMO_STANDARD_PILLARS,
+  cmoNonStandardPillarProblems,
+} from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import {
   generateText,
@@ -1002,9 +1006,9 @@ export function cmoStrategyRepairPrompt(
               ]
             : []),
           round === 1
-            ? "If a pillar is thin, broaden its subject until three independent facts directly support it or replace it with a better-supported series."
-            : "For a pillar still short of evidence, retire the premise. Choose three unused or underused verified facts first, then build a new series around the different buyer question they answer together. Do not return to an earlier rejected topic. Keep well-supported series intact.",
-          "Keep the evidence check private. Use a concrete buyer decision in why (at most 12 words) so a reader can tell which evidence belongs here. Remove a reassurance pillar even if it has three facts. Transfer its share and examples to the buyer job it supports. Do not rename the same promise. Send the entire revised pillars list and every affected calendar entry with its original id. Check each against the three facts before returning.",
+            ? `If a pillar is thin or has an invented custom name, broaden its subject or reassign its facts directly into one of the standard pillars (${CMO_STANDARD_PILLARS.join(", ")} in contentLanguage) so three independent facts directly support it.`
+            : `For a pillar still short of evidence or using a non-standard name, retire the premise. Choose three unused or underused verified facts first, then assign its share and facts to a distinct standard pillar (${CMO_STANDARD_PILLARS.join(", ")} in contentLanguage; never invent slogan titles). Do not return to an earlier rejected topic. Keep well-supported standard pillars intact.`,
+          "Keep the evidence check private. Name each pillar strictly with one plain standard name in contentLanguage and explain the concrete buyer angle in why (at most 12 words) so a reader can tell which evidence belongs here. Remove a reassurance pillar even if it has three facts. Transfer its share and examples to the standard pillar it supports. Do not rename the same promise. Send the entire revised pillars list and every affected calendar entry with its original id. Check each against the three facts before returning.",
         ]
       : []),
   ].join("\n");
@@ -1376,28 +1380,46 @@ export async function cmoSaveAnswer(
   if (issues.length > 0) return { versionId: null, problems: [...issues] };
   const payload =
     part === "patch" ? stripUntouchedPatchDefaults(strategy) : strategy;
+  const resolveCandidate = async (
+    explicitBase?: MarketingStrategyPlan | null,
+  ) => {
+    const base =
+      explicitBase !== undefined
+        ? explicitBase
+        : part === "patch" && candidateId
+          ? parseMarketingPlan(
+              (
+                await prisma.marketingStrategy.findUnique({
+                  where: { id: candidateId },
+                  select: { plan: true },
+                })
+              )?.plan,
+            )
+          : (languageRequest?.base ?? null);
+    return part === "patch" && base
+      ? patchPlan(
+          base,
+          { ...payload, calendar: payload.calendar ?? [] },
+          base.patched,
+        )
+      : payload;
+  };
+  if (part === "all" || payload.pillars !== undefined) {
+    const candidate = await resolveCandidate();
+    const standardProblems = cmoNonStandardPillarProblems(
+      candidate.pillars ?? [],
+      languageRequest?.language ?? candidate.contentLanguage,
+    );
+    if (standardProblems.length > 0) {
+      return { versionId: null, problems: standardProblems };
+    }
+  }
   if (languageRequest) {
     // Check the merged candidate before saving. A refused repair must never
     // leave a wrong-language version for the owner to approve.
-    const base =
-      part === "patch" && candidateId
-        ? parseMarketingPlan(
-            (
-              await prisma.marketingStrategy.findUnique({
-                where: { id: candidateId },
-                select: { plan: true },
-              })
-            )?.plan,
-          )
-        : languageRequest.base;
-    const candidate =
-      part === "patch" && base
-        ? patchPlan(
-            base,
-            { ...payload, calendar: payload.calendar ?? [] },
-            base.patched,
-          )
-        : payload;
+    const candidate = await resolveCandidate(
+      part === "patch" && candidateId ? undefined : languageRequest.base,
+    );
     const language = await cmoCalendarLanguage(
       {
         contentLanguage: candidate.contentLanguage,

@@ -3957,4 +3957,56 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       alreadyIncluded.split("## What's Working Right Now").length - 1,
     ).toBe(1);
   });
+
+  it("refuses invented English pillar names in cmoSaveAnswer before saving and accepts standard pillars", async () => {
+    const executeTool = vi
+      .fn()
+      .mockResolvedValue({ versionId: "v-ok", problems: [] });
+    const rejected = await cmoSaveAnswer(
+      {
+        runtime: { executeTool } as never,
+        input: { toolCallId: "save-custom" } as never,
+      },
+      1,
+      "all",
+      {
+        contentLanguage: "English",
+        pillars: [
+          { name: "Education", share: 40, why: "Practical guides." },
+          { name: "One URL Later", share: 35, why: "Custom invented name." },
+          {
+            name: "The Founder's Call",
+            share: 25,
+            why: "Custom invented name.",
+          },
+        ],
+      },
+      [],
+    );
+    expect(rejected.versionId).toBeNull();
+    expect(rejected.problems.join(" ")).toContain("One URL Later");
+    expect(rejected.problems.join(" ")).toContain("The Founder's Call");
+    expect(executeTool).not.toHaveBeenCalled();
+
+    const accepted = await cmoSaveAnswer(
+      {
+        runtime: { executeTool } as never,
+        input: { toolCallId: "save-standard" } as never,
+      },
+      1,
+      "all",
+      {
+        contentLanguage: "English",
+        pillars: [
+          { name: "Education", share: 40, why: "Practical playbooks." },
+          { name: "Product", share: 35, why: "Show the live workflow." },
+          { name: "Social Proof", share: 25, why: "Customer outcomes." },
+        ],
+      },
+      [],
+      async () => [],
+    );
+    expect(accepted.versionId).toBe("v-ok");
+    expect(executeTool).toHaveBeenCalledTimes(1);
+  });
 });

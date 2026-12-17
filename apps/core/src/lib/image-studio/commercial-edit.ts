@@ -38,7 +38,8 @@ interface Master {
   words: SpokenWord[];
 }
 
-async function plates(input: Sources) {
+/** Builds composited picture/page plates and the logo end card for a commercial edit. */
+export async function plates(input: Sources) {
   const { default: sharp } = await import("sharp");
   const { frame, safe, endCard } = VIDEO_LAYOUTS[input.brief.aspectRatio];
   const accent =
@@ -46,11 +47,13 @@ async function plates(input: Sources) {
   const background = (color: string) =>
     sharp({ create: { ...frame, channels: 3, background: color } });
   const result: Buffer[] = [];
+  const placeWidth = Math.max(1, safe.right - safe.left - 40);
+  const placeHeight = Math.max(1, safe.bottom - safe.top - 420);
   const place = async (image: ReturnType<typeof sharp>, color: string) => {
     const { data, info } = await image
       .resize({
-        width: safe.right - safe.left - 40,
-        height: safe.bottom - safe.top - 420,
+        width: placeWidth,
+        height: placeHeight,
         fit: "inside",
       })
       .png()
@@ -60,37 +63,91 @@ async function plates(input: Sources) {
         .composite([
           {
             input: data,
-            top: Math.round((safe.top + safe.bottom - info.height) / 2),
-            left: Math.round((safe.left + safe.right - info.width) / 2),
+            top: Math.max(
+              0,
+              Math.min(
+                frame.height - info.height,
+                Math.round((safe.top + safe.bottom - info.height) / 2),
+              ),
+            ),
+            left: Math.max(
+              0,
+              Math.min(
+                frame.width - info.width,
+                Math.round((safe.left + safe.right - info.width) / 2),
+              ),
+            ),
           },
         ])
         .png()
         .toBuffer(),
     );
   };
-  for (const image of input.pictures)
-    await place(sharp(image).rotate(), accent);
+  for (const image of input.pictures) {
+    try {
+      await place(sharp(image).rotate(), accent);
+    } catch {
+      // Skip an unreadable product picture if another picture or page plate succeeds.
+    }
+  }
   if (input.page && result.length < 3) {
-    const page = sharp(input.page);
-    const { height, width } = await page.metadata();
-    const half = Math.floor(Math.min(frame.height, height) / 2);
-    const section = Math.min(height, half + Math.round(half * 0.08));
-    for (const top of new Set([0, 2 * half - section])) {
-      await place(
-        page.clone().extract({ left: 0, top, width, height: section }),
-        "#191919",
-      );
+    try {
+      const page = sharp(input.page);
+      const { height = 0, width = 0 } = await page.metadata();
+      if (width >= 1 && height >= 2) {
+        const half = Math.max(
+          1,
+          Math.floor(Math.min(frame.height, height) / 2),
+        );
+        const section = Math.max(
+          1,
+          Math.min(height, half + Math.round(half * 0.08)),
+        );
+        const maxTop = Math.max(0, height - section);
+        const tops = new Set([
+          0,
+          Math.max(0, Math.min(maxTop, 2 * half - section)),
+        ]);
+        for (const top of tops) {
+          await place(
+            page.clone().extract({ left: 0, top, width, height: section }),
+            "#191919",
+          );
+        }
+      }
+    } catch {
+      // Ignore unusable site capture if pictures already cover the demo plates.
     }
   }
   if (!result.length) throw new Error("No real product images");
   const card = background(input.card?.dark === false ? "#ffffff" : "#101010");
   if (input.card) {
-    const { height, width } = await sharp(input.card.logo).metadata();
+    const fittedLogo = await sharp(input.card.logo)
+      .resize({
+        width: Math.max(1, safe.right - safe.left),
+        height: Math.max(1, frame.height - 20),
+        fit: "inside",
+        withoutEnlargement: true,
+      })
+      .png()
+      .toBuffer({ resolveWithObject: true });
     card.composite([
       {
-        input: Buffer.from(input.card.logo),
-        left: Math.floor((safe.left + safe.right - width) / 2),
-        top: endCard.logoCentre - Math.round(height / 2),
+        input: fittedLogo.data,
+        left: Math.max(
+          0,
+          Math.min(
+            frame.width - fittedLogo.info.width,
+            Math.floor((safe.left + safe.right - fittedLogo.info.width) / 2),
+          ),
+        ),
+        top: Math.max(
+          0,
+          Math.min(
+            frame.height - fittedLogo.info.height,
+            endCard.logoCentre - Math.round(fittedLogo.info.height / 2),
+          ),
+        ),
       },
     ]);
   }
