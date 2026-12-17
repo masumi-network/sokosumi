@@ -3,6 +3,7 @@ import type { CmoOverview } from "@sokosumi/core-client";
 import type { CusoMessage } from "./chat-messages";
 import type { ChatWork } from "./chat-work";
 import { strategyApproved } from "./strategy";
+import type { CusoTrace } from "./trace";
 
 type Update = CmoOverview["updates"][number];
 
@@ -22,7 +23,13 @@ export type ThreadItem =
   | { kind: "connect"; at: string }
   | { kind: "production"; at: string }
   | { kind: "work"; at: string; work: ChatWork }
-  | { kind: "update"; at: string; update: Update };
+  | {
+      kind: "update";
+      at: string;
+      update: Update;
+      superseded?: boolean;
+      trace?: CusoTrace | null;
+    };
 
 function iso(value: Date | string | null | undefined): string | null {
   if (!value) return null;
@@ -42,6 +49,33 @@ export function buildThread(
 ): ThreadItem[] {
   // A report is a message in the room; it shows as its card below.
   const reports = new Set(overview.updates.map((update) => update.id));
+  const requestReportIds = new Set(
+    overview.updates
+      .filter((update) => update.kind === "request")
+      .map((update) => update.id),
+  );
+  // Map each report message back to its turn so a request card and Cuso's
+  // plain-text reply from the same turn never show as two duplicate bubbles.
+  const updateTurnById = new Map<string, string>();
+  const requestReportTurns = new Set<string>();
+  const traceByTurn = new Map<string, CusoTrace>();
+  for (const message of messages) {
+    if (!message.turnId) continue;
+    if (reports.has(message.id)) {
+      updateTurnById.set(message.id, message.turnId);
+    }
+    if (requestReportIds.has(message.id)) {
+      requestReportTurns.add(message.turnId);
+    }
+    if (
+      message.fromCuso &&
+      !reports.has(message.id) &&
+      message.trace &&
+      !traceByTurn.has(message.turnId)
+    ) {
+      traceByTurn.set(message.turnId, message.trace);
+    }
+  }
   const hired = iso(overview.hiredAt);
   // A background run's report is its card: the card holds the result.
   const runs = new Set(
@@ -49,10 +83,31 @@ export function buildThread(
       made.turnId && made.state !== "making" ? [made.turnId] : [],
     ),
   );
+  // Tool-created work (pictures, videos, audio) stores its originating chat
+  // turn in `sourceTurnId` rather than `turnId`. Track per-turn work state
+  // separately so we never hide plain-text replies on non-report turns.
+  const workTurns = new Set<string>();
+  const makingWorkTurns = new Set<string>();
+  for (const made of work) {
+    const workTurnId = made.sourceTurnId ?? made.turnId;
+    if (!workTurnId) continue;
+    workTurns.add(workTurnId);
+    if (made.state === "making") makingWorkTurns.add(workTurnId);
+  }
+  const isSuppressedRequestEcho = (message: CusoMessage) =>
+    Boolean(
+      message.fromCuso &&
+        message.turnId &&
+        requestReportTurns.has(message.turnId) &&
+        !message.failed &&
+        !message.week &&
+        !(message.replies && message.replies.length > 0),
+    );
   const items: ThreadItem[] = messages
     .filter(
       (message) =>
         !reports.has(message.id) &&
+        !isSuppressedRequestEcho(message) &&
         !(message.turnId && runs.has(message.turnId)) &&
         (!hired || message.createdAt > hired),
     )
@@ -112,20 +167,66 @@ export function buildThread(
   }
   // A file shown where Cuso made it is not shown again under his report.
   const shown = new Set(work.map((made) => made.url));
+  const requestUpdateAtByTurn = new Map<string, string>();
+  let latestRequestAt: string | null = null;
+  for (const update of overview.updates) {
+    if (update.kind !== "request") continue;
+    const at = iso(update.at) ?? created;
+    if (!latestRequestAt || at > latestRequestAt) latestRequestAt = at;
+    const turnId = updateTurnById.get(update.id);
+    if (turnId) {
+      const prev = requestUpdateAtByTurn.get(turnId);
+      if (!prev || at > prev) requestUpdateAtByTurn.set(turnId, at);
+    }
+  }
   for (const update of overview.updates) {
     if (update.kind === "production") continue;
+    const at = iso(update.at) ?? created;
+    const turnId = updateTurnById.get(update.id);
+    const turnStillMaking = Boolean(turnId && makingWorkTurns.has(turnId));
+    const turnWorkFinished = Boolean(
+      turnId && workTurns.has(turnId) && !turnStillMaking,
+    );
+    // An earlier "underway" request note's upNext is history once its turn's
+    // work finished or a newer request report arrived (unless its own work is
+    // still running).
+    const superseded =
+      update.kind === "request" &&
+      !turnStillMaking &&
+      (turnWorkFinished || (latestRequestAt !== null && at < latestRequestAt));
+    const trace =
+      update.kind === "request" && turnId
+        ? (traceByTurn.get(turnId) ?? null)
+        : null;
     items.push({
       kind: "update",
-      at: iso(update.at) ?? created,
+      at,
+      ...(superseded ? { superseded: true } : {}),
+      ...(trace ? { trace } : {}),
       update: {
         ...update,
         media: update.media.filter((file) => !shown.has(file.url)),
       },
     });
   }
-  for (const made of work) {
-    const at = iso(made.at) ?? created;
-    if (!hired || at > hired) items.push({ kind: "work", at, work: made });
+  // Core returns work newest-first; sort oldest-first before placing so
+  // multiple items from the same turn keep their chronological order.
+  const orderedWork = [...work].sort((a, b) =>
+    (iso(a.at) ?? created).localeCompare(iso(b.at) ?? created),
+  );
+  for (const made of orderedWork) {
+    const rawAt = iso(made.at) ?? created;
+    const workTurnId = made.sourceTurnId ?? made.turnId;
+    // A report_update fired at the end of the same turn that started this job
+    // ("is underway") belongs above the finished asset card, never below it.
+    const sameTurnRequestAt = workTurnId
+      ? requestUpdateAtByTurn.get(workTurnId)
+      : undefined;
+    const at =
+      sameTurnRequestAt && sameTurnRequestAt > rawAt
+        ? sameTurnRequestAt
+        : rawAt;
+    if (!hired || rawAt > hired) items.push({ kind: "work", at, work: made });
   }
   // Stable: cards built at the same moment keep the order pushed above.
   return items

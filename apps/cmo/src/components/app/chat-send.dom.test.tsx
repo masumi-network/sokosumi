@@ -337,3 +337,54 @@ it.each(["today", "calendar", "chat"] as const)(
     );
   },
 );
+
+it("keeps the working indicator visible while a chat-started picture is still being made and another message sits beneath it", () => {
+  const overview = cmoOverview({
+    ...cmoStrategyVersion(new Date("2026-11-01T09:00:00Z")),
+    hiredAt: new Date("2026-11-01T09:00:00Z"),
+    botStatus: "IDLE",
+  });
+  act(() =>
+    root.render(
+      <CmoApp
+        overview={overview}
+        messages={[
+          {
+            id: "msg-after",
+            fromCuso: false,
+            author: "Ada",
+            content: "Any update?",
+            createdAt: "2026-11-02T10:01:00.000Z",
+          },
+        ]}
+        work={[
+          {
+            id: "work-img-1",
+            kind: "image",
+            state: "making",
+            at: new Date("2026-11-02T10:00:00Z"),
+            title: "Survey graphic",
+            url: null,
+            by: null,
+            text: null,
+            readable: false,
+            files: [],
+            table: null,
+            people: [],
+            total: null,
+            steps: [],
+            turnId: null,
+            sourceTurnId: "turn-1",
+          },
+        ]}
+        name="Ada"
+        email="ada@acme.io"
+        initialView="chat"
+        actions={fixtureActions}
+      />,
+    ),
+  );
+  expect(host.querySelector(".thread .working")?.textContent).toContain(
+    "Making your picture",
+  );
+});

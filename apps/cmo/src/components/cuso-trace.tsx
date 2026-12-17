@@ -8,7 +8,13 @@ type Activity = CmoOverview["activity"];
  * Cuso at work in the chat: the step he is on, updating live. Only the step:
  * the model's live reasoning names tools and ids ("a feed save… projectId").
  */
-export function Working({ activity }: { activity: Activity }) {
+export function Working({
+  activity,
+  fallbackStep,
+}: {
+  activity: Activity;
+  fallbackStep?: string | null;
+}) {
   return (
     <div className="working" role="status" aria-live="polite">
       <p className="working-step">
@@ -17,7 +23,9 @@ export function Working({ activity }: { activity: Activity }) {
           <i />
           <i />
         </span>
-        <span>{activity?.step ?? `${AGENT_NAME} is working`}</span>
+        <span>
+          {activity?.step ?? fallbackStep ?? `${AGENT_NAME} is working`}
+        </span>
       </p>
     </div>
   );

@@ -18,6 +18,8 @@ export interface CusoMessage {
   sending?: boolean;
   /** A member wrote it by email to Cuso (ADR 0093). */
   byEmail?: boolean;
+  /** True when Core recorded a turn failure/cancellation notice on this message. */
+  failed?: boolean;
   /** The rest of its email thread, oldest first, folded under it. */
   replies?: CusoMessage[];
 }
@@ -108,6 +110,7 @@ function byEmail(message: ChatRoomMessage): boolean {
 
 function toCusoMessage(message: ChatRoomMessage): CusoMessage {
   const fromCuso = message.sender.type === "sokoBot";
+  const failureText = fromCuso ? replyFailureOf(message.metadata) : null;
   return {
     id: message.id,
     fromCuso,
@@ -120,13 +123,14 @@ function toCusoMessage(message: ChatRoomMessage): CusoMessage {
             ? message.sender.coworker.name
             : "Team",
     content: fromCuso
-      ? (replyFailureOf(message.metadata) ?? cusoText(message.content))
+      ? (failureText ?? cusoText(message.content))
       : withoutIdMentions(message.content),
     createdAt: new Date(message.createdAt).toISOString(),
     trace: fromCuso ? traceOf(message.metadata) : null,
     turnId: fromCuso ? turnOf(message.metadata) : null,
     week: fromCuso ? readCmoCompetitorWeek(message.metadata) : null,
     byEmail: byEmail(message),
+    ...(failureText ? { failed: true } : {}),
   };
 }
 
