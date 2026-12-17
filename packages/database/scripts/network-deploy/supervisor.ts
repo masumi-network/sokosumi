@@ -44,6 +44,8 @@ type Options = {
   delaysMs?: readonly number[];
   wait?: (ms: number) => Promise<void>;
   log?: (line: string) => void;
+  // Set only after a preview copy of production was rebound: its ledger may hold newer migrations.
+  previewCopy?: true;
 };
 
 export async function transaction<T>(
@@ -308,7 +310,7 @@ async function supervise(
         role,
         value + (foreign ? ` rolled-back-foreign=${foreign}` : ""),
       );
-    const fail = async (mayDefer: boolean) => {
+    const fail = async (mayDefer: boolean, reason = "") => {
       if (role === "preprod" && mayDefer) {
         const paused = await transaction(db, async () => {
           // A placement refusal names the first difference. Verify every earlier schema before a scoped promotion.
@@ -323,13 +325,21 @@ async function supervise(
         status("deferred");
         return paused ? 0 : 1;
       }
-      status(childRan || role === "preprod" ? "failed" : "refused");
-      return childRan || role === "preprod" ? 1 : 2;
+      const failed = childRan || role === "preprod";
+      status((failed ? "failed" : "refused") + (reason && ` ${reason}`));
+      return failed ? 1 : 2;
     };
 
     status("unknown");
+    let placement = "";
     const before = await openRoleStep(context, {
       placement: async (state) => {
+        placement =
+          state.state === "invalid"
+            ? state.check
+            : state.state === "ready" && state.record.checkpoint
+              ? "checkpoint"
+              : state.state;
         if (state.state !== "ready" || state.record.checkpoint)
           return {
             defer:
@@ -339,21 +349,34 @@ async function supervise(
               ),
           };
         latest = state.record;
-        if (role === "preprod" && (await resetActive(db, latest.bindings)))
+        if (role === "preprod" && (await resetActive(db, latest.bindings))) {
+          placement = "reset";
           return { defer: true };
+        }
         return latest;
       },
       ledger: (observation) =>
-        observation.state === "L-CURRENT"
+        observation.state === "L-CURRENT" ||
+        (observation.state === "L-AHEAD" && options.previewCopy)
           ? "current"
           : observation.state === "L-PENDING"
             ? "pending"
             : false,
     });
+    const expected = artifact.roles[role].migrations.length;
     if (before.observation) foreign = before.observation.rolledBackForeign;
-    if (before.kind === "refused") return fail(before.defer);
+    if (before.kind === "refused")
+      return fail(
+        before.defer,
+        !before.observation
+          ? `placement=${placement}`
+          : before.observation.state === "L-PENDING"
+            ? "checkpoint=conflict"
+            : `ledger=${before.observation.state} applied=${before.observation.applied}/${expected}`,
+      );
     if (before.kind === "current") {
-      status("up-to-date");
+      const newer = before.observation.applied - expected;
+      status(newer > 0 ? `up-to-date newer=${newer}` : "up-to-date");
       continue;
     }
     const code = await runHeldRoleStep(
