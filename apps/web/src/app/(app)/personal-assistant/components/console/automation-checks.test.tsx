@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { AutomationChecks } from "./automation-checks";
@@ -34,5 +34,14 @@ describe("AutomationChecks", () => {
     for (const call of relativeTime.mock.calls as unknown as unknown[][]) {
       expect(call[1]).toBe(NOW);
     }
+  });
+
+  it("says a bot that never acted alone has not yet, without a done tick", () => {
+    const { container } = render(
+      <AutomationChecks checks={{ lastSelfStartedAt: null, items: [] }} />,
+    );
+    expect(screen.getByText("neverSelfStarted")).toBeInTheDocument();
+    expect(screen.queryByText("lastSelfStarted")).not.toBeInTheDocument();
+    expect(container.querySelector("svg")).toBeNull();
   });
 });

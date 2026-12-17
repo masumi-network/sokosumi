@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 
-import { type Browser, chromium, type Page } from "playwright";
+import { type Browser, chromium } from "playwright";
 
 import { resolveBaseUrl } from "./base-url.ts";
+import { openAgents } from "./open-agents.ts";
 import { signUpWithOrganization } from "./sign-up.ts";
 
 /**
@@ -24,60 +25,6 @@ const PROJECTS = [
   { name: "tablet", width: 768, height: 1024, isMobile: true },
   { name: "desktop", width: 1440, height: 900, isMobile: false },
 ];
-
-/**
- * Taps until the page reaches `url`, up to three times. Right after sign-up a
- * tab-bar tap can land before it is live, and the tablet panel re-renders its
- * rows as it opens; either way the tap is lost, not wrong.
- */
-async function tapUntil(page: Page, tap: () => Promise<void>, url: RegExp) {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    await tap().catch(() => {});
-    const arrived = await page
-      .waitForURL(url, { timeout: 10_000 })
-      .then(() => true)
-      .catch(() => false);
-    if (arrived) return;
-  }
-  throw new Error(`did not reach ${url}`);
-}
-
-/**
- * Agents through the app's own navigation: the phone's You tab and the
- * tablet rail's Work section list it; the desktop sidebar has an Agents row.
- * A brand-new user has no rooms, and the phone's empty chat list carries no
- * Soko Bots row.
- */
-async function openAgents(page: Page, name: string) {
-  const nav = page.getByRole("navigation", { name: "Main navigation" });
-  const agents = page.getByRole("link", { name: "Agents", exact: true });
-  const agentsUrl = /\/agents(\?.*)?$/;
-  if (name === "phone") {
-    await tapUntil(
-      page,
-      () => nav.getByRole("link", { name: "You" }).click(),
-      /\/you(\?.*)?$/,
-    );
-    await tapUntil(page, () => agents.click({ timeout: 10_000 }), agentsUrl);
-  } else if (name === "tablet") {
-    const work = nav.getByRole("button", { name: "Agents" });
-    await tapUntil(
-      page,
-      async () => {
-        if ((await work.getAttribute("aria-pressed")) !== "true")
-          await work.click();
-        await agents.first().click({ timeout: 10_000 });
-      },
-      agentsUrl,
-    );
-  } else {
-    await page
-      .getByRole("link", { name: "Agents", exact: true })
-      .first()
-      .click();
-    await page.waitForURL(agentsUrl);
-  }
-}
 
 for (const { name, isMobile, ...viewport } of PROJECTS) {
   describe(name, () => {
