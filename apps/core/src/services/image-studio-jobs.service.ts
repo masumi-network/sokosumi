@@ -3898,6 +3898,9 @@ async function finishCommercial(
 }
 
 const COMMERCIAL_ERROR_CODES = new Map<string, string>([
+  ["Unsupported or overlong commercial copy", "copy_validation"],
+  ["Missing commercial product proof", "missing_product_proof"],
+  ["The narration leaves no room for the payoff", "narration_too_long"],
   ["Commercial retake limit reached", "retake_limit"],
   ["Commercial exceeds original quote", "exceeds_original_quote"],
   ["Commercial exceeds quote", "exceeds_quote"],
@@ -3926,7 +3929,6 @@ const KNOWN_MODEL_DEFECT_CATEGORIES = new Set([
   "unsafe",
   "wrong_scene",
   "identity_mismatch",
-  "motion_glitch",
 ]);
 
 function classifyCommercialErrorCode(error: unknown): string {
@@ -5222,6 +5224,9 @@ async function failBeforeSend(
           id: jobId,
           failureReason: reason,
           failure: messageSafeErrorFields(error),
+          ...(classifyCommercialErrorCode(error) !== "unknown"
+            ? { commercialErrorCode: classifyCommercialErrorCode(error) }
+            : {}),
         },
       ],
     },
