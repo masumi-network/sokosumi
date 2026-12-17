@@ -32,6 +32,7 @@ import { runCoworkersCommand } from "./commands/coworkers.js";
 import {
   type CoworkerSetupContext,
   defaultCoworkerSetupContext,
+  parseSetupAgent,
   runCoworkersSetup,
 } from "./commands/coworkers-setup.js";
 import { runDiscoverCommand } from "./commands/discover.js";
@@ -522,6 +523,7 @@ export async function runCli(
 
   let session: CliSession;
   try {
+    if (setup) parseSetupAgent(options);
     session = bootstrapCliSession({
       environment: dependencies.env || process.env,
       loadFiles: dependencies.env === undefined,

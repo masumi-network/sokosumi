@@ -493,6 +493,61 @@ test("unsupported inline option values are never echoed", async () => {
   assert.equal(output.join("").includes(secret), false);
 });
 
+test("an invalid setup agent is rejected before OAuth refresh", async () => {
+  let refreshes = 0;
+  let writes = 0;
+  const authManager = new AuthManager({
+    credentialStore: {
+      read: () => ({
+        authToken: "expired-token",
+        refreshToken: "refresh-token",
+        expiresAt: "2000-01-01T00:00:00.000Z",
+        clientId: "cli-client",
+      }),
+      write: () => {
+        writes += 1;
+      },
+      clear: () => {},
+    },
+    apiKeyStore: { read: () => null, write: () => {}, clear: () => {} },
+    refreshTokenFn: async () => {
+      refreshes += 1;
+      return { authToken: "new-token", expiresAt: "2099-01-01T00:00:00.000Z" };
+    },
+  });
+  await assert.rejects(
+    runCli(["coworkers", "setup", "--agent", "invalid"], {
+      env: { SOKOSUMI_API_URL: "https://api.example.test" },
+      authManager,
+      coreClient: {
+        get: async <T>(path: string) => {
+          if (path === "/v1/users/me")
+            return {
+              data: { id: "owner", email: "owner@example.test", role: "user" },
+            } as T;
+          return { data: [{ id: "org-1", slug: "org", name: "Org" }] } as T;
+        },
+        post: async () => {
+          throw new Error("Unexpected POST");
+        },
+        patch: async () => {
+          throw new Error("Unexpected PATCH");
+        },
+        put: async () => {
+          throw new Error("Unexpected PUT");
+        },
+        delete: async () => {
+          throw new Error("Unexpected DELETE");
+        },
+      },
+      stdout: { write: () => undefined },
+    }),
+    /--agent takes one of: codex, claude-code/u,
+  );
+  assert.equal(refreshes, 0);
+  assert.equal(writes, 0);
+});
+
 test("index JSON errors redact credential assignments", async () => {
   const apiKey = "index-api-key";
   const refreshToken = "index-refresh-token";

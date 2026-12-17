@@ -29,7 +29,10 @@ import {
 import { runRuntimeCommand } from "../../src/cli/commands/runtime.js";
 import { classifyError } from "../../src/cli/errors.js";
 import { runCli } from "../../src/cli/index.js";
-import type { ConfineAgentOptions } from "../../src/coworker/agent-sandbox.js";
+import {
+  type ConfineAgentOptions,
+  checkInstallPrefix,
+} from "../../src/coworker/agent-sandbox.js";
 import {
   readChatRuntimeChoices,
   writeChatRuntimeChoices,
@@ -1126,6 +1129,8 @@ test("switching a Codex Coworker to Claude Code keeps the Codex choices until Cl
   writeChatRuntimeChoices(
     target,
     {
+      roomId: "room-1",
+      organizationId: ORG.id,
       agentDir: codexDir,
       agentHome: join(run.homeDir, ".sokosumi", "agents", "codex-home"),
       cwd: join(run.homeDir, ".sokosumi", "agents", "workdir"),
@@ -1333,6 +1338,8 @@ test("a switch to Claude Code whose final check fails keeps the Codex choices", 
   writeChatRuntimeChoices(
     target,
     {
+      roomId: "room-1",
+      organizationId: ORG.id,
       agentDir: codexDir,
       agentHome: join(run.homeDir, "codex-home"),
       cwd: join(run.homeDir, "work"),
@@ -1402,7 +1409,7 @@ function savedCodex(run: ReturnType<typeof local>) {
   return { target, own };
 }
 
-test("runCli switches one Coworker from Codex to Claude Code and back, keeping its key, folders, host, room and Organization", async () => {
+test("runCli switches one Coworker between agents, keeping its key, working folder, channel and Workspace", async () => {
   const core = fakeCore(readyState());
   const run = local([], false, CLAUDE_KEY);
   const { target, own } = savedCodex(run);
@@ -1460,6 +1467,17 @@ test("runCli switches one Coworker from Codex to Claude Code and back, keeping i
     roomId: "room-1",
     organizationId: ORG.id,
   });
+  const check = await setup(core, run.context, {
+    yes: true,
+    check: true,
+    agent: "claude-code",
+    "agent-dir": mid.agentDir!,
+    "agent-home": mid.agentHome!,
+  });
+  assert.equal(check.error, undefined);
+  assert.match(check.stdout, /Start it now/u);
+  assert.doesNotMatch(check.stdout, /The agent changed/u);
+  assert.equal(readChatRuntimeChoices(target, run.homeDir).agent, "codex");
   assert.equal(JSON.stringify(run.vault.value), key);
   assert.ok(!core.writes.some((write) => write.includes("/api-keys")));
   assert.doesNotMatch(toClaude + toCodex, new RegExp(CLAUDE_KEY, "u"));
@@ -1522,6 +1540,96 @@ test("a switch stops when the vault key is missing or for another channel, or th
     assert.deepEqual(run.ran, [], damage);
     assert.equal(readChatRuntimeChoices(target, run.homeDir).agent, "codex");
   }
+});
+
+test("switching to Claude refuses an npm prefix inside the saved Codex working folder", async () => {
+  const run = local([], false, CLAUDE_KEY);
+  const { own } = savedCodex(run);
+  const { error } = await setup(fakeCore(readyState()), run.context, {
+    ...SWITCH,
+    "agent-dir": join(own.cwd, "claude"),
+  });
+  assert.match(String(error), /--cwd must not overlap/u);
+  assert.deepEqual(run.ran, []);
+});
+
+test("a switch stops before the runtime request if the key expires during local setup", async () => {
+  const run = local();
+  const { target } = savedCodex(run);
+  const before = readChatRuntimeChoices(target, run.homeDir);
+  const core = fakeCore(readyState());
+  let now = NOW;
+  let runtimeRequests = 0;
+  run.vault.value = {
+    ...run.vault.value!,
+    expiresAt: new Date(NOW + 1).toISOString(),
+  };
+  const { error } = await setup(
+    {
+      ...core,
+      fetchImpl: async () => {
+        runtimeRequests += 1;
+        return Response.json({ data: {} });
+      },
+    },
+    {
+      ...run.context,
+      now: () => now,
+      readStdin: async () => {
+        now += 1;
+        return CLAUDE_KEY;
+      },
+    },
+    SWITCH,
+  );
+  assert.match(String(error), /--renew-key/u);
+  assert.equal(runtimeRequests, 0);
+  assert.deepEqual(core.writes, []);
+  assert.deepEqual(readChatRuntimeChoices(target, run.homeDir), before);
+});
+
+test.each(["different channel", "no saved channel", "different Workspace"])(
+  "a switch with %s stops before Core or disk writes",
+  async (change) => {
+    const run = local([], false, CLAUDE_KEY);
+    const { target, own } = savedCodex(run);
+    const before = {
+      ...own,
+      roomId: change === "no saved channel" ? undefined : "room-1",
+      organizationId: change === "different Workspace" ? "org-old" : ORG.id,
+    };
+    writeChatRuntimeChoices(target, before, run.homeDir);
+    const file = filesUnder(join(run.homeDir, ".sokosumi", "chat-runtime"))[0];
+    const original = readFileSync(file, "utf8");
+    const state = readyState();
+    state.access = undefined;
+    if (change === "different channel")
+      state.rooms.push({
+        ...state.rooms[0],
+        id: "room-other",
+        coworkerMembers: [],
+      });
+    if (change === "no saved channel") state.rooms = [];
+    const core = fakeCore(state);
+    const { error } = await setup(core, run.context, {
+      ...SWITCH,
+      ...(change === "different Workspace" ? { "workspace-id": ORG.id } : {}),
+      ...(change === "different channel"
+        ? { "chat-room-id": "room-other" }
+        : {}),
+    });
+    assert.match(String(error), /--renew-key/u);
+    assert.deepEqual(core.writes, []);
+    assert.deepEqual(run.ran, []);
+    assert.equal(readFileSync(file, "utf8"), original);
+  },
+);
+
+test("npm's install prefix cannot be the system temporary directory", () => {
+  assert.throws(
+    () => checkInstallPrefix(tmpdir(), undefined, undefined),
+    /install directory must be its own directory/u,
+  );
 });
 
 test("setup refuses an install folder that holds the agent home, and one that is a link it cannot resolve, before npm runs", async () => {

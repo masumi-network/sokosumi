@@ -130,8 +130,11 @@ function seen(path: string): string {
     } catch {
       throw new Error(`${path} is a link that cannot be resolved`);
     }
-  const parent = dirname(resolve(path));
-  return parent === path ? path : join(seen(parent), basename(path));
+  const absolute = resolve(path);
+  const parent = dirname(absolute);
+  return parent === absolute
+    ? absolute
+    : join(seen(parent), basename(absolute));
 }
 
 function within(path: string, parent: string): boolean {
@@ -530,6 +533,7 @@ export function checkInstallPrefix(
   homePath: string | undefined,
 ): void {
   const root = seen(prefix);
+  refuseBroad(root, "The agent's install directory");
   for (const [path, flag] of [
     [cwdPath, "--cwd"],
     [homePath, "--agent-home"],

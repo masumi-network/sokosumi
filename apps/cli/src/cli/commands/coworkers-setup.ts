@@ -248,6 +248,22 @@ export interface CoworkersSetupInput {
   signal?: AbortSignal;
 }
 
+export function parseSetupAgent(
+  options: CommandOptions | undefined,
+): ChatAgent | undefined {
+  const agentFlag = asArray(option(options, "agent"));
+  if (
+    agentFlag.length > 1 ||
+    (agentFlag[0] !== undefined &&
+      !CHAT_AGENTS.includes(agentFlag[0] as ChatAgent))
+  )
+    throw new CliError(
+      "VALIDATION",
+      `--agent takes one of: ${CHAT_AGENTS.join(", ")}. Nothing changed.`,
+    );
+  return agentFlag[0] as ChatAgent | undefined;
+}
+
 /**
  * `sokosumi coworkers setup`: from no Vendor to a chat Coworker its owner's
  * `runtime serve` answers. Core holds the state, so each run re-reads it,
@@ -267,6 +283,7 @@ export async function runCoworkersSetup({
   context,
   signal,
 }: CoworkersSetupInput): Promise<void> {
+  const requestedAgent = parseSetupAgent(options);
   if (target === "preprod")
     throw new Error(
       "The old Preprod host is frozen. Chat Coworkers use https://api.sokosumi.com with SOKOSUMI_NETWORK=preprod.",
@@ -383,17 +400,6 @@ export async function runCoworkersSetup({
     throw new CliError(
       "VALIDATION",
       "You are in no Organization Workspace. Create or join one in the Sokosumi web app (Workspace switcher), then run `sokosumi coworkers setup` again. Nothing changed.",
-    );
-
-  const agentFlag = asArray(option(options, "agent"));
-  if (
-    agentFlag.length > 1 ||
-    (agentFlag[0] !== undefined &&
-      !CHAT_AGENTS.includes(agentFlag[0] as ChatAgent))
-  )
-    throw new CliError(
-      "VALIDATION",
-      `--agent takes one of: ${CHAT_AGENTS.join(", ")}. Nothing changed.`,
     );
 
   const renewKey = optionBoolean(options, "renew-key");
@@ -553,9 +559,15 @@ export async function runCoworkersSetup({
       ? (choices.agent ?? "codex")
       : undefined;
     const switching =
-      agentFlag[0] !== undefined &&
+      requestedAgent !== undefined &&
       savedAgent !== undefined &&
-      agentFlag[0] !== savedAgent;
+      requestedAgent !== savedAgent;
+    const preserveKey = switching && !renewKey;
+    const requireRenewal = () =>
+      new Halt(
+        check ? "todo" : "stopped",
+        "Switching the agent requires the saved Workspace, channel and a usable key for that channel. Run again with --renew-key to issue a new key, then restart runtime serve.",
+      );
 
     // 3. Workspace access in one Organization Workspace.
     step = "Workspace access";
@@ -573,6 +585,12 @@ export async function runCoworkersSetup({
         ?.status as string | undefined;
     const workspaceId =
       optionString(options, "workspace-id")?.trim() ?? choices.organizationId;
+    if (
+      preserveKey &&
+      choices.organizationId &&
+      workspaceId !== choices.organizationId
+    )
+      throw requireRenewal();
     organization =
       organizationWorkspaces.find(
         (org) => org.organizationId === workspaceId,
@@ -640,16 +658,53 @@ export async function runCoworkersSetup({
       }
     };
     const wanted = optionString(options, "chat-room-id")?.trim();
+    if (
+      preserveKey &&
+      (!choices.roomId || (wanted && wanted !== choices.roomId))
+    )
+      throw requireRenewal();
     let room = wanted
       ? await readRoom(wanted)
       : choices.roomId
         ? await readRoom(choices.roomId)
         : undefined;
-    if (switching && choices.roomId && !wanted && !room && !renewKey)
-      throw new Halt(
-        check ? "todo" : "stopped",
-        "Switching the agent keeps the saved channel, but it is not available to you any more. Run again with --renew-key to choose a channel and issue a new key.",
-      );
+    if (preserveKey && (!room || room.id !== choices.roomId))
+      throw requireRenewal();
+
+    const readKey = () => {
+      const store = context.chatCredentialStore(runtime);
+      // runtime serve runs only on macOS, where the Keychain is this vault.
+      if (store.isSupported === false)
+        throw new Halt(
+          check ? "todo" : "stopped",
+          "This computer has no OS vault for the key. runtime serve runs on macOS: run setup there, in your desktop session.",
+          "UNKNOWN",
+        );
+      let raw: unknown;
+      try {
+        raw = store.read();
+      } catch {
+        // Not "missing": a new key would revoke the one a running runtime uses.
+        throw new Halt(
+          "stopped",
+          "The OS vault could not be read. Unlock it (or sign in to the desktop session) and run setup again. Setup does not replace a key it cannot see.",
+          "UNKNOWN",
+        );
+      }
+      stored = raw ? readChatRuntimeCredential(store) : undefined;
+      return { store, raw };
+    };
+    const expiry = () => Date.parse(stored?.expiresAt ?? "");
+    if (preserveKey) step = "Runtime key";
+    const savedKey = preserveKey ? readKey() : undefined;
+    if (preserveKey) {
+      if (
+        !stored ||
+        stored.roomId !== choices.roomId ||
+        expiry() <= context.now()
+      )
+        throw requireRenewal();
+    }
     if (wanted && !room)
       throw new Halt(
         "stopped",
@@ -721,7 +776,7 @@ export async function runCoworkersSetup({
         "PERMISSION_DENIED",
       );
     record(step, "done", `GRANTED in ${orgName}`);
-    save({ organizationId: orgId });
+    if (!preserveKey) save({ organizationId: orgId });
 
     // 4. An internal channel you and the Coworker are both in.
     step = "Channel";
@@ -761,45 +816,20 @@ export async function runCoworkersSetup({
         record(step, "changed", `Added ${name} to ${roomName}`);
       }
     }
-    save({ roomId });
+    if (!preserveKey) save({ roomId });
 
     // 5. The Room's runtime key, from Core straight into the OS vault.
     step = "Runtime key";
-    const store = context.chatCredentialStore(runtime);
-    // runtime serve runs only on macOS, where the Keychain is this vault.
-    if (store.isSupported === false)
-      throw new Halt(
-        check ? "todo" : "stopped",
-        "This computer has no OS vault for the key. runtime serve runs on macOS: run setup there, in your desktop session.",
-        "UNKNOWN",
-      );
     {
-      let raw: unknown;
-      try {
-        raw = store.read();
-      } catch {
-        // Not "missing": a new key would revoke the one a running runtime uses.
-        throw new Halt(
-          "stopped",
-          "The OS vault could not be read. Unlock it (or sign in to the desktop session) and run setup again. Setup does not replace a key it cannot see.",
-          "UNKNOWN",
-        );
-      }
-      stored = raw ? readChatRuntimeCredential(store) : undefined;
-      const until = stored?.expiresAt
-        ? Date.parse(stored.expiresAt)
-        : Number.NaN;
+      const { store, raw } = savedKey ?? readKey();
+      const until = expiry();
       const left = until - context.now();
       const renew = renewKey;
       const keep =
         stored?.roomId === roomId &&
         !renew &&
         (Number.isNaN(until) || left > 0);
-      if (switching && !renew && !keep)
-        throw new Halt(
-          check ? "todo" : "stopped",
-          "Switching the agent keeps the stored key, but it is missing, expired or for another channel. Run again with --renew-key to issue a new one (the old one is revoked), then restart runtime serve.",
-        );
+      if (preserveKey && !keep) throw requireRenewal();
       if (keep && stored)
         record(
           step,
@@ -864,7 +894,7 @@ export async function runCoworkersSetup({
 
     // 6. The local agent: which one, install, its own home and model login, a working folder.
     step = "Local agent";
-    let agent = (agentFlag[0] as ChatAgent | undefined) ?? savedAgent;
+    let agent = requestedAgent ?? savedAgent;
     if (!agent && interactive) {
       const answer = await context.ask(
         "  Which agent answers?  1) Codex  2) Claude Code  [1]\n  > ",
@@ -1008,7 +1038,11 @@ export async function runCoworkersSetup({
     // npm writes the whole install folder, not only its node_modules.
     if (installNow)
       try {
-        checkInstallPrefix(agentDir, cwd, agentHome);
+        checkInstallPrefix(
+          agentDir,
+          cwd ?? (switching ? prior.cwd : undefined),
+          agentHome,
+        );
       } catch (error) {
         throw new Halt(
           "stopped",
@@ -1132,6 +1166,7 @@ export async function runCoworkersSetup({
     // A switch is saved only after the Check step, so a failed check leaves the old agent serving.
     const commit = () =>
       save({
+        ...(preserveKey ? { organizationId: orgId, roomId } : {}),
         agent,
         agentDir,
         agentHome,
@@ -1163,6 +1198,11 @@ export async function runCoworkersSetup({
           apiUrl: runtime.origin,
           network: runtime.named,
         });
+        if (expiry() <= context.now())
+          throw new Halt(
+            check ? "todo" : "stopped",
+            "The runtime key expired during setup. Run again with --renew-key to issue a new one.",
+          );
         await runtimeClient.get<unknown>(
           "/v1/coworkers/me/chat-runtime",
           signal,
@@ -1180,7 +1220,7 @@ export async function runCoworkersSetup({
         );
       }
     if (switching) commit();
-    switchedAgent = switching;
+    switchedAgent = switching && !check;
   } catch (error) {
     const secrets = [stored?.apiKey, modelSecret].filter(
       (value): value is string => Boolean(value),
