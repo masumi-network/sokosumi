@@ -451,6 +451,7 @@ describe.skipIf(!enabled)("sidebar rooms against PostgreSQL", () => {
         ],
       });
       expect(await chatUnread(roomId, READER, tx)).toEqual({
+        chatUnreadAt: [afterRead.getTime(), afterRead.getTime()],
         chatUnreadCount: 2,
         chatRoomRevision: expect.any(String),
       });

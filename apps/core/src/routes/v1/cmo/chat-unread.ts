@@ -1,6 +1,9 @@
 import type { Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
-import { sqlSingleRoomUnread } from "@/routes/v1/chats/rooms/room-unread";
+import {
+  sqlMessageAttentionAt,
+  sqlSingleRoomUnread,
+} from "@/routes/v1/chats/rooms/room-unread";
 
 // CMO shows a working indicator for empty and streaming placeholders. The
 // room revision and count must come from the same snapshot so a late reply
@@ -10,22 +13,29 @@ export async function chatUnread(
   userId: string,
   tx: Prisma.TransactionClient,
 ) {
-  const [room] = await tx.$queryRawUnsafe<{ updatedAt: Date; count: number }[]>(
-    `WITH ${sqlSingleRoomUnread()}
-     SELECT room."updatedAt", (
-       SELECT COUNT(*)::int
+  const [room] = await tx.$queryRawUnsafe<
+    { updatedAt: Date; count: number; arrivals: number[] }[]
+  >(
+    `WITH ${sqlSingleRoomUnread()},
+     visible AS (
+       SELECT ${sqlMessageAttentionAt("message")} AS arrival
        FROM unread_channel_messages unread
        JOIN ${sharedTable("chat_room_message").sql} message ON message.id = unread.id
        WHERE message.metadata->>'streaming' IS DISTINCT FROM 'true'
          AND (btrim(message.content) <> '' OR message.metadata->>'mention_failed' = 'true')
          AND (message."senderSokoBotId" IS NULL
            OR btrim(message.content) !~* '^(DONE: *)?Nothing to add[.]?$')
-     ) AS count
+     )
+     SELECT room."updatedAt", (SELECT COUNT(*)::int FROM visible) AS count,
+       ARRAY(SELECT (EXTRACT(EPOCH FROM arrival) * 1000)::float8
+             FROM visible ORDER BY arrival DESC LIMIT 100) AS arrivals
      FROM ${sharedTable("chat_room").sql} room WHERE room.id = $1::uuid`,
     roomId,
     userId,
   );
   return {
+    // The badge caps at 99+. Keep the shell bounded even for a long history.
+    chatUnreadAt: room?.arrivals ?? [],
     chatUnreadCount: room?.count ?? 0,
     chatRoomRevision: room?.updatedAt.toISOString(),
   };

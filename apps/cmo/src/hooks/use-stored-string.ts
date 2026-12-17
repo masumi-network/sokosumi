@@ -13,7 +13,7 @@ function subscribe(onChange: () => void) {
   };
 }
 
-function read(key: string): string | null {
+export function readStoredString(key: string): string | null {
   try {
     return localStorage.getItem(key);
   } catch {
@@ -30,7 +30,7 @@ export function useStoredString(
 ): [string | null, (next: string | null) => void] {
   const value = useSyncExternalStore(
     subscribe,
-    () => read(key),
+    () => readStoredString(key),
     () => null,
   );
   const setValue = useCallback(

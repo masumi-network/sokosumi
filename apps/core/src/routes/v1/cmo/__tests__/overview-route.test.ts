@@ -141,7 +141,11 @@ const mockPrisma = vi.hoisted(() => ({
   $transaction: vi.fn(),
   $queryRawUnsafe: vi.fn(async () =>
     trackDb(async () => [
-      { count: 2, updatedAt: new Date("2026-01-05T09:00:00Z") },
+      {
+        count: 2,
+        arrivals: [2000, 1000],
+        updatedAt: new Date("2026-01-05T09:00:00Z"),
+      },
     ]),
   ),
   $queryRaw: vi.fn(async (first: unknown) => {
@@ -656,6 +660,7 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     expect(data.sokoBotId).toBe(BOT_ID);
     expect(data.roomId).toBe(ROOM_ID);
     expect(data.chatUnreadCount).toBe(2);
+    expect(data.chatUnreadAt).toEqual([2000, 1000]);
     expect(data.chatRoomRevision).toBe("2026-01-05T09:00:00.000Z");
     expect(mockPrisma.$queryRawUnsafe).toHaveBeenCalledWith(
       expect.any(String),
@@ -788,6 +793,7 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
 
     expect(data.projectId).toBe(PROJECT_ID);
     expect(data.chatUnreadCount).toBe(2);
+    expect(data.chatUnreadAt).toEqual([2000, 1000]);
     expect(data.chatRoomRevision).toBe("2026-01-05T09:00:00.000Z");
     expect(data.calendarRevision).toContain("|3|");
     expect(data.updatesRevision).toBe("0::::");

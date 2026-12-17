@@ -78500,6 +78500,13 @@ export const CmoOverviewSchema = {
             type: 'string',
             description: 'Opaque room revision for a conditional read acknowledgement.'
         },
+        chatUnreadAt: {
+            type: 'array',
+            items: {
+                type: 'number'
+            },
+            description: 'When unread messages became readable, newest first (Unix milliseconds, latest 100).'
+        },
         chatUnreadCount: {
             type: 'integer',
             minimum: 0,
@@ -84404,6 +84411,13 @@ export const CmoOverviewShellSchema = {
         chatRoomRevision: {
             type: 'string',
             description: 'Opaque room revision for a conditional read acknowledgement.'
+        },
+        chatUnreadAt: {
+            type: 'array',
+            items: {
+                type: 'number'
+            },
+            description: 'When unread messages became readable, newest first (Unix milliseconds, latest 100).'
         },
         chatUnreadCount: {
             type: 'integer',

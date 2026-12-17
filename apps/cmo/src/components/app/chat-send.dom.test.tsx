@@ -52,11 +52,13 @@ function render(
   overview: CmoOverview,
   actions: Partial<CmoAppActions>,
   initialView: "today" | "calendar" | "chat" = "chat",
+  viewerId?: string,
 ) {
   act(() =>
     root.render(
       <CmoApp
         overview={overview}
+        viewerId={viewerId}
         messages={[]}
         name="Ada"
         email="ada@acme.io"
@@ -140,6 +142,105 @@ it.each([".nav-chat", ".chat-bubble"])(
     expect(badges()).toEqual([]);
   },
 );
+
+it.each([".nav-chat", ".chat-bubble"])(
+  "ignores the backlog and keeps viewed replies clear across stale polls and reloads via %s",
+  async (trigger) => {
+    const viewer = crypto.randomUUID();
+    const history = Array.from({ length: 35 }, (_, i) => 35 - i);
+    const snapshot = (arrivals: number[]) => ({
+      ...cmoOverview(),
+      chatUnreadAt: arrivals,
+      chatUnreadCount: arrivals.length,
+      chatRoomRevision: String(arrivals[0]),
+    });
+    let overview = snapshot(history);
+    const markChatRead = vi.fn(async () => false);
+    const actions = {
+      markChatRead,
+      loadApp: async () => ({
+        overview,
+        messages: [{ ...stored, id: "reply", fromCuso: true, author: "Cuso" }],
+      }),
+    };
+    const badges = () =>
+      Array.from(
+        host.querySelectorAll(".chat-count [aria-hidden]"),
+        (node) => node.textContent,
+      );
+    const refresh = async () => {
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+    };
+    const click = async (selector: string) => {
+      const button = host.querySelector<HTMLElement>(selector);
+      expect(button).toBeTruthy();
+      await act(async () => button?.click());
+    };
+    render(overview, actions, "today", viewer);
+    expect(badges()).toEqual([]);
+    expect(markChatRead).not.toHaveBeenCalled();
+    overview = snapshot([36, ...history]);
+    await refresh();
+    expect(badges()).toEqual(["+1", "+1"]);
+    await click(trigger);
+    expect(markChatRead).toHaveBeenCalledWith("36");
+    overview = snapshot([37, 36, ...history]);
+    await refresh();
+    expect(markChatRead).toHaveBeenCalledWith("37");
+    await click(
+      trigger === ".nav-chat"
+        ? ".nav-main a"
+        : ".chat-dock-action[aria-label='Close chat']",
+    );
+    await refresh();
+    expect(badges()).toEqual([]);
+    act(() => root.unmount());
+    root = createRoot(host);
+    overview = snapshot([38, 37, 36, ...history]);
+    render(overview, actions, "today", viewer);
+    expect(badges()).toEqual(["+1", "+1"]);
+    // A read on another device can shrink the count while a new reply arrives.
+    overview = snapshot([39, 38]);
+    await refresh();
+    expect(badges()).toEqual(["+2", "+2"]);
+  },
+);
+
+it("keeps a visible reply clear when storage is full and the read fails", async () => {
+  const overview = {
+    ...cmoOverview(),
+    chatUnreadAt: [36, 35],
+    chatUnreadCount: 2,
+    chatRoomRevision: "second",
+  };
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => (key.startsWith("cmo-chat-seen:") ? "35" : null),
+    setItem: () => {
+      throw new DOMException("Storage full", "QuotaExceededError");
+    },
+  });
+  render(
+    overview,
+    {
+      loadApp: async () => ({
+        overview,
+        messages: [{ ...stored, fromCuso: true }],
+      }),
+      markChatRead: async () => false,
+    },
+    "today",
+    "reader",
+  );
+  const button = host.querySelector<HTMLButtonElement>(".chat-bubble");
+  expect(button?.getAttribute("aria-label")).toBe(
+    "Chat with Cuso, 1 new message",
+  );
+  await act(async () => button?.click());
+  await act(async () => button?.click());
+  expect(button?.getAttribute("aria-label")).toBe("Chat with Cuso");
+});
 
 it("does not acknowledge a reply when chat closes before the thread arrives", async () => {
   const overview = {
