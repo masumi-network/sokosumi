@@ -57,10 +57,16 @@ describe("claimsAction", () => {
         ownerRequest: request,
         confirmedChanges: [],
       });
-      for (const question of Object.values(call.questions))
+      for (const question of Object.values(call.questions)) {
         expect(question).toMatchObject({
           instructions: expect.stringContaining("Inline drafts"),
         });
+        expect(question).toMatchObject({
+          instructions: expect.stringContaining(
+            "Reporting existing state read from the calendar",
+          ),
+        });
+      }
     }
   });
   it("gives Jev the changes the turn's receipts confirm", async () => {
@@ -75,6 +81,9 @@ describe("claimsAction", () => {
     expect(
       evaluateMock.mock.calls[0][0].questions.claimsAction.instructions,
     ).toContain("scheduled or updated a check-in, schedule, or reminder");
+    expect(
+      evaluateMock.mock.calls[0][0].questions.claimsAction.instructions,
+    ).toContain("Reporting existing state read from the calendar");
     expect(
       evaluateMock.mock.calls[0][0].questions.claimsAction.instructions,
     ).toContain("timing, timezone, status, or updated prompt/scope");

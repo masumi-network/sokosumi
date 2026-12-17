@@ -54,9 +54,11 @@ export function SidebarCreditsRing({
   const arcOffset = creditsArcOffset(summary.remainingRatio);
 
   const label =
-    summary.allowance !== null
+    summary.allowance !== null && summary.available <= summary.allowance
       ? `Credits: ${summary.available.toLocaleString("en")} of ${summary.allowance.toLocaleString("en")} left (${summary.remainingPercent}%)`
-      : `Credits: ${summary.available.toLocaleString("en")} left`;
+      : summary.allowance !== null
+        ? `Credits: ${summary.available.toLocaleString("en")} left (${summary.allowance.toLocaleString("en")}/mo plan)`
+        : `Credits: ${summary.available.toLocaleString("en")} left`;
 
   const supportsNativePopover = () =>
     typeof popoverRef.current?.showPopover === "function" &&
@@ -176,7 +178,8 @@ export function SidebarCreditsRing({
                   </span>{" "}
                   credits left
                 </p>
-                {summary.allowance !== null ? (
+                {summary.allowance !== null &&
+                summary.available <= summary.allowance ? (
                   <span className="credits-pop-pct num">
                     {summary.remainingPercent}%
                   </span>
@@ -184,15 +187,24 @@ export function SidebarCreditsRing({
               </div>
               <p className="credits-pop-sub">
                 {summary.allowance !== null ? (
-                  <>
-                    <span className="num">{formatCredits(summary.used)}</span>{" "}
-                    of{" "}
-                    <span className="num">
-                      {summary.allowance.toLocaleString("en")}
-                    </span>{" "}
-                    used this month
-                    {summary.renews ? <> · Renews {summary.renews}</> : null}
-                  </>
+                  summary.used > summary.allowance ? (
+                    <>
+                      <span className="num">{formatCredits(summary.used)}</span>{" "}
+                      used this month ({summary.allowance.toLocaleString("en")}
+                      /mo plan)
+                      {summary.renews ? <> · Renews {summary.renews}</> : null}
+                    </>
+                  ) : (
+                    <>
+                      <span className="num">{formatCredits(summary.used)}</span>{" "}
+                      of{" "}
+                      <span className="num">
+                        {summary.allowance.toLocaleString("en")}
+                      </span>{" "}
+                      used this month
+                      {summary.renews ? <> · Renews {summary.renews}</> : null}
+                    </>
+                  )
                 ) : summary.used > 0 ? (
                   <>
                     <span className="num">{formatCredits(summary.used)}</span>{" "}

@@ -200,10 +200,10 @@ export async function syncTrackedCompetitorsFromBrandBrain(
   });
 }
 
-/** What a source Core cannot read yet needs, in CMO's words. */
+/** What a source Core cannot read yet needs, in plain founder terms. */
 const CMO_SOURCE_NEEDS = {
-  news: "News search is not set up for CMO yet.",
-  ads: "Reading ads needs CMO's access to Meta's Ad Library, which is not set up yet.",
+  news: "News tracking isn't enabled yet.",
+  ads: "Competitor ad tracking isn't enabled yet.",
 } as const;
 
 /** Cuso's Competitors tab: his Project's page, with the market map's players. */

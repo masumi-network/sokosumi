@@ -182,8 +182,7 @@ export const competitors: CmoCompetitors = {
       news: { status: "ok", needs: null },
       ads: {
         status: "not_configured",
-        needs:
-          "Reading ads needs CMO's access to Meta's Ad Library, which is not set up yet.",
+        needs: "Competitor ad tracking isn't enabled yet.",
       },
       social: { status: "ok", needs: null },
     },

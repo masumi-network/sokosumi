@@ -15,14 +15,17 @@ it("keeps the open post's last line clear of the corner chat button in every lay
 
   const reserves = [
     ...css.matchAll(
-      /\.entry-modal-(?:rail|single) \{[^}]*?padding:\s*\d+px \d+px (\d+)px;/g,
+      /\.entry-modal-(?:preview-col|rail|single) \{[^}]*?padding:\s*\d+px \d+px (\d+)px;/g,
     ),
   ].map((match) => Number(match[1]));
-  // The rail, the rail on a phone, and the single column.
-  expect(reserves).toHaveLength(3);
+  // The desktop preview column, the rail, the rail on a phone, and the single column.
+  expect(reserves).toHaveLength(4);
   for (const reserve of reserves) {
     expect(reserve).toBeGreaterThanOrEqual(covered + 16);
   }
+  expect(css).toMatch(
+    /@media \(min-width:\s*861px\)\s*\{\s*\.entry-modal-wide \.cuso-corner \{/,
+  );
 });
 
 it("lets a post's state wrap in the open post, so its reason never pushes the sheet wider", () => {

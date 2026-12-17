@@ -93,7 +93,7 @@ describe("CreditsCard", () => {
     const text = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
     expect(text).toContain("23,400 credits available");
-    expect(text).toContain("Each Muse image costs 1 credit.");
+    expect(text).toContain("Each generated image starts at 1 credit.");
     expect(text).toContain("Each counts separately. Other models cost more.");
     expect(text).toContain("1,600 of 25,000 monthly credits used");
     expect(text).toContain("Renews 13 Jan");
@@ -142,5 +142,31 @@ describe("CreditsCard", () => {
     expect(text).toContain("200 credits used in the last 30 days");
     expect(text).toContain("Strategy, writing and chat");
     expect(html).not.toContain('role="progressbar"');
+  });
+
+  it("formats over-allowance spend without awkward 'X of Y' phrasing across card and month summary", () => {
+    const usage = sampleUsage({
+      period: "billing_period",
+      allowanceCredits: 25_000,
+      usedCredits: 81_919,
+    });
+    expect(monthSpendSummary(usage)?.headline).toBe(
+      "81,919 credits used this month (25,000/mo plan)",
+    );
+    const html = renderToStaticMarkup(
+      <CreditsCard
+        billing={cmoBilling({
+          tier: "growth",
+          interval: "month",
+          status: "active",
+          availableCredits: 796_030,
+          usage,
+        })}
+        topUp={null}
+      />,
+    );
+    const text = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    expect(text).toContain("81,919 credits used this month (25,000/mo plan)");
+    expect(text).not.toContain("81,919 of 25,000");
   });
 });

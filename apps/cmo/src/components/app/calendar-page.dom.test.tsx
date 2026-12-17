@@ -1094,3 +1094,74 @@ it("renders withoutPicture drafts as openable Needs visual cards instead of Bein
   expect(sheet).not.toBeNull();
   expect(sheet?.textContent).toContain("No visual yet.");
 });
+
+it("rounds calendar pillar shares with largest-remainder so percentages sum to 100%", async () => {
+  const baseStrategy = overview.approvedStrategy ?? overview.strategy;
+  if (!baseStrategy) throw new Error("Expected fixture strategy");
+
+  const makeEntry = (id: string, day: number, pillar: string) => ({
+    id,
+    socialPostId: id,
+    date: `2026-11-${String(day).padStart(2, "0")}`,
+    time: "09:00",
+    channel: "x",
+    format: "post",
+    title: `${pillar} ${id}`,
+    pillar,
+    draft: `Draft for ${id}.`,
+    status: "scheduled" as const,
+  });
+
+  // 28 posts split 8 / 6 / 8 / 6 would naive-round to 29 + 21 + 29 + 21 = 100,
+  // whereas 3 equal pillars of 1 post each (33.33%) or 9/4/4/11 (32.14/14.29/14.29/39.29)
+  // and 7/7/7/7 vs 1/1/1 (33/33/33 = 99) or 2/2/2/1 (29/29/29/14 = 101) fail naive rounding.
+  const calendar = [
+    makeEntry("p1-1", 1, "Alpha"),
+    makeEntry("p1-2", 2, "Alpha"),
+    makeEntry("p2-1", 3, "Beta"),
+    makeEntry("p2-2", 4, "Beta"),
+    makeEntry("p3-1", 5, "Gamma"),
+    makeEntry("p3-2", 6, "Gamma"),
+    makeEntry("p4-1", 7, "Delta"),
+  ];
+
+  const nextStrategy = {
+    ...baseStrategy,
+    pillars: [
+      { name: "Alpha", share: 30, why: "A" },
+      { name: "Beta", share: 30, why: "B" },
+      { name: "Gamma", share: 25, why: "C" },
+      { name: "Delta", share: 15, why: "D" },
+    ],
+    calendar,
+  };
+
+  await act(async () =>
+    root.render(
+      <CalendarPage
+        overview={{
+          ...overview,
+          strategy: nextStrategy,
+          approvedStrategy: nextStrategy,
+          production: {
+            ...overview.production,
+            beyondPlan: [],
+            parkedForChannel: [],
+          },
+        }}
+        drafts={drafts()}
+        onAsk={async () => {}}
+      />,
+    ),
+  );
+
+  const pillarGroup = container.querySelector('[aria-label="Pillar"]');
+  if (!pillarGroup) throw new Error("Missing Pillar filter group");
+  const percents = [...pillarGroup.querySelectorAll(".num")]
+    .map((el) => el.textContent?.trim() ?? "")
+    .filter((t) => /^\d+%$/.test(t))
+    .map((t) => Number.parseInt(t, 10));
+
+  expect(percents).toHaveLength(4);
+  expect(percents.reduce((a, b) => a + b, 0)).toBe(100);
+});
