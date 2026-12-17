@@ -235,8 +235,12 @@ export function useNotificationDelivery(): NotificationDelivery {
     // is per kind, so two kinds can ask within one write of each other: the
     // second would read the same stale answer as the first, subscribe on top
     // of it, and release the shared row while the first is still running.
-    if (!userId || push.isSaving || !push.canToggleAccount) {
+    if (!userId) {
+      toast.error(t("error"));
       return false;
+    }
+    if (push.isSaving || !push.canToggleAccount) {
+      return true;
     }
 
     const env = getEnvPublicConfig();
@@ -358,10 +362,9 @@ export function useNotificationDelivery(): NotificationDelivery {
 
     // A later edit to the same rows supersedes their pending retry.
     if (
-      failedPush?.changes.some(({ category }) =>
-        categories.includes(category),
-      ) &&
-      !asksForPush
+      failedPush &&
+      failedPush.changes !== changes &&
+      failedPush.changes.some(({ category }) => categories.includes(category))
     ) {
       setFailedPush(null);
     }

@@ -367,9 +367,8 @@ export function usePushPreference(userId: string | undefined): PushPreference {
 
       const { activatePush } = await loadPushActivation();
       const subscribed = await activatePush(sessionUserId);
-      if (!subscribed) throw new Error("The browser did not enable push");
-      await clearPushDeviceSnapshot(queryClient, sessionUserId);
-      return true;
+      if (subscribed) await clearPushDeviceSnapshot(queryClient, sessionUserId);
+      return subscribed;
     },
     [queryClient],
   );

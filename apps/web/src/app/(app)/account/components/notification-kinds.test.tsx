@@ -32,6 +32,7 @@ let isInstallable = false;
 let isBlocked = false;
 /** A push write of any kind is already running. */
 let isSaving = false;
+let canToggleAccount = true;
 let marketing = false;
 /** A marketing write is already in flight when the row is drawn. */
 let marketingSaving = false;
@@ -73,7 +74,7 @@ vi.mock("@/hooks/effects/use-push-preference", () => ({
     isSupported,
     isInstallable,
     isBlocked,
-    canToggleAccount: true,
+    canToggleAccount,
     // The real hook's rule: a session, a browser that can subscribe, and
     // consent already standing.
     canToggleDevice: isSupported === true && !isBlocked && isAccountEnabled,
@@ -411,6 +412,7 @@ describe("NotificationKinds", () => {
     isInstallable = false;
     isBlocked = false;
     isSaving = false;
+    canToggleAccount = true;
     marketing = false;
     marketingSaving = false;
     session = { user: { id: "user_1" } };
@@ -2179,6 +2181,18 @@ describe("NotificationKinds", () => {
     await toggle("kindSystem", "channelPush");
 
     expect(setAccountEnabled).toHaveBeenCalledTimes(1);
+    expect(patchMyPreferences).toHaveBeenCalledTimes(1);
+    expect(written("SYSTEM", "OS_BANNER")).toBe(true);
+  });
+
+  it("saves the delivery choice while account opt-in is loading", async () => {
+    canToggleAccount = false;
+    isAccountEnabled = false;
+    renderKinds();
+    await toggle("kindSystem", "channelPush");
+    expect(setAccountEnabled).not.toHaveBeenCalled();
+    expect(patchMyPreferences).toHaveBeenCalledTimes(1);
+    expect(written("SYSTEM", "OS_BANNER")).toBe(true);
   });
 
   it("shows the loading bar throughout push activation and prevents another press", async () => {
@@ -2308,21 +2322,22 @@ describe("NotificationKinds", () => {
     expect(screen.queryByText("pushEnableError")).toBeNull();
   });
 
-  it("retries a failed device activation from the phone cell", async () => {
+  it("retries a failed device activation from an expanded phone cell", async () => {
     expectConsole("error", "Failed to activate push from a delivery control");
     isDeviceEnabled = false;
     setDeviceEnabled.mockRejectedValueOnce(new Error("registration failed"));
     renderKinds();
+    await openGroup("groupTask");
 
-    await toggle("kindSystem", "channelPush");
+    await toggle("kindTaskUpdate", "channelPush");
     expect(patchMyPreferences).not.toHaveBeenCalled();
-    expect(cellFor("kindSystem", "channelPush")).toHaveAttribute(
+    expect(cellFor("kindTaskUpdate", "channelPush")).toHaveAttribute(
       "aria-pressed",
       "false",
     );
     await userEvent.click(screen.getByRole("button", { name: "pushRetry" }));
     expect(setDeviceEnabled).toHaveBeenCalledTimes(2);
-    expect(written("SYSTEM", "OS_BANNER")).toBe(true);
+    expect(written("TASK_UPDATE", "OS_BANNER")).toBe(true);
   });
 
   it("retries the browser banner without changing the saved channels", async () => {
@@ -2347,9 +2362,73 @@ describe("NotificationKinds", () => {
     renderKinds();
     await pickPreset("groupChat", "presetMost");
     expect(screen.getByRole("alert")).toHaveTextContent("pushEnableError");
+    expect(presetButton("groupChat")).toHaveTextContent("presetEssential");
+    expect(patchMyPreferences).not.toHaveBeenCalled();
     await pickPreset("groupChat", "presetAppOnly");
     expect(screen.queryByText("pushRetry")).toBeNull();
     expect(written("CHAT_MENTION", "OS_BANNER")).toBe(false);
+  });
+
+  it("drops the old retry when a replacement push preset is declined in preview", async () => {
+    expectConsole("error", "Failed to activate push from a delivery control");
+    vercelEnv = "preview";
+    isAccountEnabled = false;
+    const confirm = vi
+      .fn()
+      .mockReturnValueOnce(true)
+      .mockReturnValueOnce(false);
+    vi.stubGlobal("confirm", confirm);
+    setAccountEnabled.mockRejectedValueOnce(new Error("registration failed"));
+    renderKinds();
+    await pickPreset("groupChat", "presetMost");
+    expect(screen.getByText("pushRetry")).toBeVisible();
+    await pickPreset("groupChat", "presetEssential");
+    expect(confirm).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
+    expect(screen.queryByText("pushRetry")).toBeNull();
+    expect(patchMyPreferences).not.toHaveBeenCalled();
+  });
+
+  it("shows permission advice instead of retry after a block, even with no saved push cells", async () => {
+    expectConsole("error", "Failed to activate push from a delivery control");
+    isAccountEnabled = false;
+    setAccountEnabled.mockRejectedValueOnce(new Error("registration failed"));
+    const view = renderKinds(
+      MATRIX.map((cell) =>
+        cell.channel === "OS_BANNER" ? { ...cell, enabled: false } : cell,
+      ),
+    );
+    await pickPreset("groupChat", "presetMost");
+    expect(presetButton("groupChat")).toHaveTextContent("presetAppOnly");
+    expect(screen.getByText("pushRetry")).toBeVisible();
+    isBlocked = true;
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <AccountHost />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText("pushBannerDeniedBody")).toBeVisible();
+    expect(screen.queryByText("pushEnableError")).toBeNull();
+    expect(screen.queryByText("pushRetry")).toBeNull();
+  });
+
+  it("does not offer another account's failed delivery choice", async () => {
+    expectConsole("error", "Failed to activate push from a delivery control");
+    isAccountEnabled = false;
+    setAccountEnabled.mockRejectedValueOnce(new Error("registration failed"));
+    const view = renderKinds();
+    await pickPreset("groupChat", "presetMost");
+    expect(screen.getByText("pushRetry")).toBeVisible();
+    session = { user: { id: "user_2" } };
+    queryClient.setQueryData(getMyPreferencesQueryKey("user_2"), response());
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <AccountHost />
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByText("pushRetry")).toBeNull();
+    expect(screen.queryByText("pushEnableError")).toBeNull();
+    expect(patchMyPreferences).not.toHaveBeenCalled();
   });
 
   it("does not ask for push when the write leaves no push on", async () => {
