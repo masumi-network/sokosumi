@@ -273,7 +273,7 @@ jobs:
         run: |
           SPLIT_LAYOUT_RUN=must-pass RUN_DATABASE_INTEGRATION_TESTS=true POSTGRES_TEST_DATABASE_PER_WORKER=true \
             pnpm --filter core --fail-if-no-match test .postgres.test.ts \
-            --passWithNoTests=false
+            --passWithNoTests=false --maxWorkers=4
 
       # Only the listed files. They are expected to fail, so Vitest's exit
       # code is not the verdict: the check after it requires every listed
