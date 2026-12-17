@@ -8,6 +8,7 @@ import {
 } from "../../src/auth/auth-manager.js";
 import { resolveCliConfig } from "../../src/auth/config.js";
 import type { CredentialStore } from "../../src/auth/secure-store.js";
+import { classifyError } from "../../src/cli/errors.js";
 
 const emptyApiKeyStore: CredentialStore<{ apiKey: string }> = {
   read: () => null,
@@ -298,4 +299,71 @@ test("a concurrent caller's abort does not cancel the shared refresh for other c
   await assert.rejects(firstCall, /first timed out/);
   assert.equal(await secondCall, "fresh");
   assert.equal(writes.at(-1)?.refreshToken, "rotated-refresh-token");
+});
+
+function expiredManager(
+  refreshTokenFn: (request: RefreshTokenRequest) => Promise<OAuthCredentials>,
+): AuthManager {
+  return new AuthManager({
+    credentialStore: {
+      read: () => ({
+        authToken: "expired-access-token",
+        refreshToken: "refresh-token",
+        expiresAt: "2020-01-01T00:00:00.000Z",
+      }),
+      write: () => {},
+      clear: () => {},
+    },
+    apiKeyStore: emptyApiKeyStore,
+    refreshTokenFn,
+    environment: {},
+  });
+}
+
+const refreshArgs = {
+  clientId: "cli-client",
+  authBaseUrl: "https://api.sokosumi.com/auth",
+};
+
+test("a caller arriving after the refresh was aborted waits for it, then refreshes fresh", async () => {
+  let inFlight = 0;
+  let maxInFlight = 0;
+  let calls = 0;
+  const manager = expiredManager(async (request) => {
+    calls += 1;
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    try {
+      if (calls === 1) {
+        await new Promise((_, reject) =>
+          request.signal?.addEventListener("abort", () =>
+            setTimeout(() => reject(request.signal?.reason), 20),
+          ),
+        );
+      }
+      return { authToken: "fresh" };
+    } finally {
+      inFlight -= 1;
+    }
+  });
+  const first = new AbortController();
+  const firstCall = manager.getAuthTokenAsync({
+    ...refreshArgs,
+    signal: first.signal,
+  });
+  first.abort(new Error("first gone"));
+  await assert.rejects(firstCall, /first gone/);
+  const late = await manager.getAuthTokenAsync(refreshArgs);
+  assert.equal(late, "fresh");
+  assert.equal(calls, 2);
+  assert.equal(maxInFlight, 1);
+});
+
+test("a refresh timeout classifies as TIMEOUT", async () => {
+  const manager = expiredManager(async () => {
+    throw new DOMException("timed out", "TimeoutError");
+  });
+  const error = await manager.getAuthTokenAsync(refreshArgs).catch((e) => e);
+  assert.equal(classifyError(error).code, "TIMEOUT");
+  assert.equal(classifyError(error).exitCode, 8);
 });

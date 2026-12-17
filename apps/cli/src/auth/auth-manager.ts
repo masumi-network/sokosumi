@@ -1,3 +1,4 @@
+import { CliError } from "../cli/errors.js";
 import { MAINNET_OAUTH_CLIENT_ID, resolveCliConfig } from "./config.js";
 import { refreshAccessToken } from "./oauth.js";
 import {
@@ -68,6 +69,17 @@ function hasUsableExpiry(expiresAt: string | null | undefined): boolean {
 }
 
 const REFRESH_TIMEOUT_MS = 30_000;
+
+function waitFor<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
 
 export class AuthManager {
   private readonly credentialStore: CredentialStore<OAuthCredentials>;
@@ -227,29 +239,44 @@ export class AuthManager {
     if (!refreshToken || !resolvedClientId) return null;
 
     // The refresh is shared, so it must not take any one caller's signal: an
-    // abort by the first caller would fail every caller that joined it, and
-    // could land after the server rotated the refresh token. It keeps its own
-    // bounded timeout; each caller only stops waiting on its own signal.
+    // abort by the first caller would fail every caller that joined it. It
+    // keeps its own bounded timeout; each caller only stops waiting on its own
+    // signal. The connection closes early only when no caller is left waiting.
     signal?.throwIfAborted();
+    // Never join a refresh that was aborted, and never race it with a second
+    // rotation: wait for it to settle, then start fresh.
+    while (this.refreshPromise && this.refreshAbort?.signal.aborted) {
+      await waitFor(
+        this.refreshPromise.catch(() => null),
+        signal,
+      );
+    }
     if (!this.refreshPromise) {
       const refreshAbort = new AbortController();
       this.refreshAbort = refreshAbort;
       this.refreshWaiters = 0;
       this.refreshPromise = (async () => {
-        const refreshed = await this.refreshTokenFn({
-          authBaseUrl:
-            authBaseUrl || resolveCliConfig({ env: environment }).authBaseUrl,
-          clientId: resolvedClientId,
-          clientSecret:
-            clientSecret ||
-            environment.SOKOSUMI_OAUTH_CLIENT_SECRET ||
-            undefined,
-          refreshToken,
-          signal: AbortSignal.any([
-            refreshAbort.signal,
-            AbortSignal.timeout(REFRESH_TIMEOUT_MS),
-          ]),
-        });
+        let refreshed: Awaited<ReturnType<RefreshTokenFn>>;
+        try {
+          refreshed = await this.refreshTokenFn({
+            authBaseUrl:
+              authBaseUrl || resolveCliConfig({ env: environment }).authBaseUrl,
+            clientId: resolvedClientId,
+            clientSecret:
+              clientSecret ||
+              environment.SOKOSUMI_OAUTH_CLIENT_SECRET ||
+              undefined,
+            refreshToken,
+            signal: AbortSignal.any([
+              refreshAbort.signal,
+              AbortSignal.timeout(REFRESH_TIMEOUT_MS),
+            ]),
+          });
+        } catch (error) {
+          if (error instanceof Error && error.name === "TimeoutError")
+            throw new CliError("TIMEOUT", "Token refresh timed out.");
+          throw error;
+        }
         const nextCredentials: OAuthCredentials = {
           ...this.credentials,
           ...refreshed,
@@ -259,24 +286,21 @@ export class AuthManager {
         this.saveCredentials(nextCredentials);
         return nextCredentials.authToken;
       })();
+      const created = this.refreshPromise;
+      // Clear on settle so a later caller never joins a stale refresh.
+      const settled = () => {
+        if (this.refreshPromise === created) this.refreshPromise = null;
+      };
+      created.then(settled, settled);
     }
 
     const shared = this.refreshPromise;
-    // Clear on settle (not per caller) so a later caller never joins a stale refresh.
-    const settled = () => {
-      if (this.refreshPromise === shared) this.refreshPromise = null;
-    };
-    shared.then(settled, settled);
-    if (!signal) {
-      this.refreshWaiters += 1;
-      return shared;
-    }
     this.refreshWaiters += 1;
     const abort = this.refreshAbort;
+    if (!signal) return shared;
     return new Promise<string | null>((resolve, reject) => {
       const onAbort = () => {
         reject(signal.reason);
-        // Close the connection only once no caller is still waiting on it.
         if (--this.refreshWaiters === 0 && this.refreshPromise === shared)
           abort?.abort(signal.reason);
       };
