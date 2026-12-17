@@ -145,6 +145,16 @@ vi.mock("@/lib/image-studio/reference-files", () => ({
     async ({ resourceIds }: { resourceIds: string[] }) => resourceIds,
   ),
 }));
+vi.mock("@/lib/drive-blob", () => ({
+  driveHead: vi.fn(async (pathname: string) => ({
+    access: "public",
+    url: `https://blob.test/${pathname}`,
+    size: 68,
+  })),
+  driveReadUrl: vi.fn(
+    async (pathname: string) => `https://blob.test/${pathname}`,
+  ),
+}));
 vi.mock("@/lib/soko-bot/voiceover", () => ({
   speakVoiceover: speakVoiceoverMock,
 }));
@@ -2524,6 +2534,64 @@ describe("commercial production", () => {
     );
     expect(filmMocks.directCommercial).not.toHaveBeenCalled();
     expect(submitToQueueMock).not.toHaveBeenCalled();
+  });
+
+  it("accepts Drive image files as product proof even without studio assetIds or website", async () => {
+    projectFindUniqueMock.mockResolvedValue({ websiteUrl: null });
+    // Minimal 1x1 PNG so Sharp's keepVideoPicture succeeds in prepareCommercial.
+    const png1x1 = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+      "base64",
+    );
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(png1x1, {
+        status: 200,
+        headers: { "content-type": "image/png" },
+      }),
+    );
+    try {
+      const driveId = "22222222-2222-4222-8222-222222222222";
+      const job = await createCommercialVideoJob({
+        ...request,
+        files: {
+          ids: [driveId],
+          actor: {
+            userId: request.userId,
+            organizationId: null,
+            kind: "soko_bot",
+          },
+        },
+      });
+      expect(job.status).toBe("QUEUED");
+      expect(stored.referenceFileIds).toEqual([driveId]);
+      expect(stored.referenceAssetIds).toEqual([]);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it("rejects more than 4 combined studio assets and Drive image files on a commercial", async () => {
+    await expect(
+      createCommercialVideoJob({
+        ...request,
+        assetIds: [
+          "11111111-1111-4111-8111-111111111111",
+          "11111111-1111-4111-8111-111111111112",
+          "11111111-1111-4111-8111-111111111113",
+        ],
+        files: {
+          ids: [
+            "22222222-2222-4222-8222-222222222221",
+            "22222222-2222-4222-8222-222222222222",
+          ],
+          actor: {
+            userId: request.userId,
+            organizationId: null,
+            kind: "soko_bot",
+          },
+        },
+      }),
+    ).rejects.toThrow("Choose at most 4 distinct images.");
   });
   it("keeps a slow preview claimed without marking it sent", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });

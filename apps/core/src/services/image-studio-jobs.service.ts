@@ -531,6 +531,8 @@ export interface CreateImageJobInput {
   referenceFileIds?: string[];
   /** The REST caller, whose file access must be checked for new requests. */
   referenceFileActor?: FileActor;
+  /** Override the default reference-image cap (e.g. short videos allow up to 6). */
+  maxReferences?: number;
   /**
    * Reference library images sent first, as the style to borrow. Core only:
    * Cuso's media maker sets them, no route does.
@@ -838,14 +840,13 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
       }
     }
 
+    const maxReferences =
+      input.maxReferences ?? LIMITS.IMAGE_STUDIO_MAX_REFERENCES_PER_JOB;
     const referenceCount =
       input.referenceAssetIds.length + (input.referenceFileIds?.length ?? 0);
-    if (
-      input.referenceFileActor &&
-      referenceCount > LIMITS.IMAGE_STUDIO_MAX_REFERENCES_PER_JOB
-    ) {
+    if (input.referenceFileActor && referenceCount > maxReferences) {
       throw unprocessableEntity(
-        `Choose up to ${LIMITS.IMAGE_STUDIO_MAX_REFERENCES_PER_JOB} reference images.`,
+        `Choose up to ${maxReferences} reference images.`,
       );
     }
 
@@ -3293,6 +3294,8 @@ interface CommercialScope {
   userId: string;
   idempotencyKey: string;
   forCmoMonth?: boolean;
+  /** Drive image files attached as product proof; actor is verified in reserveAndSend. */
+  files?: { ids: string[]; actor: FileActor };
 }
 
 export async function createCommercialVideoJob(
@@ -3309,6 +3312,9 @@ export async function createCommercialVideoJob(
       "Check the commercial brief and choose 15 or 30 seconds.",
     );
   const brief = parsed.data;
+  const fileIds = [...new Set(input.files?.ids ?? [])];
+  if (brief.assetIds.length + fileIds.length > 4)
+    throw unprocessableEntity("Choose at most 4 distinct images.");
   const chargedCredits = creditsPerCommercialVideo(brief.durationSeconds);
   if (brief.maxCredits !== undefined && chargedCredits > brief.maxCredits)
     throw unprocessableEntity(
@@ -3317,7 +3323,7 @@ export async function createCommercialVideoJob(
   if (posesAsCustomerTestimonial(brief.prompt))
     throw unprocessableEntity(TALKING_VIDEO_TESTIMONIAL_MESSAGE);
   const siteShots = await talkingVideoShowsSite(input.projectId);
-  if (!brief.assetIds.length && !siteShots)
+  if (!brief.assetIds.length && !fileIds.length && !siteShots)
     throw unprocessableEntity(
       "Add a product image or a Project website for the demonstration.",
     );
@@ -3356,6 +3362,9 @@ export async function createCommercialVideoJob(
     model: commercialShots(brief.durationSeconds)[0]!.model.endpoint,
     settings,
     referenceAssetIds: brief.assetIds,
+    ...(fileIds.length > 0 && input.files
+      ? { referenceFileIds: fileIds, referenceFileActor: input.files.actor }
+      : {}),
     parentAssetId: null,
     organizationId: access.organizationId,
     chargedCredits,
@@ -4013,6 +4022,7 @@ export async function createShortVideoJob(input: CreateShortVideoJobInput) {
     referenceAssetIds: input.pictures.assetIds,
     referenceFileIds: input.pictures.fileIds,
     referenceFileActor: input.pictures.actor,
+    maxReferences: SHORT_VIDEO_MAX_PICTURES,
     parentAssetId: null,
     organizationId: access.organizationId,
     chargedCredits: creditsPerShortVideo(input.script, input.format),
@@ -4539,7 +4549,8 @@ function automatedRequestKind(
   idempotencyKey: string,
 ): "soko_bot" | "interactive" {
   return idempotencyKey.startsWith("soko-bot:") ||
-    idempotencyKey.startsWith("cmo-media:")
+    idempotencyKey.startsWith("cmo-media:") ||
+    idempotencyKey.startsWith(CMO_COMMERCIAL_PREFIX)
     ? "soko_bot"
     : "interactive";
 }

@@ -208,6 +208,7 @@ const {
     credits: vi.fn(),
     readBytes: vi.fn(),
     assetFindFirst: vi.fn(),
+    assetFindMany: vi.fn().mockResolvedValue([]),
     jobFindUnique: vi.fn(),
     referenceFindUnique: vi.fn(),
     toolCallFindFirst: vi.fn(),
@@ -718,7 +719,10 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     dataRoom: { findMany: files.rooms },
     contact: { findUniqueOrThrow: research.contactName },
-    projectImageAsset: { findFirst: images.assetFindFirst },
+    projectImageAsset: {
+      findFirst: images.assetFindFirst,
+      findMany: images.assetFindMany,
+    },
     project: {
       findFirst: social.postingInstructions,
       findMany: projectFindManyMock,
@@ -18101,6 +18105,8 @@ describe("Content Studio video tools", () => {
   };
   beforeEach(() => {
     images.access.mockResolvedValue({ organizationId: null });
+    images.assetFindMany.mockResolvedValue([]);
+    files.loadLive.mockResolvedValue([]);
     images.createCommercialVideo.mockReset();
     images.createShortVideo.mockReset();
     images.createVideo.mockReset();
@@ -18160,6 +18166,131 @@ describe("Content Studio video tools", () => {
     expect(images.createVideo).not.toHaveBeenCalled();
   });
 
+  it("routes Drive image file ids passed in commercial assetIds into commercial files with owner actor", async () => {
+    const studioId = "11111111-1111-4111-8111-111111111111";
+    const driveScreenshotId = "22222222-2222-4222-8222-222222222222";
+    workspaceFindUniqueMock.mockResolvedValue({
+      id: SCOPE.workspaceId,
+      organizationId: null,
+    });
+    images.createCommercialVideo.mockResolvedValue({
+      id: "ad-drive-1",
+      status: "QUEUED",
+    });
+    images.assetFindMany.mockResolvedValueOnce([{ id: studioId }]);
+    files.loadLive.mockResolvedValueOnce([
+      {
+        id: driveScreenshotId,
+        sourceKind: "DRIVE_UPLOAD",
+        mimeType: "image/png",
+      },
+    ]);
+    const result = await edited(cuso, {
+      ...commercial,
+      edit: {
+        ...commercial.edit,
+        assetIds: [studioId, driveScreenshotId],
+      },
+    });
+    expect(result).toMatchObject({ jobId: "ad-drive-1", status: "QUEUED" });
+    expect(images.createCommercialVideo).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        assetIds: [studioId],
+        files: {
+          ids: [driveScreenshotId],
+          actor: expect.objectContaining({
+            userId: SCOPE.userId,
+            kind: "soko_bot",
+          }),
+        },
+      }),
+    );
+  });
+
+  it("keeps non-image or non-DRIVE_UPLOAD ids in assetIds (failing closed downstream) and splits Drive images on 6-picture shorts", async () => {
+    const pdfId = "33333333-3333-4333-8333-333333333333";
+    const taskOutputId = "44444444-4444-4444-8444-444444444444";
+    const driveIds = [
+      "55555555-5555-4555-8555-555555555551",
+      "55555555-5555-4555-8555-555555555552",
+      "55555555-5555-4555-8555-555555555553",
+      "55555555-5555-4555-8555-555555555554",
+      "55555555-5555-4555-8555-555555555555",
+      "55555555-5555-4555-8555-555555555556",
+    ];
+    workspaceFindUniqueMock.mockResolvedValue({
+      id: SCOPE.workspaceId,
+      organizationId: null,
+    });
+    images.createCommercialVideo.mockResolvedValue({
+      id: "ad-fail-closed",
+      status: "QUEUED",
+    });
+    images.assetFindMany.mockResolvedValueOnce([]);
+    files.loadLive.mockResolvedValueOnce([
+      { id: pdfId, sourceKind: "DRIVE_UPLOAD", mimeType: "application/pdf" },
+      { id: taskOutputId, sourceKind: "TASK_OUTPUT", mimeType: "image/png" },
+    ]);
+    await edited(cuso, {
+      ...commercial,
+      edit: { ...commercial.edit, assetIds: [pdfId, taskOutputId] },
+    });
+    expect(images.createCommercialVideo).toHaveBeenCalledExactlyOnceWith(
+      expect.not.objectContaining({ files: expect.anything() }),
+    );
+    expect(images.createCommercialVideo).toHaveBeenCalledWith(
+      expect.objectContaining({ assetIds: [pdfId, taskOutputId] }),
+    );
+
+    images.createShortVideo.mockResolvedValue({
+      id: "short-6-drive",
+      status: "QUEUED",
+    });
+    images.assetFindMany.mockResolvedValueOnce([]);
+    files.loadLive.mockResolvedValueOnce(
+      driveIds.map((id) => ({
+        id,
+        sourceKind: "DRIVE_UPLOAD",
+        mimeType: "image/jpeg",
+      })),
+    );
+    const script =
+      "Three emails to book a table? One link shows every free time. Pick yours.";
+    await edited(
+      {
+        ...ownerChat,
+        turn: {
+          ...ownerChat.turn,
+          versionId: "v45",
+          sokoBotId: SCOPE.sokoBotId,
+        },
+      },
+      {
+        projectId: "project-1",
+        maxCredits: 100,
+        edit: {
+          kind: "short",
+          format: "voiceover",
+          hookLine: "Three emails?",
+          script,
+          assetIds: driveIds,
+        },
+      },
+    );
+    expect(images.createShortVideo).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        pictures: {
+          assetIds: [],
+          fileIds: driveIds,
+          actor: expect.objectContaining({
+            userId: SCOPE.userId,
+            kind: "soko_bot",
+          }),
+        },
+      }),
+    );
+  });
+
   it("routes a TikTok through the short edit with its hook and real imagery", async () => {
     images.createShortVideo.mockResolvedValue({
       id: "short-1",
@@ -18168,6 +18299,7 @@ describe("Content Studio video tools", () => {
     const script =
       "Three emails to book a table? One link shows every free time. Pick yours.";
     const assetIds = ["11111111-1111-4111-8111-111111111111"];
+    images.assetFindMany.mockResolvedValueOnce([{ id: assetIds[0] }]);
     const result = await edited(
       {
         ...ownerChat,
