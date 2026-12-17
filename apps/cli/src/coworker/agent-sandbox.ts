@@ -119,9 +119,17 @@ function real(path: string): string {
   return realpathSync.native(path);
 }
 
-/** `real`, but a folder not made yet (the install's) counts under its nearest existing parent. */
+/**
+ * `real`, but a folder not made yet (the install's) counts under its nearest
+ * existing parent. A link that cannot be resolved is unsafe, not absent.
+ */
 function seen(path: string): string {
-  if (existsSync(path)) return real(path);
+  if (lstatSync(path, { throwIfNoEntry: false }))
+    try {
+      return real(path);
+    } catch {
+      throw new Error(`${path} is a link that cannot be resolved`);
+    }
   const parent = dirname(resolve(path));
   return parent === path ? path : join(seen(parent), basename(path));
 }
@@ -512,6 +520,24 @@ export function checkAgentFolders(
         "--agent-home must not overlap --cwd or the agent's install",
       );
     }
+  }
+}
+
+/** What npm writes (the install folder) must not overlap the working folder or the agent home. */
+export function checkInstallPrefix(
+  prefix: string,
+  cwdPath: string | undefined,
+  homePath: string | undefined,
+): void {
+  const root = seen(prefix);
+  for (const [path, flag] of [
+    [cwdPath, "--cwd"],
+    [homePath, "--agent-home"],
+  ] as const) {
+    if (path === undefined) continue;
+    const other = seen(path);
+    if (within(root, other) || within(other, root))
+      throw new Error(`${flag} must not overlap the agent's install folder`);
   }
 }
 

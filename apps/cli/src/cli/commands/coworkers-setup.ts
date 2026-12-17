@@ -27,7 +27,10 @@ import {
 } from "../../api/services/vendor-service.js";
 import type { CliTargetConfig, RequestNetwork } from "../../auth/config.js";
 import type { CredentialStore } from "../../auth/secure-store.js";
-import { checkAgentFolders } from "../../coworker/agent-sandbox.js";
+import {
+  checkAgentFolders,
+  checkInstallPrefix,
+} from "../../coworker/agent-sandbox.js";
 import {
   assertPinnedClaude,
   CLAUDE_CREDENTIAL_FILE,
@@ -393,6 +396,8 @@ export async function runCoworkersSetup({
       `--agent takes one of: ${CHAT_AGENTS.join(", ")}. Nothing changed.`,
     );
 
+  const renewKey = optionBoolean(options, "renew-key");
+
   let step: StepName = "Vendor";
   let coworker: Coworker | undefined;
   let id = "";
@@ -640,6 +645,11 @@ export async function runCoworkersSetup({
       : choices.roomId
         ? await readRoom(choices.roomId)
         : undefined;
+    if (switching && choices.roomId && !wanted && !room && !renewKey)
+      throw new Halt(
+        check ? "todo" : "stopped",
+        "Switching the agent keeps the saved channel, but it is not available to you any more. Run again with --renew-key to choose a channel and issue a new key.",
+      );
     if (wanted && !room)
       throw new Halt(
         "stopped",
@@ -780,11 +790,16 @@ export async function runCoworkersSetup({
         ? Date.parse(stored.expiresAt)
         : Number.NaN;
       const left = until - context.now();
-      const renew = optionBoolean(options, "renew-key");
+      const renew = renewKey;
       const keep =
         stored?.roomId === roomId &&
         !renew &&
-        (Number.isNaN(until) || left > 0 || switching);
+        (Number.isNaN(until) || left > 0);
+      if (switching && !renew && !keep)
+        throw new Halt(
+          check ? "todo" : "stopped",
+          "Switching the agent keeps the stored key, but it is missing, expired or for another channel. Run again with --renew-key to issue a new one (the old one is revoked), then restart runtime serve.",
+        );
       if (keep && stored)
         record(
           step,
@@ -859,14 +874,11 @@ export async function runCoworkersSetup({
     agent ??= "codex";
     // Another agent than last time: its own folders, and the old choices stay
     // on disk until the new agent is ready, so a stop leaves the old one working.
-    // A switch changes the agent and what belongs to it: the saved room,
-    // organization and working folder stay, and the other agent's own
-    // folders, home and host come back when it is chosen again.
+    // A switch changes the agent and what belongs to it, chosen as in a first
+    // setup: its folder, home and host. The room, Organization and working
+    // folder stay; the working folder is checked like any other.
     const prior: ChatRuntimeChoices = switching
-      ? {
-          cwd: choices.cwd,
-          ...(choices.previous?.agent === agent ? choices.previous : {}),
-        }
+      ? { cwd: choices.cwd }
       : choices;
     const claude = agent === "claude-code";
     const agentPackage = CHAT_AGENT_PACKAGES[agent];
@@ -993,6 +1005,16 @@ export async function runCoworkersSetup({
       }
     };
     folders();
+    // npm writes the whole install folder, not only its node_modules.
+    if (installNow)
+      try {
+        checkInstallPrefix(agentDir, cwd, agentHome);
+      } catch (error) {
+        throw new Halt(
+          "stopped",
+          `${error instanceof Error ? error.message : String(error)}. Choose other folders with --agent-dir, --agent-home${claude ? "" : " and --cwd"}.`,
+        );
+      }
     if (installNow) {
       mkdirSync(agentDir, { recursive: true });
       // No install script runs: npm would run it outside the sandbox.
@@ -1116,16 +1138,6 @@ export async function runCoworkersSetup({
         inferenceHost,
         // Claude Code has no working folder: the saved one waits for Codex.
         ...(cwd ? { cwd } : {}),
-        ...(switching && savedAgent
-          ? {
-              previous: {
-                agent: savedAgent,
-                agentDir: choices.agentDir,
-                agentHome: choices.agentHome,
-                inferenceHost: choices.inferenceHost,
-              },
-            }
-          : {}),
       });
     if (!switching) commit();
     record(

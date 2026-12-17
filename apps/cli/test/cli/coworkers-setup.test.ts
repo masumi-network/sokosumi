@@ -187,7 +187,12 @@ function fakeCore(state: CoreState) {
       throw new Error("Unexpected DELETE");
     },
   };
-  const fetchImpl: typeof fetch = async (input) => {
+  const expired = new Set<string>();
+  const fetchImpl: typeof fetch = async (input, init) => {
+    // Like the real API: a key past its expiry is a 401.
+    const sent = [...new Headers(init?.headers).values()].join(" ");
+    if ([...expired].some((key) => sent.includes(key)))
+      return Response.json({ message: "API key expired" }, { status: 401 });
     assert.equal(
       new URL(String(input)).pathname,
       "/v1/coworkers/me/chat-runtime",
@@ -204,7 +209,7 @@ function fakeCore(state: CoreState) {
           { status: 403 },
         );
   };
-  return { client, fetchImpl, reads, writes };
+  return { client, fetchImpl, reads, writes, expired };
 }
 
 function fresh(): CoreState {
@@ -1436,41 +1441,114 @@ test("runCli switches one Coworker from Codex to Claude Code and back, keeping i
   assert.equal(mid.roomId, "room-1");
   assert.equal(mid.organizationId, ORG.id);
   assert.equal(mid.inferenceHost, "api.anthropic.com");
-  assert.equal(mid.previous?.agentHome, own.agentHome);
 
+  assert.equal(mid.agentDir?.endsWith("claude-agent-acp"), true);
+  assert.notEqual(mid.agentHome, own.agentHome);
+
+  // Back to Codex: its folder and home are chosen as in a first setup, not read back.
+  const codexHome = join(run.homeDir, ".sokosumi", "agents", "codex-home");
+  mkdirSync(join(codexHome, ".codex"), { recursive: true });
+  writeFileSync(join(codexHome, ".codex", "auth.json"), "{}");
   const toCodex = await cli("codex");
   assert.match(toCodex, /stop any running runtime serve/u);
-  assert.deepEqual(
-    { ...readChatRuntimeChoices(target, run.homeDir), previous: undefined },
-    {
-      ...own,
-      roomId: "room-1",
-      organizationId: ORG.id,
-      previous: undefined,
-    },
-  );
+  assert.deepEqual(readChatRuntimeChoices(target, run.homeDir), {
+    agent: "codex",
+    agentDir: join(run.homeDir, ".sokosumi", "agents", "codex-acp"),
+    agentHome: codexHome,
+    cwd: own.cwd,
+    inferenceHost: "api.openai.com",
+    roomId: "room-1",
+    organizationId: ORG.id,
+  });
   assert.equal(JSON.stringify(run.vault.value), key);
   assert.ok(!core.writes.some((write) => write.includes("/api-keys")));
   assert.doesNotMatch(toClaude + toCodex, new RegExp(CLAUDE_KEY, "u"));
 });
 
-test("a switch leaves an expired key alone unless --renew-key is passed", async () => {
+const SWITCH = { yes: true, agent: "claude-code", "model-key-stdin": true };
+const apiKeyWrites = (core: ReturnType<typeof fakeCore>) =>
+  core.writes.filter((write) => write.includes("/api-keys"));
+
+test("a switch stops, instead of calling Core with an expired key or issuing one, unless --renew-key is passed", async () => {
   const core = fakeCore(readyState());
   const run = local([], false, CLAUDE_KEY);
-  savedCodex(run);
+  const { target, own } = savedCodex(run);
   run.vault.value = {
     ...(run.vault.value as ChatRuntimeCredential),
+    apiKey: "coworker_setup_expired_key_0123456789",
     expiresAt: new Date(NOW - DAY).toISOString(),
   };
+  core.expired.add("coworker_setup_expired_key_0123456789");
   const key = JSON.stringify(run.vault.value);
-  const flags = { yes: true, agent: "claude-code", "model-key-stdin": true };
-  const switched = await setup(core, run.context, flags);
-  assert.equal(switched.error, undefined);
+  const stopped = await setup(core, run.context, SWITCH);
+  assert.match(String(stopped.error), /--renew-key/u);
   assert.equal(JSON.stringify(run.vault.value), key);
-  assert.ok(!core.writes.some((write) => write.includes("/api-keys")));
+  assert.deepEqual(apiKeyWrites(core), []);
+  assert.deepEqual(run.ran, []);
+  assert.equal(readChatRuntimeChoices(target, run.homeDir).agent, "codex");
+  assert.equal(
+    readChatRuntimeChoices(target, run.homeDir).agentHome,
+    own.agentHome,
+  );
 
-  await setup(core, run.context, { ...flags, "renew-key": true });
-  assert.ok(core.writes.some((write) => write.includes("/api-keys")));
+  const renewed = await setup(core, run.context, {
+    ...SWITCH,
+    "renew-key": true,
+  });
+  assert.equal(renewed.error, undefined);
+  assert.equal(apiKeyWrites(core).length, 1);
+  assert.equal(
+    readChatRuntimeChoices(target, run.homeDir).agent,
+    "claude-code",
+  );
+});
+
+test("a switch stops when the vault key is missing or for another channel, or the saved channel is gone", async () => {
+  for (const damage of ["missing", "mismatched", "room gone"]) {
+    const state = readyState();
+    const core = fakeCore(state);
+    const run = local([], false, CLAUDE_KEY);
+    const { target } = savedCodex(run);
+    if (damage === "missing") run.vault.value = null;
+    if (damage === "mismatched")
+      run.vault.value = {
+        ...(run.vault.value as ChatRuntimeCredential),
+        roomId: "room-other",
+      };
+    if (damage === "room gone") state.rooms = [];
+    const { error } = await setup(core, run.context, SWITCH);
+    assert.match(String(error), /--renew-key/u, damage);
+    assert.deepEqual(apiKeyWrites(core), [], damage);
+    assert.deepEqual(run.ran, [], damage);
+    assert.equal(readChatRuntimeChoices(target, run.homeDir).agent, "codex");
+  }
+});
+
+test("setup refuses an install folder that holds the agent home, and one that is a link it cannot resolve, before npm runs", async () => {
+  const folders = (run: ReturnType<typeof local>) =>
+    join(run.homeDir, ".sokosumi", "agents");
+  const inside = local();
+  const dir = join(folders(inside), "install");
+  const nested = await setup(fakeCore(readyState()), inside.context, {
+    yes: true,
+    agent: "codex",
+    "agent-dir": dir,
+    "agent-home": join(dir, "home"),
+  });
+  assert.match(String(nested.error), /overlap/u);
+  assert.deepEqual(inside.ran, []);
+
+  const dangling = local();
+  mkdirSync(folders(dangling), { recursive: true });
+  const link = join(folders(dangling), "link");
+  symlinkSync(join(dangling.homeDir, "nowhere"), link);
+  const linked = await setup(fakeCore(readyState()), dangling.context, {
+    yes: true,
+    agent: "codex",
+    "agent-dir": link,
+  });
+  assert.match(String(linked.error), /cannot be resolved/u);
+  assert.deepEqual(dangling.ran, []);
 });
 
 test("a bad --agent stops before setup writes anything", async () => {

@@ -32,11 +32,6 @@ export interface ChatRuntimeChoices {
   agentHome?: string;
   cwd?: string;
   inferenceHost?: string;
-  /** The agent switched away from: its folders and host come back when it is chosen again. */
-  previous?: Pick<
-    ChatRuntimeChoices,
-    "agentDir" | "agentHome" | "inferenceHost"
-  > & { agent: ChatAgent };
 }
 
 export const CHAT_AGENTS = ["codex", "claude-code"] as const;
@@ -166,52 +161,29 @@ export function readChatRuntimeChoices(
       throw unsafe;
     choices[key] = value;
   }
-  const agentFields = (
-    source: Record<string, unknown>,
-    agent: ChatAgent,
-    keys: readonly ("agentDir" | "agentHome" | "cwd")[],
-    into: ChatRuntimeChoices,
-  ) => {
-    for (const key of keys) {
-      const value = source[key];
-      if (value === undefined) continue;
-      if (
-        typeof value !== "string" ||
-        !isAbsolute(value) ||
-        normalize(value) !== value ||
-        value.includes("\0")
-      )
-        throw unsafe;
-      into[key] = value;
-    }
-    const host = source.inferenceHost;
-    if (host !== undefined) {
-      if (
-        typeof host !== "string" ||
-        !CHOICE_INFERENCE_HOSTS[agent].includes(host)
-      )
-        throw unsafe;
-      into.inferenceHost = host;
-    }
-  };
+  for (const key of PATH_KEYS) {
+    const value = parsed[key];
+    if (value === undefined) continue;
+    if (
+      typeof value !== "string" ||
+      !isAbsolute(value) ||
+      normalize(value) !== value ||
+      value.includes("\0")
+    )
+      throw unsafe;
+    choices[key] = value;
+  }
   const agent = parsed.agent ?? "codex";
   if (!CHAT_AGENTS.includes(agent as ChatAgent)) throw unsafe;
   if (parsed.agent !== undefined) choices.agent = agent as ChatAgent;
-  agentFields(parsed, agent as ChatAgent, PATH_KEYS, choices);
-  const previous = parsed.previous;
-  if (previous !== undefined) {
-    const item = previous as Record<string, unknown> | null;
+  const host = parsed.inferenceHost;
+  if (host !== undefined) {
     if (
-      !item ||
-      typeof item !== "object" ||
-      !CHAT_AGENTS.includes(item.agent as ChatAgent)
+      typeof host !== "string" ||
+      !CHOICE_INFERENCE_HOSTS[agent as ChatAgent].includes(host)
     )
       throw unsafe;
-    const kept = { agent: item.agent as ChatAgent } as NonNullable<
-      ChatRuntimeChoices["previous"]
-    >;
-    agentFields(item, kept.agent, ["agentDir", "agentHome"], kept);
-    choices.previous = kept;
+    choices.inferenceHost = host;
   }
   return choices;
 }
@@ -229,7 +201,7 @@ export function writeChatRuntimeChoices(
     throw new Error(
       `${directory} and its parent must be your own directories that only you can write, not links.`,
     );
-  const value: Record<string, unknown> = {
+  const value: Record<string, string> = {
     origin: target.origin,
     network: target.network,
     coworkerId: target.coworkerId,
@@ -243,7 +215,6 @@ export function writeChatRuntimeChoices(
     const item = choices[key];
     if (item) value[key] = item;
   }
-  if (choices.previous) value.previous = choices.previous;
   writePrivateFile(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
