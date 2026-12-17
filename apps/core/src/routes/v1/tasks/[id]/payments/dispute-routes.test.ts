@@ -1,10 +1,18 @@
 import { TaskPaymentClaimStatus } from "@sokosumi/database";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getWebAppBaseUrl } from "@/config/env";
 import { errorHandler } from "@/helpers/error-handler.js";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
-import type { AuthenticationContext } from "@/middleware/auth";
+import type {
+  AuthenticationContext,
+  UserAuthenticationContext,
+} from "@/middleware/auth";
 import { testNetworkScope } from "@/test-fixtures/network-scope";
+import {
+  agentCredentials,
+  expectPersonApprovalRequired,
+} from "@/test-fixtures/person-approval";
 
 const {
   requestRefundMock,
@@ -702,4 +710,33 @@ describe("Masumi TaskPaymentClaim dispute routes & 24h unviewed reminder", () =>
     await sweepMasumiDisputesAndReminders(scope, now);
     expect(requestRefundMock).not.toHaveBeenCalled();
   });
+
+  it.each(
+    agentCredentials({
+      actor: "user",
+      authenticationMethod: "session",
+      userId: "user_owner",
+      organizationId: null,
+      role: "user",
+    } satisfies UserAuthenticationContext),
+  )(
+    "rejects Masumi dispute for %s with person_approval_required (ADR 0077)",
+    async (_label, auth) => {
+      const { app } = createApp(auth);
+      const res = await app.request(
+        "http://localhost/tsk_1/payments/claim_1/dispute",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reason: "Wrong output" }),
+        },
+      );
+
+      await expectPersonApprovalRequired(
+        res,
+        new URL("/tasks/tsk_1", getWebAppBaseUrl()).toString(),
+      );
+      expect(requestRefundMock).not.toHaveBeenCalled();
+    },
+  );
 });

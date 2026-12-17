@@ -32,7 +32,11 @@ import { dispatchTaskNotification } from "@/helpers/task-notifications";
 import prisma from "@/lib/db/prisma";
 import { retriedTransaction } from "@/lib/db/transaction";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { requireInteractiveUserAuthContext } from "@/middleware/auth";
+import {
+  requireInteractiveUserAuthContext,
+  requirePersonApproval,
+  requireUserAuthContext,
+} from "@/middleware/auth";
 import { requireWorkspaceConsentAccess } from "@/routes/v1/workspaces/[id]/ad-data-consent/access";
 import {
   approveTaskSpendRequestSchema,
@@ -242,8 +246,12 @@ export function mapTaskSpendApprovalToSummary(approval: {
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(approveRoute, async (c) => {
-    const userContext = requireInteractiveUserAuthContext(c.var.authContext);
     const { id: taskId, approvalId } = c.req.valid("param");
+    // A person approves third-party Coworker spend in Sokosumi (ADR 0077).
+    const userContext = requirePersonApproval(
+      c.var.authContext,
+      `/tasks/${encodeURIComponent(taskId)}`,
+    );
     const body = c.req.valid("json");
 
     const { task, isWorkspaceAdmin, billingWorkspaceId } =
@@ -646,7 +654,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   });
 
   app.openapi(denyRoute, async (c) => {
-    const userContext = requireInteractiveUserAuthContext(c.var.authContext);
+    const userContext = requireUserAuthContext(c.var.authContext);
     const { id: taskId, approvalId } = c.req.valid("param");
     const body = c.req.valid("json");
 

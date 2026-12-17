@@ -15,9 +15,10 @@ import {
 import { notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import { requireWorkspacePersonApproval } from "@/helpers/workspace-approval-web-path";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { requireInteractiveUserAuthContext } from "@/middleware/auth";
+import { requireUserAuthContext } from "@/middleware/auth";
 import {
   coworkerGrantSchema,
   upsertCoworkerGrantRequestSchema,
@@ -133,7 +134,7 @@ const revokeRoute = createRoute({
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(listRoute, async (c) => {
-    const userContext = requireInteractiveUserAuthContext(c.var.authContext);
+    const userContext = requireUserAuthContext(c.var.authContext);
     const { id } = c.req.valid("param");
     await requireWorkspaceConsentAccess({
       workspaceId: id,
@@ -189,8 +190,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   });
 
   app.openapi(upsertRoute, async (c) => {
-    const userContext = requireInteractiveUserAuthContext(c.var.authContext);
     const { id, coworkerId } = c.req.valid("param");
+    // A person grants or raises spend authority in Sokosumi (ADR 0077).
+    const userContext = await requireWorkspacePersonApproval(
+      c.var.authContext,
+      id,
+    );
     const body = c.req.valid("json");
     await requireWorkspaceConsentAccess({
       workspaceId: id,
@@ -244,7 +249,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   });
 
   app.openapi(pauseRoute, async (c) => {
-    const userContext = requireInteractiveUserAuthContext(c.var.authContext);
+    const userContext = requireUserAuthContext(c.var.authContext);
     const { id, coworkerId } = c.req.valid("param");
     await requireWorkspaceConsentAccess({
       workspaceId: id,
@@ -285,8 +290,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   });
 
   app.openapi(resumeRoute, async (c) => {
-    const userContext = requireInteractiveUserAuthContext(c.var.authContext);
     const { id, coworkerId } = c.req.valid("param");
+    // A person resumes a paused grant in Sokosumi (ADR 0077).
+    const userContext = await requireWorkspacePersonApproval(
+      c.var.authContext,
+      id,
+    );
     await requireWorkspaceConsentAccess({
       workspaceId: id,
       userId: userContext.userId,
@@ -321,7 +330,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   });
 
   app.openapi(revokeRoute, async (c) => {
-    const userContext = requireInteractiveUserAuthContext(c.var.authContext);
+    const userContext = requireUserAuthContext(c.var.authContext);
     const { id, coworkerId } = c.req.valid("param");
     await requireWorkspaceConsentAccess({
       workspaceId: id,

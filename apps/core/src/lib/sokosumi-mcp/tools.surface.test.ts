@@ -107,6 +107,11 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
     id: TASK_ID,
     body: { filename: "brief.pdf", contentType: "application/pdf", size: 2048 },
   },
+  tasks_deny_spend_approval: {
+    id: TASK_ID,
+    approvalId: "01a20919-0000-7000-8000-000000000099",
+    body: { reason: "Over budget" },
+  },
   jobs_list: { workspace: "acme", status: "COMPLETED" },
   jobs_get: { id: "job-1" },
   jobs_input_request: { id: "job-1" },
@@ -365,6 +370,18 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
   users_delete_workspace: { id: "me", workspaceId: "ws-1" },
   workspaces_get: { id: "ws-1" },
   workspaces_ad_data_consent: { id: "ws-1" },
+  workspaces_coworker_grants: { id: "01a20919-0000-7000-8000-000000000098" },
+  workspaces_pause_coworker_grant: {
+    id: "01a20919-0000-7000-8000-000000000098",
+    coworkerId: "cw-1",
+  },
+  workspaces_revoke_coworker_grant: {
+    id: "01a20919-0000-7000-8000-000000000098",
+    coworkerId: "cw-1",
+  },
+  workspaces_third_party_coworker_policy: {
+    id: "01a20919-0000-7000-8000-000000000098",
+  },
   workspaces_calendar_labels: { id: "ws-1", body: { refs: ["ref-1"] } },
   workspaces_design_md: { workspace: "acme" },
   workspaces_adhoc_design_md: {

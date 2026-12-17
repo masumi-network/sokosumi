@@ -4,9 +4,10 @@ import { MemberRole } from "@sokosumi/database";
 import { notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import { requireWorkspacePersonApproval } from "@/helpers/workspace-approval-web-path";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { requireInteractiveUserAuthContext } from "@/middleware/auth";
+import { requireUserAuthContext } from "@/middleware/auth";
 import {
   patchWorkspaceThirdPartyPolicyRequestSchema,
   workspaceThirdPartyPolicySchema,
@@ -68,7 +69,7 @@ const patchRoute = createRoute({
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(getRoute, async (c) => {
-    const userContext = requireInteractiveUserAuthContext(c.var.authContext);
+    const userContext = requireUserAuthContext(c.var.authContext);
     const { id } = c.req.valid("param");
     await requireWorkspaceConsentAccess({
       workspaceId: id,
@@ -94,8 +95,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   });
 
   app.openapi(patchRoute, async (c) => {
-    const userContext = requireInteractiveUserAuthContext(c.var.authContext);
     const { id } = c.req.valid("param");
+    // A person changes third-party coworker workspace policy in Sokosumi (ADR 0077).
+    const userContext = await requireWorkspacePersonApproval(
+      c.var.authContext,
+      id,
+    );
     const body = c.req.valid("json");
     await requireWorkspaceConsentAccess({
       workspaceId: id,

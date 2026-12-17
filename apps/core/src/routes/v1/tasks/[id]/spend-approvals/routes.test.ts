@@ -8,9 +8,17 @@ import {
   TaskStatus,
 } from "@sokosumi/database";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getWebAppBaseUrl } from "@/config/env";
 import { errorHandler } from "@/helpers/error-handler.js";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
-import type { AuthenticationContext } from "@/middleware/auth";
+import type {
+  AuthenticationContext,
+  UserAuthenticationContext,
+} from "@/middleware/auth";
+import {
+  agentCredentials,
+  expectPersonApprovalRequired,
+} from "@/test-fixtures/person-approval";
 
 const {
   prismaTransactionMock,
@@ -150,7 +158,7 @@ function createApp(authContext: AuthenticationContext) {
   return app;
 }
 
-const ownerAuth: AuthenticationContext = {
+const ownerAuth: UserAuthenticationContext = {
   actor: "user",
   authenticationMethod: "session",
   userId: "user_owner",
@@ -718,5 +726,50 @@ describe("Task spend-approval & viewed routes", () => {
       },
     );
     expect(canceledRes.status).toBe(409);
+  });
+
+  it.each(agentCredentials(ownerAuth))(
+    "rejects spend approval for %s with person_approval_required (ADR 0077)",
+    async (_label, auth) => {
+      const app = createApp(auth);
+      const res = await app.request(
+        `http://localhost/tsk_1/spend-approvals/${APPROVAL_ID}/approve`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: "once" }),
+        },
+      );
+
+      await expectPersonApprovalRequired(
+        res,
+        new URL("/tasks/tsk_1", getWebAppBaseUrl()).toString(),
+      );
+    },
+  );
+
+  it.each([
+    ["an API key", { ...ownerAuth, authenticationMethod: "api_key" as const }],
+    [
+      "an OAuth token",
+      {
+        ...ownerAuth,
+        authenticationMethod: "oauth" as const,
+        oauthClientId: "cli_client",
+      },
+    ],
+  ])("allows %s to deny spend approvals", async (_label, auth) => {
+    stubPendingApproval();
+    const app = createApp(auth);
+    const res = await app.request(
+      `http://localhost/tsk_1/spend-approvals/${APPROVAL_ID}/deny`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: "Over budget" }),
+      },
+    );
+
+    expect(res.status).toBe(200);
   });
 });
