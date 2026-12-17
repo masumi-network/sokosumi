@@ -2,9 +2,15 @@
 
 Required before changing `apps/web/e2e/` or running it. Paths are relative to the repository root.
 
-The harness in `apps/web/e2e/` drives Chromium and WebKit against a Web preview with Playwright and the dedicated `vitest.e2e.config.mts` config. Run the browser cases separately with a target URL. `Test Web` runs the base URL guard (`apps/web/src/test/base-url.test.ts`) in Node. Preview CI is a follow-up.
+The harness in `apps/web/e2e/` drives Chromium against a Web preview with Playwright and the dedicated `vitest.e2e.config.mts` config. Run the browser cases separately with a target URL. `Test Web` runs the base URL guard (`apps/web/src/test/base-url.test.ts`) in Node. Preview CI is a follow-up.
 
-## Run
+## Playwright Test or Vitest Browser Mode
+
+Use Vitest Browser Mode for component interaction and layout. Use Playwright Test (`e2e/*.spec.ts`) for full-stack journeys across routes, sessions or server data. Run `E2E_BASE_URL=http://localhost:3000 pnpm --filter web exec playwright test --grep @smoke` against a running test stack. The advisory nightly builds Web, Core and a disposable Postgres database. Build Image Studio separately before `next start` or Eve will fail to load (see [workflow](../../.github/workflows/web-e2e.yml)).
+
+For signed-in journeys import `test` from `./fixtures.ts` and request `signedInPage`. Point `CORE_APP_BASE_URL` at the same local hostname as Web and `DATABASE_URL` at a disposable local `soko_e2e` database. Each test seeds its own owner and Organization, signs in by API and leaves cleanup to database teardown. Load the Node seed at runtime. A static import pulls database BigInt literals into Web’s ES2017 typecheck. Keep credentials and session state in memory and real email signup in onboarding.
+
+## Run existing Vitest journeys
 
 ```bash
 E2E_BASE_URL=https://<preview-host> pnpm --filter web e2e
@@ -93,7 +99,7 @@ Screenshots go to `apps/web/e2e/results/` (gitignored).
 
 ## Rules for specs
 
-- Import tests and hooks from `vitest`. Vitest cannot collect `node:test` cases.
+- In `*.test.ts`, import tests and hooks from `vitest`. Vitest cannot collect `node:test` cases.
 - Use `waitForSetup` after setup or login. It accepts the same origin at `/` or `/chat`. Assert the destination screen in the journey. For an explicit Home navigation, check the exact URL with a predicate.
 - Use `rejectNonEssentialCookies` for fresh visits. A saved choice or absent banner lets the journey proceed. A visible banner must dismiss successfully.
 - `scripts/ci/__tests__/web-e2e.test.ts` guards runner imports and exact-root waits written as a template or concatenation, directly or through one simple `const`. It matches names within a file and cannot distinguish scopes or follow aliases, helper calls, reassignments or computed URLs. Review those manually.

@@ -47,3 +47,15 @@ test("rejects regressions in runner imports and setup waits", () => {
     false,
   );
 });
+
+test("nightly generates the Prisma client before baseline imports on a clean install", () => {
+  const workflow = readFileSync(
+    join(import.meta.dirname, "../../../.github/workflows/web-e2e.yml"),
+    "utf8",
+  );
+  const generate = workflow.indexOf(
+    "pnpm exec turbo run prisma:generate --filter=@sokosumi/database",
+  );
+  expect(generate).toBeGreaterThanOrEqual(0);
+  expect(workflow.indexOf("prisma:apply-baselines")).toBeGreaterThan(generate);
+});

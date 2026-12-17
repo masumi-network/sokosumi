@@ -883,6 +883,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@playwright/test':
+        specifier: 1.65.2
+        version: 1.65.2
       '@tailwindcss/postcss':
         specifier: 4.3.5
         version: 4.3.5
@@ -3445,6 +3448,11 @@ packages:
         optional: true
       shiki:
         optional: true
+
+  '@playwright/test@1.65.2':
+    resolution: {integrity: sha512-YCNiTHPXCL7V3SOXfjAW27WcmwhqtInvsSbz8by1nRKZ7n6/GGgZfXtEx2ALLs+yUpiMptPFCT9V4HskTVw8Tg==}
+    engines: {node: '>=20'}
+    hasBin: true
 
   '@polar-sh/sdk@1.6.0':
     resolution: {integrity: sha512-JVwhBzBYYiqxYzsaC4qx1wF6DwV8UnYm5H0NGFdGKJXY2Lf+R9RLtsFhalVmBYz3tLS2Pzj2kG5NG/h4a1pN0g==}
@@ -12412,6 +12420,10 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
       shiki: 4.5.0
+
+  '@playwright/test@1.65.2':
+    dependencies:
+      playwright: 1.65.2
 
   '@polar-sh/sdk@1.6.0(@opentelemetry/api@1.10.0)(ioredis@6.1.0(supports-color@8.1.1))':
     optionalDependencies:
