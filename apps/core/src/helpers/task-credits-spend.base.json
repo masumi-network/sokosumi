@@ -8331,7 +8331,7 @@
               ]
             },
             {
-              "sql": "UPDATE \"shared\".\"project_image_job\" SET \"status\" = CAST($1::text AS \"shared\".\"ProjectImageJobStatus\"), \"settledAt\" = $2, \"error\" = $3, \"failureReason\" = $4, \"settleLeaseAt\" = $5, \"settleLeaseOwner\" = $6, \"chargedCents\" = $7, \"transactionId\" = $8, \"statusUnreachableSince\" = $9, \"resultUnreachableSince\" = $10, \"authUnreachableSince\" = $11, \"unreachableSource\" = $12, \"updatedAt\" = $13 WHERE \"shared\".\"project_image_job\".\"id\" = $14",
+              "sql": "UPDATE \"shared\".\"project_image_job\" SET \"status\" = CAST($1::text AS \"shared\".\"ProjectImageJobStatus\"), \"settledAt\" = $2, \"error\" = $3, \"failureReason\" = $4, \"settleLeaseAt\" = $5, \"settleLeaseOwner\" = $6, \"chargedCents\" = $7, \"transactionId\" = $8, \"statusUnreachableSince\" = $9, \"resultUnreachableSince\" = $10, \"authUnreachableSince\" = $11, \"unreachableSource\" = $12, \"updatedAt\" = $13 WHERE (\"shared\".\"project_image_job\".\"id\" = $14 AND \"shared\".\"project_image_job\".\"status\" IN (CAST($15::text AS \"shared\".\"ProjectImageJobStatus\"),CAST($16::text AS \"shared\".\"ProjectImageJobStatus\"),CAST($17::text AS \"shared\".\"ProjectImageJobStatus\")) AND \"shared\".\"project_image_job\".\"settleLeaseOwner\" = $18 AND \"shared\".\"project_image_job\".\"falRequestId\" = $19)",
               "values": [
                 "SUCCEEDED",
                 "<time>",
@@ -8346,7 +8346,12 @@
                 null,
                 null,
                 "<time>",
-                "<id 1>"
+                "<id 1>",
+                "QUEUED",
+                "RUNNING",
+                "SUBMISSION_UNCERTAIN",
+                "<id 6>",
+                "fal-<id 7>"
               ]
             },
             {

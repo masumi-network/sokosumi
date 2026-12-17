@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { VERCEL_PROJECTS } from "../../../scripts/ci/vercel-deploy.mjs";
-import { resolveBaseUrl, resolvePreviewCoreUrl } from "./base-url.ts";
+import { VERCEL_PROJECTS } from "../../../../scripts/ci/vercel-deploy.mjs";
+import { resolveBaseUrl, resolvePreviewCoreUrl } from "../../e2e/base-url.ts";
 
 const PREVIEW = ".preview.sokosumi.com";
 const MAINNET_APP = `https://sokosumi-app-mainnet-git-x${PREVIEW}`;

@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * The money contract for image generation: **charge on success**.
  *
  * The studio quotes a price at submit and takes it when it hands over an image.
- * There is no reservation and no refund, because nothing is taken until there is
- * something to pay for. Four properties, and these tests exist for them:
+ * The pending job reserves the quote against further generations until delivery
+ * or failure. No refund is needed because nothing is taken until delivery.
  *
  * 1. Submitting quotes the catalog price on the job row and takes no money.
  * 2. A submission the balance cannot cover is refused before a provider call, and
@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   jobAggregateMock,
+  jobGroupByMock,
   jobCountMock,
   jobCreateMock,
   jobFindUniqueMock,
@@ -41,6 +42,7 @@ const {
   publishStudioAssetToFilesMock,
 } = vi.hoisted(() => ({
   jobAggregateMock: vi.fn(),
+  jobGroupByMock: vi.fn(),
   jobCountMock: vi.fn(),
   jobCreateMock: vi.fn(),
   jobFindUniqueMock: vi.fn(),
@@ -79,6 +81,7 @@ vi.mock("@/lib/db/prisma", () => {
   const client = {
     projectImageJob: {
       aggregate: jobAggregateMock,
+      groupBy: jobGroupByMock,
       count: jobCountMock,
       create: jobCreateMock,
       findUnique: jobFindUniqueMock,
@@ -246,6 +249,7 @@ beforeEach(() => {
   });
   jobCountMock.mockResolvedValue(0);
   jobAggregateMock.mockResolvedValue({ _sum: { chargedCents: null } });
+  jobGroupByMock.mockResolvedValue([]);
   getBalanceMock.mockResolvedValue(RICH_BALANCE);
   jobFindUniqueMock.mockResolvedValue(null);
   jobCreateMock.mockImplementation(async () => jobRow());
@@ -582,14 +586,62 @@ describe("a submission the balance cannot cover", () => {
 
     // The aggregate is over this person's own unsettled jobs.
     const where = jobAggregateMock.mock.calls[0]![0].where;
+    expect(where.workspaceId).toBe("workspace-1");
     expect(where.requestedByUserId).toBe("user-1");
     expect(where.status.in).toEqual([
       "PENDING",
       "SUBMITTING",
       "QUEUED",
       "RUNNING",
+      "SUBMISSION_UNCERTAIN",
     ]);
   });
+
+  it("reserves a shared Project's quotes across all admins, including lettering", async () => {
+    requireProjectAccessMock.mockResolvedValue({ organizationId: "org-1" });
+    getBalanceMock.mockResolvedValue(FLASH_1K_CENTS * 2n);
+    jobAggregateMock.mockResolvedValue({
+      _sum: { chargedCents: FLASH_1K_CENTS, letteringQuoteCents: 1n },
+    });
+
+    await expect(createImageJob(BASE_INPUT)).rejects.toMatchObject({
+      status: 422,
+    });
+    const where = jobAggregateMock.mock.calls[0]![0].where;
+    expect(where).toMatchObject({
+      workspaceId: BASE_INPUT.workspaceId,
+      projectId: BASE_INPUT.projectId,
+    });
+    expect(where).not.toHaveProperty("requestedByUserId");
+    expect(jobCreateMock).not.toHaveBeenCalled();
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { siblingCredits: 0n, accepted: false },
+    { siblingCredits: FLASH_1K_CENTS, accepted: true },
+  ])(
+    "counts only the sibling's use of the shared pool with $siblingCredits dedicated",
+    async ({ siblingCredits, accepted }) => {
+      requireProjectAccessMock.mockResolvedValue({ organizationId: "org-1" });
+      jobGroupByMock.mockResolvedValue([
+        { projectId: "sibling", _sum: { chargedCents: FLASH_1K_CENTS } },
+      ]);
+      getBalanceMock.mockImplementation(
+        async (_network, _user, _org, _tx, options) =>
+          FLASH_1K_CENTS +
+          (options?.projectId === "sibling" ? siblingCredits : 0n),
+      );
+      const result = createImageJob(BASE_INPUT);
+      if (accepted) await expect(result).resolves.toBeDefined();
+      else await expect(result).rejects.toMatchObject({ status: 422 });
+      expect(jobGroupByMock.mock.calls[0]![0].where).toMatchObject({
+        workspaceId: BASE_INPUT.workspaceId,
+        projectId: { not: BASE_INPUT.projectId },
+      });
+      expect(jobCreateMock).toHaveBeenCalledTimes(accepted ? 1 : 0);
+    },
+  );
 
   it("allows a submission the balance covers alongside what is in flight", async () => {
     getBalanceMock.mockResolvedValue(FLASH_1K_CENTS * 3n);
@@ -603,6 +655,26 @@ describe("a submission the balance cannot cover", () => {
 });
 
 describe("delivering an image is when the money moves", () => {
+  it("abandons the transaction when the live job, lease or provider request changed", async () => {
+    jobFindUniqueMock.mockResolvedValue(settleableJob());
+    jobUpdateManyMock.mockImplementation(async ({ data }) => ({
+      count: data.status === "SUCCEEDED" ? 0 : 1,
+    }));
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
+    const owner = jobUpdateManyMock.mock.calls[0]![0].data.settleLeaseOwner;
+    expect(owner).toEqual(expect.any(String));
+    expect(jobUpdateManyMock).toHaveBeenCalledWith({
+      where: {
+        id: "job-1",
+        status: { in: ["QUEUED", "RUNNING", "SUBMISSION_UNCERTAIN"] },
+        settleLeaseOwner: owner,
+        falRequestId: "fal-1",
+      },
+      data: expect.objectContaining({ status: "SUCCEEDED" }),
+    });
+    expect(publishStudioAssetToFilesMock).not.toHaveBeenCalled();
+  });
+
   it("debits exactly the quote, once", async () => {
     jobFindUniqueMock.mockResolvedValue(settleableJob());
 

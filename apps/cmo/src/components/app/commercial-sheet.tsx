@@ -1,6 +1,7 @@
 "use client";
 
 import type { CmoOverview } from "@sokosumi/core-client";
+import { CMO_COMMERCIAL_RETRY_MAX_CREDITS } from "@sokosumi/utils";
 import { CalendarDays, Clock, Download, Film, X } from "lucide-react";
 import { motion } from "motion/react";
 import { useId, useState, useTransition } from "react";
@@ -22,6 +23,7 @@ import {
 } from "../../lib/commercials";
 import { ChannelIcon } from "../channel-icon";
 import { StatusDisc } from "../status";
+import { SubmitButton } from "../submit-button";
 
 /**
  * Side sheet for a weekly commercial video on the Calendar: plays the MP4
@@ -35,8 +37,7 @@ export function CommercialSheet({
   onClose,
   onSchedule,
   onConnect,
-  onAsk,
-  onOpenChat,
+  onRetry,
   now,
 }: {
   commercial: CmoCommercial;
@@ -44,8 +45,7 @@ export function CommercialSheet({
   onClose: () => void;
   onSchedule?: ScheduleCommercialAction;
   onConnect?: () => void;
-  onAsk?: (text: string) => Promise<void>;
-  onOpenChat?: () => void;
+  onRetry?: (commercial: CmoCommercial) => Promise<string | null>;
   now?: Date;
 }) {
   const connected = connectedCommercialChannels(overview);
@@ -117,14 +117,16 @@ export function CommercialSheet({
       setSelected([]);
       if (tikTokSelected && autoChannelsSelected) {
         setNotice(
-          "Scheduled on your selected channels. TikTok was saved in Waiting for you for your confirmation.",
+          "Saved for your selected channels. Confirm TikTok and review any pending posts in Waiting for you.",
         );
       } else if (tikTokSelected) {
         setNotice(
           "Saved in Waiting for you on Calendar so you can confirm and post it to TikTok.",
         );
       } else {
-        setNotice("Scheduled on your selected channels.");
+        setNotice(
+          "Saved for your selected channels. Posts that need approval are in Waiting for you.",
+        );
       }
     });
   }
@@ -395,6 +397,21 @@ export function CommercialSheet({
               </section>
             ) : null}
           </>
+        ) : commercial.status === "UNAVAILABLE" ? (
+          <div className="commercial-panel">
+            <p className="state">Video unavailable</p>
+            <p className="note">
+              The video file couldn’t be opened. Check again later.
+            </p>
+          </div>
+        ) : commercial.status === "CHECKING" ? (
+          <div className="commercial-panel">
+            <p className="state">Checking render status</p>
+            <p className="note">
+              {AGENT_NAME} is checking whether the video started. This page will
+              update when the check finishes.
+            </p>
+          </div>
         ) : failed ? (
           <div className="commercial-panel">
             <p className="state">
@@ -406,30 +423,29 @@ export function CommercialSheet({
             <p className="note">
               {commercial.error ?? "This commercial could not be rendered."}
             </p>
-            {onAsk ? (
-              <div>
-                <button
-                  type="button"
-                  className="button button-secondary button-small"
-                  disabled={pending}
-                  onClick={() =>
-                    startTransition(async () => {
-                      setError(null);
-                      try {
-                        await onAsk(
-                          `Make a fresh 30-second vertical commercial for "${commercial.title}" (${commercial.scheduledDate}). The earlier render did not finish, so start a new commercial from scratch as a draft.`,
-                        );
-                        onClose();
-                        onOpenChat?.();
-                      } catch {
-                        setError("Could not send that to Cuso. Try again.");
-                      }
-                    })
-                  }
+            {commercial.canRetry && onRetry ? (
+              <>
+                <p className="note">
+                  Retrying costs up to {CMO_COMMERCIAL_RETRY_MAX_CREDITS}{" "}
+                  credits. {AGENT_NAME} will schedule the video on connected
+                  channels in your strategy and follow your review settings.
+                </p>
+                <form
+                  action={async () => {
+                    setError(null);
+                    const failure = await onRetry(commercial).catch(
+                      () =>
+                        "Couldn’t confirm the retry. Refresh Calendar to check its status.",
+                    );
+                    if (failure) setError(failure);
+                    else onClose();
+                  }}
                 >
-                  {pending ? "Sending…" : `Ask ${AGENT_NAME} to try again`}
-                </button>
-              </div>
+                  <SubmitButton className="button button-secondary button-small">
+                    Ask {AGENT_NAME} to try again
+                  </SubmitButton>
+                </form>
+              </>
             ) : null}
             {error ? (
               <p className="note" role="alert">

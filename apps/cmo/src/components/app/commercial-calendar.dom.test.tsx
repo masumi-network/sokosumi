@@ -56,6 +56,7 @@ const COMMERCIAL_READY: CmoCommercial = {
   slotIndex: 0,
   scheduledDate: "2026-11-09",
   status: "COMPLETED",
+  canRetry: false,
   title: "Commercial: Launch stories",
   angle: "Open on the result.",
   pillar: "Launch stories",
@@ -83,6 +84,7 @@ const COMMERCIAL_RUNNING: CmoCommercial = {
   slotIndex: 1,
   scheduledDate: "2026-11-11",
   status: "RUNNING",
+  canRetry: false,
   title: "Commercial: How we build",
   angle: null,
   pillar: "How we build",
@@ -101,6 +103,7 @@ const COMMERCIAL_FAILED: CmoCommercial = {
   slotIndex: 2,
   scheduledDate: "2026-11-13",
   status: "FAILED",
+  canRetry: true,
   title: "Commercial: Launch stories",
   angle: null,
   pillar: "Launch stories",
@@ -319,9 +322,13 @@ it("omits TikTok from the empty-channel prompt when tiktokEnabled is false", asy
   );
 });
 
-it("asks Cuso to start a fresh commercial from scratch and opens chat when retrying a failed commercial", async () => {
+it("authorizes only the failed weekly slot on Calendar without a chat spend prompt", async () => {
   const onAsk = vi.fn<(text: string) => Promise<void>>(async () => {});
   const onOpenChat = vi.fn();
+  const onRetryCommercial = vi.fn(
+    async (_commercial: CmoCommercial): Promise<string | null> => null,
+  );
+  onRetryCommercial.mockResolvedValueOnce("Not enough credits.");
   await act(async () =>
     root.render(
       <CalendarPage
@@ -329,6 +336,7 @@ it("asks Cuso to start a fresh commercial from scratch and opens chat when retry
         drafts={drafts}
         onAsk={onAsk}
         onOpenChat={onOpenChat}
+        onRetryCommercial={onRetryCommercial}
         initialOpenId={commercialCalendarId(COMMERCIAL_FAILED.id)}
       />,
     ),
@@ -342,10 +350,111 @@ it("asks Cuso to start a fresh commercial from scratch and opens chat when retry
   expect(retryBtn).toBeDefined();
   await act(async () => retryBtn?.click());
 
-  expect(onAsk).toHaveBeenCalledTimes(1);
-  const prompt = onAsk.mock.calls[0]?.[0] ?? "";
-  expect(prompt).toContain("Make a fresh 30-second vertical commercial");
-  expect(prompt).toContain("from scratch");
-  expect(prompt).not.toContain("Make another cut");
-  expect(onOpenChat).toHaveBeenCalledTimes(1);
+  expect(onRetryCommercial).toHaveBeenCalledExactlyOnceWith(COMMERCIAL_FAILED);
+  expect(sheet?.textContent).toContain("up to 234 credits");
+  expect(sheet?.querySelector('[role="alert"]')?.textContent).toBe(
+    "Not enough credits.",
+  );
+  await act(async () => retryBtn?.click());
+  expect(container.querySelector(".sheet")).toBeNull();
+  expect(onAsk).not.toHaveBeenCalled();
+  expect(onOpenChat).not.toHaveBeenCalled();
+});
+
+it("keeps the weekly spend decision with an owner or admin", async () => {
+  await act(async () =>
+    root.render(
+      <CalendarPage
+        overview={{
+          ...withCommercials([COMMERCIAL_FAILED]),
+          viewerCanApprove: false,
+        }}
+        drafts={drafts}
+        onAsk={async () => {}}
+        onRetryCommercial={async () => null}
+        initialOpenId={commercialCalendarId(COMMERCIAL_FAILED.id)}
+      />,
+    ),
+  );
+  expect(container.textContent).toContain("Video provider timed out.");
+  expect(container.textContent).not.toContain("Ask Cuso to try again");
+});
+
+it.each([
+  ["UNAVAILABLE", "Video unavailable"],
+  ["CHECKING", "Checking render status"],
+  ["FAILED", "Couldn't render"],
+] as const)(
+  "shows %s without offering an ineligible paid retry",
+  async (status, label) => {
+    await act(async () =>
+      root.render(
+        <CalendarPage
+          overview={withCommercials([
+            { ...COMMERCIAL_FAILED, status, canRetry: false },
+          ])}
+          drafts={drafts}
+          onAsk={async () => {}}
+          onRetryCommercial={async () => null}
+          initialOpenId={commercialCalendarId(COMMERCIAL_FAILED.id)}
+        />,
+      ),
+    );
+    expect(container.querySelector(".sheet")?.textContent).toContain(label);
+    expect(container.textContent).not.toContain("Ask Cuso to try again");
+  },
+);
+
+it("opens a Chat target older than the recent commercial list", async () => {
+  const loadCommercial = vi.fn(async () => COMMERCIAL_FAILED);
+  await act(async () =>
+    root.render(
+      <CalendarPage
+        overview={withCommercials([COMMERCIAL_READY])}
+        drafts={drafts}
+        onAsk={async () => {}}
+        loadCommercial={loadCommercial}
+        initialOpenId={commercialCalendarId(COMMERCIAL_FAILED.id)}
+      />,
+    ),
+  );
+  expect(loadCommercial).toHaveBeenCalledWith(COMMERCIAL_FAILED.id);
+  expect(container.querySelector(".sheet")?.textContent).toContain(
+    "Video provider timed out.",
+  );
+});
+
+it("leaves a different commercial's drawer open when an earlier retry finishes", async () => {
+  const retry = Promise.withResolvers<null>();
+  const onRetryCommercial = vi.fn(() => retry.promise);
+  await act(async () =>
+    root.render(
+      <CalendarPage
+        overview={withCommercials([COMMERCIAL_FAILED, COMMERCIAL_READY])}
+        drafts={drafts}
+        onAsk={async () => {}}
+        onRetryCommercial={onRetryCommercial}
+        initialOpenId={commercialCalendarId(COMMERCIAL_FAILED.id)}
+      />,
+    ),
+  );
+  const retryButton = [
+    ...container.querySelectorAll<HTMLButtonElement>(".sheet button"),
+  ].find((button) => button.textContent?.includes("Ask Cuso to try again"));
+  await act(async () => retryButton?.click());
+  expect(onRetryCommercial).toHaveBeenCalledOnce();
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>(".sheet-close")?.click(),
+  );
+  const other = [
+    ...container.querySelectorAll<HTMLButtonElement>("button.cal-card"),
+  ].find((button) => button.textContent?.includes("On Instagram Reels"));
+  await act(async () => other?.click());
+  expect(container.querySelector(".sheet video")?.getAttribute("src")).toBe(
+    COMMERCIAL_READY.videoUrl,
+  );
+  await act(async () => retry.resolve(null));
+  expect(container.querySelector(".sheet video")?.getAttribute("src")).toBe(
+    COMMERCIAL_READY.videoUrl,
+  );
 });

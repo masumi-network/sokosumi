@@ -13,6 +13,6 @@ Spec: [`docs/features/cmo-recovery-emails.md`](../../../docs/features/cmo-recove
 
 **The owner should see:** a short email from Cuso about their business with one button to the step that waits, a line in the chat saying what he emailed, and his answer in the thread when they reply.
 
-**Not Cuso's:** a person who signed up through CMO and never hired has no Cuso, so Core sends them two fixed emails from `noreply@cmo.xyz` with a button to the hire form; see [Emailing Cuso](../user-flows/email-cuso.md).
+**Not Cuso's:** a person who signed up through CMO and never hired has no Cuso, so Core sends them two fixed emails from `noreply@cmo.xyz` with a button to the hire form; see [Emailing Cuso](../user-flows/email-cuso.md). Before those, every CMO sign-up gets a plain welcome from Patrick (`patrick@cmo.xyz`), not from Cuso.
 
 **Missing today:** an MCP client that never comes back for a new token after its first 15 minutes shows no use, so its founder can still get the quiet-weeks email. That email names posts to approve or posts that didn't go out, not networks still to connect. Cusos on versions before `cmo-v40` send none, so the default must move to `cmo-v40` for new hires to get them. The "approved month" facts carry the cadence and first pieces, not the smallest plan that makes it.

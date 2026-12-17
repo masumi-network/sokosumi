@@ -1866,6 +1866,7 @@ describe("image studio job submission", () => {
         NOT: [
           { idempotencyKey: { startsWith: "cmo-media:" } },
           { idempotencyKey: { startsWith: "cmo-commercial:" } },
+          { idempotencyKey: { startsWith: "retired:cmo-commercial:" } },
           { idempotencyKey: { startsWith: "video-shape:" } },
         ],
       }),
@@ -2576,7 +2577,7 @@ describe("stalled submission sweep", () => {
       new Date("2026-09-25T12:00:00.000Z"),
     );
 
-    expect(swept).toBe(8);
+    expect(swept).toBe(10);
     expect(jobUpdateManyMock).toHaveBeenNthCalledWith(
       3,
       expect.objectContaining({
@@ -2631,10 +2632,26 @@ describe("stalled submission sweep", () => {
       projectId: "project-1",
     });
 
-    expect(swept).toBe(8);
+    expect(swept).toBe(10);
     for (const [call] of jobUpdateManyMock.mock.calls) {
       expect(call.where.projectId).toBe("project-1");
     }
+    expect(jobUpdateManyMock).toHaveBeenCalledWith({
+      where: {
+        projectId: "project-1",
+        kind: "TALKING_VIDEO",
+        status: "SUBMISSION_UNCERTAIN",
+        falRequestId: null,
+        idempotencyKey: { startsWith: "cmo-commercial:" },
+        updatedAt: { lt: new Date("2026-09-25T11:15:00Z") },
+      },
+      data: expect.objectContaining({
+        status: "FAILED",
+        failureReason: "submission_uncertain",
+        settledAt: now,
+      }),
+    });
+    expect(submitToQueueMock).not.toHaveBeenCalled();
     expect(jobUpdateManyMock).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({

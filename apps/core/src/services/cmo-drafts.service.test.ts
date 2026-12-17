@@ -44,6 +44,7 @@ vi.mock("@/services/file-search.service", () => ({
 }));
 vi.mock("@/services/cmo-cuso.service", () => ({
   CmoConflictError: class CmoConflictError extends Error {},
+  CmoForbiddenError: class CmoForbiddenError extends Error {},
   requireCuso: mocks.requireCuso,
   findCusoOverviewForMember: mocks.findCusoOverviewForMember,
 }));
@@ -453,6 +454,31 @@ describe("approveCmoDraft", () => {
     userId: "user-1",
     postId: "post-1",
   };
+
+  it.each(["member", "admin", "owner"])(
+    "checks commercial approval for a %s before scheduling",
+    async (memberRole) => {
+      mocks.findCusoOverviewForMember.mockResolvedValue({
+        ...membership(),
+        memberRole,
+      });
+      mocks.getSocialPost.mockResolvedValue({
+        ...post({ scheduledAt: new Date(NOW.getTime() + 86_400_000) }),
+        marketingStrategyId: null,
+        planning: { commercialJobId: "job" },
+      });
+      if (memberRole === "member") {
+        await expect(approveCmoDraft(target)).rejects.toThrow(
+          "Only an owner or admin",
+        );
+        expect(mocks.approveSocialPost).not.toHaveBeenCalled();
+      } else {
+        await approveCmoDraft(target);
+        expect(mocks.approveSocialPost).toHaveBeenCalledOnce();
+      }
+      expect(mocks.scheduleSocialPost).not.toHaveBeenCalled();
+    },
+  );
 
   it("sends a draft without a time out in two minutes", async () => {
     mocks.getSocialPost.mockResolvedValue(post());

@@ -390,6 +390,16 @@
       "button": "Empezar con tu sitio web"
     }
   },
+  "cmoWelcome": {
+    "subject": "Bienvenido a {product}",
+    "greeting": "Hola,",
+    "intro": "Soy Patrick, fundador de {product}. Gracias por registrarte.",
+    "reply": "Eres uno de nuestros primeros usuarios. Si algo no te convence o tienes una idea, responde a este correo. Me llega directamente a mí.",
+    "chat": "O reserva una charla rápida:",
+    "name": "Patrick",
+    "company": "Sumico, Inc.",
+    "photoAlt": "Patrick Tobler"
+  },
   "cmo": {
     "pill": {
       "yourCode": "Tu código",

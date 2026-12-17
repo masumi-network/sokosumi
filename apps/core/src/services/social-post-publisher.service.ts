@@ -34,6 +34,11 @@ import {
   socialProviderProjectSelect,
   socialProviderWorkspaceForProject,
 } from "@/config/social-providers";
+import {
+  CMO_MEDIA_HOLD_PREFIX,
+  cmoPostMediaProblem,
+  requireCompleteCmoPostMedia,
+} from "@/helpers/cmo-post-plan";
 import { badRequest, conflict, forbidden, notFound } from "@/helpers/error";
 import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { requireSocialPostPublishingAccess } from "@/helpers/social-post-access";
@@ -177,6 +182,7 @@ interface ClaimedPost {
   text: string;
   firstComment: string | null;
   marketingStrategyId: string | null;
+  planning: Prisma.JsonValue;
   /** Raw `media` Json column; parsed strictly at publish time. */
   media: unknown;
   threadParts: PublisherPostRecord["threadParts"];
@@ -443,11 +449,19 @@ class ThreadPartPublishError extends Error {
 }
 
 function requireValidPublishMedia(
-  raw: unknown,
+  post:
+    | Pick<
+        ClaimedPost,
+        "id" | "media" | "planning" | "marketingStrategyId" | "provider"
+      >
+    | PublisherPostRecord["threadParts"][number],
   provider: SocialPostProvider,
-  id: string,
 ): SocialPostMediaRef[] {
-  const media = requireSocialPostMedia(raw, id);
+  const media = requireSocialPostMedia(post.media, post.id);
+  if ("planning" in post) {
+    const problem = cmoPostMediaProblem(post, media);
+    if (problem) throw new SocialPostMediaError("media_missing", problem);
+  }
   const requirement = socialPostMediaRequirementMessage(provider);
   if (requirement && !socialPostMeetsMediaRequirement(provider, media)) {
     throw new SocialPostMediaError("media_missing", requirement);
@@ -527,11 +541,7 @@ async function publishThread(
     let unconfirmed = current.publishingThreadPartPosition != null;
     try {
       if (unconfirmed) throw new ComposioPublishOutcomeUnknownError("X");
-      const media = requireValidPublishMedia(
-        part?.media ?? current.media,
-        "x",
-        part?.id ?? post.id,
-      );
+      const media = requireValidPublishMedia(part ?? current, "x");
       const owned = await prisma.socialPost.updateMany({
         where: {
           id: post.id,
@@ -751,6 +761,24 @@ async function attemptPublish(
   const projectOutcome = await checkProjectPublishingAccess(post, options);
   if (projectOutcome) return projectOutcome;
 
+  if (post.planning && !post.publishedExternalId) {
+    const problem = cmoPostMediaProblem(
+      post,
+      parseSocialPostMedia(post.media, post.id),
+    );
+    if (problem) {
+      // Keep the intended slot. Production can finish a draft and move an overdue slot.
+      await settle(post, {
+        status: "DRAFT",
+        scheduledByUserId: null,
+        scheduledByCoworkerId: null,
+        attemptCount: 0,
+        lastError: CMO_MEDIA_HOLD_PREFIX + problem,
+      });
+      return "skipped";
+    }
+  }
+
   const disabledProvider = [provider, post.socialConnection?.provider].find(
     (value): value is SocialPostProvider =>
       value !== undefined &&
@@ -937,7 +965,10 @@ async function attemptPublish(
     if (Date.now() >= deadlineMs)
       throw new DOMException("Publish deadline exceeded", "TimeoutError");
     signal.throwIfAborted();
-    media = requireValidPublishMedia(post.media, provider, post.id);
+    if (
+      !(provider === "x" && post.publishedExternalId && post.threadParts.length)
+    )
+      media = requireValidPublishMedia(post, provider);
     if (provider === "x") {
       subscriptionType = await resolveXSubscriptionType(
         { ...connection, provider, projectId: post.projectId },
@@ -1454,6 +1485,7 @@ async function claimDuePost(held: string[]): Promise<ClaimResult> {
       text: candidate.text,
       firstComment: candidate.firstComment,
       marketingStrategyId: candidate.marketingStrategyId,
+      planning: candidate.planning,
       media: candidate.media,
       threadParts: candidate.threadParts,
       publishedExternalId: candidate.publishedExternalId,
@@ -1604,6 +1636,7 @@ export async function publishSocialPostNow(
       }
       if (isSocialPostProvider(post.provider)) {
         const media = parseSocialPostMedia(post.media, post.id);
+        requireCompleteCmoPostMedia(post, media);
         const mediaRequirement = socialPostMediaRequirementMessage(
           post.provider,
         );
@@ -1665,6 +1698,7 @@ export async function publishSocialPostNow(
       text: post.text,
       firstComment: post.firstComment,
       marketingStrategyId: post.marketingStrategyId,
+      planning: post.planning,
       media: post.media,
       threadParts: post.threadParts,
       publishedExternalId: post.publishedExternalId,

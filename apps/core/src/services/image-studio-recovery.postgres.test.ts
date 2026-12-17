@@ -128,6 +128,7 @@ let prisma: typeof import("@/lib/db/prisma").default;
 /** The charge's Network, created by name as the entry points do. */
 let scope: MainnetScope;
 let failImageJob: Recovery["failImageJob"];
+let createImageJob: Recovery["createImageJob"];
 let createDrawnSvgJob: Recovery["createDrawnSvgJob"];
 let reconcileJob: Recovery["reconcileJob"];
 let reconcileProjectJobs: Recovery["reconcileProjectJobs"];
@@ -170,6 +171,7 @@ beforeAll(async () => {
   scope = createNetworkScope("mainnet");
   ({
     failImageJob,
+    createImageJob,
     createDrawnSvgJob,
     reconcileJob,
     reconcileProjectJobs,
@@ -315,6 +317,54 @@ beforeEach(() => {
 });
 
 describe.skipIf(!enabled)("stalled submissions", () => {
+  it("closes only a weekly commercial that has no request id after 45 minutes", async () => {
+    const now = new Date();
+    const stale = {
+      kind: "TALKING_VIDEO",
+      status: "SUBMISSION_UNCERTAIN",
+      updatedAt: new Date(now.getTime() - 46 * 60_000),
+      falRequestId: null,
+    };
+    const jobs = [
+      await makeJob({
+        ...stale,
+        idempotencyKey: "cmo-commercial:2026-12-07:1",
+      }),
+      await makeJob({
+        ...stale,
+        idempotencyKey: "cmo-commercial:2026-12-07:2",
+        updatedAt: now,
+      }),
+      await makeJob({
+        ...stale,
+        idempotencyKey: "cmo-commercial:2026-12-07:3",
+        falRequestId: randomUUID(),
+      }),
+      await makeJob(stale),
+    ];
+    try {
+      await sweepStalledSubmissions(now, { projectId });
+      const states = await Promise.all(
+        jobs.map(({ id }) =>
+          prisma.projectImageJob.findUniqueOrThrow({ where: { id } }),
+        ),
+      );
+      expect(states[0]).toMatchObject({
+        status: "FAILED",
+        failureReason: "submission_uncertain",
+        submitAttempts: 1,
+        transactionId: null,
+      });
+      for (const state of states.slice(1))
+        expect(state.status).toBe("SUBMISSION_UNCERTAIN");
+      expect(submitToQueueMock).not.toHaveBeenCalled();
+    } finally {
+      await prisma.projectImageJob.deleteMany({
+        where: { id: { in: jobs.map(({ id }) => id) } },
+      });
+    }
+  });
+
   it.each(["sweeper", "sender"])(
     "only buys the job when the sender wins (%s first)",
     async (winner) => {
@@ -620,6 +670,182 @@ describe.skipIf(!enabled)(
     );
   },
 );
+describe.skipIf(!enabled)("Studio credit reservations", () => {
+  it.each(["project", "pool"])(
+    "admits only one admin when racing for the last %s credits",
+    async (bucket) => {
+      const adminId = randomUUID();
+      const organizationId = randomUUID();
+      const orgWorkspace = randomUUID();
+      await prisma.user.create({
+        data: {
+          id: adminId,
+          name: "Studio admin",
+          email: `${adminId}@example.test`,
+          emailVerified: true,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      });
+      await prisma.organization.create({
+        data: {
+          id: organizationId,
+          name: "Studio organization",
+          slug: organizationId,
+          workspace: { create: { id: orgWorkspace } },
+          members: {
+            create: [userId, adminId].map((id) => ({
+              userId: id,
+              role: "admin",
+              seatAssignedAt: new Date(),
+            })),
+          },
+        },
+      });
+      const makeProject = () =>
+        prisma.project.create({
+          data: { workspaceId: orgWorkspace, name: randomUUID() },
+        });
+      const first = await makeProject();
+      const second = bucket === "pool" ? await makeProject() : first;
+      const amount = convertCreditsToCents(8);
+      const grant = await scope.networkDb.transaction.create({
+        data: { organizationId, amount },
+      });
+      await scope.networkDb.creditBucket.create({
+        data: {
+          organizationId,
+          projectId: bucket === "project" ? first.id : null,
+          amount,
+          sourceTransactionId: grant.id,
+        },
+      });
+      accessMock.mockImplementation(async (input) => ({
+        ...input,
+        organizationId,
+      }));
+      submitToQueueMock.mockImplementation(async () => ({
+        kind: "queued",
+        requestId: randomUUID(),
+      }));
+      const input = {
+        workspaceId: orgWorkspace,
+        sessionId: null,
+        modelId: "gemini-flash",
+        settings: {
+          aspectRatio: "1:1",
+          resolution: "1K",
+          outputFormat: "png",
+          seed: null,
+        },
+        prompt: "A cup of coffee",
+        referenceAssetIds: [],
+        parentAssetId: null,
+      };
+      const results = await Promise.allSettled([
+        createImageJob({
+          ...input,
+          projectId: first.id,
+          userId,
+          idempotencyKey: randomUUID(),
+        }),
+        otherInstance.createImageJob({
+          ...input,
+          projectId: second.id,
+          userId: adminId,
+          idempotencyKey: randomUUID(),
+        }),
+      ]);
+      expect(results).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            status: "fulfilled",
+            value: expect.objectContaining({ chargedCents: amount }),
+          }),
+          expect.objectContaining({
+            status: "rejected",
+            reason: expect.objectContaining({ status: 422 }),
+          }),
+        ]),
+      );
+      expect(submitToQueueMock).toHaveBeenCalledOnce();
+      await prisma.projectImageJob.updateMany({
+        where: { workspaceId: orgWorkspace },
+        data: { status: "FAILED", settledAt: new Date() },
+      });
+    },
+  );
+
+  it.each(["delivery", "retirement"])(
+    "keeps the asset and debit together when %s wins during upload",
+    async (winner) => {
+      const amount = convertCreditsToCents(7);
+      const grant = await scope.networkDb.transaction.create({
+        data: { userId, amount },
+      });
+      await scope.networkDb.creditBucket.create({
+        data: { userId, amount, sourceTransactionId: grant.id },
+      });
+      const debits = () =>
+        scope.networkDb.transaction.count({
+          where: { userId, amount: -amount },
+        });
+      const before = await debits();
+      const job = await makeJob({ chargedCents: amount });
+      const gate = pauseSettlement();
+      const pause = async () => {
+        gate.reached.resolve();
+        await gate.resume.promise;
+        return { pathname: `projects/${projectId}/${job.id}.png` };
+      };
+      if (winner === "retirement") putMock.mockImplementationOnce(pause);
+      else publishStudioAssetToFilesMock.mockImplementationOnce(pause);
+      const settling = otherInstance.settleWithMedia(
+        otherScope,
+        job.id,
+        "https://v3b.fal.media/files/a.png",
+      );
+      try {
+        await Promise.race([
+          gate.reached.promise,
+          settling.then(() => {
+            throw new Error("Settlement ended before upload");
+          }),
+        ]);
+        await prisma.projectImageJob.updateMany({
+          where: { id: job.id, status: "QUEUED" },
+          data: {
+            status: "FAILED",
+            settleLeaseOwner: null,
+            settleLeaseAt: null,
+            idempotencyKey: `retired:cmo-commercial:${job.id}`,
+          },
+        });
+      } finally {
+        gate.resume.resolve();
+        await settling;
+      }
+      const final = await prisma.projectImageJob.findUniqueOrThrow({
+        where: { id: job.id },
+        include: { asset: true },
+      });
+      if (winner === "retirement") {
+        expect(final).toMatchObject({
+          status: "FAILED",
+          asset: null,
+          transactionId: null,
+        });
+        expect(await debits()).toBe(before);
+        expect(publishStudioAssetToFilesMock).not.toHaveBeenCalled();
+      } else {
+        expect(final.status).toBe("SUCCEEDED");
+        expect(final.asset).not.toBeNull();
+        expect(await debits()).toBe(before + 1);
+      }
+    },
+  );
+});
+
 describe.skipIf(!enabled)("drawing delivery and stale recovery", () => {
   it.each(["sweeper", "delivery"])(
     "charges only when %s wins the job",

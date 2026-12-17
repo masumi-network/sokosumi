@@ -1,4 +1,4 @@
-import { createRoute } from "@hono/zod-openapi";
+import { createRoute, z } from "@hono/zod-openapi";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
@@ -17,9 +17,10 @@ const route = createRoute({
   operationId: "generateCmoCalendarEntryForProject",
   tags: ["CMO"],
   description:
-    "Pulls a planned calendar piece ahead of the rolling 7-day generation window and queues immediate writing, visual rendering, and scheduling for it (and any shared-video parent).",
+    "Pulls a planned calendar piece ahead of the rolling 7-day generation window and queues immediate writing, visual rendering, and scheduling for it (and any shared-video parent). With action=retryCommercial the id is a failed weekly commercial job UUID and an owner or admin can retry it.",
   request: {
     params: cmoProjectParamsSchema.extend(cmoUpdateIdParamsSchema.shape),
+    query: z.object({ action: z.literal("retryCommercial").optional() }),
   },
   responses: {
     200: jsonSuccessResponse(
@@ -42,6 +43,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       userId,
       projectId,
       entryId: id,
+      ...c.req.valid("query"),
     }).catch(rethrow);
     return ok(c, cmoGenerateCalendarEntryResponseSchema.parse(result));
   });

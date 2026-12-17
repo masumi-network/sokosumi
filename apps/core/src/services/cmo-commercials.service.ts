@@ -1,18 +1,26 @@
 import { Prisma, type ProjectImageJobStatus } from "@sokosumi/database";
+import { normalizeCmoChannelKey } from "@sokosumi/soko-bot";
 import {
+  CMO_COMMERCIAL_RETRY_MAX_CREDITS,
   CMO_OWNER_CONFIRMED_CHANNELS,
+  isSocialProviderEnabled,
   type SocialPostMediaRef,
   socialPostProviderLabel,
 } from "@sokosumi/utils";
-import { parseSocialPostMedia } from "@/helpers/social-post-media";
 import {
-  readChannelReviews,
-  requiresChannelReview,
-} from "@/lib/cmo-channel-reviews";
+  socialProviderProjectSelect,
+  socialProviderWorkspaceForProject,
+} from "@/config/social-providers";
+import { commercialJobIdOf } from "@/helpers/cmo-post-plan";
+import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
+import { parseSocialPostMedia } from "@/helpers/social-post-media";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { isInDataRoom, publicDriveUrl } from "@/lib/drive-blob";
 import { cachedPublicDriveUrl } from "@/lib/drive-public-url";
+import { emitCoreWarning } from "@/lib/evlog";
+import { briefSchema } from "@/lib/image-studio/commercial-board";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
   CMO_COMMERCIAL_PREFIX,
   type CmoCommercialStatus,
@@ -21,6 +29,7 @@ import {
 } from "@/services/cmo-commercial";
 import {
   CmoConflictError,
+  CmoForbiddenError,
   CmoNotFoundError,
   type CusoTarget,
   findCusoOverviewForMember,
@@ -29,6 +38,10 @@ import {
   ensureStudioAssetDriveFile,
   IMAGE_STUDIO_DRIVE_FOLDER,
 } from "@/services/image-studio-drive.service";
+import {
+  approvedMarketingStrategy,
+  parseMarketingPlan,
+} from "@/services/marketing-strategy.service";
 import { createSocialPost } from "@/services/social-posts.service";
 import { recordSocialStudioAdEvents } from "@/services/social-studio-events.service";
 
@@ -69,6 +82,7 @@ export interface CmoCommercialItem {
   slotIndex: 0 | 1 | 2;
   scheduledDate: string;
   status: CmoCommercialStatus;
+  canRetry: boolean;
   title: string;
   angle: string | null;
   pillar: string | null;
@@ -82,8 +96,62 @@ export interface CmoCommercialItem {
 }
 
 const CMO_COMMERCIALS_SHOWN = 24;
-const CMO_COMMERCIAL_RETIRED_PREFIX = "retired:";
+// Includes earlier retirements made when Cuso was restarted.
+const RETIRED_PREFIX = "retired:";
 const STUDIO_JOB_SUFFIX_RE = /-([0-9a-f]{8})\.[a-z0-9]+$/i;
+
+function savedBrief(settings: Prisma.JsonValue) {
+  return briefSchema.safeParse(
+    settings && typeof settings === "object" && !Array.isArray(settings)
+      ? settings.commercialBrief
+      : null,
+  );
+}
+
+export async function retryCmoCommercial(
+  input: CusoTarget & { jobId: string },
+): Promise<string> {
+  const found = await findCusoOverviewForMember(input);
+  if (!found) throw new CmoNotFoundError("Cuso is not hired yet");
+  if (!isOrganizationOwnerOrAdmin(found.memberRole))
+    throw new CmoForbiddenError(
+      "Only an owner or admin can retry a weekly commercial.",
+    );
+
+  const { projectId, workspaceId } = found.cuso;
+  const job = await prisma.projectImageJob.findFirst({
+    where: {
+      id: input.jobId,
+      projectId,
+      kind: "TALKING_VIDEO",
+      status: { in: ["FAILED", "CANCELED"] },
+      idempotencyKey: { startsWith: CMO_COMMERCIAL_PREFIX },
+    },
+    select: { id: true, idempotencyKey: true, settings: true },
+  });
+  if (!job || !parseCmoCommercialKey(job.idempotencyKey))
+    throw new CmoConflictError(
+      "This weekly commercial is no longer waiting for a retry. Refresh Calendar.",
+    );
+  const brief = savedBrief(job.settings);
+  if (!brief.success)
+    throw new CmoConflictError("The original commercial brief is unavailable.");
+
+  const { createCommercialVideoJob } = await import(
+    "@/services/image-studio-jobs.service"
+  );
+  const retry = await createCommercialVideoJob({
+    ...brief.data,
+    projectId,
+    workspaceId,
+    userId: input.userId,
+    idempotencyKey: job.idempotencyKey,
+    retryCommercialJobId: job.id,
+    forCmoMonth: true,
+    maxCredits: CMO_COMMERCIAL_RETRY_MAX_CREDITS,
+  });
+  return retry.id;
+}
 
 function isCommercialBriefSettings(settings: unknown): boolean {
   if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
@@ -96,7 +164,7 @@ function isCommercialBriefSettings(settings: unknown): boolean {
 function isRetiredCommercialKey(idempotencyKey: string | null): boolean {
   return (
     typeof idempotencyKey === "string" &&
-    idempotencyKey.startsWith(CMO_COMMERCIAL_RETIRED_PREFIX)
+    idempotencyKey.startsWith(RETIRED_PREFIX)
   );
 }
 
@@ -147,10 +215,13 @@ function mapCommercialStatus(
     case "QUEUED":
       return "QUEUED";
     case "RUNNING":
-    case "SUBMISSION_UNCERTAIN":
       return "RUNNING";
+    case "SUBMISSION_UNCERTAIN":
+      return "CHECKING";
+    case "ORPHANED":
+      return "UNAVAILABLE";
     case "SUCCEEDED":
-      return hasVideo ? "COMPLETED" : "FAILED";
+      return hasVideo ? "COMPLETED" : "UNAVAILABLE";
     case "CANCELED":
       return "CANCELLED";
     default:
@@ -158,12 +229,27 @@ function mapCommercialStatus(
   }
 }
 
-function mediaMatchesCommercial(
-  media: readonly SocialPostMediaRef[],
-  suffix: string,
+function commercialLink(post: {
+  id: string;
+  planning: Prisma.JsonValue;
+  media: Prisma.JsonValue;
+}) {
+  const jobId = commercialJobIdOf(post.planning);
+  return {
+    jobId,
+    media: jobId ? [] : parseSocialPostMedia(post.media, post.id),
+  };
+}
+
+function linkedToCommercial(
+  link: ReturnType<typeof commercialLink>,
+  jobId: string,
   pathname: string | null,
 ): boolean {
-  return media.some((ref) => {
+  if (link.jobId) return link.jobId === jobId;
+  // Legacy commercial posts predate the persisted job association.
+  const suffix = jobSuffix(jobId);
+  return link.media.some((ref) => {
     if (ref.kind !== "video") return false;
     if (pathname && ref.pathname === pathname) return true;
     if (!ref.pathname.includes(`/${IMAGE_STUDIO_DRIVE_FOLDER}/`)) return false;
@@ -186,85 +272,57 @@ export async function listCmoCommercials(input: {
   workspaceId: string;
   organizationId: string | null;
   userId: string;
+  mayRetry?: boolean;
+  commercialId?: string;
   from?: string;
   to?: string;
 }): Promise<CmoCommercialItem[]> {
   if (typeof prisma.projectImageJob?.findMany !== "function") return [];
 
+  const where = {
+    projectId: input.projectId,
+    kind: "TALKING_VIDEO",
+    NOT: { idempotencyKey: { startsWith: RETIRED_PREFIX } },
+    OR: [
+      { idempotencyKey: { startsWith: CMO_COMMERCIAL_PREFIX } },
+      { settings: { path: ["commercialBrief"], not: Prisma.AnyNull } },
+    ],
+  } satisfies Prisma.ProjectImageJobWhereInput;
+  const select = {
+    id: true,
+    idempotencyKey: true,
+    status: true,
+    prompt: true,
+    settings: true,
+    error: true,
+    createdAt: true,
+    asset: { select: { id: true, durationSeconds: true } },
+  } satisfies Prisma.ProjectImageJobSelect;
   const jobs = await prisma.projectImageJob.findMany({
-    where: {
-      projectId: input.projectId,
-      kind: "TALKING_VIDEO",
-      NOT: { idempotencyKey: { startsWith: CMO_COMMERCIAL_RETIRED_PREFIX } },
-      OR: [
-        { idempotencyKey: { startsWith: CMO_COMMERCIAL_PREFIX } },
-        {
-          status: { notIn: ["FAILED", "CANCELED"] },
-          settings: { path: ["commercialBrief"], not: Prisma.AnyNull },
-        },
-      ],
-    },
+    where,
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: CMO_COMMERCIALS_SHOWN,
-    select: {
-      id: true,
-      idempotencyKey: true,
-      status: true,
-      prompt: true,
-      settings: true,
-      error: true,
-      createdAt: true,
-      asset: {
-        select: {
-          id: true,
-          durationSeconds: true,
-        },
-      },
-    },
+    select,
   });
-
-  const candidateJobs = jobs
-    .map((job) => {
-      const parsed = parseJobCommercialSlot(job);
-      if (!parsed) return null;
-      if (
-        !parsed.isWeekly &&
-        (job.status === "FAILED" || job.status === "CANCELED")
-      ) {
-        return null;
-      }
-      return { job, parsed };
-    })
-    .filter(
-      (
-        entry,
-      ): entry is {
-        job: (typeof jobs)[number];
-        parsed: NonNullable<ReturnType<typeof parseJobCommercialSlot>>;
-      } => entry !== null,
-    );
-
-  // If an ad-hoc/Chat commercial (e.g. "Ask Cuso to try again") is active or
-  // completed in the same week on or after a failed weekly slot, hide the stale
-  // failed weekly card so the Calendar shows the replacement cleanly.
-  const latestActiveAdHocByWeek = new Map<string, number>();
-  for (const { job, parsed } of candidateJobs) {
-    if (parsed.isWeekly) continue;
-    const prev = latestActiveAdHocByWeek.get(parsed.week) ?? -Infinity;
-    latestActiveAdHocByWeek.set(
-      parsed.week,
-      Math.max(prev, job.createdAt.getTime()),
-    );
+  if (
+    input.commercialId &&
+    !jobs.some((job) => job.id === input.commercialId)
+  ) {
+    const focused = await prisma.projectImageJob.findFirst({
+      where: { ...where, id: input.commercialId },
+      select,
+    });
+    if (focused) jobs.push(focused);
   }
-  const parsedJobs = candidateJobs.filter(({ job, parsed }) => {
-    if (input.from && parsed.scheduledDate < input.from) return false;
-    if (input.to && parsed.scheduledDate > input.to) return false;
-    if (!parsed.isWeekly) return true;
-    if (job.status !== "FAILED" && job.status !== "CANCELED") return true;
-    const replacementAt = latestActiveAdHocByWeek.get(parsed.week);
-    return (
-      replacementAt === undefined || replacementAt < job.createdAt.getTime()
-    );
+
+  const parsedJobs = jobs.flatMap((job) => {
+    const parsed = parseJobCommercialSlot(job);
+    if (!parsed) return [];
+    if (job.id !== input.commercialId) {
+      if (input.from && parsed.scheduledDate < input.from) return [];
+      if (input.to && parsed.scheduledDate > input.to) return [];
+    }
+    return [{ job, parsed }];
   });
 
   if (parsedJobs.length === 0) return [];
@@ -284,16 +342,16 @@ export async function listCmoCommercials(input: {
             status: true,
             scheduledAt: true,
             publishedUrl: true,
+            planning: true,
             media: true,
           },
         })
       : [];
 
-  const parsedPosts = socialPosts.map((post) => ({
+  const posts = socialPosts.map((post) => ({
     ...post,
-    parsedMedia: parseSocialPostMedia(post.media, post.id),
+    link: commercialLink(post),
   }));
-
   const items = await Promise.all(
     parsedJobs.map(async ({ job, parsed }): Promise<CmoCommercialItem> => {
       const driveFile =
@@ -319,14 +377,9 @@ export async function listCmoCommercials(input: {
         settings: job.settings,
         assetDurationSeconds: job.asset?.durationSeconds ?? null,
       });
-      const suffix = jobSuffix(job.id);
-      const linkedPosts: CmoCommercialLinkedPost[] = parsedPosts
+      const linkedPosts: CmoCommercialLinkedPost[] = posts
         .filter((post) =>
-          mediaMatchesCommercial(
-            post.parsedMedia,
-            suffix,
-            driveFile?.pathname ?? null,
-          ),
+          linkedToCommercial(post.link, job.id, driveFile?.pathname ?? null),
         )
         .map((post) => ({
           id: post.id,
@@ -339,13 +392,17 @@ export async function listCmoCommercials(input: {
             post.status === "NEEDS_APPROVAL",
         }));
 
+      const canRetry =
+        Boolean(input.mayRetry) &&
+        parsed.isWeekly &&
+        (job.status === "FAILED" || job.status === "CANCELED") &&
+        savedBrief(job.settings).success;
       const error =
-        status === "FAILED"
-          ? (job.error ??
-            (job.status === "SUCCEEDED" && !videoUrl
-              ? "The commercial video file could not be loaded."
-              : "This commercial could not be rendered."))
-          : job.error;
+        status === "UNAVAILABLE"
+          ? "The commercial video file is unavailable."
+          : status === "FAILED"
+            ? (job.error ?? "This commercial could not be rendered.")
+            : job.error;
 
       return {
         id: job.id,
@@ -353,6 +410,7 @@ export async function listCmoCommercials(input: {
         slotIndex: parsed.slotIndex,
         scheduledDate: parsed.scheduledDate,
         status,
+        canRetry,
         title: summary.title,
         angle: summary.angle,
         pillar: summary.pillar,
@@ -411,7 +469,7 @@ export async function scheduleCmoCommercial(
       id: input.jobId,
       projectId: cuso.projectId,
       kind: "TALKING_VIDEO",
-      NOT: { idempotencyKey: { startsWith: CMO_COMMERCIAL_RETIRED_PREFIX } },
+      NOT: { idempotencyKey: { startsWith: RETIRED_PREFIX } },
     },
     select: {
       id: true,
@@ -460,29 +518,6 @@ export async function scheduleCmoCommercial(
     );
   }
 
-  const connections = await prisma.projectSocialConnection.findMany({
-    where: {
-      projectId: cuso.projectId,
-      status: "active",
-      provider: { in: uniqueChannels },
-    },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { id: true, provider: true },
-  });
-  const connectionByProvider = new Map<string, string>();
-  for (const conn of connections) {
-    const key = conn.provider.toLowerCase();
-    if (!connectionByProvider.has(key)) connectionByProvider.set(key, conn.id);
-  }
-  const missingChannel = uniqueChannels.find(
-    (ch) => !connectionByProvider.has(ch),
-  );
-  if (missingChannel) {
-    throw new CmoConflictError(
-      `Connect ${socialPostProviderLabel(missingChannel)} in Channels before scheduling to it.`,
-    );
-  }
-
   const driveFile = await ensureStudioAssetDriveFile({
     projectId: cuso.projectId,
     assetId: job.asset.id,
@@ -523,8 +558,31 @@ export async function scheduleCmoCommercial(
     aiGenerated: true,
   };
 
-  const suffix = jobSuffix(job.id);
   const createdPosts = await serializableTransaction(async (tx) => {
+    const connections = await tx.projectSocialConnection.findMany({
+      where: {
+        projectId: cuso.projectId,
+        status: "active",
+        provider: { in: uniqueChannels },
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { id: true, provider: true },
+    });
+    const connectionByProvider = new Map<string, string>();
+    for (const conn of connections) {
+      const key = conn.provider.toLowerCase();
+      if (!connectionByProvider.has(key))
+        connectionByProvider.set(key, conn.id);
+    }
+    const missingChannel = uniqueChannels.find(
+      (ch) => !connectionByProvider.has(ch),
+    );
+    if (missingChannel) {
+      throw new CmoConflictError(
+        `Connect ${socialPostProviderLabel(missingChannel)} in Channels before scheduling to it.`,
+      );
+    }
+
     const existingPosts = await tx.socialPost.findMany({
       where: {
         projectId: cuso.projectId,
@@ -532,12 +590,19 @@ export async function scheduleCmoCommercial(
         provider: { in: uniqueChannels },
         status: { not: "CANCELED" },
       },
-      select: { id: true, provider: true, status: true, media: true },
+      select: {
+        id: true,
+        provider: true,
+        status: true,
+        media: true,
+        planning: true,
+      },
     });
     for (const post of existingPosts) {
       if (!ACTIVE_LINKED_POST_STATUSES.has(post.status)) continue;
-      const refs = parseSocialPostMedia(post.media, post.id);
-      if (mediaMatchesCommercial(refs, suffix, driveFile.pathname)) {
+      if (
+        linkedToCommercial(commercialLink(post), job.id, driveFile.pathname)
+      ) {
         const label = socialPostProviderLabel(
           post.provider.toLowerCase() as CmoCommercialScheduleChannel,
         );
@@ -558,6 +623,7 @@ export async function scheduleCmoCommercial(
           organizationId,
           userId: input.userId,
           cmo: true,
+          commercialJobId: job.id,
           socialConnectionId,
           requireActiveConnection: true,
           text: caption,
@@ -725,24 +791,6 @@ export async function autoScheduleCmoCommercial(input: {
   const parsed = parseCmoCommercialKey(job.idempotencyKey);
   if (!parsed) return { postIds: [], channels: [] };
 
-  const connections = await prisma.projectSocialConnection.findMany({
-    where: {
-      projectId: input.projectId,
-      status: "active",
-      provider: { in: [...CMO_COMMERCIAL_AUTO_CHANNELS] },
-    },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { id: true, provider: true },
-  });
-  if (connections.length === 0) return { postIds: [], channels: [] };
-
-  const connectionByProvider = new Map<string, string>();
-  for (const conn of connections) {
-    const key = conn.provider.toLowerCase();
-    if (!connectionByProvider.has(key)) connectionByProvider.set(key, conn.id);
-  }
-  const connectedChannels = [...connectionByProvider.keys()];
-
   const organizationId = job.project.workspace.organizationId;
   const driveFile = await ensureStudioAssetDriveFile({
     projectId: input.projectId,
@@ -782,62 +830,100 @@ export async function autoScheduleCmoCommercial(input: {
     aiGenerated: true,
   };
 
-  const suffix = jobSuffix(job.id);
-  const createdPosts = await serializableTransaction(async (tx) => {
-    const existingPosts = await tx.socialPost.findMany({
-      where: {
-        projectId: input.projectId,
-        marketingStrategyId: null,
-        provider: { in: connectedChannels },
-        status: { not: "CANCELED" },
-      },
-      select: { id: true, provider: true, status: true, media: true },
-    });
-    const reviewRules = await readChannelReviews(tx, input.projectId);
-    const alreadyCovered = new Set<string>();
-    for (const post of existingPosts) {
-      if (!ACTIVE_LINKED_POST_STATUSES.has(post.status)) continue;
-      const refs = parseSocialPostMedia(post.media, post.id);
-      if (mediaMatchesCommercial(refs, suffix, driveFile.pathname)) {
-        alreadyCovered.add(post.provider.toLowerCase());
-      }
-    }
-
-    const pendingChannels = connectedChannels.filter(
-      (channel) => !alreadyCovered.has(channel),
-    );
-    if (pendingChannels.length === 0) return [];
-
-    const posts = [];
-    for (const channel of pendingChannels) {
-      const socialConnectionId = connectionByProvider.get(channel)!;
-      const requiresTikTokConfirm = ownerConfirmed.has(channel);
-      const needsReview =
-        !requiresTikTokConfirm &&
-        requiresChannelReview(reviewRules, channel, scheduledAt);
-      const created = await createSocialPost(
+  const scheduleChannel = (channel: CmoCommercialAutoChannel) =>
+    serializableTransaction(async (tx) => {
+      const connection = await tx.projectSocialConnection.findFirst({
+        where: {
+          projectId: input.projectId,
+          status: "active",
+          provider: channel,
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { id: true, project: { select: socialProviderProjectSelect } },
+      });
+      if (
+        !connection ||
+        !isSocialProviderEnabled(
+          channel,
+          socialProviderWorkspaceForProject(connection.project),
+        )
+      )
+        return null;
+      const strategy = await approvedMarketingStrategy(input.projectId, tx);
+      const plan = parseMarketingPlan(strategy?.plan);
+      if (
+        !plan?.channels.some(
+          (item) => normalizeCmoChannelKey(item.channel) === channel,
+        )
+      )
+        return null;
+      const existingPosts = await tx.socialPost.findMany({
+        where: {
+          projectId: input.projectId,
+          marketingStrategyId: null,
+          provider: channel,
+          status: { not: "CANCELED" },
+        },
+        select: { id: true, status: true, planning: true, media: true },
+      });
+      if (
+        existingPosts.some(
+          (post) =>
+            ACTIVE_LINKED_POST_STATUSES.has(post.status) &&
+            linkedToCommercial(
+              commercialLink(post),
+              job.id,
+              driveFile.pathname,
+            ),
+        )
+      )
+        return null;
+      return createSocialPost(
         {
           projectId: input.projectId,
           workspaceId: job.workspaceId,
           organizationId,
           userId: job.requestedByUserId,
           cmo: true,
-          socialConnectionId,
+          commercialJobId: job.id,
+          socialConnectionId: connection.id,
           requireActiveConnection: true,
           text: caption,
           media: [mediaRef],
-          ...(requiresTikTokConfirm
+          ...(ownerConfirmed.has(channel)
             ? { agent: true }
-            : needsReview
-              ? { agent: true, scheduledAt, timezone }
-              : { scheduledAt, timezone }),
+            : { scheduledAt, timezone }),
         },
         tx,
       );
-      posts.push({ post: created, channel });
+    }, "Project changed while auto-scheduling weekly commercial");
+
+  const createdPosts = [];
+  for (const channel of CMO_COMMERCIAL_AUTO_CHANNELS) {
+    // A disconnected account or an invalid caption on one network must not
+    // roll back the other posts. Re-read the inputs on every retry.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const post = await scheduleChannel(channel);
+        if (post) createdPosts.push({ post, channel });
+        break;
+      } catch (error) {
+        if (attempt === 0) continue;
+        emitCoreWarning(
+          {
+            operation: "cmo_commercial_auto_schedule",
+            channel,
+            imageJobs: [{ id: job.id, failure: messageSafeErrorFields(error) }],
+          },
+          {
+            message: "Could not schedule a weekly commercial on one channel",
+            why: "Scheduling failed twice",
+            fix: "Check the channel and its posting requirements.",
+          },
+        );
+      }
     }
-    return posts;
-  }, "Project changed while auto-scheduling weekly commercial");
+  }
 
   for (const { post } of createdPosts) {
     await recordSocialStudioAdEvents({

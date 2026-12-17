@@ -1094,7 +1094,16 @@ export const cmoCommercialSchema = z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
       .describe("Calendar day (YYYY-MM-DD UTC) for this weekly commercial."),
-    status: z.enum(["QUEUED", "RUNNING", "COMPLETED", "FAILED", "CANCELLED"]),
+    status: z.enum([
+      "QUEUED",
+      "RUNNING",
+      "CHECKING",
+      "COMPLETED",
+      "UNAVAILABLE",
+      "FAILED",
+      "CANCELLED",
+    ]),
+    canRetry: z.boolean(),
     title: z.string(),
     angle: z.union([z.string(), z.null()]),
     pillar: z.union([z.string(), z.null()]),
@@ -1490,6 +1499,11 @@ export const cmoOverviewShellSchema = cmoOverviewSchema
   .openapi("CmoOverviewShell");
 
 export const cmoCalendarQuerySchema = z.object({
+  commercialId: z
+    .string()
+    .uuid()
+    .optional()
+    .describe("Include this commercial even outside the recent list."),
   from: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)

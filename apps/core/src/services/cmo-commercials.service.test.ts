@@ -1,3 +1,4 @@
+import { Prisma } from "@sokosumi/database";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
@@ -6,6 +7,8 @@ const {
   socialPostFindMany,
   txSocialPostFindMany,
   projectSocialConnectionFindMany,
+  createCommercialVideoJob,
+  approvedMarketingStrategy,
   findCusoOverviewForMember,
   ensureStudioAssetDriveFile,
   isInDataRoom,
@@ -13,12 +16,17 @@ const {
   createSocialPost,
   recordSocialStudioAdEvents,
   serializableTransaction,
+  startCmoProduction,
+  requireCuso,
+  requireLockedOpenProject,
 } = vi.hoisted(() => ({
   projectImageJobFindMany: vi.fn(),
   projectImageJobFindFirst: vi.fn(),
   socialPostFindMany: vi.fn(),
   txSocialPostFindMany: vi.fn(),
   projectSocialConnectionFindMany: vi.fn(),
+  createCommercialVideoJob: vi.fn(),
+  approvedMarketingStrategy: vi.fn(),
   findCusoOverviewForMember: vi.fn(),
   ensureStudioAssetDriveFile: vi.fn(),
   isInDataRoom: vi.fn(),
@@ -26,16 +34,42 @@ const {
   createSocialPost: vi.fn(),
   recordSocialStudioAdEvents: vi.fn(),
   serializableTransaction: vi.fn(),
+  startCmoProduction: vi.fn(),
+  requireCuso: vi.fn(),
+  requireLockedOpenProject: vi.fn(),
 }));
 
 const mockTx = {
   socialPost: {
     findMany: txSocialPostFindMany,
+    updateMany: vi.fn(),
+  },
+  projectSocialConnection: {
+    findMany: projectSocialConnectionFindMany,
+    findFirst: vi.fn(),
   },
   project: {
     findUniqueOrThrow: vi.fn(),
+    update: vi.fn(),
   },
 };
+
+vi.mock("@/services/image-studio-jobs.service", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/services/image-studio-jobs.service")
+  >()),
+  createCommercialVideoJob,
+}));
+vi.mock("@/services/marketing-strategy.service", () => ({
+  approvedMarketingStrategy,
+  parseMarketingPlan: (plan: unknown) => plan ?? null,
+  listMarketingStrategyPosts: async () => [],
+  withSocialPostCalendar: (plan: unknown) => plan,
+}));
+
+vi.mock("@/services/project-social-connections.service", () => ({
+  requireLockedOpenProject,
+}));
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
@@ -46,9 +80,7 @@ vi.mock("@/lib/db/prisma", () => ({
     socialPost: {
       findMany: socialPostFindMany,
     },
-    projectSocialConnection: {
-      findMany: projectSocialConnectionFindMany,
-    },
+    $transaction: serializableTransaction,
   },
 }));
 
@@ -61,6 +93,8 @@ vi.mock("@/services/cmo-cuso.service", async (importOriginal) => {
     await importOriginal<typeof import("@/services/cmo-cuso.service")>();
   return {
     ...actual,
+    startCmoProduction,
+    requireCuso,
     findCusoOverviewForMember,
   };
 });
@@ -90,6 +124,10 @@ vi.mock("@/services/social-studio-events.service", () => ({
 }));
 
 import { CmoNotFoundError } from "@/services/cmo-cuso.service";
+import {
+  generateCmoCalendarEntry,
+  setCmoChannelProductionMode,
+} from "@/services/cmo-strategy.service";
 import {
   autoScheduleCmoCommercial,
   listCmoCommercials,
@@ -121,9 +159,37 @@ const FOUND_CUSO = {
   memberRole: "owner",
 };
 
+function connectAutoChannels(channels: Record<string, string>) {
+  mockTx.projectSocialConnection.findFirst.mockImplementation(
+    async ({ where: { provider } }: { where: { provider: string } }) => {
+      const id = channels[provider];
+      return id
+        ? {
+            id,
+            project: {
+              workspace: {
+                id: "ws-1",
+                organization: { slug: "sokosumi-evals-1" },
+              },
+            },
+          }
+        : null;
+    },
+  );
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  connectAutoChannels({});
+  requireCuso.mockResolvedValue(FOUND_CUSO.cuso);
   findCusoOverviewForMember.mockResolvedValue(FOUND_CUSO);
+  approvedMarketingStrategy.mockResolvedValue({
+    plan: {
+      channels: ["instagram", "tiktok", "linkedin", "twitter"].map(
+        (channel) => ({ channel }),
+      ),
+    },
+  });
   isInDataRoom.mockResolvedValue(false);
   publicDriveUrl.mockResolvedValue("https://blob.example/commercial.mp4");
   ensureStudioAssetDriveFile.mockResolvedValue({
@@ -161,7 +227,258 @@ beforeEach(() => {
   );
 });
 
+it("holds commercial and strategy posts together when the owner switches X to review", async () => {
+  await setCmoChannelProductionMode({
+    projectId: "proj-1",
+    userId: "user-1",
+    channel: "x",
+    mode: "review",
+  });
+  expect(requireLockedOpenProject).toHaveBeenCalledWith(mockTx, {
+    projectId: "proj-1",
+    workspaceId: "ws-1",
+  });
+  expect(mockTx.socialPost.updateMany).toHaveBeenCalledWith({
+    where: {
+      projectId: "proj-1",
+      provider: { equals: "x", mode: "insensitive" },
+      status: "SCHEDULED",
+      OR: [
+        { marketingStrategyId: { not: null } },
+        { planning: { path: ["commercialJobId"], not: Prisma.AnyNull } },
+      ],
+    },
+    data: { status: "NEEDS_APPROVAL", revision: { increment: 1 } },
+  });
+});
+
+it("generates a newsletter named commercial:launch without authorizing a paid retry", async () => {
+  const entryId = "commercial:launch";
+  approvedMarketingStrategy.mockResolvedValueOnce({
+    plan: {
+      calendar: [{ id: entryId, channel: "newsletter", status: "idea" }],
+    },
+  });
+  await expect(
+    generateCmoCalendarEntry({
+      projectId: "proj-1",
+      userId: "user-1",
+      entryId,
+    }),
+  ).resolves.toEqual({ queued: true, affectedEntryIds: [entryId] });
+  expect(startCmoProduction).toHaveBeenCalledWith("bot-1", {
+    onlyForEntryIds: [entryId],
+  });
+  expect(projectImageJobFindFirst).not.toHaveBeenCalled();
+  expect(createCommercialVideoJob).not.toHaveBeenCalled();
+});
+
+describe("weekly commercial retry", () => {
+  const input = {
+    projectId: "proj-1",
+    userId: "user-1",
+    entryId: JOB_ID_1,
+    action: "retryCommercial" as const,
+  };
+  const failed = {
+    id: JOB_ID_1,
+    idempotencyKey: "cmo-commercial:2026-12-07:2",
+    status: "FAILED",
+    settings: {
+      commercialBrief: {
+        prompt: "Show the new Acme checkout.",
+        angle: "Launch faster.",
+        durationSeconds: 30,
+        aspectRatio: "9:16",
+        maxCredits: 174,
+      },
+    },
+  };
+
+  it("uses the saved brief and weekly reserve, then schedules the replacement in the same slot on connected strategy channels", async () => {
+    projectImageJobFindFirst.mockResolvedValueOnce(failed);
+    createCommercialVideoJob.mockResolvedValueOnce({
+      id: JOB_ID_2,
+      status: "PENDING",
+    });
+    await expect(generateCmoCalendarEntry(input)).resolves.toMatchObject({
+      queued: true,
+      affectedEntryIds: [`commercial:${JOB_ID_2}`],
+    });
+    expect(projectImageJobFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          projectId: "proj-1",
+          id: JOB_ID_1,
+          kind: "TALKING_VIDEO",
+          status: { in: ["FAILED", "CANCELED"] },
+        }),
+      }),
+    );
+    expect(createCommercialVideoJob).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        ...failed.settings.commercialBrief,
+        projectId: "proj-1",
+        workspaceId: "ws-1",
+        userId: "user-1",
+        retryCommercialJobId: JOB_ID_1,
+        idempotencyKey: failed.idempotencyKey,
+        forCmoMonth: true,
+        maxCredits: 234,
+      }),
+    );
+    const retry = createCommercialVideoJob.mock.calls[0]![0];
+    projectImageJobFindFirst.mockResolvedValueOnce({
+      ...retry,
+      id: JOB_ID_2,
+      settings: failed.settings,
+      requestedByUserId: retry.userId,
+      project: {
+        name: "Acme",
+        workspace: { organizationId: "org-1" },
+        sokoBots: [],
+      },
+      asset: { id: "asset-1", durationSeconds: 30 },
+    });
+    connectAutoChannels({ x: "conn-x", facebook: "conn-fb" });
+    const result = await autoScheduleCmoCommercial({
+      jobId: JOB_ID_2,
+      projectId: "proj-1",
+      now: new Date("2026-12-09T08:00:00Z"),
+    });
+    expect(result.channels).toEqual(["x"]);
+    expect(createSocialPost).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        socialConnectionId: "conn-x",
+        commercialJobId: JOB_ID_2,
+        scheduledAt: new Date("2026-12-09T09:00:00Z"),
+        media: [expect.objectContaining({ kind: "video" })],
+      }),
+      mockTx,
+    );
+  });
+
+  it("does not let a regular member authorize a weekly retry", async () => {
+    findCusoOverviewForMember.mockResolvedValueOnce({
+      ...FOUND_CUSO,
+      memberRole: "member",
+    });
+    await expect(generateCmoCalendarEntry(input)).rejects.toThrow(
+      /owner or admin/,
+    );
+    expect(projectImageJobFindFirst).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    null,
+    { ...failed, idempotencyKey: "soko-bot:turn:call" },
+    { ...failed, settings: {} },
+  ])(
+    "refuses missing, ad hoc or invalid jobs without spending",
+    async (job) => {
+      projectImageJobFindFirst.mockResolvedValueOnce(job);
+      await expect(generateCmoCalendarEntry(input)).rejects.toThrow(
+        /commercial/i,
+      );
+      expect(createCommercialVideoJob).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe("listCmoCommercials", () => {
+  const viewer = {
+    projectId: "proj-1",
+    workspaceId: "ws-1",
+    organizationId: "org-1",
+    userId: "user-1",
+    mayRetry: true,
+  };
+  const weekly = {
+    id: JOB_ID_1,
+    idempotencyKey: "cmo-commercial:2026-12-07:1",
+    prompt: "Show the product.",
+    settings: { commercialBrief: { prompt: "Show the product." } },
+    status: "FAILED",
+    error: null,
+    createdAt: new Date("2026-12-07T08:00:00Z"),
+    asset: null,
+  };
+  it("loads a focused job separately from the newest 24, keeping its links after media edits", async () => {
+    projectImageJobFindMany.mockResolvedValueOnce(
+      Array.from({ length: 24 }, (_, index) => ({
+        ...weekly,
+        id: `recent-${index}`,
+        idempotencyKey: `commercial:extra-${index}`,
+      })),
+    );
+    projectImageJobFindFirst.mockResolvedValueOnce(weekly);
+    socialPostFindMany.mockResolvedValueOnce([
+      {
+        id: "edited",
+        provider: "x",
+        status: "NEEDS_APPROVAL",
+        planning: { commercialJobId: JOB_ID_1 },
+        media: [],
+      },
+    ]);
+    const items = await listCmoCommercials({
+      ...viewer,
+      commercialId: JOB_ID_1,
+    });
+    expect(projectImageJobFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          projectId: "proj-1",
+          id: JOB_ID_1,
+          kind: "TALKING_VIDEO",
+        }),
+      }),
+    );
+    expect(items).toHaveLength(25);
+    expect(items.find((item) => item.id === JOB_ID_1)).toMatchObject({
+      canRetry: true,
+      linkedPosts: [{ id: "edited" }],
+    });
+    expect(items.filter((item) => item.canRetry)).toHaveLength(1);
+  });
+
+  it.each([
+    ["FAILED", "FAILED", true],
+    ["CANCELED", "CANCELLED", true],
+    ["SUBMISSION_UNCERTAIN", "CHECKING", false],
+    ["ORPHANED", "UNAVAILABLE", false],
+    ["SUCCEEDED", "UNAVAILABLE", false],
+  ])(
+    "computes retry availability for %s from persisted status and the saved brief",
+    async (status, displayed, canRetry) => {
+      projectImageJobFindMany.mockResolvedValueOnce([
+        { ...weekly, status, asset: { id: "asset-1" } },
+      ]);
+      if (status === "SUCCEEDED")
+        ensureStudioAssetDriveFile.mockResolvedValueOnce(null);
+      const [item] = await listCmoCommercials(viewer);
+      expect(item).toMatchObject({
+        status: displayed,
+        canRetry,
+        videoUrl: null,
+      });
+    },
+  );
+
+  it("excludes retired attempts and refuses a missing brief or insufficient role", async () => {
+    projectImageJobFindMany.mockResolvedValue([
+      { ...weekly, settings: { commercialBrief: {} } },
+      { ...weekly, id: JOB_ID_2, idempotencyKey: "retired:cmo-commercial:old" },
+    ]);
+    expect(await listCmoCommercials(viewer)).toMatchObject([
+      { id: JOB_ID_1, canRetry: false },
+    ]);
+    projectImageJobFindMany.mockResolvedValueOnce([weekly]);
+    expect(
+      await listCmoCommercials({ ...viewer, mayRetry: false }),
+    ).toMatchObject([{ canRetry: false }]);
+  });
+
   it("projects Mon/Wed/Fri weekly commercials with status, URLs, and linked social posts", async () => {
     projectImageJobFindMany.mockResolvedValue([
       {
@@ -327,7 +644,7 @@ describe("listCmoCommercials", () => {
     expect(items.map((item) => item.scheduledDate)).toEqual(["2026-12-11"]);
   });
 
-  it("surfaces active/completed Chat commercials on Calendar, hides failed Chat retries, and replaces stale failed weekly cards", async () => {
+  it("keeps a failed Monday slot when an unrelated Chat commercial is made on Thursday", async () => {
     projectImageJobFindMany.mockResolvedValue([
       {
         id: JOB_ID_1,
@@ -364,12 +681,12 @@ describe("listCmoCommercials", () => {
       },
       {
         id: JOB_ID_3,
-        idempotencyKey: "cmo-commercial:2026-12-07:2",
+        idempotencyKey: "cmo-commercial:2026-12-07:1",
         status: "FAILED",
         prompt: "Make a commercial for Acme.\nFocus on Checkout.",
         settings: { aspectRatio: "9:16" },
         error: "Render failed.",
-        createdAt: new Date("2026-12-09T08:00:00Z"),
+        createdAt: new Date("2026-12-07T08:00:00Z"),
         asset: null,
       },
     ]);
@@ -381,8 +698,17 @@ describe("listCmoCommercials", () => {
       userId: "user-1",
     });
 
-    expect(items).toHaveLength(1);
+    expect(items.map((item) => item.id)).toEqual([
+      JOB_ID_3,
+      JOB_ID_2,
+      JOB_ID_1,
+    ]);
     expect(items[0]).toMatchObject({
+      status: "FAILED",
+      scheduledDate: "2026-12-07",
+    });
+    expect(items[1]).toMatchObject({ status: "FAILED", canRetry: false });
+    expect(items[2]).toMatchObject({
       id: JOB_ID_1,
       week: "2026-12-07",
       scheduledDate: "2026-12-10",
@@ -436,6 +762,7 @@ describe("scheduleCmoCommercial", () => {
       1,
       expect.objectContaining({
         socialConnectionId: "conn-ig",
+        commercialJobId: JOB_ID_1,
         scheduledAt,
         timezone: "Europe/Berlin",
         text: "See Acme cut deploy time in half.",
@@ -708,19 +1035,16 @@ describe("autoScheduleCmoCommercial", () => {
     },
   };
 
-  it("auto-schedules across connected video channels, respects channel reviews, keeps TikTok NEEDS_APPROVAL, and stays idempotent", async () => {
+  it("auto-schedules connected strategy channels with origin, keeps TikTok NEEDS_APPROVAL, and stays idempotent", async () => {
     projectImageJobFindFirst.mockResolvedValue(succeededJob);
-    projectSocialConnectionFindMany.mockResolvedValue([
-      { id: "conn-ig", provider: "instagram" },
-      { id: "conn-tt", provider: "tiktok" },
-      { id: "conn-li", provider: "linkedin" },
-      { id: "conn-x", provider: "x" },
-    ]);
-    mockTx.project.findUniqueOrThrow.mockResolvedValue({
-      cmoChannelReviews: { linkedin: "always" },
+    connectAutoChannels({
+      instagram: "conn-ig",
+      tiktok: "conn-tt",
+      linkedin: "conn-li",
+      x: "conn-x",
     });
     // Instagram already has an active post for this commercial -> must be skipped (idempotent).
-    txSocialPostFindMany.mockResolvedValue([
+    txSocialPostFindMany.mockResolvedValueOnce([
       {
         id: "post-ig-existing",
         provider: "instagram",
@@ -746,7 +1070,7 @@ describe("autoScheduleCmoCommercial", () => {
       now,
     });
 
-    expect(result.channels).toEqual(["tiktok", "linkedin", "x"]);
+    expect(result.channels).toEqual(["tiktok", "x", "linkedin"]);
     expect(createSocialPost).toHaveBeenCalledTimes(3);
 
     // TikTok stays strictly NEEDS_APPROVAL with no scheduledAt.
@@ -761,12 +1085,12 @@ describe("autoScheduleCmoCommercial", () => {
     );
     expect(createSocialPost.mock.calls[0]?.[0].scheduledAt).toBeUndefined();
 
-    // LinkedIn has review="always" -> NEEDS_APPROVAL with scheduledAt.
+    // createSocialPost applies the channel review under its Project lock.
     expect(createSocialPost).toHaveBeenNthCalledWith(
-      2,
+      3,
       expect.objectContaining({
         socialConnectionId: "conn-li",
-        agent: true,
+        commercialJobId: JOB_ID_1,
         scheduledAt: expectedAt,
         timezone: "Europe/Berlin",
       }),
@@ -775,7 +1099,7 @@ describe("autoScheduleCmoCommercial", () => {
 
     // X auto-schedules cleanly.
     expect(createSocialPost).toHaveBeenNthCalledWith(
-      3,
+      2,
       expect.objectContaining({
         socialConnectionId: "conn-x",
         scheduledAt: expectedAt,
@@ -783,12 +1107,52 @@ describe("autoScheduleCmoCommercial", () => {
       }),
       mockTx,
     );
-    expect(createSocialPost.mock.calls[2]?.[0]).not.toHaveProperty("agent");
+    expect(createSocialPost.mock.calls[1]?.[0]).not.toHaveProperty("agent");
+  });
+
+  it("rechecks a disconnected X account on retry and still schedules LinkedIn", async () => {
+    projectImageJobFindFirst.mockResolvedValueOnce(succeededJob);
+    const active = { x: "conn-x", linkedin: "conn-li" };
+    connectAutoChannels(active);
+    createSocialPost.mockImplementationOnce(async () => {
+      active.x = "";
+      throw new Error("Disconnected");
+    });
+    const result = await autoScheduleCmoCommercial({
+      jobId: JOB_ID_1,
+      projectId: "proj-1",
+    });
+    expect(result.channels).toEqual(["linkedin"]);
+    expect(createSocialPost).toHaveBeenCalledTimes(2);
+    expect(
+      mockTx.projectSocialConnection.findFirst.mock.calls.filter(
+        ([arg]) => arg.where.provider === "x",
+      ),
+    ).toHaveLength(2);
+  });
+
+  it("checks for an already committed post before retrying a transient failure", async () => {
+    projectImageJobFindFirst.mockResolvedValueOnce(succeededJob);
+    connectAutoChannels({ x: "conn-x" });
+    createSocialPost.mockImplementationOnce(async () => {
+      txSocialPostFindMany.mockResolvedValueOnce([
+        {
+          id: "existing",
+          status: "SCHEDULED",
+          planning: { commercialJobId: JOB_ID_1 },
+          media: [],
+        },
+      ]);
+      throw new Error("Lost confirmation");
+    });
+    await autoScheduleCmoCommercial({ jobId: JOB_ID_1, projectId: "proj-1" });
+    expect(createSocialPost).toHaveBeenCalledOnce();
+    expect(txSocialPostFindMany).toHaveBeenCalledTimes(2);
   });
 
   it("is a clean no-op when zero video channels are connected", async () => {
     projectImageJobFindFirst.mockResolvedValue(succeededJob);
-    projectSocialConnectionFindMany.mockResolvedValue([]);
+    connectAutoChannels({});
 
     const result = await autoScheduleCmoCommercial({
       jobId: JOB_ID_1,

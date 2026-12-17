@@ -25,5 +25,6 @@ A first-party client such as CMO needs to hand values to the account it sends so
     AND c."signUpOrigin" IS NOT NULL;
   ```
 
+- Set a production client's value, and its correction, in a migration, not by hand: match the row on its production callback rather than its `client_id`, so other environments match nothing. `20261217105732_cmo_web_client_sign_up_origin` does this for CMO's web client.
 - The person, through any client acting for them, and admins can read the context. Core's bearer context does not keep the calling client, so restricting reads to the origin would need new auth work to protect values the person already had in their own address bar.
 - Sokosumi's own `/signup` page does not accept entries yet, since outside an OAuth request there is no signed query to carry them.

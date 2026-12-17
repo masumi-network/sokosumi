@@ -72,6 +72,7 @@ import { HTTPException } from "hono/http-exception";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import type { AuthorizedSokoBotRuntime } from "../soko-bot-runtime.service";
 import {
+  checkEditedVideoRequest,
   checkImageRequest,
   checkTalkingVideoRequest,
   checkVideoRequest,
@@ -225,6 +226,36 @@ describe("checkTalkingVideoRequest", () => {
 
     await expect(request()).rejects.toThrow("only when a person asks");
   });
+});
+
+it("keeps the owner's 100-credit limit on an ordinary chat commercial even if its prompt asks for a retry", async () => {
+  await expect(
+    checkEditedVideoRequest(
+      runtime,
+      {
+        ...authorized,
+        askedByKind: "OWNER",
+        turn: {
+          ...authorized.turn,
+          versionId: "cmo-v40",
+          source: "CHAT",
+          actingUserId: "user-1",
+          chainDepth: 0,
+          parentTurnId: null,
+        },
+      },
+      {
+        projectId: "project-1",
+        maxCredits: 100,
+        edit: {
+          kind: "commercial",
+          prompt: "Retry my weekly commercial.",
+          durationSeconds: 30,
+        },
+      },
+      "call-1",
+    ),
+  ).rejects.toThrow("234 credits, more than the 100 allowed");
 });
 
 describe("mayMakeMediaForOwner", () => {

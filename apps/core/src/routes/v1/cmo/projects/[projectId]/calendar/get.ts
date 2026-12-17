@@ -36,7 +36,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { userId } = requireUserAuthContext(c.var.authContext);
     const { projectId } = c.req.valid("param");
-    const { from, to } = c.req.valid("query");
-    return ok(c, await requireCalendar({ userId, projectId }, { from, to }));
+    const options = c.req.valid("query");
+    return ok(c, await requireCalendar({ userId, projectId }, options));
   });
 }

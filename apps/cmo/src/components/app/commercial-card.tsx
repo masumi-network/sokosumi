@@ -112,7 +112,11 @@ export function CommercialCard({
         {failed && commercial.error ? (
           <span className="cal-excerpt">{commercial.error}</span>
         ) : null}
-        {failed ? (
+        {commercial.status === "UNAVAILABLE" ? (
+          <span className="state">Video unavailable</span>
+        ) : commercial.status === "CHECKING" ? (
+          <span className="state">Checking render status</span>
+        ) : failed ? (
           <span className="state">
             <StatusDisc status="fail" decorative />
             {commercial.status === "CANCELLED"

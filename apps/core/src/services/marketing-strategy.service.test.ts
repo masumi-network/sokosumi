@@ -202,6 +202,23 @@ describe("a post that did not go out", () => {
   const duplicate =
     'X rejected the post: Request failed error: `{"detail":"You are not allowed to create a Tweet with duplicate content.","status":403}`';
 
+  it("keeps a held draft distinct from an ordinary overdue draft", async () => {
+    const [held, ordinary] = await listMarketingStrategyPosts(
+      { id: "version-1", projectId: "project-1" },
+      db([
+        row(
+          "held",
+          "linkedin",
+          { id: "held" },
+          { lastError: "Waiting for media. This post needs all 4 slides." },
+        ),
+        row("ordinary", "linkedin", { id: "ordinary" }),
+      ]),
+    );
+    expect(held?.mediaHold).toBe(true);
+    expect(ordinary?.mediaHold).toBeUndefined();
+  });
+
   it("says why in the owner's words, not the network's JSON", () => {
     expect(
       socialPostNotSent({
@@ -438,6 +455,114 @@ describe("planning feed images and video shapes", () => {
       updatedData: updated,
     };
   }
+
+  it("takes a scheduled carousel back to draft when it becomes a video", async () => {
+    const next = {
+      id: "launch",
+      title: "New launch",
+      date: "2026-11-30",
+      channel: "linkedin",
+      format: "video",
+      status: "draft",
+    };
+    const post = {
+      id: "post-1",
+      status: "SCHEDULED",
+      revision: 2,
+      text: "Caption",
+      provider: "linkedin",
+      planning: {
+        id: next.id,
+        title: next.title,
+        format: "images",
+        slides: ["One", "Two"],
+        slideHeadlines: ["Cover", "End"],
+        humanReview: {
+          status: "approved",
+          reviewerName: "Alexa",
+          reviewedAt: "2026-11-19",
+        },
+      },
+      media: ["one.jpg", "two.jpg"].map((name) => ({
+        name,
+        pathname: `drive/${name}`,
+        fileUrl: `https://blob.example/${name}`,
+        size: 100,
+        mimeType: "image/jpeg",
+        kind: "image",
+      })),
+    };
+    const { updatedData } = await plan("cmo-v38", [post], [next]);
+    expect(updatedData[0]).toMatchObject({
+      status: "DRAFT",
+      media: [],
+      planning: { format: "video" },
+    });
+    for (const key of ["slides", "slideHeadlines", "humanReview"]) {
+      expect(updatedData[0].planning).not.toHaveProperty(key);
+    }
+  });
+
+  it("clears an unscripted video when replanning as text and keeps the approval hold", async () => {
+    const next = {
+      id: "launch",
+      title: "Launch",
+      date: "2026-11-30",
+      channel: "linkedin",
+      format: "post",
+      status: "draft",
+    };
+    const existing = {
+      id: "post-1",
+      status: "NEEDS_APPROVAL",
+      revision: 1,
+      text: "Caption",
+      provider: "linkedin",
+      planning: {
+        id: next.id,
+        title: next.title,
+        format: "video",
+        visual: "Launch sequence",
+      },
+      media: [
+        {
+          name: "clip.mp4",
+          pathname: "drive/clip.mp4",
+          fileUrl: "https://blob.example/clip.mp4",
+          size: 100,
+          mimeType: "video/mp4",
+          kind: "video",
+        },
+      ],
+    };
+    const { updatedData } = await plan("cmo-v38", [existing], [next]);
+    expect(updatedData[0]).toMatchObject({
+      status: "NEEDS_APPROVAL",
+      media: [],
+      planning: { format: "post" },
+    });
+    expect(updatedData[0].planning).not.toHaveProperty("visual");
+  });
+
+  it("rejects a new LinkedIn plan with more than four slides", async () => {
+    await expect(
+      plan(
+        "cmo-v38",
+        [],
+        [
+          {
+            id: "launch",
+            title: "New launch",
+            date: "2026-11-30",
+            channel: "linkedin",
+            format: "images",
+            status: "draft",
+            slides: ["a", "b", "c", "d", "e"],
+          },
+        ],
+      ),
+    ).rejects.toThrow("at most 4 slides");
+  });
 
   it("keeps lettering on partial saves and clears it when a new visual supplies none", async () => {
     const image = {

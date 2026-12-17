@@ -366,6 +366,7 @@ describe("regenerateCmoCalendarMedia", () => {
       where: {
         id: POST_VID_1,
         projectId: "project-1",
+        marketingStrategyId: "strategy-1",
         status: { in: ["DRAFT", "NEEDS_APPROVAL", "SCHEDULED"] },
         revision: 3,
       },
@@ -385,6 +386,7 @@ describe("regenerateCmoCalendarMedia", () => {
       where: {
         id: POST_VID_2,
         projectId: "project-1",
+        marketingStrategyId: "strategy-1",
         status: { in: ["DRAFT", "NEEDS_APPROVAL", "SCHEDULED"] },
         revision: 4,
       },
@@ -439,6 +441,25 @@ describe("regenerateCmoCalendarMedia", () => {
     ).rejects.toThrow(
       "A post that is currently being published cannot remake its visual",
     );
+    expect(socialPostUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses a stale remake when another reviewer advanced the post", async () => {
+    const posts = makeSocialPosts();
+    socialPostFindMany.mockResolvedValueOnce(posts).mockResolvedValueOnce(
+      posts.map((post) => ({
+        ...post,
+        revision: post.revision + 1,
+        planning: { ...post.planning, mediaRegenVersion: 1 },
+      })),
+    );
+    await expect(
+      regenerateCmoCalendarMedia({
+        userId: "user-1",
+        projectId: "project-1",
+        entryId: POST_VID_1,
+      }),
+    ).rejects.toThrow("This post changed");
     expect(socialPostUpdateMany).not.toHaveBeenCalled();
   });
 
@@ -501,6 +522,11 @@ describe("regenerateCmoCalendarMedia", () => {
       ...post,
       planning: {
         ...(post.planning as Record<string, unknown>),
+        humanReview: {
+          status: "approved",
+          reviewerName: "Alexa",
+          reviewedAt: "2026-11-01",
+        },
         mediaRegenNote: "Old note",
       },
     }));
@@ -518,5 +544,6 @@ describe("regenerateCmoCalendarMedia", () => {
       socialPostUpdateMany.mock.calls[0]?.[0]?.data?.planning;
     expect(savedPlanning).toMatchObject({ mediaRegenVersion: 2 });
     expect(savedPlanning).not.toHaveProperty("mediaRegenNote");
+    expect(savedPlanning).not.toHaveProperty("humanReview");
   });
 });

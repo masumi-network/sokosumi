@@ -162,6 +162,8 @@ Commands and backticked paths are relative to the repository root unless stated 
 
 - **Framework**: Vitest with Testing Library and workspace-specific environments (for example `happy-dom` in `apps/web` and Node in packages and `apps/core`)
 - **Test Files**: Name as `*.test.ts(x)` and place next to the source they cover (`foo.test.ts` beside `foo.ts`). Use `__tests__/` only for tests that do not map 1:1 to a single source file (cross-module contracts, harnesses, fixtures).
+- **Web E2E helpers**. Put pure guard tests in `apps/web/src/test/*.test.ts` so Node runs them once. The browser suite collects every `e2e/*.test.ts`.
+- **Tap targets**. Check visible size on the control and probe the extended hit area with `document.elementFromPoint`. A padded parent’s height measures layout only.
 - **Coverage**: Cover both success and failure paths when touching `src/lib`
 - **Mocking**: Colocate `vi.mock` (and Prisma factories in Core / `@sokosumi/database`) next to the test.
 - **Mocked hook callbacks**: When a test invokes a callback captured from a mocked hook (such as `useCoworkerDirectRoomStream`'s `onStreamSettled`), use a fixture that enables that hook in production and assert `enabled: true`. Invoking a callback from an `enabled: false` call exercises an unreachable state.

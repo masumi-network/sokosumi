@@ -1,5 +1,5 @@
 import type { Hono } from "hono";
-
+import { sendCmoWelcomeEmails } from "@/services/cmo-welcome-email.service";
 import {
   sendCmoSignupRecoveryEmails,
   sendCusoEmailAsks,
@@ -19,7 +19,11 @@ export default function mount(app: Hono) {
         const asks = await sendCusoEmailAsks({
           shouldContinue: context.shouldContinue,
         });
-        // A first: it reads sign-ups oldest first from the start each run,
+        // Patrick's welcome before A: a new sign-up hears from him first.
+        const welcome = await sendCmoWelcomeEmails({
+          shouldContinue: context.shouldContinue,
+        });
+        // A next: it reads sign-ups oldest first from the start each run,
         // while the hirer pass resumes where a cut run stopped, so the
         // deadline cuts the pass that can bear it.
         const signUpRecovery = await sendCmoSignupRecoveryEmails({
@@ -28,7 +32,7 @@ export default function mount(app: Hono) {
         const recovery = await sendCusoRecoveryEmails({
           shouldContinue: context.shouldContinue,
         });
-        context.log.set({ asks, recovery, signUpRecovery });
+        context.log.set({ asks, welcome, recovery, signUpRecovery });
       },
       { errorDetail: "safe-fields" },
     );

@@ -741,6 +741,8 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
     coAuthored: true,
   })
   .extend({
+    /** The completed commercial that this post delivers, independent of its attachments. */
+    commercialJobId: z.string().uuid().optional(),
     /** The owner's change op that last wrote it (design v5): recovery finds it by this. */
     applyOpId: z.string().optional(),
     /** The owner's change op that made it; later writes keep it, so a replayed create finds it. */
