@@ -4,7 +4,6 @@ import type {
   ChatRoomUserParticipant,
 } from "@sokosumi/core-client";
 import { NextIntlClientProvider } from "next-intl";
-import { createRoot } from "react-dom/client";
 import { ChatMessageRow } from "@/app/chat/components/room-message-row";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { createFormats } from "@/i18n/time-format";
@@ -31,7 +30,7 @@ const CLAMP_IMAGE_URL = "https://image-fixture.invalid/chart.png";
  * The first five run well past 16 lines; tables and code blocks scroll
  * sideways. `photo` and `captioned` must fit.
  */
-export const CLAMP_BODIES = {
+const CLAMP_BODIES = {
   paragraphs: numbered(40, (index) => `Paragraph ${index}\n`),
   table: `Results\n\n| # | Result |\n| - | - |\n${numbered(40, (index) => `| ${index} | Row ${index} |`)}`,
   code: `Script\n\n\`\`\`\n${numbered(40, (index) => `line ${index}`)}\n\`\`\``,
@@ -70,7 +69,8 @@ function message(kind: keyof typeof CLAMP_BODIES): ChatRoomMessage {
   };
 }
 
-function ClampPage() {
+// Keep the toggle in view without scrolling past unrelated rows during the click.
+export function ClampPage({ kind }: { kind: keyof typeof CLAMP_BODIES }) {
   return (
     <NextIntlClientProvider
       locale="en"
@@ -79,25 +79,13 @@ function ClampPage() {
       formats={createFormats("h23")}
     >
       <TooltipProvider>
-        {(Object.keys(CLAMP_BODIES) as (keyof typeof CLAMP_BODIES)[]).map(
-          (kind) => (
-            <div key={kind} data-row={kind}>
-              <ChatMessageRow
-                message={message(kind)}
-                coworkersById={new Map()}
-                coworkersBySlug={new Map()}
-                onToggleReaction={() => {}}
-              />
-            </div>
-          ),
-        )}
+        <ChatMessageRow
+          message={message(kind)}
+          coworkersById={new Map()}
+          coworkersBySlug={new Map()}
+          onToggleReaction={() => {}}
+        />
       </TooltipProvider>
     </NextIntlClientProvider>
   );
-}
-
-export function renderClampPage() {
-  const host = document.getElementById("fixture");
-  if (!host) throw new Error("Missing clamp fixture host");
-  createRoot(host).render(<ClampPage />);
 }

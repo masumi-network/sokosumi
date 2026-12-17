@@ -1,0 +1,122 @@
+@import "tailwindcss" source("../");
+@import "./tokens.css";
+
+/* Dark is the host's theme, set as data-theme, never the system's alone. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/*
+ * CMO.xyz's utilities over its tokens (apps/cmo/design-system.md). CMO's
+ * `--muted` is secondary text, so `text-muted` reads it; `bg-surface` is the
+ * grey panel. No host style variable takes part.
+ */
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-border: var(--border);
+  --color-press: var(--press);
+  --color-strong: var(--control-line-strong);
+  --color-iris: var(--iris);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-strip: var(--strip);
+  --color-strip-foreground: var(--strip-foreground);
+  --color-net-linkedin: var(--net-linkedin);
+  --color-net-x: var(--net-x);
+  --color-net-facebook: var(--net-facebook);
+  --color-net-instagram: var(--net-instagram);
+  --color-net-youtube: var(--net-youtube);
+  --color-net-tiktok: var(--net-tiktok);
+  --color-net-newsletter: var(--net-newsletter);
+  --color-net-seo: var(--net-seo);
+  --color-net-ads: var(--net-ads);
+  --radius-md: var(--radius);
+  --radius-sm: var(--radius-mark);
+  --shadow-button: var(--shadow-button);
+  --tracking-heading: var(--tracking-heading);
+}
+
+/* Inter and Dela Gothic One are embedded and loaded by font.ts under these names. */
+@theme {
+  --font-sans: "CMO Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "CMO Dela Gothic One", ui-sans-serif, system-ui, sans-serif;
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 0.875rem;
+}
+
+/*
+ * The brand guide's action button (design-system.md, Buttons): a 1px line,
+ * the card fill and the 3px Iris shadow; it sinks into the shadow when
+ * pressed and loses it when disabled. 44px tall for touch (AGENTS.md).
+ */
+@utility cmo-button {
+  display: inline-flex;
+  min-height: 2.75rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0 1rem;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 0.875rem;
+  font-weight: 600;
+  box-shadow: var(--shadow-button);
+  cursor: pointer;
+  transition:
+    background-color 80ms,
+    border-color 80ms,
+    box-shadow 80ms,
+    transform 80ms;
+  &:hover:not(:disabled) {
+    background: var(--surface);
+    border-color: var(--control-line-strong);
+  }
+  &:active:not(:disabled) {
+    transform: translate(var(--offset), var(--offset));
+    box-shadow: none;
+    background: var(--press);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--foreground);
+    outline-offset: 3px;
+  }
+  &:disabled {
+    opacity: 0.35;
+    box-shadow: none;
+    cursor: default;
+  }
+  & svg {
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-foreground;
+  }
+  body {
+    @apply bg-background text-foreground font-sans text-sm antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+}

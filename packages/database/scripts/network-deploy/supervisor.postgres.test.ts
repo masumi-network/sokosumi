@@ -490,7 +490,17 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
         else await sql(changes[kind]);
         const before = await takeSnapshot();
         expect(await run()).toBe(2);
-        expect(lines).toContain("step=mainnet status=refused");
+        const why: Record<string, string> = {
+          unfinished: "L-UNFINISHED applied=1/2",
+          foreign: "L-MISMATCH applied=1/2",
+          checksum: "L-MISMATCH applied=1/2",
+          empty: "L-EMPTY applied=0/2",
+          column: "L-BAD applied=0/2",
+          contradictory: "L-CORRUPT applied=1/2",
+        };
+        expect(lines).toContain(
+          `step=mainnet status=refused ledger=${why[kind]}`,
+        );
         expect(await takeSnapshot()).toBe(before);
       },
       deadline,
@@ -1565,6 +1575,35 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
             digest: liveDigest,
           });
           expect(await takeSnapshot()).toBe(afterFirst);
+        },
+        deadline,
+      );
+
+      it(
+        "accepts newer production migrations on a preview copy, and refuses them outside one",
+        async () => {
+          await layout("ready", parentDigest);
+          await sql(
+            `INSERT INTO ${ledger("shared")}(id,checksum,finished_at,migration_name) VALUES($1,$2,now(),$3)`,
+            [randomUUID(), digest("newer"), "29991231000000_newer"],
+          );
+          expect(await runGuarded({ env: previewEnv() })).toBe(0);
+          expect(lines).toEqual([
+            "rebound",
+            "step=shared status=up-to-date newer=1",
+            "step=mainnet status=up-to-date",
+            "step=preprod status=up-to-date",
+          ]);
+
+          const before = await takeSnapshot();
+          lines = [];
+          expect(await run()).toBe(2);
+          expect(lines).toEqual([
+            "step=shared status=refused ledger=L-AHEAD applied=2/1",
+            "step=mainnet status=not-run",
+            "step=preprod status=not-run",
+          ]);
+          expect(await takeSnapshot()).toBe(before);
         },
         deadline,
       );

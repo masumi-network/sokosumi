@@ -6,7 +6,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { z } from "zod";
-import type { ViewContext } from "../../shell/Shell.tsx";
+import type { ViewContext } from "../../shell/BrandedShell.tsx";
 import { isPlainReference, type MessageKey, t } from "../../shell/text.ts";
 import { Button, PrimaryButton } from "../../shell/ui.tsx";
 import {

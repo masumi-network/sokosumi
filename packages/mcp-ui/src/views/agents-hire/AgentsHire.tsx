@@ -2,18 +2,14 @@ import type { CallToolResult } from "@modelcontextprotocol/client";
 import { TriangleAlert } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { z } from "zod";
+import type { ViewContext } from "../../shell/BrandedShell.tsx";
+import { isUnderBase } from "../../shell/links.ts";
 import {
   type InputData,
   InputSchema,
   SchemaForm,
 } from "../../shell/SchemaForm.tsx";
-import type { ViewContext } from "../../shell/Shell.tsx";
-import {
-  formatNumber,
-  isPlainReference,
-  isUnderBase,
-  t,
-} from "../../shell/text.ts";
+import { formatNumber, isPlainReference, t } from "../../shell/text.ts";
 import { Badge, Button, PrimaryButton, StateMessage } from "../../shell/ui.tsx";
 
 /** `agents_input_schema`'s result, which `agents_show_hire` returns unchanged. */

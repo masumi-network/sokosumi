@@ -18,15 +18,10 @@ import {
   Wallet,
 } from "lucide-react";
 import { z } from "zod";
-import type { ViewContext } from "../shell/Shell.tsx";
+import type { ViewContext } from "../shell/BrandedShell.tsx";
+import { isUnderBase } from "../shell/links.ts";
 import { type MarkerSpec, StatusMarker } from "../shell/status.tsx";
-import {
-  formatDay,
-  isMessageKey,
-  isOverdue,
-  isUnderBase,
-  t,
-} from "../shell/text.ts";
+import { formatDay, isMessageKey, isOverdue, t } from "../shell/text.ts";
 
 /** What the Task views share: the assignee, status, priority, due day and the Web link. */
 
