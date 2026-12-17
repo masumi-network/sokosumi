@@ -4,7 +4,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { cmoOverview } from "../test-fixtures/cmo";
-import { AdsPanel, MetaAdControl, WeeklySearch } from "./ads";
+import { ConnectAdsButton, MetaAdControl, WeeklySearch } from "./ads";
+import { AdsPanel } from "./app/ads-panel";
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -31,6 +32,42 @@ async function mount(node: React.ReactNode) {
   });
   return container;
 }
+
+it("lets the owner retry after going Back from Google Ads without a callback", async ({
+  onTestFinished,
+}) => {
+  const redirect = vi
+    .spyOn(window.location, "assign")
+    .mockImplementation(() => {});
+  onTestFinished(() => redirect.mockRestore());
+  const connectAds = vi.fn(async () => ({
+    url: "https://provider.example",
+    error: null,
+  }));
+  const view = await mount(
+    <ConnectAdsButton
+      provider="google_ads"
+      from="app"
+      connectAds={connectAds}
+    />,
+  );
+  const button = view.querySelector("button")!;
+  await act(async () => button.click());
+  expect(redirect).toHaveBeenCalledOnce();
+  act(() => {
+    window.dispatchEvent(new Event("pageshow"));
+  });
+  expect(button.disabled).toBe(true);
+
+  const restore = Object.assign(new Event("pageshow"), { persisted: true });
+  act(() => {
+    window.dispatchEvent(restore);
+  });
+  expect(button.disabled).toBe(false);
+  expect(connectAds).toHaveBeenCalledTimes(1);
+  await act(async () => button.click());
+  expect(connectAds).toHaveBeenCalledTimes(2);
+});
 
 const preview = {
   entryId: "meta-entry-1",

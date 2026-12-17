@@ -106,7 +106,9 @@ import { TabBar } from "./tab-bar";
 import { TodayPage } from "./today-page";
 import { UpgradeNotice } from "./upgrade-notice";
 import {
+  AdsPage,
   BrandBrainPage,
+  BudgetPage,
   CalendarPage,
   ChannelsPage,
   CompetitorsPage,
@@ -1261,7 +1263,8 @@ export function CmoApp({
                             actions={actions}
                             onChange={setOverview}
                           />
-                          {entry.status === "published" ? null : (
+                          {entry.status === "published" ||
+                          entry.adCampaign ? null : (
                             <PauseButton
                               key={entry.id}
                               pause={async () =>
@@ -1325,9 +1328,24 @@ export function CmoApp({
                       onChange={setOverview}
                       openView={go}
                     />
+                  ) : view === "ads" ? (
+                    <AdsPage
+                      overview={overview}
+                      actions={actions}
+                      onChange={setOverview}
+                      openView={go}
+                      openEntry={openOnCalendar}
+                    />
+                  ) : view === "budget" ? (
+                    <BudgetPage
+                      overview={overview}
+                      setAdBudget={actions.setAdBudget}
+                      onChange={setOverview}
+                      openView={go}
+                    />
                   ) : view === "pictures" ? (
                     <PicturesPage
-                      projectId={overview.projectId}
+                      overview={overview}
                       actions={actions.pictures}
                       openPost={openOnCalendar}
                     />

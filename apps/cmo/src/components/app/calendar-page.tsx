@@ -1,10 +1,11 @@
 "use client";
 
 import type { CmoOverview } from "@sokosumi/core-client";
-import { Clock, Film, PenLine, Play } from "lucide-react";
+import { Clock, Film, Megaphone, PenLine, Play } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { useScrollIntoViewWhen } from "../../hooks/effects/use-scroll-into-view-when";
+import { isGeneratedAd } from "../../lib/ads";
 import { AGENT_NAME } from "../../lib/agent";
 import {
   channelLabel,
@@ -46,7 +47,7 @@ import {
   monthGivenUp,
   planningLine,
 } from "../../lib/production";
-import { monthAdCount } from "../../lib/strategy";
+import { isAd, monthAdCount } from "../../lib/strategy";
 import { dayIn, missingComment, monthMade, waitingLine } from "../../lib/today";
 import { AlexaApprovedBadge } from "../alexa-approved-badge";
 import { ChannelIcon } from "../channel-icon";
@@ -56,9 +57,12 @@ import { CommercialCard } from "./commercial-card";
 import { CommercialSheet } from "./commercial-sheet";
 import { type DraftActions, DraftPost } from "./draft-post";
 import { FirstCommentAlert, type RetryComment } from "./first-comment-alert";
+import { SearchAdThumb } from "./search-ad-thumb";
 import { XPostThumb } from "./x-post-thumb";
 
 type Strategy = NonNullable<CmoOverview["strategy"]>;
+const AD_FILTER = "all-ads";
+
 type Entry = Strategy["calendar"][number];
 type Media = CmoOverview["media"][number];
 
@@ -327,7 +331,9 @@ export function CalendarPage({
       channel === COMMERCIAL_FILTER_KEY
         ? []
         : channel
-          ? visible.filter((entry) => entry.channel === channel)
+          ? visible.filter((entry) =>
+              channel === AD_FILTER ? isAd(entry) : entry.channel === channel,
+            )
           : visible,
     [visible, channel],
   );
@@ -343,14 +349,9 @@ export function CalendarPage({
       channel === null || channel === COMMERCIAL_FILTER_KEY ? commercials : [],
     [commercials, channel],
   );
-  const shown =
-    channel === COMMERCIAL_FILTER_KEY
-      ? []
-      : visible.filter(
-          (entry) =>
-            (!channel || entry.channel === channel) &&
-            (!pillar || samePillar(entry.pillar, pillar)),
-        );
+  const shown = pillar
+    ? forPillarCounts.filter((entry) => samePillar(entry.pillar, pillar))
+    : forPillarCounts;
   const shownCommercials =
     channel === null || channel === COMMERCIAL_FILTER_KEY
       ? commercialsForChannelCount
@@ -415,7 +416,9 @@ export function CalendarPage({
     withoutPicture.has(entry.id) &&
     !mediaFor(entry);
   const made = (entry: Entry) =>
-    pieceMade(entry, Boolean(mediaFor(entry))) || hasMissingVisual(entry);
+    isGeneratedAd(entry) ||
+    pieceMade(entry, Boolean(mediaFor(entry))) ||
+    hasMissingVisual(entry);
   const isParked = (entry: Entry) => parked.has(entry.id) && !made(entry);
   const isUpcoming = (entry: Entry) =>
     upcoming.has(entry.id) &&
@@ -542,7 +545,7 @@ export function CalendarPage({
 
   return (
     <div className="cal">
-      {waiting}
+      {channel === AD_FILTER ? null : waiting}
       <div className="card cal-head">
         {/* Row 1: Slim status bar */}
         <div className="cal-status-bar">
@@ -702,6 +705,18 @@ export function CalendarPage({
               </span>
             </button>
           ))}
+          {visible.some(isAd) ? (
+            <button
+              type="button"
+              className="cal-filter"
+              aria-pressed={channel === AD_FILTER}
+              onClick={() => setChannel(AD_FILTER)}
+            >
+              <Megaphone size={13} aria-hidden="true" />
+              Ads
+              <span className="num">{monthAdCount(forChannelCounts)}</span>
+            </button>
+          ) : null}
           {commercials.length > 0 ? (
             <button
               type="button"
@@ -1262,7 +1277,9 @@ function PieceCard({
       className={open ? "cal-card card-focus" : "cal-card"}
       onClick={onOpen}
     >
-      {asPost ? (
+      {entry.searchAd ? (
+        <SearchAdThumb overview={overview} ad={entry.searchAd} />
+      ) : asPost ? (
         <XPostThumb overview={overview} words={words} picture={picture} />
       ) : !visual && words ? (
         <span
@@ -1304,7 +1321,7 @@ function PieceCard({
           <span className="cal-pillar">{entry.pillar}</span>
         ) : null}
         <span className="cal-title">{entry.title}</span>
-        {visual && words && !asPost ? (
+        {visual && words && !asPost && !entry.searchAd ? (
           <span className="cal-excerpt">{words}</span>
         ) : null}
         {missingComment(entry) ? (

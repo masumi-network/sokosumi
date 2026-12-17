@@ -10,12 +10,10 @@ import type {
 } from "@sokosumi/core-client";
 import { Loader2 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { useEventListener } from "../hooks/effects/use-event-listener";
 import { useLoaded } from "../hooks/effects/use-loaded";
-import { AGENT_NAME } from "../lib/agent";
 import { channelKey } from "../lib/channels";
 import { adsReturnErrorFromCode } from "../lib/connect-return";
-import type { View } from "../lib/views";
-import { ViewLink } from "./app/view-link";
 import { SubmitButton } from "./submit-button";
 
 type Entry = NonNullable<CmoOverview["strategy"]>["calendar"][number];
@@ -74,6 +72,10 @@ export function ConnectAdsButton({
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Back can restore the page exactly as it was when we left for consent.
+  useEventListener("window", "pageshow", (event) => {
+    if (event.persisted) setPending(false);
+  });
   return (
     <span className="ads-actions">
       <button
@@ -157,11 +159,14 @@ export function SearchAdControl({
       <p className="label">Search ad</p>
       <p className="note">Keywords: {ad.keywords.join(", ")}</p>
       <p className="note">Headlines: {ad.headlines.join(" · ")}</p>
+      <p className="note">Descriptions: {ad.descriptions.join(" · ")}</p>
       <p className="note">Sends people to {ad.finalUrl}</p>
       {!overview.viewerCanApprove ? (
         <p className="note">An owner or admin launches ads.</p>
       ) : !googleConnected ? (
         <p className="note">Connect Google Ads in Channels to launch it.</p>
+      ) : !entry.adCampaign && !overview.approvedStrategy?.ads?.monthly ? (
+        <p className="note">Approve a strategy with an ad budget to launch.</p>
       ) : entry.adCampaign ? (
         <div className="ads-actions">
           <span className="note">Launched in Google Ads.</span>
@@ -179,14 +184,16 @@ export function SearchAdControl({
           >
             Pause
           </button>
-          <button
-            type="button"
-            className="button button-ghost button-small"
-            disabled={pending}
-            onClick={() => void run(() => actions.launchAd(entry.id))}
-          >
-            Start again
-          </button>
+          {overview.approvedStrategy?.ads?.monthly ? (
+            <button
+              type="button"
+              className="button button-ghost button-small"
+              disabled={pending}
+              onClick={() => void run(() => actions.launchAd(entry.id))}
+            >
+              Start again
+            </button>
+          ) : null}
         </div>
       ) : (
         <div className="ads-actions">
@@ -593,182 +600,9 @@ export function WeeklySearch({
   );
 }
 
-function money(amount: number, currency: string): string {
+export function money(amount: number, currency: string): string {
   return new Intl.NumberFormat("en-GB", {
     style: "currency",
     currency,
   }).format(amount);
-}
-
-/** The ad accounts' campaigns with last week's numbers, for Results. */
-export function AdsPanel({
-  overview,
-  actions,
-  onChange,
-  openView,
-}: {
-  overview: CmoOverview;
-  actions: Pick<
-    AdActions,
-    | "loadAdCampaigns"
-    | "setAdCampaignStatus"
-    | "createMetaCampaign"
-    | "loadAdReviews"
-    | "decideAdChange"
-    | "loadMetaPreview"
-  >;
-  onChange: (overview: CmoOverview) => void;
-  openView: (view: View) => void;
-}) {
-  const [pending, setPending] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const connected = overview.adProviders.length > 0;
-  const metaConnected = overview.adProviders.includes("meta_ads");
-  const metaEntries =
-    (overview.approvedStrategy ?? overview.strategy)?.calendar.filter(
-      (entry) =>
-        channelKey(entry.channel) === "meta_ads" && entry.status !== "skipped",
-    ) ?? [];
-  const [selected, setSelected] = useState("");
-  const selectedEntry = metaEntries.find((entry) => entry.id === selected);
-  const { loadAdCampaigns } = actions;
-  const loadCampaigns = useMemo(
-    () =>
-      connected ? () => loadAdCampaigns("LAST_7_DAYS").catch(() => []) : null,
-    [connected, loadAdCampaigns],
-  );
-  const { value: accounts, setValue: setAccounts } = useLoaded(loadCampaigns);
-
-  return (
-    <section className="card">
-      <h3>Ads</h3>
-      <WeeklySearch overview={overview} actions={actions} />
-      {!connected ? (
-        <p className="muted">
-          Connect Google Ads or Meta Ads in{" "}
-          <ViewLink view="channels" open={openView}>
-            Channels
-          </ViewLink>{" "}
-          and their numbers show here.
-        </p>
-      ) : accounts === null ? (
-        <p className="muted">Reading your ad accounts…</p>
-      ) : accounts.every((account) => account.failed) ? null : accounts.every(
-          (account) => account.campaigns.length === 0,
-        ) ? (
-        <p className="muted">
-          No campaigns yet. Launch one of {AGENT_NAME}'s search ads from
-          Strategy.
-        </p>
-      ) : (
-        <ul className="list">
-          {accounts.flatMap(({ account, campaigns }) =>
-            campaigns.map((campaign) => (
-              <li key={`${account.id}-${campaign.id}`} className="li">
-                <span className="grow">
-                  <b>{campaign.name}</b>
-                  <br />
-                  <span className="note num">
-                    {money(campaign.spend, account.currency)} spent ·{" "}
-                    {campaign.clicks} clicks
-                    {campaign.conversions === null
-                      ? ""
-                      : ` · ${campaign.conversions} sign-ups or sales`}{" "}
-                    · last 7 days
-                  </span>
-                </span>
-                <span className="state">
-                  {campaign.status === "ACTIVE" ? "Running" : "Paused"}
-                </span>
-                {campaign.status === "ACTIVE" ||
-                (campaign.status === "PAUSED" &&
-                  account.provider !== "meta_ads") ? (
-                  <button
-                    type="button"
-                    className="button button-secondary button-small"
-                    disabled={pending !== null || !overview.viewerCanApprove}
-                    onClick={async () => {
-                      setPending(campaign.id);
-                      setError(null);
-                      const result = await actions
-                        .setAdCampaignStatus({
-                          accountId: account.id,
-                          campaignId: campaign.id,
-                          status:
-                            campaign.status === "ACTIVE" ? "PAUSED" : "ACTIVE",
-                        })
-                        .catch(() => ({
-                          overview: null,
-                          error: "That didn't go through. Try again.",
-                        }));
-                      setPending(null);
-                      setError(result.error);
-                      if (result.overview) {
-                        onChange(result.overview);
-                        setAccounts(await loadAdCampaigns("LAST_7_DAYS"));
-                      }
-                    }}
-                  >
-                    {campaign.status === "ACTIVE" ? "Pause" : "Start"}
-                  </button>
-                ) : null}
-              </li>
-            )),
-          )}
-        </ul>
-      )}
-      {accounts?.some((account) => account.failed) ? (
-        <p className="note">
-          An ad account didn't answer. Its campaigns show again once it does.
-        </p>
-      ) : null}
-      {metaConnected && overview.viewerCanApprove ? (
-        <div className="ads-panel">
-          {metaEntries.length ? (
-            <>
-              <label className="ads-form-field ads-form">
-                Review a Meta ad
-                <select
-                  value={selected}
-                  onChange={(event) => setSelected(event.target.value)}
-                >
-                  <option value="">Choose a Calendar ad</option>
-                  {metaEntries.map((entry) => (
-                    <option value={entry.id} key={entry.id}>
-                      {entry.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {selectedEntry ? (
-                <MetaAdControl
-                  key={selectedEntry.id}
-                  entry={selectedEntry}
-                  overview={overview}
-                  actions={actions}
-                  onChange={(next) => {
-                    onChange(next);
-                    void loadAdCampaigns("LAST_7_DAYS")
-                      .then(setAccounts)
-                      .catch(() =>
-                        setError("Refresh to see the latest campaigns."),
-                      );
-                  }}
-                />
-              ) : null}
-            </>
-          ) : (
-            <p className="note">
-              Ask {AGENT_NAME} for a Meta ad in Calendar to review it here.
-            </p>
-          )}
-        </div>
-      ) : null}
-      {error ? (
-        <p className="alert" role="alert">
-          {error}
-        </p>
-      ) : null}
-    </section>
-  );
 }
