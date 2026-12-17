@@ -1,5 +1,6 @@
 import { writingSkillsForChannels } from "@sokosumi/soko-bot";
 import {
+  clipSocialPostText,
   SOCIAL_POST_TEXT_LIMITS,
   type SocialPostProvider,
 } from "@sokosumi/utils";
@@ -292,6 +293,48 @@ const X_FIRST_COMMENT_PHRASE = /\bfirst comment\b/i;
 const YOUTUBE_TITLE_MIN = 40;
 const YOUTUBE_TITLE_MAX = 70;
 const YOUTUBE_SHORT_TAG_RE = /#shorts?\b/i;
+
+export function shortVideoCaption(
+  channel: string,
+  format: string,
+  caption: string,
+  hook: string,
+  script: string,
+): string {
+  if (!Object.hasOwn(SOCIAL_POST_TEXT_LIMITS, channel)) return caption;
+  const provider = channel as SocialPostProvider;
+  let tags = 0;
+  let text = caption
+    .replace(HASHTAG, (tag) => (++tags <= MAX_HASHTAGS[provider] ? tag : ""))
+    .trim();
+  if (LINK_PENALTY.has(provider) || UNCLICKABLE_LINKS.has(provider)) {
+    text =
+      text
+        .replace(/https?:\/\/\S+/gi, "")
+        .replace(/[ \t]+/g, " ")
+        .trim() || hook;
+  }
+  if (
+    provider === "youtube" &&
+    isYoutubeShortFormat(format) &&
+    youtubeTitleProblem(text)
+  ) {
+    const opening = [hook, script, text]
+      .join(" ")
+      .replace(/https?:\/\/\S+/gi, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    const clipped = opening.slice(0, YOUTUBE_TITLE_MAX);
+    const end = clipped.lastIndexOf(" ");
+    let title =
+      end >= YOUTUBE_TITLE_MIN && opening.length > clipped.length
+        ? clipped.slice(0, end)
+        : clipped;
+    if (youtubeTitleProblem(title)) title = title.toLowerCase();
+    text = `${title}\n${text}`;
+  }
+  return clipSocialPostText(text, provider);
+}
 
 /**
  * Whether a YouTube post is a YouTube Short (by planned format or explicit

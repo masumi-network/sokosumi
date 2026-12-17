@@ -9,6 +9,7 @@ import {
   type BrandCastPoseKind,
   generateBrandCast,
 } from "@/services/cmo-brand-cast.service";
+import type { CreativeBudgetLedger } from "@/services/cmo-creative-harness.service";
 import { readStoredAssetBytes } from "@/services/image-studio-assets.service";
 
 const CAST_MANIFEST_VERSION = 1;
@@ -152,7 +153,8 @@ export async function ensureBrandCastForProject(input: {
   designDirection?: string | null;
   colours?: readonly string[];
   count?: 3 | 4;
-  onGeneratedCost?: (costUsd: number) => Promise<void> | void;
+  ledger?: CreativeBudgetLedger;
+  signal?: AbortSignal;
 }): Promise<StoredBrandCastCharacter[]> {
   const existing = await loadBrandCastForProject(input.projectId);
   if (existing.length > 0) return existing;
@@ -174,12 +176,9 @@ export async function ensureBrandCastForProject(input: {
         designDirection: input.designDirection,
         count: input.count ?? DEFAULT_CAST_COUNT,
         includeExtraPoses: true,
+        ledger: input.ledger,
+        signal: input.signal,
       });
-      if (generated.totalCostUsd > 0 && input.onGeneratedCost) {
-        await Promise.resolve(
-          input.onGeneratedCost(generated.totalCostUsd),
-        ).catch(() => undefined);
-      }
       if (generated.characters.length === 0) return [];
 
       const manifestEntries: z.infer<typeof storedCastEntrySchema>[] = [];

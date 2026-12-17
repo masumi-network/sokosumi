@@ -10,6 +10,7 @@ import {
 } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import * as envMod from "@/config/env";
 import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
 import { type CmoPiece } from "@/services/cmo-production.service";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
@@ -90,12 +91,20 @@ vi.mock("@/services/cmo-cuso.service", () => ({
     projectId: "project-1",
     businessName: "nmkr.io",
     websiteUrl: "https://nmkr.io",
+    brandBrain: m.brain,
   }),
 }));
 vi.mock("@/services/cmo-production.service", async (original) => ({
   ...(await original<typeof import("@/services/cmo-production.service")>()),
   cmoConnectedChannels: async () => new Set(["x"]),
-  readCmoProduction: m.readCmoProduction,
+  readCmoProduction: async (...args: unknown[]) => {
+    const read = await m.readCmoProduction(...args);
+    return {
+      strategyPieces: read.pieces ?? read.pending,
+      activeVideoHarnessIds: new Set<string>(),
+      ...read,
+    };
+  },
 }));
 vi.mock("@/services/reference-library.service", async (original) => ({
   ...(await original<typeof import("@/services/reference-library.service")>()),
@@ -1622,6 +1631,65 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
     ]);
   });
 
+  it("locks the materialized X offer to its approved destination across a harness rewrite", async () => {
+    vi.spyOn(envMod, "getEnv").mockReturnValue({
+      ...envMod.getEnv(),
+      CMO_PIECE_HARNESS_MODE: "all",
+    });
+    const post = piece("social-post", {
+      approach: "promotional",
+      claim: "Try the Studio workflow.",
+    });
+    m.readCmoProduction.mockResolvedValueOnce({
+      strategy: {
+        ...month,
+        calendar: [post],
+        offer: { ...month.offer, proof: ["Includes 42 test mints"] },
+      },
+      pending: [post],
+      pieceEntryIds: new Map([[post.id, "m-x-1"]]),
+      failedMedia: new Set(),
+    });
+    m.getSocialPost.mockResolvedValue({
+      provider: "x",
+      revision: 3,
+      firstComment: "https://unapproved.example/old",
+    });
+    m.generateText
+      .mockResolvedValueOnce({ output: { pieces: [written(post.id)] }, usage })
+      .mockResolvedValueOnce({
+        output: { pieces: [written(post.id, { offerDestination: 1 })] },
+        usage,
+      });
+    m.runTextPieceHarness.mockResolvedValueOnce({
+      caption: "Open a free Studio account to test your mint.",
+      firstComment: "https://unapproved.example/",
+      settledUsd: 0.01,
+    });
+    const tools = runtime();
+    const result = await writeCmoMonthPieces(writerRuntime(tools), input, v17);
+    expect(result.refused).toEqual([]);
+    expect(m.generateText).toHaveBeenCalledTimes(2);
+    expect(m.runTextPieceHarness).toHaveBeenCalledTimes(1);
+    const harness = m.runTextPieceHarness.mock.calls[0]?.[0];
+    expect(harness.requireFirstComment).toBe(true);
+    expect(harness.offerNote).toContain("https://nmkr.io");
+    expect(harness.offerNote).not.toMatch(
+      /offerDestination|leave firstComment null/i,
+    );
+    expect(harness.brief).not.toContain("offerDestination");
+    expect(harness.verifiedFacts.join(" ")).toContain("Includes 42 test mints");
+    expect(harness.verifiedFacts.join(" ")).not.toContain("offerDestination");
+    expect(
+      tools.executeTool.mock.calls.map(([call]) => call.input),
+    ).toContainEqual(
+      expect.objectContaining({
+        postId: post.id,
+        firstComment: "https://nmkr.io",
+      }),
+    );
+  });
+
   it("writes claimed pieces with their network's skill and the offer line, and sends an offer piece back without its link", async () => {
     m.pages = [
       {
@@ -1700,7 +1768,8 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
     );
     // Both are offer pieces (two a week); p1 came back without its link,
     // and the repair round was told so.
-    expect(prompts[1]).toMatch(/p1 .*It is an offer piece: put the link/);
+    expect(prompts[1]).toMatch(/p1 .*This offer needs an approved destination/);
+    expect(prompts[1]).toContain("revise ONLY draft and offerDestination");
     expect(result.refused).toEqual([]);
     expect(
       tools.executeTool.mock.calls
@@ -1799,7 +1868,9 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
     expect(prompts[0]).not.toMatch(/p-story[^\n]*offer piece:/);
     expect(prompts[0]).toMatch(/p-promo[^\n]*offer piece:/);
     expect(prompts[1]).not.toContain("p-story");
-    expect(prompts[1]).toMatch(/p-promo .*It is an offer piece: put the link/);
+    expect(prompts[1]).toMatch(
+      /p-promo .*This offer needs an approved destination/,
+    );
     expect(result.refused).toEqual([]);
     expect(
       rt.executeTool.mock.calls
@@ -2049,6 +2120,14 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
     overage: string,
     cut: string,
   ) {
+    m.pages = [
+      {
+        url: "https://nmkr.io/studio",
+        purpose: "product",
+        summary: "Studio",
+        facts: [],
+      },
+    ];
     const overLongX = piece("p-long-x", {
       channel: "x",
       claim: "Studio runs with zero monthly fee",
@@ -3327,61 +3406,134 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
     ]);
   });
 
-  it("passes a newly saved site tour to the cross-post caption editor in the same turn", async () => {
-    const claim = "The gallery shows how each piece was made.";
-    const parent = piece("tour", {
-      channel: "instagram",
-      format: "reel",
-      claim,
+  it("keeps the initial image caption and only polishes the text post in a mixed chunk", async () => {
+    vi.spyOn(envMod, "getEnv").mockReturnValue({
+      ...envMod.getEnv(),
+      CMO_PIECE_HARNESS_MODE: "stills_and_decks",
     });
-    const copy = piece("copy", {
-      channel: "youtube",
-      format: "short",
-      videoOf: parent.id,
-      claim,
-    });
-    const calendar = [copy, parent];
+    m.styles.on = false;
+    const calendar = [
+      piece("still", {
+        channel: "linkedin",
+        format: "image",
+        claim: "Clay is shaped by hand.",
+      }),
+      piece("text", { channel: "linkedin", claim: "Glaze needs time to dry." }),
+    ];
     m.readCmoProduction.mockResolvedValueOnce({
       strategy: { ...strategy, calendar },
       pending: calendar,
       failedMedia: new Set(),
     });
+    const preview = "What do the ridges on a handmade vase tell you?";
+    const polished = "Let the glaze dry before adding the second coat.";
     m.generateText
       .mockResolvedValueOnce({
         output: {
           pieces: [
-            written(parent.id, {
-              shortFormat: "site_tour",
-              script:
-                "Open the gallery and choose a vase to see every stage from wet clay to fired glaze.",
-              visual: "Tour the gallery and open the vase detail page.",
+            written("still", {
+              draft: preview,
+              visual: "Hands shaping wet clay.",
             }),
+            written("text", { draft: "It takes time for the glaze to dry." }),
           ],
         },
       })
-      .mockResolvedValueOnce({ output: { posts: [] } })
       .mockResolvedValueOnce({
         output: {
-          pieces: [
-            written(copy.id, {
-              draft: "How a clay vase goes from the wheel to the kiln",
-            }),
+          posts: [
+            { id: "text", selfAudit: "Shorter", draft: polished, script: null },
           ],
         },
-      })
-      .mockResolvedValueOnce({ output: { posts: [] } });
-
-    const result = await writeCmoMonthPieces(writerRuntime(runtime()), input, {
+      });
+    const tools = runtime();
+    await writeCmoMonthPieces(writerRuntime(tools), input, {
       turn: { ...authorizedTurn, versionId: "cmo-v36" },
     } as never);
-    expect(result.refused).toEqual([]);
     const editor = m.generateText.mock.calls.find(
-      ([call]) =>
-        call.telemetry?.functionId === "cmo-post-humanizer" &&
-        call.prompt.includes("id: copy"),
+      ([call]) => call.telemetry?.functionId === "cmo-post-humanizer",
     );
-    expect(editor?.[0].prompt).toContain('"mode":"site_tour"');
+    expect(editor?.[0].prompt).toContain("id: text");
+    expect(editor?.[0].prompt).not.toContain("id: still");
+    const drafts = tools.executeTool.mock.calls.flatMap(([call]) =>
+      call.capability === "update_social_post" ? [call.input.text] : [],
+    );
+    expect(drafts).toEqual([preview, polished]);
   });
+
+  it.each([
+    { mode: "all", split: false, active: false },
+    { mode: "off", split: false, active: false },
+    { mode: "all", split: true, active: false },
+    { mode: "off", split: true, active: true },
+  ] as const)(
+    "only polishes cross-posts outside the video harness ($mode, split $split, active $active)",
+    async ({ mode, split, active }) => {
+      vi.spyOn(envMod, "getEnv").mockReturnValue({
+        ...envMod.getEnv(),
+        CMO_PIECE_HARNESS_MODE: mode,
+      });
+      const claim = "The gallery shows how each piece was made.";
+      const preview = "Follow the potter from wheel to kiln.";
+      const tour = {
+        shortFormat: "site_tour" as const,
+        script:
+          "Open the gallery and choose a vase to see every stage from wet clay to fired glaze.",
+        visual: "Tour the gallery and open the vase detail page.",
+      };
+      const calendar = [
+        piece("copy", {
+          channel: "youtube",
+          format: "short",
+          videoOf: "tour",
+          claim,
+        }),
+        piece("tour", {
+          channel: "instagram",
+          format: "reel",
+          claim,
+          ...(split ? { ...tour, draft: preview } : {}),
+        }),
+      ];
+      m.readCmoProduction.mockResolvedValueOnce({
+        strategy: { ...strategy, calendar },
+        strategyPieces: calendar,
+        activeVideoHarnessIds: new Set(active ? ["tour"] : []),
+        pending: split ? [calendar[0]] : calendar,
+        failedMedia: new Set(),
+      });
+      const title = "How a clay vase goes from the wheel to the kiln";
+      m.generateText.mockImplementation(async ({ prompt, telemetry }) => {
+        if (telemetry?.functionId === "cmo-post-humanizer")
+          return { output: { posts: [] } };
+        const post = prompt.includes("- copy ")
+          ? written("copy", { draft: title })
+          : written("tour", { ...tour, draft: preview });
+        return { output: { pieces: [post] } };
+      });
+
+      const tools = runtime();
+      const result = await writeCmoMonthPieces(writerRuntime(tools), input, {
+        turn: { ...authorizedTurn, versionId: "cmo-v36" },
+      } as never);
+      expect(result.refused).toEqual([]);
+      const drafts = tools.executeTool.mock.calls.flatMap(([call]) =>
+        call.capability === "update_social_post" ? [call.input.text] : [],
+      );
+      expect(drafts).toEqual(split ? [title] : [preview, title]);
+      const editors = m.generateText.mock.calls.filter(
+        ([call]) => call.telemetry?.functionId === "cmo-post-humanizer",
+      );
+      if (mode === "all" || active) {
+        expect(editors).toHaveLength(0);
+      } else {
+        const editor = editors.find(([call]) =>
+          call.prompt.includes("id: copy"),
+        );
+        expect(editor?.[0].prompt).toContain('"mode":"site_tour"');
+      }
+    },
+  );
 
   it("unlocks Phase 2 videoOf copies when a failedMedia short-video parent updates only visual", async () => {
     const v20 = {
@@ -5820,14 +5972,79 @@ describe("batch sizing, parallel save prefetches, and structured telemetry", () 
     });
   });
 
+  it.each(["caption", "reply", "thread"])(
+    "refuses a prohibited X %s on both attempts after the text harness fails",
+    async (part) => {
+      vi.spyOn(envMod, "getEnv").mockReturnValue({
+        ...envMod.getEnv(),
+        CMO_PIECE_HARNESS_MODE: "all",
+      });
+      const post = piece("x-text", { claim: "One API runs the mint." });
+      const banned = "A magic solution for creators.";
+      m.brain = {
+        profile: {},
+        questions: [],
+        voice: {
+          tone: "Direct",
+          do: [],
+          dont: [],
+          neverSay: ["Magic solution"],
+          examples: [],
+        },
+      };
+      m.readCmoProduction.mockResolvedValue({
+        strategy: { ...strategy, calendar: [post] },
+        pending: [post],
+        failedMedia: new Set(),
+      });
+      m.getSocialPost.mockResolvedValue({
+        revision: 3,
+        provider: "x",
+        firstComment: part === "reply" ? banned : null,
+        threadParts: part === "thread" ? [{ text: banned }] : [],
+      });
+      const draft = part === "caption" ? banned : "One API runs the mint.";
+      m.generateText.mockResolvedValue({
+        output: { pieces: [written(post.id, { draft })] },
+      });
+      m.runTextPieceHarness.mockRejectedValue(new Error("timeout"));
+      expectCoreLog("warn", "Text piece harness failed", 2);
+      const tools = runtime();
+      const result = await writeCmoMonthPieces(writerRuntime(tools), input, {
+        turn: { ...authorizedTurn, versionId: "cmo-v38" },
+      } as never);
+      expect(m.generateText.mock.calls[1]?.[0].prompt).toContain(
+        "Magic solution",
+      );
+      expect(result.refused[0]?.reason).toContain("Magic solution");
+      expect(tools.executeTool).not.toHaveBeenCalled();
+    },
+  );
+
   it("routes text-only X posts through runTextPieceHarness when CMO_PIECE_HARNESS_MODE is all", async () => {
-    const envMod = await import("@/config/env");
     const envSpy = vi.spyOn(envMod, "getEnv").mockReturnValue({
       ...envMod.getEnv(),
       CMO_CREATIVE_HARNESS_ENABLED: true,
       CMO_PIECE_HARNESS_MODE: "all",
     });
     try {
+      m.brain = {
+        profile: {
+          company: {
+            answer: "NMKR mints NFTs via API.",
+            findings: [],
+            openQuestions: [],
+          },
+        },
+        questions: [],
+        voice: {
+          tone: "Direct",
+          do: [],
+          dont: [],
+          neverSay: ["Magic solution"],
+          examples: ["Build your own mint."],
+        },
+      };
       m.runTextPieceHarness.mockReset();
       m.runTextPieceHarness.mockResolvedValueOnce({
         caption:
@@ -5903,12 +6120,21 @@ describe("batch sizing, parallel save prefetches, and structured telemetry", () 
       const harnessCall = m.runTextPieceHarness.mock.calls[0]?.[0];
       expect(harnessCall?.channel).toBe("x");
       expect(harnessCall?.format).toBe("post");
+      expect(harnessCall?.brand).toMatchObject({
+        contentLanguage: "English",
+        voiceTone: "Direct",
+        voiceNeverSay: ["Magic solution"],
+        voiceExamples: ["Build your own mint."],
+      });
       expect(harnessCall?.captionLimit).toBe(255);
       expect(harnessCall?.verifiedFacts).not.toContain(
         "Alexa says a link I sign runs the minting code on Cardano.",
       );
       expect(harnessCall?.verifiedFacts).toContain(
         "One API replaces custom minting code.",
+      );
+      expect(harnessCall?.verifiedFacts.join(" ")).not.toMatch(
+        /Magic solution|Build your own mint/,
       );
       expect(harnessCall?.seedCopy?.caption).toBe(
         "Alexa says a link I sign runs the minting code on Cardano.",

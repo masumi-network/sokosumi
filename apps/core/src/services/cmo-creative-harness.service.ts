@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
+import type { MarketingStrategyPlan } from "@sokosumi/soko-bot";
 import {
+  APICallError,
   generateImage,
   isStepCount,
   ToolLoopAgent,
@@ -9,7 +11,7 @@ import {
 import sharp from "sharp";
 import { z } from "zod";
 import { getEnv } from "@/config/env";
-import { aiGateway } from "@/lib/ai-gateway-purpose";
+import { aiGateway, aiGatewayApiKey } from "@/lib/ai-gateway-purpose";
 import {
   CREATIVE_SAFE_ASSET_NAME,
   type CreativeRenderer,
@@ -17,6 +19,7 @@ import {
   withCreativeRenderer,
 } from "@/lib/image-studio/creative-harness-renderer";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import { truncateUtf8 } from "@/lib/soko-bot/persisted-value";
 
 export const CREATIVE_HARNESS_MODEL_ID = "openai/gpt-6.2-sol";
 export const CREATIVE_HARNESS_PHOTO_MODEL_ID = "meta/muse-image-1.0";
@@ -74,7 +77,69 @@ export interface CreativeHarnessBrandContext {
   /** Visual design language from DESIGN.md (e.g. neo-brutalist black-on-white, Swiss light minimal). */
   designDirection?: string | null;
   voiceTone?: string | null;
+  contentLanguage?: string | null;
+  voiceNeverSay?: readonly string[];
+  voiceExamples?: readonly string[];
+  offer?: MarketingStrategyPlan["offer"] | null;
   brandSummary?: string | null;
+}
+
+export function creativeHarnessBrandState(brand: CreativeHarnessBrandContext) {
+  const { voiceExamples: _examples, voiceNeverSay: _banned, ...state } = brand;
+  return state;
+}
+
+export function creativeHarnessCopyLines(
+  brand: CreativeHarnessBrandContext | null | undefined,
+  languageCode?: string | null,
+): string[] {
+  const lines: string[] = [];
+  const language = brand?.contentLanguage?.trim();
+  const code = languageCode?.trim();
+  if (language || code) {
+    const target =
+      language && code ? `${language} (${code})` : language || code;
+    lines.push(
+      `Write all audience-facing words in ${target}, including captions, comments, headlines, hooks, on-screen text and voiceover.`,
+    );
+  }
+  if (brand?.voiceNeverSay?.length) {
+    lines.push(`Never say: ${brand.voiceNeverSay.join(" | ")}`);
+  }
+  if (brand?.voiceExamples?.length) {
+    const examples = brand.voiceExamples
+      .slice(0, 3)
+      .map((example) => truncateUtf8(example, 1_024));
+    lines.push(`Voice examples: ${examples.join(" | ")}`);
+  }
+  if (brand?.offer) {
+    const { what, why, action, proof } = brand.offer;
+    lines.push(`Offer: ${what}. Why: ${why}. Action: ${action}.`);
+    if (proof.length) lines.push(`Offer proof: ${proof.join(" | ")}`);
+  }
+  return lines;
+}
+
+export function creativeHarnessCopyProblems(
+  neverSay: readonly string[] | undefined,
+  texts: readonly (string | null | undefined)[],
+): string[] {
+  if (!neverSay?.length) return [];
+  const normalize = (text: string) =>
+    text.normalize("NFKC").replace(/\s+/g, " ").trim();
+  const copy = texts.map((text) => normalize(text ?? ""));
+  const problems: string[] = [];
+  for (const phrase of neverSay.map(normalize)) {
+    if (!phrase) continue;
+    const banned = new RegExp(
+      `(?<![\\p{L}\\p{N}])${phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`,
+      "iu",
+    );
+    if (copy.some((text) => banned.test(text))) {
+      problems.push(`Rewrite the line without the banned phrase "${phrase}".`);
+    }
+  }
+  return problems;
 }
 
 /**
@@ -223,7 +288,7 @@ export class CreativeBudgetLedger {
   private readonly maxNanos: number;
   private readonly maxUsd: number;
   private readonly holds = new Map<string, number>();
-  private readonly settledCharges: CreativeHarnessCharge[] = [];
+  private readonly settledCharges = new Map<string, CreativeHarnessCharge>();
 
   constructor(maxUsd: number) {
     this.maxUsd = maxUsd;
@@ -237,24 +302,24 @@ export class CreativeBudgetLedger {
   }
 
   spentOrHeldUsd(): number {
-    return this.spentOrHeldNanos() / 1e9;
+    return Math.min(this.maxNanos, this.spentOrHeldNanos()) / 1e9;
   }
 
   /** What the cap still leaves to hold. */
   remainingUsd(): number {
-    return (this.maxNanos - this.spentOrHeldNanos()) / 1e9;
+    return Math.max(0, this.maxNanos - this.spentOrHeldNanos()) / 1e9;
   }
 
   settledUsd(): number {
     let total = 0;
-    for (const charge of this.settledCharges) {
+    for (const charge of this.settledCharges.values()) {
       total += Math.round(charge.settledUsd * 1e9);
     }
-    return total / 1e9;
+    return Math.min(this.maxNanos, total) / 1e9;
   }
 
   charges(): CreativeHarnessCharge[] {
-    return [...this.settledCharges];
+    return [...this.settledCharges.values()];
   }
 
   reserve(step: number, kind: string, holdUsd: number): BudgetHold {
@@ -264,7 +329,7 @@ export class CreativeBudgetLedger {
       throw new CreativeHarnessBudgetError(
         `Creative harness budget exceeded: holding $${holdUsd.toFixed(4)} on top of $${(current / 1e9).toFixed(4)} exceeds $${this.maxUsd.toFixed(2)} cap.`,
         {
-          spentOrHeldUsd: current / 1e9,
+          spentOrHeldUsd: this.spentOrHeldUsd(),
           settledUsd: this.settledUsd(),
           maxUsd: this.maxUsd,
         },
@@ -273,6 +338,14 @@ export class CreativeBudgetLedger {
     const id = randomUUID();
     this.holds.set(id, holdNanos);
     return { id, step, kind, holdUsd, holdNanos };
+  }
+
+  settleUsd(
+    hold: BudgetHold,
+    costUsd: number,
+    ms: number,
+  ): CreativeHarnessCharge {
+    return this.settle(hold, { gateway: { cost: costUsd } }, undefined, ms);
   }
 
   settle(
@@ -287,6 +360,8 @@ export class CreativeBudgetLedger {
       | undefined,
     ms: number,
   ): CreativeHarnessCharge {
+    const existing = this.settledCharges.get(hold.id);
+    if (existing) return existing;
     const gatewayCost = readGatewayCostUsd(providerMetadata);
     const costReported = gatewayCost !== null;
     const settledUsd = costReported ? gatewayCost : hold.holdUsd;
@@ -312,9 +387,65 @@ export class CreativeBudgetLedger {
         ? { cachedInputTokens: usage.inputTokenDetails.cacheReadTokens }
         : {}),
     };
-    this.settledCharges.push(charge);
+    this.settledCharges.set(hold.id, charge);
     return charge;
   }
+}
+
+export function gatewayRefusedRequest(error: unknown): boolean {
+  return (
+    APICallError.isInstance(error) &&
+    error.statusCode !== undefined &&
+    error.statusCode >= 400 &&
+    error.statusCode < 500 &&
+    error.statusCode !== 408 &&
+    error.statusCode !== 499
+  );
+}
+
+export async function generateMusePhoto(
+  ledger: CreativeBudgetLedger,
+  step: number,
+  input: {
+    prompt: string;
+    aspectRatio: (typeof PHOTO_ASPECT_RATIOS)[number];
+    abortSignal: AbortSignal;
+  },
+): Promise<Buffer> {
+  input.abortSignal.throwIfAborted();
+  const model = aiGateway("cmo").image(CREATIVE_HARNESS_PHOTO_MODEL_ID);
+  const hold = ledger.reserve(
+    step,
+    CREATIVE_HARNESS_PHOTO_MODEL_ID,
+    MUSE_HOLD_USD,
+  );
+  const started = performance.now();
+  let response: Awaited<ReturnType<typeof generateImage>>;
+  try {
+    response = await generateImage({
+      model,
+      prompt: input.prompt,
+      aspectRatio: input.aspectRatio,
+      n: 1,
+      maxRetries: 0,
+      abortSignal: composeSignal(PHOTO_TIMEOUT_MS, input.abortSignal),
+    });
+  } catch (error) {
+    ledger.settle(
+      hold,
+      gatewayRefusedRequest(error) ? { gateway: { cost: 0 } } : undefined,
+      undefined,
+      Math.round(performance.now() - started),
+    );
+    throw error;
+  }
+  ledger.settle(
+    hold,
+    response.providerMetadata,
+    undefined,
+    Math.round(performance.now() - started),
+  );
+  return await sharp(response.image.uint8Array).png().toBuffer();
 }
 
 export function readGatewayCostUsd(providerMetadata: unknown): number | null {
@@ -460,7 +591,8 @@ async function runWithRenderer(
   abortSignal: AbortSignal,
 ): Promise<CreativeHarnessResult> {
   const maxUsd = input.maxUsd ?? getEnv().CMO_CREATIVE_HARNESS_MAX_USD;
-  const allowPhoto = input.allowPhoto ?? true;
+  const allowPhoto =
+    input.allowPhoto !== false && Boolean(aiGatewayApiKey("cmo"));
   const ledger = new CreativeBudgetLedger(maxUsd);
 
   const assets: Record<string, Buffer> = {};
@@ -538,24 +670,12 @@ async function runWithRenderer(
           return { error: lastFeedback };
         }
         photoTried = true;
-        const photoHold = ledger.reserve(
-          currentStep,
-          CREATIVE_HARNESS_PHOTO_MODEL_ID,
-          MUSE_HOLD_USD,
-        );
-        const started = performance.now();
         try {
-          const response = await generateImage({
-            model: aiGateway("cmo").image(CREATIVE_HARNESS_PHOTO_MODEL_ID),
+          const png = await generateMusePhoto(ledger, currentStep, {
             prompt,
             aspectRatio,
-            n: 1,
-            maxRetries: 0,
-            abortSignal: composeSignal(PHOTO_TIMEOUT_MS, abortSignal),
+            abortSignal,
           });
-          const ms = Math.round(performance.now() - started);
-          ledger.settle(photoHold, response.providerMetadata, undefined, ms);
-          const png = await sharp(response.image.uint8Array).png().toBuffer();
           const metadata = await sharp(png).metadata();
           assets[filename] = png;
           assetCatalog.set(filename, {
@@ -796,7 +916,9 @@ async function runWithRenderer(
         ...(input.captionContext
           ? { captionContext: input.captionContext.slice(0, 600) }
           : {}),
-        ...(input.brand ? { brand: input.brand } : {}),
+        ...(input.brand
+          ? { brand: creativeHarnessBrandState(input.brand) }
+          : {}),
         registeredAssets: registeredAssetDetails.map((asset) => asset.src),
         ...(registeredAssetDetails.length > 0
           ? { registeredAssetDetails }
@@ -849,6 +971,7 @@ async function runWithRenderer(
         ? [
             ...(cleanWebsite ? [`Website: ${cleanWebsite}`] : []),
             ...(cleanVoiceTone ? [`Voice tone: ${cleanVoiceTone}`] : []),
+            ...creativeHarnessCopyLines(input.brand),
             ...(cleanBrandSummary
               ? [`Brand summary: ${cleanBrandSummary}`]
               : []),

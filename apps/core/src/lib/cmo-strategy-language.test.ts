@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { cmoRequestedLanguage } from "./cmo-strategy-language";
+import { cmoLanguageCode, cmoRequestedLanguage } from "./cmo-strategy-language";
 
 const site =
   "The website is written in German: set contentLanguage to German, the language its customers read, unless the owner asked for another.";
 
 describe("content language instructions", () => {
+  it("resolves speech codes or leaves detection to the speech service", () => {
+    expect(cmoLanguageCode("Deutsch")).toBe("de");
+    expect(cmoLanguageCode("German")).toBe("de");
+    expect(cmoLanguageCode("pt-BR")).toBe("pt");
+    expect(cmoLanguageCode("Unrecognized language")).toBeUndefined();
+  });
+
   it.each([
     "Use polish on the landing page copy",
     "Use polish",

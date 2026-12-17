@@ -95,6 +95,7 @@ export interface RenderShortVideoBeatsInput {
    * the talking beats were sent to HeyGen to cut lip-sync cost in half.
    */
   talkingCharacterClips?: ReadonlyMap<number, Buffer>;
+  portraitPng?: Buffer;
   /** Word-level timestamps from ElevenLabs for synced mobile captions. */
   wordTimings?: readonly { word: string; start: number; end: number }[];
   /** Measured duration of `voiceoverAudio` in seconds (used for audio-sync auditing). */
@@ -1164,9 +1165,18 @@ export async function renderShortVideoBeats(
       const durationSec = Math.min(5, Math.max(2, rawDuration));
       const beatStartSec = timelineCursorSec;
       timelineCursorSec += durationSec;
+      const perBeatClip = input.talkingCharacterClips?.get(index);
+      const talkingClipPath = perBeatClip?.byteLength
+        ? path.join(workDir, `talking-beat-${index + 1}.mp4`)
+        : talkingVideoPath;
+      const renderedKind =
+        beat.kind === "talking_character_clip" && !talkingClipPath
+          ? "character_pose"
+          : beat.kind;
       const hash = beatCacheKey(
         {
           ...beat,
+          kind: renderedKind,
           durationSec,
           ...(beat.kind === "talking_character_clip"
             ? { clipStartSec: Number(beatStartSec.toFixed(2)) }
@@ -1265,45 +1275,33 @@ export async function renderShortVideoBeats(
           durationSec,
           overlayPath,
         });
-      } else if (beat.kind === "talking_character_clip") {
-        const perBeatClip = input.talkingCharacterClips?.get(index);
-        if (perBeatClip) {
-          const perBeatPath = path.join(
-            workDir,
-            `talking-beat-${index + 1}.mp4`,
-          );
-          await writeFile(perBeatPath, perBeatClip);
-          await renderWebsiteVideoClip({
-            workDir,
-            sourceVideoPath: perBeatPath,
-            outputPath: clipPath,
-            startSec: 0,
-            durationSec,
-            overlayPath,
-            loop: false,
-          });
-        } else {
-          if (!talkingVideoPath) {
-            throw new Error(
-              `Beat ${index + 1} (talking_character_clip) requires talkingCharacterVideo.`,
-            );
-          }
-          await renderWebsiteVideoClip({
-            workDir,
-            sourceVideoPath: talkingVideoPath,
-            outputPath: clipPath,
-            startSec: beatStartSec,
-            durationSec,
-            overlayPath,
-            loop: false,
-          });
-        }
-      } else if (beat.kind === "character_pose") {
-        const poseName = beat.poseAsset?.trim() ?? "";
-        const poseBytes = poseName ? input.assets[poseName] : undefined;
+      } else if (beat.kind === "talking_character_clip" && talkingClipPath) {
+        if (perBeatClip?.byteLength)
+          await writeFile(talkingClipPath, perBeatClip);
+        await renderWebsiteVideoClip({
+          workDir,
+          sourceVideoPath: talkingClipPath,
+          outputPath: clipPath,
+          startSec: perBeatClip?.byteLength ? 0 : beatStartSec,
+          durationSec,
+          overlayPath,
+          loop: false,
+        });
+      } else if (renderedKind === "character_pose") {
+        const fallback = beat.kind === "talking_character_clip";
+        const poseName = fallback
+          ? Object.keys(input.assets).find((name) =>
+              /^char-[a-z0-9-]+\.png$/.test(name),
+            )
+          : beat.poseAsset?.trim();
+        const poseBytes =
+          (fallback ? input.portraitPng : undefined) ??
+          (poseName ? input.assets[poseName] : undefined);
         if (!poseBytes) {
           throw new Error(
-            `Character pose asset "${poseName}" is not registered.`,
+            fallback
+              ? `Beat ${index + 1} has no lip-sync clip or Brand Cast portrait. Use another beat or register a character pose.`
+              : `Character pose asset "${poseName}" is not registered.`,
           );
         }
         const resized = await sharp(poseBytes)
@@ -1540,7 +1538,7 @@ export async function renderShortVideoBeats(
       const clipMp4 = await readFile(clipPath);
       const renderedBeat: RenderedShortBeat = {
         index,
-        kind: beat.kind,
+        kind: renderedKind,
         durationSec,
         hash,
         clipMp4,

@@ -78,6 +78,7 @@ import {
 import {
   advanceCmoMedia,
   type CmoMediaJob,
+  cmoActiveVideoHarnessIds,
   cmoFailedVisuals,
   cmoMediaState,
   cmoPicksPictures,
@@ -279,6 +280,18 @@ export function cmoReadyPieceIds(
   return ready;
 }
 
+function strategySocialPieces(
+  posts: MarketingStrategyPost[],
+  videoSettings?: CmoVideoSettings,
+): CmoPiece[] {
+  return posts.map((post) => ({
+    ...post.entry,
+    ...(post.status ? { socialPostStatus: post.status } : {}),
+    ...(videoSettings ? { videoSettings } : {}),
+    media: cmoPieceAttachments(post.entry, post.media).map(cmoMediaSource),
+  }));
+}
+
 /**
  * The month's pieces still to come: what production makes and counts. Social
  * pieces are the version's Social posts; every other piece is a calendar
@@ -299,17 +312,11 @@ export function cmoProductionPieces(
       ...(videoSettings ? { videoSettings } : {}),
       media: entryMedia(entry),
     }));
-  return [
-    ...posts
-      .filter((post) => post.entry.date >= today || post.mediaHold)
-      .map((post) => ({
-        ...post.entry,
-        ...(post.status ? { socialPostStatus: post.status } : {}),
-        ...(videoSettings ? { videoSettings } : {}),
-        media: cmoPieceAttachments(post.entry, post.media).map(cmoMediaSource),
-      })),
-    ...filePieces,
-  ].filter(
+  const socialPieces = strategySocialPieces(
+    posts.filter((post) => post.entry.date >= today || post.mediaHold),
+    videoSettings,
+  );
+  return [...socialPieces, ...filePieces].filter(
     (piece) => piece.status !== "published" && piece.status !== "skipped",
   );
 }
@@ -1368,6 +1375,8 @@ interface ProductionRead {
   approvedAt: Date | null;
   /** Every piece still to come, for Core's media maker. */
   pieces: CmoPiece[];
+  strategyPieces: CmoPiece[];
+  activeVideoHarnessIds: ReadonlySet<string>;
   /** Unready pieces still missing words, pictures, or scheduling. */
   missing: CmoPiece[];
   /** What a run still has to do: pieces missing words or a usable visual. */
@@ -1461,6 +1470,8 @@ export async function readCmoProduction(
       strategy: plan,
       approvedAt,
       pieces: [],
+      strategyPieces: [],
+      activeVideoHarnessIds: new Set(),
       missing: [],
       pending: [],
       pieceEntryIds: new Map(),
@@ -1542,6 +1553,11 @@ export async function readCmoProduction(
           : Promise.resolve(undefined),
     ]);
   const { level } = runsRead;
+  const strategyPieces = strategySocialPieces(posts, videoSettings);
+  const activeVideoHarnessIds = cmoActiveVideoHarnessIds(
+    strategyPieces,
+    jobs ?? [],
+  );
   const pieceEntryIds = new Map<string, string>();
   const postRevisions = new Map<string, number>();
   const unpublishedCopyIdsByParent = new Map<string, string[]>();
@@ -1706,6 +1722,8 @@ export async function readCmoProduction(
     strategy,
     approvedAt,
     pieces,
+    strategyPieces,
+    activeVideoHarnessIds,
     missing,
     pending,
     pieceEntryIds,
@@ -1790,6 +1808,7 @@ export async function advanceCmoProduction(
     strategy,
     approvedAt,
     pieces,
+    strategyPieces,
     missing,
     pending,
     pieceEntryIds,
@@ -1838,8 +1857,13 @@ export async function advanceCmoProduction(
     await advanceCmoMedia(
       {
         cuso,
+        strategy,
         versionId: version.id,
         connected,
+        pieceEntryIds,
+        channelHistory: strategyPieces.filter(
+          (piece) => piece.status === "published",
+        ),
         schedulesEveryPost: flags.coreWrites,
         picksPictures: flags.picksPictures,
         ...(scopeIds ? { allPieces: pieces } : {}),

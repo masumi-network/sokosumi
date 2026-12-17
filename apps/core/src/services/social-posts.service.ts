@@ -370,6 +370,8 @@ export interface UpdateSocialPostInput
   linkInPost?: boolean;
   /** Optional CMO apply op id stamped into planning so crash recovery proves ownership. */
   applyOpId?: string;
+  /** Compute the visual key from the final, link-tagged text in this revision. */
+  coAuthoredPlanning?: (text: string) => SocialPostPlanning;
   /** Optional revision map binding every dependent quote shifted by moveSocialPostQuotes. */
   expectedQuoteRevisions?: Readonly<Record<string, number>>;
   /** Delivered after commit with prior/new revisions of every dependent quote moved. */
@@ -2594,6 +2596,9 @@ export async function updateSocialPost(
   }
   if (quoteAudits.length > 0) input.onMovedQuotes?.(quoteAudits);
 
+  if (input.coAuthoredPlanning) {
+    data.planning = jsonInput(input.coAuthoredPlanning(text));
+  }
   const updated = await writeWithRevision(
     input,
     input.revision,

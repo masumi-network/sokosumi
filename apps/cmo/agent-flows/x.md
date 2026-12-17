@@ -3,6 +3,7 @@
 **Cuso does**
 
 - Keeps a single post within 255 weighted characters, including tags. If a draft runs long, he cuts setup before cutting the fact. He checks the length again after editing.
+- Checks the post, reply and thread against the brand’s prohibited phrases before saving, even when editing fails. For offers, the first reply keeps the exact approved destination. A text harness draft needs a passing review when review is enabled.
 - Makes editorial photos and cards square for the X feed. If a photo fails review, the square card keeps the post's supporting detail.
 
 - About two to four posts a day from the month's themes; at least one in two with a picture. From cmo-v14: four a day at the top plan, at least one in two with a picture (Starter makes two a day, Growth three), written and scheduled on a rolling 7-day window refilled daily.

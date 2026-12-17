@@ -93,6 +93,7 @@ import {
   CREATIVE_HARNESS_MODEL_ID,
   CreativeHarnessBudgetError,
   CreativeHarnessRunError,
+  creativeHarnessCopyProblems,
 } from "@/services/cmo-creative-harness.service";
 import {
   findCusoForBot,
@@ -107,6 +108,7 @@ import {
 } from "@/services/cmo-industry.service";
 import {
   brandBrainFacts,
+  buildCmoHarnessBrand,
   type CmoKindedPiece,
   cmoAllowedKinds,
   cmoMakesVariedMonth,
@@ -120,6 +122,8 @@ import {
   cmoWritesSceneVisuals,
   cmoWritesShorts,
   isCmoMemePiece,
+  isCmoPieceHarnessEligible,
+  isCmoShortVideoHarnessEligible,
   isCmoTextPieceHarnessEligible,
   LAYOUT_KINDS,
   sanitizeCmoSceneVisual,
@@ -567,20 +571,33 @@ function cmoWriterDraftPreflightProblems(input: {
   headline?: string | null;
   firstComment: string | null;
   threadTexts?: readonly string[];
+  neverSay?: readonly string[];
   subscriptionType?: string | null;
-  offerLineRequired: boolean;
+  offerDestinations?: ReturnType<typeof cmoEditorialContext>["destinations"];
   brandWebsiteUrl?: string | null;
   angle?: string | null;
 }): string[] {
-  const problems: string[] = [];
-  if (input.offerLineRequired) {
+  const texts = [input.draft, input.firstComment, ...(input.threadTexts ?? [])];
+  const normalizedProvider = input.provider.toLowerCase();
+  const problems =
+    normalizedProvider === "x"
+      ? creativeHarnessCopyProblems(input.neverSay, texts)
+      : [];
+  if (input.offerDestinations) {
     const offerMissing = cmoOfferLinkProblem(input.provider, {
       draft: input.draft,
-      firstComment: input.firstComment,
+      firstComment:
+        normalizedProvider === "x"
+          ? cmoOfferDestination(
+              normalizedProvider,
+              null,
+              input.offerDestinations,
+              input.firstComment,
+            )
+          : input.firstComment,
     });
     if (offerMissing) problems.push(offerMissing);
   }
-  const normalizedProvider = input.provider.toLowerCase();
   if (isSocialPostProvider(normalizedProvider)) {
     const textLimit = socialPostTextLimit(
       normalizedProvider,
@@ -625,7 +642,7 @@ function cmoWriterDraftPreflightProblems(input: {
       }
     }
     const formatting = socialPostFormattingError(normalizedProvider, {
-      texts: [input.draft, input.firstComment, ...(input.threadTexts ?? [])],
+      texts,
       body: input.draft,
       firstComment: input.firstComment,
       format: input.format,
@@ -1152,6 +1169,10 @@ export function cmoChunkPrompt(
     ...chunk.map((piece) => {
       const again = refused.get(piece.id);
       const captionOnly = extras.captionOnlyIds?.has(piece.id) === true;
+      const copyFields =
+        extras.offers?.has(piece.id) && piece.channel === "x"
+          ? "draft and offerDestination"
+          : "draft";
       return [
         cmoPieceLine(
           piece,
@@ -1162,7 +1183,7 @@ export function cmoChunkPrompt(
         extras.offers?.get(piece.id) ?? "",
         piece.draft?.trim() && !again ? `(its words: ${piece.draft})` : "",
         again
-          ? `(Core refused your last version: ${again.reason} Write it again so it passes.${captionOnly ? " Media, visual, slides, headline, slideHeadlines, script, shortFormat, and hookLine are already locked: return null for them and revise ONLY draft." : ""}${again.draft ? ` Last version: ${again.draft}` : ""})`
+          ? `(Core refused your last version: ${again.reason} Write it again so it passes.${captionOnly ? ` Media, visual, slides, headline, slideHeadlines, script, shortFormat, and hookLine are already locked: return null for them and revise ONLY ${copyFields}.` : ""}${again.draft ? ` Last version: ${again.draft}` : ""})`
           : "",
       ]
         .filter(Boolean)
@@ -1232,7 +1253,7 @@ const CMO_COMPACT_OUTPUT_GUIDE = [
   "Output fields & media:",
   "- Return every piece in the brief by id. If the brief says copy already exists, return draft: null.",
   "- onlyUs: on product-led, social-proof, and promotional pieces, name the concrete verified product, plan, feature, price, or customer fact anchoring the post. Set onlyUs: null on pure educational pieces.",
-  "- draft & firstComment: put URLs in firstComment, never in draft. Only include a CTA or offer link when marked `offer piece:`. When sharing or reacting to verified news or a study, assume the reader has NOT seen the story yet: explain plainly who announced, launched, or changed what in the first 1-2 lines (crisp NEWS: or BREAKING: leads are encouraged on news_share/breaking_news slots for non-formal voices) before giving your takeaway, and put the verified source URL in firstComment on X/LinkedIn/Facebook.",
+  "- Keep URLs out of draft. Only include a CTA when marked `offer piece:`. For an offer link in a reply or comment, select offerDestination and leave firstComment null. Core inserts the approved URL. When sharing or reacting to verified news or a study, assume the reader has NOT seen the story yet: explain plainly who announced, launched, or changed what in the first 1-2 lines (crisp NEWS: or BREAKING: leads are encouraged on news_share/breaking_news slots for non-formal voices) before giving your takeaway, and put the verified source URL in firstComment on X/LinkedIn/Facebook.",
   "- visual & visualFileIds: for pictures, describe one sharp focal scene in 1-3 sentences (no collages, no stock cliches, no real named people unless ownerPresenter, and zero art-style or medium labels). On `industry_humor` or `entertainment` posts with a picture, describe one clear comedic focal scene or two-panel situation contrast without blurry stock meme templates. Carousels get `slides` (one concise line per slide matching the hook's count). Use `visualFileIds` (1-3 Brand picture fileIds) for relevant brand photo references, captured sections in shorts, or one matching page or section for a single card with a short headline; empty list otherwise.",
   "- styleLook, pictureKind, purpose, headline/slideHeadlines: where styled pictures are enabled, set styleLook (subject + composition), pictureKind (flat illustration, bold graphic, photographic scene, isometric illustration), purpose (story, people, product, data, comparison, how-to, quote), and headline/slideHeadlines (at most 6 words; never render unverified numbers and never print internal strategy pillar names as image headlines).",
   "- talking video & videoOf: talking videos get no visual; write a natural spoken script (150-400 chars, founder rhythm, no bullet fragments), presenter ('owner' if ownerPresenter else maya/jonas/aisha/leo/elena/david/mei/omar), voice, and 2-letter languageCode. A videoOf cross-post gets only its native caption. On YouTube, line 1 is a 40-70 char searchable title.",
@@ -1898,7 +1919,14 @@ export async function writeCmoMonthPieces(
       };
     }
 
-    const brain = parseBrandBrain((await getBrandBrain(cuso.projectId))?.body);
+    const brandBrain =
+      (await getBrandBrain(cuso.projectId))?.body ?? cuso.brandBrain;
+    const brain = parseBrandBrain(brandBrain);
+    const brand = buildCmoHarnessBrand({
+      cuso: { ...cuso, brandBrain },
+      colours: [],
+      strategy,
+    });
     const varied = cmoMakesVariedMonth(authorized.turn.versionId);
     const sceneVisuals = cmoWritesSceneVisuals(authorized.turn.versionId);
     const picksPictures = cmoPicksPictures(authorized.turn.versionId);
@@ -1951,7 +1979,8 @@ export async function writeCmoMonthPieces(
       : new Set<string>();
     const offers = new Map(
       batch.flatMap((piece) =>
-        offerIds.has(readResult.pieceEntryIds?.get(piece.id) ?? piece.id)
+        offerIds.has(piece.id) ||
+        offerIds.has(readResult.pieceEntryIds?.get(piece.id) ?? "")
           ? [[piece.id, cmoOfferLine(piece.channel, strategy.offer)] as const]
           : [],
       ),
@@ -2939,7 +2968,7 @@ export async function writeCmoMonthPieces(
               return true;
             });
           if (textHarnessCandidates.length > 0) {
-            const brainFactLines = brandBrainFacts(cuso.brandBrain);
+            const brainFactLines = brandBrainFacts(brandBrain, strategy.offer);
             const recentXLines = saidForChannel(
               strategy.calendar.map((entry) =>
                 savedDraftById.has(entry.id)
@@ -2973,8 +3002,18 @@ export async function writeCmoMonthPieces(
                 const postThreadTexts = Array.isArray(post.threadParts)
                   ? post.threadParts.map((part) => part.text)
                   : [];
-                const seedFirstComment = written.firstComment?.trim() || null;
-                const offerLine = offers.get(piece.id) ?? null;
+                const isOffer = offers.has(piece.id);
+                const seedFirstComment =
+                  written.firstComment?.trim() ||
+                  (isOffer
+                    ? cmoOfferDestination(
+                        postProvider,
+                        null,
+                        editorial.destinations,
+                        post.firstComment,
+                      )
+                    : null);
+                if (isOffer && !seedFirstComment) return;
                 const captionLimit =
                   postProvider === "x" && !postThreadTexts.length
                     ? X_SINGLE_POST_TARGET
@@ -2990,7 +3029,7 @@ export async function writeCmoMonthPieces(
                   piece.brief,
                   piece.claim,
                   piece.story,
-                  offerLine,
+                  isOffer ? seedFirstComment : null,
                   ...proof,
                   ...brainFactLines,
                 ].filter((fact): fact is string => Boolean(fact?.trim()));
@@ -3022,17 +3061,12 @@ export async function writeCmoMonthPieces(
                     recentPieces: [...recentXLines],
                     angle: piece.angle ?? null,
                     trendFormat: piece.trendFormat ?? null,
-                    brand: {
-                      businessName: cuso.businessName,
-                      website: cuso.websiteUrl ?? null,
-                      voice: brain?.voice?.tone ?? null,
-                    },
+                    brand,
                     captionLimit,
-                    requireFirstComment:
-                      postFormat === "reply" || Boolean(offerLine),
-                    ...(offerLine
+                    requireFirstComment: postFormat === "reply" || isOffer,
+                    ...(isOffer
                       ? {
-                          offerNote: `This is an offer post (${offerLine}). Keep the main X post free of URLs and place the destination link strictly in firstComment${seedFirstComment ? `; current destination: ${seedFirstComment}` : ""}.`,
+                          offerNote: `Write one invitation that matches the approved page. Keep URLs out of the X post. Set firstComment to the exact URL ${seedFirstComment}`,
                         }
                       : {}),
                     timeoutMs: Math.min(35_000, remainingMs - 8_000),
@@ -3076,9 +3110,9 @@ export async function writeCmoMonthPieces(
                 if (harnessed) {
                   harnessedTextById.set(piece.id, {
                     draft: harnessed.caption,
-                    firstComment:
-                      harnessed.firstComment ??
-                      (offerLine ? seedFirstComment : null),
+                    firstComment: isOffer
+                      ? written.firstComment
+                      : harnessed.firstComment,
                   });
                   recentXLines.push(harnessed.caption);
                 }
@@ -3122,11 +3156,7 @@ export async function writeCmoMonthPieces(
                   ? post.provider
                   : piece.channel;
               const effectiveFirstComment =
-                writtenFirstComment ??
-                (typeof post.firstComment === "string" &&
-                post.firstComment.trim()
-                  ? post.firstComment.trim()
-                  : null);
+                writtenFirstComment ?? (post.firstComment?.trim() || null);
               const postThreadTexts = Array.isArray(post.threadParts)
                 ? post.threadParts.map((part) => part.text)
                 : [];
@@ -3141,9 +3171,12 @@ export async function writeCmoMonthPieces(
                 headline: written.headline ?? piece.headline ?? null,
                 firstComment: effectiveFirstComment,
                 threadTexts: postThreadTexts,
+                neverSay: brand.voiceNeverSay,
                 subscriptionType:
                   post.socialConnection?.subscriptionType ?? null,
-                offerLineRequired: offers.has(piece.id),
+                offerDestinations: offers.has(piece.id)
+                  ? editorial.destinations
+                  : undefined,
                 brandWebsiteUrl: cuso.websiteUrl ?? null,
                 angle: piece.angle ?? null,
               });
@@ -3301,18 +3334,36 @@ export async function writeCmoMonthPieces(
           firstComment,
         };
       });
+    const harnessVideoIds = new Set(readResult.activeVideoHarnessIds);
+    for (const piece of readResult.strategyPieces) {
+      if (
+        piece.status !== "published" &&
+        piece.status !== "skipped" &&
+        piece.media.length === 0 &&
+        isCmoShortVideoHarnessEligible(piece)
+      ) {
+        harnessVideoIds.add(piece.id);
+      }
+    }
     const humanizeChunk = async (
       chunk: readonly CmoPiece[],
       results: readonly WrittenPiece[],
     ): Promise<WrittenPiece[]> => {
       const grounded = groundChunk(results);
       if (!editorialCraft || grounded.length === 0) return grounded;
+      const toPolish = chunk.filter(
+        (piece) =>
+          !isCmoTextPieceHarnessEligible(piece) &&
+          !(isCmoPieceHarnessEligible(piece) && piece.media.length === 0) &&
+          !harnessVideoIds.has(piece.videoOf ?? piece.id),
+      );
+      if (!toPolish.length) return grounded;
       const writtenById = new Map(grounded.map((item) => [item.id, item]));
       const humanized = await humanizeCmoWrittenPieces({
         pieces: grounded,
         editorial,
         brandWebsiteUrl: cuso.websiteUrl ?? null,
-        contexts: chunk.map((piece) => {
+        contexts: toPolish.map((piece) => {
           const written = writtenById.get(piece.id);
           const bestTournamentHook = (() => {
             const candidates = written?.hookCandidates ?? [];

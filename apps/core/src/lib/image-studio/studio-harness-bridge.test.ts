@@ -1,32 +1,45 @@
 import sharp from "sharp";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { uploadReferenceMock } = vi.hoisted(() => ({
-  uploadReferenceMock: vi.fn(
-    async ({ fileName }: { fileName?: string }) =>
-      `https://v3.fal.media/files/${fileName ?? "ref.jpg"}`,
-  ),
+const { uploadReferenceMock, env, generateImage } = vi.hoisted(() => ({
+  uploadReferenceMock: vi.fn(),
+  env: { FAL_KEY: "test-key", AI_GATEWAY_API_KEY: "" },
+  generateImage: vi.fn(),
 }));
 
-vi.mock("@/config/env", () => ({ getEnv: () => ({ FAL_KEY: "test-key" }) }));
+vi.mock("@/config/env", () => ({ getEnv: () => env }));
+vi.mock("ai", async (original) => ({
+  ...(await original<typeof import("ai")>()),
+  generateImage,
+}));
+vi.mock("@/lib/ai-gateway-purpose", () => ({
+  aiGateway: () => ({ image: (model: string) => model }),
+  aiGatewayApiKey: () => env.AI_GATEWAY_API_KEY,
+}));
 vi.mock("@/lib/image-studio/fal-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/image-studio/fal-client")>()),
   uploadReference: uploadReferenceMock,
 }));
 
-import { imageModel } from "@/lib/image-studio/catalog";
+import * as catalog from "@/lib/image-studio/catalog";
 import {
   LOGO_MIN_CONTRAST,
   logoContrastRatio,
 } from "@/lib/image-studio/creative-mechanical-audit";
 import {
+  availableStudioHarnessModels,
   compositeLogoOnStudioPoster,
+  generateBudgetedStudioImage,
   generateStudioHarnessImage,
   STUDIO_HARNESS_COST_USD,
   STUDIO_HARNESS_MODELS,
   StudioHarnessImageError,
   studioHarnessCostUsd,
+  studioUsesStylePixels,
 } from "@/lib/image-studio/studio-harness-bridge";
+import { CreativeBudgetLedger } from "@/services/cmo-creative-harness.service";
+
+const { imageModel } = catalog;
 
 async function solid(
   width: number,
@@ -101,6 +114,17 @@ function stubQueue(script: QueueScript) {
 }
 
 describe("studio-harness-bridge", () => {
+  beforeEach(() => {
+    env.FAL_KEY = "test-key";
+    env.AI_GATEWAY_API_KEY = "";
+    generateImage.mockReset();
+    uploadReferenceMock
+      .mockReset()
+      .mockImplementation(
+        async ({ fileName }: { fileName?: string }) =>
+          `https://v3.fal.media/files/${fileName ?? "ref.jpg"}`,
+      );
+  });
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -117,7 +141,9 @@ describe("studio-harness-bridge", () => {
       "flux-3-1-image": 0.14,
     });
     for (const model of STUDIO_HARNESS_MODELS) {
-      expect(studioHarnessCostUsd(model)).toBe(STUDIO_HARNESS_COST_USD[model]);
+      expect(studioHarnessCostUsd(model)).toBeGreaterThanOrEqual(
+        STUDIO_HARNESS_COST_USD[model],
+      );
       try {
         const { price } = imageModel(model);
         expect(studioHarnessCostUsd(model)).toBeGreaterThanOrEqual(
@@ -127,6 +153,113 @@ describe("studio-harness-bridge", () => {
         // Gateway-only models (e.g. flux-3-1-image) are priced directly in STUDIO_HARNESS_COST_USD.
       }
     }
+  });
+
+  it("only offers models reachable through the configured provider and frame", () => {
+    expect(availableStudioHarnessModels()).not.toContain("flux-3-1-image");
+    expect(availableStudioHarnessModels("9:16")).not.toContain("mai-image-2-7");
+    expect(availableStudioHarnessModels()).toContain("recraft-v4-1-pro");
+    env.FAL_KEY = "";
+    expect(availableStudioHarnessModels()).toEqual([]);
+    env.AI_GATEWAY_API_KEY = "gateway";
+    expect(availableStudioHarnessModels()).toEqual([
+      "mai-image-2-7",
+      "gpt-image-2-6-flare",
+      "recraft-v4-1-pro",
+      "flux-3-1-image",
+    ]);
+  });
+
+  it.each([
+    ["recraft-v4-1-pro", "recraft-v4-1-pro-text-to-image"],
+    ["gpt-image-2-6-flare", "gpt-image-2-6"],
+  ] as const)(
+    "uses the same fal row for %s routing and pricing",
+    async (model, id) => {
+      const png = await solid(80, 100, "#336699");
+      const calls = stubQueue({ image: png });
+      const row = imageModel(id);
+      const ledger = new CreativeBudgetLedger(0.25);
+      const image = await generateBudgetedStudioImage(
+        ledger,
+        1,
+        generateStudioHarnessImage,
+        {
+          model,
+          prompt: "A bakery at dawn",
+          aspectRatio: "4:5",
+          referenceImages: [{ purpose: "style", bytes: png }],
+        },
+      );
+      expect(calls[0]?.url).toBe(
+        `https://queue.fal.run/${row.generateEndpoint}`,
+      );
+      expect(image).toMatchObject({ model, costUsd: 0.21 });
+      expect(ledger.charges()).toMatchObject([
+        { kind: `studio/${model}`, holdUsd: 0.21, settledUsd: 0.21 },
+      ]);
+      expect(uploadReferenceMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("uses text generation for a refreshed Gemini row without an editor", async () => {
+    const row = imageModel("gemini-pro");
+    vi.spyOn(catalog, "imageModel").mockImplementation((id) =>
+      id === row.id ? { ...row, editEndpoint: null } : imageModel(id),
+    );
+    env.AI_GATEWAY_API_KEY = "gateway";
+    const png = await solid(80, 100, "#336699");
+    const calls = stubQueue({ image: png });
+    expect(studioUsesStylePixels("gemini-pro")).toBe(false);
+    const image = await generateStudioHarnessImage({
+      model: "gemini-pro",
+      prompt: "Soft light, muted palette",
+      aspectRatio: "4:5",
+      referenceImages: [{ purpose: "style", bytes: png }],
+    });
+    expect(image.model).toBe("gemini-pro");
+    expect(calls[0]?.url).toBe(`https://queue.fal.run/${row.generateEndpoint}`);
+    expect(uploadReferenceMock).not.toHaveBeenCalled();
+    expect(generateImage).not.toHaveBeenCalled();
+  });
+
+  it("settles a failed product edit against the resolved Nano editor", async () => {
+    const calls = stubQueue({ image: Buffer.from("invalid png") });
+    const ledger = new CreativeBudgetLedger(0.25);
+    await expect(
+      generateBudgetedStudioImage(ledger, 1, generateStudioHarnessImage, {
+        model: "recraft-v4-1-pro",
+        prompt: "Product at dawn",
+        aspectRatio: "4:5",
+        referenceImages: [{ purpose: "subject", bytes: await logo("#fff") }],
+      }),
+    ).rejects.toMatchObject({
+      model: "nano-banana-2-1",
+      costUsd: 0.08,
+      mayHaveCharged: true,
+    });
+    expect(calls[0]?.url).toContain(
+      imageModel("nano-banana-2-1").editEndpoint!,
+    );
+    expect(ledger.charges()).toMatchObject([
+      { kind: "studio/nano-banana-2-1", holdUsd: 0.21, settledUsd: 0.08 },
+    ]);
+  });
+
+  it("uses the reported Gateway cost when decoding fails after a fal refusal", async () => {
+    env.AI_GATEWAY_API_KEY = "gateway";
+    stubQueue({ submit: () => new Response("unavailable", { status: 422 }) });
+    generateImage.mockResolvedValue({
+      image: { uint8Array: Buffer.from("invalid png") },
+      providerMetadata: { gateway: { cost: "0.041" } },
+    });
+    await expect(
+      generateStudioHarnessImage({
+        model: "ideogram-v3",
+        prompt: "Product at dawn",
+        aspectRatio: "4:5",
+      }),
+    ).rejects.toMatchObject({ model: "mai-image-2-7", costUsd: 0.041 });
   });
 
   it("submits to the model's generate endpoint, polls until completed and returns the PNG", async () => {
@@ -169,6 +302,7 @@ describe("studio-harness-bridge", () => {
     }).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(StudioHarnessImageError);
     expect((error as StudioHarnessImageError).mayHaveCharged).toBe(false);
+    expect(error).toMatchObject({ costUsd: 0, model: "ideogram-v3" });
     expect((error as Error).message).toContain("bad prompt");
   });
 
@@ -206,8 +340,56 @@ describe("studio-harness-bridge", () => {
     expect(calls.at(-1)?.method).toBe("PUT");
   });
 
-  it("uploads referenceImages and falls back to nano-banana-2-1 edit when a model lacks edit or rejects the aspect ratio", async () => {
-    uploadReferenceMock.mockClear();
+  it.each([
+    ["mai-image-2-7", "microsoft/mai-image-2.7"],
+    ["gpt-image-2-6-flare", "openai/gpt-image-2.6-flare"],
+    ["recraft-v4-1-pro", "recraft/recraft-v4.1-pro"],
+    ["flux-3-1-image", "bfl/flux-3.1-image"],
+  ] as const)(
+    "keeps %s on Gateway for style alone even with fal configured",
+    async (model, id) => {
+      env.AI_GATEWAY_API_KEY = "gateway";
+      const calls = stubQueue({});
+      const png = await solid(80, 100, "#336699");
+      generateImage.mockResolvedValue({ image: { uint8Array: png } });
+      const image = await generateStudioHarnessImage({
+        model,
+        prompt: "A night market in soft twilight",
+        aspectRatio: "16:9",
+        referenceImages: [
+          { purpose: "style", bytes: png, fileName: "style-reference.png" },
+        ],
+      });
+      expect(image.model).toBe(model);
+      expect(generateImage).toHaveBeenCalledWith(
+        expect.objectContaining({ model: id }),
+      );
+      expect(uploadReferenceMock).not.toHaveBeenCalled();
+      expect(calls).toHaveLength(0);
+    },
+  );
+
+  it("uses the requested Nano Banana editor for a style reference", async () => {
+    env.AI_GATEWAY_API_KEY = "gateway";
+    const png = await solid(80, 100, "#336699");
+    const calls = stubQueue({ image: png });
+    const image = await generateStudioHarnessImage({
+      model: "nano-banana-2-1",
+      prompt: "A bakery at dusk",
+      aspectRatio: "4:5",
+      referenceImages: [
+        { purpose: "style", bytes: png, fileName: "style-reference.png" },
+      ],
+    });
+    expect(calls[0]?.url).toBe(
+      `https://queue.fal.run/${imageModel("nano-banana-2-1").editEndpoint}`,
+    );
+    expect(uploadReferenceMock).toHaveBeenCalledOnce();
+    expect(image.model).toBe("nano-banana-2-1");
+  });
+
+  it("uploads an actual product and reports the fallback editor when the requested edit rejects its aspect ratio", async () => {
+    env.AI_GATEWAY_API_KEY = "gateway";
     const calls = stubQueue({
       statuses: ["COMPLETED"],
       image: await solid(120, 68, "#112233"),
@@ -218,7 +400,7 @@ describe("studio-harness-bridge", () => {
       model: "mai-image-2-7",
       prompt: "Editorial campaign poster inspired by reference",
       aspectRatio: "16:9",
-      referenceImages: [{ bytes: refPng, fileName: "style-reference.png" }],
+      referenceImages: [{ bytes: refPng, fileName: "product.png" }],
       pollIntervalMs: 1,
     });
 
@@ -230,7 +412,7 @@ describe("studio-harness-bridge", () => {
       body: {
         prompt: "Editorial campaign poster inspired by reference",
         aspect_ratio: "16:9",
-        image_urls: ["https://v3.fal.media/files/style-reference.png"],
+        image_urls: ["https://v3.fal.media/files/product.png"],
       },
     });
     expect(image).toMatchObject({

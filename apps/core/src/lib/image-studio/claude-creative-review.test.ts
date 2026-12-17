@@ -17,9 +17,31 @@ vi.mock("@/lib/soko-bot/model-policy", () => ({
 import {
   reviewShortVideoCreativeWithClaude,
   reviewStillOrCarouselWithClaude,
+  reviewTextPieceWithClaude,
 } from "./claude-creative-review";
 
 describe("claude-creative-review", () => {
+  it("reviews non-English text in the strategy language", async () => {
+    generateTextMock.mockResolvedValueOnce({
+      text: JSON.stringify({
+        pass: true,
+        craftScore: 9,
+        summary: "Klar und prägnant.",
+        findings: [],
+      }),
+    });
+    await reviewTextPieceWithClaude({
+      caption: "Das erste Beispiel ist fertig.",
+      brief: "Show the first example",
+      brandName: "Acme",
+      contentLanguage: "German",
+      channel: "x",
+    });
+    const prompt = generateTextMock.mock.calls.at(-1)?.[0].messages[0].content;
+    expect(prompt).toContain("Audience language: German");
+    expect(prompt).not.toContain("plain-English");
+  });
+
   it("blocks pass on a still when Claude reports a p0 repetition finding", async () => {
     generateTextMock.mockResolvedValueOnce({
       text: JSON.stringify({

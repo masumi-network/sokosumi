@@ -301,6 +301,9 @@ export async function saveStudioBrandCopy(
         voice: {
           do: existing?.voice.do ?? [],
           dont: existing?.voice.dont ?? [],
+          ...(existing?.voice.neverSay
+            ? { neverSay: existing.voice.neverSay }
+            : {}),
           tone,
           examples: copy.approvedLines,
         },

@@ -2,13 +2,21 @@ import { generateText } from "ai";
 import { z } from "zod";
 import { getEnv } from "@/config/env";
 import {
+  availableStudioHarnessModels,
+  generateBudgetedStudioImage,
   generateStudioHarnessImage,
   type StudioHarnessModel,
 } from "@/lib/image-studio/studio-harness-bridge";
 import { TALKING_VIDEO_VOICE_GENDERS } from "@/lib/image-studio/talking-video";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
 import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
-import { CREATIVE_HARNESS_MODEL_ID } from "@/services/cmo-creative-harness.service";
+import {
+  CREATIVE_HARNESS_MODEL_ID,
+  type CreativeBudgetLedger,
+  composeSignal,
+  estimateStepHoldUsd,
+  gatewayRefusedRequest,
+} from "@/services/cmo-creative-harness.service";
 
 const VALID_VOICES = Object.keys(TALKING_VIDEO_VOICE_GENDERS) as [
   keyof typeof TALKING_VIDEO_VOICE_GENDERS,
@@ -168,11 +176,25 @@ export async function generateBrandCast(input: {
   includeExtraPoses?: boolean;
   portraitModel?: StudioHarnessModel;
   generatePortrait?: typeof generateStudioHarnessImage;
+  ledger?: CreativeBudgetLedger;
+  signal?: AbortSignal;
 }): Promise<BrandCastResult> {
   const count = input.count ?? 4;
   const includeExtraPoses = input.includeExtraPoses ?? true;
-  const portraitModel = input.portraitModel ?? "flux-3-1-image";
-  const generateImg = input.generatePortrait ?? generateStudioHarnessImage;
+  const portraitModel =
+    input.portraitModel ??
+    (input.generatePortrait ||
+    availableStudioHarnessModels("9:16").includes("flux-3-1-image")
+      ? "flux-3-1-image"
+      : "nano-banana-2-1");
+  const generate = input.generatePortrait ?? generateStudioHarnessImage;
+  const generateImg: typeof generateStudioHarnessImage = (request) =>
+    input.ledger
+      ? generateBudgetedStudioImage(input.ledger, 0, generate, {
+          ...request,
+          abortSignal: input.signal,
+        })
+      : generate(request);
 
   const femaleVoices = VALID_VOICES.filter(
     (v) => TALKING_VIDEO_VOICE_GENDERS[v] === "female",
@@ -187,6 +209,32 @@ export async function generateBrandCast(input: {
     purpose: "cmo",
   });
 
+  const prompt = [
+    `Design exactly ${count} persistent UGC characters for ${input.businessName} (${input.website}).`,
+    `Brand summary: ${input.brandSummary}`,
+    input.audience ? `Target audience: ${input.audience}` : "",
+    input.colours?.length
+      ? `Brand palette hints: ${input.colours.join(", ")}`
+      : "",
+    input.designDirection ? `Visual tone: ${input.designDirection}` : "",
+    `Allowed female voices: ${femaleVoices.join(", ")}`,
+    `Allowed male voices: ${maleVoices.join(", ")}`,
+    `JSON schema: ${JSON.stringify(z.toJSONSchema(castPlanResponseSchema))}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const maxOutputTokens = 5_000;
+  input.signal?.throwIfAborted();
+  const hold = input.ledger?.reserve(
+    0,
+    "ugc/cast-planner",
+    estimateStepHoldUsd(
+      Buffer.byteLength(CAST_PLANNER_SYSTEM + prompt),
+      0,
+      maxOutputTokens,
+    ),
+  );
+  const started = performance.now();
   const planned = await generateText({
     ...request,
     telemetry: { functionId: "cmo-brand-cast-planner" },
@@ -196,24 +244,29 @@ export async function generateBrandCast(input: {
       request.providerOptions,
     ),
     system: CAST_PLANNER_SYSTEM,
-    prompt: [
-      `Design exactly ${count} persistent UGC characters for ${input.businessName} (${input.website}).`,
-      `Brand summary: ${input.brandSummary}`,
-      input.audience ? `Target audience: ${input.audience}` : "",
-      input.colours?.length
-        ? `Brand palette hints: ${input.colours.join(", ")}`
-        : "",
-      input.designDirection ? `Visual tone: ${input.designDirection}` : "",
-      `Allowed female voices: ${femaleVoices.join(", ")}`,
-      `Allowed male voices: ${maleVoices.join(", ")}`,
-      `JSON schema: ${JSON.stringify(z.toJSONSchema(castPlanResponseSchema))}`,
-    ]
-      .filter(Boolean)
-      .join("\n"),
+    prompt,
     maxRetries: 0,
-    maxOutputTokens: 5_000,
-    abortSignal: AbortSignal.timeout(60_000),
+    maxOutputTokens,
+    abortSignal: composeSignal(60_000, input.signal),
+  }).catch((error: unknown) => {
+    if (hold) {
+      input.ledger?.settle(
+        hold,
+        gatewayRefusedRequest(error) ? { gateway: { cost: 0 } } : undefined,
+        undefined,
+        Math.round(performance.now() - started),
+      );
+    }
+    throw error;
   });
+  if (hold) {
+    input.ledger?.settle(
+      hold,
+      planned.providerMetadata,
+      planned.usage,
+      Math.round(performance.now() - started),
+    );
+  }
 
   const rawJson = planned.text
     .trim()

@@ -9438,6 +9438,7 @@ export type BrandBrain = {
             tone: string;
             do: Array<string>;
             dont: Array<string>;
+            neverSay?: Array<string>;
             examples: Array<string>;
         };
         audience: Array<string>;
@@ -9908,6 +9909,7 @@ export type BrandBrainRequest = {
             tone: string;
             do: Array<string>;
             dont: Array<string>;
+            neverSay?: Array<string>;
             examples: Array<string>;
         };
         audience: Array<string>;
@@ -18463,6 +18465,7 @@ export type CmoOverview = {
             tone: string;
             do: Array<string>;
             dont: Array<string>;
+            neverSay?: Array<string>;
             examples: Array<string>;
         };
         audience: Array<string>;

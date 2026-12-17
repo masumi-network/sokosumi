@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as catalog from "@/lib/image-studio/catalog";
 import type {
   CreativeRenderer,
   CreativeRenderOutput,
@@ -19,6 +20,7 @@ const {
   sokoBotModelRequestMock: vi.fn(),
   envState: {
     CMO_CREATIVE_HARNESS_MAX_USD: 0.25,
+    AI_GATEWAY_API_KEY: undefined as string | undefined,
     FAL_KEY: undefined as string | undefined,
     CMO_CREATIVE_HARNESS_ENABLED: false,
     CMO_PIECE_HARNESS_MODE: undefined as string | undefined,
@@ -34,6 +36,7 @@ vi.mock("@/config/env", () => ({ getEnv: () => envState }));
 
 vi.mock("@/lib/ai-gateway-purpose", () => ({
   aiGateway: () => ({ image: aiGatewayImageMock }),
+  aiGatewayApiKey: () => envState.AI_GATEWAY_API_KEY,
 }));
 
 vi.mock("@/lib/soko-bot/model-policy", () => ({
@@ -46,6 +49,7 @@ import {
   PHOTO_NEGATIVE_SUFFIX,
   PIECE_HARNESS_INSTRUCTIONS,
   PIECE_HARNESS_PRESCREEN_MODEL_ID,
+  pieceHarnessOutcomeSchema,
   runPieceHarness,
   runTextPieceHarness,
   studioPosterPromptSuffix,
@@ -174,6 +178,7 @@ function renderer(overrides: Partial<CreativeRenderer> = {}): CreativeRenderer {
 describe("cmo-piece-harness.service", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    envState.AI_GATEWAY_API_KEY = undefined;
     envState.FAL_KEY = undefined;
     envState.CMO_CREATIVE_HARNESS_ENABLED = false;
     envState.CMO_PIECE_HARNESS_MODE = undefined;
@@ -202,6 +207,23 @@ describe("cmo-piece-harness.service", () => {
     expect(cmoPieceHarnessMode()).toBe("flagship");
     envState.CMO_PIECE_HARNESS_MODE = "off";
     expect(cmoPieceHarnessMode()).toBe("off");
+  });
+
+  it("reads the recorded script and hook without requiring them on earlier outcomes", () => {
+    const existing = {
+      mode: "still",
+      archetypeUsed: "short_video_harness",
+      copy: COPY,
+      extraSlides: [],
+      visibleText: [],
+    };
+    const video = {
+      ...existing,
+      script: COPY.caption,
+      hookLine: COPY.headline,
+    };
+    expect(pieceHarnessOutcomeSchema.parse(existing)).toEqual(existing);
+    expect(pieceHarnessOutcomeSchema.parse(video)).toEqual(video);
   });
 
   it("keeps the prompt free of em dashes", () => {
@@ -445,6 +467,7 @@ describe("cmo-piece-harness.service", () => {
   });
 
   it("appends the wordless suffix to a photo prompt and drops a photo the pre-screen refuses", async () => {
+    envState.AI_GATEWAY_API_KEY = "gateway";
     const photo = await makeFrame("#996633");
     generateImageMock.mockResolvedValue({
       image: { uint8Array: new Uint8Array(photo) },
@@ -458,6 +481,7 @@ describe("cmo-piece-harness.service", () => {
         filename: "founder.png",
         prompt: "A founder at a desk, soft window light",
         aspectRatio: "4:5",
+        model: "muse-image",
       }),
       textAnswer({ ok: false, reason: "A code printout lies on the desk." }),
       toolCall("render_html", {
@@ -499,10 +523,15 @@ describe("cmo-piece-harness.service", () => {
       model: PIECE_HARNESS_PRESCREEN_MODEL_ID,
       purpose: "cmo",
     });
-    expect(steps[1]?.toolNames).toEqual(["generate_image", "render_html"]);
+    expect(steps[1]?.toolNames).toEqual([
+      "generate_image",
+      "render_studio_poster",
+      "render_html",
+    ]);
     // The render after the refusal sees the reason and no registered photo.
     const afterRefusal = steps[3];
     expect(afterRefusal?.text).toContain("A code printout lies on the desk.");
+    expect(afterRefusal?.text).toContain("meta/muse-image-1.0");
     expect(afterRefusal?.text).not.toContain("asset:founder.png");
     expect(afterRefusal?.labels).toEqual([]);
     expect(result.usedPhoto).toBe(false);
@@ -708,6 +737,52 @@ describe("cmo-piece-harness.service", () => {
     );
   });
 
+  it("requires the brand language and rejects forbidden wording before any render", async () => {
+    const steps = script([
+      toolCall("draft_copy", { ...COPY, headline: "Schnell   REICH!" }),
+      toolCall("draft_copy", { ...COPY, caption: "Schnell reich werden." }),
+      toolCall("draft_copy", { ...COPY, slideCopy: ["Schnell reich"] }),
+      toolCall("draft_copy", { ...COPY, firstComment: "Schnell reich." }),
+    ]);
+    await expect(
+      runPieceHarness({
+        mode: "still",
+        brief: "NFTs verkaufen",
+        channel: "linkedin",
+        width: WIDTH,
+        height: HEIGHT,
+        verifiedFacts: FACTS,
+        brand: {
+          businessName: "NMKR",
+          contentLanguage: "German",
+          voiceNeverSay: ["schnell reich"],
+          voiceExamples: ["Du behältst die Kontrolle."],
+          offer: {
+            what: "Ein Testkonto",
+            why: "Kosten prüfen",
+            action: "Jetzt testen",
+            proof: [],
+          },
+        },
+        renderer: renderer(),
+      }),
+    ).rejects.toThrow("stopped without a finalized piece");
+    expect(PIECE_HARNESS_INSTRUCTIONS).not.toContain("plain English");
+    expect(steps[0]?.text).toContain(
+      "Write all audience-facing words in German",
+    );
+    expect(steps[0]?.text).toContain("Never say: schnell reich");
+    expect(steps[0]?.text).toContain(
+      "Voice examples: Du behältst die Kontrolle.",
+    );
+    expect(steps[0]?.text).toContain("Offer: Ein Testkonto");
+    expect(steps[0]?.text).toContain("Jetzt testen");
+    for (const step of steps.slice(1)) {
+      expect(step.toolNames).toEqual(["draft_copy"]);
+      expect(step.text).toContain("Rewrite the line without the banned phrase");
+    }
+  });
+
   describe("Content Studio", () => {
     const studioPoster = async () =>
       await sharp({
@@ -899,6 +974,88 @@ describe("cmo-piece-harness.service", () => {
       expect(generateStudioImage).toHaveBeenCalledTimes(1);
     });
 
+    it.each(["mai-image-2-7", "gemini-pro"])(
+      "keeps style traits in the prompt for %s without an editor",
+      async (model) => {
+        const original = catalog.imageModel;
+        vi.spyOn(catalog, "imageModel").mockImplementation((id) => {
+          const row = original(id);
+          return id === "gemini-pro" ? { ...row, editEndpoint: null } : row;
+        });
+        const generateStudioImage = await studioHook();
+        const png = await studioPoster();
+        generateStudioImage.mockResolvedValueOnce({
+          png,
+          width: 1024,
+          height: 1024,
+          costUsd: 0.08,
+          model: "nano-banana-2-1",
+        });
+        const steps = script([
+          toolCall("draft_copy", COPY),
+          toolCall("generate_image", {
+            filename: "scene.png",
+            prompt: "A street market",
+            aspectRatio: "4:5",
+            model: "flux-3-1-image",
+            referenceAsset: "photo-1.png",
+            useStyleReference: false,
+          }),
+          textAnswer({ ok: true, reason: "Wordless." }),
+          toolCall("render_studio_poster", {
+            name: "a.png",
+            archetype: "editorial_photo_scrim",
+            model,
+            prompt: "A market at dusk",
+            visibleText: COPY.headline,
+            review: "An alternative angle",
+          }),
+          textAnswer({ ok: true, reason: "Clear." }),
+          toolCall("inspect_visual", { render: "a.png" }),
+          toolCall("finalize_piece", {
+            render: "a.png",
+            rationale: "Clear",
+            review: "Approved",
+          }),
+        ]);
+        const result = await runPieceHarness({
+          ...base,
+          maxUsd: 1,
+          assets: { "photo-1.png": png, "logo-light.png": await lightLogo() },
+          styleReference: {
+            png,
+            traits: { technique: "risograph", era: "1980s" },
+          },
+          renderer: renderer(),
+          generateStudioImage,
+        });
+        const [photo, poster] = generateStudioImage.mock.calls.map(
+          ([request]) => request,
+        );
+        expect(photo.referenceImages).toMatchObject([
+          { fileName: "photo-1.png" },
+        ]);
+        expect(photo.prompt).not.toContain("risograph");
+        expect(poster.referenceImages).toBeUndefined();
+        expect(poster.model).toBe(model);
+        expect(poster.prompt).toContain("these style traits");
+        expect(poster.prompt).not.toContain("attached style reference");
+        expect(poster.prompt).toContain("risograph");
+        expect(poster.prompt).toContain("1980s");
+        const toolResult = (step: number) =>
+          JSON.parse(
+            JSON.parse(steps[step]!.text.split("Workspace state:\n")[1]!)
+              .lastResult,
+          );
+        expect(toolResult(3).model).toBe("nano-banana-2-1");
+        expect(toolResult(5).model).toBe(model);
+        expect(result.manifest.photoModel).toBe("nano-banana-2-1");
+        expect(result.manifest.charges.map((c) => c.kind)).toContain(
+          "studio/nano-banana-2-1",
+        );
+      },
+    );
+
     it("blocks a Studio poster that fails its audit and finalizes the HTML option", async () => {
       const generateStudioImage = await studioHook();
       const optionB = await makeFrame("#f4f4f4");
@@ -1016,13 +1173,32 @@ describe("cmo-piece-harness.service", () => {
       }
     });
 
-    it("offers the Studio poster when FAL_KEY is configured", async () => {
+    it("offers only HTML when neither image provider is configured", async () => {
+      const steps = script([toolCall("draft_copy", COPY)]);
+      await expect(
+        runPieceHarness({ ...base, renderer: renderer() }),
+      ).rejects.toThrow();
+      expect(steps[1]?.toolNames).toEqual(["render_html"]);
+    });
+
+    it("offers the Studio poster and excludes Gateway-only models with FAL_KEY alone", async () => {
       envState.FAL_KEY = "test-key";
       const steps = script([toolCall("draft_copy", COPY)]);
       await expect(
         runPieceHarness({ ...base, renderer: renderer() }),
       ).rejects.toThrow();
       expect(steps[1]?.toolNames).toContain("render_studio_poster");
+      const tools = doGenerateMock.mock.calls[1]?.[0].tools as {
+        name: string;
+        inputSchema: { properties: { model?: { enum?: string[] } } };
+      }[];
+      for (const name of ["generate_image", "render_studio_poster"]) {
+        const models = tools.find((tool) => tool.name === name)?.inputSchema
+          .properties.model?.enum;
+        expect(models).toContain("recraft-v4-1-pro");
+        expect(models).not.toContain("flux-3-1-image");
+        expect(models).not.toContain("muse-image");
+      }
     });
 
     it("generates a photograph on a Studio model when asked, and on Muse without FAL_KEY", async () => {
@@ -1032,13 +1208,13 @@ describe("cmo-piece-harness.service", () => {
         providerMetadata: { gateway: { cost: "0.03" } },
       });
       const frame = await makeFrame("#101010");
-      const answers = () => [
+      const answers = (model: string) => [
         toolCall("draft_copy", COPY),
         toolCall("generate_image", {
           filename: "scene.png",
           prompt: "A market stall at dusk",
           aspectRatio: "4:5",
-          model: "nano-banana-2-1",
+          model,
         }),
         textAnswer({ ok: true, reason: "Wordless." }),
         toolCall("render_html", {
@@ -1057,7 +1233,7 @@ describe("cmo-piece-harness.service", () => {
       ];
 
       const generateStudioImage = await studioHook();
-      script(answers());
+      script(answers("nano-banana-2-1"));
       const viaStudio = await runPieceHarness({
         ...base,
         renderer: renderer({
@@ -1078,7 +1254,8 @@ describe("cmo-piece-harness.service", () => {
         ),
       ).toMatchObject({ settledUsd: 0.08 });
 
-      script(answers());
+      envState.AI_GATEWAY_API_KEY = "gateway";
+      script(answers("muse-image"));
       const viaMuse = await runPieceHarness({
         ...base,
         renderer: renderer({
@@ -1252,6 +1429,16 @@ describe("cmo-piece-harness.service", () => {
 });
 
 describe("runTextPieceHarness", () => {
+  const textInput = { brief: "NFT sales", channel: "x", verifiedFacts: FACTS };
+  const approvedReview = {
+    pass: true,
+    craftScore: 9,
+    summary: "Clear and grounded.",
+    findings: [],
+    costUsd: 0.003,
+    modelId: "anthropic/claude-sonnet-5",
+  };
+
   beforeEach(() => {
     doGenerateMock.mockReset();
     sokoBotModelRequestMock.mockReset();
@@ -1266,6 +1453,118 @@ describe("runTextPieceHarness", () => {
       },
       providerOptions: {},
     });
+  });
+
+  it("samples long multibyte examples once and still enforces the last prohibited phrase", async () => {
+    const steps = script([
+      toolCall("draft_copy", { caption: "Magic solution" }),
+      toolCall("draft_copy", { caption: COPY.caption }),
+      toolCall("review_copy", {}),
+      toolCall("finalize_text_piece", { review: "Clear." }),
+    ]);
+    const reviewText = vi.fn().mockResolvedValue(approvedReview);
+    const result = await runTextPieceHarness({
+      ...textInput,
+      brand: {
+        businessName: "NMKR",
+        contentLanguage: "English",
+        voiceExamples: Array.from(
+          { length: 8 },
+          (_, i) => `例${i}${"字".repeat(1_998)}`,
+        ),
+        voiceNeverSay: ["Instant win", "Magic solution"],
+      },
+      reviewText,
+    });
+    expect(result.caption).toBe(COPY.caption);
+    expect(steps[1]?.toolNames).toEqual(["draft_copy"]);
+    for (const step of steps) {
+      expect(step.text.match(/例0/g)).toHaveLength(1);
+      expect(step.text).not.toContain("voiceExamples");
+      expect(step.text).not.toContain("例7");
+      expect(Buffer.byteLength(step.text, "utf8")).toBeLessThan(10_000);
+    }
+    expect(reviewText).toHaveBeenCalledWith(
+      expect.objectContaining({ contentLanguage: "English" }),
+    );
+  });
+
+  it("requires a real verdict after a transient Claude error", async () => {
+    const reviewText = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Claude timed out"))
+      .mockResolvedValueOnce(approvedReview);
+    const steps = script([
+      toolCall("draft_copy", { caption: COPY.caption }),
+      toolCall("review_copy", {}),
+      toolCall("review_copy", {}),
+      toolCall("finalize_text_piece", { review: "Clear." }),
+    ]);
+    const result = await runTextPieceHarness({ ...textInput, reviewText });
+    expect(steps[2]?.toolNames).toEqual(["review_copy"]);
+    expect(steps[2]?.text).toContain("Claude review failed");
+    expect(steps[2]?.text).not.toContain("Skipped.");
+    expect(result.claudeReview?.pass).toBe(true);
+    expect(reviewText).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects a third failed verdict even without an explicit p0", async () => {
+    const reviewText = vi
+      .fn()
+      .mockResolvedValue({ ...approvedReview, pass: false });
+    const steps = script(
+      Array.from({ length: 3 }, () => [
+        toolCall("draft_copy", { caption: COPY.caption }),
+        toolCall("review_copy", {}),
+      ]).flat(),
+    );
+    await expect(
+      runTextPieceHarness({ ...textInput, reviewText }),
+    ).rejects.toThrow("did not produce a clean finalized draft");
+    expect(steps).toHaveLength(6);
+    expect(reviewText).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not deliver a draft approved on the last step without finalization", async () => {
+    const reviewText = vi.fn();
+    for (let i = 0; i < 6; i++) {
+      reviewText.mockRejectedValueOnce(new Error("Temporary failure"));
+    }
+    reviewText.mockResolvedValueOnce(approvedReview);
+    const steps = script([
+      toolCall("draft_copy", { caption: COPY.caption }),
+      ...Array.from({ length: 7 }, () => toolCall("review_copy", {})),
+    ]);
+    await expect(
+      runTextPieceHarness({
+        ...textInput,
+        reviewText,
+        maxUsd: 1,
+      }),
+    ).rejects.toThrow("did not produce a clean finalized draft");
+    expect(steps).toHaveLength(8);
+  });
+
+  it("stops before an unaffordable review and only returns approved copy at the cap", async () => {
+    const reviewText = vi
+      .fn()
+      .mockResolvedValue({ ...approvedReview, costUsd: 0.021 });
+    script([toolCall("draft_copy", { caption: COPY.caption })]);
+    await expect(
+      runTextPieceHarness({ ...textInput, maxUsd: 0.03, reviewText }),
+    ).rejects.toThrow("budget cap");
+    expect(reviewText).not.toHaveBeenCalled();
+    script([
+      toolCall("draft_copy", { caption: COPY.caption }),
+      toolCall("review_copy", {}),
+    ]);
+    const result = await runTextPieceHarness({
+      ...textInput,
+      maxUsd: 0.045,
+      reviewText,
+    });
+    expect(result.review).toContain("budget cap");
+    expect(result.claudeReview?.pass).toBe(true);
   });
 
   it("enforces draft_copy -> review_copy -> repair on Claude copy_clarity p0 -> finalize_text_piece", async () => {
@@ -1342,6 +1641,40 @@ describe("runTextPieceHarness", () => {
     );
     expect(result.drafts).toBe(3);
     expect(result.claudeReview?.pass).toBe(true);
+  });
+
+  it("rejects banned phrases in replies and allows an unrelated word containing a banned term", async () => {
+    const steps = script([
+      toolCall("draft_copy", {
+        caption: "What we said.",
+        firstComment: "AI can help.",
+      }),
+      toolCall("draft_copy", { caption: "What we said." }),
+      toolCall("finalize_text_piece", { review: "Clear." }),
+    ]);
+    const result = await runTextPieceHarness({
+      brief: "Explain the reply",
+      channel: "x",
+      verifiedFacts: [],
+      brand: {
+        businessName: "NMKR",
+        contentLanguage: "English",
+        voiceNeverSay: ["ai"],
+      },
+      reviewText: false,
+    });
+    expect(steps[0]?.text).toContain(
+      "Write all audience-facing words in English",
+    );
+    expect(steps[1]?.text).toContain(
+      "Rewrite the line without the banned phrase",
+    );
+    expect(steps[1]?.toolNames).toEqual(["draft_copy"]);
+    expect(steps[2]?.toolNames).toContain("finalize_text_piece");
+    expect(steps[2]?.text).toContain('"reviewDisabled":true');
+    expect(result.claudeReview).toBeNull();
+    expect(result.caption).toBe("What we said.");
+    expect(result.firstComment).toBeNull();
   });
 
   it("requires firstComment on X reply thread posts", async () => {
@@ -1440,6 +1773,67 @@ describe("runTextPieceHarness", () => {
 
     expect(reviewText).toHaveBeenCalledTimes(1);
     expect(steps[3]?.toolNames).toContain("finalize_text_piece");
+    expect(result.caption).toBe(
+      "Creators sold 130,000 NFTs without writing minting code.",
+    );
+  });
+
+  it("finishes a 5-step repair loop under the default budget even when gateway cost is omitted", async () => {
+    const noCostStep = (toolName: string, input: Record<string, unknown>) => ({
+      ...toolCall(toolName, input),
+      providerMetadata: {},
+    });
+    const reviewText = vi
+      .fn()
+      .mockResolvedValueOnce({
+        pass: false,
+        craftScore: 5,
+        summary: "Vague hook.",
+        findings: [
+          {
+            severity: "p0" as const,
+            category: "copy_clarity",
+            detail: "Hook lacks concrete product detail.",
+            fix: "Name what shipped.",
+          },
+        ],
+        costUsd: 0,
+        modelId: "anthropic/claude-sonnet-5",
+      })
+      .mockResolvedValueOnce({
+        pass: true,
+        craftScore: 9,
+        summary: "Clear and grounded.",
+        findings: [],
+        costUsd: 0,
+        modelId: "anthropic/claude-sonnet-5",
+      });
+    script([
+      noCostStep("draft_copy", {
+        caption: "Creators sold 130,000 NFTs with our tool.",
+      }),
+      noCostStep("review_copy", {}),
+      noCostStep("draft_copy", {
+        caption: "Creators sold 130,000 NFTs without writing minting code.",
+      }),
+      noCostStep("review_copy", {}),
+      noCostStep("finalize_text_piece", {
+        review: "Clear, grounded, and ready to publish.",
+      }),
+    ]);
+
+    const result = await runTextPieceHarness({
+      brief: "Explain how creators sell NFTs without building minting code",
+      channel: "x",
+      format: "post",
+      verifiedFacts: FACTS,
+      brand: { businessName: "NMKR", website: "https://nmkr.io" },
+      captionLimit: 255,
+      reviewText,
+    });
+
+    expect(result.drafts).toBe(2);
+    expect(result.settledUsd).toBeGreaterThan(0.08);
     expect(result.caption).toBe(
       "Creators sold 130,000 NFTs without writing minting code.",
     );

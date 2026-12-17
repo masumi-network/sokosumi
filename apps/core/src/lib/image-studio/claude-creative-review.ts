@@ -75,7 +75,7 @@ const TEXT_PIECE_CRITIQUE_RUBRIC = [
   "You are a ruthless, world-class Social Copywriter and Creative Director reviewing ONE standalone text-only post (typically on X) before it ships to a real brand's audience.",
   "Do NOT rubber-stamp generic, vague, or awkward copy. Read the post as a cold founder or buyer scrolling X at high speed who has NEVER seen this product's internal dashboard, onboarding flow, or landing-page mockups.",
   "Evaluate the caption (and optional first reply) against the brief, verified facts, and recent posts on this channel:",
-  "1. copy_clarity (p0 if confusing/cryptic/awkward): Does the post make 100% immediate, self-contained plain-English sense in 2 seconds with zero insider context? Flag p0 if it references unexplained internal personas or first names (e.g. 'Alexa' without saying who/what that is), unexplained internal UI mechanics ('a link I sign', 'a draft card'), weird landing-page disclaimers ('fictional homepage results'), awkward broken syntax, or vague phrasing where a cold reader would wonder 'what are they even talking about?'",
+  "1. copy_clarity (p0 if confusing/cryptic/awkward): Does the post make 100% immediate, self-contained sense in the requested language in 2 seconds with zero insider context? Flag p0 if it references unexplained internal personas or first names (e.g. 'Alexa' without saying who/what that is), unexplained internal UI mechanics ('a link I sign', 'a draft card'), weird landing-page disclaimers ('fictional homepage results'), awkward broken syntax, or vague phrasing where a cold reader would wonder 'what are they even talking about?'",
   "2. hook_strength (p0 if flat/generic/glossary): Does the opening line earn a stop-scroll and sound like a sharp human operator? Flag p0 if it reads like a dry newsletter blurb, corporate press release, bare glossary bullet list, or timid throat-clearing.",
   "3. brand_fit (p0 if ungrounded/off-brand): Does every product claim, number, and customer name stay strictly grounded in the brief and verified facts? Never attribute third-party research or publisher metrics to 'we' or 'our'. Never print internal strategy pillar labels as copy.",
   "4. repetition (p0 if repetitive): Does it avoid repeating the same opening line, claim, or rhetorical template already used in recentPieces?",
@@ -102,6 +102,7 @@ export async function reviewStillOrCarouselWithClaude(input: {
   headline: string;
   brief: string;
   brandName: string;
+  contentLanguage?: string | null;
   recentPieces?: readonly string[];
   abortSignal?: AbortSignal;
 }): Promise<ClaudeCreativeReviewResult> {
@@ -117,6 +118,9 @@ export async function reviewStillOrCarouselWithClaude(input: {
         STILL_CRITIQUE_RUBRIC,
         "",
         `Brand: ${input.brandName}`,
+        input.contentLanguage
+          ? `Audience language: ${input.contentLanguage}`
+          : "",
         `Brief: ${input.brief}`,
         `Visual headline: ${input.headline}`,
         `Feed caption: ${input.caption}`,
@@ -166,6 +170,7 @@ export async function reviewShortVideoCreativeWithClaude(input: {
   caption: string;
   brief: string;
   brandName: string;
+  contentLanguage?: string | null;
   durationSeconds: number;
   beatKinds: readonly string[];
   geminiSummary?: string | null;
@@ -184,6 +189,9 @@ export async function reviewShortVideoCreativeWithClaude(input: {
         REEL_CRITIQUE_RUBRIC,
         "",
         `Brand: ${input.brandName}`,
+        input.contentLanguage
+          ? `Audience language: ${input.contentLanguage}`
+          : "",
         `Brief: ${input.brief}`,
         `Duration: ${input.durationSeconds}s | Beats: ${input.beatKinds.join(" -> ")}`,
         `Hook: ${input.hook}`,
@@ -233,6 +241,7 @@ export async function reviewTextPieceWithClaude(input: {
   firstComment?: string | null;
   brief: string;
   brandName: string;
+  contentLanguage?: string | null;
   channel: string;
   format?: string | null;
   verifiedFacts?: readonly string[];
@@ -248,6 +257,7 @@ export async function reviewTextPieceWithClaude(input: {
     TEXT_PIECE_CRITIQUE_RUBRIC,
     "",
     `Brand: ${input.brandName}`,
+    input.contentLanguage ? `Audience language: ${input.contentLanguage}` : "",
     `Channel: ${input.channel}${input.format ? ` (${input.format})` : ""}`,
     `Brief: ${input.brief}`,
     `Post caption:\n${input.caption}`,

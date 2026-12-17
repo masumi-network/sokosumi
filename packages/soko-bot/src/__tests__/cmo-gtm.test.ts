@@ -130,10 +130,17 @@ describe("GTM-model channel weighting (opt-in)", () => {
     expect(legacyBrain.gtmModel).toBeUndefined();
     expect(legacyBrain.salesMotion).toBeUndefined();
     expect(legacyBrain.priceTier).toBeUndefined();
+    expect(legacyBrain.voice.neverSay).toBeUndefined();
 
     const classifiedBrain = brandBrainSchema.parse({
       summary: "Developer API for real-time webhook delivery.",
-      voice: { tone: "Technical and concise", do: [], dont: [], examples: [] },
+      voice: {
+        tone: "Technical and concise",
+        do: [],
+        dont: [],
+        examples: [],
+        neverSay: ["Guaranteed uptime"],
+      },
       audience: ["Backend engineers"],
       products: ["HookStream API"],
       competitors: [],
@@ -145,6 +152,7 @@ describe("GTM-model channel weighting (opt-in)", () => {
     expect(classifiedBrain.gtmModel).toBe("devtool");
     expect(classifiedBrain.salesMotion).toBe("self_serve");
     expect(classifiedBrain.priceTier).toBe("mid");
+    expect(classifiedBrain.voice.neverSay).toEqual(["Guaranteed uptime"]);
 
     for (const role of [
       "main",

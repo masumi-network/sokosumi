@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { FileSourceKind } from "@sokosumi/database";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -56,9 +57,12 @@ vi.mock("@/lib/image-studio/fal-client", () => ({
 }));
 vi.mock("@/lib/ffmpeg", () => ({ runFfmpeg: runFfmpegMock }));
 
+import { CreativeBudgetLedger } from "./cmo-creative-harness.service";
 import {
   brandMusicBedPath,
   ensureBrandMusicBedForProject,
+  generateShortVideoHeyGenClips,
+  type HeyGenClip,
   loadHarnessBrandVideos,
 } from "./cmo-short-video-audio.service";
 
@@ -69,6 +73,110 @@ describe("cmo-short-video-audio.service", () => {
     readStudioBlobTokenMock.mockReturnValue("studio-token");
     studioPutMock.mockResolvedValue({ pathname: "stored" });
   });
+
+  it("retries an empty HeyGen download and reuses the successful beat without billing it twice", async () => {
+    vi.useFakeTimers();
+    try {
+      const input = {
+        portraitPng: Buffer.from("portrait"),
+        voiceoverMp3: Buffer.from("speech"),
+        voiceoverDurationSec: 10,
+        talkingWindows: [
+          { beatIndex: 0, startSec: 0, durationSec: 3 },
+          { beatIndex: 2, startSec: 6, durationSec: 3 },
+        ],
+        clipCache: new Map<string, HeyGenClip>(),
+      };
+      runFfmpegMock.mockImplementation(async (args: string[]) => {
+        writeFileSync(args.at(-1)!, "slice");
+      });
+      uploadReferenceMock.mockResolvedValue("https://fal.media/ref");
+      submitToQueueMock.mockResolvedValue({
+        kind: "queued",
+        requestId: "clip",
+      });
+      fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
+      fetchQueueResultMock.mockResolvedValue({
+        kind: "media",
+        media: [{ url: "https://fal.media/clip.mp4" }],
+      });
+      downloadMediaMock
+        .mockResolvedValueOnce({ bytes: Buffer.from("first") })
+        .mockResolvedValueOnce({ bytes: Buffer.alloc(0) })
+        .mockResolvedValueOnce({ bytes: Buffer.from("second") });
+      const first = generateShortVideoHeyGenClips(input);
+      await vi.advanceTimersByTimeAsync(4_000);
+      const partial = await first;
+      expect(partial.clips.size).toBe(1);
+      expect(partial.costUsd).toBeCloseTo(0.4);
+      expect([...input.clipCache.values()]).toContainEqual({
+        requestId: "clip",
+        url: "https://fal.media/clip.mp4",
+        costUsd: 0.2,
+      });
+      const next = generateShortVideoHeyGenClips(input);
+      await vi.advanceTimersByTimeAsync(4_000);
+      const retried = await next;
+      expect([...retried.clips.values()]).toEqual([
+        Buffer.from("first"),
+        Buffer.from("second"),
+      ]);
+      expect(retried.costUsd).toBe(0);
+      expect(submitToQueueMock).toHaveBeenCalledTimes(2);
+      expect(fetchQueueResultMock).toHaveBeenCalledTimes(2);
+      expect(downloadMediaMock).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["queued", "uncertain", "rejected"])(
+    "keeps a %s submission from being blindly repeated during repair",
+    async (kind) => {
+      vi.useFakeTimers();
+      try {
+        const input = {
+          portraitPng: Buffer.from("portrait"),
+          voiceoverMp3: Buffer.from("speech"),
+          voiceoverDurationSec: 10,
+          talkingWindows: [{ beatIndex: 0, startSec: 0, durationSec: 3 }],
+          clipCache: new Map<string, HeyGenClip>(),
+        };
+        runFfmpegMock.mockImplementation(async (args: string[]) => {
+          writeFileSync(args.at(-1)!, "slice");
+        });
+        uploadReferenceMock.mockResolvedValue("https://fal.media/ref");
+        submitToQueueMock
+          .mockResolvedValueOnce({ kind, requestId: "existing" })
+          .mockResolvedValue({ kind: "queued", requestId: "retry" });
+        fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
+        if (kind === "queued") {
+          fetchQueueStatusMock.mockResolvedValueOnce({ kind: "not_found" });
+        }
+        fetchQueueResultMock.mockResolvedValue({
+          kind: "media",
+          media: [{ url: "https://fal.media/clip.mp4" }],
+        });
+        downloadMediaMock.mockResolvedValue({ bytes: Buffer.from("clip") });
+        const first = generateShortVideoHeyGenClips(input);
+        await vi.advanceTimersByTimeAsync(4_000);
+        expect((await first).costUsd).toBe(0);
+        const retry = generateShortVideoHeyGenClips(input);
+        await vi.advanceTimersByTimeAsync(4_000);
+        expect((await retry).costUsd).toBe(kind === "uncertain" ? 0 : 0.2);
+        expect(submitToQueueMock).toHaveBeenCalledTimes(
+          kind === "rejected" ? 2 : 1,
+        );
+        if (kind === "queued") {
+          expect(fetchQueueStatusMock).toHaveBeenLastCalledWith(
+            expect.objectContaining({ requestId: "existing" }),
+          );
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it("skips invalid or oversized brand videos before hitting the 2-video cap", async () => {
     loadLiveResourcesMock.mockResolvedValue([
@@ -176,6 +284,18 @@ describe("cmo-short-video-audio.service", () => {
     expect(submitToQueueMock).not.toHaveBeenCalled();
   });
 
+  it("declines music that would exceed the video quote", async () => {
+    readStoredAssetBytesMock.mockResolvedValue(null);
+    const ledger = new CreativeBudgetLedger(0.05);
+    const audio = await ensureBrandMusicBedForProject({
+      projectId: "p-no-budget",
+      ledger,
+    });
+    expect(audio).toBeNull();
+    expect(ledger.charges()).toHaveLength(0);
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+  });
+
   it("generates Lyria2 music on cold cache, records cost, caches in Studio Blob, and deduplicates concurrent callers", async () => {
     vi.useFakeTimers();
     try {
@@ -195,18 +315,19 @@ describe("cmo-short-video-audio.service", () => {
         contentType: "audio/wav",
       });
 
-      const costs: number[] = [];
+      const ledger = new CreativeBudgetLedger(0.25);
       const callerACtrl = new AbortController();
       const callerAPromise = ensureBrandMusicBedForProject({
         projectId: "p-cold-dedupe",
         signal: callerACtrl.signal,
-        onGeneratedCost: (usd) => {
-          costs.push(usd);
-        },
+        ledger,
       });
+      const otherLedger = new CreativeBudgetLedger(0.25);
       const callerBPromise = ensureBrandMusicBedForProject({
         projectId: "p-cold-dedupe",
+        ledger: otherLedger,
       });
+      await vi.advanceTimersByTimeAsync(1);
 
       // Aborting caller A must not cancel caller B's shared generation task.
       callerACtrl.abort();
@@ -216,7 +337,9 @@ describe("cmo-short-video-audio.service", () => {
       expect(resA).toBeNull();
       expect(resB?.equals(Buffer.from(wav))).toBe(true);
       expect(submitToQueueMock).toHaveBeenCalledTimes(1);
-      expect(costs).toEqual([0.1]);
+      expect(ledger.settledUsd()).toBe(0.1);
+      expect(ledger.charges()).toHaveLength(1);
+      expect(otherLedger.charges()).toHaveLength(0);
       expect(studioPutMock).toHaveBeenCalledWith(
         "projects/p-cold-dedupe/image-studio/brand-cast/music-v1.wav",
         Buffer.from(wav),
@@ -250,18 +373,17 @@ describe("cmo-short-video-audio.service", () => {
       });
       studioPutMock.mockRejectedValueOnce(new Error("blob put failed"));
 
-      const costs: number[] = [];
+      const ledger = new CreativeBudgetLedger(0.25);
       const promise = ensureBrandMusicBedForProject({
         projectId: "p-put-fail",
-        onGeneratedCost: (usd) => {
-          costs.push(usd);
-        },
+        ledger,
       });
       await vi.advanceTimersByTimeAsync(4_000);
 
       const res = await promise;
       expect(res?.equals(Buffer.from(wav))).toBe(true);
-      expect(costs).toEqual([0.1]);
+      expect(ledger.settledUsd()).toBe(0.1);
+      expect(ledger.charges()).toHaveLength(1);
     } finally {
       vi.useRealTimers();
     }

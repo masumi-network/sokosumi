@@ -72,6 +72,17 @@ describe("video-gateway-fallback", () => {
     expect(result.modelId).toBe(GATEWAY_VIDEO_FALLBACK_MODEL_ID);
   });
 
+  it("keeps the reported cost without buying a second clip on empty media", async () => {
+    generateVideoMock.mockResolvedValueOnce({
+      videos: [],
+      providerMetadata: { gateway: { cost: "0.18" } },
+    });
+    await expect(
+      generateGatewayVideoClip({ prompt: "empty", aspectRatio: "9:16" }),
+    ).rejects.toMatchObject({ mayHaveCharged: true, costUsd: 0.18 });
+    expect(generateVideoMock).toHaveBeenCalledTimes(1);
+  });
+
   it("marks 4xx client refusals as mayHaveCharged=false and 5xx as true", async () => {
     generateVideoMock.mockRejectedValue(
       new APICallError({
@@ -90,12 +101,16 @@ describe("video-gateway-fallback", () => {
       mayHaveCharged: false,
     });
 
-    generateVideoMock.mockRejectedValue(new Error("network timeout"));
+    expect(generateVideoMock).toHaveBeenCalledTimes(2);
+    generateVideoMock
+      .mockClear()
+      .mockRejectedValue(new Error("network timeout"));
     const caught = await generateGatewayVideoClip({
       prompt: "timeout",
       aspectRatio: "9:16",
     }).catch((err: unknown) => err);
     expect(caught).toBeInstanceOf(GatewayVideoError);
     expect((caught as GatewayVideoError).mayHaveCharged).toBe(true);
+    expect(generateVideoMock).toHaveBeenCalledTimes(1);
   });
 });
