@@ -60,12 +60,20 @@ function readCapability(): PrimerCapability {
   return isServiceWorkerSupported() ? "in-app" : "none";
 }
 
-/** The browser's push service rejected the subscription: retrying cannot work. */
+/**
+ * The browser's push service rejected the subscription, so retrying cannot
+ * work. Matched on the message, not on `AbortError`, which Chromium also uses
+ * for a network failure that a retry can fix. Ably wraps the cause, so the
+ * chain is read.
+ */
 function isPushServiceError(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    (error.name === "AbortError" || /push service error/i.test(error.message))
-  );
+  for (let e = error, depth = 0; e instanceof Error && depth < 5; depth++) {
+    if (/push service error/i.test(e.message)) {
+      return true;
+    }
+    e = e.cause;
+  }
+  return false;
 }
 
 interface NotificationBrowserPermissionPrimerProps {
@@ -90,6 +98,14 @@ export function NotificationBrowserPermissionPrimer({
   const [restoreFailure, setRestoreFailure] = useState<
     "unavailable" | "retry" | null
   >(null);
+  // Adjusted during render, not in an effect: a failure belongs to one stay in
+  // the granted state, so blocking and re-allowing notifications starts clean.
+  const [seenPermission, setSeenPermission] = useState(permission);
+  if (seenPermission !== permission) {
+    setSeenPermission(permission);
+    setRestoreFailure(null);
+  }
+
   const { data: session } = useSession();
   /**
    * What the app-open repair left this browser in. An external store rather
@@ -244,35 +260,45 @@ export function NotificationBrowserPermissionPrimer({
       return null;
     }
 
-    return card({
-      title: t("pushQuietTitle"),
-      description:
-        restoreFailure === "unavailable"
-          ? t("pushQuietUnavailable")
-          : restoreFailure === "retry"
-            ? t("pushQuietRetryFailed")
-            : t("pushQuietDescription"),
-      // A push service the browser lacks stays missing until the page reloads.
-      action:
-        restoreFailure === "unavailable" ? undefined : (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className={notificationRequestActionClassName}
-            onPointerDown={(event) => {
-              // Keep the panel open while the subscription is being restored.
-              if (variant === "panel") {
-                event.preventDefault();
-              }
-            }}
-            onClick={handleRestorePush}
-            loading={isRequesting}
-          >
-            {t("pushQuietRestore")}
-          </Button>
-        ),
-    });
+    const failureMessage =
+      restoreFailure === "unavailable"
+        ? t("pushQuietUnavailable")
+        : restoreFailure === "retry"
+          ? t("pushQuietRetryFailed")
+          : null;
+
+    return (
+      <>
+        {/* Mounted before the retry, so the later text is announced. */}
+        <p role="status" className="sr-only">
+          {failureMessage}
+        </p>
+        {card({
+          title: t("pushQuietTitle"),
+          description: failureMessage ?? t("pushQuietDescription"),
+          // A push service the browser lacks stays missing until the page reloads.
+          action:
+            restoreFailure === "unavailable" ? undefined : (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className={notificationRequestActionClassName}
+                onPointerDown={(event) => {
+                  // Keep the panel open while the subscription is being restored.
+                  if (variant === "panel") {
+                    event.preventDefault();
+                  }
+                }}
+                onClick={handleRestorePush}
+                loading={isRequesting}
+              >
+                {t("pushQuietRestore")}
+              </Button>
+            ),
+        })}
+      </>
+    );
   }
 
   // The account page cannot lift a block either, so this state gets no link
