@@ -131,7 +131,11 @@ import {
   validateUpdatedUserName,
   validateUserNameLength,
 } from "./auth-user-name";
-import { validateXUser, xIdentity } from "./auth-x-identity";
+import {
+  CLAUDE_SIGN_UP_PATH,
+  validateXUser,
+  xIdentity,
+} from "./auth-x-identity";
 import {
   betterAuthLogger,
   captureBetterAuthOAuthErrorURL,
@@ -819,7 +823,10 @@ export const auth = betterAuth({
         betterAuthCookiePrefixParams,
         "last_used_login_method",
       ),
-      customResolveMethod: resolveEmailCodeSignUpLoginMethod,
+      customResolveMethod: (ctx) =>
+        ctx.path === CLAUDE_SIGN_UP_PATH
+          ? "claude"
+          : resolveEmailCodeSignUpLoginMethod(ctx),
     }),
     oauthProvider({
       loginPage: `${webAppBaseUrl}/signin`,

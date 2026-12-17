@@ -154,6 +154,10 @@ function guardClaudeRequest(cmoResources: readonly string[]) {
             `${ctx.context.baseURL}/error`,
         );
         errorURL.searchParams.set("error", "claude_request_expired");
+        // A resume after a fetch sign-in answers as the provider does.
+        if (ctx.headers?.get("accept")?.includes("application/json")) {
+          return ctx.json({ redirect: true, url: errorURL.href });
+        }
         throw ctx.redirect(errorURL.href);
       }
     }

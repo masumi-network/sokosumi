@@ -14,6 +14,11 @@ A founder who adds the CMO.xyz connector in Claude can pick "Continue with Claud
   - Claude is not a trusted provider. A new `sub` with `email_verified: true` links to a verified account with that address, compared with A–Z lowercased only, as Claude requires.
   - If `email_verified` is absent, Core keeps the identity in a pending sign-up, and the person proves an address with the email code. Proving the address Claude reported signs in to that address's account, which is Claude's "log in once" rule, and links Claude to it. Proving any other free address creates an account. Proving another address that already has an account is refused.
   - The pending sign-up reuses X's names on the wire (`x_email_required`, `xAttempt`, `xSignUpAttempt`, `x-sign-up:` rows), because Web and stored rows already use them. A proof cookie per provider names the provider.
+- **Terms before the account exists (pending sign-up, chosen by Francis on 2026-12-17).** Core never creates a Claude account at the callback. Every new Claude identity is parked as a pending sign-up, as X's unconfirmed ones are, and the callback sends the person to the sign-in page with the signed request and `xAttempt`:
+  - `error=claude_terms_required` when Claude confirmed the address. Web shows CMO's terms with "Create account". That button posts `xSignUpAttempt` and the signed `oauth_query` to `POST /auth/claude/sign-up`, which creates the account and its Claude link and starts the session. The OAuth provider then continues to the consent page.
+  - `error=x_email_required` when it did not. Web shows the terms with the email code.
+
+  The endpoint needs the callback's proof cookie, takes each attempt once, and refuses an address that gained an account in the meantime (`x_account_exists`). Web counts the sign-up on that page, as it does for email-code sign-ups.
 - **Only the subject is stored.** The account row keeps the `sub`. Core drops Claude's access token, refresh token and ID token, which hold the address and name. Deleting the user cascades to the account row, so the `sub` goes with the account. That meets the Linked Identity Terms' 30-day rule.
 - **`idp_hint=claude` counts only for CMO.xyz** (`apps/core/src/lib/auth-claude-idp-hint.ts`). It needs the `cmo:mcp` scope, a CMO MCP resource and the provider switched on. Anything else ignores it.
   - **Claude sign-in starts at once.** If the person has no session, Core redirects straight to Claude instead of to the sign-in page. It goes through `/sign-in/social` with the signed request, the same path Web's buttons use, so the callback resumes the request.
@@ -24,7 +29,7 @@ A founder who adds the CMO.xyz connector in Claude can pick "Continue with Claud
 
 ## Not yet
 
-- **Terms before the account exists.** Inside an OAuth request, a social sign-up creates the user at Core's callback. Web's hand-back then continues with no terms step. Claude requires terms before the account exists. Open with the owner on SOKD-817.
+- **The terms page.** Web builds the CMO-branded terms step (`claude_terms_required`) in the Web PR. Until then, the page has nothing to show for that error.
 - **First and last name.** Claude sends one `name`. A two-word name fills both fields. One word, or no name (then the part of the address before the `@`), leaves the last name to onboarding, as a Google account without `family_name` does.
 - **Email-code page copy.** Web's pending sign-up page says X. A Claude sign-up shows that page until Web's CMO-branded variant names Claude.
 - **No unique index on Claude subjects.** X has a partial unique index on `account.accountId`. Claude relies on Better Auth's lookup, so two first sign-ins for one `sub` that race could both link.

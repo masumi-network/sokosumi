@@ -276,6 +276,17 @@ function createAuth({ enabled = true }: { enabled?: boolean } = {}) {
     ).toBe(true);
     return send("/sign-in/email-otp", { email: address, otp, ...extra });
   }
+  /** Callback, then the terms step's "Create account". */
+  async function signUpWithClaude() {
+    const { response } = await signInWithClaude();
+    const redirect = locationOf(response);
+    expect(redirect.searchParams.get("error")).toBe("claude_terms_required");
+    const created = await send("/claude/sign-up", {
+      xSignUpAttempt: redirect.searchParams.get("xAttempt"),
+    });
+    expect(created.ok).toBe(true);
+    return created;
+  }
   async function session() {
     return (await send("/get-session")).json();
   }
@@ -288,6 +299,7 @@ function createAuth({ enabled = true }: { enabled?: boolean } = {}) {
     send,
     session,
     signInWithClaude,
+    signUpWithClaude,
     signInWithCode,
     tokenRequests,
   };
@@ -392,7 +404,9 @@ describe("Sign in with Claude", () => {
     expect(claudeUrl.searchParams.get("scope")).toBe("openid email profile");
     expect(claudeUrl.searchParams.get("code_challenge_method")).toBe("S256");
     expect(claudeUrl.searchParams.get("nonce")).toBeTruthy();
-    expect(locationOf(response).href).toBe(`${WEB}/home`);
+    expect(locationOf(response).searchParams.get("error")).toBe(
+      "claude_terms_required",
+    );
     expect(app.tokenRequests).toHaveLength(1);
     expect(app.tokenRequests[0]?.body.get("client_secret")).toBe(
       CLAUDE_CLIENT_SECRET,
@@ -400,9 +414,20 @@ describe("Sign in with Claude", () => {
     expect(app.tokenRequests[0]?.headers.get("authorization")).toBeNull();
   });
 
-  it("creates an account for a confirmed address and keeps only the subject", async () => {
+  it("creates an account for a confirmed address only after the terms step, keeping only the subject", async () => {
     const app = createAuth();
-    await app.signInWithClaude();
+    const { response } = await app.signInWithClaude();
+    const redirect = locationOf(response);
+    expect(redirect.searchParams.get("error")).toBe("claude_terms_required");
+    expect(app.db.user).toEqual([]);
+    expect(app.db.account).toEqual([]);
+    expect(await app.session()).toBeNull();
+
+    const created = await app.send("/claude/sign-up", {
+      xSignUpAttempt: redirect.searchParams.get("xAttempt"),
+    });
+    expect(created.ok).toBe(true);
+    expect((await app.session()).user.email).toBe(email);
     expect(app.db.user).toMatchObject([
       {
         email,
@@ -423,9 +448,54 @@ describe("Sign in with Claude", () => {
     ]);
   });
 
+  it("refuses the terms step without the callback's proof, twice, or for an unconfirmed address", async () => {
+    const app = createAuth();
+    const { response } = await app.signInWithClaude();
+    const xSignUpAttempt = locationOf(response).searchParams.get("xAttempt");
+    const proof = new Map(app.cookies);
+    app.cookies.clear();
+    expect((await app.send("/claude/sign-up", { xSignUpAttempt })).status).toBe(
+      400,
+    );
+    for (const [name, value] of proof) app.cookies.set(name, value);
+    expect((await app.send("/claude/sign-up", { xSignUpAttempt })).ok).toBe(
+      true,
+    );
+    expect((await app.send("/claude/sign-up", { xSignUpAttempt })).status).toBe(
+      400,
+    );
+
+    const unconfirmed = createAuth();
+    unconfirmed.claude.account = { sub, email };
+    const pending = await unconfirmed.signInWithClaude();
+    const attempt = locationOf(pending.response);
+    expect(attempt.searchParams.get("error")).toBe("x_email_required");
+    expect(
+      (
+        await unconfirmed.send("/claude/sign-up", {
+          xSignUpAttempt: attempt.searchParams.get("xAttempt"),
+        })
+      ).status,
+    ).toBe(400);
+    expect(unconfirmed.db.user).toEqual([]);
+  });
+
+  it("refuses the terms step when the address gained an account meanwhile", async () => {
+    const app = createAuth();
+    const { response } = await app.signInWithClaude();
+    const xSignUpAttempt = locationOf(response).searchParams.get("xAttempt");
+    const proof = new Map(app.cookies);
+    await app.signInWithCode(email);
+    app.cookies.clear();
+    for (const [name, value] of proof) app.cookies.set(name, value);
+    const refused = await app.send("/claude/sign-up", { xSignUpAttempt });
+    expect(refused.status).toBe(409);
+    expect(app.db.account.some((a) => a.providerId === "claude")).toBe(false);
+  });
+
   it("signs in the subject's owner whatever address Claude now reports", async () => {
     const app = createAuth();
-    await app.signInWithClaude();
+    await app.signUpWithClaude();
     const { user: owner } = await app.session();
     app.cookies.clear();
     await app.signInWithCode("other@example.com");
@@ -559,6 +629,8 @@ describe("idp_hint=claude", () => {
 
   it("refuses a Claude request older than 30 minutes", async () => {
     const app = createAuth();
+    await app.signInWithCode(email);
+    app.cookies.clear();
     const claudeUrl = locationOf(await app.navigate(authorizeUrl()));
     const seen = app.db.verification.find((row) =>
       String(row.identifier).startsWith("claude-idp-hint:seen:"),
@@ -614,11 +686,35 @@ describe("idp_hint=claude", () => {
 
   it("returns from Claude to the consent page", async () => {
     const app = createAuth();
+    await app.signInWithCode(email);
+    app.cookies.clear();
     const claudeUrl = locationOf(await app.navigate(authorizeUrl()));
     const location = locationOf(await app.returnFromClaude(claudeUrl));
     expect(`${location.origin}${location.pathname}`).toBe(
       `${WEB}/oauth/consent`,
     );
+    expect(app.db.account).toMatchObject([{ providerId: "claude" }]);
+  });
+
+  it("shows a new account the terms step, then the consent page", async () => {
+    const app = createAuth();
+    const claudeUrl = locationOf(await app.navigate(authorizeUrl()));
+    const terms = locationOf(await app.returnFromClaude(claudeUrl));
+    expect(`${terms.origin}${terms.pathname}`).toBe(`${WEB}/signin`);
+    expect(terms.searchParams.get("error")).toBe("claude_terms_required");
+    expect(app.db.user).toEqual([]);
+
+    const signed = new URLSearchParams(terms.search);
+    const xSignUpAttempt = signed.get("xAttempt");
+    signed.delete("error");
+    signed.delete("xAttempt");
+    const created = await app.send("/claude/sign-up", {
+      xSignUpAttempt,
+      oauth_query: signed.toString(),
+    });
+    expect(created.ok).toBe(true);
+    const { url } = await created.json();
+    expect(new URL(url).pathname).toBe("/oauth/consent");
     expect(app.db.account).toMatchObject([{ providerId: "claude" }]);
   });
 
