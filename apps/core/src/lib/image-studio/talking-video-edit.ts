@@ -25,7 +25,12 @@ import {
 import { matchesProviderAspect } from "./video-review";
 import type { VoiceoverStory } from "./voiceover-story";
 
-export class VideoReviewError extends Error {}
+export class VideoReviewError extends Error {
+  constructor(message?: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "VideoReviewError";
+  }
+}
 
 /**
  * The edit every talking video gets after its presenter clip comes back:
