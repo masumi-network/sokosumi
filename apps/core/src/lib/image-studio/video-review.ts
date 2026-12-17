@@ -307,7 +307,7 @@ export async function inspectTake(bytes: Uint8Array, aspect: "9:16" | "16:9") {
         "rawvideo",
         "frames.gray",
         "-vf",
-        "fps=2,scale=320:-2,tile=5x2",
+        "fps=2,tpad=stop_mode=clone:stop=1,scale=320:-2,tile=5x2",
         "-frames:v",
         "1",
         "sheet.jpg",
@@ -321,27 +321,38 @@ export async function inspectTake(bytes: Uint8Array, aspect: "9:16" | "16:9") {
     );
     const data = await readFile(path.join(cwd, "frames.gray"));
     const size = 64 * 36;
-    if (data.length !== 120 * size) return { defect: "short take" } as const;
+    // Commercial edits read at most 114 frames (4.75s) from a 5s take; allow
+    // minor MP4 container rounding (114-120 frames) rather than failing 4.95s takes.
+    if (data.length < 114 * size || data.length % size !== 0)
+      return { defect: "short take" } as const;
     let moving = 0;
     let dark = 0;
     let still = 0;
+    let anchor = 0;
     for (let start = 0; start < data.length; start += size) {
-      let difference = 0;
+      let change = 0;
       let light = 0;
-      for (let i = start; i < start + size; i++) {
-        light += data[i]!;
-        if (start) difference += Math.abs(data[i]! - data[i - size]!);
+      for (let i = 0; i < size; i++) {
+        const pixel = data[start + i]!;
+        light += pixel;
+        if (start > anchor) {
+          // Compare against the last anchor frame (as frameDefects does) so
+          // smooth live-action motion accumulates instead of failing a tight
+          // 41ms frame-to-frame threshold on a 64x36 downscale.
+          change += Math.max(0, Math.abs(pixel - data[anchor + i]!) - 2);
+        }
       }
       if ((light < size * 6 || light > size * 249) && ++dark > 5)
         return { defect: "blank frames" } as const;
-      if (difference > size * 0.45) {
+      if (change > size * 0.15) {
         moving++;
+        anchor = start;
         still = 0;
-      } else if (++still > 48) {
+      } else if (++still > 60) {
         return { defect: "frozen action" } as const;
       }
     }
-    if (moving < 12) return { defect: "frozen action" } as const;
+    if (moving < 2) return { defect: "frozen action" } as const;
     const reference = await readFile(path.join(cwd, "reference.png"));
     if (!(await matchesProviderAspect(reference, aspect)))
       return { defect: "wrong aspect ratio" } as const;

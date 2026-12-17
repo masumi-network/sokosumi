@@ -4,10 +4,10 @@ import {
 } from "@sokosumi/database/repositories";
 import { waitUntil } from "@vercel/functions";
 
+import { emitCoworkerCapAlertsIfNeeded } from "@/helpers/coworker-cap-alerts";
 import {
   type CoworkerSpendGuardContext,
   consumeTaskSpendApproval,
-  emitCoworkerCapAlertsIfNeeded,
   enforceCoworkerSpendGuard,
 } from "@/helpers/coworker-spend-guard";
 import type { NetworkScope, SharedDb } from "@/lib/db/network-scope";

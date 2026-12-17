@@ -3897,6 +3897,64 @@ async function finishCommercial(
   return { bytes, durationSeconds: film.brief.durationSeconds };
 }
 
+const COMMERCIAL_ERROR_CODES = new Map<string, string>([
+  ["Unsupported or overlong commercial copy", "copy_validation"],
+  ["Missing commercial product proof", "missing_product_proof"],
+  ["The narration leaves no room for the payoff", "narration_too_long"],
+  ["Commercial retake limit reached", "retake_limit"],
+  ["Commercial exceeds original quote", "exceeds_original_quote"],
+  ["Commercial exceeds quote", "exceeds_quote"],
+  ["Commercial request refused", "request_refused"],
+  ["Commercial interrupted before the next shot", "interrupted"],
+  ["Unexpected commercial response", "unexpected_response"],
+  ["Lost commercial lease", "lost_lease"],
+  ["Incomplete commercial", "incomplete"],
+  ["No real product images", "no_product_images"],
+  ["Missing accepted shot", "missing_shot"],
+  ["Incomplete edit or audio out of sync", "edit_sync"],
+  ["Silent video master", "silent_master"],
+]);
+
+const KNOWN_TAKE_DEFECT_KINDS = new Set([
+  "short take",
+  "blank frames",
+  "frozen action",
+  "wrong aspect ratio",
+]);
+
+const KNOWN_MODEL_DEFECT_CATEGORIES = new Set([
+  "anatomy",
+  "garbled_objects",
+  "unwanted_text",
+  "unsafe",
+  "wrong_scene",
+  "identity_mismatch",
+]);
+
+function classifyCommercialErrorCode(error: unknown): string {
+  try {
+    const message = error instanceof Error ? error.message : "";
+    const known = COMMERCIAL_ERROR_CODES.get(message);
+    if (known) return known;
+    if (message.startsWith("ffmpeg exited with ")) return "ffmpeg_error";
+    return "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+function classifyTakeDefectKind(
+  defect: string | undefined,
+  defectCategory?: string,
+): string | null {
+  if (!defect) return null;
+  if (KNOWN_TAKE_DEFECT_KINDS.has(defect)) return defect;
+  if (defectCategory && KNOWN_MODEL_DEFECT_CATEGORIES.has(defectCategory)) {
+    return `model_review:${defectCategory}`;
+  }
+  return "model_review";
+}
+
 export interface CreateShortVideoJobInput {
   /** Core's month media (cmo-media-maker), as for a talking video. */
   forCmoMonth?: boolean;
@@ -5166,6 +5224,9 @@ async function failBeforeSend(
           id: jobId,
           failureReason: reason,
           failure: messageSafeErrorFields(error),
+          ...(classifyCommercialErrorCode(error) !== "unknown"
+            ? { commercialErrorCode: classifyCommercialErrorCode(error) }
+            : {}),
         },
       ],
     },
@@ -7205,10 +7266,32 @@ async function storeLiveMedia(
         return false;
       }
       // Its music alone is no short. Nothing is delivered, so nothing is charged.
+      const commercialDiagnostic = film
+        ? {
+            stage:
+              job.model === TALKING_VIDEO_MUSIC_ENDPOINT
+                ? "finish"
+                : "continue",
+            code: classifyCommercialErrorCode(error),
+            takeName: film.takes.at(-1)?.name ?? null,
+            takeCount: film.takes.length,
+            defectCount: film.takes.filter((t) => Boolean(t.defect)).length,
+            lastDefectKind: classifyTakeDefectKind(
+              film.takes.at(-1)?.defect,
+              film.takes.at(-1)?.defectCategory,
+            ),
+          }
+        : undefined;
       recordCoreWarning(
         {
           operation: "image_job_settle",
-          imageJobs: [{ id: job.id, failure: messageSafeErrorFields(error) }],
+          imageJobs: [
+            {
+              id: job.id,
+              failure: messageSafeErrorFields(error),
+              ...(commercialDiagnostic ? { commercialDiagnostic } : {}),
+            },
+          ],
         },
         {
           message: film

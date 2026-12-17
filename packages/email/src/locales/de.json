@@ -252,10 +252,7 @@
       }
     },
     "billing": {
-      "linkInstructions": "Oder kopiere diese URL in deinen Browser:",
       "footer": "Du erhältst diese E-Mail, weil Abrechnungshinweise in <settings>deinen Benachrichtigungseinstellungen</settings> aktiviert sind.",
-      "greeting": "Hallo {name}",
-      "greetingWithoutName": "Hallo",
       "lowBalance": {
         "subject": "Sokosumi - Deine Credits werden knapp",
         "preview": "Du hast noch {credits} Credits.",

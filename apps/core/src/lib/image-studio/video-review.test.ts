@@ -1,10 +1,14 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 import { runFfmpeg } from "@/lib/ffmpeg";
-import { inspectVideoMaster, MAX_REVIEW_SAMPLES } from "./video-review";
+import {
+  inspectTake,
+  inspectVideoMaster,
+  MAX_REVIEW_SAMPLES,
+} from "./video-review";
 
 vi.mock("@/lib/ffmpeg", async (original) => ({
   ...(await original<typeof import("@/lib/ffmpeg")>()),
@@ -193,5 +197,37 @@ describe.runIf(process.env.FFMPEG_PATH)("rendered master review", () => {
       expect(result.sheets).toHaveLength(2);
       expect(result.defects).toEqual([]);
     });
+  });
+
+  it("accepts 4.75s moving takes (114+ frames) and still rejects 4.70s takes as short", async () => {
+    await render("testsrc2=s=180x320:r=24:d=4.75", 4.75, async (file) => {
+      const result = await inspectTake(await readFile(file), "9:16");
+      expect("defect" in result).toBe(false);
+    });
+    await render("testsrc2=s=180x320:r=24:d=4.70", 4.7, async (file) => {
+      const result = await inspectTake(await readFile(file), "9:16");
+      expect(result).toEqual({ defect: "short take" });
+    });
+  });
+
+  it("accepts subtle smooth live-action drift while still rejecting frozen takes", async () => {
+    // Slow vertical pan of a subject bar (scroll=v=0.06 = ~0.09px/frame at 64x36):
+    // sub-threshold frame-to-frame delta, clear cumulative movement over 0.5-1s.
+    await render(
+      "color=gray:s=180x320:r=24:d=5,drawbox=x=20:y=60:w=140:h=70:color=white:t=fill,scroll=v=0.06",
+      5,
+      async (file) => {
+        const result = await inspectTake(await readFile(file), "9:16");
+        expect("defect" in result).toBe(false);
+      },
+    );
+    await render(
+      "color=gray:s=180x320:r=24:d=5,drawbox=x=20:y=100:w=140:h=70:color=white:t=fill",
+      5,
+      async (file) => {
+        const result = await inspectTake(await readFile(file), "9:16");
+        expect(result).toEqual({ defect: "frozen action" });
+      },
+    );
   });
 });

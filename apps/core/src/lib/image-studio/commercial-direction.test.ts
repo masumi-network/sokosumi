@@ -131,3 +131,39 @@ it("judges the payoff against the original performer and retains the correction"
     { type: "file", data: reference, mediaType: "image/png" },
   ]);
 });
+
+it("truncates long rejection reasons to 170 characters without failing schema validation", async () => {
+  const take = nextTake(brief, story, "hero");
+  const longReason = `${"A".repeat(168)} ${"B".repeat(90)}`;
+  generate.mockResolvedValueOnce({
+    output: { accepted: false, reason: longReason },
+    usage: { totalTokens: 250 },
+  });
+  const result = await reviewCommercialTake(take, Uint8Array.of(1));
+  expect(result).toEqual({
+    defect: `${"A".repeat(168)} B`,
+    reviewTokens: 250,
+  });
+  const outputParser = generate.mock.lastCall?.[0].output;
+  const parsed = await outputParser.parseCompleteOutput(
+    {
+      text: JSON.stringify({
+        accepted: false,
+        category: "unwanted_text",
+        reason: longReason,
+      }),
+    },
+    { response: {}, usage: {}, finishReason: "stop" },
+  );
+  expect(parsed).toEqual({
+    accepted: false,
+    category: "unwanted_text",
+    reason: longReason,
+  });
+  await expect(
+    outputParser.parseCompleteOutput(
+      { text: JSON.stringify({ accepted: false, reason: "A".repeat(501) }) },
+      { response: {}, usage: {}, finishReason: "stop" },
+    ),
+  ).rejects.toThrow();
+});

@@ -252,10 +252,7 @@
       }
     },
     "billing": {
-      "linkInstructions": "O copia y pega esta URL en tu navegador:",
       "footer": "Recibes este correo porque los avisos de facturación están activados en <settings>tus preferencias de notificaciones</settings>.",
-      "greeting": "Hola {name}",
-      "greetingWithoutName": "Hola",
       "lowBalance": {
         "subject": "Sokosumi - Tus créditos se están agotando",
         "preview": "Te quedan {credits} créditos.",

@@ -252,10 +252,7 @@
       }
     },
     "billing": {
-      "linkInstructions": "Or copy and paste this URL into your browser:",
       "footer": "You're receiving this email because billing alerts are switched on in <settings>your notification settings</settings>.",
-      "greeting": "Hi {name}",
-      "greetingWithoutName": "Hi",
       "lowBalance": {
         "subject": "Sokosumi - Your credits are running low",
         "preview": "You have {credits} credits left.",

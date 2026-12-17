@@ -27,7 +27,10 @@ import {
 } from "../../api/services/vendor-service.js";
 import type { CliTargetConfig, RequestNetwork } from "../../auth/config.js";
 import type { CredentialStore } from "../../auth/secure-store.js";
-import { checkAgentFolders } from "../../coworker/agent-sandbox.js";
+import {
+  checkAgentFolders,
+  checkInstallPrefix,
+} from "../../coworker/agent-sandbox.js";
 import {
   assertPinnedClaude,
   CLAUDE_CREDENTIAL_FILE,
@@ -245,6 +248,22 @@ export interface CoworkersSetupInput {
   signal?: AbortSignal;
 }
 
+export function parseSetupAgent(
+  options: CommandOptions | undefined,
+): ChatAgent | undefined {
+  const agentFlag = asArray(option(options, "agent"));
+  if (
+    agentFlag.length > 1 ||
+    (agentFlag[0] !== undefined &&
+      !CHAT_AGENTS.includes(agentFlag[0] as ChatAgent))
+  )
+    throw new CliError(
+      "VALIDATION",
+      `--agent takes one of: ${CHAT_AGENTS.join(", ")}. Nothing changed.`,
+    );
+  return agentFlag[0] as ChatAgent | undefined;
+}
+
 /**
  * `sokosumi coworkers setup`: from no Vendor to a chat Coworker its owner's
  * `runtime serve` answers. Core holds the state, so each run re-reads it,
@@ -264,6 +283,7 @@ export async function runCoworkersSetup({
   context,
   signal,
 }: CoworkersSetupInput): Promise<void> {
+  const requestedAgent = parseSetupAgent(options);
   if (target === "preprod")
     throw new Error(
       "The old Preprod host is frozen. Chat Coworkers use https://api.sokosumi.com with SOKOSUMI_NETWORK=preprod.",
@@ -382,6 +402,8 @@ export async function runCoworkersSetup({
       "You are in no Organization Workspace. Create or join one in the Sokosumi web app (Workspace switcher), then run `sokosumi coworkers setup` again. Nothing changed.",
     );
 
+  const renewKey = optionBoolean(options, "renew-key");
+
   let step: StepName = "Vendor";
   let coworker: Coworker | undefined;
   let id = "";
@@ -394,6 +416,7 @@ export async function runCoworkersSetup({
   let choices: ChatRuntimeChoices = {};
   let stored: ChatRuntimeCredential | undefined;
   let enabled: boolean | null = null;
+  let switching = false;
   /** A model credential setup was handed: redacted from any error. */
   let modelSecret = "";
   const save = (update: ChatRuntimeChoices) => {
@@ -532,6 +555,19 @@ export async function runCoworkersSetup({
       id,
     );
     choices = readChatRuntimeChoices(runtime, context.homeDir);
+    const savedAgent = choices.agentDir
+      ? (choices.agent ?? "codex")
+      : undefined;
+    switching =
+      requestedAgent !== undefined &&
+      savedAgent !== undefined &&
+      requestedAgent !== savedAgent;
+    const preserveKey = switching && !renewKey;
+    const requireRenewal = () =>
+      new Halt(
+        check ? "todo" : "stopped",
+        "Switching the agent requires the saved Workspace, channel and a usable key for that channel. Run again with --renew-key to issue a new key, then restart runtime serve.",
+      );
 
     // 3. Workspace access in one Organization Workspace.
     step = "Workspace access";
@@ -549,6 +585,12 @@ export async function runCoworkersSetup({
         ?.status as string | undefined;
     const workspaceId =
       optionString(options, "workspace-id")?.trim() ?? choices.organizationId;
+    if (
+      preserveKey &&
+      choices.organizationId &&
+      workspaceId !== choices.organizationId
+    )
+      throw requireRenewal();
     organization =
       organizationWorkspaces.find(
         (org) => org.organizationId === workspaceId,
@@ -616,11 +658,53 @@ export async function runCoworkersSetup({
       }
     };
     const wanted = optionString(options, "chat-room-id")?.trim();
+    if (
+      preserveKey &&
+      (!choices.roomId || (wanted && wanted !== choices.roomId))
+    )
+      throw requireRenewal();
     let room = wanted
       ? await readRoom(wanted)
       : choices.roomId
         ? await readRoom(choices.roomId)
         : undefined;
+    if (preserveKey && (!room || room.id !== choices.roomId))
+      throw requireRenewal();
+
+    const readKey = () => {
+      const store = context.chatCredentialStore(runtime);
+      // runtime serve runs only on macOS, where the Keychain is this vault.
+      if (store.isSupported === false)
+        throw new Halt(
+          check ? "todo" : "stopped",
+          "This computer has no OS vault for the key. runtime serve runs on macOS: run setup there, in your desktop session.",
+          "UNKNOWN",
+        );
+      let raw: unknown;
+      try {
+        raw = store.read();
+      } catch {
+        // Not "missing": a new key would revoke the one a running runtime uses.
+        throw new Halt(
+          "stopped",
+          "The OS vault could not be read. Unlock it (or sign in to the desktop session) and run setup again. Setup does not replace a key it cannot see.",
+          "UNKNOWN",
+        );
+      }
+      stored = raw ? readChatRuntimeCredential(store) : undefined;
+      return { store, raw };
+    };
+    const expiry = () => Date.parse(stored?.expiresAt ?? "");
+    if (preserveKey) step = "Runtime key";
+    const savedKey = preserveKey ? readKey() : undefined;
+    if (preserveKey) {
+      if (
+        !stored ||
+        stored.roomId !== choices.roomId ||
+        expiry() <= context.now()
+      )
+        throw requireRenewal();
+    }
     if (wanted && !room)
       throw new Halt(
         "stopped",
@@ -692,7 +776,7 @@ export async function runCoworkersSetup({
         "PERMISSION_DENIED",
       );
     record(step, "done", `GRANTED in ${orgName}`);
-    save({ organizationId: orgId });
+    if (!preserveKey) save({ organizationId: orgId });
 
     // 4. An internal channel you and the Coworker are both in.
     step = "Channel";
@@ -732,40 +816,20 @@ export async function runCoworkersSetup({
         record(step, "changed", `Added ${name} to ${roomName}`);
       }
     }
-    save({ roomId });
+    if (!preserveKey) save({ roomId });
 
     // 5. The Room's runtime key, from Core straight into the OS vault.
     step = "Runtime key";
-    const store = context.chatCredentialStore(runtime);
-    // runtime serve runs only on macOS, where the Keychain is this vault.
-    if (store.isSupported === false)
-      throw new Halt(
-        check ? "todo" : "stopped",
-        "This computer has no OS vault for the key. runtime serve runs on macOS: run setup there, in your desktop session.",
-        "UNKNOWN",
-      );
     {
-      let raw: unknown;
-      try {
-        raw = store.read();
-      } catch {
-        // Not "missing": a new key would revoke the one a running runtime uses.
-        throw new Halt(
-          "stopped",
-          "The OS vault could not be read. Unlock it (or sign in to the desktop session) and run setup again. Setup does not replace a key it cannot see.",
-          "UNKNOWN",
-        );
-      }
-      stored = raw ? readChatRuntimeCredential(store) : undefined;
-      const until = stored?.expiresAt
-        ? Date.parse(stored.expiresAt)
-        : Number.NaN;
+      const { store, raw } = savedKey ?? readKey();
+      const until = expiry();
       const left = until - context.now();
-      const renew = optionBoolean(options, "renew-key");
+      const renew = renewKey;
       const keep =
         stored?.roomId === roomId &&
         !renew &&
         (Number.isNaN(until) || left > 0);
+      if (preserveKey && !keep) throw requireRenewal();
       if (keep && stored)
         record(
           step,
@@ -830,20 +894,7 @@ export async function runCoworkersSetup({
 
     // 6. The local agent: which one, install, its own home and model login, a working folder.
     step = "Local agent";
-    const agentFlag = asArray(option(options, "agent"));
-    if (
-      agentFlag.length > 1 ||
-      (agentFlag[0] !== undefined &&
-        !CHAT_AGENTS.includes(agentFlag[0] as ChatAgent))
-    )
-      throw new Halt(
-        "stopped",
-        `--agent takes one of: ${CHAT_AGENTS.join(", ")}.`,
-      );
-    const savedAgent = choices.agentDir
-      ? (choices.agent ?? "codex")
-      : undefined;
-    let agent = (agentFlag[0] as ChatAgent | undefined) ?? savedAgent;
+    let agent = requestedAgent ?? savedAgent;
     if (!agent && interactive) {
       const answer = await context.ask(
         "  Which agent answers?  1) Codex  2) Claude Code  [1]\n  > ",
@@ -853,8 +904,12 @@ export async function runCoworkersSetup({
     agent ??= "codex";
     // Another agent than last time: its own folders, and the old choices stay
     // on disk until the new agent is ready, so a stop leaves the old one working.
-    const switching = savedAgent !== undefined && agent !== savedAgent;
-    const prior: ChatRuntimeChoices = switching ? {} : choices;
+    // A switch changes the agent and what belongs to it, chosen as in a first
+    // setup: its folder, home and host. The room, Organization and working
+    // folder stay; the working folder is checked like any other.
+    const prior: ChatRuntimeChoices = switching
+      ? { cwd: choices.cwd }
+      : choices;
     const claude = agent === "claude-code";
     const agentPackage = CHAT_AGENT_PACKAGES[agent];
     const spec = agentPackageSpec(agent);
@@ -893,6 +948,7 @@ export async function runCoworkersSetup({
         return false;
       }
     };
+    let installNow = false;
     if (existsSync(agentAcpCommand(agent, agentDir))) {
       if (!pinnedInstall())
         throw new Halt(
@@ -914,24 +970,8 @@ export async function runCoworkersSetup({
           "stopped",
           `Install it with \`npm install --ignore-scripts --prefix ${shellSingleQuote(agentDir)} ${spec}\`, or add --yes.`,
         );
-      mkdirSync(agentDir, { recursive: true });
-      // No install script runs: npm would run it outside the sandbox.
-      if (
-        context.run("npm", [
-          "install",
-          "--ignore-scripts",
-          "--prefix",
-          agentDir,
-          "--no-fund",
-          "--no-audit",
-          spec,
-        ]) !== 0 ||
-        !existsSync(agentAcpCommand(agent, agentDir)) ||
-        !pinnedInstall()
-      )
-        throw new Error(`npm could not install ${spec} into ${agentDir}.`);
+      installNow = true;
     }
-    if (!switching) save({ agent, agentDir });
     const agentHome = absolute(
       await choose(
         `Agent home (its own model login, not your ${claude ? "~/.claude" : "~/.codex"})`,
@@ -975,20 +1015,57 @@ export async function runCoworkersSetup({
       mkdirSync(agentHome, { recursive: true, mode: 0o700 });
       if (cwd) mkdirSync(cwd, { recursive: true });
     }
+    const installCwd = cwd ?? prior.cwd;
     const owner = credentialOwner(runtime);
-    // The rules runtime serve enforces, before the login and before Ready.
-    if (
-      !check ||
-      [agentHome, cwd].every((path) => path === undefined || existsSync(path))
-    )
+    // The rules runtime serve enforces, before any install, the login and Ready.
+    const folders = () => {
+      if (
+        check &&
+        ![agentHome, cwd].every(
+          (path) => path === undefined || existsSync(path),
+        )
+      )
+        return;
       try {
-        checkAgentFolders(cwd, modules, agentHome);
+        checkAgentFolders(installNow ? installCwd : cwd, modules, agentHome);
       } catch (error) {
         throw new Halt(
           "stopped",
           `${error instanceof Error ? error.message : String(error)}. Choose other folders with --agent-dir, --agent-home${claude ? "" : " and --cwd"}.`,
         );
       }
+    };
+    folders();
+    // npm writes the whole install folder, not only its node_modules.
+    if (installNow)
+      try {
+        checkInstallPrefix(agentDir, installCwd, agentHome);
+      } catch (error) {
+        throw new Halt(
+          "stopped",
+          `${error instanceof Error ? error.message : String(error)}. Choose other folders with --agent-dir, --agent-home${claude ? "" : " and --cwd"}.`,
+        );
+      }
+    if (installNow) {
+      mkdirSync(agentDir, { recursive: true });
+      // No install script runs: npm would run it outside the sandbox.
+      if (
+        context.run("npm", [
+          "install",
+          "--ignore-scripts",
+          "--prefix",
+          agentDir,
+          "--no-fund",
+          "--no-audit",
+          spec,
+        ]) !== 0 ||
+        !existsSync(agentAcpCommand(agent, agentDir)) ||
+        !pinnedInstall()
+      )
+        throw new Error(`npm could not install ${spec} into ${agentDir}.`);
+      folders();
+    }
+    if (!switching) save({ agent, agentDir });
     const hosts = CHOICE_INFERENCE_HOSTS[agent];
     let inferenceHost =
       asArray(option(options, "allow-inference-host"))[0] ??
@@ -1085,7 +1162,15 @@ export async function runCoworkersSetup({
     }
     // A switch is saved only after the Check step, so a failed check leaves the old agent serving.
     const commit = () =>
-      save({ agent, agentDir, agentHome, inferenceHost, cwd });
+      save({
+        ...(preserveKey ? { organizationId: orgId, roomId } : {}),
+        agent,
+        agentDir,
+        agentHome,
+        inferenceHost,
+        // Claude Code has no working folder: the saved one waits for Codex.
+        ...(cwd ? { cwd } : {}),
+      });
     if (!switching) commit();
     record(
       step,
@@ -1110,6 +1195,11 @@ export async function runCoworkersSetup({
           apiUrl: runtime.origin,
           network: runtime.named,
         });
+        if (expiry() <= context.now())
+          throw new Halt(
+            check ? "todo" : "stopped",
+            "The runtime key expired during setup. Run again with --renew-key to issue a new one.",
+          );
         await runtimeClient.get<unknown>(
           "/v1/coworkers/me/chat-runtime",
           signal,
@@ -1170,10 +1260,15 @@ export async function runCoworkersSetup({
       steps: results,
       next: { serve, mention },
     });
-  else
+  else if (!check || !switching)
     say(
       [
         "",
+        ...(switching
+          ? [
+              "The agent changed: stop any running runtime serve and start it again to use it.",
+            ]
+          : []),
         serve
           ? `Start it now:  ${serve}`
           : "Start it on a Mac: runtime serve runs only on macOS.",

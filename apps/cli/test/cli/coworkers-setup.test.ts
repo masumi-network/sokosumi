@@ -28,8 +28,15 @@ import {
 } from "../../src/cli/commands/coworkers-setup.js";
 import { runRuntimeCommand } from "../../src/cli/commands/runtime.js";
 import { classifyError } from "../../src/cli/errors.js";
-import type { ConfineAgentOptions } from "../../src/coworker/agent-sandbox.js";
-import { writeChatRuntimeChoices } from "../../src/coworker/runtime-choices.js";
+import { runCli } from "../../src/cli/index.js";
+import {
+  type ConfineAgentOptions,
+  checkInstallPrefix,
+} from "../../src/coworker/agent-sandbox.js";
+import {
+  readChatRuntimeChoices,
+  writeChatRuntimeChoices,
+} from "../../src/coworker/runtime-choices.js";
 import type { ChatRuntimeCredential } from "../../src/coworker/runtime-credentials.js";
 
 const USER = "user-ana";
@@ -183,7 +190,12 @@ function fakeCore(state: CoreState) {
       throw new Error("Unexpected DELETE");
     },
   };
-  const fetchImpl: typeof fetch = async (input) => {
+  const expired = new Set<string>();
+  const fetchImpl: typeof fetch = async (input, init) => {
+    // Like the real API: a key past its expiry is a 401.
+    const sent = [...new Headers(init?.headers).values()].join(" ");
+    if ([...expired].some((key) => sent.includes(key)))
+      return Response.json({ message: "API key expired" }, { status: 401 });
     assert.equal(
       new URL(String(input)).pathname,
       "/v1/coworkers/me/chat-runtime",
@@ -200,7 +212,7 @@ function fakeCore(state: CoreState) {
           { status: 403 },
         );
   };
-  return { client, fetchImpl, reads, writes };
+  return { client, fetchImpl, reads, writes, expired };
 }
 
 function fresh(): CoreState {
@@ -1117,6 +1129,8 @@ test("switching a Codex Coworker to Claude Code keeps the Codex choices until Cl
   writeChatRuntimeChoices(
     target,
     {
+      roomId: "room-1",
+      organizationId: ORG.id,
       agentDir: codexDir,
       agentHome: join(run.homeDir, ".sokosumi", "agents", "codex-home"),
       cwd: join(run.homeDir, ".sokosumi", "agents", "workdir"),
@@ -1160,6 +1174,25 @@ test("switching a Codex Coworker to Claude Code keeps the Codex choices until Cl
   assert.equal(now?.home, claudeHome(run.homeDir));
   assert.equal(now?.cwd, undefined);
   assert.deepEqual(now?.inferenceHosts, ["api.anthropic.com"]);
+
+  assert.match(switched.stdout, /stop any running runtime serve/u);
+  assert.doesNotMatch(switched.stdout, new RegExp(CLAUDE_KEY, "u"));
+  // And back: same Coworker, same key, the next serve runs Codex again.
+  const codexHome = join(
+    run.homeDir,
+    ".sokosumi",
+    "agents",
+    "codex-home",
+    ".codex",
+  );
+  mkdirSync(codexHome, { recursive: true });
+  writeFileSync(join(codexHome, "auth.json"), "{}");
+  const back = await setup(core, run.context, { yes: true, agent: "codex" });
+  assert.equal(back.error, undefined);
+  assert.match(back.stdout, /stop any running runtime serve/u);
+  const codexAgain = await confinedBy(run.homeDir);
+  assert.match(String(codexAgain?.command[0]), /codex-acp/u);
+  assert.equal(codexAgain?.inferenceHosts.length, 1);
 
   for (const agent of ["gpt", ""]) {
     const bad = await setup(core, run.context, { yes: true, agent });
@@ -1305,6 +1338,8 @@ test("a switch to Claude Code whose final check fails keeps the Codex choices", 
   writeChatRuntimeChoices(
     target,
     {
+      roomId: "room-1",
+      organizationId: ORG.id,
       agentDir: codexDir,
       agentHome: join(run.homeDir, "codex-home"),
       cwd: join(run.homeDir, "work"),
@@ -1344,4 +1379,356 @@ test("the hidden prompt drops a bracketed paste's escape sequences", async () =>
   );
   input.write(`\u001b[200~${CLAUDE_KEY}\u001b[201~\r`);
   assert.equal(await read, CLAUDE_KEY);
+});
+
+/** A Coworker saved with Codex and its own folders, key in the vault. */
+function savedCodex(run: ReturnType<typeof local>) {
+  storedKey(run);
+  const target = {
+    origin: "https://api.sokosumi.com",
+    network: "mainnet" as const,
+    coworkerId: "cw-1",
+  };
+  const agents = join(run.homeDir, ".sokosumi", "agents");
+  const own = {
+    agent: "codex" as const,
+    agentDir: join(agents, "my-codex-acp"),
+    agentHome: join(agents, "my-codex-home"),
+    cwd: join(agents, "my-workdir"),
+    inferenceHost: "chatgpt.com",
+  };
+  mkdirSync(own.agentHome, { recursive: true });
+  mkdirSync(join(own.agentHome, ".codex"), { recursive: true });
+  writeFileSync(join(own.agentHome, ".codex", "auth.json"), "{}");
+  mkdirSync(own.cwd, { recursive: true });
+  writeChatRuntimeChoices(
+    target,
+    { ...own, roomId: "room-1", organizationId: ORG.id },
+    run.homeDir,
+  );
+  return { target, own };
+}
+
+test("runCli switches one Coworker between agents, keeping its key, working folder, channel and Workspace", async () => {
+  const core = fakeCore(readyState());
+  const run = local([], false, CLAUDE_KEY);
+  const { target, own } = savedCodex(run);
+  const key = JSON.stringify(run.vault.value);
+  const cli = async (agent: string) => {
+    const out: string[] = [];
+    await runCli(
+      [
+        "coworkers",
+        "setup",
+        "--coworker-id",
+        "cw-1",
+        "--agent",
+        agent,
+        "--yes",
+        ...(agent === "claude-code" ? ["--model-key-stdin"] : []),
+      ],
+      {
+        env: {
+          SOKOSUMI_API_URL: "https://api.sokosumi.com",
+          SOKOSUMI_API_KEY: "soko_mainnet_secret",
+        },
+        coreClient: core.client,
+        coworkerSetup: { ...run.context, fetchImpl: core.fetchImpl },
+        stdout: { write: (value) => out.push(String(value)) },
+      },
+    );
+    return out.join("");
+  };
+
+  const toClaude = await cli("claude-code");
+  assert.match(toClaude, /stop any running runtime serve/u);
+  const mid = readChatRuntimeChoices(target, run.homeDir);
+  assert.equal(mid.agent, "claude-code");
+  assert.equal(mid.cwd, own.cwd);
+  assert.equal(mid.roomId, "room-1");
+  assert.equal(mid.organizationId, ORG.id);
+  assert.equal(mid.inferenceHost, "api.anthropic.com");
+
+  assert.equal(mid.agentDir?.endsWith("claude-agent-acp"), true);
+  assert.notEqual(mid.agentHome, own.agentHome);
+
+  // Back to Codex: its folder and home are chosen as in a first setup, not read back.
+  const codexHome = join(run.homeDir, ".sokosumi", "agents", "codex-home");
+  mkdirSync(join(codexHome, ".codex"), { recursive: true });
+  writeFileSync(join(codexHome, ".codex", "auth.json"), "{}");
+  const toCodex = await cli("codex");
+  assert.match(toCodex, /stop any running runtime serve/u);
+  assert.deepEqual(readChatRuntimeChoices(target, run.homeDir), {
+    agent: "codex",
+    agentDir: join(run.homeDir, ".sokosumi", "agents", "codex-acp"),
+    agentHome: codexHome,
+    cwd: own.cwd,
+    inferenceHost: "api.openai.com",
+    roomId: "room-1",
+    organizationId: ORG.id,
+  });
+  const check = await setup(core, run.context, {
+    yes: true,
+    check: true,
+    agent: "claude-code",
+    "agent-dir": mid.agentDir!,
+    "agent-home": mid.agentHome!,
+  });
+  assert.equal(check.error, undefined);
+  assert.doesNotMatch(check.stdout, /Start it now/u);
+  assert.doesNotMatch(check.stdout, /The agent changed/u);
+  assert.equal(readChatRuntimeChoices(target, run.homeDir).agent, "codex");
+  assert.equal(JSON.stringify(run.vault.value), key);
+  assert.ok(!core.writes.some((write) => write.includes("/api-keys")));
+  assert.doesNotMatch(toClaude + toCodex, new RegExp(CLAUDE_KEY, "u"));
+});
+
+const SWITCH = { yes: true, agent: "claude-code", "model-key-stdin": true };
+const apiKeyWrites = (core: ReturnType<typeof fakeCore>) =>
+  core.writes.filter((write) => write.includes("/api-keys"));
+
+test("a switch stops, instead of calling Core with an expired key or issuing one, unless --renew-key is passed", async () => {
+  const core = fakeCore(readyState());
+  const run = local([], false, CLAUDE_KEY);
+  const { target, own } = savedCodex(run);
+  run.vault.value = {
+    ...(run.vault.value as ChatRuntimeCredential),
+    apiKey: "coworker_setup_expired_key_0123456789",
+    expiresAt: new Date(NOW - DAY).toISOString(),
+  };
+  core.expired.add("coworker_setup_expired_key_0123456789");
+  const key = JSON.stringify(run.vault.value);
+  const stopped = await setup(core, run.context, SWITCH);
+  assert.match(String(stopped.error), /--renew-key/u);
+  assert.equal(JSON.stringify(run.vault.value), key);
+  assert.deepEqual(apiKeyWrites(core), []);
+  assert.deepEqual(run.ran, []);
+  assert.equal(readChatRuntimeChoices(target, run.homeDir).agent, "codex");
+  assert.equal(
+    readChatRuntimeChoices(target, run.homeDir).agentHome,
+    own.agentHome,
+  );
+
+  const renewed = await setup(core, run.context, {
+    ...SWITCH,
+    "renew-key": true,
+  });
+  assert.equal(renewed.error, undefined);
+  assert.equal(apiKeyWrites(core).length, 1);
+  assert.equal(
+    readChatRuntimeChoices(target, run.homeDir).agent,
+    "claude-code",
+  );
+});
+
+test("a switch stops when the vault key is missing or for another channel, or the saved channel is gone", async () => {
+  for (const damage of ["missing", "mismatched", "room gone"]) {
+    const state = readyState();
+    const core = fakeCore(state);
+    const run = local([], false, CLAUDE_KEY);
+    const { target } = savedCodex(run);
+    if (damage === "missing") run.vault.value = null;
+    if (damage === "mismatched")
+      run.vault.value = {
+        ...(run.vault.value as ChatRuntimeCredential),
+        roomId: "room-other",
+      };
+    if (damage === "room gone") state.rooms = [];
+    const { error } = await setup(core, run.context, SWITCH);
+    assert.match(String(error), /--renew-key/u, damage);
+    assert.deepEqual(apiKeyWrites(core), [], damage);
+    assert.deepEqual(run.ran, [], damage);
+    assert.equal(readChatRuntimeChoices(target, run.homeDir).agent, "codex");
+  }
+});
+
+test("switching to Claude refuses an npm prefix inside the saved Codex working folder", async () => {
+  const run = local([], false, CLAUDE_KEY);
+  const { own } = savedCodex(run);
+  const { error } = await setup(fakeCore(readyState()), run.context, {
+    ...SWITCH,
+    "agent-dir": join(own.cwd, "claude"),
+  });
+  assert.match(String(error), /--cwd must not overlap/u);
+  assert.deepEqual(run.ran, []);
+});
+
+test("Claude re-setup refuses an npm prefix inside the retained Codex working folder", async () => {
+  const run = local([], false, CLAUDE_KEY);
+  const { target, own } = savedCodex(run);
+  const core = fakeCore(readyState());
+  const switched = await setup(core, run.context, SWITCH);
+  assert.equal(switched.error, undefined);
+  assert.equal(
+    readChatRuntimeChoices(target, run.homeDir).agent,
+    "claude-code",
+  );
+
+  run.ran.length = 0;
+  const { error } = await setup(core, run.context, {
+    ...SWITCH,
+    "agent-dir": join(own.cwd, "claude"),
+  });
+  assert.match(String(error), /--cwd must not overlap/u);
+  assert.deepEqual(run.ran, []);
+});
+
+test("Claude setup refuses node_modules linked into the retained Codex working folder before npm runs", async () => {
+  const run = local([], false, CLAUDE_KEY);
+  const { own } = savedCodex(run);
+  const agentDir = join(run.homeDir, "claude");
+  mkdirSync(agentDir);
+  symlinkSync(own.cwd, join(agentDir, "node_modules"));
+  const { error } = await setup(fakeCore(readyState()), run.context, {
+    ...SWITCH,
+    "agent-dir": agentDir,
+  });
+  assert.match(String(error), /--cwd must not overlap/u);
+  assert.deepEqual(run.ran, []);
+});
+
+test("an install prefix that is a dangling symlink is rejected with a trailing slash", () => {
+  const run = local();
+  const link = join(run.homeDir, "dangling");
+  symlinkSync(join(run.homeDir, "missing"), link);
+  assert.throws(
+    () => checkInstallPrefix(link + "/", undefined, undefined),
+    /is a link that cannot be resolved/u,
+  );
+});
+
+test("a switch stops before the runtime request if the key expires during local setup", async () => {
+  const run = local();
+  const { target } = savedCodex(run);
+  const before = readChatRuntimeChoices(target, run.homeDir);
+  const core = fakeCore(readyState());
+  let now = NOW;
+  let runtimeRequests = 0;
+  run.vault.value = {
+    ...run.vault.value!,
+    expiresAt: new Date(NOW + 1).toISOString(),
+  };
+  const { error } = await setup(
+    {
+      ...core,
+      fetchImpl: async () => {
+        runtimeRequests += 1;
+        return Response.json({ data: {} });
+      },
+    },
+    {
+      ...run.context,
+      now: () => now,
+      readStdin: async () => {
+        now += 1;
+        return CLAUDE_KEY;
+      },
+    },
+    SWITCH,
+  );
+  assert.match(String(error), /--renew-key/u);
+  assert.equal(runtimeRequests, 0);
+  assert.deepEqual(core.writes, []);
+  assert.deepEqual(readChatRuntimeChoices(target, run.homeDir), before);
+});
+
+test.each(["different channel", "no saved channel", "different Workspace"])(
+  "a switch with %s stops before Core or disk writes",
+  async (change) => {
+    const run = local([], false, CLAUDE_KEY);
+    const { target, own } = savedCodex(run);
+    const before = {
+      ...own,
+      roomId: change === "no saved channel" ? undefined : "room-1",
+      organizationId: change === "different Workspace" ? "org-old" : ORG.id,
+    };
+    writeChatRuntimeChoices(target, before, run.homeDir);
+    const file = filesUnder(join(run.homeDir, ".sokosumi", "chat-runtime"))[0];
+    const original = readFileSync(file, "utf8");
+    const state = readyState();
+    state.access = undefined;
+    if (change === "different channel")
+      state.rooms.push({
+        ...state.rooms[0],
+        id: "room-other",
+        coworkerMembers: [],
+      });
+    if (change === "no saved channel") state.rooms = [];
+    const core = fakeCore(state);
+    const { error } = await setup(core, run.context, {
+      ...SWITCH,
+      ...(change === "different Workspace" ? { "workspace-id": ORG.id } : {}),
+      ...(change === "different channel"
+        ? { "chat-room-id": "room-other" }
+        : {}),
+    });
+    assert.match(String(error), /--renew-key/u);
+    assert.deepEqual(core.writes, []);
+    assert.deepEqual(run.ran, []);
+    assert.equal(readFileSync(file, "utf8"), original);
+  },
+);
+
+test("npm's install prefix cannot be the system temporary directory", () => {
+  assert.throws(
+    () => checkInstallPrefix(tmpdir(), undefined, undefined),
+    /install directory must be its own directory/u,
+  );
+});
+
+test("setup refuses an install folder that holds the agent home, and one that is a link it cannot resolve, before npm runs", async () => {
+  const folders = (run: ReturnType<typeof local>) =>
+    join(run.homeDir, ".sokosumi", "agents");
+  const inside = local();
+  const dir = join(folders(inside), "install");
+  const nested = await setup(fakeCore(readyState()), inside.context, {
+    yes: true,
+    agent: "codex",
+    "agent-dir": dir,
+    "agent-home": join(dir, "home"),
+  });
+  assert.match(String(nested.error), /overlap/u);
+  assert.deepEqual(inside.ran, []);
+
+  const dangling = local();
+  mkdirSync(folders(dangling), { recursive: true });
+  const link = join(folders(dangling), "link");
+  symlinkSync(join(dangling.homeDir, "nowhere"), link);
+  const linked = await setup(fakeCore(readyState()), dangling.context, {
+    yes: true,
+    agent: "codex",
+    "agent-dir": link,
+  });
+  assert.match(String(linked.error), /cannot be resolved/u);
+  assert.deepEqual(dangling.ran, []);
+});
+
+test("a bad --agent stops before setup writes anything", async () => {
+  for (const agent of ["gpt", ["codex", "claude-code"]] as const) {
+    const core = fakeCore(fresh());
+    const run = local();
+    const { error } = await setup(core, run.context, {
+      yes: true,
+      agent: agent as string,
+    });
+    assert.match(String(error), /--agent takes one of: codex, claude-code/u);
+    assert.deepEqual(core.writes, []);
+    assert.deepEqual(run.ran, []);
+    assert.equal(run.vault.value, null);
+  }
+});
+
+test("overlapping folders stop setup before npm runs", async () => {
+  const core = fakeCore(readyState());
+  const run = local();
+  const home = join(run.homeDir, ".sokosumi", "agents", "shared");
+  const { error } = await setup(core, run.context, {
+    yes: true,
+    agent: "codex",
+    "agent-dir": home,
+    "agent-home": home,
+  });
+  assert.match(String(error), /must not overlap/u);
+  assert.deepEqual(run.ran, []);
+  assert.equal(existsSync(join(home, "node_modules")), false);
 });

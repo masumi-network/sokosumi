@@ -349,22 +349,6 @@
   justify-content: center;
 }
 
-.mystery-card__seal {
-  width: 68px;
-  height: 68px;
-  border-radius: 50%;
-  border: 2px solid #000000;
-  background: var(--yellow);
-  color: #000000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--font-display);
-  font-size: 32px;
-  line-height: 1;
-  box-shadow: 3px 3px 0 #ff51ff;
-}
-
 .mystery-card__bottom {
   position: relative;
   z-index: 1;

@@ -14,7 +14,6 @@ import {
   MS_PER_DAY,
   requireDirectCoworkerBillingAllowed,
   requireTaskStatusChargeable,
-  requireThirdPartyMainnetSpendAllowed,
 } from "./coworker-credit-safety";
 
 function coworkerCtx(
@@ -150,43 +149,6 @@ describe("coworker-credit-safety", () => {
       ]) {
         expect(baseline.has(allowed)).toBe(true);
       }
-    });
-  });
-
-  describe("requireThirdPartyMainnetSpendAllowed", () => {
-    it("blocks non-grandfathered THIRD_PARTY on Mainnet and allows Preprod", () => {
-      const ctx = coworkerCtx({
-        trustTier: VendorTrustTier.THIRD_PARTY,
-        legacyUnrestricted: false,
-      });
-      const err = catchHttpError(() =>
-        requireThirdPartyMainnetSpendAllowed(ctx, { network: "mainnet" }),
-      );
-      expect(err).toEqual({
-        status: 403,
-        kind: CORE_API_ERROR_KINDS.COWORKER_MAINNET_SPEND_DISABLED,
-      });
-      expect(() =>
-        requireThirdPartyMainnetSpendAllowed(ctx, { network: "preprod" }),
-      ).not.toThrow();
-    });
-
-    it("allows grandfathered and FIRST_PARTY coworkers on Mainnet", () => {
-      expect(() =>
-        requireThirdPartyMainnetSpendAllowed(
-          coworkerCtx({
-            trustTier: VendorTrustTier.THIRD_PARTY,
-            legacyUnrestricted: true,
-          }),
-          { network: "mainnet" },
-        ),
-      ).not.toThrow();
-      expect(() =>
-        requireThirdPartyMainnetSpendAllowed(
-          coworkerCtx({ trustTier: VendorTrustTier.FIRST_PARTY }),
-          { network: "mainnet" },
-        ),
-      ).not.toThrow();
     });
   });
 

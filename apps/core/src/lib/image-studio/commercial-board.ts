@@ -129,6 +129,7 @@ const takeSchema = z.object({
   sheet: line.optional(),
   movingFrames: z.number().optional(),
   defect: line.optional(),
+  defectCategory: line.optional(),
   reviewTokens: z.number().optional(),
 });
 
