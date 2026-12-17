@@ -1,10 +1,14 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 import { runFfmpeg } from "@/lib/ffmpeg";
-import { inspectVideoMaster, MAX_REVIEW_SAMPLES } from "./video-review";
+import {
+  inspectTake,
+  inspectVideoMaster,
+  MAX_REVIEW_SAMPLES,
+} from "./video-review";
 
 vi.mock("@/lib/ffmpeg", async (original) => ({
   ...(await original<typeof import("@/lib/ffmpeg")>()),
@@ -192,6 +196,17 @@ describe.runIf(process.env.FFMPEG_PATH)("rendered master review", () => {
       ]);
       expect(result.sheets).toHaveLength(2);
       expect(result.defects).toEqual([]);
+    });
+  });
+
+  it("accepts 4.75s moving takes (114+ frames) and still rejects 4.70s takes as short", async () => {
+    await render("testsrc2=s=180x320:r=24:d=4.75", 4.75, async (file) => {
+      const result = await inspectTake(await readFile(file), "9:16");
+      expect("defect" in result).toBe(false);
+    });
+    await render("testsrc2=s=180x320:r=24:d=4.70", 4.7, async (file) => {
+      const result = await inspectTake(await readFile(file), "9:16");
+      expect(result).toEqual({ defect: "short take" });
     });
   });
 });

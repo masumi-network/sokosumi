@@ -307,7 +307,7 @@ export async function inspectTake(bytes: Uint8Array, aspect: "9:16" | "16:9") {
         "rawvideo",
         "frames.gray",
         "-vf",
-        "fps=2,scale=320:-2,tile=5x2",
+        "fps=2,tpad=stop_mode=clone:stop=1,scale=320:-2,tile=5x2",
         "-frames:v",
         "1",
         "sheet.jpg",
@@ -321,7 +321,10 @@ export async function inspectTake(bytes: Uint8Array, aspect: "9:16" | "16:9") {
     );
     const data = await readFile(path.join(cwd, "frames.gray"));
     const size = 64 * 36;
-    if (data.length !== 120 * size) return { defect: "short take" } as const;
+    // Commercial edits read at most 114 frames (4.75s) from a 5s take; allow
+    // minor MP4 container rounding (114-120 frames) rather than failing 4.95s takes.
+    if (data.length < 114 * size || data.length % size !== 0)
+      return { defect: "short take" } as const;
     let moving = 0;
     let dark = 0;
     let still = 0;
