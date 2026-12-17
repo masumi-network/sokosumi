@@ -1,9 +1,10 @@
 import { resolve } from "node:path";
 import { playwright } from "@vitest/browser-playwright";
-import type { Page } from "playwright";
+import { devices, type Page } from "playwright";
 import { defineConfig, mergeConfig } from "vitest/config";
 import baseConfig from "./vitest.config.mts";
 
+const touch = ["src/**/*.touch.browser.test.{ts,tsx}"];
 const blockedRequests = new WeakMap<Page, string[]>();
 
 export default mergeConfig(
@@ -35,6 +36,16 @@ export default mergeConfig(
         headless: true,
         provider: playwright(),
         commands: {
+          async tapPreviewRow({ page, iframe }, label: string) {
+            const box = await iframe
+              .getByRole("link", { name: label, exact: true })
+              .boundingBox();
+            if (!box) throw new Error(label + " is hidden");
+            await page.touchscreen.tap(
+              box.x + box.width / 2,
+              box.y + box.height / 2,
+            );
+          },
           async blockExternalRequests({ page }) {
             const blocked: string[] = [];
             blockedRequests.set(page, blocked);
@@ -76,7 +87,16 @@ export default mergeConfig(
             );
           },
         },
-        instances: [{ browser: "chromium" }, { browser: "webkit" }],
+        instances: (["chromium", "webkit"] as const).flatMap((browser) => [
+          { browser, exclude: touch },
+          {
+            browser,
+            name: browser + "-touch",
+            include: touch,
+            provider: playwright({ contextOptions: devices["iPhone 15"] }),
+            viewport: devices["iPhone 15"].viewport,
+          },
+        ]),
         viewport: { width: 1280, height: 800 },
         screenshotFailures: true,
       },
