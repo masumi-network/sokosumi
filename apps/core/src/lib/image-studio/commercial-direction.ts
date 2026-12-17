@@ -1,6 +1,7 @@
 import { CMO_NATURAL_WRITING } from "@sokosumi/soko-bot";
 import { generateText, Output } from "ai";
 import { z } from "zod";
+import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
 import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
 import {
@@ -167,21 +168,26 @@ Specify one adult's wardrobe and features in person. Put light, palette, materia
     colors,
   });
 
+  const model = "google/gemini-3.8-flash";
+  const purpose = isCmo ? "cmo" : "default";
+  const request = sokoBotModelRequest({
+    role: "agent",
+    model,
+    ...(isCmo ? { purpose } : {}),
+  });
+
   const runDirection = async (prompt: string) => {
     const { output, usage } = await generateText({
       telemetry: { functionId: "commercial-story" },
-      ...sokoBotModelRequest({
-        role: "agent",
-        model: "deepseek/deepseek-v4.1-flash",
-      }),
+      ...request,
+      providerOptions: reasoningOptions(model, "low", request?.providerOptions),
       system,
       prompt,
       output: Output.object({ schema: storyGenerationSchema }),
       maxRetries: 0,
-      // DeepSeek reasoning tokens share maxOutputTokens; 2300 truncated before JSON emission (AI_NoObjectGeneratedError).
       maxOutputTokens: 12000,
       abortSignal: AbortSignal.timeout(60000),
-    });
+    }).catch((error) => rethrowAiGatewayFailure(error, purpose));
     const parsed = storyGenerationSchema.parse({
       ...output,
       proof: normalizeWhitespace(output.proof),
@@ -232,9 +238,15 @@ export async function reviewCommercialTake(
   take: Pick<Film["takes"][number], "prompt">,
   sheet: Uint8Array,
   reference?: Uint8Array,
+  options?: { isCmo?: boolean },
 ) {
   const model = "google/gemini-3.8-flash";
-  const request = sokoBotModelRequest({ role: "judge", model });
+  const purpose = options?.isCmo ? "cmo" : "default";
+  const request = sokoBotModelRequest({
+    role: "judge",
+    model,
+    ...(options?.isCmo ? { purpose } : {}),
+  });
   const { output, usage } = await generateText({
     telemetry: { functionId: "commercial-review" },
     ...request,
@@ -269,7 +281,7 @@ export async function reviewCommercialTake(
     maxRetries: 0,
     maxOutputTokens: 1000,
     abortSignal: AbortSignal.timeout(30000),
-  });
+  }).catch((error) => rethrowAiGatewayFailure(error, purpose));
   return {
     defect: output.accepted ? undefined : output.reason.slice(0, 170).trim(),
     ...(output.accepted || !output.category || output.category === "none"

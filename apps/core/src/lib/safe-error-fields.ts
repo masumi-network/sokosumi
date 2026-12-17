@@ -53,16 +53,33 @@ const KNOWN_ERROR_NAMES: ReadonlySet<string> = new Set([
   "AI_RetryError",
   "AI_TypeValidationError",
   "APIError",
+  "AiGatewayBudgetError",
+  "BrowserBusy",
   "ComposioApiError",
   "ComposioToolError",
   "CreativeHarnessBudgetError",
   "CreativeHarnessRunError",
   "CreativeRenderValidationError",
+  "DecodeBusy",
+  "GatewayError",
+  "GatewayAccessPolicyDeniedError",
+  "GatewayAuthenticationError",
+  "GatewayFailedDependencyError",
+  "GatewayForbiddenError",
+  "GatewayInternalServerError",
+  "GatewayInvalidRequestError",
+  "GatewayModelNotFoundError",
+  "GatewayNotFoundError",
+  "GatewayRateLimitError",
+  "GatewayResponseError",
+  "GatewayTimeoutError",
   "ModelStreamStalledError",
   "ReleaseClaimLostError",
   "SokoBotModelPolicyError",
   "SokoBotRuntimeUnavailableError",
   "SokoBotTaintedActionError",
+  "SubmissionClosed",
+  "VideoReviewError",
 ]);
 
 function codeRange(prefix: string, from: number, to: number): string[] {
@@ -83,19 +100,25 @@ const KNOWN_ERROR_CODES: ReadonlySet<string> = new Set([
   ...codeRange("P", 1008, 1017),
   ...codeRange("P", 2000, 2037),
   "ABORT_ERR",
+  "EACCES",
   "EAI_AGAIN",
   "ECONNABORTED",
   "ECONNREFUSED",
   "ECONNRESET",
   "EHOSTUNREACH",
   "ENETUNREACH",
+  "ENOENT",
+  "ENOMEM",
+  "ENOSPC",
   "ENOTFOUND",
+  "EPERM",
   "EPIPE",
   "ETIMEDOUT",
   "UND_ERR_BODY_TIMEOUT",
   "UND_ERR_CONNECT_TIMEOUT",
   "UND_ERR_HEADERS_TIMEOUT",
   "UND_ERR_SOCKET",
+  "ai_budget_exceeded",
   "forbidden",
   "quota_exceeded",
   "sandbox_snapshotting",
@@ -197,14 +220,15 @@ export function safeOperation(error: unknown): string | undefined {
 const MAX_CAUSE_DEPTH = 5;
 
 /**
- * `error` and the errors under it through `cause`, outermost first: at most
- * {@link MAX_CAUSE_DEPTH} more links, each read guarded, a cycle ending it.
+ * `error` and the errors under it through `cause` (or `RetryError.lastError`),
+ * outermost first: at most {@link MAX_CAUSE_DEPTH} more links, each read
+ * guarded, a cycle ending it.
  */
 function causeChain(error: unknown): unknown[] {
   const chain = [error];
   let current = error;
   for (let depth = 0; depth < MAX_CAUSE_DEPTH; depth++) {
-    const cause = read(current, "cause");
+    const cause = read(current, "cause") ?? read(current, "lastError");
     if (cause === undefined || cause === null || chain.includes(cause)) break;
     chain.push(cause);
     current = cause;
@@ -222,6 +246,32 @@ function firstInChain<T>(
     if (value !== undefined) return value;
   }
   return undefined;
+}
+
+/** Distinct safe error names in `error`'s `cause` chain, outermost first. */
+export function safeCauseErrorNames(error: unknown): string[] {
+  try {
+    const names: string[] = [];
+    for (const entry of causeChain(error).slice(1)) {
+      const name = safeErrorName(entry);
+      if (name !== "Error" && !names.includes(name)) names.push(name);
+    }
+    return names;
+  } catch {
+    return [];
+  }
+}
+
+/** Applies `pick` across `error` and its bounded `cause` chain, outermost first. */
+export function classifyFromErrorChain<T>(
+  error: unknown,
+  pick: (entry: unknown) => T | undefined,
+): T | undefined {
+  try {
+    return firstInChain(causeChain(error), pick);
+  } catch {
+    return undefined;
+  }
 }
 
 /**
