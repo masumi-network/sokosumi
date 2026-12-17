@@ -1161,6 +1161,25 @@ test("switching a Codex Coworker to Claude Code keeps the Codex choices until Cl
   assert.equal(now?.cwd, undefined);
   assert.deepEqual(now?.inferenceHosts, ["api.anthropic.com"]);
 
+  assert.match(switched.stdout, /stop any running runtime serve/u);
+  assert.doesNotMatch(switched.stdout, new RegExp(CLAUDE_KEY, "u"));
+  // And back: same Coworker, same key, the next serve runs Codex again.
+  const codexHome = join(
+    run.homeDir,
+    ".sokosumi",
+    "agents",
+    "codex-home",
+    ".codex",
+  );
+  mkdirSync(codexHome, { recursive: true });
+  writeFileSync(join(codexHome, "auth.json"), "{}");
+  const back = await setup(core, run.context, { yes: true, agent: "codex" });
+  assert.equal(back.error, undefined);
+  assert.match(back.stdout, /stop any running runtime serve/u);
+  const codexAgain = await confinedBy(run.homeDir);
+  assert.match(String(codexAgain?.command[0]), /codex-acp/u);
+  assert.equal(codexAgain?.inferenceHosts.length, 1);
+
   for (const agent of ["gpt", ""]) {
     const bad = await setup(core, run.context, { yes: true, agent });
     assert.match(

@@ -239,6 +239,14 @@ test("--all only goes with help", async () => {
   assert.match(message, /--all only works with sokosumi help/);
 });
 
+test("--agent goes with coworkers setup, nowhere else", async () => {
+  // Past the flag check the run fails for another reason (no login), never the misplaced-flag error.
+  const past = await fail(["coworkers", "setup", "--agent", "claude-code"]);
+  assert.doesNotMatch(past.message, /only works with/);
+  const { message } = await fail(["tasks", "list", "--agent", "claude-code"]);
+  assert.match(message, /--agent only works with sokosumi skills install/);
+});
+
 test("bare sokosumi prints the overview without a terminal, the TUI with one", async () => {
   assert.equal(await run([], { interactive: false }), await run(["help"]));
   let launched = false;

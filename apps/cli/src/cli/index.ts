@@ -334,8 +334,8 @@ export async function runCli(
     ? "--all only works with sokosumi help."
     : installFlag &&
         !(positionals[0] === "skills" && positionals[1] === "install") &&
-        !(installFlag === "yes" && setup)
-      ? `--${installFlag} only works with sokosumi skills install${installFlag === "yes" ? " and coworkers setup" : ""}.`
+        !((installFlag === "yes" || installFlag === "agent") && setup)
+      ? `--${installFlag} only works with sokosumi skills install${installFlag === "yes" || installFlag === "agent" ? " and coworkers setup" : ""}.`
       : undefined;
   if (misplaced) {
     const error = new Error(misplaced);

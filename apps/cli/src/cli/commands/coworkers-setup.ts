@@ -394,6 +394,7 @@ export async function runCoworkersSetup({
   let choices: ChatRuntimeChoices = {};
   let stored: ChatRuntimeCredential | undefined;
   let enabled: boolean | null = null;
+  let switchedAgent = false;
   /** A model credential setup was handed: redacted from any error. */
   let modelSecret = "";
   const save = (update: ChatRuntimeChoices) => {
@@ -1127,6 +1128,7 @@ export async function runCoworkersSetup({
         );
       }
     if (switching) commit();
+    switchedAgent = switching;
   } catch (error) {
     const secrets = [stored?.apiKey, modelSecret].filter(
       (value): value is string => Boolean(value),
@@ -1174,6 +1176,11 @@ export async function runCoworkersSetup({
     say(
       [
         "",
+        ...(switchedAgent
+          ? [
+              "The agent changed: stop any running runtime serve and start it again to use it.",
+            ]
+          : []),
         serve
           ? `Start it now:  ${serve}`
           : "Start it on a Mac: runtime serve runs only on macOS.",
