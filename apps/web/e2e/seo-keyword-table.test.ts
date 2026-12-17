@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { createMailbox } from "./mailbox.ts";
+import { rejectNonEssentialCookies } from "./sign-up.ts";
 
 // A new user saves an SEO Audit, tracks two keywords by hand and copies them
 // into a Files table. Saving pages and keywords is free; no check runs.
@@ -40,6 +41,7 @@ for (const { name, ...viewport } of PROJECTS) {
         });
 
       await page.goto(`${BASE_URL}/`);
+      await rejectNonEssentialCookies(page);
       await page.getByRole("link", { name: "Register" }).click();
       // Typed before the form hydrates, the address is lost.
       await page.waitForURL(/\/signup/);

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { createMailbox } from "./mailbox.ts";
+import { openSignUp } from "./sign-up.ts";
 
 // A new user puts a Files Table on a Project and finds it on the Project's
 // Overview: create a Project, see its empty Tables section, create a Table
@@ -49,7 +50,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       page.on("pageerror", (e) => errors.push(e.message));
 
       const mailbox = await createMailbox();
-      await page.goto(`${BASE_URL}/signup`);
+      await openSignUp(page, BASE_URL);
       await page.getByLabel("Email").fill(mailbox.address);
       await page.getByRole("button", { name: "Continue with email" }).click();
       await page.getByLabel("First name").fill("E2E");

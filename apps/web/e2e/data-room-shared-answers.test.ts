@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { createMailbox, type Mailbox } from "./mailbox.ts";
+import { rejectNonEssentialCookies, waitForSetup } from "./sign-up.ts";
 
 // A founder shares one data room answer with everyone in the room. A new user
 // makes a data room in Files and lets in two of the run's own inboxes. The
@@ -57,6 +58,7 @@ afterAll(() => browser.close());
 
 async function signUp(page: Page, mailbox: Mailbox) {
   await page.goto(`${BASE_URL}/`);
+  await rejectNonEssentialCookies(page);
   await page.getByRole("link", { name: "Register" }).click();
   // Sign-in has an Email field too: fill only once sign-up has replaced it.
   await page.waitForURL(/\/signup/);
@@ -73,7 +75,7 @@ async function signUp(page: Page, mailbox: Mailbox) {
   await page.getByRole("button", { name: "Continue" }).click();
   await page.waitForURL(/\/setup\/assistant$/);
   await page.getByRole("link", { name: "Later" }).click();
-  await page.waitForURL(`${BASE_URL}/`);
+  await waitForSetup(page, BASE_URL);
 }
 
 /** Files > Workspace > new folder with one PDF > data room with two people. */

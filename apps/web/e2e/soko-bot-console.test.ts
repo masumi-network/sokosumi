@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
-import { after, before, describe, test } from "node:test";
-
 import { type Browser, chromium, type Page } from "playwright";
+import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { signUpWithOrganization } from "./sign-up.ts";
@@ -82,11 +81,11 @@ async function openAgents(page: Page, name: string) {
 for (const { name, isMobile, ...viewport } of PROJECTS) {
   describe(name, () => {
     let browser: Browser;
-    before(async () => {
+    beforeAll(async () => {
       mkdirSync(RESULTS_DIR, { recursive: true });
       browser = await chromium.launch();
     });
-    after(() => browser.close());
+    afterAll(() => browser.close());
 
     test("a workspace bot's console, rename, mention hint and activity", async () => {
       const context = await browser.newContext({

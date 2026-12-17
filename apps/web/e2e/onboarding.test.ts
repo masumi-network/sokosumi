@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { createMailbox } from "./mailbox.ts";
+import { rejectNonEssentialCookies } from "./sign-up.ts";
 
 // A first-time visitor with only the link: Register, the emailed code, a
 // Personal workspace or an Organization, a Soko Bot, then its chat. Each test signs up a new
@@ -97,6 +98,7 @@ for (const { name, ...viewport } of PROJECTS) {
         });
 
       await page.goto(`${BASE_URL}/`);
+      await rejectNonEssentialCookies(page);
       const register = page.getByRole("link", { name: "Register" });
       // WCAG 2.5.8: the first tap a new visitor makes is at least 24px tall.
       const registerBox = await register.boundingBox();
@@ -546,6 +548,7 @@ for (const { name, ...viewport } of PROJECTS) {
       page.on("pageerror", (e) => errors.push(e.message));
 
       await page.goto(`${BASE_URL}/`);
+      await rejectNonEssentialCookies(page);
       await page.getByRole("link", { name: "Register" }).click();
       await expectStep(page, /\/signup/, "Create your account");
       await page.getByRole("textbox", { name: "Email" }).fill(mailbox.address);

@@ -93,6 +93,10 @@ Screenshots go to `apps/web/e2e/results/` (gitignored).
 
 ## Rules for specs
 
+- Import tests and hooks from `vitest`. Vitest cannot collect `node:test` cases.
+- Use `waitForSetup` after setup or login. It accepts the same origin at `/` or `/chat`. Assert the destination screen in the journey. For an explicit Home navigation, check the exact URL with a predicate.
+- Use `rejectNonEssentialCookies` for fresh visits. A saved choice or absent banner lets the journey proceed. A visible banner must dismiss successfully.
+- `scripts/ci/__tests__/web-e2e.test.ts` guards runner imports and exact-root waits written as a template or concatenation, directly or through one simple `const`. It matches names within a file and cannot distinguish scopes or follow aliases, helper calls, reassignments or computed URLs. Review those manually.
 - Public pages only, or new disposable test users you create for the run (`e2e/mailbox.ts` makes one throwaway inbox per user; it stores nothing). Never a real account, real customer data or production.
 - Never commit or log credentials.
 - Test at public seams: the URL, what the user sees, and the console. Do not reach into app internals.

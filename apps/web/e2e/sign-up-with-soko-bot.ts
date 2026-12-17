@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type { Page } from "playwright";
 
 import { createMailbox } from "./mailbox.ts";
+import { rejectNonEssentialCookies } from "./sign-up.ts";
 
 async function expectStep(page: Page, path: RegExp, heading: string) {
   await page.waitForURL(path);
@@ -30,6 +31,7 @@ export async function signUpWithSokoBot(
 ) {
   const mailbox = await createMailbox();
   await page.goto(`${baseUrl}/`);
+  await rejectNonEssentialCookies(page);
   await page.getByRole("link", { name: "Register" }).click();
   await expectStep(page, /\/signup/, "Create your account");
   const chip = page.getByRole("button", {

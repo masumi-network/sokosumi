@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { createMailbox } from "./mailbox.ts";
+import { openSignUp } from "./sign-up.ts";
 
 // A new user finds a Calendar event from search: create an event in the
 // Sokosumi calendar, go to Tasks, open search and type a word of its title.
@@ -82,7 +83,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       page.on("pageerror", (e) => errors.push(e.message));
 
       const mailbox = await createMailbox();
-      await page.goto(`${BASE_URL}/signup`);
+      await openSignUp(page, BASE_URL);
       await page.getByLabel("Email").fill(mailbox.address);
       await page.getByRole("button", { name: "Continue with email" }).click();
       await page.getByLabel("First name").fill("E2E");

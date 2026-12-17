@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { createMailbox } from "./mailbox.ts";
+import { openSignUp, waitForSetup } from "./sign-up.ts";
 
 // A new user's only Project, hidden: the Open view says it has no open
 // projects and links to Hidden, instead of claiming there are none. On the
@@ -48,7 +49,7 @@ for (const { name: size, isMobile, ...viewport } of SIZES) {
       page.on("pageerror", (e) => errors.push(e.message));
 
       const mailbox = await createMailbox();
-      await page.goto(`${BASE_URL}/signup`);
+      await openSignUp(page, BASE_URL);
       await page.getByLabel("Email").fill(mailbox.address);
       await page.getByRole("button", { name: "Continue with email" }).click();
       await page.getByLabel("First name").fill("E2E");
@@ -59,7 +60,7 @@ for (const { name: size, isMobile, ...viewport } of SIZES) {
       await page.getByRole("button", { name: "Register" }).click();
       await page.getByRole("button", { name: "Continue" }).click();
       await page.getByRole("link", { name: "Later" }).click();
-      await page.waitForURL(`${BASE_URL}/`);
+      await waitForSetup(page, BASE_URL);
 
       await page.goto(`${BASE_URL}/projects`);
       await page.getByRole("heading", { name: "No projects yet" }).waitFor();

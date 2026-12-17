@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 
-import type { Page } from "playwright";
+import { type Page, errors as playwrightErrors } from "playwright";
 
+import { CONSENT_COOKIE, parseConsent } from "../src/lib/analytics/consent.ts";
 import { createMailbox } from "./mailbox.ts";
 
 const MAIL_API = "https://api.mail.tm";
@@ -72,6 +73,41 @@ async function readInviteLink(page: Page, baseUrl: string): Promise<string> {
   return link;
 }
 
+// A fresh visitor's banner can cover the form on phone.
+export async function rejectNonEssentialCookies(page: Page) {
+  const cookies = await page.context().cookies(page.url());
+  if (
+    cookies.some(
+      ({ name, value }) => name === CONSENT_COOKIE && parseConsent(value),
+    )
+  )
+    return;
+  const reject = page.getByRole("button", { name: "Reject non-essential" });
+  try {
+    await reject.waitFor({ state: "visible", timeout: 3_000 });
+  } catch (error) {
+    if (error instanceof playwrightErrors.TimeoutError) return;
+    throw error;
+  }
+  await reject.click();
+  await reject.waitFor({ state: "hidden" });
+}
+
+export async function openSignUp(page: Page, baseUrl: string) {
+  await page.goto(`${baseUrl}/signup`);
+  await rejectNonEssentialCookies(page);
+}
+
+export async function waitForSetup(page: Page, baseUrl: string) {
+  // Home forwards to /chat; either, on this preview, is the end of setup.
+  const origin = new URL(baseUrl).origin;
+  await page.waitForURL(
+    (url) =>
+      url.origin === origin &&
+      (url.pathname === "/" || url.pathname === "/chat"),
+  );
+}
+
 /**
  * Signs a brand-new user up with a disposable mail.tm inbox and creates their
  * Organization, landing on Welcome home. With `inviteLink`, also returns the
@@ -93,14 +129,7 @@ export async function signUpWithOrganization(
   options?: { inviteLink: true },
 ): Promise<string | void> {
   const inbox = await createInbox();
-  await page.goto(`${baseUrl}/signup`);
-  // The cookie banner covers the form's buttons on a phone. It shows once the
-  // page has hydrated, so waiting for it also keeps the email typed below:
-  // React resets a field typed into before hydration.
-  await page
-    .getByRole("button", { name: "Reject non-essential" })
-    .click({ timeout: 15_000 })
-    .catch(() => {});
+  await openSignUp(page, baseUrl);
   await page.locator('[data-testid="auth-field-email"]').fill(inbox.address);
   await page.getByRole("button", { name: "Continue with email" }).click();
   await page.getByRole("textbox", { name: "First name" }).fill("Ada");
@@ -124,13 +153,7 @@ export async function signUpWithOrganization(
     : undefined;
   await page.getByRole("button", { name: "Go to workspace" }).click();
   await page.getByRole("link", { name: "Later" }).click();
-  // Home forwards to /chat; either, on this preview, is the end of setup.
-  const origin = new URL(baseUrl).origin;
-  await page.waitForURL(
-    (url) =>
-      url.origin === origin &&
-      (url.pathname === "/" || url.pathname === "/chat"),
-  );
+  await waitForSetup(page, baseUrl);
   return inviteLink;
 }
 
@@ -139,10 +162,7 @@ export async function joinByInviteLink(page: Page, inviteLink: string) {
   const mailbox = await createMailbox();
   await page.goto(inviteLink);
   await page.getByRole("button", { name: "Create an account" }).click();
-  await page
-    .getByRole("button", { name: "Reject non-essential" })
-    .click({ timeout: 15_000 })
-    .catch(() => {});
+  await rejectNonEssentialCookies(page);
   await page.locator('[data-testid="auth-field-email"]').fill(mailbox.address);
   await page.getByRole("button", { name: "Continue with email" }).click();
   await page.getByRole("textbox", { name: "First name" }).fill("Jonas");

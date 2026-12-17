@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { createMailbox } from "./mailbox.ts";
+import { openSignUp, waitForSetup } from "./sign-up.ts";
 
 // A new user's first look at the Calendar: reach it through the app's own
 // navigation (the You page on a phone, the Work sidebar elsewhere), see it
@@ -63,7 +64,7 @@ for (const { name: size, ...viewport } of PROJECTS) {
       const shot = (step: string) =>
         page.screenshot({ path: `${RESULTS_DIR}calendar-${size}-${step}.png` });
 
-      await page.goto(`${BASE_URL}/signup`);
+      await openSignUp(page, BASE_URL);
       await page.getByRole("textbox", { name: "Email" }).fill(mailbox.address);
       await page.getByRole("button", { name: "Continue with email" }).click();
       await page.getByRole("textbox", { name: "First name" }).fill("E2E");
@@ -74,7 +75,7 @@ for (const { name: size, ...viewport } of PROJECTS) {
       await page.getByRole("button", { name: "Register" }).click();
       await page.getByRole("button", { name: "Continue" }).click();
       await page.getByRole("link", { name: "Later" }).click();
-      await page.waitForURL(`${BASE_URL}/`);
+      await waitForSetup(page, BASE_URL);
 
       await openCalendar(page, size);
       // An empty calendar says so, and no filter is counted on a first visit.

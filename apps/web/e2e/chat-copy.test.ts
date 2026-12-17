@@ -97,7 +97,10 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
         path: `${RESULTS_DIR}${name}-chat-copy-create.png`,
       });
       // Then one member, in the singular, fitting the dialog.
-      await page.getByRole("button", { name: "Next" }).click();
+      await page
+        .getByRole("dialog", { name: "Create a channel" })
+        .getByRole("button", { name: "Next", exact: true })
+        .click();
       const addEveryone = "Add everyone in Ada Test Studio (1\u00a0member)";
       await page.getByText(addEveryone, { exact: true }).waitFor();
       const addEveryoneFit = await dialogOverflow(page);

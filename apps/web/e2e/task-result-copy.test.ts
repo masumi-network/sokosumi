@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl, resolvePreviewCoreUrl } from "./base-url.ts";
 import { createMailbox } from "./mailbox.ts";
+import { openSignUp, waitForSetup } from "./sign-up.ts";
 
 // A new user drafts a Task for themself, completes it with a result through
 // Core (their own API key, no credits: a person cannot set credits), then
@@ -99,7 +100,7 @@ for (const { name: size, ...viewport } of PROJECTS) {
       const errors: string[] = [];
       page.on("pageerror", (e) => errors.push(e.message));
 
-      await page.goto(`${BASE_URL}/signup`);
+      await openSignUp(page, BASE_URL);
       await page.getByRole("textbox", { name: "Email" }).fill(mailbox.address);
       await page.getByRole("button", { name: "Continue with email" }).click();
       await page.getByRole("textbox", { name: "First name" }).fill("Copier");
@@ -110,7 +111,7 @@ for (const { name: size, ...viewport } of PROJECTS) {
       await page.getByRole("button", { name: "Register" }).click();
       await page.getByRole("button", { name: "Continue" }).click();
       await page.getByRole("link", { name: "Later" }).click();
-      await page.waitForURL(`${BASE_URL}/`);
+      await waitForSetup(page, BASE_URL);
 
       const key = await createApiKey(page);
       const taskId = await draftOwnTask(page, "Copier");
