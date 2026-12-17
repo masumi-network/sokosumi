@@ -44,6 +44,7 @@ import {
   resetUnwantedPersonalWorkspace,
   seedAuthFixtures,
   seedDatabase,
+  seedPlaywrightUser,
   setFixturePreprodAccess,
   throwIfZeroWorkspaceResetFailed,
 } from "../seed-auth-fixtures.mjs";
@@ -259,6 +260,30 @@ describe("assertAgentFixtureSafety", () => {
       /fixtures require cloud-agent-\* branch state/,
     );
   });
+});
+
+describe("seedPlaywrightUser", () => {
+  it.each([
+    ["false", "postgresql://localhost:5432/sokosumi"],
+    ["false", "postgresql://localhost/soko_e2e?host=remote.invalid"],
+    ["false", "postgresql://user:password@postgres:5432/soko_e2e"],
+    ["true", "postgresql://user:password@postgres:5432/sokosumi"],
+    ["true", "postgresql://remote.invalid/soko_e2e"],
+  ])(
+    "rejects unsafe targets with GITHUB_ACTIONS=%s and URL %s",
+    async (actions, url) => {
+      vi.stubEnv("GITHUB_ACTIONS", actions);
+      vi.stubEnv("DATABASE_URL", url);
+      try {
+        await assert.rejects(
+          seedPlaywrightUser(),
+          /Auth fixtures blocked|disposable local soko_e2e/,
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 });
 
 describe("auth fixtures", () => {

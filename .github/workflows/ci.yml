@@ -149,7 +149,9 @@ jobs:
       - name: Check browser image matches the installed Playwright
         run: |
           version=$(pnpm --filter web exec playwright --version | cut -d ' ' -f 2)
-          grep -Fqx "    container: mcr.microsoft.com/playwright:v$version-noble" .github/workflows/ci.yml
+          for workflow in .github/workflows/ci.yml .github/workflows/web-e2e.yml; do
+            grep -Fqx "    container: mcr.microsoft.com/playwright:v$version-noble" "$workflow"
+          done
       - name: Build Web dependencies
         run: pnpm exec turbo run build prisma:generate --filter=web^... --output-logs=errors-only
       - name: Run Chromium and WebKit

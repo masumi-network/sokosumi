@@ -41,6 +41,7 @@ jobs:
       - name: Prepare disposable stack
         run: |
           grep -v '^#' .github/ci-build.env >> "$GITHUB_ENV"
+          pnpm exec turbo run prisma:generate --filter=@sokosumi/database
           pnpm --filter @sokosumi/database prisma:apply-baselines "$DATABASE_URL"
       - name: Build Web and Core
         run: pnpm exec turbo run build --filter=web --filter=@sokosumi/core --env-mode=loose
@@ -54,3 +55,12 @@ jobs:
           curl -fsS --retry 30 --retry-connrefused --retry-delay 1 "$CORE_APP_BASE_URL/auth/get-session" >/dev/null
           curl -fsS --retry 30 --retry-connrefused --retry-delay 1 "$E2E_BASE_URL/signin" >/dev/null
           pnpm --filter web exec playwright test
+      - name: Upload Playwright failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: web-e2e-failures
+          path: |
+            apps/web/e2e/results/playwright/**/*.png
+            apps/web/e2e/results/playwright/**/trace.zip
+          retention-days: 7
