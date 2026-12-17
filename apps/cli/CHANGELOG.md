@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.0](https://github.com/masumi-network/sokosumi/compare/cli-v2.3.0...cli-v2.4.0) (2026-12-17)
+
+
+### Features
+
+* **cli:** let local chat Coworkers answer with Claude Code ([#9662](https://github.com/masumi-network/sokosumi/issues/9662)) ([d1c6824](https://github.com/masumi-network/sokosumi/commit/d1c682481ba6ff41955f79ef48b24b431a86a81d))
+
 ## [2.3.0](https://github.com/masumi-network/sokosumi/compare/cli-v2.2.1...cli-v2.3.0) (2026-12-16)
 
 
