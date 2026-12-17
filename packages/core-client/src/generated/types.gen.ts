@@ -77,6 +77,12 @@ export type AdminSeoAlerts = {
             otherApiMicroUsd: number;
         } | null;
         hasTimeline?: boolean;
+        experiment?: {
+            test: string;
+            epoch: number;
+            arm: 'A' | 'B';
+            release: 'baseline' | 'candidate';
+        };
         costDetail?: SeoFullAuditCostDetail | null;
         recovery?: {
             version: 1;
@@ -97,6 +103,31 @@ export type AdminSeoAlerts = {
                 reason: 'unresolved' | 'limit';
             }>;
         } | null;
+    }>;
+    experiments?: Array<{
+        environment: string;
+        test: string;
+        epoch: number;
+        enrollmentBps: number;
+        candidateBps: number;
+        windowDays: number;
+        timeLimit: number;
+        costLimit: number;
+        timeRatio: number | null;
+        costRatio: number | null;
+        arms: Array<{
+            arm: 'A' | 'B';
+            release: string;
+            assigned: number;
+            exposureConfirmed: number;
+            mature: number;
+            delivered: number;
+            failed: number;
+            verified: number;
+            observed: number;
+            p95Ms: number | null;
+            meanCostMicroUsd: number | null;
+        }>;
     }>;
     connectionTotal: number;
     reconnect: number;

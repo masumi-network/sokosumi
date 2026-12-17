@@ -3,6 +3,10 @@
 Required when the matching trigger in [AGENTS.md](../../AGENTS.md) applies.
 Commands and backticked paths are relative to the repository root unless stated otherwise.
 
+## Product versions and outcomes
+
+For new or changed agent, model, prompt, routing, tool or workflow versions in any product, follow the [shared A/B adapter and recording checklist](../experiments.md). Keep the existing release as the default until a rollout is explicitly configured. Reuse Core assignment across retries and follow-ups. Register a product outcome and guard rails before comparing versions.
+
 ## Tech Stack & Architecture
 
 **Core Stack**: Next.js 16 (App Router), React 19.3, TypeScript, pnpm workspace, Node.js 26.x  

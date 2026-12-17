@@ -1,5 +1,5 @@
-import { getEnv } from "@/config/env";
 import { readSeoRecording } from "./admin-seo-alerts";
+import { workerRecord } from "./admin-seo-worker-record";
 import { requireSeoOwner } from "./project-seo-store";
 
 /** Only pass a server-resolved Task and the ordinal in its immutable timeline to the worker. */
@@ -30,42 +30,9 @@ export async function readAdminSeoStep(
     organizationId: run.organizationId,
     owner,
   });
-  const { SEO_AUDIT_SNAPSHOT_ENDPOINT: endpoint, SEO_AUDIT_SNAPSHOT_KEY: key } =
-    getEnv();
-  if (!endpoint || !key) return;
-  const url = new URL(endpoint);
-  if (
-    url.protocol !== "https:" ||
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash
-  )
-    return;
-  url.pathname =
-    url.pathname.replace(/\/$/, "") + "/" + run.taskId + "/" + index;
   try {
-    const response = await fetch(url, {
-      headers: { authorization: "Bearer " + key },
-      signal: AbortSignal.timeout(30_000),
-      redirect: "error",
-      cache: "no-store",
-    });
-    if (!response.ok || !response.body) return;
-    const reader = response.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let bytes = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      bytes += value.length;
-      if (bytes > 3_000_000) {
-        await reader.cancel();
-        return;
-      }
-      chunks.push(value);
-    }
-    const json = Buffer.concat(chunks).toString("utf8");
+    const json = await workerRecord(run.taskId, index);
+    if (!json) return;
     const data = JSON.parse(json);
     if (
       data?.schema !== "seo-audit-step/1" ||

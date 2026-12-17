@@ -181,6 +181,20 @@ export async function requireSeoTaskStartBalance(
   if (!analysis) {
     const { executor } = getSeoAnalysisExecution();
     if (!executor || executor.coworkerId !== task.assigneeId) return;
+    // An unbound, manually composed Task has no Core assignment. The scoped
+    // executor's legacy prose path must not let it choose a test release.
+    if (task.description?.match(/^\s*seo_audit\s*:/im)) {
+      let packet: unknown;
+      try {
+        packet = seoTaskRequestPacket(task.description, "seo_audit");
+      } catch {
+        // A malformed marker does not route an audit.
+      }
+      if (packet && typeof packet === "object" && "seoExperiment" in packet)
+        throw unprocessableEntity(
+          "An experiment requires an approved SEO audit",
+        );
+    }
     if (!("mode" in executor)) {
       if (
         !executor.canUsePaidSearchData ||

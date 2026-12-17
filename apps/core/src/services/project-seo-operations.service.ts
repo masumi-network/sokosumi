@@ -30,6 +30,7 @@ import {
 } from "@/lib/seo/analysis-price";
 import { fullAuditBillingContext } from "@/lib/seo/audit-settlement";
 import { seoVisibilityFor } from "@/lib/seo/data-visibility";
+import { planExperiment } from "@/lib/seo/experiment";
 import { searchOpportunities } from "@/lib/seo/search-opportunities";
 import { seoTaskName, seoTaskSummary } from "@/lib/seo/seo-task-summary";
 import type {
@@ -354,7 +355,7 @@ export async function requestProjectSeoAnalysisInTransaction(
           row.websiteUrl ? [row.websiteUrl] : [],
         )
       : [];
-  const packet = seoTaskPacket(
+  const originalPacket = seoTaskPacket(
     input,
     pageUrls,
     analysis.id,
@@ -363,6 +364,14 @@ export async function requestProjectSeoAnalysisInTransaction(
     options.excludePageUrls,
     seedCompetitors,
   );
+  const experiment =
+    humanOneOff &&
+    !options.batch &&
+    input.kind === "audit_full" &&
+    input.fullAuditPrice?.kind === "cost_plus"
+      ? await planExperiment(tx, actor.workspaceId, analysis.id, originalPacket)
+      : undefined;
+  const packet = experiment?.packet ?? originalPacket;
   const task = await createTaskForActor(
     {
       actor: actor.sokoBotId
@@ -390,6 +399,7 @@ export async function requestProjectSeoAnalysisInTransaction(
   );
   const request: Prisma.InputJsonObject = {
     ...packet,
+    ...(experiment && { experimentAssignment: experiment.assignment }),
     ...(access !== undefined && {
       searchConsoleAccess: access && { ...access },
     }),
