@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 
-import type { Page } from "playwright";
+import { type Page, errors as playwrightErrors } from "playwright";
 
 import { CONSENT_COOKIE, parseConsent } from "../src/lib/analytics/consent.ts";
 import { createMailbox } from "./mailbox.ts";
@@ -83,6 +83,12 @@ export async function rejectNonEssentialCookies(page: Page) {
   )
     return;
   const reject = page.getByRole("button", { name: "Reject non-essential" });
+  try {
+    await reject.waitFor({ state: "visible", timeout: 3_000 });
+  } catch (error) {
+    if (error instanceof playwrightErrors.TimeoutError) return;
+    throw error;
+  }
   await reject.click();
   await reject.waitFor({ state: "hidden" });
 }

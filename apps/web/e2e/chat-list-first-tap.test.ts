@@ -50,7 +50,7 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       for (let round = 1; round <= ROUNDS; round++) {
         if (name === "phone") {
           await nav.getByRole("link", { name: "Home" }).click();
-          await page.waitForURL(`${BASE_URL}/`);
+          await page.waitForURL((url) => url.href === `${BASE_URL}/`);
           await nav.getByRole("link", { name: "Chats" }).click();
         } else {
           await page.goto(BASE_URL);
