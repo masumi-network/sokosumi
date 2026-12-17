@@ -33,6 +33,12 @@ export default mergeConfig(
         provider: playwright(),
         commands: {
           async serveClampPicture({ page }) {
+            const origin = new URL(page.url()).origin;
+            await page.route(
+              (url) => url.origin !== origin,
+              (route) => route.abort(),
+            );
+            // Playwright matches the most recently registered route first.
             await page.route(
               "https://image-fixture.invalid/chart.png",
               (route) =>
@@ -45,7 +51,7 @@ export default mergeConfig(
         },
         instances: [{ browser: "chromium" }, { browser: "webkit" }],
         viewport: { width: 1280, height: 800 },
-        screenshotFailures: false,
+        screenshotFailures: true,
       },
     },
   }),

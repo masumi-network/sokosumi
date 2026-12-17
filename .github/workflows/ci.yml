@@ -151,6 +151,14 @@ jobs:
         run: pnpm exec turbo run build prisma:generate --filter=web^... --output-logs=errors-only
       - name: Run Chromium and WebKit
         run: pnpm --filter web test:browser --maxWorkers=1
+      - name: Upload browser failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: web-browser-failures
+          path: apps/web/.vitest/attachments/failure-screenshots/
+          include-hidden-files: true
+          retention-days: 7
       - name: Report browser result and elapsed time
         if: always()
         run: echo "Web browsers — ${{ job.status }} in $(($(date +%s) - START))s from first step" >> "$GITHUB_STEP_SUMMARY"

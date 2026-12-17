@@ -69,7 +69,8 @@ function message(kind: keyof typeof CLAMP_BODIES): ChatRoomMessage {
   };
 }
 
-export function ClampPage() {
+// Keep the toggle in view without scrolling past unrelated rows during the click.
+export function ClampPage({ kind }: { kind: keyof typeof CLAMP_BODIES }) {
   return (
     <NextIntlClientProvider
       locale="en"
@@ -78,18 +79,12 @@ export function ClampPage() {
       formats={createFormats("h23")}
     >
       <TooltipProvider>
-        {(Object.keys(CLAMP_BODIES) as (keyof typeof CLAMP_BODIES)[]).map(
-          (kind) => (
-            <div key={kind} data-testid={kind}>
-              <ChatMessageRow
-                message={message(kind)}
-                coworkersById={new Map()}
-                coworkersBySlug={new Map()}
-                onToggleReaction={() => {}}
-              />
-            </div>
-          ),
-        )}
+        <ChatMessageRow
+          message={message(kind)}
+          coworkersById={new Map()}
+          coworkersBySlug={new Map()}
+          onToggleReaction={() => {}}
+        />
       </TooltipProvider>
     </NextIntlClientProvider>
   );
