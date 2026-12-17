@@ -74,6 +74,8 @@ overrides:
   "effect@<=3.22.0": "3.22.5"
   # @hey-api/shared pins vulnerable cross-spawn 7.0.6 instead of a range that accepts 7.1.2.
   "@hey-api/shared>cross-spawn": "7.1.2"
+  # GHSA-rfgr-cjwv-66j6: Remove once Hey API pins semver >=7.8.6.
+  "@hey-api/shared>semver": "7.8.6"
   # `pdfjs-dist` declares `@napi-rs/canvas` as an optional dependency, for
   # rendering PDF pages to images. Files extraction reads the **text layer
   # only** and never rasterizes, so nothing here calls it.
