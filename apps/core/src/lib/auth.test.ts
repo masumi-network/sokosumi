@@ -232,6 +232,8 @@ vi.mock("@better-auth/prisma-adapter", () => ({
 vi.mock("better-auth/plugins", async (importOriginal) => ({
   captcha: (await importOriginal<typeof import("better-auth/plugins")>())
     .captcha,
+  genericOAuth: (await importOriginal<typeof import("better-auth/plugins")>())
+    .genericOAuth,
   admin: (...args: unknown[]) => adminPluginMock(...args),
   jwt: (...args: unknown[]) => jwtPluginMock(...args),
   lastLoginMethod: (...args: unknown[]) => lastLoginMethodPluginMock(...args),

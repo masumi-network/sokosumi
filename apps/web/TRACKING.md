@@ -181,7 +181,7 @@ refused consent or a blocked tag still claims it. The hand-back pushes
 This is at-most-once claiming, not exactly-once analytics delivery: a lost
 claim response, a closed page, or a blocked tag can lose the browser event.
 
-When X sign-up needs a Sokosumi email code, Web counts it with `provider: "twitter"` after the code is accepted.
+When X sign-up needs a Sokosumi email code, Web counts it with `provider: "twitter"` after the code is accepted. A Sign in with Claude sign-up from CMO.xyz's MCP connector is counted by the OAuth hand-back with `provider: "claude"`.
 
 ### Vercel Analytics events
 
@@ -265,14 +265,14 @@ dedupes on `transaction_id`.
 
 ### Event parameters worth registering as GA4 custom dimensions
 
-| Parameter                                      | On event                                                                                    | Registered?                                                                                                 |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `provider`                                     | `sign_up`, `login` (`google`, `microsoft`, `twitter`, `credential`, `email-otp`, `passkey`) | yes                                                                                                         |
-| `agent_name`, `agent_price`                    | `view_agent`                                                                                | yes                                                                                                         |
-| `plan`, `seats`                                | `begin_checkout` (subscriptions)                                                            | yes — but the GTM `GA4 - begin_checkout` tag must forward them                                              |
-| `room_id`                                      | `message_start`                                                                             | no — high cardinality; only register if you want per-coworker DM reports. GTM tag does not forward it today |
-| `transaction_id`, `value`, `currency`, `items` | `purchase`                                                                                  | standard ecommerce — no dimension needed                                                                    |
-| `consent_analytics`, `consent_marketing`       | `consent_status`                                                                            | no GA4 tag; not needed                                                                                      |
+| Parameter                                      | On event                                                                                              | Registered?                                                                                                 |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `provider`                                     | `sign_up`, `login` (`google`, `microsoft`, `twitter`, `claude`, `credential`, `email-otp`, `passkey`) | yes                                                                                                         |
+| `agent_name`, `agent_price`                    | `view_agent`                                                                                          | yes                                                                                                         |
+| `plan`, `seats`                                | `begin_checkout` (subscriptions)                                                                      | yes — but the GTM `GA4 - begin_checkout` tag must forward them                                              |
+| `room_id`                                      | `message_start`                                                                                       | no — high cardinality; only register if you want per-coworker DM reports. GTM tag does not forward it today |
+| `transaction_id`, `value`, `currency`, `items` | `purchase`                                                                                            | standard ecommerce — no dimension needed                                                                    |
+| `consent_analytics`, `consent_marketing`       | `consent_status`                                                                                      | no GA4 tag; not needed                                                                                      |
 
 ## Internal traffic
 

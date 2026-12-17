@@ -44,6 +44,8 @@ Configuration is validated at startup with Zod (`src/config/env.ts`). Copy `apps
 
 Set `X_CLIENT_ID` and `X_CLIENT_SECRET` on Core to enable X sign-in and sign-up. The [X sign-in setup wizard](../../scripts/setup-x-sign-in.sh) configures the app, callback URLs and Vercel environments. See [ADR 0091](../../docs/adr/0091-x-sign-in-requires-a-confirmed-email.md) for email confirmation and linking behavior.
 
+Set `CLAUDE_SIGN_IN_CLIENT_ID` and `CLAUDE_SIGN_IN_CLIENT_SECRET` on Core to enable Sign in with Claude for CMO.xyz's MCP server. The [Claude sign-in setup wizard](../../scripts/setup-claude-sign-in.sh) creates the Claude Console OAuth app and sets the Vercel values. See [ADR 0097](../../docs/adr/0097-sign-in-with-claude-for-cmo-mcp.md) for `idp_hint`, consent and linking behavior.
+
 ### Automatic ad evaluations
 
 `AD_EVALS_ENABLED=true` enables background evaluation of newly settled curated-model images. It defaults to `false`; `AD_EVALS_PAUSED=true` is the kill switch. Both flags are checked again before the judge call. Changing deployment configuration takes a redeploy.

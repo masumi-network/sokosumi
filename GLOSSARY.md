@@ -409,6 +409,10 @@ _Avoid_: Project social connection, X publishing connection
 A sign-up started with X that is waiting for the person to prove an email address. A Sokosumi account is created when they confirm the code.
 _Avoid_: Unverified account, provisional user
 
+**Sign in with Claude**:
+Logging in to CMO.xyz from its Claude connector with a Claude account, when the person picks "Continue with Claude". Only CMO.xyz's MCP server offers it. A new account waits as a pending sign-up until the person accepts CMO's terms; an address Claude does not confirm is also proven with the email code. Later logins use the Claude subject, the only thing stored.
+_Avoid_: Claude login, Anthropic sign-in, Claude SSO
+
 **Sign in with Sokosumi**:
 Signing in to a product outside sokosumi.com, such as CMO, with a Sokosumi account on Sokosumi's own sign-in page. Sokosumi is the only place accounts are created; the other product never sees the password and does not share Sokosumi's session.
 _Avoid_: Shared login, SSO (when meaning a shared session), CMO sign-up

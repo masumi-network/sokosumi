@@ -8652,7 +8652,7 @@ export type SignUpConversionResponse = {
     /**
      * The social provider the user just signed up with, answered to the first claim only. Null when there is no uncounted social sign-up.
      */
-    provider: 'google' | 'microsoft' | 'twitter' | null;
+    provider: 'google' | 'microsoft' | 'twitter' | 'claude' | null;
 };
 
 export type SignUpConversionRequest = {

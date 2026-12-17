@@ -37,6 +37,7 @@ import { betterAuth } from "better-auth/minimal";
 import {
   admin,
   emailOTP,
+  genericOAuth,
   jwt,
   lastLoginMethod,
   oAuthProxy,
@@ -89,6 +90,7 @@ import {
 import { getBetterAuthSubscriptionPlans } from "@/services/subscription-catalog.service";
 import { webhookService } from "@/services/webhook.service";
 import { createAuthCaptchaPlugin } from "./auth-captcha.js";
+import { claudeIdpHint } from "./auth-claude-idp-hint";
 import {
   emailCodeSignIn,
   resolveEmailCodeSignUpLoginMethod,
@@ -121,6 +123,7 @@ import {
 import { signUpEmailStatus } from "./auth-sign-up-email-status";
 import {
   accountOptions,
+  getClaudeProviderConfig,
   isTrustedSocialProviderId,
   socialProviderOptions,
 } from "./auth-social-providers";
@@ -128,7 +131,11 @@ import {
   validateUpdatedUserName,
   validateUserNameLength,
 } from "./auth-user-name";
-import { validateXUser, xIdentity } from "./auth-x-identity";
+import {
+  CLAUDE_SIGN_UP_PATH,
+  validateXUser,
+  xIdentity,
+} from "./auth-x-identity";
 import {
   betterAuthLogger,
   captureBetterAuthOAuthErrorURL,
@@ -160,6 +167,7 @@ const webAppBaseUrl = getWebAppBaseUrl();
 const betterAuthBaseUrl = getBetterAuthPublicBaseUrl();
 const mcpResource = mcpResourceIdentifier(betterAuthBaseUrl);
 const cmoMcpResources = cmoMcpResourceIdentifiers(betterAuthBaseUrl);
+const claudeProviderConfig = getClaudeProviderConfig(env);
 const betterAuthCookiePrefixParams = {
   network: env.NETWORK,
   vercelEnv: env.VERCEL_ENV,
@@ -654,7 +662,8 @@ export const auth = betterAuth({
     autoSignInAfterVerification: true,
   },
   user: {
-    // Keep the X email and linking checks in this hook when adding validation.
+    // Keep the X and Claude email and linking checks in this hook when
+    // adding validation.
     validateUserInfo: validateXUser,
     changeEmail: {
       enabled: true,
@@ -699,6 +708,15 @@ export const auth = betterAuth({
   },
   plugins: [
     xIdentity(),
+    // Sign in with Claude, for CMO.xyz's MCP server (ADR 0097). Both stay
+    // idle while the Claude credentials are unset.
+    genericOAuth({
+      config: claudeProviderConfig ? [claudeProviderConfig] : [],
+    }),
+    claudeIdpHint({
+      loginPage: `${webAppBaseUrl}/signin`,
+      cmoResources: cmoMcpResources,
+    }),
     createAuthCaptchaPlugin(env.TURNSTILE_SECRET_KEY),
     signUpEmailStatus(),
     pendingEmailChange({
@@ -805,7 +823,10 @@ export const auth = betterAuth({
         betterAuthCookiePrefixParams,
         "last_used_login_method",
       ),
-      customResolveMethod: resolveEmailCodeSignUpLoginMethod,
+      customResolveMethod: (ctx) =>
+        ctx.path === CLAUDE_SIGN_UP_PATH
+          ? "claude"
+          : resolveEmailCodeSignUpLoginMethod(ctx),
     }),
     oauthProvider({
       loginPage: `${webAppBaseUrl}/signin`,

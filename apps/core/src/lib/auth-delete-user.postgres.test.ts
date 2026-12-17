@@ -163,6 +163,16 @@ describe.skipIf(!enabled)("a user deletes their own account", () => {
 
   it("previews no blocker, then deletes the account", async () => {
     const { user, request } = await signedIn("Deletes herself");
+    // Sign in with Claude stores only the subject, on this row (ADR 0097).
+    const claudeSubject = `claude-${randomUUID()}`;
+    await prisma.account.create({
+      data: {
+        id: randomUUID(),
+        userId: user.id,
+        providerId: "claude",
+        accountId: claudeSubject,
+      },
+    });
 
     const preview = await request("/v1/users/me/deletion", "GET");
     expect(preview.status).toBe(200);
@@ -171,6 +181,11 @@ describe.skipIf(!enabled)("a user deletes their own account", () => {
     const response = await request("/auth/delete-user", "POST");
     expect(response.status).toBe(200);
     expect(await prisma.user.findUnique({ where: { id: user.id } })).toBeNull();
+    expect(
+      await prisma.account.findFirst({
+        where: { providerId: "claude", accountId: claudeSubject },
+      }),
+    ).toBeNull();
   });
 
   it("refuses while the user owns a Job that has not finished, and keeps the account", async () => {
