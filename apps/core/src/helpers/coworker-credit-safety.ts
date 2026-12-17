@@ -3,7 +3,6 @@ import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 
 import { forbidden, unprocessableEntity } from "@/helpers/error";
 import { chargesCredits } from "@/lib/credits/policy";
-import type { NetworkScope } from "@/lib/db/network-scope";
 import type { Network } from "@/lib/network";
 import {
   type AuthenticationContext,
@@ -122,26 +121,6 @@ export function requireTaskStatusChargeable(status: TaskStatus): void {
     throw unprocessableEntity(
       `Task in status ${status} cannot be charged credits`,
       { kind: CORE_API_ERROR_KINDS.TASK_STATUS_NOT_CHARGEABLE },
-    );
-  }
-}
-
-/**
- * Phase 1 Mainnet spend freeze: blocks non-grandfathered THIRD_PARTY coworkers
- * from spending Mainnet credits (`chargesCredits(scope.network) === true`)
- * while allowing Preprod testing until Phase 2 Spend Guard ships.
- */
-export function requireThirdPartyMainnetSpendAllowed(
-  authContext: AuthenticationContext,
-  scope: Pick<NetworkScope, "network">,
-): void {
-  if (
-    isRestrictedThirdPartyCoworker(authContext, scope.network) &&
-    chargesCredits(scope.network)
-  ) {
-    throw forbidden(
-      "Third-party coworker Mainnet credit spending is disabled until workspace spend controls are enabled",
-      { kind: CORE_API_ERROR_KINDS.COWORKER_MAINNET_SPEND_DISABLED },
     );
   }
 }

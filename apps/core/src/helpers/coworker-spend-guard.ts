@@ -32,8 +32,6 @@ import type { NetworkScope, SharedDb } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { AuthenticationContext } from "@/middleware/auth";
 
-export { emitCoworkerCapAlertsIfNeeded } from "@/helpers/coworker-cap-alerts";
-
 export const SPEND_APPROVAL_PENDING_TTL_MS = 72 * 60 * 60 * 1_000;
 export const SPEND_APPROVAL_APPROVED_TTL_MS = 24 * 60 * 60 * 1_000;
 
