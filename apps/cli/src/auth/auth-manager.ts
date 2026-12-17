@@ -1,3 +1,4 @@
+import { CliError } from "../cli/errors.js";
 import { MAINNET_OAUTH_CLIENT_ID, resolveCliConfig } from "./config.js";
 import { refreshAccessToken } from "./oauth.js";
 import {
@@ -67,6 +68,51 @@ function hasUsableExpiry(expiresAt: string | null | undefined): boolean {
   return Number.isFinite(expiry) && Date.now() < expiry - 5 * 60 * 1000;
 }
 
+const REFRESH_TIMEOUT_MS = 30_000;
+
+function validateOAuthCredentials(credentials: OAuthCredentials): void {
+  if (
+    !credentials ||
+    typeof credentials !== "object" ||
+    typeof credentials.authToken !== "string" ||
+    credentials.authToken.trim().length === 0
+  ) {
+    throw new TypeError("authToken is required");
+  }
+}
+
+interface ActiveRefresh {
+  abort: AbortController;
+  promise: Promise<string>;
+  waiters: number;
+}
+
+function waitFor<T>(
+  promise: Promise<T>,
+  signal?: AbortSignal,
+  onCallerAbort?: () => void,
+): Promise<T> {
+  if (!signal) return promise;
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(signal.reason);
+      onCallerAbort?.();
+    };
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 export class AuthManager {
   private readonly credentialStore: CredentialStore<OAuthCredentials>;
   private readonly apiKeyStore: CredentialStore<UserApiKeyCredentials>;
@@ -75,7 +121,7 @@ export class AuthManager {
   private credentials: OAuthCredentials | null | undefined;
   private apiKeyCredentials: UserApiKeyCredentials | null | undefined;
   private apiKeyPersistent: boolean;
-  private refreshPromise: Promise<string | null> | null;
+  private activeRefresh: ActiveRefresh | null = null;
 
   constructor({
     credentialStore = createCredentialStore<OAuthCredentials>(),
@@ -92,7 +138,6 @@ export class AuthManager {
     this.credentials = undefined;
     this.apiKeyCredentials = undefined;
     this.apiKeyPersistent = true;
-    this.refreshPromise = null;
   }
 
   // Each OS vault read can trigger a macOS keychain prompt, so read lazily.
@@ -111,14 +156,7 @@ export class AuthManager {
   }
 
   saveCredentials(credentials: OAuthCredentials): OAuthCredentials {
-    if (
-      !credentials ||
-      typeof credentials !== "object" ||
-      typeof credentials.authToken !== "string" ||
-      credentials.authToken.trim().length === 0
-    ) {
-      throw new TypeError("authToken is required");
-    }
+    validateOAuthCredentials(credentials);
     this.credentialStore.write(credentials);
     this.credentials = credentials;
     return credentials;
@@ -148,7 +186,7 @@ export class AuthManager {
     this.credentials = null;
     this.apiKeyCredentials = null;
     this.apiKeyPersistent = true;
-    this.refreshPromise = null;
+    this.activeRefresh = null;
     this.credentialStore.clear();
     this.apiKeyStore.clear();
   }
@@ -208,6 +246,19 @@ export class AuthManager {
     environment?: AuthEnvironment;
     signal?: AbortSignal;
   } = {}): Promise<string | null> {
+    // Never join a refresh that was aborted, and never race it with a second
+    // rotation: wait for it to settle first, then read the credentials it may
+    // have rotated. The signal is re-checked after every wait, with no gap
+    // before the credentials are read.
+    for (;;) {
+      signal?.throwIfAborted();
+      const refresh = this.activeRefresh;
+      if (!refresh?.abort.signal.aborted) break;
+      await waitFor(
+        refresh.promise.catch(() => null),
+        signal,
+      );
+    }
     const existing = this.getAuthToken(environment);
     if (existing) return existing;
 
@@ -222,37 +273,63 @@ export class AuthManager {
     ).trim();
     if (!refreshToken || !resolvedClientId) return null;
 
-    // The first caller's signal controls the shared refresh. All callers
-    // within one command must use the same signal.
-    if (!this.refreshPromise) {
-      this.refreshPromise = (async () => {
-        const refreshed = await this.refreshTokenFn({
-          authBaseUrl:
-            authBaseUrl || resolveCliConfig({ env: environment }).authBaseUrl,
-          clientId: resolvedClientId,
-          clientSecret:
-            clientSecret ||
-            environment.SOKOSUMI_OAUTH_CLIENT_SECRET ||
-            undefined,
-          refreshToken,
-          ...(signal && { signal }),
-        });
+    // The refresh is shared, so it must not take any one caller's signal: an
+    // abort by the first caller would fail every caller that joined it. It
+    // keeps its own bounded timeout; each caller only stops waiting on its own
+    // signal. The connection closes early only when no caller is left waiting.
+    if (!this.activeRefresh) {
+      const abort = new AbortController();
+      const promise = (async () => {
+        let refreshed: Awaited<ReturnType<RefreshTokenFn>>;
+        try {
+          refreshed = await this.refreshTokenFn({
+            authBaseUrl:
+              authBaseUrl || resolveCliConfig({ env: environment }).authBaseUrl,
+            clientId: resolvedClientId,
+            clientSecret:
+              clientSecret ||
+              environment.SOKOSUMI_OAUTH_CLIENT_SECRET ||
+              undefined,
+            refreshToken,
+            signal: AbortSignal.any([
+              abort.signal,
+              AbortSignal.timeout(REFRESH_TIMEOUT_MS),
+            ]),
+          });
+        } catch (error) {
+          if (error instanceof Error && error.name === "TimeoutError")
+            throw new CliError("TIMEOUT", "Token refresh timed out.");
+          throw error;
+        }
         const nextCredentials: OAuthCredentials = {
           ...this.credentials,
           ...refreshed,
           authToken: refreshed.authToken,
           refreshToken: refreshed.refreshToken || refreshToken,
         };
-        this.saveCredentials(nextCredentials);
+        validateOAuthCredentials(nextCredentials);
+        // The server already rotated the token, even if the vault write fails.
+        this.credentials = nextCredentials;
+        this.credentialStore.write(nextCredentials);
         return nextCredentials.authToken;
       })();
+      const refresh: ActiveRefresh = { abort, promise, waiters: 0 };
+      this.activeRefresh = refresh;
+      // Clear on settle so a later caller never joins a stale refresh.
+      const settled = () => {
+        if (this.activeRefresh === refresh) this.activeRefresh = null;
+      };
+      promise.then(settled, settled);
     }
 
-    try {
-      return await this.refreshPromise;
-    } finally {
-      this.refreshPromise = null;
-    }
+    const refresh = this.activeRefresh;
+    refresh.waiters += 1;
+    const token = await waitFor(refresh.promise, signal, () => {
+      if (this.activeRefresh === refresh && --refresh.waiters === 0)
+        refresh.abort.abort(signal?.reason);
+    });
+    signal?.throwIfAborted();
+    return token;
   }
 
   getCredentials(): OAuthCredentials | null {
