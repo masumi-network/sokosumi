@@ -568,7 +568,7 @@ export async function cmoSeoAuditRoutine(cuso: Cuso, timeZone: string) {
   return {
     key: "cmo-weekly-seo-audit",
     name: "Weekly search check",
-    when: "Every Monday morning",
+    when: "Every week",
     description:
       "Checks your site the way Google reads it and tells you in the chat what to fix.",
     nextRunAt: live?.state === "ACTIVE" ? live.nextRunAt : null,
