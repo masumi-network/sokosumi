@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 
-import { checkPageErrors, test } from "./fixtures.ts";
+import { checkPageErrors, openDocument, test } from "./fixtures.ts";
 import { rejectNonEssentialCookies } from "./sign-up.ts";
 
 const title =
@@ -10,7 +10,7 @@ test("create, rename, archive, restore and complete a task", async ({
   signedInPage: page,
 }) => {
   test.setTimeout(60_000);
-  await page.goto("/tasks");
+  await openDocument(page, "/tasks");
   await rejectNonEssentialCookies(page);
   await expect(
     page.getByRole("button", { name: "View options" }),
@@ -103,7 +103,7 @@ test("create, rename, archive, restore and complete a task", async ({
   await page.getByRole("link", { name: "Archived tasks" }).click();
   await page.getByRole("button", { name: `Restore ${title}` }).click();
   await expect(page.getByText("is back on the board")).toBeVisible();
-  await page.goto("/tasks?status=DRAFT&sort=priority");
+  await openDocument(page, "/tasks?status=DRAFT&sort=priority");
   await expect(
     page
       .getByRole("list", { name: "Active filters" })
@@ -118,7 +118,7 @@ test("create, rename, archive, restore and complete a task", async ({
     page.getByRole("combobox", { name: "Status: Completed" }),
   ).toBeVisible();
   await expect(page.getByText("Task status updated")).toBeVisible();
-  await page.goto("/tasks");
+  await openDocument(page, "/tasks");
   const edge = page.getByRole("navigation", { name: "Columns past the edge" });
   await edge.getByRole("button", { name: /^Done\W*1 task$/ }).click();
   const done = page.getByRole("region", { name: "Done" });
@@ -130,5 +130,5 @@ test("create, rename, archive, restore and complete a task", async ({
       () => document.documentElement.scrollWidth - window.innerWidth,
     ),
   ).toBe(0);
-  await checkPageErrors(page, 3);
+  await checkPageErrors(page);
 });

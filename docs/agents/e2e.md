@@ -12,6 +12,10 @@ For signed-in journeys import `test` from `./fixtures.ts` and request `signedInP
 
 Run the signed-in pair with `pnpm --filter web exec playwright test tasks.spec.ts projects.spec.ts` against that stack. Give a Task an explicit name in the composer so the test needs no naming service. For Projects, check empty DESIGN.md rejection locally. A valid upload requires Vercel Blob, which the disposable stack lacks. A page-wide “Ready” match can pass even after the upload fails. Check the Brand card itself when adding editor coverage.
 
+The signed-in pair checks rendered screens. Router prefetch, loading shell timing and generated Task tags (including rechecks after renaming) remain in Vitest. On phone and tablet, each full document load currently reports one React hydration error #418. Check each load separately (two Projects loads and three Tasks loads). Desktop allows none. Remove the exception when the compact layout hydrates cleanly.
+
+The local stack lacks Vercel analytics scripts and working Ably credentials. Disposable users also have no Gravatar. The fixture checks console errors and browser 5xx responses, except for the analytics script 404 and MIME errors, avatar 404 and Ably auth 502 with its console messages. Every HTTP 500 fails.
+
 ## Run existing Vitest journeys
 
 ```bash

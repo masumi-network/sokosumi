@@ -1,15 +1,15 @@
 import { expect } from "@playwright/test";
 
-import { checkPageErrors, test } from "./fixtures.ts";
+import { checkPageErrors, openDocument, test } from "./fixtures.ts";
 import { rejectNonEssentialCookies } from "./sign-up.ts";
 
 const PROJECT = "E2E bakery launch";
 
-test("create a project, validate its DESIGN.md, hide, show and close it", async ({
+test("create a project, reject an empty DESIGN.md, hide, show and close it", async ({
   signedInPage: page,
 }) => {
   test.setTimeout(60_000);
-  await page.goto("/projects");
+  await openDocument(page, "/projects");
   await rejectNonEssentialCookies(page);
   await page.getByRole("heading", { name: "No projects yet" }).waitFor();
   await page
@@ -49,7 +49,7 @@ test("create a project, validate its DESIGN.md, hide, show and close it", async 
 
   // Hidden, the project leaves Open; a filter in Open points to Hidden and
   // opens it with the filter kept.
-  await page.goto("/projects");
+  await openDocument(page, "/projects");
   const card = page.getByRole("article").filter({ hasText: PROJECT });
   await card.getByRole("button", { name: "More actions" }).press("Enter");
   await page.getByRole("menuitem", { name: "Hide" }).press("Enter");
@@ -84,5 +84,5 @@ test("create a project, validate its DESIGN.md, hide, show and close it", async 
       () => document.documentElement.scrollWidth - window.innerWidth,
     ),
   ).toBe(0);
-  await checkPageErrors(page, 2);
+  await checkPageErrors(page);
 });
