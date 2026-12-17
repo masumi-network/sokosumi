@@ -123,4 +123,32 @@ describe.runIf(enabled)("Patrick's welcome on PostgreSQL", () => {
     );
     expect(await sendCmoWelcomeEmails(run)).toEqual({ sent: 1, failed: 0 });
   });
+
+  it("sends once when two sweeps race on separate connections", async () => {
+    const cmo = await seedSignUp("cmo");
+    const run = { shouldContinue: () => true, now: NOW };
+
+    const results = await Promise.all([
+      sendCmoWelcomeEmails(run),
+      sendCmoWelcomeEmails(run),
+    ]);
+
+    expect(results.reduce((sent, r) => sent + r.sent, 0)).toBe(1);
+    expect(m.sendEmail).toHaveBeenCalledTimes(1);
+    expect(await prisma.cusoEmailThread.count({ where: { userId: cmo } })).toBe(
+      1,
+    );
+  });
+
+  it("never welcomes someone email A already reached", async () => {
+    const cmo = await seedSignUp("cmo");
+    await prisma.cusoEmailThread.create({
+      data: { userId: cmo, state: "NO_REPLY", askKey: "recovery:a:1:x" },
+    });
+
+    expect(
+      await sendCmoWelcomeEmails({ shouldContinue: () => true, now: NOW }),
+    ).toEqual({ sent: 0, failed: 0 });
+    expect(m.sendEmail).not.toHaveBeenCalled();
+  });
 });

@@ -43,12 +43,8 @@ describe("CMO email sender", () => {
 
 describe("Patrick's sender", () => {
   it("sends from patrick@ on Cuso's verified domain", () => {
-    expect(
-      cmoFounderEmailFrom({ CUSO_EMAIL_FROM: "Cuso@Sandbox.cmo.xyz" }),
-    ).toBe("Patrick <patrick@sandbox.cmo.xyz>");
-  });
-
-  it("has no sender while Cuso email is off", () => {
-    expect(cmoFounderEmailFrom({ CUSO_EMAIL_FROM: undefined })).toBeNull();
+    expect(cmoFounderEmailFrom({ fromAddress: "cuso@sandbox.cmo.xyz" })).toBe(
+      "Patrick <patrick@sandbox.cmo.xyz>",
+    );
   });
 });

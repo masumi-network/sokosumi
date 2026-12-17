@@ -1,7 +1,7 @@
 import { sendEmail } from "@/clients/email.client";
 import { getEnv } from "@/config/env";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
-import { cmoFounderEmailFrom } from "@/lib/cuso-email/config";
+import { cmoFounderEmailFrom, cusoEmailConfig } from "@/lib/cuso-email/config";
 import prisma from "@/lib/db/prisma";
 import { emitCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
@@ -32,8 +32,9 @@ export async function sendCmoWelcomeEmails(options: {
   now?: Date;
 }): Promise<CmoWelcomeEmailsResult> {
   const result: CmoWelcomeEmailsResult = { sent: 0, failed: 0 };
-  const from = cmoFounderEmailFrom(getEnv());
-  if (!from) return result;
+  const config = cusoEmailConfig(getEnv());
+  if (!config) return result;
+  const from = cmoFounderEmailFrom(config);
   const now = options.now ?? new Date();
   const signUps = await prisma.signUpContext.findMany({
     where: {
@@ -41,7 +42,17 @@ export async function sendCmoWelcomeEmails(options: {
       createdAt: { gte: new Date(now.getTime() - WELCOME_WINDOW_MS) },
       user: {
         emailVerified: true,
-        cusoEmailThreads: { none: { askKey: WELCOME_ASK_KEY } },
+        // The welcome opens the sequence: never after A. A sign-up whose
+        // origin was corrected to `cmo` can get A first, from the Core that
+        // was live while the migration ran.
+        cusoEmailThreads: {
+          none: {
+            OR: [
+              { askKey: WELCOME_ASK_KEY },
+              { askKey: { startsWith: "recovery:" } },
+            ],
+          },
+        },
       },
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -103,7 +114,8 @@ async function welcome(
       data: { askEmailId: id },
     });
   } catch (error) {
-    // Not sent: free the row so the next sweep tries again.
+    // The row stands for a sent welcome: left behind, it would stop every
+    // later sweep from sending one.
     await prisma.cusoEmailThread
       .delete({ where: { id: rowId } })
       .catch(() => undefined);
