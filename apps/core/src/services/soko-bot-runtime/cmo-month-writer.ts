@@ -1039,7 +1039,11 @@ function pillarDrift(
   const other =
     strategy.pillars.find(({ name }) => {
       const tokens = seedTokens(name);
-      return !tokens.isDisjointFrom(distinct) && tokens.isSubsetOf(words);
+      return (
+        tokens.size >= 2 &&
+        !tokens.isDisjointFrom(distinct) &&
+        tokens.isSubsetOf(words)
+      );
     })?.name ??
     strategy.calendar.find((entry) => {
       if (

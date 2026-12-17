@@ -70,10 +70,22 @@ export function cmoV21Strategy(v20Strategy: SokoBotSkill): SokoBotSkill {
   };
 }
 
+const STANDARD_PILLARS_LINE =
+  '- pillars: the content pillars, 3 to 5 standard content pillars you cover, each named directly from the plain standard pillar names in the contentLanguage ("Education", "Product", "Social Proof", "Behind the Scenes", "Inspiration", "Entertainment", "Community", "Promotional"; never invented cryptic column titles)';
+
 /** The compiler owns pillar evidence and source IDs. Leave the frozen chat skills intact. */
 export function renderCmoStrategySkill(skill: SokoBotSkill): string {
   return skill.content
-    .replace(NEW_PILLARS_LINE, OLD_PILLARS_LINE)
+    .replace(
+      `${NEW_PILLARS_LINE} ("Lead routing", "Setup in minutes")`,
+      STANDARD_PILLARS_LINE,
+    )
+    .replace(
+      `${OLD_PILLARS_LINE} ("Lead routing", "Setup in minutes")`,
+      STANDARD_PILLARS_LINE,
+    )
+    .replace(NEW_PILLARS_LINE, STANDARD_PILLARS_LINE)
+    .replace(OLD_PILLARS_LINE, STANDARD_PILLARS_LINE)
     .replace(
       INDUSTRY_PILLARS,
       "- Ground topics in the buyer's world. Use industryResearch for market changes and buyer problems, and the Brand Brain for the team's work and customer proof.",

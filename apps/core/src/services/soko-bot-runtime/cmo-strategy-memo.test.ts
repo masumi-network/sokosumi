@@ -468,7 +468,7 @@ describe("cmoStrategyStepPrompt with memo and owner directives", () => {
     ]) {
       expect(system).toContain("3 to 5");
       expect(system).toContain("different primary job");
-      expect(system).toContain("2-4 word");
+      expect(system).toContain("plain standard pillar name");
       expect(system).toContain("at most one pillar");
       expect(system).toContain("sole core product");
       expect(system).toContain("founder lessons");
@@ -497,6 +497,10 @@ describe("cmoStrategyStepPrompt with memo and owner directives", () => {
       expect(s).toContain("3-Month Durability Test");
       expect(s).toContain("standard marketing pillar roles");
       expect(s).toContain("no single pillar above 40%");
+      expect(s).toContain(
+        "Education, Product, Social Proof, Behind the Scenes, Inspiration, Entertainment, Community, Promotional",
+      );
+      expect(s).not.toContain("Never use job labels");
     }
   });
 
@@ -539,8 +543,8 @@ describe("cmoStrategyStepPrompt with memo and owner directives", () => {
       expect(system).not.toContain("—");
     }
 
-    expect(CMO_STRATEGIST_SYSTEM).toContain("Customer Proof");
-    expect(CMO_STRATEGY_CRITIC_SYSTEM).toContain("Customer Proof");
+    expect(CMO_STRATEGIST_SYSTEM).toContain("Social Proof pillar");
+    expect(CMO_STRATEGY_CRITIC_SYSTEM).toContain("Social Proof pillar");
     expect(stepSystem).toContain("Brand-Led Thesis & Positioning:");
     expect(promptWithMemo).toContain(
       "sharp brand-led thesis (anchored in the business itself, never a single customer or case study)",
