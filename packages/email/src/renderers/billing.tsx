@@ -8,7 +8,11 @@ import type {
   CusoLowCreditsEmailProps,
   RenderedEmail,
 } from "../types.js";
-import { footerNote } from "./notification-shared.js";
+import {
+  buildGreeting,
+  footerNote,
+  linkInstructions,
+} from "./notification-shared.js";
 
 const BILLING_SCOPE = "notifications.billing";
 
@@ -20,7 +24,6 @@ export function renderLowBalanceEmail({
   settingsUrl,
 }: BillingLowBalanceEmailProps): Promise<RenderedEmail> {
   const { locale: lang, rich, t } = createEmailTranslator(locale);
-  const trimmedName = recipientName?.trim();
   const values = { credits: String(credits) };
   const body = t(`${BILLING_SCOPE}.lowBalance.body`, values);
 
@@ -30,10 +33,8 @@ export function renderLowBalanceEmail({
     body,
     footer: footerNote(rich, `${BILLING_SCOPE}.footer`, settingsUrl),
     lang,
-    greeting: trimmedName
-      ? t(`${BILLING_SCOPE}.greeting`, { name: trimmedName })
-      : t(`${BILLING_SCOPE}.greetingWithoutName`),
-    linkInstructions: t(`${BILLING_SCOPE}.linkInstructions`),
+    greeting: buildGreeting(t, recipientName),
+    linkInstructions: linkInstructions(t),
     preview: t(`${BILLING_SCOPE}.lowBalance.preview`, values),
     subject: t(`${BILLING_SCOPE}.lowBalance.subject`, values),
     title: t(`${BILLING_SCOPE}.lowBalance.title`),
@@ -52,7 +53,6 @@ export function renderCusoLowCreditsEmail({
 }: CusoLowCreditsEmailProps): Promise<RenderedEmail> {
   const { locale: lang, t } = createEmailTranslator(locale);
   const scope = `${BILLING_SCOPE}.cusoLowCredits`;
-  const trimmedName = recipientName?.trim();
   const values = { businessName, credits: String(credits), cusoName };
   const facts = [{ label: t(`${scope}.creditsLeft`), value: String(credits) }];
 
@@ -73,10 +73,8 @@ export function renderCusoLowCreditsEmail({
     facts,
     footer: t(`${scope}.footer`, values),
     lang,
-    greeting: trimmedName
-      ? t(`${BILLING_SCOPE}.greeting`, { name: trimmedName })
-      : t(`${BILLING_SCOPE}.greetingWithoutName`),
-    linkInstructions: t(`${BILLING_SCOPE}.linkInstructions`),
+    greeting: buildGreeting(t, recipientName),
+    linkInstructions: linkInstructions(t),
     preview: t(`${scope}.preview`, values),
     stage: cmoStage(t, "needsYou"),
     subject: t(`${scope}.subject`, values),
@@ -95,7 +93,6 @@ export function renderCmoMonthReadyEmail({
 }: CmoMonthReadyEmailProps): Promise<RenderedEmail> {
   const { locale: lang, t } = createEmailTranslator(locale);
   const scope = `${BILLING_SCOPE}.cmoMonthReady`;
-  const trimmedName = recipientName?.trim();
   const values = {
     businessName,
     cusoName,
@@ -108,10 +105,8 @@ export function renderCmoMonthReadyEmail({
     body: t(`${scope}.body`, values),
     footer: t(`${scope}.footer`, values),
     lang,
-    greeting: trimmedName
-      ? t(`${BILLING_SCOPE}.greeting`, { name: trimmedName })
-      : t(`${BILLING_SCOPE}.greetingWithoutName`),
-    linkInstructions: t(`${BILLING_SCOPE}.linkInstructions`),
+    greeting: buildGreeting(t, recipientName),
+    linkInstructions: linkInstructions(t),
     preview: t(`${scope}.preview`, values),
     stage: cmoStage(t, "monthReady"),
     subject: t(`${scope}.subject`, values),
