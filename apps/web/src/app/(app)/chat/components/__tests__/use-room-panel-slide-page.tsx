@@ -127,15 +127,17 @@ const twoFrames = () =>
 
 export function renderRoomPanelSlidePage({
   headerAtMount = true,
+  afterPanelChange = twoFrames,
 }: {
   headerAtMount?: boolean;
-} = {}): void {
+  afterPanelChange?: () => Promise<void>;
+} = {}) {
   const host = document.getElementById("fixture");
   if (!host) throw new Error("Missing fixture host");
   window.setPanel = async (width) => {
     flushSync(() => showPanel(width));
     // The slide starts from the ResizeObserver, after the next layout.
-    await twoFrames();
+    await afterPanelChange();
   };
   window.setHeader = async (shown) => {
     flushSync(() => showHeader(shown));
@@ -165,5 +167,7 @@ export function renderRoomPanelSlidePage({
       maxWidth: list ? Number.parseFloat(getComputedStyle(list).maxWidth) : 0,
     };
   };
-  createRoot(host).render(<App headerAtMount={headerAtMount} />);
+  const root = createRoot(host);
+  root.render(<App headerAtMount={headerAtMount} />);
+  return root;
 }
