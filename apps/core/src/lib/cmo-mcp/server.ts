@@ -106,12 +106,14 @@ import {
   assertCmoMcpPaidForWork,
   CMO_MCP_STATUS_SECTIONS,
   CMO_MCP_WAIT_TARGETS,
+  type CmoMcpStatusSection,
   formatCmoMcpStatus,
   readCmoMcpBillingSnapshot,
   requireCmoMcpCuso,
   requireCmoMcpOverview,
   waitForCmoMcpTarget,
 } from "./status";
+import { attachCmoViews, cmoViewMeta, withCmoView } from "./views";
 
 export interface CmoMcpRequestContext {
   caller: CmoMcpCaller | null;
@@ -335,6 +337,8 @@ export function createCmoMcpServer(
   // `skills/list`, `skills/get`, `skill://cuso/{slug}/SKILL.md` resources,
   // SHA-256 digests, and `capabilities.extensions["io.modelcontextprotocol/skills"]`.
   skillCatalog.attach(server);
+  // MCP Apps: CMO's views under `ui://cmo/`, rendered by Claude and ChatGPT.
+  attachCmoViews(server);
 
   // ===========================================================================
   // 1. cuso_plans (public pre-signup plan & pricing discovery)
@@ -507,6 +511,44 @@ export function createCmoMcpServer(
       }),
   );
 
+  /** `cuso_get_status`'s answer; `cuso_show_today` shows its overview. */
+  const readStatus = async (args: {
+    projectId: string;
+    section: CmoMcpStatusSection;
+  }): Promise<CallToolResult> => {
+    const caller = requireAuthenticatedCaller(context);
+    if (caller.accessLevel === "pending_payment") {
+      if (args.section !== "overview" && args.section !== "billing") {
+        throw new CmoPaymentRequiredError(
+          "Only overview and billing status are available before Polar subscription confirmation.",
+        );
+      }
+      const snapshot = await readCmoMcpBillingSnapshot(caller, args.projectId);
+      return jsonToolResult({
+        projectId: snapshot.cuso.projectId,
+        businessName: snapshot.cuso.businessName,
+        websiteUrl: snapshot.cuso.websiteUrl,
+        stage: snapshot.paid ? "researching" : "awaiting_subscription",
+        subscriptionActive: snapshot.subscribed,
+        paid: snapshot.paid,
+        researchStarted: snapshot.researchStarted,
+        billing: {
+          tier: snapshot.tier,
+          interval: snapshot.billing.interval,
+          status: snapshot.billing.status,
+          hasTesterCredits: snapshot.hasTesterCredits,
+          periodEnd: snapshot.billing.periodEnd?.toISOString() ?? null,
+          cancelAtPeriodEnd: snapshot.billing.cancelAtPeriodEnd,
+        },
+        nextAction: snapshot.paid
+          ? "Subscription confirmed. Retry your operational tool call now."
+          : "Share the Polar checkout URL with the owner (or call cuso_get_checkout_link) and wait with cuso_wait(target='subscription').",
+      });
+    }
+    const overview = await requireCmoMcpOverview(caller, args.projectId);
+    return jsonToolResult(formatCmoMcpStatus(overview, args.section));
+  };
+
   // ===========================================================================
   // 3. cuso_get_status
   // ===========================================================================
@@ -530,43 +572,34 @@ export function createCmoMcpServer(
         openWorldHint: false,
       },
     },
+    (args) => runTool(() => readStatus(args)),
+  );
+
+  // ===========================================================================
+  // 3b. cuso_show_today (the overview as CMO's Today view, MCP Apps)
+  // ===========================================================================
+  server.registerTool(
+    "cuso_show_today",
+    {
+      title: "Show Cuso's Today",
+      description:
+        "Show the owner Cuso's Today as a CMO.xyz view: where Cuso stands, the hiring steps, what waits for the owner, this month's posts, what goes out next and the connected channels. Takes cuso_get_status's projectId and returns its overview. Nothing in the view approves: each item opens its page in CMO.xyz. Use it when the owner wants to see where Cuso stands; use cuso_get_status when you only need the data.",
+      inputSchema: z.object({ projectId: z.string().uuid() }),
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+      _meta: cmoViewMeta("today"),
+    },
     (args) =>
-      runTool(async () => {
-        const caller = requireAuthenticatedCaller(context);
-        if (caller.accessLevel === "pending_payment") {
-          if (args.section !== "overview" && args.section !== "billing") {
-            throw new CmoPaymentRequiredError(
-              "Only overview and billing status are available before Polar subscription confirmation.",
-            );
-          }
-          const snapshot = await readCmoMcpBillingSnapshot(
-            caller,
-            args.projectId,
-          );
-          return jsonToolResult({
-            projectId: snapshot.cuso.projectId,
-            businessName: snapshot.cuso.businessName,
-            websiteUrl: snapshot.cuso.websiteUrl,
-            stage: snapshot.paid ? "researching" : "awaiting_subscription",
-            subscriptionActive: snapshot.subscribed,
-            paid: snapshot.paid,
-            researchStarted: snapshot.researchStarted,
-            billing: {
-              tier: snapshot.tier,
-              interval: snapshot.billing.interval,
-              status: snapshot.billing.status,
-              hasTesterCredits: snapshot.hasTesterCredits,
-              periodEnd: snapshot.billing.periodEnd?.toISOString() ?? null,
-              cancelAtPeriodEnd: snapshot.billing.cancelAtPeriodEnd,
-            },
-            nextAction: snapshot.paid
-              ? "Subscription confirmed. Retry your operational tool call now."
-              : "Share the Polar checkout URL with the owner (or call cuso_get_checkout_link) and wait with cuso_wait(target='subscription').",
-          });
-        }
-        const overview = await requireCmoMcpOverview(caller, args.projectId);
-        return jsonToolResult(formatCmoMcpStatus(overview, args.section));
-      }),
+      runTool(async () =>
+        withCmoView(
+          await readStatus({ projectId: args.projectId, section: "overview" }),
+          "today",
+        ),
+      ),
   );
 
   // ===========================================================================

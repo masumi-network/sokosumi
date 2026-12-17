@@ -1396,13 +1396,14 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     const byName = new Map(
       toolsRes.data.result.tools.map((tool) => [tool.name, tool.annotations]),
     );
-    expect(byName.size).toBe(34);
+    expect(byName.size).toBe(35);
 
     const pureReadTools = [
       "cuso_plans",
       "cuso_skills_read",
       "cuso_list",
       "cuso_get_status",
+      "cuso_show_today",
       "cuso_wait",
       "cuso_chat_history",
       "cuso_piece_text_read",

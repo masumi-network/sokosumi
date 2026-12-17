@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { z } from "zod";
+import type { ViewContext } from "../../shell/BrandedShell.tsx";
 import { Markdown } from "../../shell/Markdown.tsx";
 import {
   groupsOf,
@@ -7,7 +8,6 @@ import {
   InputSchema,
   SchemaForm,
 } from "../../shell/SchemaForm.tsx";
-import type { ViewContext } from "../../shell/Shell.tsx";
 import { t } from "../../shell/text.ts";
 
 /** `jobs_input_request`'s result: the agent's schema arrives as JSON text. */

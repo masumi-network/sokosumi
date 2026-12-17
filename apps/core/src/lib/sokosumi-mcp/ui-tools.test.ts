@@ -104,6 +104,14 @@ describe("viewIdOf", () => {
     );
   });
 
+  it("reads CMO's views only when asked for them, and never the other way", () => {
+    expect(viewIdOf("ui://cmo/today.00000000.html", "cmo")).toBe("today");
+    expect(viewIdOf("ui://cmo/today.00000000.html")).toBeUndefined();
+    expect(
+      viewIdOf("ui://sokosumi/tasks-board.00000000.html", "cmo"),
+    ).toBeUndefined();
+  });
+
   it("refuses anything else", () => {
     for (const uri of [
       "ui://sokosumi/job-status.html",

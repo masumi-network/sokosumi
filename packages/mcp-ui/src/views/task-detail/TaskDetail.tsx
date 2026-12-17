@@ -1,8 +1,8 @@
 import { Bot, Building2, ChevronDown } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { z } from "zod";
+import type { ViewContext } from "../../shell/BrandedShell.tsx";
 import { Markdown } from "../../shell/Markdown.tsx";
-import type { ViewContext } from "../../shell/Shell.tsx";
 import {
   formatDateTime,
   formatDay,

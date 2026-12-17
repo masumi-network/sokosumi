@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { isUnderBase } from "./text.ts";
+import { isUnderBase } from "./links.ts";
 
 /**
  * Record text as Markdown, the subset Web's descriptions use (GFM with

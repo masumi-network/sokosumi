@@ -1,6 +1,6 @@
 import { createMcpHandler } from "@modelcontextprotocol/server";
+import { CMO_MCP_UI } from "@sokosumi/mcp-ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import type { CmoMcpCaller } from "./auth";
 
 const h = vi.hoisted(() => ({
@@ -180,7 +180,7 @@ const PENDING_PAYMENT_CALLER: CmoMcpCaller = {
   accessLevel: "pending_payment",
 };
 
-/** Exact set of 34 curated CMO.xyz MCP tools registered by `createCmoMcpServer`. */
+/** Exact set of 35 curated CMO.xyz MCP tools registered by `createCmoMcpServer`. */
 const EXPECTED_TOOL_NAMES = [
   "cuso_ads_budget",
   "cuso_agent_tokens_list",
@@ -205,6 +205,7 @@ const EXPECTED_TOOL_NAMES = [
   "cuso_register",
   "cuso_seo_read",
   "cuso_seo_work",
+  "cuso_show_today",
   "cuso_skills_read",
   "cuso_strategy_answer_question",
   "cuso_strategy_approve",
@@ -258,6 +259,7 @@ const AUTHENTICATED_TOOL_SMOKE_ARGS: Record<string, Record<string, unknown>> = {
   cuso_presenter: { projectId: PROJECT_ID, action: "clear" },
   cuso_seo_read: { projectId: PROJECT_ID, view: "overview" },
   cuso_seo_work: { projectId: PROJECT_ID, action: "request_ideas" },
+  cuso_show_today: { projectId: PROJECT_ID },
   cuso_strategy_answer_question: {
     projectId: PROJECT_ID,
     questionId: "q-1",
@@ -472,7 +474,7 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       ...EXPECTED_TOOL_NAMES,
     ]);
-    expect(tools).toHaveLength(34);
+    expect(tools).toHaveLength(35);
 
     for (const tool of tools) {
       expect(tool.title, `${tool.name} title`).toBeTruthy();
@@ -1151,5 +1153,129 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
     expect(body.error).toBe("conflict");
     expect(body.message).toContain("This Cuso");
     expect(body.message).not.toMatch(/soko\s*bot/i);
+  });
+});
+
+describe("CMO.xyz views (MCP Apps, ADR 0083 and 0088)", () => {
+  const overview = {
+    projectId: PROJECT_ID,
+    businessName: "Acme",
+    stage: "active",
+    waitingDraftCount: 2,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    h.requireCmoMcpOverview.mockResolvedValue({ projectId: PROJECT_ID });
+    h.formatCmoMcpStatus.mockReturnValue(overview);
+  });
+
+  it("advertises the MCP Apps extension", async () => {
+    const init = await rpcCall<{
+      result?: { capabilities: { extensions?: Record<string, unknown> } };
+    }>(null, {
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-06-18",
+        capabilities: {},
+        clientInfo: { name: "test", version: "1.0.0" },
+      },
+    });
+    expect(init.data.result?.capabilities.extensions).toHaveProperty([
+      "io.modelcontextprotocol/ui",
+    ]);
+  });
+
+  it("links cuso_show_today to the Today view, read-only", async () => {
+    const list = await rpcCall<{
+      result: {
+        tools: Array<
+          ListedTool & { _meta?: { ui?: { resourceUri?: string } } }
+        >;
+      };
+    }>(null, { method: "tools/list", params: {} });
+    const show = list.data.result.tools.find(
+      (tool) => tool.name === "cuso_show_today",
+    );
+    expect(show?._meta?.ui?.resourceUri).toBe(CMO_MCP_UI.today.uri);
+    expect(show?.annotations?.readOnlyHint).toBe(true);
+    expect(show?.description).toContain("cuso_get_status");
+    // UI belongs to the show tool only: the data twin stays plain.
+    expect(
+      list.data.result.tools.find((tool) => tool.name === "cuso_get_status"),
+    ).not.toHaveProperty("_meta.ui");
+  });
+
+  it("ships a show tool for every CMO view", async () => {
+    const list = await rpcCall<{
+      result: { tools: Array<{ _meta?: { ui?: { resourceUri?: string } } }> };
+    }>(null, { method: "tools/list", params: {} });
+    const shown = list.data.result.tools.flatMap(
+      (tool) => tool._meta?.ui?.resourceUri ?? [],
+    );
+    expect(shown.sort()).toEqual(
+      Object.values(CMO_MCP_UI)
+        .map((view) => view.uri)
+        .sort(),
+    );
+  });
+
+  it("returns cuso_get_status's overview with the view and CMO's link base", async () => {
+    const call = await rpcCall<{
+      result?: {
+        structuredContent?: unknown;
+        _meta?: Record<string, unknown>;
+        isError?: boolean;
+      };
+    }>(ACTIVE_AGENT_CALLER, {
+      method: "tools/call",
+      params: { name: "cuso_show_today", arguments: { projectId: PROJECT_ID } },
+    });
+    expect(call.data.result?.isError).toBeFalsy();
+    expect(h.formatCmoMcpStatus).toHaveBeenCalledWith(
+      { projectId: PROJECT_ID },
+      "overview",
+    );
+    expect(call.data.result?.structuredContent).toEqual(overview);
+    expect(call.data.result?._meta).toEqual({
+      ui: { resourceUri: CMO_MCP_UI.today.uri },
+      cmo: { webBaseUrl: "https://app.cmo.xyz" },
+    });
+  });
+
+  it("lists and reads the view under ui://cmo/, whatever the hash", async () => {
+    const list = await rpcCall<{
+      result: { resources: Array<{ uri: string; mimeType?: string }> };
+    }>(null, { method: "resources/list", params: {} });
+    expect(list.data.result.resources).toContainEqual(
+      expect.objectContaining({
+        uri: CMO_MCP_UI.today.uri,
+        mimeType: "text/html;profile=mcp-app",
+      }),
+    );
+
+    for (const uri of [CMO_MCP_UI.today.uri, "ui://cmo/today.00000000.html"]) {
+      const read = await rpcCall<{
+        result?: {
+          contents: Array<{ uri: string; mimeType: string; text: string }>;
+        };
+      }>(null, { method: "resources/read", params: { uri } });
+      expect(read.data.result?.contents).toEqual([
+        {
+          uri,
+          mimeType: "text/html;profile=mcp-app",
+          text: CMO_MCP_UI.today.html,
+        },
+      ]);
+    }
+    expect(CMO_MCP_UI.today.html).not.toMatch(/sokosumi/i);
+  });
+
+  it("refuses a view it does not have", async () => {
+    const read = await rpcCall<{ error?: { message: string } }>(null, {
+      method: "resources/read",
+      params: { uri: "ui://cmo/tasks-board.00000000.html" },
+    });
+    expect(read.data.error).toBeDefined();
   });
 });

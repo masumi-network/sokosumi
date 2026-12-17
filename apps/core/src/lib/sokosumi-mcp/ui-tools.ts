@@ -75,12 +75,17 @@ export const UI_MIME_TYPE = "text/html;profile=mcp-app";
 /** The MCP Apps extension a server advertises in its capabilities. */
 export const UI_EXTENSION = "io.modelcontextprotocol/ui";
 
-const VIEW_URI = /^ui:\/\/sokosumi\/([^/.]+)\.[0-9a-f]{8}\.html$/;
+const VIEW_URI = /^ui:\/\/(sokosumi|cmo)\/([^/.]+)\.[0-9a-f]{8}\.html$/;
 
 /**
- * The view id in `ui://sokosumi/<id>.<hash8>.html`, whatever the hash: a
- * conversation from before a deploy still holds the old one.
+ * The view id in `ui://<authority>/<id>.<hash8>.html`, whatever the hash: a
+ * conversation from before a deploy still holds the old one. Sokosumi's
+ * server reads `sokosumi`, CMO.xyz's reads `cmo` (`cmo-mcp/views.ts`).
  */
-export function viewIdOf(uri: string): string | undefined {
-  return VIEW_URI.exec(uri)?.[1];
+export function viewIdOf(
+  uri: string,
+  authority: "sokosumi" | "cmo" = "sokosumi",
+): string | undefined {
+  const match = VIEW_URI.exec(uri);
+  return match?.[1] === authority ? match[2] : undefined;
 }
