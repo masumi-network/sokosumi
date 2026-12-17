@@ -32,6 +32,7 @@ import { runCoworkersCommand } from "./commands/coworkers.js";
 import {
   type CoworkerSetupContext,
   defaultCoworkerSetupContext,
+  parseSetupAgent,
   runCoworkersSetup,
 } from "./commands/coworkers-setup.js";
 import { runDiscoverCommand } from "./commands/discover.js";
@@ -326,16 +327,20 @@ export async function runCli(
     await printHelp(helpWords, options, dependencies, stdout);
     return { help: true };
   }
+  const setup = positionals[0] === "coworkers" && positionals[1] === "setup";
+  // coworkers setup takes --agent and --yes; every other install flag stays misplaced there.
   const installFlag = (
     ["agent", "skill", "global", "project", "yes"] as const
-  ).find((name) => options[name] !== undefined);
-  const setup = positionals[0] === "coworkers" && positionals[1] === "setup";
+  ).find(
+    (name) =>
+      options[name] !== undefined &&
+      !(setup && (name === "agent" || name === "yes")),
+  );
   const misplaced = options.all
     ? "--all only works with sokosumi help."
     : installFlag &&
-        !(positionals[0] === "skills" && positionals[1] === "install") &&
-        !(installFlag === "yes" && setup)
-      ? `--${installFlag} only works with sokosumi skills install${installFlag === "yes" ? " and coworkers setup" : ""}.`
+        !(positionals[0] === "skills" && positionals[1] === "install")
+      ? `--${installFlag} only works with sokosumi skills install${installFlag === "yes" || installFlag === "agent" ? " and coworkers setup" : ""}.`
       : undefined;
   if (misplaced) {
     const error = new Error(misplaced);
@@ -518,6 +523,7 @@ export async function runCli(
 
   let session: CliSession;
   try {
+    if (setup) parseSetupAgent(options);
     session = bootstrapCliSession({
       environment: dependencies.env || process.env,
       loadFiles: dependencies.env === undefined,

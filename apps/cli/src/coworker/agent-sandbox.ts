@@ -24,7 +24,15 @@ import {
   type Socket,
 } from "node:net";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import {
+  basename,
+  delimiter,
+  dirname,
+  isAbsolute,
+  join,
+  resolve,
+  sep,
+} from "node:path";
 
 import {
   assertPinnedClaude,
@@ -109,6 +117,24 @@ export interface ConfinedAgent {
 
 function real(path: string): string {
   return realpathSync.native(path);
+}
+
+/**
+ * `real`, but a folder not made yet (the install's) counts under its nearest
+ * existing parent. A link that cannot be resolved is unsafe, not absent.
+ */
+function seen(path: string): string {
+  const absolute = resolve(path);
+  if (lstatSync(absolute, { throwIfNoEntry: false }))
+    try {
+      return real(absolute);
+    } catch {
+      throw new Error(`${path} is a link that cannot be resolved`);
+    }
+  const parent = dirname(absolute);
+  return parent === absolute
+    ? absolute
+    : join(seen(parent), basename(absolute));
 }
 
 function within(path: string, parent: string): boolean {
@@ -478,9 +504,9 @@ export function checkAgentFolders(
   modulesPath: string,
   homePath: string | undefined,
 ): void {
-  const cwd = cwdPath === undefined ? undefined : real(cwdPath);
-  const modules = real(modulesPath);
-  const home = homePath === undefined ? undefined : real(homePath);
+  const cwd = cwdPath === undefined ? undefined : seen(cwdPath);
+  const modules = seen(modulesPath);
+  const home = homePath === undefined ? undefined : seen(homePath);
   if (cwd) refuseBroad(cwd, "--cwd");
   refuseBroad(dirname(modules), "The agent's install directory");
   if (cwd && (within(cwd, modules) || within(modules, cwd))) {
@@ -497,6 +523,25 @@ export function checkAgentFolders(
         "--agent-home must not overlap --cwd or the agent's install",
       );
     }
+  }
+}
+
+/** What npm writes (the install folder) must not overlap the working folder or the agent home. */
+export function checkInstallPrefix(
+  prefix: string,
+  cwdPath: string | undefined,
+  homePath: string | undefined,
+): void {
+  const root = seen(prefix);
+  refuseBroad(root, "The agent's install directory");
+  for (const [path, flag] of [
+    [cwdPath, "--cwd"],
+    [homePath, "--agent-home"],
+  ] as const) {
+    if (path === undefined) continue;
+    const other = seen(path);
+    if (within(root, other) || within(other, root))
+      throw new Error(`${flag} must not overlap the agent's install folder`);
   }
 }
 
