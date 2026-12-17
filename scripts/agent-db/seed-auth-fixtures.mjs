@@ -441,6 +441,53 @@ async function upsertFixtureOrganization(
   return organizationId;
 }
 
+/** One fresh owner per Playwright test. The disposable database owns teardown. */
+export async function seedPlaywrightUser() {
+  const databaseUrl = process.env.DATABASE_URL;
+  // Container jobs reach the disposable service by its Actions service name.
+  if (
+    process.env.GITHUB_ACTIONS !== "true" ||
+    databaseUrl !== "postgresql://user:password@postgres:5432/soko_e2e"
+  ) {
+    assertAgentFixtureSafety({ databaseUrl, force: true });
+    const target = new URL(databaseUrl);
+    if (target.pathname !== "/soko_e2e" || target.search) {
+      throw new Error(
+        "Playwright requires a disposable local soko_e2e database",
+      );
+    }
+  }
+  const [{ hashPassword }, { default: pg }] = await Promise.all([
+    importFromCore("better-auth/crypto"),
+    importFromCore("pg"),
+  ]);
+  const slug = `e2e-${randomUUID()}`;
+  const email = `${slug}@sokosumi.test`;
+  const password = randomUUID();
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    await client.query("BEGIN");
+    const { userId } = await upsertFixtureUser(
+      client,
+      { email, name: "Playwright", role: "user" },
+      await hashPassword(password),
+      sharedTable,
+      networkSchemas,
+    );
+    await upsertFixtureOrganization(
+      client,
+      userId,
+      { name: "Test Studio", slug },
+      sharedTable,
+    );
+    await client.query("COMMIT");
+    return { email, password };
+  } finally {
+    await client.end();
+  }
+}
+
 /**
  * The database to seed: the URL the caller passes (the provisioner), else the
  * environment's, which `with-db.mjs` sets from the provisioned URLs file.
