@@ -3919,6 +3919,16 @@ const KNOWN_TAKE_DEFECT_KINDS = new Set([
   "wrong aspect ratio",
 ]);
 
+const KNOWN_MODEL_DEFECT_CATEGORIES = new Set([
+  "anatomy",
+  "garbled_objects",
+  "unwanted_text",
+  "unsafe",
+  "wrong_scene",
+  "identity_mismatch",
+  "motion_glitch",
+]);
+
 function classifyCommercialErrorCode(error: unknown): string {
   try {
     const message = error instanceof Error ? error.message : "";
@@ -3931,9 +3941,16 @@ function classifyCommercialErrorCode(error: unknown): string {
   }
 }
 
-function classifyTakeDefectKind(defect: string | undefined): string | null {
+function classifyTakeDefectKind(
+  defect: string | undefined,
+  defectCategory?: string,
+): string | null {
   if (!defect) return null;
-  return KNOWN_TAKE_DEFECT_KINDS.has(defect) ? defect : "model_review";
+  if (KNOWN_TAKE_DEFECT_KINDS.has(defect)) return defect;
+  if (defectCategory && KNOWN_MODEL_DEFECT_CATEGORIES.has(defectCategory)) {
+    return `model_review:${defectCategory}`;
+  }
+  return "model_review";
 }
 
 export interface CreateShortVideoJobInput {
@@ -7254,7 +7271,10 @@ async function storeLiveMedia(
             takeName: film.takes.at(-1)?.name ?? null,
             takeCount: film.takes.length,
             defectCount: film.takes.filter((t) => Boolean(t.defect)).length,
-            lastDefectKind: classifyTakeDefectKind(film.takes.at(-1)?.defect),
+            lastDefectKind: classifyTakeDefectKind(
+              film.takes.at(-1)?.defect,
+              film.takes.at(-1)?.defectCategory,
+            ),
           }
         : undefined;
       recordCoreWarning(

@@ -146,10 +146,20 @@ it("truncates long rejection reasons to 170 characters without failing schema va
   });
   const outputParser = generate.mock.lastCall?.[0].output;
   const parsed = await outputParser.parseCompleteOutput(
-    { text: JSON.stringify({ accepted: false, reason: longReason }) },
+    {
+      text: JSON.stringify({
+        accepted: false,
+        category: "unwanted_text",
+        reason: longReason,
+      }),
+    },
     { response: {}, usage: {}, finishReason: "stop" },
   );
-  expect(parsed.reason).toBe(longReason);
+  expect(parsed).toEqual({
+    accepted: false,
+    category: "unwanted_text",
+    reason: longReason,
+  });
   await expect(
     outputParser.parseCompleteOutput(
       { text: JSON.stringify({ accepted: false, reason: "A".repeat(501) }) },
