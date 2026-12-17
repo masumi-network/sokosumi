@@ -67,6 +67,8 @@ function hasUsableExpiry(expiresAt: string | null | undefined): boolean {
   return Number.isFinite(expiry) && Date.now() < expiry - 5 * 60 * 1000;
 }
 
+const REFRESH_TIMEOUT_MS = 30_000;
+
 export class AuthManager {
   private readonly credentialStore: CredentialStore<OAuthCredentials>;
   private readonly apiKeyStore: CredentialStore<UserApiKeyCredentials>;
@@ -76,6 +78,8 @@ export class AuthManager {
   private apiKeyCredentials: UserApiKeyCredentials | null | undefined;
   private apiKeyPersistent: boolean;
   private refreshPromise: Promise<string | null> | null;
+  private refreshAbort: AbortController | null = null;
+  private refreshWaiters = 0;
 
   constructor({
     credentialStore = createCredentialStore<OAuthCredentials>(),
@@ -222,9 +226,15 @@ export class AuthManager {
     ).trim();
     if (!refreshToken || !resolvedClientId) return null;
 
-    // The first caller's signal controls the shared refresh. All callers
-    // within one command must use the same signal.
+    // The refresh is shared, so it must not take any one caller's signal: an
+    // abort by the first caller would fail every caller that joined it, and
+    // could land after the server rotated the refresh token. It keeps its own
+    // bounded timeout; each caller only stops waiting on its own signal.
+    signal?.throwIfAborted();
     if (!this.refreshPromise) {
+      const refreshAbort = new AbortController();
+      this.refreshAbort = refreshAbort;
+      this.refreshWaiters = 0;
       this.refreshPromise = (async () => {
         const refreshed = await this.refreshTokenFn({
           authBaseUrl:
@@ -235,7 +245,10 @@ export class AuthManager {
             environment.SOKOSUMI_OAUTH_CLIENT_SECRET ||
             undefined,
           refreshToken,
-          ...(signal && { signal }),
+          signal: AbortSignal.any([
+            refreshAbort.signal,
+            AbortSignal.timeout(REFRESH_TIMEOUT_MS),
+          ]),
         });
         const nextCredentials: OAuthCredentials = {
           ...this.credentials,
@@ -248,11 +261,30 @@ export class AuthManager {
       })();
     }
 
-    try {
-      return await this.refreshPromise;
-    } finally {
-      this.refreshPromise = null;
+    const shared = this.refreshPromise;
+    // Clear on settle (not per caller) so a later caller never joins a stale refresh.
+    const settled = () => {
+      if (this.refreshPromise === shared) this.refreshPromise = null;
+    };
+    shared.then(settled, settled);
+    if (!signal) {
+      this.refreshWaiters += 1;
+      return shared;
     }
+    this.refreshWaiters += 1;
+    const abort = this.refreshAbort;
+    return new Promise<string | null>((resolve, reject) => {
+      const onAbort = () => {
+        reject(signal.reason);
+        // Close the connection only once no caller is still waiting on it.
+        if (--this.refreshWaiters === 0 && this.refreshPromise === shared)
+          abort?.abort(signal.reason);
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      shared
+        .then(resolve, reject)
+        .finally(() => signal.removeEventListener("abort", onAbort));
+    });
   }
 
   getCredentials(): OAuthCredentials | null {

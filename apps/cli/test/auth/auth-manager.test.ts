@@ -53,12 +53,17 @@ test("refreshes an expired OAuth session and persists the new token", async () =
   });
 
   assert.equal(token, "fresh-access-token");
-  assert.deepEqual(refreshRequest, {
-    authBaseUrl: "https://api.example.test/auth",
-    clientId: "cli-client",
-    clientSecret: undefined,
-    refreshToken: "refresh-token",
-  });
+  assert.ok(refreshRequest?.signal instanceof AbortSignal);
+  assert.deepEqual(
+    { ...refreshRequest, signal: undefined },
+    {
+      authBaseUrl: "https://api.example.test/auth",
+      clientId: "cli-client",
+      clientSecret: undefined,
+      refreshToken: "refresh-token",
+      signal: undefined,
+    },
+  );
   assert.deepEqual(writes, [
     {
       authToken: "fresh-access-token",
@@ -246,4 +251,51 @@ test("keeps an API key in memory when no vault is available", () => {
 
   assert.equal(manager.getAuthToken(), "soko_mainnet_key");
   assert.equal(manager.isApiKeyPersistent(), false);
+});
+
+test("a concurrent caller's abort does not cancel the shared refresh for other callers", async () => {
+  const writes: OAuthCredentials[] = [];
+  let refreshSignal: AbortSignal | undefined;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const manager = new AuthManager({
+    credentialStore: {
+      read: () => ({
+        authToken: "expired-access-token",
+        refreshToken: "refresh-token",
+        expiresAt: "2020-01-01T00:00:00.000Z",
+      }),
+      write: (credentials) => {
+        writes.push(credentials);
+      },
+      clear: () => {},
+    },
+    apiKeyStore: emptyApiKeyStore,
+    refreshTokenFn: async (request) => {
+      refreshSignal = request.signal;
+      await gate;
+      if (refreshSignal?.aborted) throw refreshSignal.reason;
+      return { authToken: "fresh", refreshToken: "rotated-refresh-token" };
+    },
+    environment: {},
+  });
+  const first = new AbortController();
+  const firstCall = manager.getAuthTokenAsync({
+    clientId: "cli-client",
+    authBaseUrl: "https://api.sokosumi.com/auth",
+    signal: first.signal,
+  });
+  const secondCall = manager.getAuthTokenAsync({
+    clientId: "cli-client",
+    authBaseUrl: "https://api.sokosumi.com/auth",
+    signal: new AbortController().signal,
+  });
+  first.abort(new Error("first timed out"));
+  release();
+
+  await assert.rejects(firstCall, /first timed out/);
+  assert.equal(await secondCall, "fresh");
+  assert.equal(writes.at(-1)?.refreshToken, "rotated-refresh-token");
 });
