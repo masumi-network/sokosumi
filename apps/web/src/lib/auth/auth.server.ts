@@ -458,10 +458,6 @@ export const getSignInProviders = cache(
   },
 );
 
-export async function isXSignInEnabled(): Promise<boolean> {
-  return (await getSignInProviders()).twitter;
-}
-
 const getCachedOAuthClientPublic = cache(
   async (
     clientId: string,

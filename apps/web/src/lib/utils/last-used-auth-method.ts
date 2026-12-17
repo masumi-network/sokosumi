@@ -1,34 +1,25 @@
-export type LastUsedAuthMethod =
-  | "google"
-  | "microsoft"
-  | "twitter"
-  | "claude"
-  | "passkey"
-  | "email-otp"
-  | "email";
+const LAST_USED_AUTH_METHODS = [
+  "google",
+  "microsoft",
+  "twitter",
+  "claude",
+  "passkey",
+  "email-otp",
+  "email",
+] as const;
+
+export type LastUsedAuthMethod = (typeof LAST_USED_AUTH_METHODS)[number];
 
 /** The methods with a button of their own beside the email. */
-export type ProviderAuthMethod = Extract<
+export type ProviderAuthMethod = Exclude<
   LastUsedAuthMethod,
-  "google" | "microsoft" | "twitter" | "claude" | "passkey"
+  "email-otp" | "email"
 >;
 
 export function parseLastUsedAuthMethod(
   value?: string,
 ): LastUsedAuthMethod | null {
-  if (
-    value === "google" ||
-    value === "microsoft" ||
-    value === "twitter" ||
-    value === "claude" ||
-    value === "passkey" ||
-    value === "email-otp" ||
-    value === "email"
-  ) {
-    return value;
-  }
-
-  return null;
+  return LAST_USED_AUTH_METHODS.find((method) => method === value) ?? null;
 }
 
 /** Better Auth names a password sign-in `email` and a code `email-otp`. */

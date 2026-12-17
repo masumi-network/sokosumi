@@ -18,6 +18,8 @@ A founder who adds the CMO.xyz connector in Claude can pick "Continue with Claud
   - `error=claude_terms_required` when Claude confirmed the address. Web shows CMO's terms with "Create account". That button posts `xSignUpAttempt` and the signed `oauth_query` to `POST /auth/claude/sign-up`, which creates the account and its Claude link and starts the session. The OAuth provider then continues to the consent page.
   - `error=x_email_required` when it did not. Web shows the terms with the email code.
 
+  Web's terms step (`ClaudeTermsSignUp`) is CMO-branded and shows only for a `cmo:mcp` request. Log in offers "Continue with Claude" for the same requests when Core reports `claude` on `/auth/social-providers`.
+
   The endpoint needs the callback's proof cookie, takes each attempt once, and refuses an address that gained an account in the meantime (`x_account_exists`). Web counts the sign-up on that page, as it does for email-code sign-ups.
 - **Only the subject is stored.** The account row keeps the `sub`. Core drops Claude's access token, refresh token and ID token, which hold the address and name. Deleting the user cascades to the account row, so the `sub` goes with the account. That meets the Linked Identity Terms' 30-day rule.
 - **`idp_hint=claude` counts only for CMO.xyz** (`apps/core/src/lib/auth-claude-idp-hint.ts`). It needs the `cmo:mcp` scope, a CMO MCP resource and the provider switched on. Anything else ignores it.
@@ -29,7 +31,6 @@ A founder who adds the CMO.xyz connector in Claude can pick "Continue with Claud
 
 ## Not yet
 
-- **The terms page.** Web builds the CMO-branded terms step (`claude_terms_required`) in the Web PR. Until then, the page has nothing to show for that error.
 - **First and last name.** Claude sends one `name`. A two-word name fills both fields. One word, or no name (then the part of the address before the `@`), leaves the last name to onboarding, as a Google account without `family_name` does.
-- **Email-code page copy.** Web's pending sign-up page says X. A Claude sign-up shows that page until Web's CMO-branded variant names Claude.
+- **Email-code page copy.** On CMO.xyz the pending sign-up page wears CMO's look and names neither Claude nor X: X's button shows on that Log in too, and the redirect does not say which provider sent the person. Naming Claude and prefilling the address Claude reported need Core to pass both. Until then the page also counts the sign-up as X's.
 - **No unique index on Claude subjects.** X has a partial unique index on `account.accountId`. Claude relies on Better Auth's lookup, so two first sign-ins for one `sub` that race could both link.

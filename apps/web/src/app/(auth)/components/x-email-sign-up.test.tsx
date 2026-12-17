@@ -7,6 +7,7 @@ import { XEmailSignUp } from "./x-email-sign-up";
 
 const emailStatus = vi.fn();
 const sendVerificationOtp = vi.fn();
+const signInWithEmailOtp = vi.fn();
 const email = "ada@example.com";
 
 vi.mock("next/navigation", () => ({
@@ -34,15 +35,18 @@ vi.mock("@/lib/auth/auth.client", () => ({
     emailOtp: {
       sendVerificationOtp: (...args: unknown[]) => sendVerificationOtp(...args),
     },
+    signIn: {
+      emailOtp: (...args: unknown[]) => signInWithEmailOtp(...args),
+    },
   },
 }));
 
-async function submitEmail(exists: boolean) {
+async function submitEmail(exists: boolean, brand?: "cmo") {
   emailStatus.mockResolvedValue({
     data: { exists, hasPassword: exists, captchaPass: CAPTCHA_PASS },
     error: null,
   });
-  render(<XEmailSignUp attempt="x-attempt" />);
+  render(<XEmailSignUp attempt="x-attempt" brand={brand} />);
 
   const user = userEvent.setup();
   await user.type(screen.getByLabelText("label"), email);
@@ -112,19 +116,37 @@ describe("X email sign-up", () => {
   });
 
   it("explains an address with an account without naming Sokosumi or X", async () => {
-    emailStatus.mockResolvedValue({
-      data: { exists: true, hasPassword: true, captchaPass: CAPTCHA_PASS },
-      error: null,
-    });
-    render(<XEmailSignUp attempt="x-attempt" brand="cmo" />);
-
-    await userEvent.setup().type(screen.getByLabelText("label"), email);
-    await userEvent.click(
-      screen.getByRole("button", { name: "continueWithEmail" }),
-    );
+    await submitEmail(true, "cmo");
 
     const notice = screen.getByTestId("email-step-detour");
     await waitFor(() => expect(notice).toHaveAttribute("data-state", "open"));
     expect(notice).toHaveTextContent("accountExistsCmo");
+    expect(screen.getByRole("link", { name: "signInCmo" })).toHaveAttribute(
+      "href",
+      "/signin",
+    );
+  });
+
+  it.each([
+    [undefined, "/signup"],
+    // CMO.xyz's Claude button is on Log in only.
+    ["cmo" as const, "/signin"],
+  ])("restarts an expired %s sign-up at %s", async (brand, href) => {
+    signInWithEmailOtp.mockResolvedValue({
+      data: null,
+      error: { code: "X_SIGN_UP_EXPIRED" },
+    });
+    await submitEmail(false, brand);
+
+    const user = userEvent.setup();
+    await user.type(
+      await screen.findByRole("textbox", { name: "codeLabel" }),
+      "123456",
+    );
+    await user.click(screen.getByRole("button", { name: "verify" }));
+
+    expect(
+      await screen.findByRole("link", { name: "restart" }),
+    ).toHaveAttribute("href", href);
   });
 });

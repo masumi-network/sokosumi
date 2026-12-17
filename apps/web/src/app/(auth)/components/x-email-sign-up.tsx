@@ -45,7 +45,11 @@ export function XEmailSignUp({
   const searchParams = useSearchParams();
   const pageContext = readAuthPageContext(searchParams);
   const signInHref = buildAuthPageUrl("/signin", pageContext);
-  const restartHref = buildAuthPageUrl("/signup", pageContext);
+  // CMO.xyz's Claude button is on Log in only, so its sign-ups restart there.
+  const restartHref = isCmo
+    ? signInHref
+    : buildAuthPageUrl("/signup", pageContext);
+  const signInLabel = t(isCmo ? "signInCmo" : "signIn");
   const { captcha, isSending, sendCode, sentAt, signInWithCode } = useEmailCode(
     {
       eventType: "signUp",
@@ -104,7 +108,7 @@ export function XEmailSignUp({
               className="underline"
               href={refusal === "expired" ? restartHref : signInHref}
             >
-              {refusal === "expired" ? t("restart") : t("signIn")}
+              {refusal === "expired" ? t("restart") : signInLabel}
             </Link>
           </AlertDescription>
         </Alert>
@@ -157,7 +161,7 @@ export function XEmailSignUp({
             when: "exists",
             title: t("alreadyRegistered"),
             description: accountExists,
-            label: t("signIn"),
+            label: signInLabel,
             href: signInHref,
           }}
           onFormStart={() => {}}

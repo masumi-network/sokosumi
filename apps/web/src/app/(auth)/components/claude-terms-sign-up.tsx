@@ -56,7 +56,7 @@ export function ClaudeTermsSignUp({ attempt }: { attempt: string }) {
   // State updates late; a second click before the re-render sends nothing.
   const submitted = useRef(false);
 
-  async function createAccount() {
+  async function handleCreateAccount() {
     if (submitted.current) return;
     submitted.current = true;
     setIsSubmitting(true);
@@ -107,9 +107,10 @@ export function ClaudeTermsSignUp({ attempt }: { attempt: string }) {
         <>
           <Button
             type="button"
+            variant="primary"
             className="w-full"
             loading={isSubmitting}
-            onClick={() => void createAccount()}
+            onClick={() => void handleCreateAccount()}
           >
             {t("createAccount")}
           </Button>

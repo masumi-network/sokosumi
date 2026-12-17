@@ -1792,7 +1792,8 @@
       "alreadyRegistered": "Email already registered",
       "titleCmo": "Verify your email",
       "descriptionCmo": "Enter the email for your CMO.xyz account. We’ll send you a code.",
-      "expiredCmo": "This sign-up has expired. Start again to get a new code."
+      "expiredCmo": "This sign-up has expired. Start again to get a new code.",
+      "signInCmo": "Log in"
     },
     "SignInError": {
       "xAccountExists": "This email already has a Sokosumi account. Sign in with your usual method, then connect X in Account Settings.",

@@ -962,13 +962,16 @@ describe("auth.server", () => {
     }
   });
 
-  describe("isXSignInEnabled", () => {
+  describe("getSignInProviders", () => {
     it("returns true when Core reports twitter enabled", async () => {
       fetchMock.mockResolvedValue(Response.json({ twitter: true }));
 
-      const { isXSignInEnabled } = await import("./auth.server");
+      const { getSignInProviders } = await import("./auth.server");
 
-      await expect(isXSignInEnabled()).resolves.toBe(true);
+      await expect(getSignInProviders()).resolves.toEqual({
+        twitter: true,
+        claude: false,
+      });
     });
 
     it("reads Claude from the same answer", async () => {
@@ -982,16 +985,19 @@ describe("auth.server", () => {
       });
     });
 
-    it("returns false and skips Sentry when Core answers 404", async () => {
+    it("offers none and skips Sentry when Core answers 404", async () => {
       const consoleWarnSpy = expectConsole(
         "warn",
         "Failed to fetch from Core auth",
       );
       fetchMock.mockResolvedValue(new Response(null, { status: 404 }));
 
-      const { isXSignInEnabled } = await import("./auth.server");
+      const { getSignInProviders } = await import("./auth.server");
 
-      await expect(isXSignInEnabled()).resolves.toBe(false);
+      await expect(getSignInProviders()).resolves.toEqual({
+        twitter: false,
+        claude: false,
+      });
       expect(captureMessageMock).not.toHaveBeenCalled();
       expect(consoleWarnSpy).toContainEqual([
         "Failed to fetch from Core auth",
@@ -1002,13 +1008,16 @@ describe("auth.server", () => {
       ]);
     });
 
-    it("returns false and reports outage to Sentry on 503", async () => {
+    it("offers none and reports an outage to Sentry on 503", async () => {
       expectConsole("error", "Failed to fetch from Core auth");
       fetchMock.mockResolvedValue(new Response(null, { status: 503 }));
 
-      const { isXSignInEnabled } = await import("./auth.server");
+      const { getSignInProviders } = await import("./auth.server");
 
-      await expect(isXSignInEnabled()).resolves.toBe(false);
+      await expect(getSignInProviders()).resolves.toEqual({
+        twitter: false,
+        claude: false,
+      });
       expect(captureMessageMock).toHaveBeenCalled();
     });
   });

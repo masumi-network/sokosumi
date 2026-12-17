@@ -1792,7 +1792,8 @@
       "alreadyRegistered": "E-Mail-Adresse bereits registriert",
       "titleCmo": "Bestätige deine E-Mail",
       "descriptionCmo": "Gib die E-Mail für dein CMO.xyz-Konto ein. Wir schicken dir einen Code.",
-      "expiredCmo": "Diese Registrierung ist abgelaufen. Starte neu, um einen neuen Code zu erhalten."
+      "expiredCmo": "Diese Registrierung ist abgelaufen. Starte neu, um einen neuen Code zu erhalten.",
+      "signInCmo": "Anmelden"
     },
     "SignInError": {
       "xAccountExists": "Für diese E-Mail-Adresse gibt es bereits ein Sokosumi-Konto. Melde dich wie gewohnt an und verbinde X in den Kontoeinstellungen.",

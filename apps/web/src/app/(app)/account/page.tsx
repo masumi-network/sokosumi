@@ -18,7 +18,7 @@ import { parseTimeFormat, TIME_FORMAT_COOKIE_NAME } from "@/i18n/time-format";
 import {
   getEmailChangeStatus,
   getSession,
-  isXSignInEnabled,
+  getSignInProviders,
   listUserAccounts,
 } from "@/lib/auth/auth.server";
 import { coreClient } from "@/lib/clients/core.client";
@@ -53,7 +53,7 @@ async function AccountPageContent({ searchParams }: AccountPageProps) {
     tBilling,
     tDelete,
     accountsResult,
-    xSignInEnabled,
+    signInProviders,
     { error: xConnectError },
     session,
     cookieStore,
@@ -67,7 +67,7 @@ async function AccountPageContent({ searchParams }: AccountPageProps) {
     getTranslations("App.Account.BillingDetails"),
     getTranslations("App.Account.Delete"),
     listUserAccounts(),
-    isXSignInEnabled(),
+    getSignInProviders(),
     searchParams,
     // Fresh read: DESIGN.md uploads and saves write the user's metadata in
     // Core, which the session cookie cache does not see for up to five
@@ -138,7 +138,7 @@ async function AccountPageContent({ searchParams }: AccountPageProps) {
       <div className={cn(HOLDER_CLASS, "space-y-6 p-3")}>
         <AccountSettings
           accounts={accountsResult.isOk() ? accountsResult.value : []}
-          xSignInEnabled={xSignInEnabled}
+          xSignInEnabled={signInProviders.twitter}
           xConnectError={
             typeof xConnectError === "string" ? xConnectError : undefined
           }
