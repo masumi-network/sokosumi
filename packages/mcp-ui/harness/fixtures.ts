@@ -834,7 +834,141 @@ export const SOCIAL = {
 };
 
 /** Tool results the harness feeds each view, by view id, then by fixture name. */
+
+const cmo = { cmo: { webBaseUrl: "https://app.cmo.xyz" } };
+
+/** `cuso_get_status` overviews (Core's `formatCmoMcpStatus`) for CMO's Today. */
+const todayOverview = (patch: Record<string, unknown> = {}) => ({
+  projectId: "0196a000-0000-7000-8000-00000000c001",
+  businessName: "Northwind Coffee",
+  websiteUrl: "https://www.northwind.coffee",
+  stage: "active",
+  nextAction: "Agent-facing text the view never shows.",
+  onboardingStep: "done",
+  botStatus: "ACTIVE",
+  timeZone: "Europe/Berlin",
+  learning: "completed",
+  activity: null,
+  work: null,
+  brandBrainConfirmed: true,
+  hasStrategy: true,
+  hasApprovedStrategy: true,
+  viewerCanApprove: true,
+  presenterSet: true,
+  subscriptionActive: true,
+  billing: { tier: "growth", interval: "month", status: "active" },
+  production: { state: "running", ready: 18, total: 30, written: 22 },
+  activeChannels: [
+    {
+      id: "c1",
+      provider: "linkedin",
+      handle: "northwindcoffee",
+      displayName: "Northwind Coffee",
+    },
+    {
+      id: "c2",
+      provider: "instagram",
+      handle: "northwind.coffee",
+      displayName: "Northwind",
+    },
+    { id: "c3", provider: "x", handle: "northwind", displayName: "Northwind" },
+  ],
+  waitingDraftCount: 4,
+  upNext: [
+    {
+      id: "e1",
+      date: "2026-12-18",
+      channel: "linkedin",
+      title: "Why we roast on Tuesdays: fresher beans for the weekend rush",
+      status: "scheduled",
+      socialPostId: "p1",
+      revision: 2,
+    },
+    {
+      id: "e2",
+      date: "2026-12-18",
+      channel: "instagram",
+      title: "Behind the bar: Mia's three-step pour over",
+      status: "draft",
+      socialPostId: "p2",
+      revision: 1,
+    },
+    {
+      id: "e3",
+      date: "2026-12-19",
+      channel: "x",
+      title: "Holiday hours for every Northwind shop",
+      status: "idea",
+      socialPostId: null,
+      revision: null,
+    },
+  ],
+  postCounts: { PUBLISHED: 9, SCHEDULED: 5, NEEDS_APPROVAL: 4 },
+  ...patch,
+});
+
+const today = (overview: Record<string, unknown>) => ({
+  content: [{ type: "text" as const, text: JSON.stringify(overview) }],
+  structuredContent: overview,
+  _meta: cmo,
+});
+
+export const CMO_TODAY = {
+  input: { projectId: "0196a000-0000-7000-8000-00000000c001" },
+  overview: todayOverview,
+  result: today(todayOverview()),
+  hiring: today(
+    todayOverview({
+      stage: "strategy_ready",
+      onboardingStep: "strategy",
+      production: { state: "waiting", ready: 0, total: 0 },
+      activeChannels: [],
+      waitingDraftCount: 0,
+      upNext: [],
+      postCounts: {},
+    }),
+  ),
+  checkout: today(
+    todayOverview({
+      stage: "awaiting_subscription",
+      onboardingStep: "brandBrain",
+      botStatus: "PAUSED",
+      production: { state: "waiting", ready: 0, total: 0 },
+      activeChannels: [],
+      waitingDraftCount: 0,
+      upNext: [],
+      postCounts: {},
+    }),
+  ),
+  quiet: today(
+    todayOverview({
+      businessName: "The Very Long Business Name Roasting Company of Berlin",
+      production: { state: "ready", ready: 30, total: 30 },
+      waitingDraftCount: 0,
+      postCounts: { PUBLISHED: 21, SCHEDULED: 9 },
+    }),
+  ),
+};
+
 export const FIXTURES: Record<string, Record<string, Fixture>> = {
+  "cmo-today": {
+    default: { input: CMO_TODAY.input, result: CMO_TODAY.result },
+    hiring: {
+      input: CMO_TODAY.input,
+      result: CMO_TODAY.hiring,
+      allWidths: true,
+    },
+    checkout: { input: CMO_TODAY.input, result: CMO_TODAY.checkout },
+    quiet: { input: CMO_TODAY.input, result: CMO_TODAY.quiet, allWidths: true },
+    loading: { input: CMO_TODAY.input },
+    error: {
+      input: CMO_TODAY.input,
+      result: {
+        content: [{ type: "text", text: "Cuso not found" }],
+        isError: true,
+      },
+    },
+  },
   "tasks-board": {
     default: { input: BOARD.input, result: BOARD.result },
     fullscreen: {

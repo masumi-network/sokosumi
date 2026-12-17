@@ -97,9 +97,10 @@ describe("buildViews", () => {
 
   it("exports the registry with hashed URIs and the typed ids", async () => {
     const { MCP_UI } = await import(join(outDir, "index.js"));
+    const sokosumi = ids.filter((id) => !id.startsWith("cmo-"));
 
-    expect(Object.keys(MCP_UI).sort()).toEqual([...ids].sort());
-    for (const id of ids) {
+    expect(Object.keys(MCP_UI).sort()).toEqual([...sokosumi].sort());
+    for (const id of sokosumi) {
       expect(MCP_UI[id].uri).toMatch(
         new RegExp(`^ui://sokosumi/${id}\\.[0-9a-f]{8}\\.html$`),
       );
@@ -108,7 +109,31 @@ describe("buildViews", () => {
       );
     }
     expect(readFileSync(join(outDir, "index.d.ts"), "utf8")).toContain(
-      `export type UiId = ${ids.map((id) => JSON.stringify(id)).join(" | ")};`,
+      `export type UiId = ${sokosumi.map((id) => JSON.stringify(id)).join(" | ")};`,
+    );
+  });
+
+  // CMO's server never names Sokosumi (ADR 0088): its views get their own
+  // registry and `ui://cmo/` URIs.
+  it("exports CMO's views apart, under ui://cmo/", async () => {
+    const { CMO_MCP_UI } = await import(join(outDir, "index.js"));
+    const cmo = ids
+      .filter((id) => id.startsWith("cmo-"))
+      .map((id) => id.slice("cmo-".length));
+
+    expect(cmo).toContain("today");
+    expect(Object.keys(CMO_MCP_UI).sort()).toEqual([...cmo].sort());
+    for (const id of cmo) {
+      expect(CMO_MCP_UI[id].uri).toMatch(
+        new RegExp(`^ui://cmo/${id}\\.[0-9a-f]{8}\\.html$`),
+      );
+      expect(CMO_MCP_UI[id].html).toBe(
+        readFileSync(join(outDir, "views", `cmo-${id}.html`), "utf8"),
+      );
+      expect(CMO_MCP_UI[id].html, id).not.toMatch(/sokosumi/i);
+    }
+    expect(readFileSync(join(outDir, "index.d.ts"), "utf8")).toContain(
+      `export type CmoUiId = ${cmo.map((id) => JSON.stringify(id)).join(" | ")};`,
     );
   });
 });
