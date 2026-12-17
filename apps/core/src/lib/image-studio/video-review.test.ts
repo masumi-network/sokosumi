@@ -209,4 +209,25 @@ describe.runIf(process.env.FFMPEG_PATH)("rendered master review", () => {
       expect(result).toEqual({ defect: "short take" });
     });
   });
+
+  it("accepts subtle smooth live-action drift while still rejecting frozen takes", async () => {
+    // Slow vertical pan of a subject bar (scroll=v=0.06 = ~0.09px/frame at 64x36):
+    // sub-threshold frame-to-frame delta, clear cumulative movement over 0.5-1s.
+    await render(
+      "color=gray:s=180x320:r=24:d=5,drawbox=x=20:y=60:w=140:h=70:color=white:t=fill,scroll=v=0.06",
+      5,
+      async (file) => {
+        const result = await inspectTake(await readFile(file), "9:16");
+        expect("defect" in result).toBe(false);
+      },
+    );
+    await render(
+      "color=gray:s=180x320:r=24:d=5,drawbox=x=20:y=100:w=140:h=70:color=white:t=fill",
+      5,
+      async (file) => {
+        const result = await inspectTake(await readFile(file), "9:16");
+        expect(result).toEqual({ defect: "frozen action" });
+      },
+    );
+  });
 });
