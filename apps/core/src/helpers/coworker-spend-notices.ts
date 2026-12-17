@@ -19,6 +19,7 @@ import {
   networkUsesSharedSchema,
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { getRedisClient } from "@/lib/redis";
 import {
   extractMasumiExternalDisputeUnlockTime,
   extractMasumiUnlockTime,
@@ -29,6 +30,72 @@ const DISPUTE_SWEEP_BATCH = 50;
 const DISPUTE_SWEEP_MAX_BATCHES = 50;
 const DISPUTE_OUTBOX_GRACE_MS = 60_000;
 const DISPUTE_STALE_RETIRE_GRACE_MS = 30 * 24 * 60 * 60 * 1_000;
+const SWEEP_CURSOR_TTL_SECONDS = 24 * 60 * 60;
+
+interface SweepKeyset {
+  createdAt: Date;
+  id: string;
+}
+
+export interface SweepMasumiDisputesOptions {
+  shouldContinue?: () => boolean;
+  abortSignal?: AbortSignal;
+  batchSize?: number;
+  maxBatches?: number;
+}
+
+async function loadSweepKeyset(
+  redisKey: string,
+): Promise<SweepKeyset | undefined> {
+  const redis = getRedisClient();
+  if (!redis) return undefined;
+  try {
+    const raw = await redis.get(redisKey);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as { createdAt?: unknown; id?: unknown };
+    if (typeof parsed.createdAt !== "string" || typeof parsed.id !== "string") {
+      return undefined;
+    }
+    const createdAt = new Date(parsed.createdAt);
+    if (Number.isNaN(createdAt.getTime()) || parsed.id.length === 0) {
+      return undefined;
+    }
+    return { createdAt, id: parsed.id };
+  } catch {
+    return undefined;
+  }
+}
+
+async function persistSweepKeyset(
+  redisKey: string,
+  keyset: SweepKeyset | undefined,
+  hadInitialCursor: boolean,
+  reachedEnd: boolean,
+): Promise<void> {
+  const redis = getRedisClient();
+  if (!redis) return;
+  try {
+    if (reachedEnd) {
+      if (hadInitialCursor) {
+        await redis.del(redisKey);
+      }
+      return;
+    }
+    if (keyset) {
+      await redis.set(
+        redisKey,
+        JSON.stringify({
+          createdAt: keyset.createdAt.toISOString(),
+          id: keyset.id,
+        }),
+        "EX",
+        SWEEP_CURSOR_TTL_SECONDS,
+      );
+    }
+  } catch {
+    // Cursor persistence is best-effort; never fail a sweep tick.
+  }
+}
 
 function escapeHtml(value: string): string {
   return value
@@ -136,16 +203,26 @@ export async function emitThirdPartySpendNotice(
 export async function sweepMasumiDisputesAndReminders(
   scope: NetworkScope,
   now: Date = new Date(),
+  options: SweepMasumiDisputesOptions = {},
 ): Promise<{ settledRefunds: number; remindersSent: number }> {
   const db = scope.networkDb;
+  const batchSize = options.batchSize ?? DISPUTE_SWEEP_BATCH;
+  const maxBatches = options.maxBatches ?? DISPUTE_SWEEP_MAX_BATCHES;
+  const canContinue = () =>
+    !options.abortSignal?.aborted && options.shouldContinue?.() !== false;
   let settledRefunds = 0;
   let remindersSent = 0;
 
   // 1. Reconcile DISPUTE_REQUESTED claims against Masumi payment service.
-  // Use explicit keyset filtering on (createdAt, id) so mutating the last row
-  // of a batch out of DISPUTE_REQUESTED never breaks cursor continuation.
-  let disputeKeyset: { createdAt: Date; id: string } | undefined;
-  for (let batch = 0; batch < DISPUTE_SWEEP_MAX_BATCHES; batch += 1) {
+  // Use explicit keyset filtering on (createdAt, id) persisted in Redis across
+  // ticks so mutating rows never breaks pagination and >2,500 open disputes
+  // cannot starve newer claims.
+  const disputeCursorKey = `coworker:dispute-sweep:${scope.network}:disputes:cursor`;
+  let disputeKeyset = await loadSweepKeyset(disputeCursorKey);
+  const hadInitialDisputeCursor = disputeKeyset !== undefined;
+  let disputeReachedEnd = false;
+  for (let batch = 0; batch < maxBatches; batch += 1) {
+    if (!canContinue()) break;
     const disputedClaims = await db.taskPaymentClaim.findMany({
       where: {
         status: TaskPaymentClaimStatus.DISPUTE_REQUESTED,
@@ -177,18 +254,20 @@ export async function sweepMasumiDisputesAndReminders(
           },
         },
       },
-      take: DISPUTE_SWEEP_BATCH,
+      take: batchSize,
     });
-    if (disputedClaims.length === 0) break;
-    const lastDisputed = disputedClaims[disputedClaims.length - 1];
-    if (lastDisputed) {
-      disputeKeyset = {
-        createdAt: lastDisputed.createdAt,
-        id: lastDisputed.id,
-      };
+    if (disputedClaims.length === 0) {
+      disputeReachedEnd = true;
+      break;
     }
 
+    let stoppedMidBatch = false;
     for (const claim of disputedClaims) {
+      if (!canContinue()) {
+        stoppedMidBatch = true;
+        break;
+      }
+      disputeKeyset = { createdAt: claim.createdAt, id: claim.id };
       try {
         const lookup = await masumiClients(
           scope.network,
@@ -359,16 +438,30 @@ export async function sweepMasumiDisputesAndReminders(
       }
     }
 
-    if (disputedClaims.length < DISPUTE_SWEEP_BATCH) break;
+    if (stoppedMidBatch) break;
+    if (disputedClaims.length < batchSize) {
+      disputeReachedEnd = true;
+      break;
+    }
   }
+  await persistSweepKeyset(
+    disputeCursorKey,
+    disputeKeyset,
+    hadInitialDisputeCursor,
+    disputeReachedEnd,
+  );
 
   // 2. Smart 24h pre-expiry Masumi dispute reminder (UX #2: ONLY if Task not viewed since payment).
-  // Use explicit keyset filtering on (createdAt, id) and stamp expired/no-unlock
-  // claims so mutating the last row never breaks pagination and historical rows
-  // never starve active 24h reminders.
+  // Use explicit keyset filtering on (createdAt, id) persisted in Redis across
+  // ticks and stamp expired/no-unlock claims so historical rows never starve
+  // active 24h reminders even above 2,500 open claims.
   const windowCutoffMs = now.getTime() + REMINDER_WINDOW_MS;
-  let reminderKeyset: { createdAt: Date; id: string } | undefined;
-  for (let batch = 0; batch < DISPUTE_SWEEP_MAX_BATCHES; batch += 1) {
+  const reminderCursorKey = `coworker:dispute-sweep:${scope.network}:reminders:cursor`;
+  let reminderKeyset = await loadSweepKeyset(reminderCursorKey);
+  const hadInitialReminderCursor = reminderKeyset !== undefined;
+  let reminderReachedEnd = false;
+  for (let batch = 0; batch < maxBatches; batch += 1) {
+    if (!canContinue()) break;
     const openClaims = await db.taskPaymentClaim.findMany({
       where: {
         status: TaskPaymentClaimStatus.PURCHASED,
@@ -391,18 +484,20 @@ export async function sweepMasumiDisputesAndReminders(
         agent: { select: { name: true } },
         transaction: { select: { amount: true } },
       },
-      take: DISPUTE_SWEEP_BATCH,
+      take: batchSize,
     });
-    if (openClaims.length === 0) break;
-    const lastOpen = openClaims[openClaims.length - 1];
-    if (lastOpen) {
-      reminderKeyset = {
-        createdAt: lastOpen.createdAt,
-        id: lastOpen.id,
-      };
+    if (openClaims.length === 0) {
+      reminderReachedEnd = true;
+      break;
     }
 
+    let stoppedMidBatch = false;
     for (const claim of openClaims) {
+      if (!canContinue()) {
+        stoppedMidBatch = true;
+        break;
+      }
+      reminderKeyset = { createdAt: claim.createdAt, id: claim.id };
       const unlockTime = extractMasumiUnlockTime(claim.purchasePayload);
       if (!unlockTime || unlockTime.getTime() <= now.getTime()) {
         await db.taskPaymentClaim.updateMany({
@@ -493,8 +588,18 @@ export async function sweepMasumiDisputesAndReminders(
       }
     }
 
-    if (openClaims.length < DISPUTE_SWEEP_BATCH) break;
+    if (stoppedMidBatch) break;
+    if (openClaims.length < batchSize) {
+      reminderReachedEnd = true;
+      break;
+    }
   }
+  await persistSweepKeyset(
+    reminderCursorKey,
+    reminderKeyset,
+    hadInitialReminderCursor,
+    reminderReachedEnd,
+  );
 
   // 3. Expire stale PENDING spend approvals and release stranded APPROVAL_REQUIRED tasks.
   if ("taskSpendApproval" in prisma && prisma.taskSpendApproval) {

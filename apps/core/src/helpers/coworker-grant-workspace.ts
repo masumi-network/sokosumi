@@ -185,6 +185,22 @@ export async function lockCoworkerGrantPolicy(
 }
 
 /**
+ * Non-blocking variant of {@link lockCoworkerGrantPolicy}. Used when a Task's
+ * placement workspace changes concurrently under READ COMMITTED after the Task
+ * lock is already held: never waits out-of-order, preventing ABBA deadlocks.
+ */
+export async function tryLockCoworkerGrantPolicy(
+  params: { coworkerId: string; workspaceId: string },
+  tx: SharedDb,
+): Promise<boolean> {
+  const key = `coworker_spend_guard:${params.coworkerId}:${params.workspaceId}`;
+  const [row] = await tx.$queryRaw<Array<{ locked: boolean }>>`
+    SELECT pg_try_advisory_xact_lock(hashtextextended(${key}::TEXT, 0)) AS "locked"
+  `;
+  return row?.locked === true;
+}
+
+/**
  * Acquires grant policy locks for multiple workspaces (e.g. billing + placement
  * on a moved Task) in deterministic lexicographical order to avoid deadlocks.
  */

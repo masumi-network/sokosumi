@@ -4,13 +4,16 @@ import { convertCentsToCredits } from "@sokosumi/utils";
 
 import { createNotification } from "@/helpers/notifications";
 import prisma from "@/lib/db/prisma";
+import { emitCoreWarning } from "@/lib/evlog";
 import type { Network } from "@/lib/network";
 
 const CAP_ALERT_WARNING_PERCENT = 80n;
 const CAP_ALERT_EXHAUSTED_PERCENT = 100n;
 const ROLLING_24H_MS = 24 * 60 * 60 * 1_000;
 const ROLLING_30D_MS = 30 * 24 * 60 * 60 * 1_000;
-const COMMIT_VERIFY_DELAYS_MS = [50, 200, 500, 1_500, 3_000] as const;
+export const COMMIT_VERIFY_DELAYS_MS = [
+  50, 200, 500, 1_500, 3_000, 5_000, 10_000,
+] as const;
 
 export interface CoworkerCapAlertCheck {
   coworkerId: string;
@@ -22,15 +25,19 @@ export interface CoworkerCapAlertCheck {
   maxMonthlyCents: bigint | null;
   spent24hAfterCents: bigint;
   spent30dAfterCents: bigint;
+  commitVerifyDelaysMs?: readonly number[];
 }
 
 async function waitForCommittedTransaction(
   network: Network,
   transactionId: string,
+  delaysMs: readonly number[] = COMMIT_VERIFY_DELAYS_MS,
 ): Promise<boolean> {
   const txTable = netTable(network, "Transaction");
-  for (const delayMs of COMMIT_VERIFY_DELAYS_MS) {
-    await new Promise((resolve) => setTimeout(resolve, delayMs));
+  for (const delayMs of delaysMs) {
+    if (delayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
     const rows = await prisma.$queryRaw<Array<{ id: string }>>`
       SELECT "id"
       FROM ${txTable}
@@ -114,8 +121,27 @@ export async function emitCoworkerCapAlertsIfNeeded(
       const committed = await waitForCommittedTransaction(
         check.network,
         check.transactionId,
+        check.commitVerifyDelaysMs,
       );
-      if (!committed) return;
+      if (!committed) {
+        emitCoreWarning(
+          {
+            operation: "coworker_cap_alert_unconfirmed_tx",
+            coworkerId: check.coworkerId,
+            grantId: check.grantId,
+            workspaceId: check.workspaceId,
+            network: check.network,
+            transactionId: check.transactionId,
+          },
+          {
+            message:
+              "Skipped Coworker cap alert because triggering debit transaction was not observed committed",
+            why: "The enclosing transaction either rolled back or exceeded the commit-verification window.",
+            fix: "Check whether the debit rolled back or if long-running debit transactions need a longer verification window.",
+          },
+        );
+        return;
+      }
     }
 
     const [workspace, coworker] = await Promise.all([

@@ -794,4 +794,133 @@ describe("enforceCoworkerSpendGuard", () => {
       cause: { kind: CORE_API_ERROR_KINDS.COWORKER_SPEND_DISABLED },
     });
   });
+
+  it("retries preflightCoworkerSpendGuard in canonical lock order when a Task moves concurrently and the new workspace grant lock is contended", async () => {
+    const activeGrant = {
+      id: "g_active",
+      status: CoworkerGrantStatus.GRANTED,
+      pausedAt: null,
+      expiresAt: null,
+      scopes: ["tasks.collaborate", "credits.spend_agents"],
+      spendPolicy: CoworkerSpendPolicy.CAPPED,
+      maxPerChargeCents: null,
+      maxDailyCents: 50n * CENTS,
+      maxMonthlyCents: null,
+    } as never;
+
+    const tx1 = makeMainTx();
+    vi.mocked(tx1.task.findUnique)
+      .mockResolvedValueOnce({
+        id: "tsk_1",
+        ownerId: "user_1",
+        organizationId: null,
+        workspaceId: "ws_b",
+        status: TaskStatus.RUNNING,
+        archivedAt: null,
+        assigneeId: "cow_tp",
+        maxCents: null,
+        autoApproveSpendWithinCap: false,
+      } as never)
+      .mockResolvedValueOnce({
+        id: "tsk_1",
+        ownerId: "user_1",
+        organizationId: null,
+        workspaceId: "ws_a",
+        status: TaskStatus.RUNNING,
+        archivedAt: null,
+        assigneeId: "cow_tp",
+        maxCents: null,
+        autoApproveSpendWithinCap: false,
+      } as never);
+    // Non-blocking tryLock on ws_a reports contention -> triggers relock retry.
+    vi.mocked(tx1.$queryRaw).mockResolvedValueOnce([{ locked: false }]);
+
+    const tx2 = makeMainTx();
+    vi.mocked(tx2.task.findUnique).mockResolvedValue({
+      id: "tsk_1",
+      ownerId: "user_1",
+      organizationId: null,
+      workspaceId: "ws_a",
+      status: TaskStatus.RUNNING,
+      archivedAt: null,
+      assigneeId: "cow_tp",
+      maxCents: null,
+      autoApproveSpendWithinCap: false,
+    } as never);
+    vi.mocked(tx2.coworkerGrant.findUnique).mockResolvedValue(activeGrant);
+    vi.mocked(tx2.$queryRaw)
+      .mockResolvedValueOnce([{ spent24h: 0n, spent30d: 0n }])
+      .mockResolvedValueOnce([{ taskSpent: 0n }]);
+
+    prismaTransactionMock
+      .mockImplementationOnce((fn: (tx: unknown) => Promise<unknown>) =>
+        fn(tx1),
+      )
+      .mockImplementationOnce((fn: (tx: unknown) => Promise<unknown>) =>
+        fn(tx2),
+      );
+
+    await expect(
+      preflightCoworkerSpendGuard({
+        guard: {
+          authContext: thirdPartyAuth,
+          workspaceId: "ws_b",
+          taskId: "tsk_1",
+          rail: TaskSpendApprovalRail.X402_JOB,
+          agentId: "agent_1",
+        },
+        scope,
+        quotedCents: 2n * CENTS,
+      }),
+    ).resolves.toBeUndefined();
+
+    expect(prismaTransactionMock).toHaveBeenCalledTimes(2);
+    // Attempt 2 acquired ws_1, ws_a (sorted) BEFORE task lock (3 advisory locks).
+    expect(tx2.$executeRaw).toHaveBeenCalledTimes(3);
+  });
+
+  it("throws 409 conflict without blocking out-of-order when enforceCoworkerSpendGuard hits a contended concurrent workspace move", async () => {
+    const tx = makeMainTx();
+    vi.mocked(tx.task.findUnique)
+      .mockResolvedValueOnce({
+        id: "tsk_1",
+        ownerId: "user_1",
+        organizationId: null,
+        workspaceId: "ws_1",
+        status: TaskStatus.RUNNING,
+        archivedAt: null,
+        assigneeId: "cow_tp",
+        maxCents: null,
+        autoApproveSpendWithinCap: false,
+      } as never)
+      .mockResolvedValueOnce({
+        id: "tsk_1",
+        ownerId: "user_1",
+        organizationId: null,
+        workspaceId: "ws_0",
+        status: TaskStatus.RUNNING,
+        archivedAt: null,
+        assigneeId: "cow_tp",
+        maxCents: null,
+        autoApproveSpendWithinCap: false,
+      } as never);
+    vi.mocked(tx.$queryRaw).mockResolvedValueOnce([{ locked: false }]);
+
+    await expect(
+      enforceCoworkerSpendGuard({
+        guard: {
+          authContext: thirdPartyAuth,
+          workspaceId: "ws_1",
+          taskId: "tsk_1",
+          rail: TaskSpendApprovalRail.JOB,
+          agentId: "agent_1",
+        },
+        scope,
+        quotedCents: 2n * CENTS,
+        tx,
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+    });
+  });
 });
