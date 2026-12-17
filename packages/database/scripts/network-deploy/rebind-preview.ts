@@ -74,7 +74,6 @@ export async function runGuardedDeploy(
     printDeploySummary(new Map(), log);
     return 1;
   }
-  // A rebound copy of production may already hold migrations newer than this build.
   return runDeploySupervisor(
     previewCopy ? { ...options, previewCopy: true } : options,
   );

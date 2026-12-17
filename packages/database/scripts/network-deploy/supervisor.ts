@@ -325,11 +325,9 @@ async function supervise(
         status("deferred");
         return paused ? 0 : 1;
       }
-      status(
-        (childRan || role === "preprod" ? "failed" : "refused") +
-          (reason && ` ${reason}`),
-      );
-      return childRan || role === "preprod" ? 1 : 2;
+      const failed = childRan || role === "preprod";
+      status((failed ? "failed" : "refused") + (reason && ` ${reason}`));
+      return failed ? 1 : 2;
     };
 
     status("unknown");
