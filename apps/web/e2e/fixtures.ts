@@ -1,4 +1,4 @@
-import { test as base, type Page } from "@playwright/test";
+import { test as base, expect, type Page } from "@playwright/test";
 
 export const test = base.extend<{ signedInPage: Page }>({
   signedInPage: async ({ page, baseURL }, use) => {
@@ -28,3 +28,19 @@ export const test = base.extend<{ signedInPage: Page }>({
     await use(page);
   },
 });
+
+// Compact layouts currently report React #418 once per full document load.
+export async function checkPageErrors(page: Page, documentLoads: number) {
+  const info = test.info();
+  const errors = await page.pageErrors();
+  const hydration = errors.filter((error) =>
+    error.message.startsWith("Minified React error #418;"),
+  );
+  for (const error of hydration) {
+    info.annotations.push({ type: "hydration", description: error.message });
+  }
+  expect(errors).toEqual(hydration);
+  expect(hydration.length).toBeLessThanOrEqual(
+    info.project.name === "desktop" ? 0 : documentLoads,
+  );
+}
