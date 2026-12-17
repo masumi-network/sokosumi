@@ -16,6 +16,7 @@ import { resolveSignUpNameBody } from "./auth-user-name";
 import {
   CLAUDE_PROVIDER_ID,
   consumeXSignUp,
+  type EmailProofProviderId,
   expireXSignUpCookie,
   readXSignUp,
   sameClaudeEmail,
@@ -52,7 +53,7 @@ export function resolveEmailCodeSignUpLoginMethod(ctx: {
   body?: { password?: unknown; xSignUpAttempt?: unknown };
   getCookie?: GenericEndpointContext["getCookie"];
   context?: GenericEndpointContext["context"];
-}): "email" | "twitter" | "claude" | null {
+}): "email" | EmailProofProviderId | null {
   if (!isEmailCodeSignIn(ctx)) return null;
   const attempt = ctx.body?.xSignUpAttempt;
   if (typeof attempt === "string") {

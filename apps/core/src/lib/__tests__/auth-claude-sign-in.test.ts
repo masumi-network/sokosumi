@@ -21,16 +21,16 @@ import {
   cmoMcpResourceIdentifiers,
 } from "@/lib/cmo-mcp/resource";
 
-import { claudeIdpHint } from "./auth-claude-idp-hint";
-import { emailCodeSignIn } from "./auth-email-code-sign-in";
-import { afterNewSession } from "./auth-new-session";
+import { claudeIdpHint, isClaudeIdpHintRequest } from "../auth-claude-idp-hint";
+import { emailCodeSignIn } from "../auth-email-code-sign-in";
+import { afterNewSession } from "../auth-new-session";
 import {
   accountOptions,
   getClaudeProviderConfig,
   isTrustedSocialProviderId,
   mapClaudeProfileToUser,
-} from "./auth-social-providers";
-import { validateXUser, xIdentity } from "./auth-x-identity";
+} from "../auth-social-providers";
+import { validateXUser, xIdentity } from "../auth-x-identity";
 
 const CORE = "https://core.example.test";
 const WEB = "https://web.example.test";
@@ -534,6 +534,45 @@ describe("Sign in with Claude", () => {
 });
 
 describe("idp_hint=claude", () => {
+  it("counts only for the cmo:mcp scope and CMO MCP resources", () => {
+    const cmo = cmoMcpResourceIdentifiers(CORE);
+    const hinted = { idp_hint: "claude", scope: OAUTH_SCOPE_CMO_MCP };
+    expect(
+      isClaudeIdpHintRequest({ ...hinted, resource: CMO_RESOURCE }, cmo),
+    ).toBe(true);
+    expect(
+      isClaudeIdpHintRequest({ ...hinted, resource: `${CORE}/mcp` }, cmo),
+    ).toBe(false);
+    expect(
+      isClaudeIdpHintRequest(
+        { ...hinted, resource: [CMO_RESOURCE, `${CORE}/mcp`] },
+        cmo,
+      ),
+    ).toBe(false);
+    expect(
+      isClaudeIdpHintRequest(
+        { ...hinted, scope: "cmo:mcp sokosumi:mcp", resource: CMO_RESOURCE },
+        cmo,
+      ),
+    ).toBe(false);
+  });
+
+  it("refuses a Claude request older than 30 minutes", async () => {
+    const app = createAuth();
+    const claudeUrl = locationOf(await app.navigate(authorizeUrl()));
+    const seen = app.db.verification.find((row) =>
+      String(row.identifier).startsWith("claude-idp-hint:seen:"),
+    );
+    expect(seen).toBeDefined();
+    if (seen) {
+      seen.value = new Date(Date.now() - 31 * 60 * 1000).toISOString();
+    }
+    const location = locationOf(await app.returnFromClaude(claudeUrl));
+    expect(location.origin).not.toBe(new URL(CLIENT_REDIRECT).origin);
+    expect(location.searchParams.get("error")).toBe("claude_request_expired");
+    expect(location.searchParams.get("code")).toBeNull();
+  });
+
   it("starts the Claude sign-in at once, and only once per Claude request", async () => {
     const app = createAuth();
     const first = locationOf(await app.navigate(authorizeUrl()));
@@ -615,5 +654,14 @@ describe("idp_hint=claude", () => {
     const answered = await consent(hinted);
     expect(answered.origin + answered.pathname).toBe(CLIENT_REDIRECT);
     expect(answered.searchParams.get("code")).toBeTruthy();
+
+    // A silent request is refused rather than answered without the page.
+    const silent = locationOf(
+      await app.navigate(
+        authorizeUrl({ prompt: "none", state: "silent-claude-state" }),
+      ),
+    );
+    expect(silent.searchParams.get("code")).toBeNull();
+    expect(silent.searchParams.get("error")).toBeTruthy();
   });
 });

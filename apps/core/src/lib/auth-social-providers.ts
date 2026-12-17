@@ -100,6 +100,10 @@ export function getClaudeProviderConfig({
  * absent, never false) and `name` (absent when the account has none). An
  * absent `email_verified` is unverified. A missing name becomes the part of
  * the address before the `@`; a two-word name prefills first and last name.
+ * A one-word name leaves the last name to onboarding, as Google's does.
+ * It also records Claude's identity for the email-code step
+ * (`rememberClaudeProfile`): Better Auth may refuse the sign-in before any
+ * other hook sees the profile.
  */
 export async function mapClaudeProfileToUser(profile: GenericOAuthUserInfo) {
   const email = typeof profile.email === "string" ? profile.email : "";

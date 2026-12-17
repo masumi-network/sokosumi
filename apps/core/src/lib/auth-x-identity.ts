@@ -18,7 +18,7 @@ import { z } from "zod";
  */
 export const CLAUDE_PROVIDER_ID = "claude";
 const EMAIL_PROOF_PROVIDER_IDS = ["twitter", CLAUDE_PROVIDER_ID] as const;
-type EmailProofProviderId = (typeof EMAIL_PROOF_PROVIDER_IDS)[number];
+export type EmailProofProviderId = (typeof EMAIL_PROOF_PROVIDER_IDS)[number];
 
 function isEmailProofProvider(
   value: string | undefined,
@@ -325,8 +325,9 @@ export function xIdentity() {
             (ctx.path === "/callback/:id" || ctx.path === proxyCallbackPath) &&
             isEmailProofProvider(ctx.params?.id),
           handler: createAuthMiddleware(async (ctx) => {
-            const { linked, unlinkedClaude } = await request.get();
-            let { pendingSignUp } = await request.get();
+            const remembered = await request.get();
+            const { linked, unlinkedClaude } = remembered;
+            let { pendingSignUp } = remembered;
             if (!pendingSignUp && !linked) {
               // Better Auth rejects a matching unverified local address before
               // the validation hook runs. X gets the explicit-link path; Claude
