@@ -4156,6 +4156,21 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       },
       select: { id: true, revision: true },
     });
+    const c14VideoPathname = `drive/organizations/${world.organizationId}/c14-talk.mp4`;
+    const c14VideoMedia = [
+      {
+        pathname: c14VideoPathname,
+        fileUrl: `https://store.public.blob.vercel-storage.com/${c14VideoPathname}`,
+        name: "c14-talk.mp4",
+        size: 2048,
+        mimeType: "video/mp4",
+        kind: "video",
+      },
+    ];
+    await prisma.socialPost.update({
+      where: { id: liCopy.id },
+      data: { media: jsonInput(c14VideoMedia) },
+    });
     const scheduledCopy = await scheduleSocialPost({
       projectId: world.projectId,
       workspaceId: world.workspaceId,

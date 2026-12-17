@@ -15,6 +15,7 @@ import {
 import { LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
 
 export const CMO_COMMERCIAL_PREFIX = "cmo-commercial:";
+export const CMO_COMMERCIAL_RETIRED_PREFIX = `retired:${CMO_COMMERCIAL_PREFIX}`;
 
 const COMMERCIAL_KEY_RE = /^cmo-commercial:(\d{4}-\d{2}-\d{2}):([123])$/;
 const DAY_MS = 86_400_000;
@@ -22,6 +23,8 @@ const DAY_MS = 86_400_000;
 export type CmoCommercialStatus =
   | "QUEUED"
   | "RUNNING"
+  | "CHECKING"
+  | "UNAVAILABLE"
   | "COMPLETED"
   | "FAILED"
   | "CANCELLED";
@@ -141,13 +144,7 @@ function slotIndexForLevel(level: CmoVolumeLevel, day: number): 0 | 1 | 2 {
   return day < 2 ? 0 : day < 4 ? 1 : 2;
 }
 
-// Monday, Wednesday and Friday UTC. A strategy revision or plan upgrade
-// must never reopen an earlier slot, including one that failed or was stopped.
-export async function nextCmoCommercial(
-  db: SharedDb,
-  projectId: string,
-  now: Date,
-) {
+async function commercialWeek(db: SharedDb, projectId: string, now: Date) {
   const day = (now.getUTCDay() + 6) % 7;
   const monday = new Date(now);
   monday.setUTCDate(now.getUTCDate() - day);
@@ -230,6 +227,20 @@ export async function nextCmoCommercial(
     level = "all_in";
   }
 
+  if (await isEvalWorkspaceNow(db, workspaceId)) return null;
+  return { level, day, week, weekPrefix, imageJobs };
+}
+
+// Monday, Wednesday and Friday UTC. A strategy revision or plan upgrade
+// must never reopen an earlier slot, including one that failed or was stopped.
+export async function nextCmoCommercial(
+  db: SharedDb,
+  projectId: string,
+  now: Date,
+) {
+  const eligible = await commercialWeek(db, projectId, now);
+  if (!eligible) return null;
+  const { level, day, week, weekPrefix, imageJobs } = eligible;
   const index = slotIndexForLevel(level, day);
   const idempotencyKey = `${weekPrefix}${index + 1}`;
   const weekSlotsUsed = imageJobs.filter(
@@ -247,8 +258,7 @@ export async function nextCmoCommercial(
           ? parseCmoCommercialKey(job.idempotencyKey)
           : null;
       return parsed !== null && parsed.slotIndex >= index;
-    }) ||
-    (await isEvalWorkspaceNow(db, workspaceId))
+    })
   )
     return null;
   return { idempotencyKey, index, week };
@@ -259,8 +269,36 @@ export async function requireCmoCommercialSlot(
   tx: SharedDb,
   projectId: string,
   idempotencyKey: string,
+  retryJobId?: string,
 ): Promise<void> {
-  const next = await nextCmoCommercial(tx, projectId, await databaseNow(tx));
+  const now = await databaseNow(tx);
+  if (retryJobId) {
+    const slot = parseCmoCommercialKey(idempotencyKey);
+    const eligible = await commercialWeek(tx, projectId, now);
+    if (!slot || !eligible || slot.slotIndex >= WEEKLY_ADS[eligible.level])
+      throw conflict(
+        "Your current plan does not cover this weekly commercial.",
+      );
+
+    // Release the slot only inside the replacement's reservation. A failed
+    // balance check rolls this back, and two clicks cannot buy two attempts.
+    const retired = await tx.projectImageJob.updateMany({
+      where: {
+        id: retryJobId,
+        projectId,
+        idempotencyKey,
+        kind: "TALKING_VIDEO",
+        status: { in: ["FAILED", "CANCELED"] },
+      },
+      data: {
+        idempotencyKey: `${CMO_COMMERCIAL_RETIRED_PREFIX}${retryJobId}:${idempotencyKey}`,
+      },
+    });
+    if (!retired.count)
+      throw conflict("This commercial has already changed. Refresh Calendar.");
+    return;
+  }
+  const next = await nextCmoCommercial(tx, projectId, now);
   if (next?.idempotencyKey !== idempotencyKey)
     throw conflict("This weekly commercial is no longer due.");
 }

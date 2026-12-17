@@ -1052,6 +1052,10 @@ describe("social post publisher service", () => {
       expect(socialPostFindManyMock).not.toHaveBeenCalled();
 
       vi.setSystemTime(new Date(NOW.getTime() + 86_400_000));
+      Object.assign(state, {
+        marketingStrategyId: "strategy",
+        planning: { format: "image" },
+      });
       const retried = await publishSocialPostNow({
         projectId: PROJECT_ID,
         workspaceId: WORKSPACE_ID,
@@ -1139,6 +1143,10 @@ describe("social post publisher service", () => {
       });
       expect(state.status).toBe("SCHEDULED");
       expect(summarizeSocialPostThread(state).partiallyPublished).toBe(true);
+      Object.assign(state, {
+        marketingStrategyId: "strategy",
+        planning: { format: "image" },
+      });
       vi.setSystemTime(new Date(NOW.getTime() + 60_000));
       expect(
         await publishDueSocialPosts({
@@ -3076,6 +3084,88 @@ describe("social post publisher service", () => {
         .mockResolvedValue(null);
     }
 
+    it.each([
+      ...["x", "linkedin", "facebook"].map((provider) => ({
+        provider,
+        planning: { visual: "The shop window" },
+        media: [],
+        missing: "image",
+      })),
+      {
+        provider: "x",
+        planning: { script: "Here is how we make your order." },
+        media: [],
+        missing: "video",
+      },
+      {
+        provider: "x",
+        planning: { commercialJobId: POST_ID },
+        media: [],
+        missing: "video",
+      },
+      {
+        provider: "linkedin",
+        planning: {
+          format: "images",
+          slides: ["Cover", "One", "Two", "Three"],
+        },
+        media: [IMAGE_REF, { ...IMAGE_REF, name: "one.png" }],
+        missing: "4 slides",
+      },
+    ])(
+      "holds a planned post missing $missing on $provider for production",
+      async ({ provider, planning, media, missing }) => {
+        socialPostFindFirstMock
+          .mockReset()
+          .mockResolvedValueOnce({
+            ...duePost,
+            provider,
+            socialConnection: { ...activeConnection, provider },
+            marketingStrategyId:
+              "commercialJobId" in planning ? null : "strategy",
+            planning,
+            media,
+          })
+          .mockResolvedValue(null);
+        const { publishDueSocialPosts } = await loadService();
+
+        expect(await publishDueSocialPosts(syncContext)).toMatchObject({
+          skipped: 1,
+          failed: 0,
+          published: 0,
+          retried: 0,
+        });
+        expect(publishXPostMock).not.toHaveBeenCalled();
+        expect(attemptCreateMock).not.toHaveBeenCalled();
+        expect(settleCall().data.lastError).toMatch(/^Waiting for media\./);
+        expect(settleCall().data).toMatchObject({
+          status: "DRAFT",
+          leaseToken: null,
+          attemptCount: 0,
+          lastError: expect.stringContaining(missing),
+        });
+      },
+    );
+
+    it("publishes a planned text-only X post without attachments", async () => {
+      socialPostFindFirstMock
+        .mockReset()
+        .mockResolvedValueOnce({
+          ...duePost,
+          marketingStrategyId: "strategy",
+          planning: { format: "post" },
+        })
+        .mockResolvedValue(null);
+      const { publishDueSocialPosts } = await loadService();
+
+      expect(await publishDueSocialPosts(syncContext)).toMatchObject({
+        published: 1,
+      });
+      expect(publishXPostMock).toHaveBeenCalledWith(
+        expect.objectContaining({ provider: "x", media: [] }),
+      );
+    });
+
     it.each([2, 20])(
       "passes all %s stored image refs to the adapter without downloading them",
       async (count) => {
@@ -3301,6 +3391,43 @@ describe("social post publisher service", () => {
       socialPostFindFirstMock.mockReset();
       socialPostFindFirstMock.mockResolvedValue(failedPost);
     });
+
+    it.each([
+      { planning: { visual: "Our studio" }, media: [] },
+      { planning: { shortFormat: "talking" }, media: [] },
+      { planning: { commercialJobId: POST_ID }, media: [] },
+      {
+        planning: {
+          format: "carousel",
+          slides: ["Cover", "One", "Two", "Three"],
+        },
+        media: [IMAGE_REF, { ...IMAGE_REF, name: "one.png" }],
+      },
+    ])(
+      "refuses an incomplete planned post before claiming it ($planning)",
+      async ({ planning, media }) => {
+        socialPostFindFirstMock.mockResolvedValue({
+          ...failedPost,
+          marketingStrategyId:
+            "commercialJobId" in planning ? null : "strategy",
+          planning,
+          media,
+        });
+        const { publishSocialPostNow } = await loadService();
+        await expect(
+          publishSocialPostNow({
+            projectId: PROJECT_ID,
+            workspaceId: WORKSPACE_ID,
+            userId: USER_ID,
+            postId: POST_ID,
+            revision: 4,
+          }),
+        ).rejects.toMatchObject({ status: 409 });
+        expect(socialPostUpdateManyMock).not.toHaveBeenCalled();
+        expect(attemptCreateMock).not.toHaveBeenCalled();
+        expect(publishXPostMock).not.toHaveBeenCalled();
+      },
+    );
 
     describe.each(["closingAt", "closedAt"])("a Project with %s", (field) => {
       it.each(["DRAFT", "SCHEDULED", "FAILED", "MISSED"])(

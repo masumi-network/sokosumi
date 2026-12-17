@@ -36,6 +36,7 @@ const forProject = Object.fromEntries(
     "finalizeCmoMeasurementForProject",
     "finalizeCmoSocialConnectionForProject",
     "fixCmoBrandSectionForProject",
+    "generateCmoCalendarEntryForProject",
     "getCmoBrandMediaForProject",
     "getCmoCalendarEntryTextForProject",
     "getCmoCalendarForProject",
@@ -132,6 +133,8 @@ const {
   loadAdCampaigns,
   loadAdChoices,
   loadApp,
+  loadCommercial,
+  retryCommercial,
   loadMessages,
   loadPieceText,
   loadState,
@@ -1801,4 +1804,38 @@ describe("the Cuso on screen", () => {
       });
     });
   });
+});
+
+it("returns the accepted replacement ID without coupling it to an overview refresh", async () => {
+  forProject.generateCmoCalendarEntryForProject.mockResolvedValueOnce({
+    data: {
+      data: { queued: true, affectedEntryIds: ["commercial:replacement"] },
+    },
+  });
+  await expect(retryCommercial("project-1", "original")).resolves.toEqual({
+    replacementId: "replacement",
+    error: null,
+  });
+  expect(forProject.generateCmoCalendarEntryForProject).toHaveBeenCalledWith(
+    expect.objectContaining({
+      path: { projectId: "project-1", id: "original" },
+      query: { action: "retryCommercial" },
+    }),
+  );
+  expect(getCmoOverviewForProject).not.toHaveBeenCalled();
+});
+
+it("requests and returns only the commercial Chat focused", async () => {
+  forProject.getCmoCalendarForProject.mockResolvedValueOnce({
+    data: { data: { commercials: [{ id: "latest" }, { id: "older" }] } },
+  });
+  await expect(loadCommercial("project-1", "older")).resolves.toEqual({
+    id: "older",
+  });
+  expect(forProject.getCmoCalendarForProject).toHaveBeenCalledWith(
+    expect.objectContaining({
+      path: { projectId: "project-1" },
+      query: { commercialId: "older" },
+    }),
+  );
 });

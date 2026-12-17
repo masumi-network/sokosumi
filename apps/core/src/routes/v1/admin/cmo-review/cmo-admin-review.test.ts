@@ -149,6 +149,7 @@ describe("Admin CMO Review routes (Alexa-In-The-Loop)", () => {
       {
         id: POST_1_ID,
         projectId: PROJECT_1_ID,
+        marketingStrategyId: STRATEGY_1_ID,
         provider: "linkedin",
         text: "Why shipping daily beats planning quarterly.",
         scheduledAt: new Date("2026-12-15T10:00:00.000Z"),
@@ -168,7 +169,7 @@ describe("Admin CMO Review routes (Alexa-In-The-Loop)", () => {
         planning: {
           id: "entry-1",
           title: "Daily shipping beats quarterly planning",
-          format: "carousel",
+          format: "image",
           pillar: "Founder lessons",
         },
         project: { name: "Acme Labs", websiteUrl: "https://acme.io" },
@@ -269,13 +270,23 @@ describe("Admin CMO Review routes (Alexa-In-The-Loop)", () => {
       {
         id: POST_3_ID,
         projectId: PROJECT_2_ID,
+        marketingStrategyId: STRATEGY_1_ID,
         provider: "instagram",
         text: "Second pending post",
         scheduledAt: null,
         status: "DRAFT",
         revision: 1,
         updatedAt: new Date("2026-12-14T11:30:00.000Z"),
-        media: [],
+        media: [
+          {
+            pathname: "drive/orgs/org-2/post-3.mp4",
+            fileUrl: "https://cdn.example.com/post-3.mp4",
+            name: "post-3.mp4",
+            size: 120000,
+            mimeType: "video/mp4",
+            kind: "video",
+          },
+        ],
         planning: {
           id: "entry-3",
           title: "Instagram story",
@@ -318,7 +329,7 @@ describe("Admin CMO Review routes (Alexa-In-The-Loop)", () => {
       id: POST_1_ID,
       businessName: "Acme Labs",
       provider: "linkedin",
-      format: "carousel",
+      format: "image",
       pillar: "Founder lessons",
       media: [
         {
@@ -340,9 +351,67 @@ describe("Admin CMO Review routes (Alexa-In-The-Loop)", () => {
     ]);
   });
 
+  it("keeps a regenerating partial carousel out of the queue and blocks both approvals", async () => {
+    const partial = {
+      id: POST_1_ID,
+      projectId: PROJECT_1_ID,
+      marketingStrategyId: STRATEGY_1_ID,
+      project: { name: "Acme", websiteUrl: null },
+      status: "DRAFT",
+      provider: "linkedin",
+      revision: 5,
+      text: "Ready caption.",
+      updatedAt: new Date("2026-12-15"),
+      media: [
+        {
+          pathname: "drive/a.png",
+          fileUrl: "https://blob.example/a.png",
+          name: "a.png",
+          size: 100,
+          mimeType: "image/png",
+          kind: "image",
+        },
+      ],
+      planning: {
+        id: "entry-1",
+        title: "Carousel",
+        format: "images",
+        slides: ["a", "b", "c", "d"],
+        humanReview: {
+          status: "regenerating",
+          reviewerName: "Alexa",
+          reviewedAt: "2026-12-14",
+          requestedTarget: "visual",
+          requestedRevision: 4,
+        },
+      },
+    };
+    socialPostFindManyMock.mockResolvedValueOnce([partial]);
+    socialPostFindUniqueMock.mockResolvedValue(partial);
+    const app = buildApp();
+    const queue = await app.request("/queue");
+    expect(await queue.json()).toMatchObject({ data: { totalPending: 0 } });
+    for (const action of ["approve", "rewrite"]) {
+      const response = await app.request(`/${POST_1_ID}/${action}`, {
+        method: "POST",
+        ...(action === "rewrite"
+          ? {
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ text: "New caption." }),
+            }
+          : {}),
+      });
+      expect(response.status).toBe(409);
+    }
+    expect(socialPostUpdateManyMock).not.toHaveBeenCalled();
+  });
+
   it("approves a post with optimistic revision check and preserves existing planning fields", async () => {
     socialPostFindUniqueMock.mockResolvedValue({
       id: POST_1_ID,
+      provider: "linkedin",
+      marketingStrategyId: STRATEGY_1_ID,
+      media: [],
       status: "SCHEDULED",
       revision: 4,
       planning: {
@@ -429,6 +498,7 @@ describe("Admin CMO Review routes (Alexa-In-The-Loop)", () => {
       revision: 2,
       planning: { id: "entry-1", title: "Original", format: "post" },
       marketingStrategyId: STRATEGY_1_ID,
+      media: [],
       socialConnection: null,
     });
     socialPostUpdateManyMock.mockResolvedValue({ count: 1 });

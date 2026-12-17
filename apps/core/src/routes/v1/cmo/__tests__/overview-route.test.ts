@@ -1,3 +1,4 @@
+import { Prisma } from "@sokosumi/database";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { errorHandler } from "@/helpers/error-handler";
@@ -634,7 +635,10 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
       expect(updateMany).toHaveBeenCalledWith({
         where: {
           projectId: PROJECT_ID,
-          marketingStrategyId: { not: null },
+          OR: [
+            { marketingStrategyId: { not: null } },
+            { planning: { path: ["commercialJobId"], not: Prisma.AnyNull } },
+          ],
           provider: { equals: "linkedin", mode: "insensitive" },
           status: "SCHEDULED",
           scheduledAt: { lt: until },

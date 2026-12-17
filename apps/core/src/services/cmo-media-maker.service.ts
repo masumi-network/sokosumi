@@ -35,7 +35,15 @@ import { HTTPException } from "hono/http-exception";
 
 import { LIMITS } from "@/config/constants";
 import { getEnv } from "@/config/env";
-import { planningMetaOf, postWritten } from "@/helpers/cmo-post-plan";
+import {
+  cmoMediaSlides,
+  cmoMediaSource,
+  cmoPieceAttachments,
+  cmoPieceFormat,
+  cmoPieceMediaComplete,
+  planningMetaOf,
+  postWritten,
+} from "@/helpers/cmo-post-plan";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { jsonInput } from "@/helpers/prisma-json";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
@@ -301,26 +309,11 @@ export function isCmoMediaJobLive(
   return ageMs < CMO_UNCERTAIN_WITH_REQUEST_TTL_MS;
 }
 
-type Format = {
-  name?: string;
-  image: boolean;
-  video?: boolean;
-  talking?: boolean;
-  slides?: readonly [number, number];
-};
-type Channel = { name?: string; formats: Record<string, Format> };
-
-function formatOf(entry: Pick<CmoCalendarEntry, "channel" | "format">) {
-  return (CMO_CHANNELS as Record<string, Channel>)[entry.channel]?.formats[
-    entry.format
-  ];
-}
-
 /** Whether the piece's format comes with an image or video Core makes. */
 export function cmoPieceNeedsMedia(
   entry: Pick<CmoCalendarEntry, "channel" | "format">,
 ): boolean {
-  const format = formatOf(entry);
+  const format = cmoPieceFormat(entry);
   return Boolean(format?.image || format?.video);
 }
 
@@ -331,16 +324,14 @@ export function cmoPieceNeedsMedia(
 export function cmoPieceSlides(
   entry: Pick<CmoCalendarEntry, "channel" | "format" | "slides">,
 ): number {
-  const range = formatOf(entry)?.slides;
-  if (!range) return 0;
-  return Math.min(range[1], Math.max(range[0], entry.slides?.length ?? 0));
+  return cmoMediaSlides(entry);
 }
 
 /** Whether the piece is a video Core animates from a still. */
 export function cmoPieceIsVideo(
   entry: Pick<CmoCalendarEntry, "channel" | "format">,
 ) {
-  return Boolean(formatOf(entry)?.video);
+  return Boolean(cmoPieceFormat(entry)?.video);
 }
 
 /**
@@ -1444,10 +1435,10 @@ export function cmoMediaState(
   piece: CmoMediaPiece,
   jobs: readonly CmoMediaJob[],
 ): CmoMediaState {
-  if (!cmoPieceNeedsMedia(piece) || piece.media.length >= slotsOf(piece))
+  if (!cmoPieceNeedsMedia(piece) || cmoPieceMediaComplete(piece, piece.media))
     return "made";
   if (!hasBrief(piece)) return "no_visual";
-  for (let slot = piece.media.length; slot < slotsOf(piece); slot += 1) {
+  for (let slot = new Set(piece.media).size; slot < slotsOf(piece); slot += 1) {
     const action = cmoSlotAction(piece, slotJobs(piece, slot, jobs));
     if (action.kind === "failed")
       return action.reason === "video_review" ? "review_failed" : "failed";
@@ -1715,7 +1706,9 @@ export function cmoImagePrompt(input: {
   const { piece, slot } = input;
   if (feedTreatment(piece) === "photo")
     return editorialScene(piece.visual ?? piece.title);
-  const channel = (CMO_CHANNELS as Record<string, Channel>)[piece.channel];
+  const channel = (CMO_CHANNELS as Record<string, { name: string }>)[
+    piece.channel
+  ];
   const slides = cmoPieceSlides(piece);
   const slide = piece.slides?.[slot]?.trim();
   const words =
@@ -3129,7 +3122,8 @@ export async function advanceCmoMedia(
   const started = new Set<string>();
   for (const piece of wanted) {
     let stage: CmoMediaStage = "plan";
-    let currentSlot = piece.media.length;
+    const firstSlot = new Set(piece.media).size;
+    let currentSlot = firstSlot;
     let currentAction: CmoSlotAction | null = null;
     let currentStartAttempt: number | string | null = null;
     let pickFailedJobIds: string[] = [];
@@ -3137,12 +3131,11 @@ export async function advanceCmoMedia(
       stage = nextStage;
     };
     try {
-      // Slides go on in order, so the next one missing is always slot
-      // media.length: a carousel once attached slides 2 and 3 while its cover
-      // failed, and the cover was never tried again or handed back to Cuso.
+      // Slides go on in order. A carousel once attached slides 2 and 3 while
+      // its cover failed, and the cover was never tried again or handed back to Cuso.
       let inOrder = true;
       let deckStarts = false;
-      for (let slot = piece.media.length; slot < slotsOf(piece); slot += 1) {
+      for (let slot = firstSlot; slot < slotsOf(piece); slot += 1) {
         stage = "plan";
         currentSlot = slot;
         currentAction = null;
@@ -3230,7 +3223,7 @@ export async function advanceCmoMedia(
           });
           if (
             !file ||
-            !(await attachDriveFile(resolvedContext, drive, piece, file))
+            !(await attachDriveFile(resolvedContext, drive, piece, file, slot))
           )
             throw new Error("Could not save or attach the feed card");
           continue;
@@ -3931,38 +3924,38 @@ async function withoutOutdatedPictures(
     if (!cmoPictureOutdated(piece, jobs)) continue;
     let droppedCount = 0;
     if (piece.socialPostId) {
+      const post = await prisma.socialPost.findUnique({
+        where: { id: piece.socialPostId },
+        select: { status: true, revision: true, planning: true },
+      });
+      if (
+        !post ||
+        !["DRAFT", "SCHEDULED", "NEEDS_APPROVAL"].includes(post.status)
+      )
+        continue;
+      const planning = post.planning;
       const resetDraft = await prisma.socialPost.updateMany({
         where: {
           id: piece.socialPostId,
           marketingStrategyId: context.versionId,
-          status: { in: ["DRAFT", "SCHEDULED"] },
+          status: post.status,
+          revision: post.revision,
         },
         data: {
           media: [],
-          status: "DRAFT",
+          ...(planning &&
+          typeof planning === "object" &&
+          !Array.isArray(planning) &&
+          planning.humanReview
+            ? { planning: jsonInput({ ...planning, humanReview: null }) }
+            : {}),
+          status: post.status === "NEEDS_APPROVAL" ? "NEEDS_APPROVAL" : "DRAFT",
           scheduledByUserId: null,
           scheduledByCoworkerId: null,
           revision: { increment: 1 },
         },
       });
       droppedCount += resetDraft.count;
-      if (resetDraft.count === 0) {
-        const keptApproval = await prisma.socialPost.updateMany({
-          where: {
-            id: piece.socialPostId,
-            marketingStrategyId: context.versionId,
-            status: "NEEDS_APPROVAL",
-          },
-          data: {
-            media: [],
-            status: "NEEDS_APPROVAL",
-            scheduledByUserId: null,
-            scheduledByCoworkerId: null,
-            revision: { increment: 1 },
-          },
-        });
-        droppedCount += keptApproval.count;
-      }
     } else {
       const droppedFile = await prisma.marketingStrategyFile.updateMany({
         where: { marketingStrategyId: context.versionId, entryId: piece.id },
@@ -4562,6 +4555,7 @@ async function saveCoAuthoredCopy(
     select: {
       id: true,
       provider: true,
+      marketingStrategyId: true,
       text: true,
       revision: true,
       status: true,
@@ -4571,6 +4565,7 @@ async function saveCoAuthoredCopy(
   if (!post || (post.status !== "DRAFT" && post.status !== "NEEDS_APPROVAL")) {
     return kept();
   }
+  if (!matchesCarousel(context, piece, post)) return "kept";
   // Words the owner wrote while the job ran are theirs, and stay.
   const current = post.text.trim();
   const seed = outcome.seedCaption;
@@ -4633,6 +4628,7 @@ async function saveCoAuthoredCopy(
   try {
     updated = await updateSocialPost({
       ...scope,
+      expectedMarketingStrategyId: context.versionId,
       revision: post.revision,
       text: copy.caption,
       ...(firstComment ? { firstComment } : {}),
@@ -4654,9 +4650,11 @@ async function saveCoAuthoredCopy(
     where: {
       id: post.id,
       projectId: context.cuso.projectId,
+      marketingStrategyId: context.versionId,
       revision: updated.revision,
     },
     data: {
+      revision: { increment: 1 },
       planning: jsonInput({
         ...next,
         textAuthored: true,
@@ -4750,8 +4748,9 @@ async function attachCoAuthoredPiece(
       mimeType: "image/jpeg",
     });
   }
-  for (const file of files) {
-    if (!(await attachDriveFile(context, drive, piece, file))) return false;
+  for (const [slot, file] of files.entries()) {
+    if (!(await attachDriveFile(context, drive, piece, file, slot)))
+      return false;
   }
   return true;
 }
@@ -4932,7 +4931,7 @@ async function attachFile(
       mimeType: finished.contentType,
     };
   }
-  return attachDriveFile(context, drive, piece, attachedFile);
+  return attachDriveFile(context, drive, piece, attachedFile, job.slot);
 }
 
 function feedBrand(context: MediaContext, style: StyleBrand) {
@@ -4975,6 +4974,39 @@ export function storedCardName(pathname: string): string | null {
   return match ? `${match[1]}.jpg` : null;
 }
 
+function matchesCarousel(
+  context: ResolvedMediaContext,
+  piece: CmoMediaPiece,
+  post: {
+    marketingStrategyId: string | null;
+    provider: string;
+    planning: unknown;
+    text: string;
+  },
+): boolean {
+  if (slotsOf(piece) === 1) return true;
+  const plan = socialPostPlanningSchema.safeParse(post.planning).data;
+  if (
+    !plan ||
+    post.marketingStrategyId !== context.versionId ||
+    post.provider !== piece.channel ||
+    plan.format !== piece.format ||
+    (plan.mediaRegenVersion ?? 0) !== (piece.mediaRegenVersion ?? 0)
+  )
+    return false;
+  const expected = cmoVisualKey(piece);
+  const current = cmoVisualKey({
+    ...plan,
+    draft: postWritten(post, plan) ? post.text : undefined,
+    videoSettings: piece.videoSettings,
+  });
+  return (
+    current === expected ||
+    (plan.coAuthored?.sourceVisualKey === expected &&
+      plan.coAuthored.visualKey === current)
+  );
+}
+
 async function attachDriveFile(
   context: ResolvedMediaContext,
   drive: CusoDrive,
@@ -4986,6 +5018,7 @@ async function attachDriveFile(
     size: number;
     mimeType: string;
   },
+  slot: number,
 ): Promise<boolean> {
   if (!piece.socialPostId) {
     await prisma.marketingStrategyFile.updateMany({
@@ -5004,6 +5037,7 @@ async function attachDriveFile(
       select: {
         id: true,
         provider: true,
+        marketingStrategyId: true,
         socialConnectionId: true,
         text: true,
         media: true,
@@ -5015,22 +5049,11 @@ async function attachDriveFile(
     });
   const isAttachableStatus = (status: string) =>
     status === "DRAFT" || status === "NEEDS_APPROVAL" || status === "SCHEDULED";
-  let post = await readAttachablePost();
-  // Cuso may schedule a post (or leave it awaiting approval) before its picture is made; it still gets it.
-  if (!post || !isAttachableStatus(post.status)) return false;
-  let media = parseSocialPostMedia(post.media, post.id);
   const card = storedCardName(file.pathname);
-  const alreadyAttached = () =>
-    media.some(
-      (item) =>
-        item.pathname === file.pathname ||
-        (card !== null && storedCardName(item.pathname) === card),
-    );
-  if (alreadyAttached()) return true;
   const kind = socialPostMediaKindForMime(file.mimeType);
   if (!kind) return false;
   const scope = {
-    postId: post.id,
+    postId: piece.socialPostId,
     projectId: context.cuso.projectId,
     workspaceId: drive.workspaceId,
     userId: drive.userId,
@@ -5044,27 +5067,40 @@ async function attachDriveFile(
     mimeType: file.mimeType,
     kind,
   };
-  let updated: Awaited<ReturnType<typeof updateSocialPost>> | null = null;
+  if (!cmoPieceAttachments(piece, [attachment]).length) return false;
   for (let tryIndex = 0; tryIndex < 2; tryIndex += 1) {
+    const post = await readAttachablePost();
+    if (
+      !post ||
+      !isAttachableStatus(post.status) ||
+      !matchesCarousel(context, piece, post)
+    )
+      return false;
+    const media = cmoPieceAttachments(
+      piece,
+      parseSocialPostMedia(post.media, post.id),
+    );
+    const attached = media.findIndex(
+      (item) =>
+        cmoMediaSource(item) === file.pathname ||
+        (card !== null && storedCardName(item.pathname) === card),
+    );
+    if (attached !== -1) return attached === slot;
+    if (slot !== media.length || slot >= slotsOf(piece)) return false;
+    let updated: Awaited<ReturnType<typeof updateSocialPost>>;
     try {
       updated = await updateSocialPost({
         ...scope,
         revision: post.revision,
+        expectedMarketingStrategyId: context.versionId,
         media: [...media, attachment],
         prefetchedXSubscriptions: context.prefetchedXSubscriptions,
       });
-      break;
     } catch (error) {
       if (!(error instanceof HTTPException) || error.status !== 409) {
         throw error;
       }
-      if (tryIndex === 0) {
-        post = await readAttachablePost();
-        if (!post || !isAttachableStatus(post.status)) return false;
-        media = parseSocialPostMedia(post.media, post.id);
-        if (alreadyAttached()) return true;
-        continue;
-      }
+      if (tryIndex === 0) continue;
       recordCoreWarning(
         { operation: "cmo_media", sokoBot: { id: context.cuso.sokoBotId } },
         {
@@ -5080,11 +5116,11 @@ async function attachDriveFile(
       );
       return false;
     }
+    if (post.status === "DRAFT" && updated.media.length >= slotsOf(piece))
+      await schedule(context, scope, { ...post, revision: updated.revision });
+    return true;
   }
-  if (!updated) return false;
-  if (post.status === "DRAFT" && updated.media.length >= slotsOf(piece))
-    await schedule(context, scope, { ...post, revision: updated.revision });
-  return true;
+  return false;
 }
 
 const SCREEN_PANEL_PROMPT_MARKER =

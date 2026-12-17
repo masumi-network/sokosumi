@@ -1,5 +1,6 @@
 import type { Prisma, SocialPostStatus } from "@sokosumi/database";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
+import { requireCompleteCmoPostMedia } from "@/helpers/cmo-post-plan";
 import { badRequest, conflict } from "@/helpers/error";
 import {
   socialPostConnectionSelect,
@@ -302,12 +303,21 @@ export async function moveSocialPostQuotes(
         scheduledAt: true,
         nextAttemptAt: true,
         revision: true,
+        provider: true,
+        planning: true,
+        marketingStrategyId: true,
+        media: true,
       },
       orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
     });
     for (const quote of quotes) {
       if (visited.has(quote.id) || !quote.scheduledAt) continue;
       visited.add(quote.id);
+      if (quote.status === "SCHEDULED" && quote.planning)
+        requireCompleteCmoPostMedia(
+          quote,
+          parseSocialPostMedia(quote.media, quote.id),
+        );
       if (options?.expectedQuoteRevisions) {
         const expectedRev = options.expectedQuoteRevisions[quote.id];
         if (expectedRev === undefined || quote.revision !== expectedRev) {
@@ -354,16 +364,14 @@ export async function moveSocialPostQuotes(
   const moved: MovedSocialPostQuote[] = [];
   for (const quote of planned) {
     const written = await tx.socialPost.updateMany({
-      where: options?.expectedQuoteRevisions
-        ? { id: quote.id, revision: quote.revision }
-        : { id: quote.id },
+      where: { id: quote.id, revision: quote.revision },
       data: {
         scheduledAt: quote.scheduledAt,
         nextAttemptAt: null,
         revision: { increment: 1 },
       },
     });
-    if (options?.expectedQuoteRevisions && written.count !== 1) {
+    if (written.count !== 1) {
       throw conflict("Dependent quoting post changed; reload before updating", {
         kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
       });

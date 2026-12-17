@@ -113,10 +113,26 @@ describe("MadeInChat", () => {
       />,
     );
     expect(html).toContain("View on Calendar");
+    expect(html).toContain("/calendar?commercial=job-commercial-1");
     expect(html).toContain("Download");
     expect(html).toContain(
       '<video class="made-media" src="https://blob/commercial.mp4" controls',
     );
+  });
+
+  it("directs a failed weekly commercial to its Calendar retry instead of requesting an extra video", () => {
+    const html = renderToStaticMarkup(
+      <MadeInChat
+        work={work({ kind: "video", state: "failed", commercialId: "job-1" })}
+        compose={() => {}}
+        loadText={async () => null}
+        loadTable={async () => null}
+        openCalendar={() => {}}
+      />,
+    );
+    expect(html).toContain("View on Calendar");
+    expect(html).toContain("Check Calendar for details.");
+    expect(html).not.toContain("Ask Cuso to try again");
   });
 
   it("offers another try when it did not work out", () => {

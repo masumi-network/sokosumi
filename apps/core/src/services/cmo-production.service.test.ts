@@ -214,6 +214,7 @@ vi.mock("@/services/cmo-industry.service", async (importOriginal) => ({
   scheduleCmoIndustry: vi.fn(async () => undefined),
 }));
 
+import { cmoPostMediaProblem } from "@/helpers/cmo-post-plan";
 import {
   advanceCmoProduction,
   type CmoPiece,
@@ -463,6 +464,100 @@ describe("cmoHiredAt", () => {
         }),
       }),
     );
+  });
+});
+
+describe("planned media in production and scheduling", () => {
+  const plan = { format: "images", slides: ["a", "b", "c", "d"] };
+  const socialPost = {
+    provider: "linkedin",
+    marketingStrategyId: "v1",
+    planning: plan,
+  };
+  const draft = post({ ...plan, draft: "Written" }, [
+    "a.png",
+    "b.png",
+    "c.png",
+    "d.png",
+  ]);
+  const [a, b] = draft.media;
+  const adaptation = {
+    ...a,
+    pathname: "a-resized.png",
+    transformation: {
+      provider: "linkedin" as const,
+      code: "resize" as const,
+      original: a,
+      notice: "Resized",
+    },
+  };
+  const video = {
+    ...a,
+    pathname: "clip.mp4",
+    kind: "video" as const,
+    mimeType: "video/mp4",
+  };
+
+  it("keeps an overdue media hold in production across local midnight", () => {
+    const overdue = post(
+      { ...plan, date: "2026-11-01", status: "draft", draft: "Written" },
+      ["a.png"],
+    );
+    expect(cmoProductionPieces([overdue], NOW)).toHaveLength(0);
+    const held = { ...overdue, mediaHold: true };
+    expect(cmoProductionPieces([held], NOW)).toMatchObject([
+      { date: "2026-11-01", media: ["a.png"] },
+    ]);
+    const complete = { ...held, media: draft.media };
+    const [ready] = cmoProductionPieces([complete], NOW);
+    expect(cmoPieceReady(ready, new Set(["linkedin"]))).toBe(false);
+  });
+
+  it("counts each original image once and ignores incompatible files", () => {
+    const media = [a, b, adaptation, b, video];
+    expect(cmoPostMediaProblem(socialPost, media)).toContain("4 slides");
+    const [production] = cmoProductionPieces([{ ...draft, media }], NOW);
+    expect(production.media).toEqual(["a.png", "b.png"]);
+    expect(cmoPieceReady(production, new Set())).toBe(false);
+    expect(cmoProductionSteps([production]).pictured).toBe(0);
+    expect(cmoPostMediaProblem(socialPost, draft.media)).toBeNull();
+  });
+
+  it("uses LinkedIn's four producible slides for a legacy five-slide plan", () => {
+    const planning = { ...plan, slides: [...plan.slides, "e"] };
+    expect(
+      cmoPostMediaProblem({ ...socialPost, planning }, draft.media),
+    ).toBeNull();
+    expect(
+      cmoPieceReady(
+        piece(
+          { ...planning, draft: "Written" },
+          draft.media.map((file) => file.pathname),
+        ),
+        new Set(),
+      ),
+    ).toBe(true);
+  });
+
+  it("requires an image for a meme and gives video copies precedence over stale slides", () => {
+    const meme = {
+      ...socialPost,
+      planning: { format: "image", angle: "industry_humor" },
+    };
+    expect(cmoPostMediaProblem(meme, [video])).toContain("image");
+    expect(cmoPostMediaProblem(meme, [{ ...video, kind: "image" }])).toContain(
+      "image",
+    );
+    const copy = {
+      ...socialPost,
+      provider: "x",
+      planning: { ...plan, format: "feed_video", videoOf: "original" },
+    };
+    expect(cmoPostMediaProblem(copy, draft.media)).toContain("video");
+    expect(cmoPostMediaProblem(copy, [video])).toBeNull();
+    expect(
+      cmoPostMediaProblem({ ...copy, planning: { videoOf: "original" } }, []),
+    ).toContain("video");
   });
 });
 

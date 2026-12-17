@@ -54119,6 +54119,10 @@ export const SocialPostSchema = {
                         'visualKey'
                     ]
                 },
+                commercialJobId: {
+                    type: 'string',
+                    format: 'uuid'
+                },
                 applyOpId: {
                     type: 'string'
                 },
@@ -82682,10 +82686,15 @@ export const CmoCommercialSchema = {
             enum: [
                 'QUEUED',
                 'RUNNING',
+                'CHECKING',
                 'COMPLETED',
+                'UNAVAILABLE',
                 'FAILED',
                 'CANCELLED'
             ]
+        },
+        canRetry: {
+            type: 'boolean'
         },
         title: {
             type: 'string'
@@ -82780,6 +82789,7 @@ export const CmoCommercialSchema = {
         'slotIndex',
         'scheduledDate',
         'status',
+        'canRetry',
         'title',
         'angle',
         'pillar',

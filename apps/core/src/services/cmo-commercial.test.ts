@@ -22,12 +22,14 @@ function workspace(tier: string, used: string[] = []) {
     },
   });
   const lane = vi.fn().mockResolvedValue(null);
+  const retire = vi.fn().mockResolvedValue({ count: 1 });
   const db = {
+    projectImageJob: { updateMany: retire },
     polarSubscription: { findFirst: subscription },
     evalLane: { findUnique: lane },
     $queryRaw: vi.fn().mockResolvedValue([{ now: friday }]),
   } as unknown as SharedDb;
-  return { db, subscription, lane };
+  return { db, subscription, lane, retire };
 }
 
 describe("Cuso's commercial week", () => {
@@ -180,6 +182,47 @@ describe("Cuso's commercial week", () => {
     await expect(
       requireCmoCommercialSlot(db, "project", key(3)),
     ).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("only an explicit retry can replace an earlier failed slot and it cannot replace a newer attempt", async () => {
+    const { db, retire } = workspace("scale", [key(1), key(2), key(3)]);
+    await expect(
+      requireCmoCommercialSlot(db, "project", key(1)),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(retire).not.toHaveBeenCalled();
+    await requireCmoCommercialSlot(db, "project", key(1), "original");
+    expect(retire).toHaveBeenCalledExactlyOnceWith({
+      where: {
+        id: "original",
+        projectId: "project",
+        idempotencyKey: key(1),
+        kind: "TALKING_VIDEO",
+        status: { in: ["FAILED", "CANCELED"] },
+      },
+      data: { idempotencyKey: `retired:cmo-commercial:original:${key(1)}` },
+    });
+    retire.mockResolvedValueOnce({ count: 0 });
+    await expect(
+      requireCmoCommercialSlot(db, "project", key(1), "original"),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("rechecks plan, eligibility and weekly key before replacing a failed job", async () => {
+    const { db, subscription, lane, retire } = workspace("starter", [key(1)]);
+    for (const invalid of ["soko-bot:turn:call", key(2)]) {
+      await expect(
+        requireCmoCommercialSlot(db, "project", invalid, "original"),
+      ).rejects.toMatchObject({ status: 409 });
+    }
+    lane.mockResolvedValueOnce({ lane: "dev" });
+    await expect(
+      requireCmoCommercialSlot(db, "project", key(1), "original"),
+    ).rejects.toMatchObject({ status: 409 });
+    subscription.mockResolvedValueOnce(null);
+    await expect(
+      requireCmoCommercialSlot(db, "project", key(1), "original"),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(retire).not.toHaveBeenCalled();
   });
 
   it("never starts real media in an evaluation workspace", async () => {

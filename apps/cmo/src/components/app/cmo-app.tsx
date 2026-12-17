@@ -36,7 +36,10 @@ import {
   type ChatWork,
   isMedia,
 } from "../../lib/chat-work";
-import type { ScheduleCommercialInput } from "../../lib/commercials";
+import type {
+  CmoCommercial,
+  ScheduleCommercialInput,
+} from "../../lib/commercials";
 import { type PolledOverview, withHeldMonth } from "../../lib/month";
 import type { NewsletterActions } from "../../lib/newsletter";
 import { type PageContext, pageContext } from "../../lib/page-context";
@@ -171,6 +174,10 @@ export interface CmoAppActions extends AdActions, SeoActions {
   generateEntry?: (
     entryId: string,
   ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
+  loadCommercial?: (jobId: string) => Promise<CmoCommercial | null>;
+  retryCommercial?: (
+    jobId: string,
+  ) => Promise<{ replacementId: string | null; error: string | null }>;
   /** Schedules a completed weekly commercial video onto connected channels. */
   scheduleCommercial?: (
     jobId: string,
@@ -875,6 +882,36 @@ export function CmoApp({
     else await refresh();
     return error;
   };
+  const retryCommercial = actions.retryCommercial;
+  const onRetryCommercial = retryCommercial
+    ? async (commercial: CmoCommercial) => {
+        const { replacementId, error } = await retryCommercial(commercial.id);
+        if (error) return error;
+        const current = overviewRef.current;
+        const commercials = current.commercials ?? [];
+        if (
+          replacementId &&
+          !commercials.some(({ id }) => id === replacementId)
+        ) {
+          setOverview({
+            ...current,
+            commercials: [
+              ...commercials.filter(({ id }) => id !== commercial.id),
+              {
+                ...commercial,
+                id: replacementId,
+                status: "QUEUED",
+                canRetry: false,
+                error: null,
+              },
+            ],
+          });
+        }
+        // The retry is already accepted. A failed refresh can wait for the next poll.
+        void refresh("calendar");
+        return null;
+      }
+    : undefined;
   const retryComment = actions.retryFirstComment;
   const onRetryComment = retryComment
     ? (id: string, revision: number) => settleDraft(retryComment(id, revision))
@@ -1236,6 +1273,8 @@ export function CmoApp({
                             }
                           : undefined
                       }
+                      loadCommercial={actions.loadCommercial}
+                      onRetryCommercial={onRetryCommercial}
                       onScheduleCommercial={
                         actions.scheduleCommercial
                           ? async (jobId, input) => {

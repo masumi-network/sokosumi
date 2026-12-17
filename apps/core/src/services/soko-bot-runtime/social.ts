@@ -66,7 +66,6 @@ import {
   OverdueScheduledPostResetError,
   ownMessageProblem,
   prepareSocialPostMutationMedia,
-  requireMonthPostPicture,
   scheduleSocialPost,
   updateSocialPost,
   withSocialPostBatch,
@@ -1274,10 +1273,6 @@ export async function executeSocialTool(
                     { nextScheduledAt: scheduledAt },
                   );
                 }
-                await requireMonthPostPicture(tx, {
-                  postId: params.postId,
-                  workspaceId,
-                });
                 const approvalGuard = await resolveProductionApprovalGuard();
                 return scheduleSocialPost(
                   {

@@ -39,6 +39,7 @@ import { getBetterAuthPublicBaseUrl, getEnv } from "@/config/env";
 import { DriveFileDownloadError } from "@/helpers/drive-file-download";
 import {
   badRequest,
+  conflict,
   notFound,
   serviceUnavailable,
   tooManyRequests,
@@ -109,6 +110,7 @@ import {
   fallbackFailedShotToGateway,
   filmCredits,
   filmSchema,
+  maxCommercialRetakes,
   nextTake,
   retryFailedShot,
 } from "@/lib/image-studio/commercial-board";
@@ -243,6 +245,7 @@ import {
 } from "@/services/cmo-brand-cast-store.service";
 import {
   CMO_COMMERCIAL_PREFIX,
+  CMO_COMMERCIAL_RETIRED_PREFIX,
   requireCmoCommercialSlot,
 } from "@/services/cmo-commercial";
 import {
@@ -436,6 +439,8 @@ async function storeStudioRaster(
 /** How long a submitter may hold the lease before the sweeper calls it. */
 const SUBMIT_LEASE_MS = 90_000;
 
+const UNCERTAIN_SUBMISSION_GRACE_MS = 45 * 60_000;
+
 /** Statuses that still cost concurrency budget. */
 const ACTIVE_STATUSES: ProjectImageJobStatus[] = [
   ProjectImageJobStatus.PENDING,
@@ -621,6 +626,7 @@ function readSettings(value: Prisma.JsonValue): ImageJobSettings {
  */
 interface ReserveImageJobInput
   extends Omit<CreateImageJobInput, "settings" | "modelId"> {
+  retryCommercialJobId?: string;
   kind: ProjectImageJobKind;
   /** The provider endpoint the job is sent to. */
   model: string;
@@ -653,20 +659,20 @@ function dropsRequiredCopy(
   return headline !== required;
 }
 
-/**
- * Reserve a job row, or hand back the one this key already made.
- *
- * Counting the in-flight jobs, taking the credits, and inserting the new row all
- * have to be the same operation. As separate statements, concurrent submissions
- * all read the same count, all pass the limit, and each then buys an image — the
- * cap would bound a serial loop and not a burst. And a debit outside the insert
- * is a charge with no job to point at, or a job nobody paid for, depending on
- * which half failed.
- */
+function isReservationReplay(job: ProjectImageJob, retryJobId?: string) {
+  return (
+    !retryJobId ||
+    (job.id !== retryJobId &&
+      job.kind === ProjectImageJobKind.TALKING_VIDEO &&
+      readSettingsRecord(job.settings).retryCommercialJobId === retryJobId)
+  );
+}
+
 async function reserveJob(input: ReserveImageJobInput) {
   if (
-    input.idempotencyKey.startsWith(CMO_COMMERCIAL_PREFIX) &&
-    !(input.forCmoMonth && "commercialBrief" in input.settings)
+    input.idempotencyKey.startsWith(CMO_COMMERCIAL_RETIRED_PREFIX) ||
+    (input.idempotencyKey.startsWith(CMO_COMMERCIAL_PREFIX) &&
+      !(input.forCmoMonth && "commercialBrief" in input.settings))
   )
     throw unprocessableEntity(
       "This key is reserved for scheduled commercials.",
@@ -689,32 +695,18 @@ async function reserveJob(input: ReserveImageJobInput) {
       },
     });
     if (!winner) throw error;
+    if (!isReservationReplay(winner, input.retryCommercialJobId))
+      throw conflict("This commercial has already changed. Refresh Calendar.");
     return { job: winner, created: false };
   }
 }
 
-/**
- * Refuse a submission the balance cannot cover, without taking anything.
- *
- * Read-only by design. The studio charges on delivery, so there is nothing to
- * reserve here — but a person should still be told "not enough credits" before a
- * provider call rather than after one, and they should not be able to queue five
- * images they can only afford one of.
- *
- * Hence the aggregate: the balance has to cover this image **plus every quote this
- * person already has in flight**. Checking this image alone would let three
- * concurrent submissions each see a balance that covers one of them, and the debits
- * would then collide at delivery. This is not a reservation — it writes nothing and
- * holds nothing — it just closes almost all of that window in one read.
- *
- * "Almost" is honest: two submissions can still pass this check in parallel and both
- * land. What that costs is bounded and known, because `prepareConsumption` cannot
- * overdraw — the balance can never go negative. The loser is handled at delivery,
- * where the image is kept and given away free rather than lost. See `insertAsset`.
- */
+// The active job is the reservation. A serializable read and insert protect
+// concurrent submissions. Settlement replaces the quote with the actual debit.
 async function requireBalanceForQuote(options: {
   userId: string;
   organizationId: string | null;
+  workspaceId: string;
   /** The job's Project: the balance its delivery will charge (ADR 0067). */
   projectId: string;
   chargedCents: bigint;
@@ -722,24 +714,66 @@ async function requireBalanceForQuote(options: {
 }): Promise<void> {
   if (options.chargedCents <= 0n) return;
 
-  // shortcut: in-flight sums the requester's pending jobs across all Projects, so it can only refuse too often, never overspend; scope it per Project when pending images in two scoped Projects get refused.
-  const committed = await options.tx.projectImageJob.aggregate({
-    where: {
-      requestedByUserId: options.userId,
-      status: { in: ACTIVE_STATUSES },
+  const { tx, workspaceId, userId, organizationId, projectId } = options;
+  const pending = {
+    workspaceId,
+    status: {
+      in: [...ACTIVE_STATUSES, ProjectImageJobStatus.SUBMISSION_UNCERTAIN],
     },
-    _sum: { chargedCents: true, letteringQuoteCents: true },
+    NOT: {
+      AND: [
+        { status: ProjectImageJobStatus.SUBMISSION_UNCERTAIN },
+        { falRequestId: null },
+        { idempotencyKey: { not: { startsWith: CMO_COMMERCIAL_PREFIX } } },
+        {
+          updatedAt: {
+            lt: new Date(Date.now() - UNCERTAIN_SUBMISSION_GRACE_MS),
+          },
+        },
+      ],
+    },
+  };
+  const _sum = { chargedCents: true, letteringQuoteCents: true } as const;
+  const committed = await tx.projectImageJob.aggregate({
+    where: {
+      ...pending,
+      ...(organizationId ? { projectId } : { requestedByUserId: userId }),
+    },
+    _sum,
   });
-  const inFlight =
+  let inFlight =
     (committed._sum.chargedCents ?? 0n) +
     (committed._sum.letteringQuoteCents ?? 0n);
-  const balance = await getBalance(
-    createNetworkScope("mainnet"),
-    options.userId,
-    options.organizationId,
-    options.tx,
-    { projectId: options.projectId },
-  );
+  const scope = createNetworkScope("mainnet");
+  const balance = await getBalance(scope, userId, organizationId, tx, {
+    projectId,
+  });
+  if (organizationId && balance >= inFlight + options.chargedCents) {
+    // Each Project spends its own buckets first. Only its excess demand
+    // competes with other Projects for the Organization pool (ADR 0067).
+    const siblings = await tx.projectImageJob.groupBy({
+      by: ["projectId"],
+      where: { ...pending, projectId: { not: projectId } },
+      _sum,
+    });
+    if (siblings.length) {
+      const pool = await getBalance(scope, userId, organizationId, tx);
+      let reservedPool = 0n;
+      for (const sibling of siblings) {
+        if (reservedPool >= pool) break;
+        const quote =
+          (sibling._sum.chargedCents ?? 0n) +
+          (sibling._sum.letteringQuoteCents ?? 0n);
+        if (!quote) continue;
+        const funds = await getBalance(scope, userId, organizationId, tx, {
+          projectId: sibling.projectId,
+        });
+        const excess = quote - (funds - pool);
+        if (excess > 0n) reservedPool += excess;
+      }
+      inFlight += reservedPool < pool ? reservedPool : pool;
+    }
+  }
   const required = inFlight + options.chargedCents;
   if (balance >= required) return;
 
@@ -769,10 +803,16 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
     });
     // The replay answer. Returning the existing row — rather than creating a
     // second one — is what makes the HTTP endpoint safe to retry.
-    if (existing) return { job: existing, created: false };
+    if (existing && isReservationReplay(existing, input.retryCommercialJobId))
+      return { job: existing, created: false };
 
     if (input.forCmoMonth && "commercialBrief" in input.settings) {
-      await requireCmoCommercialSlot(tx, input.projectId, input.idempotencyKey);
+      await requireCmoCommercialSlot(
+        tx,
+        input.projectId,
+        input.idempotencyKey,
+        input.retryCommercialJobId,
+      );
     }
 
     const source =
@@ -970,6 +1010,9 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
                 },
                 { idempotencyKey: { startsWith: CMO_COMMERCIAL_PREFIX } },
                 {
+                  idempotencyKey: { startsWith: CMO_COMMERCIAL_RETIRED_PREFIX },
+                },
+                {
                   idempotencyKey: { startsWith: `${VIDEO_SHAPE_KEY_PREFIX}:` },
                 },
               ],
@@ -989,6 +1032,7 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
     await requireBalanceForQuote({
       userId: input.userId,
       organizationId: input.organizationId,
+      workspaceId: input.workspaceId,
       projectId: input.projectId,
       chargedCents: chargedCents + (input.letteringQuoteCents ?? 0n),
       tx,
@@ -1043,6 +1087,9 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
           : {}),
         settings: jsonInput({
           ...input.settings,
+          ...(input.retryCommercialJobId && {
+            retryCommercialJobId: input.retryCommercialJobId,
+          }),
           ...(input.composerAd && { composerAd: true }),
           ...(input.studioPlacementId
             ? { placementId: input.studioPlacementId }
@@ -1747,6 +1794,7 @@ export async function createDrawnSvgJob(
     );
     const dimensions = readImageDimensionsFromBytes(png)!;
     const delivered = await insertAsset({
+      settlement: null,
       isRender: false,
       startsRender: false,
       scope: input.scope,
@@ -2086,6 +2134,7 @@ export async function createCreativeHarnessJob(
         );
       }
       const delivered = await insertAsset({
+        settlement: null,
         isRender: false,
         startsRender: false,
         scope,
@@ -2234,6 +2283,7 @@ export async function createCreativeHarnessJob(
           Math.max(1, meteredCredits),
         );
         const delivered = await insertAsset({
+          settlement: null,
           isRender: false,
           startsRender: false,
           scope,
@@ -2438,6 +2488,7 @@ export async function createShortVideoHarnessJob(
         token,
       );
       const delivered = await insertAsset({
+        settlement: null,
         isRender: false,
         startsRender: false,
         scope,
@@ -2759,6 +2810,7 @@ export async function createShortVideoHarnessJob(
           Math.max(1, meteredCredits),
         );
         const delivered = await insertAsset({
+          settlement: null,
           isRender: false,
           startsRender: false,
           scope,
@@ -3329,6 +3381,7 @@ interface CommercialScope {
   userId: string;
   idempotencyKey: string;
   forCmoMonth?: boolean;
+  retryCommercialJobId?: string;
   /** Drive image files attached as product proof; actor is verified in reserveAndSend. */
   files?: { ids: string[]; actor: FileActor };
 }
@@ -3353,7 +3406,7 @@ export async function createCommercialVideoJob(
   const chargedCredits = creditsPerCommercialVideo(brief.durationSeconds);
   if (brief.maxCredits !== undefined && chargedCredits > brief.maxCredits)
     throw unprocessableEntity(
-      `This commercial needs a limit of ${chargedCredits} credits including one possible retake.`,
+      `This commercial needs a limit of ${chargedCredits} credits including up to ${maxCommercialRetakes(brief.durationSeconds)} retakes.`,
     );
   if (posesAsCustomerTestimonial(brief.prompt))
     throw unprocessableEntity(TALKING_VIDEO_TESTIMONIAL_MESSAGE);
@@ -3393,6 +3446,7 @@ export async function createCommercialVideoJob(
     prompt: brief.prompt,
     idempotencyKey: input.idempotencyKey,
     forCmoMonth: input.forCmoMonth,
+    retryCommercialJobId: input.retryCommercialJobId,
     kind: ProjectImageJobKind.TALKING_VIDEO,
     model: commercialShots(brief.durationSeconds)[0]!.model.endpoint,
     settings,
@@ -3520,6 +3574,8 @@ async function prepareCommercial(
       settings: jsonInput({
         ...settings,
         commercialBrief: brief,
+        retryCommercialJobId: readSettingsRecord(job.settings)
+          .retryCommercialJobId,
         film,
         words: spoken.words,
         languageCode: story.languageCode,
@@ -4666,6 +4722,16 @@ async function reserveAndSend(input: ReserveImageJobInput) {
   const { job, created } = await reserveJob(input);
   if (!created) return job;
 
+  if (input.retryCommercialJobId) {
+    waitUntil(
+      runAsBackgroundWork(async () => {
+        if (await claimForSubmission(job.id))
+          await sendClaimedJob(job.id, input.organizationId);
+      }).catch((error: unknown) => warnStaleJob(job.id, error)),
+    );
+    return job;
+  }
+
   if (job.parentAssetId) {
     await recordStudioAdEvent({
       workspaceId: input.workspaceId,
@@ -5469,7 +5535,37 @@ export async function sweepStalledSubmissions(
       settledAt: now,
     },
   });
-  return abandoned + uncertain.count + drawings.count + creativeHarnesses.count;
+  // A missing request id cannot be polled or matched by a webhook. Close
+  // only the stalled attempt. A replacement still requires an explicit retry.
+  const lostCommercials = await prisma.projectImageJob.updateMany({
+    where: {
+      ...(scope ? { projectId: scope.projectId } : {}),
+      kind: ProjectImageJobKind.TALKING_VIDEO,
+      idempotencyKey: { startsWith: CMO_COMMERCIAL_PREFIX },
+      status: ProjectImageJobStatus.SUBMISSION_UNCERTAIN,
+      falRequestId: null,
+      updatedAt: {
+        lt: new Date(now.getTime() - UNCERTAIN_SUBMISSION_GRACE_MS),
+      },
+    },
+    data: {
+      status: ProjectImageJobStatus.FAILED,
+      failureReason: "submission_uncertain",
+      error:
+        "The video provider did not confirm this request. No credits were charged.",
+      settledAt: now,
+      settleLeaseAt: null,
+      settleLeaseOwner: null,
+      submitLeaseAt: null,
+    },
+  });
+  return (
+    abandoned +
+    uncertain.count +
+    drawings.count +
+    creativeHarnesses.count +
+    lostCommercials.count
+  );
 }
 
 type PrefetchedStatus = {
@@ -7720,6 +7816,7 @@ async function storeLiveMedia(
   try {
     delivered = await insertAsset({
       scope,
+      settlement: { settleLeaseOwner: lease, falRequestId: job.falRequestId },
       isRender,
       startsRender,
       job: {
@@ -7767,6 +7864,7 @@ async function storeLiveMedia(
     });
   } catch (error) {
     if (isPrismaUniqueViolation(error)) return false; // Another settler won; its asset stands.
+    if (error instanceof SettlementLeaseLost) return false;
     await releaseSettlementLease(job.id, lease);
     throw error;
   }
@@ -8104,6 +8202,8 @@ async function settleVideoShapeJob(
   }
 }
 
+class SettlementLeaseLost extends Error {}
+
 /**
  * Insert the version, take its number, and take the money.
  *
@@ -8122,6 +8222,7 @@ async function settleVideoShapeJob(
 async function insertAsset(input: {
   /** The Network the charge is taken on. */
   scope: MainnetScope;
+  settlement: { settleLeaseOwner: string; falRequestId: string | null } | null;
   isRender: boolean;
   startsRender: boolean;
   job: {
@@ -8354,10 +8455,9 @@ async function insertAsset(input: {
     const completion = await tx.projectImageJob.updateMany({
       where: {
         id: input.job.id,
-        ...((input.job.model === DRAW_SVG_MODEL ||
-          input.job.model === CREATIVE_HARNESS_MODEL) && {
-          status: ProjectImageJobStatus.RUNNING,
-        }),
+        ...(input.settlement
+          ? { status: { in: [...LIVE_STATUSES] }, ...input.settlement }
+          : { status: ProjectImageJobStatus.RUNNING }),
       },
       data: {
         status: ProjectImageJobStatus.SUCCEEDED,
@@ -8376,13 +8476,11 @@ async function insertAsset(input: {
         unreachableSource: null,
       },
     });
-    // Roll back the debit and asset if the sweeper already closed this drawing or creative harness job.
-    if (
-      (input.job.model === DRAW_SVG_MODEL ||
-        input.job.model === CREATIVE_HARNESS_MODEL) &&
-      completion.count !== 1
-    )
-      throw new Error("The drawing job is closed");
+    // Throw inside the transaction to also discard its debit and asset.
+    if (completion.count !== 1)
+      throw new SettlementLeaseLost(
+        "The generation is no longer ours to settle",
+      );
     return { assetId: id, version, followUpJobId };
   }, "Another image finished in this lineage at the same moment. Try again.");
 }

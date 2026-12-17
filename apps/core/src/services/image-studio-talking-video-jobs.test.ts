@@ -2519,6 +2519,13 @@ describe("commercial production", () => {
     await expect(
       createCommercialVideoJob({
         ...request,
+        durationSeconds: 30,
+        maxCredits: 200,
+      }),
+    ).rejects.toThrow("234 credits including up to 3 retakes");
+    await expect(
+      createCommercialVideoJob({
+        ...request,
         idempotencyKey: "cmo-commercial:2026-11-30:1",
       }),
     ).rejects.toThrow("reserved");
@@ -2535,6 +2542,47 @@ describe("commercial production", () => {
     expect(filmMocks.directCommercial).not.toHaveBeenCalled();
     expect(submitToQueueMock).not.toHaveBeenCalled();
   });
+
+  it("reserves the retired commercial namespace from ordinary requests", async () => {
+    await expect(
+      createCommercialVideoJob({
+        ...request,
+        idempotencyKey:
+          "retired:cmo-commercial:original:cmo-commercial:2026-11-30:1",
+      }),
+    ).rejects.toThrow("reserved");
+    expect(jobCreateMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["original", "unrelated", "replacement"])(
+    "recognizes a true replacement after a key collision (%s)",
+    async (winner) => {
+      const retry = {
+        ...request,
+        idempotencyKey: "cmo-commercial:2026-11-30:1",
+        retryCommercialJobId: "original",
+        forCmoMonth: true,
+      };
+      jobFindUniqueMock
+        .mockRejectedValueOnce(
+          Object.assign(new Error("unique"), { code: "P2002" }),
+        )
+        .mockResolvedValueOnce({
+          id: winner,
+          kind: "TALKING_VIDEO",
+          status: winner === "original" ? "FAILED" : "PENDING",
+          settings: {
+            retryCommercialJobId:
+              winner === "replacement" ? "original" : "other",
+          },
+        });
+      const replay = createCommercialVideoJob(retry);
+      if (winner === "replacement")
+        await expect(replay).resolves.toMatchObject({ id: winner });
+      else await expect(replay).rejects.toMatchObject({ status: 409 });
+      expect(submitToQueueMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("accepts Drive image files as product proof even without studio assetIds or website", async () => {
     projectFindUniqueMock.mockResolvedValue({ websiteUrl: null });
@@ -2629,6 +2677,29 @@ describe("commercial production", () => {
         "fal-1",
       );
   }
+
+  it("cannot complete an attempt retired while its final mix was rendering", async () => {
+    const deliver = await startCommercial();
+    stored.model = "fal-ai/lyria2";
+    filmMocks.renderCommercial.mockImplementationOnce(async () => {
+      stored.settleLeaseOwner = null;
+      stored.status = "FAILED";
+      stored.idempotencyKey =
+        "retired:cmo-commercial:job-1:cmo-commercial:2026-11-30:1";
+      return Buffer.from([7]);
+    });
+    await deliver();
+    expect(jobUpdateManyMock).toHaveBeenCalledWith({
+      where: {
+        id: "job-1",
+        status: { in: ["QUEUED", "RUNNING", "SUBMISSION_UNCERTAIN"] },
+        falRequestId: "fal-1",
+        settleLeaseOwner: expect.any(String),
+      },
+      data: expect.objectContaining({ status: "SUCCEEDED" }),
+    });
+    expect(stored.status).toBe("FAILED");
+  });
   it.each(["first shot", "final mix"])(
     "cancels a commercial before the %s without delivery or another purchase",
     async (stage) => {

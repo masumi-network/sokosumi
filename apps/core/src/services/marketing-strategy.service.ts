@@ -35,7 +35,12 @@ import {
   socialPostProviderLabel,
 } from "@sokosumi/utils";
 import {
+  CMO_MEDIA_HOLD_PREFIX,
+  cleanCmoFormatChange,
   clipText,
+  cmoFormatInvalidatesMedia,
+  cmoPostMediaProblem,
+  cmoSlideLimitProblem,
   placeholderText,
   postWritten,
   spokenChanged,
@@ -1043,7 +1048,7 @@ function buildPlannedPostPlanning(
     parsed.imageTreatment !== undefined &&
     (parsed.imageTreatment !== stored?.imageTreatment ||
       parsed.visual !== undefined);
-  return {
+  const merged = {
     ...withoutUndefined({
       ...stored,
       ...withoutUndefined(parsed),
@@ -1074,6 +1079,10 @@ function buildPlannedPostPlanning(
     title: parsed.title,
     format: mergedFormat,
   };
+  const planning = cleanCmoFormatChange(stored, merged, provider);
+  const problem = cmoSlideLimitProblem({ ...planning, channel: provider });
+  if (problem) throw unprocessableEntity(problem);
+  return planning;
 }
 
 function mergeDerivedAndExplicitCopy(
@@ -2060,11 +2069,27 @@ export async function planMarketingStrategyPosts(
       );
       // A talking video made for other words is taken off, so Core makes the
       // new one: a carried-over post kept a video of an older script.
+      const media = parseSocialPostMedia(current.media, current.id);
+      const incomplete = cmoPostMediaProblem(
+        {
+          provider: current.provider,
+          marketingStrategyId: version.id,
+          planning,
+        },
+        media,
+      );
       const remake =
-        spokenChanged(currentStored, planning) &&
-        parseSocialPostMedia(current.media, current.id).length > 0;
+        (spokenChanged(currentStored, planning) && media.length > 0) ||
+        cmoFormatInvalidatesMedia(
+          currentStored,
+          planning,
+          current.provider,
+          media,
+        );
+      const hold =
+        remake || (Boolean(incomplete) && current.status === "SCHEDULED");
       // A scheduled post's words and time change through Social, which checks them.
-      const draft = current.status !== "SCHEDULED" || remake;
+      const draft = current.status !== "SCHEDULED" || hold;
       const existingWritten = postWritten(
         { text: current.text, provider: current.provider },
         currentStored,
@@ -2087,6 +2112,11 @@ export async function planMarketingStrategyPosts(
           !existingWritten,
       );
       const { textAuthored: _ignoredAuthored, ...cleanPlanning } = planning;
+      if (
+        (remake || incomplete) &&
+        cleanPlanning.humanReview?.status === "approved"
+      )
+        delete cleanPlanning.humanReview;
       const updatedPlanning =
         applyEntryDraft || existingWritten
           ? { ...cleanPlanning, textAuthored: true }
@@ -2113,9 +2143,10 @@ export async function planMarketingStrategyPosts(
             ? canceledPost(now)
             : {
                 planning: updatedPlanning,
-                ...(remake
+                ...(hold
                   ? {
-                      media: [],
+                      ...(remake ? { media: [] } : {}),
+                      nextAttemptAt: null,
                       status:
                         current.status === "NEEDS_APPROVAL"
                           ? ("NEEDS_APPROVAL" as const)
@@ -2273,6 +2304,8 @@ export interface MarketingStrategyPost {
   publishedAt?: Date | null;
   statistics?: unknown;
   media: SocialPostMediaRef[];
+  /** An overdue draft held before any request to the network. */
+  mediaHold?: boolean;
   /** The post's revision, which an edit of its words names. */
   revision: number;
   /** Raw SocialPost status from the same query that built `entry`. */
@@ -2479,6 +2512,10 @@ export async function listMarketingStrategyPosts(
         : {}),
       ...(post.statistics !== undefined ? { statistics: post.statistics } : {}),
       media: parseSocialPostMedia(post.media, post.id),
+      ...(post.status === "DRAFT" &&
+      post.lastError?.startsWith(CMO_MEDIA_HOLD_PREFIX)
+        ? { mediaHold: true }
+        : {}),
       revision: post.revision,
       status: post.status,
       ...(humanApproval ? { humanApproval } : {}),

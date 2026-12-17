@@ -496,9 +496,24 @@ describe.skipIf(!enabled)(
         const newer = await connectLinkedIn(hire, "active");
         const socialConnectionId = bound ? newer.id : null;
         const text = "Finished caption";
+        const imageMedia = [
+          {
+            kind: "image",
+            name: "post.png",
+            size: 1,
+            fileUrl: "https://blob.example/post.png",
+            mimeType: "image/png",
+            pathname: "drive/post.png",
+          },
+        ];
         await prisma.socialPost.updateMany({
           where,
-          data: { status, text, socialConnectionId },
+          data: {
+            status,
+            text,
+            socialConnectionId,
+            ...(status === "SCHEDULED" ? { media: imageMedia } : {}),
+          },
         });
         const approved = await reapprove(hire, await stored(hire.versionId));
         const post = await prisma.socialPost.findFirstOrThrow({
@@ -555,16 +570,6 @@ describe.skipIf(!enabled)(
       video.format = "reel";
       video.alsoOn = ["tiktok", "youtube"];
       const shared = await reapprove(hire, next);
-      await prisma.socialPost.updateMany({
-        where: {
-          marketingStrategyId: shared.id,
-          provider: { in: ["tiktok", "youtube"] },
-        },
-        data: { status: "SCHEDULED" },
-      });
-      const primary = await prisma.socialPost.findFirstOrThrow({
-        where: { marketingStrategyId: shared.id, provider: "instagram" },
-      });
       const rendered = {
         status: "SCHEDULED",
         text: "Finished reel",
@@ -579,6 +584,16 @@ describe.skipIf(!enabled)(
           },
         ],
       } as const;
+      await prisma.socialPost.updateMany({
+        where: {
+          marketingStrategyId: shared.id,
+          provider: { in: ["tiktok", "youtube"] },
+        },
+        data: { status: "SCHEDULED", media: [...rendered.media] },
+      });
+      const primary = await prisma.socialPost.findFirstOrThrow({
+        where: { marketingStrategyId: shared.id, provider: "instagram" },
+      });
       await prisma.socialPost.update({
         where: { id: primary.id },
         data: rendered,

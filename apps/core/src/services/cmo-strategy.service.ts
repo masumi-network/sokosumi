@@ -18,6 +18,7 @@ import {
   networkAudiences,
 } from "@sokosumi/soko-bot";
 import {
+  CMO_COMMERCIAL_CALENDAR_PREFIX,
   extractCmoResearchIds,
   isCmoChannelFormat,
   isCmoOwnerConfirmedChannel,
@@ -26,6 +27,10 @@ import {
   stripCmoInternalIds,
 } from "@sokosumi/utils";
 import { isProjectSocialProvider } from "@/config/social-providers";
+import {
+  cleanCmoFormatChange,
+  cmoSlideLimitProblem,
+} from "@/helpers/cmo-post-plan";
 import { badRequest, unprocessableEntity } from "@/helpers/error";
 import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { jsonInput } from "@/helpers/prisma-json";
@@ -2066,6 +2071,10 @@ export async function saveCmoStrategy(
       : sent;
   const strategy =
     options.part === "pieces" ? undrafted : withPlanFormats(undrafted);
+  for (const entry of strategy.calendar ?? []) {
+    const problem = cmoSlideLimitProblem(entry);
+    if (problem) throw unprocessableEntity(problem);
+  }
   const shapes = (strategy.calendar ?? []).some((entry) => entry.alsoOn?.length)
     ? await cusoPostsVideoShapes(cuso.projectId, db)
     : false;
@@ -2921,7 +2930,11 @@ export function patchPlan(
         droppedSameTurn.add(entry.id);
         return [];
       }
-      const merged = { ...entry, ...next };
+      const merged = cleanCmoFormatChange(
+        entry,
+        { ...entry, ...next },
+        next.channel,
+      );
       // A patch that makes a video another format leaves its other networks
       // out: they belong to a talking video or a short alone.
       return [
@@ -3238,7 +3251,10 @@ async function setChannelReview(
       await tx.socialPost.updateMany({
         where: {
           projectId,
-          marketingStrategyId: { not: null },
+          OR: [
+            { marketingStrategyId: { not: null } },
+            { planning: { path: ["commercialJobId"], not: Prisma.AnyNull } },
+          ],
           provider: { equals: provider, mode: "insensitive" },
           status: "SCHEDULED",
           ...(until ? { scheduledAt: { lt: until } } : {}),
@@ -3527,6 +3543,11 @@ export async function regenerateCmoCalendarMedia(
       : [];
 
   for (const row of postRows) {
+    if (row.revision !== postById.get(row.id)?.revision) {
+      throw new CmoConflictError(
+        "This post changed before its visual could be remade. Refresh and try again.",
+      );
+    }
     if (row.status === "PUBLISHED") {
       throw new CmoConflictError(
         "A post that already went out cannot remake its visual",
@@ -3601,8 +3622,11 @@ export async function regenerateCmoCalendarMedia(
         !Array.isArray(row.planning)
           ? (row.planning as Record<string, unknown>)
           : {};
-      const { mediaRegenNote: _prevPlanningNote, ...planningRest } =
-        rawPlanning;
+      const {
+        mediaRegenNote: _prevPlanningNote,
+        humanReview: _priorReview,
+        ...planningRest
+      } = rawPlanning;
       const nextPlanning = {
         ...planningRest,
         mediaRegenVersion: nextRegen,
@@ -3612,6 +3636,7 @@ export async function regenerateCmoCalendarMedia(
         where: {
           id: row.id,
           projectId: cuso.projectId,
+          marketingStrategyId: approved.id,
           status: { in: [...REGENERABLE_POST_STATUSES] },
           revision: row.revision,
         },
@@ -3664,8 +3689,20 @@ export async function regenerateCmoCalendarMedia(
  * 7-day window.
  */
 export async function generateCmoCalendarEntry(
-  input: CusoTarget & { entryId: string },
+  input: CusoTarget & { entryId: string; action?: "retryCommercial" },
 ): Promise<{ queued: boolean; affectedEntryIds: string[] }> {
+  if (input.action === "retryCommercial") {
+    const jobId = input.entryId;
+    if (!UUID.test(jobId)) throw new CmoNotFoundError("Commercial not found");
+    const { retryCmoCommercial } = await import(
+      "@/services/cmo-commercials.service"
+    );
+    const replacementId = await retryCmoCommercial({ ...input, jobId });
+    return {
+      queued: true,
+      affectedEntryIds: [`${CMO_COMMERCIAL_CALENDAR_PREFIX}${replacementId}`],
+    };
+  }
   const cuso = await requireCuso(input);
   const approved = await approvedMarketingStrategy(cuso.projectId);
   const plan = parseMarketingPlan(approved?.plan);
