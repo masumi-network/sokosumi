@@ -46,7 +46,7 @@ const CMO_PREFIX = "cmo-";
  * A view's `ui://` URI, hashed from its HTML. CMO's views live under
  * `ui://cmo/<name>`, so nothing on CMO's server names Sokosumi.
  */
-export function viewUri(id: string, html: string): string {
+function viewUri(id: string, html: string): string {
   const hash = createHash("sha256").update(html).digest("hex").slice(0, 8);
   return id.startsWith(CMO_PREFIX)
     ? `ui://cmo/${id.slice(CMO_PREFIX.length)}.${hash}.html`

@@ -6,7 +6,11 @@ import {
 } from "@modelcontextprotocol/server";
 import { CMO_MCP_UI, type CmoUiId } from "@sokosumi/mcp-ui";
 import { getEnv } from "@/config/env";
-import { UI_EXTENSION, UI_MIME_TYPE } from "@/lib/sokosumi-mcp/ui-tools";
+import {
+  UI_EXTENSION,
+  UI_MIME_TYPE,
+  viewIdOf,
+} from "@/lib/sokosumi-mcp/ui-tools";
 
 /**
  * CMO.xyz's MCP Apps views (ADR 0083 on CMO's own server, ADR 0088): single
@@ -15,11 +19,9 @@ import { UI_EXTENSION, UI_MIME_TYPE } from "@/lib/sokosumi-mcp/ui-tools";
  * no operation.
  */
 
-const VIEW_URI = /^ui:\/\/cmo\/([^/.]+)\.[0-9a-f]{8}\.html$/;
-
-/** The view id in `ui://cmo/<id>.<hash8>.html`, whatever the hash: an older conversation keeps its URI. */
-export function cmoViewIdOf(uri: string): CmoUiId | undefined {
-  const id = VIEW_URI.exec(uri)?.[1];
+/** The CMO view a `ui://cmo/` URI names, whatever its hash. */
+function cmoViewIdOf(uri: string): CmoUiId | undefined {
+  const id = viewIdOf(uri, "cmo");
   return id && Object.hasOwn(CMO_MCP_UI, id) ? (id as CmoUiId) : undefined;
 }
 

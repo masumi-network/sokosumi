@@ -16,13 +16,13 @@ import {
 } from "lucide-react";
 import { useId, useState } from "react";
 import { z } from "zod";
+import type { ViewContext } from "../../shell/BrandedShell.tsx";
+import { isUnderBase } from "../../shell/links.ts";
 import { Markdown } from "../../shell/Markdown.tsx";
-import type { ViewContext } from "../../shell/Shell.tsx";
 import { type MarkerSpec, StatusBadge } from "../../shell/status.tsx";
 import {
   formatDateTime,
   isMessageKey,
-  isUnderBase,
   type MessageKey,
   t,
 } from "../../shell/text.ts";

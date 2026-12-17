@@ -7,7 +7,6 @@ import {
 import { type MessageKey, t } from "./text.ts";
 import { PrimaryButton, Skeleton, StateMessage } from "./ui.tsx";
 
-export type { ViewContext } from "./BrandedShell.tsx";
 export type ShellProps<T> = BrandedShellProps<T, MessageKey>;
 
 /** Sokosumi's states, in Web's look and words. */

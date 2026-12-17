@@ -1,11 +1,11 @@
 import { Bot, ChevronLeft, ChevronRight, Plus, Star } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { z } from "zod";
-import type { ViewContext } from "../../shell/Shell.tsx";
+import type { ViewContext } from "../../shell/BrandedShell.tsx";
+import { isUnderBase } from "../../shell/links.ts";
 import {
   formatNumber,
   isPlainReference,
-  isUnderBase,
   type MessageKey,
   t,
 } from "../../shell/text.ts";

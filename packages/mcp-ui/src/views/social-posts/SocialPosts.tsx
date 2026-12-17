@@ -1,13 +1,13 @@
 import { BadgeCheck, Eye, Image, MessagesSquare } from "lucide-react";
 import { useRef, useState } from "react";
 import { z } from "zod";
-import type { ViewContext } from "../../shell/Shell.tsx";
+import type { ViewContext } from "../../shell/BrandedShell.tsx";
+import { isUnderBase } from "../../shell/links.ts";
 import { type MarkerSpec, StatusMarker } from "../../shell/status.tsx";
 import {
   formatDateTime,
   isMessageKey,
   isPlainReference,
-  isUnderBase,
   type MessageKey,
   t,
 } from "../../shell/text.ts";

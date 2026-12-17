@@ -18,7 +18,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { Shell, type ViewContext } from "./Shell.tsx";
+import type { ViewContext } from "./BrandedShell.tsx";
+import { Shell } from "./Shell.tsx";
 
 const Greeting = z.object({ name: z.string() });
 

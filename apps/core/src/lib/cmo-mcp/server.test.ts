@@ -1206,6 +1206,20 @@ describe("CMO.xyz views (MCP Apps, ADR 0083 and 0088)", () => {
     ).not.toHaveProperty("_meta.ui");
   });
 
+  it("ships a show tool for every CMO view", async () => {
+    const list = await rpcCall<{
+      result: { tools: Array<{ _meta?: { ui?: { resourceUri?: string } } }> };
+    }>(null, { method: "tools/list", params: {} });
+    const shown = list.data.result.tools.flatMap(
+      (tool) => tool._meta?.ui?.resourceUri ?? [],
+    );
+    expect(shown.sort()).toEqual(
+      Object.values(CMO_MCP_UI)
+        .map((view) => view.uri)
+        .sort(),
+    );
+  });
+
   it("returns cuso_get_status's overview with the view and CMO's link base", async () => {
     const call = await rpcCall<{
       result?: {

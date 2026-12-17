@@ -107,7 +107,7 @@ A page that leads with a lockup (the hero pages) hides the header's, so one logo
 
 **Header (onboarding).** Logo left, step markers centre, the site chip right (a chip: green 8px dot with a line edge, then the domain). A 1px line below, 14px 32px padding.
 
-**Step marker.** One calm row, small 600, "1 Research". Only the current step is marked: Iris fill, 1px line, 6px corners, `aria-current="step"`, flat as a label. Done and not yet are the same plain label with no line: a check and the text colour, or the number and muted text. A step that goes back to its screen is a link: its name underlined, a panel fill on hover, no line and no shadow, so it is never heavier than the step you are on. On a phone, where only the current step keeps its name, a step to go back to stands on the panel fill instead. Five steps: Research, Brand, Plan, Subscribe, Launch.
+**Step marker.** One calm row, small 600, "1 Research". Only the current step is marked: Iris fill, 1px line, 6px corners, `aria-current="step"`, flat as a label. Done and not yet are the same plain label with no line: a check and the text colour, or the number and muted text. A step that goes back to its screen is a link: its name underlined, a panel fill on hover, no line and no shadow, so it is never heavier than the step you are on. On a phone, where only the current step keeps its name, a step to go back to stands on the panel fill instead. Five steps: Research, Brand, Strategy, Subscribe, Launch.
 
 **Buttons.** The brand guide's action buttons: at least 40px high, 0 16px, 6px radius, a 1px edge (`--line`), the card fill, body text, and the 3px Iris shadow (`--shadow-button`).
 

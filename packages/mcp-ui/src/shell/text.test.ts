@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { isUnderBase } from "./links.ts";
 import {
   formatDateTime,
   formatDay,
   isMessageKey,
   isOverdue,
-  isUnderBase,
   t,
 } from "./text.ts";
 

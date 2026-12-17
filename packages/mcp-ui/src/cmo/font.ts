@@ -2,8 +2,8 @@ import interWoff2 from "../shell/fonts/inter.woff2?inline";
 import delaWoff2 from "./fonts/dela-gothic-one.woff2?inline";
 
 /** The names CMO's `--font-sans` and `--font-display` ask for first. */
-export const CMO_FONT_SANS = "CMO Inter";
-export const CMO_FONT_DISPLAY = "CMO Dela Gothic One";
+const CMO_FONT_SANS = "CMO Inter";
+const CMO_FONT_DISPLAY = "CMO Dela Gothic One";
 
 function bytesOf(dataUrl: string): Uint8Array<ArrayBuffer> {
   const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1);

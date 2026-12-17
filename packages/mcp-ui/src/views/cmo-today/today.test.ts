@@ -103,7 +103,7 @@ describe("hiringSteps", () => {
     ).toEqual([
       { key: "research", state: "current" },
       { key: "brand", state: "next" },
-      { key: "plan", state: "next" },
+      { key: "strategy", state: "next" },
       { key: "subscribe", state: "next" },
       { key: "launch", state: "next" },
     ]);
@@ -156,7 +156,9 @@ describe("needsYou", () => {
 
   it("asks for the strategy only from someone who may approve it", () => {
     const ready = { stage: "strategy_ready", onboardingStep: "strategy" };
-    expect(needsYou(overview(ready)).map((need) => need.key)).toEqual(["plan"]);
+    expect(needsYou(overview(ready)).map((need) => need.key)).toEqual([
+      "strategy",
+    ]);
     expect(
       needsYou(overview({ ...ready, viewerCanApprove: false })).map(
         (need) => need.key,
@@ -197,6 +199,20 @@ describe("needsYou", () => {
         }),
       ).map((need) => need.key),
     ).toEqual(["subscribe"]);
+  });
+
+  it("asks a web owner to subscribe once the strategy is approved", () => {
+    const checkout = overview({
+      stage: "active",
+      onboardingStep: "checkout",
+      activeChannels: [],
+      waitingDraftCount: 0,
+    });
+    expect(needsYou(checkout).map((need) => need.key)).toEqual(["subscribe"]);
+    expect(stageHeadline(checkout)).toBe("today.stage.awaiting_subscription");
+    expect(
+      hiringSteps(checkout).find((step) => step.state === "current")?.key,
+    ).toBe("subscribe");
   });
 
   it("lists the posts first when several things wait", () => {

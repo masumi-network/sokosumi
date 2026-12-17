@@ -116,7 +116,9 @@ describe("CMO Today", () => {
 
     await click(screen.getByRole("button", { name: "Review posts" }));
 
-    expect(sent.links).toHaveBeenCalledWith("https://app.cmo.xyz/calendar");
+    expect(sent.links).toHaveBeenCalledWith(
+      `https://app.cmo.xyz/calendar?project=${CMO_TODAY.input.projectId}`,
+    );
     expect(screen.queryByRole("button", { name: /approve/i })).toBeNull();
     expect(sent.calls).not.toHaveBeenCalled();
   });
@@ -136,7 +138,6 @@ describe("CMO Today", () => {
     expect(
       within(month).getByRole("progressbar").getAttribute("aria-valuenow"),
     ).toBe("18");
-    expect(within(month).getByText("9 out")).toBeTruthy();
   });
 
   it("shows what goes out next and the connected channels", async () => {
@@ -159,7 +160,7 @@ describe("CMO Today", () => {
         .getAllByRole("listitem")
         .find((step) => step.getAttribute("aria-current") === "step")
         ?.textContent,
-    ).toBe("3Plan");
+    ).toBe("3Strategy");
     expect(screen.getByText("Approve your strategy")).toBeTruthy();
   });
 

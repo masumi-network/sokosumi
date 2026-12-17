@@ -70,16 +70,16 @@ export function Today({
   const host = siteHost(data.websiteUrl);
   const base = context.webBaseUrl;
   const upNext = data.upNext.slice(0, UP_NEXT_SHOWN);
-  const counts = [
-    ["PUBLISHED", "today.month.published"],
-    ["SCHEDULED", "today.month.scheduled"],
-    ["NEEDS_APPROVAL", "today.month.waiting"],
-  ] as const;
-
+  // The page for this Cuso: CMO otherwise opens the last one the owner had
+  // open, or the picker (`?project=`, apps/cmo/src/app/home.tsx).
   const open = (path: string) => {
     if (!base) return;
-    const url = new URL(path.replace(/^\//, ""), `${base.replace(/\/+$/, "")}/`)
-      .href;
+    const page = new URL(
+      path.replace(/^\//, ""),
+      `${base.replace(/\/+$/, "")}/`,
+    );
+    page.searchParams.set("project", data.projectId);
+    const url = page.href;
     if (!isUnderBase(url, base)) return;
     context.app.openLink({ url }).catch((error: unknown) =>
       context.app.sendLog({
@@ -188,17 +188,6 @@ export function Today({
             </div>
           )}
           {month.note && <p className="text-muted text-xs">{month.note}</p>}
-          {counts.some(([status]) => data.postCounts[status]) && (
-            <p className="text-muted flex flex-wrap gap-x-3 text-xs tabular-nums">
-              {counts.map(([status, key]) =>
-                data.postCounts[status] ? (
-                  <span key={status}>
-                    {ct(key, { count: data.postCounts[status] })}
-                  </span>
-                ) : null,
-              )}
-            </p>
-          )}
         </Panel>
       )}
 

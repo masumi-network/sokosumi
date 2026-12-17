@@ -98,8 +98,6 @@ export function isOverdue(
   return dueOn < today;
 }
 
-export { isUnderBase } from "./links.ts";
-
 /**
  * Whether `value` is a plain reference (an id, identifier or slug) that a
  * view may put in a fixed `ui/message` or model-context template: never

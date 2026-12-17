@@ -6,6 +6,7 @@ import { type CmoMessageKey, ct } from "../../cmo/text.ts";
  * reads it. Other fields pass through; `nextAction` is the agent's, never shown.
  */
 export const CmoTodayResult = z.looseObject({
+  projectId: z.string(),
   businessName: z.string(),
   websiteUrl: z.string().nullish(),
   stage: z.string(),
@@ -43,7 +44,6 @@ export const CmoTodayResult = z.looseObject({
       }),
     )
     .default([]),
-  postCounts: z.record(z.string(), z.number()).default({}),
 });
 export type CmoToday = z.infer<typeof CmoTodayResult>;
 
@@ -57,8 +57,19 @@ const STAGE_HEADLINES: Record<string, CmoMessageKey> = {
   active: "today.stage.active",
 };
 
+/**
+ * Whether the owner's next step is paying: an agent sign-up before research
+ * (ADR 0088), or a web owner whose strategy is approved (Core's `checkout`).
+ */
+function waitsForSubscription(data: CmoToday): boolean {
+  return (
+    data.stage === "awaiting_subscription" || data.onboardingStep === "checkout"
+  );
+}
+
 /** The one headline: where Cuso stands, in the owner's words. */
 export function stageHeadline(data: CmoToday): CmoMessageKey {
+  if (waitsForSubscription(data)) return "today.stage.awaiting_subscription";
   if (data.stage === "researching" && data.learning === "failed") {
     return "today.stage.researchFailed";
   }
@@ -69,15 +80,16 @@ export function stageHeadline(data: CmoToday): CmoMessageKey {
   return STAGE_HEADLINES[data.stage] ?? "today.stage.active";
 }
 
-export const STEP_KEYS = [
+/** CMO's step markers, as `apps/cmo/src/components/onboarding/step.ts` names them. */
+const STEP_KEYS = [
   "research",
   "brand",
-  "plan",
+  "strategy",
   "subscribe",
   "launch",
 ] as const;
-export type StepKey = (typeof STEP_KEYS)[number];
-export interface HiringStep {
+type StepKey = (typeof STEP_KEYS)[number];
+interface HiringStep {
   key: StepKey;
   state: "done" | "current" | "next";
 }
@@ -85,13 +97,13 @@ export interface HiringStep {
 /** Core's onboarding step, as CMO's five step markers name it. */
 const STEP_OF: Record<string, StepKey> = {
   brandBrain: "brand",
-  strategy: "plan",
+  strategy: "strategy",
   checkout: "subscribe",
   accounts: "launch",
 };
 
 /**
- * CMO's step markers (Research, Brand, Plan, Subscribe, Launch) while Cuso is
+ * CMO's step markers (Research, Brand, Strategy, Subscribe, Launch) while Cuso is
  * being hired; none once he is, and none while an agent sign-up waits to pay
  * (ADR 0088): it pays before research starts.
  */
@@ -116,11 +128,11 @@ export function hiringSteps(data: CmoToday): HiringStep[] {
 }
 
 export interface Need {
-  key: "subscribe" | "research" | "drafts" | "plan" | "brand" | "connect";
+  key: "subscribe" | "research" | "drafts" | "strategy" | "brand" | "connect";
   title: string;
   detail: string;
   action: string;
-  /** The CMO page that answers it, under the app's base URL. */
+  /** The CMO page that answers it, under the app's base URL; the view adds the Cuso. */
   path: string;
 }
 
@@ -129,7 +141,7 @@ export interface Need {
  * it. Nothing here approves: each opens the page in CMO (ADR 0077).
  */
 export function needsYou(data: CmoToday): Need[] {
-  if (data.stage === "awaiting_subscription") {
+  if (waitsForSubscription(data)) {
     return [
       {
         key: "subscribe",
@@ -177,10 +189,10 @@ export function needsYou(data: CmoToday): Need[] {
   }
   if (data.stage === "strategy_ready" && data.viewerCanApprove) {
     needs.push({
-      key: "plan",
-      title: ct("today.needs.plan"),
-      detail: ct("today.needs.plan.detail"),
-      action: ct("today.action.plan"),
+      key: "strategy",
+      title: ct("today.needs.strategy"),
+      detail: ct("today.needs.strategy.detail"),
+      action: ct("today.action.strategy"),
       path: "/strategy",
     });
   }
@@ -198,7 +210,7 @@ export function needsYou(data: CmoToday): Need[] {
   return needs;
 }
 
-export interface MonthLine {
+interface MonthLine {
   text: string;
   ready?: number;
   total?: number;
