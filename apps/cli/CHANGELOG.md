@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.1](https://github.com/masumi-network/sokosumi/compare/cli-v2.4.0...cli-v2.4.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **cli:** allow --agent on coworkers setup ([#9684](https://github.com/masumi-network/sokosumi/issues/9684)) ([041571a](https://github.com/masumi-network/sokosumi/commit/041571acb9f20543ea67d004e691eca4f10f57d1))
+
 ## [2.4.0](https://github.com/masumi-network/sokosumi/compare/cli-v2.3.0...cli-v2.4.0) (2026-12-17)
 
 
