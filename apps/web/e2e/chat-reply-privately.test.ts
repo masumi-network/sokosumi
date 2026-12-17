@@ -90,7 +90,10 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
         .getByRole("textbox", { name: "Name" })
         .pressSequentially("Spring Launch", { delay: 30 });
       await owner.getByText("#spring-launch").first().waitFor();
-      await owner.getByRole("button", { name: "Next" }).click();
+      await owner
+        .getByRole("dialog", { name: "Create a channel" })
+        .getByRole("button", { name: "Next", exact: true })
+        .click();
       await owner.getByRole("button", { name: "Create" }).click();
       await owner.waitForURL(/\/chat\/rooms\/[^/]+$/);
       const channelUrl = owner.url();

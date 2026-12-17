@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { createMailbox } from "./mailbox.ts";
+import { rejectNonEssentialCookies } from "./sign-up.ts";
 
 // A new user names their Soko Bot, first with only spaces, then for real, and
 // opens its Advanced view: the empty and error states say what is missing,
@@ -57,6 +58,7 @@ for (const { name, ...viewport } of PROJECTS) {
         });
 
       await page.goto(`${BASE_URL}/`);
+      await rejectNonEssentialCookies(page);
       await page.getByRole("link", { name: "Register" }).click();
       await expectStep(page, /\/signup/, "Create your account");
       // The server-rendered heading shows before hydration, and an address

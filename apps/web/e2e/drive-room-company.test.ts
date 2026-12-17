@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { createMailbox } from "./mailbox.ts";
+import { openSignUp, waitForSetup } from "./sign-up.ts";
 
 // A new user's Files path, end to end: make a folder, upload an invented CSV
 // and preview it, turn the folder into a data room, copy its link, fill its
@@ -138,7 +139,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       page.on("pageerror", (e) => errors.push(e.message));
 
       const mailbox = await createMailbox();
-      await page.goto(`${BASE_URL}/signup`);
+      await openSignUp(page, BASE_URL);
       await page.getByLabel("Email").fill(mailbox.address);
       await page.getByRole("button", { name: "Continue with email" }).click();
       await page.getByLabel("First name").fill("E2E");
@@ -149,7 +150,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await page.getByRole("button", { name: "Register" }).click();
       await page.getByRole("button", { name: "Continue" }).click();
       await page.getByRole("link", { name: "Later" }).click();
-      await page.waitForURL(`${BASE_URL}/`);
+      await waitForSetup(page, BASE_URL);
 
       // A folder with one file in it.
       await page.goto(`${BASE_URL}/drive?view=workspace`);

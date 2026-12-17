@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { createMailbox } from "./mailbox.ts";
+import { openSignUp } from "./sign-up.ts";
 
 // A new user per size (disposable mail.tm inbox) opens Connections through
 // the app's own navigation. Connected apps finishes loading into its empty
@@ -87,13 +88,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       });
 
       const mailbox = await createMailbox();
-      await page.goto(`${BASE_URL}/signup`);
-      // The cookie banner covers the form on a phone; it shows once the page
-      // has hydrated, so waiting for it also keeps the typed email.
-      await page
-        .getByRole("button", { name: "Reject non-essential" })
-        .click({ timeout: 15_000 })
-        .catch(() => {});
+      await openSignUp(page, BASE_URL);
       await page.getByRole("textbox", { name: "Email" }).fill(mailbox.address);
       await page.getByRole("button", { name: "Continue with email" }).click();
       await page.getByRole("textbox", { name: "First name" }).fill("E2E");

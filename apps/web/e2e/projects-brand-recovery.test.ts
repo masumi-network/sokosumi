@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { createMailbox } from "./mailbox.ts";
+import { openSignUp, waitForSetup } from "./sign-up.ts";
 
 // A new user's first Project gets a website brand generation cannot reach.
 // The Brand card says Failed, why and when, and keeps the website in a field
@@ -53,7 +54,7 @@ for (const { name: size, isMobile, ...viewport } of SIZES) {
       page.on("pageerror", (e) => errors.push(e.message));
 
       const mailbox = await createMailbox();
-      await page.goto(`${BASE_URL}/signup`);
+      await openSignUp(page, BASE_URL);
       await page.getByLabel("Email").fill(mailbox.address);
       await page.getByRole("button", { name: "Continue with email" }).click();
       await page.getByLabel("First name").fill("E2E");
@@ -64,7 +65,7 @@ for (const { name: size, isMobile, ...viewport } of SIZES) {
       await page.getByRole("button", { name: "Register" }).click();
       await page.getByRole("button", { name: "Continue" }).click();
       await page.getByRole("link", { name: "Later" }).click();
-      await page.waitForURL(`${BASE_URL}/`);
+      await waitForSetup(page, BASE_URL);
 
       await page.goto(`${BASE_URL}/projects`);
       await page.getByRole("heading", { name: "No projects yet" }).waitFor();

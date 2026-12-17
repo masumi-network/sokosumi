@@ -95,7 +95,10 @@ async function createChannel(page: Page) {
     .getByRole("textbox", { name: "Name" })
     .pressSequentially("Launch Plans", { delay: 30 });
   await page.getByRole("radio", { name: "External" }).click();
-  await page.getByRole("button", { name: "Next" }).click();
+  await page
+    .getByRole("dialog", { name: "Create a channel" })
+    .getByRole("button", { name: "Next", exact: true })
+    .click();
   await page.getByRole("button", { name: "Create" }).click();
   await page.waitForURL(ROOM_URL);
   await composer(page).waitFor();

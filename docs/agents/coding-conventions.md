@@ -160,6 +160,8 @@ Commands and backticked paths are relative to the repository root unless stated 
 
 ## Testing Guidelines
 
+- **Web E2E setup.** Use Vitest hooks and tests so the suite collects every case. Give each case a fresh browser context and disposable mailbox. When reusing a saved session, use unique upload names per case. Use `openSignUp` or reject non-essential cookies through the banner on other entry routes so it cannot cover phone controls. After setup use `waitForSetup` for the same-origin `/` or `/chat` redirect and assert the destination screen. Keep explicit Home navigation strict. Scope wizard actions to their dialog and match “Next” exactly because Next.js dev tools also expose a button containing “Next”.
+
 - **Framework**: Vitest with Testing Library and workspace-specific environments (for example `happy-dom` in `apps/web` and Node in packages and `apps/core`)
 - **Test Files**: Name as `*.test.ts(x)` and place next to the source they cover (`foo.test.ts` beside `foo.ts`). Use `__tests__/` only for tests that do not map 1:1 to a single source file (cross-module contracts, harnesses, fixtures).
 - **Coverage**: Cover both success and failure paths when touching `src/lib`

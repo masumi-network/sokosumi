@@ -5,6 +5,11 @@ import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { createMailbox } from "./mailbox.ts";
+import {
+  openSignUp,
+  rejectNonEssentialCookies,
+  waitForSetup,
+} from "./sign-up.ts";
 
 // A new user signed in twice (two isolated browser contexts) sees both
 // devices under Account > Signed-in devices, signs the other one out from
@@ -46,7 +51,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       page.on("pageerror", (e) => errors.push(e.message));
 
       const mailbox = await createMailbox();
-      await page.goto(`${BASE_URL}/signup`);
+      await openSignUp(page, BASE_URL);
       await page.getByLabel("Email").fill(mailbox.address);
       await page.getByRole("button", { name: "Continue with email" }).click();
       await page.getByLabel("First name").fill("E2E");
@@ -57,15 +62,16 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await page.getByRole("button", { name: "Register" }).click();
       await page.getByRole("button", { name: "Continue" }).click();
       await page.getByRole("link", { name: "Later" }).click();
-      await page.waitForURL(`${BASE_URL}/`);
+      await waitForSetup(page, BASE_URL);
 
       await other.goto(`${BASE_URL}/signin`);
+      await rejectNonEssentialCookies(other);
       await other.getByLabel("Email").fill(mailbox.address);
       await other.getByRole("button", { name: "Continue with email" }).click();
       const code = other.getByLabel("Code from the email");
       await code.fill(await mailbox.nextCode());
       await code.press("Enter");
-      await other.waitForURL(`${BASE_URL}/`);
+      await waitForSetup(other, BASE_URL);
 
       await page.goto(`${BASE_URL}/account`);
       const card = page.locator('[data-slot="card"]').filter({

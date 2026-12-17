@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { type Browser, chromium, type Page } from "playwright";
 import { afterAll, beforeAll, describe, test } from "vitest";
@@ -73,7 +74,10 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
         await page
           .getByRole("textbox", { name: "Name" })
           .pressSequentially("Shop List", { delay: 30 });
-        await page.getByRole("button", { name: "Next" }).click();
+        await page
+          .getByRole("dialog", { name: "Create a channel" })
+          .getByRole("button", { name: "Next", exact: true })
+          .click();
         await page.getByRole("button", { name: "Create" }).click();
       }
       await page.waitForURL(/\/chat\/rooms\//);
@@ -81,13 +85,17 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await page.getByRole("button", { name: "Attach file" }).click();
       const chooser = page.waitForEvent("filechooser");
       await page.getByRole("menuitem", { name: "Upload from device" }).click();
+      // Saved sessions reuse the same notes room across widths and runs.
+      const title = STORAGE_STATE
+        ? `shops-${randomBytes(6).toString("hex")}`
+        : "shops";
       await (await chooser).setFiles({
-        name: "shops.csv",
+        name: `${title}.csv`,
         mimeType: "text/csv",
         buffer: Buffer.from(CSV),
       });
       // Send stays disabled until the upload lands as a chip.
-      await page.getByRole("button", { name: "Remove shops.csv" }).waitFor();
+      await page.getByRole("button", { name: `Remove ${title}.csv` }).waitFor();
       const openAsTable = page.getByRole("button", { name: "Open as table" });
       const earlier = await openAsTable.count();
       await page.getByRole("button", { name: "Send message" }).click();
@@ -100,7 +108,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       const create = page.getByRole("dialog", { name: "New table" });
       // A column row lists its first values: the Zip code kept its zero.
       await create.getByText(/01067/).waitFor();
-      assert.equal(await create.getByLabel("Title").inputValue(), "shops");
+      assert.equal(await create.getByLabel("Title").inputValue(), title);
       assert.deepEqual(
         await create
           .getByRole("textbox", { name: "Column name" })

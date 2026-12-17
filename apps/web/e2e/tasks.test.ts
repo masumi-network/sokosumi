@@ -5,6 +5,7 @@ import { type Browser, chromium, type Page, type Route } from "playwright";
 import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
+import { openSignUp, waitForSetup } from "./sign-up.ts";
 
 // A new user's Task, end to end: create, rename to a long title, reopen Edit
 // after Save and after Cancel, see its card on the board, archive, find it in Archived, restore. Each size signs up its own
@@ -443,7 +444,7 @@ for (const { name: size, ...viewport } of PROJECTS) {
       trackPrefetches(page);
 
       const inbox = await createInbox();
-      await page.goto(`${BASE_URL}/signup`);
+      await openSignUp(page, BASE_URL);
       await page.getByLabel("Email").fill(inbox.address);
       await page.getByRole("button", { name: "Continue with email" }).click();
       await page.getByLabel("First name").fill("E2E");
@@ -454,7 +455,7 @@ for (const { name: size, ...viewport } of PROJECTS) {
       await page.getByRole("button", { name: "Register" }).click();
       await page.getByRole("button", { name: "Continue" }).click();
       await page.getByRole("link", { name: "Later" }).click();
-      await page.waitForURL(`${BASE_URL}/`);
+      await waitForSetup(page, BASE_URL);
 
       await showTasksLink(page);
       // Shown again at the click: a tablet's sidebar can close meanwhile.
