@@ -166,7 +166,7 @@ export async function renderCommercial(input: Sources, master?: Master) {
         if (!clip) throw new Error("Missing accepted shot");
         await add(i + ".mp4", clip);
         graph.push(
-          `[${i}:v]fps=${fps},trim=start_frame=${inFrame}:end_frame=${inFrame + frames},setpts=PTS-STARTPTS,scale=${size}:force_original_aspect_ratio=increase,crop=${size},format=yuv420p,setsar=1[v${i}]`,
+          `[${i}:v]fps=${fps},tpad=stop_mode=clone:stop=6,trim=start_frame=${inFrame}:end_frame=${inFrame + frames},setpts=PTS-STARTPTS,scale=${size}:force_original_aspect_ratio=increase,crop=${size},format=yuv420p,setsar=1[v${i}]`,
         );
       } else {
         inputs.push(

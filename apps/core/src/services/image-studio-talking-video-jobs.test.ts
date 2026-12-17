@@ -2821,7 +2821,7 @@ describe("commercial production", () => {
   });
   it("stops if the retry also fails review", async () => {
     const deliver = await startCommercial();
-    expectCoreLog("warn", "Could not complete the commercial");
+    const logged = expectCoreLog("warn", "Could not complete the commercial");
     filmMocks.reviewCommercialTake.mockResolvedValue({
       defect: "No visible action",
       reviewTokens: 80,
@@ -2831,6 +2831,19 @@ describe("commercial production", () => {
     expect(stored.status).toBe("FAILED");
     expect(submitToQueueMock).toHaveBeenCalledTimes(2);
     expect(assetCreateMock).not.toHaveBeenCalled();
+    expect(logged[0]?.event.imageJobs).toEqual([
+      expect.objectContaining({
+        id: "job-1",
+        commercialDiagnostic: {
+          stage: "continue",
+          code: "retake_limit",
+          takeName: "hero",
+          takeCount: 2,
+          defectCount: 2,
+          lastDefectKind: "model_review",
+        },
+      }),
+    ]);
   });
   it("cuts the preview first, retries only the failed shot, reuses hero and debits only on delivery", async () => {
     let id = 0;
