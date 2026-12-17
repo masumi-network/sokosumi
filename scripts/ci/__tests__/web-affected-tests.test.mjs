@@ -22,6 +22,7 @@ import {
   relatedModules,
   runAllReason,
   select,
+  shadowSelection,
   webPackageDirs,
 } from "../web-affected-tests.mjs";
 
@@ -577,5 +578,98 @@ describe("Web affected-test selection", () => {
       assert.ok(found.has(dir), dir);
     }
     assert.equal(found.has("packages/database"), false);
+  });
+});
+
+describe("affected job shadow", () => {
+  const css = "apps/cmo-website/public/waitlist-flow.css";
+  const video = "apps/core/src/lib/image-studio/video-review.ts";
+  const billing = "packages/email/src/renderers/billing.tsx";
+  const plan = (...files) =>
+    shadowSelection({ changes: files.map(modified), dirs }).skip;
+
+  it("keeps every consumer across mixed changes, including email dist", () => {
+    assert.deepEqual(plan(css), ["core", "core-postgres", "packages"]);
+    assert.deepEqual(plan(video), ["web", "core-postgres", "packages"]);
+    assert.deepEqual(plan(billing), ["web", "core-postgres"]);
+    assert.deepEqual(plan(css, billing, video), ["core-postgres"]);
+    assert.deepEqual(
+      shadowSelection({
+        changes: [modified(billing)],
+        dirs: new Set(["packages/email"]),
+      }).skip,
+      ["core-postgres"],
+    );
+  });
+
+  it("requires a real version-only CLI manifest diff", () => {
+    const changes = [modified("apps/cli/package.json")];
+    const release = (head) =>
+      shadowSelection({
+        changes,
+        dirs,
+        readManifest: (side) => (side === "base" ? { version: "1" } : head),
+      }).skip;
+    assert.ok(release({ version: "2" }).includes("packages"));
+    assert.deepEqual(release({ version: "2", scripts: {} }), []);
+    assert.deepEqual(shadowSelection({ changes, dirs }).skip, []);
+  });
+
+  it("vetoes narrowing for contracts, file reads, shared config and generated output", () => {
+    for (const file of [
+      "apps/core/agent-surface/operations.json",
+      "apps/web/src/app/globals.css",
+      "apps/web/agents/image-studio/agent/instructions.md",
+      "packages/email/dist/locales/en.json",
+      "packages/core-client/src/generated/sdk.gen.ts",
+      "apps/core/src/lib/db/crossing-keys.ts",
+      "pnpm-lock.yaml",
+      "turbo.json",
+      "tsconfig.base.json",
+      ".github/workflows/ci.yml",
+    ]) {
+      assert.ok(filterMatches("shadow-full", file), file);
+      assert.deepEqual(plan(css, file), [], file);
+    }
+    assert.equal(filterMatches("shadow-full", css), false);
+    assert.deepEqual(
+      plan(
+        video,
+        "apps/core/src/services/competitors-overview.postgres.test.ts",
+      ),
+      [],
+    );
+    assert.deepEqual(plan(css, "unknown"), []);
+    assert.deepEqual(plan(), []);
+  });
+
+  it("fails closed on an unreadable graph and non-modifications", () => {
+    assert.deepEqual(
+      shadowSelection({
+        changes: [modified(css)],
+        get dirs() {
+          throw new Error("broken graph");
+        },
+      }).skip,
+      [],
+    );
+    for (const status of ["A", "D", "R", "?", "T"]) {
+      assert.deepEqual(
+        shadowSelection({ changes: [{ status, path: css }], dirs }).skip,
+        [],
+      );
+    }
+  });
+
+  it("only reports on PRs and never exports a gate", () => {
+    const workflow = readFileSync(
+      path.join(repoRoot, ".github/workflows/ci.yml"),
+      "utf8",
+    );
+    assert.match(
+      workflow,
+      /Report affected tests \(shadow only\)\n +if: github.event_name == 'pull_request'\n +continue-on-error: true\n +run: >-\n +node scripts\/ci\/shadow-affected-tests.mjs --ci/,
+    );
+    assert.doesNotMatch(workflow, /^ +(?:if:|[\w-]+: .*outputs\.).*shadow/m);
   });
 });

@@ -24,6 +24,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
 const REPO_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -143,6 +144,78 @@ export function parseNameStatus(output) {
     else changes.push({ status: code, path: fields[index++] });
   }
   return changes;
+}
+
+// Job-level shadow graph. Each entry names every consumer to retain.
+// Website CSS is read by Web's website leg. Core consumes email's built
+// renderer and copied locales, and Packages checks the renderer on disk.
+// No implicit safe directories: new inputs need a consumer review.
+const SHADOW_INPUTS = [
+  [/^apps\/cmo-website\/public\/(cookie-consent|waitlist-flow)\.css$/, ["web"]],
+  [
+    /^packages\/email\/src\/(renderers\/billing\.tsx|locales\/(de|en|es)\.json)$/,
+    ["core", "packages"],
+  ],
+  [
+    /^apps\/core\/src\/lib\/(image-studio\/video-review|soko-bot\/answer-claims)(\.test)?\.ts$/,
+    ["core"],
+  ],
+  [/^apps\/cli\/(CHANGELOG\.md|\.release-please-manifest\.json)$/, []],
+];
+const CLI_MANIFEST = "apps/cli/package.json";
+
+function versionOnly(before, after) {
+  return (
+    typeof before.version === "string" &&
+    typeof after.version === "string" &&
+    before.version !== after.version &&
+    isDeepStrictEqual({ ...before, version: after.version }, after)
+  );
+}
+
+export function shadowSelection(input) {
+  try {
+    const { changes, readManifest, dirs } = input;
+    if (!changes.length) return { skip: [], reason: "empty diff" };
+    const skip = new Set(["web", "core", "core-postgres", "packages"]);
+    for (const change of changes) {
+      const file = change.path;
+      if (change.status !== "M" || change.from || typeof file !== "string")
+        return { skip: [], reason: "unclassified change" };
+      if (
+        file === CLI_MANIFEST &&
+        versionOnly(readManifest("base"), readManifest("head"))
+      )
+        continue;
+      const match = SHADOW_INPUTS.find(([pattern]) => pattern.test(file));
+      if (!match) return { skip: [], reason: "unknown or shared input" };
+      if (dirs.has(packageDir(file))) skip.delete("web");
+      for (const job of match[1]) skip.delete(job);
+    }
+    return { skip: [...skip] };
+  } catch {
+    return { skip: [], reason: "unreadable diff or input graph" };
+  }
+}
+
+export function shadowDiff(base, head) {
+  const git = (...args) =>
+    execFileSync("git", ["-C", REPO_ROOT, ...args], { encoding: "utf8" });
+  return shadowSelection({
+    get dirs() {
+      return webPackageDirs();
+    },
+    get changes() {
+      return parseNameStatus(
+        git("diff", "--name-status", "-z", "-M", base, head, "--"),
+      );
+    },
+    readManifest(side) {
+      return JSON.parse(
+        git("show", `${side === "base" ? base : head}:${CLI_MANIFEST}`),
+      );
+    },
+  });
 }
 
 /** Paths as `git ls-files -z` lists them, with their Git status. */

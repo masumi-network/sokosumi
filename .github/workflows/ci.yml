@@ -85,6 +85,17 @@ jobs:
           base: ${{ github.event.merge_group.base_sha }}
           ref: ${{ github.event.merge_group.head_sha }}
 
+      - name: Report affected tests (shadow only)
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        run: >-
+          node scripts/ci/shadow-affected-tests.mjs --ci
+          "${{ steps.filter.outputs.shadow-full }}"
+          "${{ steps.filter.outputs.web }}"
+          "${{ steps.filter.outputs.core }}"
+          "${{ steps.filter.outputs.packages }}"
+          "${{ steps.filter.outputs.packages-database }}"
+
   # One job, not Vitest shards. The organization's plan runs 20 jobs at once
   # across every repository, and three web shards, three Core shards and the
   # two jobs that gated them made a full push start ~13. Overlapping pushes
