@@ -24,6 +24,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
 const REPO_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -145,6 +146,84 @@ export function parseNameStatus(output) {
   return changes;
 }
 
+const CLI_MANIFEST = "apps/cli/package.json";
+
+function versionOnly(before, after) {
+  return (
+    typeof before.version === "string" &&
+    typeof after.version === "string" &&
+    before.version !== after.version &&
+    isDeepStrictEqual({ ...before, version: after.version }, after)
+  );
+}
+
+// Test Web reads these paths directly across workspace boundaries.
+export const WEB_DISK_INPUTS = new Set([
+  "apps/core/src/lib/image-studio/talking-video.ts",
+  "packages/soko-bot/src/tool-contracts.ts",
+  "apps/web/src/app/globals.css",
+  "packages/utils/src/index.ts",
+]);
+
+export function shadowSelection(input) {
+  try {
+    const { changes, readManifest, dirs, core, full } = input;
+    if (
+      !(
+        dirs instanceof Set &&
+        dirs.has("apps/web") &&
+        core instanceof Set &&
+        core.has("apps/core")
+      )
+    )
+      return { skip: [], reason: "unreadable input graph" };
+    if (!changes.length) return { skip: [], reason: "empty diff" };
+    const skip = new Set(["web", "core", "core-postgres", "packages"]);
+    for (const change of changes) {
+      const file = change.path;
+      if (!["M", "A"].includes(change.status) || change.from || full(file))
+        return { skip: [], reason: "shared or unsupported change" };
+      const dir = file.split("/").slice(0, 2).join("/");
+      const pkg = packageDir(file);
+      if (file === CLI_MANIFEST) {
+        if (
+          change.status !== "M" ||
+          !versionOnly(readManifest("base"), readManifest("head"))
+        )
+          return { skip: [], reason: "CLI configuration" };
+      } else if (
+        !(
+          /^apps\/(web|cmo|cmo-cli|cmo-website|core|cli)\/(src|public|messages)\/.+\.(?:[cm]?[jt]sx?|css|json)$/.test(
+            file,
+          ) ||
+          (/^packages\/[^/]+\/src\/.+\.(?:[cm]?[jt]sx?|css|json)$/.test(file) &&
+            (dirs.has(dir) || core.has(dir))) ||
+          /^apps\/cli\/(CHANGELOG\.md|\.release-please-manifest\.json)$/.test(
+            file,
+          )
+        )
+      )
+        return { skip: [], reason: "unknown input" };
+      if (dirs.has(dir) || WEB_DISK_INPUTS.has(file)) skip.delete("web");
+      if (pkg) skip.delete("packages");
+      // Raw SQL preparation walks Core source outside the test import graph.
+      // Keep both jobs for disk data, except the isolated CLI release metadata.
+      if (
+        core.has(dir) ||
+        (file.endsWith(".json") &&
+          file !== CLI_MANIFEST &&
+          file !== "apps/cli/.release-please-manifest.json")
+      ) {
+        skip.delete("core");
+        skip.delete("core-postgres");
+      }
+    }
+    return { skip: [...skip] };
+  } catch {
+    return { skip: [], reason: "unreadable diff or input graph" };
+  }
+}
+
 /** Paths as `git ls-files -z` lists them, with their Git status. */
 export function listedAs(status, output) {
   return output
@@ -171,6 +250,10 @@ export const MAX_SOURCE_CHECKS = 40;
 
 /** Workspace package dirs Web reaches through `workspace:` dependencies. */
 export function webPackageDirs(repoRoot = REPO_ROOT) {
+  return workspaceDirs(repoRoot, ["apps/web"]);
+}
+
+export function workspaceDirs(repoRoot, roots) {
   const byName = new Map();
   for (const dir of readdirSync(path.join(repoRoot, "packages"))) {
     const file = path.join(repoRoot, "packages", dir, "package.json");
@@ -188,13 +271,13 @@ export function webPackageDirs(repoRoot = REPO_ROOT) {
       ...manifest.devDependencies,
     })) {
       const dir = byName.get(name);
-      if (!String(version).startsWith("workspace:") || !dir || dirs.has(dir))
-        continue;
+      if (!String(version).startsWith("workspace:") || dirs.has(dir)) continue;
+      if (!dir) throw new Error(`Missing workspace dependency ${name}`);
       dirs.add(dir);
       visit(path.join(repoRoot, dir, "package.json"));
     }
   };
-  visit(path.join(repoRoot, "apps/web/package.json"));
+  for (const root of roots) visit(path.join(repoRoot, root, "package.json"));
   return dirs;
 }
 
