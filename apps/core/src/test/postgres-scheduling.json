@@ -50,6 +50,7 @@
     "src/routes/v1/mainnet-only-feature.postgres.test.ts",
     "src/routes/v1/tasks/[id]/events/post-charge-link.postgres.test.ts",
     "src/routes/v1/tasks/[id]/events/post-claim-ids.postgres.test.ts",
+    "src/routes/v1/tasks/[id]/events/post-expected-status-races.postgres.test.ts",
     "src/routes/v1/tasks/[id]/events/post-method-sweep.postgres.test.ts",
     "src/routes/v1/tasks/[id]/events/post-network-source.postgres.test.ts",
     "src/routes/v1/tasks/[id]/events/post-network-tag.postgres.test.ts",

@@ -744,4 +744,39 @@ describe("createTaskEventRequestSchema", () => {
       ]);
     });
   });
+
+  describe("expectedStatus precondition", () => {
+    it("accepts a valid expectedStatus with a status or comment write", () => {
+      expect(
+        taskEventRequestSchema.safeParse({
+          status: TaskStatus.FAILED,
+          expectedStatus: TaskStatus.RUNNING,
+          comment: "Audit aborted",
+        }).success,
+      ).toBe(true);
+      expect(
+        taskEventRequestSchema.safeParse({
+          comment: "Still running",
+          expectedStatus: TaskStatus.RUNNING,
+        }).success,
+      ).toBe(true);
+    });
+
+    it("rejects CREATED as expectedStatus", () => {
+      expect(
+        taskEventRequestSchema.safeParse({
+          status: TaskStatus.FAILED,
+          expectedStatus: TaskStatus.CREATED,
+        }).success,
+      ).toBe(false);
+    });
+
+    it("rejects expectedStatus without status, comment, credits, or masumiPayment", () => {
+      expect(
+        taskEventRequestSchema.safeParse({
+          expectedStatus: TaskStatus.RUNNING,
+        }).success,
+      ).toBe(false);
+    });
+  });
 });
