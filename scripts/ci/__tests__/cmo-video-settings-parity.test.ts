@@ -1,6 +1,7 @@
 // Lives here, not in apps/cmo: it reads Core and soko-bot files, and the cmo/web
 // CI filter excludes apps/core/**, so a Core-only change would skip it there.
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -41,5 +42,30 @@ describe("CMO video settings catalog parity", () => {
     );
     expect(botVoices.length).toBeGreaterThan(0);
     expect([...VOICEOVER_VOICES]).toEqual(botVoices);
+  });
+});
+
+describe("CI path filters", () => {
+  // Without this, a Core-only change would not run the parity test above.
+  it("runs Test CI config, not Test Web, for a Core-only change", () => {
+    const picomatch = createRequire(import.meta.resolve("vitest"))("picomatch");
+    const filters = readFileSync(
+      path.join(REPO_ROOT, ".github/js-paths-filter.yml"),
+      "utf8",
+    );
+    const patterns = (name: string) =>
+      [
+        ...(
+          filters.match(new RegExp(`^${name}:\\n((?:  - .*\\n)+)`, "m"))?.[1] ??
+          ""
+        ).matchAll(/^  - "(.*)"$/gm),
+      ].map((m) => m[1]);
+    const file = "apps/core/src/lib/image-studio/talking-video.ts";
+    const runs = (name: string) =>
+      patterns(name).every((p) => picomatch(p, { dot: true })(file));
+    expect(patterns("ci-config").length).toBeGreaterThan(0);
+    expect(runs("ci-config")).toBe(true);
+    expect(patterns("web").length).toBeGreaterThan(0);
+    expect(runs("web")).toBe(false);
   });
 });
