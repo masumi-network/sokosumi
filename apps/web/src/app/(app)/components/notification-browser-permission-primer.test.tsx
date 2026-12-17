@@ -469,6 +469,37 @@ describe("NotificationBrowserPermissionPrimer", () => {
     ).toBeEnabled();
   });
 
+  it("ignores a retry that fails after the permission moved on", async () => {
+    expectConsole("error", "Failed to restore the push subscription");
+    setNotificationPermission("granted");
+    repairOutcome = "quiet";
+    let rejectActivation: (error: Error) => void = () => {};
+    activatePushMock.mockReturnValue(
+      new Promise((_, reject) => {
+        rejectActivation = reject;
+      }),
+    );
+    render(<NotificationBrowserPermissionPrimer />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "pushQuietRestore" }),
+    );
+
+    setNotificationPermission("denied");
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    setNotificationPermission("granted");
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await act(async () => {
+      rejectActivation(new Error("Registration failed - push service error"));
+    });
+
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(screen.getByText("pushQuietDescription")).toBeInTheDocument();
+  });
+
   it("keeps the button and says the retry failed on other errors", async () => {
     expectConsole("error", "Failed to restore the push subscription");
     setNotificationPermission("granted");

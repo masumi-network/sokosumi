@@ -95,15 +95,20 @@ export function NotificationBrowserPermissionPrimer({
   );
   const capability: PrimerCapability = isClient ? readCapability() : "none";
   const [isRequesting, setIsRequesting] = useState(false);
-  const [restoreFailure, setRestoreFailure] = useState<
-    "unavailable" | "retry" | null
-  >(null);
+  // `period` counts the stays in each permission, so a press that settles
+  // after the permission moved on cannot write into the new stay.
+  const [restore, setRestore] = useState<{
+    period: number;
+    failure: "unavailable" | "retry" | null;
+  }>({ period: 0, failure: null });
+  const period = restore.period;
+  const restoreFailure = restore.failure;
   // Adjusted during render, not in an effect: a failure belongs to one stay in
   // the granted state, so blocking and re-allowing notifications starts clean.
   const [seenPermission, setSeenPermission] = useState(permission);
   if (seenPermission !== permission) {
     setSeenPermission(permission);
-    setRestoreFailure(null);
+    setRestore({ period: period + 1, failure: null });
   }
 
   const { data: session } = useSession();
@@ -145,7 +150,7 @@ export function NotificationBrowserPermissionPrimer({
 
     const teardownVersion = getPushTeardownVersion();
     setIsRequesting(true);
-    setRestoreFailure(null);
+    setRestore({ period, failure: null });
     // Loaded on the press that needs it. The Ably SDK stays off the app shell
     // for every reader whose browser is not quiet, the same boundary the
     // account page and the app-open repair keep.
@@ -158,7 +163,10 @@ export function NotificationBrowserPermissionPrimer({
       })
       .catch((error: unknown) => {
         console.error("Failed to restore the push subscription", error);
-        setRestoreFailure(isPushServiceError(error) ? "unavailable" : "retry");
+        const failure = isPushServiceError(error) ? "unavailable" : "retry";
+        setRestore((current) =>
+          current.period === period ? { period, failure } : current,
+        );
       })
       .finally(() =>
         // This card is only drawn for a browser Ably held a registration for,
