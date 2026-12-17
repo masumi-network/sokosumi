@@ -1,7 +1,7 @@
 "use client";
 
 import type { ProjectImageJob } from "@sokosumi/core-client";
-import { LoaderCircle, Plus, VideoOff } from "lucide-react";
+import { CircleAlert, LoaderCircle, Plus, VideoOff } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useCallback, useState } from "react";
 import { assetContentUrl } from "@/app/projects/components/image-studio/types";
@@ -149,7 +149,10 @@ function LibraryTile({
             aria-hidden
             className="text-muted-foreground size-5 motion-safe:animate-spin"
           />
-        ) : null}
+        ) : (
+          // Not made: a mark, so the tile does not read as one still loading.
+          <CircleAlert aria-hidden className="text-muted-foreground size-5" />
+        )}
       </span>
       {/* Inset so the keyboard focus ring never touches the caption. */}
       <span className="px-1 text-xs font-medium tabular-nums">
