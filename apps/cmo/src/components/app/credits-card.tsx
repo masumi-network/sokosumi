@@ -44,7 +44,9 @@ export function monthSpendSummary(
   const used = formatCredits(usage.usedCredits);
   const headline =
     usage.period === "billing_period" && usage.allowanceCredits !== null
-      ? `${used} of ${formatCredits(usage.allowanceCredits)} credits used this month`
+      ? usage.usedCredits > usage.allowanceCredits
+        ? `${used} credits used this month (${formatCredits(usage.allowanceCredits)}/mo plan)`
+        : `${used} of ${formatCredits(usage.allowanceCredits)} credits used this month`
       : usage.period === "billing_period"
         ? `${used} credits used this month`
         : `${used} credits used in the last 30 days`;
@@ -238,11 +240,20 @@ export function CreditsCard({
           <div className="credits-usage-head">
             <span className="note">
               {allowance !== null ? (
-                <>
-                  <span className="num">{formatCredits(used)}</span> of{" "}
-                  <span className="num">{allowance.toLocaleString("en")}</span>{" "}
-                  monthly credits used
-                </>
+                used > allowance ? (
+                  <>
+                    <span className="num">{formatCredits(used)}</span> credits
+                    used this month ({allowance.toLocaleString("en")}/mo plan)
+                  </>
+                ) : (
+                  <>
+                    <span className="num">{formatCredits(used)}</span> of{" "}
+                    <span className="num">
+                      {allowance.toLocaleString("en")}
+                    </span>{" "}
+                    monthly credits used
+                  </>
+                )
               ) : used > 0 ? (
                 <>
                   <span className="num">{formatCredits(used)}</span> credits
@@ -295,8 +306,8 @@ export function CreditsCard({
         </div>
       ) : null}
       <p className="note">
-        Each Muse image costs 1 credit. Cuso can make several versions or
-        slides. Each counts separately. Other models cost more. A short video
+        Each generated image starts at 1 credit. Cuso can make several versions
+        or slides. Each counts separately. Other models cost more. A short video
         costs about 14 credits, a talking video 60 to 250, and a weekly SEO
         audit 750. Failed runs are not charged.
       </p>

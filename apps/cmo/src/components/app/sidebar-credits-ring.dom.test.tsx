@@ -388,4 +388,41 @@ describe("SidebarCreditsRing", () => {
       container.querySelector(".side-foot-row .credits-ring-trigger"),
     ).not.toBeNull();
   });
+
+  it("formats bonus balances above plan allowance without 'X of Y (100%)' clutter", async () => {
+    await act(async () =>
+      root.render(
+        <SidebarCreditsRing
+          billing={cmoBilling({
+            tier: "growth",
+            interval: "month",
+            status: "active",
+            periodEnd: new Date("2027-01-13T10:00:00.000Z"),
+            availableCredits: 796_030,
+            usage: sampleUsage({
+              period: "billing_period",
+              allowanceCredits: 25_000,
+              usedCredits: 81_919,
+            }),
+          })}
+          onOpenSettings={() => {}}
+        />,
+      ),
+    );
+
+    const trigger = container.querySelector<HTMLButtonElement>(
+      ".credits-ring-trigger",
+    );
+    expect(trigger?.getAttribute("aria-label")).toBe(
+      "Credits: 796,030 left (25,000/mo plan)",
+    );
+    const popover = container.querySelector<HTMLDivElement>(".credits-pop");
+    await act(async () => trigger?.click());
+    expect(popover?.querySelector(".credits-pop-pct")).toBeNull();
+    expect(popover?.textContent).toContain("796,030 credits left");
+    expect(popover?.textContent).toContain(
+      "81,919 used this month (25,000/mo plan)",
+    );
+    expect(popover?.textContent).not.toContain("796,030 of 25,000");
+  });
 });

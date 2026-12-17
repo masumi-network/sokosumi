@@ -482,13 +482,33 @@ export function CalendarPage({
     (sum, item) => sum + item.count,
     0,
   );
-  const pillarRows = pillarStats.map((item) => ({
-    ...item,
-    pct:
-      totalPillarCount > 0
-        ? Math.round((item.count / totalPillarCount) * 100)
-        : 0,
-  }));
+  // Largest-remainder rounding so non-empty pillar shares always sum to 100%.
+  const pillarRows = (() => {
+    if (totalPillarCount <= 0) {
+      return pillarStats.map((item) => ({ ...item, pct: 0 }));
+    }
+    const raw = pillarStats.map((item, idx) => {
+      const scaled = item.count * 100;
+      const floor = Math.floor(scaled / totalPillarCount);
+      return { item, idx, floor, remainder: scaled % totalPillarCount };
+    });
+    let remaining = 100 - raw.reduce((sum, r) => sum + r.floor, 0);
+    const byRemainder = [...raw].sort(
+      (a, b) => b.remainder - a.remainder || a.idx - b.idx,
+    );
+    const bumps = new Set<number>();
+    for (const r of byRemainder) {
+      if (remaining <= 0) break;
+      if (r.item.count > 0) {
+        bumps.add(r.idx);
+        remaining -= 1;
+      }
+    }
+    return raw.map((r) => ({
+      ...r.item,
+      pct: r.floor + (bumps.has(r.idx) ? 1 : 0),
+    }));
+  })();
   const openCommercialJobId = parseCommercialCalendarId(openId);
   const openCommercial = openCommercialJobId
     ? commercials.find((item) => item.id === openCommercialJobId)
