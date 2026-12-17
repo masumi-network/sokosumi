@@ -38,6 +38,10 @@ export function classifyLedger(
   let corrupt = false;
   const unfinished: { name: string; checksum: string }[] = [];
   let mismatch = false;
+  // Finished rows after the complete history, in strictly increasing name order past its
+  // last migration: the database ran a newer release (a preview copy of production, say).
+  let ahead = 0;
+  let last = migrations.at(-1)?.name;
   for (const row of rows) {
     if (
       !row.id ||
@@ -57,20 +61,27 @@ export function classifyLedger(
       unfinished.push({ name: row.name, checksum: row.checksum });
     } else {
       const expected = migrations[applied++];
-      if (expected?.name !== row.name || expected.checksum !== row.checksum)
+      if (!expected && last !== undefined && row.name > last) {
+        ahead++;
+        last = row.name;
+      } else if (
+        expected?.name !== row.name ||
+        expected.checksum !== row.checksum
+      )
         mismatch = true;
     }
   }
   const result = {
     digest: digest(JSON.stringify(rows)),
     rolledBackForeign,
-    prefixMatches: !mismatch,
+    prefixMatches: !mismatch && !ahead,
     applied,
     unfinished,
   };
   if (corrupt) return { ...result, state: "L-CORRUPT" } as const;
   if (unfinished.length) return { ...result, state: "L-UNFINISHED" } as const;
   if (mismatch) return { ...result, state: "L-MISMATCH" } as const;
+  if (ahead) return { ...result, state: "L-AHEAD" } as const;
   if (!applied) return { ...result, state: "L-EMPTY" } as const;
   return {
     ...result,

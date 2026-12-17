@@ -59,7 +59,8 @@ export async function runGuardedDeploy(
   options: Parameters<typeof runDeploySupervisor>[0] = {},
 ): Promise<number> {
   const env = options.env ?? process.env;
-  if (env[parentDigestVar] !== undefined) {
+  const previewCopy = env[parentDigestVar] !== undefined;
+  if (previewCopy) {
     const code = await runRebindPreview({
       env,
       listeners: options.listeners,
@@ -73,5 +74,8 @@ export async function runGuardedDeploy(
     printDeploySummary(new Map(), log);
     return 1;
   }
-  return runDeploySupervisor(options);
+  // A rebound copy of production may already hold migrations newer than this build.
+  return runDeploySupervisor(
+    previewCopy ? { ...options, previewCopy: true } : options,
+  );
 }
