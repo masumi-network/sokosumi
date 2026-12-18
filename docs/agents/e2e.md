@@ -5,7 +5,7 @@ Required before writing, converting or running a Vitest Browser Mode test (`*.br
 ## Pick the runner
 
 - **Vitest in Node or happy-dom** (`*.test.ts(x)`): logic, rendering, state and events. happy-dom has no layout or CSS, so a size, position, overflow, scroll or animation assertion there measures nothing.
-- **Vitest Browser Mode** (`*.browser.test.ts(x)`): one component with the app's CSS in real Chromium and WebKit, for anything measured: geometry, truncation, scrolling, hit testing, keyboard focus, animation, touch. It takes seconds where the matching journey took minutes. It cannot see server composition: a mounted list could not catch a second list replacing the Suspense fallback on the Chats server page (#9706).
+- **Vitest Browser Mode** (`*.browser.test.ts(x)`): one component with the app's CSS in real Chromium and WebKit, for anything measured: geometry, truncation, scrolling, hit testing, keyboard focus, animation, touch. It takes seconds where the matching journey took minutes. It cannot see server composition: a mounted list could not catch a second list replacing the Suspense fallback on the Chats server page (#9706). For the Chats route keep both the server-page test (`apps/web/src/app/(app)/chat/__tests__/chats-page-progressive-rooms.test.tsx`) and the e2e journey.
 - **Playwright Test journey** (`e2e/*.spec.ts`): a flow across routes, sessions or server data. Keep auth, routing, server composition and full-page touch flows here. Write new journeys as specs; the Vitest journeys (`e2e/*.test.ts`) stay until ported.
 
 Prove every new or converted test with a mutation ([conventions](./coding-conventions.md#testing-guidelines)).
@@ -17,7 +17,7 @@ Install engines once with `pnpm --filter web exec playwright install chromium we
 - **Mock nothing you measure.** `setup.browser.ts` loads `globals.css`. Open the real Radix popover or dialog and await `animation.finished`; read real keyframes. No layout or animation mocks, no fixture server, no retries.
 - **Stub only what cannot run in a browser**, such as a server action that imports Node `crypto`. Browsers seal module namespaces, so use `vi.mock(path, { spy: true })` and keep the module's other exports real.
 - **External requests fail the test.** Setup blocks every other origin and fails on any blocked request. Serve a picture through a command in `vitest.browser.config.mts`.
-- **Wait on a condition** (`findByRole`, `expect.poll`, `animation.finished`), never a sleep or `force: true` click; `scripts/ci/__tests__/web-e2e.test.ts` rejects both.
+- **Wait on a condition** (`findByRole`, `expect.poll`, `animation.finished`), never a sleep or a `force: true` action. `scripts/ci/__tests__/web-e2e.test.ts` rejects one-line `waitForTimeout` and `setTimeout(resolve, ms)` sleeps and `force: true` in Playwright action options; review catches other shapes. A test whose subject is time passing (a stream of renders during a slide, a grace period after touch) marks its sleep with `// elapsed-time: <reason>` on the line above.
 - **Converting keeps every assertion.** Same cases, viewports, locales and exact matches; an exact `getByText` that becomes a regex or a narrower disabled check is a weaker test.
 - **Types.** Keep `vitest/browser` imports in files covered by `tsconfig.browser.json`. Loading those types before jest-dom rejects `toHaveTextContent(/re/)` with TS2345. Web's `typecheck` checks both projects separately.
 - **Runner.** Web's Vitest is a separate pnpm variant (its peers include the browser provider). Scripts load `vitest/node` from Web: the root runner with Web's matchers broke `rejects.toThrow` in happy-dom.
@@ -36,7 +36,7 @@ Install engines once with `pnpm --filter web exec playwright install chromium we
 
 ## Playwright Test journeys
 
-Run `E2E_BASE_URL=http://localhost:3000 pnpm --filter web exec playwright test --grep @smoke` against a production build (`next build` and `next start`) of Web and Core. On Next dev the dev overlay intercepted clicks and extra hydration errors failed journeys (#9710). The advisory nightly builds Web, Core and a disposable Postgres database. Build Image Studio separately before `next start` or Eve will fail to load (see [workflow](../../.github/workflows/web-e2e.yml)).
+Run `E2E_BASE_URL=http://localhost:3000 pnpm --filter web exec playwright test --grep @smoke` against production builds of Web and Core, built and started with their package scripts as the [nightly](../../.github/workflows/web-e2e.yml) does (`turbo run build --filter=web --filter=@sokosumi/core`, then `pnpm --filter @sokosumi/core start` and `pnpm --filter web start`). On Next dev the dev overlay intercepted clicks and extra hydration errors failed journeys (#9710). The advisory nightly builds Web, Core and a disposable Postgres database. Build Image Studio separately before `next start` or Eve will fail to load (see [workflow](../../.github/workflows/web-e2e.yml)).
 
 For signed-in journeys import `test` from `./fixtures.ts` and request `signedInPage`. Point `CORE_APP_BASE_URL` at the same local hostname as Web and `DATABASE_URL` at a disposable local `soko_e2e` database. Each test seeds its own owner and Organization, signs in by API and leaves cleanup to database teardown. Load the Node seed at runtime. A static import pulls database BigInt literals into Web’s ES2017 typecheck. Keep credentials and session state in memory and real email signup in onboarding.
 
@@ -141,7 +141,7 @@ Screenshots go to `apps/web/e2e/results/` (gitignored).
 - Use `openSignUp`, or `rejectNonEssentialCookies` on other entry routes, for fresh visits. A saved choice or absent banner lets the journey proceed. A visible banner must dismiss successfully.
 - Give each case a fresh browser context. With a saved session, give uploads a unique name per case.
 - Scope wizard actions to their dialog and match “Next” exactly: Next.js dev tools also expose a button containing “Next”.
-- `scripts/ci/__tests__/web-e2e.test.ts` guards runner imports, fixed sleeps and `force: true` clicks in specs and Browser Mode tests, and exact-root waits written as a template or concatenation, directly or through one simple `const`. It matches names within a file and cannot distinguish scopes or follow aliases, helper calls, reassignments or computed URLs. Review those manually.
+- `scripts/ci/__tests__/web-e2e.test.ts` guards runner imports, one-line sleeps and `force: true` actions in specs and Browser Mode tests, and exact-root waits written as a template or concatenation, directly or through one simple `const`. It matches names within a file and cannot distinguish scopes or follow aliases, helper calls, reassignments or computed URLs. Review those manually.
 - Public pages only, or new disposable test users you create for the run (`e2e/mailbox.ts` makes one throwaway inbox per user; it stores nothing). Never a real account, real customer data or production.
 - Never commit or log credentials.
 - Test at public seams: the URL, what the user sees, and the console. Do not reach into app internals.

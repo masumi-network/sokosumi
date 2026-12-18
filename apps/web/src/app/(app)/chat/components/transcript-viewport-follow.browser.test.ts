@@ -77,7 +77,18 @@ it.each([[2000], [1504], [1216]])(
   async (width) => {
     // Enough history that rows above the window stay unmounted.
     await openRoom(width, 900, 300);
-    const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
+    const frames = async () => {
+      for (let frame = 0; frame < 6; frame += 1)
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => setTimeout(resolve, 0)),
+        );
+    };
+    // The panel slide starts after layout: let it start, finish, then measure.
+    const settle = async () => {
+      await frames();
+      await Promise.all(document.getAnimations().map((a) => a.finished));
+      await frames();
+    };
     await settle();
     for (const state of ["docked", "closed"]) {
       click("toggle-panel");
