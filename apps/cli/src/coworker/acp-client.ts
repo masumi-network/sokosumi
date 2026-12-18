@@ -2,14 +2,14 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 
 /** The ACP major version this client speaks (`initialize.protocolVersion`). */
-export const ACP_PROTOCOL_VERSION = 1;
+const ACP_PROTOCOL_VERSION = 1;
 
 /** The prompt ended after the client denied the agent a command, file or network action. */
 export const ACP_PERMISSION_DENIED =
   "The agent asked to run a command or change files, which is off for this Coworker";
 
 /** One chat reply's worth; Core refuses a longer answer. */
-export const MAX_ACP_ANSWER_CHARS = 32_000;
+const MAX_ACP_ANSWER_CHARS = 32_000;
 
 const SETUP_TIMEOUT_MS = 120_000;
 /** How long a cancelled agent may take to stop before its process tree is killed. */
@@ -96,7 +96,7 @@ export interface AcpSession {
   close(): Promise<void>;
 }
 
-export interface OpenAcpSessionOptions {
+interface OpenAcpSessionOptions {
   command: string[];
   cwd: string;
   env: NodeJS.ProcessEnv;

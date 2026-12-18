@@ -5,7 +5,7 @@ import { IRIS, SPINNER_FRAMES } from "../../tui/theme.js";
 import { formatPlanRow } from "../formatters.js";
 import type { OnboardingOverview, PlanCatalogEntry } from "../state.js";
 
-export interface SubscribeStepProps {
+interface SubscribeStepProps {
   harness: CmoHarness;
   projectId: string;
   openUrl?: (url: string) => void;

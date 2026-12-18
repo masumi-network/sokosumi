@@ -35,7 +35,7 @@ const CHANNEL_FILE = ".install-channel";
 const HEADERS = { "user-agent": "sokosumi-cli", accept: "application/json" };
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RELEASE = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
-export type InstallMethod = "npm" | "pnpm" | "bun" | "volta";
+type InstallMethod = "npm" | "pnpm" | "bun" | "volta";
 
 const INSTALL_ARGS: Record<InstallMethod, string[]> = {
   npm: ["npm", "install", "-g"],
@@ -476,7 +476,7 @@ export async function backgroundCheck(
   await installRelease(ctx, latest).catch(() => {});
 }
 
-export interface AfterCommandIo {
+interface AfterCommandIo {
   json: boolean;
   runtime: boolean;
   isTTY: boolean;

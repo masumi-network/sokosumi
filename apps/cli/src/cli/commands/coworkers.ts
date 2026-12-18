@@ -43,7 +43,7 @@ const PENDING_KEY_GUIDANCE =
   "A runtime key identifies this Coworker. It does not grant access to the pending Workspace.";
 const TERMINAL_ACCESS_MESSAGE = "Cannot re-request after deny/revoke";
 
-export interface CoworkersCommandContext extends CommandContext {
+interface CoworkersCommandContext extends CommandContext {
   target?: CliTargetConfig["target"];
   apiUrl?: CliTargetConfig["apiUrl"];
   subcommand?: string;

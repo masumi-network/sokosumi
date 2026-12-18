@@ -7,7 +7,7 @@ import { redactErrorMessage } from "../../error-redaction.js";
 import { CLI_COMMANDS } from "./catalog.js";
 import type { CommandOutput } from "./command-helpers.js";
 
-export interface DiscoverCommandOptions {
+interface DiscoverCommandOptions {
   client?: CoreHttpClient;
   config: CliTargetConfig;
   stdout: CommandOutput;

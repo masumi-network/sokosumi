@@ -234,7 +234,7 @@ function absolute(path: string, homeDir: string): string {
   return resolve(expanded);
 }
 
-export interface CoworkersSetupInput {
+interface CoworkersSetupInput {
   client: CoreHttpClient;
   /** The client that acts in one Organization Workspace (`X-Organization-Slug`). */
   clientFor: (organizationSlug: string) => CoreHttpClient;

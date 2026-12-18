@@ -12,13 +12,13 @@ export interface McpProgressEvent {
   message?: string;
 }
 
-export interface McpToolCallResult<T = unknown> {
+interface McpToolCallResult<T = unknown> {
   raw: Record<string, unknown>;
   text: string;
   data: T | null;
 }
 
-export interface McpChallenge {
+interface McpChallenge {
   resourceMetadataUrl?: string;
   scope?: string;
   error?: string;
@@ -73,7 +73,7 @@ interface JsonRpcResponse {
   params?: Record<string, unknown>;
 }
 
-export interface CmoMcpClientOptions {
+interface CmoMcpClientOptions {
   mcpUrl: string;
   getAccessToken?: () => Promise<string | null> | string | null;
   fetchImpl?: typeof fetch;

@@ -4,7 +4,7 @@ import type { CmoHarness } from "../../harness/engine.js";
 import { IRIS, SPINNER_FRAMES } from "../../tui/theme.js";
 import type { OnboardingOverview } from "../state.js";
 
-export interface ResearchStepProps {
+interface ResearchStepProps {
   harness: CmoHarness;
   projectId: string;
   overview: OnboardingOverview;

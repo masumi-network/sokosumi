@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { extname, resolve } from "node:path";
 
-export type CmoMcpStage =
+type CmoMcpStage =
   | "awaiting_subscription"
   | "researching"
   | "brand_brain_ready"
@@ -21,7 +21,7 @@ export type WizardStep =
   | "launch"
   | "done";
 
-export interface OnboardingWorkStep {
+interface OnboardingWorkStep {
   label: string;
   status: string;
 }
@@ -71,7 +71,7 @@ export interface OnboardingOverview {
   nextAction?: string;
 }
 
-export interface BrandQuestion {
+interface BrandQuestion {
   id: string;
   question: string;
   section?: string | null;
@@ -103,7 +103,7 @@ export interface BrandBrainStatusResponse {
   brandBrain?: BrandBrainPayload | null;
 }
 
-export interface StrategyQuestion {
+interface StrategyQuestion {
   id: string;
   question: string;
   answer?: "yes" | "no" | "unsure" | null;
@@ -239,7 +239,7 @@ export interface OnboardingStatusPayload {
   nextAction: string;
 }
 
-export function hasActiveBilling(
+function hasActiveBilling(
   overview: Pick<OnboardingOverview, "subscriptionActive" | "billing">,
 ): boolean {
   return Boolean(

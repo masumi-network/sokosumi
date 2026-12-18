@@ -170,7 +170,7 @@ export const SLASH_COMMANDS: readonly SlashCommandSpec[] = [
   },
 ];
 
-export interface HarnessTurnResult {
+interface HarnessTurnResult {
   kind: "cuso" | "tool" | "system" | "clear" | "exit" | "init";
   title?: string;
   text: string;
@@ -179,14 +179,14 @@ export interface HarnessTurnResult {
   toolName?: string;
 }
 
-export interface HarnessCallbacks {
+interface HarnessCallbacks {
   onStatus?: (message: string) => void;
   onToolStart?: (toolName: string, args: Record<string, unknown>) => void;
   onProgress?: (event: McpProgressEvent) => void;
   openUrl?: (url: string) => void;
 }
 
-export interface CmoHarnessOptions {
+interface CmoHarnessOptions {
   mcpUrl?: string;
   token?: string;
   projectId?: string;
@@ -197,9 +197,7 @@ export interface CmoHarnessOptions {
 }
 
 /** The one split of a slash command line, shared by dispatch and masking. */
-export function parseSlashCommand(
-  line: string,
-): { cmd: string; rest: string } | null {
+function parseSlashCommand(line: string): { cmd: string; rest: string } | null {
   const match = /^(\/\S*)(?:\s+([\s\S]*))?$/.exec(line.trim());
   if (!match?.[1]) return null;
   return { cmd: match[1].toLowerCase(), rest: match[2]?.trim() ?? "" };

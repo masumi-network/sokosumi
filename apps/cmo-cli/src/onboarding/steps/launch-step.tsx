@@ -20,7 +20,7 @@ type LaunchMode =
   | "selfie_consent"
   | "confirm_skip";
 
-export interface LaunchStepProps {
+interface LaunchStepProps {
   harness: CmoHarness;
   projectId: string;
   cwd: string;

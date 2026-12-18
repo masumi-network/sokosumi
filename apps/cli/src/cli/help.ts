@@ -38,7 +38,7 @@ function globalOptions(): string[] {
   ];
 }
 
-export interface HelpGroup {
+interface HelpGroup {
   name: string;
   /** One line in the overview. */
   summary: string;
@@ -483,7 +483,7 @@ export function formatAllHelp(): string {
   ].join("\n");
 }
 
-export interface HelpJson {
+interface HelpJson {
   version: string;
   groups: {
     name: string;

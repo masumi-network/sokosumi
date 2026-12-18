@@ -86,7 +86,7 @@ export const CHOICE_INFERENCE_HOSTS: Record<ChatAgent, string[]> = {
 const ID_KEYS = ["roomId", "organizationId"] as const;
 const PATH_KEYS = ["agentDir", "agentHome", "cwd"] as const;
 
-export function chatRuntimeChoicesPath(
+function chatRuntimeChoicesPath(
   target: ChatRuntimeTarget,
   homeDir = homedir(),
 ): string {

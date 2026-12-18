@@ -111,7 +111,7 @@ const TASK_ID_COMMANDS = [
   "move",
 ];
 
-export interface TasksCommandContext extends CommandContext {
+interface TasksCommandContext extends CommandContext {
   subcommand?: string;
   positionalId?: string;
   options?: CommandOptions;
