@@ -394,7 +394,11 @@ describe.runIf(enabled)("connected calendar sync", () => {
   });
 
   it("queues the invalidation with the write, with no event content", async () => {
+    // Both first syncs, so the next runs change one calendar only.
+    await calendars.sync(UNTIMED);
+    await clearQueued();
     provider.set(connection, [event("a")]);
+    await due();
     await calendars.sync(UNTIMED);
     expect(await queued()).toEqual([
       {
