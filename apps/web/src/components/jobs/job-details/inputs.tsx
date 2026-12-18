@@ -147,15 +147,20 @@ function renderInputValue(
     }
 
     if (Array.isArray(value)) {
-      const labels = value
-        .filter(
-          (v): v is number =>
-            typeof v === "number" &&
-            Number.isInteger(v) &&
-            v >= 0 &&
-            v < values.length,
-        )
-        .map((index) => mapIndexToLabel(index, values));
+      const labels = value.flatMap((v) => {
+        if (
+          typeof v === "number" &&
+          Number.isInteger(v) &&
+          v >= 0 &&
+          v < values.length
+        ) {
+          return [mapIndexToLabel(v, values)];
+        }
+        if (typeof v === "string") {
+          return [v];
+        }
+        return [];
+      });
       return <span className="wrap-anywhere">{labels.join(", ")}</span>;
     }
 
@@ -188,16 +193,28 @@ function JobDetailsInputsInner({
 }: JobDetailsInputsProps) {
   const t = useTranslations("Components.Jobs.JobDetails.Input");
   const tMeta = useTranslations("Components.Jobs.JobDetails.Meta");
+  const [prevRawInput, setPrevRawInput] = useState(rawInput);
   const [open, setOpen] = useState(false);
   const [isExpandable, setIsExpandable] = useState(false);
   const [inputContent, setInputContent] = useState<HTMLDivElement | null>(null);
+
+  if (prevRawInput !== rawInput) {
+    setPrevRawInput(rawInput);
+    setOpen(false);
+    setIsExpandable(false);
+  }
 
   const input = useMemo<Record<string, unknown>>(() => {
     if (!rawInput) {
       return {};
     }
 
-    return JSON.parse(rawInput) as Record<string, unknown>;
+    const parsed: unknown = JSON.parse(rawInput);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {};
+    }
+
+    return parsed as Record<string, unknown>;
   }, [rawInput]);
 
   const calculatedInputHash = useMemo(() => {

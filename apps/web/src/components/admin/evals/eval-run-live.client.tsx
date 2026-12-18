@@ -3,7 +3,7 @@
 import { Square } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useTransition } from "react";
+import { useRef, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useInterval } from "@/hooks/effects/use-interval";
@@ -22,21 +22,30 @@ export function CancelEvalRunButton({ runId }: { runId: string }) {
   const t = useTranslations("App.Admin.Evals");
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const busyRef = useRef(false);
   return (
     <Button
       size="sm"
       variant="outline"
       loading={pending}
-      onClick={() =>
+      onClick={() => {
+        if (busyRef.current || pending) return;
+        busyRef.current = true;
         startTransition(async () => {
-          const result = await cancelAdminEvalRunAction({ runId });
-          if (!result.ok) {
-            toast.error(result.error.message ?? t("cancelError"));
-            return;
+          try {
+            const result = await cancelAdminEvalRunAction({ runId });
+            if (!result.ok) {
+              toast.error(result.error.message ?? t("cancelError"));
+              return;
+            }
+            router.refresh();
+          } catch {
+            toast.error(t("cancelError"));
+          } finally {
+            busyRef.current = false;
           }
-          router.refresh();
-        })
-      }
+        });
+      }}
     >
       <Square aria-hidden className="size-4" />
       {t("cancelRun")}

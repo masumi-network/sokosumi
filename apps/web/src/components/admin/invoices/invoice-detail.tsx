@@ -1,8 +1,9 @@
 "use client";
 
 import { ExternalLink } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { InvoiceDeleteButton } from "@/components/admin/invoices/invoice-delete-button";
 import { Button } from "@/components/ui/button";
@@ -16,15 +17,21 @@ interface InvoiceDetailProps {
 
 export function InvoiceDetail({ invoice: initialInvoice }: InvoiceDetailProps) {
   const t = useTranslations("App.Admin.Invoices");
+  const router = useRouter();
   const formatter = useFormatter();
   const [invoice, setInvoice] = useState<InvoiceSummary>(initialInvoice);
   const [isMarkingPaid, setIsMarkingPaid] = useState(false);
+  const markingPaidRef = useRef(false);
 
   const isPaid = invoice.status === "paid";
   const targetLabel =
     invoice.targetType === "user" ? t("Result.user") : t("Result.organization");
 
   async function handleMarkPaid() {
+    if (markingPaidRef.current || isMarkingPaid) {
+      return;
+    }
+    markingPaidRef.current = true;
     setIsMarkingPaid(true);
     try {
       const result = await markAdminInvoicePaidAction({
@@ -36,7 +43,11 @@ export function InvoiceDetail({ invoice: initialInvoice }: InvoiceDetailProps) {
       }
       setInvoice(result.value);
       toast.success(t("Result.paidSuccess"));
+      router.refresh();
+    } catch {
+      toast.error(t("Result.paidError"));
     } finally {
+      markingPaidRef.current = false;
       setIsMarkingPaid(false);
     }
   }
@@ -111,6 +122,7 @@ export function InvoiceDetail({ invoice: initialInvoice }: InvoiceDetailProps) {
           invoiceId={invoice.invoiceId}
           status={invoice.status}
           size="default"
+          disabled={isMarkingPaid}
           redirectToList
         />
         <Button variant="outline" asChild>

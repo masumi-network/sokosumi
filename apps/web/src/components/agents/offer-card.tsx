@@ -48,20 +48,6 @@ const OUTPUT_ICON: Record<OutputKind, typeof FileText> = {
   text: AlignLeft,
   html: AppWindow,
 };
-// English fallback labels for the output chip when no translated typeLabel is
-// supplied (e.g. the New Task picker, which has no output-type translations).
-const DEFAULT_OUTPUT_LABEL: Record<OutputKind, string> = {
-  pdf: "PDF",
-  doc: "Doc",
-  slides: "Slides",
-  sheet: "Sheet",
-  image: "Image",
-  text: "Text",
-  html: "Web",
-};
-function defaultTypeLabel(type: OutputKind): string {
-  return DEFAULT_OUTPUT_LABEL[type];
-}
 /** An offer's outputs, defaulting to a single text output when none are set. */
 function offerOutputs(offer: CoworkerOffer): OfferOutput[] {
   const outs = offer.outputs ?? [];
@@ -415,7 +401,7 @@ const FOCUS_RING =
 
 interface OfferCardProps {
   offer: CoworkerOffer;
-  /** Optional translated output-type labels; falls back to English defaults. */
+  /** Optional translated output-type labels; falls back to localized defaults. */
   typeLabel?: (type: OutputKind) => string;
   onClick: () => void;
   /** Optional coworker footer — shown in the marketplace, omitted in the New Task picker. */
@@ -430,6 +416,10 @@ export function OfferCard({
   coworkerName,
   coworkerAvatar,
 }: OfferCardProps) {
+  const tOffer = useTranslations("App.Agents.CoworkerGallerySection");
+  const resolveTypeLabel =
+    typeLabel ?? ((type: OutputKind) => tOffer(`outputTypes.${type}`));
+
   return (
     <button
       type="button"
@@ -440,7 +430,7 @@ export function OfferCard({
       )}
     >
       <div className="relative overflow-hidden border-b">
-        <OfferThumb offer={offer} typeLabel={typeLabel ?? defaultTypeLabel} />
+        <OfferThumb offer={offer} typeLabel={resolveTypeLabel} />
         {offer.category ? (
           <span
             className={cn(
@@ -591,6 +581,9 @@ export function OfferDetailDialog({
   labels: OfferDetailLabels;
 }) {
   const t = useTranslations("Components.Agents.ActionButtons");
+  const tOffer = useTranslations("App.Agents.CoworkerGallerySection");
+  const resolveTypeLabel =
+    typeLabel ?? ((type: OutputKind) => tOffer(`outputTypes.${type}`));
   return (
     <Dialog
       open={item != null}
@@ -621,7 +614,7 @@ export function OfferDetailDialog({
             key={`${item.coworkerName}-${item.offer.title}`}
             item={item}
             labels={labels}
-            typeLabel={typeLabel ?? defaultTypeLabel}
+            typeLabel={resolveTypeLabel}
             onStart={onStart}
           />
         ) : null}
@@ -641,6 +634,7 @@ function OfferDetailBody({
   typeLabel: (type: OutputKind) => string;
   onStart?: () => void;
 }) {
+  const tOffer = useTranslations("App.Agents.CoworkerGallerySection");
   const { offer } = item;
   const outputs = offerOutputs(offer);
   const [activeIdx, setActiveIdx] = useState(0);
@@ -654,8 +648,9 @@ function OfferDetailBody({
           <div className="app-scrollbar border-border bg-popover flex gap-1.5 overflow-x-auto border-b p-2.5">
             {outputs.map((output, index) => (
               <button
-                key={output.url ?? output.label ?? output.type}
+                key={`${output.type}:${output.url ?? ""}:${output.label ?? ""}:${index}`}
                 type="button"
+                aria-pressed={index === activeIdx}
                 onClick={() => setActiveIdx(index)}
                 className={cn(
                   "inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition-colors",
@@ -675,7 +670,7 @@ function OfferDetailBody({
           <OfferEmbed
             output={active}
             title={offer.title}
-            pendingLabel={labels.pending ?? "Sample output"}
+            pendingLabel={labels.pending ?? tOffer("examplePendingHint")}
           />
         </div>
       </div>
@@ -706,7 +701,7 @@ function OfferDetailBody({
           {offer.deliverable ? (
             <div className="border-border rounded-xl border p-4">
               <p className="text-muted-foreground mb-1 text-xs font-medium">
-                {labels.deliverable ?? "Deliverable"}
+                {labels.deliverable ?? tOffer("deliverableLabel")}
               </p>
               <p className="text-foreground text-sm">{offer.deliverable}</p>
             </div>
@@ -714,7 +709,7 @@ function OfferDetailBody({
 
           <div>
             <p className="text-muted-foreground mb-2 text-xs font-medium">
-              {labels.deliveredBy ?? "Delivered by"}
+              {labels.deliveredBy ?? tOffer("deliveredByLabel")}
             </p>
             <div className="flex items-center gap-3">
               {item.coworkerAvatar}
@@ -749,7 +744,7 @@ function OfferDetailBody({
             {active.url ? (
               <Button asChild variant="outline">
                 <a href={active.url} target="_blank" rel="noreferrer">
-                  {labels.openInNewTab ?? "Open in new tab"}
+                  {labels.openInNewTab ?? tOffer("openInNewTab")}
                   <ExternalLink aria-hidden className="size-4" />
                 </a>
               </Button>
