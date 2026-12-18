@@ -680,7 +680,7 @@ export const calendarConnectionSchema = z
     connectedAt: dateTimeSchema.nullable().openapi({
       description: "When the account was last connected",
     }),
-    sync: calendarSyncSchema.nullable().openapi({
+    sync: z.union([calendarSyncSchema, z.null()]).openapi({
       description:
         "The stored copy's sync, for the owner's connected calendars; null while calendar sync is off, for the Sokosumi calendar and for one that needs reconnecting",
     }),

@@ -8925,7 +8925,9 @@ const calendarConnectionSchemaResponseTransformer = (data: any) => {
     if (data.connectedAt) {
         data.connectedAt = new Date(data.connectedAt);
     }
-    data.sync = calendarSyncSchemaResponseTransformer(data.sync);
+    if (data.sync) {
+        data.sync = calendarSyncSchemaResponseTransformer(data.sync);
+    }
     return data;
 };
 
