@@ -56,6 +56,7 @@ import {
 } from "@/services/connected-calendar-store";
 import {
   type ActiveIntegration,
+  activeIntegrationsForBot,
   fetchCalendarEvents,
   isGrantRevoked,
   readCalendarPages,
@@ -201,6 +202,8 @@ export interface ConnectedCalendarScope {
   viewerId: string;
   /** Only the viewer's own calendars. */
   ownOnly?: boolean;
+  /** Only this Soko Bot's connections. */
+  sokoBotId?: string;
 }
 
 /**
@@ -406,6 +409,7 @@ async function findConnections({
   workspaceId,
   viewerId,
   ownOnly,
+  sokoBotId,
 }: ConnectedCalendarScope): Promise<CalendarConnectionRow[]> {
   // A private calendar is not even read for a teammate, nor the calendar of
   // a member who left the workspace.
@@ -435,6 +439,7 @@ async function findConnections({
     WHERE b."workspaceId" = ${workspaceId}::uuid
       AND ${storable()}
       ${whose}
+      ${sokoBotId ? PrismaRaw.sql`AND i."sokoBotId" = ${sokoBotId}::uuid` : PrismaRaw.empty}
   `;
 }
 
@@ -1003,7 +1008,7 @@ export function createConnectedCalendarEvents(
     };
   }
 
-  return {
+  const api = {
     /**
      * The scope's connected calendars and their events in the range. A copy
      * under five minutes old is served as it is; an older one, up to a day,
@@ -1244,6 +1249,69 @@ export function createConnectedCalendarEvents(
         await dropOwnEvent(connection, providerEventId, syncOwners());
     },
   };
+
+  /**
+   * A Soko Bot's own calendars in the range, one answer per active calendar
+   * connection, for every bot read (its tool, rhythms, briefings, stand-up):
+   * the stored copy while current, the provider otherwise, as the Calendar
+   * reads. Only the bot's own connections, as its owner sees them. A
+   * connection the Calendar does not cover (a bot with no owner, an owner who
+   * left) reads live as before. Writes stay live.
+   */
+  async function readForBot(
+    sokoBotId: string,
+    range: EventRange,
+    provider?: string,
+  ): Promise<({ events: SokoBotCalendarEvent[] } | { error: unknown })[]> {
+    const [integrations, bot] = await Promise.all([
+      activeIntegrationsForBot(sokoBotId, "calendar", provider),
+      prisma.sokoBot.findUnique({
+        where: { id: sokoBotId },
+        select: { userId: true, workspaceId: true },
+      }),
+    ]);
+    if (integrations.length === 0) return [];
+    const calendars = new Map(
+      bot?.userId
+        ? (
+            await api.read(
+              {
+                workspaceId: bot.workspaceId,
+                viewerId: bot.userId,
+                ownOnly: true,
+                sokoBotId,
+              },
+              range,
+              { wait: true },
+            )
+          ).map((calendar) => [calendar.id, calendar])
+        : [],
+    );
+    return Promise.all(
+      integrations.map(async (integration) => {
+        const calendar = calendars.get(integration.id);
+        if (calendar)
+          return calendar.state === "read"
+            ? { events: calendar.events }
+            : {
+                error: new SokoBotIntegrationError(
+                  "The calendar could not be read",
+                ),
+              };
+        try {
+          return {
+            events: (await adapter.listEvents(integration, range)).filter(
+              isMeeting,
+            ),
+          };
+        } catch (error) {
+          return { error };
+        }
+      }),
+    );
+  }
+
+  return { ...api, readForBot };
 }
 
 export type ConnectedCalendarEvents = ReturnType<

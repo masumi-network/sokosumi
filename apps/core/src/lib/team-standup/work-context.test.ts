@@ -34,6 +34,14 @@ vi.mock("@/lib/soko-bot/small-model", () => ({
   askSmallModel: askSmallModelMock,
 }));
 
+vi.mock("@/services/connected-calendar-events", async () => {
+  const { botCalendarReads } = await import("@/test/bot-calendar-reads");
+  return {
+    connectedCalendarEvents: {
+      readForBot: botCalendarReads(activeIntegrationsMock, fetchCalendarMock),
+    },
+  };
+});
 vi.mock("@/services/soko-bot-integrations.service", () => ({
   activeIntegrationsForBot: activeIntegrationsMock,
   fetchCalendarEvents: fetchCalendarMock,

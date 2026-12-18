@@ -8,14 +8,11 @@ import { parseAddress } from "@/lib/contacts/capture-provider";
 import prisma from "@/lib/db/prisma";
 import { uniqueGuests } from "@/lib/soko-bot/integration-addresses";
 import { readSokoBotSource } from "@/lib/soko-bot/source-query";
+import { connectedCalendarEvents } from "@/services/connected-calendar-events";
 import {
   inviteNamesPerson,
   meetingContactMailboxes,
 } from "@/services/contacts-context.service";
-import {
-  activeIntegrationsForBot,
-  fetchCalendarEvents,
-} from "@/services/soko-bot-integrations.service";
 import {
   type AuthorizedSokoBotRuntime,
   SokoBotRuntimeValidationError,
@@ -152,23 +149,23 @@ export async function listCalendarEvents(
   const to = parsed.to
     ? new Date(parsed.to)
     : new Date(from.getTime() + 7 * 24 * 60 * 60 * 1_000);
-  const integrations = await activeIntegrationsForBot(
-    authorized.turn.sokoBotId,
-    "calendar",
-    parsed.provider,
-  );
   if (to <= from)
     throw new SokoBotRuntimeValidationError(
       "Calendar window must end after it starts",
     );
   const limit = parsed.limit ?? 50;
+  const reads = await connectedCalendarEvents.readForBot(
+    authorized.turn.sokoBotId,
+    { from, to },
+    parsed.provider,
+  );
   const result = await readSokoBotSource({
     source: "CALENDAR",
     filters: { from: from.toISOString(), to: to.toISOString() },
-    queries: integrations.map(
-      (integration) => () =>
-        fetchCalendarEvents(integration, { from, to, limit }),
-    ),
+    queries: reads.map((read) => async () => {
+      if ("error" in read) throw read.error;
+      return read.events.slice(0, limit);
+    }),
   });
   const returned = result.rows
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt))

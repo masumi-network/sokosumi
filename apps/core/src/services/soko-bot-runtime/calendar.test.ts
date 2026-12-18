@@ -17,6 +17,17 @@ vi.mock("@/lib/db/prisma", () => ({
     contactChannel: { findMany: findChannels },
   },
 }));
+vi.mock("@/services/connected-calendar-events", async () => {
+  const { botCalendarReads } = await import("@/test/bot-calendar-reads");
+  return {
+    connectedCalendarEvents: {
+      readForBot: botCalendarReads(
+        async () => [{ id: "later-account" }, { id: "earlier-account" }],
+        fetchEvents,
+      ),
+    },
+  };
+});
 vi.mock("@/services/soko-bot-integrations.service", async (load) => ({
   ...(await load<object>()),
   activeIntegrationsForBot: async () => [

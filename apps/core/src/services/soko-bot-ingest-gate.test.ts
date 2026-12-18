@@ -48,6 +48,17 @@ vi.mock("@/services/soko-bot-control-plane.service", () => ({
     reconcileTurn: reconcileTurnMock,
   },
 }));
+vi.mock("@/services/connected-calendar-events", async () => {
+  const { botCalendarReads } = await import("@/test/bot-calendar-reads");
+  return {
+    connectedCalendarEvents: {
+      readForBot: botCalendarReads(
+        activeIntegrationsMock,
+        fetchCalendarEventsMock,
+      ),
+    },
+  };
+});
 vi.mock("@/services/soko-bot-integrations.service", () => ({
   activeIntegrationsForBot: activeIntegrationsMock,
   fetchInboxMessages: fetchInboxMock,
