@@ -431,7 +431,7 @@ export const seoDerivedSearchConsoleResultSchema = z
     /** The impression floor both rules used. */
     minImpressions: count,
     opportunities: z.array(opportunity).max(MAX_OPPORTUNITIES),
-    insight: seoDerivedInsightSchema.nullable(),
+    insight: z.union([seoDerivedInsightSchema, z.null()]),
   })
   .openapi("SeoDerivedSearchConsoleResult");
 export type SeoDerivedSearchConsoleResult = z.infer<
@@ -656,7 +656,7 @@ export const seoDerivedReceiptSchema = z
 export const seoWorkspaceDerived = {
   /** On a Search Console metric row of a sync seo-bot derived: its stored insight. Absent on a sync from before it. */
   metric: {
-    derivedInsight: seoDerivedInsightSchema.nullable().optional(),
+    derivedInsight: z.union([seoDerivedInsightSchema, z.null()]).optional(),
   },
   /**
    * On the newest index verdict of a page, the time its sync ran and seo-bot's

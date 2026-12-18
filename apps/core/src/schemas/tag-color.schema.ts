@@ -4,7 +4,7 @@ import { TagColor } from "@sokosumi/database";
 export const tagColorSchema = z.enum(TagColor).openapi("TagColor");
 
 export const workspaceTagColorFields = {
-  color: tagColorSchema.nullish(),
+  color: z.union([tagColorSchema, z.null()]).optional(),
   customColor: z
     .string()
     .length(7)

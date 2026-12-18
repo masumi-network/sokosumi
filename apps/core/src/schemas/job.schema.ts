@@ -73,7 +73,7 @@ export const jobSummarySchema = z
       .string()
       .nullish()
       .openapi({ example: "organization_123" }),
-    organization: organizationSummarySchema.nullish(),
+    organization: z.union([organizationSummarySchema, z.null()]).optional(),
     projectId: z.string().nullish().openapi({
       example: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
     }),
@@ -206,7 +206,7 @@ export const jobSchema = z
       .string()
       .nullish()
       .openapi({ example: "organization_123" }),
-    organization: organizationSummarySchema.nullish(),
+    organization: z.union([organizationSummarySchema, z.null()]).optional(),
     projectId: z.string().uuid().nullable().openapi({
       example: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
     }),
@@ -254,7 +254,7 @@ export const jobSchema = z
     workspace: workspaceSummarySchema,
     agent: jobDetailsAgentSchema,
     events: z.array(jobDetailsEventSchema),
-    // Union-with-null instead of `jobShareSchema.nullable()`: `.nullable()` on a
+    // Union-with-null instead of `z.union([jobShareSchema, z.null()])`: `.nullable()` on a
     // named `.openapi(...)` schema leaks `| null` into the generated `JobShare`
     // component itself. Keep the union so the nullability stays on this field.
     share: z.union([jobShareSchema, z.null()]).openapi({ example: null }),

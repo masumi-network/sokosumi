@@ -591,8 +591,8 @@ const chatRoomMessageQuoteSchema = z
     snippet: z.string().openapi({
       example: "Can you summarize this launch risk?",
     }),
-    attachment: chatRoomMessageQuoteAttachmentSchema
-      .nullable()
+    attachment: z
+      .union([chatRoomMessageQuoteAttachmentSchema, z.null()])
       .optional()
       .openapi({
         deprecated: true,
@@ -790,9 +790,9 @@ export const chatRoomMessageSchema = z
           "Up to three distinct reply senders, in the order they first replied. Drawn from the newest dozen replies, so in a longer thread someone who only replied earlier can be left out. Empty when the message has no replies; absent on client-built messages.",
       }),
     metadata: z.record(z.string(), z.any()).nullable(),
-    quote: chatRoomMessageQuoteSchema.nullable(),
-    membership: chatRoomMessageMembershipSchema.nullable(),
-    groupNameChange: chatRoomMessageGroupNameChangeSchema.nullable(),
+    quote: z.union([chatRoomMessageQuoteSchema, z.null()]),
+    membership: z.union([chatRoomMessageMembershipSchema, z.null()]),
+    groupNameChange: z.union([chatRoomMessageGroupNameChangeSchema, z.null()]),
     unfurls: z.array(chatRoomMessageUnfurlSchema).max(3).nullable().openapi({
       description:
         "Link preview cards scraped from message URLs (absent while pending).",

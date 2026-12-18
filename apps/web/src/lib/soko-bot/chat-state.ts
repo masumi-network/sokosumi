@@ -84,7 +84,7 @@ export interface ChatTurn {
   id: string;
   source: SokoBotTurn["source"];
   status: SokoBotTurnStatus;
-  route: SokoBotTurnRoute;
+  route: SokoBotTurnRoute | null;
   userMessage: string;
   finalAnswer: string | null;
   errorKind: string | null;

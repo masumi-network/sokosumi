@@ -5178,13 +5178,34 @@ export const ChatRoomMessageSchema = {
             additionalProperties: {}
         },
         quote: {
-            $ref: '#/components/schemas/ChatRoomMessageQuote'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ChatRoomMessageQuote'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         membership: {
-            $ref: '#/components/schemas/ChatRoomMessageMembership'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ChatRoomMessageMembership'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         groupNameChange: {
-            $ref: '#/components/schemas/ChatRoomMessageGroupNameChange'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ChatRoomMessageGroupNameChange'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         unfurls: {
             type: [
@@ -5666,10 +5687,7 @@ export const ChatRoomMessageReactorSchema = {
 } as const;
 
 export const ChatRoomMessageQuoteSchema = {
-    type: [
-        'object',
-        'null'
-    ],
+    type: 'object',
     properties: {
         messageId: {
             type: 'string',
@@ -5685,32 +5703,13 @@ export const ChatRoomMessageQuoteSchema = {
             example: 'Can you summarize this launch risk?'
         },
         attachment: {
-            type: [
-                'object',
-                'null'
-            ],
-            properties: {
-                fileName: {
-                    type: 'string',
-                    example: 'launch.png'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ChatRoomMessageQuoteAttachment'
                 },
-                url: {
-                    type: 'string',
-                    example: 'https://blob.example/launch.png'
-                },
-                mediaKind: {
-                    type: 'string',
-                    enum: [
-                        'image',
-                        'file'
-                    ],
-                    example: 'image'
+                {
+                    type: 'null'
                 }
-            },
-            required: [
-                'fileName',
-                'url',
-                'mediaKind'
             ],
             deprecated: true,
             description: 'One attachment for shipped Mac builds: the first image, else the first file. Use `attachments`.'
@@ -5764,10 +5763,7 @@ export const ChatRoomMessageQuoteAttachmentSchema = {
 } as const;
 
 export const ChatRoomMessageMembershipSchema = {
-    type: [
-        'object',
-        'null'
-    ],
+    type: 'object',
     properties: {
         action: {
             type: 'string',
@@ -5874,10 +5870,7 @@ export const ChatRoomMessageMembershipSubjectSchema = {
 } as const;
 
 export const ChatRoomMessageGroupNameChangeSchema = {
-    type: [
-        'object',
-        'null'
-    ],
+    type: 'object',
     properties: {
         action: {
             type: 'string',
@@ -6257,10 +6250,7 @@ export const AdminSokoBotDetailSchema = {
 } as const;
 
 export const SokoBotMemorySchema = {
-    type: [
-        'object',
-        'null'
-    ],
+    type: 'object',
     properties: {
         id: {
             type: 'string',
@@ -6661,18 +6651,14 @@ export const SokoBotTurnStatusSchema = {
 } as const;
 
 export const SokoBotTurnRouteSchema = {
-    type: [
-        'string',
-        'null'
-    ],
+    type: 'string',
     enum: [
         'DIRECT_RESPONSE',
         'CLARIFY',
         'DELEGATE_TASK',
         'HIRE_AGENT',
         'MANAGE_WORK',
-        'MIXED',
-        null
+        'MIXED'
     ]
 } as const;
 
@@ -6729,10 +6715,7 @@ export const SokoBotQualityVerdictSchema = {
 } as const;
 
 export const SokoBotTurnUsageSchema = {
-    type: [
-        'object',
-        'null'
-    ],
+    type: 'object',
     properties: {
         inputTokens: {
             type: 'number',
@@ -6982,10 +6965,7 @@ export const SokoBotToolCallSchema = {
 } as const;
 
 export const SokoBotContextSummarySchema = {
-    type: [
-        'object',
-        'null'
-    ],
+    type: 'object',
     properties: {
         projects: {
             type: 'integer'
@@ -7189,7 +7169,14 @@ export const SokoBotTurnSchema = {
             $ref: '#/components/schemas/SokoBotTurnStatus'
         },
         route: {
-            $ref: '#/components/schemas/SokoBotTurnRoute'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/SokoBotTurnRoute'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         clientTurnId: {
             type: 'string'
@@ -7299,7 +7286,14 @@ export const SokoBotTurnSchema = {
             ]
         },
         usage: {
-            $ref: '#/components/schemas/SokoBotTurnUsage'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/SokoBotTurnUsage'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         deadlineAt: {
             type: 'string',
@@ -7380,7 +7374,14 @@ export const SokoBotTurnSchema = {
             additionalProperties: {}
         },
         contextSummary: {
-            $ref: '#/components/schemas/SokoBotContextSummary'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/SokoBotContextSummary'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         contextPacket: {},
         requestedBy: {
@@ -7795,7 +7796,14 @@ export const SokoBotSchema = {
             minimum: 0
         },
         memory: {
-            $ref: '#/components/schemas/SokoBotMemory'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/SokoBotMemory'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         legacyMessages: {
             type: 'array',
@@ -10800,7 +10808,14 @@ export const TaskSchema = {
             example: 'org_123'
         },
         organization: {
-            $ref: '#/components/schemas/OrganizationSummary'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/OrganizationSummary'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         projectId: {
             type: [
@@ -10949,7 +10964,14 @@ export const TaskSchema = {
                         type: 'string'
                     },
                     color: {
-                        $ref: '#/components/schemas/TagColor'
+                        anyOf: [
+                            {
+                                $ref: '#/components/schemas/TagColor'
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ]
                     },
                     customColor: {
                         type: [
@@ -10992,7 +11014,14 @@ export const TaskSchema = {
                         type: 'string'
                     },
                     color: {
-                        $ref: '#/components/schemas/TagColor'
+                        anyOf: [
+                            {
+                                $ref: '#/components/schemas/TagColor'
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ]
                     },
                     customColor: {
                         type: [
@@ -11243,7 +11272,14 @@ export const TaskSchema = {
             example: '2021-01-01T00:00:00.000Z'
         },
         pendingSpendApproval: {
-            $ref: '#/components/schemas/TaskSpendApprovalSummary'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TaskSpendApprovalSummary'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         paymentClaims: {
             type: 'array',
@@ -11328,10 +11364,7 @@ export const UserSummarySchema = {
 } as const;
 
 export const OrganizationSummarySchema = {
-    type: [
-        'object',
-        'null'
-    ],
+    type: 'object',
     properties: {
         id: {
             type: 'string',
@@ -11691,10 +11724,7 @@ export const TaskTagIdSchema = {
 } as const;
 
 export const TagColorSchema = {
-    type: [
-        'string',
-        'null'
-    ],
+    type: 'string',
     enum: [
         'gray',
         'red',
@@ -11704,8 +11734,7 @@ export const TagColorSchema = {
         'teal',
         'blue',
         'purple',
-        'pink',
-        null
+        'pink'
     ]
 } as const;
 
@@ -11785,7 +11814,21 @@ export const TaskEventSchema = {
             example: 'Claude Code'
         },
         actor: {
-            $ref: '#/components/schemas/TaskEventActor'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TaskEventActorUser'
+                },
+                {
+                    $ref: '#/components/schemas/TaskEventActorCoworker'
+                },
+                {
+                    $ref: '#/components/schemas/TaskEventActorSokoBot'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Actor that produced the event. Null when no actor FK is set.'
         },
         userId: {
             type: [
@@ -11797,30 +11840,13 @@ export const TaskEventSchema = {
             description: 'Deprecated. Use actor when type is user.'
         },
         user: {
-            type: [
-                'object',
-                'null'
-            ],
-            properties: {
-                id: {
-                    type: 'string',
-                    example: 'user_123'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/UserSummary'
                 },
-                name: {
-                    type: 'string',
-                    example: 'Ada Lovelace'
-                },
-                image: {
-                    type: [
-                        'string',
-                        'null'
-                    ],
-                    example: 'https://example.com/avatar.png'
+                {
+                    type: 'null'
                 }
-            },
-            required: [
-                'id',
-                'name'
             ],
             deprecated: true,
             description: 'Deprecated. Prefer actor. Emitted only when the preferred actor is user (prefer order: sokoBot → coworker → user). Legacy multi-FK rows may still set other actor FKs without this summary.'
@@ -11835,35 +11861,13 @@ export const TaskEventSchema = {
             description: 'Deprecated. Use actor when type is coworker.'
         },
         coworker: {
-            type: [
-                'object',
-                'null'
-            ],
-            properties: {
-                id: {
-                    type: 'string',
-                    example: 'cow_123'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CoworkerSummary'
                 },
-                name: {
-                    type: 'string',
-                    example: 'Ops Agent'
-                },
-                image: {
-                    type: [
-                        'string',
-                        'null'
-                    ],
-                    example: 'https://example.com/logo'
-                },
-                slug: {
-                    type: 'string',
-                    example: 'ops-agent'
+                {
+                    type: 'null'
                 }
-            },
-            required: [
-                'id',
-                'name',
-                'slug'
             ],
             deprecated: true,
             description: 'Deprecated. Prefer actor. Emitted only when the preferred actor is coworker (prefer order: sokoBot → coworker → user). Legacy multi-FK rows may still set other actor FKs without this summary.'
@@ -11879,54 +11883,13 @@ export const TaskEventSchema = {
             description: 'Deprecated. Use actor when type is sokoBot.'
         },
         sokoBot: {
-            type: [
-                'object',
-                'null'
-            ],
-            properties: {
-                id: {
-                    type: 'string',
-                    format: 'uuid',
-                    example: '01960001-0001-7001-8001-000000000099'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/SokoBotSummary'
                 },
-                name: {
-                    type: [
-                        'string',
-                        'null'
-                    ],
-                    example: 'Atlas'
-                },
-                avatarSeed: {
-                    type: [
-                        'string',
-                        'null'
-                    ],
-                    example: 'orb:jewel-sky:user_123'
-                },
-                avatarImageUrl: {
-                    type: [
-                        'string',
-                        'null'
-                    ],
-                    example: 'https://blob.example/avatar.png'
-                },
-                owner: {
-                    anyOf: [
-                        {
-                            $ref: '#/components/schemas/UserSummary'
-                        },
-                        {
-                            type: 'null'
-                        }
-                    ]
+                {
+                    type: 'null'
                 }
-            },
-            required: [
-                'id',
-                'name',
-                'avatarSeed',
-                'avatarImageUrl',
-                'owner'
             ],
             deprecated: true,
             description: 'Deprecated. Prefer actor. Emitted only when the preferred actor is sokoBot (prefer order: sokoBot → coworker → user). Legacy multi-FK rows may still set other actor FKs without this summary.'
@@ -11994,24 +11957,6 @@ export const TaskEventSchema = {
         'channel',
         'origin'
     ]
-} as const;
-
-export const TaskEventActorSchema = {
-    oneOf: [
-        {
-            $ref: '#/components/schemas/TaskEventActorUser'
-        },
-        {
-            $ref: '#/components/schemas/TaskEventActorCoworker'
-        },
-        {
-            $ref: '#/components/schemas/TaskEventActorSokoBot'
-        },
-        {
-            type: 'null'
-        }
-    ],
-    description: 'Actor that produced the event. Null when no actor FK is set.'
 } as const;
 
 export const TaskEventActorUserSchema = {
@@ -12231,7 +12176,14 @@ export const JobSummarySchema = {
             example: 'organization_123'
         },
         organization: {
-            $ref: '#/components/schemas/OrganizationSummary'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/OrganizationSummary'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         projectId: {
             type: [
@@ -12714,7 +12666,21 @@ export const TaskFileSchema = {
             description: 'Original source URL for output files'
         },
         uploader: {
-            $ref: '#/components/schemas/TaskFileUploader'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TaskFileUploaderUser'
+                },
+                {
+                    $ref: '#/components/schemas/TaskFileUploaderCoworker'
+                },
+                {
+                    $ref: '#/components/schemas/TaskFileUploaderSokoBot'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Actor that uploaded the file. Null when both uploader FKs are unset (e.g. deleted actor).'
         }
     },
     required: [
@@ -12750,24 +12716,6 @@ export const TaskFileOriginSchema = {
         'TASK_OUTPUT'
     ],
     description: 'Origin of the file'
-} as const;
-
-export const TaskFileUploaderSchema = {
-    oneOf: [
-        {
-            $ref: '#/components/schemas/TaskFileUploaderUser'
-        },
-        {
-            $ref: '#/components/schemas/TaskFileUploaderCoworker'
-        },
-        {
-            $ref: '#/components/schemas/TaskFileUploaderSokoBot'
-        },
-        {
-            type: 'null'
-        }
-    ],
-    description: 'Actor that uploaded the file. Null when both uploader FKs are unset (e.g. deleted actor).'
 } as const;
 
 export const TaskFileUploaderUserSchema = {
@@ -12909,10 +12857,7 @@ export const TaskSeoAuditSchema = {
 } as const;
 
 export const TaskSpendApprovalSummarySchema = {
-    type: [
-        'object',
-        'null'
-    ],
+    type: 'object',
     properties: {
         id: {
             type: 'string',
@@ -14040,7 +13985,20 @@ export const CategorySchema = {
             example: 0
         },
         styles: {
-            $ref: '#/components/schemas/CategoryStyles'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CategoryStyles'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Optional category-specific UI styles.',
+            example: {
+                light: {
+                    color: 'text-default-foreground'
+                }
+            }
         }
     },
     required: [
@@ -14056,10 +14014,7 @@ export const CategorySchema = {
 } as const;
 
 export const CategoryStylesSchema = {
-    type: [
-        'object',
-        'null'
-    ],
+    type: 'object',
     properties: {
         light: {
             type: 'object',
@@ -14236,12 +14191,6 @@ export const CategoryStylesSchema = {
                     ]
                 }
             }
-        }
-    },
-    description: 'Optional category-specific UI styles.',
-    example: {
-        light: {
-            color: 'text-default-foreground'
         }
     }
 } as const;
@@ -15224,10 +15173,7 @@ export const AgentReviewAuthorSchema = {
 } as const;
 
 export const AgentMyReviewSchema = {
-    type: [
-        'object',
-        'null'
-    ],
+    type: 'object',
     properties: {
         id: {
             type: 'string',
@@ -16434,13 +16380,34 @@ export const ChatRoomPinnedMessageListItemSchema = {
                     additionalProperties: {}
                 },
                 quote: {
-                    $ref: '#/components/schemas/ChatRoomMessageQuote'
+                    anyOf: [
+                        {
+                            $ref: '#/components/schemas/ChatRoomMessageQuote'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
                 },
                 membership: {
-                    $ref: '#/components/schemas/ChatRoomMessageMembership'
+                    anyOf: [
+                        {
+                            $ref: '#/components/schemas/ChatRoomMessageMembership'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
                 },
                 groupNameChange: {
-                    $ref: '#/components/schemas/ChatRoomMessageGroupNameChange'
+                    anyOf: [
+                        {
+                            $ref: '#/components/schemas/ChatRoomMessageGroupNameChange'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
                 },
                 unfurls: {
                     type: [
@@ -17181,38 +17148,42 @@ export const ChatResultAvailableSchema = {
                     example: '2021-01-01T00:00:00.000Z'
                 },
                 project: {
-                    type: [
-                        'object',
-                        'null'
-                    ],
-                    properties: {
-                        id: {
-                            type: 'string',
-                            maxLength: 200
-                        },
-                        name: {
-                            type: 'string',
-                            maxLength: 500
-                        },
-                        identifier: {
-                            type: [
-                                'string',
-                                'null'
+                    anyOf: [
+                        {
+                            type: 'object',
+                            properties: {
+                                id: {
+                                    type: 'string',
+                                    maxLength: 200
+                                },
+                                name: {
+                                    type: 'string',
+                                    maxLength: 500
+                                },
+                                identifier: {
+                                    type: [
+                                        'string',
+                                        'null'
+                                    ]
+                                },
+                                logo: {
+                                    type: [
+                                        'string',
+                                        'null'
+                                    ],
+                                    maxLength: 2000
+                                }
+                            },
+                            required: [
+                                'id',
+                                'name',
+                                'identifier',
+                                'logo'
                             ]
                         },
-                        logo: {
-                            type: [
-                                'string',
-                                'null'
-                            ],
-                            maxLength: 2000
+                        {
+                            type: 'null'
                         }
-                    },
-                    required: [
-                        'id',
-                        'name',
-                        'identifier',
-                        'logo'
                     ]
                 },
                 assignee: {
@@ -17550,40 +17521,44 @@ export const ChatResultAvailableSchema = {
             default: []
         },
         projectInfo: {
-            type: [
-                'object',
-                'null'
-            ],
-            properties: {
-                id: {
-                    type: 'string',
-                    maxLength: 200
-                },
-                name: {
-                    type: 'string',
-                    maxLength: 500
-                },
-                identifier: {
-                    type: [
-                        'string',
-                        'null'
+            anyOf: [
+                {
+                    type: 'object',
+                    properties: {
+                        id: {
+                            type: 'string',
+                            maxLength: 200
+                        },
+                        name: {
+                            type: 'string',
+                            maxLength: 500
+                        },
+                        identifier: {
+                            type: [
+                                'string',
+                                'null'
+                            ]
+                        },
+                        logo: {
+                            type: [
+                                'string',
+                                'null'
+                            ],
+                            maxLength: 2000
+                        }
+                    },
+                    required: [
+                        'id',
+                        'name',
+                        'identifier',
+                        'logo'
                     ]
                 },
-                logo: {
-                    type: [
-                        'string',
-                        'null'
-                    ],
-                    maxLength: 2000
+                {
+                    type: 'null'
                 }
-            },
-            default: null,
-            required: [
-                'id',
-                'name',
-                'identifier',
-                'logo'
-            ]
+            ],
+            default: null
         },
         decision: {
             type: [
@@ -18398,13 +18373,34 @@ export const ChatSavedMessageListItemSchema = {
                     additionalProperties: {}
                 },
                 quote: {
-                    $ref: '#/components/schemas/ChatRoomMessageQuote'
+                    anyOf: [
+                        {
+                            $ref: '#/components/schemas/ChatRoomMessageQuote'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
                 },
                 membership: {
-                    $ref: '#/components/schemas/ChatRoomMessageMembership'
+                    anyOf: [
+                        {
+                            $ref: '#/components/schemas/ChatRoomMessageMembership'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
                 },
                 groupNameChange: {
-                    $ref: '#/components/schemas/ChatRoomMessageGroupNameChange'
+                    anyOf: [
+                        {
+                            $ref: '#/components/schemas/ChatRoomMessageGroupNameChange'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
                 },
                 unfurls: {
                     type: [
@@ -21606,10 +21602,24 @@ export const DeveloperTaskListItemSchema = {
             example: '2021-01-01T00:00:00.000Z'
         },
         assignee: {
-            $ref: '#/components/schemas/DeveloperCoworkerRef'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/DeveloperCoworkerRef'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         creatorCoworker: {
-            $ref: '#/components/schemas/DeveloperCoworkerRef'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/DeveloperCoworkerRef'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         owner: {
             anyOf: [
@@ -21681,10 +21691,7 @@ export const DeveloperTaskListItemSchema = {
 } as const;
 
 export const DeveloperCoworkerRefSchema = {
-    type: [
-        'object',
-        'null'
-    ],
+    type: 'object',
     properties: {
         id: {
             type: 'string',
@@ -23391,7 +23398,14 @@ export const WorkspaceLabelSchema = {
             $ref: '#/components/schemas/TaskTagId'
         },
         color: {
-            $ref: '#/components/schemas/TagColor'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TagColor'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         customColor: {
             type: [
@@ -28162,7 +28176,14 @@ export const FundraisingProspectUpdateSchema = {
             type: 'object',
             properties: {
                 state: {
-                    $ref: '#/components/schemas/FundraisingIntroState'
+                    anyOf: [
+                        {
+                            $ref: '#/components/schemas/FundraisingIntroState'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
                 },
                 viaContactId: {
                     type: 'string',
@@ -28181,15 +28202,11 @@ export const FundraisingProspectUpdateSchema = {
 } as const;
 
 export const FundraisingIntroStateSchema = {
-    type: [
-        'string',
-        'null'
-    ],
+    type: 'string',
     enum: [
         'ASKED',
         'MADE',
-        'DECLINED',
-        null
+        'DECLINED'
     ]
 } as const;
 
@@ -32177,7 +32194,14 @@ export const StripeCustomerBillingDetailsSchema = {
             description: 'Stripe customer email used for invoices'
         },
         address: {
-            $ref: '#/components/schemas/StripeCustomerBillingAddress'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/StripeCustomerBillingAddress'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         taxIds: {
             type: 'array',
@@ -32195,10 +32219,7 @@ export const StripeCustomerBillingDetailsSchema = {
 } as const;
 
 export const StripeCustomerBillingAddressSchema = {
-    type: [
-        'object',
-        'null'
-    ],
+    type: 'object',
     properties: {
         line1: {
             type: 'string',
@@ -48573,7 +48594,14 @@ export const ProjectCloseStatusSchema = {
             minimum: 0
         },
         failure: {
-            $ref: '#/components/schemas/ProjectCloseFailure'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ProjectCloseFailure'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         completedAt: {
             type: [
@@ -48607,10 +48635,7 @@ export const ProjectCloseStatusSchema = {
 } as const;
 
 export const ProjectCloseFailureSchema = {
-    type: [
-        'object',
-        'null'
-    ],
+    type: 'object',
     properties: {
         scheduleId: {
             type: [
@@ -50775,7 +50800,14 @@ export const SocialAccountStatisticsAccountSchema = {
             type: 'object',
             properties: {
                 statistics: {
-                    $ref: '#/components/schemas/SocialAccountStatistics'
+                    anyOf: [
+                        {
+                            $ref: '#/components/schemas/SocialAccountStatistics'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
                 },
                 postCount: {
                     type: 'integer',
@@ -50793,10 +50825,7 @@ export const SocialAccountStatisticsAccountSchema = {
 } as const;
 
 export const SocialAccountStatisticsSchema = {
-    type: [
-        'object',
-        'null'
-    ],
+    type: 'object',
     properties: {
         metrics: {
             type: 'array',
@@ -53779,7 +53808,14 @@ export const SocialPostSchema = {
             ]
         },
         statistics: {
-            $ref: '#/components/schemas/SocialPostStatistics'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/SocialPostStatistics'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         lastError: {
             type: [
@@ -54658,10 +54694,7 @@ export const SocialPostCreatorSchema = {
 } as const;
 
 export const SocialPostStatisticsSchema = {
-    type: [
-        'object',
-        'null'
-    ],
+    type: 'object',
     properties: {
         metrics: {
             $ref: '#/components/schemas/SocialPostMetrics'
@@ -62888,7 +62921,14 @@ export const ProjectSeoMetricSchema = {
             ]
         },
         derivedInsight: {
-            $ref: '#/components/schemas/SeoDerivedInsight'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/SeoDerivedInsight'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         }
     },
     required: [
@@ -62937,10 +62977,7 @@ export const ProjectSeoPreviousPeriodSchema = {
 } as const;
 
 export const SeoDerivedInsightSchema = {
-    type: [
-        'object',
-        'null'
-    ],
+    type: 'object',
     properties: {
         kind: {
             type: 'string',
@@ -71927,7 +71964,14 @@ export const SeoDerivedSearchConsoleResultSchema = {
             maxItems: 10
         },
         insight: {
-            $ref: '#/components/schemas/SeoDerivedInsight'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/SeoDerivedInsight'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         }
     },
     required: [
@@ -73376,7 +73420,14 @@ export const JobSchema = {
             example: 'organization_123'
         },
         organization: {
-            $ref: '#/components/schemas/OrganizationSummary'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/OrganizationSummary'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         projectId: {
             type: [
@@ -78180,41 +78231,23 @@ export const PublicSharedTaskSchema = {
             ]
         },
         assignee: {
-            $ref: '#/components/schemas/PublicSharedTaskAssignee'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/PublicSharedTaskAssignee'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         coworker: {
-            type: [
-                'object',
-                'null'
-            ],
-            properties: {
-                id: {
-                    type: 'string',
-                    example: 'cow_123'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/PublicSharedTaskAssignee'
                 },
-                name: {
-                    type: 'string',
-                    example: 'Ops Agent'
-                },
-                slug: {
-                    type: [
-                        'string',
-                        'null'
-                    ],
-                    example: 'ops-agent'
-                },
-                image: {
-                    type: [
-                        'string',
-                        'null'
-                    ],
-                    example: 'https://example.com/coworker.png'
+                {
+                    type: 'null'
                 }
-            },
-            required: [
-                'id',
-                'name',
-                'slug'
             ],
             deprecated: true,
             description: 'Deprecated. Use assignee instead.'
@@ -78254,10 +78287,7 @@ export const PublicSharedTaskSchema = {
 } as const;
 
 export const PublicSharedTaskAssigneeSchema = {
-    type: [
-        'object',
-        'null'
-    ],
+    type: 'object',
     properties: {
         id: {
             type: 'string',
@@ -88945,7 +88975,14 @@ export const SokoBotStateSchema = {
                     minimum: 0
                 },
                 memory: {
-                    $ref: '#/components/schemas/SokoBotMemory'
+                    anyOf: [
+                        {
+                            $ref: '#/components/schemas/SokoBotMemory'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
                 },
                 legacyMessages: {
                     type: 'array',
@@ -91342,10 +91379,24 @@ export const CoworkerSchema = {
             example: 'https://example.com/logo'
         },
         metadata: {
-            $ref: '#/components/schemas/CoworkerMetadata'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CoworkerMetadata'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         workspaceGrant: {
-            $ref: '#/components/schemas/CoworkerWorkspaceGrantSummary'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CoworkerWorkspaceGrantSummary'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         suggestedTaskMaxCredits: {
             type: 'number'
@@ -91375,10 +91426,7 @@ export const CoworkerSchema = {
 } as const;
 
 export const CoworkerMetadataSchema = {
-    type: [
-        'object',
-        'null'
-    ],
+    type: 'object',
     properties: {
         channels: {
             type: 'object',
@@ -91517,10 +91565,7 @@ export const CoworkerOfferSchema = {
 } as const;
 
 export const CoworkerWorkspaceGrantSummarySchema = {
-    type: [
-        'object',
-        'null'
-    ],
+    type: 'object',
     properties: {
         status: {
             type: 'string',
@@ -92057,7 +92102,14 @@ export const TaskListItemSchema = {
             example: 'org_123'
         },
         organization: {
-            $ref: '#/components/schemas/OrganizationSummary'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/OrganizationSummary'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         projectId: {
             type: [
@@ -92206,7 +92258,14 @@ export const TaskListItemSchema = {
                         type: 'string'
                     },
                     color: {
-                        $ref: '#/components/schemas/TagColor'
+                        anyOf: [
+                            {
+                                $ref: '#/components/schemas/TagColor'
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ]
                     },
                     customColor: {
                         type: [
@@ -92249,7 +92308,14 @@ export const TaskListItemSchema = {
                         type: 'string'
                     },
                     color: {
-                        $ref: '#/components/schemas/TagColor'
+                        anyOf: [
+                            {
+                                $ref: '#/components/schemas/TagColor'
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ]
                     },
                     customColor: {
                         type: [
@@ -92625,7 +92691,14 @@ export const TaskTagSuggestionSchema = {
                         type: 'string'
                     },
                     color: {
-                        $ref: '#/components/schemas/TagColor'
+                        anyOf: [
+                            {
+                                $ref: '#/components/schemas/TagColor'
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ]
                     },
                     customColor: {
                         type: [
@@ -98021,7 +98094,75 @@ export const RegistryAgentSchema = {
             ]
         },
         pricing: {
-            $ref: '#/components/schemas/RegistryAgentPricing'
+            anyOf: [
+                {
+                    type: 'object',
+                    properties: {
+                        pricingType: {
+                            type: 'string',
+                            enum: [
+                                'Fixed'
+                            ]
+                        },
+                        amounts: {
+                            type: 'array',
+                            items: {
+                                type: 'object',
+                                properties: {
+                                    amount: {
+                                        type: 'string',
+                                        example: '1000000'
+                                    },
+                                    unit: {
+                                        type: 'string',
+                                        example: 'lovelace'
+                                    }
+                                },
+                                required: [
+                                    'amount',
+                                    'unit'
+                                ]
+                            }
+                        }
+                    },
+                    required: [
+                        'pricingType',
+                        'amounts'
+                    ]
+                },
+                {
+                    type: 'object',
+                    properties: {
+                        pricingType: {
+                            type: 'string',
+                            enum: [
+                                'Free'
+                            ]
+                        }
+                    },
+                    required: [
+                        'pricingType'
+                    ]
+                },
+                {
+                    type: 'object',
+                    properties: {
+                        pricingType: {
+                            type: 'string',
+                            enum: [
+                                'Dynamic'
+                            ]
+                        }
+                    },
+                    required: [
+                        'pricingType'
+                    ]
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Null when the registry sends a pricing shape Core does not know.'
         },
         uptime: {
             type: 'object',
@@ -98092,78 +98233,6 @@ export const RegistryAgentSchema = {
         'supersededByAgentIdentifier',
         'createdAt'
     ]
-} as const;
-
-export const RegistryAgentPricingSchema = {
-    oneOf: [
-        {
-            type: 'object',
-            properties: {
-                pricingType: {
-                    type: 'string',
-                    enum: [
-                        'Fixed'
-                    ]
-                },
-                amounts: {
-                    type: 'array',
-                    items: {
-                        type: 'object',
-                        properties: {
-                            amount: {
-                                type: 'string',
-                                example: '1000000'
-                            },
-                            unit: {
-                                type: 'string',
-                                example: 'lovelace'
-                            }
-                        },
-                        required: [
-                            'amount',
-                            'unit'
-                        ]
-                    }
-                }
-            },
-            required: [
-                'pricingType',
-                'amounts'
-            ]
-        },
-        {
-            type: 'object',
-            properties: {
-                pricingType: {
-                    type: 'string',
-                    enum: [
-                        'Free'
-                    ]
-                }
-            },
-            required: [
-                'pricingType'
-            ]
-        },
-        {
-            type: 'object',
-            properties: {
-                pricingType: {
-                    type: 'string',
-                    enum: [
-                        'Dynamic'
-                    ]
-                }
-            },
-            required: [
-                'pricingType'
-            ]
-        },
-        {
-            type: 'null'
-        }
-    ],
-    description: 'Null when the registry sends a pricing shape Core does not know.'
 } as const;
 
 export const RegistryAgentsPaginationMetadataSchema = {
@@ -99426,7 +99495,15 @@ export const CalendarConnectionSchema = {
             description: 'When the account was last connected'
         },
         sync: {
-            $ref: '#/components/schemas/CalendarSync'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CalendarSync'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The stored copy\'s sync, for the owner\'s connected calendars; null while calendar sync is off, for the Sokosumi calendar and for one that needs reconnecting'
         }
     },
     required: [
@@ -99442,10 +99519,7 @@ export const CalendarConnectionSchema = {
 } as const;
 
 export const CalendarSyncSchema = {
-    type: [
-        'object',
-        'null'
-    ],
+    type: 'object',
     properties: {
         state: {
             type: 'string',
@@ -99479,8 +99553,7 @@ export const CalendarSyncSchema = {
         'state',
         'syncedAt',
         'refreshAvailableAt'
-    ],
-    description: 'The stored copy\'s sync, for the owner\'s connected calendars; null while calendar sync is off, for the Sokosumi calendar and for one that needs reconnecting'
+    ]
 } as const;
 
 export const UpdateCalendarConnectionRequestSchema = {

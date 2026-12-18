@@ -79,7 +79,7 @@ export const registryAgentSchema = z
       terms: z.string().nullable(),
       other: z.string().nullable(),
     }),
-    pricing: registryAgentPricingSchema.nullable().openapi({
+    pricing: z.union([registryAgentPricingSchema, z.null()]).openapi({
       description:
         "Null when the registry sends a pricing shape Core does not know.",
     }),

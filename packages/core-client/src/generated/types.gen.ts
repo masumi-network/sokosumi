@@ -1121,9 +1121,9 @@ export type ChatRoomMessage = {
     metadata: {
         [key: string]: unknown;
     } | null;
-    quote: ChatRoomMessageQuote;
-    membership: ChatRoomMessageMembership;
-    groupNameChange: ChatRoomMessageGroupNameChange;
+    quote: ChatRoomMessageQuote | null;
+    membership: ChatRoomMessageMembership | null;
+    groupNameChange: ChatRoomMessageGroupNameChange | null;
     /**
      * Link preview cards scraped from message URLs (absent while pending).
      */
@@ -1280,11 +1280,7 @@ export type ChatRoomMessageQuote = {
      *
      * @deprecated
      */
-    attachment?: {
-        fileName: string;
-        url: string;
-        mediaKind: 'image' | 'file';
-    } | null;
+    attachment?: ChatRoomMessageQuoteAttachment | null;
     /**
      * Every file and image linked in the quoted message, in body order. Absent on an older quote that had none.
      */
@@ -1293,7 +1289,7 @@ export type ChatRoomMessageQuote = {
      * Source room of a message quoted from another room. Absent when the quoted message is in the same room.
      */
     roomId?: string;
-} | null;
+};
 
 export type ChatRoomMessageQuoteAttachment = {
     fileName: string;
@@ -1311,7 +1307,7 @@ export type ChatRoomMessageMembership = {
         id: string;
         name: string;
     };
-} | null;
+};
 
 export type ChatRoomMessageMembershipSubject = {
     type: 'user';
@@ -1337,7 +1333,7 @@ export type ChatRoomMessageGroupNameChange = {
         id: string;
         name: string;
     };
-} | null;
+};
 
 export type ChatRoomMessageUnfurl = {
     url: string;
@@ -1445,7 +1441,7 @@ export type SokoBotMemory = {
     markdown: string;
     source: string;
     createdAt: Date;
-} | null;
+};
 
 export type SokoBotLegacyMessage = {
     id: string;
@@ -1532,8 +1528,7 @@ export const SokoBotTurnRoute = {
     DELEGATE_TASK: 'DELEGATE_TASK',
     HIRE_AGENT: 'HIRE_AGENT',
     MANAGE_WORK: 'MANAGE_WORK',
-    MIXED: 'MIXED',
-    NULL: null
+    MIXED: 'MIXED'
 } as const;
 
 export type SokoBotTurnRoute = typeof SokoBotTurnRoute[keyof typeof SokoBotTurnRoute];
@@ -1556,7 +1551,7 @@ export type SokoBotTurnUsage = {
     cacheReadTokens: number;
     cacheWriteTokens: number;
     costUsd: number;
-} | null;
+};
 
 export type SokoBotEvent = {
     id: string;
@@ -1611,7 +1606,7 @@ export type SokoBotContextSummary = {
     recentTurns: number;
     memoryVersion: number;
     bytes: number;
-} | null;
+};
 
 export type SokoBotModelCall = {
     id: string;
@@ -1649,7 +1644,7 @@ export type SokoBotTurn = {
     workspaceId: string;
     source: 'CHAT' | 'SCHEDULE' | 'ADMIN_RETRY' | 'EVENT' | 'INGEST';
     status: SokoBotTurnStatus;
-    route: SokoBotTurnRoute;
+    route: SokoBotTurnRoute | null;
     clientTurnId: string;
     versionId?: string | null;
     qualityScore?: number | null;
@@ -1670,7 +1665,7 @@ export type SokoBotTurn = {
     capabilityNames: Array<string>;
     modelId: string | null;
     runtimeVersion: string | null;
-    usage: SokoBotTurnUsage;
+    usage: SokoBotTurnUsage | null;
     deadlineAt: Date;
     cancellationRequestedAt: Date | null;
     startedAt: Date | null;
@@ -1685,7 +1680,7 @@ export type SokoBotTurn = {
     evaluation?: {
         [key: string]: unknown;
     } | null;
-    contextSummary?: SokoBotContextSummary;
+    contextSummary?: SokoBotContextSummary | null;
     contextPacket?: unknown;
     requestedBy?: {
         id: string;
@@ -1764,7 +1759,7 @@ export type SokoBot = {
     lastSucceededAt: Date | null;
     lastFailedAt: Date | null;
     consecutiveTurnFailures: number;
-    memory?: SokoBotMemory;
+    memory?: SokoBotMemory | null;
     legacyMessages?: Array<SokoBotLegacyMessage>;
     pendingDecisions?: Array<SokoBotPendingDecision>;
     schedules?: Array<SokoBotSchedule>;
@@ -2567,7 +2562,7 @@ export type Task = {
      */
     user: UserSummary | null;
     organizationId: string | null;
-    organization: OrganizationSummary;
+    organization: OrganizationSummary | null;
     projectId: string | null;
     /**
      * Linked project name and logo. Null when the task has no project.
@@ -2625,7 +2620,7 @@ export type Task = {
     workspaceTags?: Array<{
         id: string;
         displayName: string;
-        color?: TagColor;
+        color?: TagColor | null;
         /**
          * Exact six-digit hex color for the tag. Overrides its named color when present.
          */
@@ -2636,7 +2631,7 @@ export type Task = {
     workspaceTagSuggestions?: Array<{
         id: string;
         displayName: string;
-        color?: TagColor;
+        color?: TagColor | null;
         /**
          * Exact six-digit hex color for the tag. Overrides its named color when present.
          */
@@ -2723,7 +2718,7 @@ export type Task = {
      */
     autoApproveSpendWithinCap?: boolean;
     ownerLastViewedAt?: Date | null;
-    pendingSpendApproval?: TaskSpendApprovalSummary;
+    pendingSpendApproval?: TaskSpendApprovalSummary | null;
     paymentClaims?: Array<TaskPaymentClaimSummary>;
 };
 
@@ -2737,7 +2732,7 @@ export type OrganizationSummary = {
     id: string;
     name: string;
     slug: string;
-} | null;
+};
 
 export type ProjectSummary = {
     id: string;
@@ -2849,8 +2844,7 @@ export const TagColor = {
     TEAL: 'teal',
     BLUE: 'blue',
     PURPLE: 'purple',
-    PINK: 'pink',
-    NULL: null
+    PINK: 'pink'
 } as const;
 
 export type TagColor = typeof TagColor[keyof typeof TagColor];
@@ -2898,7 +2892,10 @@ export type TaskEvent = {
      * Self-reported display name of the agent used by the actor.
      */
     agentName?: string | null;
-    actor: TaskEventActor;
+    /**
+     * Actor that produced the event. Null when no actor FK is set.
+     */
+    actor: TaskEventActorUser | TaskEventActorCoworker | TaskEventActorSokoBot | null;
     /**
      * Deprecated. Use actor when type is user.
      *
@@ -2910,11 +2907,7 @@ export type TaskEvent = {
      *
      * @deprecated
      */
-    user?: {
-        id: string;
-        name: string;
-        image?: string | null;
-    } | null;
+    user?: UserSummary | null;
     /**
      * Deprecated. Use actor when type is coworker.
      *
@@ -2926,12 +2919,7 @@ export type TaskEvent = {
      *
      * @deprecated
      */
-    coworker?: {
-        id: string;
-        name: string;
-        image?: string | null;
-        slug: string;
-    } | null;
+    coworker?: CoworkerSummary | null;
     /**
      * Deprecated. Use actor when type is sokoBot.
      *
@@ -2943,13 +2931,7 @@ export type TaskEvent = {
      *
      * @deprecated
      */
-    sokoBot?: {
-        id: string;
-        name: string | null;
-        avatarSeed: string | null;
-        avatarImageUrl: string | null;
-        owner: UserSummary | null;
-    } | null;
+    sokoBot?: SokoBotSummary | null;
     transactionId?: string | null;
     credits?: number | null;
     comment?: string | null;
@@ -2958,11 +2940,6 @@ export type TaskEvent = {
     origin: Channel & unknown;
     status?: TaskEventStatus | null;
 };
-
-/**
- * Actor that produced the event. Null when no actor FK is set.
- */
-export type TaskEventActor = TaskEventActorUser | TaskEventActorCoworker | TaskEventActorSokoBot | null;
 
 export type TaskEventActorUser = {
     type: 'user';
@@ -3057,7 +3034,7 @@ export type JobSummary = {
      */
     user: UserSummary | null;
     organizationId?: string | null;
-    organization?: OrganizationSummary;
+    organization?: OrganizationSummary | null;
     projectId?: string | null;
     workspace: WorkspaceSummary;
     taskId?: string | null;
@@ -3195,7 +3172,10 @@ export type TaskFile = {
      * Original source URL for output files
      */
     sourceUrl: string | null;
-    uploader: TaskFileUploader;
+    /**
+     * Actor that uploaded the file. Null when both uploader FKs are unset (e.g. deleted actor).
+     */
+    uploader: TaskFileUploaderUser | TaskFileUploaderCoworker | TaskFileUploaderSokoBot | null;
 };
 
 /**
@@ -3221,11 +3201,6 @@ export const TaskFileOrigin = { USER_UPLOAD: 'USER_UPLOAD', TASK_OUTPUT: 'TASK_O
  * Origin of the file
  */
 export type TaskFileOrigin = typeof TaskFileOrigin[keyof typeof TaskFileOrigin];
-
-/**
- * Actor that uploaded the file. Null when both uploader FKs are unset (e.g. deleted actor).
- */
-export type TaskFileUploader = TaskFileUploaderUser | TaskFileUploaderCoworker | TaskFileUploaderSokoBot | null;
 
 export type TaskFileUploaderUser = {
     type: 'user';
@@ -3279,7 +3254,7 @@ export type TaskSpendApprovalSummary = {
     consumedAt: Date | null;
     suggestedTaskMaxCredits?: number;
     currentDailyMaxCredits?: number | null;
-} | null;
+};
 
 export const TaskSpendApprovalRail = {
     JOB: 'JOB',
@@ -3570,12 +3545,12 @@ export type Category = {
     image: string | null;
     icon: string | null;
     priority: number;
-    styles: CategoryStyles;
+    /**
+     * Optional category-specific UI styles.
+     */
+    styles: CategoryStyles | null;
 };
 
-/**
- * Optional category-specific UI styles.
- */
 export type CategoryStyles = {
     light?: {
         color?: string;
@@ -3617,7 +3592,7 @@ export type CategoryStyles = {
             };
         };
     };
-} | null;
+};
 
 export type Agent = {
     id: string;
@@ -3929,7 +3904,7 @@ export type AgentMyReview = {
     id: string;
     rating: number;
     comment: string | null;
-} | null;
+};
 
 export type AgentRatingEligibility = {
     /**
@@ -4346,9 +4321,9 @@ export type ChatRoomPinnedMessageListItem = {
         metadata: {
             [key: string]: unknown;
         } | null;
-        quote: ChatRoomMessageQuote;
-        membership: ChatRoomMessageMembership;
-        groupNameChange: ChatRoomMessageGroupNameChange;
+        quote: ChatRoomMessageQuote | null;
+        membership: ChatRoomMessageMembership | null;
+        groupNameChange: ChatRoomMessageGroupNameChange | null;
         /**
          * Link preview cards scraped from message URLs (absent while pending).
          */
@@ -4896,9 +4871,9 @@ export type ChatSavedMessageListItem = {
         metadata: {
             [key: string]: unknown;
         } | null;
-        quote: ChatRoomMessageQuote;
-        membership: ChatRoomMessageMembership;
-        groupNameChange: ChatRoomMessageGroupNameChange;
+        quote: ChatRoomMessageQuote | null;
+        membership: ChatRoomMessageMembership | null;
+        groupNameChange: ChatRoomMessageGroupNameChange | null;
         /**
          * Link preview cards scraped from message URLs (absent while pending).
          */
@@ -5808,8 +5783,8 @@ export type DeveloperTaskListItem = {
     status: TaskStatus;
     createdAt: Date;
     updatedAt: Date;
-    assignee: DeveloperCoworkerRef;
-    creatorCoworker: DeveloperCoworkerRef;
+    assignee: DeveloperCoworkerRef | null;
+    creatorCoworker: DeveloperCoworkerRef | null;
     /**
      * The Owner: the person who answers for the work, and the only reader of private work. Null when it has none: a Soko Bot started it on its own, or its Owner deleted their account.
      */
@@ -5829,7 +5804,7 @@ export type DeveloperCoworkerRef = {
     id: string;
     name: string;
     slug: string;
-} | null;
+};
 
 export type DeveloperTaskDetail = {
     task: Task;
@@ -6371,7 +6346,7 @@ export type DeleteDriveFileRequest = {
 
 export type WorkspaceLabel = {
     taskTopicId?: TaskTagId;
-    color?: TagColor;
+    color?: TagColor | null;
     /**
      * Exact six-digit hex color for the tag. Overrides its named color when present.
      */
@@ -7570,7 +7545,7 @@ export type FundraisingProspectUpdate = {
     notes?: string | null;
     source?: string | null;
     intro?: {
-        state: FundraisingIntroState;
+        state: FundraisingIntroState | null;
         viaContactId?: string;
         viaUserId?: string;
     };
@@ -7579,8 +7554,7 @@ export type FundraisingProspectUpdate = {
 export const FundraisingIntroState = {
     ASKED: 'ASKED',
     MADE: 'MADE',
-    DECLINED: 'DECLINED',
-    NULL: null
+    DECLINED: 'DECLINED'
 } as const;
 
 export type FundraisingIntroState = typeof FundraisingIntroState[keyof typeof FundraisingIntroState];
@@ -8735,7 +8709,7 @@ export type StripeCustomerBillingDetails = {
      * Stripe customer email used for invoices
      */
     email: string | null;
-    address: StripeCustomerBillingAddress;
+    address: StripeCustomerBillingAddress | null;
     taxIds: Array<StripeCustomerBillingTaxId>;
 };
 
@@ -8755,7 +8729,7 @@ export type StripeCustomerBillingAddress = {
      * ISO 3166-1 alpha-2 country code, or empty when not set on Stripe
      */
     country: string;
-} | null;
+};
 
 export type StripeCustomerBillingTaxId = {
     id: string;
@@ -12218,7 +12192,7 @@ export type ProjectCloseStatus = {
     cutoffAt: Date;
     reason: string | null;
     attempts: number;
-    failure: ProjectCloseFailure;
+    failure: ProjectCloseFailure | null;
     completedAt: Date | null;
     projectRevision: number;
     owedOccurrenceCount: number;
@@ -12230,7 +12204,7 @@ export type ProjectCloseFailure = {
      */
     scheduleId: string | null;
     message: string;
-} | null;
+};
 
 export type ProjectCloseRequest = {
     /**
@@ -12750,7 +12724,7 @@ export type SocialAccountStatisticsPage = {
 };
 
 export type SocialAccountStatisticsAccount = ProjectSocialConnection & {
-    statistics?: SocialAccountStatistics;
+    statistics?: SocialAccountStatistics | null;
     postCount: number;
     sync?: SocialSyncReadModel;
 };
@@ -12766,7 +12740,7 @@ export type SocialAccountStatistics = {
     historyError: string | null;
     metricWarning?: string | null;
     consecutiveFailures?: number;
-} | null;
+};
 
 export type SocialAccountMetric = {
     key: string;
@@ -13665,7 +13639,7 @@ export type SocialPost = {
     publishedAt: Date | null;
     publishedExternalId: string | null;
     publishedUrl: string | null;
-    statistics?: SocialPostStatistics;
+    statistics?: SocialPostStatistics | null;
     lastError: string | null;
     attemptCount: number;
     nextAttemptAt: Date | null;
@@ -13851,7 +13825,7 @@ export type SocialPostStatistics = {
     fetchedAt: Date | null;
     refreshAttemptedAt: Date | null;
     error: string | null;
-} | null;
+};
 
 export type SocialPostLastAttempt = {
     attempt: number;
@@ -15363,7 +15337,7 @@ export type ProjectSeoMetric = {
     notes: Array<string>;
     previous?: ProjectSeoPreviousPeriod;
     searchType?: 'web' | 'image' | 'video' | 'news' | 'discover' | 'googleNews';
-    derivedInsight?: SeoDerivedInsight;
+    derivedInsight?: SeoDerivedInsight | null;
 };
 
 export type ProjectSeoPreviousPeriod = {
@@ -15388,7 +15362,7 @@ export type SeoDerivedInsight = {
     afterImpressions: number;
     beforePosition: number;
     afterPosition: number;
-} | null;
+};
 
 export type ProjectSeoSearchQueries = {
     observationId: string;
@@ -17004,7 +16978,7 @@ export type SeoDerivedSearchConsoleResult = {
         edit: null;
         evidence: Array<string>;
     }>;
-    insight: SeoDerivedInsight;
+    insight: SeoDerivedInsight | null;
     [key: string]: unknown;
 };
 
@@ -17302,7 +17276,7 @@ export type Job = {
      */
     user: UserSummary | null;
     organizationId?: string | null;
-    organization?: OrganizationSummary;
+    organization?: OrganizationSummary | null;
     projectId: string | null;
     taskId?: string | null;
     name?: string | null;
@@ -18278,18 +18252,13 @@ export type PublicSharedTask = {
     name: string;
     description?: string | null;
     status: TaskStatus & unknown;
-    assignee?: PublicSharedTaskAssignee;
+    assignee?: PublicSharedTaskAssignee | null;
     /**
      * Deprecated. Use assignee instead.
      *
      * @deprecated
      */
-    coworker?: {
-        id: string;
-        name: string;
-        slug: string | null;
-        image?: string | null;
-    } | null;
+    coworker?: PublicSharedTaskAssignee | null;
     jobs: Array<PublicSharedTaskJob>;
     events: Array<PublicSharedTaskMilestone>;
     files: Array<PublicSharedTaskFile>;
@@ -18300,7 +18269,7 @@ export type PublicSharedTaskAssignee = {
     name: string;
     slug: string | null;
     image?: string | null;
-} | null;
+};
 
 export type PublicSharedTaskJob = {
     id: string;
@@ -20958,7 +20927,7 @@ export type SokoBotState = {
         lastSucceededAt: Date | null;
         lastFailedAt: Date | null;
         consecutiveTurnFailures: number;
-        memory?: SokoBotMemory;
+        memory?: SokoBotMemory | null;
         legacyMessages?: Array<SokoBotLegacyMessage>;
         pendingDecisions?: Array<SokoBotPendingDecision>;
         schedules?: Array<SokoBotSchedule>;
@@ -21507,8 +21476,8 @@ export type Coworker = {
      */
     capabilities: Array<'chat' | 'tasks'>;
     image?: string | null;
-    metadata?: CoworkerMetadata;
-    workspaceGrant?: CoworkerWorkspaceGrantSummary;
+    metadata?: CoworkerMetadata | null;
+    workspaceGrant?: CoworkerWorkspaceGrantSummary | null;
     suggestedTaskMaxCredits?: number;
     /**
      * The user whose own `sokosumi runtime serve` answers this Coworker, or null for a provider Coworker. Returned only to callers who manage the Coworker: on create, update and `GET /coworkers/{id}?scope=owned`.
@@ -21528,7 +21497,7 @@ export type CoworkerMetadata = {
      * Curated, pre-filled task offers shown in the agents marketplace.
      */
     offers?: Array<CoworkerOffer>;
-} | null;
+};
 
 /**
  * Public agent profile shown in selection UIs (model, hosting, capabilities, examples).
@@ -21571,7 +21540,7 @@ export type CoworkerWorkspaceGrantSummary = {
     maxDailyCredits: number | null;
     maxMonthlyCredits: number | null;
     spent24hCredits: number;
-} | null;
+};
 
 export type CoworkerUsage = {
     id: string;
@@ -21724,7 +21693,7 @@ export type TaskListItem = {
      */
     user: UserSummary | null;
     organizationId: string | null;
-    organization: OrganizationSummary;
+    organization: OrganizationSummary | null;
     projectId: string | null;
     /**
      * Linked project name and logo. Null when the task has no project.
@@ -21782,7 +21751,7 @@ export type TaskListItem = {
     workspaceTags?: Array<{
         id: string;
         displayName: string;
-        color?: TagColor;
+        color?: TagColor | null;
         /**
          * Exact six-digit hex color for the tag. Overrides its named color when present.
          */
@@ -21793,7 +21762,7 @@ export type TaskListItem = {
     workspaceTagSuggestions?: Array<{
         id: string;
         displayName: string;
-        color?: TagColor;
+        color?: TagColor | null;
         /**
          * Exact six-digit hex color for the tag. Overrides its named color when present.
          */
@@ -21923,7 +21892,7 @@ export type TaskTagSuggestion = {
     workspaceSuggestions?: Array<{
         id: string;
         displayName: string;
-        color?: TagColor;
+        color?: TagColor | null;
         /**
          * Exact six-digit hex color for the tag. Overrides its named color when present.
          */
@@ -23494,7 +23463,20 @@ export type RegistryAgent = {
         terms: string | null;
         other: string | null;
     };
-    pricing: RegistryAgentPricing;
+    /**
+     * Null when the registry sends a pricing shape Core does not know.
+     */
+    pricing: {
+        pricingType: 'Fixed';
+        amounts: Array<{
+            amount: string;
+            unit: string;
+        }>;
+    } | {
+        pricingType: 'Free';
+    } | {
+        pricingType: 'Dynamic';
+    } | null;
     uptime: {
         count: number;
         checkCount: number;
@@ -23505,21 +23487,6 @@ export type RegistryAgent = {
     supersededByAgentIdentifier: string | null;
     createdAt: Date;
 };
-
-/**
- * Null when the registry sends a pricing shape Core does not know.
- */
-export type RegistryAgentPricing = {
-    pricingType: 'Fixed';
-    amounts: Array<{
-        amount: string;
-        unit: string;
-    }>;
-} | {
-    pricingType: 'Free';
-} | {
-    pricingType: 'Dynamic';
-} | null;
 
 export type RegistryAgentsPaginationMetadata = {
     /**
@@ -23937,12 +23904,12 @@ export type CalendarConnection = {
      * When the account was last connected
      */
     connectedAt: Date | null;
-    sync: CalendarSync;
+    /**
+     * The stored copy's sync, for the owner's connected calendars; null while calendar sync is off, for the Sokosumi calendar and for one that needs reconnecting
+     */
+    sync: CalendarSync | null;
 };
 
-/**
- * The stored copy's sync, for the owner's connected calendars; null while calendar sync is off, for the Sokosumi calendar and for one that needs reconnecting
- */
 export type CalendarSync = {
     /**
      * read: the stored copy is current; loading: never synced yet; unreadable: the provider failed and there is no copy under a day old
@@ -23956,7 +23923,7 @@ export type CalendarSync = {
      * Refresh is refused before this; null when it can be pressed now
      */
     refreshAvailableAt: Date | null;
-} | null;
+};
 
 export type UpdateCalendarConnectionRequest = {
     /**
@@ -33325,7 +33292,7 @@ export type GetAgentsByIdReviewsMeResponses = {
      * The caller's own review for the agent, or null if they have not rated it
      */
     200: {
-        data: AgentMyReview;
+        data: AgentMyReview | null;
         meta: {
             timestamp: Date;
             requestId: string;
@@ -55322,7 +55289,7 @@ export type GetDriveLabelsResponse = GetDriveLabelsResponses[keyof GetDriveLabel
 
 export type PostDriveLabelsData = {
     body: {
-        color?: TagColor;
+        color?: TagColor | null;
         /**
          * Exact six-digit hex color for the tag. Overrides its named color when present.
          */
@@ -55453,7 +55420,7 @@ export type PostDriveLabelsResponse = PostDriveLabelsResponses[keyof PostDriveLa
 
 export type PatchDriveLabelsByIdData = {
     body: {
-        color?: TagColor;
+        color?: TagColor | null;
         /**
          * Exact six-digit hex color for the tag. Overrides its named color when present.
          */
@@ -121737,7 +121704,7 @@ export type PostCoworkersData = {
          * Admin only. Higher numbers sort first in coworker lists.
          */
         priority?: number;
-        metadata?: CoworkerMetadata;
+        metadata?: CoworkerMetadata | null;
         /**
          * Vendor that owns this coworker.
          */
@@ -123080,7 +123047,7 @@ export type PatchCoworkersByIdData = {
          * Admin only. Higher numbers sort first in coworker lists.
          */
         priority?: number;
-        metadata?: CoworkerMetadata;
+        metadata?: CoworkerMetadata | null;
         /**
          * Enabled coworker capabilities. Empty array means the coworker has no enabled capabilities.
          */

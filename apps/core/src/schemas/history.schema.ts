@@ -51,7 +51,7 @@ const historyBaseItemSchema = z.object({
       "User-facing credits. Null means credits do not apply to this item.",
     example: 2.5,
   }),
-  // Union-with-null instead of `historyOwnerObjectSchema.nullable()`:
+  // Union-with-null instead of `z.union([historyOwnerObjectSchema, z.null()])`:
   // `.nullable()` on a named `.openapi(...)` schema leaks `| null` into the
   // generated `HistoryOwner` component and makes the client transformer call
   // the owner converter unconditionally (crashing on null). Mirrors

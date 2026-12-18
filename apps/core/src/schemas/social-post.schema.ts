@@ -286,7 +286,7 @@ export const socialPostSchema = z
     publishedAt: dateTimeSchema.nullable(),
     publishedExternalId: z.string().nullable(),
     publishedUrl: z.string().nullable(),
-    statistics: socialPostStatisticsSchema.nullable().optional(),
+    statistics: z.union([socialPostStatisticsSchema, z.null()]).optional(),
     lastError: z.string().nullable(),
     attemptCount: z.number().int().min(0).openapi({ example: 0 }),
     nextAttemptAt: dateTimeSchema.nullable(),

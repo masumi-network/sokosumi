@@ -125,7 +125,7 @@ export interface CreatePendingRoomMessageParams {
   content: string;
   senderUser: ChatRoomUserParticipant;
   parentMessageId?: string | null;
-  quote?: ChatRoomMessageQuote;
+  quote?: ChatRoomMessageQuote | null;
   createdAt?: Date;
   /** Coworker ids mentioned on this send — shown as pending chips until confirm. */
   mentionedCoworkerIds?: readonly string[];

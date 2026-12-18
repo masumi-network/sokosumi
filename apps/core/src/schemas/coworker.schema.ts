@@ -211,20 +211,25 @@ export const coworkerSchema = z
       .string()
       .nullish()
       .openapi({ example: "https://example.com/logo" }),
-    metadata: z.preprocess((val) => {
-      if (val === undefined) return null;
-      // Older rows store metadata with only `profile` or `offers`.
-      if (
-        typeof val === "object" &&
-        val !== null &&
-        !Array.isArray(val) &&
-        (val as { channels?: unknown }).channels == null
-      ) {
-        return { ...val, channels: {} };
-      }
-      return val;
-    }, coworkerMetadataSchema.nullable()),
-    workspaceGrant: coworkerWorkspaceGrantSummarySchema.nullable().optional(),
+    metadata: z.preprocess(
+      (val) => {
+        if (val === undefined) return null;
+        // Older rows store metadata with only `profile` or `offers`.
+        if (
+          typeof val === "object" &&
+          val !== null &&
+          !Array.isArray(val) &&
+          (val as { channels?: unknown }).channels == null
+        ) {
+          return { ...val, channels: {} };
+        }
+        return val;
+      },
+      z.union([coworkerMetadataSchema, z.null()]),
+    ),
+    workspaceGrant: z
+      .union([coworkerWorkspaceGrantSummarySchema, z.null()])
+      .optional(),
     suggestedTaskMaxCredits: z.number().optional(),
     chatRuntimeOwnerUserId: z.string().nullable().optional().openapi({
       description:

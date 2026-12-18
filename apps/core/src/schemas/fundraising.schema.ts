@@ -176,7 +176,7 @@ export const fundraisingProspectUpdateSchema = z
      */
     intro: z
       .object({
-        state: fundraisingIntroStateSchema.nullable(),
+        state: z.union([fundraisingIntroStateSchema, z.null()]),
         viaContactId: z.uuid().optional(),
         viaUserId: z.string().min(1).optional(),
       })

@@ -13,7 +13,7 @@ import { normalizeTagHex } from "./task-tag-wheel-color";
 const TAG_COLORS = Object.values(TagColor).filter((color) => color !== null);
 
 interface TagColorFields {
-  color?: TagColor;
+  color?: TagColor | null;
   customColor?: string | null;
 }
 

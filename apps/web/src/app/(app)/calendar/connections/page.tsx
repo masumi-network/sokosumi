@@ -1,5 +1,7 @@
+import * as Sentry from "@sentry/nextjs";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
+import { unstable_rethrow } from "next/navigation";
 import { connection } from "next/server";
 import { getTranslations } from "next-intl/server";
 import {
@@ -20,7 +22,11 @@ export default async function CalendarConnectionsPage() {
   const connections = await coreClient
     .getWorkspaceCalendarConnections()
     .then((result) => result.data)
-    .catch(() => []);
+    .catch((error: unknown) => {
+      unstable_rethrow(error);
+      Sentry.captureException(error);
+      return [];
+    });
   const prefs = parseCalendarPrefs(
     (await cookies()).get(CALENDAR_PREFS_COOKIE)?.value,
   );

@@ -1,8 +1,8 @@
 import type { DeveloperCoworkerRef } from "@sokosumi/core-client";
 
 export function formatDeveloperTaskCoworkerNames(
-  assignee: DeveloperCoworkerRef,
-  creatorCoworker: DeveloperCoworkerRef,
+  assignee: DeveloperCoworkerRef | null,
+  creatorCoworker: DeveloperCoworkerRef | null,
 ): string | null {
   const names: string[] = [];
 

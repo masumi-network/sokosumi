@@ -143,7 +143,7 @@ export const taskEventSchema = z
       description: "Self-reported display name of the agent used by the actor.",
       example: "Claude Code",
     }),
-    actor: taskEventActorSchema.nullable().openapi({
+    actor: z.union([taskEventActorSchema, z.null()]).openapi({
       description:
         "Actor that produced the event. Null when no actor FK is set.",
     }),
@@ -154,7 +154,7 @@ export const taskEventSchema = z
       description: "Deprecated. Use actor when type is user.",
     }),
     /** @deprecated Use `actor` when `actor.type === "user"`. */
-    user: userSummarySchema.nullish().openapi({
+    user: z.union([userSummarySchema, z.null()]).optional().openapi({
       deprecated: true,
       description:
         "Deprecated. Prefer actor. Emitted only when the preferred actor is user (prefer order: sokoBot → coworker → user). Legacy multi-FK rows may still set other actor FKs without this summary.",
@@ -166,7 +166,7 @@ export const taskEventSchema = z
       description: "Deprecated. Use actor when type is coworker.",
     }),
     /** @deprecated Use `actor` when `actor.type === "coworker"`. */
-    coworker: coworkerSummarySchema.nullish().openapi({
+    coworker: z.union([coworkerSummarySchema, z.null()]).optional().openapi({
       deprecated: true,
       description:
         "Deprecated. Prefer actor. Emitted only when the preferred actor is coworker (prefer order: sokoBot → coworker → user). Legacy multi-FK rows may still set other actor FKs without this summary.",
@@ -178,7 +178,7 @@ export const taskEventSchema = z
       description: "Deprecated. Use actor when type is sokoBot.",
     }),
     /** @deprecated Use `actor` when `actor.type === "sokoBot"`. */
-    sokoBot: sokoBotSummarySchema.nullish().openapi({
+    sokoBot: z.union([sokoBotSummarySchema, z.null()]).optional().openapi({
       deprecated: true,
       description:
         "Deprecated. Prefer actor. Emitted only when the preferred actor is sokoBot (prefer order: sokoBot → coworker → user). Legacy multi-FK rows may still set other actor FKs without this summary.",
@@ -275,7 +275,7 @@ const taskBaseSchema = z.object({
   /** @deprecated Use `owner`. */
   user: deprecatedWorkUserSchema,
   organizationId: z.string().nullable().openapi({ example: "org_123" }),
-  organization: organizationSummarySchema.nullable(),
+  organization: z.union([organizationSummarySchema, z.null()]),
   projectId: z.string().uuid().nullable().openapi({
     example: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
   }),
@@ -473,7 +473,7 @@ const taskListItemSchema = taskBaseSchema
 
 export const taskSchema = taskBaseSchema
   .extend({
-    // Union-with-null instead of `taskShareSchema.nullable()`: `.nullable()` on a
+    // Union-with-null instead of `z.union([taskShareSchema, z.null()])`: `.nullable()` on a
     // named `.openapi(...)` schema both leaks `| null` into the generated
     // `TaskShare` type and makes the generated response transformer call the
     // share date-converter unconditionally (crashing on a null share). The union
@@ -542,7 +542,9 @@ export const taskSchema = taskBaseSchema
         "Whether third-party coworker charges within active caps are auto-approved on this Task.",
     }),
     ownerLastViewedAt: dateTimeSchema.nullable().optional(),
-    pendingSpendApproval: taskSpendApprovalSummarySchema.nullable().optional(),
+    pendingSpendApproval: z
+      .union([taskSpendApprovalSummarySchema, z.null()])
+      .optional(),
     paymentClaims: z.array(taskPaymentClaimSummarySchema).optional(),
   })
   .openapi("Task");

@@ -11,6 +11,7 @@ const getProjectByIdMock = vi.fn();
 const getProjectCalendarMock = vi.fn();
 const getProjectFilterOptionsMock = vi.fn();
 const getSessionMock = vi.fn();
+const captureExceptionMock = vi.fn();
 const getSessionResultMock = vi.fn(
   async (): Promise<Result<unknown, { reason: string }>> =>
     ok(await getSessionMock()),
@@ -44,6 +45,9 @@ vi.mock("@/lib/services/task.service", () => ({
     getWorkspaceCalendarSources: (query?: unknown) =>
       getWorkspaceCalendarSourcesMock(query),
   },
+}));
+vi.mock("@sentry/nextjs", () => ({
+  captureException: (error: unknown) => captureExceptionMock(error),
 }));
 vi.mock("@/lib/clients/core.client", () => ({
   coreClient: {
@@ -216,6 +220,18 @@ describe("loadWorkspaceCalendarPage", () => {
     expect(page.projectOptions.map((option) => option.id)).toEqual([
       "project-1",
     ]);
+  });
+
+  it("reports a failed connections read and still shows the calendar", async () => {
+    const error = new Error("transform failed");
+    getWorkspaceCalendarConnectionsMock.mockRejectedValue(error);
+
+    const page = await loadWorkspaceCalendarPage({
+      searchParams: Promise.resolve({ view: "week" }),
+    });
+
+    expect(page.connections).toEqual([]);
+    expect(captureExceptionMock).toHaveBeenCalledWith(error);
   });
 
   it("reads the entries beside the sources and the team, not after them", async () => {

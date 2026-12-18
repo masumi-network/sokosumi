@@ -1,5 +1,6 @@
 import "server-only";
 
+import * as Sentry from "@sentry/nextjs";
 import type {
   CalendarConnection,
   CalendarTeamPerson,
@@ -339,6 +340,7 @@ export async function readWorkspaceCalendarPage(
           .then((result) => result.data)
           .catch((error: unknown) => {
             unstable_rethrow(error);
+            Sentry.captureException(error);
             return [] as CalendarConnection[];
           }),
     entriesRead,

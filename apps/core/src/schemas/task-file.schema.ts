@@ -76,7 +76,7 @@ export const taskFileSchema = z
       example: "https://example.com/source.pdf",
       description: "Original source URL for output files",
     }),
-    uploader: taskFileUploaderSchema.nullable().openapi({
+    uploader: z.union([taskFileUploaderSchema, z.null()]).openapi({
       description:
         "Actor that uploaded the file. Null when both uploader FKs are unset (e.g. deleted actor).",
     }),
