@@ -415,10 +415,6 @@ function toDataUrl(
     return `data:${part.mediaType};base64,${data}`;
   }
 
-  if (data instanceof URL) {
-    return data.toString();
-  }
-
   throw invalidFilePartError(
     part,
     `Unsupported image data type "${typeof data}".`,

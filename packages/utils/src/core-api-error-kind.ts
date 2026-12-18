@@ -41,8 +41,6 @@ export const CORE_API_ERROR_KINDS = {
   CONTEXT_ORGANIZATION_REQUIRED: "context_organization_required",
   /** Direct self-reported coworker billing is restricted to FIRST_PARTY and VERIFIED vendors. */
   COWORKER_BILLING_NOT_ALLOWED: "coworker_billing_not_allowed",
-  /** Non-grandfathered third-party coworkers cannot spend Mainnet credits until Phase 2 Spend Guard ships. */
-  COWORKER_MAINNET_SPEND_DISABLED: "coworker_mainnet_spend_disabled",
   /** The Coworker grant for this workspace is paused. */
   COWORKER_GRANT_PAUSED: "coworker_grant_paused",
   /** The Coworker grant for this workspace was denied, revoked, or expired. */
