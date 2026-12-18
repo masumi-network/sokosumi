@@ -36,13 +36,30 @@ const calendarAccessRevokedEventSchema = z.object({
 
 const CALENDAR_REFRESH_COALESCE_MS = 50;
 const CALENDAR_AUTH_RETRY_MS = 5_000;
-export const RETURN_REFRESH_THROTTLE_MS = 30_000;
+const RETURN_REFRESH_THROTTLE_MS = 30_000;
+
+const FIELD_SELECTOR =
+  'input:not([type="hidden"]), textarea, [contenteditable=""], [contenteditable="true"]';
+
+/** Closed, or kept in the DOM unseen, as a left route's portals are (Activity). */
+function isShown(surface: Element): boolean {
+  for (let el: Element | null = surface; el; el = el.parentElement) {
+    if (
+      el.hasAttribute("hidden") ||
+      el.getAttribute("data-state") === "closed" ||
+      getComputedStyle(el).display === "none"
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 /** An open dialog or popover with a field: a refresh could disturb what is typed. */
 function hasOpenInput(): boolean {
   return Array.from(document.querySelectorAll(OPEN_SURFACE_SELECTOR)).some(
     (surface) =>
-      surface.querySelector("input, textarea, [contenteditable=true]") !== null,
+      surface.querySelector(FIELD_SELECTOR) !== null && isShown(surface),
   );
 }
 

@@ -1,5 +1,6 @@
-import { act, render, renderHook } from "@testing-library/react";
+import { act, cleanup, render, renderHook } from "@testing-library/react";
 import { Activity } from "react";
+import { createPortal } from "react-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/ably/realtime-channel-environment", () => ({
@@ -114,6 +115,9 @@ describe("useCalendarRealtime", () => {
   });
 
   afterEach(() => {
+    // Unmount first: React removes its own portals from the body.
+    cleanup();
+    document.body.replaceChildren();
     vi.useRealTimers();
   });
 
@@ -337,6 +341,53 @@ describe("useCalendarRealtime", () => {
 
     await returnToTab();
     expect(refreshMock).toHaveBeenCalledOnce();
-    details.remove();
+  });
+
+  it("refreshes on return past a form that a hidden Activity keeps in the DOM", async () => {
+    await mountCalendar();
+    // Next keeps a left route like this: its portals stay, not displayed.
+    const form = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        {createPortal(
+          <div role="dialog">
+            <input />
+          </div>,
+          document.body,
+        )}
+      </Activity>
+    );
+    const { rerender } = render(form("visible"));
+    rerender(form("hidden"));
+    expect(document.querySelector('[role="dialog"] input')).not.toBeNull();
+
+    await returnToTab();
+    expect(refreshMock).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [
+      "a closing popover",
+      '<div role="dialog" data-state="closed"><input></div>',
+    ],
+    ["a hidden wrapper", '<div hidden><div role="dialog"><input></div></div>'],
+    [
+      "a dialog with a hidden input only",
+      '<div role="dialog"><input type="hidden"></div>',
+    ],
+  ])("refreshes on return past %s", async (_name, html) => {
+    await mountCalendar();
+    document.body.innerHTML = html;
+
+    await returnToTab();
+    expect(refreshMock).toHaveBeenCalledOnce();
+  });
+
+  it("does not refresh on return while a dialog holds a bare contenteditable", async () => {
+    await mountCalendar();
+    document.body.innerHTML =
+      '<div role="dialog"><div contenteditable=""></div></div>';
+
+    await returnToTab();
+    expect(refreshMock).not.toHaveBeenCalled();
   });
 });
