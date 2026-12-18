@@ -1229,6 +1229,64 @@ describe("autoScheduleCmoCommercial", () => {
       expect(readStoredAssetBytes).not.toHaveBeenCalled();
     });
 
+    describe("with a launch plan", () => {
+      const launch = {
+        script: {
+          hook: "Art travels.",
+          buildUp: "From hand to hand.",
+          pivot: "Then a sale meant something new.",
+          problem: "You are still at your desk.",
+          convergence: "What if the mint ran itself?",
+          reveal: "You make it. They choose.",
+        },
+        voice: "voice.mp3",
+        words: [{ word: "Art", start: 0, end: 26 }],
+        brief: "Film length: exactly 30 seconds.",
+      };
+      /** The job as settlement leaves it: the plan on the film, the outcome beside it. */
+      const stored = (launchFilm?: Record<string, unknown>) =>
+        projectImageJobFindFirst.mockResolvedValue({
+          ...delivered,
+          settings: {
+            ...delivered.settings,
+            film: { ...film, launch },
+            ...(launchFilm ? { launchFilm } : {}),
+          },
+        });
+      const reviewedAs = async () => {
+        reviewRenderedShortVideo.mockResolvedValue({ findings: [] });
+        await reviewAndScheduleCmoCommercial({
+          jobId: JOB_ID_1,
+          projectId: "proj-1",
+          bytes: Uint8Array.of(1),
+        });
+        return reviewRenderedShortVideo.mock.calls[0]![0] as {
+          voiceover: string;
+          beatSummary: string;
+        };
+      };
+
+      it("reviews the delivered launch film against its own script and rules", async () => {
+        stored({ cutStartedAt: 1, delivered: true, scenes: 20 });
+        const asked = await reviewedAs();
+        expect(asked.voiceover).toContain("What if the mint ran itself?");
+        expect(asked.beatSummary).toContain(
+          "no subtitles or captions, by design",
+        );
+      });
+
+      it.each([
+        ["fell back to the ordinary edit", { delivered: false }],
+        ["was cut but never recorded as delivered", { cutStartedAt: 1 }],
+        ["has no recorded outcome", undefined],
+      ])("reviews it as the ordinary edit when it %s", async (_, outcome) => {
+        stored(outcome);
+        const asked = await reviewedAs();
+        expect(asked.voiceover).not.toContain("What if the mint ran itself?");
+        expect(asked.beatSummary).not.toContain("by design");
+      });
+    });
+
     it("schedules a film the review passed and one the reviewer could not watch", async () => {
       reviewRenderedShortVideo
         .mockResolvedValueOnce({ findings: [] })

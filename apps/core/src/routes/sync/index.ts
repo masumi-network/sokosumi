@@ -21,6 +21,7 @@ import mountGetFreeSubscriptionsRenewalSync from "./free-subscriptions-renewal/g
 import mountGetImageCatalogSync from "./image-catalog/get.js";
 import mountGetImageJobsSync from "./image-jobs/get.js";
 import mountGetJobsSync from "./jobs/get.js";
+import mountGetLaunchFilmsSync from "./launch-films/get.js";
 import mountSendNewsletterIssues from "./newsletter-issues-send/get.js";
 import mountGetNotificationFollowUpsSync from "./notification-follow-ups/get.js";
 import mountGetNotificationPublishesSync from "./notification-publishes/get.js";
@@ -66,6 +67,7 @@ mountGetExpiredVerificationsPurgeSync(app);
 mountGetFreeSubscriptionsRenewalSync(app);
 mountGetImageCatalogSync(app);
 mountGetImageJobsSync(app);
+mountGetLaunchFilmsSync(app);
 mountGetJobsSync(app);
 mountGetNotificationFollowUpsSync(app);
 mountSendNewsletterIssues(app);
