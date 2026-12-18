@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 
+import { showChatList } from "./chat-list.ts";
 import { collectPageErrors, test, touchBelowDesktop } from "./fixtures.ts";
 import { rejectNonEssentialCookies } from "./sign-up.ts";
 
@@ -15,23 +16,6 @@ test.use({
   ...touchBelowDesktop,
   owner: { name: "Ada Tester", organization: true },
 });
-
-/** Bring the chat list into view: Chats tab on phone, sidebar Chats panel above. */
-async function showChatList(page: Page, name: string) {
-  const nav = page.getByRole("navigation", { name: "Main navigation" });
-  const catchUp = page.getByRole("link", { name: "Catch up" });
-  if (name === "phone") {
-    if (await catchUp.isVisible()) return;
-    await nav.getByRole("link", { name: "Chats" }).click();
-    await expect(catchUp).toBeVisible();
-    return;
-  }
-  if (await catchUp.isVisible()) return;
-  const showSidebar = page.getByRole("button", { name: "Show sidebar" });
-  await expect(showSidebar.or(catchUp)).toBeVisible();
-  if (await showSidebar.isVisible()) await showSidebar.click();
-  await expect(catchUp).toBeVisible();
-}
 
 /**
  * What sticks out of the open dialog: each element whose box passes the

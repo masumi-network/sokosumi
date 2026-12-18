@@ -52,14 +52,12 @@ test("decisions log opens and stays without a fix note; Catch up tabs stay while
   const menu = page.getByRole("button", { name: "More chat options" });
   const menuItem = page.getByRole("menuitem", { name: "Decisions" });
 
-  // Wait for any open/close animations to settle before asserting the log stayed open.
+  // The closing menu must finish closing without taking the Decisions log with it.
   const expectLogStaysOpen = async () => {
+    await expect(page.getByRole("menu")).toBeHidden();
     await expect(
       log.getByText("No decisions here yet.", { exact: false }),
     ).toBeVisible();
-    await log.evaluate(async (el) => {
-      await Promise.all(el.getAnimations().map((a) => a.finished));
-    });
     await expect(log).toBeVisible();
   };
 
