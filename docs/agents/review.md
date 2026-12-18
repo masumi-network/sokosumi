@@ -5,7 +5,7 @@ This is the protocol agent reviewers follow; the author answers findings as [del
 
 ## Before the first finding
 
-- **Use base rules.** Check the relevant guidance at the PR base, including the preceding branch of a stack. A PR cannot change the rules used to judge itself.
+- **Use base rules.** Check the relevant guidance at the PR base, including the preceding branch of a stack, and the topic files the [conventions index](./coding-conventions.md) lists for the change. A PR cannot change the rules used to judge itself.
 
 - **Review the current head.** Fetch, note the head SHA, and cite it in the review. A finding from an earlier head counts only after you confirm it on the current one.
 

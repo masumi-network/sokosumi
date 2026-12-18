@@ -3,6 +3,8 @@
 Read before writing, converting, moving or fixing a test. Index: [conventions](./coding-conventions.md).
 Commands and backticked paths are relative to the repository root.
 
+A `*.postgres.test.ts` also follows [PostgreSQL tests](./concurrency.md#postgresql-tests): how to prove a race and keep the job short.
+
 ## Testing Guidelines
 
 - **Framework**: Vitest with Testing Library: Node in packages and `apps/core`, `happy-dom` in `apps/web`. happy-dom has no layout, so Web checks anything measured in Vitest Browser Mode and flows across routes or sessions in Playwright Test ([browser tests](./e2e.md#pick-the-runner)).

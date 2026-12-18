@@ -3,18 +3,18 @@
 Required when the matching trigger in [AGENTS.md](../../AGENTS.md) applies.
 Commands and backticked paths are relative to the repository root unless stated otherwise.
 
-This file holds what every change needs. Also read each topic file your change touches.
+This file holds what every change needs. Whether you write or review a change, also read each topic file it touches.
 
 ## Topic files
 
-- [testing.md](./testing.md): writing, converting, moving or fixing a test.
+- [testing.md](./testing.md): writing, reviewing, converting, moving or fixing a test.
 - [read-performance.md](./read-performance.md): writing or changing a `/v1` or `/auth` endpoint or its queries (warm p95 under 300 ms).
 - [polled-reads.md](./polled-reads.md): a polled endpoint, a read that calls a provider or Blob, a stored copy, or a read cache.
-- [concurrency.md](./concurrency.md): credits, row locks, writes that depend on another row, retried side effects, migrations, Prisma writes.
-- [background-work.md](./background-work.md): crons, syncs, queues, webhook settlement, fan-out, resumable jobs.
+- [concurrency.md](./concurrency.md): credits, row locks, writes that depend on another row, retried side effects, migrations, Prisma writes, Network defaults, self-service records, PostgreSQL tests.
+- [background-work.md](./background-work.md): crons, syncs, queues, webhook settlement, fan-out, resumable jobs, paid or resource-heavy work, time budgets, prompt or context size fitters.
 - [drive.md](./drive.md): anything that writes, lists, moves or deletes Drive files or folders.
 - [security.md](./security.md): uploads, redirects, path checks, agent sandboxes, error redaction, native dependencies, attribution.
-- [dependencies-and-builds.md](./dependencies-and-builds.md): dependency updates, `pnpm-workspace.yaml`, `turbo.json`, Vercel installs, build or runtime variables.
+- [dependencies-and-builds.md](./dependencies-and-builds.md): dependency updates, `pnpm-workspace.yaml`, `turbo.json`, Vercel installs and `scripts/ci/vercel-install.mjs`, build or runtime variables.
 - [core-route-patterns.md](./core-route-patterns.md): Core routes, including which writes to refuse and router wrappers.
 - [core-data-access.md](./core-data-access.md): Core transactions, Network models, raw SQL, optional lookups.
 - [web-ui.md](./web-ui.md): Web UI, effects, shared renderers, streaming fallbacks.
@@ -23,14 +23,14 @@ This file holds what every change needs. Also read each topic file your change t
 ## TypeScript Usage
 
 - **TypeScript for product code.** Web and CMO set `allowJs`, so nothing rejects a new `.js` module; write product code in TypeScript. Existing build and tooling scripts (`*.mjs` configs, `scripts/`) stay JavaScript.
-- **Enums**: use an `as const` map. Biome `noEnum` rejects a plain `enum` but not `const enum` or `declare enum`.
+- **Enums**: use an `as const` map. Biome `noEnum` rejects a plain `enum`; review catches `const enum` and `declare enum`.
 - **Interfaces**: Prefer interfaces over types. One exception: a shape written
   verbatim into a Prisma `Json` column must be an object type alias — see
   [Prisma JSON columns](../../.cursor/rules/prisma-json-columns.mdc)
 - **Components**: Use functional components with TypeScript interfaces
 - **Inference**: Leverage Prisma type inference when possible
 - **Nested Prisma keys**: `tsc` does not flag a removed or misspelled key inside `select`, `include`, `omit` or `data` while a valid key sits beside it, because the literal becomes the method's type argument and skips the excess-property check. Add `satisfies Prisma.<Model>FindManyArgs` (or the matching `…Args`) where it matters, and after dropping or renaming a column `git grep` its name across `apps/core`, test mocks included; mocked-Prisma tests never run Prisma's runtime validation either.
-- **Type assertions**: Reach for a single `as` only to narrow a known-safe type (e.g. auth context); otherwise use a typed API, a type guard, or schema validation. `biome-plugins/no-double-cast.grit` rejects `as unknown as` (and `<unknown>`, parenthesized forms) in non-test workspace `src/` files; review covers the rest.
+- **Type assertions**: Reach for a single `as` only to narrow a known-safe type (e.g. auth context); otherwise use a typed API, a type guard, or schema validation. `biome-plugins/no-double-cast.grit` rejects `as unknown as` (and `<unknown>`, parenthesized forms) in Biome-included, non-test, non-declaration TypeScript under workspace `src/` (the override in `biome.jsonc`); review covers the rest.
 - **Exhaustive switches.** Validate external values before switching on the supported union so unsupported input still gets the boundary's existing response.
 - **One list per set of names.** When a union, an interface's keys and a runtime `Set` name the same things (CLI option names), keep one `as const` array and derive the rest from it (`(typeof NAMES)[number]`, a mapped type, `new Set(NAMES)`). Hand-written copies drift, and an index signature on the interface hides the drift from `tsc`.
 
