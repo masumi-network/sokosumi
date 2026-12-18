@@ -27,7 +27,11 @@ import {
   wavBytes,
 } from "@/lib/image-studio/launch-film-music";
 import type { LaunchSoundPlan } from "@/lib/image-studio/launch-film-render";
-import { BEAT_SAMPLE_RATE, beatGrid } from "@/lib/image-studio/music-beat";
+import {
+  BEAT_SAMPLE_RATE,
+  beatGrid,
+  musicDrive,
+} from "@/lib/image-studio/music-beat";
 import { videoMusicMix } from "@/lib/image-studio/talking-video-edit";
 
 const ffmpeg = () => process.env.FFMPEG_PATH ?? "ffmpeg";
@@ -36,7 +40,10 @@ const WIDTH = 1800;
 /** Height of the lane that shows the music alone. */
 const LANE = 110;
 
-function decode(file: string): Float32Array {
+/** Where speech is understood: the band a telephone carries. */
+const SPEECH_BAND = "highpass=f=300,lowpass=f=3400";
+
+function decode(file: string, filter?: string): Float32Array {
   const raw = execFileSync(
     ffmpeg(),
     [
@@ -45,6 +52,7 @@ function decode(file: string): Float32Array {
       "-i",
       file,
       "-vn",
+      ...(filter ? ["-af", filter] : []),
       "-ac",
       "1",
       "-ar",
@@ -106,14 +114,23 @@ export async function writeSoundReport(input: {
   let said: Float32Array | null = null;
   let bed: Float32Array | null = null;
   let score: Float32Array | null = null;
+  let saidSpeech: Float32Array | null = null;
+  let bedSpeech: Float32Array | null = null;
+  let made: Float32Array | null = null;
   try {
     if (input.music) {
       writeFileSync(join(dir, "voice.mp3"), input.voice);
       writeFileSync(join(dir, "music.wav"), input.music);
+      // Silent here, so the bed measured below is the music alone.
       writeFileSync(
         join(dir, "sounds.wav"),
+        wavBytes(launchSoundTrack([], seconds)),
+      );
+      writeFileSync(
+        join(dir, "made.wav"),
         wavBytes(launchSoundTrack(plan?.sounds ?? [], seconds)),
       );
+      made = decode(join(dir, "made.wav"));
       const designed =
         plan && spans
           ? launchSoundGraph({
@@ -124,6 +141,7 @@ export async function writeSoundReport(input: {
               musicSeconds: plan.musicSeconds,
               fit: plan.fit,
               shape: launchMusicShape(spans, seconds),
+              gain: plan.gain,
             })
           : null;
       const graph =
@@ -166,6 +184,8 @@ export async function writeSoundReport(input: {
       );
       said = decode(join(dir, "dialogue.wav"));
       bed = decode(join(dir, "bed.wav"));
+      saidSpeech = decode(join(dir, "dialogue.wav"), SPEECH_BAND);
+      bedSpeech = decode(join(dir, "bed.wav"), SPEECH_BAND);
       // The music alone, laid as the film has it, before it is shaped or ducked.
       stems([graph[0]!], [designed ? "m_fit" : "score"]);
       score = decode(join(dir, designed ? "m_fit.wav" : "score.wav"));
@@ -293,6 +313,63 @@ export async function writeSoundReport(input: {
       `  closing card ${after.toFixed(1)}-${(seconds - 1.3).toFixed(1)}s: music ${decibels(bed, after, seconds - 1.3).toFixed(1)} dB (no voice)`,
       `  last 0.3s: music ${decibels(bed, seconds - 0.3, seconds).toFixed(1)} dB (faded out)`,
     );
+    // Over every 50 ms the voice is heard in, and every 50 ms it is not.
+    const power = (samples: Float32Array, speaking: boolean) => {
+      const size = Math.round(0.05 * BEAT_SAMPLE_RATE);
+      const until = Math.floor(spans.reveal.end * BEAT_SAMPLE_RATE);
+      let sum = 0;
+      let count = 0;
+      for (let start = 0; start + size <= until; start += size) {
+        if (
+          decibels(
+            said!,
+            start / BEAT_SAMPLE_RATE,
+            (start + size) / BEAT_SAMPLE_RATE,
+          ) >
+            -45 !==
+          speaking
+        )
+          continue;
+        for (let index = start; index < start + size; index += 1)
+          sum += samples[index]! * samples[index]!;
+        count += size;
+      }
+      return count ? 10 * Math.log10(sum / count + 1e-12) : null;
+    };
+    const speech = power(said, true)!;
+    const under = power(bed, true)!;
+    const gaps = power(bed, false);
+    lines.push(
+      `  while the voice speaks: voice ${speech.toFixed(1)} dB, music ${under.toFixed(1)} dB, voice ${(speech - under).toFixed(1)} dB above`,
+      ...(saidSpeech && bedSpeech
+        ? [
+            `  in the speech band (300-3400 Hz) while it speaks: voice ${(power(saidSpeech, true)! - power(bedSpeech, true)!).toFixed(1)} dB above the music`,
+          ]
+        : []),
+      `  in the voice's pauses: music ${gaps === null ? "no pauses" : `${gaps.toFixed(1)} dB (${(speech - gaps).toFixed(1)} dB under the speaking voice)`}`,
+      `  music under the closing card against the speaking voice: ${(decibels(bed, after, seconds - 1.3) - speech).toFixed(1)} dB`,
+      `  music, hook against reveal: ${(decibels(bed, spans.hook.start, spans.hook.end) - decibels(bed, spans.reveal.start, spans.reveal.end)).toFixed(1)} dB`,
+    );
+    if (score && measured) {
+      const drive = musicDrive(score, measured);
+      lines.push(
+        "",
+        `music's drive (the music alone, as laid): kick ${drive.kickDb.toFixed(1)} dB over the bass between beats, bass ${drive.lowDb.toFixed(1)} dB of the whole, beat strength ${drive.beatStrength.toFixed(2)}`,
+        `music as it came, first 8s against 16-28s: ${(decibels(score, 0, 8) - decibels(score, 16, 28)).toFixed(1)} dB`,
+      );
+    }
+    if (made && plan) {
+      lines.push("", "made sounds against the music under them:");
+      for (const sound of plan.sounds) {
+        if (sound.kind === "tick") continue;
+        const lead = sound.kind === "riser" || sound.kind === "whoosh";
+        const from = lead ? sound.at - 0.3 : sound.at;
+        const to = lead ? sound.at : sound.at + 0.3;
+        lines.push(
+          `  ${sound.kind.padEnd(6)} @${sound.at.toFixed(2)}s: ${(decibels(made, from, to) - decibels(bed, from, to)).toFixed(1)} dB over the music`,
+        );
+      }
+    }
   }
   if (plan)
     lines.push(

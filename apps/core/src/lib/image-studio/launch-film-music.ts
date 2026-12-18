@@ -1,3 +1,4 @@
+import { type BrandMusicMood, brandMusicMood } from "./brand-music";
 import {
   LAUNCH_TAKE_SECONDS,
   type LaunchScene,
@@ -33,9 +34,68 @@ const MAX_TICKS = 8;
 const RISER_SECONDS = 1.5;
 const WHOOSH_SECONDS = 0.35;
 
-/** What the music model is asked for: the film's own direction at the fixed tempo. */
-export function launchMusicPrompt(direction: string): string {
-  return `${direction.trim().replace(/[.\s]+$/, "")}. Exactly ${LAUNCH_BPM} BPM in steady 4/4, a clear kick drum on every beat from the very first second, no intro, no tempo changes, no breakdowns, the same pulse to the end. It keeps building: sparse at first, fuller every few bars. Instrumental only, space for a voice, no vocals.`;
+/** How hard a launch film's music pushes. */
+export type LaunchMusicPace = "driving" | "steady";
+
+/** The band each brand mood gets: always drums up front, never a quiet bed. */
+const LAUNCH_BAND: Record<BrandMusicMood, string> = {
+  playful:
+    "Bright, bouncy electro-pop: a punchy four-on-the-floor kick, snappy claps, a rubbery driving bass and plucky synth hooks",
+  bold: "A hard-hitting electronic launch anthem: a heavy four-on-the-floor kick, a cracking snare, a gritty driving bass and big synth stabs",
+  calm: "Warm, confident modern pop: a firm four-on-the-floor kick, crisp finger snaps, a round driving bass, bright guitar plucks and marimba",
+  premium:
+    "Sleek, confident deep house: a tight punchy four-on-the-floor kick, crisp claps, a deep rolling bass and glassy synth plucks",
+  modern:
+    "A modern tech product launch track: a punchy four-on-the-floor kick, tight claps and snare, a driving bass, bright synth plucks and fast arpeggios",
+};
+
+const LAUNCH_PACE: Record<LaunchMusicPace, string> = {
+  driving:
+    "High energy and pushing forward from the very first second, the full drum kit in by the second bar, drum fills and risers into every new section, bigger and brighter in the second half",
+  steady:
+    "Confident and upbeat from the very first second, the full drum kit in by the second bar, a firm even groove that lifts in the second half",
+};
+
+/** The line of the brand's facts that says how it sounds, or "". */
+export function launchBriefTone(brief: string): string {
+  return brief.match(/^Tone:\s*(.+)$/im)?.[1]?.trim() ?? "";
+}
+
+/**
+ * What the music model is asked for a launch film: a track with drive, in
+ * the mood of the brand's tone, at the fixed tempo. A calm or premium brand
+ * gets a steady pace unless one is given; every other brand a driving one.
+ */
+export function launchMusicInput(input: {
+  tone?: string | null;
+  pace?: LaunchMusicPace;
+}): { prompt: string; negative_prompt: string } {
+  const mood = brandMusicMood(input.tone);
+  const pace =
+    input.pace ??
+    (mood === "calm" || mood === "premium" ? "steady" : "driving");
+  return {
+    // The tempo first: asked for after the style, two clips in three came at another.
+    prompt: `Exactly ${LAUNCH_BPM} BPM in steady 4/4, the kick drum loud and clear on every beat from the very first second, no intro, no tempo changes, no breakdowns, the same pulse to the end. ${LAUNCH_BAND[mood]}. ${LAUNCH_PACE[pace]}. Loud, punchy and polished like the soundtrack of a product launch film. Instrumental only, no vocals.`,
+    negative_prompt:
+      "vocals, singing, speech, ambient, soft, quiet, lo-fi, piano ballad, slow, sleepy, sparse, low quality",
+  };
+}
+
+/**
+ * What a commercial's music is asked for. A launch film (`launchBrief` set)
+ * is cut to a fixed beat and wants drive; the ordinary edit keeps the quiet
+ * bed its storyboard wrote for a film with dialogue.
+ */
+export function filmMusicInput(input: {
+  direction: string;
+  launchBrief?: string | null;
+}): { prompt: string; negative_prompt?: string } {
+  return input.launchBrief
+    ? launchMusicInput({ tone: launchBriefTone(input.launchBrief) })
+    : {
+        prompt: `${input.direction}. Instrumental only, space for dialogue, no vocals.`,
+      };
 }
 
 function round(value: number, grid: number): number {
@@ -269,7 +329,7 @@ const SOUNDS: Record<
   { level: number; lead: boolean; make: (seed: number) => Float32Array }
 > = {
   whoosh: {
-    level: 0.1,
+    level: 0.16,
     lead: true,
     make: (seed) =>
       sweep({
@@ -281,7 +341,7 @@ const SOUNDS: Record<
       }),
   },
   riser: {
-    level: 0.12,
+    level: 0.22,
     lead: true,
     make: (seed) =>
       sweep({
@@ -293,13 +353,13 @@ const SOUNDS: Record<
       }),
   },
   hit: {
-    level: 0.32,
+    level: 0.5,
     lead: false,
     make: (seed) =>
       thump({ seconds: 0.4, from: 110, to: 46, decay: 11, click: 0.5, seed }),
   },
   tick: {
-    level: 0.05,
+    level: 0.08,
     lead: false,
     make: (seed) =>
       thump({
@@ -312,7 +372,7 @@ const SOUNDS: Record<
       }),
   },
   impact: {
-    level: 0.35,
+    level: 0.6,
     lead: false,
     make: (seed) => {
       const body = thump({
@@ -382,7 +442,7 @@ export function wavBytes(track: Float32Array): Uint8Array {
 export interface LaunchMusicFit {
   /** How much faster the music plays so its beat is the film's. */
   tempo: number;
-  /** Seconds dropped from its start so its beats fall on the film's. */
+  /** Seconds dropped from its start so its beats fall on the film's; negative, it starts that much later. */
   trim: number;
   /** Its bars were found too, so a bar starts on the anchor. */
   bars: boolean;
@@ -392,14 +452,29 @@ export interface LaunchMusicFit {
  * How to lay measured music onto the film's grid so a beat (a bar's first,
  * when the bars were found) falls on `anchor`. Null when the music has no
  * clear beat or is not near the asked tempo: it is then used as it came.
+ * `arranged` music was written to the film's own times (its drop where the
+ * film turns), so it only moves to the nearest beat, at most half a beat
+ * either way.
  */
 export function fitLaunchMusic(
   grid: BeatGrid | null,
   anchor: number,
+  arranged = false,
 ): LaunchMusicFit | null {
   if (!grid || grid.confidence < MIN_BEAT_CONFIDENCE) return null;
   const tempo = LAUNCH_BPM / grid.bpm;
   if (Math.abs(tempo - 1) > MAX_TEMPO_CORRECTION) return null;
+  if (arranged) {
+    const off =
+      (((grid.firstBeat / tempo - anchor) % LAUNCH_BEAT_SECONDS) +
+        LAUNCH_BEAT_SECONDS) %
+      LAUNCH_BEAT_SECONDS;
+    return {
+      tempo,
+      trim: off > LAUNCH_BEAT_SECONDS / 2 ? off - LAUNCH_BEAT_SECONDS : off,
+      bars: false,
+    };
+  }
   const bars = grid.barConfidence >= MIN_BAR_CONFIDENCE;
   const unit = bars ? LAUNCH_BAR_SECONDS : LAUNCH_BEAT_SECONDS;
   const first = (bars ? grid.firstDownbeat : grid.firstBeat) / tempo;
@@ -424,9 +499,11 @@ function lineExpression(points: Points): string {
 }
 
 /**
- * How open and how loud the music is through the film: muffled and low under
- * the hook, opening through the build up, wide at the pivot, pulled back for
- * the problem, full from the convergence and up front under the closing card.
+ * How open and how loud the music is through the film: present from the
+ * first frame, opening through the build up, cut to almost nothing for the
+ * last half beat before the pivot and slammed back wide on it, pulled back
+ * for the problem, a short dip and then full from the convergence, and up
+ * front under the closing card.
  */
 export function launchMusicShape(
   spans: LaunchSpans,
@@ -435,45 +512,87 @@ export function launchMusicShape(
   const pivot = round(spans.pivot.start, LAUNCH_BEAT_SECONDS);
   const problem = Math.max(pivot + 0.5, spans.problem.start);
   const convergence = Math.max(
-    problem + 0.5,
+    problem + 1,
     round(spans.convergence.start, LAUNCH_BEAT_SECONDS),
   );
   const voiceEnd = Math.max(convergence + 0.5, spans.reveal.end);
   const build = Math.min(spans.buildUp.start, pivot - 0.6);
   return {
     open: [
-      [0, 0.2],
-      [Math.max(0.1, build), 0.25],
-      [pivot - 0.1, 0.65],
+      [0, 0.45],
+      [Math.max(0.1, build), 0.5],
+      [pivot - 0.3, 0.85],
       [pivot, 1],
       [problem, 1],
-      [problem + 0.4, 0.4],
-      [convergence - 0.1, 0.6],
+      [problem + 0.4, 0.55],
+      [convergence - 0.1, 0.7],
       [convergence, 1],
     ],
     level: [
-      [0, 0.6],
-      [pivot - 0.1, 0.85],
-      [pivot, 1.2],
-      [problem, 1.2],
-      [problem + 0.4, 0.8],
-      [convergence - 0.1, 0.95],
-      [convergence, 1.25],
-      [voiceEnd, 1.25],
-      [Math.min(seconds - 1.3, voiceEnd + 0.5), 1.6],
+      [0, 0.8],
+      [pivot - 0.35, 1],
+      [pivot - 0.25, 0.06],
+      [pivot - 0.03, 0.06],
+      [pivot, 1.3],
+      [problem, 1.3],
+      [problem + 0.4, 0.85],
+      [convergence - 0.3, 1],
+      [convergence - 0.22, 0.3],
+      [convergence - 0.03, 0.3],
+      [convergence, 1.3],
+      [voiceEnd, 1.3],
+      [Math.min(seconds - 1.3, voiceEnd + 0.5), 1.7],
     ],
   };
 }
 
 const STEREO =
   "aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo";
-const MUSIC_VOLUME = 0.32;
 const END_FADE_SECONDS = 1.2;
+/** How far under the voice's loud level the music's sits at level 1, before the voice pushes it down. */
+export const MUSIC_UNDER_VOICE_DB = 6;
+/** The voice's loud level when it could not be measured. */
+const USUAL_VOICE_DB = -20;
+const LOUD_WINDOW_SECONDS = 0.4;
+
+/**
+ * The loud level of mono samples in dB: the level a tenth of its 0.4 s
+ * stretches reach. One number for a voice with pauses in it and for music
+ * with a quiet start. Null for silence.
+ */
+export function loudLevelDb(
+  samples: Float32Array,
+  sampleRate: number,
+): number | null {
+  const size = Math.round(LOUD_WINDOW_SECONDS * sampleRate);
+  const levels: number[] = [];
+  for (let start = 0; start + size <= samples.length; start += size) {
+    let sum = 0;
+    for (let index = start; index < start + size; index += 1)
+      sum += samples[index]! * samples[index]!;
+    levels.push(sum / size);
+  }
+  levels.sort((a, b) => a - b);
+  const loud = levels[Math.floor(levels.length * 0.9)] ?? 0;
+  return loud > 1e-9 ? 10 * Math.log10(loud) : null;
+}
+
+/** What the music is multiplied by so it sits where the mix wants it against this voice. */
+export function launchMusicGain(
+  musicDb: number | null,
+  voiceDb: number | null,
+): number {
+  if (musicDb === null) return 1;
+  const gain =
+    10 ** (((voiceDb ?? USUAL_VOICE_DB) - MUSIC_UNDER_VOICE_DB - musicDb) / 20);
+  return Math.min(4, Math.max(0.05, gain));
+}
 
 /**
  * The film's sound as ffmpeg filter lines that end in `[mix]`: the music
- * laid on the grid and shaped, the made sounds over it, both pulled down
- * while the voice speaks. `voice`, `music` and `sounds` name the inputs.
+ * laid on the grid, shaped and pushed down a little while the voice speaks,
+ * the made sounds over it at their own level. `voice`, `music` and `sounds`
+ * name the inputs.
  */
 export function launchSoundGraph(input: {
   voice: string;
@@ -484,11 +603,16 @@ export function launchSoundGraph(input: {
   musicSeconds: number;
   fit: LaunchMusicFit | null;
   shape: { open: Points; level: Points };
+  /** From `launchMusicGain`. */
+  gain: number;
 }): string[] {
   const { seconds, fit } = input;
-  const fitted = fit
-    ? `atempo=${fit.tempo.toFixed(5)},atrim=start=${fit.trim.toFixed(4)},asetpts=PTS-STARTPTS,`
-    : "";
+  const laid = !fit
+    ? ""
+    : fit.trim >= 0
+      ? `atrim=start=${fit.trim.toFixed(4)},asetpts=PTS-STARTPTS,`
+      : `adelay=${Math.round(-fit.trim * 1000)}:all=1,`;
+  const fitted = fit ? `atempo=${fit.tempo.toFixed(5)},${laid}` : "";
   // Music that ends before the film repeats from a bar line, so its beat holds.
   const left = fit
     ? input.musicSeconds / fit.tempo - fit.trim
@@ -513,11 +637,12 @@ export function launchSoundGraph(input: {
     "[m_fit]asplit=2[m_low][m_high]",
     `[m_low]lowpass=f=700,volume=volume='1-(${open})':eval=frame[m_under]`,
     `[m_high]volume=volume='${open}':eval=frame[m_over]`,
-    `[m_under][m_over]amix=inputs=2:duration=first:normalize=0,volume=volume='${MUSIC_VOLUME}*(${level})':eval=frame,afade=t=out:st=${fadeFrom}:d=${END_FADE_SECONDS}[score]`,
-    `[${input.sounds}]${STEREO},apad,atrim=duration=${seconds.toFixed(3)}[made]`,
-    "[score][made]amix=inputs=2:duration=first:normalize=0[under]",
+    // A shallow cut where speech is read keeps the words clear over louder music.
+    `[m_under][m_over]amix=inputs=2:duration=first:normalize=0,equalizer=f=2200:t=o:w=1.6:g=-3,volume=volume='${input.gain.toFixed(4)}*(${level})':eval=frame,afade=t=out:st=${fadeFrom}:d=${END_FADE_SECONDS}[score]`,
     `[${input.voice}]asplit=2[dialogue][key]`,
-    "[under][key]sidechaincompress=threshold=0.025:ratio=4:attack=10:release=240[bed]",
+    "[score][key]sidechaincompress=threshold=0.02:ratio=1.8:attack=5:release=120[ducked]",
+    `[${input.sounds}]${STEREO},apad,atrim=duration=${seconds.toFixed(3)}[made]`,
+    "[ducked][made]amix=inputs=2:duration=first:normalize=0[bed]",
     "[dialogue][bed]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[mix]",
   ];
 }

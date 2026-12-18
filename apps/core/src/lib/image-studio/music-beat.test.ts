@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { noiseSource } from "./launch-film-music";
-import { BEAT_SAMPLE_RATE, beatGrid } from "./music-beat";
+import { BEAT_SAMPLE_RATE, beatGrid, musicDrive } from "./music-beat";
 
 /** A drum loop: a hat on every beat and a low kick on every fourth. */
 function loop(input: {
@@ -86,5 +86,24 @@ describe("beatGrid", () => {
     }
     expect(beatGrid(new Float32Array(10 * BEAT_SAMPLE_RATE))).toBeNull();
     expect(beatGrid(new Float32Array(100))).toBeNull();
+  });
+});
+
+describe("musicDrive", () => {
+  it("tells a kick on the beat from a held bass note", () => {
+    const drums = loop({ bpm: 120, seconds: 20, firstBeat: 0.1 });
+    const grid = beatGrid(drums, 120)!;
+    const kick = musicDrive(drums, grid);
+    const held = Float32Array.from(
+      { length: 20 * BEAT_SAMPLE_RATE },
+      (_, n) => 0.5 * Math.sin((2 * Math.PI * 60 * n) / BEAT_SAMPLE_RATE),
+    );
+    const pad = musicDrive(held, grid);
+    expect(kick.kickDb).toBeGreaterThan(10);
+    expect(Math.abs(pad.kickDb)).toBeLessThan(1);
+    expect(kick.beatStrength).toBeGreaterThan(2);
+    expect(pad.beatStrength).toBeLessThan(kick.beatStrength);
+    // The held note is all bass; the drum loop's hats are not.
+    expect(pad.lowDb).toBeGreaterThan(kick.lowDb);
   });
 });

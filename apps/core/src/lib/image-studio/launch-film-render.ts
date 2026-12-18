@@ -23,10 +23,12 @@ import {
   type LaunchSound,
   launchCutTimes,
   launchKeyScenes,
+  launchMusicGain,
   launchMusicShape,
   launchSoundGraph,
   launchSounds,
   launchSoundTrack,
+  loudLevelDb,
   wavBytes,
 } from "./launch-film-music";
 import {
@@ -418,27 +420,46 @@ export interface LaunchSoundPlan {
   sounds: LaunchSound[];
   /** The cut the music's bar is laid on: the pivot's, else the film's start. */
   anchor: number;
+  /** What the music is multiplied by to sit under this voice. */
+  gain: number;
 }
 
-/** Measures a film's music and decides how it is laid under the cuts. */
+/** Measures a film's music and voice and decides how the music is laid under the cuts. */
 export async function launchSoundPlan(input: {
   scenes: LaunchScene[];
   seconds: number;
   spans: LaunchSpans;
   music: Uint8Array;
+  /** The film's voice: the music's level is set against it. */
+  voice?: Uint8Array;
+  /** The music was written to this film's times, so only its beat is nudged. */
+  arranged?: boolean;
   /** How long reading the music may take. */
   timeoutMs?: number;
 }): Promise<LaunchSoundPlan> {
+  const startedAt = Date.now();
   const samples = await decodeForBeats(input.music, input.timeoutMs);
+  const voice = input.voice
+    ? await decodeForBeats(
+        input.voice,
+        input.timeoutMs === undefined
+          ? undefined
+          : input.timeoutMs - (Date.now() - startedAt),
+      )
+    : null;
   const beat = beatGrid(samples, LAUNCH_BPM);
   const pivot = launchKeyScenes(input.scenes, input.spans).pivot;
   const anchor = pivot === null ? 0 : launchCutTimes(input.scenes)[pivot]!;
   return {
     beat,
-    fit: fitLaunchMusic(beat, anchor),
+    fit: fitLaunchMusic(beat, anchor, input.arranged),
     musicSeconds: samples.length / BEAT_SAMPLE_RATE,
     sounds: launchSounds(input.scenes, input.seconds, input.spans),
     anchor,
+    gain: launchMusicGain(
+      loudLevelDb(samples, BEAT_SAMPLE_RATE),
+      voice && loudLevelDb(voice, BEAT_SAMPLE_RATE),
+    ),
   };
 }
 
@@ -469,6 +490,8 @@ export async function assembleLaunchFilm(input: {
    */
   sound?: {
     spans: LaunchSpans;
+    /** The music was written to this film's times: see `launchSoundPlan`. */
+    arranged?: boolean;
     onPlan?: (plan: LaunchSoundPlan) => void;
     onFallback?: (error: unknown) => void;
   };
@@ -575,6 +598,8 @@ export async function assembleLaunchFilm(input: {
           seconds: input.seconds,
           spans: input.sound.spans,
           music: input.music,
+          voice: input.voice,
+          ...(input.sound.arranged ? { arranged: true } : {}),
           timeoutMs: deadline - Date.now() - PLAIN_MIX_RESERVE_MS,
         });
         await writeFile(
@@ -592,6 +617,7 @@ export async function assembleLaunchFilm(input: {
               musicSeconds: report.musicSeconds,
               fit: report.fit,
               shape: launchMusicShape(input.sound.spans, input.seconds),
+              gain: report.gain,
             }),
             `[mix]${LOUDNESS},${CEILING}[audio]`,
           ],

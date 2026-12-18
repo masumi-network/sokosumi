@@ -2,17 +2,22 @@ import { describe, expect, it } from "vitest";
 
 import type { LaunchScene, LaunchSpans } from "./launch-film";
 import {
+  filmMusicInput,
   fitLaunchMusic,
   LAUNCH_BAR_SECONDS,
   LAUNCH_BEAT_SECONDS,
+  launchBriefTone,
   launchCutTimes,
   launchKeyScenes,
   launchLogoTime,
-  launchMusicPrompt,
+  launchMusicGain,
+  launchMusicInput,
   launchMusicShape,
   launchSoundGraph,
   launchSounds,
   launchSoundTrack,
+  loudLevelDb,
+  MUSIC_UNDER_VOICE_DB,
   SOUND_SAMPLE_RATE,
   snapLaunchScenes,
   wavBytes,
@@ -249,11 +254,17 @@ describe("launchSoundGraph", () => {
       }
       return last;
     };
-    expect(value(shape.open, 1)).toBeLessThan(0.35);
+    expect(value(shape.open, 1)).toBeLessThan(0.6);
     expect(value(shape.open, 10.6)).toBe(1);
-    expect(value(shape.open, 15)).toBeLessThan(0.6);
+    expect(value(shape.open, 15)).toBeLessThan(0.75);
     expect(value(shape.open, 20)).toBe(1);
+    // Heard from the first frame, not a whisper under the hook.
+    expect(value(shape.level, 1)).toBeGreaterThanOrEqual(0.8);
     expect(value(shape.level, 1)).toBeLessThan(value(shape.level, 20));
+    // Almost silent for the last half beat before the pivot, then at full weight on it.
+    expect(value(shape.level, 10.35)).toBeLessThan(0.1);
+    expect(value(shape.level, 10.5)).toBe(value(shape.level, 20));
+    expect(value(shape.level, 15)).toBeLessThan(value(shape.level, 11));
     expect(value(shape.level, 28)).toBeGreaterThan(value(shape.level, 20));
     for (const points of [shape.open, shape.level])
       for (let index = 1; index < points.length; index += 1)
@@ -269,9 +280,15 @@ describe("launchSoundGraph", () => {
       musicSeconds: 32.8,
       fit: { tempo: 1.0256, trim: 0.6, bars: true },
       shape,
+      gain: 0.5,
     }).join(";");
     expect(graph).toContain("atempo=1.02560,atrim=start=0.6000");
-    expect(graph).toContain("sidechaincompress");
+    expect(graph).toContain("volume=volume='0.5000*(");
+    // The voice pushes the music down a little; the made sounds are added after, at their own level.
+    expect(graph).toContain(
+      "[score][key]sidechaincompress=threshold=0.02:ratio=1.8:attack=5:release=120[ducked]",
+    );
+    expect(graph).toContain("[ducked][made]amix");
     expect(graph).toContain("lowpass=f=700");
     expect(graph).toContain("afade=t=out:st=28.800");
     expect(graph.endsWith("[mix]")).toBe(true);
@@ -286,6 +303,7 @@ describe("launchSoundGraph", () => {
       musicSeconds: 21,
       fit: { tempo: 1, trim: 0.6, bars: true },
       shape,
+      gain: 0.5,
     }).join(";");
     expect(graph).toContain(`aloop=loop=-1:size=${44100 * 20}`);
   });
@@ -299,17 +317,111 @@ describe("launchSoundGraph", () => {
       musicSeconds: 32,
       fit: null,
       shape,
+      gain: 0.5,
     }).join(";");
     expect(graph).not.toContain("atempo");
   });
+
+  it("starts arranged music later when its beat is ahead of the film's", () => {
+    const graph = launchSoundGraph({
+      voice: "voice",
+      music: "2:a",
+      sounds: "3:a",
+      seconds: 30,
+      musicSeconds: 32,
+      fit: { tempo: 1, trim: -0.12, bars: false },
+      shape,
+      gain: 0.5,
+    }).join(";");
+    expect(graph).toContain("atempo=1.00000,adelay=120:all=1,");
+    expect(graph).not.toContain("atrim=start");
+  });
 });
 
-describe("launchMusicPrompt", () => {
-  it("asks for the film's direction at the fixed tempo", () => {
-    const prompt = launchMusicPrompt("Warm analog synths, confident. ");
-    expect(
-      prompt.startsWith("Warm analog synths, confident. Exactly 120 BPM"),
-    ).toBe(true);
+describe("fitLaunchMusic for arranged music", () => {
+  it("moves it to the nearest beat only, earlier or later", () => {
+    const late = fitLaunchMusic(grid({ firstBeat: 0.6 }), 8.5, true)!;
+    expect(late.trim).toBeCloseTo(0.1, 6);
+    expect(late.bars).toBe(false);
+    const early = fitLaunchMusic(grid({ firstBeat: 0.4 }), 8.5, true)!;
+    expect(early.trim).toBeCloseTo(-0.1, 6);
+  });
+});
+
+describe("launchMusicInput", () => {
+  it("asks for a track with drive at the fixed tempo, never a quiet bed", () => {
+    const { prompt, negative_prompt } = launchMusicInput({});
+    expect(prompt).toContain("Exactly 120 BPM");
+    expect(prompt).toContain("four-on-the-floor kick");
+    expect(prompt).toContain("High energy");
     expect(prompt).toContain("no vocals");
+    expect(prompt).not.toMatch(/\b(soft|lo-fi|light|bed|space for)\b/i);
+    expect(negative_prompt).toContain("ambient");
+    expect(negative_prompt).toContain("vocals");
+  });
+
+  it("follows the brand's tone and the pace asked for", () => {
+    const bold = launchMusicInput({ tone: "Bold, fearless, punchy" }).prompt;
+    const calm = launchMusicInput({ tone: "Calm, warm and caring" }).prompt;
+    expect(bold).toContain("launch anthem");
+    expect(calm).toContain("Warm, confident modern pop");
+    // A calm brand still gets a kick on every beat, at a steady pace.
+    expect(calm).toContain("four-on-the-floor kick");
+    expect(calm).toContain("Confident and upbeat");
+    expect(
+      launchMusicInput({ tone: "Calm, warm", pace: "driving" }).prompt,
+    ).toContain("High energy");
+  });
+
+  it("reads the tone from the brand's facts", () => {
+    expect(
+      launchBriefTone("NMKR\nPalette: #000\nTone: Bold and direct\nMore"),
+    ).toBe("Bold and direct");
+    expect(launchBriefTone("NMKR\nNo such line")).toBe("");
+  });
+
+  it("gives a launch film its own track and leaves the storyboard's soft line out", () => {
+    const launch = filmMusicInput({
+      direction: "A sparse pulse on muted electric piano",
+      launchBrief: "NMKR\nTone: Bold and direct",
+    });
+    expect(launch.prompt).toContain("Exactly 120 BPM");
+    expect(launch.prompt).toContain("launch anthem");
+    expect(launch.prompt).not.toContain("electric piano");
+    expect(launch.negative_prompt).toContain("piano ballad");
+  });
+
+  it("asks for an ordinary commercial's music as its storyboard wrote it", () => {
+    expect(filmMusicInput({ direction: "Quiet piano" })).toEqual({
+      prompt: "Quiet piano. Instrumental only, space for dialogue, no vocals.",
+    });
+    expect(
+      filmMusicInput({ direction: "Quiet piano", launchBrief: null }).prompt,
+    ).not.toContain("BPM");
+  });
+});
+
+describe("launchMusicGain", () => {
+  const tone = (amplitude: number, seconds: number) =>
+    Float32Array.from({ length: seconds * 8000 }, (_, n) =>
+      n % 2 ? amplitude : -amplitude,
+    );
+
+  it("measures the loud stretches, not the pauses", () => {
+    const voice = new Float32Array(8000 * 10);
+    voice.set(tone(0.1, 3), 0);
+    expect(loudLevelDb(voice, 8000)).toBeCloseTo(-20, 1);
+    expect(loudLevelDb(new Float32Array(8000 * 4), 8000)).toBeNull();
+  });
+
+  it("sets the music one distance under the voice, however loud it came", () => {
+    const under = (db: number) => 10 ** ((db - MUSIC_UNDER_VOICE_DB) / 20);
+    expect(launchMusicGain(-20, -20)).toBeCloseTo(under(0), 6);
+    expect(launchMusicGain(-8, -20)).toBeCloseTo(under(-12), 6);
+    expect(launchMusicGain(-31, -20)).toBeCloseTo(under(11), 6);
+    expect(launchMusicGain(-31, null)).toBeCloseTo(under(11), 6);
+    // Silence is not turned up, and nothing is turned up without end.
+    expect(launchMusicGain(null, -20)).toBe(1);
+    expect(launchMusicGain(-70, -20)).toBe(4);
   });
 });

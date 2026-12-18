@@ -215,6 +215,67 @@ export function beatGrid(
   };
 }
 
+export interface MusicDrive {
+  /** How far the bass on the beats stands over the bass between them, in dB: a kick drum on every beat reads high, a held pad near 0. */
+  kickDb: number;
+  /** The part of the music's energy that is bass (under about 150 Hz), in dB below the whole. */
+  lowDb: number;
+  /** The mean rise in loudness on the beats over the mean rise anywhere: 1 is no beat at all. */
+  beatStrength: number;
+}
+
+/**
+ * How hard music with this beat pushes: plain numbers to tell a track with a
+ * kick and a bass from a soft bed, and to pick the strongest of a few.
+ */
+export function musicDrive(samples: Float32Array, grid: BeatGrid): MusicDrive {
+  const alpha = 1 - Math.exp((-2 * Math.PI * 150) / BEAT_SAMPLE_RATE);
+  const low = new Float32Array(samples.length);
+  let bass = 0;
+  let total = 0;
+  let lowTotal = 0;
+  for (let index = 0; index < samples.length; index += 1) {
+    bass += alpha * (samples[index]! - bass);
+    low[index] = bass * bass;
+    total += samples[index]! * samples[index]!;
+    lowTotal += low[index]!;
+  }
+  const window = Math.round(0.08 * BEAT_SAMPLE_RATE);
+  const energy = (time: number) => {
+    const start = Math.round(time * BEAT_SAMPLE_RATE);
+    if (start < 0 || start + window > low.length) return null;
+    let sum = 0;
+    for (let index = start; index < start + window; index += 1)
+      sum += low[index]!;
+    return sum / window;
+  };
+  let on = 0;
+  let off = 0;
+  let count = 0;
+  for (const beat of grid.beats) {
+    const hit = energy(beat);
+    const between = energy(beat + grid.beatSeconds / 2);
+    if (hit === null || between === null) continue;
+    on += hit;
+    off += between;
+    count += 1;
+  }
+  const { all } = onsets(samples);
+  let mean = 0;
+  for (const value of all) mean += value;
+  mean /= Math.max(1, all.length);
+  const onBeats = comb(
+    all,
+    grid.beatSeconds * FRAMES_PER_SECOND,
+    grid.firstBeat * FRAMES_PER_SECOND,
+  );
+  return {
+    kickDb: count ? 10 * Math.log10((on + 1e-12) / (off + 1e-12)) : 0,
+    lowDb: 10 * Math.log10((lowTotal + 1e-12) / (total + 1e-12)),
+    beatStrength: mean > 0 ? onBeats / mean : 0,
+  };
+}
+
 /** Any audio file as mono samples at `BEAT_SAMPLE_RATE`. */
 export async function decodeForBeats(
   audio: Uint8Array,

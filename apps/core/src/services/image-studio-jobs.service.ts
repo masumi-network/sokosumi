@@ -165,7 +165,7 @@ import {
   readLaunchState,
   saveLaunchState,
 } from "@/lib/image-studio/launch-film";
-import { launchMusicPrompt } from "@/lib/image-studio/launch-film-music";
+import { filmMusicInput } from "@/lib/image-studio/launch-film-music";
 import {
   composeStudioProductCutout,
   isFlatStudioCutout,
@@ -4050,12 +4050,13 @@ async function continueCommercial(
   } else {
     input = {
       ...buildTalkingVideoMusicInput(),
-      // A launch film is cut to a fixed beat, so its music is asked for at it.
-      prompt:
-        film.launch && getEnv().CMO_VIDEO_MUSIC === "on"
-          ? launchMusicPrompt(film.story.music)
-          : film.story.music +
-            ". Instrumental only, space for dialogue, no vocals.",
+      ...filmMusicInput({
+        direction: film.story.music,
+        launchBrief:
+          film.launch && getEnv().CMO_VIDEO_MUSIC === "on"
+            ? film.launch.brief
+            : null,
+      }),
     };
   }
   if (convertCreditsToCents(filmCredits(film)) > (job.chargedCents ?? 0n))

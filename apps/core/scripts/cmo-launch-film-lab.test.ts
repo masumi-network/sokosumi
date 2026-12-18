@@ -21,6 +21,9 @@
  *                          its saved scenes, parts and voice (no model spend)
  * FILM_MUSIC               the music file; default: FILM_FROM/music.wav. Make
  *                          one at the launch tempo with pnpm cmo:music-lab
+ * FILM_MUSIC_ARRANGED      set when the music was written to this film's times
+ *                          (pnpm cmo:music-lab with MUSIC_FILM): it is laid
+ *                          as it is, moved only to the nearest beat
  * FILM_SOUND               "off" cuts with the plain mix, as CMO_VIDEO_MUSIC=off
  *
  * Beside the film it writes sound.txt (every cut against the measured beat,
@@ -174,6 +177,7 @@ it.skipIf(!from)("launch film lab", { timeout: 3_600_000 }, async () => {
         ? {
             sound: {
               spans,
+              ...(process.env.FILM_MUSIC_ARRANGED ? { arranged: true } : {}),
               onPlan: (made) => {
                 sound = made;
               },
