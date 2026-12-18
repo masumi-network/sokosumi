@@ -58,7 +58,7 @@ describe("AlexaApprovedBadge on CMO Calendar", () => {
     const img = container.querySelector("img");
     expect(img?.getAttribute("src")).toBe("/images/alexa.jpg");
     expect(container.textContent).toContain(
-      "Alexa-Approved · Reviewed by our CMO",
+      "Alexa-Approved · Reviewed by our human CMO",
     );
   });
 
@@ -94,7 +94,7 @@ describe("AlexaApprovedBadge on CMO Calendar", () => {
     expect(badges.length).toBeGreaterThanOrEqual(2);
     expect(container.textContent).toContain("Alexa-Approved");
     expect(container.textContent).toContain(
-      "Alexa-Approved · Reviewed by our CMO",
+      "Alexa-Approved · Reviewed by our human CMO",
     );
   });
 });

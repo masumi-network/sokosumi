@@ -11,7 +11,7 @@ export function AlexaApprovedBadge({
   reviewerName?: string;
   compact?: boolean;
 }) {
-  const fullLabel = `${reviewerName}-Approved · Reviewed by our CMO`;
+  const fullLabel = `${reviewerName}-Approved · Reviewed by our human CMO`;
   return (
     <span
       className={compact ? "alexa-badge alexa-badge-compact" : "alexa-badge"}
