@@ -15,6 +15,7 @@ import { WorkspaceCalendar } from "./workspace-calendar";
 
 const {
   isMobileMock,
+  localeMock,
   urlUpdates,
   refreshMock,
   patchConnectionMock,
@@ -24,6 +25,7 @@ const {
   openTaskMock,
 } = vi.hoisted(() => ({
   isMobileMock: vi.fn(() => false),
+  localeMock: vi.fn(() => "en-US"),
   urlUpdates: [] as URLSearchParams[],
   refreshMock: vi.fn(),
   patchConnectionMock: vi.fn(),
@@ -35,9 +37,11 @@ const {
 
 vi.mock("next-intl", async () => {
   const { createTestFormatter } = await import("@/test/intl-formatter");
-  const formatter = createTestFormatter({ locale: "en-US" });
+  const formatters = new Map(
+    ["en-US", "de"].map((locale) => [locale, createTestFormatter({ locale })]),
+  );
   return {
-    useFormatter: () => formatter,
+    useFormatter: () => formatters.get(localeMock())!,
     useLocale: () => "en",
     useNow: () => new Date(),
     useTranslations: () =>
@@ -300,6 +304,7 @@ describe("WorkspaceCalendar", () => {
   beforeEach(() => {
     document.cookie = "sokosumi.calendar=; path=/; max-age=0";
     isMobileMock.mockReturnValue(false);
+    localeMock.mockReturnValue("en-US");
     vi.stubGlobal("Intl", Intl);
   });
 
@@ -795,6 +800,37 @@ describe("WorkspaceCalendar", () => {
     fireEvent.wheel(grid, { deltaX: 200, deltaY: 4 });
     await waitFor(() =>
       expect(urlUpdates.at(-1)?.get("date")).toBe("2026-12-08"),
+    );
+  });
+
+  it("shows a new user the how-to-add empty state, not the filter one", () => {
+    renderCalendar("?view=week&timezone=UTC", { items: [] });
+    expect(screen.getByText("empty.nothingComing")).toBeInTheDocument();
+    expect(screen.queryByText("empty.filtered")).toBeNull();
+  });
+
+  // Ranges come from Intl, which pads the dash with thin spaces.
+  const heading = () =>
+    screen.getByRole("heading", { level: 1 }).textContent?.replace(/\s/g, " ");
+
+  it.each([
+    ["en-US", "2026-12-16", "Dec 14 – 20 2026"],
+    ["en-US", "2026-12-02", "Nov 30 – Dec 6 2026"],
+    ["en-US", "2026-12-30", "Dec 28, 2026 – Jan 3, 2027"],
+    ["de", "2026-12-16", "14.–20. Dez. 2026"],
+  ])("heads the %s week of %s the locale's way", (locale, date, expected) => {
+    localeMock.mockReturnValue(locale);
+    renderCalendar(`?view=week&timezone=UTC&date=${date}`);
+    expect(heading()).toBe(expected);
+  });
+
+  it("shows both years of a phone's range across New Year", () => {
+    isMobileMock.mockReturnValue(true);
+    renderCalendar("?view=week&timezone=UTC&date=2026-12-30");
+    expect(heading()).toBe("Dec 30, 2026 – Jan 1, 2027");
+    // Wraps, so the phone's narrow row cannot cut the end year off.
+    expect(screen.getByRole("heading", { level: 1 })).toHaveClass(
+      "max-md:whitespace-normal",
     );
   });
 

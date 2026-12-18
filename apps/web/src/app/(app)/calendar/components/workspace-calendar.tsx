@@ -489,16 +489,19 @@ function WorkspaceCalendarView({
           : isMobile
             ? dayKeys(cursor, 3)
             : dayKeys(weekStart, 7);
+  const noon = (key: string) => new Date(`${key}T12:00:00Z`);
   const day = (key: string, options: DateTimeFormatOptions) =>
-    format.dateTime(new Date(`${key}T12:00:00Z`), {
-      ...options,
-      timeZone: "UTC",
-    });
-  // The year sits beside the title in muted text, like Apple's.
+    format.dateTime(noon(key), { ...options, timeZone: "UTC" });
+  const first = days[0]!;
+  const last = days[days.length - 1]!;
+  const isRange = view === "week" || view === "team";
+  // A range across New Year names both years itself, on phones too.
+  const spansYears = isRange && first.slice(0, 4) !== last.slice(0, 4);
+  // Otherwise the year sits beside the title in muted text, like Apple's.
   const titleYear =
-    view === "agenda"
+    view === "agenda" || spansYears
       ? null
-      : (days[view === "month" ? 10 : days.length - 1] ?? cursor).slice(0, 4);
+      : (view === "month" ? (days[10] ?? cursor) : last).slice(0, 4);
   const title =
     view === "month"
       ? day(cursor, { month: "long" })
@@ -510,15 +513,12 @@ function WorkspaceCalendarView({
               month: "short",
               day: "numeric",
             })
-          : `${day(days[0]!, { month: "short", day: "numeric" })} – ${day(
-              days[days.length - 1]!,
-              {
-                ...(days[0]!.slice(0, 7) === days[days.length - 1]!.slice(0, 7)
-                  ? {}
-                  : { month: "short" }),
-                day: "numeric",
-              },
-            )}`;
+          : format.dateTimeRange(noon(first), noon(last), {
+              month: "short",
+              day: "numeric",
+              ...(spansYears ? { year: "numeric" } : {}),
+              timeZone: "UTC",
+            });
 
   function openSearch() {
     setSearchOpen(true);
@@ -1193,10 +1193,8 @@ function WorkspaceCalendarView({
   const viewingAs = state.viewAs
     ? people.find((person) => person.id === state.viewAs)
     : null;
-  const filtered =
-    needle !== "" ||
-    shownTypes.length < availableTypes.length ||
-    state.people !== null;
+  // Layers only add to the defaults, so a switched-off one is not a filter.
+  const filtered = needle !== "" || state.people !== null;
 
   const emptyState: ReactNode =
     embed === "leave"
@@ -1420,13 +1418,18 @@ function WorkspaceCalendarView({
             the title takes its own line instead of being cut by the controls. */}
         <div className="@container/calendar-toolbar flex min-h-13 shrink-0 items-center gap-2 px-3 py-1 md:flex-wrap md:px-4">
           <h1
-            className="min-w-0 truncate text-lg font-semibold outline-none md:@max-3xl/calendar-toolbar:basis-full"
+            className={cn(
+              "min-w-0 truncate text-lg font-semibold outline-none md:@max-3xl/calendar-toolbar:basis-full",
+              // Two years do not fit a phone's row: wrap instead of cutting one off.
+              spansYears && "max-md:text-base max-md:whitespace-normal",
+            )}
             data-calendar-heading
             tabIndex={-1}
           >
             {title}
             {titleYear ? (
-              <span className="text-muted-foreground ms-1.5 font-normal max-md:hidden">
+              <span className="text-muted-foreground font-normal max-md:hidden">
+                {" "}
                 {titleYear}
               </span>
             ) : null}

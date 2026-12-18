@@ -96,10 +96,6 @@ test("a new user's Calendar opens on today, then shows a new event", async ({
 test("a new user's empty Calendar does not say it is filtered", async ({
   signedInPage: page,
 }, testInfo) => {
-  test.fail(
-    true,
-    "workspace-calendar.tsx:1196-1199: default-off layers count as a filter for a new user",
-  );
   test.setTimeout(60_000);
   const size = testInfo.project.name;
 

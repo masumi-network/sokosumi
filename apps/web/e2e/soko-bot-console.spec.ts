@@ -181,10 +181,6 @@ test("a mentioned question titles the workspace bot's activity row", async ({
   page,
   baseURL,
 }, testInfo) => {
-  test.fail(
-    true,
-    "rooms-client.tsx:2982: addMention leaves caret before the inserted mention chip",
-  );
   test.setTimeout(240_000);
   const errors = collectPageErrors(page);
 
@@ -229,12 +225,16 @@ test("a mentioned question titles the workspace bot's activity row", async ({
     )
     .toBe(true);
 
-  await row.click();
   const turn = page.locator("li").filter({ has: row });
   const asked = turn.getByText("@studio-helper what is your name?", {
     exact: true,
   });
-  await expect(asked).toHaveCount(2);
+  // The row is a toggle: it starts open if the turn was still running, and a
+  // click before hydration is lost. Open it, do not flip it.
+  await expect(async () => {
+    if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
+    await expect(asked).toHaveCount(2, { timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   const turnText = (await turn.textContent()) ?? "";
   expect(turnText, "built prompt in the turn").not.toContain("CONTEXT");
   expect(turnText, "built prompt in the turn").not.toContain("mentioned you");
