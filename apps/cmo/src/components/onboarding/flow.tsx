@@ -376,8 +376,19 @@ export function OnboardingFlow({
               answerBrand({ questionId, answer, note })
             }
             onApprove={async () => {
+              const confirmed = await actions.approveBrandBrain();
+              setOverview(confirmed);
+              // Core runs one turn per bot and starts the plan itself when
+              // the research turn ends, so asking while it still wraps up
+              // would only be refused: the Plan step waits for the hand-off.
+              if (
+                confirmed.work?.kind === "research" &&
+                confirmed.work.status === "running"
+              ) {
+                setViewing(null);
+                return null;
+              }
               autoStrategyAttemptedRef.current = overview.projectId;
-              setOverview(await actions.approveBrandBrain());
               // Cuso starts the plan when the research ends, so it is often
               // written or under way: asking again hands back the one he is
               // writing. A no is already Core's to fix on its section.

@@ -10,11 +10,24 @@ const mocks = vi.hoisted(() => ({
   requireCmoStrategyFitted: vi.fn(),
   approveMarketingStrategy: vi.fn(),
   approveCmoDraft: vi.fn(),
+  sendCmoNewsletterIssue: vi.fn(),
+  listCmoAdCampaigns: vi.fn(),
+  setCmoAdCampaignStatus: vi.fn(),
+  storedSearchReviews: vi.fn(),
+  decideCmoAdChange: vi.fn(),
   verificationCreate: vi.fn(),
   verificationFindFirst: vi.fn(),
   verificationDeleteMany: vi.fn(),
   marketingStrategyFindFirst: vi.fn(),
   socialPostFindFirst: vi.fn(),
+  newsletterIssueFindFirst: vi.fn(),
+  newsletterSendingDomainFindUnique: vi.fn(),
+  newsletterSubscriberCount: vi.fn(),
+  assertCmoAdCampaignLaunchable: vi.fn(),
+  getProjectAdCampaignDetails: vi.fn(),
+  renderNewsletterIssuePreview: vi.fn(),
+  publicDriveUrl: vi.fn(),
+  CmoError: class CmoError extends Error {},
 }));
 
 vi.mock("@/lib/db/prisma", () => ({
@@ -30,9 +43,19 @@ vi.mock("@/lib/db/prisma", () => ({
     socialPost: {
       findFirst: mocks.socialPostFindFirst,
     },
+    newsletterIssue: {
+      findFirst: mocks.newsletterIssueFindFirst,
+    },
+    newsletterSendingDomain: {
+      findUnique: mocks.newsletterSendingDomainFindUnique,
+    },
+    newsletterSubscriber: {
+      count: mocks.newsletterSubscriberCount,
+    },
   },
 }));
 vi.mock("@/services/cmo-cuso.service", () => ({
+  CmoError: mocks.CmoError,
   requireCuso: mocks.requireCuso,
   startCmoProductionForProject: mocks.startCmoProductionForProject,
 }));
@@ -64,13 +87,38 @@ vi.mock("@/services/marketing-strategy.service", async (importOriginal) => {
 vi.mock("@/services/cmo-drafts.service", () => ({
   approveCmoDraft: mocks.approveCmoDraft,
 }));
+vi.mock("@/services/cmo-newsletter.service", () => ({
+  sendCmoNewsletterIssue: mocks.sendCmoNewsletterIssue,
+}));
+vi.mock("@/services/cmo-ads.service", () => ({
+  assertCmoAdCampaignLaunchable: mocks.assertCmoAdCampaignLaunchable,
+  listCmoAdCampaigns: mocks.listCmoAdCampaigns,
+  setCmoAdCampaignStatus: mocks.setCmoAdCampaignStatus,
+}));
+vi.mock("@/services/project-ad-accounts.service", () => ({
+  getProjectAdCampaignDetails: mocks.getProjectAdCampaignDetails,
+}));
+vi.mock("@/services/newsletter-issues.service", () => ({
+  renderNewsletterIssuePreview: mocks.renderNewsletterIssuePreview,
+}));
+vi.mock("@/lib/drive-blob", () => ({
+  publicDriveUrl: mocks.publicDriveUrl,
+}));
+vi.mock("@/services/cmo-ad-tuning.service", () => ({
+  storedSearchReviews: mocks.storedSearchReviews,
+  decideCmoAdChange: mocks.decideCmoAdChange,
+}));
 
 import { SocialAccountChoiceRequiredError } from "@/helpers/social-account-choice";
+import type { Cuso } from "@/services/cmo-cuso.service";
 
 import {
   buildCmoPolarDoneUrls,
   createCmoHumanApprovalLink,
   createCmoMcpCallbacksRouter,
+  readAdResumeApprovalSnapshot,
+  readDraftApprovalSnapshot,
+  readNewsletterSendApprovalSnapshot,
   signCmoPolarDoneState,
   signCmoSocialCallbackState,
   verifyCmoPolarDoneState,
@@ -81,17 +129,132 @@ const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
 const WORKSPACE_ID = "22222222-2222-4222-8222-222222222222";
 const STRATEGY_ID = "44444444-4444-4444-8444-444444444444";
 const POST_ID = "55555555-5555-4555-8555-555555555555";
+const ISSUE_ID = "66666666-6666-4666-8666-666666666666";
+const NEWSLETTER_ID = "77777777-7777-4777-8777-777777777777";
+const ACCOUNT_ID = "88888888-8888-4888-8888-888888888888";
+const REVIEW_ID = "99999999-9999-4999-8999-999999999999";
 const USER_ID = "user-cmo-1";
 const STRATEGY_UPDATED_AT = new Date("2026-11-29T12:00:00.000Z");
+const FUTURE_SEND = "2099-12-20T15:00:00.000Z";
+const CUSO = {
+  projectId: PROJECT_ID,
+  workspaceId: WORKSPACE_ID,
+  businessName: "acme.io",
+  sokoBotId: "33333333-3333-4333-8333-333333333333",
+} as Cuso;
+
+function media(name: string, kind: string) {
+  return { name, kind, pathname: `drive/${name}` };
+}
+
+function draftPost() {
+  return {
+    id: POST_ID,
+    provider: "x",
+    status: "NEEDS_APPROVAL",
+    revision: 3,
+    text: "Launch day post copy",
+    firstComment: "Link in the first comment",
+    media: [media("launch.png", "image")],
+    quotedPostId: "quoted-post",
+    quotedPost: { text: "The post being quoted" },
+    scheduledAt: new Date("2099-12-01T14:00:00.000Z"),
+    timezone: "Europe/Zurich",
+    socialConnectionId: "connection-1",
+    socialConnection: { externalHandle: "@acme", displayName: "Acme" },
+    threadParts: [
+      {
+        position: 0,
+        text: "Second part of the thread",
+        media: [media("part-two.mp4", "video")],
+      },
+    ],
+  };
+}
+
+function newsletterRow() {
+  return {
+    senderName: "Acme Founder",
+    replyTo: "hello@acme.io",
+    brand: { primaryColor: "#111111" },
+  };
+}
+
+function newsletterIssue() {
+  return {
+    id: ISSUE_ID,
+    newsletterId: NEWSLETTER_ID,
+    subject: "December product update",
+    previewText: "What shipped this month",
+    template: "TEXT",
+    content: [{ type: "text", text: "Hello subscribers." }],
+    status: "DRAFT",
+    revision: 2,
+    newsletter: newsletterRow(),
+  };
+}
+
+function adAccounts(campaign: { dailyBudget?: number; name?: string } = {}) {
+  return [
+    {
+      account: {
+        id: ACCOUNT_ID,
+        name: "Acme Search",
+        provider: "meta_ads",
+        currency: "USD",
+      },
+      campaigns: [
+        {
+          id: "camp-1",
+          name: "Search Core",
+          status: "PAUSED",
+          dailyBudget: 25,
+          ...campaign,
+        },
+      ],
+      failed: false,
+    },
+  ];
+}
+
+function metaPreview() {
+  return {
+    headline: "Invoices in one click",
+    primary: "Invoice software",
+    description: "Send your first invoice today.",
+    button: "Shop",
+    url: "https://acme.io/invoices",
+    media: { kind: "image" },
+    country: "US",
+    language: "en",
+  };
+}
+
+function postApproval(
+  app: ReturnType<typeof createCmoMcpCallbacksRouter>,
+  token: string,
+) {
+  return app.request("https://mcp.cmo.xyz/approve", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ token }).toString(),
+  });
+}
 
 describe("CMO MCP zero-website browser callbacks", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.requireCuso.mockResolvedValue({
-      projectId: PROJECT_ID,
-      workspaceId: WORKSPACE_ID,
-      businessName: "acme.io",
-      sokoBotId: "33333333-3333-4333-8333-333333333333",
+    mocks.requireCuso.mockResolvedValue(CUSO);
+    mocks.assertCmoAdCampaignLaunchable.mockResolvedValue({
+      metaPack: { preview: metaPreview() },
+    });
+    mocks.publicDriveUrl.mockImplementation(
+      async (pathname: string) => `https://blob.example/${pathname}`,
+    );
+    mocks.renderNewsletterIssuePreview.mockResolvedValue({
+      subject: "December product update",
+      html: "<p>Hello subscribers.</p>",
+      text: "Rendered body: Hello subscribers.",
     });
     mocks.cmoPaidFor.mockResolvedValue({
       subscribed: true,
@@ -107,6 +270,52 @@ describe("CMO MCP zero-website browser callbacks", () => {
     });
     mocks.startCmoProductionForProject.mockResolvedValue(undefined);
     mocks.approveCmoDraft.mockResolvedValue(undefined);
+    mocks.sendCmoNewsletterIssue.mockResolvedValue({});
+    mocks.setCmoAdCampaignStatus.mockResolvedValue(undefined);
+    mocks.decideCmoAdChange.mockResolvedValue(undefined);
+    mocks.listCmoAdCampaigns.mockResolvedValue(adAccounts());
+    mocks.storedSearchReviews.mockResolvedValue([
+      {
+        id: REVIEW_ID,
+        accountId: ACCOUNT_ID,
+        campaignId: "camp-1",
+        name: "Search Core",
+        currency: "USD",
+        dailyBudget: 25,
+        reviewedAt: new Date().toISOString(),
+        clicks: 20,
+        impressions: 200,
+        spend: 18.5,
+        conversions: 0,
+        costPerConversion: null,
+        qualifiedLeads: 0,
+        costPerQualifiedLead: null,
+        terms: [],
+        keywords: [],
+        proposals: [
+          {
+            action: "exclude",
+            text: "free template",
+            criterion: null,
+            clicks: 8,
+            impressions: 90,
+            spend: 12.4,
+            conversions: 0,
+            costPerConversion: null,
+            fromMicros: null,
+            toMicros: null,
+          },
+        ],
+        decisions: [],
+      },
+    ]);
+    mocks.newsletterIssueFindFirst.mockResolvedValue(newsletterIssue());
+    mocks.newsletterSendingDomainFindUnique.mockResolvedValue({
+      status: "VERIFIED",
+      fromAddress: "founder@acme.io",
+      warmupPausedAt: null,
+    });
+    mocks.newsletterSubscriberCount.mockResolvedValue(42);
     mocks.verificationCreate.mockResolvedValue({ id: "ver-1" });
     mocks.verificationFindFirst.mockResolvedValue({ id: "ver-1" });
     mocks.verificationDeleteMany.mockResolvedValue({ count: 1 });
@@ -116,14 +325,7 @@ describe("CMO MCP zero-website browser callbacks", () => {
       approvedAt: null,
       plan: { goal: "Grow inbound demos", calendar: [] },
     });
-    mocks.socialPostFindFirst.mockResolvedValue({
-      id: POST_ID,
-      provider: "x",
-      status: "NEEDS_APPROVAL",
-      revision: 3,
-      text: "Launch day post copy",
-      scheduledAt: new Date("2026-12-01T14:00:00.000Z"),
-    });
+    mocks.socialPostFindFirst.mockResolvedValue(draftPost());
   });
 
   it("signs and verifies HMAC-SHA256 social callback state and rejects tampered or expired tokens", () => {
@@ -259,7 +461,7 @@ describe("CMO MCP zero-website browser callbacks", () => {
     expect(mocks.verificationDeleteMany).not.toHaveBeenCalled();
   });
 
-  it("enforces read-only GET preview and atomic single-use POST consumption on /approve (strategy and draft)", async () => {
+  it("enforces read-only GET preview and atomic single-use POST consumption on /approve (strategy)", async () => {
     const app = createCmoMcpCallbacksRouter();
     const strategyLink = await createCmoHumanApprovalLink({
       action: "approve_strategy",
@@ -286,11 +488,7 @@ describe("CMO MCP zero-website browser callbacks", () => {
     expect(mocks.verificationDeleteMany).not.toHaveBeenCalled();
 
     // First POST consumes single-use nonce and approves strategy
-    const postRes = await app.request("https://mcp.cmo.xyz/approve", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ token: strategyLink.token }).toString(),
-    });
+    const postRes = await postApproval(app, strategyLink.token);
     expect(postRes.status).toBe(200);
     expect(await postRes.text()).toContain("Strategy approved");
     expect(mocks.verificationDeleteMany).toHaveBeenCalledTimes(1);
@@ -304,57 +502,124 @@ describe("CMO MCP zero-website browser callbacks", () => {
 
     // Replay POST fails 409 because single-use nonce was already consumed
     mocks.verificationDeleteMany.mockResolvedValueOnce({ count: 0 });
-    const replayRes = await app.request("https://mcp.cmo.xyz/approve", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ token: strategyLink.token }).toString(),
-    });
+    const replayRes = await postApproval(app, strategyLink.token);
     expect(replayRes.status).toBe(409);
     expect(mocks.approveMarketingStrategy).toHaveBeenCalledTimes(1);
+  });
 
-    // Draft approval rejects if copy/revision drifted after link creation
-    const draftLink = await createCmoHumanApprovalLink({
+  async function draftLink() {
+    const snapshot = await readDraftApprovalSnapshot(PROJECT_ID, POST_ID);
+    return createCmoHumanApprovalLink({
       action: "approve_draft",
       userId: USER_ID,
       projectId: PROJECT_ID,
       workspaceId: WORKSPACE_ID,
       postId: POST_ID,
       expectedRevision: 3,
-      text: "Launch day post copy",
+      digest: snapshot!.digest,
       requestUrl: "https://mcp.cmo.xyz/",
       hostHeader: "mcp.cmo.xyz",
     });
+  }
 
-    mocks.socialPostFindFirst.mockResolvedValueOnce({
-      id: POST_ID,
-      provider: "x",
-      status: "NEEDS_APPROVAL",
-      revision: 3,
-      text: "Tampered post copy",
-      scheduledAt: null,
-    });
-    const driftedRes = await app.request("https://mcp.cmo.xyz/approve", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ token: draftLink.token }).toString(),
-    });
-    expect(driftedRes.status).toBe(409);
+  it("shows the whole post on the draft approval page and approves a matching draft once", async () => {
+    const app = createCmoMcpCallbacksRouter();
+    const link = await draftLink();
+
+    const getRes = await app.request(
+      `https://mcp.cmo.xyz/approve?token=${encodeURIComponent(link.token)}`,
+    );
+    const html = await getRes.text();
+    expect(getRes.status).toBe(200);
+    expect(html).toContain("Launch day post copy");
+    expect(html).toContain("Second part of the thread");
+    expect(html).toContain("Link in the first comment");
+    expect(html).toContain("launch.png (image)");
+    expect(html).toContain("part-two.mp4 (video)");
+    expect(html).toContain("The post being quoted");
+    expect(html).toContain("X (@acme)");
+    expect(html).toContain("2099-12-01T14:00:00.000Z (Europe/Zurich)");
+    expect(html).toContain("Approve and schedule post");
+    expect(html).toContain(
+      '<img class="media" alt="launch.png" src="https://blob.example/drive/launch.png" />',
+    );
+    expect(html).toContain(
+      '<video class="media" controls preload="metadata" src="https://blob.example/drive/part-two.mp4"></video>',
+    );
+    expect(getRes.headers.get("Content-Security-Policy")).toContain(
+      "img-src https:; media-src https:;",
+    );
     expect(mocks.approveCmoDraft).not.toHaveBeenCalled();
 
-    // Matching draft approves cleanly
-    const draftApproveRes = await app.request("https://mcp.cmo.xyz/approve", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ token: draftLink.token }).toString(),
-    });
-    expect(draftApproveRes.status).toBe(200);
-    expect(await draftApproveRes.text()).toContain("Post approved");
+    const postRes = await postApproval(app, link.token);
+    expect(postRes.status).toBe(200);
+    expect(await postRes.text()).toContain("Post approved");
     expect(mocks.approveCmoDraft).toHaveBeenCalledWith({
       userId: USER_ID,
       projectId: PROJECT_ID,
       postId: POST_ID,
       revision: 3,
     });
+  });
+
+  it.each([
+    ["text", { text: "Tampered post copy" }],
+    ["first comment", { firstComment: "Buy from this other link" }],
+    ["media", { media: [media("swapped.png", "image")] }],
+    [
+      "thread part",
+      {
+        threadParts: [
+          { position: 0, text: "A different second part", media: [] },
+        ],
+      },
+    ],
+    ["quoted post", { quotedPostId: "another-post", quotedPost: null }],
+    ["schedule time", { scheduledAt: new Date("2026-12-02T09:00:00.000Z") }],
+    ["timezone", { timezone: "America/New_York" }],
+    ["channel", { socialConnectionId: "another-connection" }],
+  ])(
+    "refuses a draft approval when the %s changed after the link was made",
+    async (_what, change) => {
+      const app = createCmoMcpCallbacksRouter();
+      const link = await draftLink();
+
+      mocks.socialPostFindFirst.mockResolvedValue({
+        ...draftPost(),
+        ...change,
+      });
+      const getRes = await app.request(
+        `https://mcp.cmo.xyz/approve?token=${encodeURIComponent(link.token)}`,
+      );
+      expect(getRes.status).toBe(409);
+      const postRes = await postApproval(app, link.token);
+      expect(postRes.status).toBe(409);
+      expect(mocks.verificationDeleteMany).not.toHaveBeenCalled();
+      expect(mocks.approveCmoDraft).not.toHaveBeenCalled();
+    },
+  );
+
+  it("names the cause when an approval fails, without internal names", async () => {
+    const app = createCmoMcpCallbacksRouter();
+    const link = await draftLink();
+
+    mocks.approveCmoDraft.mockRejectedValueOnce(
+      new mocks.CmoError("Sokosumi says this channel is disconnected."),
+    );
+    const known = await postApproval(app, link.token);
+    const knownHtml = await known.text();
+    expect(known.status).toBe(409);
+    expect(knownHtml).toContain("says this channel is disconnected.");
+    expect(knownHtml).not.toMatch(/sokosumi/i);
+
+    mocks.approveCmoDraft.mockRejectedValueOnce(
+      new Error("connect ECONNREFUSED 10.0.0.4:5432"),
+    );
+    const unknown = await postApproval(app, link.token);
+    const unknownHtml = await unknown.text();
+    expect(unknown.status).toBe(409);
+    expect(unknownHtml).not.toContain("ECONNREFUSED");
+    expect(unknownHtml).toContain("Could not complete approval");
   });
 
   it("redeems Composio session_uri before finalizing and rejects missing session_uri", async () => {
@@ -508,5 +773,388 @@ describe("CMO MCP zero-website browser callbacks", () => {
     );
     expect(response.status).toBe(400);
     expect(mocks.finalizeProjectSocialConnection).not.toHaveBeenCalled();
+  });
+
+  async function newsletterLink(scheduledAt = FUTURE_SEND) {
+    const snapshot = await readNewsletterSendApprovalSnapshot(
+      PROJECT_ID,
+      ISSUE_ID,
+    );
+    return createCmoHumanApprovalLink({
+      action: "send_newsletter_issue",
+      userId: USER_ID,
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      issueId: ISSUE_ID,
+      expectedRevision: 2,
+      digest: snapshot!.digest,
+      scheduledAt,
+      timezone: "America/New_York",
+      requestUrl: "https://mcp.cmo.xyz/",
+      hostHeader: "mcp.cmo.xyz",
+    });
+  }
+
+  it("shows the whole newsletter on the send approval page and sends a matching issue once", async () => {
+    const app = createCmoMcpCallbacksRouter();
+    const link = await newsletterLink();
+
+    const getRes = await app.request(
+      `https://mcp.cmo.xyz/approve?token=${encodeURIComponent(link.token)}`,
+    );
+    const getHtml = await getRes.text();
+    expect(getRes.status).toBe(200);
+    expect(getHtml).toContain("December product update");
+    expect(getHtml).toContain("42 active subscribers");
+    expect(getHtml).toContain("Acme Founder &lt;founder@acme.io&gt;");
+    expect(getHtml).toContain("Replies go to: hello@acme.io");
+    expect(getHtml).toContain("Layout: TEXT");
+    expect(getHtml).toContain("Rendered body: Hello subscribers.");
+    expect(mocks.renderNewsletterIssuePreview).toHaveBeenCalledWith(
+      { projectId: PROJECT_ID, workspaceId: WORKSPACE_ID },
+      expect.objectContaining({ subject: "December product update" }),
+    );
+    expect(mocks.sendCmoNewsletterIssue).not.toHaveBeenCalled();
+
+    const postRes = await postApproval(app, link.token);
+    expect(postRes.status).toBe(200);
+    expect(await postRes.text()).toContain("Newsletter scheduled");
+    expect(mocks.verificationDeleteMany).toHaveBeenCalledTimes(1);
+    expect(mocks.sendCmoNewsletterIssue).toHaveBeenCalledWith(
+      { userId: USER_ID, projectId: PROJECT_ID },
+      ISSUE_ID,
+      {
+        revision: 2,
+        scheduledAt: FUTURE_SEND,
+        timezone: "America/New_York",
+      },
+    );
+  });
+
+  it.each([
+    ["subject", { subject: "Changed subject" }],
+    ["body", { content: [{ type: "text", text: "A different body." }] }],
+    ["layout", { template: "BUTTONS" }],
+    [
+      "sender name",
+      { newsletter: { ...newsletterRow(), senderName: "Mallory" } },
+    ],
+    [
+      "reply address",
+      { newsletter: { ...newsletterRow(), replyTo: "mallory@example.com" } },
+    ],
+    [
+      "design",
+      {
+        newsletter: { ...newsletterRow(), brand: { primaryColor: "#ff0000" } },
+      },
+    ],
+  ])(
+    "refuses a newsletter send when the %s changed after the link was made",
+    async (_what, change) => {
+      const app = createCmoMcpCallbacksRouter();
+      const link = await newsletterLink();
+
+      mocks.newsletterIssueFindFirst.mockResolvedValue({
+        ...newsletterIssue(),
+        ...change,
+      });
+      const res = await postApproval(app, link.token);
+      expect(res.status).toBe(409);
+      expect(mocks.verificationDeleteMany).not.toHaveBeenCalled();
+      expect(mocks.sendCmoNewsletterIssue).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses a newsletter send when the subscriber count or sending address changed, or the send time passed", async () => {
+    const app = createCmoMcpCallbacksRouter();
+    const link = await newsletterLink();
+
+    mocks.newsletterSubscriberCount.mockResolvedValueOnce(4_200);
+    expect((await postApproval(app, link.token)).status).toBe(409);
+
+    mocks.newsletterSendingDomainFindUnique.mockResolvedValueOnce({
+      status: "VERIFIED",
+      fromAddress: "someone-else@acme.io",
+      warmupPausedAt: null,
+    });
+    expect((await postApproval(app, link.token)).status).toBe(409);
+
+    const stale = await newsletterLink("2020-01-01T00:00:00.000Z");
+    const staleRes = await postApproval(app, stale.token);
+    expect(staleRes.status).toBe(409);
+    expect(await staleRes.text()).toContain("send time has passed");
+
+    expect(mocks.verificationDeleteMany).not.toHaveBeenCalled();
+    expect(mocks.sendCmoNewsletterIssue).not.toHaveBeenCalled();
+  });
+
+  async function resumeLink() {
+    const snapshot = await readAdResumeApprovalSnapshot(CUSO, USER_ID, {
+      accountId: ACCOUNT_ID,
+      campaignId: "camp-1",
+    });
+    if (!snapshot.ok) throw new Error(snapshot.message);
+    return createCmoHumanApprovalLink({
+      action: "resume_ad_campaign",
+      userId: USER_ID,
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      accountId: ACCOUNT_ID,
+      campaignId: "camp-1",
+      digest: snapshot.digest,
+      requestUrl: "https://mcp.cmo.xyz/",
+      hostHeader: "mcp.cmo.xyz",
+    });
+  }
+
+  it("shows the Meta budget, audience, ad texts and landing page on the resume page and resumes once", async () => {
+    const app = createCmoMcpCallbacksRouter();
+    const link = await resumeLink();
+
+    const getRes = await app.request(
+      `https://mcp.cmo.xyz/approve?token=${encodeURIComponent(link.token)}`,
+    );
+    const getHtml = await getRes.text();
+    expect(getRes.status).toBe(200);
+    expect(getHtml).toContain("Search Core");
+    expect(getHtml).toContain("USD 25.00/day");
+    expect(getHtml).toContain("Audience: US, en");
+    expect(getHtml).toContain("Headline: Invoices in one click");
+    expect(getHtml).toContain("Description: Send your first invoice today.");
+    expect(getHtml).toContain("Landing page: https://acme.io/invoices");
+    expect(getHtml).toContain("Media: image");
+    expect(mocks.setCmoAdCampaignStatus).not.toHaveBeenCalled();
+
+    const postRes = await postApproval(app, link.token);
+    expect(postRes.status).toBe(200);
+    expect(await postRes.text()).toContain("Ad campaign resumed");
+    expect(mocks.setCmoAdCampaignStatus).toHaveBeenCalledWith({
+      userId: USER_ID,
+      projectId: PROJECT_ID,
+      accountId: ACCOUNT_ID,
+      campaignId: "camp-1",
+      status: "ACTIVE",
+    });
+  });
+
+  it("refuses to resume when the budget or campaign name changed after the link was made", async () => {
+    const app = createCmoMcpCallbacksRouter();
+    const link = await resumeLink();
+
+    mocks.listCmoAdCampaigns.mockResolvedValueOnce(
+      adAccounts({ dailyBudget: 99 }),
+    );
+    expect((await postApproval(app, link.token)).status).toBe(409);
+
+    mocks.listCmoAdCampaigns.mockResolvedValueOnce(
+      adAccounts({ name: "Search Core (renamed)" }),
+    );
+    expect((await postApproval(app, link.token)).status).toBe(409);
+
+    expect(mocks.verificationDeleteMany).not.toHaveBeenCalled();
+    expect(mocks.setCmoAdCampaignStatus).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["headline", { headline: "Different offer" }],
+    ["text", { primary: "Different text" }],
+    ["description", { description: "New description" }],
+    ["landing page", { url: "https://other.example/" }],
+    ["country", { country: "DE" }],
+    ["language", { language: "de" }],
+    ["button", { button: "Contact" }],
+    ["media kind", { media: { kind: "video" } }],
+  ])(
+    "refuses to resume when the %s changed after the link was made",
+    async (_what, change) => {
+      const app = createCmoMcpCallbacksRouter();
+      const link = await resumeLink();
+      mocks.assertCmoAdCampaignLaunchable.mockResolvedValue({
+        metaPack: { preview: { ...metaPreview(), ...change } },
+      });
+      const res = await postApproval(app, link.token);
+      expect(res.status).toBe(409);
+      expect(await res.text()).toContain("Campaign changed");
+      expect(mocks.verificationDeleteMany).not.toHaveBeenCalled();
+      expect(mocks.setCmoAdCampaignStatus).not.toHaveBeenCalled();
+    },
+  );
+
+  it("names the launch check's reason when a campaign cannot be resumed", async () => {
+    const app = createCmoMcpCallbacksRouter();
+    const link = await resumeLink();
+
+    mocks.assertCmoAdCampaignLaunchable.mockRejectedValueOnce(
+      new mocks.CmoError(
+        "Review this campaign in Meta Ads Manager before launching.",
+      ),
+    );
+    const res = await postApproval(app, link.token);
+    expect(res.status).toBe(409);
+    expect(await res.text()).toContain(
+      "Review this campaign in Meta Ads Manager before launching.",
+    );
+    expect(mocks.setCmoAdCampaignStatus).not.toHaveBeenCalled();
+  });
+
+  it("keeps managed Google approval in CMO without reading a connected account", async () => {
+    const accounts = adAccounts();
+    accounts[0]!.account.provider = "google_ads";
+    mocks.listCmoAdCampaigns.mockResolvedValue(accounts);
+    const snapshot = await readAdResumeApprovalSnapshot(CUSO, USER_ID, {
+      accountId: ACCOUNT_ID,
+      campaignId: "camp-1",
+    });
+    expect(snapshot.ok).toBe(false);
+    expect(snapshot.ok ? "" : snapshot.message).toContain("in CMO");
+    expect(mocks.getProjectAdCampaignDetails).not.toHaveBeenCalled();
+    expect(mocks.setCmoAdCampaignStatus).not.toHaveBeenCalled();
+  });
+
+  it("mints no resume snapshot without a complete Meta package", async () => {
+    mocks.assertCmoAdCampaignLaunchable.mockResolvedValue({ metaPack: null });
+    const snapshot = await readAdResumeApprovalSnapshot(CUSO, USER_ID, {
+      accountId: ACCOUNT_ID,
+      campaignId: "camp-1",
+    });
+    expect(snapshot.ok).toBe(false);
+  });
+
+  it("gives the click back when the ad network fails to start the campaign", async () => {
+    const app = createCmoMcpCallbacksRouter();
+    const link = await resumeLink();
+    mocks.verificationCreate.mockClear();
+
+    mocks.setCmoAdCampaignStatus.mockRejectedValueOnce(
+      new mocks.CmoError("Meta Ads did not answer. Try again."),
+    );
+    const res = await postApproval(app, link.token);
+    expect(res.status).toBe(409);
+    expect(await res.text()).toContain("Meta Ads did not answer");
+    expect(mocks.verificationCreate).toHaveBeenCalledTimes(1);
+    expect(mocks.verificationCreate.mock.calls[0]?.[0].data.identifier).toMatch(
+      /^cmo_mcp_approval:/,
+    );
+
+    expect((await postApproval(app, link.token)).status).toBe(200);
+    expect(mocks.verificationCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it("says a post without a far enough time goes out in two minutes", async () => {
+    mocks.socialPostFindFirst.mockResolvedValue({
+      ...draftPost(),
+      scheduledAt: new Date(Date.now() + 30_000),
+    });
+    const app = createCmoMcpCallbacksRouter();
+    const link = await draftLink();
+
+    const html = await (
+      await app.request(
+        `https://mcp.cmo.xyz/approve?token=${encodeURIComponent(link.token)}`,
+      )
+    ).text();
+    expect(html).toContain("Goes out about two minutes after you approve");
+    expect(html).toContain("Approve and publish in two minutes");
+    expect(html).not.toContain("Scheduled for");
+  });
+
+  it("shows the TikTok choices and says approving publishes now", async () => {
+    mocks.socialPostFindFirst.mockResolvedValue({
+      ...draftPost(),
+      provider: "tiktok",
+    });
+    mocks.publicDriveUrl.mockResolvedValue(null);
+    const app = createCmoMcpCallbacksRouter();
+    const snapshot = await readDraftApprovalSnapshot(PROJECT_ID, POST_ID);
+    const tikTokSettings = {
+      privacyLevel: "PUBLIC_TO_EVERYONE" as const,
+      allowComment: true,
+      allowDuet: false,
+      allowStitch: false,
+      promotesOwnBrand: true,
+      acceptedMusicUsage: true as const,
+    };
+    const link = await createCmoHumanApprovalLink({
+      action: "approve_draft",
+      userId: USER_ID,
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      postId: POST_ID,
+      expectedRevision: 3,
+      digest: snapshot!.digest,
+      tikTokSettings,
+      requestUrl: "https://mcp.cmo.xyz/",
+      hostHeader: "mcp.cmo.xyz",
+    });
+
+    const html = await (
+      await app.request(
+        `https://mcp.cmo.xyz/approve?token=${encodeURIComponent(link.token)}`,
+      )
+    ).text();
+    expect(html).toContain("Who can see it: everyone");
+    expect(html).toContain("Comments: allowed");
+    expect(html).toContain("Duets: off");
+    expect(html).toContain("Stitches: off");
+    expect(html).toContain("Approve and publish on TikTok now");
+    expect(html).toContain("Approving publishes it on TikTok right away");
+    expect(html).not.toContain("<img");
+
+    const done = await postApproval(app, link.token);
+    expect(await done.text()).toContain("being published on TikTok now");
+  });
+
+  it("enforces proposal digest and single-use execution for apply_ad_tuning", async () => {
+    const app = createCmoMcpCallbacksRouter();
+    const link = await createCmoHumanApprovalLink({
+      action: "apply_ad_tuning",
+      userId: USER_ID,
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      reviewId: REVIEW_ID,
+      index: 0,
+      campaignId: "camp-1",
+      campaignName: "Search Core",
+      proposalAction: "exclude",
+      text: "free template",
+      criterion: null,
+      fromMicros: null,
+      toMicros: null,
+      requestUrl: "https://mcp.cmo.xyz/",
+      hostHeader: "mcp.cmo.xyz",
+    });
+
+    const getRes = await app.request(
+      `https://mcp.cmo.xyz/approve?token=${encodeURIComponent(link.token)}`,
+    );
+    const getHtml = await getRes.text();
+    expect(getRes.status).toBe(200);
+    expect(getHtml).toContain("Search Core");
+    expect(getHtml).toContain("free template");
+    expect(getHtml).toContain("exclude");
+    expect(mocks.decideCmoAdChange).not.toHaveBeenCalled();
+
+    const [review] = await mocks.storedSearchReviews();
+    mocks.storedSearchReviews.mockResolvedValueOnce([
+      { ...review, name: "Another campaign" },
+    ]);
+    expect((await postApproval(app, link.token)).status).toBe(409);
+    mocks.storedSearchReviews.mockResolvedValueOnce([
+      {
+        ...review,
+        proposals: [{ ...review.proposals[0], text: "our own brand name" }],
+      },
+    ]);
+    expect((await postApproval(app, link.token)).status).toBe(409);
+    expect(mocks.verificationDeleteMany).not.toHaveBeenCalled();
+
+    const postRes = await postApproval(app, link.token);
+    expect(postRes.status).toBe(200);
+    expect(await postRes.text()).toContain("Ad change applied");
+    expect(mocks.decideCmoAdChange).toHaveBeenCalledWith(
+      { userId: USER_ID, projectId: PROJECT_ID },
+      { reviewId: REVIEW_ID, index: 0, decision: "apply" },
+    );
   });
 });

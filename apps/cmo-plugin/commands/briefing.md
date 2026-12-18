@@ -12,10 +12,10 @@ Give the person today's brief from Cuso, their CMO at CMO.xyz.
    - where Cuso stands, in one sentence;
    - what needs them, with the count for each (posts to approve, the strategy to approve, a channel to connect, the subscription);
    - the next posts that go out, with day and channel.
-4. If posts are waiting for them, call `cuso_get_status` with `section: "drafts"` and list each post with its channel, day and first line.
+4. If posts are waiting for them, call `cuso_get_status` with `section: "drafts"` and list each post with its channel, day and first line. If they ask how recent posts performed or what comments arrived, check `cuso_results_read`.
 
 Rules:
 
-- Never approve anything for them. To approve a post, call `cuso_draft_manage` with `action: "approve"` and give them the link it returns. They approve the strategy through the link from `cuso_strategy_approve`, which needs the `strategyId` from `cuso_get_status` with `section: "strategy"`.
+- Never approve anything for them. To approve a post, call `cuso_draft_manage` with `action: "approve"` and give them the link it returns. They approve the strategy through the link from `cuso_strategy_approve`, which needs the `strategyId` from `cuso_get_status` with `section: "strategy"`. Email updates use `cuso_newsletter_manage` with `action: "request_send_approval"`, and paid ads use `cuso_ads_manage` with `action: "request_resume_approval"` or `action: "request_tuning_approval"`.
 - Write for a founder who is not a marketer: plain words, one number per fact, no marketing terms. The month of work Cuso writes is the strategy, never the plan. What he makes is a post.
 - Use only what the tools return. If something is missing, say what you need.

@@ -1,6 +1,6 @@
 # Search and Meta ads
 
-Approve a monthly ad budget in your strategy and set up Google ads or connect Meta in Channels. An owner or admin controls spending. CMO checks the billing currency and limits combined daily campaign budgets to the approved monthly amount divided by 30. Providers control actual delivery.
+Approve a monthly ad budget in your strategy and set up Google ads or connect Meta in Channels. An owner or admin controls spending. CMO checks the billing currency and limits the combined daily budgets of managed Google campaigns and connected Meta campaigns to the approved monthly amount divided by 30. Providers control actual delivery.
 
 If the list of ad accounts fails, retry the lookup. An empty list means the lookup succeeded and found no accounts.
 
@@ -12,7 +12,7 @@ If the list of ad accounts fails, retry the lookup. An empty list means the look
 
 ## Google Search
 
-1. Set a monthly USD limit in **Ad spending** or skip it and return from Ads, Channels or Ad budget. Approve a USD strategy before launching. Google uses a new managed account. Campaigns in a previous Google account keep their existing settings. Check them in Google Ads before switching.
+1. Set a monthly USD limit in **Ad spending** or skip it and return from Ads, Channels or Ad budget. Approve a USD strategy before launching. Google uses a new managed account. CMO cannot see, pause or count campaigns in a previous Google account toward this limit. Check those campaigns in Google Ads and pause any you are replacing before switching.
 2. Enter your business or individual details, verify your email and respond to any outstanding questions. Open the managed account after approval. If Google asks for documents or a separate check, complete it before the deadline. Check status again if provisioning takes time.
 3. Check **Monthly ad credits** in Ad budget. Polar collects the full selected budget with the monthly plan, even when ads are paused. Enter a whole dollar amount up to $2,500 or choose **Stop monthly purchases**. Choose **Save for next renewal** to confirm; until then the change reads "Not saved yet". **Buy extra ad credits** adds a single payment when available. Unused credits carry forward in this project. CMO work credits and Meta billing stay separate.
 4. Optionally add campaign tags for future ads. Existing URL parameters and fragments stay intact. CTR comes from Google clicks divided by impressions. It is unavailable without impressions.
@@ -26,6 +26,12 @@ If the list of ad accounts fails, retry the lookup. An empty list means the look
 2. Review the country, language, broad adult audience, creative, button and website link. Check your Market if the audience looks wrong. Choose an eligible Facebook Page and enter the daily budget.
 3. Press **Create paused Meta ad**. Meta receives the media, creative, campaign, ad set and ad. Nothing spends yet. Use Ads Manager to check any incomplete upload before retrying.
 4. Press **Launch / Resume** to start paid delivery or **Pause** to stop it. You can also open the campaign in Ads Manager. Earlier empty campaigns and carousels still need Ads Manager.
+
+## From your own agent
+
+An owner's or admin's agent on `mcp.cmo.xyz` can read campaign results, read weekly Search reviews and pause campaigns on either network. To launch or resume managed Google ads, open **Ads** in CMO. The agent cannot approve spending.
+
+For Meta, the agent can create a paused campaign and change a paused campaign's budget. A campaign with a complete matching Meta ad can get a single-use resume link. The approval page shows the campaign, daily budget, ad text, destination, media type and audience. If these change, the link stops working. A campaign that still needs review in Ads Manager gets no link.
 
 ## Daily ad alerts (opt-in `cmo-v39`)
 

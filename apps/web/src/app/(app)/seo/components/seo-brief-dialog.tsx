@@ -79,8 +79,8 @@ export function SeoBriefDialog({
             close={onClose}
           />
         ) : model.brief.error ? (
-          <div role="alert" className="mt-3">
-            <p>{t("brief.readFailed")}</p>
+          <div role="alert" className="mt-3 space-y-2">
+            <p className="text-destructive text-sm">{t("brief.readFailed")}</p>
             <Button
               type="button"
               variant="outline"
@@ -321,7 +321,9 @@ function BriefEditor({
         {followUp ? <SeoBriefFollowUp followUp={followUp} /> : null}
         {error && (
           <div role="alert" className="space-y-2 text-sm">
-            <p>{t(error === "conflict" ? "brief.conflict" : "saveFailed")}</p>
+            <p className="text-destructive">
+              {t(error === "conflict" ? "brief.conflict" : "saveFailed")}
+            </p>
             {error === "conflict" && (
               <Button
                 type="button"

@@ -97,8 +97,14 @@ export function watchConsole(page: Page, baseURL: string) {
 }
 
 export const test = base.extend<{
-  /** The seeded owner. `organization` makes "Test Studio" the active workspace. */
-  owner: { name?: string; teammate?: string; organization?: boolean };
+  /** The seeded owner. `organization` makes "Test Studio" the active workspace.
+   *  `personalWorkspace: false` seeds only the Organization (blocked Delete). */
+  owner: {
+    name?: string;
+    teammate?: string;
+    organization?: boolean;
+    personalWorkspace?: boolean;
+  };
   signedInPage: Page;
   /** A second browser signed in as `owner.teammate`, in the same Organization. */
   teammatePage: Page;

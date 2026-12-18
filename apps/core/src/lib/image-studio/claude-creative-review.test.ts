@@ -16,6 +16,7 @@ vi.mock("@/lib/soko-bot/model-policy", () => ({
 
 import {
   reviewShortVideoCreativeWithClaude,
+  reviewShortVideoScriptWithClaude,
   reviewStillOrCarouselWithClaude,
   reviewTextPieceWithClaude,
 } from "./claude-creative-review";
@@ -99,5 +100,48 @@ describe("claude-creative-review", () => {
 
     expect(out.pass).toBe(true);
     expect(out.craftScore).toBe(9);
+    const promptText = (
+      generateTextMock.mock.calls.at(-1)?.[0].messages[0].content as Array<{
+        text?: string;
+      }>
+    )[0]?.text;
+    expect(promptText).toContain(
+      "warn—never p0—for spoken voiceover or feed caption wording tweaks",
+    );
+  });
+
+  it("checks short-video script clarity before TTS and rejects unexplained personas", async () => {
+    generateTextMock.mockResolvedValueOnce({
+      text: JSON.stringify({
+        pass: false,
+        craftScore: 5,
+        summary: "Voiceover drops an unexplained name.",
+        findings: [
+          {
+            severity: "p0",
+            category: "copy_clarity",
+            detail:
+              "Opens with 'Valt found a wallet issue' without saying who Valt is.",
+            fix: "Introduce Valt or open directly on the wallet issue.",
+          },
+        ],
+      }),
+      providerMetadata: { gateway: { cost: "0.0021" } },
+    });
+
+    const out = await reviewShortVideoScriptWithClaude({
+      hook: "Wallet check",
+      voiceover: "Valt found a wallet issue before launch.",
+      caption: "Check wallet approvals before you launch.",
+      brief: "Wallet monitoring demo",
+      brandName: "Acme",
+    });
+
+    expect(out.pass).toBe(false);
+    expect(out.costUsd).toBe(0.0021);
+    expect(out.findings[0]?.category).toBe("copy_clarity");
+    const prompt = generateTextMock.mock.calls.at(-1)?.[0].messages[0].content;
+    expect(prompt).toContain("BEFORE voiceover synthesis");
+    expect(prompt).toContain("Valt found a wallet issue");
   });
 });

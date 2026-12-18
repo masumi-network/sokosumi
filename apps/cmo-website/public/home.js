@@ -286,8 +286,8 @@
       claude: {
         name: "Claude Code",
         pose: "idea",
-        ask: '"Draft next week\'s LinkedIn launch posts for v2.4."',
-        reply: '"Done. 4 on-brand drafts are queued in your calendar for your OK."',
+        ask: '"Turn v2.4 release notes into an X thread, a 15s Studio video, and our newsletter draft."',
+        reply: '"Rendered the video in Studio, queued your X thread and newsletter draft, and built approval links."',
       },
       hermes: {
         name: "Hermes",

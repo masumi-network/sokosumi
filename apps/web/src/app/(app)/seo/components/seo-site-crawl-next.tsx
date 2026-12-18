@@ -29,9 +29,10 @@ export function SeoCrawlNextButton({ model }: { model: SeoWorkspaceModel }) {
   return (
     <AlertDialog
       open={confirming !== null}
-      onOpenChange={(open) =>
-        setConfirming(open ? { key: crypto.randomUUID(), continues } : null)
-      }
+      onOpenChange={(open) => {
+        if (!open && model.pending) return;
+        setConfirming(open ? { key: crypto.randomUUID(), continues } : null);
+      }}
     >
       <AlertDialogTrigger asChild>
         <Button
@@ -50,13 +51,17 @@ export function SeoCrawlNextButton({ model }: { model: SeoWorkspaceModel }) {
         </AlertDialogHeader>
         <p className="text-sm">{t("price")}</p>
         <AlertDialogFooter>
-          <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
+          <AlertDialogCancel disabled={model.pending}>
+            {t("cancel")}
+          </AlertDialogCancel>
           <AlertDialogAction
             // A dialog opened before other dates began to load still holds the old read's offer.
+            loading={model.pending}
             disabled={model.updating}
-            onClick={() => {
+            onClick={async (event) => {
+              event.preventDefault();
               if (!confirming) return;
-              void model.execute(
+              await model.execute(
                 {
                   kind: "continue_crawl",
                   continues: confirming.continues,
@@ -64,6 +69,7 @@ export function SeoCrawlNextButton({ model }: { model: SeoWorkspaceModel }) {
                 },
                 t("started"),
               );
+              setConfirming(null);
             }}
           >
             {t("confirm")}

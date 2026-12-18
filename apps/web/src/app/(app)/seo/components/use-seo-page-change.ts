@@ -12,7 +12,12 @@ export function useSeoPageChange(model: SeoWorkspaceModel) {
   const [timeZone] = useState(
     () => Intl.DateTimeFormat().resolvedOptions().timeZone,
   );
-  async function submit(form: FormData) {
+  const [error, setError] = useState<string | null>(null);
+  function clearError() {
+    setError(null);
+  }
+  async function submit(form: FormData): Promise<boolean> {
+    setError(null);
     try {
       const body = seoPageChangeBody(form, workspace);
       await model.execute(
@@ -27,9 +32,13 @@ export function useSeoPageChange(model: SeoWorkspaceModel) {
         },
         t("pageChange.recorded"),
       );
+      return true;
     } catch {
-      toast.error(t("pageChange.invalid"));
+      const message = t("pageChange.invalid");
+      setError(message);
+      toast.error(message);
+      return false;
     }
   }
-  return { workspace, timeZone, submit };
+  return { workspace, timeZone, error, clearError, submit };
 }

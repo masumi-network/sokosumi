@@ -123,11 +123,14 @@ export function SeoFocusPages({
           <span className="text-muted-foreground" aria-hidden="true">
             ·
           </span>
-          <span className="text-muted-foreground">
+          <span className="text-muted-foreground tabular-nums">
             {t("count", { count: chosen.length, max: SEO_MAX_FOCUS_PAGES })}
           </span>
         </div>
-        <span className="text-muted-foreground text-xs" id={helpId}>
+        <span
+          className="text-muted-foreground text-xs tabular-nums"
+          id={helpId}
+        >
           {t("creditEach", { credits: SEO_FULL_AUDIT_CREDITS })}
         </span>
       </div>
@@ -250,7 +253,7 @@ export function SeoFocusPages({
                         </span>
                         <span
                           aria-hidden="true"
-                          className="text-muted-foreground inline-flex shrink-0 items-center gap-1.5 text-xs"
+                          className="text-muted-foreground inline-flex shrink-0 items-center gap-1.5 text-xs tabular-nums"
                         >
                           <span>{deltaLabel}</span>
                           {!search &&
@@ -277,7 +280,7 @@ export function SeoFocusPages({
                   </span>
                 ) : null}
               </span>
-              <span>
+              <span className="tabular-nums">
                 {plan.credits > 0
                   ? `${tAnalysis("approxCredits", { credits: plan.credits })}\u00a0·\u00a0${t(
                       "selectedCounter",
@@ -325,7 +328,7 @@ export function SeoFocusPages({
             </span>
             <button
               type="button"
-              className="text-foreground inline-flex min-h-10 items-center gap-1 -my-2 px-1 font-medium underline-offset-4 hover:underline focus-visible:underline md:my-0 md:min-h-8 md:px-0"
+              className="focus-visible:ring-ring text-foreground -my-2 inline-flex min-h-10 items-center gap-1 rounded-sm px-1 font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:underline md:my-0 md:min-h-8 md:px-0"
               aria-expanded={showChecked}
               aria-controls={checkedId}
               onClick={() => setShowChecked((shown) => !shown)}
@@ -346,7 +349,11 @@ export function SeoFocusPages({
             className="text-muted-foreground mt-2 space-y-1"
           >
             {plan.pageCheckPages.map((page) => (
-              <li key={page.id} className="truncate" title={page.url}>
+              <li
+                key={page.id}
+                className="[overflow-wrap:anywhere]"
+                title={page.url}
+              >
                 {page.url}
               </li>
             ))}

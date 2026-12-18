@@ -1945,6 +1945,19 @@ export const pieceHarnessOutcomeSchema = z.object({
   extraSlides: z.array(z.object({ blobPathname: z.string() })),
   /** Each frame's visible text, to check its numbers against other words. */
   visibleText: z.array(z.string()),
+  /**
+   * What a short video was built from, so the Project's next ones start from
+   * a different presenter, hook type and reference post. An empty
+   * `exampleSlugs` means ugcformats.com gave no reference for it.
+   */
+  video: z
+    .object({
+      presenterId: z.string().nullable(),
+      hookTypes: z.array(z.string()),
+      exampleSlugs: z.array(z.string()),
+      closing: z.enum(["card", "presenter", "product"]).optional(),
+    })
+    .optional(),
 });
 export type PieceHarnessOutcome = z.infer<typeof pieceHarnessOutcomeSchema>;
 

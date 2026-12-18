@@ -56,10 +56,23 @@ export function SeoSitemapInput({ seed }: { seed: string }) {
           id="seo-import-sitemap"
           type="file"
           accept=".xml,application/xml,text/xml"
-          aria-describedby={seoFieldHelpId("seo-import-sitemap")}
+          aria-invalid={invalid || undefined}
+          aria-describedby={
+            invalid
+              ? `${seoFieldHelpId("seo-import-sitemap")} seo-import-sitemap-error`
+              : seoFieldHelpId("seo-import-sitemap")
+          }
           onChange={(event) => void read(event.currentTarget)}
         />
-        {invalid && <p role="alert">{t("sitemapInvalid")}</p>}
+        {invalid && (
+          <p
+            id="seo-import-sitemap-error"
+            role="alert"
+            className="text-destructive text-sm font-medium"
+          >
+            {t("sitemapInvalid")}
+          </p>
+        )}
         {hints.length > 0 && (
           <ul className="break-all text-sm">
             {hints.map((url) => (

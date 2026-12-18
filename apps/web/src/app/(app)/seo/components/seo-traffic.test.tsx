@@ -461,8 +461,11 @@ describe("SEO Traffic search type", () => {
     ).toBeVisible();
     const failed = await screen.findByText("Could not check this connection.");
     expect(failed).toBeVisible();
-    // One owner for the one failed read: the Traffic banner's retry button, not a second one here.
-    expect(within(failed.closest("section")!).queryByRole("button")).toBeNull();
+    expect(
+      within(failed.closest("section")!).getByRole("button", {
+        name: messages.App.Seo.retry,
+      }),
+    ).toBeVisible();
     const connectionReads = () =>
       vi
         .mocked(fetch)
@@ -1303,10 +1306,10 @@ describe("SEO Traffic branded split", () => {
     expect(screen.getByTestId("seo-brand-totals")).toHaveTextContent(
       "Listed queries: 9 clicks branded (60%), 6 clicks non-branded (40%)",
     );
-    await user.click(screen.getByRole("button", { name: "Branded" }));
+    await user.click(screen.getByRole("radio", { name: "Branded" }));
     expect(queriesSection().getByText("Acmé shoes")).toBeVisible();
     expect(queriesSection().queryByText("example shop")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Non-branded" }));
+    await user.click(screen.getByRole("radio", { name: "Non-branded" }));
     expect(queriesSection().queryByText("Acmé shoes")).toBeNull();
     expect(queriesSection().getByText("example shop")).toBeVisible();
   });

@@ -88,8 +88,8 @@ export function SeoAgentOrb({
   thinking?: boolean;
   /** Decorative inline icons inside headings disable interaction to keep semantic HTML valid. */
   interactive?: boolean;
-  /** Place the click quip beside the orb when rendered near the top edge of a sheet header. */
-  quipPlacement?: "top" | "right";
+  /** Place the click quip beside or below the orb when rendered near the top edge of a sheet header. */
+  quipPlacement?: "top" | "bottom" | "right";
   className?: string;
 }) {
   const t = useTranslations("App.Seo.chat");
@@ -156,7 +156,7 @@ export function SeoAgentOrb({
         onFocus={() => setHovered(true)}
         onBlur={() => setHovered(false)}
         onClick={handleClick}
-        className="focus-visible:ring-ring hover:ring-control-border ring-border relative inline-flex size-full cursor-pointer items-center justify-center rounded-full ring-1 transition-transform duration-300 ease-out outline-none hover:scale-105 active:scale-95 focus-visible:ring-2 motion-reduce:transform-none"
+        className="focus-visible:ring-ring hover:ring-control-border ring-border hit-area relative inline-flex size-full cursor-pointer items-center justify-center rounded-full ring-1 transition-transform duration-300 ease-out outline-none hover:scale-105 active:scale-95 focus-visible:ring-2 motion-reduce:transform-none"
       >
         <AssistantOrb
           seed={SEO_AGENT_SEED}
@@ -174,9 +174,11 @@ export function SeoAgentOrb({
         data-testid={reaction ? "seo-agent-orb-quip" : undefined}
         className={cn(
           "pointer-events-none absolute z-20 whitespace-nowrap",
-          quipPlacement === "right"
-            ? "top-1/2 left-full ms-2 -translate-y-1/2"
-            : "-top-8 left-0",
+          quipPlacement === "bottom"
+            ? "start-0 top-full mt-1.5"
+            : quipPlacement === "right"
+              ? "start-full top-1/2 ms-2 -translate-y-1/2"
+              : "-top-8 start-0",
           reaction
             ? "bg-popover border-control-border text-foreground text-2xs content-in rounded-full border px-2.5 py-0.5 font-medium shadow-xs"
             : "sr-only",
@@ -326,7 +328,7 @@ function ChatActions({
       tasks.push(
         <li
           key={`${action.actionId}:${index}`}
-          className="hover:bg-senary flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3.5 py-2.5 transition-colors"
+          className="hover:bg-accent flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3.5 py-0.5 transition-colors"
         >
           <button
             type="button"
@@ -335,7 +337,7 @@ function ChatActions({
               jumpingToActionsRef.current = false;
               setInspectedActionKey(seoActionKey(current));
             }}
-            className="focus-visible:ring-ring group flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left text-sm break-words outline-none hover:underline focus-visible:ring-2"
+            className="focus-visible:ring-ring group flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-sm py-2 text-start text-sm break-words outline-none hover:underline focus-visible:ring-2 md:min-h-8"
           >
             <ListChecks
               aria-hidden
@@ -456,7 +458,7 @@ export function SeoChatQuestion({
     return (
       <div
         className={cn(
-          "border-border text-foreground relative w-fit max-w-full rounded-3xl border px-4 py-3 shadow-xs sm:rounded-tl-xs",
+          "border-border text-foreground relative w-fit max-w-full rounded-2xl border px-4 py-3 shadow-xs sm:rounded-ss-xs",
           TEAMMATE_BUBBLE_SURFACE,
         )}
       >
@@ -472,7 +474,7 @@ export function SeoChatQuestion({
     );
   }
   return (
-    <div className="bg-secondary text-secondary-foreground relative w-fit max-w-full rounded-3xl rounded-br-xs px-4 py-3 shadow-xs">
+    <div className="bg-secondary text-secondary-foreground relative w-fit max-w-full rounded-2xl rounded-ee-xs px-4 py-3 shadow-xs">
       <span
         aria-hidden
         className="bg-secondary pointer-events-none absolute -right-1 bottom-2 size-2.5 rotate-45 rounded-xs"
@@ -488,7 +490,7 @@ export function SeoChatWorking() {
   return (
     <div className="flex items-start gap-3.5 sm:pe-24">
       <SeoAgentOrb thinking className="mt-1 size-8" />
-      <div className="bg-background border-border relative w-fit rounded-3xl rounded-tl-xs border px-5 py-3.5 shadow-xs">
+      <div className="bg-background border-border relative w-fit rounded-2xl rounded-ss-xs border px-5 py-3.5 shadow-xs">
         <span
           aria-hidden
           className="bg-background border-border pointer-events-none absolute top-3.5 -left-1.5 size-3 rotate-45 border-b border-l"
@@ -574,7 +576,7 @@ export function SeoChatTurn({
           </p>
           <div className="flex items-start gap-3.5">
             <SeoAgentOrb className="mt-1 hidden size-8 sm:block" />
-            <div className="bg-background border-border relative min-w-0 w-fit max-w-full space-y-3.5 rounded-3xl border px-5 py-4 shadow-xs sm:rounded-tl-xs">
+            <div className="bg-background border-border relative min-w-0 w-fit max-w-full space-y-3.5 rounded-2xl border px-5 py-4 shadow-xs sm:rounded-ss-xs">
               <span
                 aria-hidden
                 className="bg-background border-border pointer-events-none absolute top-3.5 -left-1.5 hidden size-3 rotate-45 border-b border-l sm:block"
@@ -603,7 +605,7 @@ export function SeoChatTurn({
                 <>
                   <SeoChatReply text={turn.response ?? ""} />
                   {turn.creditsCharged != null ? (
-                    <p className="text-muted-foreground text-xs">
+                    <p className="text-muted-foreground text-xs tabular-nums">
                       {t("chat.creditsCharged", {
                         credits: turn.creditsCharged,
                       })}

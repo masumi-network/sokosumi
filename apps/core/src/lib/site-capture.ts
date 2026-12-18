@@ -107,6 +107,27 @@ const NETWORK_IDLE_TIMEOUT_MS = 8_000;
 const SETTLE_MS = 1_500;
 const MAX_RESOURCE_BYTES = 8_000_000;
 const JPEG_QUALITY = 72;
+const LAZY_IMAGE_WAIT_MS = 4_000;
+const FORWARDED_REQUEST_HEADERS = [
+  "accept",
+  "accept-language",
+  "user-agent",
+] as const;
+
+/**
+ * What the browser says it takes, for the guarded fetch to repeat; never
+ * cookies or credentials. An image service answers a request without `accept`
+ * with an error, and the page shows an empty box where the picture belongs.
+ */
+export function forwardedRequestHeaders(
+  asked: Record<string, string>,
+): Record<string, string> {
+  return Object.fromEntries(
+    FORWARDED_REQUEST_HEADERS.flatMap((name) =>
+      asked[name] ? [[name, asked[name]]] : [],
+    ),
+  );
+}
 /** Smaller pictures are icons, avatars and logos, not material. */
 const MIN_IMAGE_WIDTH = 480;
 const MIN_IMAGE_HEIGHT = 270;
@@ -365,6 +386,7 @@ async function capture(
       null;
     if (screens > 1) {
       await scrollThrough();
+      await loadLazyImages(page);
       const pageHeight = await page.evaluate(() => {
         window.scrollTo(0, 0);
         return document.documentElement.scrollHeight;
@@ -466,9 +488,11 @@ async function guardRequest(
     return;
   }
   try {
+    const forwarded = forwardedRequestHeaders(request.headers());
     const fetchOnce = () =>
       ssrfSafeFetch(url, {
         method,
+        headers: forwarded,
         maxResponseBytes: MAX_RESOURCE_BYTES,
         signal,
       });
@@ -737,6 +761,42 @@ export function findVideos(minWidth: number, limit: number): SiteVideo[] {
     .map(({ area: _area, ...video }) => video);
 }
 
+/**
+ * Loads the pictures a page holds back for its own lazy loader (`data-src`,
+ * `loading="lazy"`) and waits for them, up to `LAZY_IMAGE_WAIT_MS`. Scrolling
+ * past such a picture does not always start it: a shot taken then shows an
+ * empty box where the picture belongs.
+ */
+async function loadLazyImages(page: Page): Promise<void> {
+  await page
+    .evaluate(async (waitMs: number) => {
+      for (const image of document.images) {
+        const src =
+          image.dataset.src ?? image.dataset.lazySrc ?? image.dataset.original;
+        const srcset = image.dataset.srcset ?? image.dataset.lazySrcset;
+        if (!image.getAttribute("src") && src) image.src = src;
+        if (!image.getAttribute("srcset") && srcset) image.srcset = srcset;
+        image.loading = "eager";
+      }
+      const pending = [...document.images].filter(
+        (image) => image.getAttribute("src") && !image.complete,
+      );
+      await Promise.race([
+        Promise.all(
+          pending.map(
+            (image) =>
+              new Promise((resolve) => {
+                image.addEventListener("load", resolve, { once: true });
+                image.addEventListener("error", resolve, { once: true });
+              }),
+          ),
+        ),
+        new Promise((resolve) => setTimeout(resolve, waitMs)),
+      ]);
+    }, LAZY_IMAGE_WAIT_MS)
+    .catch(() => undefined);
+}
+
 /** The page from the top down to `maxHeight`, lazy content already loaded. */
 async function fullPageShot(
   page: Page,
@@ -744,6 +804,7 @@ async function fullPageShot(
   maxHeight: number,
 ): Promise<Buffer | undefined> {
   try {
+    await loadLazyImages(page);
     const pageHeight = await page.evaluate(() => {
       window.scrollTo(0, 0);
       return document.documentElement.scrollHeight;

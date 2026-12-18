@@ -61,14 +61,42 @@ function metaContent(html: string, key: string): string | null {
 const NOT_OUR_LOGO =
   /badge|status|partner|customer|client|award|review|g2|capterra|trustpilot|featured|as-seen/;
 
+const GENERIC_LOGO_WORDS =
+  /\b(?:logo|icon|image|company|site|website|brand|main|header|home|homepage|our|the|official|go|to|back|start|link)\b/g;
+
 /**
- * The site's own logo: an <img> that names itself the logo and is served by
- * the site or names the brand (customer and badge logos are left out), else
- * the apple-touch-icon.
+ * Whether a logo's alt text names someone else ("cardano logo" on nmkr.io): a
+ * partner's or a network's logo the site serves itself. An alt that names
+ * nobody, or the site's own name in either direction ("Foo" on getfoo.com),
+ * stays.
+ */
+function namesAnotherBrand(alt: string, brand: string): boolean {
+  const named = alt
+    .toLowerCase()
+    .replace(GENERIC_LOGO_WORDS, "")
+    .replace(/[^\p{L}\p{N}]/gu, "");
+  const own = brand.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  return named.length > 1 && !named.includes(own) && !own.includes(named);
+}
+
+/**
+ * The site's own logo: an <img> whose alt is the brand's name, else one that
+ * names itself the logo and is served by the site or names the brand (customer,
+ * partner and badge logos are left out), else the apple-touch-icon.
  */
 export function findLogo(html: string, base: string): string | null {
   const siteHost = new URL(base).hostname.replace(/^www\./, "");
   const brand = siteHost.split(".")[0] ?? siteHost;
+  const named = [...html.matchAll(/<img\b[^>]*>/gi)].find(
+    ([tag]) =>
+      (attr(tag, "alt") ?? "")
+        .toLowerCase()
+        .replace(/\blogo\b/g, "")
+        .trim() === brand.toLowerCase(),
+  );
+  const namedSrc = named ? attr(named[0], "src") : null;
+  const namedUrl = namedSrc ? absolute(namedSrc, base) : null;
+  if (namedUrl) return namedUrl;
   for (const match of html.matchAll(/<img\b[^>]*>/gi)) {
     const tag = match[0];
     const src = attr(tag, "src");
@@ -77,6 +105,7 @@ export function findLogo(html: string, base: string): string | null {
     const hint =
       `${attr(tag, "alt") ?? ""} ${attr(tag, "class") ?? ""} ${url}`.toLowerCase();
     if (!hint.includes("logo") || NOT_OUR_LOGO.test(hint)) continue;
+    if (namesAnotherBrand(attr(tag, "alt") ?? "", brand)) continue;
     const host = new URL(url).hostname;
     if (host.endsWith(siteHost) || hint.includes(brand)) return url;
   }

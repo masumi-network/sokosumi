@@ -11,6 +11,7 @@ import { AD_MARKET_LANGUAGES, AD_MARKET_LOCATIONS } from "@/lib/ads/markets";
 import {
   createPausedMetaAd,
   launchMetaPackage,
+  type MetaPackage,
   metaAudience,
   metaPackageSchema,
 } from "@/lib/ads/meta-ads";
@@ -604,6 +605,48 @@ async function createMeta(
 }
 
 /**
+ * Verifies daily budget headroom and, for Meta campaigns, a complete matching
+ * `MarketingStrategyFile.metaPackage` before launching or minting an approval link.
+ */
+export async function assertCmoAdCampaignLaunchable(input: {
+  cuso: Cuso;
+  account: { id: string; provider: string; currency: string };
+  campaign: { id: string; dailyBudget: number | null };
+}): Promise<{ metaPack: MetaPackage | null }> {
+  const { cuso, account, campaign } = input;
+  await requireAdBudgetRoom({
+    cuso,
+    account,
+    campaignId: campaign.id,
+    dailyBudget: campaign.dailyBudget ?? 0,
+  });
+  if (account.provider !== "meta_ads") {
+    return { metaPack: null };
+  }
+  const budget = await dailyAdBudget(cuso);
+  const file = await prisma.marketingStrategyFile.findFirst({
+    where: {
+      marketingStrategyId: budget.approved.id,
+      adAccountId: account.id,
+      adCampaignId: campaign.id,
+    },
+    select: { metaPackage: true },
+  });
+  const pack = metaPackageSchema.safeParse(file?.metaPackage).data;
+  if (
+    !pack ||
+    pack.campaignId !== campaign.id ||
+    pack.dailyBudget !== campaign.dailyBudget ||
+    pack.preview.currency !== budget.currency
+  ) {
+    throw new CmoConflictError(
+      "Review this campaign in Meta Ads Manager before launching.",
+    );
+  }
+  return { metaPack: pack };
+}
+
+/**
  * Pauses or starts a campaign in the Project's ad account. Starting one is
  * held to the plan's daily ad budget.
  */
@@ -635,32 +678,13 @@ async function changeStatus(
     });
     const campaign = campaigns.find((item) => item.id === input.campaignId);
     if (!campaign) throw new CmoNotFoundError("Campaign not found");
-    await requireAdBudgetRoom({
+    const { metaPack } = await assertCmoAdCampaignLaunchable({
       cuso,
       account,
-      campaignId: campaign.id,
-      dailyBudget: campaign.dailyBudget ?? 0,
+      campaign,
     });
-    if (account.provider === "meta_ads") {
+    if (account.provider === "meta_ads" && metaPack) {
       const budget = await dailyAdBudget(cuso);
-      const file = await prisma.marketingStrategyFile.findFirst({
-        where: {
-          marketingStrategyId: budget.approved.id,
-          adAccountId: account.id,
-          adCampaignId: campaign.id,
-        },
-        select: { metaPackage: true },
-      });
-      const pack = metaPackageSchema.safeParse(file?.metaPackage).data;
-      if (
-        !pack ||
-        pack.campaignId !== campaign.id ||
-        pack.dailyBudget !== campaign.dailyBudget ||
-        pack.preview.currency !== budget.currency
-      )
-        throw new CmoConflictError(
-          "Review this campaign in Meta Ads Manager before launching.",
-        );
       const active = await requireActiveAdAccount(
         { ...scope, accountId: account.id },
         { provider: "meta_ads", notFound: "Meta account not found" },
@@ -671,7 +695,7 @@ async function changeStatus(
           adAccountId: active.externalAccountId,
           currency: budget.currency,
         },
-        pack,
+        metaPack,
       );
       return;
     }

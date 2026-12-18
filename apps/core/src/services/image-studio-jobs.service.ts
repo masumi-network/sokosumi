@@ -120,6 +120,7 @@ import {
 import type { CommercialRenderStage } from "@/lib/image-studio/commercial-edit";
 import { CREATIVE_SAFE_ASSET_NAME } from "@/lib/image-studio/creative-harness-renderer";
 import {
+  HARNESS_OUTAGE_REASON,
   type ImageJobFailureReason,
   imageJobFailureMessage,
 } from "@/lib/image-studio/failure-reason";
@@ -280,6 +281,7 @@ import {
   loadHarnessBrandVideos,
 } from "@/services/cmo-short-video-audio.service";
 import {
+  pickShortVideoClosing,
   runShortVideoPieceHarness,
   SHORT_VIDEO_HARNESS_TIMEOUT_MS,
 } from "@/services/cmo-short-video-harness.service";
@@ -331,6 +333,10 @@ export const CREATIVE_HARNESS_LAMBDA_BUDGET_MS = 240_000;
 export const CREATIVE_HARNESS_SYNC_LAMBDA_BUDGET_MS = 680_000;
 const CREATIVE_HARNESS_DEFAULT_TIMEOUT_MS = 180_000;
 const CREATIVE_HARNESS_MIN_TIMEOUT_MS = 30_000;
+/** Short videos a Project's next one looks back on to differ from. */
+const RECENT_SHORT_VIDEOS = 8;
+/** The most of a short video's time the search for reference posts may take. */
+const UGC_LOOKUP_BUDGET_MS = 30_000;
 
 export interface CreativeHarnessChainBudget {
   /** Wall-clock timestamp (ms) when the first harness job in this invocation started. */
@@ -346,6 +352,27 @@ export function creativeHarnessQuoteCredits(maxUsd?: number): number {
   const env = getEnv();
   const usd = maxUsd ?? env.CMO_CREATIVE_HARNESS_MAX_USD;
   return Math.max(1, Math.ceil(usd * env.SOKO_BOT_CREDITS_PER_USD));
+}
+
+const OUTAGE_ERROR_NAMES = new Set([
+  "BrowserBusy",
+  "DecodeBusy",
+  "AiGatewayBudgetError",
+]);
+
+/**
+ * Whether a harness run stopped because a dependency was down or full (a
+ * busy browser, a spent AI budget, a provider answering 429 or 5xx), not
+ * because its own work failed a review or ran out of time.
+ */
+export function isHarnessOutage(error: unknown): boolean {
+  let current = error;
+  for (let depth = 0; depth < 5 && current instanceof Error; depth++) {
+    if (OUTAGE_ERROR_NAMES.has(safeErrorName(current))) return true;
+    current = current.cause;
+  }
+  const { status } = messageSafeErrorFields(error);
+  return status === 429 || (status !== undefined && status >= 500);
 }
 
 async function recordPartialHarnessUsage(
@@ -1901,6 +1928,7 @@ export interface CreateCreativeHarnessJobInput
     | "forCmoMonth"
     | "monthConcurrency"
     | "referenceFileIds"
+    | "referenceFileActor"
   > {
   scope?: MainnetScope;
   aspectRatio?: string;
@@ -1994,6 +2022,7 @@ async function storePieceHarnessOutcome(
     script: piece.script,
     hookLine: piece.hookLine,
     crossPostCaptions: piece.crossPostCaptions,
+    ...(piece.video ? { video: piece.video } : {}),
     seedCaption,
     extraSlides,
     visibleText:
@@ -2012,6 +2041,7 @@ async function loadHarnessReferenceAssets(input: {
   userId: string;
   organizationId: string | null;
   referenceFileIds: readonly string[];
+  referenceFileActor?: FileActor;
   namedReferenceFiles?: readonly NamedHarnessReferenceFile[];
   initialAssets?: Readonly<Record<string, Buffer>>;
   initialAssetDescriptions?: Readonly<Record<string, string>>;
@@ -2028,7 +2058,7 @@ async function loadHarnessReferenceAssets(input: {
     return { assets, assetDescriptions };
   }
   const { default: sharp } = await import("sharp");
-  const actor: FileActor = {
+  const actor: FileActor = input.referenceFileActor ?? {
     userId: input.userId,
     organizationId: input.organizationId,
     kind: "soko_bot",
@@ -2256,6 +2286,7 @@ export async function createCreativeHarnessJob(
           userId: input.userId,
           organizationId: access.organizationId,
           referenceFileIds: input.referenceFileIds ?? [],
+          referenceFileActor: input.referenceFileActor,
           namedReferenceFiles: input.namedReferenceFiles,
           initialAssets: input.assets,
           initialAssetDescriptions: input.assetDescriptions,
@@ -2430,6 +2461,7 @@ export interface CreateShortVideoHarnessJobInput
     | "forCmoMonth"
     | "monthConcurrency"
     | "referenceFileIds"
+    | "referenceFileActor"
   > {
   scope?: MainnetScope;
   channel?: string | null;
@@ -2648,12 +2680,6 @@ export async function createShortVideoHarnessJob(
           );
         }
 
-        const character = pickBrandCastCharacter(
-          brandCast,
-          job.idempotencyKey ?? job.id,
-          input.angle ?? null,
-        );
-
         const recentShortJobs = await prisma.projectImageJob
           .findMany({
             where: {
@@ -2664,20 +2690,38 @@ export async function createShortVideoHarnessJob(
               asset: { is: { contentType: "video/mp4" } },
             },
             orderBy: { createdAt: "desc" },
-            take: 2,
+            take: RECENT_SHORT_VIDEOS,
             select: { id: true, projectId: true },
           })
           .catch(() => []);
-        const recentFormatIds = (
+        // Newest first.
+        const recentOutcomes = (
           await Promise.all(
             (Array.isArray(recentShortJobs) ? recentShortJobs : []).map(
-              (recent) =>
-                readPieceHarnessOutcome(recent)
-                  .then((outcome) => outcome?.archetypeUsed ?? null)
-                  .catch(() => null),
+              (recent) => readPieceHarnessOutcome(recent).catch(() => null),
             ),
           )
-        ).filter((id): id is string => Boolean(id));
+        ).filter((outcome) => outcome !== null);
+        const recentFormatIds = recentOutcomes
+          .slice(0, 2)
+          .map((outcome) => outcome.archetypeUsed);
+        const character = pickBrandCastCharacter(
+          brandCast,
+          job.idempotencyKey ?? job.id,
+          input.angle ?? null,
+          recentOutcomes.flatMap((outcome) =>
+            outcome.video?.presenterId ? [outcome.video.presenterId] : [],
+          ),
+        );
+        const closing = pickShortVideoClosing({
+          hasCharacter: Boolean(character),
+          hasPhonePage: Object.keys(assets).some((name) =>
+            name.startsWith("mobile-site-"),
+          ),
+          recent: recentOutcomes.flatMap(
+            (outcome) => outcome.video?.closing ?? [],
+          ),
+        });
         const brandContext = [
           input.brand?.businessName,
           input.brand?.brandSummary,
@@ -2694,6 +2738,13 @@ export async function createShortVideoHarnessJob(
           hasCharacter: Boolean(character),
           hasWebsiteVideo: Object.keys(videoAssets).length > 0,
           recentFormatIds,
+          recentHookTypes: recentOutcomes
+            .slice(0, 3)
+            .flatMap((outcome) => outcome.video?.hookTypes.slice(0, 1) ?? []),
+          recentExampleSlugs: recentOutcomes.flatMap(
+            (outcome) => outcome.video?.exampleSlugs ?? [],
+          ),
+          signal: AbortSignal.timeout(UGC_LOOKUP_BUDGET_MS),
         }).catch(() => null);
 
         const result = await runShortVideoPieceHarness({
@@ -2708,6 +2759,10 @@ export async function createShortVideoHarnessJob(
           languageCode: input.languageCode,
           verifiedFacts: input.verifiedFacts,
           recentPieces: input.recentPieces,
+          closing,
+          recentHooks: recentOutcomes.flatMap(
+            (outcome) => outcome.hookLine ?? [],
+          ),
           brand: input.brand,
           ugcFormat,
           brandCharacter: character
@@ -2792,6 +2847,16 @@ export async function createShortVideoHarnessJob(
           {
             mode: "still",
             archetypeUsed: ugcFormat?.id ?? "short_video_harness",
+            video: {
+              presenterId: character?.id ?? null,
+              closing: result.closing,
+              hookTypes: (ugcFormat?.liveExamples ?? []).flatMap((example) =>
+                example.hookType ? [example.hookType] : [],
+              ),
+              exampleSlugs: (ugcFormat?.liveExamples ?? []).map(
+                (example) => example.slug,
+              ),
+            },
             script: result.script.voiceover,
             hookLine: result.script.hook,
             crossPostCaptions: input.crossPostCaptions,
@@ -2905,7 +2970,10 @@ export async function createShortVideoHarnessJob(
         await failImageJob(
           scope,
           job.id,
-          "creative_harness_failed",
+          // An outage is not one of the piece's two tries (`cmoSlotAction`).
+          isHarnessOutage(error)
+            ? HARNESS_OUTAGE_REASON
+            : "creative_harness_failed",
           undefined,
           undefined,
           { harnessChain },
@@ -8046,12 +8114,15 @@ async function storeLiveMedia(
   ) {
     waitUntil(
       runAsBackgroundWork(async () => {
-        const { autoScheduleCmoCommercial } = await import(
+        // If this worker is stopped here, the production sync reviews and
+        // schedules the film (`settleCmoCommercialReview`).
+        const { reviewAndScheduleCmoCommercial } = await import(
           "@/services/cmo-commercials.service"
         );
-        await autoScheduleCmoCommercial({
+        await reviewAndScheduleCmoCommercial({
           jobId: job.id,
           projectId: job.projectId,
+          ...("bytes" in downloaded ? { bytes: downloaded.bytes } : {}),
         });
       }).catch((error: unknown) => {
         emitCoreWarning(
@@ -8061,7 +8132,7 @@ async function storeLiveMedia(
           },
           {
             message: "Could not auto-schedule a completed weekly commercial",
-            why: "autoScheduleCmoCommercial threw after settlement",
+            why: "Reviewing or scheduling the film threw after settlement",
             fix: "The commercial stays completed and manually schedulable on Calendar.",
           },
         );
