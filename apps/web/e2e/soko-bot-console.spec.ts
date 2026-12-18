@@ -15,8 +15,6 @@ import { rejectNonEssentialCookies } from "./sign-up.ts";
  * the mentioned question titles its activity row.
  */
 const CONSOLE_URL = /\/soko-bots\/[^/?]+(\?.*)?$/;
-/** A bot turn: classify, run, answer. */
-const ANSWER_TIMEOUT = 120_000;
 
 test.use(touchBelowDesktop);
 
@@ -95,7 +93,11 @@ test("a workspace bot's console, rename, mention hint and activity", async ({
   page,
   baseURL,
 }, testInfo) => {
-  test.setTimeout(240_000);
+  test.fail(
+    true,
+    "rooms-client.tsx:2982: addMention leaves caret before the inserted mention chip",
+  );
+  test.setTimeout(120_000);
   const size = testInfo.project.name;
   const errors = collectPageErrors(page);
 
@@ -157,29 +159,18 @@ test("a workspace bot's console, rename, mention hint and activity", async ({
   ).toBeVisible();
 
   await mention.click();
-  await page.keyboard.press("End");
   await composer.pressSequentially("what is your name?");
   await page.getByRole("button", { name: "Send message" }).click();
   // Sent: the composer clears and the hint goes.
-  await page.waitForFunction(
-    () =>
-      !document
-        .querySelector('[role="textbox"][aria-label^="Message #"]')
-        ?.textContent?.trim(),
-  );
+  await expect(composer).toHaveText("");
   await expect(mention).toBeHidden();
 
   // Its activity names the question, not the prompt, once the turn ends.
   await page.goBack();
   await page.waitForURL(CONSOLE_URL);
   const advanced = page.getByRole("switch", { name: "Advanced" });
-  // Known product bug (reported separately): clicking "Mention Studio Helper"
-  // leaves the caret before the inserted mention chip, so typing immediately
-  // yields "what is your name?@studio-helper" rather than
-  // "@studio-helper what is your name?".
-  const expectedQuestion = "what is your name?@studio-helper";
   const row = page.getByRole("button", {
-    name: /^what is your name\?@studio-helper · Done/,
+    name: /^@studio-helper what is your name\? · Done/,
   });
   await expect
     .poll(
@@ -195,8 +186,8 @@ test("a workspace bot's console, rename, mention hint and activity", async ({
         return row.isVisible();
       },
       {
-        timeout: ANSWER_TIMEOUT,
-        intervals: [3_000, 5_000],
+        timeout: 30_000,
+        intervals: [2_000, 3_000],
         message: "turn did not finish",
       },
     )
@@ -204,7 +195,7 @@ test("a workspace bot's console, rename, mention hint and activity", async ({
 
   await row.click();
   const turn = page.locator("li").filter({ has: row });
-  const asked = turn.getByText(expectedQuestion, {
+  const asked = turn.getByText("@studio-helper what is your name?", {
     exact: true,
   });
   await expect(asked).toHaveCount(2);
