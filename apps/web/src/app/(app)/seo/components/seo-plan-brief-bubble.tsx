@@ -373,10 +373,8 @@ export function SeoPlanBriefBubble({
                   lang={usesLocalizedFallbackHeadline ? undefined : "en"}
                   ref={titleRef}
                   tabIndex={titleRef ? -1 : undefined}
-                  className={cn(
-                    "text-foreground focus-visible:outline-ring rounded-sm leading-snug font-semibold tracking-tight break-words focus-visible:outline-2",
-                    compact ? "text-lg" : "text-xl sm:text-2xl",
-                  )}
+                  // The plan's thesis is a full sentence, so it reads as lead text: title size made it a wall of bold.
+                  className="text-foreground focus-visible:outline-ring max-w-prose rounded-sm text-base leading-relaxed font-medium break-words focus-visible:outline-2"
                 >
                   {headline}
                 </h3>
@@ -406,18 +404,6 @@ export function SeoPlanBriefBubble({
                 )}
                 {/* The search numbers as one row of figures: each opens the tab with the full view. */}
                 {compact ? null : searchFigures}
-                {/* What the plan rests on: the signals and the reason for each focus area, under the strategy text. The sheet folds it. */}
-                {executiveSummary ? (
-                  <SeoPlanWhy
-                    message={message}
-                    fold={inSheet}
-                    onOpenTab={(tab) => {
-                      void model.setFilters({ tab });
-                      onNavigateToActions?.();
-                    }}
-                    onOpenLever={handleOpenCategoryActions}
-                  />
-                ) : null}
                 {planComparison && previousDateLabel ? (
                   <p
                     data-testid="seo-plan-compare-summary"
@@ -487,6 +473,19 @@ export function SeoPlanBriefBubble({
                         </span>
                       </p>
                     ) : null}
+                  </div>
+                ) : null}
+                {/* Under the first steps: what the plan rests on and every focus area, each part closed until asked for. */}
+                {executiveSummary ? (
+                  <div className="border-border mt-5 border-t pt-3">
+                    <SeoPlanWhy
+                      message={message}
+                      onOpenTab={(tab) => {
+                        void model.setFilters({ tab });
+                        onNavigateToActions?.();
+                      }}
+                      onOpenLever={handleOpenCategoryActions}
+                    />
                   </div>
                 ) : null}
               </div>

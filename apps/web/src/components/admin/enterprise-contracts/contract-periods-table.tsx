@@ -4,7 +4,7 @@ import type {
   EnterpriseContractPeriod,
   EnterpriseContractPreviewPeriod,
 } from "@sokosumi/core-client";
-import { useFormatter } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import {
   HOLDER_CLASS,
   HOLDER_ITEM_CLASS,
@@ -31,12 +31,11 @@ export function ContractPeriodsTable({
   periods,
   showStatus = false,
 }: ContractPeriodsTableProps) {
+  const t = useTranslations("App.Admin.EnterpriseContracts.Periods");
   const formatter = useFormatter();
 
   if (periods.length === 0) {
-    return (
-      <p className="text-muted-foreground text-sm">No periods to display.</p>
-    );
+    return <p className="text-muted-foreground text-sm">{t("empty")}</p>;
   }
 
   return (
@@ -45,11 +44,11 @@ export function ContractPeriodsTable({
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Period start</TableHead>
-              <TableHead>Period end</TableHead>
-              <TableHead>Credits to grant</TableHead>
-              <TableHead>Seats</TableHead>
-              {showStatus ? <TableHead>Status</TableHead> : null}
+              <TableHead>{t("periodStart")}</TableHead>
+              <TableHead>{t("periodEnd")}</TableHead>
+              <TableHead>{t("creditsToGrant")}</TableHead>
+              <TableHead>{t("seats")}</TableHead>
+              {showStatus ? <TableHead>{t("status")}</TableHead> : null}
             </TableRow>
           </TableHeader>
           <TableBody>

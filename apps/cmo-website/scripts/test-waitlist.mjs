@@ -307,7 +307,7 @@ test("inserts email-only, canonical URLs, IDN/punycode domains, deduplicates ema
   const statsRes = mockRes();
   await handler({ method: "GET", url: "/api/waitlist?stats=1" }, statsRes);
   assert.equal(statsRes.statusCode, 200);
-  assert.deepEqual(statsRes.body, { ok: true, totalWaitlist: 2, acceptedInvites: 0 });
+  assert.deepEqual(statsRes.body, { ok: true, totalWaitlist: 2, alreadyIn: 0 });
 
   // Table metadata was fetched only once (cached)
   const tableGets = requests.filter(
@@ -382,6 +382,28 @@ test("enforces one-shot Cuso draw and idempotent X share boost via /api/waitlist
   await actionHandler({ method: "POST", body: { action: "share_x", code: "code2222" } }, share2);
   assert.equal(share2.statusCode, 200);
   assert.equal(patchCount, 2);
+});
+
+test("counts invited and registered people as already in, and nobody else", async () => {
+  const handler = loadFresh("../api/waitlist.js");
+  const rows = ["waitlist", "vip_invited", "vip_invited", "registered", "archived"].map(
+    (status, index) => ({
+      id: `row-${index}`,
+      version: 1,
+      createdAt: `2026-01-0${index + 1}T00:00:00.000Z`,
+      values: { col_email: `person${index}@startup.io`, col_status: status },
+    }),
+  );
+  globalThis.fetch = async (url) => {
+    if (url.endsWith("/01a111e2-9c09-7180-9552-44161a45e89d")) return tableResponse(FULL_COLUMNS);
+    if (url.endsWith("/query")) return queryResponse(rows);
+    throw new Error(`Unexpected URL ${url}`);
+  };
+
+  const res = mockRes();
+  await handler({ method: "GET", url: "/api/waitlist?stats=1" }, res);
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body, { ok: true, totalWaitlist: 1, alreadyIn: 3 });
 });
 
 test("resolves and claims VIP skip-the-waitlist invitations via /api/invite", async () => {

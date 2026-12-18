@@ -14,10 +14,14 @@ import { listEnterpriseContractsAction } from "@/lib/actions/enterprise-contract
 import { adminOrganizationService } from "@/lib/services/admin-organization.service";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = {
-  title: "Enterprise contracts",
-  description: "Internal admin console for enterprise contracts",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("App.Admin.EnterpriseContracts");
+
+  return {
+    title: t("title"),
+    description: t("description"),
+  };
+}
 
 interface EnterpriseContractsPageProps {
   searchParams: Promise<{

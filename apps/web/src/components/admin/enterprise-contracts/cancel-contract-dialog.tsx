@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -23,6 +24,7 @@ interface CancelContractDialogProps {
 export function CancelContractDialog({
   contractId,
 }: CancelContractDialogProps) {
+  const t = useTranslations("App.Admin.EnterpriseContracts.Cancel");
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -32,11 +34,11 @@ export function CancelContractDialog({
     try {
       const result = await cancelEnterpriseContractAction({ id: contractId });
       if (!result.ok) {
-        toast.error(result.error.message ?? "Failed to cancel contract");
+        toast.error(result.error.message ?? t("error"));
         return;
       }
 
-      toast.success("Contract canceled");
+      toast.success(t("success"));
       setOpen(false);
       router.refresh();
     } finally {
@@ -47,15 +49,12 @@ export function CancelContractDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="destructive">Cancel contract</Button>
+        <Button variant="destructive">{t("trigger")}</Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Cancel active contract</DialogTitle>
-          <DialogDescription>
-            This marks the contract as canceled. Existing entitlements follow
-            the current lifecycle rules in Core.
-          </DialogDescription>
+          <DialogTitle>{t("title")}</DialogTitle>
+          <DialogDescription>{t("description")}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button
@@ -64,15 +63,15 @@ export function CancelContractDialog({
             onClick={() => setOpen(false)}
             disabled={isSubmitting}
           >
-            Keep active
+            {t("keepActive")}
           </Button>
           <Button
             type="button"
             variant="destructive"
             onClick={handleCancel}
-            disabled={isSubmitting}
+            loading={isSubmitting}
           >
-            Cancel contract
+            {t("trigger")}
           </Button>
         </DialogFooter>
       </DialogContent>

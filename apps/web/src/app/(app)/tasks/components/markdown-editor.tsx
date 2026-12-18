@@ -111,6 +111,8 @@ function MarkdownFormatTools({
   onNumberedList,
   onCleanFormat,
 }: MarkdownFormatToolsProps) {
+  const tUi = useUiMessages();
+
   return (
     <>
       <Button
@@ -121,9 +123,10 @@ function MarkdownFormatTools({
         onPointerDown={preventEditorSelectionLoss}
         onMouseDown={preventEditorSelectionLoss}
         onClick={onBold}
-        title="Bold (Cmd+B)"
+        title={tUi("markdownBold")}
+        aria-label={tUi("markdownBold")}
       >
-        <Bold className="size-3.5" />
+        <Bold className="size-3.5" aria-hidden />
       </Button>
       <Button
         type="button"
@@ -133,9 +136,10 @@ function MarkdownFormatTools({
         onPointerDown={preventEditorSelectionLoss}
         onMouseDown={preventEditorSelectionLoss}
         onClick={onItalic}
-        title="Italic (Cmd+I)"
+        title={tUi("markdownItalic")}
+        aria-label={tUi("markdownItalic")}
       >
-        <Italic className="size-3.5" />
+        <Italic className="size-3.5" aria-hidden />
       </Button>
       <Button
         type="button"
@@ -145,9 +149,10 @@ function MarkdownFormatTools({
         onPointerDown={preventEditorSelectionLoss}
         onMouseDown={preventEditorSelectionLoss}
         onClick={onCode}
-        title="Code"
+        title={tUi("markdownCode")}
+        aria-label={tUi("markdownCode")}
       >
-        <Code className="size-3.5" />
+        <Code className="size-3.5" aria-hidden />
       </Button>
       <Button
         type="button"
@@ -157,9 +162,10 @@ function MarkdownFormatTools({
         onPointerDown={preventEditorSelectionLoss}
         onMouseDown={preventEditorSelectionLoss}
         onClick={onLink}
-        title="Link"
+        title={tUi("markdownLink")}
+        aria-label={tUi("markdownLink")}
       >
-        <Link2 className="size-3.5" />
+        <Link2 className="size-3.5" aria-hidden />
       </Button>
       <Button
         type="button"
@@ -169,9 +175,10 @@ function MarkdownFormatTools({
         onPointerDown={preventEditorSelectionLoss}
         onMouseDown={preventEditorSelectionLoss}
         onClick={onHeading}
-        title="Heading"
+        title={tUi("markdownHeading")}
+        aria-label={tUi("markdownHeading")}
       >
-        <Heading2 className="size-3.5" />
+        <Heading2 className="size-3.5" aria-hidden />
       </Button>
       <Button
         type="button"
@@ -181,9 +188,10 @@ function MarkdownFormatTools({
         onPointerDown={preventEditorSelectionLoss}
         onMouseDown={preventEditorSelectionLoss}
         onClick={onBulletList}
-        title="Bullet List"
+        title={tUi("markdownBulletList")}
+        aria-label={tUi("markdownBulletList")}
       >
-        <List className="size-3.5" />
+        <List className="size-3.5" aria-hidden />
       </Button>
       <Button
         type="button"
@@ -193,9 +201,10 @@ function MarkdownFormatTools({
         onPointerDown={preventEditorSelectionLoss}
         onMouseDown={preventEditorSelectionLoss}
         onClick={onNumberedList}
-        title="Numbered List"
+        title={tUi("markdownNumberedList")}
+        aria-label={tUi("markdownNumberedList")}
       >
-        <ListOrdered className="size-3.5" />
+        <ListOrdered className="size-3.5" aria-hidden />
       </Button>
       <Button
         type="button"
@@ -205,9 +214,10 @@ function MarkdownFormatTools({
         onPointerDown={preventEditorSelectionLoss}
         onMouseDown={preventEditorSelectionLoss}
         onClick={onCleanFormat}
-        title="Clear formatting"
+        title={tUi("markdownClearFormatting")}
+        aria-label={tUi("markdownClearFormatting")}
       >
-        <RemoveFormatting className="size-3.5" />
+        <RemoveFormatting className="size-3.5" aria-hidden />
       </Button>
     </>
   );
@@ -232,7 +242,7 @@ export const MarkdownEditor = forwardRef<
     value,
     onChange,
     onSubmitShortcut,
-    placeholder = "Enter details...",
+    placeholder,
     variant = "field",
     ariaLabel,
     className,
@@ -617,7 +627,7 @@ export const MarkdownEditor = forwardRef<
     insertHtml(`<code>${escapedText}</code>`);
   };
   const handleLink = () => {
-    const url = prompt("Enter URL:");
+    const url = prompt(tUi("markdownEnterUrl"));
     if (!url) {
       return;
     }
@@ -994,7 +1004,7 @@ export const MarkdownEditor = forwardRef<
             variant === "document" ? "px-0" : "px-3",
           )}
         >
-          {placeholder}
+          {placeholder ?? tUi("markdownEnterDetails")}
         </div>
       </div>
       {typeof window !== "undefined" &&

@@ -1,7 +1,7 @@
 "use client";
 
 import type { EnterpriseContractPreview } from "@sokosumi/core-client";
-import { useFormatter } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ContractPeriodsTable } from "@/components/admin/enterprise-contracts/contract-periods-table";
@@ -18,6 +18,7 @@ interface PreviewSchedulePanelProps {
 export function PreviewSchedulePanel({
   contractId,
 }: PreviewSchedulePanelProps) {
+  const t = useTranslations("App.Admin.EnterpriseContracts.Preview");
   const formatter = useFormatter();
   const [activatedAt, setActivatedAt] = useState("");
   const [preview, setPreview] = useState<EnterpriseContractPreview | null>(
@@ -27,7 +28,7 @@ export function PreviewSchedulePanel({
 
   async function handlePreview() {
     if (!activatedAt.trim()) {
-      toast.error("Choose an activation date before previewing the schedule.");
+      toast.error(t("missingDate"));
       return;
     }
 
@@ -39,7 +40,7 @@ export function PreviewSchedulePanel({
       });
 
       if (!result.ok) {
-        toast.error(result.error.message ?? "Failed to preview schedule");
+        toast.error(result.error.message ?? t("error"));
         setPreview(null);
         return;
       }
@@ -53,13 +54,13 @@ export function PreviewSchedulePanel({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Preview schedule</CardTitle>
+        <CardTitle>{t("title")}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
           <div className="space-y-2">
             <Label htmlFor="preview-activatedAt">
-              Hypothetical activation time
+              {t("activationTimeLabel")}
             </Label>
             <Input
               id="preview-activatedAt"
@@ -68,16 +69,16 @@ export function PreviewSchedulePanel({
               onChange={(event) => setActivatedAt(event.target.value)}
             />
             <p className="text-muted-foreground text-xs">
-              Required. The preview uses this go-live time; it is not defaulted
-              to now.
+              {t("activationTimeHelper")}
             </p>
           </div>
           <Button
             type="button"
             onClick={handlePreview}
-            disabled={isLoading || !activatedAt.trim()}
+            loading={isLoading}
+            disabled={!activatedAt.trim()}
           >
-            Preview schedule
+            {t("submit")}
           </Button>
         </div>
 
@@ -85,13 +86,13 @@ export function PreviewSchedulePanel({
           <div className="space-y-3">
             <dl className="grid gap-2 text-sm sm:grid-cols-2">
               <div>
-                <dt className="text-muted-foreground">Activated at</dt>
+                <dt className="text-muted-foreground">{t("activatedAt")}</dt>
                 <dd className="font-medium">
                   {formatter.dateTime(preview.activatedAt, "dateTimeMedium")}
                 </dd>
               </div>
               <div>
-                <dt className="text-muted-foreground">Contract ends</dt>
+                <dt className="text-muted-foreground">{t("contractEnds")}</dt>
                 <dd className="font-medium">
                   {formatter.dateTime(preview.endsAt, "dateTimeMedium")}
                 </dd>

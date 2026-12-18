@@ -61,6 +61,10 @@
       "schedule": "*/5 * * * *"
     },
     {
+      "path": "/sync/launch-films",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/sync/image-jobs",
       "schedule": "*/5 * * * *"
     },

@@ -22,7 +22,17 @@
       "loading": "Wird geladen",
       "loadingCalendar": "Kalender wird geladen",
       "connections": "Verbindungen",
-      "format": "Format"
+      "format": "Format",
+      "markdownBold": "Fett (Cmd+B)",
+      "markdownItalic": "Kursiv (Cmd+I)",
+      "markdownCode": "Code",
+      "markdownLink": "Link",
+      "markdownHeading": "Überschrift",
+      "markdownBulletList": "Aufzählung",
+      "markdownNumberedList": "Nummerierte Liste",
+      "markdownClearFormatting": "Formatierung entfernen",
+      "markdownEnterDetails": "Details eingeben…",
+      "markdownEnterUrl": "URL eingeben:"
     },
     "ContactMention": {
       "merged": "Dieser Kontakt wurde zusammengeführt.",
@@ -6790,7 +6800,24 @@
           "organizationRequired": "Wählen Sie eine Organisation aus"
         },
         "Detail": {
-          "noExpiry": "Kein Ablauf"
+          "metaTitle": "Enterprise-Vertrag",
+          "metaDescription": "Details zum Enterprise-Vertrag",
+          "editDraft": "Entwurf bearbeiten",
+          "contractDetails": "Vertragsdetails",
+          "creditsPerMonth": "Credits pro Monat",
+          "creditsAmount": "{credits} Credits",
+          "seats": "Plätze",
+          "periods": "Zeiträume",
+          "oneTimeCredits": "Einmalige Credits",
+          "oneTimeExpires": "Einmalig läuft ab",
+          "noExpiry": "Kein Ablaufdatum",
+          "paymentReference": "Zahlungsreferenz",
+          "externalReference": "Externe Referenz",
+          "activatedAt": "Aktiviert am",
+          "canceledAt": "Gekündigt am",
+          "contractEnds": "Vertragsende",
+          "notes": "Notizen",
+          "materializedPeriods": "Erzeugte Zeiträume"
         },
         "ChangeCredits": {
           "title": "Credits pro Monat ändern",
@@ -6801,6 +6828,63 @@
           "submit": "Speichern",
           "success": "Credits pro Monat aktualisiert",
           "error": "Credits pro Monat konnten nicht aktualisiert werden"
+        },
+        "backToList": "Zurück zur Liste",
+        "New": {
+          "title": "Neuer Enterprise-Vertrag",
+          "metaDescription": "Entwurf eines Enterprise-Vertrags erstellen",
+          "description": "Erstellt einen Vertragsentwurf. Die Aktivierung erfolgt auf der Detailseite.",
+          "draftDetails": "Entwurfsdetails"
+        },
+        "Edit": {
+          "metaTitle": "Enterprise-Vertrag bearbeiten",
+          "metaDescription": "Entwurf eines Enterprise-Vertrags bearbeiten",
+          "title": "Vertragsentwurf bearbeiten",
+          "description": "Nur Vertragsentwürfe können bearbeitet werden.",
+          "backToDetail": "Zurück zu den Details"
+        },
+        "Periods": {
+          "empty": "Keine Zeiträume vorhanden.",
+          "periodStart": "Zeitraumstart",
+          "periodEnd": "Zeitraumende",
+          "creditsToGrant": "Zu vergebende Credits",
+          "seats": "Plätze",
+          "status": "Status"
+        },
+        "Activate": {
+          "title": "Vertrag aktivieren",
+          "description": "Aktiviert den Vertragsentwurf und erstellt die anfänglichen Kontingente.",
+          "paymentReferenceLabel": "Zahlungsreferenz (optional)",
+          "paymentReferencePlaceholder": "Überweisungs-ID, Bestellnummer usw.",
+          "cancel": "Abbrechen",
+          "submit": "Aktivieren",
+          "success": "Vertrag aktiviert",
+          "error": "Vertrag konnte nicht aktiviert werden"
+        },
+        "Blocker": {
+          "title": "Aktivierung blockiert",
+          "subscriptionId": "Abonnement-ID",
+          "stripeSubscription": "Stripe-Abonnement",
+          "plan": "Tarif",
+          "scope": "Bereich"
+        },
+        "Cancel": {
+          "trigger": "Vertrag kündigen",
+          "title": "Aktiven Vertrag kündigen",
+          "description": "Markiert den Vertrag als gekündigt. Bestehende Kontingente folgen den aktuellen Lebenszyklusregeln in Core.",
+          "keepActive": "Aktiv lassen",
+          "success": "Vertrag gekündigt",
+          "error": "Vertrag konnte nicht gekündigt werden"
+        },
+        "Preview": {
+          "title": "Zeitplan-Vorschau",
+          "activationTimeLabel": "Hypothetischer Aktivierungszeitpunkt",
+          "activationTimeHelper": "Erforderlich. Die Vorschau verwendet diesen Startzeitpunkt und setzt ihn nicht automatisch auf jetzt.",
+          "submit": "Zeitplan-Vorschau",
+          "activatedAt": "Aktiviert am",
+          "contractEnds": "Vertragsende",
+          "missingDate": "Wähle ein Aktivierungsdatum vor der Zeitplan-Vorschau aus.",
+          "error": "Zeitplan-Vorschau fehlgeschlagen"
         }
       },
       "Overview": {
@@ -10082,7 +10166,8 @@
           "missingCodeVerifier": "Bitte gib den Code-Verifier ein",
           "missingCredentials": "Client-ID ist erforderlich. Client-Secret bei öffentlichen Clients leer lassen.",
           "invalidIssuer": "Der iss-Wert in der URL stimmt nicht mit dem Authorization Server dieser Website überein. Verwenden Sie die Callback-URL aus der Autorisierungsantwort ohne Änderung der Abfrageparameter.",
-          "tokenExchangeFailed": "Autorisierungscode konnte nicht gegen Token getauscht werden"
+          "tokenExchangeFailed": "Autorisierungscode konnte nicht gegen Token getauscht werden",
+          "copyFailed": "Kopieren in die Zwischenablage fehlgeschlagen"
         },
         "clientIdLabel": "Client-ID",
         "clientIdPlaceholder": "Deine OAuth-Client-ID eingeben",
@@ -17088,13 +17173,13 @@
         "focusAreas": {
           "title": "Schwerpunkte des Plans",
           "summary": "{areas, plural, one {# Schwerpunkt} other {# Schwerpunkte}} · {signals, plural, one {# Signal} other {# Signale}}",
-          "onHold": "zurückgestellt"
+          "onHold": "zurückgestellt",
+          "notInPlan": "nicht in diesem Plan"
         },
         "executiveSummary": "Kurzfassung",
         "why": {
-          "title": "Worauf das beruht",
           "found": "Was das Audit gefunden hat",
-          "focus": "Worauf sich der Plan konzentriert"
+          "focus": "Weitere Aktionen nach Schwerpunkt"
         }
       },
       "reportPlan": {
