@@ -69,7 +69,7 @@ interface TranscriptEntry {
   attachments?: string[];
 }
 
-export interface CmoTuiAppProps {
+interface CmoTuiAppProps {
   harness: CmoHarness;
   cwd: string;
   startInWizard?: boolean;

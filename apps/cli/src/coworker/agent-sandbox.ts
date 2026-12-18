@@ -110,7 +110,7 @@ interface ConfinedTurn {
   close(): void;
 }
 
-export interface ConfinedAgent {
+interface ConfinedAgent {
   prepareTurn(): ConfinedTurn;
   close(): Promise<void>;
 }
@@ -263,7 +263,7 @@ function ancestors(paths: string[]): string[] {
   return [...all];
 }
 
-export interface SeatbeltPolicy {
+interface SeatbeltPolicy {
   /** Directories the agent reads. */
   read: string[];
   /** Single files the agent reads (Node and its libraries). */
@@ -283,7 +283,7 @@ export interface SeatbeltPolicy {
  * connect only to the parent's proxy. Children inherit it, so a shell or
  * tool the agent starts is held too.
  */
-export function seatbeltProfile(policy: SeatbeltPolicy): string {
+function seatbeltProfile(policy: SeatbeltPolicy): string {
   const subpaths = (paths: string[]) =>
     paths.map((path) => `(subpath ${sbpl(path)})`).join(" ");
   const literals = (paths: string[]) =>

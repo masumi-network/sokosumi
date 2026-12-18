@@ -17,7 +17,7 @@ const FIX_SECTIONS = [
   "channels",
 ] as const;
 
-export interface BrandStepProps {
+interface BrandStepProps {
   harness: CmoHarness;
   projectId: string;
   overview: OnboardingOverview;

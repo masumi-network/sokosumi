@@ -109,7 +109,7 @@ const VALUE_OPTION_NAMES = [
   "timeout",
 ] as const;
 
-export type ValueOptionName = (typeof VALUE_OPTION_NAMES)[number];
+type ValueOptionName = (typeof VALUE_OPTION_NAMES)[number];
 
 /** Value options that collect into an array when given more than once. */
 const REPEATED_VALUE_OPTION_NAMES = [

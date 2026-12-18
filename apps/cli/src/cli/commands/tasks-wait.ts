@@ -26,7 +26,7 @@ const MAX_TIMEOUT_MS = 24 * 3_600_000;
 /** The cursor before anything was seen: every item counts as new. */
 const START = "start";
 
-export interface TasksWaitContext extends CommandContext {
+interface TasksWaitContext extends CommandContext {
   options?: CommandOptions;
   /** Rejects when `signal` aborts. */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;

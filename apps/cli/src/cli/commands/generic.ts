@@ -21,7 +21,7 @@ const OPTIONS = new Set<string>([
   "organization-slug",
 ]);
 
-export interface GenericCommandContext {
+interface GenericCommandContext {
   client: CoreHttpClient;
   stdout: CommandOutput;
   row: CliCommandCatalogEntry &

@@ -12,13 +12,13 @@ import {
 } from "../onboarding/state.js";
 import { CmoTuiApp } from "../tui/app.js";
 
-export interface CliIo {
+interface CliIo {
   stdout: (text: string) => void;
   stderr: (text: string) => void;
   isTTY: boolean;
 }
 
-export interface RunCliOptions {
+interface RunCliOptions {
   argv: string[];
   io?: CliIo;
   cwd?: string;
