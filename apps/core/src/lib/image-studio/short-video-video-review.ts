@@ -14,6 +14,9 @@ export const shortVideoReviewFindingSchema = z.object({
     "visual_glitch",
     "pacing",
     "overlay_collision",
+    "empty_frame",
+    "page_collision",
+    "product_absent",
   ]),
   detail: z.string(),
   fix: z.string(),
@@ -37,8 +40,9 @@ export interface ShortVideoVideoReviewResult {
   modelId: string;
 }
 
-const REVIEW_RUBRIC = [
-  "You are a senior short-form video QA director reviewing a finished vertical 9:16 social Reel/TikTok MP4 (video + audio track together) before it ships to a real brand's audience.",
+const SHORT_VIDEO_FORMAT = "vertical 9:16 social Reel/TikTok";
+
+const REVIEW_CHECKS = [
   "Watch and listen to the ENTIRE clip from 0.0s to the final frame.",
   "Inspect every one of these failure modes and report exact timestamps in seconds:",
   "1. lip_sync (p0): Does a talking presenter's mouth EVER keep moving during silence, after the voiceover ends, or visibly out of sync with the spoken words? Does a talking clip abruptly jump/loop?",
@@ -47,6 +51,9 @@ const REVIEW_RUBRIC = [
   "4. overlay_collision (p0): Do burned subtitles or beat headlines overlap each other, clip off screen, or sit inside platform chrome?",
   "5. visual_glitch (p0 if severe): Any beat showing the human presenter frozen in a still photograph/paused frame while voiceover speaks, garbled/gibberish text inside AI video, distorted faces/hands, frozen frames during an action clip, or blank/broken frames?",
   "6. pacing (warn): Any dead silent pause > 1.5s on a non-CTA beat or jarring visual mismatch?",
+  "7. empty_frame (p0): Any stretch of 1s or longer where most of the frame is one flat empty colour or empty placeholder boxes (a blank page, a page whose pictures did not load, a card with its content crammed into one corner)? Report each stretch.",
+  "8. page_collision (p0): Do burned subtitles sit on top of text, buttons or headlines that belong to a website or app shown in the frame, so the two read as one jumble?",
+  "9. product_absent (warn, never p0: the edit can only show the captures it was given): When the voiceover describes using the product, is the real product ever on screen, or only generic footage and a marketing page scrolling past?",
   "Be strict on real viewer-visible flaws (p0) and fair when the video is genuinely clean (pass: true, findings: []). Keep each detail and fix concrete and actionable so the editing harness can repair the exact beat.",
 ].join("\n");
 
@@ -73,6 +80,8 @@ export async function reviewRenderedShortVideo(input: {
   hook: string;
   durationSeconds: number;
   beatSummary: string;
+  /** What kind of film this is, when it is not a vertical short video. */
+  format?: string;
   abortSignal?: AbortSignal;
 }): Promise<ShortVideoVideoReviewResult> {
   const req = sokoBotModelRequest({
@@ -81,7 +90,8 @@ export async function reviewRenderedShortVideo(input: {
     purpose: "cmo",
   });
   const prompt = [
-    REVIEW_RUBRIC,
+    `You are a senior short-form video QA director reviewing a finished ${input.format ?? SHORT_VIDEO_FORMAT} MP4 (video + audio track together) before it ships to a real brand's audience.`,
+    REVIEW_CHECKS,
     "",
     `Expected total duration: ${input.durationSeconds.toFixed(2)}s`,
     `Expected opening hook: ${input.hook}`,

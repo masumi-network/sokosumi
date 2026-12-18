@@ -3,7 +3,7 @@
 import type { ProjectSeoStrategy } from "@sokosumi/core-client";
 import { ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -14,6 +14,7 @@ import {
 import {
   SEGMENTED_CONTROL_CLASS_NAME,
   SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+  SEGMENTED_CONTROL_ON_PANEL_CLASS_NAME,
 } from "@/components/ui/segmented-control-classes";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
@@ -48,7 +49,7 @@ import {
   SeoSection,
   SeoTooltip,
 } from "./seo-shared";
-import { StrategyActionCard } from "./seo-strategy";
+import { StrategyActionBody } from "./seo-strategy";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 type PromotionFilter = "all" | "communities" | "listings";
@@ -89,6 +90,17 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
   const result = useSeoResultTranslations("App.Seo");
   const [filter, setFilter] = useState<PromotionFilter>("all");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [restoringKey, setRestoringKey] = useState<string | null>(null);
+  const dialogTitleId = useId();
+  const dialogBodyId = useId();
+  async function restore(key: string, review: SeoReviewTarget) {
+    setRestoringKey(key);
+    try {
+      await model.setReviewDismissed(review, false);
+    } finally {
+      setRestoringKey((current) => (current === key ? null : current));
+    }
+  }
   const strategy = model.data.strategy;
   const dismissals = model.reviewDismissals;
   const { active, dismissed } = partitionPromotionPlaces(strategy, dismissals);
@@ -153,6 +165,7 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
           <fieldset
             className={cn(
               SEGMENTED_CONTROL_CLASS_NAME,
+              SEGMENTED_CONTROL_ON_PANEL_CLASS_NAME,
               "scroll-edge-x min-w-0 overflow-x-auto",
             )}
           >
@@ -172,7 +185,9 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
                 onClick={() => setFilter(id)}
               >
                 <span>{label}</span>
-                <span className="tabular-nums">{count}</span>
+                <span className="text-muted-foreground text-xs tabular-nums">
+                  {count}
+                </span>
               </button>
             ))}
           </fieldset>
@@ -241,25 +256,25 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
           <SeoFoldSummary className="min-h-11 justify-between px-4 py-2 text-sm font-medium">
             {t("actions.dismissed.title", { count: dismissed.length })}
           </SeoFoldSummary>
-          <div className="border-t p-2">
-            <ul
-              role="list"
-              aria-label={t("actions.dismissed.title", {
-                count: dismissed.length,
-              })}
-              className={SEO_ROW_LIST_CLASS}
-            >
-              {dismissed.map(({ place, review }) => (
-                <DismissedPromotionRow
-                  key={place.key}
-                  place={place}
-                  review={review}
-                  dismissals={dismissals}
-                  model={model}
-                />
-              ))}
-            </ul>
-          </div>
+          <ul
+            role="list"
+            aria-label={t("actions.dismissed.title", {
+              count: dismissed.length,
+            })}
+            className="divide-border border-t divide-y"
+          >
+            {dismissed.map(({ place, review }) => (
+              <DismissedPromotionRow
+                key={place.key}
+                place={place}
+                review={review}
+                dismissals={dismissals}
+                model={model}
+                restoring={restoringKey === place.key}
+                onRestore={() => void restore(place.key, review)}
+              />
+            ))}
+          </ul>
         </details>
       ) : null}
 
@@ -331,29 +346,46 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
       >
         {selected ? (
           <DialogContent
-            className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-y-auto p-4 pt-10 sm:max-w-xl"
+            className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-y-auto p-0 sm:max-w-xl"
             aria-describedby={undefined}
           >
-            <DialogTitle className="sr-only">
-              {promotionPlaceTitle(selected.place, result)}
-            </DialogTitle>
-            <StrategyActionCard
-              key={selected.place.key}
-              title={promotionPlaceTitle(selected.place, result)}
-              action={selected.place.action}
-              review={selected.review}
-              model={model}
-              startOpen
-              page={selected.place.page}
-              meta={[
-                t("actions.promotion.effort", { ease: selected.place.ease }),
-                selected.place.reads &&
-                  t("actions.promotion.seenInReads", selected.place.reads),
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-              note={result(`strategy.links.reason.${selected.place.reason}`)}
-            />
+            <div className="space-y-1 border-b px-6 pt-6 pb-4">
+              <DialogTitle
+                id={dialogTitleId}
+                lang="en"
+                className="pe-8 text-lg leading-snug font-semibold break-words"
+              >
+                {promotionPlaceTitle(selected.place, result)}
+              </DialogTitle>
+              {selected.place.page ? (
+                <p
+                  lang="en"
+                  className="text-muted-foreground text-xs break-words"
+                >
+                  {selected.place.page}
+                </p>
+              ) : null}
+              <p className="text-muted-foreground text-xs tabular-nums">
+                {[
+                  t("actions.promotion.effort", { ease: selected.place.ease }),
+                  selected.place.reads &&
+                    t("actions.promotion.seenInReads", selected.place.reads),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            </div>
+            <div className="overflow-y-auto px-2 py-3">
+              <StrategyActionBody
+                key={selected.place.key}
+                action={selected.place.action}
+                review={selected.review}
+                model={model}
+                bodyId={dialogBodyId}
+                titleId={dialogTitleId}
+                note={result(`strategy.links.reason.${selected.place.reason}`)}
+              />
+            </div>
           </DialogContent>
         ) : null}
       </Dialog>
@@ -441,11 +473,15 @@ function DismissedPromotionRow({
   review,
   dismissals,
   model,
+  restoring,
+  onRestore,
 }: {
   place: SeoPlace;
   review: SeoReviewTarget;
   dismissals: SeoReviewDismissals;
   model: SeoWorkspaceModel;
+  restoring: boolean;
+  onRestore: () => void;
 }) {
   const t = useTranslations("App.Seo");
   const result = useSeoResultTranslations("App.Seo");
@@ -508,8 +544,9 @@ function DismissedPromotionRow({
           size="sm"
           variant="link"
           className="text-muted-foreground shrink-0 pe-3"
-          loading={model.pending}
-          onClick={() => void model.setReviewDismissed(review, false)}
+          loading={restoring}
+          disabled={model.pending && !restoring}
+          onClick={onRestore}
         >
           {t("actions.dismissed.restore")}
         </Button>

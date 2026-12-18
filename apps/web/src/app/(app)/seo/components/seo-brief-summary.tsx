@@ -193,14 +193,36 @@ export function SeoBriefDetails({
   onShareChange?: () => void;
 }) {
   const t = useTranslations("App.Seo");
-  const { brief, failed, pageGoals } = useBriefState(model, briefProp);
-  if (!failed && !pageGoals.length) return null;
+  const { brief, failed, retrying, pageGoals } = useBriefState(
+    model,
+    briefProp,
+  );
+  const showInlineRetry =
+    !model.data.availableActions.canEdit && Boolean(model.brief?.reload);
+  const showErrorRow = failed || (retrying && showInlineRetry);
+  if (!showErrorRow && !pageGoals.length) return null;
   return (
     <div className="space-y-2">
-      {failed ? (
-        <p role="alert" className="text-muted-foreground text-xs">
-          {t("brief.readFailed")}
-        </p>
+      {showErrorRow ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {failed ? (
+            <p role="alert" className="text-destructive text-xs">
+              {t("brief.readFailed")}
+            </p>
+          ) : null}
+          {showInlineRetry ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="min-h-10 text-xs md:min-h-8"
+              loading={retrying}
+              onClick={() => void model.brief?.reload()}
+            >
+              {t("brief.retry")}
+            </Button>
+          ) : null}
+        </div>
       ) : null}
       {!!pageGoals.length && brief ? (
         <SeoBriefShareFieldset

@@ -60,6 +60,7 @@ import {
   memeCaptionOverlap,
   ungroundedNumbers,
 } from "@/lib/image-studio/creative-mechanical-audit";
+import { HARNESS_OUTAGE_REASON } from "@/lib/image-studio/failure-reason";
 import { ensureImageCatalogFresh } from "@/lib/image-studio/fal-catalog-refresh";
 import {
   placeScreen,
@@ -245,6 +246,8 @@ export const CMO_STYLE_REJECTED = "Style check: ";
 export const CMO_ATTACH_FAILED = "Attach failed: ";
 /** Consecutive post-processing or attach throws before marking a finished job rejected. */
 const MAX_CMO_ATTACH_FAILURES = 3;
+/** A finished harness video that will not go onto its post for an hour of syncs is remade. */
+const MAX_CMO_VIDEO_ATTACH_FAILURES = 6;
 /**
  * A picture that passed keeps that on its job, so it is judged once, with
  * where its logo goes: ": logo drawn" when the model drew it in, else the
@@ -846,8 +849,13 @@ const SHORT_VIDEO_HARNESS_MIN_H1_BUDGET_MS = 200_000;
 /** Minimum remaining Lambda budget to launch a retry Short Video Harness attempt (`h2`, requires 800s sync). */
 const SHORT_VIDEO_HARNESS_MIN_H2_BUDGET_MS = 360_000;
 
+/** Short Video Harness jobs that may fail their own review before the piece goes without a video. */
+const SHORT_VIDEO_HARNESS_TRIES = 2;
+/** Short Video Harness jobs a piece may start in all, outages included. */
+const SHORT_VIDEO_HARNESS_MAX_JOBS = 4;
+
 function isHarnessAttemptId(attempt: string | number): boolean {
-  return attempt === "h1" || attempt === "h2";
+  return typeof attempt === "string" && /^h[1-4]$/.test(attempt);
 }
 
 function isVideoHarnessJob(job: CmoMediaJob): boolean {
@@ -1038,6 +1046,8 @@ export interface CmoMediaJob {
   rejectionReason?: string | null;
   /** Whether this job borrowed only the reference's layout (cmo-v11). */
   styleLayoutOnly?: boolean;
+  /** A dependency was down or full: the job failed before it judged any work. */
+  outage?: boolean;
   /**
    * The try, from its key: "1", "2" … for one picture at a time; "p1" to "p5"
    * for a cmo-v11 picture's alternatives and "r1" for its remake.
@@ -1313,14 +1323,17 @@ export function cmoSlotAction(
     if (succeededShortHarness) {
       return { kind: "attach", job: succeededShortHarness };
     }
+    // A job that failed on an outage judged nothing, so it is not one of the
+    // two tries. The cap on jobs keeps a long outage from retrying forever.
     const shortHarnessRetryPending =
-      !shortHarnessJobs.some((job) => job.attempt === "h2") &&
-      !shortHarnessJobs.some((job) => job.rejected);
+      shortHarnessJobs.filter((job) => !job.outage).length <
+        SHORT_VIDEO_HARNESS_TRIES &&
+      shortHarnessJobs.length < SHORT_VIDEO_HARNESS_MAX_JOBS;
     if (options.shortVideoHarness && shortHarnessRetryPending) {
       return {
         kind: "start",
         step: cmoPieceIsTalking(piece) ? "talking" : "short",
-        attempt: "h2",
+        attempt: `h${shortHarnessJobs.length + 1}`,
         sourceAssetId: null,
       };
     }
@@ -1335,8 +1348,15 @@ export function cmoSlotAction(
       // rather than letting a cross-post launch legacy attempt 1 after h1 fails.
       return { kind: "wait" };
     }
-    // Exhausted (or explicitly rejected) short video harness attempts fall
-    // through transparently to the legacy talking / short / video path below.
+    // Both harness attempts failed. The legacy path would ship card slides or a
+    // presenter over the homepage, so the piece stays without a video, as a
+    // legacy video that failed its review does.
+    // A cross-post has no legacy video of its own to make either.
+    if (isCmoShortVideoHarnessEligible({ ...piece, videoOf: undefined })) {
+      return { kind: "failed", reason: "video_review" };
+    }
+    // With the harness switched off, its old attempts fall through to the
+    // legacy talking / short / video path below.
   } else if (options.shortVideoHarness) {
     return {
       kind: "start",
@@ -1617,6 +1637,7 @@ export async function listCmoMediaJobs(
         falRequestId: string | null;
         rejected: boolean;
         styleLayoutOnly: boolean | null;
+        outage: boolean | null;
         createdAt: Date;
         assetId: string | null;
       }>
@@ -1631,6 +1652,7 @@ export async function listCmoMediaJobs(
           OR j."error" = ${VIDEO_REVIEW_FAILED}
         )) AS "rejected",
         j."styleLayoutOnly",
+        (j."failureReason" = ${HARNESS_OUTAGE_REASON}) AS "outage",
         j."createdAt",
         a."id" AS "assetId"
       FROM ${sharedTable("project_image_job")} AS j
@@ -1653,6 +1675,7 @@ export async function listCmoMediaJobs(
           rejected: row.rejected === true,
           rejectionReason: null,
           styleLayoutOnly: row.styleLayoutOnly === true,
+          outage: row.outage === true,
           createdAt: row.createdAt,
         },
       ];
@@ -1671,6 +1694,7 @@ export async function listCmoMediaJobs(
       falRequestId: true,
       prompt: true,
       error: true,
+      failureReason: true,
       styleLayoutOnly: true,
       createdAt: true,
       asset: { select: { id: true } },
@@ -1696,6 +1720,7 @@ export async function listCmoMediaJobs(
           ? row.error!.slice(CMO_STYLE_REJECTED.length).trim() || null
           : null,
         styleLayoutOnly: row.styleLayoutOnly === true,
+        outage: row.failureReason === HARNESS_OUTAGE_REASON,
         createdAt: row.createdAt,
       },
     ];
@@ -2597,11 +2622,11 @@ export function cmoHarnessBrandVideos(
 
 /**
  * Builds semantic named reference files (`logo.png`, `logo-dark.png`,
- * `logo-light.png`, `site-1..3.png`, `photo-1..2.png`, `video-poster-1..2.png`)
- * for the harness from the brand's saved logos, indexed site captures/photos,
- * stills of the videos its site plays, and any explicit piece/chat references.
- * `logo.png` stays the logo for the brand's own surface; the other two let the
- * designer pick by what is behind the logo.
+ * `logo-light.png`, `mobile-site-1..3.png`, `site-1..3.png`, `photo-1..2.png`,
+ * `video-poster-1..2.png`) for the harness from the brand's saved logos, indexed
+ * site captures/photos, stills of the videos its site plays, and any explicit
+ * piece/chat references. `logo.png` stays the logo for the brand's own surface;
+ * the other two let the designer pick by what is behind the logo.
  */
 export function buildCmoHarnessNamedReferences(input: {
   logoFileId?: string | null;
@@ -2613,6 +2638,8 @@ export function buildCmoHarnessNamedReferences(input: {
   brandVideos?: readonly CmoBrandVideo[];
   explicitReferenceIds?: readonly string[];
   excludePeoplePhotos?: boolean;
+  /** Include portrait mobile captures (`mobile-site-N.png`) for 9:16 video harnesses. */
+  includeMobileSites?: boolean;
 }): {
   namedReferenceFiles: NamedHarnessReferenceFile[];
   extraReferenceFileIds: string[];
@@ -2649,10 +2676,25 @@ export function buildCmoHarnessNamedReferences(input: {
   const explicit = input.explicitReferenceIds ?? [];
   const explicitSet = new Set(explicit);
 
+  const isExplicitPicture = (pic: (typeof pictures)[number]): boolean =>
+    explicitSet.has(pic.fileId) ||
+    Boolean(
+      input.includeMobileSites &&
+        pic.phoneFileId &&
+        explicitSet.has(pic.phoneFileId),
+    );
+  const remainingPictures = pictures.filter((pic) => !isExplicitPicture(pic));
   // Prioritize explicitly requested pictures before general brand captures.
+  // For portrait video harnesses, keep captures with phoneFileId ahead of
+  // desktop-only sections so MAX_HARNESS_SITE_CAPTURES does not starve mobile UI.
   const orderedPictures = [
-    ...pictures.filter((pic) => explicitSet.has(pic.fileId)),
-    ...pictures.filter((pic) => !explicitSet.has(pic.fileId)),
+    ...pictures.filter(isExplicitPicture),
+    ...(input.includeMobileSites
+      ? [
+          ...remainingPictures.filter((pic) => Boolean(pic.phoneFileId)),
+          ...remainingPictures.filter((pic) => !pic.phoneFileId),
+        ]
+      : remainingPictures),
   ];
 
   let siteCount = 0;
@@ -2664,12 +2706,27 @@ export function buildCmoHarnessNamedReferences(input: {
     if (isSite && siteCount < MAX_HARNESS_SITE_CAPTURES) {
       siteCount += 1;
       const label = pic.alt?.trim() || "Website screenshot";
-      namedReferenceFiles.push({
-        name: `site-${siteCount}.png`,
-        fileId: pic.fileId,
-        description: `Real product/website capture: ${label}`,
-      });
-      seen.add(pic.fileId);
+      // The tall phone capture scrolls like a screen recording; the one-screen
+      // shot is what a Project captured before it has.
+      const phoneFileId = pic.phoneScrollFileId ?? pic.phoneFileId;
+      if (input.includeMobileSites && phoneFileId && !seen.has(phoneFileId)) {
+        namedReferenceFiles.push({
+          name: `mobile-site-${siteCount}.png`,
+          fileId: phoneFileId,
+          description: pic.phoneScrollFileId
+            ? `Portrait phone capture, about three screens tall, scrolls like a screen recording (set scrollStartPct to start lower on the page): ${label}`
+            : `Portrait mobile UI capture (phone-readable in 9:16): ${label}`,
+        });
+        seen.add(phoneFileId);
+      }
+      if (!seen.has(pic.fileId)) {
+        namedReferenceFiles.push({
+          name: `site-${siteCount}.png`,
+          fileId: pic.fileId,
+          description: `Real product/website capture: ${label}`,
+        });
+        seen.add(pic.fileId);
+      }
     } else if (
       isPhoto &&
       photoCount < MAX_HARNESS_BRAND_PHOTOS &&
@@ -3375,6 +3432,15 @@ export async function advanceCmoMedia(
                 : null,
               onStage,
             );
+            // A harness video that never attaches would hold its post a draft forever.
+            if (!inOrder && isVideoHarnessJob(action.job) && !piece.videoOf)
+              await recordCmoJobProcessingFailure(
+                context,
+                piece.id,
+                action.job.id,
+                "attach",
+                MAX_CMO_VIDEO_ATTACH_FAILURES,
+              );
             // A remake that passed is the pick's choice once it is on the post.
             if (inOrder && action.job.attempt.startsWith("r"))
               await prisma.cmoPicturePick.updateMany({
@@ -3408,7 +3474,7 @@ export async function advanceCmoMedia(
             (harnessChain.lambdaBudgetMs ?? CREATIVE_HARNESS_LAMBDA_BUDGET_MS) -
             (Date.now() - harnessChain.startedAtMs);
           const minBudgetMs =
-            action.attempt === "h2"
+            action.attempt !== "h1"
               ? SHORT_VIDEO_HARNESS_MIN_H2_BUDGET_MS
               : SHORT_VIDEO_HARNESS_MIN_H1_BUDGET_MS;
           if (remainingLambdaBudgetMs < minBudgetMs) continue;
@@ -3603,13 +3669,16 @@ export async function advanceCmoMedia(
         });
       } else if (
         currentAction?.kind === "attach" &&
-        !isVideoHarnessJob(currentAction.job)
+        !(isVideoHarnessJob(currentAction.job) && piece.videoOf)
       ) {
         await recordCmoJobProcessingFailure(
           context,
           piece.id,
           currentAction.job.id,
           stage,
+          isVideoHarnessJob(currentAction.job)
+            ? MAX_CMO_VIDEO_ATTACH_FAILURES
+            : MAX_CMO_ATTACH_FAILURES,
         );
       } else if (currentAction?.kind === "pick") {
         const failedIds =
@@ -3662,6 +3731,7 @@ async function recordCmoJobProcessingFailure(
   pieceId: string,
   jobId: string,
   stage: CmoMediaStage,
+  limit = MAX_CMO_ATTACH_FAILURES,
 ): Promise<void> {
   try {
     const row = await prisma.projectImageJob.findUnique({
@@ -3682,9 +3752,7 @@ async function recordCmoJobProcessingFailure(
           ...existingSettings,
           cmoAttachFailures: failures,
         }),
-        ...(failures >= MAX_CMO_ATTACH_FAILURES
-          ? { error: `${CMO_ATTACH_FAILED}${stage}` }
-          : {}),
+        ...(failures >= limit ? { error: `${CMO_ATTACH_FAILED}${stage}` } : {}),
       },
     });
   } catch (updateError) {
@@ -4260,6 +4328,7 @@ async function start(
           brandVideos: input.brandVideos,
           explicitReferenceIds: input.references,
           excludePeoplePhotos: true,
+          includeMobileSites: true,
         });
       const brandVideoFileIds = (input.brandVideos ?? []).map(
         (video) => video.fileId,

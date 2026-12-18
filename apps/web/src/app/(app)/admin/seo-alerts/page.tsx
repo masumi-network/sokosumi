@@ -92,7 +92,7 @@ export default async function AdminSeoAlertsPage({
   // The impact list is not counted. Core tells whether a later page exists.
   const hasNext = impact ? impact.hasNext : page * pageSize < total;
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-6 px-4 py-2">
+    <div className="w-full space-y-6 py-2">
       <h1 className="text-2xl font-semibold tracking-tight">{t("title")}</h1>
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b">
         <nav aria-label={t("type")} className="flex flex-wrap gap-x-5">

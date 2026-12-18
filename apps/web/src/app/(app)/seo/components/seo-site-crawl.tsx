@@ -1,6 +1,5 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { Check } from "lucide-react";
-import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
@@ -14,7 +13,6 @@ import {
   SeoMetaLine,
   SeoSection,
   SeoShowMore,
-  SeoTooltip,
   seoPageName,
   seoSiteUrl,
 } from "./seo-shared";
@@ -309,7 +307,6 @@ function FoundRow({
   t: T;
 }) {
   const seo = useSeoResultTranslations("App.Seo");
-  const ui = useTranslations("App.Seo");
   const [expanded, setExpanded] = useState(false);
   const shown = expanded ? row.items : row.items.slice(0, FIRST_ITEMS);
   const name = (url: string) => seoPageName(url, site, "/");
@@ -318,32 +315,25 @@ function FoundRow({
     <li>
       <details>
         <SeoFoldSummary className="min-h-11 gap-3 px-4 py-2.5 text-sm">
-          <SeoTooltip
-            content={ui("tooltips.crawlSeverity", {
-              severity: ui(`severity.${row.severity}`),
-              count: row.total,
-            })}
-          >
-            <span className="inline-flex shrink-0 items-center gap-3">
-              <span aria-hidden className={MARK_BOX}>
-                <span
-                  className={cn(
-                    "pop-in stagger-delay size-2 rounded-full",
-                    SEO_SEVERITY_MARK_CLASS[row.severity],
-                  )}
-                />
-              </span>
-              {/* The dot's colour says the impact: a screen reader hears it in words. */}
-              <span className="sr-only">
-                {seo(`severity.${row.severity}`)},{" "}
-              </span>
-              <span className="w-8 shrink-0 font-semibold tabular-nums">
-                {row.total}
-              </span>
+          <span className="inline-flex shrink-0 items-center gap-3">
+            <span aria-hidden className={MARK_BOX}>
+              <span
+                className={cn(
+                  "pop-in stagger-delay size-2 rounded-full",
+                  SEO_SEVERITY_MARK_CLASS[row.severity],
+                )}
+              />
             </span>
-          </SeoTooltip>
+            <span className="w-8 shrink-0 font-semibold tabular-nums">
+              {row.total}
+            </span>
+          </span>
           <span className="min-w-0 flex-1 sm:flex-none sm:shrink-0">
             {t(`checks.${row.check}`)}
+          </span>
+          {/* The dot's colour says the impact: visible text beside the check names it too. */}
+          <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground">
+            {seo(`severity.${row.severity}`)}
           </span>
           {/* A glance at the first entry while the fold is shut; once open, the list says it. */}
           <span

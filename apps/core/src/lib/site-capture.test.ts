@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { findSections, findVideos } from "./site-capture";
+import {
+  findSections,
+  findVideos,
+  forwardedRequestHeaders,
+} from "./site-capture";
 
 const SCREEN = { width: 1440, height: 900 };
 
@@ -268,5 +272,24 @@ describe("findVideos", () => {
         contentType: "video/webm",
       },
     ]);
+  });
+});
+
+describe("forwardedRequestHeaders", () => {
+  it("repeats what the browser accepts and nothing that identifies a visitor", () => {
+    expect(
+      forwardedRequestHeaders({
+        accept: "image/avif,image/webp,*/*",
+        "accept-language": "en-US",
+        "user-agent": "Chrome",
+        cookie: "session=1",
+        authorization: "Bearer x",
+        referer: "https://acme.io/",
+      }),
+    ).toEqual({
+      accept: "image/avif,image/webp,*/*",
+      "accept-language": "en-US",
+      "user-agent": "Chrome",
+    });
   });
 });

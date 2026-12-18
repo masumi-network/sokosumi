@@ -154,6 +154,84 @@ export async function plates(input: Sources) {
   return { images: result, card: await card.png().toBuffer() };
 }
 
+/** A scroll shorter than this shows too little new page to read as motion. */
+const MIN_PAGE_SCROLL = 400;
+/** Farthest a page may travel in one cut and stay readable. */
+const MAX_PAGE_SCROLL = 1600;
+/** Fastest a page may travel, in pixels a second of a 1080-pixel-high frame, averaged over the cut. */
+const MAX_PAGE_SCROLL_SPEED = 350;
+
+/**
+ * The site capture at full frame width, for scrolling the real page edge to
+ * edge. Null when the capture is too small or too short to fill the frame.
+ */
+export async function pageScroll(
+  input: Pick<Sources, "brief" | "page">,
+): Promise<{ image: Buffer; travel: number } | null> {
+  if (!input.page) return null;
+  const { default: sharp } = await import("sharp");
+  const { frame } = VIDEO_LAYOUTS[input.brief.aspectRatio];
+  try {
+    const { width = 0 } = await sharp(input.page).metadata();
+    if (width * 1.2 < frame.width) return null;
+    const { data, info } = await sharp(input.page)
+      .resize({ width: frame.width })
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const rows = withoutEmptyBands(data, info.width * info.channels);
+    const height = rows.length / (info.width * info.channels);
+    const travel = height - frame.height;
+    if (travel < MIN_PAGE_SCROLL) return null;
+    const image = await sharp(rows, {
+      raw: { width: info.width, height, channels: info.channels },
+    })
+      .png()
+      .toBuffer();
+    return { image, travel };
+  } catch {
+    return null;
+  }
+}
+
+/** The most of an empty band of a page a scroll keeps. */
+const MAX_EMPTY_BAND = 140;
+/** How far a pixel may sit from its row's colour and still be background. */
+const BACKGROUND_TOLERANCE = 24;
+/** The share of a row that may be ink (a card's border, a faint dot grid) while the row still reads as empty. */
+const EMPTY_ROW_INK = 0.012;
+
+/**
+ * The page's rows with each long empty band cut short. A page spaces its
+ * sections for a mouse wheel; at a film's pace the same gaps fill whole
+ * seconds with a blank screen.
+ */
+function withoutEmptyBands(data: Buffer, rowBytes: number): Buffer {
+  const kept: Buffer[] = [];
+  let empty = 0;
+  for (let at = 0; at + rowBytes <= data.length; at += rowBytes) {
+    const row = data.subarray(at, at + rowBytes);
+    empty = isEmptyRow(row) ? empty + 1 : 0;
+    if (empty <= MAX_EMPTY_BAND) kept.push(row);
+  }
+  return Buffer.concat(kept);
+}
+
+function isEmptyRow(row: Buffer): boolean {
+  const mean = [0, 0, 0];
+  for (let at = 0; at < row.length; at++) mean[at % 3]! += row[at]!;
+  const pixels = row.length / 3;
+  let ink = 0;
+  for (let at = 0; at < row.length; at += 3) {
+    const off =
+      Math.abs(row[at]! - mean[0]! / pixels) +
+      Math.abs(row[at + 1]! - mean[1]! / pixels) +
+      Math.abs(row[at + 2]! - mean[2]! / pixels);
+    if (off > BACKGROUND_TOLERANCE * 3) ink++;
+  }
+  return ink <= pixels * EMPTY_ROW_INK;
+}
+
 export type CommercialRenderStage =
   | "render_plates"
   | "render_subtitles"
@@ -176,10 +254,17 @@ export async function renderCommercial(
     const fps = FILM_FPS;
     onStage?.("render_plates");
     const { images, card } = await plates(input);
+    const scroll = await pageScroll(input);
     const proof = timeline.find((c) => c.source === "proof")!;
     const demo = timeline.find((c) => c.source === "demo")!;
+    // The real page scrolls through the demo, and through the proof too when
+    // the Project gave no pictures of its own.
+    const scrolls = (source: string) =>
+      scroll !== null &&
+      (source === "demo" || (source === "proof" && !input.pictures.length));
     const edit = timeline.flatMap((c) => {
       if (
+        scrolls(c.source) ||
         !(
           (c === demo && images.length >= 3) ||
           (c === proof && images.length >= 4)
@@ -198,32 +283,75 @@ export async function renderCommercial(
       await writeFile(join(cwd, name), bytes);
       inputs.push("-protocol_whitelist", "file", "-i", name);
     };
+    // A scrolling page names the product itself: a label over it would sit on
+    // the page's own words.
     const lines = [
       {
-        start: demo.start / fps,
-        end: demo.end / fps,
-        style: "Label" as const,
+        cut: demo,
         text: input.brief.product?.trim() || input.brand.trim(),
       },
-      {
-        start: proof.start / fps,
-        end: proof.end / fps,
+      { cut: proof, text: input.story.proof },
+    ]
+      .filter(({ cut }) => !scrolls(cut.source))
+      .map(({ cut, text }) => ({
+        start: cut.start / fps,
+        end: cut.end / fps,
         style: "Label" as const,
-        text: input.story.proof,
-      },
-    ];
+        text,
+      }));
     let media = 0;
+    let scrolled = 0;
     for (const [i, cut] of edit.entries()) {
       const { source, frames, inFrame, start, end } = cut;
       const still =
         source === "demo" || source === "proof" || source === "card";
-      if (still) {
+      const from = scrolled;
+      const distance =
+        scroll && scrolls(source)
+          ? Math.min(
+              MAX_PAGE_SCROLL,
+              Math.round(
+                (MAX_PAGE_SCROLL_SPEED * (height / 1080) * frames) / fps,
+              ),
+              scroll.travel - from,
+            )
+          : 0;
+      if (scroll && distance >= MIN_PAGE_SCROLL) {
+        await writeFile(join(cwd, i + ".png"), scroll.image);
+        inputs.push(
+          "-protocol_whitelist",
+          "file",
+          "-loop",
+          "1",
+          "-framerate",
+          String(fps),
+          "-i",
+          i + ".png",
+        );
+        scrolled = from + distance;
+        // Ease in and out so the page settles instead of sliding at one speed.
+        const p = `(n/${frames})`;
+        graph.push(
+          `[${i}:v]crop=${width}:${height}:0:'${from}+${distance}*(3*${p}*${p}-2*${p}*${p}*${p})',trim=end_frame=${frames},setpts=PTS-STARTPTS,scale=${size},format=yuv420p,setsar=1[v${i}]`,
+        );
+      } else if (still) {
+        // Too little page left to scroll: hold where the last cut stopped and
+        // let the slow zoom below keep it moving.
         const image =
-          source === "card" ? card : images[media++ % images.length]!;
+          scroll && scrolls(source)
+            ? await (await import("sharp"))
+                .default(scroll.image)
+                .extract({ left: 0, top: from, width, height })
+                .png()
+                .toBuffer()
+            : source === "card"
+              ? card
+              : images[media++ % images.length]!;
         await add(i + ".png", image);
         const zoom =
           source === "card"
-            ? "1"
+            ? // The card holds for seconds: a slow push keeps it alive.
+              "1+0.04*on/" + frames
             : source === "demo"
               ? "1+0.045*on/" + frames
               : "1.045-0.045*on/" + frames;

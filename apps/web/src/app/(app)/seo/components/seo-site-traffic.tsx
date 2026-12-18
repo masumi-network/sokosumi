@@ -96,14 +96,14 @@ export function SeoSiteTrafficTrend({
               {metrics.map((key) => (
                 <div
                   key={key}
-                  className="relative rounded-md border px-3 py-2 has-[[aria-pressed=true]]:border-foreground"
+                  className="has-[button:focus-visible]:ring-ring has-[button:focus-visible]:ring-offset-background relative rounded-md border px-3 py-2 has-[[aria-pressed=true]]:border-foreground has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-offset-2"
                 >
                   <dt className="text-muted-foreground text-xs">
                     <button
                       type="button"
                       aria-pressed={activeMetric === key}
                       onClick={() => setChartMetric(key)}
-                      className="after:absolute after:inset-0 after:rounded-md"
+                      className="outline-none after:absolute after:inset-0 after:rounded-md"
                     >
                       {t(`siteTraffic.${key}`)}
                     </button>
@@ -218,7 +218,8 @@ export function SeoSiteTrafficPages({
                       className="w-[4.75rem] text-end sm:w-28 sm:last:w-[10.5rem] sm:last:pe-14"
                     >
                       <button
-                        className="hover:text-foreground focus-visible:ring-ring inline-flex min-h-10 items-center justify-end gap-1 rounded px-1 font-medium focus-visible:ring-2"
+                        type="button"
+                        className="hover:text-foreground focus-visible:ring-ring focus-visible:ring-offset-background inline-flex min-h-10 cursor-pointer items-center justify-end gap-1 rounded px-1 font-medium outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
                         onClick={() => {
                           setSort(key);
                           setLimit(VISIBLE_PAGES);

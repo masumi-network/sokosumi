@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { SeoField } from "./seo-form-fields";
+import { SeoField, seoFieldHelpId } from "./seo-form-fields";
 import { useSeoPageChange } from "./use-seo-page-change";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -26,16 +26,22 @@ export function SeoPageChangeDialog({ model }: { model: SeoWorkspaceModel }) {
         if (!open && !model.pending) model.setDialog(null);
       }}
     >
-      <DialogContent>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain">
         <DialogHeader>
           <DialogTitle>{t("pageChange.title")}</DialogTitle>
           <DialogDescription>{t("pageChange.description")}</DialogDescription>
         </DialogHeader>
         <form
           className="space-y-4"
-          onSubmit={(event) => {
+          onSubmit={async (event) => {
             event.preventDefault();
-            void form.submit(new FormData(event.currentTarget));
+            const formElement = event.currentTarget;
+            const ok = await form.submit(new FormData(formElement));
+            if (!ok) {
+              formElement
+                .querySelector<HTMLElement>("#seo-change-time")
+                ?.focus();
+            }
           }}
         >
           <p className="text-muted-foreground text-sm">
@@ -59,6 +65,13 @@ export function SeoPageChangeDialog({ model }: { model: SeoWorkspaceModel }) {
               id="seo-change-time"
               name="occurredAt"
               type="datetime-local"
+              aria-invalid={Boolean(form.error) || undefined}
+              aria-describedby={
+                form.error
+                  ? `${seoFieldHelpId("seo-change-time")} seo-change-error`
+                  : seoFieldHelpId("seo-change-time")
+              }
+              onChange={() => form.clearError()}
               required
             />
           </SeoField>
@@ -70,6 +83,15 @@ export function SeoPageChangeDialog({ model }: { model: SeoWorkspaceModel }) {
               maxLength={2000}
             />
           </SeoField>
+          {form.error ? (
+            <p
+              id="seo-change-error"
+              role="alert"
+              className="text-destructive text-sm"
+            >
+              {form.error}
+            </p>
+          ) : null}
           <DialogFooter>
             <Button
               type="button"
@@ -82,7 +104,8 @@ export function SeoPageChangeDialog({ model }: { model: SeoWorkspaceModel }) {
             <Button
               type="submit"
               variant="primary"
-              disabled={model.pending || !form.workspace.scope.pageIds.length}
+              loading={model.pending}
+              disabled={!form.workspace.scope.pageIds.length}
             >
               {t("pageChange.title")}
             </Button>

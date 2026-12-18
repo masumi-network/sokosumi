@@ -20,7 +20,7 @@ import {
 import { SeoActionsUnified } from "./seo-actions-unified";
 import type { SeoPlanLeverKey } from "./seo-plan-message-model";
 import { seoTestObservation, seoTestWorkspace } from "./seo-test-fixture";
-import type { SeoWorkspaceModel } from "./use-seo-workspace";
+import { type SeoWorkspaceModel, seoActionKey } from "./use-seo-workspace";
 
 afterEach(cleanup);
 
@@ -293,10 +293,12 @@ function renderUnified(
     initialCategory = null,
     patchQueue = (queue) => queue,
     activeFocus = null,
+    modelOverrides = {},
   }: {
     initialCategory?: SeoUnifiedQueueCategory | null;
     patchQueue?: (queue: SeoFixesQueue) => SeoFixesQueue;
     activeFocus?: SeoPlanLeverKey | null;
+    modelOverrides?: Partial<SeoWorkspaceModel>;
   } = {},
 ) {
   const onOpenSiteHealth = vi.fn<(target: SeoSiteHealthJumpTarget) => void>();
@@ -310,6 +312,10 @@ function renderUnified(
     setDialog: vi.fn(),
     setActionDismissed: vi.fn(),
     setReviewDismissed: vi.fn(),
+    setShownAction: vi.fn(),
+    setHighlightedAction: vi.fn(),
+    setShownStrategy: vi.fn(),
+    ...modelOverrides,
   } as unknown as SeoWorkspaceModel;
 
   const utils = render(
@@ -425,8 +431,17 @@ describe("SeoActionsUnified", () => {
     expect(
       screen.getByText("No actions match this page and filter."),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Clear filters" }),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Show all pages" }));
     expect(screen.getByText(/Slow hero image preload/)).toBeInTheDocument();
+    // Choosing /pricing again and clicking Clear filters resets both page and category.
+    await choosePage(user, /\/pricing/);
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(
+      screen.getByText("Add canonical tag on features"),
+    ).toBeInTheDocument();
   });
 
   it("shows Site speed as one line, passing or failing, and leaves the speed table to Advanced", async () => {
@@ -635,6 +650,49 @@ describe("SeoActionsUnified", () => {
     expect(within(due).queryByText("q4 budget planning")).toBeNull();
   });
 
+  it("opens the folded worklist under First wave when a deep-linked action is highlighted or shown", () => {
+    const workspace = buildWorkspace();
+    const targetAction = workspace.actions[0]!;
+    const withFirstWave = (queue: SeoFixesQueue) => ({
+      ...queue,
+      hasFirstWave: true,
+      planMessage: {
+        steps: [],
+        dismissedSteps: [],
+      } as unknown as SeoFixesQueue["planMessage"],
+    });
+
+    const first = renderUnified(workspace, {
+      patchQueue: withFirstWave,
+      modelOverrides: { highlightedAction: seoActionKey(targetAction) },
+    });
+    const highlightedFold = screen
+      .getByText(/^\d+ more actions?$/)
+      .closest("details")!;
+    expect(highlightedFold).toHaveAttribute("open");
+    expect(
+      within(highlightedFold).getByText("Add canonical tag on features"),
+    ).toBeVisible();
+    first.unmount();
+
+    const second = renderUnified(workspace, {
+      patchQueue: withFirstWave,
+      modelOverrides: { shownAction: seoActionKey(targetAction) },
+    });
+    expect(
+      screen.getByText(/^\d+ more actions?$/).closest("details"),
+    ).toHaveAttribute("open");
+    second.unmount();
+
+    renderUnified(workspace, {
+      patchQueue: withFirstWave,
+      modelOverrides: { shownStrategy: "list" },
+    });
+    expect(
+      screen.getByText(/^\d+ more actions?$/).closest("details"),
+    ).toHaveAttribute("open");
+  });
+
   it("links the Authority focus to Promotion, where its off-site work is, and no other focus", async () => {
     const user = userEvent.setup();
     const { onOpenPromotion, unmount } = renderUnified(buildWorkspace(), {
@@ -689,9 +747,11 @@ describe("SeoActionsUnified", () => {
     expect(
       within(siteList).getByText("Noindex pages in the sitemap"),
     ).toBeInTheDocument();
-    // One short meta line in the order of every row: the sample pages, the page count, the source last.
+    // One short meta line in the order of every row: the sample pages, severity, the page count, the source last.
     expect(
-      within(siteList).getByText("/walkthrough · 1 page · Site crawl"),
+      within(siteList).getByText(
+        "/walkthrough · High impact · 1 page · Site crawl",
+      ),
     ).toBeInTheDocument();
 
     expect(

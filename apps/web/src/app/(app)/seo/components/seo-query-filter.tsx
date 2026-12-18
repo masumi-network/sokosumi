@@ -38,7 +38,7 @@ export function SeoQueryFilter({
   return (
     <PageSearchField
       id={id}
-      aria-label={t("search")}
+      aria-label={placeholder}
       value={value}
       onValueChange={setValue}
       placeholder={placeholder}

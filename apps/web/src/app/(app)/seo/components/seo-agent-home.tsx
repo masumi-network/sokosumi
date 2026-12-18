@@ -576,7 +576,7 @@ function SeoAgentPanel({
           message ? (
             hasInteractiveStep ? (
               <div className="sm:ps-12 sm:pe-12 lg:pe-20">
-                <div className="bg-card-background border-border overflow-hidden rounded-xl border">
+                <div className={HOLDER_ITEM_CLASS}>
                   <h3
                     lang="en"
                     className="border-border text-muted-foreground border-b px-4 py-2 text-xs font-medium"
@@ -586,7 +586,7 @@ function SeoAgentPanel({
                   <ul
                     role="list"
                     aria-label={report("agent.nextTitle")}
-                    className="divide-border divide-y [&>li]:rounded-none [&>li]:border-0 [&>li]:bg-transparent [&>li]:px-4 [&>li]:py-3 [&>li]:shadow-none"
+                    className="divide-border divide-y [&>li]:rounded-none [&>li]:border-0 [&>li]:bg-transparent [&>li]:px-4 [&>li]:py-3 [&>li]:shadow-none [&>li>button]:rounded-none [&>li>button]:border-0 [&>li:last-child]:rounded-b-lg [&>li:last-child>button]:rounded-b-lg [&>li:focus-within]:relative [&>li:focus-within]:z-10"
                   >
                     {steps.map((step, index) => stepItem(step, index))}
                   </ul>

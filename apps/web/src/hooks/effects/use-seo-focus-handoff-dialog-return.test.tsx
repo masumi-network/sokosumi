@@ -8,10 +8,12 @@ function DialogReturnHarness({
   handoff,
   dialogOpen,
   hasControl = true,
+  disabledFirst = false,
 }: {
   handoff: RefObject<boolean>;
   dialogOpen: boolean;
   hasControl?: boolean;
+  disabledFirst?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   useSeoFocusHandoffDialogReturn(handoff, box, dialogOpen);
@@ -19,6 +21,11 @@ function DialogReturnHarness({
     <div>
       <input aria-label="Elsewhere" />
       <div ref={box}>
+        {disabledFirst ? (
+          <button type="button" disabled>
+            Disabled
+          </button>
+        ) : null}
         {hasControl ? <button type="button">Connect</button> : null}
       </div>
     </div>
@@ -106,5 +113,21 @@ describe("useSeoFocusHandoffDialogReturn", () => {
     expect(handoff.current).toBe(false);
 
     unmount();
+  });
+
+  it("skips disabled buttons and focuses the first enabled button", () => {
+    const handoff = { current: true };
+    const { rerender } = render(
+      <DialogReturnHarness handoff={handoff} dialogOpen={true} disabledFirst />,
+    );
+    rerender(
+      <DialogReturnHarness
+        handoff={handoff}
+        dialogOpen={false}
+        disabledFirst
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Connect" })).toHaveFocus();
+    expect(handoff.current).toBe(false);
   });
 });

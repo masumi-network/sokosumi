@@ -550,6 +550,9 @@ describe("SEO audit list", () => {
     expect(
       screen.getByText(messages.App.Seo.audits.archivedEmpty),
     ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: messages.App.Seo.audits.showActive }),
+    ).toHaveAttribute("href", "/seo?projectId=chosen-project");
     expect(screen.queryByRole("form")).toBeNull();
     await user.click(
       screen.getByRole("button", { name: messages.App.Seo.audits.listOptions }),
@@ -617,6 +620,12 @@ describe("SEO audit list", () => {
 
   it("returns to the project's audit list from an empty later page", () => {
     show([], false, { projectId: "project-id", cursor: AUDIT.id });
+    expect(
+      screen.getByText(messages.App.Seo.audits.emptyCursorTitle),
+    ).toBeVisible();
+    expect(
+      screen.getByText(messages.App.Seo.audits.emptyCursorBody),
+    ).toBeVisible();
     expect(
       screen.getByRole("link", { name: messages.App.Seo.audits.all }),
     ).toHaveAttribute("href", "/seo?projectId=project-id");
@@ -741,5 +750,42 @@ describe("SEO audit list", () => {
     expect(screen.getAllByRole("form", { name: "Create audit" })).toHaveLength(
       1,
     );
+  });
+
+  it("does not nest a focusable tooltip trigger inside an active audit link", () => {
+    const at = new Date();
+    show(
+      [
+        {
+          ...AUDIT,
+          lastCheck: {
+            kind: "page_check",
+            status: "running",
+            createdAt: at,
+            updatedAt: at,
+          },
+        },
+      ],
+      false,
+    );
+    const link = screen.getByRole("link", { name: /Battery audit/ });
+    expect(link.querySelector("[tabindex]")).toBeNull();
+  });
+
+  it("marks the URL field invalid and focuses it when audit creation fails", async () => {
+    vi.mocked(createSeoAuditAction).mockResolvedValueOnce({
+      ok: false,
+    } as never);
+    show([], false);
+    const url = screen.getByRole("textbox", { name: /URL/ });
+    await userEvent.type(url, "example.com");
+    await userEvent.click(screen.getByRole("button", { name: "Create audit" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(messages.App.Seo.audits.createFailed);
+    expect(url).toHaveAttribute("aria-invalid", "true");
+    expect(url).toHaveAccessibleDescription(
+      messages.App.Seo.audits.createFailed,
+    );
+    expect(url).toHaveFocus();
   });
 });

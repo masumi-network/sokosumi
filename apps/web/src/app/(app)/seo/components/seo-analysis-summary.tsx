@@ -233,10 +233,10 @@ export function SeoAnalysisPrice({
       page ? [page.url] : [],
     );
     return (
-      <div className="empty:hidden max-sm:text-center sm:order-first sm:mr-auto">
+      <div className="empty:hidden max-sm:text-center sm:me-auto">
         <div className="flex items-center gap-2 max-sm:justify-center">
           <p
-            className="text-foreground text-sm font-semibold"
+            className="text-foreground text-sm font-semibold tabular-nums"
             aria-live="polite"
           >
             {t("analysis.approxCredits", { credits: focusPlan.credits })}
@@ -289,7 +289,7 @@ export function SeoAnalysisPrice({
                           })}
                         </span>
                       </span>
-                      <span className="text-foreground shrink-0 font-medium">
+                      <span className="text-foreground shrink-0 font-medium tabular-nums">
                         {t("analysis.approxCredits", {
                           credits: SEO_FULL_AUDIT_CREDITS,
                         })}
@@ -319,7 +319,10 @@ export function SeoAnalysisPrice({
             </PopoverContent>
           </Popover>
         </div>
-        <p className="text-muted-foreground text-xs" aria-live="polite">
+        <p
+          className="text-muted-foreground text-xs tabular-nums"
+          aria-live="polite"
+        >
           {t("analysis.fullAuditsSummary", { count: auditsCount })}
           {additionalChecksCount
             ? `\u00a0·\u00a0${t("analysis.additionalChecksFree", {
@@ -332,7 +335,7 @@ export function SeoAnalysisPrice({
   }
   return (
     <p
-      className="text-muted-foreground text-sm empty:hidden max-sm:text-center sm:order-first sm:mr-auto"
+      className="text-muted-foreground text-sm tabular-nums empty:hidden max-sm:text-center sm:me-auto"
       aria-live="polite"
     >
       {monitor ? null : fallbackPrice}

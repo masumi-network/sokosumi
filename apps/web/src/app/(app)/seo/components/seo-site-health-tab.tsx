@@ -5,7 +5,12 @@ import { useTranslations } from "next-intl";
 import { useQueryState } from "nuqs";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  matchesMediaQuery,
+  REDUCED_MOTION_MEDIA_QUERY,
+} from "@/hooks/use-media-query";
 import type { SeoSiteHealthJumpTarget } from "./seo-actions-queue-model";
 import {
   type SeoAdvancedView,
@@ -67,27 +72,37 @@ export function SeoSiteHealthTab({
     if (view && choice !== urlValue(view))
       void setChoice(urlValue(view), { history: "replace" });
     requestAnimationFrame(() => {
-      node.scrollIntoView({ behavior: "smooth", block: "start" });
+      node.scrollIntoView({
+        behavior: matchesMediaQuery(REDUCED_MOTION_MEDIA_QUERY)
+          ? "auto"
+          : "smooth",
+        block: "start",
+      });
     });
   }
 
   if (!view) {
     return (
-      <SeoEmpty
-        title={t("health.empty")}
-        body={t(
-          model.data.availableActions.canRequestAnalysis
-            ? "health.emptyBody"
-            : "health.emptyBodyOff",
-        )}
-      >
-        {model.data.availableActions.canRequestAnalysis ? (
-          <Button variant="outline" onClick={() => model.setDialog("analysis")}>
-            <Play />
-            {t("runAnalysis")}
-          </Button>
-        ) : null}
-      </SeoEmpty>
+      <div className={HOLDER_CLASS}>
+        <SeoEmpty
+          title={t("health.empty")}
+          body={t(
+            model.data.availableActions.canRequestAnalysis
+              ? "health.emptyBody"
+              : "health.emptyBodyOff",
+          )}
+        >
+          {model.data.availableActions.canRequestAnalysis ? (
+            <Button
+              variant="outline"
+              onClick={() => model.setDialog("analysis")}
+            >
+              <Play />
+              {t("runAnalysis")}
+            </Button>
+          ) : null}
+        </SeoEmpty>
+      </div>
     );
   }
 

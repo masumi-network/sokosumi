@@ -49,7 +49,11 @@ export function SeoPlanStepDialog({
     >
       {step ? (
         <DialogContent
-          className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-y-auto p-0 sm:max-w-xl"
+          className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-y-auto overscroll-contain p-0 outline-none sm:max-w-xl"
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            (event.currentTarget as HTMLElement | null)?.focus();
+          }}
           onCloseAutoFocus={onCloseAutoFocus}
           aria-describedby={undefined}
         >
@@ -183,7 +187,7 @@ function SeoPlanStepDetail({
         />
       </div>
 
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5 text-sm leading-relaxed break-words">
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-6 py-5 text-sm leading-relaxed break-words">
         {reason.lead ? (
           <p lang="en" className="text-foreground max-w-prose">
             {reason.lead}

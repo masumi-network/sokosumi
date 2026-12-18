@@ -553,3 +553,48 @@ it("renders compact brief control and details across loading, retry, saved, and 
   expect(screen.queryByRole("button", { name: "Brief: Sales" })).toBeNull();
   expect(screen.getByText("Brief: Sales")).toBeVisible();
 });
+
+it("offers an inline retry button beside the brief read error for read-only viewers", async () => {
+  const reload = vi.fn();
+  const readOnlyModel = (read: BriefRead) =>
+    ({
+      data: {
+        ...data,
+        availableActions: { ...data.availableActions, canEdit: false },
+      },
+      brief: { ...read, reload },
+    }) as unknown as SeoWorkspaceModel;
+  const { rerender } = render(
+    <>
+      <SeoBriefControl
+        model={readOnlyModel({ data: undefined, error: true })}
+        edit={vi.fn()}
+      />
+      <SeoBriefDetails
+        model={readOnlyModel({ data: undefined, error: true })}
+      />
+    </>,
+    { wrapper },
+  );
+  const alert = screen.getByRole("alert");
+  expect(alert).toHaveTextContent(messages.App.Seo.brief.readFailed);
+  expect(alert.className).toContain("text-destructive");
+  await userEvent.click(
+    screen.getByRole("button", { name: messages.App.Seo.brief.retry }),
+  );
+  expect(reload).toHaveBeenCalledTimes(1);
+  rerender(
+    <>
+      <SeoBriefControl
+        model={readOnlyModel({ retrying: true })}
+        edit={vi.fn()}
+      />
+      <SeoBriefDetails model={readOnlyModel({ retrying: true })} />
+    </>,
+  );
+  const retry = screen.getByRole("button", {
+    name: messages.App.Seo.brief.retry,
+  });
+  expect(retry).toHaveFocus();
+  expect(retry).toHaveAttribute("aria-busy", "true");
+});

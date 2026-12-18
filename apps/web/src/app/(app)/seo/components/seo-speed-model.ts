@@ -40,13 +40,17 @@ export function seoVitalStatus(
   return value <= good ? "good" : value <= poor ? "needs_improvement" : "poor";
 }
 
-export function seoSpeedValue(key: SeoSpeedMetric, value: number) {
+export function seoSpeedValue(
+  key: SeoSpeedMetric,
+  value: number,
+  locale = "en-US",
+) {
   if (key === "cls")
-    return value.toLocaleString("en-US", { maximumFractionDigits: 4 });
+    return value.toLocaleString(locale, { maximumFractionDigits: 4 });
   if (key === "tbt" || key === "inp" || key === "ttfb")
-    return value.toLocaleString("en-US", { maximumFractionDigits: 1 }) + " ms";
+    return value.toLocaleString(locale, { maximumFractionDigits: 1 }) + " ms";
   return (
-    (value / 1000).toLocaleString("en-US", { maximumFractionDigits: 2 }) + " s"
+    (value / 1000).toLocaleString(locale, { maximumFractionDigits: 2 }) + " s"
   );
 }
 
