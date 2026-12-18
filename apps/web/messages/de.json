@@ -6565,6 +6565,7 @@
       }
     },
     "Header": {
+      "skipToContent": "Zum Hauptinhalt springen",
       "Credit": {
         "unavailable": "Credits nicht verfügbar",
         "extraCredits": "{credits, plural, =0 {0 verfügbar} =1 {1 verfügbar} other {# verfügbar}}"
