@@ -1,5 +1,5 @@
 /**
- * The page `transcript-viewport-follow.webkit.test.ts` opens: the real
+ * The page `transcript-viewport-follow.browser.test.ts` opens: the real
  * viewport in the real room shell with real message rows, at the live edge.
  * "Type a line" grows the composer a line; "Send" empties it and appends a
  * continuation from the newest row's sender, pinned the way rooms-client

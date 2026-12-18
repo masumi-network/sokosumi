@@ -47,7 +47,7 @@ Use only when the check needs real routing, hydration or portals. `/share/` is a
 
 Phone layout verdicts need WebKit: Chromium computes some layout differently and reports it as fine. Chromium blockifies `display: -webkit-box` + `-webkit-line-clamp` (computed `display` is `flow-root`) where WebKit keeps the legacy box, and WebKit counts overflow past the end of a scroller's content in `scrollHeight` where Chromium does not. Plain widths and padding agree across engines.
 
-- Install engines with `pnpm --filter web exec playwright install chromium webkit`. Run Browser Mode with `pnpm --filter web test:browser`. Existing Node-driven layout tests use `*.webkit.test.ts(x)` and `pnpm --filter web test:webkit`.
+- Install engines with `pnpm --filter web exec playwright install chromium webkit`. Run Browser Mode with `pnpm --filter web test:browser`.
 - Reserve `src/**/*.browser.test.ts(x)` for real browser tests. Keep `vitest/browser` imports in the files covered by `tsconfig.browser.json`. Loading those types before jest-dom rejects `toHaveTextContent(/re/)` with TS2345. Web's `typecheck` checks both projects separately.
 - Use `*.touch.browser.test.ts(x)` for the iPhone 15 touch context in Chromium and WebKit. Changing the viewport alone leaves desktop hover and touch capabilities in place. For a tap in the test iframe, use Playwright’s bounding box in main-frame coordinates.
 - In the transcript, the newest row can be at the live edge while older rows still use estimated heights. For the 40-message history fixture, wait for the loading boundary to mount and measurements to settle before recording a baseline. Keep first-frame room-switch sampling separate.
