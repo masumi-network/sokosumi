@@ -567,6 +567,41 @@ export async function seedPlaywrightCatalogAgent() {
 }
 
 /**
+ * One whitelisted Coworker with `tasks` capability for journeys that search
+ * or assign a Coworker. Idempotent fixed row.
+ */
+export async function seedPlaywrightCoworker() {
+  const databaseUrl = playwrightDatabaseUrl();
+  const { default: pg } = await importFromCore("pg");
+  const vendorId = "00000000-0000-4000-8000-0000000e2e01";
+  const id = "e2e-seo-coworker";
+  const slug = "e2e-seo-coworker";
+  const name = "E2E SEO Helper";
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      `INSERT INTO "shared"."vendor" (id, "updatedAt", name, slug)
+       VALUES ($1, NOW(), 'E2E Vendor', 'e2e-vendor')
+       ON CONFLICT DO NOTHING`,
+      [vendorId],
+    );
+    await client.query(
+      `INSERT INTO "shared"."coworker" (
+         id, "updatedAt", slug, name, "isWhitelisted", capabilities, "vendorId"
+       ) VALUES ($1, NOW(), $2, $3, true, ARRAY['tasks']::text[], $4)
+       ON CONFLICT DO NOTHING`,
+      [id, slug, name, vendorId],
+    );
+    await client.query("COMMIT");
+    return { id, name };
+  } finally {
+    await client.end();
+  }
+}
+
+/**
  * The sign-up code Core stored for this address: a disposable stack sends no
  * email. Core keeps it encrypted with the auth secret (`storeOTP`).
  *

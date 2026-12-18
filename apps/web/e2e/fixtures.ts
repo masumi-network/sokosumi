@@ -190,6 +190,12 @@ export async function seedCatalogAgent(): Promise<{ name: string }> {
   return seedPlaywrightCatalogAgent();
 }
 
+/** A whitelisted Coworker with `tasks` capability. */
+export async function seedCoworker(): Promise<{ id: string; name: string }> {
+  const { seedPlaywrightCoworker } = await import(seedModule);
+  return seedPlaywrightCoworker();
+}
+
 export async function expectNoSidewaysScroll(page: Page) {
   expect(
     await page.evaluate(
