@@ -16279,8 +16279,6 @@
           "progress": "{done} von {total} erledigt"
         },
         "focusFilter": {
-          "active": "Gefiltert nach {lever}",
-          "clear": "Filter zurücksetzen",
           "emptyTitle": "Keine offenen Aktionen für {lever}",
           "emptyBody": "Alle Empfehlungen in dieser Kategorie sind bereits erledigt oder verworfen.",
           "showAll": "Alle Aktionen anzeigen",
@@ -16307,6 +16305,8 @@
             "other": "Seitenkorrekturen"
           },
           "pageFilterLabel": "Aktionen nach Seite filtern",
+          "focusFilterLabel": "Schwerpunkt",
+          "allFocusAreas": "Alle Schwerpunkte",
           "allPages": "Alle Seiten",
           "stillOpenBadge": "Noch offen",
           "furtherActions": "{count, plural, one {# weitere Aktion} other {# weitere Aktionen}}",

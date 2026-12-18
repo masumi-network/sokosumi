@@ -44,6 +44,7 @@ export function seoFixesQueue({
   dismissals,
   pageScoped,
   focus = null,
+  message,
 }: {
   data: ProjectSeoWorkspace;
   report: PlanReport;
@@ -51,9 +52,14 @@ export function seoFixesQueue({
   dismissals: SeoReviewDismissals;
   pageScoped: boolean;
   focus?: SeoPlanLeverKey | null;
+  /** The plan already built from the report, when the caller holds it. */
+  message?: SeoPlanMessageModel | null;
 }) {
   const overview = seoOverviewModel(data);
-  const planMessage = seoPlanMessage(data, report, overview.actionSeverity);
+  const planMessage =
+    message === undefined
+      ? seoPlanMessage(data, report, overview.actionSeverity)
+      : message;
   const canEdit = data.availableActions.canEdit;
   const stepLeverByActionKey = seoStepLeverMap(planMessage);
   const onFocus = <T>(rows: T[], lever: (row: T) => SeoPlanLeverKey | null) =>
@@ -177,6 +183,34 @@ export function seoMoreActionsByLever(
     moreActionsByLever[lever] = (moreActionsByLever[lever] ?? 0) + 1;
   }
   return moreActionsByLever;
+}
+
+/**
+ * The open rows of the Fixes & actions queue per focus area: the number a focus area shows in the executive
+ * summary and in the queue's focus filter is the number of rows the queue lists under that focus.
+ */
+export function seoActionsByLever(
+  model: Pick<SeoWorkspaceModel, "data" | "filters" | "reviewDismissals">,
+  message: SeoPlanMessageModel | null,
+  result: ReturnType<typeof useSeoResultTranslations>,
+): Record<SeoPlanLeverKey, number> {
+  const count = (focus: SeoPlanLeverKey) =>
+    seoFixesQueue({
+      data: model.data,
+      report: undefined,
+      result,
+      dismissals: model.reviewDismissals,
+      pageScoped: Boolean(model.filters.pageId || model.filters.scopeId),
+      focus,
+      message,
+    }).count;
+  return {
+    foundations: count("foundations"),
+    content: count("content"),
+    internal_links: count("internal_links"),
+    authority: count("authority"),
+    measurement: count("measurement"),
+  };
 }
 
 /** The open rows of the queue: dismissed plan steps sit in their fold and do not count. */

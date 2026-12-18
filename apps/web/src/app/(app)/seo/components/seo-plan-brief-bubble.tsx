@@ -14,7 +14,7 @@ import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { buildFaviconCandidates } from "@/lib/utils/url";
-import { seoMoreActionsByLever } from "./seo-action-counts";
+import { seoActionsByLever } from "./seo-action-counts";
 import { seoAuditName } from "./seo-audit-name";
 import { SeoAgentOrb } from "./seo-chat-turn";
 import { seoOverviewModel } from "./seo-overview-model";
@@ -489,7 +489,7 @@ export function SeoPlanBriefBubble({
                   <div className="border-border mt-5 border-t pt-5">
                     <SeoPlanWhy
                       message={message}
-                      moreActionsByLever={seoMoreActionsByLever(
+                      actionsByLever={seoActionsByLever(
                         model,
                         message,
                         reportText,

@@ -34,13 +34,13 @@ const LINK_CLASS =
  */
 export function SeoPlanWhy({
   message,
-  moreActionsByLever,
+  actionsByLever,
   onOpenTab,
   onOpenLever,
 }: {
   message: SeoPlanMessageModel;
-  /** The open actions outside the plan's steps, per focus area. */
-  moreActionsByLever: Partial<Record<SeoPlanLeverKey, number>>;
+  /** The rows the Actions tab lists under each focus area: the count here is the count behind the click. */
+  actionsByLever: Record<SeoPlanLeverKey, number>;
   onOpenTab: (tab: SeoTab) => void;
   onOpenLever: (lever: SeoPlanLeverKey) => void;
 }) {
@@ -53,11 +53,10 @@ export function SeoPlanWhy({
       key: lever.lever,
       why: lever.why,
       held: lever.status !== "in_plan" || lever.allStepsDismissed,
-      steps: lever.stepCount,
     })),
     ...SEO_PLAN_LEVERS.filter(
       (key) => !message.levers.some((lever) => lever.lever === key),
-    ).map((key) => ({ key, why: "", held: false, steps: 0 })),
+    ).map((key) => ({ key, why: "", held: false })),
   ];
 
   return (
@@ -123,7 +122,7 @@ export function SeoPlanWhy({
         </h4>
         <ul className="divide-border divide-y">
           {areas.map((area) => {
-            const count = area.steps + (moreActionsByLever[area.key] ?? 0);
+            const count = actionsByLever[area.key];
             return (
               <li key={area.key} className="py-2.5 first:pt-0 last:pb-0">
                 <button

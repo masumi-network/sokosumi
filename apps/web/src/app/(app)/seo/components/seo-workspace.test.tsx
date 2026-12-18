@@ -12041,7 +12041,9 @@ describe("SEO strategy brief follow-up interactions", () => {
     // Start on Actions with an unrelated focus filter active, open the floating chat sheet,
     // verify multi-pass step comparison doesn't invert badges, and verify "Open actions" clears focus.
     renderWorkspace(workspace, "?tab=actions&focus=content");
-    await screen.findByText(/Filtered by Content/);
+    expect(
+      await screen.findByRole("combobox", { name: "Focus area" }),
+    ).toHaveTextContent("Content");
     await user.click(screen.getByRole("button", { name: "Ask the SEO agent" }));
     const sheet = within(
       await screen.findByRole("dialog", { name: "Ask the SEO agent" }),
@@ -12053,7 +12055,9 @@ describe("SEO strategy brief follow-up interactions", () => {
 
     await user.click(sheet.getByRole("button", { name: "Open actions" }));
     await waitFor(() =>
-      expect(screen.queryByText(/Filtered by Content/)).toBeNull(),
+      expect(
+        screen.getByRole("combobox", { name: "Focus area" }),
+      ).toHaveTextContent("All focus areas"),
     );
   });
 });

@@ -16279,8 +16279,6 @@
           "progress": "{done} of {total} done"
         },
         "focusFilter": {
-          "active": "Filtered by {lever}",
-          "clear": "Clear filter",
           "emptyTitle": "No open {lever} actions",
           "emptyBody": "All recommendations in this category are already handled or dismissed.",
           "showAll": "Show all actions",
@@ -16307,6 +16305,8 @@
             "other": "Page fixes"
           },
           "pageFilterLabel": "Filter actions by page",
+          "focusFilterLabel": "Focus area",
+          "allFocusAreas": "All focus areas",
           "allPages": "All pages",
           "stillOpenBadge": "Still open",
           "furtherActions": "{count, plural, one {# more action} other {# more actions}}",
