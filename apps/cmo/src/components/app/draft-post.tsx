@@ -177,15 +177,25 @@ function TikTokConfirm({
       })),
     [draft.id, readCreator],
   );
-  const { value: creatorRead } = useLoaded(loadCreator);
+  const { value: creatorRead, loading, reload } = useLoaded(loadCreator);
   const creator = creatorRead?.creator ?? null;
   const error = creatorRead?.error ?? null;
 
   if (error) {
     return (
-      <p className="note" role="alert">
-        {error}
-      </p>
+      <div>
+        <p className="note" role="alert">
+          {error}
+        </p>
+        <button
+          type="button"
+          className="button button-secondary button-small"
+          disabled={loading}
+          onClick={reload}
+        >
+          {loading ? "Checking…" : "Try again"}
+        </button>
+      </div>
     );
   }
   if (!creator) {
@@ -296,7 +306,9 @@ export function DraftPost({
 }) {
   const [pending, startTransition] = useTransition();
   const [refusal, setRefusal] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
+  const [editRevision, setEditRevision] = useState<number | null>(null);
+  const editing = editRevision !== null;
+  const changed = editing && draft.revision !== editRevision;
   // The owner's yes gets its moment: Cuso's check mark until the card moves on.
   const [approved, setApproved] = useState(false);
   const [text, setText] = useState(draft.text);
@@ -332,6 +344,16 @@ export function DraftPost({
         ))}
         {editing ? (
           <div className="field">
+            {changed ? (
+              <div role="alert">
+                This post changed while you were editing. Copy your changes
+                before reloading.
+                <details>
+                  <summary>Show latest text</summary>
+                  <p className="txt">{draft.text}</p>
+                </details>
+              </div>
+            ) : null}
             <label htmlFor={textId}>Post text</label>
             <textarea
               id={textId}
@@ -365,11 +387,11 @@ export function DraftPost({
           <button
             type="button"
             className="button button-small"
-            disabled={pending || !text.trim() || text === draft.text}
+            disabled={pending || changed || !text.trim() || text === draft.text}
             onClick={() =>
               run(
-                () => actions.edit(draft.id, draft.revision, text.trim()),
-                () => setEditing(false),
+                () => actions.edit(draft.id, editRevision, text.trim()),
+                () => setEditRevision(null),
               )
             }
           >
@@ -382,10 +404,10 @@ export function DraftPost({
             onClick={() => {
               setText(draft.text);
               setRefusal(null);
-              setEditing(false);
+              setEditRevision(null);
             }}
           >
-            Cancel
+            {changed ? "Discard and reload" : "Cancel"}
           </button>
         </div>
       ) : waiting && !canApprove ? (
@@ -425,7 +447,7 @@ export function DraftPost({
             disabled={pending}
             onClick={() => {
               setText(draft.text);
-              setEditing(true);
+              setEditRevision(draft.revision);
             }}
           >
             Edit

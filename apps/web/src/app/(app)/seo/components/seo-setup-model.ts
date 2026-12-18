@@ -146,7 +146,8 @@ const SEO_RUN_SHARE_MAX = 0.95;
 const MINUTE_MS = 60_000;
 
 /**
- * How far the check in flight is, as an estimate. Core reports no progress and no end time, so the usual time
+ * Use completed work from the worker. Before its first checkpoint show no invented percentage.
+ * For older servers without a progress field the usual time
  * is the middle time of the earlier runs of the same kind. A full audit takes at least the time of its pages: the
  * selected pages and the pages it adds. An earlier full audit can be shorter, because it added no page. A first
  * check of another kind has no usual time: no share and no time left.
@@ -164,7 +165,11 @@ export function seoRunProgress(workspace: ProjectSeoWorkspace, now: Date) {
     0,
     now.getTime() - new Date(check.createdAt).getTime(),
   );
-  if (elapsed >= SEO_CHECK_STALE_MS || queued || needsAttention)
+  if (
+    (!check.progress && elapsed >= SEO_CHECK_STALE_MS) ||
+    queued ||
+    needsAttention
+  )
     return {
       queued,
       needsAttention,
@@ -173,6 +178,22 @@ export function seoRunProgress(workspace: ProjectSeoWorkspace, now: Date) {
       minutesLeft: null,
       late: !needsAttention && elapsed >= SEO_CHECK_STALE_MS,
     };
+  if (check.progress !== undefined && taskId) {
+    const live = check.progress;
+    const remaining = live
+      ? new Date(live.estimatedFinishAt).getTime() - now.getTime()
+      : null;
+    return {
+      queued,
+      needsAttention,
+      taskId,
+      stage: live?.stage,
+      share: live ? live.percent / 100 : null,
+      minutesLeft:
+        remaining && remaining > 0 ? Math.ceil(remaining / MINUTE_MS) : null,
+      late: remaining !== null && remaining <= 0,
+    };
+  }
   const earlier = (workspace.runs ?? [])
     .flatMap((run) =>
       run.kind === check.kind && run.seconds ? [run.seconds] : [],

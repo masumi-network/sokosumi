@@ -101,7 +101,23 @@ export function OnboardingFlow({
   // (once confirmed, Core omits brandMedia from routine overview reads).
   const [loadedBrandMedia, setLoadedBrandMedia] =
     useState<CmoBrandMedia | null>(initialOverview.brandMedia);
-  const brandMediaLoading = useRef(false);
+  const [gallery, setGallery] = useState<"idle" | "loading" | "failed">("idle");
+  async function loadGallery() {
+    if (
+      !actions.loadBrandMedia ||
+      gallery === "loading" ||
+      overview.brandMedia ||
+      loadedBrandMedia
+    )
+      return;
+    setGallery("loading");
+    try {
+      setLoadedBrandMedia(await actions.loadBrandMedia());
+      setGallery("idle");
+    } catch {
+      setGallery("failed");
+    }
+  }
   if (overview.brandMedia && overview.brandMedia !== loadedBrandMedia) {
     setLoadedBrandMedia(overview.brandMedia);
   }
@@ -113,30 +129,31 @@ export function OnboardingFlow({
   const [launchCelebrating, setLaunchCelebrating] = useState(false);
   // Why a connection came back without an account, read before the query goes.
   const returnNotice = useOnboardingReturnNotice(
-    returnedFromCheckout,
+    confirming,
     overview.projectId,
   );
 
+  // A manual payment check and a poll may finish in either order. Once paid,
+  // an older pending response must not reopen the checkout.
+  const paymentConfirmed = useRef(false);
   const refresh = useCallback(async () => {
     const state = await actions.loadState().catch(() => null);
-    if (!state?.overview) return;
+    if (!state?.overview) return false;
+    if (confirming && paymentConfirmed.current) return true;
     if (confirming && state.overview.onboardingStep !== "checkout") {
+      paymentConfirmed.current = true;
       // Paid with an account already connected (the old order): hiring is
       // over, so the page loads again as the app, on the chat.
       if (state.overview.onboardingStep === "done") {
         window.location.assign(cusoPath("today", state.overview.projectId));
-        return;
+        return true;
       }
       // Paid: on to the accounts and Launch, without Polar's return address.
       setConfirming(false);
-      window.history.replaceState(
-        null,
-        "",
-        cusoPath("today", state.overview.projectId),
-      );
     }
     setOverview(state.overview);
     setMessages(state.messages);
+    return true;
   }, [actions, confirming]);
 
   const lastPollAt = useRef(0);
@@ -322,6 +339,24 @@ export function OnboardingFlow({
         ) : step === "brand" ? (
           <BrandStep
             overview={brandOverview}
+            galleryStatus={
+              gallery === "loading" ? (
+                <p className="note" role="status">
+                  Loading pictures from your site…
+                </p>
+              ) : gallery === "failed" ? (
+                <div className="alert" role="alert">
+                  I couldn't load the pictures from your site.{" "}
+                  <button
+                    type="button"
+                    className="button button-small"
+                    onClick={loadGallery}
+                  >
+                    Try again
+                  </button>
+                </div>
+              ) : null
+            }
             messages={messages}
             ahead={ahead}
             competitors={actions.competitors}
@@ -414,14 +449,8 @@ export function OnboardingFlow({
             onCheckout={actions.startPlanCheckout}
             skip={skip}
             vipFreeMonth={overview.billing.vipFreeMonth === true}
-            onShowPlans={() => {
-              setConfirming(false);
-              window.history.replaceState(
-                null,
-                "",
-                cusoPath("today", overview.projectId),
-              );
-            }}
+            onCheckPayment={refresh}
+            onShowPlans={() => setConfirming(false)}
           />
         ) : (
           <LaunchStep
@@ -486,24 +515,7 @@ export function OnboardingFlow({
               return index < reached && canRevisit(target.id, overview)
                 ? () => {
                     setViewing(target.id);
-                    if (
-                      target.id === "brand" &&
-                      !overview.brandMedia &&
-                      !loadedBrandMedia &&
-                      !brandMediaLoading.current &&
-                      actions.loadBrandMedia
-                    ) {
-                      brandMediaLoading.current = true;
-                      void actions
-                        .loadBrandMedia()
-                        .then((media) => {
-                          if (media) setLoadedBrandMedia(media);
-                        })
-                        .catch(() => undefined)
-                        .finally(() => {
-                          brandMediaLoading.current = false;
-                        });
-                    }
+                    if (target.id === "brand") void loadGallery();
                   }
                 : null;
             }}

@@ -36,8 +36,6 @@ const METRICS: ReadonlyArray<{
   },
 ];
 
-const RANGES = [30, 90] as const;
-
 const CHART_W = 680;
 const CHART_H = 220;
 const PAD_LEFT = 48;
@@ -105,7 +103,7 @@ export interface ResultsTrendChartProps {
   cmoStartedAt: Date | string | null;
   beforeAfter: BeforeAfter | null;
   rangeDays: 30 | 90;
-  onRangeChange?: (days: 30 | 90) => void;
+
   loadingRange?: boolean;
 }
 
@@ -118,7 +116,7 @@ export function ResultsTrendChart({
   cmoStartedAt,
   beforeAfter,
   rangeDays,
-  onRangeChange,
+
   loadingRange = false,
 }: ResultsTrendChartProps) {
   const [selectedMetric, setSelectedMetric] = useState<TrendMetricKey | null>(
@@ -339,23 +337,6 @@ export function ResultsTrendChart({
               }}
             >
               {item.label}
-            </button>
-          ))}
-        </div>
-        <div className="trend-chips" role="group" aria-label="Time range">
-          {RANGES.map((days) => (
-            <button
-              key={days}
-              type="button"
-              className="chip num"
-              aria-pressed={rangeDays === days}
-              disabled={loadingRange}
-              onClick={() => {
-                setHoverIndex(null);
-                onRangeChange?.(days);
-              }}
-            >
-              {days}d
             </button>
           ))}
         </div>

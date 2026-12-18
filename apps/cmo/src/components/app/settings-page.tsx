@@ -41,6 +41,7 @@ export function SettingsPage({
   signOut,
   topUp,
   plans,
+  loadPlans,
   changePlan,
   openPortal,
   subscribe,
@@ -62,7 +63,8 @@ export function SettingsPage({
   /** The top-up checkout, or null when this Cuso may not top up. */
   topUp: StartTopUp | null;
   /** The CMO plans; read only for a viewer who may change the plan. */
-  plans: CmoSubscriptionPlan[];
+  plans: CmoSubscriptionPlan[] | null;
+  loadPlans?: () => Promise<CmoSubscriptionPlan[] | null>;
   changePlan: ChangePlan;
   openPortal: OpenPortal;
   /** Starts the CMO plan checkout. */
@@ -79,6 +81,7 @@ export function SettingsPage({
           <SubscriptionCard
             billing={overview.billing}
             plans={plans}
+            loadPlans={loadPlans}
             changePlan={changePlan}
             openPortal={openPortal}
             subscribe={subscribe}

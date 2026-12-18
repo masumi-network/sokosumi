@@ -71,7 +71,11 @@ function subscribed(
   });
 }
 
-function render(overview: CmoOverview, actions: Partial<CmoAppActions>) {
+function render(
+  overview: CmoOverview,
+  actions: Partial<CmoAppActions>,
+  plans: typeof cmoPlans | null = cmoPlans,
+) {
   const none = async () => ({ url: null, error: null });
   const same = async () => overview;
   const result = async () => ({ overview, error: null });
@@ -83,7 +87,7 @@ function render(overview: CmoOverview, actions: Partial<CmoAppActions>) {
         name="Ada"
         email="ada@acme.io"
         initialView="settings"
-        plans={cmoPlans}
+        plans={plans}
         actions={{
           loadApp: async () => ({ overview, messages: [], work: [] }),
           loadChatWorkText: async () => null,
@@ -156,6 +160,22 @@ function render(overview: CmoOverview, actions: Partial<CmoAppActions>) {
     ),
   );
 }
+
+it("keeps the portal usable and retries unavailable prices in place", async () => {
+  const loadPlans = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(cmoPlans);
+  await render(subscribed({}), { loadPlans }, null);
+  expect(text()).toContain("Manage billing");
+  expect(text()).toContain("We couldn’t load plan prices.");
+  expect(text()).not.toContain("Move to Growth");
+  await press("Retry prices");
+  expect(text()).toContain("Retry prices");
+  await press("Retry prices");
+  expect(text()).not.toContain("Retry prices");
+  expect(text()).toContain("Move to Growth");
+});
 
 it("shows the upgraded plan at once and its credits once Polar's order lands", async () => {
   // What Core holds: the tier once the change returns, the credits later.

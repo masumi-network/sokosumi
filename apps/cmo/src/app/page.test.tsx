@@ -62,7 +62,7 @@ const { Home } = await import("./home");
 
 type Page = ReactElement<{
   websiteUrl?: string;
-  organizations?: { id: string; name: string }[];
+  organizations?: { id: string; name: string }[] | null;
   cusos?: { projectId: string }[];
   mayHire?: boolean;
   inviteOnly?: boolean;
@@ -308,6 +308,16 @@ describe("CMO home page", () => {
 
     expect(page.type).toBe(Onboarding);
     expect(page.props.organizations).toEqual([{ id: "org-1", name: "Agency" }]);
+  });
+
+  it("keeps unavailable organizations distinct from a confirmed empty list", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    getUsersByIdOrganizations.mockResolvedValueOnce({
+      response: new Response(null, { status: 503 }),
+    });
+    expect((await render()).props.organizations).toBeNull();
+    getUsersByIdOrganizations.mockRejectedValueOnce(new Error("offline"));
+    expect((await render()).props.organizations).toBeNull();
   });
 
   it("goes straight to hiring Cuso, with no workspace question", async () => {

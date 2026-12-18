@@ -444,6 +444,25 @@ describe("CheckoutStep", () => {
     expect(text()).not.toContain("(testers)");
   });
 
+  it("keeps the selected price fixed while opening checkout and unlocks after refusal", async () => {
+    const pending = Promise.withResolvers<{ url: null; error: string }>();
+    await render({ onCheckout: () => pending.promise, vipFreeMonth: true });
+    await press("Yearly");
+    await press("Scale");
+    const selection = () =>
+      container.querySelector(".ob-selection")?.textContent;
+    expect(selection()).toContain("Scale");
+    expect(selection()).toContain("$10,000 a year");
+    act(() => button("Start Scale").click());
+    expect(button("Monthly").disabled).toBe(true);
+    expect(button("Starter").disabled).toBe(true);
+    expect(button("Opening checkout").disabled).toBe(true);
+    await act(async () => pending.resolve({ url: null, error: "Try again." }));
+    expect(button("Monthly").disabled).toBe(false);
+    expect(button("Starter").disabled).toBe(false);
+    expect(selection()).toContain("Scale");
+  });
+
   it("says why the checkout did not open and stays on the plans", async () => {
     await render({
       onCheckout: async () => ({

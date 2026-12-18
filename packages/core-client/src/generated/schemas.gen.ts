@@ -2906,12 +2906,20 @@ export const AdminCmoReviewQueueResponseSchema = {
             items: {
                 $ref: '#/components/schemas/AdminCmoReviewProjectFacet'
             }
+        },
+        nextCursor: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid'
         }
     },
     required: [
         'items',
         'totalPending',
-        'projects'
+        'projects',
+        'nextCursor'
     ]
 } as const;
 
@@ -2947,6 +2955,12 @@ export const AdminCmoReviewQueueItemSchema = {
         text: {
             type: 'string'
         },
+        firstComment: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
         scheduledAt: {
             type: [
                 'string',
@@ -2974,6 +2988,7 @@ export const AdminCmoReviewQueueItemSchema = {
         'title',
         'pillar',
         'text',
+        'firstComment',
         'scheduledAt',
         'status',
         'media'
@@ -3114,6 +3129,12 @@ export const AdminCmoReviewRewriteResponseSchema = {
         text: {
             type: 'string'
         },
+        firstComment: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
         status: {
             $ref: '#/components/schemas/SocialPostStatus'
         },
@@ -3128,6 +3149,7 @@ export const AdminCmoReviewRewriteResponseSchema = {
     required: [
         'id',
         'text',
+        'firstComment',
         'status',
         'revision',
         'humanReview'
@@ -3139,13 +3161,17 @@ export const AdminCmoReviewRewriteRequestSchema = {
     properties: {
         text: {
             type: 'string',
-            minLength: 1,
-            maxLength: 63206
+            example: 'Shipping the new Calendar today.'
+        },
+        firstComment: {
+            type: [
+                'string',
+                'null'
+            ],
+            example: '#launch',
+            description: 'Posted after publishing succeeds. For X threads, replies to the last thread part.'
         }
-    },
-    required: [
-        'text'
-    ]
+    }
 } as const;
 
 export const AdminCmoReviewRegenerateResponseSchema = {
@@ -67639,6 +67665,43 @@ export const ProjectSeoActiveCheckSchema = {
         },
         needsAttention: {
             type: 'boolean'
+        },
+        progress: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                stage: {
+                    type: 'string',
+                    enum: [
+                        'reading',
+                        'search',
+                        'review',
+                        'site',
+                        'competition',
+                        'opportunities',
+                        'plan',
+                        'report',
+                        'delivery'
+                    ]
+                },
+                percent: {
+                    type: 'integer',
+                    minimum: 1,
+                    maximum: 99
+                },
+                estimatedFinishAt: {
+                    type: 'string',
+                    format: 'date-time'
+                }
+            },
+            required: [
+                'stage',
+                'percent',
+                'estimatedFinishAt'
+            ],
+            additionalProperties: false
         }
     },
     required: [

@@ -36,9 +36,18 @@ export function changeWebhookSecret(): string | null {
 /** One Composio call's longest wait, retries included; a request path never waits longer. */
 export const CHANGE_CALL_TIMEOUT_MS = 15_000;
 
-const callTimeout = (remaining = CHANGE_CALL_TIMEOUT_MS) => ({
+/**
+ * The sync run's longest wait for a trigger create: Composio takes more than
+ * 15 s for some connections, and a shorter wait fails them on every run.
+ */
+export const SUBSCRIBE_CALL_TIMEOUT_MS = 60_000;
+
+const callTimeout = (
+  remaining = CHANGE_CALL_TIMEOUT_MS,
+  longest = CHANGE_CALL_TIMEOUT_MS,
+) => ({
   signal: AbortSignal.timeout(
-    Math.min(CHANGE_CALL_TIMEOUT_MS, Math.max(0, Math.floor(remaining))),
+    Math.min(longest, Math.max(0, Math.floor(remaining))),
   ),
 });
 
@@ -48,16 +57,20 @@ async function composioOrThrow() {
   return composio;
 }
 
-/** Asks Composio to send the connection's change notifications; the trigger's id. Throws when it refuses. */
+/**
+ * Asks Composio to send the connection's change notifications; the trigger's
+ * id. Throws when it refuses. For the sync run only: it may wait a minute.
+ */
 export async function subscribeChanges(
   connection: UnsubscribedConnection,
+  msRemaining: () => number,
 ): Promise<string> {
   const composio = await composioOrThrow();
   const { triggerId } = await composio.triggers.create(
     composioEntityId(connection.sokoBotId),
     CHANGE_TRIGGERS[connection.provider],
     { connectedAccountId: connection.composioAccountId },
-    callTimeout(),
+    callTimeout(msRemaining(), SUBSCRIBE_CALL_TIMEOUT_MS),
   );
   return triggerId;
 }

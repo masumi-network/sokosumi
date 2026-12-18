@@ -90,7 +90,7 @@ describe("PicturesPage", () => {
     );
     const text = container.textContent ?? "";
     expect(text).toContain("1 picture on your posts.");
-    expect(text).toContain("I made 4 pictures to choose them");
+    expect(text).toContain("I made 3 pictures to choose them");
     expect(text).toContain("On the post");
     expect(text).toContain("Clearest headline at a glance");
     expect(text).toContain("Turned down");

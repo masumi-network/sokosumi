@@ -9,7 +9,7 @@ import type {
   CmoSeoSuggestion,
 } from "@sokosumi/core-client";
 import { Download, Loader2 } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useEventListener } from "../../hooks/effects/use-event-listener";
 import { useInterval } from "../../hooks/effects/use-interval";
 import { AGENT_NAME } from "../../lib/agent";
@@ -702,15 +702,28 @@ export function SeoPage({
   const [seo, setSeo] = useState<CmoSeo | null>(null);
   const [failed, setFailed] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const request = useRef(0);
   const refresh = useCallback(async () => {
-    try {
-      const next = await actions.loadSeo();
-      setSeo(next);
-      setFailed(next === null);
-    } catch {
-      setFailed(true);
-    }
+    const id = ++request.current;
+    const next = await actions.loadSeo().catch(() => null);
+    if (id !== request.current) return;
+    if (next) setSeo(next);
+    setFailed(!next);
   }, [actions]);
+  const warning = failed ? (
+    <div role="alert" className="alert">
+      {seo
+        ? "Couldn’t refresh SEO. Showing the last audit."
+        : "The SEO tab could not load. It tries again in a moment."}{" "}
+      <button
+        type="button"
+        className="button button-secondary button-small"
+        onClick={refresh}
+      >
+        Try again
+      </button>
+    </div>
+  ) : null;
   /**
    * Reads again only while the browser tab shows, and catches up when it
    * returns: each read renews the session, and a tab left in the background
@@ -727,11 +740,7 @@ export function SeoPage({
       <>
         <PageLead kicker="SEO" title="Reading your audit." />
         <div className="page-body">
-          {failed ? (
-            <p className="alert" role="alert">
-              The SEO tab could not load. It tries again in a moment.
-            </p>
-          ) : (
+          {warning ?? (
             <div className="empty">
               <Loader2 size={20} className="spin" aria-hidden="true" />
               <span>Loading</span>
@@ -794,6 +803,7 @@ export function SeoPage({
     <>
       <PageLead {...seoLead(seo, timeZone)} />
       <div className="page-body">
+        {warning}
         {note ? (
           <p className="alert" role="status">
             {note}

@@ -16,6 +16,7 @@ The examples should give the owner different reasons a buyer might care, each wi
 
 **They expect**
 
+- Pause moving phone feeds to scroll the examples. With reduced motion, scroll from the start. Only the action inside a strategy version opens it.
 - If I ask for English posts on a German site, the pillar names and example titles should be in English. Cuso can explain the plan to me in a different language.
 - I see three to five plain standard content pillars (ideally four well-balanced pillars, with no single pillar above 40% share, picked directly from Education, Product, Social Proof, Behind the Scenes, Inspiration, Entertainment, Community, and Promotional in the content language, with brand-specific `why` descriptions rather than cryptic invented column names), with the Content mix summary shown below the pillar cards.
 - Narrow micro-topics (single fee calculations, drop-size tips, pre-boost checks), waitlist or signup FAQs, UI upload steps, and delegation-boundary or approval reassurance promises never appear as standalone series.

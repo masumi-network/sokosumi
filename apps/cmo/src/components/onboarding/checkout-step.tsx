@@ -9,6 +9,7 @@ import {
 import { ArrowRight, Check, Loader2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import { usePlansViewed } from "../../hooks/effects/use-analytics";
+import { useTimeout } from "../../hooks/effects/use-timeout";
 import { beginCheckout, planItem, track } from "../../lib/analytics";
 import { channelLabel } from "../../lib/calendar";
 import { channelInfo, channelKey } from "../../lib/channels";
@@ -221,6 +222,7 @@ interface CheckoutStepProps {
     tier: string,
     adBudgetCents?: number,
   ) => Promise<{ url: string | null; error: string | null }>;
+  onCheckPayment?: () => Promise<boolean>;
   /** Back from the confirming state to the plans. */
   onShowPlans: () => void;
   /** Continues without a subscription, for a tester Core allows it. */
@@ -241,6 +243,7 @@ export function CheckoutStep({
   strategy = null,
   onCheckout,
   onShowPlans,
+  onCheckPayment,
   skip = null,
   vipFreeMonth: eligibleForVip = false,
   allowAdBudget = false,
@@ -255,22 +258,63 @@ export function CheckoutStep({
   const [picked, setPicked] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [opening, startOpening] = useTransition();
+  const [delayed, setDelayed] = useState(false);
+  const [checking, startChecking] = useTransition();
+  const [checked, setChecked] = useState<boolean | null>(null);
+  useTimeout(() => setDelayed(true), phase === "confirming" ? 30_000 : null);
   usePlansViewed(phase === "choosing", plans, interval);
 
   if (phase === "confirming") {
     return (
       <section className="ob-checkout ob-checkout-confirming">
         <div className="ob-lead">
-          <CusoScene scene="subscribe" now="Confirming your payment" />
-          <h1 className="ob-h1">Almost there.</h1>
+          <CusoScene
+            scene="subscribe"
+            now={delayed ? null : "Confirming your payment"}
+          />
+          <h1 className="ob-h1">
+            {delayed ? "Still waiting for confirmation." : "Almost there."}
+          </h1>
           <p className="ob-confirming muted" role="status">
-            <Loader2 size={16} className="spin" aria-hidden="true" />
-            Confirming your payment. Then you connect your accounts and I start.
+            {delayed ? (
+              checked === false ? (
+                "I couldn't check your payment. I'll keep trying."
+              ) : checked ? (
+                "Your payment is still pending. I'll keep checking."
+              ) : (
+                "This is taking longer than usual. I'll keep checking."
+              )
+            ) : (
+              <>
+                <Loader2 size={16} className="spin" aria-hidden="true" />
+                Confirming your payment. Then you connect your accounts and I
+                start.
+              </>
+            )}
           </p>
         </div>
+        {delayed && onCheckPayment ? (
+          <>
+            <p className="ob-small">
+              If you paid, don't pay again. Have your receipt ready when you
+              contact billing support.
+            </p>
+            <button
+              type="button"
+              className="button"
+              disabled={checking}
+              onClick={() =>
+                startChecking(async () => setChecked(await onCheckPayment()))
+              }
+            >
+              {checking ? "Checking…" : "Check payment"}
+            </button>
+          </>
+        ) : null}
         <button
           type="button"
           className="button button-ghost button-small"
+          disabled={checking}
           onClick={onShowPlans}
         >
           I haven't paid, show the plans
@@ -386,6 +430,9 @@ export function CheckoutStep({
           <div className="ob-tabs ob-billing" role="group" aria-label="Billing">
             <button
               type="button"
+              disabled={
+                opening || !plans.some((plan) => plan.interval === "month")
+              }
               aria-pressed={interval === "month"}
               onClick={() => {
                 setInterval("month");
@@ -399,6 +446,9 @@ export function CheckoutStep({
             </button>
             <button
               type="button"
+              disabled={
+                opening || !plans.some((plan) => plan.interval === "year")
+              }
               aria-pressed={interval === "year"}
               onClick={() => {
                 setAdBudget(0);
@@ -435,11 +485,18 @@ export function CheckoutStep({
                 <button
                   key={plan.tier}
                   type="button"
+                  disabled={opening}
                   aria-pressed={plan.tier === tier}
                   className="card ob-plan-option"
-                  onClick={() => {
+                  onClick={(event) => {
+                    const option = event.currentTarget;
                     if (!plan.maxAdBudgetCents) setAdBudget(0);
                     setPicked(plan.tier);
+                    if (window.matchMedia("(max-width: 768px)").matches) {
+                      requestAnimationFrame(() =>
+                        option.scrollIntoView?.({ block: "nearest" }),
+                      );
+                    }
                     track("select_item", {
                       item_list_id: `plans_${interval}`,
                       items: [planItem(plan)],
@@ -602,6 +659,18 @@ export function CheckoutStep({
           ) : null}
           {/* On a phone this bar stays on screen while the plans scroll. */}
           <div className="ob-start">
+            {chosen && !invalid ? (
+              <p className="ob-selection ob-small" role="status">
+                <span>
+                  Selected <b>{tierName(chosen.tier)}</b>
+                </span>
+                <span>
+                  {vipFreeMonth ? "Renews at " : ""}
+                  {selected ? money(total / 100, "USD") : price(chosen)}{" "}
+                  {interval === "year" ? "a year" : "a month"}
+                </span>
+              </p>
+            ) : null}
             {/* Beside the button that was pressed; on a phone it stays in the bar. */}
             {error ? (
               <p className="alert" role="alert">

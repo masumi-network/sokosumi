@@ -5,6 +5,7 @@ import "./phone-feeds.css";
 import type { CmoOverview } from "@sokosumi/core-client";
 import { cmoOfferedFormats, cmoShapedVideoTarget } from "@sokosumi/utils";
 import { ImageIcon, Play } from "lucide-react";
+import { useState } from "react";
 
 import {
   channelInfo,
@@ -247,74 +248,84 @@ export function PhoneFeeds({
   overview: CmoOverview;
   strategy: Strategy;
 }) {
+  const [paused, setPaused] = useState(false);
   const planned = feedScreens(strategy.calendar);
   const screens = [...planned, ...proposalScreens(strategy, planned)];
   if (screens.length === 0) return null;
   return (
-    <div className="pf">
-      {screens.map((screen) => (
-        <figure
-          key={screen.key}
-          className={screen.optional ? "pf-item optional" : "pf-item"}
-        >
-          <div className="pf-phone">
-            <div className="pf-bar">
-              <ChannelIcon channel={screen.icon} size={14} />
-              <b>{screen.name}</b>
-              {screen.optional ? (
-                <span className="pf-tag">Optional</span>
-              ) : null}
-            </div>
-            <div className="pf-screen">
-              {/* Twice over, so the scroll loops without a seam. */}
-              <div
-                className="pf-scroll"
-                style={{
-                  animationDuration: `${Math.max(screen.entries.length, 4) * 4}s`,
-                }}
-              >
-                {[0, 1].map((copy) =>
-                  screen.entries.map((entry, at) => (
-                    <div
-                      key={`${copy}-${entry.id}`}
-                      className="pf-post"
-                      aria-hidden={copy === 1}
-                    >
-                      <Mockup
-                        entry={entry}
-                        overview={overview}
-                        seed={at}
-                        media={overview.media.find(
-                          (item) => item.entryId === entry.id,
-                        )}
-                      />
-                    </div>
-                  )),
-                )}
+    <>
+      <button
+        className="button button-secondary button-small pf-toggle"
+        type="button"
+        onClick={() => setPaused(!paused)}
+      >
+        {paused ? "Play previews" : "Pause previews"}
+      </button>
+      <div className="pf" data-paused={paused || undefined}>
+        {screens.map((screen) => (
+          <figure
+            key={screen.key}
+            className={screen.optional ? "pf-item optional" : "pf-item"}
+          >
+            <div className="pf-phone">
+              <div className="pf-bar">
+                <ChannelIcon channel={screen.icon} size={14} />
+                <b>{screen.name}</b>
+                {screen.optional ? (
+                  <span className="pf-tag">Optional</span>
+                ) : null}
+              </div>
+              <div className="pf-screen">
+                {/* Twice over, so the scroll loops without a seam. */}
+                <div
+                  className="pf-scroll"
+                  style={{
+                    animationDuration: `${Math.max(screen.entries.length, 4) * 4}s`,
+                  }}
+                >
+                  {[0, 1].map((copy) =>
+                    screen.entries.map((entry, at) => (
+                      <div
+                        key={`${copy}-${entry.id}`}
+                        className="pf-post"
+                        aria-hidden={copy === 1}
+                      >
+                        <Mockup
+                          entry={entry}
+                          overview={overview}
+                          seed={at}
+                          media={overview.media.find(
+                            (item) => item.entryId === entry.id,
+                          )}
+                        />
+                      </div>
+                    )),
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-          <figcaption>
-            {screen.optional ? (
-              <>
-                {screen.many} if you add {screen.name}
-              </>
-            ) : (
-              <>
-                {screenKinds(screen).join(" · ")}
-                {screen.ads && !overview.adProviders.includes(screen.ads) ? (
-                  <small>
-                    Planned.{" "}
-                    {screen.ads === "google_ads" ? "Set up" : "Connect"}{" "}
-                    {screen.name} in Channels to launch them.
-                  </small>
-                ) : null}
-              </>
-            )}
-          </figcaption>
-        </figure>
-      ))}
-    </div>
+            <figcaption>
+              {screen.optional ? (
+                <>
+                  {screen.many} if you add {screen.name}
+                </>
+              ) : (
+                <>
+                  {screenKinds(screen).join(" · ")}
+                  {screen.ads && !overview.adProviders.includes(screen.ads) ? (
+                    <small>
+                      Planned.{" "}
+                      {screen.ads === "google_ads" ? "Set up" : "Connect"}{" "}
+                      {screen.name} in Channels to launch them.
+                    </small>
+                  ) : null}
+                </>
+              )}
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+    </>
   );
 }
 

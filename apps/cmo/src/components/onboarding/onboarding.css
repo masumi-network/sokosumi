@@ -2145,6 +2145,10 @@ label.ob-google-row {
   font-weight: 400;
 }
 
+.ob-selection {
+  display: none;
+}
+
 /* What makes saying yes safe, right under the button. */
 .ob-assure {
   display: flex;
@@ -2645,18 +2649,27 @@ label.ob-google-row {
 
 /* ── Small screens: one column, labels only on the current step, sheet ── */
 @media (max-width: 768px) {
-  .ob-step:not(.now) > :is(button, span) {
-    padding-inline: 6px;
+  .ob-steps {
+    justify-content: center;
+    align-items: center;
   }
 
   /* Without its underlined name, a step to go back to stands on the panel
      fill, so it still reads as the one to tap. */
   .ob-step > button {
+    min-height: 44px;
+    height: auto;
     background: var(--surface);
   }
 
   /* Six labels are wider than a phone; the other steps keep their number or tick. */
-  .ob-step:not(.now) .ob-step-label {
+  /* Keep the names of steps the owner can reopen. */
+  .ob-step > span,
+  .ob-step > button {
+    padding-inline: 4px;
+  }
+
+  .ob-step:not(.now) > span .ob-step-label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -2785,12 +2798,58 @@ label.ob-google-row {
     grid-template-columns: 1fr;
   }
 
+  .ob-checkout .ob-plan-option {
+    min-width: 0;
+    padding: 16px;
+    gap: 10px;
+    scroll-margin-block: 20px 104px;
+  }
+
+  .ob-checkout .ob-plan-frame-room,
+  .ob-checkout .ob-plan-price > [aria-hidden] {
+    display: none;
+  }
+
+  .ob-checkout .ob-plan-option[aria-pressed="false"] {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .ob-plan-option[aria-pressed="false"] :is(.ob-plan-desc, .ob-plan-includes) {
+    display: none;
+  }
+
+  .ob-checkout
+    .ob-plan-option[aria-pressed="false"]
+    :is(.ob-value, .ob-price-zero) {
+    font-size: 1rem;
+    line-height: 1.25;
+  }
+
+  .ob-checkout
+    .ob-plan-option[aria-pressed="false"]
+    .ob-plan-billing
+    > :nth-child(2) {
+    display: none;
+  }
+
+  .ob-selection {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 8px;
+    margin: 0 0 8px;
+  }
+
   .ob-start {
     position: sticky;
     bottom: var(--cookie-bar-h, 0px);
     z-index: 2;
     max-width: none;
-    width: calc(100% + 32px);
+    width: auto;
+    justify-self: stretch;
     margin-top: 0;
     margin-inline: -16px;
     padding: 12px 16px max(12px, env(safe-area-inset-bottom));

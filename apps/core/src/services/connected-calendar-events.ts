@@ -442,8 +442,11 @@ async function findConnections({
 export interface CalendarChangeSubscriptions {
   /** Whether change notifications are configured at all. */
   enabled(): boolean;
-  /** Creates the connection's trigger; its id. */
-  subscribe(connection: UnsubscribedConnection): Promise<string>;
+  /** Creates the connection's trigger within the remaining time; its id. */
+  subscribe(
+    connection: UnsubscribedConnection,
+    msRemaining: () => number,
+  ): Promise<string>;
   list(
     cursor: string | undefined,
     msRemaining: () => number,
@@ -807,25 +810,29 @@ export function createConnectedCalendarEvents(
     }
 
     if (msRemaining() <= SYNC_CALL_RESERVE_MS) return { subscribed, removed };
-    for (const connection of await unsubscribedConnections(
-      owners,
-      SUBSCRIBE_BATCH,
-    )) {
-      if (msRemaining() <= SYNC_CALL_RESERVE_MS) break;
-      try {
-        const triggerId = await changes.subscribe(connection);
-        if (await markSubscribed(connection, new Date())) subscribed++;
-        else {
-          await prisma.calendarTriggerCleanup.createMany({
-            data: [{ id: triggerId }],
-            skipDuplicates: true,
-          });
-          removed += await retryTriggerCleanup([triggerId]);
+    const unsubscribed = await unsubscribedConnections(owners, SUBSCRIBE_BATCH);
+    // Together: a create can take a minute, and in turn one slow connection
+    // would spend the time of every connection after it, run after run.
+    await Promise.all(
+      unsubscribed.map(async (connection) => {
+        try {
+          const triggerId = await changes.subscribe(connection, cleanupTime);
+          if (await markSubscribed(connection, new Date())) subscribed++;
+          else {
+            await prisma.calendarTriggerCleanup.createMany({
+              data: [{ id: triggerId }],
+              skipDuplicates: true,
+            });
+            // Not `removed +=`: it reads the count before the await, and
+            // another connection's cleanup may add to it meanwhile.
+            const deleted = await retryTriggerCleanup([triggerId]);
+            removed += deleted;
+          }
+        } catch (error) {
+          warnSubscribeFailed(connection.integrationId, error);
         }
-      } catch (error) {
-        warnSubscribeFailed(connection.integrationId, error);
-      }
-    }
+      }),
+    );
     return { subscribed, removed };
 
     async function retryTriggerCleanup(ids: string[]): Promise<number> {

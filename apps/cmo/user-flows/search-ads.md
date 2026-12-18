@@ -2,6 +2,8 @@
 
 Approve a monthly ad budget in your strategy and set up Google ads or connect Meta in Channels. An owner or admin controls spending. CMO checks the billing currency and limits combined daily campaign budgets to the approved monthly amount divided by 30. Providers control actual delivery.
 
+If the list of ad accounts fails, retry the lookup. An empty list means the lookup succeeded and found no accounts.
+
 ## Budget and drafts
 
 1. Open **Tools → Ad budget** to check the approved monthly amount. Request a change in the billing currency and review the new version in **Strategy**. A draft does not replace the approved budget. Entering zero leaves ads out of the strategy. Pause running campaigns separately.
