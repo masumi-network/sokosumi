@@ -72,10 +72,12 @@ test("a user reads Connections and the moved Connected apps section", async ({
   ).toBeVisible();
 
   const search = page.getByRole("searchbox", { name: "Search connections" });
+  const connectGitHub = page.getByRole("button", { name: "Connect GitHub" });
+  await search.fill("no-such-connection-xyz");
+  await expect(page.getByText("No connections match.")).toBeVisible();
+  await expect(connectGitHub).toHaveCount(0);
   await search.fill("github");
-  await expect(
-    page.getByRole("button", { name: "Connect GitHub" }),
-  ).toBeVisible();
+  await expect(connectGitHub).toBeVisible();
   await search.fill("");
   await expectNoSidewaysScroll(page);
 
@@ -88,7 +90,8 @@ test("a user reads Connections and the moved Connected apps section", async ({
   await expect(section.getByRole("status")).toHaveText("Connected apps loaded");
   await expectNoSidewaysScroll(page);
 
-  // Set up MCP returns to Connections' agent section.
+  // Set up MCP returns to Connections' agent section; opening the drawer shows
+  // the MCP server URL.
   await section.getByRole("button", { name: "Set up MCP" }).focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/connections#connections-agent-title$/);
@@ -98,6 +101,10 @@ test("a user reads Connections and the moved Connected apps section", async ({
       level: 2,
     }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Set up", exact: true }).click();
+  const mcpDrawer = page.getByRole("dialog", { name: "Sokosumi MCP" });
+  await expect(mcpDrawer).toBeVisible();
+  await expect(mcpDrawer.getByText("MCP server URL")).toBeVisible();
   await expectNoSidewaysScroll(page);
 
   expect(errors).toEqual([]);

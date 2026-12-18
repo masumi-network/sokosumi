@@ -76,11 +76,17 @@ test("Members card searches and fits; blocked Delete offers only Close", async (
   await expect(row).toBeVisible();
   if (size !== "desktop") {
     // Phones and tablets hide Email and Last seen; their sorts live in Sort.
-    await members.getByRole("button", { name: "Sort" }).click();
+    const sortButton = members.getByRole("button", { name: "Sort" });
+    await sortButton.click();
     await page
       .getByRole("menuitemradio", { name: "Email, descending" })
       .click();
     await expect(row).toBeVisible();
+    await sortButton.click();
+    await expect(
+      page.getByRole("menuitemradio", { name: "Email, descending" }),
+    ).toBeChecked();
+    await page.keyboard.press("Escape");
   }
   await members.scrollIntoViewIfNeeded();
   await expectNoSidewaysScroll(page);
