@@ -160,6 +160,11 @@ async function createAndOpenRenamedBotRoom(
   return { composer, mention };
 }
 
+/** Filters out missing-Ably 502 page errors on the disposable stack. */
+function unexpectedPageErrors(errors: string[]) {
+  return errors.filter((error) => !error.includes("Ably auth failed (502):"));
+}
+
 test("a workspace bot's console, rename and mention hint", async ({
   page,
   baseURL,
@@ -169,10 +174,7 @@ test("a workspace bot's console, rename and mention hint", async ({
 
   await createAndOpenRenamedBotRoom(page, baseURL!, testInfo.project.name);
 
-  // The disposable stack has no live Ably credentials.
-  expect(
-    errors.filter((error) => !error.includes("Ably auth failed (502):")),
-  ).toEqual([]);
+  expect(unexpectedPageErrors(errors)).toEqual([]);
 });
 
 test("a mentioned question titles the workspace bot's activity row", async ({
@@ -237,5 +239,5 @@ test("a mentioned question titles the workspace bot's activity row", async ({
   expect(turnText, "built prompt in the turn").not.toContain("CONTEXT");
   expect(turnText, "built prompt in the turn").not.toContain("mentioned you");
 
-  expect(errors).toEqual([]);
+  expect(unexpectedPageErrors(errors)).toEqual([]);
 });
