@@ -664,8 +664,54 @@ describe("Admin CMO Review routes (Alexa-In-The-Loop)", () => {
     ]);
     expect(page2.data.nextCursor).toBeNull();
 
-    // If the cursor post was approved concurrently (absent from pending), resume right after its slot.
-    socialPostFindManyMock.mockResolvedValueOnce([post3Row]);
+    const preCursorRow = {
+      id: POST_2_ID,
+      projectId: PROJECT_1_ID,
+      provider: "x",
+      text: "Earlier unapproved post before cursor.",
+      firstComment: null,
+      scheduledAt: new Date("2026-12-15T09:00:00.000Z"),
+      createdAt: new Date("2026-12-14T08:00:00.000Z"),
+      status: "SCHEDULED",
+      revision: 1,
+      updatedAt: new Date("2026-12-14T08:00:00.000Z"),
+      media: [],
+      planning: { id: "entry-0", title: "Earlier", format: "post" },
+      project: { name: "Acme Labs", websiteUrl: "https://acme.io" },
+    };
+
+    // Case A: approved cursor post still returned in findMany (resolved via rowKeys, no findUnique).
+    socialPostFindManyMock.mockResolvedValueOnce([
+      preCursorRow,
+      {
+        ...post1Row,
+        planning: {
+          ...post1Row.planning,
+          humanReview: {
+            status: "approved",
+            reviewerName: "Alexa",
+            reviewedAt: "2026-12-14T11:00:00.000Z",
+            note: null,
+          },
+        },
+      },
+      post3Row,
+    ]);
+    const rowKeysResumed = await app.request(
+      `/queue?limit=1&cursor=${POST_1_ID}`,
+    );
+    expect(rowKeysResumed.status).toBe(200);
+    expect(
+      (await rowKeysResumed.json()) as {
+        data: { items: Array<{ id: string }>; nextCursor: string | null };
+      },
+    ).toMatchObject({
+      data: { items: [{ id: POST_3_ID }], nextCursor: null },
+    });
+    expect(socialPostFindUniqueMock).not.toHaveBeenCalled();
+
+    // Case B: cursor post absent from findMany (resolved via findUnique fallback), still skipping pre-cursor row.
+    socialPostFindManyMock.mockResolvedValueOnce([preCursorRow, post3Row]);
     socialPostFindUniqueMock.mockResolvedValueOnce({
       id: POST_1_ID,
       scheduledAt: post1ScheduledAt,
