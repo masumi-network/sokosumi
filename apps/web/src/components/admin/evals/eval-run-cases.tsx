@@ -4,7 +4,7 @@ import type {
   EvalRunReport,
 } from "@sokosumi/core-client";
 import Link from "next/link";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import {
   HOLDER_CLASS,
   HOLDER_ITEM_CLASS,
@@ -60,6 +60,7 @@ function CaseRow({
   evalCase: EvalCaseReport;
 }) {
   const t = useTranslations("App.Admin.Evals");
+  const formatter = useFormatter();
   const reason =
     evalCase.outcome === "passing" ||
     evalCase.outcome === "fixed" ||
@@ -89,8 +90,8 @@ function CaseRow({
           {evalCase.costlier ? (
             <span className="block truncate text-xs">
               {t("costlier", {
-                cost: formatCost(evalCase.costUsd),
-                usual: formatCost(evalCase.usualCostUsd),
+                cost: formatCost(evalCase.costUsd, formatter),
+                usual: formatCost(evalCase.usualCostUsd, formatter),
               })}
             </span>
           ) : null}
@@ -108,10 +109,10 @@ function CaseRow({
           <EvalRepeatMarks states={evalCase.states} />
           <EvalHistoryStrip history={evalCase.history} />
           <span className="ml-auto text-right text-xs tabular-nums md:ml-0">
-            {formatPassRate(evalCase.passRate)}
+            {formatPassRate(evalCase.passRate, formatter)}
             <span className="text-muted-foreground block">
               {t("wasRate", {
-                rate: formatPassRate(evalCase.baselinePassRate),
+                rate: formatPassRate(evalCase.baselinePassRate, formatter),
               })}
             </span>
           </span>

@@ -447,10 +447,16 @@ export function seoPlanLead(
   const brief = thesis?.trim();
   if (brief) {
     const own = (text: string) => (text && text !== brief ? text : "");
+    // The worker's code openings ("The audit checked N pages." / "Follow these N steps in order.") say nothing
+    // about the thesis above them, so under a thesis they are left out.
     return {
       lead: brief,
-      summaryRest: own(cleanSummary),
-      directionRest: own(cleanStrategy),
+      summaryRest: MECHANICAL_SUMMARY.test(cleanSummary)
+        ? ""
+        : own(cleanSummary),
+      directionRest: MECHANICAL_STRATEGY.test(cleanStrategy)
+        ? ""
+        : own(cleanStrategy),
     };
   }
   const evidence = seoPlanSentences(cleanSummary, 1);

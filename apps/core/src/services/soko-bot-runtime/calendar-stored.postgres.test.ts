@@ -21,8 +21,11 @@ const { holder, liveFetch } = vi.hoisted(() => ({
     throw new Error("Read the provider directly");
   }),
 }));
-vi.mock("@/helpers/calendar-invalidation", () => ({
+// Delivery only: the sync queues through the real helper, in its transaction.
+vi.mock("@/helpers/calendar-invalidation", async (load) => ({
+  ...(await load<typeof import("@/helpers/calendar-invalidation")>()),
   announceMeetingsChanged: async () => {},
+  deliverCalendarInvalidationsNow: async () => {},
 }));
 vi.mock("@vercel/functions", async (load) => ({
   ...(await load<typeof import("@vercel/functions")>()),

@@ -170,10 +170,15 @@ export function seoIdeaRowMovePills(
 
 /** Scrolls smoothly to Actions' Content & seasonal moves section after the Actions tab renders. */
 export function scrollToSeoContentMoves() {
-  const scroll = () =>
+  const scroll = () => {
+    const behavior = window.matchMedia?.("(prefers-reduced-motion: reduce)")
+      .matches
+      ? "auto"
+      : "smooth";
     document
       .getElementById("seo-content-moves")
-      ?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+      ?.scrollIntoView?.({ behavior, block: "start" });
+  };
   requestAnimationFrame(() => {
     if (document.getElementById("seo-content-moves")) scroll();
     else requestAnimationFrame(scroll);

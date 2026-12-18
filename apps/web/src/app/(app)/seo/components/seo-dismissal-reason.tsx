@@ -22,7 +22,7 @@ export function SeoDismissalReason({
   reason?: string;
   canEdit: boolean;
   pending: boolean;
-  onSave: (reason: string) => Promise<unknown> | unknown;
+  onSave: (reason: string) => Promise<boolean | undefined> | Promise<void>;
 }) {
   const t = useSeoResultTranslations("App.Seo");
   const [editing, setEditing] = useState(false);
@@ -35,8 +35,9 @@ export function SeoDismissalReason({
           event.preventDefault();
           const value = draft.trim();
           if (!value) return;
-          await onSave(value);
-          setEditing(false);
+          if ((await onSave(value)) !== false) {
+            setEditing(false);
+          }
         }}
       >
         <Input
@@ -82,7 +83,7 @@ export function SeoDismissalReason({
         <Button
           type="button"
           variant="link"
-          className="text-muted-foreground h-auto p-0 text-xs"
+          className="hit-area text-muted-foreground h-auto p-0 text-xs"
           onClick={() => {
             setDraft(reason ?? "");
             setEditing(true);

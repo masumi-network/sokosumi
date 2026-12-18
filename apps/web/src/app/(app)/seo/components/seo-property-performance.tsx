@@ -31,10 +31,11 @@ export function useAuditMetricFormat() {
   const report = useSeoResultTranslations("App.Seo");
   const format = useSeoResultFormatter();
   const period = (value: Pick<Evidence, "from" | "to">) =>
-    report("reportFiles.period", {
-      from: new Date(value.from).toISOString().slice(0, 10),
-      to: new Date(value.to).toISOString().slice(0, 10),
-    });
+    format.dateTimeRange(
+      new Date(`${new Date(value.from).toISOString().slice(0, 10)}T12:00:00Z`),
+      new Date(`${new Date(value.to).toISOString().slice(0, 10)}T12:00:00Z`),
+      { dateStyle: "medium", timeZone: "UTC" },
+    );
   const number = (value: number | null, key: string) =>
     value === null
       ? report("coverageStatus.unavailable")

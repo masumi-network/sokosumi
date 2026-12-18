@@ -41,7 +41,14 @@ export function SeoConnectionsTable({
         {t("connectionDescription")}
       </p>
       {rows.length ? (
-        <Table>
+        <Table
+          containerClassName="scroll-edge-x focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-none"
+          containerProps={{
+            role: "region",
+            "aria-label": t("connectionTab"),
+            tabIndex: 0,
+          }}
+        >
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <SeoAlertsSortHead

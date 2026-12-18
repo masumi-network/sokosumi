@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, CircleAlert } from "lucide-react";
+import { CircleAlert } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useId } from "react";
@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/table";
 import { SeoReportFiles } from "./seo-report-files";
 import type { SeoRunBatch, SeoRunBatchCheck } from "./seo-runs-model";
+import { SeoFoldSummary } from "./seo-shared";
 import type { SeoReportFileProps } from "./use-seo-report-files";
 
 /** A Task link inside a line that scrolls sideways: the line clips a hit-area outside the link, so the link itself is the target. */
@@ -89,7 +90,7 @@ export function SeoRunBatchSummary({
       aria-labelledby={titleId}
       className="bg-background basis-full space-y-3 rounded-lg p-3"
     >
-      <h4 id={titleId} className="text-sm font-medium">
+      <h3 id={titleId} className="text-sm font-medium">
         {audits.length ? t("title", { count: audits.length }) : t("pageCheck")}
         <span className="text-muted-foreground font-normal">
           {" · "}
@@ -99,7 +100,7 @@ export function SeoRunBatchSummary({
             audits: audits.length || 1,
           })}
         </span>
-      </h4>
+      </h3>
       {audits.length ? (
         <Table>
           <TableHeader>
@@ -117,14 +118,16 @@ export function SeoRunBatchSummary({
               const { site } = audit;
               return (
                 <TableRow key={audit.analysisId}>
-                  <TableCell className="max-w-48 truncate" title={site}>
+                  <TableCell className="max-w-48 whitespace-normal [overflow-wrap:anywhere]">
                     {site}
                   </TableCell>
                   <TableCell>
                     {statusOf(audit)}
                     <SeoBatchTaskLink check={audit} site={site} />
                   </TableCell>
-                  <TableCell>{issuesOf(audit)}</TableCell>
+                  <TableCell className="tabular-nums">
+                    {issuesOf(audit)}
+                  </TableCell>
                   <TableCell className="text-end">
                     <SeoReportFiles
                       model={model}
@@ -148,17 +151,13 @@ export function SeoRunBatchSummary({
             <SeoBatchTaskLink check={pageCheck} site={t("pageCheck")} />
           </p>
           {pageCheck.pageUrls.length ? (
-            <details className="group border-border rounded-md border px-2.5 py-1.5 text-xs">
-              <summary className="text-muted-foreground hover:text-foreground flex cursor-pointer list-none items-center justify-between gap-2 font-medium">
+            <details className="group border-border rounded-md border text-xs">
+              <SeoFoldSummary className="text-muted-foreground hover:text-foreground min-h-10 justify-between px-2.5 py-2 font-medium md:min-h-8">
                 <span>
                   {runs("pagesChecked", { count: pageCheck.pageUrls.length })}
                 </span>
-                <ChevronDown
-                  aria-hidden
-                  className="size-3.5 shrink-0 transition-transform group-open:rotate-180"
-                />
-              </summary>
-              <ul className="text-muted-foreground mt-2 space-y-1 break-all">
+              </SeoFoldSummary>
+              <ul className="text-muted-foreground border-border space-y-1 border-t px-2.5 py-2 break-all">
                 {pageCheck.pageUrls.map((url) => (
                   <li key={url} title={url}>
                     {url}
@@ -218,7 +217,7 @@ export function SeoRunBatchAlertLine({
             className="bg-semantic-warning text-semantic-warning-foreground size-4 shrink-0 rounded-full"
           />
         ) : null}
-        <h4 id={titleId} className="text-foreground font-medium">
+        <h3 id={titleId} className="text-foreground font-medium">
           {day ? `${day} · ` : null}
           {audits.length
             ? t("title", { count: audits.length })
@@ -230,7 +229,7 @@ export function SeoRunBatchAlertLine({
               audits: audits.length || 1,
             })}
           </span>
-        </h4>
+        </h3>
         {audits.map((audit) => (
           <span
             key={audit.analysisId}
@@ -240,7 +239,9 @@ export function SeoRunBatchAlertLine({
             {/* The title already states the state of a batch with one audit. */}
             {audits.length > 1 ? <span>· {statusOf(audit)}</span> : null}
             {audit.issues !== null ? (
-              <span>· {t("issueCount", { count: audit.issues })}</span>
+              <span className="tabular-nums">
+                · {t("issueCount", { count: audit.issues })}
+              </span>
             ) : null}
             <SeoBatchTaskLink check={audit} site={audit.site} />
           </span>

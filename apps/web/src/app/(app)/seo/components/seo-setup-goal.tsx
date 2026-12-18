@@ -58,7 +58,7 @@ export function SeoSetupGoal({
             type="button"
             variant="ghost"
             size="sm"
-            className="group -ml-2 text-muted-foreground"
+            className="group -ms-2 text-muted-foreground"
           >
             {t("setup.goal.advanced")}
             <ChevronDown

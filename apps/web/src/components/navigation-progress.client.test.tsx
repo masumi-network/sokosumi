@@ -85,4 +85,49 @@ describe("NavigationProgress", () => {
       window.history.replaceState(null, "", "/");
     }
   });
+
+  // Next leaves its router alone, and so the navigation, for a `replaceState`
+  // that carries its own `__NA` state.
+  it("keeps a URL write away from the router while a page is opening", async () => {
+    window.history.replaceState({ __NA: true }, "", "/tasks");
+    const write = vi.spyOn(window.history, "replaceState");
+    try {
+      const arrive = await startNavigation("/calendar");
+      try {
+        window.history.replaceState(null, "", "/tasks?query=a");
+        expect(write).toHaveBeenLastCalledWith(
+          { __NA: true },
+          "",
+          "/tasks?query=a",
+        );
+      } finally {
+        await arrive();
+      }
+
+      window.history.replaceState(null, "", "/tasks");
+      expect(write).toHaveBeenLastCalledWith(null, "", "/tasks");
+    } finally {
+      write.mockRestore();
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  // A cancelled "Leave site?" prompt leaves the navigation pending for good.
+  it("lets URL writes reach the router once a hard navigation starts", async () => {
+    window.history.replaceState({ __NA: true }, "", "/tasks");
+    const write = vi.spyOn(window.history, "replaceState");
+    try {
+      const arrive = await startNavigation("/calendar");
+      try {
+        window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+        window.history.replaceState(null, "", "/tasks?query=a");
+        expect(write).toHaveBeenLastCalledWith(null, "", "/tasks?query=a");
+      } finally {
+        await arrive();
+      }
+    } finally {
+      write.mockRestore();
+      window.history.replaceState(null, "", "/");
+    }
+  });
 });

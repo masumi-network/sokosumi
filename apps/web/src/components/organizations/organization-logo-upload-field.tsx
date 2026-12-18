@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { FileUpload, FileUploadTrigger } from "@/components/ui/file-upload";
+import { useUiMessages } from "@/components/ui/use-ui-messages";
 import { ORGANIZATION_LOGO_ACCEPT } from "@/lib/constants/organization-logo";
 import { cn } from "@/lib/utils";
 
@@ -55,16 +56,17 @@ const PREVIEW_SURFACE_CLASS = {
 function translateFileRejectMessage(
   message: string | undefined,
   labels: OrganizationLogoUploadLabels,
+  tUi: ReturnType<typeof useUiMessages>,
 ): string {
-  if (message === "File too large") {
+  if (message === tUi("fileUploadTooLarge")) {
     return labels.fileTooLarge;
   }
 
-  if (message === "File type not accepted") {
+  if (message === tUi("fileUploadTypeNotAccepted")) {
     return labels.fileTypeNotAccepted;
   }
 
-  if (message?.startsWith("Maximum")) {
+  if (message === tUi("fileUploadMaxFiles", { max: 1 })) {
     return labels.maxFilesExceeded;
   }
 
@@ -87,6 +89,7 @@ export function OrganizationLogoUploadField({
   previewSurface,
   showRemoveButton = Boolean(logoValue),
 }: OrganizationLogoUploadFieldProps) {
+  const tUi = useUiMessages();
   const surfaceClass = previewSurface && PREVIEW_SURFACE_CLASS[previewSurface];
   return (
     <div className="max-w-24">
@@ -100,7 +103,7 @@ export function OrganizationLogoUploadField({
         disabled={disabled}
         onAccept={onUpload}
         onFileReject={(_file, message) => {
-          toast.error(translateFileRejectMessage(message, labels));
+          toast.error(translateFileRejectMessage(message, labels, tUi));
         }}
       >
         <div className="relative size-24">

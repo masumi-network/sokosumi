@@ -25,6 +25,7 @@ import {
 import { SEO_TABS, type SeoTab } from "@/app/seo/seo-query";
 import { ChunkBoundary } from "@/components/lazy-chunk";
 import { Button } from "@/components/ui/button";
+import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import {
   SEGMENTED_TAB_TRIGGER_CLASS_NAME,
   SEGMENTED_TABS_LIST_CLASS_NAME,
@@ -34,6 +35,7 @@ import {
   TabsTrigger,
 } from "@/components/ui/tabs";
 import { useScrollChildIntoViewX } from "@/hooks/effects/use-scroll-child-into-view-x";
+import { useSeoStickyTabsScrollPadding } from "@/hooks/effects/use-seo-ask-button-toast-offset";
 import { cn } from "@/lib/utils";
 import { seoIndexHref } from "../seo-href";
 import { useSeoFixesQueue } from "./seo-action-counts";
@@ -235,10 +237,11 @@ export function SeoWorkspace({
     showActions(panel);
   };
   const loadStatus = seoLoadErrorStatus(model.result.error);
-  if (
+  const showingPageError =
     model.result.isError &&
-    (model.loadingScope || seoLoadRecovery({ status: loadStatus }).contextual)
-  )
+    (model.loadingScope || seoLoadRecovery({ status: loadStatus }).contextual);
+  useSeoStickyTabsScrollPadding(!showingPageError && !model.waitingForContext);
+  if (showingPageError)
     return (
       <SeoPageError
         resetHref={seoIndexHref(listProjectId)}
@@ -331,7 +334,7 @@ export function SeoWorkspace({
       />
       {model.result.isError ? (
         <div role="alert" className="space-y-2">
-          <p className="text-sm">{t("refreshFailed")}</p>
+          <p className="text-destructive text-sm">{t("refreshFailed")}</p>
           <Button
             variant="outline"
             size="sm"
@@ -364,6 +367,7 @@ export function SeoWorkspace({
         />
         <div
           ref={tabBar}
+          data-seo-sticky-tabs
           // On a phone the tabs fill the row; a fifth tab still scrolls, without a scroll track: the edges fade
           // where a tab is cut. Under the checks card the tab gap and this room make 20 px, the room over the card;
           // a phone keeps the 16 px gap. The row stays in reach on long tabs: `main` is the scroller, and on a
@@ -404,6 +408,7 @@ export function SeoWorkspace({
                 {t(`tabs.${tab}`)}
                 {tab === "actions" && !unavailable && actionsBadgeCount > 0 ? (
                   <SeoTooltip
+                    nested
                     content={t("tooltips.actionsTabBadge", {
                       count: actionsBadgeCount,
                     })}
@@ -500,7 +505,9 @@ export function SeoWorkspace({
         ) : null}
         {unavailable ? (
           model.result.isError ? (
-            <SeoEmpty title={t("errorTitle")} body={t("errorBody")} />
+            <div className={HOLDER_CLASS}>
+              <SeoEmpty title={t("errorTitle")} body={t("errorBody")} />
+            </div>
           ) : model.invalidDates ? (
             <p
               role="status"

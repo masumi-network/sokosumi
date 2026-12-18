@@ -97,8 +97,8 @@ export async function TurnQuality({
             {t("issues")}
           </h4>
           <ul className="list-inside list-disc space-y-0.5 text-sm">
-            {verdict.issues.map((issue) => (
-              <li key={issue}>{issue}</li>
+            {verdict.issues.map((issue, index) => (
+              <li key={`${issue}-${index}`}>{issue}</li>
             ))}
           </ul>
         </div>

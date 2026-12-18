@@ -1,6 +1,6 @@
 import type { InputRangeSchemaType } from "@sokosumi/masumi/schemas";
 import { InputType } from "@sokosumi/masumi/types";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import { transformJobInputSchemaValidations } from "@/components/job-input/util";
 import { Input } from "@/components/ui/input";
@@ -12,6 +12,7 @@ export function RangeInput({
   id,
   field,
   jobInputSchema,
+  form,
   controlProps,
 }: JobInputComponentProps<typeof InputType.RANGE, InputRangeSchemaType>) {
   const { defaultValue, min, max, step } = useMemo(() => {
@@ -26,12 +27,26 @@ export function RangeInput({
     };
   }, [jobInputSchema]);
 
-  const sliderValue =
-    typeof field.value === "number"
-      ? [field.value]
-      : [Number(defaultValue ?? min)];
   const numberValue =
     typeof field.value === "number" ? field.value : Number(defaultValue ?? min);
+  const sliderValue = [numberValue];
+
+  const [draftValue, setDraftValue] = useState<string | null>(null);
+  const [prevNumberValue, setPrevNumberValue] = useState(numberValue);
+
+  if (prevNumberValue !== numberValue) {
+    setPrevNumberValue(numberValue);
+    if (
+      draftValue !== null &&
+      (draftValue.trim() === "" || Number(draftValue) !== numberValue)
+    ) {
+      setDraftValue(null);
+    }
+  }
+
+  const isDisabled = form.formState.isSubmitting || Boolean(field.disabled);
+  const ariaDescribedBy = controlProps?.["aria-describedby"];
+  const ariaInvalid = controlProps?.["aria-invalid"];
 
   return (
     <div className="flex w-full flex-col gap-2">
@@ -41,24 +56,47 @@ export function RangeInput({
         step={step}
         value={sliderValue}
         className="pt-2 pb-4"
-        onValueChange={(vals) => field.onChange(vals[0])}
-        disabled={field.disabled}
-        aria-describedby={controlProps?.["aria-describedby"]}
-        aria-invalid={controlProps?.["aria-invalid"]}
+        onValueChange={(vals) => {
+          setDraftValue(null);
+          field.onChange(vals[0]);
+        }}
+        disabled={isDisabled}
+        aria-label={jobInputSchema.name}
+        aria-describedby={ariaDescribedBy}
+        aria-invalid={ariaInvalid}
       />
       <Input
-        id={`${id}-range-number`}
+        id={id}
         type="number"
-        value={numberValue}
+        value={draftValue ?? String(numberValue)}
         min={min}
         max={max}
         step={step}
-        disabled={field.disabled}
+        disabled={isDisabled}
+        aria-describedby={ariaDescribedBy}
+        aria-invalid={ariaInvalid}
         onChange={(e) => {
-          const next = Number(e.target.value);
+          const raw = e.target.value;
+          setDraftValue(raw);
+          if (raw.trim() === "") return;
+          const next = Number(raw);
           if (Number.isNaN(next)) return;
-          const clamped = Math.max(min, Math.min(max, next));
-          field.onChange(clamped);
+          if (next >= min && next <= max) {
+            field.onChange(next);
+          }
+        }}
+        onBlur={() => {
+          field.onBlur();
+          if (draftValue === null) return;
+          const trimmed = draftValue.trim();
+          if (trimmed !== "") {
+            const parsed = Number(trimmed);
+            if (!Number.isNaN(parsed)) {
+              const clamped = Math.max(min, Math.min(max, parsed));
+              field.onChange(clamped);
+            }
+          }
+          setDraftValue(null);
         }}
       />
     </div>

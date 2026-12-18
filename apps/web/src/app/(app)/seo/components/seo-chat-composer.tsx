@@ -53,7 +53,7 @@ function SeoPromptChips({
           className="content-rise"
         >
           {/* One row on every surface: more chips than fit scroll sideways, so the thread keeps its height. */}
-          <div className="app-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-2 [scrollbar-width:none]">
+          <div className="app-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto px-1 py-1.5 pb-2 [scrollbar-width:none]">
             {!scrollable ? (
               <p className="text-muted-foreground text-2xs shrink-0 px-0.5 font-medium whitespace-nowrap">
                 {t("chat.tryAsking")}
@@ -90,6 +90,8 @@ export function SeoChatComposer({
   sharing,
   prompts = [],
   scrollableChips = false,
+  errorId,
+  invalid = false,
 }: {
   inputId: string;
   value: string;
@@ -101,6 +103,10 @@ export function SeoChatComposer({
   prompts?: readonly SeoChatPrompt[];
   /** Leave the "Try asking" label off the one row of suggested prompt chips (used in the floating sheet). */
   scrollableChips?: boolean;
+  /** ID of the visible error alert describing a failed send, wired into aria-describedby. */
+  errorId?: string;
+  /** Marks the question field invalid while an error alert is shown. */
+  invalid?: boolean;
 }) {
   const t = useTranslations("App.Seo");
   const Sharing = sharing === "organization" ? Users : Lock;
@@ -164,7 +170,10 @@ export function SeoChatComposer({
         <Textarea
           id={inputId}
           aria-label={t("chat.question")}
-          aria-describedby={`${inputId}-sharing`}
+          aria-invalid={invalid || undefined}
+          aria-describedby={
+            errorId ? `${errorId} ${inputId}-sharing` : `${inputId}-sharing`
+          }
           placeholder={t("chat.placeholder")}
           className={cn(
             ROOM_COMPOSER_TEXTAREA_CLASSNAME,

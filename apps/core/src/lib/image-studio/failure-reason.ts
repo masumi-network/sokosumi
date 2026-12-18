@@ -56,6 +56,13 @@ export const IMAGE_JOB_FAILURE_REASONS = [
 
 export type ImageJobFailureReason = (typeof IMAGE_JOB_FAILURE_REASONS)[number];
 
+/**
+ * How a harness job fails when a dependency was down or full before it could
+ * judge its own work. Such a job is not one of the piece's tries.
+ */
+export const HARNESS_OUTAGE_REASON =
+  "provider_unreachable" satisfies ImageJobFailureReason;
+
 const MESSAGES: Record<ImageJobFailureReason, string> = {
   provider_rejected: "The image provider refused this request.",
   provider_error: "The image provider could not finish this image.",

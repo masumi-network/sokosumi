@@ -353,7 +353,7 @@ export function StrategyActionCard({
 }
 
 /** What an open strategy action adds under its title row. */
-function StrategyActionBody({
+export function StrategyActionBody({
   action,
   review,
   model,
@@ -371,6 +371,7 @@ function StrategyActionBody({
   const t = useTranslations("App.Seo");
   const result = useSeoResultTranslations("App.Seo");
   const format = useSeoResultFormatter();
+  const [dismissing, setDismissing] = useState(false);
   const placeForm = action.place
     ? seoStrategyKey(SEO_STRATEGY_PLACE_FORMS, action.place.form)
     : null;
@@ -496,8 +497,14 @@ function StrategyActionBody({
           variant="link"
           // Its own line: beside a button of the card it sat off the card's left edge.
           className="text-muted-foreground flex px-0"
-          loading={model.pending}
-          onClick={() => void model.setReviewDismissed(review, true)}
+          loading={dismissing}
+          disabled={model.pending && !dismissing}
+          onClick={() => {
+            setDismissing(true);
+            void Promise.resolve(
+              model.setReviewDismissed(review, true),
+            ).finally(() => setDismissing(false));
+          }}
         >
           {t("actions.dismiss")}
         </Button>

@@ -22,7 +22,25 @@
       "loading": "Cargando",
       "loadingCalendar": "Cargando calendario",
       "connections": "Conexiones",
-      "format": "Formato"
+      "format": "Formato",
+      "markdownBold": "Negrita (Cmd+B)",
+      "markdownItalic": "Cursiva (Cmd+I)",
+      "markdownCode": "Código",
+      "markdownLink": "Enlace",
+      "markdownHeading": "Encabezado",
+      "markdownBulletList": "Lista con viñetas",
+      "markdownNumberedList": "Lista numerada",
+      "markdownClearFormatting": "Quitar formato",
+      "markdownEnterDetails": "Escribe los detalles…",
+      "markdownEnterUrl": "Introduce la URL:",
+      "fileUploadStatusError": "Error: {error}",
+      "fileUploadStatusUploading": "Subiendo: {progress}% completado",
+      "fileUploadStatusSuccess": "Subida completada",
+      "fileUploadStatusIdle": "Listo para subir",
+      "removeFile": "Eliminar archivo",
+      "retry": "Reintentar",
+      "imageCopied": "Imagen copiada",
+      "imageCopyFailed": "No se pudo copiar la imagen"
     },
     "ContactMention": {
       "merged": "Este contacto se ha fusionado.",
@@ -80,7 +98,8 @@
         "objects": "Objetos",
         "symbols": "Símbolos",
         "flags": "Banderas"
-      }
+      },
+      "categoriesLabel": "Categorías de emojis"
     },
     "ReauthDialog": {
       "confirm": "Confirmar",
@@ -136,7 +155,14 @@
         "errorMessage": "No se pudo enviar la valoración",
         "selectRating": "Por favor, selecciona una valoración",
         "star": "{count} estrella",
-        "percentage": "{percentage}%"
+        "percentage": "{percentage}%",
+        "Errors": {
+          "unauthorized": "Debes iniciar sesión para calificar un agente",
+          "notEligible": "Debes completar al menos un trabajo con este agente antes de calificarlo",
+          "agentNotFound": "Agente no encontrado",
+          "invalidRating": "La calificación debe ser un número entero entre 1 y 5",
+          "invalidInput": "El comentario debe tener 1000 caracteres o menos"
+        }
       },
       "Reviews": {
         "customerReviews": "Opiniones de clientes",
@@ -145,7 +171,11 @@
         "readMore": "Leer más",
         "showLess": "Ver menos",
         "Pagination": {
-          "page": "Página {page} de {totalPages}"
+          "page": "Página {page} de {totalPages}",
+          "firstPage": "Ir a la primera página",
+          "previousPage": "Ir a la página anterior",
+          "nextPage": "Ir a la página siguiente",
+          "lastPage": "Ir a la última página"
         }
       },
       "AgentDetail": {
@@ -517,7 +547,8 @@
           "showLess": "Show less",
           "rawResponse": "Raw response",
           "listTruncated": "Showing the first {shown} of {total}. The raw response has all of them.",
-          "rawResponseSize": "{size} KB"
+          "rawResponseSize": "{size} KB",
+          "maximizeDescription": "Vista ampliada del resultado del trabajo"
         },
         "AwaitingInput": {
           "title": "Input requerido",
@@ -1495,7 +1526,8 @@
       "resumeSuccess": "{name} reanudado.",
       "resumeError": "No se pudo reanudar el Coworker.",
       "revokeSuccess": "Permiso revocado para {name}.",
-      "revokeError": "No se pudo revocar el permiso del Coworker."
+      "revokeError": "No se pudo revocar el permiso del Coworker.",
+      "invalidCapError": "Los límites de créditos deben ser números no negativos o dejarse vacíos."
     }
   },
   "Join": {
@@ -6787,10 +6819,28 @@
           "createError": "No se pudo crear el contrato",
           "updateError": "No se pudo actualizar el contrato",
           "missingContract": "Contrato no encontrado",
-          "organizationRequired": "Selecciona una organización"
+          "organizationRequired": "Selecciona una organización",
+          "invalidNumbers": "Introduce números enteros válidos que cumplan los requisitos mínimos."
         },
         "Detail": {
-          "noExpiry": "Sin caducidad"
+          "metaTitle": "Contrato empresarial",
+          "metaDescription": "Detalles del contrato empresarial",
+          "editDraft": "Editar borrador",
+          "contractDetails": "Detalles del contrato",
+          "creditsPerMonth": "Créditos al mes",
+          "creditsAmount": "{credits} créditos",
+          "seats": "Plazas",
+          "periods": "Periodos",
+          "oneTimeCredits": "Créditos únicos",
+          "oneTimeExpires": "Caducidad única",
+          "noExpiry": "Sin caducidad",
+          "paymentReference": "Referencia de pago",
+          "externalReference": "Referencia externa",
+          "activatedAt": "Activado el",
+          "canceledAt": "Cancelado el",
+          "contractEnds": "Fin del contrato",
+          "notes": "Notas",
+          "materializedPeriods": "Periodos generados"
         },
         "ChangeCredits": {
           "title": "Cambiar créditos por mes",
@@ -6801,6 +6851,63 @@
           "submit": "Guardar",
           "success": "Créditos por mes actualizados",
           "error": "No se pudieron actualizar los créditos por mes"
+        },
+        "backToList": "Volver a la lista",
+        "New": {
+          "title": "Nuevo contrato empresarial",
+          "metaDescription": "Crear un borrador de contrato empresarial",
+          "description": "Crea un borrador de contrato. La activación se realiza desde la página de detalles.",
+          "draftDetails": "Detalles del borrador"
+        },
+        "Edit": {
+          "metaTitle": "Editar contrato empresarial",
+          "metaDescription": "Editar un borrador de contrato empresarial",
+          "title": "Editar borrador de contrato",
+          "description": "Solo se pueden editar los borradores de contrato.",
+          "backToDetail": "Volver a los detalles"
+        },
+        "Periods": {
+          "empty": "No hay periodos para mostrar.",
+          "periodStart": "Inicio del periodo",
+          "periodEnd": "Fin del periodo",
+          "creditsToGrant": "Créditos a asignar",
+          "seats": "Plazas",
+          "status": "Estado"
+        },
+        "Activate": {
+          "title": "Activar contrato",
+          "description": "Activa el borrador de contrato y crea los saldos iniciales de derechos.",
+          "paymentReferenceLabel": "Referencia de pago (opcional)",
+          "paymentReferencePlaceholder": "ID de transferencia, número de pedido, etc.",
+          "cancel": "Cancelar",
+          "submit": "Activar",
+          "success": "Contrato activado",
+          "error": "No se pudo activar el contrato"
+        },
+        "Blocker": {
+          "title": "Activación bloqueada",
+          "subscriptionId": "ID de suscripción",
+          "stripeSubscription": "Suscripción de Stripe",
+          "plan": "Plan",
+          "scope": "Ámbito"
+        },
+        "Cancel": {
+          "trigger": "Cancelar contrato",
+          "title": "Cancelar contrato activo",
+          "description": "Marca el contrato como cancelado. Los derechos existentes siguen las reglas actuales del ciclo de vida en Core.",
+          "keepActive": "Mantener activo",
+          "success": "Contrato cancelado",
+          "error": "No se pudo cancelar el contrato"
+        },
+        "Preview": {
+          "title": "Previsualizar calendario",
+          "activationTimeLabel": "Fecha hipotética de activación",
+          "activationTimeHelper": "Obligatorio. La vista previa usa esta fecha de inicio; no se establece automáticamente en ahora.",
+          "submit": "Previsualizar calendario",
+          "activatedAt": "Activado el",
+          "contractEnds": "Fin del contrato",
+          "missingDate": "Selecciona una fecha de activación antes de previsualizar el calendario.",
+          "error": "No se pudo previsualizar el calendario"
         }
       },
       "Overview": {
@@ -7099,7 +7206,13 @@
           "roleUpdateSuccess": "Rol actualizado.",
           "seatAssignSuccess": "Seat asignado.",
           "seatUnassignSuccess": "Seat eliminado.",
-          "removeSuccess": "Miembro eliminado."
+          "removeSuccess": "Miembro eliminado.",
+          "removeConfirm": {
+            "title": "Eliminar miembro",
+            "description": "¿Eliminar a {name} ({email}) de esta organización?",
+            "cancel": "Cancelar",
+            "confirm": "Eliminar miembro"
+          }
         }
       },
       "Invoices": {
@@ -7308,6 +7421,12 @@
             "authorImage": "Imagen del autor",
             "icon": "Icono",
             "noImage": "Sin imagen"
+          },
+          "clearConfirm": {
+            "title": "Borrar todas las anulaciones de metadatos",
+            "description": "¿Eliminar todas las anulaciones de metadatos personalizadas y restaurar este agente a los valores del registro?",
+            "cancel": "Cancelar",
+            "confirm": "Borrar todo"
           }
         },
         "Registry": {
@@ -8043,7 +8162,12 @@
           "stepDone": "listo",
           "stepFailed": "falló",
           "previousRun": "Ejecución anterior",
-          "batchProgress": "Ejecutando {done} de {total}"
+          "batchProgress": "Ejecutando {done} de {total}",
+          "historyLoadError": "No se pudieron cargar las ejecuciones del laboratorio",
+          "retryHistory": "Reintentar",
+          "switchVersionError": "No se pudo cambiar a {version}",
+          "triggerTaskEvent": "El colaborador cambia la tarea delegada más reciente a {status}: «{comment}»",
+          "triggerIngest": "Turno {beat} iniciado automáticamente desde el correo y el calendario conectados."
         },
         "StandupSwitch": {
           "stateRunning": "Los stand-ups del equipo funcionan donde las organizaciones los activaron.",
@@ -8140,7 +8264,9 @@
             "cost": "Por 1.000",
             "after": "Tras la respuesta: «{reply}»",
             "want": "Esperado"
-          }
+          },
+          "verdictError": "error",
+          "seconds": "{value} s"
         },
         "Daily": {
           "title": "Últimos {days} días, UTC",
@@ -8182,7 +8308,8 @@
           "tabActive": "Activos",
           "tabArchived": "Archivados",
           "descriptionArchived": "Canales emparejados archivados. Restáuralos para volver a ponerlos en vivo.",
-          "emptyArchived": "No hay canales emparejados archivados."
+          "emptyArchived": "No hay canales emparejados archivados.",
+          "retry": "Reintentar"
         },
         "Create": {
           "title": "Crear canal emparejado",
@@ -8314,6 +8441,12 @@
           "saveFailed": "No se pudo guardar la campaña",
           "deleteFailed": "No se pudo eliminar la campaña",
           "started": "Campaña iniciada"
+        },
+        "DeleteConfirm": {
+          "title": "Eliminar campaña",
+          "description": "¿Eliminar la campaña de insignias programada para {feature}?",
+          "cancel": "Cancelar",
+          "confirm": "Eliminar"
         }
       },
       "Experiments": {
@@ -8520,7 +8653,10 @@
             "keyword_labels": "Etiquetas de palabras clave",
             "finish_documents": "Finalizar documentos",
             "categoryRead": "Categoría"
-          }
+          },
+          "loadFailed": "No se pudo cargar esta ejecución.",
+          "retryAction": "Reintentar",
+          "stepTiming": "Iniciado tras {start}, duración {duration}"
         },
         "recoverySummary": "Recuperación de páginas",
         "recoveryBrightData": "Bright Data",
@@ -8678,7 +8814,7 @@
           "workerOverdue": "Abre la tarea. Busca un informe o un error de entrega en el último evento del agente.",
           "workerFailed": "Lee abajo el último mensaje del agente y luego abre la tarea.",
           "auditFailed": "Lee abajo el motivo del fallo en Core y luego abre la tarea.",
-          "reportRejected": "La importación terminó con HTTP 400, 403, 404, 409 o 422. Core guarda solo este motivo fijo, no el estado. Abre la tarea para ver la importación rechazada. Comprueba que la persona solicitante aún tiene acceso al espacio de trabajo y un puesto asignado en la organización.",
+          "reportRejected": "La importación se detuvo con HTTP 400, 403, 404, 409 o 422. Core conserva solo este motivo fijo, no el estado. Abre la tarea para ver la importación rechazada. Comprueba que quien la solicitó siga teniendo acceso al espacio de trabajo y un puesto de organización asignado.",
           "reportMissing": "Abre la tarea y lee el último evento del agente.",
           "pageException": "Revisa abajo las páginas fallidas. El último evento del agente puede indicar la causa.",
           "pageFailureRate": "Revisa abajo las páginas fallidas. El último evento del agente puede indicar la causa.",
@@ -8703,7 +8839,7 @@
         "runCount": "{count, plural, one {# ejecución} other {# ejecuciones}}",
         "copySummary": "Copiar resumen",
         "copied": "Copiado",
-        "copyFailed": "No se pudo copiar. Tu navegador bloqueó el portapapeles.",
+        "copyFailed": "No se pudo copiar. Permite el acceso al portapapeles o copia los detalles a continuación.",
         "stateFilter": "Estado de la alerta",
         "stateOpen": "Abiertas",
         "stateHandled": "Resueltas",
@@ -8727,7 +8863,10 @@
         "clearHandling": "Quitar la gestión anterior",
         "reopenCauseNewRun": "Motivo: una ejecución más reciente generó una alerta, o la ejecución gestionada ya no existe.",
         "reopenCauseNewReason": "Motivo: un problema nuevo que nadie gestionó.",
-        "reopenCauseNewEvent": "Motivo: una ejecución con alerta cambió después de la gestión."
+        "reopenCauseNewEvent": "Motivo: una ejecución con alerta cambió después de la gestión.",
+        "detailsFor": "{label} de {item}",
+        "alertFixWithReason": "{label} {reason}",
+        "backToAdmin": "Volver a administración"
       },
       "SeoImpact": {
         "title": "Impacto SEO",
@@ -8775,7 +8914,8 @@
           "inspection_failed": "La inspección de URL falló o fue rechazada.",
           "not_crawled_yet": "Google no ha rastreado la página desde el cambio.",
           "worker_failed": "El worker de SEO no dio un veredicto tras tres reclamaciones."
-        }
+        },
+        "backToAdmin": "Volver a administración"
       },
       "CmoSpend": {
         "title": "Gasto de CMO",
@@ -9055,7 +9195,8 @@
           "tools": "Tools, in order",
           "toolFailed": "failed",
           "thisRun": "This run, repeat {repeat}",
-          "before": "Daily run of {when}"
+          "before": "Daily run of {when}",
+          "turn": "turno {id}"
         },
         "labLink": "Try one scenario on your own bot"
       },
@@ -9175,7 +9316,8 @@
           "workspaces": "Espacio:",
           "allWorkspaces": "Todos los espacios",
           "channels": "Canal:",
-          "allChannels": "Todos los canales"
+          "allChannels": "Todos los canales",
+          "resetFilters": "Restablecer filtros"
         },
         "actions": {
           "approve": "Aprobar",
@@ -9277,6 +9419,12 @@
           "copied": "Enlace copiado",
           "copyFailed": "No se pudo copiar el enlace",
           "actionFailed": "Error al guardar"
+        },
+        "ArchiveConfirm": {
+          "title": "Archivar entrada de la lista de espera",
+          "description": "¿Archivar a {email} de la lista de espera de CMO?",
+          "cancel": "Cancelar",
+          "confirm": "Archivar"
         }
       }
     },
@@ -10075,7 +10223,8 @@
           "missingCodeVerifier": "Por favor, introduce el verificador de código",
           "missingCredentials": "Se requiere el Client ID. Deja el Client Secret vacío para clientes públicos.",
           "invalidIssuer": "El valor iss en la URL no coincide con el servidor de autorización de este sitio. Usa la URL de callback devuelta en la respuesta de autorización sin modificar los parámetros de consulta.",
-          "tokenExchangeFailed": "No se pudo intercambiar el código de autorización por un token"
+          "tokenExchangeFailed": "No se pudo intercambiar el código de autorización por un token",
+          "copyFailed": "No se pudo copiar al portapapeles"
         },
         "clientIdLabel": "Client ID",
         "clientIdPlaceholder": "Introduce tu OAuth Client ID",
@@ -11176,7 +11325,9 @@
         "roomMenu": "Acciones del chat para {name}",
         "actionFailed": "No se pudo actualizar este chat. Inténtalo de nuevo.",
         "archiveHint": "Oculta el canal para todos. Restáuralo más tarde desde Archivados en la barra lateral.",
-        "archiveButton": "Archivar"
+        "archiveButton": "Archivar",
+        "restoreRoom": "Restaurar {name}",
+        "reorderMoved": "{name} movido a la posición {position} de {total}"
       },
       "Metadata": {
         "title": "Chat",
@@ -11352,7 +11503,8 @@
         "remove": "Quitar {name}",
         "chipLabel": "Skill: {name}",
         "previewKicker": "Skill de skills.sh, enviada a los agentes a los que llega este mensaje",
-        "viewOnSkillsSh": "Ver en skills.sh"
+        "viewOnSkillsSh": "Ver en skills.sh",
+        "retry": "Intentar de nuevo"
       },
       "Reactions": {
         "add": "Add reaction",
@@ -12013,13 +12165,16 @@
         "tool_heading": "Título",
         "tool_indent": "Sangría",
         "tool_quote": "Cita",
-        "accessory": "Formato"
+        "accessory": "Formato",
+        "uploadFailed": "No se pudo subir la imagen."
       },
       "breadcrumb": "Archivos",
       "formatting": "Formato",
       "source": "Fuente",
       "titleLabel": "Título del documento",
-      "renameFailed": "No se pudo renombrar"
+      "renameFailed": "No se pudo renombrar",
+      "reloadFailed": "No se pudo recargar la última versión.",
+      "copyFailed": "No se pudo copiar al portapapeles."
     },
     "Drive": {
       "breadcrumbNavLabel": "Navegación de carpetas de Archivos",
@@ -15217,7 +15372,7 @@
         "save": "Guardar objetivos",
         "edit": "Editar objetivos",
         "add": "Añadir objetivos",
-        "readFailed": "No se han podido cargar tus objetivos.",
+        "readFailed": "No se pudo cargar tu brief. Inténtalo de nuevo.",
         "loading": "Cargando tus objetivos.",
         "retry": "Reintentar",
         "conflict": "Los objetivos cambiaron mientras los editabas. Vuelve a cargar la versión guardada para continuar.",
@@ -15777,7 +15932,11 @@
             "recommended": "Recomendadas ({count, number})",
             "seasonal": "Estacionales ({count, number})",
             "otherShown": "Otras ideas ({count, number} mostradas)"
-          }
+          },
+          "panUp": "Desplazar el mapa hacia arriba",
+          "panDown": "Desplazar el mapa hacia abajo",
+          "panLeft": "Desplazar el mapa hacia la izquierda",
+          "panRight": "Desplazar el mapa hacia la derecha"
         },
         "historyShow": "Historial",
         "historyPaidTitle": "Posiciones en comprobaciones de pago",
@@ -15983,7 +16142,7 @@
         "productSitePricing": "Tu modelo de precios: {model}",
         "productYourSite": "Tu sitio",
         "productSavedToast": "{name} guardado en competidores.",
-        "productSaveError": "No se pudo guardar este competidor.",
+        "productSaveError": "No se pudo guardar este competidor. Inténtalo de nuevo.",
         "priceModelFree": "Gratis",
         "priceModelFreemium": "Freemium",
         "priceModelSubscription": "Suscripción",
@@ -16160,7 +16319,8 @@
           "noMatchForPage": "No hay acciones para esta página y filtro.",
           "showAllPages": "Ver todas las páginas",
           "searchConsoleAction": "{count, plural, one {# acción de Search Console por revisar} other {# acciones de Search Console por revisar}}",
-          "partialResearch": "Etapa de investigación incompleta: {stage}"
+          "partialResearch": "Etapa de investigación incompleta: {stage}",
+          "clearFilters": "Limpiar filtros"
         },
         "promotion": {
           "title": "Dónde promocionar",
@@ -16247,7 +16407,13 @@
         "previousValue": "Anterior: {count}.",
         "checkInternal": "Comprueba si la navegación y las páginas relacionadas aún enlazan esta URL.",
         "checkAnchor": "Revisa la entrada vacía en Search Console y comprueba el texto de los enlaces y el texto alternativo de las imágenes de origen.",
-        "checkDomain": "Abre este dominio en el informe de enlaces y revisa a qué páginas tuyas enlaza."
+        "checkDomain": "Abre este dominio en el informe de enlaces y revisa a qué páginas tuyas enlaza.",
+        "verdicts": {
+          "PASS": "Aprobado",
+          "FAIL": "Fallido",
+          "NEUTRAL": "Neutral",
+          "VERDICT_UNSPECIFIED": "Sin especificar"
+        }
       },
       "planning": {
         "savedActions": "Acciones guardadas de la auditoría",
@@ -16306,7 +16472,8 @@
         "baseline": "Páginas de la muestra que enlazan aquí: {count}. No hay una muestra anterior comparable.",
         "donors": "Páginas con enlaces aquí",
         "content": "(enlace en el contenido)",
-        "sitemaps": "Sitemaps que incluyen esta página"
+        "sitemaps": "Sitemaps que incluyen esta página",
+        "httpStatus": "HTTP {status}"
       },
       "discovery": {
         "actionsHeading": "Acciones de Search Console",
@@ -16783,7 +16950,9 @@
           "title": "Empieza tu primera auditoría SEO",
           "titleProject": "Empieza la primera auditoría SEO de este proyecto",
           "body": "Empieza con una página pública y añade páginas relacionadas después. Tu agente sigue las posiciones, encuentra problemas en las páginas y prepara correcciones. Tú apruebas cada una."
-        }
+        },
+        "emptyCursorTitle": "No hay auditorías en esta página",
+        "emptyCursorBody": "Esta página de resultados está vacía o ya no está disponible. Vuelve al inicio de la lista."
       },
       "chat": {
         "title": "Preguntar al agente SEO",
@@ -16873,8 +17042,8 @@
         "switchFor": "Cambiar de cuenta: {provider}",
         "notConnected": "No conectado"
       },
-      "unavailableTitle": "SEO no está disponible en este Workspace",
-      "unavailableBody": "Esta auditoría o selección no está disponible en el Workspace actual. Revisa el Workspace en la barra lateral o abre la lista de auditorías.",
+      "unavailableTitle": "SEO no disponible en este espacio de trabajo",
+      "unavailableBody": "Esta auditoría o selección no está disponible en el espacio de trabajo actual. Revisa el espacio de trabajo en la barra lateral o abre la lista de auditorías.",
       "auditNotHereTitle": "Esta auditoría no está disponible en este espacio de trabajo",
       "projectNotHereTitle": "Este proyecto no está disponible en este espacio de trabajo",
       "notHereBody": "Puede pertenecer a otro espacio de trabajo. Cambia de espacio de trabajo en la barra lateral o abre las auditorías de este espacio de trabajo.",
@@ -17067,13 +17236,13 @@
         "focusAreas": {
           "title": "Áreas de enfoque del plan",
           "summary": "{areas, plural, one {# área de enfoque} other {# áreas de enfoque}} · {signals, plural, one {# señal} other {# señales}}",
-          "onHold": "en pausa"
+          "onHold": "en pausa",
+          "actionCount": "{count, plural, =0 {sin acciones abiertas} one {# acción} other {# acciones}}"
         },
         "executiveSummary": "Resumen ejecutivo",
         "why": {
-          "title": "En qué se basa",
           "found": "Qué encontró la auditoría",
-          "focus": "Dónde se centra el plan"
+          "focus": "Acciones por área de enfoque"
         }
       },
       "reportPlan": {
@@ -17584,7 +17753,7 @@
           "help": "La auditoría escribió este texto. Léelo y lee las normas del lugar antes de publicarlo.",
           "copy": "Copiar texto",
           "copied": "Texto copiado",
-          "copyError": "No se pudo copiar el texto"
+          "copyError": "No se pudo copiar el texto. Selecciona el texto y cópialo manualmente."
         },
         "links": {
           "title": "Dónde mostrar el producto",
@@ -17813,7 +17982,7 @@
         },
         "request": "Copiar solicitud",
         "copied": "Solicitud copiada. Envíala al equipo de Sokosumi.",
-        "copyFailed": "No se pudo copiar la solicitud.",
+        "copyFailed": "No se pudo copiar la solicitud. Selecciona el texto y cópialo manualmente.",
         "summary": {
           "title": "Qué haces tú",
           "site": "Planificar rastreos completos y migraciones del sitio.",
@@ -18352,7 +18521,7 @@
         "olderReport": "This report is from before this check.",
         "stopped": "The crawl stopped before it read each page and link.",
         "undecided": "Not determined: {count} checks",
-        "openPage": "show the Audit's checks of this page",
+        "openPage": "mostrar las comprobaciones de la auditoría de esta página",
         "copy": {
           "button": "Copy agent instructions",
           "lead": "Fix this problem that the site crawl found on the website. Change only what it names, then run the site audit again.",
@@ -18873,7 +19042,8 @@
           "max": "{name} no puede superar {value}",
           "format": "{name} debe ser un/una {value}",
           "pickDate": "Elegir una fecha",
-          "pickDateTime": "Elegir fecha y hora"
+          "pickDateTime": "Elegir fecha y hora",
+          "timeLabel": "Hora de {name}"
         },
         "Password": {
           "show": "Mostrar contraseña",

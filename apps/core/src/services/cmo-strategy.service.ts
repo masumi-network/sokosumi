@@ -3486,11 +3486,14 @@ const REGENERABLE_POST_STATUSES = [
  * already running, caps remakes at 5 per piece, bumps `mediaRegenVersion` on
  * both `SocialPost.planning` and `MarketingStrategy.plan`, and keeps shared
  * talking/short videos (`videoOf` / matching talking key) synchronized.
+ * With `agent`, the remade post waits for a person in `NEEDS_APPROVAL`:
+ * production schedules only `DRAFT` posts (ADR 0077).
  */
 export async function regenerateCmoCalendarMedia(
   input: CusoTarget & {
     entryId: string;
     feedback?: string;
+    agent?: boolean;
   },
 ): Promise<{ regenVersion: number; affectedEntryIds: string[] }> {
   const cuso = await requireCuso(input);
@@ -3683,7 +3686,7 @@ export async function regenerateCmoCalendarMedia(
         data: {
           planning: jsonInput(nextPlanning),
           media: [],
-          status: "DRAFT",
+          status: input.agent ? "NEEDS_APPROVAL" : "DRAFT",
           scheduledByUserId: null,
           scheduledByCoworkerId: null,
           revision: { increment: 1 },

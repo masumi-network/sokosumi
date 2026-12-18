@@ -34,6 +34,7 @@ export function ShareButton({ url, className, disabled }: ShareButtonProps) {
 
   return (
     <Button
+      type="button"
       variant="secondary"
       size="icon"
       onClick={handleShare}

@@ -14,6 +14,7 @@ import { getEnv } from "@/config/env";
 import {
   type ClaudeCreativeReviewResult,
   reviewShortVideoCreativeWithClaude,
+  reviewShortVideoScriptWithClaude,
 } from "@/lib/image-studio/claude-creative-review";
 import {
   CREATIVE_SAFE_ASSET_NAME,
@@ -30,6 +31,7 @@ import {
 } from "@/lib/image-studio/creative-mechanical-audit";
 import {
   buildShortVideoAiMotionPrompt,
+  MAX_PHONE_SCROLL_HEIGHT,
   type RenderedShortBeat,
   type RenderShortVideoBeatsResult,
   renderShortVideoBeats,
@@ -99,11 +101,67 @@ const MAX_HTML_CARDS = 1;
 const AI_VIDEO_CLIP_HOLD_USD = 0.32;
 const GEMINI_REVIEW_MIN_REMAINING_SEC = 20;
 const CLAUDE_REVIEW_MIN_REMAINING_SEC = 35;
+const SCRIPT_REVIEW_MIN_REMAINING_SEC = 45;
 const REVIEW_CALL_TIMEOUT_MS = 30_000;
 /** A repair render must leave time for both required reviews, which run one after the other (SOKOSUMI-CORE-7F). */
 const PASS2_MIN_REMAINING_MS =
   60_000 + REVIEW_CALL_TIMEOUT_MS + CLAUDE_REVIEW_MIN_REMAINING_SEC * 1000;
+/** A reviewed cut at or above this Claude craft score ships when repairs run out. */
+const MIN_SHIP_CRAFT_SCORE = 6;
+/** Claude p0 categories a viewer sees as broken. Its other p0s are creative notes. */
+const HARD_CLAUDE_CATEGORIES = new Set(["readability", "brand_fit"]);
+/**
+ * Gemini p0 categories that are a matter of taste or of the material the edit
+ * was given. They ask for a repair; they never leave the piece without a video.
+ */
+const SOFT_GEMINI_CATEGORIES = new Set([
+  "empty_frame",
+  "page_collision",
+  "product_absent",
+]);
+/**
+ * "I'm Jonas from NMKR", "My name is Mara": a generated presenter posing as
+ * staff. A brand naming itself ("This is NMKR with…") is not one, so "this is"
+ * counts only before "from". English only.
+ */
+const PRESENTER_SELF_INTRO =
+  /\b[Mm]y name is\s+\p{Lu}|\b(?:I['’]m|I am)\s+\p{Lu}\p{L}+,?\s+(?:from|at|with|of)\b|\b[Tt]his is\s+\p{Lu}\p{L}+,?\s+from\b/u;
 const MAX_BRAND_SHEET_ASSETS = 9;
+const MAX_BRAND_SHEET_CELLS = 12;
+/** A phone capture taller than this many widths has more than one screen to show. */
+const TALL_PHONE_RATIO = 2.6;
+/** Where down a tall phone page the Brand Assets sheet shows a screen. */
+const PHONE_SCROLL_STARTS = [0, 0.5, 0.95] as const;
+
+/**
+ * One screen of a tall phone capture per scroll start, cut where the renderer
+ * would start the beat, so the writer sees what each `scrollStartPct` shows.
+ */
+async function phoneScrollCells(
+  name: string,
+  data: Buffer,
+): Promise<{ png: Buffer; label: string }[]> {
+  const page = await sharp(data)
+    .resize({ width: SHORT_VIDEO_WIDTH })
+    .png()
+    .toBuffer({ resolveWithObject: true });
+  const height = Math.min(page.info.height, MAX_PHONE_SCROLL_HEIGHT);
+  const maxScroll = Math.max(0, height - SHORT_VIDEO_HEIGHT);
+  return Promise.all(
+    PHONE_SCROLL_STARTS.map(async (start) => ({
+      png: await sharp(page.data)
+        .extract({
+          left: 0,
+          top: Math.round(maxScroll * start),
+          width: SHORT_VIDEO_WIDTH,
+          height: Math.min(height, SHORT_VIDEO_HEIGHT),
+        })
+        .png()
+        .toBuffer(),
+      label: `asset:${name} scrollStartPct ${start}`,
+    })),
+  );
+}
 const BRAND_SHEET_ASSET_RE =
   /^(?:site|mobile-site|photo|video-poster|char)-[a-z0-9-]+\.png$/;
 
@@ -130,9 +188,14 @@ export const SHORT_VIDEO_HARNESS_INSTRUCTIONS = [
   "- NEVER insert a static photograph or frozen frame (character_pose) of the presenter inside a Reel: every appearance of the Brand Cast creator MUST be live speaking talking_character_clip.",
   "- Use ai_video_clip (real moving 9:16 live-action video via bfl/flux-3.1-video) for dynamic opening hooks or kinetic visual B-roll showing physical motion, human hands, environments or tactile metaphors (write a motion-first videoPrompt describing camera movement and real action; strictly wordless). Use at most 1 ai_video_clip per Reel and pair it with talking_character_clip, site_capture, studio_scene and a closing html_card for tight pacing and real motion on every beat.",
   "- Use website_video_clip ONLY when a registered website video (video-*.mp4) shows genuine moving product proof (skip filler mascot loops or empty dark voids).",
-  "- Use site_capture for real product proof: ALWAYS prefer mobile vertical captures (asset:site-mobile-*.png or asset:mobile-site-*.png where height > width) because they scroll full-bleed like a real 100%-readable iPhone screen recording. Use each siteAsset at most once per Reel (never show the same screenshot twice in one video). Leave onScreenText, kicker and subline EMPTY on mobile site_capture beats so the crisp page UI is never darkened or covered by extra titles; use optional scrollStartPct (0.0 = top, 0.45 to 0.9 = lower pricing/feature cards framed cleanly in the upper half above the bottom subtitle zone).",
+  "- Use site_capture for real product proof ONLY when a portrait mobile capture (asset:mobile-site-*.png or height > width) is registered; prefer mobile-site-*.png because it scrolls full-bleed like a 100%-readable iPhone screen recording. When no portrait mobile capture exists, prefer talking_character_clip, ai_video_clip, studio_scene, or html_card over shrunken landscape desktop screenshots. Never show the same screen twice in one video: use a one-screen siteAsset once, and a phone page several screens tall at most twice with scrollStartPct at least 0.4 apart. Leave onScreenText, kicker and subline EMPTY on mobile site_capture beats (except a closing one that CLOSING asks for) so the crisp page UI is never darkened or covered by extra titles; use optional scrollStartPct (0.0 = top, 0.45 to 0.9 = lower pricing/feature cards framed cleanly in the upper half above the bottom subtitle zone).",
   "- Use studio_scene (mai-image-2-7, gpt-image-2-6-flare or flux-3-1-image) sparingly as an editorial cutaway, never for the entire Reel.",
-  "- Use html_card AT MOST ONCE per Reel, strictly as the final 2.0 to 3.5s branded CTA closing card (1080x1920 bespoke HTML/CSS/SVG using embedded Inter and Montserrat plus asset:logo-light.png or asset:logo-dark.png, honoring brand.darkSurface and brand.colours). Keep all text inside the 9:16 safe zone (top >= 240px, bottom <= 1260px, left >= 120px, right <= 900px) so Reels/TikTok buttons never cover words.",
+  "- Use html_card AT MOST ONCE per Reel, and only as the final 2.0 to 3.5s branded closing card when CLOSING asks for a card (1080x1920 bespoke HTML/CSS/SVG using embedded Inter and Montserrat plus asset:logo-light.png or asset:logo-dark.png, honoring brand.darkSurface and brand.colours). Keep all text inside the 9:16 safe zone (top >= 240px, bottom <= 1260px, left >= 120px, right <= 900px) so Reels/TikTok buttons never cover words.",
+  "Craft rules for every Reel:",
+  "- The first frame is the hook: a face, the result or the real product already on screen, never a logo or an empty card. The hook has three parts that add to each other and never repeat: what the viewer sees, the spoken first line, and the on-screen words.",
+  "- The second and third beats continue the hook's promise with the real product doing the thing. Do not pivot to a pitch. Each visual shows what the voiceover is saying in that sentence, so a line about the product plays over a registered capture of the product, not over an unrelated scene.",
+  "- Show the product by second 6 when any registered capture or website video exists, and let the result land before the closing card.",
+  "- The presenter is a generated creator. They speak as someone showing the product and never state a name, a job at the company, or a personal customer story.",
   "When a UGC FORMAT BLUEPRINT (from ugcformats.com) is provided, follow its hook energy, cut rhythm and shot structure adapted to this brand's real facts. When recentPieces is provided, make sure your hook, visual angle and CTA feel genuinely fresh.",
   "Inspect the Brand Assets sheet before picking any site-*.png or photo-*.png. NEVER place an unrelated person's portrait unless it is the assigned Brand Cast character talking live or the brief asks for the team/founder.",
   "Step 2: call render_short_video to build the MP4 and extract a labelled post-subtitle beat-by-beat contact sheet.",
@@ -162,6 +225,10 @@ export interface ShortVideoHarnessInput {
   verifiedFacts: readonly string[];
   /** Recent pieces already produced on this brand's feed so this Reel stays fresh. */
   recentPieces?: readonly string[];
+  /** The hooks of this Project's last videos: a new one opens with other words. */
+  recentHooks?: readonly string[];
+  /** How this video ends; a card when not given, or when it cannot be made. */
+  closing?: ShortVideoClosing;
   brand?: CreativeHarnessBrandContext | null;
   /** Optional ugcformats.com format blueprint guiding hook and beat structure. */
   ugcFormat?: UgcFormatTemplate | null;
@@ -225,6 +292,14 @@ export interface ShortVideoHarnessInput {
    */
   reviewFinalVideo?: typeof reviewRenderedShortVideo | false;
   /**
+   * Optional independent text-only clarity review called inside
+   * `draft_video_script` before voice synthesis / video rendering so unclear
+   * intros or ungrounded copy are rewritten upfront. Defaults to
+   * `reviewShortVideoScriptWithClaude` in live runs (skipped automatically when
+   * a mocked `renderer` is injected unless explicitly provided). Pass `false` to disable.
+   */
+  reviewScript?: typeof reviewShortVideoScriptWithClaude | false;
+  /**
    * Optional independent Claude Creative Director reviewer called inside
    * `inspect_visual` on the post-subtitle contact sheet + 375px Beat 1 preview.
    * Defaults to `reviewShortVideoCreativeWithClaude` (`anthropic/claude-sonnet-5`)
@@ -284,6 +359,8 @@ export interface ShortVideoHarnessResult {
   copy: PieceCopy;
   script: ShortVideoScript;
   totalUsd: number;
+  /** The ending the video was made with: the requested one, or a card when that one could not be made. */
+  closing: ShortVideoClosing;
   settledUsd: number;
   manifest: ShortVideoHarnessManifest;
 }
@@ -350,6 +427,61 @@ function normalizeWords(text: string): string {
     .trim();
 }
 
+/**
+ * How a short video ends. Every one ending on the same still card made a
+ * brand's videos look alike from the last three seconds on.
+ */
+export const SHORT_VIDEO_CLOSINGS = ["card", "presenter", "product"] as const;
+export type ShortVideoClosing = (typeof SHORT_VIDEO_CLOSINGS)[number];
+const SHORT_VIDEO_CLOSING_KINDS = {
+  card: "html_card",
+  presenter: "talking_character_clip",
+  product: "site_capture",
+} as const satisfies Record<ShortVideoClosing, ShortVideoBeatKind>;
+const SHORT_VIDEO_CLOSING_NAMES: Record<ShortVideoClosing, string> = {
+  card: "on a branded card",
+  presenter: "on the presenter",
+  product: "on the product",
+};
+const SHORT_VIDEO_CLOSING_LINES: Record<ShortVideoClosing, string> = {
+  card: "CLOSING: end on one html_card, 2.0 to 3.5s, with the call to action and the site's bare domain (nmkr.io, never https://www.nmkr.io). Design the card fresh for this brand and this video, never the same layout twice: pick its composition (centred, split, headline at the bottom, a big brand shape behind the words) and its colours from the brand. Whatever you pick, the content spans the whole 1920px height (a full-height flex column or grid, not a block parked at the top): no half of the frame stays empty.",
+  presenter:
+    "CLOSING: end on the presenter. The last beat is a talking_character_clip in which they say the call to action to camera, with the site's bare domain as onScreenText. Use no html_card: this replaces the blueprint's CTA close card.",
+  product:
+    "CLOSING: end on the product. The last beat is a site_capture of a portrait phone page at a scrollStartPct not shown earlier, with the call to action and the site's bare domain as its onScreenText at the top (the one site_capture that carries text). Use no html_card: this replaces the blueprint's CTA close card.",
+};
+
+/**
+ * The ending for a brand's next short video: one it can make, used longest
+ * ago among its last videos (newest first), a card when nothing was used yet.
+ */
+export function pickShortVideoClosing(input: {
+  hasCharacter: boolean;
+  hasPhonePage: boolean;
+  recent: readonly ShortVideoClosing[];
+}): ShortVideoClosing {
+  const possible = SHORT_VIDEO_CLOSINGS.filter(
+    (closing) =>
+      closing === "card" ||
+      (closing === "presenter" ? input.hasCharacter : input.hasPhonePage),
+  );
+  const lastUsed = (closing: ShortVideoClosing) => {
+    const index = input.recent.indexOf(closing);
+    return index === -1 ? Number.POSITIVE_INFINITY : index;
+  };
+  return possible.reduce((best, closing) =>
+    lastUsed(closing) > lastUsed(best) ? closing : best,
+  );
+}
+
+const OPENING_WORDS = 4;
+
+/** A hook's first words (all of a short hook), or "" for a one-word hook. */
+function openingWords(hook: string): string {
+  const words = normalizeWords(hook).split(" ").filter(Boolean);
+  return words.length < 2 ? "" : words.slice(0, OPENING_WORDS).join(" ");
+}
+
 function visibleBeatText(beat: ShortVideoBeatSpec): string {
   const parts = [beat.kicker, beat.onScreenText, beat.subline];
   if (beat.html) {
@@ -396,12 +528,17 @@ function hasTrueMotion(
 function auditShortScript(input: {
   script: ShortVideoScript;
   neverSay?: readonly string[];
+  recentHooks?: readonly string[];
+  closing?: ShortVideoClosing;
   verifiedFacts: readonly string[];
   provider: SocialPostProvider | null;
   availableAssets: Readonly<Record<string, Buffer>>;
   availableVideos: Readonly<Record<string, Buffer>>;
+  portraitSiteAssets?: ReadonlySet<string>;
+  landscapeSiteAssets?: ReadonlySet<string>;
   canUseTalkingCharacter?: boolean;
   canUseAiVideo?: boolean;
+  canUseStudioScene?: boolean;
 }): MechanicalFinding[] {
   const copy: PieceCopy = {
     caption: input.script.caption,
@@ -434,6 +571,27 @@ function auditShortScript(input: {
       code: "copy_slop",
       severity: "p0",
       message: "Remove em dashes from the hook and voiceover.",
+    });
+  }
+
+  if (PRESENTER_SELF_INTRO.test(input.script.voiceover)) {
+    findings.push({
+      code: "copy_slop",
+      severity: "p0",
+      message:
+        "The voiceover introduces the presenter by name. The presenter is generated, so remove the name and any claim to work at the company.",
+    });
+  }
+
+  const opening = openingWords(input.script.hook);
+  const reused =
+    opening &&
+    input.recentHooks?.find((hook) => openingWords(hook) === opening);
+  if (reused) {
+    findings.push({
+      code: "copy_slop",
+      severity: "p0",
+      message: `The hook opens like a recent video of this brand ("${reused.slice(0, 80)}"). Open with different words and a different angle.`,
     });
   }
 
@@ -493,6 +651,29 @@ function auditShortScript(input: {
           severity: "p0",
           message: `${label}: site_capture references unavailable siteAsset "${beat.siteAsset ?? ""}".`,
         });
+      } else if (input.landscapeSiteAssets?.has(beat.siteAsset)) {
+        const hasNonDesktopAlternative = Boolean(
+          input.canUseTalkingCharacter ||
+            input.canUseAiVideo ||
+            Object.keys(input.availableVideos).length > 0 ||
+            input.canUseStudioScene,
+        );
+        if (input.portraitSiteAssets && input.portraitSiteAssets.size > 0) {
+          const preferred = [...input.portraitSiteAssets]
+            .slice(0, 2)
+            .join(" or ");
+          findings.push({
+            code: "copy_incomplete",
+            severity: "p0",
+            message: `${label}: "${beat.siteAsset}" is a landscape desktop screenshot that turns tiny at 375px phone width. Use portrait mobile capture ${preferred} instead.`,
+          });
+        } else if (hasNonDesktopAlternative) {
+          findings.push({
+            code: "copy_incomplete",
+            severity: "p0",
+            message: `${label}: "${beat.siteAsset}" is a landscape desktop screenshot that turns tiny at 375px phone width and no portrait mobile capture is available. Replace this site_capture beat with talking_character_clip, ai_video_clip, studio_scene, website_video_clip, or html_card.`,
+          });
+        }
       }
     } else if (beat.kind === "html_card" && !beat.html?.trim()) {
       findings.push({
@@ -533,6 +714,32 @@ function auditShortScript(input: {
       });
     }
   });
+
+  const closing = input.closing ?? "card";
+  const lastKind = input.script.beats.at(-1)?.kind;
+  if (lastKind && lastKind !== SHORT_VIDEO_CLOSING_KINDS[closing]) {
+    findings.push({
+      code: "copy_incomplete",
+      severity: "p0",
+      message: `This Reel closes ${SHORT_VIDEO_CLOSING_NAMES[closing]}: make the last beat a ${SHORT_VIDEO_CLOSING_KINDS[closing]}${closing === "card" ? "" : " and use no html_card"}.`,
+    });
+  }
+
+  const logoNames = Object.keys(input.availableAssets).filter((name) =>
+    /^logo[-.]/.test(name),
+  );
+  const card = input.script.beats.find((b) => b.kind === "html_card");
+  if (
+    card?.html &&
+    logoNames.length > 0 &&
+    !logoNames.some((name) => card.html?.includes(`asset:${name}`))
+  ) {
+    findings.push({
+      code: "copy_incomplete",
+      severity: "p0",
+      message: `The closing card shows no brand logo: place ${logoNames.map((name) => `asset:${name}`).join(" or ")} in its HTML as an <img>, and do not type the brand name in its place.`,
+    });
+  }
 
   const htmlCardCount = input.script.beats.filter(
     (b) => b.kind === "html_card",
@@ -612,15 +819,45 @@ async function runShortVideoWithRenderer(
 
   const assets: Record<string, Buffer> = {};
   const assetCatalog: string[] = [];
+  const portraitSiteAssets = new Set<string>();
+  const tallPhoneAssets = new Set<string>();
+  // An earlier attempt at this same piece opened with its approved hook too.
+  const seedOpening = openingWords(input.seedHook ?? "");
+  const recentHooks = (input.recentHooks ?? []).filter(
+    (hook) => openingWords(hook) !== seedOpening,
+  );
+  const landscapeSiteAssets = new Set<string>();
   for (const [name, data] of Object.entries(input.assets ?? {})) {
     if (!CREATIVE_SAFE_ASSET_NAME.test(name)) continue;
     assets[name] = data;
     const meta = await sharp(data)
       .metadata()
       .catch(() => null);
+    const isSiteAsset =
+      name.startsWith("mobile-site-") || name.startsWith("site-");
+    const isPortraitSite =
+      isSiteAsset &&
+      Boolean(meta?.width && meta?.height && meta.height > meta.width * 1.15);
+    if (isPortraitSite) {
+      portraitSiteAssets.add(name);
+    } else if (isSiteAsset && meta?.width && meta?.height) {
+      landscapeSiteAssets.add(name);
+    }
+    const isTallPhone =
+      isPortraitSite &&
+      Boolean(meta?.width && meta?.height) &&
+      meta!.height! > meta!.width! * TALL_PHONE_RATIO;
+    if (isTallPhone) tallPhoneAssets.add(name);
+    const orientationHint = isTallPhone
+      ? ` [portrait phone page, several screens tall, full-bleed readable. The Brand Assets sheet shows it at scrollStartPct ${PHONE_SCROLL_STARTS.join(", ")}: pick the start that shows what the voiceover names]`
+      : isPortraitSite
+        ? " [portrait mobile UI — full-bleed phone readable]"
+        : isSiteAsset && meta?.width
+          ? " [landscape/desktop screenshot — turns tiny at 375px in 9:16; do not use when portrait mobile-site-* or talking/AI/studio/html_card beats are available]"
+          : "";
     const desc = input.assetDescriptions?.[name]?.trim().slice(0, 140);
     assetCatalog.push(
-      `- asset:${name}${meta?.width ? ` (${meta.width}x${meta.height})` : ""}${desc ? `: ${desc}` : ""}`,
+      `- asset:${name}${meta?.width ? ` (${meta.width}x${meta.height})` : ""}${orientationHint}${desc ? `: ${desc}` : ""}`,
     );
   }
   const videoAssets: Record<string, Buffer> = { ...(input.videoAssets ?? {}) };
@@ -628,17 +865,24 @@ async function runShortVideoWithRenderer(
     ([name, buf]) => `- ${name} (${Math.round(buf.byteLength / 1024)} KB MP4)`,
   );
 
+  // Put portrait phone captures first and push redundant desktop screenshots last
+  // so photos and video posters keep their slots within MAX_BRAND_SHEET_ASSETS.
+  const sheetRank = (name: string): number =>
+    portraitSiteAssets.has(name) ? 0 : landscapeSiteAssets.has(name) ? 2 : 1;
   const sheetNames = Object.keys(assets)
     .filter((name) => BRAND_SHEET_ASSET_RE.test(name))
+    .sort((a, b) => sheetRank(a) - sheetRank(b))
     .slice(0, MAX_BRAND_SHEET_ASSETS);
   const brandAssetSheet =
     sheetNames.length > 0
       ? await Promise.all(
-          sheetNames.map(async (name) => ({
-            png: assets[name]!,
-            label: `asset:${name}`,
-          })),
+          sheetNames.map((name) =>
+            tallPhoneAssets.has(name)
+              ? phoneScrollCells(name, assets[name]!)
+              : [{ png: assets[name]!, label: `asset:${name}` }],
+          ),
         )
+          .then((cells) => cells.flat().slice(0, MAX_BRAND_SHEET_CELLS))
           .then(stitchContactSheet)
           .then(makeVisionPreview)
           .catch(() => null)
@@ -650,6 +894,11 @@ async function runShortVideoWithRenderer(
       (input.brandCharacter?.portraitPng?.byteLength &&
         input.prepareAudioAndCharacter),
   );
+  const closing: ShortVideoClosing =
+    (input.closing === "presenter" && canUseTalkingCharacter) ||
+    (input.closing === "product" && portraitSiteAssets.size > 0)
+      ? input.closing
+      : "card";
   const canUseAiVideo = Boolean(
     input.generateAiVideoClip || isGatewayVideoFallbackAvailable(),
   );
@@ -717,8 +966,25 @@ async function runShortVideoWithRenderer(
   let inspected = false;
   let lastRender: ShortVideoCut | null = null;
   const reviewsByCut = new Map<string, CutReviews>();
+  const scriptReviewsByTextKey = new Map<string, ClaudeCreativeReviewResult>();
   let previousReview: CutReviews | null = null;
+  let acceptedCreativeNotes = false;
+  let bestCut: {
+    cut: ShortVideoCut;
+    script: ShortVideoScript;
+    scriptFindings: MechanicalFinding[];
+    craftScore: number;
+  } | null = null;
   const beatCache = new Map<string, RenderedShortBeat>();
+  const scriptReviewFn =
+    input.reviewScript === false
+      ? null
+      : (input.reviewScript ??
+        (input.reviewCreative === false
+          ? null
+          : !input.renderer
+            ? reviewShortVideoScriptWithClaude
+            : null));
   let lastFeedback = "";
   let currentStep = 0;
   let activeHold: BudgetHold | null = null;
@@ -740,7 +1006,7 @@ async function runShortVideoWithRenderer(
     );
   }
 
-  function blockingReviewIssues(): string[] {
+  function reviewIssues(): { hard: string[]; creative: string[] } {
     const reviews = lastRender?.reviews;
     const missingMotion =
       lastRender &&
@@ -748,27 +1014,73 @@ async function runShortVideoWithRenderer(
       !hasTrueMotion(lastRender.beats);
     const gemini = reviews?.videoReview ?? previousReview?.videoReview;
     const claude = reviews?.claudeReview ?? previousReview?.claudeReview;
-    return [
-      ...(missingMotion
-        ? [
-            "[motion p0] Include a moving website_video_clip or ai_video_clip. The rendered cut has no moving footage.",
-          ]
-        : []),
-      ...(lastRender?.audioSyncAudit?.findings ?? [])
-        .filter((f) => f.severity === "p0")
-        .map((f) => `[sync p0] ${f.message}`),
-      ...(gemini?.findings ?? [])
-        .filter((f) => f.severity === "p0")
-        .map(
-          (f) =>
-            `[gemini video p0 @${f.timestampSec}s ${f.category}] ${f.detail} Fix: ${f.fix}`,
-        ),
-      ...(claude?.findings ?? [])
-        .filter((f) => f.severity === "p0")
-        .map(
-          (f) => `[claude director p0 ${f.category}] ${f.detail} Fix: ${f.fix}`,
-        ),
-    ];
+    const claudeP0 = (claude?.findings ?? []).filter(
+      (f) => f.severity === "p0",
+    );
+    const isHard = (f: { category: string }) =>
+      HARD_CLAUDE_CATEGORIES.has(f.category.trim().toLowerCase());
+    const claudeLine = (f: (typeof claudeP0)[number]) =>
+      `[claude director p0 ${f.category}] ${f.detail} Fix: ${f.fix}`;
+    return {
+      hard: [
+        ...(missingMotion
+          ? [
+              "[motion p0] Include a moving website_video_clip or ai_video_clip. The rendered cut has no moving footage.",
+            ]
+          : []),
+        ...(lastRender?.audioSyncAudit?.findings ?? [])
+          .filter((f) => f.severity === "p0")
+          .map((f) => `[sync p0] ${f.message}`),
+        ...(gemini?.findings ?? [])
+          .filter(
+            (f) =>
+              f.severity === "p0" && !SOFT_GEMINI_CATEGORIES.has(f.category),
+          )
+          .map(
+            (f) =>
+              `[gemini video p0 @${f.timestampSec}s ${f.category}] ${f.detail} Fix: ${f.fix}`,
+          ),
+        ...claudeP0.filter(isHard).map(claudeLine),
+      ],
+      creative: [
+        ...(gemini?.findings ?? [])
+          .filter(
+            (f) =>
+              f.severity === "p0" && SOFT_GEMINI_CATEGORIES.has(f.category),
+          )
+          .map(
+            (f) =>
+              `[gemini video note @${f.timestampSec}s ${f.category}] ${f.detail} Fix: ${f.fix}`,
+          ),
+        ...claudeP0.filter((f) => !isHard(f)).map(claudeLine),
+      ],
+    };
+  }
+
+  function blockingReviewIssues(): string[] {
+    const { hard, creative } = reviewIssues();
+    return acceptedCreativeNotes ? hard : [...hard, ...creative];
+  }
+
+  /**
+   * Repairs edit beats only, so a creative note on the locked voiceover or
+   * caption can never clear. Ship the best reviewed cut instead of no video.
+   */
+  function shipBestCut(rationale: string): boolean {
+    if (!bestCut) return false;
+    lastRender = bestCut.cut;
+    script = bestCut.script;
+    scriptFindings = bestCut.scriptFindings;
+    previousReview = bestCut.cut.reviews;
+    inspected = true;
+    acceptedCreativeNotes = true;
+    outcome.final = {
+      rationale,
+      review: autoFinalizeReason(
+        `Shipped the best reviewed cut (craft ${bestCut.craftScore}/10) with open creative notes.`,
+      ),
+    };
+    return true;
   }
 
   async function reviewCut<T extends { costUsd: number }>(
@@ -830,13 +1142,65 @@ async function runShortVideoWithRenderer(
         const findings = auditShortScript({
           script: candidate,
           neverSay: input.brand?.voiceNeverSay,
+          recentHooks,
+          closing,
           verifiedFacts: input.verifiedFacts,
           provider,
           availableAssets: assets,
           availableVideos: videoAssets,
+          portraitSiteAssets,
+          landscapeSiteAssets,
           canUseTalkingCharacter,
           canUseAiVideo,
+          canUseStudioScene: studioModels.length > 0,
         });
+        // Check cold-stranger copy clarity before TTS/HeyGen/FFmpeg spend, leaving
+        // the final script draft unblocked so soft reviewer notes cannot deadlock.
+        if (
+          blockingFindings(findings).length === 0 &&
+          scriptReviewFn &&
+          scriptDrafts < MAX_SCRIPT_DRAFTS
+        ) {
+          const beatCopy = candidate.beats.map(visibleBeatText).filter(Boolean);
+          const scriptTextKey = JSON.stringify({
+            caption: candidate.caption,
+            hook: candidate.hook,
+            voiceover: candidate.voiceover,
+            beatCopy,
+          });
+          const cached = scriptReviewsByTextKey.get(scriptTextKey);
+          const clarityVerdict =
+            cached ??
+            (await reviewCut(
+              "creative/claude-short-script-review",
+              0.025,
+              SCRIPT_REVIEW_MIN_REMAINING_SEC,
+              (signal) =>
+                scriptReviewFn({
+                  hook: candidate.hook,
+                  voiceover: candidate.voiceover,
+                  caption: candidate.caption,
+                  beatCopy,
+                  brief: input.brief,
+                  brandName: input.brand?.businessName ?? "Brand",
+                  contentLanguage:
+                    input.brand?.contentLanguage ?? input.languageCode,
+                  verifiedFacts: input.verifiedFacts,
+                  recentPieces: input.recentPieces,
+                  abortSignal: signal,
+                }),
+            ));
+          if (clarityVerdict) {
+            scriptReviewsByTextKey.set(scriptTextKey, clarityVerdict);
+            for (const finding of clarityVerdict.findings) {
+              findings.push({
+                code: "copy_incomplete",
+                severity: finding.severity,
+                message: `[script review ${finding.category}] ${finding.detail} Fix: ${finding.fix}`,
+              });
+            }
+          }
+        }
         // Audio-first synthesis: get exact ElevenLabs duration + sentence
         // timings right after the script passes audit, BEFORE calling HeyGen
         // or locking beat cuts.
@@ -941,12 +1305,17 @@ async function runShortVideoWithRenderer(
           const findings = auditShortScript({
             script: nextScript,
             neverSay: input.brand?.voiceNeverSay,
+            recentHooks,
+            closing,
             verifiedFacts: input.verifiedFacts,
             provider,
             availableAssets: assets,
             availableVideos: videoAssets,
+            portraitSiteAssets,
+            landscapeSiteAssets,
             canUseTalkingCharacter,
             canUseAiVideo,
+            canUseStudioScene: studioModels.length > 0,
           });
           if (blockingFindings(findings).length > 0) {
             return fail(
@@ -1390,6 +1759,28 @@ async function runShortVideoWithRenderer(
         }
         previousReview = reviews;
         inspected = true;
+        const craftScore = claudeReview?.craftScore ?? null;
+        if (
+          craftScore !== null &&
+          craftScore >= MIN_SHIP_CRAFT_SCORE &&
+          reviewIssues().hard.length === 0 &&
+          craftScore > (bestCut?.craftScore ?? 0)
+        ) {
+          bestCut = { cut, script, scriptFindings, craftScore };
+        }
+        if (
+          blockingReviewIssues().length > 0 &&
+          (rendersCount >= MAX_VIDEO_RENDERS ||
+            remainingMs() < PASS2_MIN_REMAINING_MS) &&
+          shipBestCut(
+            "No repair pass is left. The best reviewed cut ships with its creative notes.",
+          )
+        ) {
+          return {
+            finalized: true,
+            durationSeconds: lastRender.durationSeconds,
+          };
+        }
         const timeLeftSec = Math.floor(remainingMs() / 1000);
         const result = {
           render: `cut-${rendersCount}.mp4`,
@@ -1504,7 +1895,12 @@ async function runShortVideoWithRenderer(
         if (scriptDrafts >= MAX_SCRIPT_DRAFTS) {
           // Avoid deadlocking on draft_video_script once the draft limit is exhausted.
           throw new CreativeHarnessRunError(
-            `Short video script still had blocking audit findings after ${MAX_SCRIPT_DRAFTS} drafts.`,
+            `Short video script still had blocking audit findings after ${MAX_SCRIPT_DRAFTS} drafts: ${
+              blockingFindings(scriptFindings)
+                .map((finding) => finding.message)
+                .join(" | ")
+                .slice(0, 900) || "no script was drafted"
+            }`,
             ledger.settledUsd(),
             { diagnostics: runDiagnostics() },
           );
@@ -1534,7 +1930,7 @@ async function runShortVideoWithRenderer(
         }
         currentStage = "render";
         activeTools = ["render_short_video"];
-        assignment = `Repair these p0 defects with render_short_video. Unchanged beats and AI clips stay cached.\n${issues.join("\n")}`;
+        assignment = `Repair these p0 defects with render_short_video (it edits beats only; unchanged beats and AI clips stay cached). If a desktop site_capture failed readability, switch siteAsset to a portrait mobile-site-*.png or replace that beat with ai_video_clip, studio_scene, or html_card.\n${issues.join("\n")}`;
       } else if (rendersCount >= MAX_VIDEO_RENDERS) {
         currentStage = "finalize";
         activeTools = ["finalize_video"];
@@ -1563,9 +1959,10 @@ async function runShortVideoWithRenderer(
         taskSummary,
         ...creativeHarnessCopyLines(input.brand, input.languageCode),
         ...(input.ugcFormat ? [formatUgcGuidance(input.ugcFormat)] : []),
+        SHORT_VIDEO_CLOSING_LINES[closing],
         ...(input.brandCharacter
           ? [
-              `ASSIGNED BRAND CAST CHARACTER (use talking_character_clip for Beat 1 hook and optionally a second talking beat): ${input.brandCharacter.name} (${input.brandCharacter.role}) | Vibe: ${input.brandCharacter.vibe} | Voice: ${input.brandCharacter.voice}`,
+              `ASSIGNED BRAND CAST CHARACTER (use talking_character_clip for Beat 1 hook and optionally a second talking beat). The creator is a generated presenter, not a real employee, founder or customer, so the voiceover never gives them a name, job title or company role. Vibe: ${input.brandCharacter.vibe} | Voice: ${input.brandCharacter.voice}`,
             ]
           : []),
         ...(assetCatalog.length > 0
@@ -1620,7 +2017,7 @@ async function runShortVideoWithRenderer(
       };
       if (!lastRender && characterPreview && input.brandCharacter) {
         attach(
-          `Assigned Brand Cast character portrait (${input.brandCharacter.name}, ${input.brandCharacter.role}): will be lip-synced directly to your voiceover on talking_character_clip beats.`,
+          `Assigned Brand Cast character portrait: will be lip-synced directly to your voiceover on talking_character_clip beats.`,
           characterPreview,
         );
       }
@@ -1739,16 +2136,17 @@ async function runShortVideoWithRenderer(
   try {
     await agent.generate({ prompt: taskSummary, abortSignal });
   } catch (error) {
-    if (
-      error instanceof CreativeHarnessBudgetError ||
-      error instanceof CreativeHarnessRunError
-    ) {
-      throw error;
-    }
-    if (
-      (abortSignal.aborted || isAbortOrTimeoutError(error)) &&
-      hasApprovedCut()
-    ) {
+    if (error instanceof CreativeHarnessBudgetError) throw error;
+    const timedOut = abortSignal.aborted || isAbortOrTimeoutError(error);
+    if (error instanceof CreativeHarnessRunError) {
+      if (
+        !shipBestCut(
+          "The run stopped before a clean cut. The best reviewed cut ships with its creative notes.",
+        )
+      ) {
+        throw error;
+      }
+    } else if (timedOut && hasApprovedCut()) {
       outcome.final = {
         rationale:
           "Auto-finalized audio-sync-clean rendered cut before Lambda timeout.",
@@ -1756,7 +2154,12 @@ async function runShortVideoWithRenderer(
           "Auto-finalized after timeout while Pass 1 cut passed audio-sync checks.",
         ),
       };
-    } else {
+    } else if (
+      !timedOut ||
+      !shipBestCut(
+        "The run timed out. The best reviewed cut ships with its creative notes.",
+      )
+    ) {
       throw new CreativeHarnessRunError(
         error instanceof Error
           ? error.message
@@ -1767,8 +2170,6 @@ async function runShortVideoWithRenderer(
     }
   }
 
-  const finalScript = script as ShortVideoScript | null;
-  const finalRender = lastRender as ShortVideoCut | null;
   if (!outcome.final && hasApprovedCut()) {
     outcome.final = {
       rationale:
@@ -1777,7 +2178,13 @@ async function runShortVideoWithRenderer(
         "Auto-finalized on step limit after rendered cut passed audio-sync checks.",
       ),
     };
+  } else if (!outcome.final) {
+    shipBestCut(
+      "The step limit was reached. The best reviewed cut ships with its creative notes.",
+    );
   }
+  const finalScript = script as ShortVideoScript | null;
+  const finalRender = lastRender as ShortVideoCut | null;
   if (!outcome.final || !finalScript || !finalRender || !hasApprovedCut()) {
     throw new CreativeHarnessRunError(
       [
@@ -1826,6 +2233,7 @@ async function runShortVideoWithRenderer(
     copy: finalCopy,
     script: finalScript,
     totalUsd,
+    closing,
     settledUsd,
     manifest,
   };

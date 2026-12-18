@@ -74,6 +74,27 @@ const PAGE_LABELS: Record<string, string> = {
 };
 /** A page's phone screenshot is named after the page: "pricing-mobile". */
 const MOBILE_SUFFIX = "-mobile";
+/**
+ * A page on a phone from the top, several screens tall and at a phone's own
+ * pixel density: a vertical video scrolls it full screen like a screen
+ * recording. The one-screen phone shot at 390 pixels wide blurred at 1080 and
+ * left almost nothing to scroll.
+ */
+const PHONE_SCROLL_FOLDER = "Phone scrolls";
+const PHONE_SCROLL_SCREENS = 3;
+const PHONE_SCALE = 3;
+
+/**
+ * Whether a shot is one flat colour: an app that draws nothing until someone
+ * signs in. A video that scrolls it shows an empty screen.
+ */
+async function isBlankShot(shot: Buffer): Promise<boolean> {
+  const { default: sharp } = await import("sharp");
+  return sharp(shot)
+    .stats()
+    .then((stats) => stats.channels.every((channel) => channel.stdev < 2))
+    .catch(() => false);
+}
 
 /** What a section is called where Cuso and CMO name it. */
 const SECTION_LABELS: Record<SiteSectionKind, string> = {
@@ -134,7 +155,7 @@ interface ResearchFile {
   fileId: string;
   pathname: string;
   contentRevision: number;
-  /** "", "Competitors", "Pictures", "Sections", "Full pages", "Videos" or "Logo". */
+  /** "", "Competitors", "Pictures", "Sections", "Full pages", "Phone scrolls", "Videos" or "Logo". */
   folder: string;
   /** The file name without ".jpg" or ".png"; a video keeps its extension. */
   name: string;
@@ -259,6 +280,8 @@ export interface CmoBrandPicture {
   kind?: "page" | "section" | "photo" | "video";
   /** A page screenshot's phone shot, for a tall (9:16) picture or video. */
   phoneFileId?: string;
+  /** The same page on a phone, several screens tall, for a video to scroll. */
+  phoneScrollFileId?: string;
   /**
    * A page screenshot's desktop first screen and its best sections, for a
    * feed picture: each piece shows another of them.
@@ -396,6 +419,9 @@ export async function listCmoBrandPictures(
     ([name, label]): CmoBrandPicture[] => {
       const desktop = pageFile(name);
       const phone = pageFile(`${name}${MOBILE_SUFFIX}`);
+      const phoneScroll = files.find(
+        (file) => file.folder === PHONE_SCROLL_FOLDER && file.name === name,
+      );
       if (!desktop) {
         return phone
           ? [
@@ -413,6 +439,7 @@ export async function listCmoBrandPictures(
           alt: `${label} page screenshot`,
           kind: "page",
           ...(phone ? { phoneFileId: phone.fileId } : {}),
+          ...(phoneScroll ? { phoneScrollFileId: phoneScroll.fileId } : {}),
           wideFileIds: [
             desktop.fileId,
             ...sectionFiles
@@ -573,6 +600,29 @@ export function cmoBrandVideoStills(
         ]
       : [],
   );
+}
+
+/** Which logo files the Project has, without downloading them. */
+export async function readCmoBrandLogoMetadata(projectId: string): Promise<{
+  hasLogo: boolean;
+  hasDarkLogo: boolean;
+  fileId: string | null;
+  darkFileId: string | null;
+}> {
+  const files = await listResearchFiles(projectId, "Logo/");
+  const find = (name: string) =>
+    files.find(
+      (candidate) => candidate.folder === "Logo" && candidate.name === name,
+    );
+  const srcFile = find(CMO_BRAND_LOGO_FILES.src);
+  const darkFile = find(CMO_BRAND_LOGO_FILES.srcDark);
+  const darkFileId = darkFile?.fileId ?? null;
+  return {
+    hasLogo: Boolean(srcFile ?? darkFile),
+    hasDarkLogo: Boolean(darkFile),
+    fileId: srcFile?.fileId ?? darkFileId,
+    darkFileId,
+  };
 }
 
 /**
@@ -1761,8 +1811,12 @@ export async function captureCmoBrandMedia(sokoBotId: string): Promise<void> {
         step = "phones";
         await inBatches(index.pages, async (page) => {
           if (!inTime()) return;
-          const phone = await capturePage(browser, page.url, MOBILE);
-          if (phone) {
+          const phone = await capturePage(browser, page.url, {
+            ...MOBILE,
+            scale: PHONE_SCALE,
+            fullScreens: PHONE_SCROLL_SCREENS,
+          });
+          if (phone && !(await isBlankShot(phone.screenshot))) {
             await saveShot(
               drive,
               CMO_BRAND_MEDIA_FOLDER,
@@ -1770,6 +1824,15 @@ export async function captureCmoBrandMedia(sokoBotId: string): Promise<void> {
               phone.screenshot,
               failures,
             );
+            if (phone.fullPage) {
+              await saveShot(
+                drive,
+                `${CMO_BRAND_MEDIA_FOLDER}/${PHONE_SCROLL_FOLDER}`,
+                page.name,
+                phone.fullPage,
+                failures,
+              );
+            }
           }
         });
         step = "competitors";

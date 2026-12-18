@@ -166,21 +166,29 @@ export function SeoTrafficPageFilter({
             <p className="text-muted-foreground text-xs">
               {t("selectPagesLimit", { count: SEO_MAX_PAGES })}
             </p>
-            {draft.length > 1 && (
-              <Button size="sm" variant="ghost" onClick={() => setDraft([])}>
-                {t("siteTraffic.clear")}
+            <div className="flex items-center justify-end gap-2">
+              {draft.length > 1 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setDraft([])}
+                >
+                  {t("siteTraffic.clear")}
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                disabled={!draft.length || draft.length > SEO_MAX_PAGES}
+                onClick={() => {
+                  onApply(draft);
+                  setOpen(false);
+                }}
+              >
+                {t("siteTraffic.apply")}
               </Button>
-            )}
-            <Button
-              size="sm"
-              disabled={!draft.length || draft.length > SEO_MAX_PAGES}
-              onClick={() => {
-                onApply(draft);
-                setOpen(false);
-              }}
-            >
-              {t("siteTraffic.apply")}
-            </Button>
+            </div>
           </PopoverContent>
         </Popover>
       )}

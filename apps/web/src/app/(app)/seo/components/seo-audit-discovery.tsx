@@ -1,5 +1,8 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
+import {
+  useSeoResultFormatter,
+  useSeoResultTranslations,
+} from "@/i18n/use-seo-result-translations";
 import { seoWorkspaceOwner } from "@/lib/seo/owner";
 import { SeoConsoleExportActions } from "./seo-console-export-actions";
 
@@ -9,9 +12,6 @@ type Evidence = NonNullable<
   NonNullable<ProjectSeoWorkspace["auditSearchConsole"]>[number]["discovery"]
 >;
 
-const day = (value: Date | string) =>
-  new Date(value).toISOString().slice(0, 10);
-
 export function SeoDiscoveryActions({
   evidence,
   embedded = false,
@@ -20,6 +20,12 @@ export function SeoDiscoveryActions({
   embedded?: boolean;
 }) {
   const t = useSeoResultTranslations("App.Seo.discovery");
+  const format = useSeoResultFormatter();
+  const formatDate = (value: Date | string) =>
+    format.dateTime(new Date(value), {
+      dateStyle: "medium",
+      timeZone: "UTC",
+    });
   if (!evidence.actions.length && !evidence.changes.length) return null;
   return (
     <section lang="en" className="min-w-0 space-y-4 text-sm">
@@ -49,10 +55,10 @@ export function SeoDiscoveryActions({
           {evidence.changes.map((c) => (
             <li key={c.url + c.text} className="space-y-2 border-s-2 ps-4">
               <p className="break-all">{c.url}</p>
-              <p>
+              <p className="tabular-nums">
                 {t("change", {
-                  previous: day(c.previousDay),
-                  current: day(c.currentDay ?? evidence.checkedAt),
+                  previous: formatDate(c.previousDay),
+                  current: formatDate(c.currentDay ?? evidence.checkedAt),
                 })}{" "}
                 {c.text}
               </p>
@@ -66,16 +72,22 @@ export function SeoDiscoveryActions({
 
 export function SeoAuditDiscovery({ evidence }: { evidence: Evidence }) {
   const t = useSeoResultTranslations("App.Seo.discovery");
+  const format = useSeoResultFormatter();
+  const formatDate = (value: Date | string) =>
+    format.dateTime(new Date(value), {
+      dateStyle: "medium",
+      timeZone: "UTC",
+    });
   return (
     <details className="rounded-md border px-3" lang="en">
       <SeoFoldSummary className="min-h-10 font-medium">
         {t("heading")}
       </SeoFoldSummary>
       <div className="space-y-3 pb-3">
-        <p>
+        <p className="tabular-nums">
           {t(evidence.status, {
-            count: evidence.sitemaps.length,
-            date: day(evidence.checkedAt),
+            count: format.number(evidence.sitemaps.length),
+            date: formatDate(evidence.checkedAt),
           })}
         </p>
         {evidence.sitemaps.length > 0 && (
@@ -86,20 +98,27 @@ export function SeoAuditDiscovery({ evidence }: { evidence: Evidence }) {
                 <li key={s.path}>
                   <p className="break-all">{s.path}</p>
                   {s.pending && <p>{t("pending")}</p>}
-                  <p>
+                  <p className="tabular-nums">
                     {t("counts", {
-                      errors: s.errors ?? "?",
-                      warnings: s.warnings ?? "?",
+                      errors: s.errors != null ? format.number(s.errors) : "?",
+                      warnings:
+                        s.warnings != null ? format.number(s.warnings) : "?",
                     })}
                   </p>
                   {s.webUrls !== null && (
-                    <p>{t("webUrls", { count: s.webUrls })}</p>
+                    <p className="tabular-nums">
+                      {t("webUrls", { count: format.number(s.webUrls) })}
+                    </p>
                   )}
                   {s.submittedAt && (
-                    <p>{t("submitted", { date: day(s.submittedAt) })}</p>
+                    <p className="tabular-nums">
+                      {t("submitted", { date: formatDate(s.submittedAt) })}
+                    </p>
                   )}
                   {s.downloadedAt && (
-                    <p>{t("read", { date: day(s.downloadedAt) })}</p>
+                    <p className="tabular-nums">
+                      {t("read", { date: formatDate(s.downloadedAt) })}
+                    </p>
                   )}
                 </li>
               ))}
@@ -108,8 +127,10 @@ export function SeoAuditDiscovery({ evidence }: { evidence: Evidence }) {
         )}
         {evidence.inspections.length > 0 && (
           <details>
-            <SeoFoldSummary>
-              {t("inspections", { count: evidence.inspections.length })}
+            <SeoFoldSummary className="tabular-nums">
+              {t("inspections", {
+                count: format.number(evidence.inspections.length),
+              })}
             </SeoFoldSummary>
             <ul className="space-y-2">
               {evidence.inspections.map((p) => (
@@ -146,7 +167,9 @@ export function SeoAuditDiscovery({ evidence }: { evidence: Evidence }) {
                     </div>
                   ) : null}
                   {p.crawledAt && (
-                    <p>{t("crawl", { date: p.crawledAt.slice(0, 10) })}</p>
+                    <p className="tabular-nums">
+                      {t("crawl", { date: formatDate(p.crawledAt) })}
+                    </p>
                   )}
                 </li>
               ))}

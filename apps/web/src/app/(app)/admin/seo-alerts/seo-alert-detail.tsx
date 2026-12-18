@@ -64,7 +64,10 @@ export function SeoAlertDetail({
                 })}
               </p>
               <p className="text-muted-foreground">
-                {t("alertFix")} {t(`fix.${reason}`)}
+                {t("alertFixWithReason", {
+                  label: t("alertFix"),
+                  reason: t(`fix.${reason}`),
+                })}
               </p>
             </li>
           ))}

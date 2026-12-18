@@ -322,9 +322,12 @@ describe("SEO competitor baselines", () => {
     expect(screen.getByText("rival-10.example")).toBeVisible();
     expect(screen.getByRole("button", { name: "Show less" })).toHaveFocus();
     // A search with no match does not say that there are no competitors.
-    await user.type(screen.getByRole("searchbox", { name: "Search" }), "zzz");
+    await user.type(
+      screen.getByRole("searchbox", { name: "Filter sites" }),
+      "zzz",
+    );
     // No site matches now: the box stays, with the text in it.
-    expect(screen.getByRole("searchbox", { name: "Search" })).toHaveValue(
+    expect(screen.getByRole("searchbox", { name: "Filter sites" })).toHaveValue(
       "zzz",
     );
     expect(screen.getByText("No competitor matches this search")).toBeVisible();
@@ -352,7 +355,10 @@ describe("SEO competitor baselines", () => {
     renderWorkspace(workspace);
     expect(screen.getByText(/^Last position check$/)).toBeVisible();
     // The line stands over the search field: if it left with the rows, the field would move under the reader's text.
-    await user.type(screen.getByRole("searchbox", { name: "Search" }), "zzz");
+    await user.type(
+      screen.getByRole("searchbox", { name: "Filter sites" }),
+      "zzz",
+    );
     expect(screen.getByText("No competitor matches this search")).toBeVisible();
     expect(screen.getByText(/^Last position check$/)).toBeVisible();
   });

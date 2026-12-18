@@ -90,6 +90,7 @@ const site = vi.hoisted(() => ({
   dies: { host: "" },
   /** Set when Chromium does not start. */
   noBrowser: { on: false },
+  phoneShot: { buffer: null as Buffer | null },
   /** The videos a page plays, per URL. */
   videosForUrl: {
     fn: null as ((url: string) => SiteVideo[]) | null,
@@ -117,7 +118,7 @@ vi.mock("@/lib/site-capture", () => ({
   capturePage: async (
     _browser: unknown,
     url: string,
-    viewport?: { sections?: number; fullScreens?: number },
+    viewport?: { sections?: number; fullScreens?: number; scale?: number },
   ) => {
     const own = new URL(url).hostname === "acme.io";
     if (new URL(url).hostname === site.dies.host) {
@@ -126,7 +127,8 @@ vi.mock("@/lib/site-capture", () => ({
     return {
       url: url.endsWith("/moved-home") ? "https://acme.io/" : url,
       title: "Acme",
-      screenshot: Buffer.from("shot"),
+      screenshot:
+        (viewport?.scale && site.phoneShot.buffer) || Buffer.from("shot"),
       images: site.imagesForUrl.fn
         ? site.imagesForUrl.fn(url)
         : own
@@ -435,6 +437,27 @@ describe("captureCmoBrandMedia", () => {
     ]);
   });
 
+  it("keeps no phone shot of a page that drew nothing", async () => {
+    const { default: sharp } = await import("sharp");
+    site.phoneShot.buffer = await sharp({
+      create: { width: 39, height: 84, channels: 3, background: "#f5f5f5" },
+    })
+      .jpeg()
+      .toBuffer();
+    try {
+      await captureCmoBrandMedia("bot-1");
+    } finally {
+      site.phoneShot.buffer = null;
+    }
+    const saved = files.put.mock.calls.map(([pathname]) => pathname);
+    expect(saved).toContain(`${ORG}/home.jpg`);
+    expect(
+      saved.filter(
+        (path) => path.includes("-mobile") || path.includes("/Phone scrolls/"),
+      ),
+    ).toEqual([]);
+  });
+
   it("an eval lane's Cuso reaches no real site: no robots, browser, logo or file", async () => {
     lane.isEval.mockResolvedValueOnce(true);
     await captureCmoBrandMedia("bot-1");
@@ -455,6 +478,8 @@ describe("captureCmoBrandMedia", () => {
           `${ORG}/${page}.jpg`,
           `${ORG}/${page}-mobile.jpg`,
           `${ORG}/Full pages/${page}.jpg`,
+          // The page on a phone, three screens tall, for a video to scroll.
+          `${ORG}/Phone scrolls/${page}.jpg`,
           `${ORG}/Sections/${page}-01-pricing-plans-starter-pro.jpg`,
         ]),
         `${ORG}/Competitors/rival-co.jpg`,

@@ -2168,7 +2168,7 @@ describe("advanceCmoMedia", () => {
     expect(scheduledAt.getTime()).toBeGreaterThanOrEqual(before + 14 * 60_000);
   });
 
-  it("attaches finished media to NEEDS_APPROVAL posts instead of dropping them", async () => {
+  it("attaches finished media to NEEDS_APPROVAL posts without scheduling them", async () => {
     const p1 = piece({ id: "post-1", socialPostId: "post-1" });
     jobFindMany.mockResolvedValue([
       {
@@ -2211,6 +2211,8 @@ describe("advanceCmoMedia", () => {
         revision: 3,
       }),
     );
+    expect(updateSocialPost.mock.calls[0]?.[0]).not.toHaveProperty("agent");
+    expect(scheduleSocialPost).not.toHaveBeenCalled();
   });
 
   it("skips a piece on deterministic 422 (recording a FAILED attempt) without starving later pieces, while stopping on 429", async () => {
@@ -5114,6 +5116,7 @@ describe("a cmo-v11 picture", () => {
           rejected: false,
           rejectionReason: null,
           styleLayoutOnly: true,
+          outage: false,
           attempt: "p1",
           createdAt,
         },
@@ -5130,6 +5133,7 @@ describe("a cmo-v11 picture", () => {
           rejected: true,
           rejectionReason: null,
           styleLayoutOnly: false,
+          outage: false,
           attempt: "p2",
           createdAt,
         },
@@ -6332,7 +6336,19 @@ describe("a cmo-v11 picture", () => {
         ).toEqual({ kind: "wait" });
       });
 
-      // After both h1 and h2 fail, fall through transparently to legacy short attempt 1.
+      // A harness video rejected at attach still gets its h2 retry.
+      expect(
+        cmoSlotAction(reel, [{ ...failedShortH1, rejected: true }], {
+          shortVideoHarness: true,
+        }),
+      ).toEqual({
+        kind: "start",
+        step: "short",
+        attempt: "h2",
+        sourceAssetId: null,
+      });
+
+      // With the harness off, its old failed attempts fall through to legacy short attempt 1.
       const failedShortH2: CmoMediaJob = {
         ...failedShortH1,
         id: "j-sv-fail-2",
@@ -6348,17 +6364,47 @@ describe("a cmo-v11 picture", () => {
         attempt: 1,
         sourceAssetId: null,
       });
+      // In mode all, both attempts failing fails the piece: no legacy card slides.
       await withHarnessMode("all", () => {
+        const failed = { kind: "failed", reason: "video_review" };
+        expect(
+          cmoSlotAction(reel, [failedShortH1, failedShortH2], {
+            shortVideoHarness: true,
+          }),
+        ).toEqual(failed);
         expect(
           cmoSlotAction(crossPost, [failedShortH1, failedShortH2], {
             shortVideoHarness: false,
           }),
-        ).toEqual({
-          kind: "start",
-          step: "short",
-          attempt: 1,
-          sourceAssetId: null,
-        });
+        ).toEqual(failed);
+        expect(cmoMediaState(reel, [failedShortH1, failedShortH2])).toBe(
+          "review_failed",
+        );
+        // An outage judged nothing, so it is not one of the two tries.
+        const outage = { ...failedShortH2, outage: true };
+        expect(
+          cmoSlotAction(reel, [failedShortH1, outage], {
+            shortVideoHarness: true,
+          }),
+        ).toMatchObject({ kind: "start", attempt: "h3" });
+        const third = { ...failedShortH1, id: "j-sv-fail-3", attempt: "h3" };
+        expect(
+          cmoSlotAction(reel, [failedShortH1, outage, third], {
+            shortVideoHarness: true,
+          }),
+        ).toEqual(failed);
+        // A long outage stops after four jobs.
+        const outages = ["h1", "h2", "h3", "h4"].map((attempt) => ({
+          ...outage,
+          id: attempt,
+          attempt,
+        }));
+        expect(
+          cmoSlotAction(reel, outages.slice(0, 3), { shortVideoHarness: true }),
+        ).toMatchObject({ kind: "start", attempt: "h4" });
+        expect(
+          cmoSlotAction(reel, outages, { shortVideoHarness: true }),
+        ).toEqual(failed);
       });
     });
 
@@ -6443,6 +6489,93 @@ describe("a cmo-v11 picture", () => {
           description: "Real brand photo: Hardware desk unit",
         },
       ]);
+
+      const withMobile = buildCmoHarnessNamedReferences({
+        brandPictures: [
+          {
+            fileId: "section-1",
+            kind: "section",
+            alt: "Desktop section 1",
+          },
+          {
+            fileId: "section-2",
+            kind: "section",
+            alt: "Desktop section 2",
+          },
+          {
+            fileId: "section-3",
+            kind: "section",
+            alt: "Desktop section 3",
+          },
+          {
+            fileId: "home-desktop",
+            phoneFileId: "home-mobile",
+            kind: "page",
+            alt: "Home page screenshot",
+          },
+          {
+            fileId: "pricing-desktop",
+            phoneFileId: "pricing-mobile",
+            kind: "page",
+            alt: "Pricing page screenshot",
+          },
+        ] as Parameters<
+          typeof buildCmoHarnessNamedReferences
+        >[0]["brandPictures"],
+        explicitReferenceIds: ["pricing-mobile"],
+        includeMobileSites: true,
+      });
+      expect(withMobile.namedReferenceFiles).toEqual([
+        {
+          name: "mobile-site-1.png",
+          fileId: "pricing-mobile",
+          description:
+            "Portrait mobile UI capture (phone-readable in 9:16): Pricing page screenshot",
+        },
+        {
+          name: "site-1.png",
+          fileId: "pricing-desktop",
+          description: "Real product/website capture: Pricing page screenshot",
+        },
+        {
+          name: "mobile-site-2.png",
+          fileId: "home-mobile",
+          description:
+            "Portrait mobile UI capture (phone-readable in 9:16): Home page screenshot",
+        },
+        {
+          name: "site-2.png",
+          fileId: "home-desktop",
+          description: "Real product/website capture: Home page screenshot",
+        },
+        {
+          name: "site-3.png",
+          fileId: "section-1",
+          description: "Real product/website capture: Desktop section 1",
+        },
+      ]);
+
+      // A tall phone capture replaces the one-screen shot for a video.
+      const tall = buildCmoHarnessNamedReferences({
+        brandPictures: [
+          {
+            fileId: "home-desktop",
+            phoneFileId: "home-mobile",
+            phoneScrollFileId: "home-scroll",
+            kind: "page",
+            alt: "Home page screenshot",
+          },
+        ],
+        includeMobileSites: true,
+      });
+      expect(tall.namedReferenceFiles[0]).toEqual({
+        name: "mobile-site-1.png",
+        fileId: "home-scroll",
+        description: expect.stringContaining("scrolls like a screen recording"),
+      });
+      expect(
+        tall.namedReferenceFiles.some((file) => file.fileId === "home-mobile"),
+      ).toBe(false);
     });
 
     it("keeps a picture whose words the harness wrote with it, until the piece is edited", () => {

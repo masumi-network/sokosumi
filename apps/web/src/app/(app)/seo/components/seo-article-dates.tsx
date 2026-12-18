@@ -1,6 +1,8 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
+import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { seoResultFormat } from "@/i18n/seo-result-messages";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
+import { cn } from "@/lib/utils";
 import { seoArticleHistory } from "./seo-article-dates-model";
 import {
   SeoPageLink,
@@ -48,11 +50,17 @@ export function SeoArticleDates({
     );
   };
   return (
-    <SeoSection lang="en" title={t("articleDatesTitle")}>
-      <div lang="en" className="space-y-4 px-2 text-sm">
-        <p className="text-muted-foreground">{t("publicationSource")}</p>
+    <SeoSection
+      lang="en"
+      title={t("articleDatesTitle")}
+      description={t("publicationSource")}
+    >
+      <div
+        lang="en"
+        className={cn(HOLDER_ITEM_CLASS, "divide-border divide-y text-sm")}
+      >
         {[...groups].map(([key, cohorts]) => (
-          <section key={key} className="space-y-2">
+          <section key={key} className="space-y-2 p-4">
             <h3 className="font-medium">
               <bdi lang="">{cohorts[0].topic}</bdi>
             </h3>
@@ -116,9 +124,13 @@ export function SeoArticleDates({
             })}
           </section>
         ))}
-        {singles.map((p) => (
-          <p key={p.url}>{article(p)}</p>
-        ))}
+        {singles.length > 0 && (
+          <div className="space-y-2 p-4">
+            {singles.map((p) => (
+              <p key={p.url}>{article(p)}</p>
+            ))}
+          </div>
+        )}
       </div>
     </SeoSection>
   );

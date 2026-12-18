@@ -19,6 +19,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -34,6 +35,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useUiMessages } from "@/components/ui/use-ui-messages";
 import { cn } from "@/lib/utils";
 
 export interface ImageViewerImage {
@@ -76,7 +78,7 @@ const stepButtonClassName =
   "absolute top-1/2 size-11 -translate-y-1/2 rounded-full bg-scrim-strong text-on-media hover:bg-scrim hover:text-on-media aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-scrim-strong";
 
 export const toolbarButtonClassName =
-  "size-9 shrink-0 rounded-full text-on-media hover:bg-on-media-quaternary hover:text-on-media";
+  "size-10 md:size-9 shrink-0 rounded-full text-on-media hover:bg-on-media-quaternary hover:text-on-media";
 
 function clampZoom(zoom: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
@@ -99,24 +101,12 @@ function printImage(src: string, alt: string): void {
     return;
   }
 
-  doc.open();
-  doc.write(`<!doctype html><html><head><title></title>
-<style>
-  html, body { margin: 0; padding: 0; background: #fff; }
-  img { max-width: 100%; max-height: 100dvh; display: block; margin: 0 auto; }
-  @media print { body { -webkit-print-color-adjust: exact; } }
-</style></head><body></body></html>`);
-  doc.close();
-
-  doc.title = alt;
-
-  const image = doc.createElement("img");
-  image.src = src;
-  image.alt = alt;
-  doc.body.appendChild(image);
-
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cleaned = false;
+  let printed = false;
+  let docLoaded = false;
+  let imageReady = false;
+  let image: HTMLImageElement | null = null;
 
   function cleanup(): void {
     if (cleaned) return;
@@ -126,13 +116,16 @@ function printImage(src: string, alt: string): void {
       timer = undefined;
     }
     iframe.onload = null;
+    if (image) {
+      image.onload = null;
+      image.onerror = null;
+    }
     iframe.remove();
   }
 
-  timer = setTimeout(cleanup, PRINT_LOAD_TIMEOUT_MS);
-
-  iframe.onload = () => {
-    if (cleaned) return;
+  function triggerPrint(): void {
+    if (cleaned || printed) return;
+    printed = true;
     if (timer !== undefined) {
       clearTimeout(timer);
       timer = undefined;
@@ -147,22 +140,67 @@ function printImage(src: string, alt: string): void {
         timer = setTimeout(cleanup, PRINT_CLEANUP_FALLBACK_MS);
       }
     }
+  }
+
+  function tryPrintWhenReady(): void {
+    if (cleaned || printed || !docLoaded || !image) return;
+    if (imageReady || image.complete) {
+      triggerPrint();
+    }
+  }
+
+  timer = setTimeout(cleanup, PRINT_LOAD_TIMEOUT_MS);
+
+  iframe.onload = () => {
+    docLoaded = true;
+    tryPrintWhenReady();
   };
+
+  doc.open();
+  doc.write(`<!doctype html><html><head><title></title>
+<style>
+  html, body { margin: 0; padding: 0; background: #fff; }
+  img { max-width: 100%; max-height: 100dvh; display: block; margin: 0 auto; }
+  @media print { body { -webkit-print-color-adjust: exact; } }
+</style></head><body></body></html>`);
+  doc.close();
+
+  doc.title = alt;
+
+  image = doc.createElement("img");
+  image.onload = () => {
+    imageReady = true;
+    tryPrintWhenReady();
+  };
+  image.onerror = cleanup;
+  image.src = src;
+  image.alt = alt;
+  doc.body.appendChild(image);
+
+  if (image.complete) {
+    imageReady = true;
+    if (docLoaded) {
+      queueMicrotask(tryPrintWhenReady);
+    }
+  }
 }
 
-async function copyImageToClipboard(src: string): Promise<void> {
+async function copyImageToClipboard(src: string): Promise<boolean> {
   try {
     const response = await fetch(src);
+    if (!response.ok) throw new Error("Failed to fetch image");
     const blob = await response.blob();
     const mimeType = blob.type || "image/png";
     await navigator.clipboard.write([
       new ClipboardItem({ [mimeType]: blob }),
     ]);
+    return true;
   } catch {
     try {
       await navigator.clipboard.writeText(src);
+      return true;
     } catch {
-      // Best-effort; CORS or clipboard permission may deny both paths.
+      return false;
     }
   }
 }
@@ -190,6 +228,7 @@ function ImageViewerChrome({
   onNext: () => void;
 }) {
   const t = useTranslations("Components.ImageViewer");
+  const tUi = useUiMessages();
   const [{ zoom }, setUiState] = useState<ViewerUiState>({ zoom: 1 });
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const displayName = downloadFilename ?? alt;
@@ -252,8 +291,13 @@ function ImageViewerChrome({
     window.open(src, "_blank", "noopener,noreferrer");
   }
 
-  function handleCopyImage(): void {
-    void copyImageToClipboard(src);
+  async function handleCopyImage(): Promise<void> {
+    const copied = await copyImageToClipboard(src);
+    if (copied) {
+      toast.success(tUi("imageCopied"));
+    } else {
+      toast.error(tUi("imageCopyFailed"));
+    }
   }
 
   return (
@@ -289,16 +333,18 @@ function ImageViewerChrome({
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {actions}
-          <Button
-            type="button"
-            aria-label={t("print")}
-            className={toolbarButtonClassName}
-            size="icon"
-            variant="ghost"
-            onClick={handlePrint}
-          >
-            <Printer className="size-4" aria-hidden="true" />
-          </Button>
+          {isVideo ? null : (
+            <Button
+              type="button"
+              aria-label={t("print")}
+              className={toolbarButtonClassName}
+              size="icon"
+              variant="ghost"
+              onClick={handlePrint}
+            >
+              <Printer className="size-4" aria-hidden="true" />
+            </Button>
+          )}
           <Button
             asChild
             className={toolbarButtonClassName}
@@ -326,7 +372,7 @@ function ImageViewerChrome({
                 {t("openInNewTab")}
               </DropdownMenuItem>
               {isVideo ? null : (
-                <DropdownMenuItem onSelect={handleCopyImage}>
+                <DropdownMenuItem onSelect={() => void handleCopyImage()}>
                   {t("copyImage")}
                 </DropdownMenuItem>
               )}
@@ -468,6 +514,17 @@ export function ImageViewer({
       event.ctrlKey ||
       event.metaKey ||
       event.shiftKey
+    ) {
+      return;
+    }
+    const target = event.target;
+    if (
+      target instanceof HTMLElement &&
+      (target.tagName === "VIDEO" ||
+        target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.tagName === "SELECT" ||
+        target.isContentEditable)
     ) {
       return;
     }

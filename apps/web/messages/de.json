@@ -22,7 +22,25 @@
       "loading": "Wird geladen",
       "loadingCalendar": "Kalender wird geladen",
       "connections": "Verbindungen",
-      "format": "Format"
+      "format": "Format",
+      "markdownBold": "Fett (Cmd+B)",
+      "markdownItalic": "Kursiv (Cmd+I)",
+      "markdownCode": "Code",
+      "markdownLink": "Link",
+      "markdownHeading": "Überschrift",
+      "markdownBulletList": "Aufzählung",
+      "markdownNumberedList": "Nummerierte Liste",
+      "markdownClearFormatting": "Formatierung entfernen",
+      "markdownEnterDetails": "Details eingeben…",
+      "markdownEnterUrl": "URL eingeben:",
+      "fileUploadStatusError": "Fehler: {error}",
+      "fileUploadStatusUploading": "Wird hochgeladen: {progress}% abgeschlossen",
+      "fileUploadStatusSuccess": "Upload abgeschlossen",
+      "fileUploadStatusIdle": "Bereit zum Hochladen",
+      "removeFile": "Datei entfernen",
+      "retry": "Erneut versuchen",
+      "imageCopied": "Bild kopiert",
+      "imageCopyFailed": "Bild konnte nicht kopiert werden"
     },
     "ContactMention": {
       "merged": "Dieser Kontakt wurde zusammengeführt.",
@@ -80,7 +98,8 @@
         "objects": "Objekte",
         "symbols": "Symbole",
         "flags": "Flaggen"
-      }
+      },
+      "categoriesLabel": "Emoji-Kategorien"
     },
     "ReauthDialog": {
       "confirm": "Bestätigen",
@@ -136,7 +155,14 @@
         "errorMessage": "Bewertung konnte nicht übermittelt werden",
         "selectRating": "Bitte wähle eine Bewertung aus",
         "star": "{count} Stern",
-        "percentage": "{percentage}%"
+        "percentage": "{percentage}%",
+        "Errors": {
+          "unauthorized": "Du musst angemeldet sein, um einen Agent zu bewerten",
+          "notEligible": "Du musst mindestens einen Job mit diesem Agent abschließen, bevor du ihn bewerten kannst",
+          "agentNotFound": "Agent nicht gefunden",
+          "invalidRating": "Die Bewertung muss eine ganze Zahl zwischen 1 und 5 sein",
+          "invalidInput": "Der Kommentar darf höchstens 1000 Zeichen lang sein"
+        }
       },
       "Reviews": {
         "customerReviews": "Kundenbewertungen",
@@ -145,7 +171,11 @@
         "readMore": "Mehr lesen",
         "showLess": "Weniger anzeigen",
         "Pagination": {
-          "page": "Seite {page} von {totalPages}"
+          "page": "Seite {page} von {totalPages}",
+          "firstPage": "Zur ersten Seite",
+          "previousPage": "Zur vorherigen Seite",
+          "nextPage": "Zur nächsten Seite",
+          "lastPage": "Zur letzten Seite"
         }
       },
       "AgentDetail": {
@@ -517,7 +547,8 @@
           "showLess": "Show less",
           "rawResponse": "Raw response",
           "listTruncated": "Showing the first {shown} of {total}. The raw response has all of them.",
-          "rawResponseSize": "{size} KB"
+          "rawResponseSize": "{size} KB",
+          "maximizeDescription": "Erweiterte Ansicht des Job-Ergebnisses"
         },
         "AwaitingInput": {
           "title": "Input erforderlich",
@@ -1495,7 +1526,8 @@
       "resumeSuccess": "{name} fortgesetzt.",
       "resumeError": "Coworker konnte nicht fortgesetzt werden.",
       "revokeSuccess": "Freigabe für {name} widerrufen.",
-      "revokeError": "Coworker-Freigabe konnte nicht widerrufen werden."
+      "revokeError": "Coworker-Freigabe konnte nicht widerrufen werden.",
+      "invalidCapError": "Kreditlimits müssen nicht-negative Zahlen sein oder leer bleiben."
     }
   },
   "Join": {
@@ -6787,10 +6819,28 @@
           "createError": "Vertrag konnte nicht erstellt werden",
           "updateError": "Vertrag konnte nicht aktualisiert werden",
           "missingContract": "Vertrag fehlt",
-          "organizationRequired": "Wählen Sie eine Organisation aus"
+          "organizationRequired": "Wählen Sie eine Organisation aus",
+          "invalidNumbers": "Gib gültige ganze Zahlen ein, die den Mindestanforderungen entsprechen."
         },
         "Detail": {
-          "noExpiry": "Kein Ablauf"
+          "metaTitle": "Enterprise-Vertrag",
+          "metaDescription": "Details zum Enterprise-Vertrag",
+          "editDraft": "Entwurf bearbeiten",
+          "contractDetails": "Vertragsdetails",
+          "creditsPerMonth": "Credits pro Monat",
+          "creditsAmount": "{credits} Credits",
+          "seats": "Plätze",
+          "periods": "Zeiträume",
+          "oneTimeCredits": "Einmalige Credits",
+          "oneTimeExpires": "Einmalig läuft ab",
+          "noExpiry": "Kein Ablaufdatum",
+          "paymentReference": "Zahlungsreferenz",
+          "externalReference": "Externe Referenz",
+          "activatedAt": "Aktiviert am",
+          "canceledAt": "Gekündigt am",
+          "contractEnds": "Vertragsende",
+          "notes": "Notizen",
+          "materializedPeriods": "Erzeugte Zeiträume"
         },
         "ChangeCredits": {
           "title": "Credits pro Monat ändern",
@@ -6801,6 +6851,63 @@
           "submit": "Speichern",
           "success": "Credits pro Monat aktualisiert",
           "error": "Credits pro Monat konnten nicht aktualisiert werden"
+        },
+        "backToList": "Zurück zur Liste",
+        "New": {
+          "title": "Neuer Enterprise-Vertrag",
+          "metaDescription": "Entwurf eines Enterprise-Vertrags erstellen",
+          "description": "Erstellt einen Vertragsentwurf. Die Aktivierung erfolgt auf der Detailseite.",
+          "draftDetails": "Entwurfsdetails"
+        },
+        "Edit": {
+          "metaTitle": "Enterprise-Vertrag bearbeiten",
+          "metaDescription": "Entwurf eines Enterprise-Vertrags bearbeiten",
+          "title": "Vertragsentwurf bearbeiten",
+          "description": "Nur Vertragsentwürfe können bearbeitet werden.",
+          "backToDetail": "Zurück zu den Details"
+        },
+        "Periods": {
+          "empty": "Keine Zeiträume vorhanden.",
+          "periodStart": "Zeitraumstart",
+          "periodEnd": "Zeitraumende",
+          "creditsToGrant": "Zu vergebende Credits",
+          "seats": "Plätze",
+          "status": "Status"
+        },
+        "Activate": {
+          "title": "Vertrag aktivieren",
+          "description": "Aktiviert den Vertragsentwurf und erstellt die anfänglichen Kontingente.",
+          "paymentReferenceLabel": "Zahlungsreferenz (optional)",
+          "paymentReferencePlaceholder": "Überweisungs-ID, Bestellnummer usw.",
+          "cancel": "Abbrechen",
+          "submit": "Aktivieren",
+          "success": "Vertrag aktiviert",
+          "error": "Vertrag konnte nicht aktiviert werden"
+        },
+        "Blocker": {
+          "title": "Aktivierung blockiert",
+          "subscriptionId": "Abonnement-ID",
+          "stripeSubscription": "Stripe-Abonnement",
+          "plan": "Tarif",
+          "scope": "Bereich"
+        },
+        "Cancel": {
+          "trigger": "Vertrag kündigen",
+          "title": "Aktiven Vertrag kündigen",
+          "description": "Markiert den Vertrag als gekündigt. Bestehende Kontingente folgen den aktuellen Lebenszyklusregeln in Core.",
+          "keepActive": "Aktiv lassen",
+          "success": "Vertrag gekündigt",
+          "error": "Vertrag konnte nicht gekündigt werden"
+        },
+        "Preview": {
+          "title": "Zeitplan-Vorschau",
+          "activationTimeLabel": "Hypothetischer Aktivierungszeitpunkt",
+          "activationTimeHelper": "Erforderlich. Die Vorschau verwendet diesen Startzeitpunkt und setzt ihn nicht automatisch auf jetzt.",
+          "submit": "Zeitplan-Vorschau",
+          "activatedAt": "Aktiviert am",
+          "contractEnds": "Vertragsende",
+          "missingDate": "Wähle ein Aktivierungsdatum vor der Zeitplan-Vorschau aus.",
+          "error": "Zeitplan-Vorschau fehlgeschlagen"
         }
       },
       "Overview": {
@@ -7099,7 +7206,13 @@
           "roleUpdateSuccess": "Rolle aktualisiert.",
           "seatAssignSuccess": "Seat zugewiesen.",
           "seatUnassignSuccess": "Seat entfernt.",
-          "removeSuccess": "Mitglied entfernt."
+          "removeSuccess": "Mitglied entfernt.",
+          "removeConfirm": {
+            "title": "Mitglied entfernen",
+            "description": "{name} ({email}) aus dieser Organisation entfernen?",
+            "cancel": "Abbrechen",
+            "confirm": "Mitglied entfernen"
+          }
         }
       },
       "Invoices": {
@@ -7467,6 +7580,12 @@
             "authorImage": "Autorenbild",
             "icon": "Icon",
             "noImage": "Kein Bild"
+          },
+          "clearConfirm": {
+            "title": "Alle Metadaten-Überschreibungen zurücksetzen",
+            "description": "Alle benutzerdefinierten Metadaten-Überschreibungen entfernen und diesen Agent auf seine Registry-Werte zurücksetzen?",
+            "cancel": "Abbrechen",
+            "confirm": "Alle zurücksetzen"
           }
         },
         "Registry": {
@@ -8043,7 +8162,12 @@
           "stepDone": "fertig",
           "stepFailed": "fehlgeschlagen",
           "previousRun": "Vorheriger Durchlauf",
-          "batchProgress": "{done} von {total} werden ausgeführt"
+          "batchProgress": "{done} von {total} werden ausgeführt",
+          "historyLoadError": "Lab-Durchläufe konnten nicht geladen werden",
+          "retryHistory": "Erneut versuchen",
+          "switchVersionError": "Wechsel zu {version} fehlgeschlagen",
+          "triggerTaskEvent": "Coworker setzt die neueste delegierte Aufgabe auf {status}: „{comment}“",
+          "triggerIngest": "Selbst gestarteter {beat}-Zug aus verknüpfter E-Mail und Kalender."
         },
         "StandupSwitch": {
           "stateRunning": "Team-Stand-ups laufen, wo Organisationen sie eingeschaltet haben.",
@@ -8140,7 +8264,9 @@
             "cost": "Pro 1.000",
             "after": "Nach der Antwort: „{reply}“",
             "want": "Erwartet"
-          }
+          },
+          "verdictError": "Fehler",
+          "seconds": "{value} s"
         },
         "Daily": {
           "title": "Letzte {days} Tage, UTC",
@@ -8182,7 +8308,8 @@
           "tabActive": "Aktiv",
           "tabArchived": "Archiviert",
           "descriptionArchived": "Soft-archivierte Matched Channels. Stelle einen wieder her, um ihn erneut live zu schalten.",
-          "emptyArchived": "Keine archivierten Matched Channels."
+          "emptyArchived": "Keine archivierten Matched Channels.",
+          "retry": "Erneut versuchen"
         },
         "Create": {
           "title": "Matched Channel erstellen",
@@ -8314,6 +8441,12 @@
           "saveFailed": "Kampagne konnte nicht gespeichert werden",
           "deleteFailed": "Kampagne konnte nicht gelöscht werden",
           "started": "Kampagne gestartet"
+        },
+        "DeleteConfirm": {
+          "title": "Kampagne löschen",
+          "description": "Die geplante Badge-Kampagne für {feature} löschen?",
+          "cancel": "Abbrechen",
+          "confirm": "Löschen"
         }
       },
       "Experiments": {
@@ -8520,7 +8653,10 @@
             "keyword_labels": "Keyword-Zuordnung",
             "finish_documents": "Dokumente abschließen",
             "categoryRead": "Kategorie"
-          }
+          },
+          "loadFailed": "Dieser Lauf konnte nicht geladen werden.",
+          "retryAction": "Erneut versuchen",
+          "stepTiming": "Gestartet nach {start}, Dauer {duration}"
         },
         "recoverySummary": "Seitenwiederherstellung",
         "recoveryBrightData": "Bright Data",
@@ -8678,7 +8814,7 @@
           "workerOverdue": "Öffne die Aufgabe. Suche im letzten Ereignis des Workers nach einem Bericht oder einem Zustellfehler.",
           "workerFailed": "Lies unten die letzte Meldung des Workers und öffne dann die Aufgabe.",
           "auditFailed": "Lies unten den Fehlergrund in Core und öffne dann die Aufgabe.",
-          "reportRejected": "Der Import endete mit HTTP 400, 403, 404, 409 oder 422. Core speichert nur diesen festen Grund, nicht den Status. Öffne die Aufgabe, um den abgelehnten Import zu sehen. Prüfe, ob die anfragende Person noch Zugriff auf den Workspace und einen zugewiesenen Organisationsplatz hat.",
+          "reportRejected": "Der Import wurde mit HTTP 400, 403, 404, 409 oder 422 gestoppt. Core speichert nur diesen festen Grund, nicht den Status. Öffne die Aufgabe, um den abgelehnten Import zu sehen. Prüfe, ob die anfragende Person noch Zugriff auf den Workspace und einen zugewiesenen Organisationsplatz hat.",
           "reportMissing": "Öffne die Aufgabe und lies das letzte Ereignis des Workers.",
           "pageException": "Prüfe unten die fehlgeschlagenen Seiten. Das letzte Ereignis des Workers kann die Ursache nennen.",
           "pageFailureRate": "Prüfe unten die fehlgeschlagenen Seiten. Das letzte Ereignis des Workers kann die Ursache nennen.",
@@ -8703,7 +8839,7 @@
         "runCount": "{count, plural, one {# Lauf} other {# Läufe}}",
         "copySummary": "Zusammenfassung kopieren",
         "copied": "Kopiert",
-        "copyFailed": "Kopieren nicht möglich. Dein Browser hat die Zwischenablage blockiert.",
+        "copyFailed": "Konnte nicht kopiert werden. Erlaube den Zugriff auf die Zwischenablage oder kopiere die Details unten.",
         "stateFilter": "Status der Meldung",
         "stateOpen": "Offen",
         "stateHandled": "Erledigt",
@@ -8727,7 +8863,10 @@
         "clearHandling": "Frühere Bearbeitung entfernen",
         "reopenCauseNewRun": "Grund: Ein neuerer Lauf hat eine Meldung ausgelöst, oder der behandelte Lauf existiert nicht mehr.",
         "reopenCauseNewReason": "Grund: Ein neues Problem, das niemand bearbeitet hat.",
-        "reopenCauseNewEvent": "Grund: Ein Lauf mit Meldung hat sich nach der Bearbeitung geändert."
+        "reopenCauseNewEvent": "Grund: Ein Lauf mit Meldung hat sich nach der Bearbeitung geändert.",
+        "detailsFor": "{label} für {item}",
+        "alertFixWithReason": "{label} {reason}",
+        "backToAdmin": "Zurück zu Admin"
       },
       "SeoImpact": {
         "title": "SEO-Wirkung",
@@ -8775,7 +8914,8 @@
           "inspection_failed": "Die URL-Prüfung ist fehlgeschlagen oder wurde abgelehnt.",
           "not_crawled_yet": "Google hat die Seite seit der Änderung nicht gecrawlt.",
           "worker_failed": "Der SEO-Worker hat nach drei Übernahmen kein Urteil geliefert."
-        }
+        },
+        "backToAdmin": "Zurück zu Admin"
       },
       "CmoSpend": {
         "title": "CMO-Kosten",
@@ -9055,7 +9195,8 @@
           "tools": "Tools, in order",
           "toolFailed": "failed",
           "thisRun": "This run, repeat {repeat}",
-          "before": "Daily run of {when}"
+          "before": "Daily run of {when}",
+          "turn": "Zug {id}"
         },
         "labLink": "Try one scenario on your own bot"
       },
@@ -9175,7 +9316,8 @@
           "workspaces": "Workspace:",
           "allWorkspaces": "Alle Workspaces",
           "channels": "Kanal:",
-          "allChannels": "Alle Kanäle"
+          "allChannels": "Alle Kanäle",
+          "resetFilters": "Filter zurücksetzen"
         },
         "actions": {
           "approve": "Freigeben",
@@ -9277,6 +9419,12 @@
           "copied": "Link in Zwischenablage kopiert",
           "copyFailed": "Link konnte nicht kopiert werden",
           "actionFailed": "Aktion fehlgeschlagen"
+        },
+        "ArchiveConfirm": {
+          "title": "Wartelisteneintrag archivieren",
+          "description": "{email} aus der CMO-Warteliste archivieren?",
+          "cancel": "Abbrechen",
+          "confirm": "Archivieren"
         }
       }
     },
@@ -10075,7 +10223,8 @@
           "missingCodeVerifier": "Bitte gib den Code-Verifier ein",
           "missingCredentials": "Client-ID ist erforderlich. Client-Secret bei öffentlichen Clients leer lassen.",
           "invalidIssuer": "Der iss-Wert in der URL stimmt nicht mit dem Authorization Server dieser Website überein. Verwenden Sie die Callback-URL aus der Autorisierungsantwort ohne Änderung der Abfrageparameter.",
-          "tokenExchangeFailed": "Autorisierungscode konnte nicht gegen Token getauscht werden"
+          "tokenExchangeFailed": "Autorisierungscode konnte nicht gegen Token getauscht werden",
+          "copyFailed": "Kopieren in die Zwischenablage fehlgeschlagen"
         },
         "clientIdLabel": "Client-ID",
         "clientIdPlaceholder": "Deine OAuth-Client-ID eingeben",
@@ -11176,7 +11325,9 @@
         "roomMenu": "Chat-Aktionen für {name}",
         "actionFailed": "Dieser Chat konnte nicht aktualisiert werden. Bitte erneut versuchen.",
         "archiveHint": "Blendet den Kanal für alle aus. Später unter Archiviert in der Seitenleiste wiederherstellen.",
-        "archiveButton": "Archivieren"
+        "archiveButton": "Archivieren",
+        "restoreRoom": "{name} wiederherstellen",
+        "reorderMoved": "{name} an Position {position} von {total} verschoben"
       },
       "Metadata": {
         "title": "Chat",
@@ -11352,7 +11503,8 @@
         "remove": "{name} entfernen",
         "chipLabel": "Skill: {name}",
         "previewKicker": "Skill von skills.sh, geht an die Agenten, die diese Nachricht erreicht",
-        "viewOnSkillsSh": "Auf skills.sh ansehen"
+        "viewOnSkillsSh": "Auf skills.sh ansehen",
+        "retry": "Erneut versuchen"
       },
       "Reactions": {
         "add": "Add reaction",
@@ -12013,13 +12165,16 @@
         "tool_heading": "Überschrift",
         "tool_indent": "Einrücken",
         "tool_quote": "Zitat",
-        "accessory": "Formatierung"
+        "accessory": "Formatierung",
+        "uploadFailed": "Bild konnte nicht hochgeladen werden."
       },
       "breadcrumb": "Dateien",
       "formatting": "Formatierung",
       "source": "Quelltext",
       "titleLabel": "Dokumenttitel",
-      "renameFailed": "Umbenennen fehlgeschlagen"
+      "renameFailed": "Umbenennen fehlgeschlagen",
+      "reloadFailed": "Die neueste Version konnte nicht neu geladen werden.",
+      "copyFailed": "Konnte nicht in die Zwischenablage kopiert werden."
     },
     "Drive": {
       "breadcrumbNavLabel": "Dateien-Ordner-Navigation",
@@ -15217,7 +15372,7 @@
         "save": "Briefing speichern",
         "edit": "Briefing bearbeiten",
         "add": "Briefing hinzufügen",
-        "readFailed": "Dein Briefing konnte nicht geladen werden.",
+        "readFailed": "Dein Brief konnte nicht geladen werden. Versuche es erneut.",
         "loading": "Dein Briefing wird geladen.",
         "retry": "Erneut versuchen",
         "conflict": "Das Briefing wurde während der Bearbeitung geändert. Lade zum Fortfahren die gespeicherte Version.",
@@ -15777,7 +15932,11 @@
             "recommended": "Empfohlen ({count, number})",
             "seasonal": "Saisonal ({count, number})",
             "otherShown": "Weitere Ideen ({count, number} angezeigt)"
-          }
+          },
+          "panUp": "Karte nach oben verschieben",
+          "panDown": "Karte nach unten verschieben",
+          "panLeft": "Karte nach links verschieben",
+          "panRight": "Karte nach rechts verschieben"
         },
         "historyShow": "Verlauf",
         "historyPaidTitle": "Positionen in bezahlten Prüfungen",
@@ -15983,7 +16142,7 @@
         "productSitePricing": "Ihr Preismodell: {model}",
         "productYourSite": "Ihre Website",
         "productSavedToast": "{name} zu Wettbewerbern hinzugefügt.",
-        "productSaveError": "Wettbewerber konnte nicht gespeichert werden.",
+        "productSaveError": "Dieser Wettbewerber konnte nicht gespeichert werden. Versuche es erneut.",
         "priceModelFree": "Kostenlos",
         "priceModelFreemium": "Freemium",
         "priceModelSubscription": "Abo",
@@ -16160,7 +16319,8 @@
           "noMatchForPage": "Keine Aktionen für diese Seite und diesen Filter.",
           "showAllPages": "Alle Seiten anzeigen",
           "searchConsoleAction": "{count, plural, one {# Search-Console-Aktion zu prüfen} other {# Search-Console-Aktionen zu prüfen}}",
-          "partialResearch": "Unvollständige Recherchephase: {stage}"
+          "partialResearch": "Unvollständige Recherchephase: {stage}",
+          "clearFilters": "Filter zurücksetzen"
         },
         "promotion": {
           "title": "Orte für Promotion",
@@ -16247,7 +16407,13 @@
         "previousValue": "Zuvor: {count}.",
         "checkInternal": "Prüfe, ob die Navigation und verwandte Seiten weiterhin auf diese URL verlinken.",
         "checkAnchor": "Prüfe den leeren Linktext in der Search Console. Kontrolliere an den Quelllinks den Linktext oder den Alternativtext von Bildern.",
-        "checkDomain": "Öffne diese Domain im Linkbericht und prüfe, welche deiner Seiten sie verlinkt."
+        "checkDomain": "Öffne diese Domain im Linkbericht und prüfe, welche deiner Seiten sie verlinkt.",
+        "verdicts": {
+          "PASS": "Bestanden",
+          "FAIL": "Fehlgeschlagen",
+          "NEUTRAL": "Neutral",
+          "VERDICT_UNSPECIFIED": "Nicht angegeben"
+        }
       },
       "planning": {
         "savedActions": "Gespeicherte Audit-Maßnahmen",
@@ -16306,7 +16472,8 @@
         "baseline": "Verlinkende Seiten in der Stichprobe: {count}. Keine vergleichbare frühere Stichprobe.",
         "donors": "Seiten mit einem Link hierher",
         "content": "(Link im Seiteninhalt)",
-        "sitemaps": "Sitemaps mit dieser Seite"
+        "sitemaps": "Sitemaps mit dieser Seite",
+        "httpStatus": "HTTP {status}"
       },
       "discovery": {
         "actionsHeading": "Aktionen in der Search Console",
@@ -16783,7 +16950,9 @@
           "title": "Starte dein erstes SEO-Audit",
           "titleProject": "Starte das erste SEO-Audit dieses Projekts",
           "body": "Beginne mit einer öffentlichen Seite und füge weitere Seiten später hinzu. Dein Agent verfolgt Rankings, findet Probleme auf Seiten und entwirft Korrekturen. Du gibst jede einzeln frei."
-        }
+        },
+        "emptyCursorTitle": "Keine Audits auf dieser Seite",
+        "emptyCursorBody": "Diese Ergebnisseite ist leer oder nicht mehr verfügbar. Kehre zum Anfang der Liste zurück."
       },
       "chat": {
         "title": "SEO-Agent fragen",
@@ -16873,7 +17042,7 @@
         "switchFor": "Konto wechseln: {provider}",
         "notConnected": "Nicht verbunden"
       },
-      "unavailableTitle": "SEO ist in diesem Workspace nicht verfügbar",
+      "unavailableTitle": "SEO in diesem Workspace nicht verfügbar",
       "unavailableBody": "Dieses Audit oder diese Auswahl ist im aktuellen Workspace nicht verfügbar. Prüfe den Workspace in der Seitenleiste oder öffne die Audit-Liste.",
       "auditNotHereTitle": "Dieses Audit ist in diesem Workspace nicht verfügbar",
       "projectNotHereTitle": "Dieses Projekt ist in diesem Workspace nicht verfügbar",
@@ -17067,13 +17236,13 @@
         "focusAreas": {
           "title": "Schwerpunkte des Plans",
           "summary": "{areas, plural, one {# Schwerpunkt} other {# Schwerpunkte}} · {signals, plural, one {# Signal} other {# Signale}}",
-          "onHold": "zurückgestellt"
+          "onHold": "zurückgestellt",
+          "actionCount": "{count, plural, =0 {keine offenen Aktionen} one {# Aktion} other {# Aktionen}}"
         },
         "executiveSummary": "Kurzfassung",
         "why": {
-          "title": "Worauf das beruht",
           "found": "Was das Audit gefunden hat",
-          "focus": "Worauf sich der Plan konzentriert"
+          "focus": "Aktionen nach Schwerpunkt"
         }
       },
       "reportPlan": {
@@ -17473,7 +17642,7 @@
         "checkLeft": "Noch etwa {minutes, plural, one {# Minute} other {# Minuten}} (Schätzung).",
         "checkLate": "Es dauert länger als üblich.",
         "checkAttentionBadge": "Braucht Aufmerksamkeit",
-        "checkAttention": "Die Aufgabe wartet auf dich.",
+        "checkAttention": "Die zugehörige Aufgabe wartet auf dich.",
         "checkRejected": "Der letzte Bericht konnte nicht gespeichert werden. Seine Aufgabe ist noch offen: Warte, bis sie fertig ist, oder brich sie ab.",
         "checkRejectedHidden": "Der letzte Bericht konnte nicht gespeichert werden. Seine Aufgabe ist noch offen.",
         "checkProgress": "Fortschritt der Prüfung (Schätzung)",
@@ -17584,7 +17753,7 @@
           "help": "Das Audit hat diesen Text geschrieben. Lies ihn und die Regeln des Ortes, bevor du ihn veröffentlichst.",
           "copy": "Text kopieren",
           "copied": "Text kopiert",
-          "copyError": "Der Text konnte nicht kopiert werden"
+          "copyError": "Der Text konnte nicht kopiert werden. Markiere den Text und kopiere ihn manuell."
         },
         "links": {
           "title": "Wo du das Produkt zeigst",
@@ -17813,7 +17982,7 @@
         },
         "request": "Anfrage kopieren",
         "copied": "Anfrage kopiert. Sende sie an das Sokosumi-Team.",
-        "copyFailed": "Die Anfrage konnte nicht kopiert werden.",
+        "copyFailed": "Die Anfrage konnte nicht kopiert werden. Markiere den Text und kopiere ihn manuell.",
         "summary": {
           "title": "Deine Aufgaben",
           "site": "Vollständige Website-Crawls und Migrationen planen.",
@@ -18352,7 +18521,7 @@
         "olderReport": "This report is from before this check.",
         "stopped": "The crawl stopped before it read each page and link.",
         "undecided": "Not determined: {count} checks",
-        "openPage": "show the Audit's checks of this page",
+        "openPage": "Prüfungen des Audits für diese Seite anzeigen",
         "copy": {
           "button": "Copy agent instructions",
           "lead": "Fix this problem that the site crawl found on the website. Change only what it names, then run the site audit again.",
@@ -18873,7 +19042,8 @@
           "max": "{name} darf maximal {value} betragen",
           "format": "{name} muss ein/eine {value} sein",
           "pickDate": "Datum auswählen",
-          "pickDateTime": "Datum und Uhrzeit auswählen"
+          "pickDateTime": "Datum und Uhrzeit auswählen",
+          "timeLabel": "{name} Uhrzeit"
         },
         "Password": {
           "show": "Passwort anzeigen",

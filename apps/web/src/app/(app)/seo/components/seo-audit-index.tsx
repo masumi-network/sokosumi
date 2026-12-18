@@ -52,7 +52,7 @@ import {
 } from "./seo-audit-onboarding";
 import { seoAuditRowState } from "./seo-audit-status";
 import { SeoDate } from "./seo-date";
-import { SeoTooltip } from "./seo-shared";
+import { SeoEmpty, SeoTooltip } from "./seo-shared";
 import { loadSeoWorkspace } from "./seo-workspace-entry";
 import { useCreateSeoAudit } from "./use-create-seo-audit";
 import { useSeoAuditList } from "./use-seo-audit-list";
@@ -256,7 +256,7 @@ export function SeoAuditIndex({
                     <h3 className="font-medium break-words">{audit.name}</h3>
                     {/* The newest check leads: it is why the reader comes back to an audit. */}
                     {audit.lastCheck || audit.hasActiveCheck ? (
-                      <SeoAuditCheckStatus audit={audit} />
+                      <SeoAuditCheckStatus audit={audit} nested={!archived} />
                     ) : null}
                     {/* Each part leads with its dot, and the line starts one dot before the clip: the dot of a
                         part that opens a line, the first or a wrapped one, falls outside it and never dangles. */}
@@ -359,15 +359,28 @@ export function SeoAuditIndex({
           {tSearch("noMatches")}
         </p>
       ) : cursor ? (
-        <Button asChild variant="outline">
-          <Link href={seoIndexHref(projectId, { archived })}>
-            {t(archived ? "audits.archived" : "audits.all")}
-          </Link>
-        </Button>
+        <div className={HOLDER_CLASS}>
+          <SeoEmpty
+            title={t("audits.emptyCursorTitle")}
+            body={t("audits.emptyCursorBody")}
+          >
+            <Button asChild variant="outline">
+              <Link href={seoIndexHref(projectId, { archived })}>
+                {t(archived ? "audits.archived" : "audits.all")}
+              </Link>
+            </Button>
+          </SeoEmpty>
+        </div>
       ) : archived ? (
-        <p className="text-muted-foreground text-sm">
-          {t("audits.archivedEmpty")}
-        </p>
+        <div className={HOLDER_CLASS}>
+          <SeoEmpty body={t("audits.archivedEmpty")}>
+            <Button asChild variant="outline">
+              <Link href={seoIndexHref(projectId, { archived: false })}>
+                {t("audits.showActive")}
+              </Link>
+            </Button>
+          </SeoEmpty>
+        </div>
       ) : (
         <SeoAuditOnboarding form={form} projectId={projectId} />
       )}
@@ -377,7 +390,7 @@ export function SeoAuditIndex({
           if (!form.pending) form.setOpen(open);
         }}
       >
-        <DialogContent>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain">
           <DialogHeader>
             <DialogTitle>{t("audits.create")}</DialogTitle>
             <DialogDescription>{t("audits.createHelp")}</DialogDescription>
@@ -392,7 +405,13 @@ export function SeoAuditIndex({
 /** The newest check of an audit: whether it runs, failed or when it last finished. */
 const CHECK_CLOCK_TICK_MS = 60_000;
 
-function SeoAuditCheckStatus({ audit }: { audit: SeoAuditSummary }) {
+function SeoAuditCheckStatus({
+  audit,
+  nested = false,
+}: {
+  audit: SeoAuditSummary;
+  nested?: boolean;
+}) {
   const t = useTranslations("App.Seo");
   // A running check turns late after its time limit, so the hydration-safe clock ticks each minute.
   const state = seoAuditRowState(
@@ -403,7 +422,7 @@ function SeoAuditCheckStatus({ audit }: { audit: SeoAuditSummary }) {
   // Waits for the reader: a still badge, not the pulse of work.
   if (state === "attention")
     return (
-      <SeoTooltip content={t("tooltips.auditAttention")}>
+      <SeoTooltip content={t("tooltips.auditAttention")} nested={nested}>
         <span className="inline-flex">
           <StatusBadge tone="warning" className={AUDIT_BADGE_CLASS}>
             {t("setup.checkAttentionBadge")}
@@ -419,6 +438,7 @@ function SeoAuditCheckStatus({ audit }: { audit: SeoAuditSummary }) {
             ? "tooltips.auditWaiting"
             : "tooltips.auditRunning",
         )}
+        nested={nested}
       >
         <span className="inline-flex">
           <StatusBadge
@@ -438,6 +458,7 @@ function SeoAuditCheckStatus({ audit }: { audit: SeoAuditSummary }) {
         content={t(
           state === "failed" ? "tooltips.auditFailed" : "tooltips.auditLate",
         )}
+        nested={nested}
       >
         <span className="inline-flex">
           <StatusBadge

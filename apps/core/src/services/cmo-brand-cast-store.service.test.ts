@@ -197,6 +197,21 @@ describe("cmo-brand-cast-store.service", () => {
 
     const picked = pickBrandCastCharacter(characters, "slot-1", "contrarian");
     expect(picked?.id).toBe("nico");
+    // The presenter of the last video sits the next one out, even when the
+    // angle would pick them again; the one seen longest ago goes next.
+    expect(
+      pickBrandCastCharacter(characters, "slot-1", "contrarian", ["nico"])?.id,
+    ).toBe("mara");
+    expect(
+      pickBrandCastCharacter(characters, "slot-1", "walkthrough", [
+        "mara",
+        "nico",
+        "mara",
+      ])?.id,
+    ).toBe("nico");
+    expect(
+      pickBrandCastCharacter(characters.slice(1), "slot-1", null, ["nico"])?.id,
+    ).toBe("nico");
 
     const assets: Record<string, Buffer> = {};
     const descriptions: Record<string, string> = {};

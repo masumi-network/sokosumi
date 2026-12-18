@@ -110,7 +110,9 @@ export function SeoRefreshQueue({
               <p className="break-words">{row.step}</p>
               {row.explanations.length ? (
                 <details className="text-muted-foreground">
-                  <SeoFoldSummary>{t("explanations")}</SeoFoldSummary>
+                  <SeoFoldSummary className="min-h-10 md:min-h-9">
+                    {t("explanations")}
+                  </SeoFoldSummary>
                   <ul className="list-disc space-y-1 ps-4 pt-2">
                     {row.explanations.map((line, index) => (
                       <li key={`${index}:${line}`} className="break-words">

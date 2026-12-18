@@ -155,15 +155,22 @@ export function SeoActionWorklist({
   const [dismissedOpen, setDismissedOpen] = useState(false);
   // A restored row comes back to the list: the focus follows it there, once the read shows it.
   const [restoreFocusKey, setRestoreFocusKey] = useState<string | null>(null);
+  const [restoringKey, setRestoringKey] = useState<string | null>(null);
   const [highlightFocusKey, setHighlightFocusKey] = useState<string | null>(
     null,
   );
   async function restore(action: ProjectSeoAction) {
-    setFocusKey(seoActionKey(action));
-    setRestoreFocusKey(seoActionKey(action));
-    // A refusal leaves the row, and the focus on its Restore, in the fold.
-    if (!(await model.setActionDismissed(action, false)))
-      setRestoreFocusKey(null);
+    const key = seoActionKey(action);
+    setRestoringKey(key);
+    setFocusKey(key);
+    setRestoreFocusKey(key);
+    try {
+      // A refusal leaves the row, and the focus on its Restore, in the fold.
+      if (!(await model.setActionDismissed(action, false)))
+        setRestoreFocusKey(null);
+    } finally {
+      setRestoringKey((current) => (current === key ? null : current));
+    }
   }
   useSeoWorklistFocus(
     root,
@@ -303,20 +310,22 @@ export function SeoActionWorklist({
           <SeoFoldSummary className="min-h-11 justify-between px-4 py-2 text-sm font-medium">
             {t("actions.dismissed.title", { count: dismissedCount })}
           </SeoFoldSummary>
-          <div className="border-t p-2">
-            <ul
-              role="list"
-              aria-label={t("actions.dismissed.title", {
-                count: dismissedCount,
-              })}
-              className={SEO_ROW_LIST_CLASS}
-            >
-              {dismissed.map((action) => (
+          <ul
+            role="list"
+            aria-label={t("actions.dismissed.title", {
+              count: dismissedCount,
+            })}
+            className="divide-border border-t divide-y [&>li>button]:rounded-none [&>li>button]:border-0 [&>li:last-child>button]:rounded-b-lg"
+          >
+            {dismissed.map((action) => {
+              const key = seoActionKey(action);
+              const restoring = restoringKey === key;
+              return (
                 <SeoWorklistRow
-                  key={seoActionKey(action)}
+                  key={key}
                   action={action}
                   dismissed
-                  highlighted={seoActionKey(action) === highlightedAction}
+                  highlighted={key === highlightedAction}
                   aside={
                     model.data.availableActions.canEdit && (
                       <Button
@@ -324,7 +333,8 @@ export function SeoActionWorklist({
                         size="sm"
                         variant="link"
                         className="text-muted-foreground shrink-0 pe-3"
-                        loading={model.pending}
+                        loading={restoring}
+                        disabled={model.pending && !restoring}
                         onClick={() => void restore(action)}
                       >
                         {t("actions.dismissed.restore")}
@@ -335,23 +345,22 @@ export function SeoActionWorklist({
                   rail={WORKLIST_RAIL.suggestions}
                   model={model}
                   onOpen={() => {
-                    const key = seoActionKey(action);
                     setFocusKey(key);
                     setOpenKey(key);
                     if (shownAction) setShownAction?.(null);
                     if (highlightedAction) setHighlightedAction?.(null);
                   }}
                 />
-              ))}
-              {dismissedEvidence.map((action) => (
-                <DismissedEvidenceRow
-                  key={action.key}
-                  action={action}
-                  model={model}
-                />
-              ))}
-            </ul>
-          </div>
+              );
+            })}
+            {dismissedEvidence.map((action) => (
+              <DismissedEvidenceRow
+                key={action.key}
+                action={action}
+                model={model}
+              />
+            ))}
+          </ul>
         </details>
       )}
       <SeoActionDialog

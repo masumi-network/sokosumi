@@ -603,18 +603,31 @@ const baseEnvSchema = z.object({
     .positive()
     .max(2)
     .default(0.85),
+  /**
+   * The weekly CMO commercial (30 s, 16:9) as a launch film: a six-part
+   * script, fast-cut scenes drawn in HTML and no captions
+   * (`lib/image-studio/launch-film.ts`). `off` makes every commercial the
+   * ordinary edit, which is also what a film falls back to at any failure.
+   * Off unless a deployment turns it on.
+   */
+  CMO_LAUNCH_FILM: z.enum(["on", "off"]).default("off"),
+  /**
+   * Hard AI Gateway spend ceiling in USD for one launch film's script and
+   * director. At the cap the film is rendered from the scenes it has, or the
+   * commercial is cut the ordinary way. Not charged to the owner.
+   */
+  CMO_LAUNCH_FILM_MAX_USD: z.coerce
+    .number()
+    .finite()
+    .positive()
+    .max(10)
+    .default(5),
   /** Maximum flagship calendar pieces routed to the creative harness per month. */
   CMO_CREATIVE_HARNESS_MAX_PER_MONTH: z.coerce
     .number()
     .int()
     .nonnegative()
     .default(12),
-  /** Optional OAuth access token for https://www.ugcformats.com/api/mcp. */
-  UGC_FORMATS_MCP_TOKEN: optionalTrimmedSecretSchema,
-  /** Optional OAuth refresh token to auto-renew UGC_FORMATS_MCP_TOKEN before expiry. */
-  UGC_FORMATS_MCP_REFRESH_TOKEN: optionalTrimmedSecretSchema,
-  /** OAuth client_id paired with UGC_FORMATS_MCP_REFRESH_TOKEN. */
-  UGC_FORMATS_MCP_CLIENT_ID: optionalTrimmedSecretSchema,
   SOKO_BOT_CREDITS_PER_USD: z.coerce.number().positive().default(100),
   SOKO_BOT_MIN_TURN_CREDITS: z.coerce.number().positive().default(0.1),
   /**

@@ -188,6 +188,43 @@ describe("syncLockService", () => {
     expect(lock.ownerToken).toMatch(/^instance-test:/);
   });
 
+  it("takes over a lock its holder stopped renewing, sooner than the lock timeout", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-18T12:00:00Z") });
+    const syncLockService = await getSyncLockService();
+    lockUpsertMock.mockResolvedValue({ key: "launch-film:job-1" });
+    lockUpdateManyMock.mockResolvedValue({ count: 1 });
+    const threshold = () =>
+      lockUpdateManyMock.mock.calls.at(-1)![0].where.OR[2].lockedAt.lt;
+
+    await syncLockService.acquireLock("launch-film:job-1", {
+      staleAfterMs: 60_000,
+    });
+    expect(threshold()).toEqual(new Date("2026-12-18T11:59:00Z"));
+    await syncLockService.acquireLock("launch-film:job-1");
+    expect(threshold()).toEqual(new Date("2026-12-18T11:58:00Z"));
+  });
+
+  it("renews a lock only for its owner, and says when another caller took it over", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-18T12:00:00Z") });
+    const syncLockService = await getSyncLockService();
+    lockUpdateManyRootMock.mockResolvedValueOnce({ count: 1 });
+    expect(
+      await syncLockService.renewLock("launch-film:job-1", "instance:a"),
+    ).toBe(true);
+    expect(lockUpdateManyRootMock).toHaveBeenCalledWith({
+      where: {
+        key: "launch-film:job-1",
+        isLocked: true,
+        lockedBy: "instance:a",
+      },
+      data: { lockedAt: new Date("2026-12-18T12:00:00Z") },
+    });
+    lockUpdateManyRootMock.mockResolvedValueOnce({ count: 0 });
+    expect(
+      await syncLockService.renewLock("launch-film:job-1", "instance:a"),
+    ).toBe(false);
+  });
+
   it("releases only when owner token matches", async () => {
     const syncLockService = await getSyncLockService();
     lockUpdateManyRootMock.mockResolvedValue({ count: 1 });

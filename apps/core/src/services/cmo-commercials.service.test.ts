@@ -4,6 +4,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const {
   projectImageJobFindMany,
   projectImageJobFindFirst,
+  projectImageJobUpdate,
+  reviewRenderedShortVideo,
+  readStoredAssetBytes,
   socialPostFindMany,
   txSocialPostFindMany,
   projectSocialConnectionFindMany,
@@ -22,6 +25,9 @@ const {
 } = vi.hoisted(() => ({
   projectImageJobFindMany: vi.fn(),
   projectImageJobFindFirst: vi.fn(),
+  projectImageJobUpdate: vi.fn(),
+  reviewRenderedShortVideo: vi.fn(),
+  readStoredAssetBytes: vi.fn(),
   socialPostFindMany: vi.fn(),
   txSocialPostFindMany: vi.fn(),
   projectSocialConnectionFindMany: vi.fn(),
@@ -76,12 +82,22 @@ vi.mock("@/lib/db/prisma", () => ({
     projectImageJob: {
       findMany: projectImageJobFindMany,
       findFirst: projectImageJobFindFirst,
+      update: projectImageJobUpdate,
     },
     socialPost: {
       findMany: socialPostFindMany,
     },
     $transaction: serializableTransaction,
   },
+}));
+vi.mock("@/lib/image-studio/short-video-video-review", () => ({
+  reviewRenderedShortVideo,
+}));
+vi.mock("@/services/image-studio-assets.service", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/services/image-studio-assets.service")
+  >()),
+  readStoredAssetBytes,
 }));
 
 vi.mock("@/lib/db/transaction", () => ({
@@ -128,10 +144,13 @@ import {
   generateCmoCalendarEntry,
   setCmoChannelProductionMode,
 } from "@/services/cmo-strategy.service";
+import { expectCoreLog } from "@/test/core-log";
 import {
   autoScheduleCmoCommercial,
   listCmoCommercials,
+  reviewAndScheduleCmoCommercial,
   scheduleCmoCommercial,
+  settleCmoCommercialReview,
 } from "./cmo-commercials.service";
 
 const JOB_ID_1 = "019b1c2d-3e4f-7a8b-9c0d-111122223333";
@@ -1035,7 +1054,7 @@ describe("autoScheduleCmoCommercial", () => {
     },
   };
 
-  it("auto-schedules connected strategy channels with origin, keeps TikTok NEEDS_APPROVAL, and stays idempotent", async () => {
+  it("auto-schedules the horizontal film on X and LinkedIn, leaves the vertical feeds alone, and stays idempotent", async () => {
     projectImageJobFindFirst.mockResolvedValue(succeededJob);
     connectAutoChannels({
       instagram: "conn-ig",
@@ -1043,11 +1062,11 @@ describe("autoScheduleCmoCommercial", () => {
       linkedin: "conn-li",
       x: "conn-x",
     });
-    // Instagram already has an active post for this commercial -> must be skipped (idempotent).
+    // X already has an active post for this commercial -> must be skipped (idempotent).
     txSocialPostFindMany.mockResolvedValueOnce([
       {
-        id: "post-ig-existing",
-        provider: "instagram",
+        id: "post-x-existing",
+        provider: "x",
         status: "SCHEDULED",
         media: [
           {
@@ -1070,24 +1089,9 @@ describe("autoScheduleCmoCommercial", () => {
       now,
     });
 
-    expect(result.channels).toEqual(["tiktok", "x", "linkedin"]);
-    expect(createSocialPost).toHaveBeenCalledTimes(3);
-
-    // TikTok stays strictly NEEDS_APPROVAL with no scheduledAt.
-    expect(createSocialPost).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        socialConnectionId: "conn-tt",
-        agent: true,
-        text: "Ship faster, before Friday. Start free trial",
-      }),
-      mockTx,
-    );
-    expect(createSocialPost.mock.calls[0]?.[0].scheduledAt).toBeUndefined();
-
-    // createSocialPost applies the channel review under its Project lock.
-    expect(createSocialPost).toHaveBeenNthCalledWith(
-      3,
+    expect(result.channels).toEqual(["linkedin"]);
+    expect(createSocialPost).toHaveBeenCalledTimes(1);
+    expect(createSocialPost).toHaveBeenCalledWith(
       expect.objectContaining({
         socialConnectionId: "conn-li",
         commercialJobId: JOB_ID_1,
@@ -1096,18 +1100,6 @@ describe("autoScheduleCmoCommercial", () => {
       }),
       mockTx,
     );
-
-    // X auto-schedules cleanly.
-    expect(createSocialPost).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({
-        socialConnectionId: "conn-x",
-        scheduledAt: expectedAt,
-        timezone: "Europe/Berlin",
-      }),
-      mockTx,
-    );
-    expect(createSocialPost.mock.calls[1]?.[0]).not.toHaveProperty("agent");
   });
 
   it("rechecks a disconnected X account on retry and still schedules LinkedIn", async () => {
@@ -1161,5 +1153,206 @@ describe("autoScheduleCmoCommercial", () => {
 
     expect(result).toEqual({ postIds: [], channels: [] });
     expect(createSocialPost).not.toHaveBeenCalled();
+  });
+
+  describe("after the film review", () => {
+    const film = {
+      brief: {
+        prompt: "Make a commercial for Acme.",
+        durationSeconds: 30,
+        aspectRatio: "16:9",
+      },
+      story: {
+        person: "A founder at a desk",
+        unfinishedJob: "Shipping a release",
+        obstacle: "A failing build",
+        result: "A green build",
+        proof: "Ships in minutes",
+        motif: "A red light",
+        continuity: "Morning office",
+        hook: "Still waiting?",
+        narration: "Ship the release before lunch.",
+        languageCode: "en",
+        cta: "Start free trial",
+        music: "Warm piano",
+        actions: {
+          hero: "Opens a laptop",
+          obstacle: "A light turns red",
+          detail: "A cursor blinks",
+          payoff: "Closes the laptop",
+        },
+      },
+      colors: [],
+      preview: "preview.mp4",
+      planningTokens: 1,
+      processing: false,
+      takes: [
+        { name: "hero", model: "m", prompt: "p", credits: 1, seconds: 5 },
+      ],
+    };
+    const delivered = {
+      ...succeededJob,
+      settings: { ...succeededJob.settings, film },
+      asset: { ...succeededJob.asset, blobPathname: "studio/film.mp4" },
+    };
+    const finding = {
+      severity: "p0",
+      timestampSec: 8,
+      category: "page_collision",
+      detail: "Subtitles sit on the page headline",
+      fix: "Move the subtitles",
+    };
+    const storedReview = () =>
+      projectImageJobUpdate.mock.calls[0]?.[0].data.settings.film.review;
+
+    beforeEach(() => {
+      projectImageJobFindFirst.mockResolvedValue(delivered);
+      connectAutoChannels({ linkedin: "conn-li" });
+    });
+
+    it("stores why a film was held back and schedules nothing", async () => {
+      reviewRenderedShortVideo.mockResolvedValue({ findings: [finding] });
+      const held = expectCoreLog(
+        "warn",
+        "A finished weekly commercial was not auto-scheduled",
+      );
+      const result = await reviewAndScheduleCmoCommercial({
+        jobId: JOB_ID_1,
+        projectId: "proj-1",
+        bytes: Uint8Array.of(1),
+      });
+      const blocked = "8.0s page_collision: Subtitles sit on the page headline";
+      expect(result).toEqual({ blocked, postIds: [], channels: [] });
+      expect(storedReview()).toEqual({ blocked });
+      expect(held[0]?.why).toContain(blocked);
+      expect(createSocialPost).not.toHaveBeenCalled();
+      expect(readStoredAssetBytes).not.toHaveBeenCalled();
+    });
+
+    describe("with a launch plan", () => {
+      const launch = {
+        script: {
+          hook: "Art travels.",
+          buildUp: "From hand to hand.",
+          pivot: "Then a sale meant something new.",
+          problem: "You are still at your desk.",
+          convergence: "What if the mint ran itself?",
+          reveal: "You make it. They choose.",
+        },
+        voice: "voice.mp3",
+        words: [{ word: "Art", start: 0, end: 26 }],
+        brief: "Film length: exactly 30 seconds.",
+      };
+      /** The job as settlement leaves it: the plan on the film, the outcome beside it. */
+      const stored = (launchFilm?: Record<string, unknown>) =>
+        projectImageJobFindFirst.mockResolvedValue({
+          ...delivered,
+          settings: {
+            ...delivered.settings,
+            film: { ...film, launch },
+            ...(launchFilm ? { launchFilm } : {}),
+          },
+        });
+      const reviewedAs = async () => {
+        reviewRenderedShortVideo.mockResolvedValue({ findings: [] });
+        await reviewAndScheduleCmoCommercial({
+          jobId: JOB_ID_1,
+          projectId: "proj-1",
+          bytes: Uint8Array.of(1),
+        });
+        return reviewRenderedShortVideo.mock.calls[0]![0] as {
+          voiceover: string;
+          beatSummary: string;
+        };
+      };
+
+      it("reviews the delivered launch film against its own script and rules", async () => {
+        stored({ cutStartedAt: 1, delivered: true, scenes: 20 });
+        const asked = await reviewedAs();
+        expect(asked.voiceover).toContain("What if the mint ran itself?");
+        expect(asked.beatSummary).toContain(
+          "no subtitles or captions, by design",
+        );
+      });
+
+      it.each([
+        ["fell back to the ordinary edit", { delivered: false }],
+        ["was cut but never recorded as delivered", { cutStartedAt: 1 }],
+        ["has no recorded outcome", undefined],
+      ])("reviews it as the ordinary edit when it %s", async (_, outcome) => {
+        stored(outcome);
+        const asked = await reviewedAs();
+        expect(asked.voiceover).not.toContain("What if the mint ran itself?");
+        expect(asked.beatSummary).not.toContain("by design");
+      });
+    });
+
+    it("schedules a film the review passed and one the reviewer could not watch", async () => {
+      reviewRenderedShortVideo
+        .mockResolvedValueOnce({ findings: [] })
+        .mockRejectedValueOnce(new Error("503"));
+      expectCoreLog(
+        "warn",
+        "The review of a finished commercial could not run",
+      );
+      for (const calls of [1, 2]) {
+        const result = await reviewAndScheduleCmoCommercial({
+          jobId: JOB_ID_1,
+          projectId: "proj-1",
+          bytes: Uint8Array.of(1),
+        });
+        expect(result.channels).toEqual(["linkedin"]);
+        expect(createSocialPost).toHaveBeenCalledTimes(calls);
+      }
+      expect(storedReview()).toEqual({ blocked: null });
+    });
+
+    it("does not watch a reviewed film again", async () => {
+      projectImageJobFindFirst.mockResolvedValue({
+        ...delivered,
+        settings: {
+          ...delivered.settings,
+          film: { ...film, review: { blocked: "8.0s empty_frame: blank" } },
+        },
+      });
+      const result = await reviewAndScheduleCmoCommercial({
+        jobId: JOB_ID_1,
+        projectId: "proj-1",
+      });
+      expect(result.blocked).toBe("8.0s empty_frame: blank");
+      expect(reviewRenderedShortVideo).not.toHaveBeenCalled();
+      expect(projectImageJobUpdate).not.toHaveBeenCalled();
+      expect(createSocialPost).not.toHaveBeenCalled();
+    });
+
+    it("lets the sync review a delivered film its worker never reviewed", async () => {
+      const now = new Date("2026-12-14T11:00:00.000Z");
+      projectImageJobFindMany.mockResolvedValue([
+        {
+          id: JOB_ID_2,
+          settings: { film: { ...film, review: { blocked: null } } },
+        },
+        { id: JOB_ID_1, settings: delivered.settings },
+      ]);
+      readStoredAssetBytes.mockResolvedValue(Uint8Array.of(1));
+      reviewRenderedShortVideo.mockResolvedValue({ findings: [] });
+      await settleCmoCommercialReview("proj-1", now);
+      expect(projectImageJobFindMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            status: "SUCCEEDED",
+            updatedAt: {
+              gte: new Date("2026-12-14T09:00:00.000Z"),
+              lte: new Date("2026-12-14T10:50:00.000Z"),
+            },
+          }),
+        }),
+      );
+      expect(readStoredAssetBytes).toHaveBeenCalledWith("studio/film.mp4");
+      expect(projectImageJobUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: JOB_ID_1 } }),
+      );
+      expect(createSocialPost).toHaveBeenCalledOnce();
+    });
   });
 });

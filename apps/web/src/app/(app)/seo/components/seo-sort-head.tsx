@@ -27,7 +27,7 @@ export function SeoSortHead({
       <button
         ref={ref}
         type="button"
-        className="hover:text-foreground focus-visible:ring-ring inline-flex items-center gap-1 rounded-sm font-medium focus-visible:ring-2 focus-visible:outline-none"
+        className="hover:text-foreground focus-visible:ring-ring focus-visible:ring-offset-background inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-sm py-1 font-medium focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
         onClick={onSort}
       >
         {label}
