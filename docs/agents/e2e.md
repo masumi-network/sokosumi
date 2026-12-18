@@ -24,7 +24,7 @@ Install engines once with `pnpm --filter web exec playwright install chromium we
 
 ### Traps
 
-- **Root font size.** WebKit's default root measured 13px on mini-dev (16rem was 208px). When an assertion depends on rem, set a 16px root in the test and restore it after each case.
+- **Root font size.** WebKit's default root measured 13px on a Mac (16rem was 208px). When an assertion depends on rem, set a 16px root in the test and restore it after each case.
 - **Clicks off screen.** Playwright scrolls a control into view before clicking. Linux WebKit once lost a click on a row low in a seven-row fixture (cause unconfirmed). Mount only the case's own element and assert the click reached it.
 - **Touch.** Name the file `*.touch.browser.test.ts(x)` for the iPhone 15 touch context. Resizing the viewport alone keeps desktop hover. For a tap in the test iframe, use Playwright's bounding box in main-frame coordinates. TanStack caches its iOS check at import, so an iPhone user-agent case lives in its own file.
 - **Shared state.** Browser contexts share storage and keyboard modality across cases. Setup clears local and session storage before each case.
