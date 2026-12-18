@@ -203,7 +203,7 @@ export async function renderCommercial(
         start: demo.start / fps,
         end: demo.end / fps,
         style: "Label" as const,
-        text: input.brief.product ?? input.brand,
+        text: input.brief.product?.trim() || input.brand.trim(),
       },
       {
         start: proof.start / fps,
@@ -270,7 +270,12 @@ export async function renderCommercial(
       },
       input.story.hook,
       {
-        text: [input.card?.text ?? input.brand, input.story.cta].join("  ·  "),
+        text: [
+          input.card?.text.trim() || input.brand.trim(),
+          input.story.cta.trim(),
+        ]
+          .filter(Boolean)
+          .join("  ·  "),
         dark: input.card?.dark ?? true,
       },
       { ...layout, text: { ...layout.text, label: 48 } },

@@ -36,6 +36,7 @@ import pLimit from "p-limit";
 import type { z } from "zod";
 import { LIMITS } from "@/config/constants";
 import { getBetterAuthPublicBaseUrl, getEnv } from "@/config/env";
+import { projectBrandName } from "@/helpers/cmo-project-name";
 import { DriveFileDownloadError } from "@/helpers/drive-file-download";
 import {
   badRequest,
@@ -104,8 +105,10 @@ import { RECRAFT_VECTOR_ENDPOINT } from "@/lib/image-studio/catalog-overrides";
 import {
   advanceFilm,
   briefSchema,
+  commercialEdit,
   commercialShots,
   creditsPerCommercialVideo,
+  FILM_FPS,
   type Film,
   fallbackFailedShotToGateway,
   filmCredits,
@@ -3472,7 +3475,7 @@ async function commercialSources(
   });
   const page = shapePagePathname(settings);
   return {
-    brand: project.name,
+    brand: projectBrandName(project.name),
     pictures: await Promise.all(
       settings.picturePathnames.map((p) =>
         readAssetBytes(p, LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES),
@@ -3580,7 +3583,13 @@ async function prepareCommercial(
     { ...settings, languageCode: story.languageCode, hookLine: story.hook },
   );
   step("voice_unavailable", "voice_limit");
-  const voiceLimit = brief.durationSeconds === 15 ? 9.25 : 19;
+  const payoffCut = commercialEdit(brief.durationSeconds).find(
+    (cut) => cut.source === "payoff",
+  );
+  if (!payoffCut) {
+    throw new Error("Missing payoff cut in commercial timeline");
+  }
+  const voiceLimit = payoffCut.start / FILM_FPS;
   if (
     !spoken.words.length ||
     spoken.words.at(-1)!.end > voiceLimit ||
@@ -6602,7 +6611,8 @@ async function makeShortVideo(
           endCard: project ? await loadTalkingVideoEndCard(project) : null,
           brandName:
             storyboard && project
-              ? (siteAddress(project.websiteUrl) ?? project.name)
+              ? (siteAddress(project.websiteUrl) ??
+                projectBrandName(project.name))
               : "",
         })),
       loadStudioBrand(job.projectId),

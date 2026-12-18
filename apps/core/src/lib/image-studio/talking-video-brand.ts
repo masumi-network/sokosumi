@@ -1,6 +1,7 @@
 import { ssrfSafeFetch } from "@sokosumi/net";
 import { isOwnedProjectLogoUrl } from "@sokosumi/utils";
 
+import { projectBrandName } from "@/helpers/cmo-project-name";
 import { BrowserBusy, capturePage, withBrowser } from "@/lib/site-capture";
 
 import { END_CARD_LOGO_BOX } from "./talking-video-edit";
@@ -138,7 +139,7 @@ export async function loadTalkingVideoEndCard(project: {
     if (bytes.byteLength > MAX_LOGO_BYTES) return null;
     return {
       ...(await fitEndCardLogo(bytes)),
-      text: siteAddress(project.websiteUrl) ?? project.name,
+      text: siteAddress(project.websiteUrl) ?? projectBrandName(project.name),
     };
   } catch {
     return null;

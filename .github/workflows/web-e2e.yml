@@ -35,6 +35,11 @@ jobs:
       CORE_APP_BASE_URL: http://localhost:8787
       NEXT_PUBLIC_CORE_APP_BASE_URL: http://localhost:8787
       BETTER_AUTH_URL: http://localhost:8787
+      # Sign-up journeys meet a Soko Bot that answers without a model.
+      SOKO_BOT_ENABLED: "true"
+      SOKO_BOT_RUNTIME_ADAPTER: in-memory
+      # Turns on setup's connect step. Nothing is connected, so nothing calls Composio.
+      COMPOSIO_API_KEY: ak_e2e_placeholder
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
