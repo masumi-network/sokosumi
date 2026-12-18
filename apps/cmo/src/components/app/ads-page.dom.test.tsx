@@ -65,6 +65,7 @@ it("opens a Search draft for review without launching and lists a linked campaig
   expect(page?.textContent).toContain("Meet the launch team");
   expect(page?.textContent?.match(/Acme trial, search/g)).toHaveLength(1);
   expect(page?.textContent).toContain("€48.20 spent");
+  expect(page?.textContent).toContain("2.70% CTR");
   const button = page?.querySelector<HTMLButtonElement>(
     '[aria-label="Review ad: Book a launch window"]',
   );

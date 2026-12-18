@@ -110,6 +110,17 @@ beforeEach(() => {
 });
 
 describe("POST /v1/webhooks/polar: order.paid for a Project top-up", () => {
+  it("never routes an unbound ad purchase to the work credit engine", async () => {
+    m.verifyPolarWebhook.mockResolvedValue(
+      topUpPaid({ metadata: { kind: "ad-credits" } }),
+    );
+    expect((await post()).status).toBe(200);
+    expect(m.prisma.transaction.create).not.toHaveBeenCalled();
+    expect(m.captureMessage).toHaveBeenCalledWith(
+      "Polar ad payment needs manual review",
+      expect.anything(),
+    );
+  });
   it("grants the pack's credits to the organization for the Project, for 12 months", async () => {
     m.verifyPolarWebhook.mockResolvedValue(topUpPaid());
 

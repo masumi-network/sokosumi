@@ -5,7 +5,16 @@ import {
   ComposioConfigError,
 } from "@/clients/composio.client";
 import { ComposioToolError } from "@/clients/social-post-providers/tools";
+import type { AdRange } from "@/lib/ads/campaigns";
+import prisma from "@/lib/db/prisma";
+import { managedReportingAccount } from "@/services/cmo-ad-tuning.service";
+import { CmoConflictError } from "@/services/cmo-cuso.service";
+import {
+  listManagedCampaigns,
+  resolveManagedTargeting,
+} from "@/services/cmo-managed-campaign.service";
 import { listProjectAdAccounts } from "@/services/project-ad-accounts.service";
+import { isTestCopyProject } from "@/services/project-test-copy";
 import {
   SokoBotRefusedUnsentError,
   SokoBotRuntimeValidationError,
@@ -81,4 +90,102 @@ export function parseAdSpec<S extends z.ZodType>(schema: S, value: unknown) {
         .join("; "),
     );
   return spec.data;
+}
+
+// listProjectAdAccounts checks the workspace boundary before the project-only
+// managed lookup. It reads local rows and never asks a connected provider.
+export async function cmoRuntimeAccounts(
+  projectId: string,
+  workspaceId: string,
+) {
+  const local = await callAds(() =>
+    listProjectAdAccounts({ projectId, workspaceId }),
+  );
+  const managed = (await isTestCopyProject(projectId))
+    ? null
+    : await managedReportingAccount(prisma, projectId);
+  return {
+    managed,
+    meta: local.filter((account) => account.provider === "meta_ads"),
+  };
+}
+
+interface CmoAccountScope {
+  projectId: string;
+  workspaceId: string;
+  accountId: string;
+}
+
+async function cmoGoogleAccount(scope: CmoAccountScope) {
+  const { managed, meta } = await cmoRuntimeAccounts(
+    scope.projectId,
+    scope.workspaceId,
+  );
+  if (!managed || managed.id !== scope.accountId) {
+    if (meta.some((account) => account.id === scope.accountId)) return null;
+    throw new SokoBotRefusedUnsentError(
+      "Ad account not found in this Project; use an id from list_ad_accounts",
+    );
+  }
+  return managed;
+}
+
+export async function readCmoTargeting(
+  scope: CmoAccountScope,
+  location?: string,
+) {
+  const account = await cmoGoogleAccount(scope);
+  if (!account)
+    throw new SokoBotRefusedUnsentError(
+      "Targeting lookup is only available for Google Ads.",
+    );
+  const note =
+    "Managed Google Ads takes two-letter ISO language codes. A language list is unavailable.";
+  if (!location) return { note };
+  try {
+    const { locationIds, locationType } = await resolveManagedTargeting(
+      account.platformAdAccountId,
+      { location },
+    );
+    return {
+      note,
+      locations: locationIds.map((id) => ({
+        id,
+        name: location,
+        targetType: locationType,
+      })),
+    };
+  } catch (error) {
+    if (error instanceof CmoConflictError)
+      throw new SokoBotRefusedUnsentError(error.message);
+    throw new SokoBotRuntimeValidationError(
+      "Managed Google Ads targeting is unavailable.",
+      { cause: error },
+    );
+  }
+}
+
+export async function readCmoCampaigns(
+  scope: CmoAccountScope & { range: AdRange },
+) {
+  const managed = await cmoGoogleAccount(scope);
+  if (!managed) return null;
+  try {
+    const rows = await listManagedCampaigns(
+      managed.platformAdAccountId,
+      scope.range,
+    );
+    return {
+      campaigns: rows.map(
+        ({ providerId: _providerId, ...campaign }) => campaign,
+      ),
+      currency: managed.currency,
+      range: scope.range,
+    };
+  } catch (error) {
+    throw new SokoBotRuntimeValidationError(
+      "Managed Google Ads results are unavailable.",
+      { cause: error },
+    );
+  }
 }

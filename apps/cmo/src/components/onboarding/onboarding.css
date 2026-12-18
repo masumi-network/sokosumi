@@ -1,5 +1,5 @@
 /*
- * First run, five steps. Headerless centred column that Cuso leads: animated
+ * First run, six steps. Headerless centred column that Cuso leads: animated
  * Cuso, what he says, the one thing to do, then details in clean 1px cards and
  * folds. Buttons keep the crisp Iris shadow; inputs and cards stay calm on 1px
  * hairlines with zero heavy ink shadows. Tokens only; they come from globals.css.
@@ -1945,7 +1945,7 @@ label.ob-google-row {
   color: var(--muted);
 }
 
-/* ── Step 4: Subscribe (the CMO plan checkout) ── */
+/* ── Step 5: Subscribe (the CMO plan checkout) ── */
 .ob-checkout {
   display: grid;
   justify-items: center;
@@ -1998,8 +1998,49 @@ label.ob-google-row {
 }
 
 /* Monthly / Yearly is the page's one switch, so it reads a size up. */
+.ob-tabs.ob-billing {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  justify-items: stretch;
+  position: relative;
+  isolation: isolate;
+  column-gap: 0;
+  width: min(100%, 236px);
+  padding: 4px 4px 0;
+}
+
+.ob-billing::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 48px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  z-index: -1;
+}
+
+.ob-checkout .ob-billing button {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.ob-checkout .ob-billing button[aria-pressed="true"] {
+  background: var(--card);
+  border-color: var(--control-line-strong);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.ob-checkout .ob-billing button[aria-pressed="false"]:hover {
+  color: var(--foreground);
+}
+
 .ob-billing button {
   display: inline-flex;
+  justify-content: center;
   align-items: center;
   gap: 8px;
   height: 40px;
@@ -2007,19 +2048,17 @@ label.ob-google-row {
   font-size: 0.875rem;
 }
 
-/* The yearly saving as a count pill: ink with inverted text. */
-.ob-save {
-  padding: 2px 8px;
-  border-radius: var(--radius);
-  background: var(--strip);
-  color: var(--strip-foreground);
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-
-.ob-save-vip {
-  background: var(--primary);
-  color: var(--primary-foreground);
+/* The yearly saving as a count pill: ink with inverted text.
+   Replaced by a plain caption so the billing buttons stay equal in size. */
+.ob-yearly-note {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  text-align: center;
 }
 
 /* Lightweight VIP/referral offer note above the billing toggle (no outer capsule). */
@@ -2138,6 +2177,133 @@ label.ob-google-row {
   z-index: -1;
   border-top: 1px solid var(--border);
   background: var(--background);
+}
+
+/* Why the checkout did not open, on the button that was pressed. */
+.ob-start > .alert {
+  margin-bottom: 8px;
+}
+
+.ob-order {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: 12px;
+}
+
+.ob-order-summary {
+  display: grid;
+  gap: 12px;
+  align-content: center;
+  min-width: 0;
+  padding: 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--card);
+}
+
+.ob-order-summary h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0;
+}
+
+/* The separate order summary sits beside the budget, so the amount, what it
+   adds up to and the button that charges it read as one. It is an add-on,
+   so it is a picker like a plan card: a hairline until its box is ticked,
+   then the strong line and the tint. The full panel now lines up with the
+   plan group and keeps the mint background in both states. */
+.ob-ad-budget {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--ads-surface);
+}
+
+.ob-ad-budget:has(.ob-ad-budget-pick input:checked) {
+  border-color: var(--control-line-strong);
+}
+
+/* Pointer only: a tap's hover would stay on after the box is unticked and
+   read as still added. */
+@media (hover: hover) {
+  .ob-ad-budget:has(.ob-ad-budget-pick:hover input:enabled) {
+    border-color: var(--control-line-strong);
+  }
+}
+
+/* The box, the name and the Optional tag share a line; what the budget is
+   for sits under the name. The whole block ticks the box. */
+.ob-ad-budget-pick {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 12px 16px;
+  cursor: pointer;
+}
+
+.ob-ad-budget-pick:has(input:disabled) {
+  cursor: default;
+  opacity: 0.35;
+}
+
+.ob-ad-budget-pick input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  cursor: inherit;
+  accent-color: var(--foreground);
+}
+
+.ob-ad-budget-pick input:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.ob-ad-budget-name {
+  font-size: 1rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+}
+
+.ob-ad-budget-about {
+  grid-column: 2 / -1;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+/* The amount and its refill terms start on the box's edge, for the full width. */
+.ob-ad-budget-amount {
+  padding: 4px 16px 16px;
+}
+
+/* A 320px phone keeps the total on one line where it can. */
+@media (max-width: 400px) {
+  .ob-ad-budget-pick {
+    padding-inline: 12px;
+  }
+
+  .ob-ad-budget-amount {
+    padding-inline: 12px;
+  }
+}
+
+.ob-ad-budget .ads-form-field {
+  flex: 1 1 200px;
+  min-width: 0;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+/* 16px text keeps a phone from zooming into the field. */
+.ob-ad-budget .ads-form-field input {
+  width: 100%;
+  min-height: 44px;
+  font-size: 1rem;
+  font-weight: 400;
 }
 
 .ob-selection {
@@ -2286,6 +2452,15 @@ label.ob-google-row {
   .ob-checkout > .ob-plan-options:has(> :nth-child(3):last-child) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+
+  /* Let the order summary use the space alongside the amount on a wide checkout. */
+  .ob-order:has(.ob-order-summary) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ob-order-summary {
+    padding-inline: 24px;
+  }
 }
 
 /* Short laptop viewports (1280x720, 1366x768): tighten vertical rhythm so the
@@ -2306,6 +2481,10 @@ label.ob-google-row {
 
   .ob-checkout > .ob-plan-options {
     margin-top: 8px;
+  }
+
+  .ob-billing::before {
+    height: 44px;
   }
 
   .ob-checkout .ob-billing button {
@@ -2372,7 +2551,7 @@ label.ob-google-row {
   gap: 8px;
 }
 
-/* ── Step 5: Launch ── */
+/* ── Step 6: Launch ── */
 .ob-launch {
   justify-items: center;
 }
@@ -2657,7 +2836,7 @@ label.ob-google-row {
     background: var(--surface);
   }
 
-  /* Five labels are wider than a phone; the other steps keep their number or tick. */
+  /* Six labels are wider than a phone; the other steps keep their number or tick. */
   /* Keep the names of steps the owner can reopen. */
   .ob-step > span,
   .ob-step > button {

@@ -4,7 +4,10 @@ import { ok } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { cmoSubscriptionPlanSchema } from "@/schemas/cmo.schema";
-import { getCmoCatalog } from "@/services/cmo-catalog.service";
+import {
+  getCmoCatalog,
+  maxAdBudgetCents,
+} from "@/services/cmo-catalog.service";
 
 const route = createRoute({
   method: "get",
@@ -27,7 +30,22 @@ const route = createRoute({
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     requireUserAuthContext(c.var.authContext);
-    const { plans } = await getCmoCatalog();
-    return ok(c, z.array(cmoSubscriptionPlanSchema).parse(plans));
+    const { plans, adPlans = [] } = await getCmoCatalog();
+    return ok(
+      c,
+      z.array(cmoSubscriptionPlanSchema).parse(
+        plans.map((plan) => {
+          const enabled = adPlans.some(
+            (p) =>
+              p.tier === plan.tier &&
+              p.interval === plan.interval &&
+              p.priceAmount === plan.priceAmount &&
+              p.currency === plan.currency &&
+              p.credits === plan.credits,
+          );
+          return enabled ? { ...plan, maxAdBudgetCents } : plan;
+        }),
+      ),
+    );
   });
 }

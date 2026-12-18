@@ -529,7 +529,10 @@ export interface CmoBilling {
 }
 
 /** The tier of a plan product; null when Polar's catalog does not answer. */
-async function cmoPlanTier(productId: string): Promise<string | null> {
+async function pendingPlanTier(
+  productId: string,
+  currentTier: string | null,
+): Promise<string | null> {
   const catalog = await getCmoCatalog().catch((error) => {
     recordCoreWarning(
       { operation: "cmo_plan_tier" },
@@ -543,9 +546,11 @@ async function cmoPlanTier(productId: string): Promise<string | null> {
     );
     return null;
   });
-  return (
-    catalog?.plans.find((plan) => plan.productId === productId)?.tier ?? null
-  );
+  const tier =
+    catalog?.plans.find((plan) => plan.productId === productId)?.tier ??
+    catalog?.adPlans?.find((plan) => plan.productId === productId)?.tier ??
+    null;
+  return tier === currentTier ? null : tier;
 }
 
 export interface CmoBillingOverviewRead {
@@ -634,7 +639,10 @@ export async function readCmoBillingAndPaid(
     periodEnd: subscription?.currentPeriodEnd ?? null,
     cancelAtPeriodEnd: subscription?.cancelAtPeriodEnd ?? false,
     pendingTier: subscription?.pendingPolarProductId
-      ? await cmoPlanTier(subscription.pendingPolarProductId)
+      ? await pendingPlanTier(
+          subscription.pendingPolarProductId,
+          subscription.tier,
+        )
       : null,
     hasTesterCredits,
   };
@@ -675,7 +683,10 @@ export async function readCmoBilling(projectId: string): Promise<CmoBilling> {
     periodEnd: subscription?.currentPeriodEnd ?? null,
     cancelAtPeriodEnd: subscription?.cancelAtPeriodEnd ?? false,
     pendingTier: subscription?.pendingPolarProductId
-      ? await cmoPlanTier(subscription.pendingPolarProductId)
+      ? await pendingPlanTier(
+          subscription.pendingPolarProductId,
+          subscription.tier,
+        )
       : null,
     hasTesterCredits: tester !== null,
   };

@@ -10,7 +10,6 @@ import { convertCreditsToCents } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import { err, ok, type Result } from "neverthrow";
 import { z } from "zod";
-
 import {
   type PolarWebhookEvent,
   revokePolarSubscription,
@@ -29,6 +28,11 @@ import { cmoProductMetadataSchema } from "@/services/cmo-catalog.service";
 import { LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
 import { grantPolarCredits } from "@/services/polar-credit-grant.service";
 import { monthOfPaidYear } from "@/services/polar-yearly-grant-sync.service";
+import {
+  enforceMonthlyAdLimit,
+  monthlyAdGrant,
+  recordMonthlyAdGrant,
+} from "./cmo-ad-payment.service";
 
 /** What Polar's events do to a Cuso's CMO subscription and its credits (ADR 0068). */
 
@@ -163,7 +167,7 @@ export function planOfProduct(
   interval: string | null,
 ): CmoPlanOfProduct | null {
   const parsed = cmoProductMetadataSchema.safeParse(metadata);
-  if (!parsed.success || parsed.data.kind !== "plan") return null;
+  if (!parsed.success || parsed.data.kind === "top-up") return null;
   if (interval !== "month" && interval !== "year") return null;
   return { credits: parsed.data.credits, interval, tier: parsed.data.tier };
 }
@@ -434,6 +438,7 @@ export async function handlePolarOrderPaid(
     return;
   }
   const row = upserted.value;
+  const adGrant = monthlyAdGrant(order, row.organizationId);
 
   const amount = convertCreditsToCents(plan.credits);
   // The period this order billed: its own line, because a late delivery
@@ -461,7 +466,17 @@ export async function handlePolarOrderPaid(
       referenceType: CreditBucketReferenceType.POLAR_SUBSCRIPTION_MONTH,
       subscription: { subscriptionRowId: row.id },
     },
-    (tx) => recordLastPaidOrder(tx, null),
+    async (tx) => {
+      await recordLastPaidOrder(tx, null);
+      if (adGrant)
+        await recordMonthlyAdGrant(
+          tx,
+          adGrant,
+          row.projectId,
+          monthStart,
+          paidAt,
+        );
+    },
   );
   if (granted === "not_live") reportNotLive(event, extra);
   if (
@@ -499,6 +514,22 @@ export async function handlePolarOrderPaid(
             .catch(() => undefined),
         ),
       );
+    }
+  }
+  if (adGrant && (granted === "granted" || granted === "already_granted")) {
+    // Start the following invoice at plan-only immediately. The durable sync
+    // retries independently if this delivery or its Polar update is interrupted.
+    try {
+      if (
+        adGrant.refillSubscriptionId &&
+        adGrant.amountCents > 0 &&
+        !row.endedAt
+      ) {
+        const { reconcileAdRefill } = await import("./cmo-ad-renewal.service");
+        await reconcileAdRefill(row.projectId, new Date());
+      }
+    } finally {
+      await enforceMonthlyAdLimit(row.projectId);
     }
   }
   if (granted === "refunded") {

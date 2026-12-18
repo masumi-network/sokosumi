@@ -1,7 +1,5 @@
 import { createHash } from "node:crypto";
 import * as Sentry from "@sentry/node";
-import type { CmoSearchAd } from "@sokosumi/soko-bot";
-import { isProjectAdProvider } from "@/config/ads-providers";
 import { isFirstPartyAppUrl } from "@/config/cors-allow-origin";
 import {
   type AdCampaign,
@@ -9,7 +7,6 @@ import {
   currencyFractionDigits,
 } from "@/lib/ads/campaigns";
 import type { AvailableAdAccount } from "@/lib/ads/composio-tools";
-import { verifyGoogleCurrency } from "@/lib/ads/google-ads";
 import { AD_MARKET_LANGUAGES, AD_MARKET_LOCATIONS } from "@/lib/ads/markets";
 import {
   createPausedMetaAd,
@@ -37,15 +34,12 @@ import {
 } from "@/services/marketing-strategy.service";
 import {
   attachProjectAdAccounts,
-  createProjectAdCampaign,
   finalizeProjectAdConnection,
   initiateProjectAdConnection,
   listProjectAdAccounts,
   listProjectAdCampaigns,
   listProjectAdConnectionChoices,
-  listProjectAdLanguages,
   requireActiveAdAccount,
-  searchProjectAdLocations,
   updateProjectAdCampaign,
 } from "@/services/project-ad-accounts.service";
 import {
@@ -54,7 +48,14 @@ import {
 } from "@/services/project-test-copy";
 import { syncLockService } from "@/services/sync-lock.service";
 import { parseBrandBrain } from "./brand-brain.service";
+import {
+  dailyAdBudget,
+  requireAdBudgetRoom,
+  roundBudget,
+} from "./cmo-ad-budget.service";
+import { listManagedCampaigns } from "./cmo-managed-campaign.service";
 import { cmoCalendarMedia } from "./cmo-media.service";
+import { changeSearchStatus, launchSearch } from "./cmo-search-ads.service";
 import { cmoSeoMarket } from "./cmo-seo-market";
 import { readMarketingPieceText } from "./marketing-strategy-files.service";
 import { getProjectAdMarketProfile } from "./project-ad-market.service";
@@ -100,8 +101,8 @@ export async function connectCmoAds(
     returnUrl: string;
   },
 ): Promise<{ redirectUrl: string }> {
-  if (!isProjectAdProvider(input.provider)) {
-    throw new CmoNotFoundError("CMO connects Google Ads and Meta Ads only");
+  if (input.provider !== "meta_ads") {
+    throw new CmoNotFoundError("Use managed setup for Google Ads");
   }
   if (!isFirstPartyAppUrl(input.returnUrl)) {
     throw new CmoConflictError("The return address must be CMO's own page");
@@ -138,8 +139,20 @@ export async function finalizeCmoAds(
   const scope = scopeOf(cuso);
   const kept = await prisma.projectAdConnection.findUnique({
     where: { composioConnectedAccountId: input.connectionId },
-    select: { id: true },
+    select: { id: true, provider: true, projectId: true },
   });
+  const source =
+    kept ??
+    (await prisma.projectSocialConnectionIntent.findUnique({
+      where: { connectionId: input.connectionId },
+      select: { projectId: true, provider: true, initiatingUserId: true },
+    }));
+  if (
+    source?.provider !== "meta_ads" ||
+    source.projectId !== cuso.projectId ||
+    ("initiatingUserId" in source && source.initiatingUserId !== input.userId)
+  )
+    throw new CmoNotFoundError("Unknown Meta Ads connection");
   if (!kept && input.sessionUri) {
     await completeComposioCallback({
       connectionId: input.connectionId,
@@ -173,6 +186,14 @@ export async function finalizeCmoAds(
   };
 }
 
+async function requireMetaConnection(projectId: string, id: string) {
+  const found = await prisma.projectAdConnection.findFirst({
+    where: { projectId, id, provider: "meta_ads" },
+    select: { id: true },
+  });
+  if (!found) throw new CmoNotFoundError("Unknown Meta Ads connection");
+}
+
 /** The ad accounts a connection reaches, for the owner to pick one. */
 export async function listCmoAdChoices(
   input: CusoTarget & {
@@ -180,6 +201,7 @@ export async function listCmoAdChoices(
   },
 ): Promise<AvailableAdAccount[]> {
   const cuso = await requireAdsOwner(input);
+  await requireMetaConnection(cuso.projectId, input.adConnectionId);
   return listProjectAdConnectionChoices({
     ...scopeOf(cuso),
     adConnectionId: input.adConnectionId,
@@ -194,6 +216,7 @@ export async function chooseCmoAdAccount(
   },
 ): Promise<void> {
   const cuso = await requireAdsOwner(input);
+  await requireMetaConnection(cuso.projectId, input.adConnectionId);
   await attachProjectAdAccounts({
     ...scopeOf(cuso),
     adConnectionId: input.adConnectionId,
@@ -216,8 +239,13 @@ export async function listCmoAdCampaigns(
 ): Promise<CmoAdAccountCampaigns[]> {
   const cuso = await requireCuso(input);
   const scope = scopeOf(cuso);
-  const accounts = await listProjectAdAccounts(scope);
-  return Promise.all(
+  const accounts = (await listProjectAdAccounts(scope)).filter(
+    (a) => a.provider === "meta_ads",
+  );
+  const managed = await prisma.cmoManagedAds.findUnique({
+    where: { projectId: cuso.projectId },
+  });
+  const rows: CmoAdAccountCampaigns[] = await Promise.all(
     accounts.map(async (account) => {
       const summary = {
         id: account.id,
@@ -237,28 +265,28 @@ export async function listCmoAdCampaigns(
       }
     }),
   );
-}
-
-/** The approved plan's ad budget a day: what all running campaigns may spend. */
-export async function dailyAdBudget(cuso: Cuso) {
-  const approved = await approvedMarketingStrategy(cuso.projectId);
-  const plan = parseMarketingPlan(approved?.plan);
-  if (!approved || !plan) {
-    throw new CmoConflictError("Approve a strategy before launching ads");
+  if (
+    managed?.platformAdAccountId &&
+    !(await isTestCopyProject(cuso.projectId))
+  ) {
+    const account = {
+      id: managed.id,
+      name: cuso.businessName,
+      provider: "google_ads",
+      currency: "USD",
+    };
+    try {
+      const data = await listManagedCampaigns(
+        managed.platformAdAccountId,
+        input.range,
+      );
+      const campaigns = data.map(({ providerId: _, ...row }) => row);
+      rows.unshift({ account, campaigns, failed: false });
+    } catch {
+      rows.unshift({ account, campaigns: [], failed: true });
+    }
   }
-  const ads = plan.ads;
-  if (!ads || ads.monthly <= 0) {
-    throw new CmoConflictError(
-      "Your strategy has no ad budget. Ask Cuso to add one, then launch.",
-    );
-  }
-  return {
-    approved,
-    plan,
-    currency: ads.currency.toUpperCase(),
-    monthly: ads.monthly,
-    perDay: ads.monthly / 30,
-  };
+  return rows;
 }
 
 /**
@@ -277,249 +305,6 @@ export async function cmoSearchAdBudget(
     perDay: roundBudget(ads.monthly / 30),
     searchAds: [...files.values()].filter((file) => file.searchAd).length,
   };
-}
-
-/** Money as the owner reads it: "EUR 12.50". */
-function money(amount: number, currency: string): string {
-  return `${currency} ${amount.toFixed(2)}`;
-}
-
-/** What the running campaigns in this currency spend a day, leaving one out. */
-async function runningPerDay(
-  cuso: Cuso,
-  currency: string,
-  leaveOut?: { accountId: string; campaignId: string },
-): Promise<number> {
-  const scope = scopeOf(cuso);
-  const accounts = await listProjectAdAccounts(scope);
-  let total = 0;
-  for (const account of accounts) {
-    const { campaigns } = await listProjectAdCampaigns({
-      ...scope,
-      accountId: account.id,
-      range: "LAST_7_DAYS",
-    });
-    if (campaigns.length >= 1000 || campaigns.some((c) => c.status === "OTHER"))
-      throw new CmoConflictError("Could not verify all running campaigns.");
-    for (const campaign of campaigns) {
-      const left =
-        leaveOut?.accountId === account.id &&
-        leaveOut.campaignId === campaign.id;
-      if (campaign.status === "ACTIVE" && !left) {
-        if (account.currency.toUpperCase() !== currency)
-          throw new CmoConflictError(
-            "A running campaign bills in a different currency. Check the connected accounts.",
-          );
-        if (!campaign.dailyBudget || campaign.dailyBudget < 0)
-          throw new CmoConflictError(
-            "Check the daily budget of every running campaign before starting another ad.",
-          );
-        total += campaign.dailyBudget;
-      }
-    }
-  }
-  return total;
-}
-
-/**
- * Refuses a daily budget that takes the running campaigns past the plan's
- * ad budget, or an account that bills in another currency than the plan.
- */
-export async function requireAdBudgetRoom(input: {
-  cuso: Cuso;
-  account: { id: string; currency: string; provider: string };
-  campaignId?: string;
-  dailyBudget: number;
-}): Promise<void> {
-  const budget = await dailyAdBudget(input.cuso);
-  if (input.account.currency.toUpperCase() !== budget.currency) {
-    throw new CmoConflictError(
-      `Your strategy's ad budget is in ${budget.currency}, but this ad account bills in ${input.account.currency}. Ask Cuso to set the budget in ${input.account.currency}.`,
-    );
-  }
-  const running = await runningPerDay(
-    input.cuso,
-    budget.currency,
-    input.campaignId
-      ? { accountId: input.account.id, campaignId: input.campaignId }
-      : undefined,
-  );
-  if (
-    !(input.dailyBudget > 0) ||
-    Math.round(running * 1e6) + Math.ceil(input.dailyBudget * 1e6) >
-      Math.floor(budget.perDay * 1e6)
-  ) {
-    throw new CmoConflictError(
-      `That would spend ${money(running + input.dailyBudget, budget.currency)} a day, and your strategy allows ${money(budget.perDay, budget.currency)} (${money(budget.monthly, budget.currency)} a month). Pause another ad or raise the budget.`,
-    );
-  }
-  if (input.account.provider === "google_ads") {
-    const active = await requireActiveAdAccount(
-      { ...scopeOf(input.cuso), accountId: input.account.id },
-      { provider: "google_ads", notFound: "Google Ads account not found" },
-    );
-    await verifyGoogleCurrency({
-      ...active.connected,
-      customerId: active.externalAccountId,
-      currency: budget.currency,
-    });
-  }
-}
-
-/** Google's ids for where and in which language the ad runs. */
-async function googleTargeting(
-  scope: { projectId: string; workspaceId: string; accountId: string },
-  ad: CmoSearchAd,
-): Promise<{ locationIds: string[]; languageIds: string[] }> {
-  const location = ad.location
-    ? (await searchProjectAdLocations({ ...scope, q: ad.location }))
-        .locations[0]
-    : undefined;
-  const language = ad.language
-    ? (await listProjectAdLanguages(scope)).languages.find(
-        (candidate) => candidate.code.toLowerCase() === ad.language,
-      )
-    : undefined;
-  return {
-    locationIds: location ? [location.id] : [],
-    languageIds: language ? [language.id] : [],
-  };
-}
-
-/** Cents are what Google charges: a budget with more decimals is refused. */
-function roundBudget(amount: number): number {
-  return Math.floor(amount * 100) / 100;
-}
-
-/**
- * Searches no small business wants to pay for, whatever it sells: people
- * looking for a job there or for a pirated copy.
- */
-export const CMO_NEGATIVE_KEYWORDS = [
-  "jobs",
-  "job",
-  "career",
-  "careers",
-  "salary",
-  "hiring",
-  "internship",
-  "torrent",
-  "crack",
-] as const;
-
-/** A day's budget buys at least this many clicks, whatever one costs. */
-const MIN_CLICKS_PER_DAY = 3;
-
-/**
- * The most one click may cost: Cuso's ceiling from the keyword prices, and
- * never so much that a few clicks spend the whole day.
- */
-export function cmoMaxCpc(dailyBudget: number, cusoMaxCpc?: number): number {
-  const ceiling = roundBudget(dailyBudget / MIN_CLICKS_PER_DAY);
-  return Math.max(
-    0.01,
-    cusoMaxCpc ? Math.min(roundBudget(cusoMaxCpc), ceiling) : ceiling,
-  );
-}
-
-/**
- * Launches a search ad Cuso wrote: Core builds the Google campaign from its
- * parts in the Project's Google Ads account, with an equal share of the
- * plan's daily ad budget, then starts it. A piece launched before is started
- * again. Only an owner or admin launches.
- */
-async function launchSearch(
-  input: CusoTarget & {
-    entryId: string;
-  },
-  cuso: Cuso,
-): Promise<void> {
-  const scope = scopeOf(cuso);
-  const budget = await dailyAdBudget(cuso);
-  const files = await listMarketingStrategyFiles(budget.approved);
-  const piece = files.get(input.entryId);
-  const entry = budget.plan.calendar.find((item) => item.id === input.entryId);
-  if (!piece?.searchAd || !entry) {
-    throw new CmoNotFoundError("That ad is not written yet");
-  }
-  if (piece.adCampaign) {
-    await changeStatus(
-      {
-        userId: input.userId,
-        projectId: input.projectId,
-        ...piece.adCampaign,
-        status: "ACTIVE",
-      },
-      cuso,
-    );
-    return;
-  }
-  const account = (await listProjectAdAccounts(scope)).find(
-    (candidate) => candidate.provider === "google_ads",
-  );
-  if (!account) {
-    throw new CmoConflictError("Connect a Google Ads account first");
-  }
-  // Every search ad in the plan gets the same share of the daily budget.
-  const searchAds = [...files.values()].filter((file) => file.searchAd).length;
-  const dailyBudget = roundBudget(budget.perDay / Math.max(searchAds, 1));
-  if (dailyBudget <= 0) {
-    throw new CmoConflictError("Your ad budget is too small for a daily ad");
-  }
-  await requireAdBudgetRoom({ cuso, account, dailyBudget });
-  const ad = piece.searchAd;
-  const targeting = await googleTargeting(
-    { ...scope, accountId: account.id },
-    ad,
-  );
-  // An ad without a place runs worldwide, which a local budget cannot afford.
-  if (targeting.locationIds.length === 0) {
-    throw new CmoConflictError(
-      ad.location
-        ? `Google does not know the place "${ad.location}". Ask Cuso to name the country or city as Google names it.`
-        : "This ad does not say where it runs yet. Ask Cuso to add the country or city you serve.",
-    );
-  }
-  const { id: campaignId } = await createProjectAdCampaign({
-    ...scope,
-    accountId: account.id,
-    userId: input.userId,
-    organizationId: (await cmoPayer(cuso)).organizationId,
-    name: `${entry.title} (CMO)`,
-    dailyBudget,
-    google: {
-      type: "SEARCH",
-      ...targeting,
-      finalUrl: ad.finalUrl,
-      maxCpc: cmoMaxCpc(dailyBudget, ad.maxCpc),
-      keywords: ad.keywords.map((text) => ({ text, matchType: "PHRASE" })),
-      negativeKeywords: [
-        ...CMO_NEGATIVE_KEYWORDS,
-        ...(ad.negativeKeywords ?? []),
-      ],
-      headlines: ad.headlines,
-      descriptions: ad.descriptions,
-      ...(ad.path1 ? { path1: ad.path1 } : {}),
-      ...(ad.path2 ? { path2: ad.path2 } : {}),
-      ...(ad.callouts?.length ? { callouts: ad.callouts } : {}),
-    },
-  });
-  // Kept before it starts, so a failed start leaves a paused campaign to retry.
-  await prisma.marketingStrategyFile.update({
-    where: {
-      marketingStrategyId_entryId: {
-        marketingStrategyId: budget.approved.id,
-        entryId: input.entryId,
-      },
-    },
-    data: { adAccountId: account.id, adCampaignId: campaignId },
-  });
-  await updateProjectAdCampaign({
-    ...scope,
-    accountId: account.id,
-    campaignId,
-    status: "ACTIVE",
-  });
 }
 
 const META_AD_CHANNELS = new Set(["meta_ads", "meta", "ads"]);
@@ -874,11 +659,18 @@ async function changeStatus(
   cuso: Cuso,
 ): Promise<void> {
   const scope = scopeOf(cuso);
-  if (input.status === "ACTIVE") {
-    const account = (await listProjectAdAccounts(scope)).find(
-      (candidate) => candidate.id === input.accountId,
+  const account = (await listProjectAdAccounts(scope)).find(
+    (candidate) =>
+      candidate.id === input.accountId && candidate.provider === "meta_ads",
+  );
+  if (!account)
+    return changeSearchStatus(
+      cuso,
+      input.accountId,
+      input.campaignId,
+      input.status,
     );
-    if (!account) throw new CmoNotFoundError("Ad account not found");
+  if (input.status === "ACTIVE") {
     const { campaigns } = await listProjectAdCampaigns({
       ...scope,
       accountId: account.id,

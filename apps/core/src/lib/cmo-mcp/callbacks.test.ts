@@ -200,7 +200,7 @@ function adAccounts(campaign: { dailyBudget?: number; name?: string } = {}) {
       account: {
         id: ACCOUNT_ID,
         name: "Acme Search",
-        provider: "google_ads",
+        provider: "meta_ads",
         currency: "USD",
       },
       campaigns: [
@@ -217,37 +217,16 @@ function adAccounts(campaign: { dailyBudget?: number; name?: string } = {}) {
   ];
 }
 
-function campaignDetails() {
+function metaPreview() {
   return {
-    campaign: {
-      startDate: null as string | null,
-      endDate: null as string | null,
-    },
-    targeting: {
-      locations: [] as { canonicalName: string }[],
-      languages: [] as { name: string }[],
-    },
-    callouts: [] as { text: string }[],
-    keywords: [
-      {
-        id: "kw-1",
-        text: "invoice software",
-        matchType: "PHRASE",
-        status: "ENABLED",
-        approvalStatus: null,
-      },
-    ],
-    ad: {
-      id: "ad-1",
-      finalUrl: "https://acme.io/invoices",
-      search: {
-        headlines: ["Invoices in one click"],
-        descriptions: ["Send your first invoice today."],
-        path1: null,
-        path2: null,
-      },
-    },
-    sitelinks: [],
+    headline: "Invoices in one click",
+    primary: "Invoice software",
+    description: "Send your first invoice today.",
+    button: "Shop",
+    url: "https://acme.io/invoices",
+    media: { kind: "image" },
+    country: "US",
+    language: "en",
   };
 }
 
@@ -266,8 +245,9 @@ describe("CMO MCP zero-website browser callbacks", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.requireCuso.mockResolvedValue(CUSO);
-    mocks.assertCmoAdCampaignLaunchable.mockResolvedValue({ metaPack: null });
-    mocks.getProjectAdCampaignDetails.mockResolvedValue(campaignDetails());
+    mocks.assertCmoAdCampaignLaunchable.mockResolvedValue({
+      metaPack: { preview: metaPreview() },
+    });
     mocks.publicDriveUrl.mockImplementation(
       async (pathname: string) => `https://blob.example/${pathname}`,
     );
@@ -928,7 +908,7 @@ describe("CMO MCP zero-website browser callbacks", () => {
     });
   }
 
-  it("shows budget, keywords, ad texts and landing page on the resume page and resumes once", async () => {
+  it("shows the Meta budget, audience, ad texts and landing page on the resume page and resumes once", async () => {
     const app = createCmoMcpCallbacksRouter();
     const link = await resumeLink();
 
@@ -939,14 +919,11 @@ describe("CMO MCP zero-website browser callbacks", () => {
     expect(getRes.status).toBe(200);
     expect(getHtml).toContain("Search Core");
     expect(getHtml).toContain("USD 25.00/day");
-    expect(getHtml).toContain("Keyword (PHRASE, ENABLED): invoice software");
+    expect(getHtml).toContain("Audience: US, en");
     expect(getHtml).toContain("Headline: Invoices in one click");
     expect(getHtml).toContain("Description: Send your first invoice today.");
     expect(getHtml).toContain("Landing page: https://acme.io/invoices");
-    expect(getHtml).toContain("Countries: all countries");
-    expect(getHtml).toContain("Languages: all languages");
-    expect(getHtml).toContain("Starts: when you approve");
-    expect(getHtml).toContain("Ends: no end date");
+    expect(getHtml).toContain("Media: image");
     expect(mocks.setCmoAdCampaignStatus).not.toHaveBeenCalled();
 
     const postRes = await postApproval(app, link.token);
@@ -980,71 +957,21 @@ describe("CMO MCP zero-website browser callbacks", () => {
   });
 
   it.each([
-    [
-      "keywords",
-      {
-        keywords: [
-          {
-            id: "kw-2",
-            text: "free crypto giveaway",
-            matchType: "BROAD",
-            status: "ENABLED",
-            approvalStatus: null,
-          },
-        ],
-      },
-    ],
-    [
-      "ad texts",
-      {
-        ad: {
-          ...campaignDetails().ad,
-          search: {
-            headlines: ["Something else entirely"],
-            descriptions: ["Send your first invoice today."],
-            path1: null,
-            path2: null,
-          },
-        },
-      },
-    ],
-    [
-      "landing page",
-      { ad: { ...campaignDetails().ad, finalUrl: "https://evil.example/" } },
-    ],
-    [
-      "countries",
-      {
-        targeting: {
-          locations: [{ canonicalName: "Berlin,Berlin,Germany" }],
-          languages: [],
-        },
-      },
-    ],
-    [
-      "languages",
-      { targeting: { locations: [], languages: [{ name: "German" }] } },
-    ],
-    ["dates", { campaign: { startDate: null, endDate: "2027-01-31" } }],
-    ["callouts", { callouts: [{ text: "Free shipping" }] }],
-    [
-      "shown address",
-      {
-        ad: {
-          ...campaignDetails().ad,
-          search: { ...campaignDetails().ad.search, path1: "deals" },
-        },
-      },
-    ],
+    ["headline", { headline: "Different offer" }],
+    ["text", { primary: "Different text" }],
+    ["description", { description: "New description" }],
+    ["landing page", { url: "https://other.example/" }],
+    ["country", { country: "DE" }],
+    ["language", { language: "de" }],
+    ["button", { button: "Contact" }],
+    ["media kind", { media: { kind: "video" } }],
   ])(
     "refuses to resume when the %s changed after the link was made",
     async (_what, change) => {
       const app = createCmoMcpCallbacksRouter();
       const link = await resumeLink();
-
-      mocks.getProjectAdCampaignDetails.mockResolvedValue({
-        ...campaignDetails(),
-        ...change,
+      mocks.assertCmoAdCampaignLaunchable.mockResolvedValue({
+        metaPack: { preview: { ...metaPreview(), ...change } },
       });
       const res = await postApproval(app, link.token);
       expect(res.status).toBe(409);
@@ -1071,48 +998,27 @@ describe("CMO MCP zero-website browser callbacks", () => {
     expect(mocks.setCmoAdCampaignStatus).not.toHaveBeenCalled();
   });
 
-  it("keeps a resume link valid when Google only reorders texts or reviews a keyword", async () => {
-    const two = {
-      ...campaignDetails(),
-      ad: {
-        ...campaignDetails().ad,
-        search: {
-          ...campaignDetails().ad.search,
-          headlines: ["Invoices in one click", "Get paid faster"],
-        },
-      },
-    };
-    mocks.getProjectAdCampaignDetails.mockResolvedValue(two);
-    const app = createCmoMcpCallbacksRouter();
-    const link = await resumeLink();
-
-    mocks.getProjectAdCampaignDetails.mockResolvedValue({
-      ...two,
-      keywords: [{ ...two.keywords[0], approvalStatus: "APPROVED" }],
-      ad: {
-        ...two.ad,
-        search: {
-          ...two.ad.search,
-          headlines: ["Get paid faster", "Invoices in one click"],
-        },
-      },
-    });
-    expect((await postApproval(app, link.token)).status).toBe(200);
-  });
-
-  it("mints no resume snapshot for a campaign whose ads it cannot show", async () => {
-    mocks.getProjectAdCampaignDetails.mockResolvedValue({
-      ...campaignDetails(),
-      ad: null,
-    });
+  it("keeps managed Google approval in CMO without reading a connected account", async () => {
+    const accounts = adAccounts();
+    accounts[0]!.account.provider = "google_ads";
+    mocks.listCmoAdCampaigns.mockResolvedValue(accounts);
     const snapshot = await readAdResumeApprovalSnapshot(CUSO, USER_ID, {
       accountId: ACCOUNT_ID,
       campaignId: "camp-1",
     });
     expect(snapshot.ok).toBe(false);
-    expect(snapshot.ok ? "" : snapshot.message).toContain(
-      "no ad or more than one",
-    );
+    expect(snapshot.ok ? "" : snapshot.message).toContain("in CMO");
+    expect(mocks.getProjectAdCampaignDetails).not.toHaveBeenCalled();
+    expect(mocks.setCmoAdCampaignStatus).not.toHaveBeenCalled();
+  });
+
+  it("mints no resume snapshot without a complete Meta package", async () => {
+    mocks.assertCmoAdCampaignLaunchable.mockResolvedValue({ metaPack: null });
+    const snapshot = await readAdResumeApprovalSnapshot(CUSO, USER_ID, {
+      accountId: ACCOUNT_ID,
+      campaignId: "camp-1",
+    });
+    expect(snapshot.ok).toBe(false);
   });
 
   it("gives the click back when the ad network fails to start the campaign", async () => {
@@ -1121,11 +1027,11 @@ describe("CMO MCP zero-website browser callbacks", () => {
     mocks.verificationCreate.mockClear();
 
     mocks.setCmoAdCampaignStatus.mockRejectedValueOnce(
-      new mocks.CmoError("Google Ads did not answer. Try again."),
+      new mocks.CmoError("Meta Ads did not answer. Try again."),
     );
     const res = await postApproval(app, link.token);
     expect(res.status).toBe(409);
-    expect(await res.text()).toContain("Google Ads did not answer");
+    expect(await res.text()).toContain("Meta Ads did not answer");
     expect(mocks.verificationCreate).toHaveBeenCalledTimes(1);
     expect(mocks.verificationCreate.mock.calls[0]?.[0].data.identifier).toMatch(
       /^cmo_mcp_approval:/,

@@ -96,7 +96,7 @@ export function AdsPanel({
       ) : null}
       {!connected ? (
         <p className="muted">
-          Connect Google Ads or Meta Ads in{" "}
+          Set up Google ads or connect Meta Ads in{" "}
           <ViewLink view="channels" open={openView}>
             Channels
           </ViewLink>{" "}
@@ -133,16 +133,36 @@ export function AdsPanel({
                   </span>
                 ) : null}
                 <span className="note num">
-                  {money(campaign.spend, account.currency)} spent ·{" "}
-                  {openEntry
-                    ? campaign.impressions.toLocaleString("en") +
-                      " impressions · "
-                    : null}
-                  {campaign.clicks} clicks
-                  {campaign.conversions === null
-                    ? ""
-                    : ` · ${campaign.conversions} sign-ups or sales`}
-                  {openEntry ? null : " · last 7 days"}
+                  {account.provider === "google_ads" &&
+                  campaign.impressions === 0 &&
+                  !campaign.spend &&
+                  !campaign.clicks ? (
+                    "No numbers yet. Google can report spend up to three days late."
+                  ) : (
+                    <>
+                      {money(campaign.spend, account.currency)} spent ·{" "}
+                      {openEntry
+                        ? campaign.impressions.toLocaleString("en") +
+                          " impressions · "
+                        : null}
+                      {campaign.clicks} clicks
+                      {campaign.ctr === null
+                        ? ""
+                        : ` · ${(campaign.ctr * 100).toFixed(2)}% CTR`}
+                      {campaign.conversions === null
+                        ? ""
+                        : ` · ${campaign.conversions} sign-ups or sales`}
+                      {openEntry ? null : " · last 7 days"}
+                    </>
+                  )}
+                  {campaign.endDate ? ` · Ends ${campaign.endDate} UTC` : null}
+                  {campaign.reviewStatus === "in_review" ||
+                  campaign.reviewStatus === "pending"
+                    ? " · Under review"
+                    : campaign.reviewStatus === "rejected" ||
+                        campaign.reviewStatus === "with_issues"
+                      ? " · Review required"
+                      : null}
                 </span>
               </span>
               <span className="state">{campaignStatus[campaign.status]}</span>
@@ -159,6 +179,8 @@ export function AdsPanel({
               {campaign.status === "ACTIVE" ||
               (campaign.status === "PAUSED" &&
                 account.provider === "google_ads" &&
+                campaign.reviewStatus !== "rejected" &&
+                campaign.reviewStatus !== "with_issues" &&
                 Boolean(overview.approvedStrategy?.ads?.monthly)) ? (
                 <button
                   type="button"

@@ -322,8 +322,8 @@ export function AdsChoice({
         </p>
       ) : null}
       <p className="note">
-        Ads are extra to your plan: you pay the ad network directly, and{" "}
-        {AGENT_NAME} never spends more than the budget you set.
+        Ads cost extra. You can add a marketing budget for Google Ads in CMO.
+        You pay Meta directly.
       </p>
       {/* Ad blockers hide anything labelled "Ads" (Brave hid these buttons, 2026-11-24). */}
       <div className="ob-tabs" role="group" aria-labelledby={questionId}>
@@ -349,8 +349,8 @@ export function AdsChoice({
       </div>
       {wants && approved ? (
         <p className="note">
-          {AGENT_NAME} plans the ads into a new version of your strategy. They
-          start once you approve it.
+          {AGENT_NAME} adds ads to a new strategy for your approval. You choose
+          when to launch each ad.
         </p>
       ) : null}
       {wants ? (

@@ -80,6 +80,7 @@ import {
   listCmoCusos,
   listCmoPlans,
   listCmoTrendBreakoutsForProject,
+  manageCmoGoogleAds,
   markCmoLandingPageLiveForProject,
   markCmoUpgradeSeenForProject,
   openCmoCustomerPortalForProject,
@@ -177,6 +178,10 @@ import {
 } from "../lib/google-setup";
 import { INVITE_ONLY_NOTE, INVITE_ONLY_TITLE } from "../lib/invite-only";
 import { lastCusoCookie } from "../lib/last-cuso";
+import type {
+  ManagedGoogleAction,
+  ManagedGoogleState,
+} from "../lib/managed-google";
 import { type PolledOverview, withoutHeldMonth } from "../lib/month";
 import type { PageContext } from "../lib/page-context";
 import {
@@ -1650,12 +1655,41 @@ export async function chooseChannelAccount(
 }
 
 /** Starts connecting Google Ads or Meta Ads; the browser goes to the returned URL. */
+export async function managedGoogleAds(
+  projectId: string,
+  action: ManagedGoogleAction,
+): Promise<{ state: ManagedGoogleState | null; error: string | null }> {
+  const core = await requireCore();
+  const body =
+    action.action === "checkout"
+      ? {
+          ...action,
+          returnUrl: await callbackUrl(VIEW_PATHS.budget, {
+            project: projectId,
+          }),
+        }
+      : action;
+  const { data, error } = await manageCmoGoogleAds({
+    ...core,
+    path: { projectId },
+    body,
+  });
+  return data
+    ? { state: data.data, error: null }
+    : {
+        state: null,
+        error: errorText(error, "Could not confirm your Google Ads setup."),
+      };
+}
+
 export async function connectAds(
   projectId: string,
   provider: "google_ads" | "meta_ads",
   from: "onboarding" | "app",
 ): Promise<{ url: string | null; error: string | null }> {
   const core = await requireCore();
+  if (provider !== "meta_ads")
+    return { url: null, error: "Set up Google ads in Channels." };
   const { data, error } = await connectCmoAdsForProject({
     ...core,
     path: { projectId, provider },
@@ -1974,6 +2008,7 @@ export async function startPlanCheckout(
   interval: CmoSubscriptionPlan["interval"],
   /** The plan Polar opens on; without one, the cheapest. */
   tier?: string,
+  adBudgetCents?: number,
 ): Promise<{ url: string | null; error: string | null }> {
   const core = await requireCore();
   const { data, error } = await startCmoPlanCheckoutForProject({
@@ -1982,6 +2017,7 @@ export async function startPlanCheckout(
     body: {
       interval,
       tier,
+      ...(adBudgetCents && { adBudgetCents }),
       returnUrl: await callbackUrl("/", {
         project: projectId,
         step: "subscribed",

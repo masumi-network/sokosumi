@@ -107,6 +107,7 @@ import {
 } from "@/services/marketing-strategy.service";
 import { madeTestCopy } from "@/services/project-test-copy";
 import { buildSocialCommentUrl } from "@/services/social-comments.service";
+import { cmoAdProviders } from "./cmo-ad-budget.service";
 import { cmoStrategyCadence } from "./cmo-editorial-context";
 
 /** Cuso's newest report cards the initial overview shows; older pages load via /updates. */
@@ -704,12 +705,7 @@ export async function getCmoOverview(
   ] = await Promise.all([
     channelsRead,
     // An ad connection counts once an ad account is attached to it.
-    limit(() =>
-      prisma.projectAdAccount.findMany({
-        where: { projectId: cuso.projectId, connection: { status: "active" } },
-        select: { provider: true },
-      }),
-    ),
+    limit(() => cmoAdProviders(cuso.projectId)),
     limit(() => cmoMailingListSize(cuso)),
     limit(() =>
       listCmoMeasurement(
@@ -1651,12 +1647,7 @@ export async function getCmoOverviewShell(
   ] = await Promise.all([
     headsRead,
     channelsRead,
-    limit(() =>
-      prisma.projectAdAccount.findMany({
-        where: { projectId: cuso.projectId, connection: { status: "active" } },
-        select: { provider: true },
-      }),
-    ),
+    limit(() => cmoAdProviders(cuso.projectId)),
     limit(() => cmoMailingListSize(cuso)),
     limit(() =>
       listCmoMeasurement(

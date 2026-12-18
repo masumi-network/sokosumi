@@ -13,6 +13,7 @@ import { dismissedChannelSet, manualChannelSet } from "../../lib/parked";
 import { type AdActions, ConnectAdsButton } from "../ads";
 import { ChannelIcon } from "../channel-icon";
 import { ChannelReview, type SetChannelMode } from "../channel-review";
+import { ManagedGoogle } from "../managed-google";
 import type { ConnectMeasurement } from "../onboarding/plan-tabs";
 import { StatusText } from "../status";
 import { MeasureFunnel } from "../strategy-core";
@@ -38,15 +39,11 @@ export type DisconnectChannel = (
 /** Networks where one sign-in reaches several accounts, so the pick can change. */
 const PICKED_ACCOUNT: ReadonlySet<Provider> = new Set(["linkedin", "facebook"]);
 
-const AD_PROVIDERS = [
-  ["google_ads", "Google Ads"],
-  ["meta_ads", "Meta ads"],
-] as const;
-
 export function ChannelsPage({
   overview,
   connect,
   connectAds,
+  managedGoogleAds,
   onChange,
   connectError = null,
   adsError = null,
@@ -61,6 +58,7 @@ export function ChannelsPage({
   connect: ConnectChannel;
   onChange: (overview: CmoOverview) => void;
   connectAds: AdActions["connectAds"];
+  managedGoogleAds?: AdActions["managedGoogleAds"];
   /** Why the connection that sent the founder back did not finish. */
   connectError?: string | null;
   /** Why the ad-account connection that sent the founder back did not finish. */
@@ -448,31 +446,28 @@ export function ChannelsPage({
         Posting permissions apply to strategy posts, including scheduled posts.
         Switching to auto-publish leaves waiting drafts for you to approve.
       </p>
+      <ManagedGoogle overview={overview} managedGoogleAds={managedGoogleAds} />
       <section className="card">
-        <h3>Ad accounts</h3>
+        <h3>Meta ads</h3>
         <p className="muted">
-          Optional. {AGENT_NAME} writes the ads; you launch each one, and they
-          never spend more than your strategy's ad budget.
+          {AGENT_NAME} writes the ads. You launch each one and pay Meta
+          directly.
         </p>
-        <ul className="list">
-          {AD_PROVIDERS.map(([provider, label]) => (
-            <li key={provider} className="crow">
-              <ChannelIcon channel={provider} size={20} />
-              <span className="grow">
-                <b>{label}</b>
-              </span>
-              {overview.adProviders.includes(provider) ? (
-                <StatusText>Connected</StatusText>
-              ) : (
-                <ConnectAdsButton
-                  provider={provider}
-                  from="app"
-                  connectAds={connectAds}
-                />
-              )}
-            </li>
-          ))}
-        </ul>
+        <div className="crow">
+          <ChannelIcon channel="meta_ads" size={20} />
+          <span className="grow">
+            <b>Facebook and Instagram</b>
+          </span>
+          {overview.adProviders.includes("meta_ads") ? (
+            <StatusText>Connected</StatusText>
+          ) : (
+            <ConnectAdsButton
+              provider="meta_ads"
+              from="app"
+              connectAds={connectAds}
+            />
+          )}
+        </div>
       </section>
       <section className="card">
         <h3>Newsletter</h3>

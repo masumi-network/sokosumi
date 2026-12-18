@@ -9,7 +9,6 @@ import { AGENT_NAME } from "../../lib/agent";
 import {
   channelLabel,
   isSocialProvider,
-  SOCIAL_PROVIDERS,
   type SocialProvider,
 } from "../../lib/calendar";
 import { channelInfo, channelKey } from "../../lib/channels";
@@ -30,76 +29,11 @@ import { MonthProgressBox } from "../month-progress-status";
 import { StatusDisc } from "../status";
 import { money, SOURCE_ICONS } from "../strategy-core";
 import { CusoScene } from "./cuso-scene";
-
-/** Every channel in the strategy that Cuso runs, by its key. */
-function strategyChannels(overview: CmoOverview): string[] {
-  return [
-    ...new Set(
-      (overview.strategy?.channels ?? [])
-        .map((channel) => channelKey(channel.channel))
-        .filter(
-          (key): key is NonNullable<typeof key> =>
-            key !== null && channelInfo(key)?.status === "live",
-        ),
-    ),
-  ];
-}
-
-/** The social networks in the strategy, which Cuso can post to once connected. */
-export function strategySocialChannels(
-  overview: CmoOverview,
-): SocialProvider[] {
-  return strategyChannels(overview).filter(isSocialProvider);
-}
-
-/** SEO has nothing to connect and the newsletter is not set up while hiring. */
-const isOptionalKey = (key: string) => key !== "seo" && key !== "newsletter";
-
-/**
- * What the founder may add but need not: every channel CMO can connect that
- * the strategy's networks above do not cover. The plan's ads and the channels
- * Cuso proposed come first, with how much each would bring a month, then the
- * other social networks (TikTok where Core lets this Project connect it) and
- * both ad accounts. The newsletter is not set up while hiring.
- */
-export function optionalChannels(
-  overview: CmoOverview,
-): { key: string; perMonth: number | null }[] {
-  const planned = strategyChannels(overview);
-  const calendar = overview.strategy?.calendar ?? [];
-  // A channel the plan names but gives no pieces has nothing to offer here.
-  const own = planned
-    .filter(
-      (key) =>
-        !isSocialProvider(key) &&
-        isOptionalKey(key) &&
-        calendar.some((entry) => channelKey(entry.channel) === key),
-    )
-    .map((key) => ({ key, perMonth: null }));
-  const proposed = (overview.strategy?.proposals ?? []).flatMap((proposal) => {
-    const key = channelKey(proposal.channel);
-    return key &&
-      channelInfo(key)?.status === "live" &&
-      !planned.includes(key) &&
-      isOptionalKey(key)
-      ? [{ key, perMonth: proposal.perMonth }]
-      : [];
-  });
-  const everything = [
-    // TikTok only where Core can connect it.
-    ...SOCIAL_PROVIDERS.filter(
-      (key) => key !== "tiktok" || overview.tiktokEnabled,
-    ),
-    "google_ads",
-    "meta_ads",
-  ]
-    .filter((key) => !planned.includes(key) || !isSocialProvider(key))
-    .map((key) => ({ key, perMonth: null }));
-  return [...own, ...proposed, ...everything].filter(
-    (channel, index, all) =>
-      all.findIndex((other) => other.key === channel.key) === index,
-  );
-}
+import {
+  optionalChannels,
+  strategyChannels,
+  strategySocialChannels,
+} from "./launch-channels";
 
 type Source = CmoOverview["measurement"][number];
 
@@ -121,6 +55,7 @@ interface LaunchStepProps {
     provider: SocialProvider | "tiktok",
   ) => Promise<{ url: string | null; error: string | null }>;
   onConnectAds: AdActions["connectAds"];
+  onManageGoogle?: () => void;
   /** Connects Google Analytics, Search Console or Shopify to Cuso. */
   onConnectMeasurement?: (
     provider: Source["provider"],
@@ -296,6 +231,7 @@ export function LaunchStep({
   overview,
   onConnect,
   onConnectAds,
+  onManageGoogle,
   onConnectMeasurement,
   onGoToday,
   onCelebratingChange,
@@ -366,19 +302,24 @@ export function LaunchStep({
 
   function connect(key: string) {
     if (openingToday || pending !== null) return;
+    if (key === "google_ads") {
+      onManageGoogle?.();
+      return;
+    }
     setPending(key);
     setError(null);
     setOpenTodayError(null);
     startTransition(async () => {
       try {
         const source = sources.find((item) => item.provider === key);
-        const result = isAds(key)
-          ? await onConnectAds(key, "onboarding")
-          : isSocialProvider(key) || key === "tiktok"
-            ? await onConnect(key)
-            : source && onConnectMeasurement
-              ? await onConnectMeasurement(source.provider)
-              : { url: null, error: null };
+        const result =
+          key === "meta_ads"
+            ? await onConnectAds(key, "onboarding")
+            : isSocialProvider(key) || key === "tiktok"
+              ? await onConnect(key)
+              : source && onConnectMeasurement
+                ? await onConnectMeasurement(source.provider)
+                : { url: null, error: null };
         if (result.url) {
           window.location.assign(result.url);
           return;
@@ -561,9 +502,12 @@ export function LaunchStep({
 
   const rows = [...required, ...(searchOnly ? ["seo"] : [])];
   // Ads and channels Cuso proposed: add them now or later.
-  const later = optional.filter(({ key }) =>
-    isAds(key) ? !overview.adProviders.includes(key) : !connected.has(key),
-  );
+  const later = optional.filter(({ key }) => {
+    if (key === "google_ads" && !onManageGoogle) return false;
+    return isAds(key)
+      ? !overview.adProviders.includes(key)
+      : !connected.has(key);
+  });
   // Only a social network of the plan needs connecting before Launch.
   const accounts = required.length > 0;
 

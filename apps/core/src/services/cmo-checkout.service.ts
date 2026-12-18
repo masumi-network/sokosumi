@@ -40,6 +40,7 @@ export async function startCmoCheckout(
     returnUrl: string;
     backUrl: string;
     analytics?: CheckoutAnalytics | undefined;
+    adBudgetCents?: number | undefined;
     discountId?: string | undefined;
     trialInterval?: "day" | "week" | "month" | "year" | undefined;
     trialIntervalCount?: number | undefined;
@@ -88,7 +89,8 @@ export async function startCmoCheckout(
     backUrl: input.backUrl,
     // A top-up grants its pack in full whatever was paid: codes for plans only
     // (FREEMONTH: first month free on the monthly plans).
-    allowDiscountCodes: kind === "plan",
+    allowDiscountCodes: kind === "plan" && !input.adBudgetCents,
+    ...(input.adBudgetCents && { units: 1 + input.adBudgetCents }),
     ...(input.discountId ? { discountId: input.discountId } : {}),
     ...(input.trialInterval && input.trialIntervalCount
       ? {
@@ -107,7 +109,7 @@ export async function startCmoCheckout(
  * that already has that email (it may be another organization's). Without
  * it there is no checkout; its billing details are copied on a best effort.
  */
-async function polarCustomerFor(
+export async function polarCustomerFor(
   organizationId: string,
   userId: string,
 ): Promise<{ customerId: string; customerEmail: string }> {
@@ -184,6 +186,7 @@ async function copyBillingToPolar(
 export async function startCmoPlanCheckout(
   input: CusoTarget & {
     interval: CmoPlan["interval"];
+    adBudgetCents?: number | undefined;
     tier?: string | undefined;
     returnUrl: string;
     /** Polar's back link: without the success marker of `returnUrl`. */
@@ -193,7 +196,7 @@ export async function startCmoPlanCheckout(
 ): Promise<{ url: string }> {
   const vipEligible = await hasCmoVipFreeMonthEligibility(input.userId);
   const vipDiscountId =
-    vipEligible && input.interval === "month"
+    vipEligible && input.interval === "month" && !input.adBudgetCents
       ? getEnv().CMO_VIP_FREE_MONTH_DISCOUNT_ID
       : undefined;
   // Yearly plans already include 2 months free; VIP/referral adds +1 free trial
@@ -213,6 +216,22 @@ export async function startCmoPlanCheckout(
       });
       if (subscription) {
         throw new CmoConflictError("This Cuso already has a CMO subscription");
+      }
+      if (input.adBudgetCents) {
+        const { requireAdsOwner } = await import("./cmo-ads.service");
+        await requireAdsOwner(input);
+        const plan = (await getCmoCatalog()).adPlans?.find(
+          (p) => input.interval === "month" && p.tier === input.tier,
+        );
+        if (!plan)
+          throw new CmoConflictError("Choose an available monthly ad budget.");
+        // Authorize exactly the combined product the owner reviewed in CMO.
+        await prisma.cmoManagedAds.upsert({
+          where: { projectId: cuso.projectId },
+          create: { projectId: cuso.projectId },
+          update: {},
+        });
+        return [plan.productId];
       }
       const plans = (await getCmoCatalog()).plans.filter(
         (plan) => plan.interval === input.interval,

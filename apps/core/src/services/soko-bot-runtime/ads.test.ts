@@ -3,6 +3,13 @@ import { createRefusedNetworkScope } from "@/lib/db/network-scope";
 
 const mocks = vi.hoisted(() => ({
   listProjectAdAccounts: vi.fn(),
+  listProjectAdCampaigns: vi.fn(),
+  getProjectAdCampaignDetails: vi.fn(),
+  listManagedCampaigns: vi.fn(),
+  resolveManagedTargeting: vi.fn(),
+  listProjectAdLanguages: vi.fn(),
+  managedReportingAccount: vi.fn(),
+  isTestCopyProject: vi.fn(),
   getProjectAdMarketProfile: vi.fn(),
   requireAdsAccess: vi.fn(),
   resolveAdImages: vi.fn(),
@@ -15,12 +22,25 @@ vi.mock("@/services/project-ad-accounts.service", () => ({
   createProjectAdCampaign: vi.fn(),
   deleteProjectAdCampaign: vi.fn(),
   editProjectAdCampaign: vi.fn(),
-  getProjectAdCampaignDetails: vi.fn(),
+  getProjectAdCampaignDetails: mocks.getProjectAdCampaignDetails,
   listProjectAdAccounts: mocks.listProjectAdAccounts,
-  listProjectAdCampaigns: vi.fn(),
-  listProjectAdLanguages: vi.fn(),
+  listProjectAdCampaigns: mocks.listProjectAdCampaigns,
+  listProjectAdLanguages: mocks.listProjectAdLanguages,
   searchProjectAdLocations: vi.fn(),
   updateProjectAdCampaign: vi.fn(),
+}));
+vi.mock("@/services/cmo-ad-tuning.service", () => ({
+  managedReportingAccount: mocks.managedReportingAccount,
+  storedSearchReviews: async () => [],
+  reviewSummary: vi.fn(),
+}));
+vi.mock("@/services/cmo-managed-campaign.service", () => ({
+  listManagedCampaigns: mocks.listManagedCampaigns,
+  resolveManagedTargeting: mocks.resolveManagedTargeting,
+}));
+vi.mock("@/services/project-test-copy", async (original) => ({
+  ...(await original<typeof import("@/services/project-test-copy")>()),
+  isTestCopyProject: mocks.isTestCopyProject,
 }));
 vi.mock("@/services/project-ad-market.service", () => ({
   getProjectAdMarketProfile: mocks.getProjectAdMarketProfile,
@@ -104,6 +124,11 @@ function makeRuntime() {
 function makeCall(
   capability:
     | "list_ad_accounts"
+    | "list_ad_campaigns"
+    | "get_ad_campaign"
+    | "find_ad_targeting"
+    | "update_ad_campaign"
+    | "delete_ad_campaign"
     | "get_market_keywords"
     | "create_ad_campaign"
     | "edit_ad_campaign",
@@ -137,6 +162,8 @@ describe("executeAdsTool profile-specific messages", () => {
       organizationId: null,
     });
     mocks.listProjectAdAccounts.mockResolvedValue([]);
+    mocks.managedReportingAccount.mockResolvedValue(null);
+    mocks.isTestCopyProject.mockResolvedValue(false);
     mocks.getProjectAdMarketProfile.mockResolvedValue(null);
   });
 
@@ -151,7 +178,7 @@ describe("executeAdsTool profile-specific messages", () => {
     );
     expect(emptyAccounts).toEqual({
       accounts: [],
-      note: "No ad account is connected to this Project. A person connects one on the Channels page; you never connect Google Ads or Meta Ads yourself.",
+      note: "The owner can set up managed Google Ads in CMO or connect Meta Ads on the Channels page.",
     });
 
     const emptyMarket = await executeAdsTool(
@@ -207,6 +234,186 @@ describe("executeAdsTool profile-specific messages", () => {
       new SokoBotRefusedUnsentError("Only the owner can change an ad in CMO."),
     );
   });
+
+  const managed = {
+    id: "01960001-0001-7001-8001-000000000030",
+    platformAdAccountId: "1234567890",
+    provider: "google_ads",
+    name: "Managed Google Ads",
+    currency: "USD",
+  };
+  const legacy = {
+    id: "01960001-0001-7001-8001-000000000040",
+    provider: "google_ads",
+    externalAccountId: "555",
+    name: "Legacy",
+    currency: "EUR",
+  };
+  const meta = {
+    id: META_ACCOUNT_ID,
+    provider: "meta_ads",
+    externalAccountId: "act_123",
+    name: "Meta",
+    currency: "EUR",
+  };
+  const campaign = {
+    id: "456",
+    name: "Search",
+    status: "PAUSED",
+    reviewStatus: "in_review",
+    dailyBudget: 15,
+  };
+  function cmo(
+    capability: Parameters<typeof makeCall>[0],
+    params: Record<string, unknown> = {},
+  ) {
+    return executeAdsTool(
+      makeRuntime(),
+      makeCall(capability, { projectId: PROJECT_ID, ...params }),
+      makeAuthorized("cmo-v30"),
+    );
+  }
+
+  it("uses only the private managed Google account alongside Meta and omits provider identifiers", async () => {
+    mocks.listProjectAdAccounts.mockResolvedValue([legacy, meta]);
+    mocks.managedReportingAccount.mockResolvedValue(managed);
+    mocks.listManagedCampaigns.mockResolvedValue([
+      { ...campaign, providerId: "private-record" },
+    ]);
+    expect(await cmo("list_ad_accounts")).toEqual({
+      accounts: [
+        {
+          id: managed.id,
+          provider: "google_ads",
+          name: managed.name,
+          currency: "USD",
+        },
+        meta,
+      ],
+    });
+    expect(
+      await cmo("list_ad_campaigns", {
+        accountId: managed.id,
+        range: "LAST_7_DAYS",
+      }),
+    ).toMatchObject({
+      campaigns: [campaign],
+      currency: "USD",
+      range: "LAST_7_DAYS",
+    });
+    expect(mocks.listManagedCampaigns).toHaveBeenCalledWith(
+      managed.platformAdAccountId,
+      "LAST_7_DAYS",
+    );
+    const detail = await cmo("get_ad_campaign", {
+      accountId: managed.id,
+      campaignId: campaign.id,
+    });
+    expect(detail).toMatchObject({
+      campaign: { ...campaign, currency: "USD", editable: false },
+    });
+    expect(JSON.stringify(detail)).not.toContain("private-record");
+    await expect(
+      cmo("get_ad_campaign", { accountId: managed.id, campaignId: "777" }),
+    ).rejects.toThrow("Campaign not found");
+    expect(mocks.listProjectAdCampaigns).not.toHaveBeenCalled();
+    expect(mocks.getProjectAdCampaignDetails).not.toHaveBeenCalled();
+  });
+
+  it("never falls through to a legacy Google provider for explicit or unknown account ids", async () => {
+    mocks.listProjectAdAccounts.mockResolvedValue([legacy]);
+    mocks.managedReportingAccount.mockResolvedValue(managed);
+    await expect(
+      cmo("list_ad_campaigns", { accountId: legacy.id }),
+    ).rejects.toThrow("Ad account not found");
+    await expect(
+      cmo("get_ad_campaign", { accountId: legacy.id, campaignId: "456" }),
+    ).rejects.toThrow("Ad account not found");
+    await expect(
+      cmo("find_ad_targeting", { accountId: legacy.id }),
+    ).rejects.toThrow("Ad account not found");
+    mocks.isTestCopyProject.mockResolvedValue(true);
+    await expect(
+      cmo("list_ad_campaigns", { accountId: managed.id }),
+    ).rejects.toThrow("Ad account not found");
+    expect(mocks.listManagedCampaigns).not.toHaveBeenCalled();
+    expect(mocks.listProjectAdCampaigns).not.toHaveBeenCalled();
+    expect(mocks.getProjectAdCampaignDetails).not.toHaveBeenCalled();
+    expect(mocks.listProjectAdLanguages).not.toHaveBeenCalled();
+  });
+
+  it("resolves one managed location without reading a legacy language list", async () => {
+    mocks.managedReportingAccount.mockResolvedValue(managed);
+    mocks.resolveManagedTargeting.mockResolvedValue({
+      locationIds: ["US"],
+      locationType: "country",
+    });
+    expect(
+      await cmo("find_ad_targeting", {
+        accountId: managed.id,
+        locationQuery: "United States",
+      }),
+    ).toMatchObject({
+      locations: [{ id: "US", targetType: "country" }],
+    });
+    expect(mocks.resolveManagedTargeting).toHaveBeenCalledWith(
+      managed.platformAdAccountId,
+      { location: "United States" },
+    );
+    expect(mocks.listProjectAdLanguages).not.toHaveBeenCalled();
+  });
+
+  it("checks workspace access before looking up the private managed account", async () => {
+    mocks.listProjectAdAccounts.mockRejectedValueOnce(
+      new Error("Project not found"),
+    );
+    await expect(
+      cmo("get_ad_campaign", { accountId: managed.id, campaignId: "456" }),
+    ).rejects.toThrow("Project not found");
+    expect(mocks.managedReportingAccount).not.toHaveBeenCalled();
+    expect(mocks.listManagedCampaigns).not.toHaveBeenCalled();
+  });
+
+  it("leaves CMO Meta reporting and personal Google reporting on the existing route", async () => {
+    mocks.listProjectAdAccounts.mockResolvedValue([legacy, meta]);
+    mocks.listProjectAdCampaigns.mockResolvedValue({
+      campaigns: [campaign],
+      range: "LAST_30_DAYS",
+      currency: "EUR",
+    });
+    expect(
+      await cmo("list_ad_campaigns", { accountId: meta.id }),
+    ).toMatchObject({ campaigns: [campaign], currency: "EUR" });
+    const personal = await executeAdsTool(
+      makeRuntime(),
+      makeCall("list_ad_campaigns", {
+        projectId: PROJECT_ID,
+        accountId: legacy.id,
+      }),
+      makeAuthorized("v42"),
+    );
+    expect(personal).toMatchObject({
+      campaigns: [
+        { ...campaign, link: expect.stringContaining("/ads/campaigns/456") },
+      ],
+    });
+    expect(mocks.listProjectAdCampaigns).toHaveBeenCalledTimes(2);
+    expect(mocks.listManagedCampaigns).not.toHaveBeenCalled();
+  });
+
+  it.each(["update_ad_campaign", "delete_ad_campaign"] as const)(
+    "blocks %s even for a managed account",
+    async (capability) => {
+      await expect(
+        cmo(capability, {
+          accountId: managed.id,
+          campaignId: "456",
+          status: "ACTIVE",
+        }),
+      ).rejects.toThrow("Only the owner");
+      expect(mocks.managedReportingAccount).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(["v40", "v42", null, "unknown-v99"] as const)(
     "keeps Ads page wording for non-CMO version %s across all four ad tool messages",

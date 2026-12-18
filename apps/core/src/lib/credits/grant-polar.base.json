@@ -20799,9 +20799,14 @@
           }
         ]
       ],
-      "outsideTransactions": []
+      "outsideTransactions": [
+        {
+          "sql": "SELECT \"shared\".\"cmo_ad_payment\".\"id\", \"shared\".\"cmo_ad_payment\".\"projectId\", \"shared\".\"cmo_ad_payment\".\"userId\", \"shared\".\"cmo_ad_payment\".\"amountCents\", \"shared\".\"cmo_ad_payment\".\"checkoutId\", \"shared\".\"cmo_ad_payment\".\"polarOrderId\", \"shared\".\"cmo_ad_payment\".\"periodStart\", \"shared\".\"cmo_ad_payment\".\"paidAt\", \"shared\".\"cmo_ad_payment\".\"reversedAt\", \"shared\".\"cmo_ad_payment\".\"createdAt\", \"shared\".\"cmo_ad_payment\".\"updatedAt\" FROM \"shared\".\"cmo_ad_payment\" WHERE (\"shared\".\"cmo_ad_payment\".\"polarOrderId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<the order>", "1", "0"]
+        }
+      ]
     },
-    "sendOrder": ["15 call in transaction 0"],
+    "sendOrder": ["15 call in transaction 0", "1 call outside"],
     "sentBeforeAnswered": [],
     "rows": {
       "buckets": [
@@ -21384,9 +21389,14 @@
           }
         ]
       ],
-      "outsideTransactions": []
+      "outsideTransactions": [
+        {
+          "sql": "SELECT \"shared\".\"cmo_ad_payment\".\"id\", \"shared\".\"cmo_ad_payment\".\"projectId\", \"shared\".\"cmo_ad_payment\".\"userId\", \"shared\".\"cmo_ad_payment\".\"amountCents\", \"shared\".\"cmo_ad_payment\".\"checkoutId\", \"shared\".\"cmo_ad_payment\".\"polarOrderId\", \"shared\".\"cmo_ad_payment\".\"periodStart\", \"shared\".\"cmo_ad_payment\".\"paidAt\", \"shared\".\"cmo_ad_payment\".\"reversedAt\", \"shared\".\"cmo_ad_payment\".\"createdAt\", \"shared\".\"cmo_ad_payment\".\"updatedAt\" FROM \"shared\".\"cmo_ad_payment\" WHERE (\"shared\".\"cmo_ad_payment\".\"polarOrderId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<the order>", "1", "0"]
+        }
+      ]
     },
-    "sendOrder": ["7 call in transaction 0"],
+    "sendOrder": ["7 call in transaction 0", "1 call outside"],
     "sentBeforeAnswered": [],
     "rows": {
       "buckets": [
@@ -22105,19 +22115,33 @@
         ]
       ],
       "outsideTransactions": {
-        "first": [],
-        "second": []
+        "first": [
+          {
+            "sql": "SELECT \"shared\".\"cmo_ad_payment\".\"id\", \"shared\".\"cmo_ad_payment\".\"projectId\", \"shared\".\"cmo_ad_payment\".\"userId\", \"shared\".\"cmo_ad_payment\".\"amountCents\", \"shared\".\"cmo_ad_payment\".\"checkoutId\", \"shared\".\"cmo_ad_payment\".\"polarOrderId\", \"shared\".\"cmo_ad_payment\".\"periodStart\", \"shared\".\"cmo_ad_payment\".\"paidAt\", \"shared\".\"cmo_ad_payment\".\"reversedAt\", \"shared\".\"cmo_ad_payment\".\"createdAt\", \"shared\".\"cmo_ad_payment\".\"updatedAt\" FROM \"shared\".\"cmo_ad_payment\" WHERE (\"shared\".\"cmo_ad_payment\".\"polarOrderId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "values": ["<the order>", "1", "0"]
+          }
+        ],
+        "second": [
+          {
+            "sql": "SELECT \"shared\".\"cmo_ad_payment\".\"id\", \"shared\".\"cmo_ad_payment\".\"projectId\", \"shared\".\"cmo_ad_payment\".\"userId\", \"shared\".\"cmo_ad_payment\".\"amountCents\", \"shared\".\"cmo_ad_payment\".\"checkoutId\", \"shared\".\"cmo_ad_payment\".\"polarOrderId\", \"shared\".\"cmo_ad_payment\".\"periodStart\", \"shared\".\"cmo_ad_payment\".\"paidAt\", \"shared\".\"cmo_ad_payment\".\"reversedAt\", \"shared\".\"cmo_ad_payment\".\"createdAt\", \"shared\".\"cmo_ad_payment\".\"updatedAt\" FROM \"shared\".\"cmo_ad_payment\" WHERE (\"shared\".\"cmo_ad_payment\".\"polarOrderId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "values": ["<the order>", "1", "0"]
+          }
+        ]
       }
     },
     "flows": {
       "first": {
         "transactions": 1,
-        "sendOrder": ["15 first in transaction 0"],
+        "sendOrder": ["15 first in transaction 0", "1 first outside"],
         "sentBeforeAnswered": []
       },
       "second": {
         "transactions": 2,
-        "sendOrder": ["4 second in transaction 0", "7 second in transaction 1"],
+        "sendOrder": [
+          "4 second in transaction 0",
+          "7 second in transaction 1",
+          "1 second outside"
+        ],
         "sentBeforeAnswered": []
       }
     },
@@ -23139,13 +23163,18 @@
             "1",
             "0"
           ]
+        },
+        {
+          "sql": "SELECT \"shared\".\"cmo_ad_payment\".\"id\", \"shared\".\"cmo_ad_payment\".\"projectId\", \"shared\".\"cmo_ad_payment\".\"userId\", \"shared\".\"cmo_ad_payment\".\"amountCents\", \"shared\".\"cmo_ad_payment\".\"checkoutId\", \"shared\".\"cmo_ad_payment\".\"polarOrderId\", \"shared\".\"cmo_ad_payment\".\"periodStart\", \"shared\".\"cmo_ad_payment\".\"paidAt\", \"shared\".\"cmo_ad_payment\".\"reversedAt\", \"shared\".\"cmo_ad_payment\".\"createdAt\", \"shared\".\"cmo_ad_payment\".\"updatedAt\" FROM \"shared\".\"cmo_ad_payment\" WHERE (\"shared\".\"cmo_ad_payment\".\"polarOrderId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<the renewal's order>", "1", "0"]
         }
       ]
     },
     "sendOrder": [
       "3 call outside",
       "7 call in transaction 0",
-      "6 call in transaction 1"
+      "6 call in transaction 1",
+      "1 call outside"
     ],
     "sentBeforeAnswered": [],
     "rows": {
@@ -23289,9 +23318,14 @@
           }
         ]
       ],
-      "outsideTransactions": []
+      "outsideTransactions": [
+        {
+          "sql": "SELECT \"shared\".\"cmo_ad_payment\".\"id\", \"shared\".\"cmo_ad_payment\".\"projectId\", \"shared\".\"cmo_ad_payment\".\"userId\", \"shared\".\"cmo_ad_payment\".\"amountCents\", \"shared\".\"cmo_ad_payment\".\"checkoutId\", \"shared\".\"cmo_ad_payment\".\"polarOrderId\", \"shared\".\"cmo_ad_payment\".\"periodStart\", \"shared\".\"cmo_ad_payment\".\"paidAt\", \"shared\".\"cmo_ad_payment\".\"reversedAt\", \"shared\".\"cmo_ad_payment\".\"createdAt\", \"shared\".\"cmo_ad_payment\".\"updatedAt\" FROM \"shared\".\"cmo_ad_payment\" WHERE (\"shared\".\"cmo_ad_payment\".\"polarOrderId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["", "1", "0"]
+        }
+      ]
     },
-    "sendOrder": ["6 call in transaction 0"],
+    "sendOrder": ["6 call in transaction 0", "1 call outside"],
     "sentBeforeAnswered": [],
     "rows": {
       "buckets": [],
@@ -23437,9 +23471,14 @@
           }
         ]
       ],
-      "outsideTransactions": []
+      "outsideTransactions": [
+        {
+          "sql": "SELECT \"shared\".\"cmo_ad_payment\".\"id\", \"shared\".\"cmo_ad_payment\".\"projectId\", \"shared\".\"cmo_ad_payment\".\"userId\", \"shared\".\"cmo_ad_payment\".\"amountCents\", \"shared\".\"cmo_ad_payment\".\"checkoutId\", \"shared\".\"cmo_ad_payment\".\"polarOrderId\", \"shared\".\"cmo_ad_payment\".\"periodStart\", \"shared\".\"cmo_ad_payment\".\"paidAt\", \"shared\".\"cmo_ad_payment\".\"reversedAt\", \"shared\".\"cmo_ad_payment\".\"createdAt\", \"shared\".\"cmo_ad_payment\".\"updatedAt\" FROM \"shared\".\"cmo_ad_payment\" WHERE (\"shared\".\"cmo_ad_payment\".\"polarOrderId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<the order>", "1", "0"]
+        }
+      ]
     },
-    "sendOrder": ["11 call in transaction 0"],
+    "sendOrder": ["11 call in transaction 0", "1 call outside"],
     "sentBeforeAnswered": [],
     "rows": {
       "buckets": [
@@ -23944,7 +23983,12 @@
             "values": ["cmo_mcp", true, "<racing refund's Cuso's Project>", "0"]
           }
         ],
-        "second": []
+        "second": [
+          {
+            "sql": "SELECT \"shared\".\"cmo_ad_payment\".\"id\", \"shared\".\"cmo_ad_payment\".\"projectId\", \"shared\".\"cmo_ad_payment\".\"userId\", \"shared\".\"cmo_ad_payment\".\"amountCents\", \"shared\".\"cmo_ad_payment\".\"checkoutId\", \"shared\".\"cmo_ad_payment\".\"polarOrderId\", \"shared\".\"cmo_ad_payment\".\"periodStart\", \"shared\".\"cmo_ad_payment\".\"paidAt\", \"shared\".\"cmo_ad_payment\".\"reversedAt\", \"shared\".\"cmo_ad_payment\".\"createdAt\", \"shared\".\"cmo_ad_payment\".\"updatedAt\" FROM \"shared\".\"cmo_ad_payment\" WHERE (\"shared\".\"cmo_ad_payment\".\"polarOrderId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "values": ["<the order>", "1", "0"]
+          }
+        ]
       }
     },
     "flows": {
@@ -23959,7 +24003,11 @@
       },
       "second": {
         "transactions": 2,
-        "sendOrder": ["4 second in transaction 0", "9 second in transaction 1"],
+        "sendOrder": [
+          "4 second in transaction 0",
+          "9 second in transaction 1",
+          "1 second outside"
+        ],
         "sentBeforeAnswered": []
       }
     },
@@ -25161,7 +25209,12 @@
         ]
       ],
       "outsideTransactions": {
-        "first": [],
+        "first": [
+          {
+            "sql": "SELECT \"shared\".\"cmo_ad_payment\".\"id\", \"shared\".\"cmo_ad_payment\".\"projectId\", \"shared\".\"cmo_ad_payment\".\"userId\", \"shared\".\"cmo_ad_payment\".\"amountCents\", \"shared\".\"cmo_ad_payment\".\"checkoutId\", \"shared\".\"cmo_ad_payment\".\"polarOrderId\", \"shared\".\"cmo_ad_payment\".\"periodStart\", \"shared\".\"cmo_ad_payment\".\"paidAt\", \"shared\".\"cmo_ad_payment\".\"reversedAt\", \"shared\".\"cmo_ad_payment\".\"createdAt\", \"shared\".\"cmo_ad_payment\".\"updatedAt\" FROM \"shared\".\"cmo_ad_payment\" WHERE (\"shared\".\"cmo_ad_payment\".\"polarOrderId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+            "values": ["<the order>", "1", "0"]
+          }
+        ],
         "second": [
           {
             "sql": "SELECT \"shared\".\"project\".\"id\", \"shared\".\"project\".\"projectRevision\", \"shared\".\"project\".\"closingAt\", \"shared\".\"project\".\"closedAt\" FROM \"shared\".\"project\" WHERE (\"shared\".\"project\".\"id\" = $1 AND \"shared\".\"project\".\"workspaceId\" = $2) LIMIT $3 OFFSET $4",
@@ -25251,7 +25304,7 @@
     "flows": {
       "first": {
         "transactions": 1,
-        "sendOrder": ["9 first in transaction 0"],
+        "sendOrder": ["9 first in transaction 0", "1 first outside"],
         "sentBeforeAnswered": []
       },
       "second": {

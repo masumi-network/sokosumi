@@ -371,6 +371,13 @@ export const cmoStrategyRequestSchema = z
 /** A CMO plan as Polar sells it (ADR 0068); not the marketing plan above. */
 export const cmoSubscriptionPlanSchema = z
   .object({
+    maxAdBudgetCents: z
+      .int()
+      .positive()
+      .optional()
+      .describe(
+        "Maximum optional monthly Google Ads budget in USD cents. Choose whole dollars.",
+      ),
     tier: z
       .string()
       .min(1)

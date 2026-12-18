@@ -1401,6 +1401,7 @@ export function CmoApp({
                     />
                   ) : view === "budget" ? (
                     <BudgetPage
+                      managedGoogleAds={actions.managedGoogleAds}
                       overview={overview}
                       setAdBudget={actions.setAdBudget}
                       onChange={setOverview}
@@ -1456,6 +1457,7 @@ export function CmoApp({
                     >
                       {view === "channels" ? (
                         <ChannelsPage
+                          managedGoogleAds={actions.managedGoogleAds}
                           overview={overview}
                           compose={compose}
                           connect={actions.connectChannel}

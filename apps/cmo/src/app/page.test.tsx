@@ -426,7 +426,7 @@ describe("CMO home page", () => {
     ["failed", "That ad connection didn't finish. Try again."],
     [
       "none",
-      "That login has no ad account. Create one in Google Ads or Meta, then connect again.",
+      "That login has no ad account. Create one in Meta, then connect again.",
     ],
   ])(
     "parses /channels?ads=%s on the server and passes adsError to CmoApp",

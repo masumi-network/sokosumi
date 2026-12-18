@@ -346,6 +346,80 @@ model ChatCatchUpSummary {
   @@map("chat_catch_up_summary")
 }
 
+/// Dedicated managed Google customer. Never attach a social or Composio credential.
+model CmoManagedAds {
+  id                  String   @id @default(uuid(7)) @db.Uuid
+  projectId           String   @unique @db.Uuid
+  profileId           String?  @unique
+  enrollmentId        String?  @unique
+  managedAccountId    String?  @unique
+  accountId           String?  @unique
+  adAccountId         String?  @unique
+  platformAdAccountId String?  @unique
+  status              String   @default("new")
+  currency            String   @default("USD")
+  tracking            Boolean  @default(false)
+  monthlyCapCents     Int?
+  /// Keep the authorized monthly target independent of the invoice's actual refill.
+  refillSubscriptionId String?
+  targetPeriodStart    DateTime?
+  currentTargetCents   Int?
+  nextTargetCents      Int?
+  refillCheckAt        DateTime?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  project      Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  payments     CmoAdPayment[]
+  reservations CmoAdReservation[]
+
+  @@map("cmo_managed_ads")
+}
+
+
+/// Polar receipts for advertising only. Reversals block spending pending review.
+model CmoAdPayment {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  projectId       String    @db.Uuid
+  userId          String
+  amountCents     Int
+  checkoutId      String?   @unique
+  polarOrderId    String?   @unique
+  /// Set only for the advertising share of a paid monthly plan.
+  periodStart     DateTime?
+  paidAt          DateTime?
+  reversedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  account CmoManagedAds @relation(fields: [projectId], references: [projectId], onDelete: Restrict)
+
+  @@index([projectId])
+  @@map("cmo_ad_payment")
+}
+
+
+/// Reserve before provider creation. A timeout keeps the same idempotency key and hold.
+model CmoAdReservation {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  accountId     String   @db.Uuid
+  strategyId    String   @db.Uuid
+  entryId       String
+  campaignId    String?
+  providerId    String?  @unique
+  dailyCents    Int
+  reservedCents Int
+  endDate       String
+  createdAt     DateTime @default(now())
+
+  account CmoManagedAds @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@unique([accountId, strategyId, entryId])
+  @@unique([accountId, campaignId])
+  @@index([endDate])
+  @@map("cmo_ad_reservation")
+}
+
 // ---------------------------------------------------------------------------
 // Company: an organization's own records on its workspace: profile, team,
 // holidays and the round (docs/adr/0088-company-tab.md). Who
@@ -3123,6 +3197,7 @@ model Project {
 
   adConnections     ProjectAdConnection[]
   adAccounts        ProjectAdAccount[]
+  managedAds        CmoManagedAds?
   adMarketProfile   ProjectAdMarketProfile?
   adMarketSnapshots ProjectAdMarketSnapshot[]
   adMarketAdsJob    ProjectAdMarketAdsJob?

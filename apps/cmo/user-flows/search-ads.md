@@ -1,21 +1,24 @@
 # Search and Meta ads
 
-Approve a monthly ad budget in your strategy and connect the ad account in Channels. If you go back before finishing sign-in, choose **Connect** again to retry. An owner or admin controls spending. CMO checks the billing currency and limits combined daily campaign budgets to the approved monthly amount divided by 30. Providers control actual delivery.
+Approve a monthly ad budget in your strategy and set up Google ads or connect Meta in Channels. An owner or admin controls spending. CMO checks the billing currency and limits the combined daily budgets of managed Google campaigns and connected Meta campaigns to the approved monthly amount divided by 30. Providers control actual delivery.
 
 If the list of ad accounts fails, retry the lookup. An empty list means the lookup succeeded and found no accounts.
 
 ## Budget and drafts
 
 1. Open **Tools → Ad budget** to check the approved monthly amount. Request a change in the billing currency and review the new version in **Strategy**. A draft does not replace the approved budget. Entering zero leaves ads out of the strategy. Pause running campaigns separately.
-2. Open **Tools → Ads** or **Results → Manage ads**. Review drafts and check each campaign’s status, daily budget when available, spend, impressions, clicks and reported conversions for the last seven days. A linked ad appears once. Owners and admins can pause running campaigns and resume eligible Google campaigns.
+2. Open **Tools → Ads** or **Results → Manage ads**. Review drafts and check each campaign’s status, daily budget when available, spend, impressions, clicks, click-through rate (CTR) and reported conversions for the last seven days. A linked ad appears once. Owners and admins can pause running campaigns and resume eligible Google campaigns.
 3. In **Tools → Generated content**, choose **Ads** to see Google and Meta ads for the selected month. **All networks** brings pictures back. **Only pictures on posts** excludes ads. **Review ad** opens the Calendar entry. Calendar also has an **Ads** filter across both providers.
 
 ## Google Search
 
-1. Ask Cuso for Search ads or start from Competitors. Calendar cards preview a sample of the headlines, description and display URL. Google chooses the combination when it shows the ad. Open a card to review the buying searches, competitor comparisons, full copy and landing page. Press **Launch** when ready.
-2. Each week, open **Results** to see spend, clicks, conversions and cost per conversion. Qualified lead costs appear when Google reports qualified leads. CMO does not import offline leads from your CRM.
-3. Review pending changes on **Today**, in **Ads** or in **Results**. You can exclude an exact search, pause a weak keyword or lower the campaign's maximum cost per click by up to 10%.
-4. Choose **Apply** for each change you want or **Dismiss** to leave Google untouched. A change expires after a week. If the evidence or campaign changed, wait for the next review.
+1. Set a monthly USD limit in **Ad spending** or skip it and return from Ads, Channels or Ad budget. Approve a USD strategy before launching. Google uses a new managed account. CMO cannot see, pause or count campaigns in a previous Google account toward this limit. Check those campaigns in Google Ads and pause any you are replacing before switching.
+2. Enter your business or individual details, verify your email and respond to any outstanding questions. Open the managed account after approval. If Google asks for documents or a separate check, complete it before the deadline. Check status again if provisioning takes time.
+3. Check **Monthly marketing budget** in Ad budget. The first payment includes the selected budget. At renewal, Polar charges only what it takes to bring the remaining balance back to the selected limit. Any balance above a lower limit stays in the project. Enter a whole dollar amount up to $2,500 or choose **Remove add-on**. Choose **Save for next renewal** to confirm; until then the change reads "Not saved yet". **Add money once** adds a single payment when available. The unused marketing balance carries forward in this project. CMO work credits and Meta billing stay separate.
+4. Optionally add campaign tags for future ads. Existing URL parameters and fragments stay intact. CTR comes from Google clicks divided by impressions. It is unavailable without impressions.
+5. Review the Search ad in Calendar. Launch creates a paused campaign, checks the daily budget, funded dates and account limit, then requests activation. Review may delay delivery. The reserve covers up to twice the daily budget per day through the funded end date, at most through month end UTC.
+6. Review or pause campaigns in Ads. Lowering a limit stops campaigns. If Google paused delivery for budget, add funds if needed and save the limit again before resuming eligible ads. Google can report charges three days late. Reservations stay in place during settlement.
+7. See seven complete days in Results when available. Reviews are read-only. Missing conversions and qualified leads are unknown.
 
 ## Meta
 
@@ -26,7 +29,9 @@ If the list of ad accounts fails, retry the lookup. An empty list means the look
 
 ## From your own agent
 
-An owner's or admin's agent on `mcp.cmo.xyz` can read campaigns and weekly reviews, create a campaign paused, edit a paused one, pause a running one and dismiss a proposed change. It cannot start spend. To launch or resume a campaign or apply a proposed change, it gives you a single-use link. The page shows the campaign, daily budget, countries, languages, dates, keywords, ad texts, images, sitelinks, callouts and landing page. If any of them changes afterwards, the link stops working. A Google campaign with no ad or several gets no link. A campaign that still needs review in Ads Manager gets no link.
+An owner's or admin's agent on `mcp.cmo.xyz` can read campaign results, read weekly Search reviews and pause campaigns on either network. To launch or resume managed Google ads, open **Ads** in CMO. The agent cannot approve spending.
+
+For Meta, the agent can create a paused campaign and change a paused campaign's budget. A campaign with a complete matching Meta ad can get a single-use resume link. The approval page shows the campaign, daily budget, ad text, destination, media type and audience. If these change, the link stops working. A campaign that still needs review in Ads Manager gets no link.
 
 ## Daily ad alerts (opt-in `cmo-v39`)
 
