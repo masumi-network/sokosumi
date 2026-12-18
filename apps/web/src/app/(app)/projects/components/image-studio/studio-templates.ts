@@ -52,3 +52,16 @@ export type StudioTemplateId = StudioTemplate["id"];
 export function unfilledTemplateSlots(prompt: string): string[] {
   return [...new Set(prompt.match(/\[[a-z][a-z ,]*\]/g))];
 }
+
+/** The slots the templates use to ask for the product, and nothing else. */
+const PRODUCT_SLOT = /\[product(?:, offer or event| or offer)?\]/g;
+
+/**
+ * Names the product a request is for in each slot that asks for one, such as
+ * "[product]" or "[product or offer]". The brief keeps the slot, so the same
+ * brief serves a product change or every product of a batch; only the prompt
+ * sent for one product carries its name.
+ */
+export function fillProductSlots(prompt: string, product: string): string {
+  return prompt.replace(PRODUCT_SLOT, () => product);
+}

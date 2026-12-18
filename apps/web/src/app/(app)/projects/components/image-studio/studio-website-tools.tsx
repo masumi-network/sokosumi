@@ -141,12 +141,15 @@ export function StudioWebsiteTools({
           // The review buttons already say suggestions are ready, so that
           // state is announced to screen readers only.
           className={cn(
-            "text-muted-foreground order-last basis-full text-right text-xs",
+            "order-last flex basis-full justify-end",
             !pending && !message && "sr-only",
           )}
           role="status"
         >
-          {t(pending ? "preparing" : (message ?? "ready"))}
+          {/* Its own surface: the row floats over the sample-ad wall. */}
+          <span className="bg-background text-muted-foreground rounded-md px-2 py-1 text-xs">
+            {t(pending ? "preparing" : (message ?? "ready"))}
+          </span>
         </p>
       ) : null}
     </>

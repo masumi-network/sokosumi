@@ -11,7 +11,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ImageStudio } from "./image-studio";
 import { TEST_CATALOG, TEST_LABELS } from "./studio-fixtures";
-import { STUDIO_TEMPLATES, unfilledTemplateSlots } from "./studio-templates";
+import {
+  fillProductSlots,
+  STUDIO_TEMPLATES,
+  unfilledTemplateSlots,
+} from "./studio-templates";
 import { requestStudioWebsiteDraftOnOpen } from "./studio-website-intent";
 import type { StudioAsset } from "./types";
 
@@ -164,6 +168,46 @@ function mount(websiteUrl?: string) {
     />,
   );
 }
+
+function product(id: string, name: string) {
+  return { id, name, description: "", price: "", url: null, imageUrl: null };
+}
+
+/** Opens Products, picks one by id and presses Use in brief. */
+async function useProductInBrief(id: string) {
+  fireEvent.click(screen.getByRole("button", { name: "title" }));
+  const dialog = await screen.findByRole("dialog");
+  const picker = await within(dialog).findByRole("combobox");
+  await waitFor(() => expect(picker).toBeEnabled());
+  fireEvent.change(picker, { target: { value: id } });
+  const use = within(dialog).getByRole("button", { name: "use" });
+  await waitFor(() => expect(use).toBeEnabled());
+  fireEvent.click(use);
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+}
+
+/** Fills the "ad" template's one non-product slot. */
+function fillCallToAction(prompt: HTMLElement) {
+  fireEvent.change(prompt, {
+    target: {
+      value: (prompt as HTMLTextAreaElement).value.replace(
+        "[call to action]",
+        "Shop now",
+      ),
+    },
+  });
+}
+
+/** The prompts of every request handed to the generation queue. */
+function sentPrompts(): string[] {
+  return mocks.enqueue.mock.calls.flatMap(([requests]) =>
+    (requests as { prompt: string }[]).map(({ prompt }) => prompt),
+  );
+}
+
+afterEach(() => {
+  mocks.loadProducts.mockReset();
+});
 
 function pickTemplate(name: string) {
   fireEvent.click(screen.getByRole("button", { name: "templates" }));
@@ -482,7 +526,9 @@ describe("starting from a template", () => {
       screen.getByRole("button", { name: "reviewImportedProducts" }),
     ).toBeInTheDocument();
     // The review buttons already say it; the ready line is for screen readers.
-    expect(screen.getByText("ready")).toHaveClass("sr-only");
+    expect(screen.getByText("ready").closest("[role=status]")).toHaveClass(
+      "sr-only",
+    );
     expect(mocks.saveBrandCopy).not.toHaveBeenCalled();
     expect(mocks.saveProducts).not.toHaveBeenCalled();
     studio.unmount();
@@ -497,7 +543,11 @@ describe("starting from a template", () => {
     });
     mount("https://ceramics.example");
     fireEvent.click(screen.getByRole("button", { name: "prepare" }));
-    expect(await screen.findByText("partial")).not.toHaveClass("sr-only");
+    const partial = await screen.findByText("partial");
+    expect(partial.closest("[role=status]")).not.toHaveClass("sr-only");
+    // The toolbar floats over the sample-ad wall, so the message has its own
+    // surface rather than bare text over the images.
+    expect(partial).toHaveClass("bg-background");
   });
 
   it("prepares website copy and products together for independent review", async () => {
@@ -942,10 +992,108 @@ describe("starting from a template", () => {
       screen.queryByRole("button", { name: "undoTemplate" }),
     ).not.toBeInTheDocument();
     pickTemplate("social-post");
+    fireEvent.change(prompt, { target: { value: "Iced oat latte, feed" } });
+    pickTemplate("ad");
+    fireEvent.change(prompt, { target: { value: "Iced oat latte, square" } });
     fireEvent.keyDown(prompt, { key: "Enter", ctrlKey: true });
     expect(
       screen.queryByRole("button", { name: "undoTemplate" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("keeps template undo when generate refuses unfilled slots", () => {
+    mocks.enqueue.mockClear();
+    mount();
+    const prompt = screen.getByRole("textbox", { name: "promptPlaceholder" });
+    fireEvent.change(prompt, { target: { value: "My own brief" } });
+    pickTemplate("ad");
+    fireEvent.keyDown(prompt, { key: "Enter", ctrlKey: true });
+    expect(screen.getByText("templateSlotsUnfilled")).toBeInTheDocument();
+    expect(mocks.enqueue).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "undoTemplate" }));
+    expect(prompt).toHaveValue("My own brief");
+  });
+
+  it("names the product used after a template in the prompt sent", async () => {
+    mocks.enqueue.mockClear();
+    mocks.loadProducts.mockResolvedValue({
+      revision: 1,
+      products: [product("can", "Cold Brew Can"), product("mug", "Clay Mug")],
+    });
+    mount();
+    const prompt = screen.getByRole("textbox", { name: "promptPlaceholder" });
+    pickTemplate("ad");
+    await useProductInBrief("can");
+    fillCallToAction(prompt);
+    fireEvent.keyDown(prompt, { key: "Enter", ctrlKey: true });
+    expect(sentPrompts()).toEqual([
+      expect.stringContaining("spotlight ad for Cold Brew Can."),
+    ]);
+  });
+
+  it("sends the new product after a switch, with the call to action filled", async () => {
+    mocks.enqueue.mockClear();
+    mocks.loadProducts.mockResolvedValue({
+      revision: 1,
+      products: [product("can", "Cold Brew Can"), product("mug", "Clay Mug")],
+    });
+    mount();
+    const prompt = screen.getByRole("textbox", { name: "promptPlaceholder" });
+    await useProductInBrief("can");
+    pickTemplate("ad");
+    fillCallToAction(prompt);
+    await useProductInBrief("mug");
+    fireEvent.keyDown(prompt, { key: "Enter", ctrlKey: true });
+    const [sent] = sentPrompts();
+    expect(sent).toContain("spotlight ad for Clay Mug.");
+    expect(sent).not.toContain("Cold Brew Can");
+  });
+
+  it("names each batch product in its own prompt after a single product", async () => {
+    mocks.enqueue.mockClear();
+    mocks.loadProducts.mockResolvedValue({
+      revision: 1,
+      products: [product("can", "Cold Brew Can"), product("mug", "Clay Mug")],
+    });
+    mount();
+    const prompt = screen.getByRole("textbox", { name: "promptPlaceholder" });
+    await useProductInBrief("can");
+    pickTemplate("ad");
+    fillCallToAction(prompt);
+    fireEvent.click(screen.getByRole("button", { name: "title" }));
+    const dialog = await screen.findByRole("dialog");
+    const picker = await within(dialog).findByRole("combobox");
+    await waitFor(() => expect(picker).toBeEnabled());
+    for (const id of ["can", "mug"]) {
+      fireEvent.change(picker, { target: { value: id } });
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "addToBatch" }),
+      );
+    }
+    const useBatch = within(dialog).getByRole("button", { name: "useBatch" });
+    await waitFor(() => expect(useBatch).toBeEnabled());
+    fireEvent.click(useBatch);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    fireEvent.keyDown(prompt, { key: "Enter", ctrlKey: true });
+    expect(screen.queryByText("templateSlotsUnfilled")).not.toBeInTheDocument();
+    const sent = sentPrompts();
+    expect(sent).toEqual([
+      expect.stringContaining("spotlight ad for Cold Brew Can."),
+      expect.stringContaining("spotlight ad for Clay Mug."),
+    ]);
+    expect(sent[1]).not.toContain("Cold Brew Can");
+  });
+
+  it("fills only the templates' product slots", () => {
+    expect(
+      fillProductSlots(
+        "Ad for [product] or [product, offer or event] aimed at [audience].",
+        "Cold Brew Can",
+      ),
+    ).toBe("Ad for Cold Brew Can or Cold Brew Can aimed at [audience].");
+    expect(
+      fillProductSlots("See [production notes] and [products]", "Can"),
+    ).toBe("See [production notes] and [products]");
   });
 
   it("refuses to generate while the brief still has template slots", () => {
