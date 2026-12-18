@@ -94,7 +94,9 @@ export function OptionInput({
       onChange={(optionValues) => {
         if (field.disabled) return;
         field.onChange(
-          optionValues.map((optionValue) => values.indexOf(optionValue)).sort(),
+          optionValues
+            .map((optionValue) => values.indexOf(optionValue))
+            .sort((a, b) => a - b),
         );
       }}
       options={values}

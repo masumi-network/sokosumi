@@ -3,7 +3,7 @@
 import { Play } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useId, useState, useTransition } from "react";
+import { useId, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -59,6 +59,7 @@ export function RunEvalsDialog({
   const [sokoBotVersion, setSokoBotVersion] = useState(DEFAULT_VERSION);
   const [cusoVersion, setCusoVersion] = useState(DEFAULT_VERSION);
   const [pending, startTransition] = useTransition();
+  const busyRef = useRef(false);
 
   const runsSokoBot = suites !== "cmo";
   const runsCmo = suites !== "soko-bot";
@@ -66,24 +67,32 @@ export function RunEvalsDialog({
     shown && version !== DEFAULT_VERSION ? version : undefined;
 
   function start() {
+    if (busyRef.current || pending) return;
+    busyRef.current = true;
     startTransition(async () => {
-      const caseIds = cases
-        .split(/[\s,]+/)
-        .map((id) => id.trim())
-        .filter(Boolean);
-      const result = await createAdminEvalRunAction({
-        suites: suites === "all" ? ["soko-bot", "cmo"] : [suites],
-        repeats: Number(repeats),
-        caseIds,
-        sokoBotVersionId: chosen(sokoBotVersion, runsSokoBot),
-        cusoVersionId: chosen(cusoVersion, runsCmo),
-      });
-      if (!result.ok) {
-        toast.error(result.error.message ?? t("error"));
-        return;
+      try {
+        const caseIds = cases
+          .split(/[\s,]+/)
+          .map((id) => id.trim())
+          .filter(Boolean);
+        const result = await createAdminEvalRunAction({
+          suites: suites === "all" ? ["soko-bot", "cmo"] : [suites],
+          repeats: Number(repeats),
+          caseIds,
+          sokoBotVersionId: chosen(sokoBotVersion, runsSokoBot),
+          cusoVersionId: chosen(cusoVersion, runsCmo),
+        });
+        if (!result.ok) {
+          toast.error(result.error.message ?? t("error"));
+          return;
+        }
+        setOpen(false);
+        router.push(adminEvalRunHref(result.value.id));
+      } catch {
+        toast.error(t("error"));
+      } finally {
+        busyRef.current = false;
       }
-      setOpen(false);
-      router.push(adminEvalRunHref(result.value.id));
     });
   }
 
@@ -93,8 +102,11 @@ export function RunEvalsDialog({
         <Play aria-hidden className="size-4" />
         {t("open")}
       </Button>
-      <Dialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
-        <DialogContent>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => !pending && !busyRef.current && setOpen(next)}
+      >
+        <DialogContent showCloseButton={!pending}>
           <DialogHeader>
             <DialogTitle>{t("title")}</DialogTitle>
             <DialogDescription>{t("description")}</DialogDescription>
@@ -106,6 +118,7 @@ export function RunEvalsDialog({
                 type="single"
                 aria-label={t("suites")}
                 value={suites}
+                disabled={pending}
                 onValueChange={(value) => value && setSuites(value as Suites)}
                 className="w-full"
               >
@@ -122,6 +135,7 @@ export function RunEvalsDialog({
                 type="single"
                 aria-label={t("repeats")}
                 value={repeats}
+                disabled={pending}
                 onValueChange={(value) => value && setRepeats(value)}
               >
                 {["1", "2", "3"].map((count) => (
@@ -139,6 +153,7 @@ export function RunEvalsDialog({
                 label={t("sokoBotVersion")}
                 choices={sokoBotVersions}
                 value={sokoBotVersion}
+                disabled={pending}
                 onChange={setSokoBotVersion}
               />
             ) : null}
@@ -147,6 +162,7 @@ export function RunEvalsDialog({
                 label={t("cusoVersion")}
                 choices={cusoVersions}
                 value={cusoVersion}
+                disabled={pending}
                 onChange={setCusoVersion}
               />
             ) : null}
@@ -155,6 +171,7 @@ export function RunEvalsDialog({
               <Textarea
                 id={casesId}
                 value={cases}
+                disabled={pending}
                 onChange={(event) => setCases(event.target.value)}
                 placeholder={t("casesPlaceholder")}
                 className="font-mono text-xs"
@@ -186,11 +203,13 @@ function VersionSelect({
   label,
   choices,
   value,
+  disabled,
   onChange,
 }: {
   label: string;
   choices: EvalVersionChoices;
   value: string;
+  disabled?: boolean;
   onChange: (value: string) => void;
 }) {
   const t = useTranslations("App.Admin.Evals.RunDialog");
@@ -198,7 +217,7 @@ function VersionSelect({
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
-      <Select value={value} onValueChange={onChange}>
+      <Select value={value} onValueChange={onChange} disabled={disabled}>
         <SelectTrigger id={id} className="w-full font-mono text-xs">
           <SelectValue />
         </SelectTrigger>

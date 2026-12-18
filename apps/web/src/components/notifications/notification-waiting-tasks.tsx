@@ -221,7 +221,8 @@ function WaitingTaskAnswer({
           if (
             event.key === "Enter" &&
             !event.shiftKey &&
-            !event.nativeEvent.isComposing
+            !event.nativeEvent.isComposing &&
+            event.keyCode !== 229
           ) {
             event.preventDefault();
             send();
@@ -391,7 +392,9 @@ export function NotificationWaitingTasks({
   const tCenter = useTranslations("Components.NotificationCenter");
   const formatTime = useNotificationTimeFormatter();
   const query = usePageSearchQuery();
-  const { data, isError, refetch } = useNeedsYouTasks(Boolean(query));
+  const { data, isError, isFetching, refetch } = useNeedsYouTasks(
+    Boolean(query),
+  );
   const tasks = usePageListSearch(data?.tasks ?? [], (task) => ({
     primary: [task.name, task.identifier],
     secondary: [
@@ -412,6 +415,7 @@ export function NotificationWaitingTasks({
           type="button"
           variant="outline"
           size="sm"
+          loading={isFetching}
           onClick={() => void refetch()}
         >
           {tCenter("retry")}

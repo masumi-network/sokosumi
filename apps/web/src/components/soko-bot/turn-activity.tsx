@@ -105,7 +105,10 @@ export async function TurnActivity({
                     </span>
                   ) : null}
                   {event.summary ? (
-                    <span className="text-muted-foreground block truncate text-xs">
+                    <span
+                      title={event.summary}
+                      className="text-muted-foreground block truncate text-xs"
+                    >
                       {event.summary}
                     </span>
                   ) : null}

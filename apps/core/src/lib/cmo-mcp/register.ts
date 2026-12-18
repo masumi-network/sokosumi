@@ -212,7 +212,7 @@ export const cusoRegisterInputSchema = z.object({
     .max(64)
     .optional()
     .describe(
-      "Optional CMO.xyz plan tier from cuso_plans (defaults to the starter tier for the chosen billingInterval).",
+      "Optional CMO.xyz plan tier (defaults to the starter tier for the chosen billingInterval).",
     ),
   billingInterval: z
     .enum(["month", "year"])

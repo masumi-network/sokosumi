@@ -2,12 +2,13 @@ import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { once as onceEvent } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
 
 import { getEnv } from "@/config/env";
+import { MIN_FREE_TEMP_BYTES, requireTempSpace } from "@/lib/temp-space";
 
 interface PinnedFile {
   url: string;
@@ -46,16 +47,28 @@ async function fetchPinned(file: PinnedFile): Promise<Buffer> {
   return bytes;
 }
 
-/** Writes `bytes` to `target` by rename, so a concurrent run never sees half a file. */
-async function writeOnce(
+/**
+ * Writes `bytes` to `target` by rename, so a concurrent run never sees half
+ * a file. Refuses with `DiskFull` before writing when the temp directory has
+ * no room, and never leaves the half-written file behind: on a full disk it
+ * would hold the space every later attempt needs.
+ */
+export async function writeOnce(
   target: string,
   bytes: Buffer,
   mode: number,
 ): Promise<void> {
-  await mkdir(path.dirname(target), { recursive: true });
+  const dir = path.dirname(target);
+  await mkdir(dir, { recursive: true });
+  await requireTempSpace(bytes.length + MIN_FREE_TEMP_BYTES, dir);
   const partial = `${target}.${randomUUID()}`;
-  await writeFile(partial, bytes, { mode });
-  await rename(partial, target);
+  try {
+    await writeFile(partial, bytes, { mode });
+    await rename(partial, target);
+  } catch (error) {
+    await rm(partial, { force: true }).catch(() => undefined);
+    throw error;
+  }
 }
 
 function once<T>(load: () => Promise<T>): () => Promise<T> {

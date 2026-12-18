@@ -136,7 +136,14 @@ class TableWidget extends WidgetType {
     // Clicking puts the caret in the table, which swaps this back for its source.
     table.onmousedown = (e) => {
       e.preventDefault();
-      view.dispatch({ selection: { anchor: this.from } });
+      let pos: number;
+      try {
+        pos = view.posAtDOM(table);
+      } catch {
+        pos = Math.min(this.from, view.state.doc.length);
+      }
+      const anchor = Math.max(0, Math.min(pos, view.state.doc.length));
+      view.dispatch({ selection: { anchor } });
       view.focus();
     };
     return table;

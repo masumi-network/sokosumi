@@ -384,7 +384,10 @@ export function EntrySheet({
               <h3 className="sheet-title">{entry.title}</h3>
               {state ? <p className="sheet-state">{state}</p> : null}
               {humanApproval ? (
-                <AlexaApprovedBadge reviewerName={humanApproval.reviewerName} />
+                <AlexaApprovedBadge
+                  reviewerName={humanApproval.reviewerName}
+                  edited={humanApproval.edited}
+                />
               ) : null}
               {media?.kind === "video" ? (
                 <video
@@ -521,7 +524,7 @@ function NativeModalWorkspace({
   text: string;
   overview: CmoOverview;
   state?: ReactNode;
-  humanApproval?: { reviewerName: string };
+  humanApproval?: { reviewerName: string; edited?: boolean };
   extra?: ReactNode;
   onEdit?: (text: string) => Promise<string | null>;
   onApprove?: () => Promise<string | null>;
@@ -598,7 +601,10 @@ function NativeModalWorkspace({
           </div>
         ) : null}
         {humanApproval ? (
-          <AlexaApprovedBadge reviewerName={humanApproval.reviewerName} />
+          <AlexaApprovedBadge
+            reviewerName={humanApproval.reviewerName}
+            edited={humanApproval.edited}
+          />
         ) : null}
         {entry.status === "published" && isSocialProvider(channel) ? (
           <PostPerformanceStrip

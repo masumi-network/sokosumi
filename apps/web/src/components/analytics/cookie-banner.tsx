@@ -6,6 +6,8 @@ import { useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { NEWSLETTER_EMBED_PATH } from "@/config/document-security-headers";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
+import { useLatestRef } from "@/hooks/effects/use-latest-ref";
+import { useLayoutMutationObserver } from "@/hooks/effects/use-mutation-observer";
 import { useResizeObserver } from "@/hooks/effects/use-resize-observer";
 import { MOBILE_BREAKPOINT } from "@/hooks/use-mobile";
 import {
@@ -70,6 +72,8 @@ export function CookieBanner({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [chromeLeftPx, setChromeLeftPx] = useState(0);
+  const [sidebarGap, setSidebarGap] = useState<HTMLElement | null>(null);
+  const sidebarGapRef = useLatestRef(sidebarGap);
   const hasBrowserConsent = useSyncExternalStore(
     subscribeConsent,
     getBrowserHasConsent,
@@ -89,7 +93,25 @@ export function CookieBanner({
       ),
     );
   };
-  useResizeObserver(getSidebarGap, measureChromeLeft, { immediate: true });
+  const syncSidebarGap = () => {
+    const nextGap = getSidebarGap();
+    if (nextGap !== sidebarGapRef.current) {
+      setSidebarGap(nextGap);
+      if (!nextGap) {
+        setChromeLeftPx(0);
+      }
+    }
+  };
+  const chromeResetKey = `${pathname}:${String(visible)}`;
+  useLayoutMutationObserver(visible ? "body" : null, syncSidebarGap, {
+    init: { childList: true, subtree: true },
+    immediate: true,
+    resetKey: chromeResetKey,
+  });
+  useResizeObserver(visible ? sidebarGap : null, measureChromeLeft, {
+    immediate: true,
+    resetKey: chromeResetKey,
+  });
   useEventListener("window", "resize", measureChromeLeft);
 
   useEventListener("window", OPEN_CONSENT_EVENT, () => {
@@ -119,7 +141,7 @@ export function CookieBanner({
     <div
       role="dialog"
       aria-label={t("title")}
-      className="fixed right-0 bottom-0 z-[100] flex justify-center p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] transition-[left] duration-200 sm:p-5"
+      className="fixed right-0 bottom-0 z-[100] flex justify-center p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] transition-[left] duration-200 motion-reduce:transition-none sm:p-5"
       style={{ left: chromeLeftPx }}
     >
       <div className="app-scrollbar bg-background max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl overflow-y-auto rounded-lg border p-5 shadow-lg">

@@ -3,7 +3,7 @@
 import type { EnterpriseContractActivationBlocker } from "@sokosumi/core-client";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { ActivationBlockerAlert } from "@/components/admin/enterprise-contracts/activation-blocker-alert";
 import { Button } from "@/components/ui/button";
@@ -32,6 +32,7 @@ export function ActivateContractDialog({
   const [open, setOpen] = useState(false);
   const [paymentReference, setPaymentReference] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [blocker, setBlocker] =
     useState<EnterpriseContractActivationBlocker | null>(null);
   const [blockerMessage, setBlockerMessage] = useState<string | null>(null);
@@ -42,7 +43,17 @@ export function ActivateContractDialog({
     setBlockerMessage(null);
   }
 
+  function handleOpenChange(nextOpen: boolean) {
+    if (submittingRef.current || isSubmitting) return;
+    setOpen(nextOpen);
+    if (!nextOpen) {
+      resetState();
+    }
+  }
+
   async function handleActivate() {
+    if (submittingRef.current || isSubmitting) return;
+    submittingRef.current = true;
     setIsSubmitting(true);
     setBlocker(null);
     setBlockerMessage(null);
@@ -71,25 +82,20 @@ export function ActivateContractDialog({
       setOpen(false);
       resetState();
       router.refresh();
+    } catch {
+      toast.error(t("error"));
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        setOpen(nextOpen);
-        if (!nextOpen) {
-          resetState();
-        }
-      }}
-    >
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
         <Button>{t("title")}</Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent showCloseButton={!isSubmitting}>
         <DialogHeader>
           <DialogTitle>{t("title")}</DialogTitle>
           <DialogDescription>{t("description")}</DialogDescription>
@@ -105,6 +111,7 @@ export function ActivateContractDialog({
               value={paymentReference}
               onChange={(event) => setPaymentReference(event.target.value)}
               placeholder={t("paymentReferencePlaceholder")}
+              disabled={isSubmitting}
             />
           </div>
 

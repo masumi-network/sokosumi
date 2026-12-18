@@ -238,4 +238,66 @@ describe("PersonalSubscriptionSection", () => {
 
     expect(queryByText("statusCancel")).not.toBeInTheDocument();
   });
+
+  it("shows an error toast and re-enables plans when upgrade rejects", async () => {
+    upgradePersonalSubscriptionMock.mockRejectedValueOnce(new Error("boom"));
+
+    render(
+      <PersonalSubscriptionSection
+        scheduledCancelDate={null}
+        plans={createPlans()}
+        returnPath="/billing?tab=subscription"
+        status={null}
+      />,
+    );
+
+    const standardPlanProps = subscriptionPlanCardMock.mock.calls
+      .map((call) => call[0])
+      .find(
+        (props) =>
+          props &&
+          typeof props === "object" &&
+          "plan" in props &&
+          props.plan?.name === "standard",
+      );
+
+    await act(async () => standardPlanProps?.onAction("standard"));
+
+    expect(toast.error).toHaveBeenCalledWith("Errors.general");
+    expect(subscriptionPlanCardMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        isAnyPlanPending: false,
+      }),
+    );
+  });
+
+  it("keeps plans pending while redirecting to Stripe Checkout", async () => {
+    render(
+      <PersonalSubscriptionSection
+        scheduledCancelDate={null}
+        plans={createPlans()}
+        returnPath="/billing?tab=subscription"
+        status={null}
+      />,
+    );
+
+    const standardPlanProps = subscriptionPlanCardMock.mock.calls
+      .map((call) => call[0])
+      .find(
+        (props) =>
+          props &&
+          typeof props === "object" &&
+          "plan" in props &&
+          props.plan?.name === "standard",
+      );
+
+    await act(async () => standardPlanProps?.onAction("standard"));
+
+    expect(subscriptionPlanCardMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        isAnyPlanPending: true,
+        isPlanPending: true,
+      }),
+    );
+  });
 });

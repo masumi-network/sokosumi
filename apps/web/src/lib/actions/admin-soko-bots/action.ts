@@ -352,11 +352,16 @@ interface SetAvailabilityParams extends AuthenticatedRequest {
   input: unknown;
 }
 
-const availabilitySchema = z.object({
-  disabled: z.boolean(),
-  reason: z.string().trim().max(300).optional(),
-  standupPaused: z.boolean().optional(),
-});
+const availabilitySchema = z
+  .object({
+    disabled: z.boolean().optional(),
+    reason: z.string().trim().max(300).optional(),
+    standupPaused: z.boolean().optional(),
+  })
+  .refine(
+    (data) => data.disabled !== undefined || data.standupPaused !== undefined,
+    { message: "Invalid request" },
+  );
 
 export const setSokoBotAvailabilityAction = withSession<
   SetAvailabilityParams,
@@ -370,9 +375,16 @@ export const setSokoBotAvailabilityAction = withSession<
         err({ code: CommonErrorCode.BAD_INPUT, message: "Invalid request" }),
       );
     }
+    let disabled = parsed.data.disabled;
+    let reason = parsed.data.reason;
+    if (disabled === undefined) {
+      const current = await adminSokoBotService.getAvailability();
+      disabled = current.disabled;
+      reason = current.disabledReason ?? undefined;
+    }
     const availability = await adminSokoBotService.setAvailability(
-      parsed.data.disabled,
-      parsed.data.reason,
+      disabled,
+      reason,
       parsed.data.standupPaused,
     );
     revalidatePath(ADMIN_SOKO_BOTS_ROUTE);

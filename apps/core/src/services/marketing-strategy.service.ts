@@ -2314,6 +2314,8 @@ export interface MarketingStrategyPost {
   humanApproval?: {
     reviewerName: string;
     approvedAt: string;
+    /** The reviewer changed the post's words before approving. */
+    edited?: true;
   };
 }
 
@@ -2468,6 +2470,7 @@ export async function listMarketingStrategyPosts(
         ? {
             reviewerName: planning.humanReview.reviewerName,
             approvedAt: planning.humanReview.reviewedAt,
+            ...(planning.humanReview.edited ? { edited: true as const } : {}),
           }
         : undefined;
     return {

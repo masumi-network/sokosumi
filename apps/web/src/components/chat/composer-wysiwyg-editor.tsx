@@ -5,6 +5,7 @@ import { Hash } from "lucide-react";
 import type { ClipboardEvent, ReactNode, Ref } from "react";
 import {
   useCallback,
+  useId,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -45,6 +46,7 @@ import { useComposerBlurTimeoutCleanup } from "@/hooks/effects/use-composer-blur
 import { useComposerExternalValueSync } from "@/hooks/effects/use-composer-external-value-sync";
 import { useComposerSuggestionPopupPosition } from "@/hooks/effects/use-composer-suggestion-popup-position";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
+import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 import { useScrollIntoViewWhen } from "@/hooks/effects/use-scroll-into-view-when";
 import { cn } from "@/lib/utils";
 import {
@@ -227,14 +229,15 @@ export function ComposerWysiwygEditor<TData = unknown>({
     editorRef.current = node;
     setEditorElement(node);
   }, []);
+  const listboxId = useId();
   const listRef = useRef<HTMLDivElement>(null);
   const isSelectingRef = useRef(false);
   const isInternalChange = useRef(false);
   const blurTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const manualMentionOpenRef = useRef(false);
   const savedCaretOffsetRef = useRef<number | null>(null);
-  const onActiveFormatsChangeRef = useRef(onActiveFormatsChange);
-  onActiveFormatsChangeRef.current = onActiveFormatsChange;
+  const savedSelectionRangeRef = useRef<Range | null>(null);
+  const onActiveFormatsChangeRef = useLatestRef(onActiveFormatsChange);
   const [suggestionUi, setSuggestionUi] = useState<SuggestionUiState>({
     open: false,
   });
@@ -379,7 +382,7 @@ export function ComposerWysiwygEditor<TData = unknown>({
     const notify = onActiveFormatsChangeRef.current;
     if (!notify) return;
     notify(getComposerActiveFormats(editorRef.current));
-  }, []);
+  }, [onActiveFormatsChangeRef]);
 
   useComposerExternalValueSync({
     editorRef,
@@ -575,20 +578,26 @@ export function ComposerWysiwygEditor<TData = unknown>({
 
   const insertEmojiShortcode = useCallback(
     (match: EmojiShortcodeMatch) => {
-      if (!editorRef.current) return;
+      const editor = editorRef.current;
+      if (!editor) return;
 
-      const { text, caret } = serializeEditor(editorRef.current);
+      editor.focus();
+      const savedOffset = savedCaretOffsetRef.current;
+      if (savedOffset != null) {
+        restoreCaretAtOffset(editor, savedOffset);
+      } else if (getCaretOffset(editor) == null) {
+        restoreCaretAtOffset(editor, serializeEditorText(editor).length);
+      }
+
+      const { text, caret } = serializeEditor(editor);
       const trigger = getActiveEmojiTrigger(text, caret);
       if (!trigger) {
         closeSuggestions();
         return;
       }
 
-      const startPos = findPositionForOffset(
-        editorRef.current,
-        trigger.triggerStart,
-      );
-      const endPos = findPositionForOffset(editorRef.current, caret);
+      const startPos = findPositionForOffset(editor, trigger.triggerStart);
+      const endPos = findPositionForOffset(editor, caret);
       const range = document.createRange();
       range.setStart(startPos.node, startPos.offset);
       range.setEnd(endPos.node, endPos.offset);
@@ -600,31 +609,38 @@ export function ComposerWysiwygEditor<TData = unknown>({
         : match.emoji;
       const textNode = document.createTextNode(insert);
       range.insertNode(textNode);
-      setCaretAfterNode(editorRef.current, textNode);
+      setCaretAfterNode(editor, textNode);
+      savedCaretOffsetRef.current = getCaretOffset(editor);
       isInternalChange.current = true;
       syncFromEditor();
       closeSuggestions();
-      editorRef.current.focus();
+      editor.focus();
     },
     [closeSuggestions, syncFromEditor],
   );
 
   const insertChannelLink = useCallback(
     (channel: ComposerChannelOption) => {
-      if (!editorRef.current) return;
+      const editor = editorRef.current;
+      if (!editor) return;
 
-      const { text, caret } = serializeEditor(editorRef.current);
+      editor.focus();
+      const savedOffset = savedCaretOffsetRef.current;
+      if (savedOffset != null) {
+        restoreCaretAtOffset(editor, savedOffset);
+      } else if (getCaretOffset(editor) == null) {
+        restoreCaretAtOffset(editor, serializeEditorText(editor).length);
+      }
+
+      const { text, caret } = serializeEditor(editor);
       const trigger = getActiveChannelTrigger(text, caret);
       if (!trigger) {
         closeSuggestions();
         return;
       }
 
-      const startPos = findPositionForOffset(
-        editorRef.current,
-        trigger.triggerStart,
-      );
-      const endPos = findPositionForOffset(editorRef.current, caret);
+      const startPos = findPositionForOffset(editor, trigger.triggerStart);
+      const endPos = findPositionForOffset(editor, caret);
       const range = document.createRange();
       range.setStart(startPos.node, startPos.offset);
       range.setEnd(endPos.node, endPos.offset);
@@ -643,11 +659,12 @@ export function ComposerWysiwygEditor<TData = unknown>({
         channelSpan.after(spaceNode);
         caretNode = spaceNode;
       }
-      setCaretAfterNode(editorRef.current, caretNode);
+      setCaretAfterNode(editor, caretNode);
+      savedCaretOffsetRef.current = getCaretOffset(editor);
       isInternalChange.current = true;
       syncFromEditor();
       closeSuggestions();
-      editorRef.current.focus();
+      editor.focus();
     },
     [channels, closeSuggestions, syncFromEditor],
   );
@@ -746,45 +763,71 @@ export function ComposerWysiwygEditor<TData = unknown>({
     [handleInput],
   );
 
-  const insertHtml = useCallback(
-    (html: string) => {
-      editorRef.current?.focus();
-      let didInsert = false;
-      try {
-        didInsert = document.execCommand("insertHTML", false, html);
-      } catch {
-        didInsert = false;
-      }
-
-      if (!didInsert && editorRef.current) {
-        editorRef.current.insertAdjacentHTML("beforeend", html);
-      }
-
-      handleInput();
-    },
-    [handleInput],
-  );
-
   const insertLink = useCallback(
     (label: string, url: string) => {
       const normalizedUrl = normalizeUrl(url);
-      if (!normalizedUrl) return;
+      const editor = editorRef.current;
+      if (!normalizedUrl || !editor) return;
 
-      editorRef.current?.focus();
-      const selectedText = window.getSelection()?.toString() ?? "";
+      editor.focus();
+      const selection = window.getSelection();
+      const currentRange =
+        selection &&
+        selection.rangeCount > 0 &&
+        editor.contains(selection.getRangeAt(0).commonAncestorContainer)
+          ? selection.getRangeAt(0)
+          : null;
+
+      if (!currentRange && selection) {
+        const savedRange = savedSelectionRangeRef.current;
+        if (
+          savedRange &&
+          savedRange.startContainer.isConnected &&
+          savedRange.endContainer.isConnected &&
+          editor.contains(savedRange.startContainer) &&
+          editor.contains(savedRange.endContainer)
+        ) {
+          selection.removeAllRanges();
+          selection.addRange(savedRange.cloneRange());
+        } else if (savedCaretOffsetRef.current != null) {
+          restoreCaretAtOffset(editor, savedCaretOffsetRef.current);
+        } else {
+          restoreCaretAtOffset(editor, serializeEditorText(editor).length);
+        }
+      }
+
+      const activeRange =
+        selection &&
+        selection.rangeCount > 0 &&
+        editor.contains(selection.getRangeAt(0).commonAncestorContainer)
+          ? selection.getRangeAt(0)
+          : null;
+      const selectedText = activeRange ? (selection?.toString() ?? "") : "";
       if (
         selectedText.trim().length > 0 &&
         label.trim() === selectedText.trim()
       ) {
+        savedSelectionRangeRef.current = null;
         execCommand("createLink", normalizedUrl);
         return;
       }
 
-      const safeLabel = label.replace(/</g, "&lt;").replace(/>/g, "&gt;");
-      const safeUrl = normalizedUrl.replace(/"/g, "&quot;");
-      insertHtml(`<a href="${safeUrl}">${safeLabel || "link"}</a>`);
+      const anchor = document.createElement("a");
+      anchor.href = normalizedUrl;
+      anchor.textContent = label.trim() || normalizedUrl;
+
+      if (activeRange) {
+        activeRange.deleteContents();
+        activeRange.insertNode(anchor);
+      } else {
+        editor.appendChild(anchor);
+      }
+      setCaretAfterNode(editor, anchor);
+      savedCaretOffsetRef.current = getCaretOffset(editor);
+      savedSelectionRangeRef.current = null;
+      handleInput();
     },
-    [execCommand, insertHtml],
+    [execCommand, handleInput],
   );
 
   const applyFormat = useCallback(
@@ -1057,7 +1100,7 @@ export function ComposerWysiwygEditor<TData = unknown>({
         }
 
         if (key === "enter" || key === "tab") {
-          if (event.nativeEvent.isComposing) return;
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           event.preventDefault();
           if (suggestionKind === "emoji") {
             const match = emojiMatches[activeIndex];
@@ -1076,7 +1119,8 @@ export function ComposerWysiwygEditor<TData = unknown>({
       if (
         (event.metaKey || event.ctrlKey) &&
         !event.altKey &&
-        !event.nativeEvent.isComposing
+        !event.nativeEvent.isComposing &&
+        event.keyCode !== 229
       ) {
         if (key === "b") {
           event.preventDefault();
@@ -1100,7 +1144,11 @@ export function ComposerWysiwygEditor<TData = unknown>({
         }
       }
 
-      if (key === "enter" && !event.nativeEvent.isComposing) {
+      if (
+        key === "enter" &&
+        !event.nativeEvent.isComposing &&
+        event.keyCode !== 229
+      ) {
         const action = resolveComposerEnterAction({
           shiftKey: event.shiftKey,
           metaKey: event.metaKey,
@@ -1161,7 +1209,12 @@ export function ComposerWysiwygEditor<TData = unknown>({
     // Sync flush so Send click (blur → submit same tick) sees emoji in parent state.
     // Suggestion-close stays deferred so listbox mousedown can set isSelectingRef.
     tryFlushTrailingEmoticon();
+    if (blurTimeoutRef.current) {
+      clearTimeout(blurTimeoutRef.current);
+      blurTimeoutRef.current = null;
+    }
     blurTimeoutRef.current = setTimeout(() => {
+      blurTimeoutRef.current = null;
       if (!isSelectingRef.current) {
         closeSuggestions();
         onBlur?.();
@@ -1180,6 +1233,13 @@ export function ComposerWysiwygEditor<TData = unknown>({
     publishActiveFormats();
     const editor = editorRef.current;
     if (!editor) return;
+    const selection = window.getSelection();
+    if (selection && selection.rangeCount > 0) {
+      const range = selection.getRangeAt(0);
+      if (editor.contains(range.commonAncestorContainer)) {
+        savedSelectionRangeRef.current = range.cloneRange();
+      }
+    }
     const caretOffset = getCaretOffset(editor);
     if (caretOffset != null) {
       savedCaretOffsetRef.current = caretOffset;
@@ -1202,7 +1262,13 @@ export function ComposerWysiwygEditor<TData = unknown>({
     (event) => {
       const currentEditor = editorRef.current;
       if (!currentEditor) return;
-      if (event.defaultPrevented || event.isComposing) return;
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.keyCode === 229
+      ) {
+        return;
+      }
       if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) {
         return;
       }
@@ -1250,7 +1316,17 @@ export function ComposerWysiwygEditor<TData = unknown>({
       openMentions,
       applyFormat,
       insertLink,
-      getSelectedPlainText: () => window.getSelection()?.toString() ?? "",
+      getSelectedPlainText: () => {
+        const editor = editorRef.current;
+        const selection = window.getSelection();
+        if (editor && selection && selection.rangeCount > 0) {
+          const range = selection.getRangeAt(0);
+          if (editor.contains(range.commonAncestorContainer)) {
+            savedSelectionRangeRef.current = range.cloneRange();
+          }
+        }
+        return selection?.toString() ?? "";
+      },
       getMarkdown: () =>
         editorRef.current ? htmlToMarkdown(editorRef.current) : "",
       flushTrailingEmoticon: tryFlushTrailingEmoticon,
@@ -1266,6 +1342,11 @@ export function ComposerWysiwygEditor<TData = unknown>({
     ],
   );
 
+  const isDropdownVisible = isOpen && visibleSuggestionCount > 0;
+  const activeOptionId = isDropdownVisible
+    ? `${listboxId}-option-${activeIndex}`
+    : undefined;
+
   return (
     <>
       <div
@@ -1276,6 +1357,9 @@ export function ComposerWysiwygEditor<TData = unknown>({
         // The placeholder is CSS-only, so it names the textbox when no label is passed.
         aria-label={ariaLabel || placeholder || undefined}
         aria-disabled={disabled || undefined}
+        aria-expanded={isDropdownVisible ? true : undefined}
+        aria-controls={isDropdownVisible ? listboxId : undefined}
+        aria-activedescendant={activeOptionId}
         onInput={handleInput}
         onPaste={handlePaste}
         onKeyDown={handleKeyDown}
@@ -1296,11 +1380,11 @@ export function ComposerWysiwygEditor<TData = unknown>({
         )}
       />
       {typeof window !== "undefined" &&
-        isOpen &&
-        visibleSuggestionCount > 0 &&
+        isDropdownVisible &&
         createPortal(
           <div
             ref={listRef}
+            id={listboxId}
             role="listbox"
             style={
               triggerPosition
@@ -1317,6 +1401,7 @@ export function ComposerWysiwygEditor<TData = unknown>({
               ? emojiMatches.map((match, index) => (
                   <div
                     key={match.name}
+                    id={`${listboxId}-option-${index}`}
                     data-index={index}
                     role="option"
                     aria-selected={index === activeIndex}
@@ -1325,7 +1410,8 @@ export function ComposerWysiwygEditor<TData = unknown>({
                       index === activeIndex &&
                         "bg-accent text-accent-foreground",
                     )}
-                    onMouseDown={() => {
+                    onMouseDown={(event) => {
+                      event.preventDefault();
                       isSelectingRef.current = true;
                     }}
                     onClick={() => {
@@ -1347,6 +1433,7 @@ export function ComposerWysiwygEditor<TData = unknown>({
                 ? channelMatches.map((channel, index) => (
                     <div
                       key={channel.id}
+                      id={`${listboxId}-option-${index}`}
                       data-index={index}
                       role="option"
                       aria-selected={index === activeIndex}
@@ -1355,7 +1442,8 @@ export function ComposerWysiwygEditor<TData = unknown>({
                         index === activeIndex &&
                           "bg-accent text-accent-foreground",
                       )}
-                      onMouseDown={() => {
+                      onMouseDown={(event) => {
+                        event.preventDefault();
                         isSelectingRef.current = true;
                       }}
                       onClick={() => {
@@ -1400,6 +1488,7 @@ export function ComposerWysiwygEditor<TData = unknown>({
                             return (
                               <div
                                 key={mention.key}
+                                id={`${listboxId}-option-${index}`}
                                 data-index={index}
                                 role="option"
                                 aria-selected={index === activeIndex}
@@ -1408,7 +1497,8 @@ export function ComposerWysiwygEditor<TData = unknown>({
                                   index === activeIndex &&
                                     "bg-accent text-accent-foreground",
                                 )}
-                                onMouseDown={() => {
+                                onMouseDown={(event) => {
+                                  event.preventDefault();
                                   isSelectingRef.current = true;
                                 }}
                                 onClick={() => {
@@ -1443,6 +1533,7 @@ export function ComposerWysiwygEditor<TData = unknown>({
                   : selectableMentions.map((mention, index) => (
                       <div
                         key={mention.key}
+                        id={`${listboxId}-option-${index}`}
                         data-index={index}
                         role="option"
                         aria-selected={index === activeIndex}
@@ -1451,7 +1542,8 @@ export function ComposerWysiwygEditor<TData = unknown>({
                           index === activeIndex &&
                             "bg-accent text-accent-foreground",
                         )}
-                        onMouseDown={() => {
+                        onMouseDown={(event) => {
+                          event.preventDefault();
                           isSelectingRef.current = true;
                         }}
                         onClick={() => {

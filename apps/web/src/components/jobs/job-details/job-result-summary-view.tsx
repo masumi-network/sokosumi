@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronRight } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 import { ExpandableMarkdown } from "@/components/expandable-markdown";
 import { Button } from "@/components/ui/button";
@@ -66,6 +66,7 @@ export default function JobResultSummaryView({
   highlightTerm?: string;
 }) {
   const t = useTranslations("Components.Jobs.JobDetails.Output");
+  const formatter = useFormatter();
   const { formatDateWithYear } = useLocalizedDateTime();
   const [showAll, setShowAll] = useState(false);
 
@@ -84,7 +85,7 @@ export default function JobResultSummaryView({
       {summary.kind === "list" ? (
         <div className="flex flex-col gap-3">
           <p className="text-muted-foreground text-sm font-medium">
-            {`${summary.label} · ${summary.total}`}
+            {`${summary.label} · ${formatter.number(summary.total)}`}
           </p>
           <ul className="flex flex-col gap-3">
             {(showAll
@@ -93,7 +94,9 @@ export default function JobResultSummaryView({
             ).map((item, index) => {
               const meta = [
                 item.date !== null ? formatDate(item.date) : null,
-                ...item.counts.map((c) => `${c.value} ${c.label}`),
+                ...item.counts.map(
+                  (c) => `${formatter.number(c.value)} ${c.label}`,
+                ),
               ].filter(Boolean);
               return (
                 <li
@@ -160,7 +163,10 @@ export default function JobResultSummaryView({
             {t("rawResponse")}
             <span>
               {t("rawResponseSize", {
-                size: (summary.sizeBytes / 1024).toFixed(1),
+                size: formatter.number(summary.sizeBytes / 1024, {
+                  minimumFractionDigits: 1,
+                  maximumFractionDigits: 1,
+                }),
               })}
             </span>
           </Button>

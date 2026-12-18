@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvConfig } from "@/config/env";
@@ -229,6 +231,27 @@ describe("core index", () => {
     expect(vercelConfig.functions["index.js"].maxDuration).toBe(300);
     expect(vercelConfig.functions["api/sync.mjs"].maxDuration).toBe(800);
     expect(vercelConfig.regions).toEqual(["fra1"]);
+  });
+
+  // `public/` is served by Vercel's CDN before Core runs, so the host split
+  // lives in vercel.json. Claude's directory shows this icon next to CMO.xyz.
+  it("serves CMO.xyz's favicon, not Sokosumi's, on mcp.cmo.xyz", () => {
+    const route = vercelConfig.routes.find((r) =>
+      "/favicon.ico".match(new RegExp(r.src)),
+    );
+    expect(route).toMatchObject({
+      has: [{ type: "host", value: "mcp.cmo.xyz" }],
+      dest: "/cmo/favicon.ico",
+    });
+    const publicFile = (path: string) =>
+      readFileSync(new URL(`../public${path}`, import.meta.url));
+    const cmoIcon = publicFile("/cmo/favicon.ico");
+    expect(cmoIcon).toEqual(
+      readFileSync(
+        new URL("../../cmo-website/public/assets/favicon.ico", import.meta.url),
+      ),
+    );
+    expect(cmoIcon).not.toEqual(publicFile("/favicon.ico"));
   });
 
   it("turns an outdated Apple build away from /v1 but not from /auth", async () => {

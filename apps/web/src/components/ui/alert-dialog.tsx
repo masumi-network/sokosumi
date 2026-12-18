@@ -121,12 +121,19 @@ function AlertDialogDescription({
 function AlertDialogAction({
   className,
   loading,
+  disabled,
+  onClick,
   children,
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Action> &
   Pick<React.ComponentProps<typeof Button>, "loading">) {
   return (
-    <AlertDialogPrimitive.Action {...props} asChild>
+    <AlertDialogPrimitive.Action
+      {...props}
+      disabled={loading ? undefined : disabled}
+      onClick={loading ? undefined : onClick}
+      asChild
+    >
       <Button className={className} loading={loading}>
         {children}
       </Button>

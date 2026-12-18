@@ -11,8 +11,16 @@ import {
 } from "@dnd-kit/core";
 import { GripVertical } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { KeyboardEvent, ReactNode } from "react";
+import {
+  createContext,
+  type KeyboardEvent,
+  type ReactNode,
+  useContext,
+  useRef,
+  useState,
+} from "react";
 
+import { useFocusWhen } from "@/hooks/effects/use-focus-when";
 import { cn } from "@/lib/utils";
 import { moveIdToSlot } from "@/lib/utils/move-id";
 
@@ -20,6 +28,14 @@ import {
   ChatRoomSidebarRow,
   type ChatRoomSidebarRowProps,
 } from "./chat-room-sidebar-row";
+
+interface PinnedRoomsReorderContextValue {
+  totalCount: number;
+  announce: (message: string) => void;
+}
+
+const PinnedRoomsReorderContext =
+  createContext<PinnedRoomsReorderContextValue | null>(null);
 
 interface PinnedRoomsDndContextProps {
   roomIds: string[];
@@ -33,6 +49,7 @@ export function PinnedRoomsDndContext({
   onReorder,
   children,
 }: PinnedRoomsDndContextProps) {
+  const [announcement, setAnnouncement] = useState("");
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
   );
@@ -44,9 +61,16 @@ export function PinnedRoomsDndContext({
   }
 
   return (
-    <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
-      {children}
-    </DndContext>
+    <PinnedRoomsReorderContext.Provider
+      value={{ totalCount: roomIds.length, announce: setAnnouncement }}
+    >
+      <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
+        {children}
+      </DndContext>
+      <span role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </span>
+    </PinnedRoomsReorderContext.Provider>
   );
 }
 
@@ -72,12 +96,20 @@ export function SortablePinnedRoomRow({
 }: SortablePinnedRoomRowProps) {
   const t = useTranslations("App.Channels.Actions");
   const tChannels = useTranslations("App.Channels");
+  const reorderContext = useContext(PinnedRoomsReorderContext);
+  const handleRef = useRef<HTMLButtonElement>(null);
+  const [movedToIndex, setMovedToIndex] = useState<number | null>(null);
+  const [moveSeq, setMoveSeq] = useState(0);
   const roomId = rowProps.room.id;
   const { listeners, setNodeRef, transform, isDragging, active, over } =
     useDraggable({ id: roomId, data: { index } });
   const { setNodeRef: setDropRef } = useDroppable({
     id: roomId,
     data: { index },
+  });
+
+  useFocusWhen(handleRef, movedToIndex === index && moveSeq > 0, {
+    resetKey: moveSeq,
   });
 
   const from: unknown = active?.data.current?.index;
@@ -92,14 +124,23 @@ export function SortablePinnedRoomRow({
   }
 
   function handleKeyDown(event: KeyboardEvent) {
-    const move =
-      event.key === "ArrowUp"
-        ? onMoveUp
-        : event.key === "ArrowDown"
-          ? onMoveDown
-          : undefined;
+    const delta =
+      event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
+    const move = delta === -1 ? onMoveUp : delta === 1 ? onMoveDown : undefined;
     if (!move) return;
     event.preventDefault();
+    const nextIndex = index + delta;
+    setMovedToIndex(nextIndex);
+    setMoveSeq((count) => count + 1);
+    if (reorderContext) {
+      reorderContext.announce(
+        t("reorderMoved", {
+          name: rowProps.label,
+          position: nextIndex + 1,
+          total: reorderContext.totalCount,
+        }),
+      );
+    }
     move();
   }
 
@@ -122,6 +163,7 @@ export function SortablePinnedRoomRow({
       }}
       reorderHandle={
         <button
+          ref={handleRef}
           type="button"
           {...listeners}
           onKeyDown={handleKeyDown}

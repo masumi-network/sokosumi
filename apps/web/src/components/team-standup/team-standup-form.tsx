@@ -55,38 +55,52 @@ export function TeamStandupForm({
     enabled !== saved.enabled ||
     timeOfDay !== saved.timeOfDay ||
     timezone !== saved.timezone ||
-    weekdays.join() !== saved.weekdays.map(String).join() ||
+    [...weekdays].sort().join() !==
+      [...saved.weekdays].map(String).sort().join() ||
     weekDay !== String(saved.weekInReviewWeekday);
 
   function formatNext(iso: string) {
-    return new Intl.DateTimeFormat(locale, {
+    const date = new Date(iso);
+    const options: Intl.DateTimeFormatOptions = {
       weekday: "short",
       day: "numeric",
       month: "short",
       hour: "2-digit",
       minute: "2-digit",
-      timeZone: saved.timezone,
-    }).format(new Date(iso));
+    };
+    try {
+      return new Intl.DateTimeFormat(locale, {
+        ...options,
+        timeZone: saved.timezone,
+      }).format(date);
+    } catch {
+      return new Intl.DateTimeFormat(locale, options).format(date);
+    }
   }
 
   function handleSave(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     startTransition(async () => {
-      const result = await saveTeamStandup({
-        organizationId,
-        enabled,
-        timeOfDay,
-        weekdays: weekdays.map(Number).sort(),
-        timezone,
-        weekInReviewWeekday: Number(weekDay),
-      });
-      if (!result.ok) {
+      try {
+        const result = await saveTeamStandup({
+          organizationId,
+          enabled,
+          timeOfDay,
+          weekdays: weekdays.map(Number).sort((a, b) => a - b),
+          timezone,
+          weekInReviewWeekday: Number(weekDay),
+        });
+        if (!result.ok) {
+          toast.error(t("saveError"));
+          return;
+        }
+        setSaved(result.value);
+        setWeekdays(result.value.weekdays.map(String));
+        toast.success(t("saved"));
+      } catch {
         toast.error(t("saveError"));
-        return;
       }
-      setSaved(result.value);
-      setWeekdays(result.value.weekdays.map(String));
-      toast.success(t("saved"));
     });
   }
 
