@@ -62,4 +62,4 @@ A module that every route loads (middleware that `OpenAPIHonoWithAuth` mounts, s
 
 ## Order-dependent failures
 
-For an order-dependent failure, look for `Running tests with seed "<seed>"` in the log. Replay it with `pnpm --filter @sokosumi/core test --sequence.seed=<seed>`. Prefix the command with `VITEST_MAX_WORKERS=1` to run files in that order on one worker. A `VITEST_MAX_WORKERS` value overrides `--maxWorkers` in Vitest 5.1.2. Mini-dev sets it to `4`. `--detectAsyncLeaks` names files that leave work running. A run that selects an opt-in PostgreSQL or integration file keeps per-file isolation and its file order.
+For an order-dependent failure, look for `Running tests with seed "<seed>"` in the log. Replay it with `pnpm --filter @sokosumi/core test --sequence.seed=<seed>`. Prefix the command with `VITEST_MAX_WORKERS=1` to run files in that order on one worker. A `VITEST_MAX_WORKERS` value overrides `--maxWorkers` in Vitest 5.1.2. `--detectAsyncLeaks` names files that leave work running. A run that selects an opt-in PostgreSQL or integration file keeps per-file isolation and its file order.
