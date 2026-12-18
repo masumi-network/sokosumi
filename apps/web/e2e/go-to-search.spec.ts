@@ -48,19 +48,13 @@ async function press(locator: Locator, size: string) {
 test("a user opens a Project and a channel from search", async ({
   signedInPage: page,
 }, testInfo) => {
-  // Known app bug: global search calls GET /v1/contacts, which returns HTTP 500
-  // (unqualified unaccent() in apps/core/src/services/contact-name-search.ts:78
-  // and contact-search.service.ts:92-93) after a query moves search_path off public.
-  test.fail(
-    true,
-    "Known bug: GET /v1/contacts returns HTTP 500 (unqualified unaccent() after search_path moves off public)",
-  );
   test.setTimeout(90_000);
   const size = testInfo.project.name;
   const errors = collectPageErrors(page);
 
   await page.goto("/projects");
   await rejectNonEssentialCookies(page);
+  // Organization setup may already have made a Project from the website.
   await page
     .getByRole("button", { name: /^(New project|Create project)$/ })
     .filter({ visible: true })
@@ -78,6 +72,7 @@ test("a user opens a Project and a channel from search", async ({
   if (size === "tablet") {
     await page.getByRole("button", { name: "Show sidebar" }).click();
   }
+  // The chat list redraws once rooms load; a tap before that can be lost.
   await expect(
     page.getByText("No direct messages yet.").filter({ visible: true }).first(),
   ).toBeVisible();

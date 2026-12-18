@@ -62,7 +62,7 @@ Sign-up, the Soko Bot's first chat and three chat journeys run the same way: `on
 
 `seo-keyword-table.spec.ts`, `seo.spec.ts` and `calendar-event-search.spec.ts` are signed-in ports too. `GET /v1/contacts` returns HTTP 500 (unqualified `unaccent()` in `apps/core/src/services/contact-name-search.ts:78` and `contact-search.service.ts:92-93`) only after a query moves the shared connection's `search_path` off `public`, and `calendar-event-search.spec.ts` then fails on `HTTP 500 /v1/contacts`.
 
-`table-project.spec.ts`, `go-to-search.spec.ts` and `tasks-names.spec.ts` are signed-in ports too. `tasks-names.spec.ts` sets `owner: { name: "E2E Names" }` so the user's initials are `EN`. `go-to-search.spec.ts` sets `owner: { organization: true }` so the user can create a channel, opens `/chat/rooms` on phone (`/chat` is Home there), and is marked `test.fail()` because global search hits the same `HTTP 500 /v1/contacts` (`unaccent()` `search_path`) bug above.
+`table-project.spec.ts`, `go-to-search.spec.ts` and `tasks-names.spec.ts` are signed-in ports too. `tasks-names.spec.ts` sets `owner: { name: "E2E Names" }` so the user's initials are `EN`. `go-to-search.spec.ts` sets `owner: { organization: true }` so the user can create a channel and opens `/chat/rooms` on phone (`/chat` is Home there). Global search also calls `GET /v1/contacts`, which only returns HTTP 500 after an earlier query moves the shared connection's `search_path` off `public`; a separate Core PR qualifies `unaccent` as `public.unaccent`, so `go-to-search.spec.ts` carries no `test.fail()` marker.
 
 On a local stack, check that `apps/web/.env` and `apps/core/.env` do not name a remote database before starting it: `pnpm env:bootstrap` can copy one from the main checkout.
 
