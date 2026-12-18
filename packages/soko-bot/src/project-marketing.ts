@@ -1207,6 +1207,12 @@ export const cmoMonthWriterSchema = z.object({
     .optional(),
   /** Writes started for this approval; a failed one is retried. */
   attempts: z.number().int().min(0).max(1000).default(0),
+  /**
+   * Writes in a row that added no post. Core waits between tries only once
+   * these run out; a write that adds posts sets it back to none. Absent on a
+   * writer saved before Core counted them, which reads as none.
+   */
+  stalled: z.number().int().min(0).max(1000).optional(),
   /** When the last write started (ISO), so a stale one is retried. */
   startedAt: z.string().max(40).optional(),
   /** When the last write ended (ISO), whole or short. */
