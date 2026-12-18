@@ -31,7 +31,9 @@ vi.mock("@/helpers/calendar-invalidation", async (load) => {
     enqueueMeetingsChanged: async (
       ...args: Parameters<typeof actual.enqueueMeetingsChanged>
     ) => {
-      if (enqueueFails.now) throw new Error("outbox down");
+      // An empty list queues nothing, so it cannot fail.
+      if (enqueueFails.now && args[1].length > 0)
+        throw new Error("outbox down");
       await actual.enqueueMeetingsChanged(...args);
     },
   };
@@ -457,6 +459,64 @@ describe.runIf(enabled)("connected calendar sync", () => {
       workspaceId,
     );
   });
+
+  it("keeps a revoked copy when its invalidation cannot be queued", async () => {
+    expectCoreLog("warn", "A connected calendar could not be read");
+    expectCoreLog("warn", "A connected calendar's stored copy could not");
+    provider.set(connection, [event("a")]);
+    await calendars.sync(UNTIMED);
+    await clearQueued();
+    provider.set(connection, upstream(400, "invalid_grant"));
+    await due();
+    enqueueFails.now = true;
+    expect(await calendars.sync(UNTIMED)).toMatchObject({ failed: 1 });
+    expect(await stored()).toHaveLength(1);
+    expect((await syncRow())?.syncedAt).not.toBeNull();
+    expect(await queued()).toEqual([]);
+  });
+
+  it("keeps what the sweep would delete when its invalidation cannot be queued", async () => {
+    provider.set(connection, [event("a")]);
+    await calendars.sync(UNTIMED);
+    await clearQueued();
+    await prisma.sokoBotIntegration.update({
+      where: { id: connection },
+      data: { status: "REVOKED" },
+    });
+    enqueueFails.now = true;
+    await expect(calendars.sync(UNTIMED)).rejects.toThrow("outbox down");
+    expect(await stored()).toHaveLength(1);
+    expect(await syncRow()).not.toBeNull();
+    expect(await queued()).toEqual([]);
+  });
+
+  it.each([
+    ["a failing", upstream(500)],
+    ["a revoked", upstream(400, "invalid_grant")],
+  ])(
+    "queues once for %s first sync, not for its retries",
+    async (_name, error) => {
+      expectCoreLog("warn", "A connected calendar could not be read");
+      await calendars.sync(UNTIMED);
+      await prisma.connectedCalendarSync.update({
+        where: { integrationId: connection },
+        data: { syncedAt: null },
+      });
+      await prisma.connectedCalendarEvent.deleteMany({
+        where: { integrationId: connection },
+      });
+      await clearQueued();
+      provider.set(connection, error);
+      await due();
+      await calendars.sync(UNTIMED);
+      expect(await queued()).toHaveLength(1);
+
+      await clearQueued();
+      await due();
+      expect(await calendars.sync(UNTIMED)).toMatchObject({ failed: 1 });
+      expect(await queued()).toEqual([]);
+    },
+  );
 
   it("claims nothing once the sync deadline has passed", async () => {
     provider.set(connection, [event("a")]);

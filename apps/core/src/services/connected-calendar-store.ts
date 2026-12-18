@@ -266,8 +266,7 @@ export async function sweepUnstorable(
         gone.filter((row) => row.hadEvents).map((row) => row.workspaceId),
       ),
     ];
-    for (const workspaceId of workspaceIds)
-      await enqueueMeetingsChanged(tx, workspaceId);
+    await enqueueMeetingsChanged(tx, workspaceIds);
     return { cleared: gone.length, workspaceIds };
   });
 }
@@ -531,7 +530,7 @@ export async function saveSync(
       },
     });
     const changed = written + gone > 0 || connection.syncedAt === null;
-    if (changed) await enqueueMeetingsChanged(tx, connection.workspaceId);
+    if (changed) await enqueueMeetingsChanged(tx, [connection.workspaceId]);
     return changed;
   });
 }
@@ -550,10 +549,11 @@ export async function recordSyncFailure(
   const now = new Date();
   return prisma.$transaction(async (tx) => {
     if (!(await holdsLease(tx, connection, owners))) return false;
-    if (failure.revoked)
-      await tx.connectedCalendarEvent.deleteMany({
-        where: { integrationId: connection.id },
-      });
+    const deleted = failure.revoked
+      ? await tx.connectedCalendarEvent.deleteMany({
+          where: { integrationId: connection.id },
+        })
+      : null;
     await tx.connectedCalendarSync.update({
       where: { integrationId: connection.id },
       data: {
@@ -571,8 +571,12 @@ export async function recordSyncFailure(
       },
     });
     // A revoked copy is gone; a first read that failed is now unreadable.
-    const changed = failure.revoked || connection.syncedAt === null;
-    if (changed) await enqueueMeetingsChanged(tx, connection.workspaceId);
+    // A retry that finds neither changes only the back-off.
+    const changed =
+      (connection.syncedAt === null && connection.failures === 0) ||
+      (failure.revoked &&
+        (connection.syncedAt !== null || (deleted?.count ?? 0) > 0));
+    if (changed) await enqueueMeetingsChanged(tx, [connection.workspaceId]);
     return changed;
   });
 }

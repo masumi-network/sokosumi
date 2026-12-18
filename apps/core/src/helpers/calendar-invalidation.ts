@@ -27,18 +27,21 @@ export async function deliverCalendarInvalidationsNow(
 }
 
 /**
- * Queues "the meetings changed" for the workspace's open Calendars. Meetings
+ * Queues "the meetings changed" for each workspace's open Calendars, in one
+ * statement so a caller holding locks waits for one round trip. Meetings
  * have no database trigger, so whoever writes their stored copy calls this in
  * the same transaction: a change is never committed without its message.
  */
 export async function enqueueMeetingsChanged(
   db: Pick<Prisma.TransactionClient, "$executeRaw">,
-  workspaceId: string,
+  workspaceIds: string[],
 ): Promise<void> {
+  if (workspaceIds.length === 0) return;
   await db.$executeRaw`
     SELECT ${sharedFunction("enqueue_calendar_invalidation")}(
-      ${workspaceId}::uuid, NULL, NULL, ${JSON.stringify({ kind: "meetings_changed" })}::jsonb
+      id, NULL, NULL, ${JSON.stringify({ kind: "meetings_changed" })}::jsonb
     )
+    FROM unnest(${workspaceIds}::uuid[]) AS id
   `;
 }
 
@@ -49,7 +52,7 @@ export async function enqueueMeetingsChanged(
 export async function announceMeetingsChanged(
   workspaceId: string,
 ): Promise<void> {
-  await enqueueMeetingsChanged(prisma, workspaceId);
+  await enqueueMeetingsChanged(prisma, [workspaceId]);
   await deliverCalendarInvalidationsNow(workspaceId);
 }
 
