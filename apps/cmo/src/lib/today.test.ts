@@ -497,9 +497,9 @@ describe("todayLine", () => {
     expect(line).not.toMatch(/again soon|try again \(/);
   });
 
-  it("counts the month while a run is about to make the rest", () => {
+  it("does not promise more posts when the calendar is already ready", () => {
     expect(todayLine(at("starting"), 0)).toBe(
-      `I'm making your month: ${made.ready} of ${made.total} ready.`,
+      "1 post is ready on your calendar.",
     );
   });
 
@@ -511,7 +511,7 @@ describe("todayLine", () => {
 
   it("names the month beside what needs the owner, never hiding it", () => {
     expect(todayLine(running, 1)).toBe(
-      `One thing needs you. I'm still making your month: ${made.ready} of ${made.total} ready.`,
+      "One thing needs you. 1 post is ready on your calendar.",
     );
     expect(todayLine(at("planning"), 1)).toBe(
       "One thing needs you. I'm still planning your month.",

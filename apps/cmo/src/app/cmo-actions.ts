@@ -729,7 +729,8 @@ async function messagesFor(
     path: { id: overview.roomId },
     query: { limit: 50 },
   });
-  const messages = data?.data ?? [];
+  if (!data) throw new Error("Could not load chat");
+  const messages = data.data;
   // An email thread shows folded under its first email (ADR 0093).
   const threads = await Promise.all(
     emailThreadRoots(messages).map(async (parentMessageId) => {
@@ -971,7 +972,8 @@ export async function loadBrandMedia(
     ...core,
     path: { projectId },
   });
-  return data?.data.brandMedia ?? null;
+  if (!data) throw new Error("Could not load brand media");
+  return data.data.brandMedia ?? null;
 }
 
 export interface LoadCommentsOptions {
@@ -1059,7 +1061,7 @@ export async function loadApp(
     const [polled, messages] = await Promise.all([
       withoutHeldMonth(legacy, opts.calendarRevision),
       wantMessages || legacy.botStatus === "RUNNING"
-        ? messagesFor(core, legacy)
+        ? messagesFor(core, legacy).catch(() => undefined)
         : Promise.resolve(undefined),
     ]);
     return {
@@ -1097,7 +1099,9 @@ export async function loadApp(
           query: { limit: 60 },
         }).catch(() => null)
       : null,
-    fetchMessages ? messagesFor(core, shell) : Promise.resolve(undefined),
+    fetchMessages
+      ? messagesFor(core, shell).catch(() => undefined)
+      : Promise.resolve(undefined),
     brainChanged ? overviewOf(core, projectId).catch(() => null) : null,
   ]);
 
@@ -1395,9 +1399,9 @@ function knownTimeZone(value: FormDataEntryValue | null): string | undefined {
 }
 
 /** The CMO plans, for the checkout step; none when Core cannot read them from Polar. */
-export async function loadPlans(): Promise<CmoSubscriptionPlan[]> {
+export async function loadPlans(): Promise<CmoSubscriptionPlan[] | null> {
   const { data } = await listCmoPlans(await requireCore());
-  return data?.data ?? [];
+  return data?.data ?? null;
 }
 
 /**
@@ -1718,7 +1722,8 @@ export async function loadAdChoices(
     ...core,
     path: { projectId, adConnectionId },
   });
-  return data?.data.accounts ?? [];
+  if (!data) throw new Error("Could not load ad accounts");
+  return data.data.accounts;
 }
 
 /** Attaches the ad account the founder picked. */

@@ -5,7 +5,7 @@
 - Adds, switches, or disconnects a social account in Channels; disconnecting asks for inline confirmation first so accidental clicks never drop a connected account.
 - Connects Google Analytics, Search Console or, for a shop, Shopify under "Your numbers" in Channels (also on Results); back from Google, they are on the page they started from and the row says Connected. Search Console is the one place for Google search on Channels; once connected it links to SEO.
 - Adds, edits or removes a competitor (up to 5) in "Who I watch", first on the Competitors tab, or on the Brand Brain's Competitors tile.
-- Opens Settings from the account row above Cuso (Account on a phone). Channels opens first. Workspace and Personal group the settings.
+- Opens Settings from the account row above Cuso (Account in the top right on a phone). Channels opens first. Workspace and Personal group the settings.
 - Opens Tools for Brand Brain, Strategy, Competitors, Trends, SEO, Newsletter and Pictures.
 - Uses the magnifier or Command or Control plus K to search the current business. A match in a post’s text opens that post. Search also covers newsletter issues, recent chat, settings and navigation.
 - Reads the CMO Terms, Privacy Policy, DPA and Imprint under Account in Settings.
@@ -25,6 +25,7 @@
 
 **They expect**
 
+- If prices fail to load in Billing, retry to see the available plans. Open Settings, then Notifications to manage email reminders.
 - Each change takes effect without breaking the month.
 - Disconnecting a social account stops scheduled posts on that network until an account is connected again, updates the row to Not connected with Connect, and keeps the confirmation open with an error if the disconnect fails.
 - One sign-in per Connect press; a second press while it starts does nothing, and an earlier unfinished try never blocks the next.

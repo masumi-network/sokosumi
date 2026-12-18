@@ -40,7 +40,9 @@ export default async function UnsubscribePage({
     body = (
       <>
         <h1>This link did not work.</h1>
-        <p className="lead">Turn the reminders off in Settings, under Email.</p>
+        <p className="lead">
+          Turn the reminders off in Settings under Notifications.
+        </p>
         <a className="button" href="/">
           Open CMO.XYZ
         </a>
@@ -52,8 +54,8 @@ export default async function UnsubscribePage({
         <h1>You won't get these emails again.</h1>
         <p className="lead">
           {failed
-            ? "Turning them back on did not work. Try again, or turn them on in Settings, under Email."
-            : `${AGENT_NAME} stops reminding you about unfinished steps. You can turn them back on in Settings, under Email.`}
+            ? "Turning them back on did not work. Try again, or turn them on in Settings under Notifications."
+            : `${AGENT_NAME} stops reminding you about unfinished steps. You can turn them back on in Settings under Notifications.`}
         </p>
         <form action={undoUnsubscribe.bind(null, token)}>
           <SubmitButton className="button">Undo</SubmitButton>
@@ -66,7 +68,7 @@ export default async function UnsubscribePage({
         <h1>Stop reminders about unfinished steps?</h1>
         <p className="lead">
           {failed
-            ? "That did not work. Try again, or turn them off in Settings, under Email."
+            ? "That did not work. Try again, or turn them off in Settings under Notifications."
             : `${AGENT_NAME} emails you when a step of hiring him waits, at most once a day.`}
         </p>
         <form action={turnRemindersOff.bind(null, token)}>

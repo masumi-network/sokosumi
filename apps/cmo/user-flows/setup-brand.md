@@ -10,6 +10,7 @@
 
 **They expect**
 
+- On returning to Brand, wait for the pictures or retry if loading fails. A failed account save keeps the URL for another attempt.
 - It's recognisably their business, with sources for what Cuso found.
 - The pages and pictures are their own site's, each page linking to it, with no legal, sign-in or translated copies among them.
 - The facts under a page are what that page says, prices and names exactly.

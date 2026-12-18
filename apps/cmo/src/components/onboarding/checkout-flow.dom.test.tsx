@@ -191,6 +191,35 @@ it("goes on to Launch once the payment is confirmed", async () => {
   expect(text()).toContain("Choose how I post before you connect.");
 });
 
+it("offers a safe recheck after a delay and accepts a late confirmation", async () => {
+  const overview = unpaid();
+  const loadState = vi.fn(async () => ({ overview, messages: [] }));
+  const startPlanCheckout = vi.fn();
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={overview}
+        messages={[]}
+        plans={cmoPlans}
+        returnedFromCheckout
+        actions={actionsFor(overview, { loadState, startPlanCheckout })}
+      />,
+    ),
+  );
+  expect(text()).not.toContain("Check payment");
+  await act(async () => vi.advanceTimersByTimeAsync(30_000));
+  expect(text()).toContain("don't pay again");
+  loadState.mockRejectedValueOnce(new Error("Offline"));
+  await press("Check payment");
+  expect(text()).toContain("couldn't check your payment");
+  await press("Check payment");
+  expect(text()).toContain("still pending");
+  loadState.mockResolvedValueOnce({ overview: paid(), messages: [] });
+  await press("Check payment");
+  expect(currentStep()).toContain("Launch");
+  expect(startPlanCheckout).not.toHaveBeenCalled();
+});
+
 it("opens the chat when the payment lands for a Cuso with an account already connected", async () => {
   const overview = unpaid({ channels: [linkedin] });
   let polled: CmoOverview = overview;

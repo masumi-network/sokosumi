@@ -1514,6 +1514,8 @@ describe("the Cuso on screen", () => {
       listCmoPlans.mockResolvedValueOnce({
         error: { message: "Polar is not configured" },
       });
+      expect(await loadPlans()).toBeNull();
+      listCmoPlans.mockResolvedValueOnce({ data: { data: [] } });
       expect(await loadPlans()).toEqual([]);
     });
   });

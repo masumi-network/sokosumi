@@ -374,16 +374,17 @@ export function Accounts({ brain, onSave }: AccountsProps) {
   );
   const [, startSaving] = useTransition();
   const save = (next: BrandBrain["channels"]) =>
-    new Promise<void>((resolve) =>
+    new Promise<boolean>((resolve) =>
       startSaving(async () => {
         setError(null);
         showChannels(next);
         try {
           await onSave({ ...brain, channels: next });
+          resolve(true);
         } catch {
           setError("That didn't save. Try again.");
+          resolve(false);
         }
-        resolve();
       }),
     );
   return (
@@ -435,8 +436,9 @@ export function Accounts({ brain, onSave }: AccountsProps) {
               );
               return;
             }
-            await save([...channels, account]);
-            setLink("");
+            if (await save([...channels, account])) {
+              setLink((current) => (current === link ? "" : current));
+            }
           }}
         >
           <input

@@ -1,6 +1,6 @@
 # Asking Cuso in chat
 
-Open **Chat with Cuso** in the sidebar. Cuso's messages sit on the left and yours on the right. Each bubble includes the sender and time. Choose a suggestion to fill the draft. Switch to Calendar and check that chat closes. Go back to Chat and check that the draft is still there. The corner button opens the floating or docked panel only when you choose it.
+Open **Chat with Cuso** in the sidebar. Cuso's messages sit on the left and yours on the right. Each bubble includes the sender and time. Choose a suggestion to fill the draft. Switch to Calendar and check that chat closes. Go back to Chat and check that the draft is still there. On phones, tap Cuso between Calendar and Results to open chat full screen. On desktop, the pink bubble in the right margin opens the floating or docked panel. With motion enabled, the bubble stays upright as it pops and Cuso winks on open and close.
 
 Open CMO in a fresh browser with an existing chat. Neither badge should count earlier messages. Close chat before Cuso replies. The pink speech bubble and sidebar chat link should both show +1, then +2 for a second message. Open search and check that both counts stay. Open either chat and return to Today. Both counts should clear after the messages load and stay clear after refreshing. The next reply starts at +1.
 
@@ -16,6 +16,8 @@ After Cuso reads an X post, ask him to turn it into a LinkedIn post in the owner
 When the owner asks Cuso in chat for a custom visual (such as a launch graphic, comparison diagram, photo poster, or quote card), Cuso starts it in Creative Studio (`generate_image` with `design`). The chat shows the picture card moving from making to ready once the two-option design review finishes, and Cuso returns the finished image without leaving CMO or naming Sokosumi.
 
 If the message does not send, it leaves the thread, goes back to the box and "Your message didn't send. Try again." shows. The working row gives up after a minute when Cuso neither starts nor answers.
+
+If a send fails while you are typing again, insert the unsent text or keep writing. A council request waits for you to add it to an existing draft. Search reports when the latest 50 messages are loading or unavailable.
 
 **Expected:** the owner never wonders whether the message went: something changes the moment they press Enter. Any member of the business may ask, and Cuso answers them as the person he works for (`cmo-v33` and later, including `cmo-v38` live default): he does what they ask in this chat and never tells them to ask their owner or to use another chat.
 

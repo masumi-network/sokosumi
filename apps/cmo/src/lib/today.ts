@@ -488,6 +488,8 @@ export function todayLine(
     return "I'm planning your month, topic by topic. It takes a few minutes, then I make every post.";
   }
   if (state === "running" || state === "starting") {
+    if (total && ready === total)
+      return `${plural(ready, "post is", "posts are")} ready on your calendar.`;
     return `I'm making your month: ${ready} of ${total} ready.`;
   }
   if (state === "stuck") {
@@ -518,6 +520,8 @@ function monthNote(overview: CmoOverview, now: Date): string | null {
   const { ready, total } = monthMade(overview, now);
   if (state === "planning") return "I'm still planning your month.";
   if (state === "running" || state === "starting") {
+    if (total && ready === total)
+      return `${plural(ready, "post is", "posts are")} ready on your calendar.`;
     return `I'm still making your month: ${ready} of ${total} ready.`;
   }
   if (state === "stuck") {

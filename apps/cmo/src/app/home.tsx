@@ -175,7 +175,7 @@ async function signUpWebsite(
 /** The organizations the person belongs to, for the hire form's "Where". */
 async function organizationsOf(
   asPerson: Awaited<ReturnType<typeof asSignedInPersonInPage>>,
-): Promise<{ id: string; name: string }[]> {
+): Promise<{ id: string; name: string }[] | null> {
   const { data, response } = await getUsersByIdOrganizations({
     ...asPerson,
     path: { id: "me" },
@@ -183,7 +183,7 @@ async function organizationsOf(
   if (!data) {
     // Without them the form still hires into a new organization.
     console.error(`Core did not list the organizations (${response?.status})`);
-    return [];
+    return null;
   }
   return data.data.map(({ id, name }) => ({ id, name }));
 }
@@ -336,7 +336,7 @@ export async function Home({ searchParams, view }: HomeProps) {
     // Cuso goes into a new organization or one the person belongs to (ADR 0065).
     const [websiteUrl, organizations] = await Promise.all([
       signUpWebsite(asPerson),
-      organizationsOf(asPerson),
+      organizationsOf(asPerson).catch(() => null),
     ]);
     return (
       <Onboarding
@@ -382,7 +382,7 @@ export async function Home({ searchParams, view }: HomeProps) {
         plans={
           overview.onboardingStep === "accounts"
             ? []
-            : await loadPlans().catch(() => [])
+            : ((await loadPlans().catch(() => null)) ?? [])
         }
         googleSetup={
           first(params.from) === "research"
@@ -452,7 +452,7 @@ export async function Home({ searchParams, view }: HomeProps) {
       mayHire={mayHire}
       plans={
         overview.billing.viewerCanManage && overview.billing.tier
-          ? await loadPlans().catch(() => [])
+          ? await loadPlans().catch(() => null)
           : []
       }
       messages={messages}
@@ -475,6 +475,7 @@ export async function Home({ searchParams, view }: HomeProps) {
       measureError={measureError}
       actions={{
         loadApp: loadApp.bind(null, projectId),
+        loadPlans,
         markChatRead: markChatRead.bind(null, room),
         loadComments: loadComments.bind(null, projectId),
         loadChatWorkText: loadChatWorkText.bind(null, projectId),

@@ -14,6 +14,7 @@ import { AccountMenu } from "./account-menu";
 import { CusoVideo } from "./cuso-video";
 import { GoogleSetupFields } from "./onboarding/google-setup-fields";
 import { StepMarkers } from "./onboarding/step-markers";
+import { RetryPageButton } from "./retry-page-button";
 
 const subscribeNoop = () => () => {};
 const getBrowserTimeZone = () =>
@@ -24,7 +25,7 @@ interface OnboardingProps {
   /** The website a CMO sign-up link carried, to start the field with. */
   websiteUrl?: string | undefined;
   /** The person's organizations, which Cuso may go into instead of a new one. */
-  organizations?: { id: string; name: string }[];
+  organizations?: { id: string; name: string }[] | null;
   signOut?: () => Promise<void>;
   /** False without a Cuso: the picker would only reload this form. */
   cusoPicker?: boolean;
@@ -142,23 +143,35 @@ export function Onboarding({
               </span>
             )}
           </div>
-          {organizations.length > 0 && !testCopyOf ? (
+          {(organizations === null || organizations.length > 0) &&
+          !testCopyOf ? (
             <fieldset className="ob-where">
               <legend>Where</legend>
+              {organizations === null ? (
+                <div className="actions">
+                  <span className="note" role="alert">
+                    We couldn’t load your organizations.
+                  </span>
+                  <RetryPageButton />
+                </div>
+              ) : null}
               {[
                 {
                   id: "",
                   name: "New organization (named after your website)",
                 },
-                ...organizations,
+                ...(organizations ?? []),
               ].map((organization) => (
                 <label key={organization.id}>
                   <input
                     type="radio"
                     name="organizationId"
                     value={organization.id}
+                    required
                     defaultChecked={
-                      organization.id === (state.organizationId ?? "")
+                      organizations === null
+                        ? state.organizationId === ""
+                        : organization.id === (state.organizationId ?? "")
                     }
                   />
                   {organization.name}

@@ -93,6 +93,7 @@ export function ResultsRoiCard({
   } | null>(null);
   const [loadingRange, startRange] = useTransition();
 
+  const [failedRange, setFailedRange] = useState<30 | 90 | null>(null);
   const activeRangeDays: 30 | 90 =
     rangeOverride?.projectId === projectId ? rangeOverride.days : 90;
   const results =
@@ -102,15 +103,18 @@ export function ResultsRoiCard({
 
   function handleRangeChange(days: 30 | 90) {
     if (!loadResults) return;
+    setFailedRange(null);
     startRange(async () => {
       try {
         const next = await loadResults(days);
         if (next) {
           setRangeOverride({ projectId, days, results: next });
+          return;
         }
       } catch {
         // Keep current results visible if range switch fails transiently.
       }
+      setFailedRange(days);
     });
   }
 
@@ -141,10 +145,50 @@ export function ResultsRoiCard({
         under Your numbers.
       </p>
     ) : null;
+  const picker =
+    loadResults && results ? (
+      <div className="trend-controls">
+        <div className="trend-chips" role="group" aria-label="Time range">
+          <span className="note">Trend</span>
+          {([30, 90] as const).map((days) => (
+            <button
+              key={days}
+              type="button"
+              className="chip num"
+              aria-pressed={activeRangeDays === days}
+              disabled={loadingRange}
+              onClick={() => {
+                handleRangeChange(days);
+              }}
+            >
+              {days}d
+            </button>
+          ))}
+        </div>
+        {failedRange ? (
+          <div role="alert">
+            Couldn’t load the {failedRange}-day trend. Still showing the{" "}
+            {activeRangeDays}-day trend.{" "}
+            <button
+              type="button"
+              className="button button-small button-secondary"
+              onClick={() => handleRangeChange(failedRange)}
+            >
+              Try again
+            </button>
+          </div>
+        ) : null}
+      </div>
+    ) : null;
   if (!hasMeasuredResults(results)) {
     return (
       <>
-        {fallback}
+        {picker}
+        {rangeOverride?.projectId === projectId ? (
+          <p className="note">No results in the last {activeRangeDays} days.</p>
+        ) : (
+          fallback
+        )}
         {trackingNote}
       </>
     );
@@ -165,13 +209,14 @@ export function ResultsRoiCard({
         {results.windowDays} days.
       </p>
       {trackingNote}
+      {picker}
       {showChart && series ? (
         <ResultsTrendChart
+          key={activeRangeDays}
           series={series}
           cmoStartedAt={cmoStartedAt ?? null}
           beforeAfter={beforeAfter ?? null}
           rangeDays={activeRangeDays}
-          onRangeChange={loadResults ? handleRangeChange : undefined}
           loadingRange={loadingRange}
         />
       ) : null}

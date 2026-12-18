@@ -316,6 +316,7 @@ function excerpt(text: string, query: string) {
 interface SearchProps {
   overview: CmoOverview;
   thread: ThreadItem[];
+  chatSearch?: "loading" | "ready" | "failed";
   webOrigin: string;
   newsletter?: NewsletterActions;
   onClose: () => void;
@@ -345,6 +346,7 @@ export function GlobalSearch({
 function SearchContent({
   overview,
   thread,
+  chatSearch,
   webOrigin,
   newsletter,
   onClose,
@@ -429,6 +431,13 @@ function SearchContent({
       </div>
       <div className="global-search-count note" role="status">
         {hits.length === 1 ? "1 result" : hits.length + " results"}
+        {filter === "Chat" || filter === "All"
+          ? chatSearch === "loading"
+            ? " · Searching recent chat…"
+            : chatSearch === "failed"
+              ? " · Chat couldn’t refresh"
+              : " · Up to 50 recent chat messages"
+          : ""}
         {loading
           ? " · Loading newsletter…"
           : failed
@@ -470,7 +479,9 @@ function SearchContent({
           );
         })}
       </div>
-      {hits.length === 0 ? (
+      {hits.length === 0 &&
+      !loading &&
+      !(chatSearch === "loading" && (filter === "Chat" || filter === "All")) ? (
         <p className="global-search-empty">
           Try another word{filter !== "All" ? " or choose All" : ""}.
         </p>

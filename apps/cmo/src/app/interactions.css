@@ -16,8 +16,12 @@
     transform: translateX(3px);
   }
 
+  .tabbar-more {
+    --popup-offset: 0 -8px;
+    transform-origin: top right;
+  }
+
   .ob-who-menu,
-  .tabbar-more,
   .tabbar .tools-menu,
   .credits-pop {
     --popup-offset: 0 8px;
@@ -34,6 +38,7 @@
     transform-origin: top center;
   }
 
+  .phonebar::before,
   .tabbar::before {
     transition: opacity 140ms ease-out;
   }

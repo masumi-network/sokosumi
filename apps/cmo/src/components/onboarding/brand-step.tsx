@@ -324,6 +324,7 @@ export function brandTiles(
 }
 
 interface BrandStepProps {
+  galleryStatus?: ReactNode;
   overview: CmoOverview;
   messages: CusoMessage[];
   /** Sends what is off to Cuso in the chat; used when there is no onFix. */
@@ -359,6 +360,7 @@ interface BrandStepProps {
 
 /** What Cuso learned, as the founder's brand: a promise, six tiles, a side panel. */
 export function BrandStep({
+  galleryStatus,
   overview,
   messages,
   onCorrect,
@@ -620,6 +622,7 @@ export function BrandStep({
             </details>
           ) : null}
 
+          {overview.brandMedia ? null : galleryStatus}
           {overview.brandMedia && siteFinds(overview.brandMedia) > 0 ? (
             <details className="ob-fold ob-found">
               <summary>
