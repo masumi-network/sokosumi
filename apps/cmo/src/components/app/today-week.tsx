@@ -5,7 +5,7 @@ import { channelLabel, formatDay } from "../../lib/calendar";
 import { channelTone, formatName } from "../../lib/channels";
 import { type LiveMonthStage } from "../../lib/production";
 import { withScopedTransition } from "../../lib/scoped-transition";
-import { monthEntries, weekOf } from "../../lib/today";
+import { monthEntries, weekAround } from "../../lib/today";
 import { ChannelIcon } from "../channel-icon";
 
 type Entry = ReturnType<typeof monthEntries>[number];
@@ -15,7 +15,7 @@ const DAY_SHOWS = 3;
 const SHORT_SHOWS = 2;
 
 /**
- * Seven days, Monday first; today stands on Iris. A day counts its posts per
+ * Seven days around today (two before, four after); today stands on Iris. A day counts its posts per
  * network and shows the first three; "+N more" or its date opens the whole
  * day in a panel under the week, so the columns keep their size. Today's
  * panel is open at first.
@@ -36,7 +36,7 @@ export function WeekStrip({
   const [openDay, setOpenDay] = useState<string | null>(today);
   const wrapRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
-  const days = weekOf(today);
+  const days = weekAround(today);
   const shownDay = openDay ?? today;
   const postsOn = (day: string) =>
     entries.filter((entry) => entry.date === day);

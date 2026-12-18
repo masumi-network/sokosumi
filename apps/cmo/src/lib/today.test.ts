@@ -15,7 +15,7 @@ import {
   todayLine,
   tomorrowPosts,
   waitingLine,
-  weekOf,
+  weekAround,
   withMonthGap,
 } from "./today";
 
@@ -101,18 +101,19 @@ describe("needsYou", () => {
 });
 
 describe("the week", () => {
-  it("runs Monday to Sunday around the day", () => {
-    expect(weekOf("2026-11-19")).toEqual([
-      "2026-11-16",
+  it("shows the two days before the day, the day and the four after", () => {
+    expect(weekAround("2026-11-19")).toEqual([
       "2026-11-17",
       "2026-11-18",
       "2026-11-19",
       "2026-11-20",
       "2026-11-21",
       "2026-11-22",
+      "2026-11-23",
     ]);
-    expect(weekOf("2026-11-16")[0]).toBe("2026-11-16");
-    expect(weekOf("2026-11-22")[0]).toBe("2026-11-16");
+    // Across a month's and a year's end too.
+    expect(weekAround("2026-12-01")[0]).toBe("2026-11-29");
+    expect(weekAround("2026-12-29")[6]).toBe("2027-01-02");
   });
 
   it("takes the day in Cuso's time zone, not the server's", () => {

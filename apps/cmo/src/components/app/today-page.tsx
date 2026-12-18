@@ -36,7 +36,7 @@ import {
   todayLine,
   tomorrowPosts,
   waitingPosts,
-  weekOf,
+  weekAround,
   withMonthGap,
 } from "../../lib/today";
 import type { View } from "../../lib/views";
@@ -235,7 +235,7 @@ export function TodayPage({
       <section
         // An empty week keeps its own height instead of filling the screen.
         className={
-          entries.some((entry) => weekOf(today).includes(entry.date))
+          entries.some((entry) => weekAround(today).includes(entry.date))
             ? "today-section today-week"
             : "today-section today-week-empty"
         }

@@ -198,7 +198,7 @@ describe("admin router (real mount, real auth + admin guard)", () => {
       schema: "seo-audit-step/1",
       index: 0,
       span,
-      output: { title: "Example" },
+      output: { title: "Example", copy: "ü".repeat(8_000_000) },
     };
     const worker = vi
       .spyOn(globalThis, "fetch")
@@ -219,7 +219,10 @@ describe("admin router (real mount, real auth + admin guard)", () => {
       expect(worker.mock.calls[0][1]).toMatchObject({
         redirect: "error",
         cache: "no-store",
-        headers: { authorization: "Bearer " + key },
+        headers: {
+          authorization: "Bearer " + key,
+          "x-seo-step-download": "full-v1",
+        },
       });
       const response = await adminRouter.request(url);
       expect(response.status).toBe(200);

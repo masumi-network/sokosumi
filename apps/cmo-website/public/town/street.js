@@ -251,8 +251,6 @@ export function animateStreet({ reducedMotion, scene, row, viewport, modal, shop
     if (t >= 1) {
       visitor.setAttribute("visibility", "hidden");
       setState("inside");
-      modal.dataset.arrival = "";
-      showCampaign(visit);
     }
   }
   function leave() {
@@ -278,13 +276,9 @@ export function animateStreet({ reducedMotion, scene, row, viewport, modal, shop
     greet();
     nextStop();
   }
-  let visitScrollLeft = 0;
   function openHouse(i) {
     selectShop(i);
-    if (visit !== -1) {
-      if (visit === i && state !== "leaving") return;
-      resetVisit();
-    }
+    if (visit !== -1) resetVisit();
     if (reducedMotion.matches || !width || !visible) {
       showCampaign(i);
       return;
@@ -299,8 +293,9 @@ export function animateStreet({ reducedMotion, scene, row, viewport, modal, shop
     }
     lightShop(i);
     visit = i;
-    visitScrollLeft = viewport.scrollLeft;
     approach(i);
+    modal.dataset.arrival = "";
+    showCampaign(i);
   }
   function update(dt) {
     elapsed += dt;
@@ -359,25 +354,27 @@ export function animateStreet({ reducedMotion, scene, row, viewport, modal, shop
     const traveling = visit !== -1 || state === "approaching";
     update(traveling ? dt : Math.min(dt, 0.06));
     last = time;
-    frameId = requestAnimationFrame(tick);
+    if (state === "inside") sync();
+    else frameId = requestAnimationFrame(tick);
   }
   function sync() {
-    if ((!visible && !modal.open) || (modal.open && state !== "inside")) {
-      if (visit !== -1) resetVisit();
+    if (visit !== -1 && (!visible || reducedMotion.matches || (modal.open && state === "leaving"))) {
+      resetVisit();
     }
-    if (!modal.open && state === "inside") {
-      if (reducedMotion.matches) resetVisit();
-      else {
-        hideBack();
-        const door = entrances[visit];
-        direction = door + 0.03 <= right ? -1 : 1;
-        target = door - direction * 0.029;
-        greet();
-        walker.style.opacity = "0";
-        setState("leaving");
-      }
+    const arriving = visit !== -1 && (state === "approaching" || state === "entering");
+    if (!modal.open && arriving) {
+      resetVisit();
+      follow();
+    } else if (!modal.open && state === "inside") {
+      hideBack();
+      const door = entrances[visit];
+      direction = door + 0.03 <= right ? -1 : 1;
+      target = door - direction * 0.029;
+      greet();
+      walker.style.opacity = "0";
+      setState("leaving");
     }
-    const enabled = !reducedMotion.matches && !modal.open && !document.hidden && visible;
+    const enabled = !reducedMotion.matches && (!modal.open || arriving) && !document.hidden && visible;
     scene.classList.toggle("still", !enabled);
     if (enabled && !frameId) {
       measureStreet();
@@ -389,12 +386,6 @@ export function animateStreet({ reducedMotion, scene, row, viewport, modal, shop
     }
   }
   function onMotionChange() {
-    if (reducedMotion.matches && visit !== -1 && !modal.open) {
-      const i = visit;
-      const opening = state !== "leaving";
-      resetVisit();
-      if (opening) showCampaign(i);
-    }
     sync();
     if (!reducedMotion.matches) follow();
   }
@@ -426,26 +417,9 @@ export function animateStreet({ reducedMotion, scene, row, viewport, modal, shop
       }
     });
   });
-  function cancelVisit() {
-    if (modal.open || visit === -1 || state === "leaving") return;
-    resetVisit();
-    follow();
-  }
-  function cancelOutsideStreet(event) {
-    if (!event.composedPath().includes(viewport)) cancelVisit();
-  }
-  document.addEventListener("pointerdown", cancelOutsideStreet, true);
-  document.addEventListener("focusin", cancelOutsideStreet);
-  viewport.addEventListener("pointercancel", cancelVisit);
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") cancelVisit();
-  });
   reducedMotion.addEventListener("change", onMotionChange);
   document.addEventListener("visibilitychange", sync);
-  viewport.addEventListener("scroll", () => {
-    measureStreet();
-    if (viewport.scrollLeft !== visitScrollLeft) cancelVisit();
-  }, { passive: true });
+  viewport.addEventListener("scroll", measureStreet, { passive: true });
   new ResizeObserver(measureStreet).observe(row);
   new IntersectionObserver((entries) => {
     visible = entries.at(-1).isIntersecting;

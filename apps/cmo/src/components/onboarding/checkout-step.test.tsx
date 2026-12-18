@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cmoPlans } from "../../test-fixtures/cmo";
 import { strategy } from "../../test-fixtures/onboarding";
 import { CheckoutStep } from "./checkout-step";
+import { ONBOARDING_CUSO_SIZE } from "./cuso-scene";
 
 type Strategy = NonNullable<CmoOverview["strategy"]>;
 
@@ -485,15 +486,14 @@ describe("CheckoutStep", () => {
     expect(text()).not.toContain("Start ");
   });
 
-  it("leads with a full-size 176px Cuso avatar matching Strategy/Branding, groups price and deliverables inside cards, and places the Start CTA ahead of legal notice", async () => {
+  it("leads with Cuso at the size of every hiring screen, groups price and deliverables inside cards, and places the Start CTA ahead of legal notice", async () => {
     await render();
-    // Same 176px avatar size as Strategy and Branding steps.
     const avatar = container.querySelector<HTMLElement>(
       ".ob-lead .ob-subscribe-cuso",
     );
     expect(avatar).toBeTruthy();
-    expect(avatar?.style.width).toBe("176px");
-    expect(avatar?.style.height).toBe("176px");
+    expect(avatar?.style.width).toBe(`${ONBOARDING_CUSO_SIZE}px`);
+    expect(avatar?.style.height).toBe(`${ONBOARDING_CUSO_SIZE}px`);
     expect(container.querySelector(".ob-lead .ob-scene")).toBeNull();
 
     // Each card groups billing and dollar saving in the price block, separate from deliverables.

@@ -1,5 +1,6 @@
 import { stripCmoInternalIds, withoutSokosumiLinks } from "@sokosumi/utils";
 import { getEnv } from "@/config/env";
+import { projectBrandName } from "@/helpers/cmo-project-name";
 import {
   cmoStrategyShareUrl,
   signCmoStrategyShareToken,
@@ -87,7 +88,7 @@ export async function readSharedCmoStrategy(token: string) {
   const websiteUrl = row.project.websiteUrl ?? "";
   const businessName =
     (websiteUrl ? cmoBusinessNameFromUrl(websiteUrl) : "") ||
-    row.project.name.trim() ||
+    projectBrandName(row.project.name) ||
     "CMO strategy";
 
   return {

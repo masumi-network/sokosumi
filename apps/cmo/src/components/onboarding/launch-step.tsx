@@ -25,10 +25,10 @@ import { calendarIsExamples, strategyApproved } from "../../lib/strategy";
 import type { AdActions } from "../ads";
 import { cmoPause } from "../app/paused";
 import { ChannelIcon } from "../channel-icon";
-import { ChannelReview, type SetChannelMode } from "../channel-review";
+import { AutoPublishSwitch, type SetChannelMode } from "../channel-review";
 import { MonthProgressBox } from "../month-progress-status";
 import { StatusDisc } from "../status";
-import { money } from "../strategy-core";
+import { money, SOURCE_ICONS } from "../strategy-core";
 import { CusoScene } from "./cuso-scene";
 
 /** Every channel in the strategy that Cuso runs, by its key. */
@@ -447,7 +447,16 @@ export function LaunchStep({
     ].filter((row) => row.value);
     return (
       <section className="ob-launch ob-launch-done">
-        <div className="ob-celebration-panel">
+        <div className="ob-lead">
+          <CusoScene
+            scene="launch"
+            clip={celebration.statusBox ? "confused" : "backflip"}
+            fallback={celebration.statusBox ? "confused" : "correct"}
+          />
+          <h1 className="ob-h1">{celebration.heading}</h1>
+          <p className="muted">{celebration.intro}</p>
+        </div>
+        <div className="ob-celebration">
           <div className="ob-welcome-card">
             <div className="ob-welcome-video-frame">
               <video
@@ -489,64 +498,62 @@ export function LaunchStep({
               </div>
             </div>
           </div>
-        </div>
-        <div className="ob-celebration-copy">
-          <h1 className="ob-h1">{celebration.heading}</h1>
-          <p className="muted">{celebration.intro}</p>
-          {liveProgress ? (
-            <MonthProgressBox progress={liveProgress} />
-          ) : celebration.statusBox ? (
-            <div className="card live-gen-inline" role="status">
-              <div className="live-gen-head">
-                <span className="live-gen-title">
-                  <b>{celebration.statusBox.title}</b>
-                </span>
-              </div>
-              <p className="ob-small muted">{celebration.statusBox.detail}</p>
-            </div>
-          ) : null}
-          {summary.length > 0 ? (
-            <dl className="ob-summary">
-              {summary.map((row) => (
-                <div key={row.term}>
-                  <dt>{row.term}</dt>
-                  <dd>{row.value}</dd>
+          <div className="ob-celebration-copy">
+            {liveProgress ? (
+              <MonthProgressBox progress={liveProgress} />
+            ) : celebration.statusBox ? (
+              <div className="card live-gen-inline" role="status">
+                <div className="live-gen-head">
+                  <span className="live-gen-title">
+                    <b>{celebration.statusBox.title}</b>
+                  </span>
                 </div>
-              ))}
-            </dl>
-          ) : null}
-          {openTodayError ? (
-            <p className="alert" role="alert">
-              {openTodayError}
-            </p>
-          ) : null}
-          <button
-            type="button"
-            className="button ob-wide"
-            disabled={openingToday || pending !== null}
-            aria-busy={openingToday || undefined}
-            onClick={() => void openToday()}
-          >
-            {openingToday ? (
-              <>
-                <Loader2 size={16} className="spin" aria-hidden="true" />
-                Opening Today…
-              </>
-            ) : (
-              <>
-                Go to Today
-                <ArrowRight size={16} aria-hidden="true" />
-              </>
-            )}
-          </button>
-          <button
-            type="button"
-            className="button button-ghost button-small"
-            disabled={openingToday}
-            onClick={() => updateCelebrating(false)}
-          >
-            Change settings
-          </button>
+                <p className="ob-small muted">{celebration.statusBox.detail}</p>
+              </div>
+            ) : null}
+            {summary.length > 0 ? (
+              <dl className="ob-summary">
+                {summary.map((row) => (
+                  <div key={row.term}>
+                    <dt>{row.term}</dt>
+                    <dd>{row.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : null}
+            {openTodayError ? (
+              <p className="alert" role="alert">
+                {openTodayError}
+              </p>
+            ) : null}
+            <button
+              type="button"
+              className="button ob-wide"
+              disabled={openingToday || pending !== null}
+              aria-busy={openingToday || undefined}
+              onClick={() => void openToday()}
+            >
+              {openingToday ? (
+                <>
+                  <Loader2 size={16} className="spin" aria-hidden="true" />
+                  Opening Today…
+                </>
+              ) : (
+                <>
+                  Go to Today
+                  <ArrowRight size={16} aria-hidden="true" />
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              className="button button-ghost button-small"
+              disabled={openingToday}
+              onClick={() => updateCelebrating(false)}
+            >
+              Change settings
+            </button>
+          </div>
         </div>
       </section>
     );
@@ -569,7 +576,7 @@ export function LaunchStep({
         </h1>
         <p className="muted">
           {accounts
-            ? "Choose how I post before you connect. You can also skip this step and make drafts in Calendar."
+            ? "Connect a network and I start posting. Turn Auto-publish off to approve each post first."
             : "I'm making your month now."}
         </p>
       </div>
@@ -603,35 +610,33 @@ export function LaunchStep({
                               ? `At least ${plannedCount} posts paused until connected (no credits spent)`
                               : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} paused until connected (no credits spent)`}
                     </p>
-                    {isSocialProvider(key) && setChannelMode ? (
-                      <ChannelReview
-                        provider={key}
-                        overview={overview}
-                        busy={pending !== null || openingToday}
-                        save={(mode) => {
-                          setPending("review");
-                          setError(null);
-                          startTransition(async () => {
-                            try {
-                              const result = await setChannelMode(key, mode);
-                              if (result.overview) onChange?.(result.overview);
-                              else
-                                setError(
-                                  result.error ??
-                                    "Could not save your choice. Try again.",
-                                );
-                            } catch {
-                              setError(
-                                "Could not save your choice. Try again.",
-                              );
-                            } finally {
-                              setPending(null);
-                            }
-                          });
-                        }}
-                      />
-                    ) : null}
                   </div>
+                  {isSocialProvider(key) && setChannelMode ? (
+                    <AutoPublishSwitch
+                      provider={key}
+                      overview={overview}
+                      busy={pending !== null || openingToday}
+                      save={(mode) => {
+                        setPending("review");
+                        setError(null);
+                        startTransition(async () => {
+                          try {
+                            const result = await setChannelMode(key, mode);
+                            if (result.overview) onChange?.(result.overview);
+                            else
+                              setError(
+                                result.error ??
+                                  "Could not save your choice. Try again.",
+                              );
+                          } catch {
+                            setError("Could not save your choice. Try again.");
+                          } finally {
+                            setPending(null);
+                          }
+                        });
+                      }}
+                    />
+                  ) : null}
                   {key === "seo" ? (
                     <span className="ob-small muted">Nothing to connect</span>
                   ) : done ? (
@@ -680,7 +685,45 @@ export function LaunchStep({
         </p>
       ) : null}
 
-      {later.length > 0 || sources.length > 0 || newsletter ? (
+      {sources.length > 0 ? (
+        <div className="ob-networks-panel">
+          <p className="ob-small muted ob-networks-head">
+            Optional: show me your numbers, so I learn what works
+          </p>
+          <ul className="card ob-networks">
+            {sources.map((source) => {
+              const Icon = SOURCE_ICONS[source.provider];
+              return (
+                <li key={source.provider} className="ob-network">
+                  <span className="ob-network-mark">
+                    <Icon size={16} aria-hidden="true" />
+                  </span>
+                  <div className="ob-network-text">
+                    <p className="ob-network-name">{source.name}</p>
+                    <p className="ob-small muted">{source.measures}</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="button button-secondary button-small"
+                    aria-label={`Connect ${source.name}`}
+                    disabled={pending !== null || openingToday}
+                    onClick={() => connect(source.provider)}
+                  >
+                    {pending === source.provider ? (
+                      <Loader2 size={14} className="spin" aria-hidden="true" />
+                    ) : null}
+                    {source.status === "pending"
+                      ? "Finish connecting"
+                      : "Connect"}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+
+      {later.length > 0 || newsletter ? (
         <div className="ob-later">
           <p className="ob-small muted">
             Add later, here or on the Channels page
@@ -720,17 +763,6 @@ export function LaunchStep({
                 </button>
               );
             })}
-            {sources.map((source) => (
-              <button
-                key={source.provider}
-                type="button"
-                className="button button-secondary button-small"
-                disabled={pending !== null || openingToday}
-                onClick={() => connect(source.provider)}
-              >
-                {source.name}
-              </button>
-            ))}
           </div>
         </div>
       ) : null}

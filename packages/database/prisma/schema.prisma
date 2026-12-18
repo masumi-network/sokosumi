@@ -2871,10 +2871,31 @@ model ConnectedCalendarSync {
   leaseId            String?            @db.Uuid
   /// The last Refresh press, for the press limit.
   refreshRequestedAt DateTime?
+  /// When Composio was asked to send this connection's change notifications; null while not.
+  changesSubscribedAt DateTime?
+  /// A change notification arrived after the last claim and is not synced yet.
+  changeNotifiedAt   DateTime?
   events             ConnectedCalendarEvent[]
 
   @@index([nextAttemptAt])
   @@map("connected_calendar_sync")
+}
+
+/// A Composio webhook delivery Core accepted (`webhook-id`), kept until its
+/// signature's timestamp window closes so a replay within it does no work.
+model ComposioWebhookDelivery {
+  id        String   @id
+  expiresAt DateTime
+
+  @@index([expiresAt])
+  @@map("composio_webhook_delivery")
+}
+
+/// A trigger created for a connection that went away during the provider call.
+model CalendarTriggerCleanup {
+  id String @id
+
+  @@map("calendar_trigger_cleanup")
 }
 
 enum SokoBotTurnStatus {

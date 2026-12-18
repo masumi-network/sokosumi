@@ -12,6 +12,7 @@ import {
   socialProviderWorkspaceForProject,
 } from "@/config/social-providers";
 import { commercialJobIdOf } from "@/helpers/cmo-post-plan";
+import { projectBrandName } from "@/helpers/cmo-project-name";
 import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
 import prisma from "@/lib/db/prisma";
@@ -811,7 +812,7 @@ export async function autoScheduleCmoCommercial(input: {
     assetDurationSeconds: job.asset.durationSeconds,
   });
   const caption = commercialAutoCaption({
-    businessName: job.project.name,
+    businessName: projectBrandName(job.project.name),
     pillar: summary.pillar,
     title: summary.title,
     settings: job.settings,

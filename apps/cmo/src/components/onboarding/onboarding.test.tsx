@@ -50,7 +50,6 @@ const site = (
       finished={false}
       skipped={false}
       onAnswer={noop}
-      onGoogleSetup={() => {}}
       onSkip={noop}
       onContinue={() => {}}
       onRetry={async () => null}
@@ -100,9 +99,10 @@ describe("pre-hire Site", () => {
       />,
     );
     expect(html).toContain("Let’s start with your website.");
-    expect(html).toContain("Connect Google and start");
-    expect(html).toContain("Start without Google");
-    expect(html).toContain('name="setupGoogle"');
+    expect(html).toContain("Start reading");
+    // Google is connected with the channels, on Launch, never here.
+    expect(html).not.toContain("Google");
+    expect(html).not.toContain('name="setupGoogle"');
     expect(html).toContain('value="acme.io"');
     expect(html).not.toContain("3 min");
     expect(html).toContain("Drafts your first posts");
@@ -1223,8 +1223,9 @@ describe("Launch", () => {
         onGoToday={() => {}}
       />,
     );
-    expect(html).toContain(">Google Analytics</button>");
-    expect(html).not.toContain(">Search Console</button>");
+    // A row of its own with what it measures, not a chip among the ads.
+    expect(html).toContain('aria-label="Connect Google Analytics"');
+    expect(html).not.toContain('aria-label="Connect Search Console"');
   });
 
   it("does not prompt to upload a selfie during onboarding even when talking videos are planned", () => {

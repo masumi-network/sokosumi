@@ -12,7 +12,7 @@ import { AGENT_NAME } from "../lib/agent";
 import { track } from "../lib/analytics";
 import { AccountMenu } from "./account-menu";
 import { CusoVideo } from "./cuso-video";
-import { GoogleSetupFields } from "./onboarding/google-setup-fields";
+import { ONBOARDING_CUSO_SIZE } from "./onboarding/cuso-scene";
 import { StepMarkers } from "./onboarding/step-markers";
 import { RetryPageButton } from "./retry-page-button";
 
@@ -85,7 +85,7 @@ export function Onboarding({
               clip="idle"
               fallback="walking"
               alt={`${AGENT_NAME} waving hello`}
-              size={100}
+              size={ONBOARDING_CUSO_SIZE}
               className="ob-hire-cuso"
             />
             <h1 className="ob-display">Let’s start with your website.</h1>
@@ -131,7 +131,7 @@ export function Onboarding({
                 aria-invalid={errors.websiteUrl ? true : undefined}
                 aria-describedby={websiteErrorId}
               />
-              {testCopyOf ? <StartButton /> : null}
+              <StartButton />
             </div>
             {errors.websiteUrl ? (
               <p id={websiteErrorId} className="alert" role="alert">
@@ -178,9 +178,6 @@ export function Onboarding({
                 </label>
               ))}
             </fieldset>
-          ) : null}
-          {!testCopyOf ? (
-            <GoogleSetupFields initial={state.setupGoogle} />
           ) : null}
         </form>
       </main>

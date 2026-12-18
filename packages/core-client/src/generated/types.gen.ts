@@ -135698,6 +135698,81 @@ export type PostWebhooksResendInboundResponses = {
 
 export type PostWebhooksResendInboundResponse = PostWebhooksResendInboundResponses[keyof PostWebhooksResendInboundResponses];
 
+export type PostWebhooksComposioData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/webhooks/composio';
+};
+
+export type PostWebhooksComposioErrors = {
+    /**
+     * Invalid webhook signature
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Body over 256 KB
+     */
+    413: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Internal Server Error
+     */
+    500: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostWebhooksComposioError = PostWebhooksComposioErrors[keyof PostWebhooksComposioErrors];
+
+export type PostWebhooksComposioResponses = {
+    /**
+     * Received
+     */
+    200: {
+        data: {
+            received: boolean;
+        };
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostWebhooksComposioResponse = PostWebhooksComposioResponses[keyof PostWebhooksComposioResponses];
+
 export type PostWebhooksOmiData = {
     body?: never;
     path?: never;

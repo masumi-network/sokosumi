@@ -149,16 +149,14 @@ it("lets the owner hold LinkedIn posts before connecting a profile", async () =>
       />,
     ),
   );
-  const picker = container.querySelector<HTMLSelectElement>(
-    '[aria-label="Posting on LinkedIn"]',
+  const auto = container.querySelector<HTMLInputElement>(
+    '[role="switch"][aria-label="Auto-publish on LinkedIn"]',
   )!;
-  expect(picker.value).toBe("auto");
-  await act(async () => {
-    picker.value = "review";
-    picker.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  // Auto-publish is on until the owner turns it off.
+  expect(auto.checked).toBe(true);
+  await act(async () => auto.click());
   expect(setChannelMode).toHaveBeenCalledWith("linkedin", "review");
-  expect(picker.value).toBe("review");
+  expect(auto.checked).toBe(false);
   expect(connectChannel).not.toHaveBeenCalled();
 });
 
@@ -188,7 +186,7 @@ it("goes on to Launch once the payment is confirmed", async () => {
   await act(async () => vi.advanceTimersByTimeAsync(2_500));
   expect(assign).not.toHaveBeenCalled();
   expect(currentStep()).toContain("Launch");
-  expect(text()).toContain("Choose how I post before you connect.");
+  expect(text()).toContain("Connect a network and I start posting.");
 });
 
 it("offers a safe recheck after a delay and accepts a late confirmation", async () => {

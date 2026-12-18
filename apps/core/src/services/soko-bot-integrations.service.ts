@@ -29,6 +29,7 @@ import {
   executeIntegrationTool as execute,
   SokoBotIntegrationError,
 } from "@/services/composio-integration-tools.service";
+import { unsubscribeChanges } from "@/services/connected-calendar-changes";
 
 const SLUG_PATTERN = /^[a-z0-9_-]{1,64}$/;
 
@@ -224,6 +225,8 @@ export async function revokeSokoBotIntegrationAccounts(
   if (rows.length === 0) return { revoked: 0, failed: [] };
   const composio = await getComposio();
   if (!composio) return { revoked: 0, failed: rows.map((r) => r.provider) };
+  // Before the accounts go: their calendar change triggers (ADR 0089).
+  await unsubscribeChanges(rows);
 
   const failed = new Set<string>();
   // One request can revoke for several bots on one event: each record

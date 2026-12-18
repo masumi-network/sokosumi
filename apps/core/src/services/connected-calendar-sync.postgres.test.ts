@@ -30,6 +30,8 @@ import { memoryCalendarEvents } from "@/test/calendar-events-adapter";
 import { expectCoreLog } from "@/test/core-log";
 
 import {
+  CHANGE_COALESCE_MS,
+  CHANGE_SYNC_GAP_MS,
   createConnectedCalendarEvents,
   STORED_FRESH_MS,
   SYNC_CALL_RESERVE_MS,
@@ -1292,6 +1294,335 @@ describe.runIf(enabled)("connected calendar sync", () => {
           where: { integrationId: connection },
         }),
       ).toBe(0);
+    });
+  });
+
+  describe("change notifications", () => {
+    /**
+     * Composio's triggers as a map, and a follow-up whose waits end at once
+     * as if the time had come (`wait` replaces that). `beforeCreate` runs
+     * inside a trigger create, for races.
+     */
+    function notified(
+      options: {
+        on?: boolean;
+        wait?: (ms: number) => Promise<void>;
+        beforeCreate?: (accountId: string) => Promise<void>;
+        pageSize?: number;
+        beforeList?: (cursor: string | undefined, remaining: number) => void;
+      } = {},
+    ) {
+      const triggers = new Map<string, string>();
+      const sleeps: number[] = [];
+      const readsAtSubscribe: number[] = [];
+      let owners: string[] = [ownerId, teammateId];
+      const followed = createConnectedCalendarEvents(provider.adapter, {
+        syncEnabled: () => true,
+        syncUserIds: () => owners,
+        changes: {
+          enabled: () => options.on ?? true,
+          subscribe: async ({ composioAccountId }) => {
+            readsAtSubscribe.push(provider.reads.length);
+            await options.beforeCreate?.(composioAccountId);
+            const id = `ti_${randomUUID()}`;
+            triggers.set(id, composioAccountId);
+            return id;
+          },
+          list: async (cursor, msRemaining) => {
+            options.beforeList?.(cursor, msRemaining());
+            const ids = [...triggers.keys()]
+              .sort()
+              .filter((id) => !cursor || id > cursor);
+            const page = ids.slice(0, options.pageSize);
+            return {
+              items: page.map((id) => ({
+                id,
+                connectedAccountId: triggers.get(id) ?? "",
+              })),
+              nextCursor: page.length < ids.length ? page.at(-1) : undefined,
+            };
+          },
+          remove: async (ids, msRemaining) => {
+            const left: string[] = [];
+            for (const id of ids) {
+              if (msRemaining() <= 0) left.push(id);
+              else triggers.delete(id);
+            }
+            return left;
+          },
+        },
+        sleep: async (ms) => {
+          sleeps.push(ms);
+          await (options.wait ? options.wait(ms) : arrive());
+        },
+      });
+      return {
+        followed,
+        triggers,
+        sleeps,
+        readsAtSubscribe,
+        accounts: () => [...triggers.values()],
+        setOwners: (next: string[]) => {
+          owners = next;
+        },
+      };
+    }
+    /** The time a notified change waits for has come. */
+    const arrive = () =>
+      prisma.connectedCalendarSync.updateMany({
+        where: {
+          changeNotifiedAt: { not: null },
+          nextAttemptAt: { gt: new Date() },
+        },
+        data: { nextAttemptAt: new Date(Date.now() - 1000) },
+      });
+    /** A follow-up that never wakes: only what the notification wrote is under test. */
+    const never = () => new Promise<void>(() => {});
+    const note = async (
+      calendars: ReturnType<typeof notified>["followed"],
+      {
+        deliveryId = `msg_${randomUUID()}`,
+        provider: toolkit = "googlecalendar" as const,
+        composioAccountId,
+      }: {
+        deliveryId?: string;
+        provider?: "googlecalendar" | "outlook";
+        composioAccountId?: string;
+      } = {},
+    ) =>
+      calendars.noteChange({
+        composioAccountId:
+          composioAccountId ?? (await account()).composioAccountId,
+        provider: toolkit,
+        deliveryId,
+        deliveryExpiresAt: new Date(Date.now() + 360_000),
+      });
+    const readsOf = (id: string, since: number) =>
+      provider.reads.slice(since).filter((read) => read.connectionId === id);
+    /** Waits until no follow-up still waits on the connection. */
+    const settled = (id = connection) =>
+      vi.waitFor(async () =>
+        expect((await syncRow(id))?.changeNotifiedAt).toBeNull(),
+      );
+
+    it("asks Composio once per synced connection, only while configured", async () => {
+      const off = notified({ on: false });
+      await off.followed.sync(UNTIMED);
+      expect(off.triggers.size).toBe(0);
+      expect((await syncRow())?.changesSubscribedAt).toBeNull();
+
+      const on = notified();
+      expect(await on.followed.sync(UNTIMED)).toMatchObject({ subscribed: 2 });
+      expect(on.accounts()).toContain((await account()).composioAccountId);
+      await on.followed.sync(UNTIMED);
+      expect(on.triggers.size).toBe(2);
+    });
+
+    it("reads the calendars before it touches Composio", async () => {
+      provider.set(connection, [event("a")]);
+      const { followed, readsAtSubscribe } = notified();
+      const readsBefore = provider.reads.length;
+      await followed.sync(UNTIMED);
+      // Both calendars were read before the first trigger was asked for.
+      expect(readsAtSubscribe[0]).toBe(readsBefore + 2);
+    });
+
+    it("syncs a notified calendar once it is due, and a burst is one read", async () => {
+      provider.set(connection, [event("a")]);
+      // The wait ends once the whole burst is in.
+      let burstIn = () => {};
+      const burst = new Promise<void>((resolve) => {
+        burstIn = resolve;
+      });
+      const { followed, sleeps } = notified({
+        wait: async () => {
+          await burst;
+          await arrive();
+        },
+      });
+      await followed.sync(UNTIMED);
+      announceMeetingsChanged.mockClear();
+      provider.set(connection, [event("a", { title: "Moved" })]);
+      const readsBefore = provider.reads.length;
+
+      expect(await note(followed)).toBe(true);
+      // The rest of the burst finds the mark and does nothing.
+      expect(await note(followed)).toBe(false);
+      expect(await note(followed)).toBe(false);
+      burstIn();
+      await vi.waitFor(async () =>
+        expect(await titles()).toEqual([["a", "Moved"]]),
+      );
+      await settled();
+      expect(readsOf(connection, readsBefore)).toHaveLength(1);
+      // Just synced: the wait covers the gap since that read, not only the window.
+      expect(sleeps[0]).toBeGreaterThan(CHANGE_SYNC_GAP_MS - 30_000);
+      expect(sleeps[0]).toBeGreaterThanOrEqual(CHANGE_COALESCE_MS - 1000);
+      expect(announceMeetingsChanged).toHaveBeenCalledWith(workspaceId);
+    });
+
+    it("does nothing for an unknown account, another provider, a calendar not synced or one backing off", async () => {
+      const { followed } = notified({ wait: never });
+      // Not synced yet: no sync row.
+      expect(await note(followed)).toBe(false);
+      await followed.sync(UNTIMED);
+      expect(await note(followed, { composioAccountId: randomUUID() })).toBe(
+        false,
+      );
+      expect(await note(followed, { provider: "outlook" })).toBe(false);
+      await prisma.connectedCalendarSync.update({
+        where: { integrationId: connection },
+        data: { failures: 2 },
+      });
+      expect(await note(followed)).toBe(false);
+      expect((await syncRow())?.changeNotifiedAt).toBeNull();
+      // Off: nothing at all.
+      const off = createConnectedCalendarEvents(provider.adapter);
+      expect(await note(off)).toBe(false);
+    });
+
+    it("does nothing for a replayed delivery, also after a run claimed its change", async () => {
+      const { followed } = notified({ wait: never });
+      await followed.sync(UNTIMED);
+      const deliveryId = `msg_${randomUUID()}`;
+      expect(await note(followed, { deliveryId })).toBe(true);
+      // A run reads the change and clears the mark.
+      await due();
+      await calendars.sync(UNTIMED);
+      expect((await syncRow())?.changeNotifiedAt).toBeNull();
+
+      expect(await note(followed, { deliveryId })).toBe(false);
+      expect((await syncRow())?.changeNotifiedAt).toBeNull();
+      // A new delivery still counts.
+      expect(await note(followed)).toBe(true);
+    });
+
+    it("waits for coalescing in the webhook follow-up when the periodic slot is already due", async () => {
+      const { followed, sleeps } = notified();
+      await followed.sync(UNTIMED);
+      await prisma.connectedCalendarSync.update({
+        where: { integrationId: connection },
+        data: {
+          syncedAt: new Date(Date.now() - CHANGE_SYNC_GAP_MS - 1_000),
+          nextAttemptAt: new Date(Date.now() - 1_000),
+        },
+      });
+
+      expect(await note(followed)).toBe(true);
+      await settled();
+      expect(sleeps[0]).toBeGreaterThanOrEqual(CHANGE_COALESCE_MS - 1_000);
+    });
+
+    it("makes a change notified right after a read due only after the gap, so a run then reads nothing", async () => {
+      provider.set(connection, [event("a")]);
+      const { followed } = notified({ wait: never });
+      await followed.sync(UNTIMED);
+      const syncedAt = (await syncRow())?.syncedAt?.getTime() ?? 0;
+      expect(await note(followed)).toBe(true);
+      expect((await syncRow())?.nextAttemptAt.getTime()).toBeGreaterThanOrEqual(
+        syncedAt + CHANGE_SYNC_GAP_MS - 1000,
+      );
+      const readsBefore = provider.reads.length;
+      await calendars.sync(UNTIMED);
+      expect(readsOf(connection, readsBefore)).toEqual([]);
+    });
+
+    it("keeps a change notified while a run reads for later, not for that run's next claim", async () => {
+      provider.set(connection, [event("a")]);
+      const { followed } = notified({ wait: never });
+      await followed.sync(UNTIMED);
+      await due();
+      const readsBefore = provider.reads.length;
+      const startedAt = Date.now();
+      const { release, run } = await heldSync();
+      expect(await note(followed)).toBe(true);
+      release();
+      await run;
+      // The run read it once and did not take it again at once.
+      expect(readsOf(connection, readsBefore)).toHaveLength(1);
+      const row = await syncRow();
+      expect(row?.changeNotifiedAt).not.toBeNull();
+      expect(row?.nextAttemptAt.getTime()).toBeGreaterThanOrEqual(
+        startedAt + CHANGE_SYNC_GAP_MS - 1000,
+      );
+    });
+
+    it("deletes the trigger of a member who left once the run finds its copy gone", async () => {
+      const { followed, accounts, triggers } = notified();
+      await followed.sync(UNTIMED);
+      const { composioAccountId } = await account();
+      expect(accounts()).toContain(composioAccountId);
+      // Another environment's, on an account this database does not know.
+      triggers.set("ti_elsewhere", "ca_elsewhere");
+      await prisma.member.deleteMany({
+        where: { userId: ownerId, organizationId },
+      });
+      try {
+        await clearStoredCalendarsOf(ownerId, organizationId);
+        expect(await followed.sync(UNTIMED)).toMatchObject({ unsubscribed: 1 });
+        expect(accounts()).not.toContain(composioAccountId);
+        expect(triggers.get("ti_elsewhere")).toBe("ca_elsewhere");
+        // The teammate's stays.
+        expect(accounts()).toContain(
+          (await account(teammateConnection)).composioAccountId,
+        );
+      } finally {
+        await prisma.member.create({
+          data: { userId: ownerId, organizationId },
+        });
+      }
+    });
+
+    it("retries a trigger made during reconnect when the creating run runs out of time", async () => {
+      const { composioAccountId: before } = await account();
+      let remaining = Infinity;
+      const { followed, accounts } = notified({
+        beforeCreate: async (accountId) => {
+          if (accountId !== before) return;
+          await reconnect();
+          remaining = 0;
+        },
+      });
+      await followed.sync({ msRemaining: () => remaining });
+      expect(accounts()).toContain(before);
+      expect(await followed.sync(UNTIMED)).toMatchObject({ unsubscribed: 1 });
+      expect(accounts()).not.toContain(before);
+      expect(await prisma.calendarTriggerCleanup.count()).toBe(0);
+    });
+
+    it("cleans up a page before listing the next and stops at the deadline ahead of pending creates", async () => {
+      const { composioAccountId } = await account();
+      let remaining = SYNC_CALL_RESERVE_MS + 1;
+      const cursors: (string | undefined)[] = [];
+      const { followed, triggers, readsAtSubscribe, setOwners } = notified({
+        pageSize: 1,
+        beforeCreate: async () => {
+          remaining = 0;
+        },
+        beforeList: (cursor, budget) => {
+          cursors.push(cursor);
+          if (cursor === undefined) {
+            remaining = 9_000;
+          } else {
+            expect(triggers.has("1")).toBe(false);
+            expect(budget).toBe(4_000);
+            remaining = 5_000;
+          }
+        },
+      });
+      setOwners([teammateId]);
+      triggers.set("1", composioAccountId);
+      triggers.set("2", "ca_elsewhere");
+      triggers.set("3", "ca_elsewhere");
+      expect(
+        await followed.sync({ msRemaining: () => remaining }),
+      ).toMatchObject({
+        subscribed: 0,
+        unsubscribed: 1,
+      });
+      expect(cursors).toEqual([undefined, "1"]);
+      expect(readsAtSubscribe).toEqual([]);
+      expect([...triggers.keys()]).toEqual(["2", "3"]);
     });
   });
 });

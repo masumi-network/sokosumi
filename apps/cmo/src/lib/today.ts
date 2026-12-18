@@ -391,10 +391,13 @@ export function tomorrowPosts(
     .sort((a, b) => a.at.getTime() - b.at.getTime());
 }
 
-/** The Monday-first week holding `day`. */
-export function weekOf(day: string): string[] {
+/**
+ * Seven days around `day`: the two before it, the day, and the four after.
+ * A week that moves with the day never ends on an empty weekend.
+ */
+export function weekAround(day: string): string[] {
   const date = new Date(`${day}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+  date.setUTCDate(date.getUTCDate() - 2);
   return Array.from({ length: 7 }, (_, index) => {
     const next = new Date(date);
     next.setUTCDate(date.getUTCDate() + index);

@@ -1123,7 +1123,6 @@ export function CmoApp({
             </header>
             {month &&
             month.stage !== "paused" &&
-            view !== "today" &&
             view !== "channels" &&
             view !== "settings" ? (
               <MonthProgressStrip status={month} view={view} onOpen={go} />

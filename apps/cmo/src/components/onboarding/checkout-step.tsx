@@ -19,7 +19,7 @@ import { CusoVideo } from "../cuso-video";
 import { ShortLegalNotice } from "../legal-notice";
 import { money } from "../strategy-core";
 import { type SkipSubscription, SkipSubscriptionButton } from "../top-up";
-import { CusoScene } from "./cuso-scene";
+import { CusoScene, ONBOARDING_CUSO_SIZE } from "./cuso-scene";
 import type { CheckoutPhase } from "./step";
 
 type Interval = CmoSubscriptionPlan["interval"];
@@ -371,7 +371,7 @@ export function CheckoutStep({
         <CusoVideo
           clip="correct"
           fallback="correct"
-          size={176}
+          size={ONBOARDING_CUSO_SIZE}
           className="ob-subscribe-cuso"
         />
         <h1 className="ob-h1">Your strategy is ready.</h1>
