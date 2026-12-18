@@ -837,7 +837,7 @@ export const chat = {
       at: new Date("2026-11-04T10:31:00Z"),
       title: "Weekly audit of your site",
       by: "The SEO specialist",
-      text: "86 of 110 checks passed. 5 things to fix are in your SEO tab.",
+      text: "86 of 110 checks passed. 5 things to fix, starting with:\nShorten the homepage title\nAdd a meta description\nFix the FAQ markup",
     },
     {
       ...media,

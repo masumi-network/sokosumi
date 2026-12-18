@@ -28,6 +28,7 @@ import {
   SIDEBAR_HIDE_TRANSITION,
   SIDEBAR_ROW_CLASS,
 } from "@/components/ui/sidebar-classes";
+import { useUiMessages } from "@/components/ui/use-ui-messages";
 
 const SIDEBAR_WIDTH = "14rem";
 const SIDEBAR_WIDTH_MOBILE = "18rem";
@@ -240,6 +241,7 @@ function Sidebar({
   mobileTriggerId?: string;
 }) {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar();
+  const t = useUiMessages();
 
   const mobileOpener = React.useRef<HTMLElement | null>(null);
 
@@ -287,8 +289,8 @@ function Sidebar({
           }}
         >
           <SheetHeader className="sr-only">
-            <SheetTitle>Sidebar</SheetTitle>
-            <SheetDescription>Displays the mobile sidebar.</SheetDescription>
+            <SheetTitle>{t("sidebarTitle")}</SheetTitle>
+            <SheetDescription>{t("sidebarDescription")}</SheetDescription>
           </SheetHeader>
           <div className="flex size-full flex-col">{children}</div>
         </SheetContent>

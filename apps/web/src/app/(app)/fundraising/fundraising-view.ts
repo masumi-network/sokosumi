@@ -26,7 +26,7 @@ export function sortProspects(
     prospect.contact.lastContactAt
       ? new Date(prospect.contact.lastContactAt).getTime()
       : 0;
-  return [...prospects].sort(
+  return prospects.toSorted(
     (a, b) =>
       order(a.stage) - order(b.stage) ||
       touch(b) - touch(a) ||

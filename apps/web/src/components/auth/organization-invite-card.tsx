@@ -39,7 +39,9 @@ export function OrganizationInviteCard({
             <Building2 className="text-muted-foreground size-7" />
           )}
         </div>
-        <CardTitle className="text-xl">{title}</CardTitle>
+        <CardTitle className="text-xl">
+          <h1>{title}</h1>
+        </CardTitle>
         <div className="text-muted-foreground space-y-1 text-sm">
           {description}
         </div>

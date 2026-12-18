@@ -8,13 +8,16 @@ import { cn } from "@/lib/utils";
 import type {
   SeoPlanLeverKey,
   SeoPlanMessageModel,
+  SeoPlanStepDiffStatus,
 } from "./seo-plan-message-model";
 import { STATE_KEY } from "./seo-plan-step";
+
+const BUBBLE_STEP_LIMIT = 3;
 
 type SeoPlanStepItem = SeoPlanMessageModel["steps"][number];
 
 /**
- * The plan's priority steps in the bubble, with their progress and the one way to the Actions tab. Each step opens
+ * The plan's top three priority steps in the bubble, with their progress and the one way to the Actions tab. Each step opens
  * its details. The narrow chat sheet keeps the summary row only: its steps live on the Actions tab.
  */
 export function SeoPlanHandoff({
@@ -22,6 +25,7 @@ export function SeoPlanHandoff({
   compact,
   leadCountsSteps,
   canEdit,
+  stepComparison,
   onOpenActions,
   onInspectStep,
 }: {
@@ -30,6 +34,8 @@ export function SeoPlanHandoff({
   /** The summary line above already says the step count, so the title says it only when no summary shows. */
   leadCountsSteps: boolean;
   canEdit: boolean;
+  /** While the reader compares with the previous audit: "new" or "carried" per step index. */
+  stepComparison?: ReadonlyMap<number, SeoPlanStepDiffStatus> | null;
   onOpenActions: () => void;
   onInspectStep: (
     step: SeoPlanStepItem,
@@ -75,6 +81,10 @@ export function SeoPlanHandoff({
     for (const step of lever.steps) leverByStep.set(step.index, lever.lever);
   }
   const showSteps = !compact && message.steps.length > 0;
+  // The chat bubble is an executive summary: the top steps only, the rest wait on the Actions tab.
+  const shownSteps = message.steps.slice(0, BUBBLE_STEP_LIMIT);
+  const hiddenStepCount = message.steps.length - shownSteps.length;
+  const moreStepsLink = showSteps && hiddenStepCount > 0;
 
   return (
     <div
@@ -98,15 +108,18 @@ export function SeoPlanHandoff({
             </p>
           ) : null}
         </div>
-        <Button
-          size="sm"
-          variant="primary"
-          onClick={onOpenActions}
-          className="max-w-full shrink-0 max-sm:min-h-10"
-        >
-          {ui("planMessage.handoff.openActions")}
-          <ArrowRight aria-hidden className="size-3.5" />
-        </Button>
+        {/* One way to the Actions tab: where more steps wait, the link under the list is it. */}
+        {moreStepsLink ? null : (
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={onOpenActions}
+            className="max-w-full shrink-0 max-sm:min-h-10"
+          >
+            {ui("planMessage.handoff.openActions")}
+            <ArrowRight aria-hidden className="size-3.5" />
+          </Button>
+        )}
       </div>
       {showSteps ? (
         <ol
@@ -115,8 +128,21 @@ export function SeoPlanHandoff({
           data-testid="seo-plan-bubble-steps"
           className="divide-border divide-y"
         >
-          {message.steps.map((step, position) => {
+          {shownSteps.map((step, position) => {
             const done = step.state === "done";
+            const diffStatus = stepComparison?.get(step.index);
+            const tags = [
+              diffStatus
+                ? ui(
+                    diffStatus === "new"
+                      ? "planMessage.posture.stepStatusNew"
+                      : "planMessage.posture.stepStatusCarried",
+                  )
+                : null,
+              step.state === "open"
+                ? null
+                : ui(`actions.${STATE_KEY[step.state]}`),
+            ].filter((tag): tag is string => tag !== null);
             return (
               <li key={step.index}>
                 <button
@@ -147,16 +173,36 @@ export function SeoPlanHandoff({
                   >
                     {step.action}
                   </span>
-                  {step.state === "open" ? null : (
-                    <span className="text-muted-foreground col-start-2 text-xs whitespace-nowrap sm:col-start-3 sm:row-start-1 sm:pt-px">
-                      {ui(`actions.${STATE_KEY[step.state]}`)}
+                  {tags.length > 0 ? (
+                    <span
+                      data-testid={
+                        diffStatus
+                          ? `seo-plan-step-diff-${diffStatus}`
+                          : undefined
+                      }
+                      className="text-muted-foreground col-start-2 text-xs whitespace-nowrap sm:col-start-3 sm:row-start-1 sm:pt-px"
+                    >
+                      {tags.join(" · ")}
                     </span>
-                  )}
+                  ) : null}
                 </button>
               </li>
             );
           })}
         </ol>
+      ) : null}
+      {moreStepsLink ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={onOpenActions}
+          data-testid="seo-plan-more-steps"
+          // A long label wraps on a narrow screen instead of widening the page.
+          className="-ms-2 h-auto min-h-8 max-w-full text-start whitespace-normal max-sm:min-h-11"
+        >
+          {ui("planMessage.handoff.moreSteps", { count: hiddenStepCount })}
+          <ArrowRight aria-hidden className="size-3.5" />
+        </Button>
       ) : null}
     </div>
   );

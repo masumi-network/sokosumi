@@ -47,6 +47,7 @@ export default async function TikTokStudioPage({
         "flex min-h-0 min-w-0 flex-1 flex-col gap-2",
       )}
     >
+      <h1 className="sr-only">{t("title")}</h1>
       <RefreshPrefetchedPage />
       {project?.cmo ? <CmoProjectBanner projectId={project.id} /> : null}
       {project ? (

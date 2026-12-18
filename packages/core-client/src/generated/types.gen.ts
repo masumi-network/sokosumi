@@ -24045,12 +24045,12 @@ export type CalendarConnection = {
      * When the account was last connected
      */
     connectedAt: Date | null;
-    sync: CalendarSync;
+    /**
+     * The stored copy's sync, for the owner's connected calendars; null while calendar sync is off, for the Sokosumi calendar and for one that needs reconnecting
+     */
+    sync: CalendarSync | null;
 };
 
-/**
- * The stored copy's sync, for the owner's connected calendars; null while calendar sync is off, for the Sokosumi calendar and for one that needs reconnecting
- */
 export type CalendarSync = {
     /**
      * read: the stored copy is current; loading: never synced yet; unreadable: the provider failed and there is no copy under a day old
@@ -24064,7 +24064,7 @@ export type CalendarSync = {
      * Refresh is refused before this; null when it can be pressed now
      */
     refreshAvailableAt: Date | null;
-} | null;
+};
 
 export type UpdateCalendarConnectionRequest = {
     /**

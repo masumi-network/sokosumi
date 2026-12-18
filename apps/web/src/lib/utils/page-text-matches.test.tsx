@@ -31,3 +31,16 @@ it("searches the summary of a closed disclosure and its contents after it opens"
   details?.setAttribute("open", "");
   expect(pageTextMatches(container, "audit")).toHaveLength(2);
 });
+
+it("leaves out the Find toolbar, so its own count is never a match", () => {
+  const { container } = render(
+    <section>
+      <div data-page-search-toolbar>
+        <span role="status">No matches</span>
+      </div>
+      <p>Nothing here</p>
+    </section>,
+  );
+  expect(pageTextMatches(container, "matches")).toEqual([]);
+  expect(pageTextMatches(container, "no")).toHaveLength(1);
+});

@@ -35,7 +35,7 @@ export function StudioBrandImageSource({
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger asChild>
+        <DropdownMenuTrigger asChild disabled={loading}>
           <Button
             ref={trigger}
             aria-label={label}

@@ -11,7 +11,7 @@ On monthly plans with Google Ads budgets, an owner or admin can enter $1 to $2,5
 
 **They expect**
 
-- The sticky phone summary names the chosen plan and renewal price. Plan and period lock while checkout opens. After 30 seconds pending, check payment again without paying twice.
+- The start button stays on screen while the plans scroll, on every screen size. The sticky phone summary names the chosen plan and renewal price. Plan and period lock while checkout opens. After 30 seconds pending, check payment again without paying twice.
 - Before paying, they can see that they may start with manual drafts on any network, require review, and leave accounts disconnected. Nothing posts without a connection.
 
 - The price matches what they get; no surprise charges.

@@ -1050,6 +1050,9 @@ export function PlanReview({
 
       {locked && !primary && (!onShare || readOnly) ? null : (
         <div className="ob-bar">
+          {onShare && !readOnly ? (
+            <ShareStrategyButton onShare={onShare} disabled={busy} />
+          ) : null}
           {locked ? null : (
             <button
               type="button"
@@ -1064,9 +1067,6 @@ export function PlanReview({
               Ask for a change
             </button>
           )}
-          {onShare && !readOnly ? (
-            <ShareStrategyButton onShare={onShare} disabled={busy} />
-          ) : null}
           {primary}
         </div>
       )}

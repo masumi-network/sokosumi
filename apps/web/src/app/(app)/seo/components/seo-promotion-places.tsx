@@ -32,6 +32,7 @@ import {
 import {
   seoCommonEase,
   seoPromotionGroups,
+  seoSkippedPlace,
 } from "./seo-promotion-places-model";
 import {
   type SeoReviewDismissals,
@@ -272,15 +273,51 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
               {t("actions.promotion.skippedHelp")}
             </p>
             <ul
+              role="list"
               data-testid="seo-strategy-place-notes"
-              lang="en"
-              className="list-disc space-y-1.5 ps-4 text-sm"
+              className="divide-border divide-y"
             >
-              {notes.map((note) => (
-                <li key={note} className="break-words">
-                  {note}
-                </li>
-              ))}
+              {notes.map((note) => {
+                const place = seoSkippedPlace(note);
+                return (
+                  <li
+                    key={note}
+                    className="space-y-0.5 py-2.5 first:pt-1 last:pb-0"
+                  >
+                    {place ? (
+                      <>
+                        <p lang="en" className="font-medium break-words">
+                          {place.name}
+                        </p>
+                        <p className="text-muted-foreground text-xs break-words">
+                          {t("actions.promotion.skippedBanned")}
+                          {" · "}
+                          <span className="tabular-nums">
+                            {t("actions.promotion.seenInReads", {
+                              seen: place.seen,
+                              total: place.total,
+                            })}
+                          </span>
+                          {place.terms ? (
+                            <>
+                              {" · "}
+                              <SeoPageLink
+                                quiet
+                                url={place.terms}
+                                label={t("actions.promotion.skippedTerms")}
+                              />
+                            </>
+                          ) : null}
+                        </p>
+                      </>
+                    ) : (
+                      <p lang="en" className="break-words">
+                        {note}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </div>
         </details>

@@ -110,6 +110,7 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
 
   return (
     <div className="content-in w-full">
+      <h1 className="sr-only">{t("Metadata.title")}</h1>
       <div className="mx-auto flex w-full flex-col gap-6 pb-6">
         <HistoryToolbar
           activeOrganizationId={activeOrganizationId}

@@ -10,7 +10,7 @@ export function buildDriveRecentsDayGroups(
   items: DriveRecentsItem[],
   locale: string,
 ): DriveRecentsDayGroup[] {
-  const sortedItems = [...items].sort(
+  const sortedItems = items.toSorted(
     (first, second) =>
       new Date(second.activityAt).getTime() -
       new Date(first.activityAt).getTime(),

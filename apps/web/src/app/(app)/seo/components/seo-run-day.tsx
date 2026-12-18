@@ -332,7 +332,7 @@ export function SeoRunDayDialog({
   return (
     <Dialog open={open} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
-        className="max-h-[85dvh] overflow-y-auto"
+        className="max-h-[85dvh] overflow-y-auto sm:max-w-xl"
         onCloseAutoFocus={onCloseAutoFocus}
       >
         <DialogHeader>
@@ -346,8 +346,12 @@ export function SeoRunDayDialog({
             ))}
           </div>
         ) : null}
-        {diff ? <SeoRunDiff diff={diff} titled /> : null}
-        <SeoTimeline workspace={workspace} nodes={nodes} />
+        {/* The description names the earlier check: the comparison needs no heading of its own. */}
+        {diff ? <SeoRunDiff diff={diff} counts /> : null}
+        {/* The events of the stop under a rule, apart from the comparison. */}
+        <div className={diff ? "border-border border-t pt-4" : undefined}>
+          <SeoTimeline workspace={workspace} nodes={nodes} />
+        </div>
       </DialogContent>
     </Dialog>
   );

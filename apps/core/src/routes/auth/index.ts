@@ -4,6 +4,7 @@ import { cors } from "hono/cors";
 
 import { TIME } from "@/config/constants";
 import { resolveCorsAllowOrigin } from "@/config/cors-allow-origin";
+import { getEnv } from "@/config/env";
 import { auth } from "@/lib/auth.js";
 import {
   handleOAuthAuthServerMetadata,
@@ -15,7 +16,7 @@ import {
   markCmoMcpRegistrationRequest,
 } from "@/lib/auth-oauth-provider.js";
 import { OAUTH_REFRESH_TOKEN_PREFIX } from "@/lib/auth-oauth-token-prefixes.js";
-import { socialProviderOptions } from "@/lib/auth-social-providers.js";
+import { signInProviderFlags } from "@/lib/auth-social-providers.js";
 import prisma from "@/lib/db/prisma";
 import { requireMainnetOnlyFeatureForMethods } from "@/middleware/mainnet-only-feature";
 import {
@@ -50,9 +51,7 @@ app.use("*", requestNetworkMiddleware);
 // client calls POST /auth/set-password when linking a credential account.
 app.post("/set-password", handleSetPassword);
 
-app.get("/social-providers", (c) =>
-  c.json({ twitter: Boolean(socialProviderOptions.twitter) }),
-);
+app.get("/social-providers", (c) => c.json(signInProviderFlags(getEnv())));
 
 // OAuth issuer metadata (mounted under /auth). Must register before the catch-all.
 app.get("/.well-known/oauth-authorization-server", (c) =>

@@ -33,6 +33,12 @@ describe("SignInErrorNotice", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(message);
   });
 
+  it("names no Sokosumi or X on CMO.xyz's Log in when the address has an account", () => {
+    render(<SignInErrorNotice error="x_account_exists" brand="cmo" />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("accountExistsCmo");
+  });
+
   it.each(["internal_server_error", "constructor"])(
     "falls back to the generic message for %s",
     (error) => {

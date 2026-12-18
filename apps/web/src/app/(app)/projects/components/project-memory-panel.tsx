@@ -104,7 +104,7 @@ export function ProjectMemoryPanel({
               {contextMdUpdating ? (
                 <span
                   aria-label={t("memory.updating")}
-                  className="bg-tertiary size-1.5 shrink-0 animate-pulse rounded-full"
+                  className="bg-tertiary size-1.5 shrink-0 motion-safe:animate-pulse rounded-full"
                   data-testid="project-memory-updating"
                   role="status"
                 />

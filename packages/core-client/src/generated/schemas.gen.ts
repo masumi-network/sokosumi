@@ -100041,7 +100041,15 @@ export const CalendarConnectionSchema = {
             description: 'When the account was last connected'
         },
         sync: {
-            $ref: '#/components/schemas/CalendarSync'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CalendarSync'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The stored copy\'s sync, for the owner\'s connected calendars; null while calendar sync is off, for the Sokosumi calendar and for one that needs reconnecting'
         }
     },
     required: [
@@ -100057,10 +100065,7 @@ export const CalendarConnectionSchema = {
 } as const;
 
 export const CalendarSyncSchema = {
-    type: [
-        'object',
-        'null'
-    ],
+    type: 'object',
     properties: {
         state: {
             type: 'string',
@@ -100094,8 +100099,7 @@ export const CalendarSyncSchema = {
         'state',
         'syncedAt',
         'refreshAvailableAt'
-    ],
-    description: 'The stored copy\'s sync, for the owner\'s connected calendars; null while calendar sync is off, for the Sokosumi calendar and for one that needs reconnecting'
+    ]
 } as const;
 
 export const UpdateCalendarConnectionRequestSchema = {

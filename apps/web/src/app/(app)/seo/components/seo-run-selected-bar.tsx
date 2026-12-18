@@ -2,29 +2,22 @@
 
 import type { useFormatter, useTranslations } from "next-intl";
 import type { ComponentProps, ReactNode, RefObject } from "react";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import { SeoRunDayHover } from "./seo-run-day";
 import type { SeoRunDay } from "./seo-runs-model";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 type HoverNodes = ComponentProps<typeof SeoRunDayHover>["nodes"];
 
-/** One part of the summary; a wideOnly part is hidden on a phone. */
-export type SeoRunSummaryPart = { text: string; wideOnly?: boolean };
-
 /**
  * 1-line summary bar under the inline Checks timeline: surfaces the selected check's result
- * (or date-range label) alongside direct View details and Open report controls. Under the timeline it adds only
- * what the selected stop does not say; with the timeline closed it is the whole summary.
+ * (or date-range label) alongside direct View details and Open report controls. It adds only
+ * what the selected stop does not say: the kind of the check and how its count changed.
  */
 export function SeoRunSelectedBar({
-  className,
   model,
   inView,
   ranged,
   picked,
-  stopShown,
   latest,
   rangeText,
   rangeLabel,
@@ -41,13 +34,10 @@ export function SeoRunSelectedBar({
   onOpenDetails,
   t,
 }: {
-  className?: string;
   model: SeoWorkspaceModel;
   inView: SeoRunDay | undefined;
   ranged: boolean;
   picked: boolean;
-  /** The stop of the check is in view: its day needs no second mention. */
-  stopShown: boolean;
   latest: ReactNode;
   rangeText: string | null;
   rangeLabel: string | null;
@@ -57,7 +47,7 @@ export function SeoRunSelectedBar({
   previewDay: string | null;
   detailsOpen: boolean;
   rangeTrigger: RefObject<HTMLButtonElement | null>;
-  selectedSummaryParts: SeoRunSummaryPart[];
+  selectedSummaryParts: string[];
   dayOf: (date: Date, formatter?: ReturnType<typeof useFormatter>) => string;
   stopNodes: (day: string) => HoverNodes;
   onChangePreview: (day: string, open: boolean) => void;
@@ -69,10 +59,7 @@ export function SeoRunSelectedBar({
   return (
     <div
       data-testid="seo-runs-selected-bar"
-      className={cn(
-        "border-border flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t px-3 py-2 text-xs",
-        className,
-      )}
+      className="flex min-w-0 items-center gap-x-2 text-xs sm:ms-auto"
     >
       <p className="text-muted-foreground min-w-0">
         {model.invalidDates ? (
@@ -107,47 +94,27 @@ export function SeoRunSelectedBar({
         ) : inView ? (
           <span className="content-in">
             <span className="text-foreground font-medium">
+              {/* The stop of the check is in view: its day needs no second mention. */}
               {picked
                 ? t("runs.earlier", { day: dayOf(inView.at) })
-                : stopShown
-                  ? t("runs.stopKind", { kind: inView.kind })
-                  : inView.kind === "audit_full"
-                    ? t("runs.fullAuditOf", { day: dayOf(inView.at) })
-                    : t("runs.checkOf", { day: dayOf(inView.at) })}
+                : t("runs.stopKind", { kind: inView.kind })}
             </span>
-            {selectedSummaryParts.map(({ text, wideOnly }) => (
-              <span key={text} className={cn(wideOnly && "max-sm:hidden")}>
-                {` · ${text}`}
-              </span>
+            {selectedSummaryParts.map((text) => (
+              <span key={text}>{` · ${text}`}</span>
             ))}
             {picked ? <> {latest}</> : null}
           </span>
         ) : null}
-        {/* On the one line of the card the details are a link in the text: a button apart would wrap onto a row of
-            its own on a phone. */}
-        {details && !stopShown ? (
-          <>
-            {" · "}
-            <button
-              type="button"
-              className="text-foreground hit-area focus-visible:ring-ring rounded-sm underline underline-offset-4 outline-none focus-visible:ring-2"
-              onClick={(event) => onOpenDetails(details, event.currentTarget)}
-            >
-              {t("runs.viewDetails")}
-            </button>
-          </>
-        ) : null}
       </p>
-      {details && stopShown ? (
-        <div className="ms-auto flex flex-wrap items-center gap-1.5">
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={(event) => onOpenDetails(details, event.currentTarget)}
-          >
-            {t("runs.viewDetails")}
-          </Button>
-        </div>
+      {details ? (
+        // A quiet text link at the size of the summary it follows: a button would outweigh the line.
+        <button
+          type="button"
+          onClick={(event) => onOpenDetails(details, event.currentTarget)}
+          className="hit-area text-foreground focus-visible:ring-ring shrink-0 rounded-sm font-medium whitespace-nowrap underline-offset-4 outline-none hover:underline focus-visible:ring-2 max-sm:min-h-11"
+        >
+          {t("runs.viewDetails")}
+        </button>
       ) : null}
     </div>
   );

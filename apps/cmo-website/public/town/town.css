@@ -483,33 +483,6 @@ svg {
 .scene .visitor {
   pointer-events: none;
 }
-@media (prefers-reduced-motion: no-preference) {
-  dialog[open][data-arrival] {
-    animation: reveal 0.19s cubic-bezier(0.16, 0.8, 0.28, 1);
-  }
-  dialog[open][data-arrival]::backdrop {
-    animation: shade 0.17s ease-out;
-  }
-  @keyframes reveal {
-    from {
-      opacity: 0;
-      transform: translateY(9px) scale(0.98);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
-  }
-  @keyframes shade {
-    from {
-      opacity: 0;
-    }
-    to {
-      opacity: 1;
-    }
-  }
-}
-
 dialog {
   --ink: #111;
   --muted: #626269;
@@ -548,7 +521,8 @@ dialog[open] {
   grid-template-columns: minmax(0, var(--rail)) minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
 }
-dialog::backdrop {
+dialog::backdrop,
+.arrival .veil {
   background: #17131b80;
   backdrop-filter: blur(4px);
 }
@@ -602,6 +576,17 @@ dialog[data-brand="studio"] {
 }
 #close {
   margin-left: 8px;
+}
+@media (pointer: coarse), (max-width: 740px), (max-height: 606px) {
+  #close {
+    flex: none;
+    width: 44px;
+    height: 44px;
+  }
+  #close svg {
+    width: 24px;
+    height: 24px;
+  }
 }
 .profile {
   display: flex;

@@ -401,6 +401,17 @@ export function StrategyDeck({
     slides.findIndex((slide) => slide.id === activeId),
   );
   const activeSlide = slides[activeIndex] ?? slides[0]!;
+  // Every slide is laid out in the same cell and only the picked one shows, so
+  // the card is as tall as its longest slide and never changes size.
+  const shows = (id: SlideId) => slides.some((slide) => slide.id === id);
+  const slideProps = (id: SlideId) => {
+    const hidden = id !== activeSlide.id;
+    return {
+      className: "ob-deck-content",
+      "aria-hidden": hidden || undefined,
+      inert: hidden,
+    };
+  };
   const prevSlide = activeIndex > 0 ? slides[activeIndex - 1] : null;
   const nextSlide =
     activeIndex < slides.length - 1 ? slides[activeIndex + 1] : null;
@@ -478,452 +489,459 @@ export function StrategyDeck({
           ) : null}
         </div>
 
-        {activeSlide.id === "thesis" ? (
-          <div className="ob-deck-content">
-            <h2 className="ob-h1 ob-deck-title">The strategy</h2>
-            <div className="ob-deck-thesis">
-              <p className="ob-deck-thesis-text">{thesisSentence}</p>
-              {thesisSub ? <p className="ob-deck-lead">{thesisSub}</p> : null}
-            </div>
-
-            {strategy.objective?.metric &&
-            (strategy.objective.target || cleanObjectiveBaseline) ? (
-              <div className="ob-deck-outcome">
-                <span className="ob-deck-box-label">Target outcome</span>
-                <div className="ob-deck-outcome-row">
-                  <strong>{strategy.objective.metric}</strong>
-                  <span className="ob-deck-outcome-values">
-                    {cleanObjectiveBaseline ? (
-                      <>
-                        <span className="ob-small muted">
-                          {cleanObjectiveBaseline}
-                        </span>
-                        {strategy.objective.target ? (
-                          <ArrowRight
-                            size={14}
-                            className="ob-deck-arrow"
-                            aria-hidden="true"
-                          />
-                        ) : null}
-                      </>
-                    ) : null}
-                    {strategy.objective.target ? (
-                      <span className="ob-deck-pill-ok">
-                        {strategy.objective.target}
-                      </span>
-                    ) : null}
-                  </span>
-                </div>
+        <div className="ob-deck-slides">
+          {shows("thesis") ? (
+            <div {...slideProps("thesis")}>
+              <h2 className="ob-h1 ob-deck-title">The strategy</h2>
+              <div className="ob-deck-thesis">
+                <p className="ob-deck-thesis-text">{thesisSentence}</p>
+                {thesisSub ? <p className="ob-deck-lead">{thesisSub}</p> : null}
               </div>
-            ) : null}
 
-            {bottleneck || edge ? (
-              <div className="ob-deck-grid-2">
-                {bottleneck ? (
-                  <div className="ob-deck-box">
-                    <div className="ob-deck-box-head">
-                      <span className="ob-deck-box-label">
-                        What stops buyers
-                      </span>
-                      {barrierTag ? (
-                        <span className="ob-deck-tag">{barrierTag}</span>
-                      ) : null}
-                    </div>
-                    <p>{bottleneck}</p>
-                  </div>
-                ) : null}
-                {edge ? (
-                  <div className="ob-deck-box ob-deck-box-card">
-                    <span className="ob-deck-box-label">Our angle</span>
-                    <p className="ob-deck-emphasis">{edge}</p>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
-            {alternatives.length > 0 ? (
-              <div className="ob-deck-alts">
-                <div className="ob-deck-alts-bar">
-                  <span className="ob-small muted">
-                    Weighed {alternatives.length} other{" "}
-                    {alternatives.length === 1 ? "angle" : "angles"}
-                  </span>
-                  <button
-                    type="button"
-                    className="sc-link"
-                    aria-expanded={comparing}
-                    onClick={() => setComparing(!comparing)}
-                  >
-                    {comparing ? "Hide them" : "Compare them"}
-                  </button>
-                </div>
-                {comparing ? (
-                  <Alternatives alternatives={alternatives} onAsk={onAsk} />
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-
-        {activeSlide.id === "customer" ? (
-          <div className="ob-deck-content">
-            <h2 className="ob-h1 ob-deck-title">Who we win first</h2>
-
-            {icpSegment ? (
-              <div className="ob-deck-icp">
-                <div className="ob-deck-icp-main">
-                  <span className="ob-deck-icp-avatar" aria-hidden="true">
-                    <Users size={18} />
-                  </span>
-                  <div className="ob-deck-icp-copy">
-                    <span className="ob-deck-box-label">
-                      Target customer profile
-                    </span>
-                    <p className="ob-deck-icp-name">{icpSegment}</p>
-                    {icpContext ? (
-                      <p className="ob-small muted">{icpContext}</p>
-                    ) : null}
-                  </div>
-                </div>
-                {icpChannels.length > 0 ? (
-                  <div className="ob-deck-icp-where">
-                    <span className="ob-deck-box-label">
-                      Where we reach them
-                    </span>
-                    <div className="ob-deck-icp-nets">
-                      {icpChannels.map((key) => (
-                        <span key={key} className="ob-deck-net-chip">
-                          <ChannelIcon channel={key} size={14} />
-                          {channelLabel(key)}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
-            {icpProblem || barrierText ? (
-              <div className="ob-deck-grid-2">
-                {icpProblem ? (
-                  <div className="ob-deck-box">
-                    <span className="ob-deck-box-label">Core problem</span>
-                    <p>{icpProblem}</p>
-                  </div>
-                ) : null}
-                {barrierText ? (
-                  <div className="ob-deck-box">
-                    <div className="ob-deck-box-head">
-                      <span className="ob-deck-box-label">Buying barrier</span>
-                      {barrierTag ? (
-                        <span className="ob-deck-tag">{barrierTag}</span>
-                      ) : null}
-                    </div>
-                    <p>{barrierText}</p>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
-            {pillars.length > 0 ? (
-              <div className="ob-deck-block">
-                <div className="ob-deck-box-head">
-                  <span className="ob-deck-box-label">
-                    What they hear from us
-                  </span>
-                </div>
-                {totalPillarShare > 0 ? (
-                  <div className="ob-deck-mix-bar" aria-hidden="true">
-                    {pillars.map((pillar, index) => (
-                      <span
-                        key={pillar.name}
-                        className={`ob-deck-mix-seg fill-${PILLAR_FILLS[index % PILLAR_FILLS.length]}`}
-                        style={{ flex: pillar.share }}
-                      />
-                    ))}
-                  </div>
-                ) : null}
-                <ul className="ob-deck-pillars">
-                  {pillars.map((pillar, index) => {
-                    const cleanWhy = pillar.why
-                      ? stripCmoInternalIds(pillar.why)
-                      : "";
-                    return (
-                      <li key={pillar.name} className="ob-deck-pillar">
-                        <div className="ob-deck-pillar-head">
-                          <span
-                            className={`ob-deck-mix-dot fill-${PILLAR_FILLS[index % PILLAR_FILLS.length]}`}
-                            aria-hidden="true"
-                          />
-                          <strong>{pillar.name}</strong>
-                          <span className="ob-small muted num">
-                            {pillar.share}%
+              {strategy.objective?.metric &&
+              (strategy.objective.target || cleanObjectiveBaseline) ? (
+                <div className="ob-deck-outcome">
+                  <span className="ob-deck-box-label">Target outcome</span>
+                  <div className="ob-deck-outcome-row">
+                    <strong>{strategy.objective.metric}</strong>
+                    <span className="ob-deck-outcome-values">
+                      {cleanObjectiveBaseline ? (
+                        <>
+                          <span className="ob-small muted">
+                            {cleanObjectiveBaseline}
                           </span>
-                        </div>
-                        {cleanWhy ? (
-                          <span className="ob-small muted">{cleanWhy}</span>
+                          {strategy.objective.target ? (
+                            <ArrowRight
+                              size={14}
+                              className="ob-deck-arrow"
+                              aria-hidden="true"
+                            />
+                          ) : null}
+                        </>
+                      ) : null}
+                      {strategy.objective.target ? (
+                        <span className="ob-deck-pill-ok">
+                          {strategy.objective.target}
+                        </span>
+                      ) : null}
+                    </span>
+                  </div>
+                </div>
+              ) : null}
+
+              {bottleneck || edge ? (
+                <div className="ob-deck-grid-2">
+                  {bottleneck ? (
+                    <div className="ob-deck-box">
+                      <div className="ob-deck-box-head">
+                        <span className="ob-deck-box-label">
+                          What stops buyers
+                        </span>
+                        {barrierTag ? (
+                          <span className="ob-deck-tag">{barrierTag}</span>
                         ) : null}
-                      </li>
-                    );
-                  })}
-                </ul>
-                {mix.length > 0 ? (
-                  <p className="ob-small muted">
-                    Content mix:{" "}
-                    {mix
-                      .map((item) => `${item.share}% ${item.approach}`)
-                      .join(" · ")}
-                  </p>
-                ) : null}
-              </div>
-            ) : null}
-
-            {objections.length > 0 ? (
-              <div className="ob-deck-block">
-                <span className="ob-deck-box-label">
-                  Buyer questions we answer
-                </span>
-                <ul className="ob-deck-list">
-                  {objections.map((item) => (
-                    <li key={item}>{item}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-
-        {activeSlide.id === "offer" ? (
-          <div className="ob-deck-content">
-            <h2 className="ob-h1 ob-deck-title">The offer</h2>
-
-            {mainOffer ? (
-              <div className="ob-deck-offer-hero">
-                <div className="ob-deck-box-head">
-                  <span className="ob-deck-box-label">Main offer</span>
-                  {offerAction ? (
-                    <span className="ob-deck-pill-ok">{offerAction}</span>
+                      </div>
+                      <p>{bottleneck}</p>
+                    </div>
+                  ) : null}
+                  {edge ? (
+                    <div className="ob-deck-box ob-deck-box-card">
+                      <span className="ob-deck-box-label">Our angle</span>
+                      <p className="ob-deck-emphasis">{edge}</p>
+                    </div>
                   ) : null}
                 </div>
-                <p className="ob-deck-offer-name">{mainOffer}</p>
-                {offerWhy ? <p className="ob-deck-lead">{offerWhy}</p> : null}
-                {edge ? (
-                  <p className="ob-deck-offer-pos">
-                    <span className="muted">Positioned as:</span>{" "}
-                    <strong>{edge}</strong>
-                  </p>
-                ) : null}
-              </div>
-            ) : null}
+              ) : null}
 
-            {ladderSteps.length > 0 ? (
-              <div className="ob-deck-block">
-                <span className="ob-deck-box-label">Offer path</span>
-                <ol className="ob-deck-ladder">
-                  {ladderSteps.map((item) => (
-                    <li
-                      key={item.label}
-                      className={
-                        item.core
-                          ? "ob-deck-ladder-step ob-deck-ladder-core"
-                          : "ob-deck-ladder-step"
-                      }
-                    >
-                      <span className="ob-deck-box-label">
-                        {item.step} · {item.label}
-                      </span>
-                      <strong>{item.what}</strong>
-                      {item.why ? (
-                        <span className="ob-small muted">{item.why}</span>
-                      ) : null}
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            ) : null}
-
-            {improvements.length > 0 ? (
-              <div className="ob-deck-block">
-                <span className="ob-deck-box-label">
-                  Site fixes that help this offer convert
-                </span>
-                <ul className="ob-deck-fixes">
-                  {improvements.slice(0, 3).map((item) => (
-                    <li
-                      key={`${item.area}-${item.idea}`}
-                      className="ob-deck-fix"
-                    >
-                      <span className="ob-deck-tag">
-                        {item.area.slice(0, 1).toUpperCase()}
-                        {item.area.slice(1).replace(/_/g, " ")}
-                      </span>
-                      <div className="ob-deck-fix-copy">
-                        <strong>{item.idea}</strong>
-                        <span className="ob-small muted">{item.why}</span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-
-        {activeSlide.id === "funnel" ? (
-          <div className="ob-deck-content">
-            <h2 className="ob-h1 ob-deck-title">How buyers convert</h2>
-            <DeckFunnel stages={stages} shares={shares} />
-          </div>
-        ) : null}
-
-        {activeSlide.id === "channels" ? (
-          <div className="ob-deck-content">
-            <h2 className="ob-h1 ob-deck-title">Where effort goes</h2>
-            <div className="ob-deck-tiers">
-              {channelTiers.map((tier) => (
-                <div key={tier.id} className="ob-deck-tier">
-                  <div className="ob-deck-tier-head">
-                    <span
-                      className={
-                        tier.id === "primary"
-                          ? "ob-deck-tier-badge ob-deck-tier-badge-primary"
-                          : "ob-deck-tier-badge"
-                      }
-                    >
-                      {tier.label}
+              {alternatives.length > 0 ? (
+                <div className="ob-deck-alts">
+                  <div className="ob-deck-alts-bar">
+                    <span className="ob-small muted">
+                      Weighed {alternatives.length} other{" "}
+                      {alternatives.length === 1 ? "angle" : "angles"}
                     </span>
-                    <span className="ob-small muted num">
-                      {tier.channels.length}{" "}
-                      {tier.channels.length === 1 ? "channel" : "channels"}
+                    <button
+                      type="button"
+                      className="sc-link"
+                      aria-expanded={comparing}
+                      onClick={() => setComparing(!comparing)}
+                    >
+                      {comparing ? "Hide them" : "Compare them"}
+                    </button>
+                  </div>
+                  {comparing ? (
+                    <Alternatives alternatives={alternatives} onAsk={onAsk} />
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {shows("customer") ? (
+            <div {...slideProps("customer")}>
+              <h2 className="ob-h1 ob-deck-title">Who we win first</h2>
+
+              {icpSegment ? (
+                <div className="ob-deck-icp">
+                  <div className="ob-deck-icp-main">
+                    <span className="ob-deck-icp-avatar" aria-hidden="true">
+                      <Users size={18} />
+                    </span>
+                    <div className="ob-deck-icp-copy">
+                      <span className="ob-deck-box-label">
+                        Target customer profile
+                      </span>
+                      <p className="ob-deck-icp-name">{icpSegment}</p>
+                      {icpContext ? (
+                        <p className="ob-small muted">{icpContext}</p>
+                      ) : null}
+                    </div>
+                  </div>
+                  {icpChannels.length > 0 ? (
+                    <div className="ob-deck-icp-where">
+                      <span className="ob-deck-box-label">
+                        Where we reach them
+                      </span>
+                      <div className="ob-deck-icp-nets">
+                        {icpChannels.map((key) => (
+                          <span key={key} className="ob-deck-net-chip">
+                            <ChannelIcon channel={key} size={14} />
+                            {channelLabel(key)}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {icpProblem || barrierText ? (
+                <div className="ob-deck-grid-2">
+                  {icpProblem ? (
+                    <div className="ob-deck-box">
+                      <span className="ob-deck-box-label">Core problem</span>
+                      <p>{icpProblem}</p>
+                    </div>
+                  ) : null}
+                  {barrierText ? (
+                    <div className="ob-deck-box">
+                      <div className="ob-deck-box-head">
+                        <span className="ob-deck-box-label">
+                          Buying barrier
+                        </span>
+                        {barrierTag ? (
+                          <span className="ob-deck-tag">{barrierTag}</span>
+                        ) : null}
+                      </div>
+                      <p>{barrierText}</p>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {pillars.length > 0 ? (
+                <div className="ob-deck-block">
+                  <div className="ob-deck-box-head">
+                    <span className="ob-deck-box-label">
+                      What they hear from us
                     </span>
                   </div>
-                  <ul className="ob-deck-ch-rows">
-                    {tier.channels.map((channel) => {
-                      const key = channelKey(channel.channel);
-                      const shift = beforeAfterMap.get(
-                        channel.channel.toLowerCase(),
-                      );
-                      const detail = channel.why ?? channel.buyer;
+                  {totalPillarShare > 0 ? (
+                    <div className="ob-deck-mix-bar" aria-hidden="true">
+                      {pillars.map((pillar, index) => (
+                        <span
+                          key={pillar.name}
+                          className={`ob-deck-mix-seg fill-${PILLAR_FILLS[index % PILLAR_FILLS.length]}`}
+                          style={{ flex: pillar.share }}
+                        />
+                      ))}
+                    </div>
+                  ) : null}
+                  <ul className="ob-deck-pillars">
+                    {pillars.map((pillar, index) => {
+                      const cleanWhy = pillar.why
+                        ? stripCmoInternalIds(pillar.why)
+                        : "";
                       return (
-                        <li key={channel.channel} className="ob-deck-ch-row">
-                          <span className="ob-deck-ch-name">
-                            {key ? (
-                              <ChannelIcon channel={key} size={16} />
-                            ) : null}
-                            <strong>{channelLabel(channel.channel)}</strong>
-                          </span>
-                          <span className="ob-deck-ch-cadence num">
-                            {channel.cadence}
-                          </span>
-                          {detail || shift ? (
-                            <span className="ob-deck-ch-why">
-                              {detail ??
-                                (shift
-                                  ? `${shift.before} to ${shift.after}`
-                                  : null)}
+                        <li key={pillar.name} className="ob-deck-pillar">
+                          <div className="ob-deck-pillar-head">
+                            <span
+                              className={`ob-deck-mix-dot fill-${PILLAR_FILLS[index % PILLAR_FILLS.length]}`}
+                              aria-hidden="true"
+                            />
+                            <strong>{pillar.name}</strong>
+                            <span className="ob-small muted num">
+                              {pillar.share}%
                             </span>
+                          </div>
+                          {cleanWhy ? (
+                            <span className="ob-small muted">{cleanWhy}</span>
                           ) : null}
                         </li>
                       );
                     })}
                   </ul>
+                  {mix.length > 0 ? (
+                    <p className="ob-small muted">
+                      Content mix:{" "}
+                      {mix
+                        .map((item) => `${item.share}% ${item.approach}`)
+                        .join(" · ")}
+                    </p>
+                  ) : null}
                 </div>
-              ))}
+              ) : null}
+
+              {objections.length > 0 ? (
+                <div className="ob-deck-block">
+                  <span className="ob-deck-box-label">
+                    Buyer questions we answer
+                  </span>
+                  <ul className="ob-deck-list">
+                    {objections.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
             </div>
+          ) : null}
 
-            {leftOut.length > 0 ? (
-              <div className="ob-deck-leftout">
-                <span className="ob-deck-box-label">Intentionally skipped</span>
-                <ul className="ob-deck-leftout-list">
-                  {leftOut.slice(0, 3).map((item) => (
-                    <li key={item.channel}>
-                      <strong>{channelLabel(item.channel)}:</strong> {item.why}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
+          {shows("offer") ? (
+            <div {...slideProps("offer")}>
+              <h2 className="ob-h1 ob-deck-title">The offer</h2>
 
-        {activeSlide.id === "proof" ? (
-          <div className="ob-deck-content">
-            <h2 className="ob-h1 ob-deck-title">
-              Examples and how we track results
-            </h2>
-            {examples.length > 0 ? (
-              <div className="ob-deck-block">
-                <span className="ob-deck-box-label">Example posts</span>
-                <div className="ob-deck-examples">
-                  {examples.map((entry) => {
-                    const key = channelKey(entry.channel);
-                    const label = `${channelLabel(entry.channel)} · ${formatName(entry.channel, entry.format)}`;
-                    const inner = (
-                      <>
-                        <span className="ob-deck-example-top">
-                          <span className="ob-deck-example-meta">
-                            {key ? (
-                              <ChannelIcon channel={key} size={14} />
+              {mainOffer ? (
+                <div className="ob-deck-offer-hero">
+                  <div className="ob-deck-box-head">
+                    <span className="ob-deck-box-label">Main offer</span>
+                    {offerAction ? (
+                      <span className="ob-deck-pill-ok">{offerAction}</span>
+                    ) : null}
+                  </div>
+                  <p className="ob-deck-offer-name">{mainOffer}</p>
+                  {offerWhy ? <p className="ob-deck-lead">{offerWhy}</p> : null}
+                  {edge ? (
+                    <p className="ob-deck-offer-pos">
+                      <span className="muted">Positioned as:</span>{" "}
+                      <strong>{edge}</strong>
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {ladderSteps.length > 0 ? (
+                <div className="ob-deck-block">
+                  <span className="ob-deck-box-label">Offer path</span>
+                  <ol className="ob-deck-ladder">
+                    {ladderSteps.map((item) => (
+                      <li
+                        key={item.label}
+                        className={
+                          item.core
+                            ? "ob-deck-ladder-step ob-deck-ladder-core"
+                            : "ob-deck-ladder-step"
+                        }
+                      >
+                        <span className="ob-deck-box-label">
+                          {item.step} · {item.label}
+                        </span>
+                        <strong>{item.what}</strong>
+                        {item.why ? (
+                          <span className="ob-small muted">{item.why}</span>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              ) : null}
+
+              {improvements.length > 0 ? (
+                <div className="ob-deck-block">
+                  <span className="ob-deck-box-label">
+                    Site fixes that help this offer convert
+                  </span>
+                  <ul className="ob-deck-fixes">
+                    {improvements.slice(0, 3).map((item) => (
+                      <li
+                        key={`${item.area}-${item.idea}`}
+                        className="ob-deck-fix"
+                      >
+                        <span className="ob-deck-tag">
+                          {item.area.slice(0, 1).toUpperCase()}
+                          {item.area.slice(1).replace(/_/g, " ")}
+                        </span>
+                        <div className="ob-deck-fix-copy">
+                          <strong>{item.idea}</strong>
+                          <span className="ob-small muted">{item.why}</span>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {shows("funnel") ? (
+            <div {...slideProps("funnel")}>
+              <h2 className="ob-h1 ob-deck-title">How buyers convert</h2>
+              <DeckFunnel stages={stages} shares={shares} />
+            </div>
+          ) : null}
+
+          {shows("channels") ? (
+            <div {...slideProps("channels")}>
+              <h2 className="ob-h1 ob-deck-title">Where effort goes</h2>
+              <div className="ob-deck-tiers">
+                {channelTiers.map((tier) => (
+                  <div key={tier.id} className="ob-deck-tier">
+                    <div className="ob-deck-tier-head">
+                      <span
+                        className={
+                          tier.id === "primary"
+                            ? "ob-deck-tier-badge ob-deck-tier-badge-primary"
+                            : "ob-deck-tier-badge"
+                        }
+                      >
+                        {tier.label}
+                      </span>
+                      <span className="ob-small muted num">
+                        {tier.channels.length}{" "}
+                        {tier.channels.length === 1 ? "channel" : "channels"}
+                      </span>
+                    </div>
+                    <ul className="ob-deck-ch-rows">
+                      {tier.channels.map((channel) => {
+                        const key = channelKey(channel.channel);
+                        const shift = beforeAfterMap.get(
+                          channel.channel.toLowerCase(),
+                        );
+                        const detail = channel.why ?? channel.buyer;
+                        return (
+                          <li key={channel.channel} className="ob-deck-ch-row">
+                            <span className="ob-deck-ch-name">
+                              {key ? (
+                                <ChannelIcon channel={key} size={16} />
+                              ) : null}
+                              <strong>{channelLabel(channel.channel)}</strong>
+                            </span>
+                            <span className="ob-deck-ch-cadence num">
+                              {channel.cadence}
+                            </span>
+                            {detail || shift ? (
+                              <span className="ob-deck-ch-why">
+                                {detail ??
+                                  (shift
+                                    ? `${shift.before} to ${shift.after}`
+                                    : null)}
+                              </span>
                             ) : null}
-                            {label}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+
+              {leftOut.length > 0 ? (
+                <div className="ob-deck-leftout">
+                  <span className="ob-deck-box-label">
+                    Intentionally skipped
+                  </span>
+                  <ul className="ob-deck-leftout-list">
+                    {leftOut.slice(0, 3).map((item) => (
+                      <li key={item.channel}>
+                        <strong>{channelLabel(item.channel)}:</strong>{" "}
+                        {item.why}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {shows("proof") ? (
+            <div {...slideProps("proof")}>
+              <h2 className="ob-h1 ob-deck-title">
+                Examples and how we track results
+              </h2>
+              {examples.length > 0 ? (
+                <div className="ob-deck-block">
+                  <span className="ob-deck-box-label">Example posts</span>
+                  <div className="ob-deck-examples">
+                    {examples.map((entry) => {
+                      const key = channelKey(entry.channel);
+                      const label = `${channelLabel(entry.channel)} · ${formatName(entry.channel, entry.format)}`;
+                      const inner = (
+                        <>
+                          <span className="ob-deck-example-top">
+                            <span className="ob-deck-example-meta">
+                              {key ? (
+                                <ChannelIcon channel={key} size={14} />
+                              ) : null}
+                              {label}
+                            </span>
+                            {onOpenEntry ? (
+                              <span className="ob-deck-example-cta">
+                                Preview
+                                <ArrowRight size={12} aria-hidden="true" />
+                              </span>
+                            ) : null}
                           </span>
-                          {onOpenEntry ? (
-                            <span className="ob-deck-example-cta">
-                              Preview
-                              <ArrowRight size={12} aria-hidden="true" />
+                          <span className="ob-deck-example-title">
+                            {stripCmoInternalIds(entry.title)}
+                          </span>
+                          {entry.hook ? (
+                            <span className="ob-small muted">
+                              {stripCmoInternalIds(entry.hook)}
                             </span>
                           ) : null}
-                        </span>
-                        <span className="ob-deck-example-title">
-                          {stripCmoInternalIds(entry.title)}
-                        </span>
-                        {entry.hook ? (
-                          <span className="ob-small muted">
-                            {stripCmoInternalIds(entry.hook)}
-                          </span>
-                        ) : null}
-                      </>
-                    );
-                    return onOpenEntry ? (
-                      <button
-                        key={entry.id}
-                        type="button"
-                        className="ob-deck-example ob-deck-example-btn"
-                        onClick={() => onOpenEntry(entry)}
-                      >
-                        {inner}
-                      </button>
-                    ) : (
-                      <div key={entry.id} className="ob-deck-example">
-                        {inner}
-                      </div>
-                    );
-                  })}
+                        </>
+                      );
+                      return onOpenEntry ? (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          className="ob-deck-example ob-deck-example-btn"
+                          onClick={() => onOpenEntry(entry)}
+                        >
+                          {inner}
+                        </button>
+                      ) : (
+                        <div key={entry.id} className="ob-deck-example">
+                          {inner}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            ) : null}
-            {measures.length > 0 ? (
-              <div className="ob-deck-block">
-                <span className="ob-deck-box-label">What we measure</span>
-                {hasUnmeasured ? (
-                  <p className="ob-small muted">
-                    {approved
-                      ? "Connect these on Channels and Results so Cuso tracks live numbers."
-                      : "You connect these on Launch after you approve your strategy."}
-                  </p>
-                ) : null}
-                <ul className="ob-deck-metrics">
-                  {measures.map((measure) => (
-                    <li key={measure.label} className="ob-deck-metric">
-                      <span className="ob-small muted">{measure.label}</span>
-                      <strong>{measure.value}</strong>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
+              ) : null}
+              {measures.length > 0 ? (
+                <div className="ob-deck-block">
+                  <span className="ob-deck-box-label">What we measure</span>
+                  {hasUnmeasured ? (
+                    <p className="ob-small muted">
+                      {approved
+                        ? "Connect these on Channels and Results so Cuso tracks live numbers."
+                        : "You connect these on Launch after you approve your strategy."}
+                    </p>
+                  ) : null}
+                  <ul className="ob-deck-metrics">
+                    {measures.map((measure) => (
+                      <li key={measure.label} className="ob-deck-metric">
+                        <span className="ob-small muted">{measure.label}</span>
+                        <strong>{measure.value}</strong>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
 
         <div className="ob-deck-foot">
           <button

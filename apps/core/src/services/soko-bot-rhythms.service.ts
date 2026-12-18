@@ -17,6 +17,7 @@ import {
   tasksIn,
 } from "@/lib/soko-bot/memory-task-ownership";
 import { rhythmTaskScope } from "@/lib/soko-bot/rhythm-task-scope";
+import { connectedCalendarEvents } from "@/services/connected-calendar-events";
 import {
   type ActivityStatsBot,
   activityStats,
@@ -24,7 +25,6 @@ import {
 } from "@/services/soko-bot-activity-stats.service";
 import {
   activeIntegrationsForBot,
-  fetchCalendarEvents,
   fetchInboxMessages,
   withOwnerReplies,
 } from "@/services/soko-bot-integrations.service";
@@ -93,14 +93,14 @@ async function calendar(
   to: Date,
   limit: number,
 ): Promise<SokoBotCalendarEvent[] | null> {
-  const integrations = await activeIntegrationsForBot(bot.id, "calendar");
-  if (integrations.length === 0) return null;
+  const reads = await connectedCalendarEvents.readForBot(bot.id, { from, to });
+  if (reads.length === 0) return null;
   const events: SokoBotCalendarEvent[] = [];
-  for (const integration of integrations)
+  for (const read of reads)
     events.push(
-      ...(await fetchCalendarEvents(integration, { from, to, limit }).catch(
-        rhythmInputFailed([], bot.id, "calendar"),
-      )),
+      ...("error" in read
+        ? rhythmInputFailed([], bot.id, "calendar")(read.error)
+        : read.events.slice(0, limit)),
     );
   return events.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 }

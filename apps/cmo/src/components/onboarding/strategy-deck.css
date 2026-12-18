@@ -2,7 +2,8 @@
  * Interactive Strategy Deck: calm left chapter rail inside a soft tray paired
  * with one focused slide card. Harmonized with CMO's hairline system: 1px
  * var(--border) on static cards and containers, 1px var(--line) reserved for
- * interactive/selected controls and the narrowing funnel SVG.
+ * interactive/selected controls and the narrowing funnel SVG. Inside a slide,
+ * space and the grey tray separate things; there are no divider lines.
  */
 
 .ob-deck {
@@ -118,7 +119,6 @@
 .ob-deck-rail-foot {
   margin-top: auto;
   padding: 10px 4px 0;
-  border-top: var(--line-width) solid var(--border);
 }
 
 /* Main slide stage: matches .card hairline across Launch, Brand, and Today. */
@@ -127,6 +127,7 @@
   flex-direction: column;
   gap: 18px;
   min-width: 0;
+  min-height: 0;
   padding: 24px 28px;
   border: var(--line-width) solid var(--border);
   border-radius: var(--radius);
@@ -173,10 +174,22 @@
   font-weight: 600;
 }
 
+/* Every slide sits in the same cell, so the card is as tall as its longest
+   slide and picking another one never moves the page. */
+.ob-deck-slides {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .ob-deck-content {
   display: grid;
+  grid-area: 1 / 1;
   gap: 16px;
   align-content: start;
+}
+
+.ob-deck-content[aria-hidden="true"] {
+  visibility: hidden;
 }
 
 .ob-deck-title {
@@ -338,8 +351,7 @@
 .ob-deck-icp-where {
   display: grid;
   gap: 8px;
-  padding-top: 12px;
-  border-top: var(--line-width) solid var(--border);
+  padding-top: 4px;
 }
 
 .ob-deck-icp-nets {
@@ -448,8 +460,7 @@
 }
 
 .ob-deck-offer-pos {
-  padding-top: 10px;
-  border-top: var(--line-width) solid var(--border);
+  padding-top: 4px;
   font-size: 0.875rem;
 }
 
@@ -539,6 +550,7 @@
 
 .ob-deck-funnel-steps {
   display: grid;
+  gap: 22px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -551,19 +563,6 @@
 .ob-deck-funnel-step {
   display: grid;
   gap: 4px;
-  padding: 12px 0;
-}
-
-.ob-deck-funnel-step:first-child {
-  padding-top: 0;
-}
-
-.ob-deck-funnel-step:last-child {
-  padding-bottom: 0;
-}
-
-.ob-deck-funnel-step + .ob-deck-funnel-step {
-  border-top: var(--line-width) solid var(--border);
 }
 
 .ob-deck-funnel-step-head {
@@ -605,8 +604,6 @@
 .ob-deck-alts {
   display: grid;
   gap: 10px;
-  padding-top: 12px;
-  border-top: var(--line-width) solid var(--border);
 }
 
 .ob-deck-alts-bar {
@@ -695,7 +692,7 @@
 }
 
 .ob-deck-ch-row + .ob-deck-ch-row {
-  border-top: var(--line-width) solid var(--border);
+  padding-top: 4px;
 }
 
 .ob-deck-ch-name {
@@ -718,8 +715,7 @@
 .ob-deck-leftout {
   display: grid;
   gap: 6px;
-  padding-top: 12px;
-  border-top: var(--line-width) solid var(--border);
+  padding-top: 4px;
 }
 
 .ob-deck-leftout-list {
@@ -834,8 +830,6 @@
   justify-content: space-between;
   gap: 10px;
   margin-top: auto;
-  padding-top: 16px;
-  border-top: var(--line-width) solid var(--border);
 }
 
 .ob-deck-foot-right {
@@ -849,6 +843,12 @@
     grid-template-columns: minmax(0, 1fr);
     width: 100%;
     margin-inline: 0;
+  }
+
+  /* On a phone each slide takes only the room it needs: the longest slide
+     would leave a screen of blank card under a short one. */
+  .ob-deck-content[aria-hidden="true"] {
+    display: none;
   }
 
   .ob-deck-rail {

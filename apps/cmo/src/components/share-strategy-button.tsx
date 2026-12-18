@@ -63,7 +63,7 @@ export function ShareStrategyButton({
     <span className="share-strategy-wrap">
       <button
         type="button"
-        className={`button button-secondary${small ? " button-small" : ""}`}
+        className={`button button-ghost${small ? " button-small" : ""}`}
         disabled={disabled || busy}
         onClick={() => void handleShare()}
       >

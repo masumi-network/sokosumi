@@ -378,6 +378,19 @@ describe("StrategyDeck", () => {
       customerSlide?.click();
     });
 
+    // Every slide stays laid out so the card keeps one height; only the
+    // picked one is shown and reachable.
+    const laidOut = [...container.querySelectorAll(".ob-deck-content")];
+    const shown = laidOut.filter(
+      (slide) => slide.getAttribute("aria-hidden") !== "true",
+    );
+    expect(laidOut.length).toBeGreaterThan(1);
+    expect(shown).toHaveLength(1);
+    expect(shown[0]?.textContent).toContain("Who we win first");
+    for (const slide of laidOut) {
+      if (slide !== shown[0]) expect(slide.hasAttribute("inert")).toBe(true);
+    }
+
     const pillarsList = container.querySelector(".ob-deck-pillars");
     expect(pillarsList).toBeTruthy();
     const block = pillarsList?.parentElement;

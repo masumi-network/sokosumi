@@ -2,7 +2,12 @@
 
 import * as React from "react";
 
-import { motion, type Transition, type HTMLMotionProps } from "motion/react";
+import {
+  motion,
+  useReducedMotion,
+  type Transition,
+  type HTMLMotionProps,
+} from "motion/react";
 
 import { cn } from "@/lib/utils";
 import {
@@ -148,13 +153,17 @@ function TabsList({
   ...props
 }: TabsListProps) {
   const { activeValue } = useTabs();
+  const prefersReducedMotion = useReducedMotion();
+  const resolvedTransition = prefersReducedMotion
+    ? { duration: 0 }
+    : transition;
 
   return (
     <MotionHighlight
       controlledItems
       className={cn("bg-background rounded-sm", activeClassName)}
       value={activeValue}
-      transition={transition}
+      transition={resolvedTransition}
     >
       <div
         role="tablist"
@@ -291,7 +300,7 @@ function TabsTrigger({
         disabled={disabled}
         data-state={isActive ? "active" : "inactive"}
         className={cn(
-          "ring-offset-background focus-visible:ring-ring z-1 inline-flex size-full cursor-pointer items-center justify-center rounded-sm px-2 py-1 text-sm font-medium whitespace-nowrap transition-transform focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 data-[state=active]:text-primary-foreground",
+          "ring-offset-background focus-visible:ring-ring z-1 inline-flex size-full cursor-pointer items-center justify-center rounded-sm px-2 py-1 text-sm font-medium whitespace-nowrap transition-transform focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50 data-[state=active]:text-foreground",
           className,
         )}
         {...props}
@@ -320,6 +329,10 @@ function TabsContents({
   ...props
 }: TabsContentsProps) {
   const { activeValue } = useTabs();
+  const prefersReducedMotion = useReducedMotion();
+  const resolvedTransition = prefersReducedMotion
+    ? { duration: 0 }
+    : transition;
   const childrenArray = React.Children.toArray(children);
 
   const foundIndex = childrenArray.findIndex(
@@ -363,7 +376,7 @@ function TabsContents({
         className="flex"
         style={{ width: `${slideCount * 100}%` }}
         animate={{ x: `${translatePercent}%` }}
-        transition={transition}
+        transition={resolvedTransition}
       >
         {childrenArray.map((child, index) => (
           <div

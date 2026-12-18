@@ -170,7 +170,7 @@ it("shows the counts and the first new issues open on the Agent tab, and says wh
   expect(
     within(within(card).getByRole("list", { name: "Fix first" }))
       .getAllByRole("listitem")
-      .map((item) => item.firstChild?.textContent),
+      .map((item) => item.querySelector("p")?.textContent),
   ).toEqual(["Title of A"]);
   expect(
     within(card).getByText("The previous check found no issue with this rule."),

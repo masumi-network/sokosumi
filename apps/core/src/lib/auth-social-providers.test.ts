@@ -165,6 +165,22 @@ describe("social provider options", () => {
     ).toBeUndefined();
   });
 
+  it("tells Web which optional buttons to show: X and Claude only with both credentials", async () => {
+    const { signInProviderFlags } = await import("./auth-social-providers");
+    expect(signInProviderFlags({})).toEqual({ twitter: false, claude: false });
+    expect(
+      signInProviderFlags({
+        X_CLIENT_ID: "x-id",
+        X_CLIENT_SECRET: "x-secret",
+        CLAUDE_SIGN_IN_CLIENT_ID: "claude-id",
+        CLAUDE_SIGN_IN_CLIENT_SECRET: "claude-secret",
+      }),
+    ).toEqual({ twitter: true, claude: true });
+    expect(
+      signInProviderFlags({ CLAUDE_SIGN_IN_CLIENT_ID: "claude-id" }),
+    ).toEqual({ twitter: false, claude: false });
+  });
+
   it("maps social profile pictures to user fields", async () => {
     const { mapProfileToUser } = socialProviderOptions.google;
 
