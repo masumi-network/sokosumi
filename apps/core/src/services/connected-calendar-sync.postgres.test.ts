@@ -1308,6 +1308,7 @@ describe.runIf(enabled)("connected calendar sync", () => {
         on?: boolean;
         wait?: (ms: number) => Promise<void>;
         beforeCreate?: (accountId: string) => Promise<void>;
+        afterCreate?: (accountId: string) => Promise<void>;
         pageSize?: number;
         beforeList?: (cursor: string | undefined, remaining: number) => void;
       } = {},
@@ -1321,11 +1322,16 @@ describe.runIf(enabled)("connected calendar sync", () => {
         syncUserIds: () => owners,
         changes: {
           enabled: () => options.on ?? true,
+          // Composio's create is an upsert: one trigger per account.
           subscribe: async ({ composioAccountId }) => {
             readsAtSubscribe.push(provider.reads.length);
             await options.beforeCreate?.(composioAccountId);
-            const id = `ti_${randomUUID()}`;
+            const id =
+              [...triggers].find(
+                ([, held]) => held === composioAccountId,
+              )?.[0] ?? `ti_${randomUUID()}`;
             triggers.set(id, composioAccountId);
+            await options.afterCreate?.(composioAccountId);
             return id;
           },
           list: async (cursor, msRemaining) => {
@@ -1545,6 +1551,38 @@ describe.runIf(enabled)("connected calendar sync", () => {
       expect(row?.nextAttemptAt.getTime()).toBeGreaterThanOrEqual(
         startedAt + CHANGE_SYNC_GAP_MS - 1000,
       );
+    });
+
+    it("does not make one connection wait for another's slow trigger", async () => {
+      // The first create answers only once the second has started.
+      let started = 0;
+      const second = Promise.withResolvers<void>();
+      const { followed } = notified({
+        beforeCreate: async () => {
+          if (++started === 2) second.resolve();
+          else await second.promise;
+        },
+      });
+      expect(await followed.sync(UNTIMED)).toMatchObject({ subscribed: 2 });
+    });
+
+    it("keeps one trigger per connection when a create lands after the run gave up", async () => {
+      let abort = true;
+      const { followed, accounts } = notified({
+        afterCreate: async () => {
+          if (abort) throw new Error("cancelled");
+        },
+      });
+      expectCoreLog(
+        "warn",
+        "Composio did not take a calendar's change notifications",
+        2,
+      );
+      expect(await followed.sync(UNTIMED)).toMatchObject({ subscribed: 0 });
+      abort = false;
+      expect(await followed.sync(UNTIMED)).toMatchObject({ subscribed: 2 });
+      expect(accounts()).toHaveLength(2);
+      expect(new Set(accounts()).size).toBe(2);
     });
 
     it("deletes the trigger of a member who left once the run finds its copy gone", async () => {
