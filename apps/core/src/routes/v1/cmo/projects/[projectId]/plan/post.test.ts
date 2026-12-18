@@ -18,6 +18,8 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
 
 const m = vi.hoisted(() => ({
   changePolarSubscriptionPlan: vi.fn(),
+  getLive: vi.fn(),
+  reset: vi.fn(),
   clearPolarPendingPlanChange: vi.fn(),
   createPolarCustomerPortalUrl: vi.fn(),
   listPolarProducts: vi.fn(),
@@ -40,6 +42,8 @@ const m = vi.hoisted(() => ({
 
 vi.mock("@/clients/polar.client", () => ({
   changePolarSubscriptionPlan: m.changePolarSubscriptionPlan,
+  getPolarSubscription: m.getLive,
+  changePolarAdUnits: m.reset,
   clearPolarPendingPlanChange: m.clearPolarPendingPlanChange,
   createPolarCustomerPortalUrl: m.createPolarCustomerPortalUrl,
   listPolarProducts: m.listPolarProducts,
@@ -74,9 +78,41 @@ function plan(tier: string, interval: "month" | "year", credits: number) {
   };
 }
 
+function combinedPlan(tier: string, credits: number) {
+  const base = plan(tier, "month", credits);
+  return {
+    ...base,
+    id: "combo_" + tier,
+    metadata: {
+      ...base.metadata,
+      kind: "ad-plan",
+      refillUnitCents: 1,
+      basePriceCents: credits * 2,
+    },
+    prices: [
+      {
+        amount_type: "unit_based",
+        tax_behavior: "exclusive",
+        price_currency: "usd",
+        minimum_units: 1,
+        tiers: {
+          type: "graduated",
+          tiers: [
+            { bound: 1, unit_amount: credits * 2 },
+            { bound: 250001, unit_amount: 1 },
+          ],
+        },
+      },
+    ],
+  };
+}
+
 // The tier slugs are Polar's; Core orders the plans by credits.
 const PRODUCTS = [
   plan("scale", "month", 50_000),
+  combinedPlan("growth", 25000),
+  combinedPlan("scale", 50000),
+  combinedPlan("starter", 10000),
   plan("starter", "year", 10_000),
   plan("growth", "month", 25_000),
   plan("starter", "month", 10_000),
@@ -224,6 +260,44 @@ beforeEach(() => {
 });
 
 describe("POST /v1/cmo/projects/{projectId}/plan", () => {
+  it("restores the plan-only default when a tier upgrade clears pending units", async () => {
+    m.prisma.polarSubscription.findFirst.mockResolvedValue({
+      ...SUBSCRIPTION,
+      polarProductId: "combo_growth",
+    });
+    m.getLive.mockResolvedValue(
+      polarSubscription({
+        product_id: "combo_growth",
+        units: 37501,
+        pending_update: { units: 1 },
+      }),
+    );
+    const upgraded = polarSubscription({
+      product_id: "combo_scale",
+      product: combinedPlan("scale", 50000),
+      units: 37501,
+    });
+    m.changePolarSubscriptionPlan.mockResolvedValue(ok(upgraded));
+    m.reset.mockResolvedValue({ ...upgraded, pending_update: { units: 1 } });
+    expect((await changePlan("scale")).status).toBe(200);
+    expect(m.reset).toHaveBeenCalledExactlyOnceWith("sub_1", 1);
+  });
+  it("will not copy the initial marketing charge into a downgrade", async () => {
+    m.prisma.polarSubscription.findFirst.mockResolvedValue({
+      ...SUBSCRIPTION,
+      polarProductId: "combo_growth",
+    });
+    m.getLive.mockResolvedValue(
+      polarSubscription({
+        product_id: "combo_growth",
+        units: 37501,
+        pending_update: null,
+      }),
+    );
+    expect((await changePlan("starter")).status).toBe(409);
+    expect(m.changePolarSubscriptionPlan).not.toHaveBeenCalled();
+  });
+
   it("upgrades at once: Polar invoices the prorated difference", async () => {
     const response = await changePlan("scale");
 

@@ -6,7 +6,7 @@ import {
   cmoMonthFloor,
   cmoVolumeLevelForTier,
 } from "@sokosumi/utils";
-import { ArrowRight, Check, Loader2 } from "lucide-react";
+import { ArrowRight, Check, Gift, Loader2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import { usePlansViewed } from "../../hooks/effects/use-analytics";
 import { useTimeout } from "../../hooks/effects/use-timeout";
@@ -14,6 +14,7 @@ import { beginCheckout, planItem, track } from "../../lib/analytics";
 import { channelLabel } from "../../lib/calendar";
 import { channelInfo, channelKey } from "../../lib/channels";
 import { postsGoingOut } from "../../lib/strategy";
+import { AdCreditsTotal } from "../ad-credits-total";
 import { ChannelIcon } from "../channel-icon";
 import { CusoVideo } from "../cuso-video";
 import { ShortLegalNotice } from "../legal-notice";
@@ -457,7 +458,10 @@ export function CheckoutStep({
             </button>
             {yearly && !(vipFreeMonth && interval === "year") ? (
               <span className="ob-yearly-note">
-                <span className="ob-save">{yearly}</span> with yearly billing
+                <Gift size={14} aria-hidden="true" />
+                <span>
+                  <span className="ob-save">{yearly}</span> with yearly billing
+                </span>
               </span>
             ) : null}
           </div>
@@ -630,19 +634,30 @@ export function CheckoutStep({
           </div>
 
           {chosen && maximum > 0 ? (
-            <CheckoutAdBudget
-              adBudget={adBudget}
-              selected={selected}
-              maximum={maximum}
-              invalid={invalid}
-              planName={tierName(chosen.tier)}
-              planPrice={price(chosen)}
-              total={total}
-              adLimit={adLimit}
-              freeMonthOffer={eligibleForVip}
-              disabled={opening}
-              onChange={setAdBudget}
-            />
+            <div className="ob-order">
+              <CheckoutAdBudget
+                adBudget={adBudget}
+                selected={selected}
+                maximum={maximum}
+                invalid={invalid}
+                adLimit={adLimit}
+                freeMonthOffer={eligibleForVip}
+                disabled={opening}
+                onChange={setAdBudget}
+              />
+              {selected > 0 ? (
+                <div className="ob-order-summary">
+                  <h3>Order summary</h3>
+                  <AdCreditsTotal
+                    planLabel={`${tierName(chosen.tier)} plan`}
+                    plan={price(chosen)}
+                    credits={money(selected / 100, "USD")}
+                    total={money(total / 100, "USD")}
+                    initial
+                  />
+                </div>
+              ) : null}
+            </div>
           ) : chosen &&
             allowAdBudget &&
             interval === "year" &&
@@ -661,7 +676,11 @@ export function CheckoutStep({
                 <span>
                   {vipFreeMonth ? "Renews at " : ""}
                   {selected ? money(total / 100, "USD") : price(chosen)}{" "}
-                  {interval === "year" ? "a year" : "a month"}
+                  {selected
+                    ? "today"
+                    : interval === "year"
+                      ? "a year"
+                      : "a month"}
                 </span>
               </p>
             ) : null}
@@ -684,7 +703,7 @@ export function CheckoutStep({
                   : chosen
                     ? vipFreeMonth
                       ? `Start ${tierName(chosen.tier)} for ${money(0, chosen.currency.toUpperCase())} today`
-                      : `Start ${tierName(chosen.tier)} for ${selected ? money(total / 100, "USD") : price(chosen)} ${chosen.interval === "year" ? "a year" : "a month"}`
+                      : `Start ${tierName(chosen.tier)} for ${selected ? money(total / 100, "USD") : price(chosen)} ${selected ? "today" : chosen.interval === "year" ? "a year" : "a month"}`
                     : "Continue to payment"}
               {opening || invalid ? null : (
                 <ArrowRight size={16} aria-hidden="true" />

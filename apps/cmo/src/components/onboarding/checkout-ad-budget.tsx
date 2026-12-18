@@ -1,7 +1,6 @@
 "use client";
 
 import { useId, useState } from "react";
-import { AdCreditsTotal } from "../ad-credits-total";
 import { money } from "../strategy-core";
 
 interface CheckoutAdBudgetProps {
@@ -12,11 +11,6 @@ interface CheckoutAdBudgetProps {
   /** The most the chosen plan takes, in cents. */
   maximum: number;
   invalid: boolean;
-  /** The chosen plan's name and monthly price, as its card shows them. */
-  planName: string;
-  planPrice: string;
-  /** The plan and the marketing budget together, in cents. */
-  total: number;
   /** The limit set on the Ad spending step, offered as the budget. */
   adLimit?: number | undefined;
   /** A free first month is on offer; a marketing budget replaces it. */
@@ -28,7 +22,7 @@ interface CheckoutAdBudgetProps {
 /**
  * Subscribe's optional monthly marketing budget, as an add-on under the
  * plans: left out until its box is ticked, then the amount and what it adds
- * up to with the plan every month. Unticking it is the way back to the plan
+ * up to with the plan in a separate order summary. Unticking it is the way back to the plan
  * alone.
  */
 export function CheckoutAdBudget({
@@ -36,9 +30,6 @@ export function CheckoutAdBudget({
   selected,
   maximum,
   invalid,
-  planName,
-  planPrice,
-  total,
   adLimit,
   freeMonthOffer,
   disabled,
@@ -129,15 +120,9 @@ export function CheckoutAdBudget({
               </p>
             ) : selected ? (
               <>
-                <AdCreditsTotal
-                  planLabel={`${planName} plan`}
-                  plan={planPrice}
-                  credits={money(selected / 100, "USD")}
-                  total={money(total / 100, "USD")}
-                />
                 <p className="ad-terms">
-                  You pay the full amount every month, even while ads are paused
-                  or awaiting approval.
+                  Unused money rolls over. Each month, you only pay to refill
+                  your budget to {money(selected / 100, "USD")}.
                 </p>
                 {freeMonthOffer ? (
                   <p className="ad-terms">
@@ -145,10 +130,6 @@ export function CheckoutAdBudget({
                     marketing budget to keep it.
                   </p>
                 ) : null}
-                <p className="note">
-                  Your unused balance carries forward. This also updates your ad
-                  spending limit.
-                </p>
               </>
             ) : (
               <p className="note">

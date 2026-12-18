@@ -20,12 +20,15 @@ type Row = {
 };
 const m = vi.hoisted(() => ({
   rows: new Map<string, Row>(),
+  account: vi.fn(),
+  reconcile: vi.fn(),
   stop: vi.fn(),
   create: vi.fn(),
   checkout: vi.fn(),
   order: vi.fn(),
   report: vi.fn(),
   project: vi.fn(),
+  payer: vi.fn(),
 }));
 vi.mock("@sentry/node", () => ({ captureMessage: m.report }));
 vi.mock("@/config/env", () => ({
@@ -52,6 +55,7 @@ vi.mock("./cmo-checkout.service", () => ({
     customerEmail: "owner@example.com",
   }),
 }));
+vi.mock("./cmo-ad-renewal.service", () => ({ reconcileAdRefill: m.reconcile }));
 vi.mock("./cmo-managed-spend.service", () => ({ stopManagedSpend: m.stop }));
 vi.mock("./cmo-managed-campaign.service", () => ({}));
 vi.mock("@/lib/db/prisma", () => {
@@ -63,9 +67,11 @@ vi.mock("@/lib/db/prisma", () => {
   return {
     default: {
       project: {
-        findUnique: async () => ({ workspace: { organizationId: "org" } }),
+        findUnique: m.payer,
         findFirst: m.project,
       },
+      cmoManagedAds: { findUnique: m.account },
+      polarSubscription: { findFirst: async () => ({ id: "sub" }) },
       cmoAdPayment: {
         upsert: async ({ create }: { create: Row }) => {
           if (!m.rows.has(create.id))
@@ -151,6 +157,10 @@ function payment() {
 beforeEach(() => {
   vi.resetAllMocks();
   m.rows.clear();
+  m.payer.mockResolvedValue({
+    workspace: { organizationId: "org" },
+    polarSubscriptions: [],
+  });
   m.create.mockResolvedValue(session);
   m.checkout.mockResolvedValue(session);
   m.project.mockResolvedValue({ id: "project" });
@@ -302,4 +312,26 @@ it("accepts a discount against the plan share only when the ad share is fully pa
       "org",
     ),
   ).toThrow("paid monthly");
+});
+
+it("recomputes a pending refill after a one-time payment even on a webhook retry", async () => {
+  await createAdCheckout(request);
+  m.account.mockResolvedValue({ refillSubscriptionId: "sub" });
+  m.reconcile.mockRejectedValueOnce(new Error("Polar timeout"));
+  await expect(grantAdPurchase(order(), at)).rejects.toThrow("Polar timeout");
+  await grantAdPurchase(order(), at);
+  expect(m.reconcile).toHaveBeenCalledTimes(2);
+  expect(m.reconcile).toHaveBeenCalledWith("project", expect.any(Date));
+  expect(m.rows.size).toBe(1);
+});
+
+it("does not start an extra checkout while Polar can retry an issued invoice", async () => {
+  m.payer.mockResolvedValue({
+    workspace: { organizationId: "org" },
+    managedAds: { refillSubscriptionId: "past-due" },
+    polarSubscriptions: [{ polarSubscriptionId: "past-due" }],
+  });
+  await expect(createAdCheckout(request)).rejects.toThrow("overdue");
+  expect(m.create).not.toHaveBeenCalled();
+  expect(m.rows.size).toBe(0);
 });

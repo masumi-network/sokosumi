@@ -269,16 +269,16 @@ it("can stop next month's purchases before verification without changing the cur
     }),
   );
   await render(manage);
-  expect(host.textContent).toContain("includes US$100 for ads");
+  expect(host.textContent).toContain("refill your balance up to US$100");
   expect(host.textContent).not.toContain("Not saved yet");
   await press("Remove add-on");
   expect(host.textContent).toContain(
     "Removing the add-on keeps your plan and current spending limit in place.",
   );
   // Stopping is a choice until it is saved, and the screen says so.
-  expect(host.textContent).toContain("includes US$100 for ads");
+  expect(host.textContent).toContain("refill your balance up to US$100");
   expect(host.textContent).toContain("Not saved yet");
-  expect(host.textContent).toContain("US$200 every month before tax");
+  expect(host.textContent).toContain("US$200 before tax");
   await press("Save for next renewal");
   expect(manage).toHaveBeenLastCalledWith({
     action: "renewal",

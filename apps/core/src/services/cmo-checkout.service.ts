@@ -90,7 +90,7 @@ export async function startCmoCheckout(
     // A top-up grants its pack in full whatever was paid: codes for plans only
     // (FREEMONTH: first month free on the monthly plans).
     allowDiscountCodes: kind === "plan" && !input.adBudgetCents,
-    ...(input.adBudgetCents && { units: 1 + input.adBudgetCents / 100 }),
+    ...(input.adBudgetCents && { units: 1 + input.adBudgetCents }),
     ...(input.discountId ? { discountId: input.discountId } : {}),
     ...(input.trialInterval && input.trialIntervalCount
       ? {

@@ -15,6 +15,7 @@ import prisma from "@/lib/db/prisma";
 import {
   adBudgetForUnits,
   cmoProductMetadataSchema,
+  maxAdBudgetCents,
 } from "./cmo-catalog.service";
 import { setManagedMonthlyCap } from "./cmo-managed-campaign.service";
 import { readBudget, stopManagedSpend } from "./cmo-managed-spend.service";
@@ -50,11 +51,25 @@ export async function createAdCheckout(input: {
     throw badRequest("Check the amount and checkout details.");
   const project = await prisma.project.findUnique({
     where: { id: projectId },
-    select: { workspace: { select: { organizationId: true } } },
+    select: {
+      workspace: { select: { organizationId: true } },
+      managedAds: { select: { refillSubscriptionId: true } },
+      polarSubscriptions: {
+        where: { endedAt: null, status: "past_due", interval: "month" },
+        select: { polarSubscriptionId: true },
+        take: 1,
+      },
+    },
   });
   const organizationId = project?.workspace.organizationId;
   if (!organizationId)
     throw conflict("The project's billing organization is missing.");
+  if (
+    project?.managedAds?.refillSubscriptionId &&
+    project.polarSubscriptions[0]?.polarSubscriptionId ===
+      project.managedAds.refillSubscriptionId
+  )
+    throw conflict("Resolve your overdue monthly invoice before adding money.");
   const row = await prisma.cmoAdPayment.upsert({
     where: { id },
     create: { id, projectId, userId, amountCents },
@@ -196,12 +211,40 @@ export async function grantAdPurchase(order: Order, at: Date) {
     },
     data: { paidAt: at, polarOrderId: order.id },
   });
+  await refreshPendingRefill(row.projectId);
+}
+
+// A one-time payment or reversal can arrive between the last sync and renewal.
+// Retry on redelivery even when the ledger mutation already succeeded.
+async function refreshPendingRefill(projectId: string) {
+  const account = await prisma.cmoManagedAds.findUnique({
+    where: { projectId },
+    select: { refillSubscriptionId: true },
+  });
+  if (!account?.refillSubscriptionId) return;
+  const active = await prisma.polarSubscription.findFirst({
+    where: {
+      projectId,
+      polarSubscriptionId: account.refillSubscriptionId,
+      endedAt: null,
+      status: "active",
+      cancelAtPeriodEnd: false,
+    },
+    select: { id: true },
+  });
+  if (!active) return;
+  const { reconcileAdRefill } = await import("./cmo-ad-renewal.service");
+  await reconcileAdRefill(projectId, new Date());
 }
 
 /** Read the product actually invoiced. A pending plan change is never a payment. */
 export function monthlyAdGrant(order: Order, organizationId: string) {
   if (order.product?.metadata?.kind !== "ad-plan") return null;
-  const amountCents = adBudgetForUnits(order.units);
+  const unitsCents = adBudgetForUnits(order.units);
+  // Never reinterpret an older dollar-unit receipt as a cent-priced refill.
+  const refill = Number(order.product.metadata.refillUnitCents) === 1;
+  const amountCents =
+    unitsCents === null ? null : unitsCents * (refill ? 1 : 100);
   // A fixed-to-unit conversion can also settle a prior period's proration lines.
   const proration = (order.items ?? []).reduce(
     (sum, item) => sum + (item.proration ? item.amount : 0),
@@ -213,6 +256,7 @@ export function monthlyAdGrant(order: Order, organizationId: string) {
   if (
     product.kind !== "ad-plan" ||
     amountCents === null ||
+    amountCents > maxAdBudgetCents ||
     !order.subscription ||
     order.subscription.id !== order.subscription_id ||
     order.subscription.customer_id !== order.customer_id ||
@@ -228,9 +272,15 @@ export function monthlyAdGrant(order: Order, organizationId: string) {
     // Never commit only the plan half. A corrected delivery must be able to grant both.
     throw new Error("Polar could not confirm the paid monthly ad budget");
   }
-  return amountCents === 0
+  return !refill && amountCents === 0
     ? null
-    : { amountCents, polarOrderId: order.id, userId };
+    : {
+        amountCents,
+        polarOrderId: order.id,
+        userId,
+        refillSubscriptionId: refill ? order.subscription.id : null,
+        initial: order.billing_reason === "subscription_create",
+      };
 }
 
 /** Runs in the plan grant transaction, after Polar's refund fence and subscription lock. */
@@ -241,30 +291,63 @@ export async function recordMonthlyAdGrant(
   periodStart: Date,
   paidAt: Date,
 ) {
+  const { refillSubscriptionId, initial, ...receipt } = grant;
   const where = { projectId };
   const account = await tx.cmoManagedAds.upsert({
     where,
     create: { projectId, monthlyCapCents: grant.amountCents },
     update: {},
   });
-  const latest = await tx.cmoAdPayment.findFirst({
-    where: { projectId, periodStart: { not: null } },
-    orderBy: { periodStart: "desc" },
-  });
-  await tx.cmoAdPayment.create({
-    data: { ...grant, projectId, periodStart, paidAt },
-  });
-  // A late renewal still pays for credits, but cannot undo a later budget choice.
-  if (
-    (!latest?.periodStart || latest.periodStart < periodStart) &&
-    latest?.amountCents !== grant.amountCents &&
-    account.monthlyCapCents !== grant.amountCents
-  ) {
-    await tx.cmoManagedAds.update({
-      where,
-      data: { monthlyCapCents: grant.amountCents },
+  if (receipt.amountCents > 0) {
+    await tx.cmoAdPayment.create({
+      data: { ...receipt, projectId, periodStart, paidAt },
     });
   }
+  // A late renewal still pays for credits, but cannot undo a later budget choice.
+  if (account.targetPeriodStart && account.targetPeriodStart >= periodStart)
+    return;
+  if (!refillSubscriptionId) {
+    const latest = await tx.cmoAdPayment.findFirst({
+      where: {
+        projectId,
+        periodStart: { not: null },
+        polarOrderId: { not: receipt.polarOrderId },
+      },
+      orderBy: { periodStart: "desc" },
+    });
+    if (
+      !account.refillSubscriptionId &&
+      (!latest?.periodStart || latest.periodStart < periodStart) &&
+      latest?.amountCents !== receipt.amountCents &&
+      account.monthlyCapCents !== receipt.amountCents
+    )
+      await tx.cmoManagedAds.update({
+        where,
+        data: { monthlyCapCents: receipt.amountCents },
+      });
+    return;
+  }
+  const same = account.refillSubscriptionId === refillSubscriptionId;
+  // Only the first purchase authorizes a target. A later invoice is just a refill,
+  // including when the existing balance covers the entire target.
+  const target = initial
+    ? receipt.amountCents
+    : same
+      ? (account.nextTargetCents ?? 0)
+      : 0;
+  await tx.cmoManagedAds.update({
+    where,
+    data: {
+      refillSubscriptionId,
+      currentTargetCents: target,
+      nextTargetCents: target,
+      targetPeriodStart: periodStart,
+      refillCheckAt: new Date(),
+      ...(target && (initial || target !== account.currentTargetCents)
+        ? { monthlyCapCents: target }
+        : {}),
+    },
+  });
 }
 
 /** A lower funded limit must reach running campaigns too. Redelivery retries provider failures. */
@@ -306,7 +389,10 @@ export async function reverseAdOrder(order: Order, at: Date) {
     where: { id: row.id, reversedAt: null },
     data: { reversedAt: at },
   });
-  await stopManagedSpend(row.projectId);
+  await Promise.all([
+    stopManagedSpend(row.projectId),
+    refreshPendingRefill(row.projectId),
+  ]);
 }
 
 export async function disputeAdOrder(orderId: string, at: Date) {
@@ -318,7 +404,10 @@ export async function disputeAdOrder(orderId: string, at: Date) {
       where: { id: linked.id, reversedAt: null },
       data: { reversedAt: at },
     });
-    await stopManagedSpend(linked.projectId);
+    await Promise.all([
+      stopManagedSpend(linked.projectId),
+      refreshPendingRefill(linked.projectId),
+    ]);
     return;
   }
   const order = await getPolarOrder(orderId);

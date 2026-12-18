@@ -478,8 +478,6 @@ export async function handlePolarOrderPaid(
         );
     },
   );
-  if (adGrant && (granted === "granted" || granted === "already_granted"))
-    await enforceMonthlyAdLimit(row.projectId);
   if (granted === "not_live") reportNotLive(event, extra);
   if (
     granted === "granted" ||
@@ -516,6 +514,22 @@ export async function handlePolarOrderPaid(
             .catch(() => undefined),
         ),
       );
+    }
+  }
+  if (adGrant && (granted === "granted" || granted === "already_granted")) {
+    // Start the following invoice at plan-only immediately. The durable sync
+    // retries independently if this delivery or its Polar update is interrupted.
+    try {
+      if (
+        adGrant.refillSubscriptionId &&
+        adGrant.amountCents > 0 &&
+        !row.endedAt
+      ) {
+        const { reconcileAdRefill } = await import("./cmo-ad-renewal.service");
+        await reconcileAdRefill(row.projectId, new Date());
+      }
+    } finally {
+      await enforceMonthlyAdLimit(row.projectId);
     }
   }
   if (granted === "refunded") {

@@ -715,13 +715,13 @@ it("charges only the explicitly selected monthly ad budget with the plan", async
   expect(start()?.disabled).toBe(true);
   await fill("2500");
   expect(amount()?.getAttribute("aria-invalid")).toBe("false");
-  expect(text()).toContain("$3,000 every month before tax");
+  expect(text()).toContain("$3,000 before tax");
   expect(container.querySelector(".ad-total")?.textContent).toContain(
     "Marketing budget$2,500",
   );
   expect(text()).not.toContain("Google Ads credits");
   await tick();
-  expect(text()).not.toContain("every month before tax");
+  expect(container.querySelector(".ad-total")).toBeNull();
   expect(start()?.textContent).toContain("Start Growth for $500 a month");
   await tick();
   await fill("375");
@@ -736,13 +736,17 @@ it("charges only the explicitly selected monthly ad budget with the plan", async
   await tick();
   expect(amount()?.value).toBe("");
   await fill("375");
-  expect(text()).toContain("$875 every month before tax");
+  expect(text()).toContain("$875 before tax");
   expect(container.querySelector(".ob-selection")?.textContent).toContain(
-    "$875 a month",
+    "$875 today",
   );
-  expect(text()).toContain("You pay the full amount every month");
-  expect(text()).toContain("Your unused balance carries forward");
-  expect(start()?.textContent).toContain("Start Growth for $875 a month");
+  expect(container.querySelector(".ob-ad-budget .ad-total")).toBeNull();
+  expect(
+    container.querySelector(".ob-ad-budget + .ob-order-summary .ad-total"),
+  ).toBeTruthy();
+  expect(text()).toContain("Unused money rolls over");
+  expect(text()).toContain("refill your budget to $375");
+  expect(start()?.textContent).toContain("Start Growth for $875 today");
   await press("Start Growth");
   expect(startPlanCheckout).toHaveBeenCalledWith("month", "growth", 37500);
 });
@@ -767,7 +771,7 @@ it("gives the free first month back when the marketing budget is removed", async
   await fill("375");
   expect(container.querySelector(".ob-vip-banner")).toBeNull();
   expect(text()).toContain("Your free first month no longer applies");
-  expect(start()?.textContent).toContain("Start Growth for $875 a month");
+  expect(start()?.textContent).toContain("Start Growth for $875 today");
   await tick();
   expect(container.querySelector(".ob-vip-banner")).not.toBeNull();
   expect(text()).not.toContain("no longer applies");

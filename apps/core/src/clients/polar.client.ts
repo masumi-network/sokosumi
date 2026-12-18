@@ -417,6 +417,10 @@ export async function applyPolarSubscriptionFreeMonth(
   discountIdOrCode: string,
 ): Promise<boolean> {
   if (!getPolarConfig()) return false;
+  // A free-month coupon would also discount a pending marketing refill.
+  // Let the referral flow extend the period instead for combined products.
+  const current = await getPolarSubscription(polarSubscriptionId);
+  if (current.product.metadata.kind === "ad-plan") return false;
   const trimmed = discountIdOrCode.trim();
   if (!trimmed) return false;
   const polar = requirePolar();

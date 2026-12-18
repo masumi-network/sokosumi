@@ -1,8 +1,8 @@
 # Setup: Subscribe
 
-On eligible monthly plans, owners and admins see a mint **Marketing budget** panel as wide as the plan group. It is marked **Optional** and starts unchecked. They can subscribe to the plan alone or check the box and enter $1 to $2,500 in whole dollars for Google Ads managed by Cuso. Leaving the amount blank keeps the plan price. The receipt and Start button show the combined monthly price before tax.
+On eligible monthly plans, owners and admins see a mint **Marketing budget** panel as wide as the plan group. It is marked **Optional** and starts unchecked. They can subscribe to the plan alone or check the box and enter $1 to $2,500 in whole dollars for Google Ads managed by Cuso. Leaving the amount blank keeps the plan price. A separate order summary above Start shows the plan, budget and amount due today before tax.
 
-Adding a budget replaces the free first month and sets the ad spending limit. The full amount renews even if no ads run. Unused funds carry forward. An owner or admin still approves each launch. Unchecking the box clears the amount and restores any free first month. Yearly billing leaves out the add-on.
+Adding a budget replaces the free first month and sets the ad spending limit. The first payment funds the selected budget. Each renewal charges only the difference between the selected limit and the remaining project balance. With $275 left from a $375 budget, the next invoice adds $100. If the balance already covers the limit, the plan renews alone. Late spend counts toward a later refill. An owner or admin still approves each launch. Unchecking the box clears the amount and restores any free first month. Yearly billing leaves out the add-on.
 
 **Steps**
 

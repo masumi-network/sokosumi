@@ -1999,6 +1999,40 @@ label.ob-google-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   justify-items: stretch;
+  position: relative;
+  isolation: isolate;
+  column-gap: 0;
+  width: min(100%, 236px);
+  padding: 4px 4px 0;
+}
+
+.ob-billing::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 48px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  z-index: -1;
+}
+
+.ob-checkout .ob-billing button {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.ob-checkout .ob-billing button[aria-pressed="true"] {
+  background: var(--card);
+  border-color: var(--control-line-strong);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.ob-checkout .ob-billing button[aria-pressed="false"]:hover {
+  color: var(--foreground);
 }
 
 .ob-billing button {
@@ -2014,6 +2048,10 @@ label.ob-google-row {
 /* The yearly saving as a count pill: ink with inverted text.
    Replaced by a plain caption so the billing buttons stay equal in size. */
 .ob-yearly-note {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
   grid-column: 1 / -1;
   color: var(--muted);
   font-size: 0.8125rem;
@@ -2143,7 +2181,31 @@ label.ob-google-row {
   margin-bottom: 8px;
 }
 
-/* The ad budget shares the Start button's column, so the amount, what it
+.ob-order {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: 12px;
+}
+
+.ob-order-summary {
+  display: grid;
+  gap: 12px;
+  align-content: center;
+  min-width: 0;
+  padding: 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--card);
+}
+
+.ob-order-summary h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0;
+}
+
+/* The separate order summary sits beside the budget, so the amount, what it
    adds up to and the button that charges it read as one. It is an add-on,
    so it is a picker like a plan card: a hairline until its box is ticked,
    then the strong line and the tint. The full panel now lines up with the
@@ -2210,7 +2272,7 @@ label.ob-google-row {
   line-height: 1.4;
 }
 
-/* The amount and its receipt start on the box's edge, for the full width. */
+/* The amount and its refill terms start on the box's edge, for the full width. */
 .ob-ad-budget-amount {
   padding: 4px 16px 16px;
 }
@@ -2388,28 +2450,13 @@ label.ob-google-row {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  /* Let the receipt use the space alongside the amount on a wide checkout. */
-  .ob-ad-budget:has(.ob-ad-budget-amount) {
-    display: grid;
+  /* Let the order summary use the space alongside the amount on a wide checkout. */
+  .ob-order:has(.ob-order-summary) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: auto 1fr;
   }
 
-  .ob-ad-budget-amount {
-    display: contents;
-  }
-
-  .ob-ad-budget-amount > .ads-field-row {
-    grid-area: 2 / 1;
-    align-self: start;
-    padding: 4px 16px 16px;
-  }
-
-  .ob-ad-budget-amount > .ads-panel {
-    grid-area: 1 / 2 / 3;
-    align-content: center;
-    padding: 16px;
-    border-left: 1px solid var(--border);
+  .ob-order-summary {
+    padding-inline: 24px;
   }
 }
 
@@ -2431,6 +2478,10 @@ label.ob-google-row {
 
   .ob-checkout > .ob-plan-options {
     margin-top: 8px;
+  }
+
+  .ob-billing::before {
+    height: 44px;
   }
 
   .ob-checkout .ob-billing button {

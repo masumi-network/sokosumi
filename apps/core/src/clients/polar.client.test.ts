@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  applyPolarSubscriptionFreeMonth,
   changePolarAdUnits,
   changePolarSubscriptionPlan,
   clearPolarPendingPlanChange,
@@ -593,6 +594,16 @@ describe("plan changes and the customer portal", () => {
       units: 1,
       proration_behavior: "next_period",
     });
+  });
+  it("keeps a referral discount off a combined marketing invoice", async () => {
+    const fetchMock = polarAnswers([
+      200,
+      { product: { metadata: { kind: "ad-plan" } } },
+    ]);
+    expect(await applyPolarSubscriptionFreeMonth("sub_1", "FREEMONTH")).toBe(
+      false,
+    );
+    expect((await requests(fetchMock)).map((r) => r.method)).toEqual(["GET"]);
   });
   it("schedules a downgrade for the next period", async () => {
     const fetchMock = polarAnswers([200, {}]);

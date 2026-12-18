@@ -381,6 +381,7 @@ describe("POST /v1/cmo/projects/{projectId}/checkout", () => {
         metadata: {
           ...combined.metadata,
           kind: "ad-plan",
+          refillUnitCents: "1",
           basePriceCents: "50000",
         },
         prices: combined.prices.map((p) => ({
@@ -391,7 +392,7 @@ describe("POST /v1/cmo/projects/{projectId}/checkout", () => {
             type: "graduated",
             tiers: [
               { bound: 1, unit_amount: 50000 },
-              { bound: 2501, unit_amount: 100 },
+              { bound: 250001, unit_amount: 1 },
             ],
           },
           tax_behavior: "exclusive",
@@ -421,7 +422,7 @@ describe("POST /v1/cmo/projects/{projectId}/checkout", () => {
     expect(m.createPolarCheckout).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         productIds: ["combined"],
-        units: 101,
+        units: 10001,
         allowDiscountCodes: false,
       }),
     );

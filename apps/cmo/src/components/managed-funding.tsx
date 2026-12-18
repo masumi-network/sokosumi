@@ -144,7 +144,7 @@ export function AdRenewal({
           ? `Your budget this period is ${wholeUsd(renewal.currentCents)}. `
           : "This add-on is optional. "}
         {renewal.nextCents
-          ? `Your next payment on ${date} includes ${wholeUsd(renewal.nextCents)} for ads.`
+          ? `On ${date}, we refill your balance up to ${wholeUsd(renewal.nextCents)}.`
           : `Your next payment on ${date} covers the plan only.`}
       </p>
       <div className="ads-actions ads-field-row">
@@ -192,7 +192,7 @@ export function AdRenewal({
             />
             <p className={amount ? "ad-terms" : "note"}>
               {amount
-                ? `${changed ? "The new budget starts at renewal. " : ""}You pay the full amount even if ads are paused.`
+                ? `${changed ? "The new budget starts at renewal. " : ""}You pay only the difference between your balance and the limit. If your balance covers the limit, you pay for the plan alone.`
                 : changed
                   ? "Removing the add-on keeps your plan and current spending limit in place."
                   : "You can keep your plan without a marketing budget."}{" "}

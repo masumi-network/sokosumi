@@ -83,11 +83,12 @@ beforeEach(() => {
 
 describe("getCmoCatalog", () => {
   it("offers only unambiguous full-price monthly ad budgets, separate from ordinary packs", async () => {
-    const bundle = (id: string, amount = 20000, unit = 100, credits = 10000) =>
+    const bundle = (id: string, amount = 20000, unit = 1, credits = 10000) =>
       product(id, amount, {
         interval: "month",
         metadata: {
           kind: "ad-plan",
+          refillUnitCents: "1",
           tier: "small",
           credits,
           basePriceCents: String(amount),
@@ -102,7 +103,7 @@ describe("getCmoCatalog", () => {
               type: "graduated",
               tiers: [
                 { bound: 1, unit_amount: amount },
-                { bound: 2501, unit_amount: unit },
+                { bound: 250001, unit_amount: unit },
               ],
             },
             is_archived: false,
@@ -114,7 +115,7 @@ describe("getCmoCatalog", () => {
       bundle("exact"),
       bundle("wrong", 20100),
       bundle("wrong-rate", 20000, 99),
-      bundle("moreCredits", 20000, 100, 12000),
+      bundle("moreCredits", 20000, 1, 12000),
       product("extra", 100, { metadata: { kind: "ad-credits" } }),
     ]);
     const catalog = await getCatalog();

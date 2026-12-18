@@ -360,6 +360,12 @@ model CmoManagedAds {
   currency            String   @default("USD")
   tracking            Boolean  @default(false)
   monthlyCapCents     Int?
+  /// Keep the authorized monthly target independent of the invoice's actual refill.
+  refillSubscriptionId String?
+  targetPeriodStart    DateTime?
+  currentTargetCents   Int?
+  nextTargetCents      Int?
+  refillCheckAt        DateTime?
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 

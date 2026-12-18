@@ -26,9 +26,9 @@ export interface CmoTopUpPack {
   productId: string;
 }
 
-// One unit covers the plan. Each additional unit prepays one USD of advertising.
+// One unit covers the plan. Each additional unit prepays one cent of USD advertising so a refill can match spend exactly.
 export const maxAdBudgetCents = 250000;
-export const maxAdPlanUnits = 1 + maxAdBudgetCents / 100;
+export const maxAdPlanUnits = 1 + maxAdBudgetCents;
 export function adBudgetForUnits(units: number | null | undefined) {
   if (
     units == null ||
@@ -37,7 +37,7 @@ export function adBudgetForUnits(units: number | null | undefined) {
     units > maxAdPlanUnits
   )
     return null;
-  return (units - 1) * 100;
+  return units - 1;
 }
 
 export interface CmoCatalog {
@@ -69,6 +69,7 @@ export const cmoProductMetadataSchema = z.discriminatedUnion("kind", [
     tier: z.string().trim().min(1),
     credits: creditsSchema,
     basePriceCents: creditsSchema,
+    refillUnitCents: creditsSchema.optional(),
   }),
   z.object({ kind: z.literal("top-up"), credits: creditsSchema }),
 ]);
@@ -84,6 +85,27 @@ function fixedPrice(product: PolarProduct) {
   return null;
 }
 
+/** Verify the actual rate on both the product and the subscription before setting units. */
+export function isRefillPrice(
+  price: PolarProduct["prices"][number] | undefined,
+  basePriceCents: number,
+) {
+  return !(
+    !price ||
+    !("amount_type" in price) ||
+    price.amount_type !== "unit_based" ||
+    price.price_currency !== "usd" ||
+    price.tax_behavior !== "exclusive" ||
+    (price.minimum_units ?? 1) !== 1 ||
+    price.tiers.type !== "graduated" ||
+    price.tiers.tiers.length !== 2 ||
+    price.tiers.tiers[0]?.bound !== 1 ||
+    Number(price.tiers.tiers[0]?.unit_amount) !== basePriceCents ||
+    price.tiers.tiers[1]?.bound !== maxAdPlanUnits ||
+    Number(price.tiers.tiers[1]?.unit_amount) !== 1
+  );
+}
+
 /** Adds the product to the catalog, or returns why it does not belong. */
 function addProduct(catalog: CmoCatalog, product: PolarProduct): string | null {
   if (product.metadata.kind === "ad-credits") return null;
@@ -94,23 +116,13 @@ function addProduct(catalog: CmoCatalog, product: PolarProduct): string | null {
     const price = active[0];
     const { tier, credits, basePriceCents } = metadata.data;
     if (
+      metadata.data.refillUnitCents !== 1 ||
       product.recurring_interval !== "month" ||
       product.recurring_interval_count !== 1 ||
       active.length !== 1 ||
-      !price ||
-      !("amount_type" in price) ||
-      price.amount_type !== "unit_based" ||
-      price.price_currency !== "usd" ||
-      price.tax_behavior !== "exclusive" ||
-      (price.minimum_units ?? 1) !== 1 ||
-      price.tiers.type !== "graduated" ||
-      price.tiers.tiers.length !== 2 ||
-      price.tiers.tiers[0]?.bound !== 1 ||
-      Number(price.tiers.tiers[0]?.unit_amount) !== basePriceCents ||
-      price.tiers.tiers[1]?.bound !== maxAdPlanUnits ||
-      Number(price.tiers.tiers[1]?.unit_amount) !== 100
+      !isRefillPrice(price, basePriceCents)
     )
-      return "ad plans require the monthly base price and up to 2500 additional USD units";
+      return "ad plans require the monthly base price and up to 250000 additional one-cent units";
     (catalog.adPlans ??= []).push({
       tier,
       credits,

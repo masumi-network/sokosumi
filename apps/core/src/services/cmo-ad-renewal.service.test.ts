@@ -1,16 +1,37 @@
-import { beforeEach, expect, it, vi } from "vitest";
-import { adRenewal, scheduleAdRenewal } from "./cmo-ad-renewal.service";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { syncAdRefills } from "./cmo-ad-refill-sync.service";
+import {
+  adRenewal,
+  reconcileAdRefill,
+  scheduleAdRenewal,
+} from "./cmo-ad-renewal.service";
 
 const m = vi.hoisted(() => ({
   subscription: vi.fn(),
+  account: vi.fn(),
+  due: vi.fn(),
+  save: vi.fn(),
+  check: vi.fn(),
+  balance: vi.fn(),
+  receipts: vi.fn(),
   live: vi.fn(),
   units: vi.fn(),
   convert: vi.fn(),
   record: vi.fn(),
 }));
 vi.mock("@/lib/db/prisma", () => ({
-  default: { polarSubscription: { findFirst: m.subscription } },
+  default: {
+    cmoManagedAds: {
+      findUnique: m.account,
+      findMany: m.due,
+      update: m.save,
+      updateMany: m.check,
+    },
+    cmoAdPayment: { findMany: m.receipts },
+    polarSubscription: { findFirst: m.subscription },
+  },
 }));
+vi.mock("./cmo-managed-spend.service", () => ({ readAdFunds: m.balance }));
 vi.mock("@/clients/polar.client", () => ({
   getPolarSubscription: m.live,
   changePolarAdUnits: m.units,
@@ -35,7 +56,13 @@ vi.mock("./cmo-catalog.service", async (actual) => ({
       tier: "starter",
       interval: "month",
     };
-    return { plans: [base], adPlans: [{ ...base, productId: "combined" }] };
+    return {
+      plans: [base],
+      adPlans: [
+        { ...base, productId: "combined" },
+        { ...base, productId: "other-combined", tier: "growth" },
+      ],
+    };
   },
 }));
 const row = {
@@ -51,11 +78,27 @@ const live = {
   customer: { external_id: "org" },
   currency: "usd",
   amount: 30000,
-  units: 101,
+  units: 10001,
+  prices: [
+    {
+      amount_type: "unit_based",
+      price_currency: "usd",
+      tax_behavior: "exclusive",
+      minimum_units: 1,
+      tiers: {
+        type: "graduated",
+        tiers: [
+          { bound: 1, unit_amount: 20000 },
+          { bound: 250001, unit_amount: 1 },
+        ],
+      },
+    },
+  ],
   product_id: "combined",
   product: {
     metadata: {
       kind: "ad-plan",
+      refillUnitCents: "1",
       tier: "starter",
       credits: 1000,
       basePriceCents: "20000",
@@ -63,11 +106,22 @@ const live = {
   },
   status: "active",
   recurring_interval: "month",
-  current_period_end: "2027-01-03T00:00:00Z",
+  current_period_start: "2098-12-03T00:00:00Z",
+  current_period_end: "2099-01-03T00:00:00Z",
 };
+const account = {
+  projectId: "project",
+  platformAdAccountId: "google",
+  currentTargetCents: 10000,
+  nextTargetCents: 10000,
+  refillSubscriptionId: "sub",
+  targetPeriodStart: new Date(live.current_period_start),
+};
+const nearRenewal = new Date("2099-01-02T23:40:00Z");
 beforeEach(() => {
   vi.resetAllMocks();
   m.subscription.mockResolvedValue(row);
+  m.account.mockResolvedValue(account);
   m.live.mockResolvedValue(live);
   m.units.mockImplementation(async (_id, units) => ({
     ...live,
@@ -85,18 +139,20 @@ it.each([0, 100, 3700, 37500, 250000])(
       nextCents: amount,
       planCents: 20000,
     });
-    expect(m.units).toHaveBeenCalledExactlyOnceWith("sub", amount / 100 + 1);
+    expect(m.units).toHaveBeenCalledExactlyOnceWith("sub", 1);
+    expect(m.save.mock.calls[0]?.[0].data.nextTargetCents).toBe(amount);
     expect(m.record).toHaveBeenCalledOnce();
   },
 );
 it("can undo a scheduled decrease and ignores duplicate requests", async () => {
-  m.live.mockResolvedValue({ ...live, pending_update: { units: 51 } });
+  m.account.mockResolvedValue({ ...account, nextTargetCents: 5000 });
+  m.live.mockResolvedValue({ ...live, pending_update: { units: 2501 } });
   await scheduleAdRenewal("project", 5000);
   expect(m.units).not.toHaveBeenCalled();
   expect(await scheduleAdRenewal("project", 10000)).toMatchObject({
     nextCents: 10000,
   });
-  expect(m.units).toHaveBeenCalledExactlyOnceWith("sub", 101);
+  expect(m.units).toHaveBeenCalledExactlyOnceWith("sub", 1);
 });
 it("refuses other tier changes and invalid budgets", async () => {
   for (const amount of [-100, 1, 123, 250100])
@@ -130,9 +186,165 @@ it("converts a base plan at the same price before setting next month's budget", 
   await expect(scheduleAdRenewal("project", 37500)).rejects.toThrow();
   expect(m.units).not.toHaveBeenCalled();
   m.convert.mockResolvedValue(converted);
-  m.units.mockResolvedValue({ ...converted, pending_update: { units: 376 } });
+  m.account.mockResolvedValue({ ...account, refillSubscriptionId: null });
   expect(await scheduleAdRenewal("project", 37500)).toMatchObject({
     currentCents: 0,
     nextCents: 37500,
   });
+});
+
+it.each([
+  [37500, 27500, 10000],
+  [37500, 37500, 0],
+  [37500, 36266, 1234],
+  [20000, 27500, 0],
+  [50000, 27500, 22500],
+  [0, 27500, 0],
+  [37500, 0, 37500],
+])(
+  "refills a %i target over %i remaining with exactly %i cents",
+  async (target, balanceCents, expected) => {
+    m.account.mockResolvedValue({ ...account, nextTargetCents: target });
+    m.live.mockResolvedValue({ ...live, pending_update: { units: 777 } });
+    m.balance.mockResolvedValue({
+      funding: {
+        balanceCents,
+        availableCents: 0,
+        reservedCents: balanceCents,
+        holdReason: null,
+      },
+    });
+    await reconcileAdRefill("project", nearRenewal);
+    expect(m.units).toHaveBeenCalledExactlyOnceWith("sub", 1 + expected);
+    expect(m.save).not.toHaveBeenCalled();
+  },
+);
+it("defaults to plan only before the final hour without needing Zernio", async () => {
+  await reconcileAdRefill("project", new Date(live.current_period_start));
+  expect(m.units).toHaveBeenCalledExactlyOnceWith("sub", 1);
+  expect(m.balance).not.toHaveBeenCalled();
+});
+it("charges nothing again during enrollment and counts one-time payments", async () => {
+  m.account.mockResolvedValue({
+    ...account,
+    platformAdAccountId: null,
+    nextTargetCents: 37500,
+  });
+  m.receipts.mockResolvedValue([
+    { amountCents: 30000, paidAt: nearRenewal },
+    { amountCents: 7500, paidAt: nearRenewal },
+  ]);
+  await reconcileAdRefill("project", nearRenewal);
+  expect(m.units).toHaveBeenCalledExactlyOnceWith("sub", 1);
+  expect(m.balance).not.toHaveBeenCalled();
+});
+it("clears a stale refill when spend cannot be confirmed", async () => {
+  m.balance.mockRejectedValue(new Error("statement unavailable"));
+  await expect(reconcileAdRefill("project", nearRenewal)).rejects.toThrow(
+    "statement unavailable",
+  );
+  expect(m.units).toHaveBeenCalledExactlyOnceWith("sub", 1);
+});
+it("never restores another subscription's authorization", async () => {
+  m.account.mockResolvedValue({ ...account, refillSubscriptionId: "old" });
+  expect(await reconcileAdRefill("project", nearRenewal)).toBe(false);
+  expect(m.units).not.toHaveBeenCalled();
+});
+
+it("cannot schedule cent quantities against a dollar price even at zero current units", async () => {
+  m.live.mockResolvedValue({
+    ...live,
+    units: 1,
+    amount: 20000,
+    prices: [
+      {
+        ...live.prices[0],
+        tiers: {
+          type: "graduated",
+          tiers: [
+            { bound: 1, unit_amount: 20000 },
+            { bound: 2501, unit_amount: 100 },
+          ],
+        },
+      },
+    ],
+  });
+  expect(await reconcileAdRefill("project", nearRenewal)).toBe(false);
+  expect(m.units).not.toHaveBeenCalled();
+});
+
+it.each([true, false])(
+  "refills reported spend during settlement unless reversed (%s)",
+  async (paymentReversed) => {
+    m.balance.mockResolvedValue({
+      paymentReversed,
+      funding: { balanceCents: 8766, holdReason: "settling" },
+    });
+    await reconcileAdRefill("project", nearRenewal);
+    expect(m.units).toHaveBeenCalledExactlyOnceWith(
+      "sub",
+      paymentReversed ? 1 : 1235,
+    );
+  },
+);
+it("keeps a scheduled tier change when updating the refill", async () => {
+  const pending = { product_id: "other-combined", units: 1 };
+  m.subscription.mockResolvedValue({
+    ...row,
+    pendingPolarProductId: pending.product_id,
+  });
+  m.live.mockResolvedValue({ ...live, pending_update: pending });
+  m.units.mockResolvedValue({
+    ...live,
+    pending_update: { ...pending, units: 1235 },
+  });
+  m.balance.mockResolvedValue({ funding: { balanceCents: 8766 } });
+  expect(await reconcileAdRefill("project", nearRenewal)).toBe(true);
+  expect(m.units).toHaveBeenCalledExactlyOnceWith("sub", 1235);
+});
+
+afterEach(() => vi.useRealTimers());
+it("applies a last-minute edit before the next five-minute tick", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2099-01-02T23:57:00Z"));
+  m.save.mockImplementation(({ data }) => ({ ...account, ...data }));
+  m.live.mockResolvedValue({ ...live, pending_update: { units: 2001 } });
+  m.balance.mockResolvedValue({ funding: { balanceCents: 27500 } });
+  await scheduleAdRenewal("project", 37500);
+  expect(m.units.mock.calls).toEqual([
+    ["sub", 1],
+    ["sub", 10001],
+  ]);
+  expect(m.save.mock.invocationCallOrder[0]).toBeLessThan(
+    m.units.mock.invocationCallOrder[1] ?? 0,
+  );
+});
+it("can still turn off a pending refill if the statement is unavailable", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(nearRenewal);
+  m.balance.mockRejectedValue(new Error("offline"));
+  await scheduleAdRenewal("project", 0);
+  expect(m.units).toHaveBeenCalledExactlyOnceWith("sub", 1);
+  expect(m.balance).not.toHaveBeenCalled();
+});
+
+it("retires a stale subscription without affecting the next project in the queue", async () => {
+  const due = {
+    refillCheckAt: new Date(),
+    project: { polarSubscriptions: [{ polarSubscriptionId: "sub" }] },
+  };
+  m.due.mockResolvedValue([
+    { ...due, projectId: "previous", refillSubscriptionId: "old" },
+    { ...due, projectId: "project", refillSubscriptionId: "sub" },
+  ]);
+  expect(await syncAdRefills(() => true)).toEqual({ done: 1, failed: 0 });
+  expect(m.check.mock.calls[0]?.[0]).toEqual({
+    where: {
+      projectId: "previous",
+      refillSubscriptionId: "old",
+      refillCheckAt: due.refillCheckAt,
+    },
+    data: { refillCheckAt: null },
+  });
+  expect(m.live).toHaveBeenCalledExactlyOnceWith("sub");
 });

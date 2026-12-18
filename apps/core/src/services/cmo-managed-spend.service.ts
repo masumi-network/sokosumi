@@ -218,6 +218,7 @@ export async function readAdFunds(account: Account, now = new Date()) {
     pool,
     remote,
     monthSpendCents,
+    paymentReversed: blocked,
     funding: {
       ...funds,
       availableCents: holdReason ? 0 : funds.availableCents,

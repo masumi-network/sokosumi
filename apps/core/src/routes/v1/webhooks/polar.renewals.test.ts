@@ -17,6 +17,8 @@ const CENTS_PER_CREDIT = 10_000_000_000n;
 
 const m = vi.hoisted(() => ({
   verifyPolarWebhook: vi.fn(),
+  reconcile: vi.fn(),
+  reward: vi.fn(),
   captureMessage: vi.fn(),
   prisma: {
     cmoAdPayment: { findFirst: vi.fn(), create: vi.fn() },
@@ -35,6 +37,12 @@ const m = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("@/helpers/cmo-waitlist", () => ({
+  rewardCmoReferrerForPaidOrder: m.reward,
+}));
+vi.mock("@/services/cmo-ad-renewal.service", () => ({
+  reconcileAdRefill: m.reconcile,
+}));
 vi.mock("@/services/cmo-ads.service", () => ({
   withAdLock: async (_: string, run: () => Promise<void>) => run(),
 }));
@@ -92,6 +100,51 @@ function renewalPaid(
       items: [],
       ...order,
     },
+  });
+}
+
+function marketingOrder(refill: number, initial = false) {
+  return renewalPaid(undefined, {
+    ...(initial
+      ? {
+          billing_reason: "subscription_create",
+          metadata: {
+            userId: "owner",
+            projectId: PROJECT_ID,
+            organizationId: ORGANIZATION_ID,
+          },
+        }
+      : {}),
+    product: {
+      ...PLAN_PRODUCT,
+      id: "combo",
+      metadata: {
+        ...PLAN_PRODUCT.metadata,
+        kind: "ad-plan",
+        refillUnitCents: "1",
+        basePriceCents: "50000",
+      },
+    },
+    product_id: "combo",
+    units: 1 + refill,
+    subscription: {
+      ...SUBSCRIPTION,
+      customer_id: "cus_1",
+      product_id: "combo",
+      metadata: { userId: "owner" },
+    },
+    subscription_id: "sub_1",
+    customer_id: "cus_1",
+    status: "paid",
+    paid: true,
+    currency: "usd",
+    subtotal_amount: 50000 + refill,
+    net_amount: 50000 + refill,
+    total_amount: 50000 + refill,
+    discount_amount: 0,
+    tax_amount: 0,
+    refunded_amount: 0,
+    refunded_tax_amount: 0,
   });
 }
 
@@ -169,6 +222,56 @@ beforeEach(() => {
 
 describe("POST /v1/webhooks/polar after the first payment", () => {
   describe("a paid renewal", () => {
+    it("starts the first-order referral even when Polar cannot reset the next charge", async () => {
+      m.prisma.cmoManagedAds.upsert.mockResolvedValue({
+        monthlyCapCents: null,
+      });
+      m.verifyPolarWebhook.mockResolvedValue(marketingOrder(37500, true));
+      m.reconcile.mockRejectedValueOnce(new Error("Polar unavailable"));
+      await post();
+      expect(m.reconcile).toHaveBeenCalledOnce();
+      await vi.waitFor(() =>
+        expect(m.reward).toHaveBeenCalledExactlyOnceWith({
+          recipientUserId: "owner",
+          polarOrderId: "order_2",
+        }),
+      );
+    });
+    it.each([
+      { refill: 10000, target: 37500 },
+      { refill: 0, target: 37500 },
+      { refill: 0, target: 15000 },
+      { refill: 1234, target: 37500 },
+    ])(
+      "credits only $refill cents while keeping the $target target",
+      async ({ refill, target }) => {
+        m.prisma.cmoManagedAds.upsert.mockResolvedValue({
+          refillSubscriptionId: "sub_1",
+          currentTargetCents: 37500,
+          nextTargetCents: target,
+          targetPeriodStart: new Date("2026-11-13"),
+          monthlyCapCents: 37500,
+        });
+        m.verifyPolarWebhook.mockResolvedValue(marketingOrder(refill));
+        expect((await post()).status).toBe(200);
+        expect(grants()).toHaveLength(1);
+        expect(m.prisma.cmoAdPayment.create).toHaveBeenCalledTimes(
+          refill ? 1 : 0,
+        );
+        if (refill)
+          expect(
+            m.prisma.cmoAdPayment.create.mock.calls[0]?.[0].data.amountCents,
+          ).toBe(refill);
+        expect(m.reconcile).toHaveBeenCalledTimes(refill ? 1 : 0);
+        const data = m.prisma.cmoManagedAds.update.mock.calls[0]?.[0].data;
+        expect(data).toMatchObject({
+          currentTargetCents: target,
+          nextTargetCents: target,
+          refillSubscriptionId: "sub_1",
+        });
+        expect(data.monthlyCapCents ?? 37500).toBe(target);
+      },
+    );
     it.each([true, false])(
       "records the full ad purchase separately and protects newer caps (late = %s)",
       async (late) => {
