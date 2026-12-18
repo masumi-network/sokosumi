@@ -14,7 +14,11 @@ Run the signed-in pair with `pnpm --filter web exec playwright test tasks.spec.t
 
 The signed-in pair checks rendered screens. Router prefetch, loading shell timing and generated Task tags (including rechecks after renaming) remain in Vitest. On phone and tablet, each full document load currently reports one React hydration error #418. Check each load separately (two Projects loads and three Tasks loads). Desktop allows none. Remove the exception when the compact layout hydrates cleanly.
 
-The local stack lacks Vercel analytics scripts and working Ably credentials. Disposable users also have no Gravatar. The fixture checks console errors and browser 5xx responses, except for the analytics script 404 and MIME errors, avatar 404 and Ably auth 502 with its console messages. Every HTTP 500 fails.
+Sign-up, the Soko Bot's first chat and three chat journeys run the same way: `onboarding.spec.ts` and `chat-*.spec.ts`. Onboarding reads the emailed code from the disposable database (`createSeededMailbox`). Its stack needs `SOKO_BOT_ENABLED=true`, `SOKO_BOT_RUNTIME_ADAPTER=in-memory` and any `COMPOSIO_API_KEY`; without a key setup silently skips **Give <bot> your inbox and calendar**. Set `owner` with `test.use` to name the seeded user, activate the Organization or add a teammate (`teammatePage`). Only `sokosumi.com` Task links become cards in chat, so a `localhost` link proves nothing about the card read.
+
+On a local stack, check that `apps/web/.env` and `apps/core/.env` do not name a remote database before starting it: `pnpm env:bootstrap` can copy one from the main checkout.
+
+The local stack lacks Vercel analytics scripts and working Ably credentials. Disposable users also have no Gravatar. The fixture checks console errors and browser 5xx responses, except for the analytics script 404 and MIME errors, avatar 404 and Ably auth 502 with its console messages. Every HTTP 500 fails. Journeys with many document loads use `collectPageErrors`, which leaves out the hydration error below 1024px.
 
 ## Run existing Vitest journeys
 
