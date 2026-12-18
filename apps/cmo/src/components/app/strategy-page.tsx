@@ -1,5 +1,7 @@
 "use client";
 
+import "./strategy-page.css";
+
 import type { CmoOverview } from "@sokosumi/core-client";
 import { ArrowRight, CalendarDays } from "lucide-react";
 import { useTransition } from "react";
