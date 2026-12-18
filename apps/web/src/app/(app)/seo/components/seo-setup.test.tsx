@@ -1,11 +1,12 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, renderHook, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it } from "vitest";
 import { createFormats } from "@/i18n/time-format";
 import messages from "../../../../../messages/en.json";
 import { SeoCheckRunning } from "./seo-setup";
 import { seoTestWorkspace } from "./seo-test-fixture";
+import { useSeoProgress } from "./use-seo-progress";
 
 const copy = messages.App.Seo;
 const NOW = new Date("2026-01-02T12:30:00Z");
@@ -107,4 +108,45 @@ describe("SeoCheckRunning", () => {
     expect(screen.queryByText(copy.setup.checkAttentionBadge)).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();
   });
+});
+
+it("shows completed work and the worker ETA, holds it through missed and older polls, and resets per task", () => {
+  const update = (percent: number | null, taskId = "task-1") =>
+    withCheck({
+      status: "running",
+      taskId,
+      progress:
+        percent === null
+          ? null
+          : {
+              percent,
+              stage: "search",
+              estimatedFinishAt: new Date(NOW.getTime() + 7 * 60_000),
+            },
+    });
+  const { result, rerender } = renderHook(
+    (data: ProjectSeoWorkspace) =>
+      useSeoProgress(
+        { data: data.activeCheck ? data : undefined },
+        seoTestWorkspace(),
+        "viewer",
+      ),
+    { initialProps: update(41) },
+  );
+  rerender(update(null));
+  rerender(seoTestWorkspace());
+  rerender(update(20));
+  renderCheck(result.current);
+  expect(screen.getByText("41% · Checking search results")).toBeVisible();
+  expect(screen.getByText(/about 7 min left/)).toBeVisible();
+  expect(screen.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "41",
+  );
+  rerender(update(68));
+  expect(result.current.activeCheck?.progress?.percent).toBe(68);
+  rerender(update(4, "task-2"));
+  expect(result.current.activeCheck?.progress?.percent).toBe(4);
+  rerender(update(null, "task-3"));
+  expect(result.current.activeCheck?.progress).toBeNull();
 });

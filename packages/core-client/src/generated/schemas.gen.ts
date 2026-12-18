@@ -67639,6 +67639,43 @@ export const ProjectSeoActiveCheckSchema = {
         },
         needsAttention: {
             type: 'boolean'
+        },
+        progress: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                stage: {
+                    type: 'string',
+                    enum: [
+                        'reading',
+                        'search',
+                        'review',
+                        'site',
+                        'competition',
+                        'opportunities',
+                        'plan',
+                        'report',
+                        'delivery'
+                    ]
+                },
+                percent: {
+                    type: 'integer',
+                    minimum: 1,
+                    maximum: 99
+                },
+                estimatedFinishAt: {
+                    type: 'string',
+                    format: 'date-time'
+                }
+            },
+            required: [
+                'stage',
+                'percent',
+                'estimatedFinishAt'
+            ],
+            additionalProperties: false
         }
     },
     required: [

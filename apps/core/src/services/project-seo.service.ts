@@ -37,7 +37,6 @@ import {
 import { storedSeoAuditSearchConsoleSchema } from "@/schemas/seo-task-indexing.schema";
 import { listTrackedCompetitors } from "./competitors.service";
 import { withSeoActionImpact } from "./project-seo-action-impact";
-import { seoActiveCheck } from "./project-seo-analysis-concurrency";
 import { readSeoCheckSnapshot } from "./project-seo-check-snapshot";
 import { listProjectSeoMonitors } from "./project-seo-monitor.service";
 import { seoMonitorOfTasks } from "./project-seo-monitor-runs";
@@ -66,6 +65,7 @@ import {
 import { readSeoActionState } from "./seo-action-review-store";
 import { readAuditPerformanceSummaries } from "./seo-audit-performance-summary";
 import { SEO_LANDING_OUTCOMES_KIND } from "./seo-brief-landing-outcomes";
+import { visibleSeoCheck } from "./seo-check-progress";
 import { seoDispatchInputs } from "./seo-crawl-next.service";
 import { queueAuditDiscoveryDerivation } from "./seo-derived-audit-discovery";
 import {
@@ -590,7 +590,7 @@ export async function getProjectSeoWorkspace(
     derivations,
   ] = await Promise.all([checkSnapshot, loadSeoDerivations(observations)]);
   const taskRows = snapshot.filter((task) => taskIds.includes(task.id));
-  const activeCheck = slots && seoActiveCheck(slots, snapshot);
+  const activeCheck = slots && visibleSeoCheck(slots, snapshot);
   const tasks = taskRows.map((task) => ({
     id: task.id,
     status: task.status,
@@ -743,7 +743,7 @@ export async function getProjectSeoWorkspace(
         new Set(scope.pages.map((page) => page.url)),
       ))),
     ...(topicQueries && { privateTopicQueries: topicQueries }),
-    activeCheck,
+    activeCheck: await activeCheck,
     analysisBatches,
     actions,
     runs: workspace.runs?.map((run) => {

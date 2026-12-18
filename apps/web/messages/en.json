@@ -17393,6 +17393,17 @@
         "checkStartedNow": "Started just now.",
         "checkRequested": "Requested {when}.",
         "checkRequestedNow": "Requested just now.",
+        "stage": {
+          "reading": "Reading your pages",
+          "search": "Checking search results",
+          "review": "Reviewing your pages",
+          "site": "Checking your site",
+          "competition": "Comparing similar sites",
+          "opportunities": "Finding ways to improve",
+          "plan": "Planning next steps",
+          "report": "Preparing your report",
+          "delivery": "Saving your report"
+        },
         "checkRunningBadge": "Check running",
         "checkFailed": "The last check did not finish. Run it again.",
         "checkEnded": "The check ended.",

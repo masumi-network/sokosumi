@@ -16169,6 +16169,11 @@ export type ProjectSeoActiveCheck = {
     createdAt: Date;
     taskId: string | null;
     needsAttention: boolean;
+    progress?: {
+        stage: 'reading' | 'search' | 'review' | 'site' | 'competition' | 'opportunities' | 'plan' | 'report' | 'delivery';
+        percent: number;
+        estimatedFinishAt: Date;
+    } | null;
 };
 
 export type ProjectSeoMonitor = {

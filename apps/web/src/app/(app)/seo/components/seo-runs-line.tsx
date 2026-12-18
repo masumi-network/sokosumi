@@ -341,7 +341,9 @@ export function SeoRunsLine({
               ? t("setup.checkAttentionBadge")
               : progress.queued
                 ? t("runs.queued")
-                : t("runs.running")}
+                : progress.stage && progress.share !== null
+                  ? `${Math.round(progress.share * 100)}% · ${t(`setup.stage.${progress.stage}`)}`
+                  : t("runs.running")}
             {progress.needsAttention && progress.taskId ? (
               <Link
                 href={taskHref({
