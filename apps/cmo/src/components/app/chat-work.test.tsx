@@ -194,15 +194,24 @@ describe("MadeInChat", () => {
     const running = card(work(audit));
     expect(running).toContain("The SEO specialist is working on this");
     expect(running).toContain("What it finds shows in your SEO tab.");
-    expect(
-      card(
-        work({
+    const done = renderToStaticMarkup(
+      <MadeInChat
+        work={work({
           ...audit,
           state: "ready",
-          text: "86 of 110 checks passed. 5 things to fix are in your SEO tab.",
-        }),
-      ),
-    ).toContain("5 things to fix are in your SEO tab.");
+          text: "86 of 110 checks passed. 5 things to fix, starting with:\nShorten the homepage title\nAdd a meta description",
+        })}
+        compose={() => {}}
+        loadText={async () => null}
+        loadTable={async () => null}
+        openSeo={() => {}}
+      />,
+    );
+    // How it went, each fix by name, and one button to where they are fixed.
+    expect(done).toContain("5 things to fix, starting with:</p>");
+    expect(done).toContain("<li>Shorten the homepage title</li>");
+    expect(done).toContain("See what to fix");
+    expect(running).not.toContain("See what to fix");
     const failed = card(
       work({ ...audit, state: "failed", text: "No charge." }),
     );

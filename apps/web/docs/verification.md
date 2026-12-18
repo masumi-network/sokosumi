@@ -47,12 +47,7 @@ Use only when the check needs real routing, hydration or portals. `/share/` is a
 
 Phone layout verdicts need WebKit: Chromium computes some layout differently and reports it as fine. Chromium blockifies `display: -webkit-box` + `-webkit-line-clamp` (computed `display` is `flow-root`) where WebKit keeps the legacy box, and WebKit counts overflow past the end of a scroller's content in `scrollHeight` where Chromium does not. Plain widths and padding agree across engines.
 
-- Install engines with `pnpm --filter web exec playwright install chromium webkit`. Run Browser Mode with `pnpm --filter web test:browser`.
-- Reserve `src/**/*.browser.test.ts(x)` for real browser tests. Keep `vitest/browser` imports in the files covered by `tsconfig.browser.json`. Loading those types before jest-dom rejects `toHaveTextContent(/re/)` with TS2345. Web's `typecheck` checks both projects separately.
-- Use `*.touch.browser.test.ts(x)` for the iPhone 15 touch context in Chromium and WebKit. Changing the viewport alone leaves desktop hover and touch capabilities in place. For a tap in the test iframe, use Playwright’s bounding box in main-frame coordinates.
-- In the transcript, the newest row can be at the live edge while older rows still use estimated heights. For the 40-message history fixture, wait for the loading boundary to mount and measurements to settle before recording a baseline. Keep first-frame room-switch sampling separate.
-- Browser contexts share storage. Setup clears local and session storage before each case. Use `vi.mock(path, { spy: true })` for module exports because browsers seal module namespaces. Keep the browser dependency scan pointed at both test extensions to avoid a Vite reload during the first run.
-- Use the server-page test and e2e journey for the Chats route. A mounted list can exercise the deferred response and dialog, but cannot detect a second list replacing a Suspense fallback on the server page.
+- Write a Browser Mode test for a layout check that should keep holding; its rules and traps are in [browser tests](../../../docs/agents/e2e.md#vitest-browser-mode).
 - Write report files outside `apps/web`: a file written inside it triggers HMR and reloads the page under test.
 - Scripted `scrollBy` steps reproduce iOS touch-scroll behaviour under an iPhone UA only after a `touchstart` is dispatched on the scroller; the transcript and TanStack Virtual hold corrections while a touch is active.
 - **iOS Simulator Safari** confirms: `xcrun simctl boot <device>`, then `xcrun simctl openurl booted http://localhost:<port>/share/<name>`. Use `localhost`, not `127.0.0.1`: `allowedDevOrigins` admits only `localhost`. `xcrun simctl io booted screenshot <file>` captures it; run it in the background for a mid-gesture frame.

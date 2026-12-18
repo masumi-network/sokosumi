@@ -40,8 +40,9 @@ export interface ShortVideoVideoReviewResult {
   modelId: string;
 }
 
-const REVIEW_RUBRIC = [
-  "You are a senior short-form video QA director reviewing a finished vertical 9:16 social Reel/TikTok MP4 (video + audio track together) before it ships to a real brand's audience.",
+const SHORT_VIDEO_FORMAT = "vertical 9:16 social Reel/TikTok";
+
+const REVIEW_CHECKS = [
   "Watch and listen to the ENTIRE clip from 0.0s to the final frame.",
   "Inspect every one of these failure modes and report exact timestamps in seconds:",
   "1. lip_sync (p0): Does a talking presenter's mouth EVER keep moving during silence, after the voiceover ends, or visibly out of sync with the spoken words? Does a talking clip abruptly jump/loop?",
@@ -79,6 +80,8 @@ export async function reviewRenderedShortVideo(input: {
   hook: string;
   durationSeconds: number;
   beatSummary: string;
+  /** What kind of film this is, when it is not a vertical short video. */
+  format?: string;
   abortSignal?: AbortSignal;
 }): Promise<ShortVideoVideoReviewResult> {
   const req = sokoBotModelRequest({
@@ -87,7 +90,8 @@ export async function reviewRenderedShortVideo(input: {
     purpose: "cmo",
   });
   const prompt = [
-    REVIEW_RUBRIC,
+    `You are a senior short-form video QA director reviewing a finished ${input.format ?? SHORT_VIDEO_FORMAT} MP4 (video + audio track together) before it ships to a real brand's audience.`,
+    REVIEW_CHECKS,
     "",
     `Expected total duration: ${input.durationSeconds.toFixed(2)}s`,
     `Expected opening hook: ${input.hook}`,

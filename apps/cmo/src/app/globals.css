@@ -666,7 +666,15 @@ form.ads-actions {
   width: 100%;
 }
 
+.ads-form-field,
+.ads-form-field input,
+.ads-panel > .ads-actions {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .ads-form-field {
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: 6px;
 }
@@ -1177,6 +1185,7 @@ textarea:focus {
   --gutter: 0px;
   --page-x: 48px;
 
+  position: relative;
   display: grid;
   grid-template-columns: var(--side-width) minmax(0, 1fr);
   height: 100dvh;
@@ -1620,10 +1629,10 @@ textarea:focus {
 .nav a.nav-chat {
   position: relative;
   isolation: isolate;
-  height: 56px;
-  margin-block-end: 20px;
-  padding: 0 12px 12px 10px;
-  gap: 12px;
+  height: 48px;
+  margin-block-end: 12px;
+  padding: 0 13px 8px;
+  gap: 11px;
   border: 0;
   border-radius: 0;
   background: none;
@@ -1645,24 +1654,32 @@ textarea:focus {
   clip-path: polygon(
     4px 0,
     calc(100% - 4px) 0,
-    calc(100% - 4px) 4px,
+    calc(100% - 4px) 2px,
+    calc(100% - 2px) 2px,
+    calc(100% - 2px) 4px,
     100% 4px,
-    100% 40px,
+    100% 36px,
+    calc(100% - 2px) 36px,
+    calc(100% - 2px) 38px,
+    calc(100% - 4px) 38px,
     calc(100% - 4px) 40px,
-    calc(100% - 4px) 44px,
-    28px 44px,
-    28px 48px,
+    32px 40px,
+    32px 42px,
+    28px 42px,
+    28px 45px,
+    24px 45px,
     24px 48px,
-    24px 52px,
-    20px 52px,
-    20px 56px,
-    16px 56px,
-    16px 44px,
-    4px 44px,
+    20px 48px,
+    20px 40px,
     4px 40px,
-    0 40px,
+    4px 38px,
+    2px 38px,
+    2px 36px,
+    0 36px,
     0 4px,
-    4px 4px
+    2px 4px,
+    2px 2px,
+    4px 2px
   );
 }
 
@@ -2023,19 +2040,23 @@ button.cuso-says:focus-visible {
 
 /* ── Chat dock: Cuso's bubble in the corner of every page, opening into a
    panel over the page. The page keeps room under its end for the bubble. ── */
-.main .scroll {
-  padding-bottom: 112px;
+/* Reserve only the space the launcher needs beyond the normal page margin. */
+@media (min-width: 861px) {
+  .app:not([data-chat-docked]) .main .scroll {
+    padding-right: max(var(--page-pad), 96px);
+  }
 }
 
 .chat-bubble {
   position: fixed;
-  right: 48px;
-  bottom: 48px;
+  right: 20px;
+  /* Clear of the cookie bar while it shows, so it never covers the tabs. */
+  bottom: calc(28px + var(--cookie-bar-h, 0px));
   z-index: 22;
   display: grid;
   place-items: center;
-  width: 64px;
-  height: 64px;
+  width: 56px;
+  height: 56px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -2497,11 +2518,28 @@ button.cuso-says:focus-visible {
 /* A phone: the panel fills the screen over the page and the tab bar; the
    bubble sits above the tab bar while the panel is shut. */
 @media (max-width: 860px) {
+  /* Share the navigation row so Cuso stays centered even when the labels wrap. */
   .chat-bubble {
-    right: 16px;
-    bottom: calc(80px + env(safe-area-inset-bottom));
-    width: 56px;
-    height: 56px;
+    position: relative;
+    inset: auto;
+    grid-area: 2 / 1;
+    place-self: center;
+    top: -5px;
+    margin-bottom: env(safe-area-inset-bottom);
+    width: 48px;
+    height: 48px;
+  }
+
+  .chat-bubble-hi {
+    display: none;
+  }
+
+  .chat-bubble .chat-count {
+    top: -3px;
+    font-size: 0.75rem;
+    min-width: 22px;
+    height: max(19px, 1.25em);
+    padding-inline: 3px;
   }
 
   .chat-dock {
@@ -2581,7 +2619,7 @@ button.cuso-says:focus-visible {
 @keyframes chat-bubble-cuso-in {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.5) rotate(-12deg);
+    transform: translateY(10px) scale(0.5);
   }
 }
 
@@ -2718,7 +2756,7 @@ button.cuso-says:focus-visible {
   @starting-style {
     .chat-bubble-close {
       opacity: 0;
-      transform: scale(0.4) rotate(-90deg);
+      transform: scale(0.4);
     }
   }
 
@@ -3503,6 +3541,14 @@ video.draft-media {
   padding: 4px var(--page-pad) 24px;
 }
 
+.composer-wrap > .cf {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
 .suggest {
   display: flex;
   flex-wrap: wrap;
@@ -4056,7 +4102,9 @@ video.draft-media {
     display: flex;
     flex: none;
     align-items: center;
-    padding: 8px var(--page-x);
+    min-height: 64px;
+    position: relative;
+    padding: 8px 10px 8px var(--page-x);
     border-bottom: var(--line-width) solid var(--line);
     background: var(--surface);
   }
@@ -4064,6 +4112,20 @@ video.draft-media {
   .phonebar .brand {
     flex: 1 1 auto;
     max-width: 100%;
+  }
+
+  .phonebar .tab {
+    flex: none;
+    align-content: center;
+    margin-left: 8px;
+    min-height: 44px;
+    width: 44px;
+    color: var(--foreground);
+  }
+
+  .phonebar .tab-icon {
+    width: 40px;
+    height: 40px;
   }
 
   .grid4,
@@ -4106,6 +4168,12 @@ video.draft-media {
 }
 
 /* ── One planned piece in a side sheet / centered modal (Calendar, Today, Strategy) ── */
+dialog.share-dialog::backdrop {
+  background: var(--scrim);
+  -webkit-backdrop-filter: blur(var(--scrim-blur));
+  backdrop-filter: blur(var(--scrim-blur));
+}
+
 .sheet-scrim {
   position: fixed;
   inset: 0;
@@ -4665,12 +4733,6 @@ video.draft-media {
   font: inherit;
   font-size: 0.875rem;
   text-align: left;
-  cursor: pointer;
-  transition: border-color 150ms;
-}
-
-.plan-item:hover {
-  border-color: var(--line);
 }
 
 .plan-item svg {
@@ -6626,6 +6688,14 @@ button.cal-card.cal-placeholder:hover {
   line-height: 1.6;
 }
 
+/* What an audit asks the owner to fix, by name, under its one-line result. */
+.made-points {
+  margin: 0;
+  padding-left: 1.25rem;
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
 .made-read {
   width: 100%;
   padding-top: 8px;
@@ -7377,6 +7447,28 @@ button.cal-card.cal-placeholder:hover {
 
 .today-needs {
   container-type: inline-size;
+}
+
+.needs-group {
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  overflow: hidden;
+}
+
+.needs-group-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 12px 18px;
+  border-bottom: var(--line-width) solid var(--border);
+}
+
+.needs-group .needs {
+  border: none;
+  border-radius: 0;
 }
 
 .needs .needs-row {
@@ -8382,8 +8474,17 @@ button.week-more {
 }
 
 @media (max-width: 860px) {
-  .tabbar:has(.tools-menu, .tabbar-more) {
+  .page-title {
+    font-size: clamp(1.5rem, 10vw, 2.25rem);
+  }
+
+  .phonebar:has(.tabbar-more),
+  .tabbar:has(.tools-menu) {
     z-index: 24;
+  }
+
+  .app:has(.tabbar .tools-menu) .chat-bubble {
+    z-index: 25;
   }
   .tabbar:has(.tab[aria-expanded="true"])
     .tab.active:not([aria-expanded="true"])
@@ -8396,14 +8497,20 @@ button.week-more {
     color: var(--muted);
     font-weight: 500;
   }
+  .phonebar::before,
   .tabbar::before {
     content: "";
-    position: fixed;
-    inset: 0 0 calc(64px + env(safe-area-inset-bottom));
+    position: absolute;
+    inset: auto 0 100%;
+    height: 100dvh;
     background: var(--scrim);
     pointer-events: none;
     opacity: 0;
   }
+  .phonebar::before {
+    inset: 100% 0 auto;
+  }
+  .phonebar:has(.tab[aria-expanded="true"])::before,
   .tabbar:has(.tab[aria-expanded="true"])::before {
     pointer-events: auto;
     opacity: 1;
@@ -8418,7 +8525,7 @@ button.week-more {
     right: 8px;
     width: auto;
     position: absolute;
-    max-height: calc(100dvh - 100px);
+    max-height: calc(100dvh - 100% - 24px);
   }
   .tabbar .tools-menu a {
     min-height: 44px;
@@ -8426,15 +8533,50 @@ button.week-more {
   .tabbar {
     position: relative;
     display: grid;
+    grid-area: 2 / 1;
     grid-template-columns: repeat(5, minmax(0, 1fr));
+    container-type: inline-size;
     padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
     border-top: var(--line-width) solid var(--line);
     background: var(--surface);
   }
 }
 
+/* The middle column belongs to the single chat launcher. */
+.tabbar > a:nth-of-type(3) {
+  grid-column: 4;
+}
+
+@container (width < 18.75rem) {
+  .tabbar > a:nth-of-type(1),
+  .tabbar > a:nth-of-type(2) {
+    grid-column: 1 / 3;
+  }
+
+  .tabbar > a:nth-of-type(3),
+  .tabbar > .tools {
+    grid-column: 4 / 6;
+  }
+
+  .tabbar > a:nth-of-type(3) {
+    grid-row: 1;
+  }
+}
+
+@media (max-width: 22rem) {
+  .phonebar-share span {
+    display: none;
+  }
+
+  .phonebar-share.button {
+    padding-inline: 10px;
+  }
+}
+
 .tab {
   display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
   justify-items: center;
   gap: 2px;
   min-height: 52px;
@@ -8487,8 +8629,10 @@ button.week-more {
 
 .tabbar-more {
   position: absolute;
+  max-height: calc(100dvh - 100% - 20px);
+  overflow-y: auto;
   right: 8px;
-  bottom: calc(100% + 8px);
+  top: calc(100% + 8px);
   left: 8px;
   z-index: 20;
   display: grid;
@@ -8496,7 +8640,7 @@ button.week-more {
   border: var(--line-width) solid var(--line);
   border-radius: var(--radius);
   background: var(--card);
-  transform-origin: bottom right;
+  transform-origin: top right;
 }
 
 .tabbar-more a,
@@ -8784,7 +8928,8 @@ button.week-more {
 
 .picture-chosen {
   flex: 0 1 18rem;
-  min-width: 12rem;
+  min-width: min(12rem, 100%);
+  grid-template-columns: minmax(0, 1fr);
   margin: 0;
   display: grid;
   gap: var(--space-2);
@@ -8839,7 +8984,7 @@ button.week-more {
   padding: 0;
   list-style: none;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(8.5rem, 100%), 1fr));
   gap: var(--space-3);
 }
 
@@ -9230,11 +9375,11 @@ button.week-more {
   flex: none;
 }
 
-.share-dialog {
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  z-index: 41;
+.share-dialog[open] {
+  margin: auto;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  color: var(--foreground);
   display: grid;
   gap: 16px;
   width: min(460px, calc(100vw - 32px));
@@ -9242,7 +9387,6 @@ button.week-more {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--card);
-  transform: translate(-50%, -50%);
 }
 
 .share-dialog-head {
@@ -9664,7 +9808,8 @@ body:has(.app) > .cookie-panel {
   }
 }
 
-/* The month while it is not made yet, on top of every page but Today. */
+/* The month while it is not made yet, on top of every page. The words take
+   the room and wrap inside it, so the bar and the button keep to one row. */
 .month-strip {
   flex: none;
   min-height: var(--bar-height);
@@ -9680,18 +9825,32 @@ body:has(.app) > .cookie-panel {
 }
 
 .month-strip-text {
+  flex: 1 1 240px;
   min-width: 0;
 }
 
 .month-strip .uprogress,
 .month-strip .live-gen-bar {
-  flex: 1 1 96px;
-  max-width: 240px;
+  flex: 0 1 160px;
   margin-top: 0;
 }
 
 .month-strip .button {
-  margin-left: auto;
+  flex: none;
+}
+
+/* On a phone the words fill the first row; the bar takes what See calendar
+   leaves of the second, so the button ends at the page's edge. */
+@media (max-width: 860px) {
+  .month-strip-text {
+    /* The row less the live dot and its gap, so the dot stays beside it. */
+    flex-basis: calc(100% - 32px);
+  }
+
+  .month-strip .uprogress,
+  .month-strip .live-gen-bar {
+    flex: 1 1 96px;
+  }
 }
 
 /* Today's month card says the same in one line under its bar. */
@@ -9777,6 +9936,26 @@ body:has(.app) > .cookie-panel {
     border-color 80ms,
     color 80ms,
     transform 80ms;
+}
+
+@media (max-width: 26rem) {
+  .trend-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    overflow: visible;
+  }
+
+  .trend-tab {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-width: 0;
+    padding: 6px 2px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
 }
 
 .trend-tab:hover:not(:disabled) {

@@ -9,14 +9,14 @@ Use the matching sections as needed. Skip unrelated material.
 - Code, architecture, build graph or tests: [architecture](docs/agents/architecture.md) and [conventions](docs/agents/coding-conventions.md). For PR reviews use [review criteria](docs/agents/review.md).
 - UI: [brand guide](https://github.com/masumi-network/Masumi-Family-Brand-Guide), [Web](docs/agents/web-ui.md) or [CMO](apps/cmo/design-system.md). Component preview at `/admin/design-system`.
 - Setup, services or browser login: [local development](docs/agents/local-development.md). For cloud sessions or temporary databases check [cloud setup](docs/agents/cloud-environment.md) and [database lifecycle](docs/agents/agent-database.md) before provisioning.
-- [Browser smoke tests](docs/agents/e2e.md), [auth and redirects](docs/agents/auth.md), [deploys and observability](docs/agents/deploys-and-observability.md), [memory](docs/agents/agent-memory.md) and [domain skills](docs/agents/skill-routing.md) apply to their respective tasks.
+- [Browser tests](docs/agents/e2e.md), [auth and redirects](docs/agents/auth.md), [deploys and observability](docs/agents/deploys-and-observability.md), [memory](docs/agents/agent-memory.md) and [domain skills](docs/agents/skill-routing.md) apply to their respective tasks.
 - Bot or Cuso behavior, models, tools or context: [evals](docs/agents/evals.md). Include the results from `pnpm evals:local --plan` in PR evidence. For CMO owner or autonomous behavior in any package, update the affected [CMO flows](apps/cmo/AGENTS.md#expected-flows) in the same PR.
 - For instruction changes use `writing-for-agents`. Resolve matching skills in the app first, then `.agents/skills/` and `skills/`.
 
 ## Always apply
 
 - Core owns data. Web uses the generated client through services/actions, including domain enums. Core uses versioned OpenAPI routes, direct Prisma and [Network scope](apps/core/AGENTS.md#network-scope) for Network models.
-- Before writing or changing a `/v1` or `/auth` endpoint, read the [latency target](docs/agents/coding-conventions.md#read-performance): warm p95 under 300 ms.
+- Before writing or changing a `/v1` or `/auth` endpoint, read the [latency target](docs/agents/read-performance.md): warm p95 under 300 ms.
 - Edit sources, regenerate artifacts. For Core endpoints run `pnpm --filter @sokosumi/core-client generate:snapshot` then Web typecheck. Map every user-facing `/v1` operation to [CLI and MCP](docs/agents/agent-surface.md).
 - Reuse existing implementations. Preserve API versions, migrations and existing comments unless asked to change them. Document recurring or costly failures at the source, preferably with a mechanical check.
 - Use plain icons. CI rejects sparkles and magic wands.

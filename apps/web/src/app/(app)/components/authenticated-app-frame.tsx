@@ -39,6 +39,7 @@ import AppShellOverlays from "./app-shell-overlays";
 import {
   APP_CONTENT_MD_PT_CLASS,
   APP_MAIN_MOBILE_PT_CLASS,
+  APP_MAIN_MOBILE_SCROLL_PT_CLASS,
   APP_PREPROD_STRIP_STYLE,
   APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
   APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
@@ -64,6 +65,7 @@ import { SidebarSearchButton } from "./sidebar/components/sidebar-search-button.
 import SidebarDeferredAccount, {
   SidebarAccountChipFallback,
 } from "./sidebar-deferred-account";
+import { SkipToContentLink } from "./skip-to-content-link.client";
 import {
   RailWorkspaceCell,
   SidebarAccountRow,
@@ -167,6 +169,7 @@ export default async function AuthenticatedAppFrame({
   // Wrapping chrome would flush Header/Drive layout effects first.
   return (
     <CoreNetworkProvider network={requestNetwork.network}>
+      <SkipToContentLink />
       <AuthSessionHydrator session={session} />
       {requestNetwork.workspaceId ? (
         <CoreNetworkHydrator workspaceId={requestNetwork.workspaceId} />
@@ -301,6 +304,8 @@ export default async function AuthenticatedAppFrame({
                                   isPreprod={isPreprod}
                                 />
                                 <main
+                                  id="main-content"
+                                  tabIndex={-1}
                                   className={cn(
                                     // p-4 is the app's single horizontal gutter. Pages must not add one
                                     // of their own: a rule that spans the view escapes exactly this
@@ -310,8 +315,9 @@ export default async function AuthenticatedAppFrame({
                                     // or not it is showing. Without it this scroll container takes that
                                     // width out of the content box on the right only, and every
                                     // full-bleed rule stops further from the right edge than the left.
-                                    "app-scrollbar relative flex max-h-dvh min-h-dvh flex-1 flex-col overflow-x-hidden overflow-y-auto p-4 [scrollbar-gutter:stable] md:pt-4",
+                                    "app-scrollbar relative flex max-h-dvh min-h-dvh flex-1 flex-col overflow-x-hidden overflow-y-auto p-4 [scrollbar-gutter:stable] outline-hidden md:pt-4",
                                     APP_MAIN_MOBILE_PT_CLASS,
+                                    APP_MAIN_MOBILE_SCROLL_PT_CLASS,
                                     APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
                                     APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
                                   )}

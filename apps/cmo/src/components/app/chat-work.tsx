@@ -330,7 +330,11 @@ function MadeWords({
   work,
   compose,
   loadText,
+  openSeo,
 }: Omit<MadeInChatProps, "loadTable">) {
+  // An audit says how it went on its first line and names a fix on each after.
+  const [lead, ...points] =
+    work.kind === "audit" ? (work.text ?? "").split("\n") : [work.text];
   const [words, setWords] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const [loading, startLoading] = useTransition();
@@ -374,7 +378,16 @@ function MadeWords({
         <p className="note">{waitingNote(work)}</p>
       ) : null}
       {work.text && words === null ? (
-        <p className="made-text">{work.text}</p>
+        <>
+          <p className="made-text">{lead}</p>
+          {points.length > 0 ? (
+            <ul className="made-points">
+              {points.map((point) => (
+                <li key={point}>{point}</li>
+              ))}
+            </ul>
+          ) : null}
+        </>
       ) : null}
       {words !== null ? (
         <div className="made-read">
@@ -451,6 +464,15 @@ function MadeWords({
           </button>
         ) : null}
         {file && work.url ? <Download url={work.url} /> : null}
+        {work.kind === "audit" && work.state === "ready" && openSeo ? (
+          <ViewLink
+            view="seo"
+            open={openSeo}
+            className="button button-secondary button-small"
+          >
+            {points.length > 0 ? "See what to fix" : "Open SEO"}
+          </ViewLink>
+        ) : null}
       </div>
     </div>
   );

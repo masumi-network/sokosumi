@@ -31,7 +31,7 @@ function CreditsCancelModalInner() {
 
   return (
     <Dialog open={!!cancel} onOpenChange={handleOpenChange}>
-      <DialogContent className="w-svw max-w-xl! border-none bg-transparent p-0 focus:ring-0 focus:outline-none md:w-[80vw] [&>button]:hidden">
+      <DialogContent className="max-h-none w-svw max-w-xl! border-none bg-transparent p-0 focus:ring-0 focus:outline-none md:w-[80vw] [&>button]:hidden">
         <DialogTitle className="hidden" />
         <DialogDescription className="hidden" />
         <ScrollArea className="max-h-dvh md:max-h-[90dvh]">

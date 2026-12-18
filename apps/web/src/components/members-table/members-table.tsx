@@ -213,7 +213,7 @@ function combineMembersAndPendingInvitations(
   members: OrganizationMember[],
   pendingInvitations: PendingInvitation[],
 ): MemberRowData[] {
-  const sortedMembers = [...members].sort((a, b) => {
+  const sortedMembers = members.toSorted((a, b) => {
     const roleScoreDiff =
       (RoleScoreMap[a.role] ?? 0) - (RoleScoreMap[b.role] ?? 0);
     const nameDiff = a.user.name.localeCompare(b.user.name);

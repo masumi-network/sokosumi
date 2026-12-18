@@ -86,7 +86,7 @@ export type Story = z.infer<typeof storySchema>;
 export const briefSchema = z.object({
   ...commercialVideoBriefSchema.shape,
   durationSeconds: commercialVideoBriefSchema.shape.durationSeconds.default(15),
-  aspectRatio: commercialVideoBriefSchema.shape.aspectRatio.default("16:9"),
+  aspectRatio: commercialVideoBriefSchema.shape.aspectRatio.default("9:16"),
   assetIds: commercialVideoBriefSchema.shape.assetIds.default([]),
   maxCredits: z.number().finite().positive().optional(),
 });
@@ -157,6 +157,8 @@ export const filmSchema = z.object({
   takes: z.array(takeSchema).min(1).max(8),
   /** Set by prep when this commercial is to be a launch film; absent, it is the ordinary edit. */
   launch: launchPlanSchema.optional(),
+  /** Set once the finished film was watched: what held it back from posting, or null. */
+  review: z.object({ blocked: z.string().nullable() }).optional(),
 });
 export type Film = z.infer<typeof filmSchema>;
 

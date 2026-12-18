@@ -54,7 +54,7 @@ export const TASK_DETAIL_SIDEBAR_CLASS =
 
 /** Admin / developer owner strip above TaskDetailView — same max width. */
 export const TASK_DETAIL_CONTEXT_STRIP_CLASS =
-  "mx-auto w-full max-w-[80rem] px-4 pt-2";
+  "mx-auto w-full max-w-[80rem] pt-2 md:px-4";
 
 /**
  * `TaskCard` frame per density. The tasks loading skeleton uses the same

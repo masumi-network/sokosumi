@@ -85,6 +85,11 @@
   animation: pf-scroll linear infinite;
 }
 
+.pf-toggle {
+  margin-bottom: 12px;
+}
+
+.pf[data-paused] .pf-scroll,
 .pf-phone:hover .pf-scroll {
   animation-play-state: paused;
 }
@@ -100,6 +105,14 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .pf-toggle,
+  .pf-post[aria-hidden="true"] {
+    display: none;
+  }
+  .pf-screen {
+    overflow-y: auto;
+    mask-image: none;
+  }
   .pf-scroll {
     animation: none;
   }

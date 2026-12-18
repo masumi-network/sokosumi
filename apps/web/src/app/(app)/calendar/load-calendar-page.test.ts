@@ -11,6 +11,7 @@ const getProjectByIdMock = vi.fn();
 const getProjectCalendarMock = vi.fn();
 const getProjectFilterOptionsMock = vi.fn();
 const getSessionMock = vi.fn();
+const captureExceptionMock = vi.fn();
 const getSessionResultMock = vi.fn(
   async (): Promise<Result<unknown, { reason: string }>> =>
     ok(await getSessionMock()),
@@ -44,6 +45,9 @@ vi.mock("@/lib/services/task.service", () => ({
     getWorkspaceCalendarSources: (query?: unknown) =>
       getWorkspaceCalendarSourcesMock(query),
   },
+}));
+vi.mock("@sentry/nextjs", () => ({
+  captureException: (...args: unknown[]) => captureExceptionMock(...args),
 }));
 vi.mock("@/lib/clients/core.client", () => ({
   coreClient: {
@@ -216,6 +220,27 @@ describe("loadWorkspaceCalendarPage", () => {
     expect(page.projectOptions.map((option) => option.id)).toEqual([
       "project-1",
     ]);
+  });
+
+  it("reports a failed connections read and still shows the calendar", async () => {
+    const error = new CoreApiRequestError("jane@example.com", {
+      status: 500,
+      kind: "kind@example.com",
+      requestId: "request@example.com",
+      details: "details@example.com",
+    });
+    getWorkspaceCalendarConnectionsMock.mockRejectedValue(error);
+
+    const page = await loadWorkspaceCalendarPage({
+      searchParams: Promise.resolve({ view: "week" }),
+    });
+
+    expect(page.connections).toEqual([]);
+    expect(captureExceptionMock).toHaveBeenCalledOnce();
+    const [reported, context] = captureExceptionMock.mock.calls[0] ?? [];
+    expect(reported).toEqual(new Error("Calendar connections read failed"));
+    expect(reported.cause).toBeUndefined();
+    expect(context).toEqual({ extra: { status: 500 } });
   });
 
   it("reads the entries beside the sources and the team, not after them", async () => {

@@ -2819,6 +2819,28 @@ export const CLI_COMMAND_CATALOG = [
     usage: "ROUND_ID",
     operation: "DELETE /company/rounds/{id}",
   },
+  {
+    command: "cmo-review queue",
+    usage:
+      "[--query projectId=ID] [--query provider=PROVIDER] [--query limit=N] [--query cursor=POST_ID]",
+    operation: "GET /admin/cmo-review/queue",
+  },
+  {
+    command: "cmo-review approve",
+    usage: "POST_ID",
+    operation: "POST /admin/cmo-review/{postId}/approve",
+    noBody: true,
+  },
+  {
+    command: "cmo-review rewrite",
+    usage: "POST_ID --input-json JSON",
+    operation: "POST /admin/cmo-review/{postId}/rewrite",
+  },
+  {
+    command: "cmo-review regenerate",
+    usage: "POST_ID --input-json JSON",
+    operation: "POST /admin/cmo-review/{postId}/regenerate",
+  },
 ] as const satisfies readonly CliCommandCatalogEntry[];
 
 type CliCommand = (typeof CLI_COMMAND_CATALOG)[number]["command"];

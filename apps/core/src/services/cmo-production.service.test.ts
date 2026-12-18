@@ -152,6 +152,13 @@ vi.mock("@/services/image-studio-jobs.service", async (importOriginal) => ({
   >()),
   createCommercialVideoJob: createCommercial,
 }));
+const settleCommercialReview = vi.hoisted(() => vi.fn());
+vi.mock("@/services/cmo-commercials.service", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/services/cmo-commercials.service")
+  >()),
+  settleCmoCommercialReview: settleCommercialReview,
+}));
 const keepCusoFirstCompetitorCheck = vi.hoisted(() => vi.fn());
 vi.mock("@/services/cmo-competitors.service", () => ({
   keepCusoFirstCompetitorCheck,
@@ -2969,6 +2976,8 @@ describe("syncCmoProduction", () => {
     await syncCmoProduction(() => true, now);
     await Promise.all(vi.mocked(waitUntil).mock.calls.map(([work]) => work));
     expect(createCommercial).toHaveBeenCalledTimes(1);
+    // Every pass also picks up a delivered film nobody reviewed.
+    expect(settleCommercialReview).toHaveBeenCalledWith("project-1", now);
     expect(createCommercial).toHaveBeenCalledWith(
       expect.objectContaining({
         projectId: "project-1",

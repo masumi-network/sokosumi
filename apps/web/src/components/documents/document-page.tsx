@@ -521,7 +521,8 @@ export function DocumentPage(props: Props) {
       )}
 
       <div className="flex flex-1 justify-center gap-12 px-0 pt-6 pb-24 sm:px-6">
-        <main className="w-full max-w-[720px] text-[17px] leading-7">
+        <article className="w-full max-w-[720px] text-[17px] leading-7">
+          <h1 className="sr-only">{title || t("untitled")}</h1>
           <input
             value={title}
             readOnly={props.readOnly}
@@ -530,12 +531,15 @@ export function DocumentPage(props: Props) {
             onChange={(e) => setTitle(e.target.value)}
             onBlur={(e) => void commitTitle(e.target.value)}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) {
+                return;
+              }
               if (e.key === "Enter") {
                 e.preventDefault();
                 editor.current?.focus();
               }
             }}
-            className="mb-5 w-full bg-transparent font-semibold text-[30px] leading-9 tracking-tight outline-none placeholder:text-muted-foreground"
+            className="focus-visible:ring-ring mb-5 w-full rounded-md bg-transparent font-semibold text-[30px] leading-9 tracking-tight outline-hidden placeholder:text-muted-foreground focus-visible:ring-2"
           />
           {/* Read view paints first; the editor takes its place under the same padding. */}
           {editorReady ? null : (
@@ -562,7 +566,7 @@ export function DocumentPage(props: Props) {
               />
             </div>
           ) : null}
-        </main>
+        </article>
         {outline && headings.length > 0 && (
           <nav
             aria-label={t("outline")}

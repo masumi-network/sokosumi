@@ -60,6 +60,7 @@ import {
   memeCaptionOverlap,
   ungroundedNumbers,
 } from "@/lib/image-studio/creative-mechanical-audit";
+import { HARNESS_OUTAGE_REASON } from "@/lib/image-studio/failure-reason";
 import { ensureImageCatalogFresh } from "@/lib/image-studio/fal-catalog-refresh";
 import {
   placeScreen,
@@ -848,8 +849,13 @@ const SHORT_VIDEO_HARNESS_MIN_H1_BUDGET_MS = 200_000;
 /** Minimum remaining Lambda budget to launch a retry Short Video Harness attempt (`h2`, requires 800s sync). */
 const SHORT_VIDEO_HARNESS_MIN_H2_BUDGET_MS = 360_000;
 
+/** Short Video Harness jobs that may fail their own review before the piece goes without a video. */
+const SHORT_VIDEO_HARNESS_TRIES = 2;
+/** Short Video Harness jobs a piece may start in all, outages included. */
+const SHORT_VIDEO_HARNESS_MAX_JOBS = 4;
+
 function isHarnessAttemptId(attempt: string | number): boolean {
-  return attempt === "h1" || attempt === "h2";
+  return typeof attempt === "string" && /^h[1-4]$/.test(attempt);
 }
 
 function isVideoHarnessJob(job: CmoMediaJob): boolean {
@@ -1040,6 +1046,8 @@ export interface CmoMediaJob {
   rejectionReason?: string | null;
   /** Whether this job borrowed only the reference's layout (cmo-v11). */
   styleLayoutOnly?: boolean;
+  /** A dependency was down or full: the job failed before it judged any work. */
+  outage?: boolean;
   /**
    * The try, from its key: "1", "2" … for one picture at a time; "p1" to "p5"
    * for a cmo-v11 picture's alternatives and "r1" for its remake.
@@ -1315,14 +1323,17 @@ export function cmoSlotAction(
     if (succeededShortHarness) {
       return { kind: "attach", job: succeededShortHarness };
     }
-    const shortHarnessRetryPending = !shortHarnessJobs.some(
-      (job) => job.attempt === "h2",
-    );
+    // A job that failed on an outage judged nothing, so it is not one of the
+    // two tries. The cap on jobs keeps a long outage from retrying forever.
+    const shortHarnessRetryPending =
+      shortHarnessJobs.filter((job) => !job.outage).length <
+        SHORT_VIDEO_HARNESS_TRIES &&
+      shortHarnessJobs.length < SHORT_VIDEO_HARNESS_MAX_JOBS;
     if (options.shortVideoHarness && shortHarnessRetryPending) {
       return {
         kind: "start",
         step: cmoPieceIsTalking(piece) ? "talking" : "short",
-        attempt: "h2",
+        attempt: `h${shortHarnessJobs.length + 1}`,
         sourceAssetId: null,
       };
     }
@@ -1626,6 +1637,7 @@ export async function listCmoMediaJobs(
         falRequestId: string | null;
         rejected: boolean;
         styleLayoutOnly: boolean | null;
+        outage: boolean | null;
         createdAt: Date;
         assetId: string | null;
       }>
@@ -1640,6 +1652,7 @@ export async function listCmoMediaJobs(
           OR j."error" = ${VIDEO_REVIEW_FAILED}
         )) AS "rejected",
         j."styleLayoutOnly",
+        (j."failureReason" = ${HARNESS_OUTAGE_REASON}) AS "outage",
         j."createdAt",
         a."id" AS "assetId"
       FROM ${sharedTable("project_image_job")} AS j
@@ -1662,6 +1675,7 @@ export async function listCmoMediaJobs(
           rejected: row.rejected === true,
           rejectionReason: null,
           styleLayoutOnly: row.styleLayoutOnly === true,
+          outage: row.outage === true,
           createdAt: row.createdAt,
         },
       ];
@@ -1680,6 +1694,7 @@ export async function listCmoMediaJobs(
       falRequestId: true,
       prompt: true,
       error: true,
+      failureReason: true,
       styleLayoutOnly: true,
       createdAt: true,
       asset: { select: { id: true } },
@@ -1705,6 +1720,7 @@ export async function listCmoMediaJobs(
           ? row.error!.slice(CMO_STYLE_REJECTED.length).trim() || null
           : null,
         styleLayoutOnly: row.styleLayoutOnly === true,
+        outage: row.failureReason === HARNESS_OUTAGE_REASON,
         createdAt: row.createdAt,
       },
     ];
@@ -3458,7 +3474,7 @@ export async function advanceCmoMedia(
             (harnessChain.lambdaBudgetMs ?? CREATIVE_HARNESS_LAMBDA_BUDGET_MS) -
             (Date.now() - harnessChain.startedAtMs);
           const minBudgetMs =
-            action.attempt === "h2"
+            action.attempt !== "h1"
               ? SHORT_VIDEO_HARNESS_MIN_H2_BUDGET_MS
               : SHORT_VIDEO_HARNESS_MIN_H1_BUDGET_MS;
           if (remainingLambdaBudgetMs < minBudgetMs) continue;

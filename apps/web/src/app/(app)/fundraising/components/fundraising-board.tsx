@@ -82,6 +82,7 @@ export function FundraisingBoard({
   initialData: FundraisingPipeline;
 }) {
   const t = useTranslations("App.Fundraising");
+  const tSearch = useTranslations("App.PageSearch");
   const format = useFormatter();
   const now = useNow({ updateInterval: 60_000 });
   const { data } = useFundraisingPipeline(initialData);
@@ -119,7 +120,7 @@ export function FundraisingBoard({
     );
 
   return (
-    <div ref={board} className="flex min-w-0 flex-col gap-4 p-4">
+    <div ref={board} className="flex min-w-0 flex-col gap-4">
       <header className="flex min-w-0 flex-wrap items-end gap-3">
         <div className="min-w-0 flex-1">
           <h2 className="text-lg font-semibold tracking-tight">{t("title")}</h2>
@@ -210,125 +211,147 @@ export function FundraisingBoard({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((prospect) => {
-                const { contact } = prospect;
-                const email = primaryEmail(contact.channels);
-                return (
-                  <TableRow
-                    key={contact.id}
-                    data-testid="fundraising-row"
-                    className={cn(
-                      "cursor-pointer",
-                      openId === contact.id && "bg-quinary",
-                    )}
-                    onClick={(event) =>
-                      openSheet(
-                        contact.id,
-                        event.currentTarget.querySelector("[data-investor]"),
-                      )
-                    }
-                  >
-                    <TableCell className={CELL}>
-                      <div className="flex min-w-0 items-center gap-3">
-                        <ContactAvatar
-                          name={contact.name}
-                          src={contact.avatarUrl}
-                          email={email}
-                          kind={contact.kind}
-                          className="size-8"
-                        />
-                        {/* The row's click is mouse-only; this button is the keyboard's way into the sheet. */}
-                        <button
-                          type="button"
-                          data-investor
-                          className="focus-visible:ring-ring min-w-0 rounded-sm text-start outline-hidden focus-visible:ring-2"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            openSheet(contact.id, event.currentTarget);
-                          }}
-                        >
-                          <span className="block truncate font-medium">
-                            {contact.name}
-                          </span>
-                          <span className="text-muted-foreground block truncate text-xs">
-                            {[contact.organization, contact.role]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </span>
-                        </button>
-                      </div>
-                    </TableCell>
-                    <TableCell
-                      className={CELL}
-                      onClick={(event) => event.stopPropagation()}
+              {rows.length === 0 ? (
+                <TableRow className="hover:bg-transparent">
+                  <TableCell colSpan={7} className="py-8 text-center">
+                    <div className="flex flex-col items-center gap-3">
+                      <p className="text-muted-foreground text-sm">
+                        {tSearch("noMatches")}
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setStageFilter(ALL)}
+                      >
+                        {t("all")}
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ) : (
+                rows.map((prospect) => {
+                  const { contact } = prospect;
+                  const email = primaryEmail(contact.channels);
+                  return (
+                    <TableRow
+                      key={contact.id}
+                      data-testid="fundraising-row"
+                      className={cn(
+                        "cursor-pointer",
+                        openId === contact.id && "bg-quinary",
+                      )}
+                      onClick={(event) =>
+                        openSheet(
+                          contact.id,
+                          event.currentTarget.querySelector("[data-investor]"),
+                        )
+                      }
                     >
-                      <StageSelect
-                        value={prospect.stage}
-                        onChange={(stage) =>
-                          void update.updateProspect(prospect, { stage })
-                        }
-                      />
-                    </TableCell>
-                    <TableCell
-                      className={CELL}
-                      onClick={(event) => event.stopPropagation()}
-                    >
-                      <OwnerSelect
-                        owner={prospect.owner}
-                        members={members.data ?? []}
-                        onChange={(ownerUserId) =>
-                          void update.updateProspect(prospect, { ownerUserId })
-                        }
-                      />
-                    </TableCell>
-                    <TableCell
-                      className={CELL}
-                      onClick={(event) => event.stopPropagation()}
-                    >
-                      <IntroCell
-                        prospect={prospect}
-                        pipeline={pipeline}
-                        now={now}
-                        onOpenSheet={(from) => openSheet(contact.id, from)}
-                      />
-                    </TableCell>
-                    <TableCell className={cn(CELL, "text-sm")}>
-                      {contact.lastContactAt ? (
-                        <div className="flex flex-col gap-0.5">
-                          <span className="tabular-nums">
-                            {format.relativeTime(
-                              new Date(contact.lastContactAt),
-                              now,
-                            )}
-                          </span>
-                          {contact.replyState ? (
-                            <ReplyChip
-                              state={contact.replyState}
-                              since={contact.awaitingReplySince}
-                              now={now}
-                              plain
-                            />
-                          ) : null}
+                      <TableCell className={CELL}>
+                        <div className="flex min-w-0 items-center gap-3">
+                          <ContactAvatar
+                            name={contact.name}
+                            src={contact.avatarUrl}
+                            email={email}
+                            kind={contact.kind}
+                            className="size-8"
+                          />
+                          {/* The row's click is mouse-only; this button is the keyboard's way into the sheet. */}
+                          <button
+                            type="button"
+                            data-investor
+                            className="focus-visible:ring-ring min-w-0 rounded-sm text-start outline-hidden focus-visible:ring-2"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              openSheet(contact.id, event.currentTarget);
+                            }}
+                          >
+                            <span className="block truncate font-medium">
+                              {contact.name}
+                            </span>
+                            <span className="text-muted-foreground block truncate text-xs">
+                              {[contact.organization, contact.role]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </span>
+                          </button>
                         </div>
-                      ) : (
-                        <span className="text-muted-foreground">
-                          {t("noTouch")}
-                        </span>
-                      )}
-                    </TableCell>
-                    <TableCell className={cn(CELL, "text-sm")}>
-                      <RoomSummary visit={prospect.dataRoom} now={now} />
-                    </TableCell>
-                    <TableCell
-                      className={cn(CELL, "text-right text-sm tabular-nums")}
-                    >
-                      {prospect.ticketSize ?? (
-                        <span className="text-muted-foreground">—</span>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
+                      </TableCell>
+                      <TableCell
+                        className={CELL}
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <StageSelect
+                          value={prospect.stage}
+                          onChange={(stage) =>
+                            void update.updateProspect(prospect, { stage })
+                          }
+                        />
+                      </TableCell>
+                      <TableCell
+                        className={CELL}
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <OwnerSelect
+                          owner={prospect.owner}
+                          members={members.data ?? []}
+                          onChange={(ownerUserId) =>
+                            void update.updateProspect(prospect, {
+                              ownerUserId,
+                            })
+                          }
+                        />
+                      </TableCell>
+                      <TableCell
+                        className={CELL}
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <IntroCell
+                          prospect={prospect}
+                          pipeline={pipeline}
+                          now={now}
+                          onOpenSheet={(from) => openSheet(contact.id, from)}
+                        />
+                      </TableCell>
+                      <TableCell className={cn(CELL, "text-sm")}>
+                        {contact.lastContactAt ? (
+                          <div className="flex flex-col gap-0.5">
+                            <span className="tabular-nums">
+                              {format.relativeTime(
+                                new Date(contact.lastContactAt),
+                                now,
+                              )}
+                            </span>
+                            {contact.replyState ? (
+                              <ReplyChip
+                                state={contact.replyState}
+                                since={contact.awaitingReplySince}
+                                now={now}
+                                plain
+                              />
+                            ) : null}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">
+                            {t("noTouch")}
+                          </span>
+                        )}
+                      </TableCell>
+                      <TableCell className={cn(CELL, "text-sm")}>
+                        <RoomSummary visit={prospect.dataRoom} now={now} />
+                      </TableCell>
+                      <TableCell
+                        className={cn(CELL, "text-right text-sm tabular-nums")}
+                      >
+                        {prospect.ticketSize ?? (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
+              )}
             </TableBody>
           </Table>
         </div>

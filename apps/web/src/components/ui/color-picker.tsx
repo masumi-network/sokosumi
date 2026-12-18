@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { useUiMessages } from "@/components/ui/use-ui-messages"
 import { cn } from "@/lib/utils"
 
 interface ColorPickerProps {
@@ -32,14 +33,18 @@ const ColorPicker = React.forwardRef<HTMLInputElement, ColorPickerProps>(
       disabled,
       className,
       label,
-      placeholder = "Select color",
-      presetsLabel = "Preset Colors",
+      placeholder,
+      presetsLabel,
       id,
       "aria-describedby": ariaDescribedBy,
       "aria-invalid": ariaInvalid,
     },
     ref,
   ) => {
+    const t = useUiMessages()
+    const colorInputId = React.useId()
+    const resolvedPlaceholder = placeholder ?? t("colorPlaceholder")
+    const resolvedPresetsLabel = presetsLabel ?? t("presetColors")
     const [internalValue, setInternalValue] = React.useState(value)
     const [isOpen, setIsOpen] = React.useState(false)
 
@@ -82,7 +87,7 @@ const ColorPicker = React.forwardRef<HTMLInputElement, ColorPickerProps>(
     return (
       <div className={cn("space-y-2", className)}>
         {label && (
-          <Label htmlFor="color-input" className="text-sm font-medium">
+          <Label htmlFor={id ?? colorInputId} className="text-sm font-medium">
             {label}
           </Label>
         )}
@@ -97,7 +102,7 @@ const ColorPicker = React.forwardRef<HTMLInputElement, ColorPickerProps>(
               className={cn("w-full justify-start text-left font-normal", !internalValue && "text-muted-foreground")}
             >
               <div className="mr-2 size-4 rounded border border-border" style={{ backgroundColor: internalValue }} />
-              {internalValue || placeholder}
+              {internalValue || resolvedPlaceholder}
             </Button>
           </PopoverTrigger>
           <PopoverContent className="w-64 p-3" align="start">
@@ -106,8 +111,9 @@ const ColorPicker = React.forwardRef<HTMLInputElement, ColorPickerProps>(
               <div className="flex items-center space-x-2">
                 <input
                   ref={ref}
-                  id="color-input"
+                  id={colorInputId}
                   type="color"
+                  aria-label={t("colorPickerInput")}
                   // A native color input cannot hold "", so an unset color shows black.
                   value={internalValue || "#000000"}
                   onChange={handleColorInputChange}
@@ -121,13 +127,14 @@ const ColorPicker = React.forwardRef<HTMLInputElement, ColorPickerProps>(
                   onBlur={onBlur}
                   disabled={disabled}
                   placeholder="#000000"
+                  aria-label={t("colorHexInput")}
                   className="flex-1 font-mono"
                 />
               </div>
 
               {/* Preset colors */}
               <div>
-                <Label className="text-xs font-medium text-muted-foreground mb-2 block">{presetsLabel}</Label>
+                <Label className="text-xs font-medium text-muted-foreground mb-2 block">{resolvedPresetsLabel}</Label>
                 <div className="grid grid-cols-6 gap-2">
                   {presetColors.map((color) => (
                     <button
@@ -136,13 +143,13 @@ const ColorPicker = React.forwardRef<HTMLInputElement, ColorPickerProps>(
                       onClick={() => handleColorChange(color)}
                       disabled={disabled}
                       className={cn(
-                        "size-8 rounded border-2 transition-[border-color,box-shadow,opacity,scale] hover:scale-105 disabled:cursor-not-allowed disabled:opacity-50",
+                        "size-8 rounded border-2 transition-[border-color,opacity] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50",
                         internalValue === color
                           ? "border-ring ring-2 ring-ring ring-offset-2 ring-offset-background"
                           : "border-border hover:border-ring",
                       )}
                       style={{ backgroundColor: color }}
-                      aria-label={`Select color ${color}`}
+                      aria-label={t("selectColor", { color })}
                     />
                   ))}
                 </div>

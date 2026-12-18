@@ -5,6 +5,7 @@ import { KeyRound } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ComponentProps, useCallback, useState } from "react";
 import {
+  createButton,
   GoogleLoginButton,
   MicrosoftLoginButton,
   XLoginButton,
@@ -12,7 +13,7 @@ import {
 import { toast } from "sonner";
 
 import { LastUsedBadge, LastUsedName } from "@/auth/components/last-used-badge";
-import { XIcon } from "@/components/social-icons";
+import { ClaudeIcon, XIcon } from "@/components/social-icons";
 import { Button } from "@/components/ui/button";
 import { ButtonLoadingBar } from "@/components/ui/button-loading-bar";
 import { useConditionalPasskeyAutofill } from "@/hooks/effects/use-conditional-passkey-autofill";
@@ -37,6 +38,11 @@ interface SocialButtonsProps {
   lastUsedMethod?: LastUsedAuthMethod | null;
   showPasskey?: boolean;
   xSignInEnabled?: boolean | undefined;
+  /**
+   * Sign in with Claude, offered only on CMO.xyz's MCP sign-in (ADR 0097).
+   * Core starts it by itself for Claude's `idp_hint`, so the page never does.
+   */
+  claudeSignInEnabled?: boolean | undefined;
   /** Which intent the provider buttons report to Vercel Analytics. */
   eventType?: "signIn" | "signUp";
   /** Another sign-in is starting, e.g. with the email; every button waits. */
@@ -45,12 +51,20 @@ interface SocialButtonsProps {
   onPendingChange?: (pending: boolean) => void;
 }
 
+const ClaudeLoginButton = createButton();
+
 const socialButtons: Array<{
   key: SocialButtonProviderId;
   name: string;
   Button: React.FC<ComponentProps<typeof GoogleLoginButton>>;
   icon?: ComponentProps<typeof GoogleLoginButton>["icon"];
 }> = [
+  {
+    key: "claude",
+    name: "Claude",
+    Button: ClaudeLoginButton,
+    icon: ClaudeIcon,
+  },
   {
     key: "google",
     name: "Google",
@@ -83,6 +97,7 @@ export default function SocialButtons({
   lastUsedMethod,
   showPasskey,
   xSignInEnabled,
+  claudeSignInEnabled,
   eventType,
   disabled,
   onPendingChange,
@@ -169,7 +184,11 @@ export default function SocialButtons({
   return (
     <div className="flex flex-col gap-3">
       {socialButtons
-        .filter(({ key }) => key !== "twitter" || xSignInEnabled)
+        .filter(
+          ({ key }) =>
+            (key !== "twitter" || xSignInEnabled) &&
+            (key !== "claude" || claudeSignInEnabled),
+        )
         .map((socialButton) => {
           const isLastUsed = lastUsedMethod === socialButton.key;
           const isPending = pendingMethod === socialButton.key;

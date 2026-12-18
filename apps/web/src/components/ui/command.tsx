@@ -13,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { useUiMessages } from "@/components/ui/use-ui-messages"
 
 function Command({
   className,
@@ -31,8 +32,8 @@ function Command({
 }
 
 function CommandDialog({
-  title = "Command Palette",
-  description = "Search for a command to run...",
+  title,
+  description,
   children,
   contentProps,
   commandProps,
@@ -52,6 +53,10 @@ function CommandDialog({
   >
   onCloseAutoFocus?: React.ComponentProps<typeof DialogContent>["onCloseAutoFocus"]
 }) {
+  const t = useUiMessages()
+  const resolvedTitle = title ?? t("commandPaletteTitle")
+  const resolvedDescription = description ?? t("commandPaletteDescription")
+
   return (
     <Dialog {...props}>
       <DialogContent
@@ -63,8 +68,8 @@ function CommandDialog({
         <DialogHeader
           className={showHeader ? "px-4 pt-4 pr-12 text-left" : "sr-only"}
         >
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
+          <DialogTitle>{resolvedTitle}</DialogTitle>
+          <DialogDescription>{resolvedDescription}</DialogDescription>
         </DialogHeader>
         <Command
           className="[&_[cmdk-group-heading]]:text-muted-foreground **:data-[slot=command-input-wrapper]:h-12 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group]]:px-2 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-input-wrapper]_svg]:size-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]>svg]:size-4"
@@ -126,7 +131,7 @@ function CommandList({
     <CommandPrimitive.List
       data-slot="command-list"
       className={cn(
-        "app-scrollbar max-h-[300px] scroll-py-1 overflow-x-hidden overflow-y-auto",
+        "app-scrollbar max-h-[300px] scroll-py-1 overflow-x-hidden overflow-y-auto overscroll-contain",
         className
       )}
       {...props}

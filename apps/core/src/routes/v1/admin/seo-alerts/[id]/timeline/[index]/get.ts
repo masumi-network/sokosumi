@@ -42,7 +42,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       c.header("Cache-Control", "private, no-store");
       const result = await readAdminSeoStep(id, index, user.userId);
       if (!result) throw notFound("Snapshot unavailable");
-      return ok(c, result);
+      // Verify the exact span before emitting any bytes. Stream the usual success
+      // envelope so the serverless response buffer cannot truncate large steps.
+      const response = ok(c, result);
+      const body = await response.blob();
+      return new Response(body.stream(), response) as typeof response;
     },
   );
 }

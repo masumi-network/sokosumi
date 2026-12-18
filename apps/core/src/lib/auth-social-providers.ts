@@ -125,6 +125,21 @@ export async function mapClaudeProfileToUser(profile: GenericOAuthUserInfo) {
   };
 }
 
+/**
+ * What `/auth/social-providers` tells Web: which optional buttons to show.
+ * X and Claude each need both credentials; Claude's button shows only on
+ * CMO.xyz's MCP sign-in (ADR 0097).
+ */
+export function signInProviderFlags(
+  credentials: Parameters<typeof getTwitterProviderOptions>[0] &
+    Parameters<typeof getClaudeProviderConfig>[0],
+): { twitter: boolean; claude: boolean } {
+  return {
+    twitter: Boolean(getTwitterProviderOptions(credentials)),
+    claude: Boolean(getClaudeProviderConfig(credentials)),
+  };
+}
+
 export const socialProviderOptions = {
   google: {
     clientId: env.GOOGLE_CLIENT_ID,

@@ -34,6 +34,7 @@ import { getProjectFilterOptions } from "@/lib/helpers/project-filter-options";
 import { PREFETCHED_CONTENT_STALE_SECONDS } from "@/lib/navigation/prefetched-content-stale-time";
 import { isNewsletterEnabled } from "@/lib/newsletter-access.server";
 import { zonedDateTimeLocalToUtc } from "@/lib/schedules/zoned-datetime";
+import { reportCalendarConnectionsError } from "@/lib/sentry/report-calendar-connections-error";
 import { projectService } from "@/lib/services/project.service";
 import { taskService } from "@/lib/services/task.service";
 import type { CoworkerOption } from "@/lib/types/coworker";
@@ -339,6 +340,7 @@ export async function readWorkspaceCalendarPage(
           .then((result) => result.data)
           .catch((error: unknown) => {
             unstable_rethrow(error);
+            reportCalendarConnectionsError(error);
             return [] as CalendarConnection[];
           }),
     entriesRead,

@@ -3220,6 +3220,7 @@ describe("commercial production", () => {
       ...request,
       idempotencyKey: "cmo-commercial:2026-12-17:1",
       durationSeconds: 30 as const,
+      aspectRatio: "16:9" as const,
       forCmoMonth: true,
     };
     const plan = {

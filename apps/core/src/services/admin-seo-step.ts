@@ -44,7 +44,6 @@ export async function readAdminSeoStep(
       data.span.endMs !== step.endMs
     )
       return;
-    if (Buffer.byteLength(JSON.stringify({ json })) > 4_000_000) return;
     return { json };
   } catch {
     // Do not surface transport errors or upstream payloads in the admin UI.

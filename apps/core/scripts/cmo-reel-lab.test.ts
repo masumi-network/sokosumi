@@ -382,7 +382,7 @@ it.skipIf(!url)("makes one short video", { timeout: 1_800_000 }, async () => {
             format: ugcFormat.id,
             hook: result.script.hook,
             presenterId: character?.id ?? null,
-            closing,
+            closing: result.closing,
             hookTypes: (ugcFormat.liveExamples ?? []).flatMap((example) =>
               example.hookType ? [example.hookType] : [],
             ),

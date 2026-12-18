@@ -292,33 +292,14 @@ describe("statistics source and property recovery", () => {
     await user.click(screen.getByRole("tab", { name: "Traffic" }));
     await user.click(screen.getByRole("combobox", { name: "Source" }));
     await user.click(screen.getByRole("option", { name: "Google Analytics" }));
-    // Analytics has no one-click sync; its button opens the dialog on the displayed source.
-    await user.click(
-      screen.getAllByRole("button", { name: "Google connections" })[0],
-    );
-    const dialog = screen.getByRole("dialog");
-    const analytics = within(dialog).getByRole("region", {
-      name: "Google Analytics",
-    });
-    expect(analytics).toHaveAttribute("aria-current", "true");
-    await waitFor(() =>
-      expect(
-        within(analytics).getByRole("combobox", { name: "Property" }),
-      ).toHaveTextContent("Saved Analytics property"),
-    );
-    // No range and no traffic field: the dialog says what it reads. The saved source keeps its traffic.
-    expect(within(dialog).queryByLabelText("Start date")).toBeNull();
-    expect(
-      within(dialog).queryByRole("combobox", { name: "Traffic" }),
-    ).toBeNull();
-    expect(
-      within(analytics).getByTestId("seo-statistics-reads-ga4"),
-    ).toHaveTextContent("Reads the last 90 days of all website traffic.");
-    await user.click(
-      within(dialog).getAllByRole("button", { name: "Close" })[0],
-    );
+    // The card has no button of its own: the accounts open from the header menu, on every source.
     await openStatisticsSetup(user);
     const generic = screen.getByRole("dialog");
+    // No range and no traffic field: the dialog says what it reads. The saved source keeps its traffic.
+    expect(within(generic).queryByLabelText("Start date")).toBeNull();
+    expect(
+      within(generic).queryByRole("combobox", { name: "Traffic" }),
+    ).toBeNull();
     const search = within(generic).getByRole("region", {
       name: "Search Console",
     });

@@ -2754,7 +2754,12 @@ export async function syncCmoProduction(
       waitUntil(
         runAsBackgroundWork(() =>
           commercialStarts(async () => {
-            if (shouldContinue()) await keepCmoCommercials(cuso, now);
+            if (!shouldContinue()) return;
+            await keepCmoCommercials(cuso, now);
+            const { settleCmoCommercialReview } = await import(
+              "@/services/cmo-commercials.service"
+            );
+            await settleCmoCommercialReview(cuso.projectId, now);
           }).catch(syncStepFailed(undefined, "commercial")),
         ),
       );

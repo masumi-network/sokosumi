@@ -104,7 +104,9 @@ test("a Task sent to chat shows its card; an unreadable link does not", async ({
   );
   // Touch keyboards take Enter as a new line: press Send, as a person would.
   await page.getByRole("button", { name: "Send message" }).click();
-  const cardStatus = (await cardRead).status();
+  const cardResponse = await cardRead;
+  const cardStatus = cardResponse.status();
+  const cardBody: unknown = await cardResponse.json();
   const lastRow = page.getByRole("article").last();
   await lastRow.getByRole("link", { name: unreadable }).waitFor();
   const lastCards = await lastRow
@@ -113,6 +115,7 @@ test("a Task sent to chat shows its card; an unreadable link does not", async ({
     .count();
 
   assert.equal(cardStatus, 200, "no card is an answer, not an error");
+  assert.equal(cardBody, null, "the answer names no Task");
   assert.equal(lastCards, 0, "no card for a Task the reader cannot open");
   assert.deepEqual(errors, []);
 });

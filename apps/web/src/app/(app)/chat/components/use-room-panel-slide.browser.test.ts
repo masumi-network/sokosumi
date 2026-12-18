@@ -189,6 +189,7 @@ it("finishes closing while the room keeps rendering", async () => {
   // Faster than the 200ms slide, for longer than it, as a stream does.
   for (let renders = 0; renders < 10; renders += 1) {
     window.rerender();
+    // elapsed-time: renders arrive while the 200ms slide runs.
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   expect(window.panelSlot()).toBeNull();

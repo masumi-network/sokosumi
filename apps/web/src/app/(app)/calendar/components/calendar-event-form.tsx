@@ -494,6 +494,9 @@ export function CalendarEventForm({
                 className="h-8"
                 onChange={(event) => setEmail(event.target.value)}
                 onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing || event.keyCode === 229) {
+                    return;
+                  }
                   if (event.key === "Enter") {
                     event.preventDefault();
                     if (suggestions[0]) addGuest(suggestions[0].email!);

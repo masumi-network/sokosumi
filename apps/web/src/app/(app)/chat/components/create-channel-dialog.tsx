@@ -329,6 +329,12 @@ export function CreateChannelDialog({
                     setWizard(setName(wizard, event.target.value))
                   }
                   onKeyDown={(event) => {
+                    if (
+                      event.nativeEvent.isComposing ||
+                      event.keyCode === 229
+                    ) {
+                      return;
+                    }
                     if (event.key === "Enter") {
                       event.preventDefault();
                       handleAdvanceToPeople();
@@ -400,6 +406,12 @@ export function CreateChannelDialog({
                       setWizard(setSlug(wizard, event.target.value))
                     }
                     onKeyDown={(event) => {
+                      if (
+                        event.nativeEvent.isComposing ||
+                        event.keyCode === 229
+                      ) {
+                        return;
+                      }
                       if (event.key === "Enter") {
                         event.preventDefault();
                         handleAdvanceToPeople();

@@ -57,7 +57,11 @@ module.exports = async function handler(req, res) {
 
       if (statsOnly) {
         res.setHeader("Cache-Control", "public, s-maxage=60, stale-while-revalidate=300");
-        res.status(200).json({ ok: true, totalWaitlist });
+        res.status(200).json({
+          ok: true,
+          totalWaitlist,
+          acceptedInvites: parsed.filter((row) => row.status === "registered").length,
+        });
         return;
       }
 

@@ -62,6 +62,7 @@ export async function ProjectsPageContent({ searchParams }: ProjectsPageProps) {
 
   return (
     <div className={PROJECTS_PAGE_SHELL_CLASS}>
+      <h1 className="sr-only">{t("title")}</h1>
       <RefreshPrefetchedPage />
       <ProjectsView
         projects={projectsPage.projects}

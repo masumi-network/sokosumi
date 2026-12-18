@@ -12,6 +12,7 @@
 
 **They expect**
 
+- Tab stays in Share until you close it. A missing strategy link and a temporary loading failure have different recovery screens.
 - The recipient sees the 1-month-free price cut immediately upon opening the shared pricing link.
 - Self-referrals are rejected; webhook retries never double-credit.
 - No Sokosumi branding or links anywhere in the share flow.

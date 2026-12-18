@@ -82,7 +82,7 @@ export function DesignMdFileRow({
           href={designMdUrl}
           target="_blank"
           rel="noreferrer noopener"
-          className="absolute inset-0 rounded-lg outline-none"
+          className="focus-visible:ring-ring absolute inset-0 rounded-lg outline-hidden focus-visible:ring-2"
         >
           <span className="sr-only">{labels.rowDownload}</span>
         </a>

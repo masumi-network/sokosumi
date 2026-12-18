@@ -520,6 +520,47 @@ export async function seedPlaywrightUser({
 }
 
 /**
+ * One free Mainnet Agent the catalog lists, and the rate the catalog refuses
+ * to list without. The same row for every test: Web caches the catalog for all
+ * users, so an Agent added after the first read would not show.
+ */
+export async function seedPlaywrightCatalogAgent() {
+  const databaseUrl = playwrightDatabaseUrl();
+  const { default: pg } = await importFromCore("pg");
+  const id = "e2e-catalog-agent";
+  const name = "E2E Research Scout";
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      `INSERT INTO "mainnet"."CreditCost" (id, "updatedAt", unit, "centsPerUnit")
+       VALUES ($1, NOW(), $1, 1) ON CONFLICT DO NOTHING`,
+      [id],
+    );
+    await client.query(
+      `INSERT INTO "mainnet"."AgentPricing" (id, "updatedAt", "pricingType")
+       VALUES ($1, NOW(), 'FREE') ON CONFLICT DO NOTHING`,
+      [id],
+    );
+    await client.query(
+      `INSERT INTO "mainnet"."Agent" (
+         id, "updatedAt", "blockchainIdentifier", name, description,
+         "apiBaseUrl", "isShown", "lastUptimeCheck", "uptimeCount",
+         "uptimeCheckCount", "pricingId"
+       ) VALUES ($1, NOW(), $1, $2, 'Finds sources for a question.',
+         'https://agent.example.invalid', true, NOW(), 1, 1, $1)
+       ON CONFLICT DO NOTHING`,
+      [id, name],
+    );
+    await client.query("COMMIT");
+    return { name };
+  } finally {
+    await client.end();
+  }
+}
+
+/**
  * The sign-up code Core stored for this address: a disposable stack sends no
  * email. Core keeps it encrypted with the auth secret (`storeOTP`).
  *

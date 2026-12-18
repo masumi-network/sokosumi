@@ -2375,7 +2375,7 @@ export async function listMarketingStrategyPosts(
 ): Promise<MarketingStrategyPost[]> {
   // Thread parts and the Project are read beside the posts, not as relations
   // of them: Prisma loads a relation in a second round trip after the posts
-  // arrive, naming every post id (`docs/agents/coding-conventions.md`).
+  // arrive, naming every post id (`docs/agents/read-performance.md`).
   const [rows, threadParts, project] = await Promise.all([
     db.socialPost.findMany({
       where: { marketingStrategyId: version.id },

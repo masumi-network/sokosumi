@@ -90,3 +90,9 @@ Mainnet and Preprod get one schema each beside `shared`; a Network model is one 
 - The prepare step of CI's job `Test Core PostgreSQL` fails on a bare table or type name in a raw SQL statement under the paths in `SOURCE_PATHS` ([`scripts/prepare-raw-sql.ts`](../../apps/core/scripts/prepare-raw-sql.ts)) that it can resolve and prepare. It resolves a statement whose `${…}` holes are the helpers above or bound values. Add a path there when its raw SQL is qualified.
 - That step skips commands PostgreSQL cannot prepare (for example `LOCK TABLE`) and statements with a fragment it cannot resolve. A bare name there fails only in a test that runs that SQL on the split layout.
 - The job is not a required check today: a failure turns it red and does not block a merge.
+
+## Optional reads
+
+Paths in this section are relative to the repository root.
+
+- **Optional reads.** Use a nullable, scoped lookup so missing optional data leaves the rest of the response available. Keep the required lookup for callers that require the resource. Cover absent, out-of-scope and inactive records.

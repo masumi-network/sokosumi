@@ -212,23 +212,34 @@ export function localDateTimeToIso(
   if (!Number.isFinite(desiredUtcMs)) return null;
 
   try {
-    let guess = desiredUtcMs;
-    for (let step = 0; step < 3; step += 1) {
-      const parts = zonedParts(new Date(guess), timeZone);
-      const renderedMs = Date.UTC(
-        parts.year ?? year,
-        (parts.month ?? month) - 1,
-        parts.day ?? day,
-        parts.hour ?? hour,
-        parts.minute ?? minute,
+    if (typeof Temporal !== "undefined") {
+      const zoned = Temporal.ZonedDateTime.from(
+        { year, month, day, hour, minute, timeZone },
+        { disambiguation: "reject", overflow: "reject" },
       );
-      const diff = desiredUtcMs - renderedMs;
-      if (diff === 0) break;
-      guess += diff;
+      return new Date(zoned.epochMilliseconds).toISOString();
     }
-    return new Date(guess).toISOString();
+
+    // Browsers without Temporal: try the offsets on both sides of any
+    // clock change. A skipped minute has no matches, a repeated one has two.
+    const wallClock = (instant: number) => {
+      const p = zonedParts(new Date(instant), timeZone);
+      return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+    };
+    if (
+      new Date(desiredUtcMs).toISOString().slice(0, 16) !==
+      `${date.trim()}T${time.trim()}`
+    )
+      return null;
+    const matches = new Set<number>();
+    for (const sample of [desiredUtcMs - DAY_MS, desiredUtcMs + DAY_MS]) {
+      const instant = desiredUtcMs - (wallClock(sample) - sample);
+      if (wallClock(instant) === desiredUtcMs) matches.add(instant);
+    }
+    const [match] = matches;
+    return matches.size === 1 ? new Date(match).toISOString() : null;
   } catch {
-    return new Date(desiredUtcMs).toISOString();
+    return null;
   }
 }
 

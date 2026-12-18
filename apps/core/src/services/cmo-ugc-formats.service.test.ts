@@ -327,6 +327,29 @@ describe("cmo-ugc-formats.service", () => {
     expect(next.map((e) => e.slug)).toEqual(["b-showcase"]);
   });
 
+  it("stops every request when the caller's signal ends, and still returns the blueprint", async () => {
+    const signals: (AbortSignal | null | undefined)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: URL, init?: RequestInit) => {
+        signals.push(init?.signal);
+        init?.signal?.throwIfAborted();
+        return new Response("{}");
+      }),
+    );
+    const fmt = await resolveUgcFormatForPiece({
+      brief: "Show the upload flow for a brand nobody searched before",
+      brandContext: "Aborted lookup brand",
+      hasCharacter: true,
+      hasWebsiteVideo: false,
+      signal: AbortSignal.abort(),
+    });
+    expect(signals.length).toBeGreaterThan(0);
+    expect(signals.every((signal) => signal?.aborted)).toBe(true);
+    expect(fmt.id).toBeTruthy();
+    expect(fmt.liveExamples).toBeUndefined();
+  });
+
   it("returns no references, and the blueprint alone, when the API is down", async () => {
     vi.stubGlobal(
       "fetch",

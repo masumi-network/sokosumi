@@ -4,8 +4,11 @@ import {
   type SocialPostHumanReview,
 } from "@sokosumi/soko-bot";
 import {
+  SOCIAL_POST_FIRST_COMMENT_MAX,
   SOCIAL_POST_TEXT_LIMITS,
+  SOCIAL_POST_TEXT_MAX,
   type SocialPostProvider,
+  socialPostFirstCommentLimit,
   socialPostProviderLabel,
   socialPostTextLength,
   socialPostTextLimit,
@@ -90,6 +93,81 @@ export interface ListAdminCmoReviewQueueInput {
   projectId?: string;
   provider?: string;
   limit: number;
+  cursor?: string;
+}
+
+interface QueueOrderKey {
+  id: string;
+  scheduledAt: Date | null;
+  createdAt: Date;
+}
+
+function compareQueueOrder(a: QueueOrderKey, b: QueueOrderKey): number {
+  if (a.scheduledAt && b.scheduledAt) {
+    const diff = a.scheduledAt.getTime() - b.scheduledAt.getTime();
+    if (diff !== 0) return diff;
+  } else if (a.scheduledAt !== b.scheduledAt) {
+    return a.scheduledAt ? -1 : 1;
+  }
+  const createdDiff = a.createdAt.getTime() - b.createdAt.getTime();
+  if (createdDiff !== 0) return createdDiff;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+async function resolveQueueStartIndex(
+  pendingKeys: readonly QueueOrderKey[],
+  rowKeys: readonly QueueOrderKey[],
+  cursor?: string,
+): Promise<number> {
+  if (!cursor) return 0;
+  const pendingIndex = pendingKeys.findIndex((item) => item.id === cursor);
+  if (pendingIndex >= 0) return pendingIndex + 1;
+
+  const cursorKey =
+    rowKeys.find((row) => row.id === cursor) ??
+    (await prisma.socialPost.findUnique({
+      where: { id: cursor },
+      select: { id: true, scheduledAt: true, createdAt: true },
+    }));
+  if (!cursorKey) return pendingKeys.length;
+
+  const nextIndex = pendingKeys.findIndex(
+    (item) => compareQueueOrder(item, cursorKey) > 0,
+  );
+  return nextIndex >= 0 ? nextIndex : pendingKeys.length;
+}
+
+function assertTextFieldWithinProviderLimit(input: {
+  value: string;
+  provider: string;
+  subscriptionType?: string | null;
+  fieldLabel: "Text" | "First comment";
+  getLimit: (
+    provider: SocialPostProvider,
+    subscriptionType?: string | null,
+  ) => number | null;
+  fallbackMax: number;
+}): void {
+  if (!isSocialPostProvider(input.provider)) {
+    if (input.value.length > input.fallbackMax) {
+      throw badRequest(
+        `${input.fieldLabel} must be at most ${input.fallbackMax.toLocaleString("en-US")} characters`,
+      );
+    }
+    return;
+  }
+  const limit = input.getLimit(input.provider, input.subscriptionType);
+  const label = socialPostProviderLabel(input.provider);
+  if (limit === null) {
+    throw badRequest(
+      `${label} does not support ${input.fieldLabel.toLowerCase()}s`,
+    );
+  }
+  if (socialPostTextLength(input.provider, input.value) > limit) {
+    throw badRequest(
+      `${input.fieldLabel} must be at most ${limit.toLocaleString("en-US")} characters for ${label}`,
+    );
+  }
 }
 
 export async function listAdminCmoReviewQueue(
@@ -115,7 +193,9 @@ export async function listAdminCmoReviewQueue(
       projectId: true,
       provider: true,
       text: true,
+      firstComment: true,
       scheduledAt: true,
+      createdAt: true,
       status: true,
       revision: true,
       updatedAt: true,
@@ -136,8 +216,17 @@ export async function listAdminCmoReviewQueue(
     { projectId: string; businessName: string; pendingCount: number }
   >();
   const pending = [];
+  const pendingKeys: QueueOrderKey[] = [];
+  const rowKeys: QueueOrderKey[] = [];
 
   for (const row of rows) {
+    const orderKey: QueueOrderKey = {
+      id: row.id,
+      scheduledAt: row.scheduledAt,
+      createdAt: row.createdAt ?? row.updatedAt,
+    };
+    rowKeys.push(orderKey);
+
     if (row.text.trim().length === 0) continue;
     const planning = parseSocialPostPlanning(row.planning);
     if (!postWritten({ text: row.text, provider: row.provider }, planning)) {
@@ -172,6 +261,11 @@ export async function listAdminCmoReviewQueue(
     if (input.projectId && row.projectId !== input.projectId) continue;
     if (input.provider && row.provider !== input.provider) continue;
 
+    pendingKeys.push({
+      id: row.id,
+      scheduledAt: row.scheduledAt,
+      createdAt: row.createdAt ?? row.updatedAt,
+    });
     pending.push({
       id: row.id,
       projectId: row.projectId,
@@ -181,6 +275,7 @@ export async function listAdminCmoReviewQueue(
       title: planning?.title ?? row.text.trim().slice(0, 80),
       pillar: planning?.pillar ?? null,
       text: row.text,
+      firstComment: row.firstComment ?? null,
       scheduledAt: row.scheduledAt,
       status: row.status,
       media: mediaRefs.map((ref) => ({
@@ -195,10 +290,21 @@ export async function listAdminCmoReviewQueue(
     a.businessName.localeCompare(b.businessName),
   );
 
+  const startIndex = await resolveQueueStartIndex(
+    pendingKeys,
+    rowKeys,
+    input.cursor,
+  );
+  const page = pending.slice(startIndex, startIndex + input.limit);
+  const hasMore = startIndex + page.length < pending.length;
+  const nextCursor =
+    hasMore && page.length > 0 ? page[page.length - 1].id : null;
+
   return {
-    items: pending.slice(0, input.limit),
+    items: page,
     totalPending: pending.length,
     projects,
+    nextCursor,
   };
 }
 
@@ -265,12 +371,29 @@ export async function approveAdminCmoReviewPost(
   });
 }
 
+export interface RewriteAdminCmoReviewPostInput {
+  text?: string;
+  firstComment?: string | null;
+}
+
 export async function rewriteAdminCmoReviewPost(
   postId: string,
-  text: string,
+  input: RewriteAdminCmoReviewPostInput,
   now: Date = new Date(),
 ) {
-  const trimmedText = text.trim();
+  const trimmedText = input.text?.trim();
+  if (input.text === undefined && input.firstComment === undefined) {
+    throw badRequest("Provide text or firstComment");
+  }
+  if (input.text !== undefined && (!trimmedText || trimmedText.length === 0)) {
+    throw badRequest("Text is required");
+  }
+
+  let nextFirstComment: string | null | undefined;
+  if (input.firstComment !== undefined) {
+    const trimmedComment = input.firstComment?.trim() ?? "";
+    nextFirstComment = trimmedComment.length > 0 ? trimmedComment : null;
+  }
 
   return prisma.$transaction(async (tx) => {
     const post = await tx.socialPost.findUnique({
@@ -278,6 +401,8 @@ export async function rewriteAdminCmoReviewPost(
       select: {
         id: true,
         provider: true,
+        text: true,
+        firstComment: true,
         status: true,
         revision: true,
         planning: true,
@@ -299,17 +424,42 @@ export async function rewriteAdminCmoReviewPost(
       );
     }
 
-    if (isSocialPostProvider(post.provider)) {
-      const limit = socialPostTextLimit(
-        post.provider,
-        post.socialConnection?.subscriptionType,
+    const effectiveText = trimmedText ?? post.text ?? "";
+    if (effectiveText.trim().length === 0) {
+      throw badRequest("Text is required");
+    }
+
+    const rawPlanning = asPlanningRecord(post.planning);
+    const parsedPlanning = parseSocialPostPlanning(post.planning);
+    if (
+      trimmedText === undefined &&
+      !postWritten({ text: post.text, provider: post.provider }, parsedPlanning)
+    ) {
+      throw conflict(
+        "Post copy is still a placeholder; include text to approve it",
       );
-      if (socialPostTextLength(post.provider, trimmedText) > limit) {
-        const label = socialPostProviderLabel(post.provider);
-        throw badRequest(
-          `Text must be at most ${limit.toLocaleString("en-US")} characters for ${label}`,
-        );
-      }
+    }
+
+    if (trimmedText !== undefined) {
+      assertTextFieldWithinProviderLimit({
+        value: trimmedText,
+        provider: post.provider,
+        subscriptionType: post.socialConnection?.subscriptionType,
+        fieldLabel: "Text",
+        getLimit: socialPostTextLimit,
+        fallbackMax: SOCIAL_POST_TEXT_MAX,
+      });
+    }
+
+    if (nextFirstComment !== undefined && nextFirstComment !== null) {
+      assertTextFieldWithinProviderLimit({
+        value: nextFirstComment,
+        provider: post.provider,
+        subscriptionType: post.socialConnection?.subscriptionType,
+        fieldLabel: "First comment",
+        getLimit: socialPostFirstCommentLimit,
+        fallbackMax: SOCIAL_POST_FIRST_COMMENT_MAX,
+      });
     }
 
     requireCompleteCmoPostMedia(
@@ -322,11 +472,9 @@ export async function rewriteAdminCmoReviewPost(
       reviewedAt: now.toISOString(),
       note: null,
     };
-    const rawPlanning = asPlanningRecord(post.planning);
-    const parsedPlanning = parseSocialPostPlanning(post.planning);
     const nextPlanning = {
       ...rawPlanning,
-      textAuthored: true,
+      ...(trimmedText !== undefined ? { textAuthored: true } : {}),
       humanReview,
     };
 
@@ -337,7 +485,10 @@ export async function rewriteAdminCmoReviewPost(
         status: { in: [...REVIEWABLE_STATUSES] },
       },
       data: {
-        text: trimmedText,
+        ...(trimmedText !== undefined ? { text: trimmedText } : {}),
+        ...(nextFirstComment !== undefined
+          ? { firstComment: nextFirstComment }
+          : {}),
         planning: jsonInput(nextPlanning),
         revision: { increment: 1 },
       },
@@ -348,7 +499,7 @@ export async function rewriteAdminCmoReviewPost(
       );
     }
 
-    if (post.marketingStrategyId) {
+    if (trimmedText !== undefined && post.marketingStrategyId) {
       const strategy = await tx.marketingStrategy.findUnique({
         where: { id: post.marketingStrategyId },
         select: { id: true, updatedAt: true, plan: true },
@@ -387,7 +538,11 @@ export async function rewriteAdminCmoReviewPost(
 
     return {
       id: post.id,
-      text: trimmedText,
+      text: effectiveText,
+      firstComment:
+        nextFirstComment !== undefined
+          ? nextFirstComment
+          : (post.firstComment ?? null),
       status: post.status,
       revision: post.revision + 1,
       humanReview,

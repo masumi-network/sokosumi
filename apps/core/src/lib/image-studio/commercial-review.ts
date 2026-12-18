@@ -1,3 +1,4 @@
+import { failOpen } from "@/lib/fail-open";
 import { commercialEdit, FILM_FPS, type Film } from "./commercial-board";
 import {
   type LaunchPlan,
@@ -79,6 +80,13 @@ export async function commercialReviewBlocker(
       contentLanguage: film.story.languageCode,
       hook: launch ? launch.script.hook : film.story.hook,
       durationSeconds: seconds,
+      format: launch
+        ? "horizontal 16:9 launch film (large type and drawn pictures cut fast, with short silent live-action shots, under a voiceover; no captions and no presenter, by design)"
+        : `${
+            film.brief.aspectRatio === "16:9"
+              ? "horizontal 16:9"
+              : "vertical 9:16"
+          } brand commercial (live-action footage and the real product under a voiceover, with no presenter speaking to camera)`,
       beatSummary: launch
         ? launchBeats(launch, seconds)
         : ordinaryBeats(seconds),
@@ -94,7 +102,15 @@ export async function commercialReviewBlocker(
           )
           .join(" | ")
       : null;
-  } catch {
-    return null;
+  } catch (error) {
+    return failOpen(
+      null,
+      { operation: "cmo_commercial_review" },
+      {
+        message: "The review of a finished commercial could not run",
+        why: "The reviewer call threw or timed out",
+        fix: "Nothing to do: the film is posted without a review. If it repeats, look up the error name and code under failure.",
+      },
+    )(error);
   }
 }
