@@ -6874,6 +6874,10 @@
             "title": "Revisión CMO (Alexa-In-The-Loop)",
             "description": "Revisa, reescribe o regenera las próximas publicaciones de CMO antes de que salgan."
           },
+          "referenceLibrary": {
+            "title": "Biblioteca de referencias",
+            "description": "Revisa las imágenes de las que Cuso toma estilos de anuncios, una a una o en lote."
+          },
           "cmoWaitlist": {
             "title": "Lista de espera CMO",
             "description": "Gestiona registros de la lista de espera de CMO.XYZ, referidos, cartas Cuso e invitaciones VIP."
@@ -9170,6 +9174,88 @@
           "facebook": "Facebook",
           "tiktok": "TikTok",
           "youtube": "YouTube"
+        }
+      },
+      "ReferenceLibrary": {
+        "title": "Biblioteca de referencias",
+        "description": "Las imágenes eliminadas salen al instante de la búsqueda de estilos de Cuso y se pueden restaurar.",
+        "loadFailed": "No se pudo cargar la biblioteca de referencias. Recarga la página.",
+        "views": {
+          "label": "Vista",
+          "review": "Revisar",
+          "library": "Biblioteca"
+        },
+        "filters": {
+          "priority": "Prioridad",
+          "allPriorities": "Todas",
+          "kind": "Tipo",
+          "allKinds": "Todos los tipos"
+        },
+        "progress": "{reviewed} de {total} revisadas",
+        "sessionCount": "{count} en esta sesión",
+        "actions": {
+          "remove": "Eliminar",
+          "keep": "Conservar",
+          "unsure": "Dudosa",
+          "undo": "Deshacer",
+          "restore": "Restaurar"
+        },
+        "shortcutsHint": "← o J eliminar · → o K conservar · S dudosa · U deshacer",
+        "announce": {
+          "KEPT": "Conservada: {title}",
+          "REMOVED": "Eliminada: {title}",
+          "UNSURE": "Marcada como dudosa: {title}",
+          "PENDING": "Deshecho: {title}"
+        },
+        "reviewFailed": "No se pudo guardar la revisión. La tarjeta ha vuelto.",
+        "undoFailed": "No se pudo deshacer la revisión.",
+        "claimFailed": "No se pudieron cargar más imágenes.",
+        "loadingCards": "Cargando más imágenes…",
+        "emptyTitle": "No queda nada por revisar en esta prioridad",
+        "emptyDescription": "Otros revisores reservan sus tarjetas durante 15 minutos, así que algunas pueden volver más tarde.",
+        "nextPriority": "Revisar prioridad {priority}",
+        "imageUnavailable": "Imagen no disponible",
+        "untitled": "Sin título",
+        "meta": {
+          "usable": "Utilidad {usable} de 5",
+          "priority": "Prioridad {priority}",
+          "reviewed": "{status} por {name}, {date}"
+        },
+        "statuses": {
+          "PENDING": "Pendientes",
+          "KEPT": "Conservadas",
+          "UNSURE": "Dudosas",
+          "REMOVED": "Eliminadas"
+        },
+        "flags": {
+          "in_use": "En uso",
+          "low_res": "Baja resolución",
+          "extreme_aspect": "Proporción extrema",
+          "doubt_words": "Descripción dudosa",
+          "unknown_era": "Época desconocida",
+          "no_suits": "Sin usos indicados",
+          "duplicate_source": "Fuente duplicada"
+        },
+        "grid": {
+          "count": "{count, plural, one {# imagen} other {# imágenes}}",
+          "pagination": "Páginas",
+          "previous": "Anterior",
+          "next": "Siguiente",
+          "selected": "{count} seleccionadas",
+          "clear": "Quitar selección",
+          "select": "Seleccionar {title}",
+          "open": "Abrir {title}",
+          "empty": "No hay imágenes con este estado",
+          "removedBy": "Eliminada por {name}",
+          "done": {
+            "KEPT": "{count, plural, one {# imagen conservada} other {# imágenes conservadas}}",
+            "REMOVED": "{count, plural, one {# imagen eliminada} other {# imágenes eliminadas}}",
+            "UNSURE": "{count, plural, one {# imagen marcada como dudosa} other {# imágenes marcadas como dudosas}}",
+            "PENDING": "{count, plural, one {# imagen vuelve a pendientes} other {# imágenes vuelven a pendientes}}"
+          },
+          "restored": "{count, plural, one {# imagen restaurada} other {# imágenes restauradas}}",
+          "undone": "Deshecho",
+          "reviewFailed": "No se pudieron actualizar las imágenes."
         }
       },
       "CmoWaitlist": {

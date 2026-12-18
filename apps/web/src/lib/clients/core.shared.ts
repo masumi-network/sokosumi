@@ -44,6 +44,7 @@ import type {
   AddNewsletterSubscribersFromContactsRequest,
   AgentStatus,
   AggregateAdminTaskX402PaymentsByAgentData,
+  ClaimAdminReferenceImagesData,
   CreateAdminBadgeCampaignData,
   CreateAdminCmoWaitlistEntryData,
   CreateAdminVendorData,
@@ -122,6 +123,7 @@ import type {
   GetWorkspacesSocialPostsData,
   ImportNewsletterSubscribersRequest,
   ListAdminCmoReviewQueueData,
+  ListAdminReferenceImagesData,
   ListAdminTaskX402PaymentsData,
   ListChatPeopleData,
   NewsletterIssueRevisionRequest,
@@ -208,6 +210,7 @@ import type {
   RefundAdminTaskX402PaymentData,
   RegenerateAdminCmoReviewPostData,
   ResolveAdminTaskX402PaymentData,
+  ReviewAdminReferenceImagesData,
   RewriteAdminCmoReviewPostData,
   ScheduleNewsletterIssueRequest,
   SubscribeNewsletterRequest,
@@ -225,6 +228,7 @@ import {
   approveAdminCmoReviewPost as coreApproveAdminCmoReviewPost,
   archiveAdminMatchedChannel as coreArchiveAdminMatchedChannel,
   assignAdminOrganizationMemberSeat as coreAssignAdminOrganizationMemberSeat,
+  claimAdminReferenceImages as coreClaimAdminReferenceImages,
   claimCoupon as coreClaimCoupon,
   createAdminBadgeCampaign as coreCreateAdminBadgeCampaign,
   createAdminCmoWaitlistEntry as coreCreateAdminCmoWaitlistEntry,
@@ -284,6 +288,7 @@ import {
   getAdminMatchedChannel as coreGetAdminMatchedChannel,
   getAdminOrganizationBySlug as coreGetAdminOrganizationBySlug,
   getAdminOrganizationPreprodAccess as coreGetAdminOrganizationPreprodAccess,
+  getAdminReferenceImageSummary as coreGetAdminReferenceImageSummary,
   getAdminTask as coreGetAdminTask,
   getAdminUserPreprodAccess as coreGetAdminUserPreprodAccess,
   getAgents as coreGetAgents,
@@ -448,6 +453,7 @@ import {
   listAdminMatchedChannels as coreListAdminMatchedChannels,
   listAdminOrganizationMembers as coreListAdminOrganizationMembers,
   listAdminOrganizations as coreListAdminOrganizations,
+  listAdminReferenceImages as coreListAdminReferenceImages,
   listAdminTasks as coreListAdminTasks,
   listAdminTaskX402Payments as coreListAdminTaskX402Payments,
   listAdminUsers as coreListAdminUsers,
@@ -627,6 +633,7 @@ import {
   resolveAdminTaskX402Payment as coreResolveAdminTaskX402Payment,
   restoreAdminMatchedChannel as coreRestoreAdminMatchedChannel,
   restoreProjectCompetitor as coreRestoreProjectCompetitor,
+  reviewAdminReferenceImages as coreReviewAdminReferenceImages,
   revokeCoworkerWorkspaceAccessAsPlatformAdmin as coreRevokeCoworkerWorkspaceAccessAsPlatformAdmin,
   rewriteAdminCmoReviewPost as coreRewriteAdminCmoReviewPost,
   runProjectCompetitorCheck as coreRunProjectCompetitorCheck,
@@ -6013,6 +6020,69 @@ export function createCoreClient(getClient: GetCoreClient) {
     return response.data;
   }
 
+  async function listAdminReferenceImages(
+    query?: ListAdminReferenceImagesData["query"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreListAdminReferenceImages({
+          client,
+          query,
+          cache: "no-store",
+        }),
+      "Failed to list reference images",
+    );
+  }
+
+  async function claimAdminReferenceImages(
+    body: NonNullable<ClaimAdminReferenceImagesData["body"]>,
+  ) {
+    const response = await executeCoreOperation(
+      getClient,
+      (client) =>
+        coreClaimAdminReferenceImages({
+          client,
+          body,
+          cache: "no-store",
+        }),
+      "Failed to claim reference images",
+    );
+
+    return response.data;
+  }
+
+  async function reviewAdminReferenceImages(
+    body: NonNullable<ReviewAdminReferenceImagesData["body"]>,
+  ) {
+    const response = await executeCoreOperation(
+      getClient,
+      (client) =>
+        coreReviewAdminReferenceImages({
+          client,
+          body,
+          cache: "no-store",
+        }),
+      "Failed to review reference images",
+    );
+
+    return response.data;
+  }
+
+  async function getAdminReferenceImageSummary() {
+    const response = await executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetAdminReferenceImageSummary({
+          client,
+          cache: "no-store",
+        }),
+      "Failed to load the reference library summary",
+    );
+
+    return response.data;
+  }
+
   async function listAdminCmoWaitlist() {
     const response = await executeCoreOperation(
       getClient,
@@ -7742,6 +7812,10 @@ export function createCoreClient(getClient: GetCoreClient) {
     approveAdminCmoReviewPost,
     rewriteAdminCmoReviewPost,
     regenerateAdminCmoReviewPost,
+    listAdminReferenceImages,
+    claimAdminReferenceImages,
+    reviewAdminReferenceImages,
+    getAdminReferenceImageSummary,
     listAdminCmoWaitlist,
     createAdminCmoWaitlistEntry,
     updateAdminCmoWaitlistEntry,
