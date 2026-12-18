@@ -415,7 +415,7 @@ describe("a connected account that is gone", () => {
         undefined,
         "create X post session failed (400)",
         null,
-        "The connected account is in EXPIRED state",
+        "Connected account is not active (status: EXPIRED). Bearer [redacted]",
       ),
     ],
     [

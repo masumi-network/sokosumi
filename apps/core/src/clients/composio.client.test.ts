@@ -455,7 +455,7 @@ describe("projectComposioResponse", () => {
         {
           error: {
             message:
-              "Connected account is not active (status: EXPIRED). Bearer private-bearer-token",
+              "The media upload session expired. Bearer private-bearer-token",
           },
         },
         { status: 400 },
@@ -465,14 +465,13 @@ describe("projectComposioResponse", () => {
     expect(failure).toMatchObject({
       httpStatus: 400,
       message: "publish X post failed (400)",
-      providerMessage:
-        "Connected account is not active (status: EXPIRED). Bearer [redacted]",
+      providerMessage: "The media upload session expired. Bearer [redacted]",
     });
     expect(classifyPublishError(failure, "x")).toEqual({
       kind: "rejected",
       transient: false,
       summary:
-        "publish X post failed (400): Connected account is not active (status: EXPIRED). Bearer [redacted]",
+        "publish X post failed (400): The media upload session expired. Bearer [redacted]",
     });
     expect(logSetMock).toHaveBeenCalledWith({
       composio: {
