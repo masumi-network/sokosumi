@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import CouponForm from "@/components/credits/coupon-form";
@@ -66,6 +67,41 @@ describe("CouponForm", () => {
     await user.click(screen.getByRole("button", { name: "couponButton" }));
 
     expect(claimFreeCreditsWithCouponMock).not.toHaveBeenCalled();
+    expect(screen.getByText("Errors.couponRequired")).toBeInTheDocument();
+  });
+
+  it("shows a rejected code on the field instead of a toast", async () => {
+    const user = userEvent.setup();
+    claimFreeCreditsWithCouponMock.mockResolvedValue({
+      ok: false,
+      error: { code: "INVALID_COUPON" },
+    });
+    render(<CouponForm organization={null} />);
+
+    const input = screen.getByRole("textbox", { name: "couponLabel" });
+    await user.type(input, "SPRING");
+    await user.click(screen.getByRole("button", { name: "couponButton" }));
+
+    expect(await screen.findByText("Errors.invalidCoupon")).toBeInTheDocument();
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveFocus();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("shows an error when the request never reaches the server", async () => {
+    const user = userEvent.setup();
+    claimFreeCreditsWithCouponMock.mockRejectedValue(
+      new TypeError("Failed to fetch"),
+    );
+    render(<CouponForm organization={null} />);
+
+    await user.type(
+      screen.getByRole("textbox", { name: "couponLabel" }),
+      "SPRING",
+    );
+    await user.click(screen.getByRole("button", { name: "couponButton" }));
+
+    expect(toast.error).toHaveBeenCalledWith("Error.title");
   });
 
   it("renders the coupon expiry notice", () => {

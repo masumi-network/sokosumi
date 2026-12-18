@@ -10,6 +10,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
+import { toActionRejectionError } from "@/lib/actions/errors/action-error";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import { OrganizationErrorCode } from "@/lib/actions/errors/error-codes/organization";
 import { upgradeOrganizationSubscription } from "@/lib/actions/subscription/action";
@@ -188,7 +189,13 @@ export function OrganizationSubscriptionSection({
           plan: planName,
           returnPath,
           seats: checkoutSeats,
-        });
+        })
+          // A dropped connection rejects the action instead of returning an
+          // error; show the general error rather than nothing.
+          .catch((error: unknown) => ({
+            error: toActionRejectionError(error),
+            ok: false as const,
+          }));
         if (!result.ok) {
           handleSubscriptionActionError(result.error);
           return;
