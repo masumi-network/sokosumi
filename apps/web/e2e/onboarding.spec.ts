@@ -92,7 +92,7 @@ test("a new visitor signs up and meets their Soko Bot", async ({
     .getByTestId("email-step-detour")
     .getByText(mailbox.address, { exact: true })
     .waitFor();
-  // The link ignores a click in its first 400ms (a double-click guard).
+  // elapsed-time: the link ignores a click in its first 400ms (a double-click guard).
   await page.waitForTimeout(500);
   await page.getByRole("link", { name: "Create account" }).click();
   await expectStep(page, /\/signup/, "Create your account");
