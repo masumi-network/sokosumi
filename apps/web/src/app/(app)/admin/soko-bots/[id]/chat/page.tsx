@@ -38,7 +38,7 @@ export default async function AdminSokoBotChatPage({
 
   return (
     <div className="min-h-full w-full">
-      <div className="mx-auto max-w-6xl space-y-6 px-4 py-2">
+      <div className="w-full space-y-6 py-2">
         <AdminSokoBotHeader bot={bot} active="chat" />
         <AdminSokoBotChatView
           key={selected?.id ?? "none"}

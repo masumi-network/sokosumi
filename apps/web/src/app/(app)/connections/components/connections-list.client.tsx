@@ -44,6 +44,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useUiMessages } from "@/components/ui/use-ui-messages";
 import { useConnectionReturn } from "@/hooks/effects/use-connection-return";
 import {
   disconnectSokoBotIntegrationAction,
@@ -365,10 +366,13 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
 }
 
 export function ConnectionsListSkeleton() {
+  const tUi = useUiMessages();
+
   return (
     <section
       data-testid="connections-loading"
-      aria-label="Connections"
+      aria-label={tUi("connections")}
+      aria-busy="true"
       className="flex flex-col gap-4"
     >
       <div className="flex flex-col gap-1 px-1">
@@ -466,7 +470,8 @@ function ConnectionTile({
       action={
         connected && !reconnect ? (
           <Button
-            size="sm"
+            size="icon"
+            className="size-10 md:size-8"
             onClick={onOpen}
             aria-label={`${t("actions.manage")} ${c.name}`}
           >

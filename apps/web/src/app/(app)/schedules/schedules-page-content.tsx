@@ -22,8 +22,7 @@ export async function SchedulesPageContent({
 }: {
   searchParams: Promise<SchedulesSearchParams>;
 }) {
-  const params = await searchParams;
-  const cookieStore = await cookies();
+  const [params, cookieStore] = await Promise.all([searchParams, cookies()]);
   const defaultViewMode = parseSchedulesViewMode(
     cookieStore.get(SCHEDULES_VIEW_MODE_COOKIE_NAME)?.value,
   );

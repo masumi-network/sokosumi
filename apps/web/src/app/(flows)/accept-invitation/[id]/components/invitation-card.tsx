@@ -126,7 +126,7 @@ export function InvitationErrorCard({
         <div className="flex items-center gap-2">
           <AlertCircle className="text-destructive size-6" />
           <CardTitle className="text-destructive text-xl">
-            {t("title")}
+            <h1>{t("title")}</h1>
           </CardTitle>
         </div>
         <CardDescription>{t("description")}</CardDescription>

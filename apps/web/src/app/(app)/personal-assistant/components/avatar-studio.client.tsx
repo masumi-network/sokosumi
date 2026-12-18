@@ -327,7 +327,7 @@ export function AvatarStudio({
               onValueChange={(next) => next && setState(next as AvatarState)}
               className="flex-wrap justify-center"
             >
-              {[...AVATAR_STATES].reverse().map((s) => (
+              {AVATAR_STATES.toReversed().map((s) => (
                 <ToggleGroupItem
                   key={s}
                   value={s}

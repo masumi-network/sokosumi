@@ -407,7 +407,7 @@
   --semantic-success: #00d43b; /* Positive green (Proposed) */
   --semantic-success-foreground: #0c0c0c; /* Neutral 950 */
   /* Third-party link colours inside native-looking social post previews. */
-  --social-x-link: #1d9bf0;
+  --social-x-link: #0c7abf;
   --social-linkedin-link: #0a66c2;
   --social-instagram-link: #00376b;
   --social-facebook-link: #0866ff;
@@ -1254,22 +1254,24 @@ time {
     animation: none;
   }
 }
-/* Hover lifts a block one step of tint; no shadow. */
-.calendar-block:not(.calendar-block-busy):hover {
-  background: color-mix(
-    in srgb,
-    var(--k) calc(var(--calendar-tint) * 1.5),
-    var(--card)
-  );
+/* Hover lifts a block one step of tint on hover-capable pointers only; no shadow. */
+@media (hover: hover) {
+  .calendar-block:not(.calendar-block-busy):hover {
+    background: color-mix(
+      in srgb,
+      var(--k) calc(var(--calendar-tint) * 1.5),
+      var(--card)
+    );
+  }
+  .calendar-block-plain:hover {
+    background: var(--quinary);
+  }
 }
 /* A day's event in Month: a coloured dot and a line of text, no tint. */
 .calendar-block-plain {
   color: var(--foreground);
   background: none;
   font-weight: 400;
-}
-.calendar-block-plain:hover {
-  background: var(--quinary);
 }
 /* A selected block deepens its tint; no ring. */
 .calendar-block-selected {

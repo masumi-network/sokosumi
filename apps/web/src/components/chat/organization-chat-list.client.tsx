@@ -506,7 +506,7 @@ export function OrganizationChatList({
   }
 
   const sortedArchivedChannels = useMemo(() => {
-    return [...archivedRows].sort((a, b) =>
+    return archivedRows.toSorted((a, b) =>
       a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
     );
   }, [archivedRows]);

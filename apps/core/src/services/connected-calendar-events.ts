@@ -56,6 +56,7 @@ import {
 } from "@/services/connected-calendar-store";
 import {
   type ActiveIntegration,
+  activeIntegrationsForBot,
   fetchCalendarEvents,
   isGrantRevoked,
   readCalendarPages,
@@ -201,6 +202,10 @@ export interface ConnectedCalendarScope {
   viewerId: string;
   /** Only the viewer's own calendars. */
   ownOnly?: boolean;
+  /** Only this Soko Bot's connections. */
+  sokoBotId?: string;
+  /** Only this provider's connections. */
+  provider?: string;
 }
 
 /**
@@ -229,6 +234,12 @@ export interface ReadConnectedCalendarsOptions {
    * provider must be asked for; none is `loading`.
    */
   wait: boolean;
+  /**
+   * A provider copy older than this is never an answer: the read waits for
+   * the provider, and a calendar it cannot answer is `unreadable`. Without
+   * it a copy up to a day old is served while it is read again.
+   */
+  maxAgeMs?: number;
 }
 
 interface CalendarConnectionRow {
@@ -406,6 +417,8 @@ async function findConnections({
   workspaceId,
   viewerId,
   ownOnly,
+  sokoBotId,
+  provider,
 }: ConnectedCalendarScope): Promise<CalendarConnectionRow[]> {
   // A private calendar is not even read for a teammate, nor the calendar of
   // a member who left the workspace.
@@ -435,6 +448,8 @@ async function findConnections({
     WHERE b."workspaceId" = ${workspaceId}::uuid
       AND ${storable()}
       ${whose}
+      ${sokoBotId ? PrismaRaw.sql`AND i."sokoBotId" = ${sokoBotId}::uuid` : PrismaRaw.empty}
+      ${provider ? PrismaRaw.sql`AND i.provider = ${provider}` : PrismaRaw.empty}
   `;
 }
 
@@ -944,6 +959,7 @@ export function createConnectedCalendarEvents(
     row: CalendarConnectionRow,
     range: EventRange,
     wait: boolean,
+    maxAgeMs = STALE_MAX_MS,
   ): Promise<StoredRead> {
     // The row's updatedAt is in the key: every write to the connection
     // (disconnect, reconnect, visibility, an event written from Sokosumi)
@@ -972,9 +988,11 @@ export function createConnectedCalendarEvents(
     }
     await entry.lookup;
     const now = Date.now();
+    const young = (copy: CachedEvents | null): copy is CachedEvents =>
+      copy !== null && Date.now() - copy.fetchedAt < maxAgeMs;
     const copy = entry.copy;
     const due = !entry.reading && now >= entry.retryAt;
-    if (copy) {
+    if (young(copy)) {
       if (due && now - copy.fetchedAt >= CACHE_TTL_MS - REFRESH_AHEAD_MS)
         startRead(key, entry, row, range);
       return {
@@ -987,7 +1005,8 @@ export function createConnectedCalendarEvents(
     const landing = entry.reading;
     if (wait && landing) {
       await landing;
-      return entry.copy
+      // A refresh that failed leaves the earlier copy: too old is no answer.
+      return young(entry.copy)
         ? {
             state: "read",
             events: entry.copy.events.filter(isMeeting),
@@ -1003,7 +1022,7 @@ export function createConnectedCalendarEvents(
     };
   }
 
-  return {
+  const api = {
     /**
      * The scope's connected calendars and their events in the range. A copy
      * under five minutes old is served as it is; an older one, up to a day,
@@ -1013,7 +1032,7 @@ export function createConnectedCalendarEvents(
     async read(
       scope: ConnectedCalendarScope,
       range: EventRange,
-      { wait }: ReadConnectedCalendarsOptions,
+      { wait, maxAgeMs }: ReadConnectedCalendarsOptions,
     ): Promise<ConnectedCalendar[]> {
       const {
         rows,
@@ -1026,7 +1045,7 @@ export function createConnectedCalendarEvents(
           if (!isCalendarProvider(provider)) return [];
           const copy = stored.get(row.id);
           return (
-            copy ? Promise.resolve(copy) : readOne(row, range, wait)
+            copy ? Promise.resolve(copy) : readOne(row, range, wait, maxAgeMs)
           ).then(
             ({
               landing,
@@ -1244,6 +1263,67 @@ export function createConnectedCalendarEvents(
         await dropOwnEvent(connection, providerEventId, syncOwners());
     },
   };
+
+  /**
+   * A Soko Bot's own calendars in the range, one answer per calendar, for the
+   * bot's readers that need no organizer (briefing, stand-up and end-of-day
+   * rhythms): the stored copy while current, the provider otherwise, as the
+   * Calendar reads, but never a provider copy older than a stored one may be
+   * (`STORED_FRESH_MS`). Only the bot's own connections, as its owner sees
+   * them; one the Calendar drops meanwhile (disconnected, revoked, owner
+   * gone) is not read at all. A bot with no owner is outside the Calendar
+   * and reads live. Writes stay live.
+   */
+  async function readForBot(
+    sokoBotId: string,
+    range: EventRange,
+    provider?: string,
+  ): Promise<({ events: SokoBotCalendarEvent[] } | { error: unknown })[]> {
+    const [integrations, bot] = await Promise.all([
+      activeIntegrationsForBot(sokoBotId, "calendar", provider),
+      prisma.sokoBot.findUnique({
+        where: { id: sokoBotId },
+        select: { userId: true, workspaceId: true },
+      }),
+    ]);
+    if (integrations.length === 0 || !bot) return [];
+    if (!bot.userId)
+      return Promise.all(
+        integrations.map(async (integration) => {
+          try {
+            return {
+              events: (await adapter.listEvents(integration, range)).filter(
+                isMeeting,
+              ),
+            };
+          } catch (error) {
+            return { error };
+          }
+        }),
+      );
+    const calendars = await api.read(
+      {
+        workspaceId: bot.workspaceId,
+        viewerId: bot.userId,
+        ownOnly: true,
+        sokoBotId,
+        provider,
+      },
+      range,
+      { wait: true, maxAgeMs: STORED_FRESH_MS },
+    );
+    return calendars.map((calendar) =>
+      calendar.state === "read"
+        ? { events: calendar.events }
+        : {
+            error: new SokoBotIntegrationError(
+              "The calendar could not be read",
+            ),
+          },
+    );
+  }
+
+  return { ...api, readForBot };
 }
 
 export type ConnectedCalendarEvents = ReturnType<

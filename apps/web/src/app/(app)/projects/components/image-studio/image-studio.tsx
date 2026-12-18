@@ -1933,10 +1933,10 @@ export function ImageStudio({
           }}
           siblings={
             studio.sort === "best"
-              ? [...visibleAssets].sort(
+              ? visibleAssets.toSorted(
                   (a, b) => (b.score ?? 0) - (a.score ?? 0),
                 )
-              : [...visibleAssets].reverse()
+              : visibleAssets.toReversed()
           }
         />
       ) : null}

@@ -180,7 +180,7 @@ export function EvalRunCases({
     <div className="flex flex-col gap-3">
       {ordered.map(([key, cases]) => {
         const [suite, area] = key.split("\u0000");
-        const sorted = [...cases].sort(
+        const sorted = cases.toSorted(
           (a, b) =>
             OUTCOME_ORDER.indexOf(a.outcome) - OUTCOME_ORDER.indexOf(b.outcome),
         );

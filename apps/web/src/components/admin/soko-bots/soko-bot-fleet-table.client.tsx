@@ -18,6 +18,10 @@ import {
 import { SokoBotStatusBadge } from "@/components/soko-bot/soko-bot-badges";
 import { StatusBadge } from "@/components/soko-bot/status-badge";
 import { Button } from "@/components/ui/button";
+import {
+  HOLDER_CLASS,
+  HOLDER_ITEM_CLASS,
+} from "@/components/ui/holder-surface";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -31,6 +35,7 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { listAdminSokoBotsAction } from "@/lib/actions/admin-soko-bots/action";
 import { ADMIN_SOKO_BOTS_ROUTE } from "@/lib/soko-bot/constants";
+import { cn } from "@/lib/utils";
 import { previewSearchHits } from "@/lib/utils/page-search";
 
 import { AdminDeleteAllCusos } from "./admin-delete-all-cusos.client";
@@ -204,120 +209,128 @@ export function SokoBotFleetTable({
         ) : null}
       </div>
 
-      <div
-        className="relative overflow-hidden rounded-md border"
-        aria-busy={isPending}
-      >
-        <SearchResultsLoadingBar loading={searching} />
-        <Table className={searchResultsClass(searching)}>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{t("bot")}</TableHead>
-              <TableHead>{t("owner")}</TableHead>
-              <TableHead>{t("status")}</TableHead>
-              <TableHead>{t("version")}</TableHead>
-              <TableHead className="text-right">{t("turns")}</TableHead>
-              <TableHead className="text-right">{t("lastActivity")}</TableHead>
-              <TableHead>
-                <span className="sr-only">{t("chat")}</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.length === 0 ? (
+      <div className={HOLDER_CLASS}>
+        <div
+          className={cn(HOLDER_ITEM_CLASS, "relative overflow-hidden")}
+          aria-busy={isPending}
+        >
+          <SearchResultsLoadingBar loading={searching} />
+          <Table className={searchResultsClass(searching)}>
+            <TableHeader>
               <TableRow>
-                <TableCell
-                  colSpan={7}
-                  className="text-muted-foreground py-8 text-center text-sm"
-                >
-                  {t("empty")}
-                </TableCell>
+                <TableHead>{t("bot")}</TableHead>
+                <TableHead>{t("owner")}</TableHead>
+                <TableHead>{t("status")}</TableHead>
+                <TableHead>{t("version")}</TableHead>
+                <TableHead className="text-right">{t("turns")}</TableHead>
+                <TableHead className="text-right">
+                  {t("lastActivity")}
+                </TableHead>
+                <TableHead>
+                  <span className="sr-only">{t("chat")}</span>
+                </TableHead>
               </TableRow>
-            ) : (
-              rows.map((item) => (
-                <TableRow key={item.id}>
-                  <TableCell>
-                    <Link
-                      href={`${ADMIN_SOKO_BOTS_ROUTE}/${item.id}`}
-                      className="font-medium underline-offset-4 hover:underline"
-                    >
-                      {item.name ?? t("unnamed")}
-                    </Link>
-                    {item.kind === "cmo" ? (
-                      <StatusBadge tone="neutral" className="ml-2">
-                        {t("cmoBadge")}
-                      </StatusBadge>
-                    ) : null}
-                    {item.evalLane ? (
-                      <StatusBadge tone="warning" className="ml-2">
-                        {t("evalBadge")}
-                      </StatusBadge>
-                    ) : null}
-                  </TableCell>
-                  <TableCell>
-                    <span className="block truncate">
-                      {item.owner?.name ?? "—"}
-                    </span>
-                    <span className="text-muted-foreground block truncate text-xs">
-                      {item.owner?.email}
-                    </span>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <SokoBotStatusBadge status={item.status} />
-                      {item.archivedAt ? (
-                        <StatusBadge tone="neutral">
-                          {t("archived")}
-                        </StatusBadge>
-                      ) : null}
-                      {item.outOfCredits ? (
-                        <StatusBadge tone="danger">
-                          {t("outOfCredits")}
-                        </StatusBadge>
-                      ) : null}
-                      {attentionReasons(item).map((reason) =>
-                        reason.kind === "failures" ||
-                        reason.kind === "pending" ? (
-                          <StatusBadge
-                            key={reason.kind}
-                            tone={
-                              reason.kind === "failures" ? "danger" : "warning"
-                            }
-                          >
-                            {t(reason.kind, { count: reason.count })}
-                          </StatusBadge>
-                        ) : null,
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    {item.versionId ? (
-                      <StatusBadge tone="neutral">{item.versionId}</StatusBadge>
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {item.turnCount}
-                  </TableCell>
-                  <TableCell className="text-muted-foreground text-right text-xs tabular-nums">
-                    {item.lastActivityAt
-                      ? format.dateTime(item.lastActivityAt, "dateTimeShort")
-                      : "—"}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Button asChild variant="ghost" size="sm">
-                      <Link href={`${ADMIN_SOKO_BOTS_ROUTE}/${item.id}/chat`}>
-                        <MessageSquare aria-hidden className="size-3.5" />
-                        {t("chat")}
-                      </Link>
-                    </Button>
+            </TableHeader>
+            <TableBody>
+              {rows.length === 0 ? (
+                <TableRow>
+                  <TableCell
+                    colSpan={7}
+                    className="text-muted-foreground py-8 text-center text-sm"
+                  >
+                    {t("empty")}
                   </TableCell>
                 </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
+              ) : (
+                rows.map((item) => (
+                  <TableRow key={item.id}>
+                    <TableCell>
+                      <Link
+                        href={`${ADMIN_SOKO_BOTS_ROUTE}/${item.id}`}
+                        className="font-medium underline-offset-4 hover:underline"
+                      >
+                        {item.name ?? t("unnamed")}
+                      </Link>
+                      {item.kind === "cmo" ? (
+                        <StatusBadge tone="neutral" className="ml-2">
+                          {t("cmoBadge")}
+                        </StatusBadge>
+                      ) : null}
+                      {item.evalLane ? (
+                        <StatusBadge tone="warning" className="ml-2">
+                          {t("evalBadge")}
+                        </StatusBadge>
+                      ) : null}
+                    </TableCell>
+                    <TableCell>
+                      <span className="block truncate">
+                        {item.owner?.name ?? "—"}
+                      </span>
+                      <span className="text-muted-foreground block truncate text-xs">
+                        {item.owner?.email}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <SokoBotStatusBadge status={item.status} />
+                        {item.archivedAt ? (
+                          <StatusBadge tone="neutral">
+                            {t("archived")}
+                          </StatusBadge>
+                        ) : null}
+                        {item.outOfCredits ? (
+                          <StatusBadge tone="danger">
+                            {t("outOfCredits")}
+                          </StatusBadge>
+                        ) : null}
+                        {attentionReasons(item).map((reason) =>
+                          reason.kind === "failures" ||
+                          reason.kind === "pending" ? (
+                            <StatusBadge
+                              key={reason.kind}
+                              tone={
+                                reason.kind === "failures"
+                                  ? "danger"
+                                  : "warning"
+                              }
+                            >
+                              {t(reason.kind, { count: reason.count })}
+                            </StatusBadge>
+                          ) : null,
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      {item.versionId ? (
+                        <StatusBadge tone="neutral">
+                          {item.versionId}
+                        </StatusBadge>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {item.turnCount}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground text-right text-xs tabular-nums">
+                      {item.lastActivityAt
+                        ? format.dateTime(item.lastActivityAt, "dateTimeShort")
+                        : "—"}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button asChild variant="ghost" size="sm">
+                        <Link href={`${ADMIN_SOKO_BOTS_ROUTE}/${item.id}/chat`}>
+                          <MessageSquare aria-hidden className="size-3.5" />
+                          {t("chat")}
+                        </Link>
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </div>
       </div>
     </div>
   );

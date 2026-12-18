@@ -14,6 +14,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  HOLDER_CLASS,
+  HOLDER_ITEM_CLASS,
+} from "@/components/ui/holder-surface";
+import {
   Table,
   TableBody,
   TableCell,
@@ -26,6 +30,7 @@ import {
   endAdminBadgeCampaignAction,
   startAdminBadgeCampaignAction,
 } from "@/lib/actions/admin-badge-campaigns/action";
+import { cn } from "@/lib/utils";
 
 import {
   type AnnouncedFeatureLabels,
@@ -108,79 +113,85 @@ export function BadgeCampaignsTable({
 
   return (
     <>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{t("Table.feature")}</TableHead>
-            <TableHead>{t("Table.startsAt")}</TableHead>
-            <TableHead>{t("Table.endsAt")}</TableHead>
-            <TableHead>{t("Table.status")}</TableHead>
-            <TableHead className="text-right">{t("Table.actions")}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map(({ campaign, status }) => (
-            <TableRow key={campaign.id}>
-              <TableCell className="font-medium">
-                {featureLabels[campaign.feature]}
-              </TableCell>
-              <TableCell className="tabular-nums">
-                {formatDate(campaign.startsAt)}
-              </TableCell>
-              <TableCell className="tabular-nums">
-                {formatDate(campaign.endsAt)}
-              </TableCell>
-              <TableCell>
-                <Badge variant={status === "live" ? "default" : "outline"}>
-                  {t(`Status.${status}`)}
-                </Badge>
-              </TableCell>
-              <TableCell>
-                <div className="flex justify-end gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={isPending}
-                    onClick={() => setEditing(campaign)}
-                  >
-                    {t("Actions.edit")}
-                  </Button>
-                  {status === "live" ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={isPending}
-                      onClick={() => handleEndNow(campaign)}
-                    >
-                      {t("Actions.endNow")}
-                    </Button>
-                  ) : null}
-                  {status === "scheduled" ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={isPending}
-                      onClick={() => handleStartNow(campaign)}
-                    >
-                      {t("Actions.startNow")}
-                    </Button>
-                  ) : null}
-                  {status === "scheduled" ? (
-                    <Button
-                      size="sm"
-                      variant="destructive"
-                      disabled={isPending}
-                      onClick={() => handleDelete(campaign)}
-                    >
-                      {t("Actions.delete")}
-                    </Button>
-                  ) : null}
-                </div>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+      <div className={HOLDER_CLASS}>
+        <div className={cn(HOLDER_ITEM_CLASS, "overflow-hidden")}>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("Table.feature")}</TableHead>
+                <TableHead>{t("Table.startsAt")}</TableHead>
+                <TableHead>{t("Table.endsAt")}</TableHead>
+                <TableHead>{t("Table.status")}</TableHead>
+                <TableHead className="text-right">
+                  {t("Table.actions")}
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map(({ campaign, status }) => (
+                <TableRow key={campaign.id}>
+                  <TableCell className="font-medium">
+                    {featureLabels[campaign.feature]}
+                  </TableCell>
+                  <TableCell className="tabular-nums">
+                    {formatDate(campaign.startsAt)}
+                  </TableCell>
+                  <TableCell className="tabular-nums">
+                    {formatDate(campaign.endsAt)}
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant={status === "live" ? "default" : "outline"}>
+                      {t(`Status.${status}`)}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={isPending}
+                        onClick={() => setEditing(campaign)}
+                      >
+                        {t("Actions.edit")}
+                      </Button>
+                      {status === "live" ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={isPending}
+                          onClick={() => handleEndNow(campaign)}
+                        >
+                          {t("Actions.endNow")}
+                        </Button>
+                      ) : null}
+                      {status === "scheduled" ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={isPending}
+                          onClick={() => handleStartNow(campaign)}
+                        >
+                          {t("Actions.startNow")}
+                        </Button>
+                      ) : null}
+                      {status === "scheduled" ? (
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          disabled={isPending}
+                          onClick={() => handleDelete(campaign)}
+                        >
+                          {t("Actions.delete")}
+                        </Button>
+                      ) : null}
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      </div>
       <Dialog
         open={editing !== null}
         onOpenChange={(open) => {

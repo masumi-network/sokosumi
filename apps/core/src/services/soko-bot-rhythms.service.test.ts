@@ -40,6 +40,14 @@ vi.mock("@/lib/db/prisma", () => ({
     sokoBotScheduleRun: { findFirst: scheduleRunFindFirstMock },
   },
 }));
+vi.mock("@/services/connected-calendar-events", async () => {
+  const { botCalendarReads } = await import("@/test/bot-calendar-reads");
+  return {
+    connectedCalendarEvents: {
+      readForBot: botCalendarReads(integrationsMock, calendarMock),
+    },
+  };
+});
 vi.mock("@/services/soko-bot-integrations.service", () => ({
   activeIntegrationsForBot: integrationsMock,
   fetchCalendarEvents: calendarMock,

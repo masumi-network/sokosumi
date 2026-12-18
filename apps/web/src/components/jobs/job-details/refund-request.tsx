@@ -343,9 +343,12 @@ export default function RequestRefundButton({
       <TooltipProvider>
         <Tooltip>
           <TooltipTrigger asChild>
-            <span tabIndex={0}>
+            <span tabIndex={!isRefundEnabled(job) ? 0 : undefined}>
               <AlertDialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-                <AlertDialogTrigger asChild>
+                <AlertDialogTrigger
+                  asChild
+                  disabled={isLoading || !isRefundEnabled(job)}
+                >
                   <ButtonBase
                     disabled={!isRefundEnabled(job)}
                     loading={isLoading}

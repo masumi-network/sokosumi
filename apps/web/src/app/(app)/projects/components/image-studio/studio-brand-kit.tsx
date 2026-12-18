@@ -605,7 +605,8 @@ export function StudioBrandKitDialog({
           {kit ? (
             <fieldset
               className="divide-border min-w-0 divide-y"
-              disabled={pending}
+              disabled={brandPending || assetPending}
+              aria-busy={pending || undefined}
             >
               <BrandKitSection title={t("BrandKit.logo")}>
                 <div className="flex items-start gap-4">
@@ -1180,7 +1181,7 @@ export function StudioBrandKitDialog({
             <Button
               className="max-sm:flex-1"
               disabled={
-                pending ||
+                (pending && !brandPending) ||
                 !dirty ||
                 !copy.summary ||
                 !copy.tone ||

@@ -50,6 +50,7 @@ async function AccountPageContent({ searchParams }: AccountPageProps) {
   // two that may fail on their own keep their error for the section they feed.
   const [
     t,
+    tAccountMeta,
     tBilling,
     tDelete,
     accountsResult,
@@ -64,6 +65,7 @@ async function AccountPageContent({ searchParams }: AccountPageProps) {
     emailChangeRead,
   ] = await Promise.all([
     getTranslations("App.Account.LinkedAccounts"),
+    getTranslations("Components.UserAvatar"),
     getTranslations("App.Account.BillingDetails"),
     getTranslations("App.Account.Delete"),
     listUserAccounts(),
@@ -134,6 +136,7 @@ async function AccountPageContent({ searchParams }: AccountPageProps) {
 
   return (
     <div className="content-in min-h-full w-full">
+      <h1 className="sr-only">{tAccountMeta("account")}</h1>
       <BillingPortalErrorToast generalMessage={tBilling("Errors.general")} />
       <div className={cn(HOLDER_CLASS, "space-y-6 p-3")}>
         <AccountSettings
