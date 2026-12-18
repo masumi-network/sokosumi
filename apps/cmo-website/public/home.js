@@ -287,7 +287,7 @@
         name: "Claude Code",
         pose: "idea",
         ask: '"Draft next week\'s LinkedIn launch posts for v2.4."',
-        reply: '"Done. 4 on-brand posts are scheduled in your calendar."',
+        reply: '"Done. 4 on-brand drafts are queued in your calendar for your OK."',
       },
       hermes: {
         name: "Hermes",
@@ -311,7 +311,7 @@
         name: "Meta Muse",
         pose: "idea",
         ask: '"Turn our winning Meta ads into this week\'s Reels and posts."',
-        reply: '"Built 3 Reel scripts and 4 social posts. All scheduled."',
+        reply: '"Built 3 Reel scripts and 4 social drafts queued for your OK."',
       },
       codex: {
         name: "Codex",
