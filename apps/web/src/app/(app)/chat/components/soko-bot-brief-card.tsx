@@ -112,7 +112,7 @@ export function SokoBotBriefCard({
           <MessageClampToggle
             expanded={expanded}
             onToggle={toggleExpanded}
-            className="mt-2"
+            className="mt-1"
           />
         ) : null}
       </div>
