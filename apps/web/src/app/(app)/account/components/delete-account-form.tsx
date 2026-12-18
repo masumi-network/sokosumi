@@ -87,7 +87,7 @@ function userDeletionBlockerCopy(
       href: ownedOrganizationSlug
         ? `/organizations/${encodeURIComponent(ownedOrganizationSlug)}`
         : undefined,
-      linkLabel: t("Links.organizationMembers"),
+      linkLabel: t("Links.organizationSettings"),
     };
   }
   if (code === USER_IS_LAST_VENDOR_ADMIN_ERROR_CODE) {

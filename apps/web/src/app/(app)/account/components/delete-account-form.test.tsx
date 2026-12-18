@@ -44,7 +44,7 @@ const translations: Record<string, string> = {
   "App.Account.Delete.Errors.runningSubscription":
     "Cancel your running subscription and wait until the paid period ends.",
   "App.Account.Delete.Errors.billingLink": "Go to billing",
-  "App.Account.Delete.Links.organizationMembers": "Organization members",
+  "App.Account.Delete.Links.organizationSettings": "Organization settings",
   "App.Account.Delete.Links.jobs": "Jobs",
   "App.Account.Delete.Links.tasks": "Tasks",
   "App.Account.Delete.Errors.taskX402PaymentPending":
@@ -248,7 +248,7 @@ describe("DeleteAccountForm", () => {
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: "Organization members" }),
+      screen.getByRole("link", { name: "Organization settings" }),
     ).toHaveAttribute("href", "/organizations/acme");
     expect(
       screen.getByText(
