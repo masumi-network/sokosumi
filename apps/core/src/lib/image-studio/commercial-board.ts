@@ -1,6 +1,7 @@
 import { commercialVideoBriefSchema } from "@sokosumi/soko-bot";
 import { TALKING_VIDEO_PRICE } from "@sokosumi/utils";
 import { z } from "zod";
+import { launchPlanSchema } from "./launch-film";
 import { videoModel } from "./video-catalog";
 import {
   creditsPerVideo,
@@ -154,6 +155,8 @@ export const filmSchema = z.object({
   /** Shots rescued via Vercel AI Gateway video fallback; one per film. */
   gatewayFallbacks: z.number().int().optional(),
   takes: z.array(takeSchema).min(1).max(8),
+  /** Set by prep when this commercial is to be a launch film; absent, it is the ordinary edit. */
+  launch: launchPlanSchema.optional(),
   /** Set once the finished film was watched: what held it back from posting, or null. */
   review: z.object({ blocked: z.string().nullable() }).optional(),
 });

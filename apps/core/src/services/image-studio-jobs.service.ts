@@ -73,6 +73,7 @@ import {
   stubVideo,
 } from "@/lib/evals/media-stub";
 import {
+  createCoreLogger,
   emitCoreWarning,
   recordCoreError,
   recordCoreWarning,
@@ -96,6 +97,7 @@ import {
   readStudioBlobToken,
   requireStudioBlobToken,
   studioDelete,
+  studioGet,
   studioPut,
   studioRename,
 } from "@/lib/image-studio/blob-store";
@@ -105,6 +107,7 @@ import { RECRAFT_VECTOR_ENDPOINT } from "@/lib/image-studio/catalog-overrides";
 import {
   advanceFilm,
   briefSchema,
+  type CommercialBrief,
   commercialEdit,
   commercialShots,
   creditsPerCommercialVideo,
@@ -116,6 +119,7 @@ import {
   maxCommercialRetakes,
   nextTake,
   retryFailedShot,
+  type Story,
 } from "@/lib/image-studio/commercial-board";
 import type { CommercialRenderStage } from "@/lib/image-studio/commercial-edit";
 import { CREATIVE_SAFE_ASSET_NAME } from "@/lib/image-studio/creative-harness-renderer";
@@ -143,6 +147,23 @@ import {
   judgePreview,
   judgeReferenceSheet,
 } from "@/lib/image-studio/judge-preview";
+import {
+  clearLaunchStore,
+  LAUNCH_GIVE_UP_MS,
+  LAUNCH_NEVER_REACHED,
+  LAUNCH_VOICE_NAME,
+  type LaunchOutcome,
+  type LaunchPlan,
+  type LaunchState,
+  type LaunchStore,
+  launchBrief,
+  launchFilmApplies,
+  newLaunchState,
+  noLaunchSpend,
+  readLaunchOutcome,
+  readLaunchState,
+  saveLaunchState,
+} from "@/lib/image-studio/launch-film";
 import {
   composeStudioProductCutout,
   isFlatStudioCutout,
@@ -238,7 +259,7 @@ import {
   safeErrorCode,
   safeErrorName,
 } from "@/lib/safe-error-fields";
-import { BrowserBusy } from "@/lib/site-capture";
+import { BrowserBusy, withBrowser } from "@/lib/site-capture";
 import { speakVoiceover } from "@/lib/soko-bot/voiceover";
 import {
   type ImageStudioRoute,
@@ -260,6 +281,7 @@ import {
   requireCmoCommercialSlot,
 } from "@/services/cmo-commercial";
 import {
+  CREATIVE_HARNESS_MODEL_ID,
   CreativeBudgetLedger,
   type CreativeDesignKind,
   type CreativeHarnessBrandContext,
@@ -297,6 +319,10 @@ import {
 import { recordStudioAdEvent } from "@/services/image-studio-events.service";
 import { readReferenceImage } from "@/services/reference-library.service";
 import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
+import {
+  type AcquiredSyncLock,
+  syncLockService,
+} from "@/services/sync-lock.service";
 import {
   writeTalkingVideoBrollPrompt,
   writeTalkingVideoHookLine,
@@ -3588,6 +3614,8 @@ async function prepareCommercial(
   job: ProjectImageJob,
   organizationId: string | null,
   step: (reason: ImageJobFailureReason, stage?: CommercialPrepStage) => void,
+  /** When this preparation must be done, for the launch script at its end. */
+  deadlineMs: number,
 ) {
   const { directCommercial } = await import(
     "@/lib/image-studio/commercial-direction"
@@ -3664,6 +3692,18 @@ async function prepareCommercial(
     spoken.spokenSeconds > Math.ceil(voiceLimit)
   )
     throw new Error("The narration leaves no room for the payoff");
+  // After the browser work and the ordinary voice: a launch film that cannot
+  // be planned leaves a complete ordinary commercial behind.
+  const launch = await prepareLaunchPlan(job, {
+    brief,
+    story,
+    sources,
+    colors,
+    facts: studioBrandPromptBlock(brand),
+    voice: settings.voice,
+    deadlineMs,
+  });
+  if (launch) film.launch = launch;
   step("voice_unavailable", "persist");
   await prisma.projectImageJob.update({
     where: { id: job.id, ...CLAIMED_SUBMISSION },
@@ -4049,6 +4089,7 @@ async function continueCommercial(
     },
   });
   checkPaidLeaseWrite(queued, job.id, "commercial_next", outcome.requestId);
+  if (film.launch) kickLaunchFilm(job.id);
 }
 
 async function finishCommercial(
@@ -4056,6 +4097,9 @@ async function finishCommercial(
   settings: TalkingVideoSettings,
   film: Film,
   music: Uint8Array,
+  lease: string,
+  /** The film's finished checkpoint (`launchFilmToCut`), or null for the ordinary edit. */
+  launch: LaunchState | null,
 ) {
   const { renderCommercial } = await import(
     "@/lib/image-studio/commercial-edit"
@@ -4074,6 +4118,16 @@ async function finishCommercial(
         take.path,
         LIMITS.IMAGE_STUDIO_MAX_VIDEO_BYTES,
       );
+  if (film.launch && launch) {
+    const launched = await cutLaunchFilm(job, film.launch, launch, {
+      seconds: film.brief.durationSeconds,
+      footage,
+      music,
+      lease,
+    });
+    if (launched)
+      return { bytes: launched, durationSeconds: film.brief.durationSeconds };
+  }
   const bytes = await renderCommercial(
     {
       ...(await commercialSources(job, settings)),
@@ -4089,6 +4143,658 @@ async function finishCommercial(
     },
   );
   return { bytes, durationSeconds: film.brief.durationSeconds };
+}
+
+/** Writing and speaking a launch film's script, inside a commercial's preparation. */
+const LAUNCH_SCRIPT_BUDGET_MS = 120_000;
+/**
+ * What a commercial's preparation may use of its invocation, counted from
+ * when it starts: the 300 s function cap less what ran before it and the
+ * send after it. The launch script and the director's first run fit inside.
+ */
+const LAUNCH_PREP_INVOCATION_MS = 240_000;
+/** Under this much time the launch script is not started, nor a director run. */
+const LAUNCH_MIN_RUN_MS = 45_000;
+/** Kept free after the launch script for saving the film and sending its first shot. */
+const LAUNCH_PREP_RESERVE_MS = 20_000;
+/** Time a film's director gets after a shot, in that webhook's invocation. */
+const LAUNCH_KICK_BUDGET_MS = 200_000;
+/** How long a commercial with its music waits for its launch film before it is cut the ordinary way. */
+const LAUNCH_WAIT_MS = 15 * 60_000;
+/** Kept free at the end of a cron pass for saving and releasing. */
+const LAUNCH_SYNC_MARGIN_MS = 10_000;
+/** Films one cron pass directs at a time; they share its deadline and its one browser. */
+const LAUNCH_SYNC_CONCURRENCY = 4;
+/** A film's run renews its lock this often; one silent this long was killed and is taken over. */
+const LAUNCH_LOCK_RENEW_MS = 15_000;
+const LAUNCH_LOCK_STALE_MS = 60_000;
+/** One read from the film's store. */
+const LAUNCH_STORE_GET_MS = 30_000;
+/**
+ * The cut's time limit inside a settlement. A cut measured at 20 s; with the
+ * ordinary edit's 110 s after a failed one, both stay inside the 180 s lease
+ * when the cut fails early, and a cut that fails late leaves the ordinary
+ * edit to the next settlement.
+ */
+const LAUNCH_CUT_TIMEOUT_MS = 60_000;
+const LAUNCH_CUT_INLINE_FALLBACK_MS = 30_000;
+/** How long after its job ended a film's stored parts are still looked for. */
+const LAUNCH_SWEEP_WINDOW_MS = 7 * 24 * 60 * 60_000;
+const LAUNCH_FILM_OPERATION = "cmo_launch_film";
+
+/** The launch film is still being directed or rendered: settle this commercial later. */
+class LaunchFilmPending extends Error {
+  /** When the commercial first had its music and no film. */
+  constructor(readonly since: number) {
+    super("The launch film is not ready yet");
+  }
+}
+
+/** A film's script voice, checkpoint and rendered parts, beside the job's other objects. */
+function launchStore(job: { projectId: string; id: string }): LaunchStore {
+  const prefix = `${studioObjectPath(job)}-launch/`;
+  const token = requireStudioBlobToken();
+  return {
+    // The checkpoint is rewritten in place: read it from the store, not a cache.
+    get: async (name) => {
+      // The signal ends the request and the reading of its body.
+      const found = await studioGet(prefix + name, {
+        access: "private",
+        token,
+        useCache: false,
+        abortSignal: AbortSignal.timeout(LAUNCH_STORE_GET_MS),
+      });
+      return found?.statusCode === 200 && found.stream
+        ? new Uint8Array(await new Response(found.stream).arrayBuffer())
+        : null;
+    },
+    put: async (name, bytes, contentType) => {
+      await putStudioBlob(prefix + name, bytes, contentType, token);
+    },
+    delete: async (name) => {
+      await studioDelete(prefix + name, { token });
+    },
+  };
+}
+
+function warnLaunchFilm(jobId: string, why: string, cause?: unknown): void {
+  recordCoreWarning(
+    {
+      operation: LAUNCH_FILM_OPERATION,
+      imageJobs: [
+        {
+          id: jobId,
+          ...(cause === undefined
+            ? {}
+            : { failure: messageSafeErrorFields(cause) }),
+        },
+      ],
+    },
+    {
+      message: "A weekly commercial is not a launch film",
+      why,
+      fix: "The commercial is cut the ordinary way and charged as quoted. If this repeats, read the film's checkpoint (<job>-launch/state.json in the studio store).",
+    },
+  );
+}
+
+/**
+ * Plans a weekly commercial as a launch film: writes its six-part script,
+ * speaks it and opens the director's checkpoint. Undefined when launch films
+ * do not apply or the plan failed; the commercial is then the ordinary edit.
+ */
+async function prepareLaunchPlan(
+  job: ProjectImageJob,
+  input: {
+    brief: CommercialBrief;
+    story: Story;
+    sources: Awaited<ReturnType<typeof commercialSources>>;
+    colors: string[];
+    facts: string;
+    voice: string;
+    /** When this preparation must be done; the script gets only the time really left. */
+    deadlineMs: number;
+  },
+): Promise<LaunchPlan | undefined> {
+  const env = getEnv();
+  const { brief, story, sources } = input;
+  if (
+    !launchFilmApplies({
+      weekly: job.idempotencyKey.startsWith(CMO_COMMERCIAL_PREFIX),
+      durationSeconds: brief.durationSeconds,
+      aspectRatio: brief.aspectRatio,
+      switch: env.CMO_LAUNCH_FILM,
+    })
+  )
+    return undefined;
+  const budgetMs = Math.min(
+    LAUNCH_SCRIPT_BUDGET_MS,
+    input.deadlineMs - Date.now() - LAUNCH_PREP_RESERVE_MS,
+  );
+  if (budgetMs < LAUNCH_MIN_RUN_MS) {
+    warnLaunchFilm(
+      job.id,
+      "Its preparation had too little time left to write the launch script",
+    );
+    return undefined;
+  }
+  try {
+    const [{ writeLaunchScript }, { launchAssetSet }] = await Promise.all([
+      import("@/lib/image-studio/launch-film-script"),
+      import("@/lib/image-studio/launch-film-render"),
+    ]);
+    const signal = AbortSignal.timeout(budgetMs);
+    const { lines } = await launchAssetSet({
+      page: sources.page,
+      logo: sources.card?.logo ?? null,
+    });
+    const text = launchBrief({
+      seconds: brief.durationSeconds,
+      purpose: brief.prompt,
+      brandName: sources.brand,
+      domain: sources.card?.text ?? null,
+      look: `colours ${input.colors.join(", ") || "none"}`,
+      assets: lines,
+      shots: story.actions,
+      facts: `${sources.brand}\n${input.facts}`,
+    });
+    const spend = noLaunchSpend();
+    const written = await writeLaunchScript({
+      brief: text,
+      brandName: sources.brand,
+      seconds: brief.durationSeconds,
+      languageCode: story.languageCode,
+      model: CREATIVE_HARNESS_MODEL_ID,
+      ledger: new CreativeBudgetLedger(env.CMO_LAUNCH_FILM_MAX_USD),
+      spend,
+      speak: async (script) => {
+        await markProviderCall(job.id);
+        const voice = await speakVoiceover({
+          text: script,
+          voice: input.voice,
+          languageCode: story.languageCode,
+          signal,
+        });
+        return { bytes: voice.bytes, words: voice.words };
+      },
+      signal,
+    });
+    if ("failed" in written) {
+      warnLaunchFilm(job.id, `No script fit the film: ${written.failed}`);
+      return undefined;
+    }
+    const store = launchStore(job);
+    await store.put(LAUNCH_VOICE_NAME, written.voice, "audio/mpeg");
+    await saveLaunchState(store, newLaunchState(spend, Date.now()));
+    return {
+      script: written.script,
+      voice: LAUNCH_VOICE_NAME,
+      words: written.words,
+      brief: text,
+    };
+  } catch (error) {
+    if (error instanceof SubmissionClosed) throw error;
+    warnLaunchFilm(job.id, "Writing or speaking its script threw", error);
+    return undefined;
+  }
+}
+
+/**
+ * Moves one commercial's launch film forward until `deadlineMs`: directs it
+ * and renders the parts that need no footage. One run per film at a time,
+ * whoever starts it (preparation, a shot's webhook, the cron); it never holds
+ * the settlement lease. `idle` when there is nothing to do, `busy` when
+ * another run or the browser is taken: the next run resumes the checkpoint.
+ */
+export async function advanceLaunchFilmJob(
+  jobId: string,
+  deadlineMs: number,
+): Promise<"advanced" | "idle" | "busy"> {
+  const load = async () => {
+    const job = await prisma.projectImageJob.findUnique({
+      where: { id: jobId },
+    });
+    if (
+      !job ||
+      job.cancelRequestedAt ||
+      !(LIVE_STATUSES as readonly string[]).includes(job.status)
+    )
+      return null;
+    const film = filmSchema.safeParse(readSettingsRecord(job.settings).film);
+    return film.success && film.data.launch
+      ? { job, film: film.data, plan: film.data.launch }
+      : null;
+  };
+  const found = await load();
+  if (!found) return "idle";
+  const { job, plan } = found;
+  const shared = launchStore(job);
+  const before = await readLaunchState(shared);
+  if (!before || before.status === "ready" || before.status === "failed")
+    return "idle";
+  let lock: AcquiredSyncLock;
+  try {
+    lock = await syncLockService.acquireLock(`launch-film:${job.id}`, {
+      staleAfterMs: LAUNCH_LOCK_STALE_MS,
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "LOCK_IS_LOCKED")
+      return "busy";
+    throw error;
+  }
+  const startedAt = Date.now();
+  // The run is over when it returns or when another run took the film over:
+  // from then on nothing it left behind (a render still unwinding after its
+  // browser was taken away) writes to the film.
+  const run = new AbortController();
+  const renewing = setInterval(() => {
+    void syncLockService
+      .renewLock(lock.key, lock.ownerToken)
+      .then((held) => {
+        if (!held) run.abort(new Error("The film's lock was taken over"));
+      })
+      .catch(() => undefined);
+  }, LAUNCH_LOCK_RENEW_MS);
+  const store: LaunchStore = {
+    ...shared,
+    put: async (name, bytes, contentType) => {
+      run.signal.throwIfAborted();
+      await shared.put(name, bytes, contentType);
+    },
+  };
+  try {
+    const [{ advanceLaunchFilm }, { launchAssetSet, launchPageStrips }] =
+      await Promise.all([
+        import("@/lib/image-studio/launch-film-director"),
+        import("@/lib/image-studio/launch-film-render"),
+      ]);
+    const sources = await commercialSources(
+      job,
+      readTalkingVideoSettings(job.settings),
+    );
+    const { assets } = await launchAssetSet({
+      page: sources.page,
+      logo: sources.card?.logo ?? null,
+    });
+    const shots = async () => (await load())?.film.takes ?? [];
+    const state = await advanceLaunchFilm({
+      seconds: found.film.brief.durationSeconds,
+      plan,
+      store,
+      assets,
+      pageStrips: sources.page ? await launchPageStrips(sources.page) : [],
+      takes: async () => {
+        const takes: Partial<
+          Record<Film["takes"][number]["name"], Uint8Array>
+        > = {};
+        for (const take of await shots())
+          if (take.path)
+            takes[take.name] = await readAssetBytes(
+              take.path,
+              LIMITS.IMAGE_STUDIO_MAX_VIDEO_BYTES,
+            );
+        return takes;
+      },
+      takeSheets: async () => {
+        const sheets: { label: string; jpeg: Uint8Array }[] = [];
+        for (const take of await shots())
+          if (take.path && take.sheet)
+            sheets.push({
+              label: `Footage shot ${take.name}`,
+              jpeg: await readAssetBytes(take.sheet),
+            });
+        return sheets;
+      },
+      withBrowser: (work, signal) =>
+        withBrowser(work, { signal: AbortSignal.any([signal, run.signal]) }),
+      deadlineMs,
+      maxUsd: getEnv().CMO_LAUNCH_FILM_MAX_USD,
+      model: CREATIVE_HARNESS_MODEL_ID,
+    });
+    if (state?.failure === LAUNCH_NEVER_REACHED)
+      warnLaunchFilm(job.id, LAUNCH_NEVER_REACHED);
+    const log = createCoreLogger({ operation: LAUNCH_FILM_OPERATION });
+    log.set({
+      imageJobs: [{ id: job.id }],
+      launchFilm: {
+        from: before.status,
+        to: state?.status,
+        ms: Date.now() - startedAt,
+        scenes: state?.scenes.length,
+        partsRendered: state?.rendered.length,
+        framesRendered: state?.framesRendered,
+        renderMs: state?.renderMs,
+        spend: state?.spend,
+        ...(state?.failure ? { failure: state.failure } : {}),
+      },
+    });
+    log.emit();
+    return "advanced";
+  } catch (error) {
+    // Taken over, or no browser in time: the film's next run goes on.
+    if (error instanceof BrowserBusy || run.signal.aborted) return "busy";
+    throw error;
+  } finally {
+    clearInterval(renewing);
+    run.abort(new Error("The film's run ended"));
+    await syncLockService
+      .releaseLock(lock.key, lock.ownerToken)
+      .catch(() => undefined);
+  }
+}
+
+function hasLaunchPlan(settings: Prisma.JsonValue): boolean {
+  const film = readSettingsRecord(settings).film;
+  return typeof film === "object" && film !== null && "launch" in film;
+}
+
+/** Starts a film's director in the background of this invocation, until `deadlineMs`. */
+function kickLaunchFilm(
+  jobId: string,
+  deadlineMs = Date.now() + LAUNCH_KICK_BUDGET_MS,
+): void {
+  waitUntil(
+    runAsBackgroundWork(() => advanceLaunchFilmJob(jobId, deadlineMs)).catch(
+      (error: unknown) => {
+        emitCoreWarning(
+          {
+            operation: LAUNCH_FILM_OPERATION,
+            imageJobs: [{ id: jobId, failure: messageSafeErrorFields(error) }],
+          },
+          {
+            message: "A launch film's director stopped early",
+            why: "Directing or rendering threw in the background of this invocation",
+            fix: "The cron (/sync/launch-films) resumes the film from its checkpoint; past its time the commercial is cut the ordinary way.",
+          },
+        );
+      },
+    ),
+  );
+}
+
+const LAUNCH_PLAN_FILTER = {
+  kind: ProjectImageJobKind.TALKING_VIDEO,
+  settings: { path: ["film", "launch", "voice"], string_starts_with: "" },
+} satisfies Prisma.ProjectImageJobWhereInput;
+
+/** Runs `work` over `items`, `width` at a time, in order. */
+async function inParallel<T>(
+  items: readonly T[],
+  width: number,
+  work: (item: T) => Promise<void>,
+): Promise<void> {
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(width, items.length) }, async () => {
+      while (next < items.length) await work(items[next++]!);
+    }),
+  );
+}
+
+/**
+ * The cron's pass. Only films that need the director are taken (directing or
+ * rendering, not the ready or failed ones), the one left alone longest first,
+ * a few at a time: they share the pass's deadline, and the one browser in
+ * turns (`LAUNCH_RENDER_SLICE_MS`). A film the pass does not reach is first in
+ * the next one. Then it removes what finished commercials left in the store.
+ */
+export async function advanceLaunchFilms(options: {
+  msRemaining: () => number;
+  shouldContinue: () => boolean;
+}): Promise<{ advanced: number; busy: number; failed: number }> {
+  const result = { advanced: 0, busy: 0, failed: 0 };
+  if (getEnv().CMO_LAUNCH_FILM !== "on") return result;
+  const jobs = await prisma.projectImageJob.findMany({
+    where: {
+      ...LAUNCH_PLAN_FILTER,
+      status: { in: [...LIVE_STATUSES] },
+      cancelRequestedAt: null,
+      createdAt: { gt: new Date(Date.now() - 2 * LAUNCH_GIVE_UP_MS) },
+    },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, projectId: true },
+  });
+  const waiting: { id: string; advancedAt: number }[] = [];
+  await inParallel(jobs, 8, async (job) => {
+    const state = await readLaunchState(launchStore(job)).catch(() => null);
+    if (state?.status === "directing" || state?.status === "rendering")
+      waiting.push({
+        id: job.id,
+        advancedAt: state.advancedAt ?? state.startedAt,
+      });
+  });
+  waiting.sort((a, b) => a.advancedAt - b.advancedAt);
+  const timeLeft = () => options.msRemaining() - LAUNCH_SYNC_MARGIN_MS;
+  await inParallel(waiting, LAUNCH_SYNC_CONCURRENCY, async (job) => {
+    if (!options.shouldContinue() || timeLeft() < LAUNCH_MIN_RUN_MS) return;
+    try {
+      const outcome = await advanceLaunchFilmJob(
+        job.id,
+        Date.now() + timeLeft(),
+      );
+      if (outcome !== "idle") result[outcome] += 1;
+    } catch (error) {
+      result.failed += 1;
+      emitCoreWarning(
+        {
+          operation: LAUNCH_FILM_OPERATION,
+          imageJobs: [{ id: job.id, failure: messageSafeErrorFields(error) }],
+        },
+        {
+          message: "A launch film's director stopped early",
+          why: "Directing or rendering threw during the cron's pass",
+          fix: "The next pass resumes the film from its checkpoint; past its time the commercial is cut the ordinary way.",
+        },
+      );
+    }
+  });
+  if (options.shouldContinue()) await sweepLaunchStores();
+  return result;
+}
+
+/** Removes a film's stored parts and marks the job, so it is done once. */
+async function cleanLaunchFilm(job: {
+  id: string;
+  projectId: string;
+}): Promise<void> {
+  await clearLaunchStore(launchStore(job));
+  // Read now: the outcome settlement recorded is kept beside the mark.
+  const current = await prisma.projectImageJob.findUnique({
+    where: { id: job.id },
+    select: { settings: true },
+  });
+  if (!current) return;
+  const outcome = readSettingsRecord(current.settings).launchFilm;
+  await patchSettlementSettings(
+    current.settings,
+    { id: job.id },
+    {
+      launchFilm: {
+        ...(outcome && typeof outcome === "object" ? outcome : {}),
+        cleanedAt: Date.now(),
+      },
+    },
+  );
+}
+
+/** Commercials that ended (delivered, failed, cancelled) with a film still in the store. */
+async function sweepLaunchStores(): Promise<void> {
+  const ended = await prisma.projectImageJob.findMany({
+    where: {
+      ...LAUNCH_PLAN_FILTER,
+      status: { notIn: [...LIVE_STATUSES] },
+      createdAt: { gt: new Date(Date.now() - LAUNCH_SWEEP_WINDOW_MS) },
+      AND: {
+        settings: { path: ["launchFilm", "cleanedAt"], equals: Prisma.DbNull },
+      },
+    },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, projectId: true },
+    take: 5,
+  });
+  for (const job of ended)
+    await cleanLaunchFilm(job).catch((error: unknown) => {
+      emitCoreWarning(
+        {
+          operation: LAUNCH_FILM_OPERATION,
+          imageJobs: [{ id: job.id, failure: messageSafeErrorFields(error) }],
+        },
+        {
+          message: "A launch film's stored parts were not removed",
+          why: "Deleting them from the studio store threw",
+          fix: "The next pass of /sync/launch-films tries again.",
+        },
+      );
+    });
+}
+
+/**
+ * Writes what became of the film (`launchOutcomeSchema`) under the settlement
+ * lease, renewing the lease with it. False when the lease is no longer ours.
+ */
+async function recordLaunchOutcome(
+  job: ProjectImageJob,
+  lease: string,
+  launchFilm: LaunchOutcome & Record<string, unknown>,
+): Promise<boolean> {
+  const written = await patchSettlementSettings(
+    job.settings,
+    { id: job.id, settleLeaseOwner: lease },
+    { launchFilm },
+    { settleLeaseAt: new Date() },
+  );
+  return written.count > 0;
+}
+
+/**
+ * The film's finished checkpoint when settlement may cut it, or null when
+ * the commercial must be cut the ordinary way: the film failed, was not ready
+ * in time, or a cut of it was already tried. Throws `LaunchFilmPending` while
+ * the film may still become ready. Reads the stored outcome and the
+ * checkpoint only, so settlement asks before it downloads or reads anything.
+ */
+async function launchFilmToCut(
+  job: ProjectImageJob,
+  lease: string,
+): Promise<LaunchState | null> {
+  const giveUp = async (why: string, also: Record<string, unknown> = {}) => {
+    warnLaunchFilm(job.id, why);
+    await recordLaunchOutcome(job, lease, { ...also, delivered: false }).catch(
+      () => false,
+    );
+    return null;
+  };
+  const outcome = readLaunchOutcome(job.settings);
+  if (outcome.delivered === false) return null;
+  // One try at the cut: an earlier one that started and never recorded how it
+  // ended died or timed out, and would again.
+  if (outcome.cutStartedAt !== undefined && outcome.delivered !== true)
+    return giveUp("An earlier cut of the film did not finish", {
+      cutStartedAt: outcome.cutStartedAt,
+    });
+  let state: LaunchState | null;
+  try {
+    state = await readLaunchState(launchStore(job));
+  } catch (error) {
+    warnLaunchFilm(job.id, "Reading its checkpoint threw", error);
+    await recordLaunchOutcome(job, lease, { delivered: false }).catch(
+      () => false,
+    );
+    return null;
+  }
+  if (!state || state.status === "failed")
+    return giveUp(state?.failure ?? "Its checkpoint could not be read", {
+      spend: state?.spend,
+    });
+  if (state.status === "ready") return state;
+  const since =
+    Number(readSettingsRecord(job.settings).launchFilmWaitingSince) ||
+    Date.now();
+  if (
+    Date.now() - since < LAUNCH_WAIT_MS &&
+    Date.now() - state.startedAt < LAUNCH_GIVE_UP_MS
+  )
+    throw new LaunchFilmPending(since);
+  return giveUp(
+    state.scenes.length
+      ? `Its parts were not ready in time (${state.status})`
+      : LAUNCH_NEVER_REACHED,
+    { spend: state.spend },
+  );
+}
+
+/**
+ * The launch film cut from its finished checkpoint, or null when the cut
+ * failed and the commercial is cut the ordinary way now. A cut that failed
+ * late throws `LaunchFilmPending`: the ordinary edit would not fit in what is
+ * left of this settlement's lease, so the next settlement makes it.
+ */
+async function cutLaunchFilm(
+  job: ProjectImageJob,
+  plan: LaunchPlan,
+  state: LaunchState,
+  input: {
+    seconds: number;
+    footage: Partial<Record<Film["takes"][number]["name"], Uint8Array>>;
+    music: Uint8Array;
+    lease: string;
+  },
+): Promise<Uint8Array | null> {
+  const cutStartedAt = Date.now();
+  // Before the cut, as a talking video's edit is marked: a cut that takes the
+  // invocation down with it must not be started again.
+  const marked = await recordLaunchOutcome(job, input.lease, {
+    cutStartedAt,
+  }).catch((error: unknown) => {
+    warnLaunchFilm(job.id, "Its cut could not be marked as started", error);
+    return null;
+  });
+  if (marked === null) return null;
+  if (!marked) throw new SettlementLeaseLost();
+  try {
+    const store = launchStore(job);
+    const [{ assembleLaunchFilm }, voice] = await Promise.all([
+      import("@/lib/image-studio/launch-film-render"),
+      store.get(plan.voice),
+    ]);
+    if (!voice) throw new Error("The launch film's voice is missing");
+    const film = await assembleLaunchFilm({
+      scenes: state.scenes,
+      seconds: input.seconds,
+      // One part at a time, straight to the cut's disk.
+      parts: (name) => store.get(name),
+      takes: input.footage,
+      voice,
+      music: input.music,
+      timeoutMs: LAUNCH_CUT_TIMEOUT_MS,
+    });
+    const delivered = {
+      cutStartedAt,
+      delivered: true,
+      spend: state.spend,
+      scenes: state.scenes.length,
+      framesRendered: state.framesRendered,
+      renderMs: state.renderMs,
+      cutMs: Date.now() - cutStartedAt,
+    };
+    // The review reads this record: without it the film is not delivered.
+    if (!(await recordLaunchOutcome(job, input.lease, delivered)))
+      throw new SettlementLeaseLost();
+    return film;
+  } catch (error) {
+    if (error instanceof SettlementLeaseLost) throw error;
+    warnLaunchFilm(job.id, "Cutting the finished film threw", error);
+    await recordLaunchOutcome(job, input.lease, {
+      cutStartedAt,
+      delivered: false,
+    }).catch(() => false);
+    if (Date.now() - cutStartedAt > LAUNCH_CUT_INLINE_FALLBACK_MS)
+      throw new LaunchFilmPending(
+        Number(readSettingsRecord(job.settings).launchFilmWaitingSince) ||
+          cutStartedAt,
+      );
+    return null;
+  }
 }
 
 const COMMERCIAL_ERROR_CODES = new Map<string, string>([
@@ -5049,6 +5755,7 @@ async function prepareAndSend(
       : undefined;
     let request: Record<string, unknown>;
     const stopRenewing = holdVideoPreparationLease(job.id);
+    const prepDeadlineMs = Date.now() + LAUNCH_PREP_INVOCATION_MS;
     try {
       // The voice is bought here, before the video: a few cents the studio
       // carries when a later step fails, since only a delivery is charged.
@@ -5058,10 +5765,15 @@ async function prepareAndSend(
           ? prepareShortVideo
           : prepareTalkingVideo;
       request = await heavy.run(() =>
-        prepare(job, organizationId, (step, stage) => {
-          reason = step;
-          if (stage) commercialStage = stage;
-        }),
+        prepare(
+          job,
+          organizationId,
+          (step, stage) => {
+            reason = step;
+            if (stage) commercialStage = stage;
+          },
+          prepDeadlineMs,
+        ),
       );
     } catch (error) {
       if (error instanceof SubmissionClosed) throw error;
@@ -5077,7 +5789,16 @@ async function prepareAndSend(
       stopRenewing();
       heavy.release();
     }
-    return await submitPreparedJob(job, request);
+    const sent = await submitPreparedJob(job, request);
+    // Only with time left in this invocation: a run the platform kills holds
+    // the film's lock until it goes stale. The cron starts the film otherwise.
+    if (
+      isCommercial &&
+      hasLaunchPlan(sent.settings) &&
+      prepDeadlineMs - Date.now() >= LAUNCH_MIN_RUN_MS
+    )
+      kickLaunchFilm(job.id, prepDeadlineMs);
+    return sent;
   }
   // Decodes wait for their lane only within the first half of the 90 s
   // submission lease, so the upload and the send still fit (`decodeImage`).
@@ -6355,7 +7076,8 @@ type SettlementDeferReason =
   | "storage_unreachable"
   | "access_unavailable"
   | "asset_already_attached"
-  | "browser_busy";
+  | "browser_busy"
+  | "launch_film_pending";
 
 function warnSettlementDeferred(
   jobId: string,
@@ -6796,6 +7518,8 @@ async function keepRefusedMedia(
   url: string,
   mediaInfo: StudioMediaInfo | undefined,
   requestId: string | undefined,
+  /** Written with it, in the same write. */
+  also: Record<string, unknown> = {},
 ): Promise<void> {
   // Only the answer to the request the job is waiting on.
   if (!requestId || requestId !== job.falRequestId) return;
@@ -6813,7 +7537,7 @@ async function keepRefusedMedia(
       falRequestId: requestId,
       status: { in: [...LIVE_STATUSES] },
     },
-    { refusedMedia },
+    { refusedMedia, ...also },
   );
 }
 
@@ -7315,6 +8039,36 @@ async function storeLiveMedia(
     if (!parsed.success) return endVideo();
     film = parsed.data;
   }
+  // Capacity or a film still being made, not a broken video: keep the
+  // delivery and let the sweep settle it later, as a refused settlement is.
+  const deferVideo = async (
+    reason: "browser_busy" | "launch_film_pending",
+    also: Record<string, unknown> = {},
+  ) => {
+    await keepRefusedMedia(
+      job,
+      sourceUrl,
+      mediaInfo,
+      requests?.requestId ?? job.falRequestId ?? undefined,
+      also,
+    );
+    await releaseSettlementLease(job.id, lease);
+    warnSettlementDeferred(job.id, reason, requests?.fromReconcile);
+    return false;
+  };
+  // Asked before the music is downloaded and the takes are read: a commercial
+  // waiting for its launch film is settled again every sweep.
+  let launchReady: LaunchState | null = null;
+  if (film?.launch && job.model === TALKING_VIDEO_MUSIC_ENDPOINT) {
+    try {
+      launchReady = await launchFilmToCut(job, lease);
+    } catch (error) {
+      if (!(error instanceof LaunchFilmPending)) throw error;
+      return deferVideo("launch_film_pending", {
+        launchFilmWaitingSince: error.since,
+      });
+    }
+  }
   const short = talking?.format || film ? talking : null;
   // Core edits a clip whose words were timed. After a cut-out, `sourceUrl`
   // is the cut-out and the clip to edit is the one it was made from.
@@ -7562,7 +8316,14 @@ async function storeLiveMedia(
         return false;
       }
       const made = film
-        ? await finishCommercial(job, short, film, downloaded.bytes)
+        ? await finishCommercial(
+            job,
+            short,
+            film,
+            downloaded.bytes,
+            lease,
+            launchReady,
+          )
         : await makeShortVideo(job, short, downloaded.bytes, withReview);
       if (film) chargedCents = convertCreditsToCents(filmCredits(film));
       if (!made)
@@ -7572,17 +8333,14 @@ async function storeLiveMedia(
     } catch (error) {
       if (error instanceof VideoReviewError)
         return endVideo({ reviewError: error });
-      if (error instanceof BrowserBusy) {
-        // Capacity, not a broken short: keep the delivery and let the sweep
-        // settle it once a browser is free, as a refused settlement is.
-        await keepRefusedMedia(
-          job,
-          sourceUrl,
-          mediaInfo,
-          requests?.requestId ?? job.falRequestId ?? undefined,
-        );
-        await releaseSettlementLease(job.id, lease);
-        warnSettlementDeferred(job.id, "browser_busy", requests?.fromReconcile);
+      if (error instanceof BrowserBusy) return deferVideo("browser_busy");
+      // Its launch cut failed late: the ordinary edit is the next settlement's.
+      if (error instanceof LaunchFilmPending)
+        return deferVideo("launch_film_pending", {
+          launchFilmWaitingSince: error.since,
+        });
+      if (error instanceof SettlementLeaseLost) {
+        warnSettlementDeferred(job.id, "lease_busy", requests?.fromReconcile);
         return false;
       }
       // Its music alone is no short. Nothing is delivered, so nothing is charged.
@@ -8124,6 +8882,9 @@ async function storeLiveMedia(
           projectId: job.projectId,
           ...("bytes" in downloaded ? { bytes: downloaded.bytes } : {}),
         });
+        // Delivered, as the launch film or not: nothing reads its parts again.
+        // The cron's sweep removes what this leaves behind.
+        if (film?.launch) await cleanLaunchFilm(job).catch(() => undefined);
       }).catch((error: unknown) => {
         emitCoreWarning(
           {
