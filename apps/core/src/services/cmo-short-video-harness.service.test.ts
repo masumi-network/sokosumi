@@ -1293,4 +1293,354 @@ describe("cmo-short-video-harness.service", () => {
       expect(reviewCreative).toHaveBeenCalledTimes(2);
     });
   });
+
+  describe("mobile capture preference and upfront script clarity gate", () => {
+    it("rejects landscape desktop site_capture before rendering when portrait mobile-site-* exists", async () => {
+      const portraitPng = await sharp({
+        create: { width: 32, height: 64, channels: 3, background: "#112233" },
+      })
+        .png()
+        .toBuffer();
+      const landscapePng = await sharp({
+        create: { width: 64, height: 32, channels: 3, background: "#223344" },
+      })
+        .png()
+        .toBuffer();
+      const { input, draft } = await shortVideoFixture();
+      const prepareVoiceover = vi.fn(async () => narration);
+      const desktopBeats = [
+        {
+          kind: "website_video_clip" as const,
+          durationSec: 4,
+          videoAsset: "video-1.mp4",
+        },
+        {
+          kind: "site_capture" as const,
+          durationSec: 4,
+          siteAsset: "site-1.png",
+        },
+        {
+          kind: "html_card" as const,
+          durationSec: 4,
+          html: "<div>Los geht's</div>",
+        },
+      ];
+      const mobileBeats = [
+        desktopBeats[0]!,
+        {
+          kind: "site_capture" as const,
+          durationSec: 4,
+          siteAsset: "mobile-site-1.png",
+        },
+        desktopBeats[2]!,
+      ];
+
+      let seenMobileCatalog = "";
+      let firstAudit: string[] = [];
+      agentGenerateMock.mockImplementationOnce(async (cfg) => {
+        const step0 = cfg.prepareStep({ stepNumber: 0 });
+        seenMobileCatalog =
+          (step0.messages[0].content as Array<{ text?: string }>)[0]?.text ??
+          "";
+        const desktopRes = (await cfg.tools.draft_video_script.execute({
+          ...draft,
+          beats: desktopBeats,
+        })) as { audit: string[] };
+        firstAudit = desktopRes.audit;
+        await cfg.tools.draft_video_script.execute({
+          ...draft,
+          beats: mobileBeats,
+        });
+        await cfg.tools.render_short_video.execute({});
+        await cfg.tools.inspect_visual.execute({ render: "cut-1.mp4" });
+        await cfg.tools.finalize_video.execute({
+          rationale: "Uses portrait mobile site capture",
+          review: "Clean",
+        });
+      });
+
+      await expect(
+        runShortVideoPieceHarness({
+          ...input,
+          assets: {
+            "site-1.png": landscapePng,
+            "mobile-site-1.png": portraitPng,
+          },
+          prepareVoiceover,
+        }),
+      ).resolves.toMatchObject({ manifest: { renders: 1 } });
+
+      expect(seenMobileCatalog).toContain(
+        "asset:mobile-site-1.png (32x64) [portrait mobile UI — full-bleed phone readable]",
+      );
+      expect(firstAudit.join("\n")).toContain(
+        "Use portrait mobile capture mobile-site-1.png instead",
+      );
+      expect(prepareVoiceover).toHaveBeenCalledOnce();
+    });
+
+    it("catches copy_clarity in draft_video_script before prepareVoiceover runs", async () => {
+      const { input, draft } = await shortVideoFixture();
+      const prepareVoiceover = vi.fn(async () => narration);
+      const reviewScript = vi
+        .fn()
+        .mockResolvedValueOnce({
+          ...videoVerdict,
+          pass: false,
+          findings: [
+            {
+              severity: "p0" as const,
+              category: "copy_clarity",
+              detail:
+                "Opens with 'Valt found a wallet issue' without saying who Valt is.",
+              fix: "Explain what Valt does in the first clause.",
+            },
+          ],
+        })
+        .mockResolvedValueOnce(videoVerdict);
+
+      const seenTools: string[][] = [];
+      agentGenerateMock.mockImplementationOnce(async (cfg) => {
+        seenTools.push(cfg.prepareStep({ stepNumber: 0 }).activeTools);
+        const first = (await cfg.tools.draft_video_script.execute({
+          ...draft,
+          voiceover: "Valt found a wallet issue before launch.",
+        })) as { audit: string[] };
+        expect(first.audit.join("\n")).toContain("copy_clarity");
+        expect(prepareVoiceover).not.toHaveBeenCalled();
+
+        seenTools.push(cfg.prepareStep({ stepNumber: 1 }).activeTools);
+        await cfg.tools.draft_video_script.execute(draft);
+        expect(prepareVoiceover).toHaveBeenCalledOnce();
+
+        seenTools.push(cfg.prepareStep({ stepNumber: 2 }).activeTools);
+        await cfg.tools.render_short_video.execute({});
+        await cfg.tools.inspect_visual.execute({ render: "cut-1.mp4" });
+        await cfg.tools.finalize_video.execute({
+          rationale: "Script clarified before TTS",
+          review: "Clean",
+        });
+      });
+
+      await expect(
+        runShortVideoPieceHarness({
+          ...input,
+          prepareVoiceover,
+          reviewScript,
+        }),
+      ).resolves.toMatchObject({ manifest: { renders: 1 } });
+
+      expect(seenTools[0]).toEqual(["draft_video_script"]);
+      expect(seenTools[1]).toEqual(["draft_video_script"]);
+      expect(seenTools[2]).toEqual([
+        "render_short_video",
+        "draft_video_script",
+      ]);
+      expect(reviewScript).toHaveBeenCalledTimes(2);
+    });
+
+    it("unblocks rendering on the final script draft if only script-review p0s remain", async () => {
+      const { input, draft } = await shortVideoFixture();
+      const prepareVoiceover = vi.fn(async () => narration);
+      const reviewScript = vi.fn(async () => ({
+        ...videoVerdict,
+        pass: false,
+        findings: [
+          {
+            severity: "p0" as const,
+            category: "copy_clarity",
+            detail: "Still a borderline clarity note.",
+            fix: "Tighten opener.",
+          },
+        ],
+      }));
+
+      agentGenerateMock.mockImplementationOnce(async (cfg) => {
+        for (let i = 1; i <= 5; i += 1) {
+          await cfg.tools.draft_video_script.execute({
+            ...draft,
+            voiceover: `Attempt ${i} clearly explains the product workflow for founders.`,
+          });
+        }
+        await cfg.tools.render_short_video.execute({});
+        await cfg.tools.inspect_visual.execute({ render: "cut-1.mp4" });
+        await cfg.tools.finalize_video.execute({
+          rationale: "Proceeded after draft budget",
+          review: "Clean",
+        });
+      });
+
+      await expect(
+        runShortVideoPieceHarness({
+          ...input,
+          prepareVoiceover,
+          reviewScript,
+        }),
+      ).resolves.toMatchObject({ manifest: { renders: 1 } });
+      expect(reviewScript).toHaveBeenCalledTimes(4);
+      expect(prepareVoiceover).toHaveBeenCalledOnce();
+    });
+
+    it("rejects desktop site_capture upfront even without mobile-site-* when alternatives exist", async () => {
+      const landscapePng = await sharp({
+        create: { width: 64, height: 32, channels: 3, background: "#223344" },
+      })
+        .png()
+        .toBuffer();
+      const { input, draft } = await shortVideoFixture();
+      const prepareVoiceover = vi.fn(async () => narration);
+
+      let firstAudit: string[] = [];
+      agentGenerateMock.mockImplementationOnce(async (cfg) => {
+        const res = (await cfg.tools.draft_video_script.execute({
+          ...draft,
+          beats: [
+            draft.beats[0]!,
+            {
+              kind: "site_capture" as const,
+              durationSec: 4,
+              siteAsset: "site-1.png",
+            },
+            draft.beats[2]!,
+          ],
+        })) as { audit: string[] };
+        firstAudit = res.audit;
+        expect(prepareVoiceover).not.toHaveBeenCalled();
+
+        await cfg.tools.draft_video_script.execute(draft);
+        expect(prepareVoiceover).toHaveBeenCalledOnce();
+        await cfg.tools.render_short_video.execute({});
+        await cfg.tools.inspect_visual.execute({ render: "cut-1.mp4" });
+        await cfg.tools.finalize_video.execute({
+          rationale: "Swapped desktop site_capture for moving B-roll",
+          review: "Clean",
+        });
+      });
+
+      await expect(
+        runShortVideoPieceHarness({
+          ...input,
+          assets: { "site-1.png": landscapePng },
+          prepareVoiceover,
+        }),
+      ).resolves.toMatchObject({ manifest: { renders: 1 } });
+
+      expect(firstAudit.join("\n")).toContain(
+        "no portrait mobile capture is available",
+      );
+      expect(prepareVoiceover).toHaveBeenCalledOnce();
+    });
+
+    it("does not mislabel non-site landscape photos as landscape desktop screenshots", async () => {
+      const portraitPng = await sharp({
+        create: { width: 32, height: 64, channels: 3, background: "#112233" },
+      })
+        .png()
+        .toBuffer();
+      const landscapePng = await sharp({
+        create: { width: 64, height: 32, channels: 3, background: "#334455" },
+      })
+        .png()
+        .toBuffer();
+      const { input, draft } = await shortVideoFixture();
+
+      let auditLines: string[] = [];
+      agentGenerateMock.mockImplementationOnce(async (cfg) => {
+        const res = (await cfg.tools.draft_video_script.execute({
+          ...draft,
+          beats: [
+            draft.beats[0]!,
+            {
+              kind: "site_capture" as const,
+              durationSec: 4,
+              siteAsset: "photo-1.png",
+            },
+            draft.beats[2]!,
+          ],
+        })) as { audit: string[] };
+        auditLines = res.audit;
+        await cfg.tools.render_short_video.execute({});
+        await cfg.tools.inspect_visual.execute({ render: "cut-1.mp4" });
+        await cfg.tools.finalize_video.execute({
+          rationale: "Landscape photo is not mislabeled",
+          review: "Clean",
+        });
+      });
+
+      await expect(
+        runShortVideoPieceHarness({
+          ...input,
+          assets: {
+            "mobile-site-1.png": portraitPng,
+            "photo-1.png": landscapePng,
+          },
+        }),
+      ).resolves.toMatchObject({ manifest: { renders: 1 } });
+
+      expect(auditLines.join("\n")).not.toContain(
+        "landscape desktop screenshot",
+      );
+    });
+
+    it("surfaces warn script-review findings without blocking TTS and reuses script cache on beat timing edits", async () => {
+      const { input, draft } = await shortVideoFixture();
+      const prepareVoiceover = vi.fn(async () => narration);
+      const reviewScript = vi.fn(async () => ({
+        ...videoVerdict,
+        pass: true,
+        findings: [
+          {
+            severity: "warn" as const,
+            category: "copy_clarity",
+            detail: "Lead with the outcome earlier.",
+            fix: "Put the main benefit in the first clause.",
+          },
+        ],
+      }));
+
+      let firstAudit: string[] = [];
+      let secondAudit: string[] = [];
+      agentGenerateMock.mockImplementationOnce(async (cfg) => {
+        const first = (await cfg.tools.draft_video_script.execute(draft)) as {
+          audit: string[];
+        };
+        firstAudit = first.audit;
+        expect(prepareVoiceover).toHaveBeenCalledOnce();
+
+        const second = (await cfg.tools.draft_video_script.execute({
+          ...draft,
+          beats: [
+            { ...draft.beats[0]!, durationSec: 5 },
+            { ...draft.beats[1]!, durationSec: 3 },
+            draft.beats[2]!,
+          ],
+        })) as { audit: string[] };
+        secondAudit = second.audit;
+
+        await cfg.tools.render_short_video.execute({});
+        await cfg.tools.inspect_visual.execute({ render: "cut-1.mp4" });
+        await cfg.tools.finalize_video.execute({
+          rationale: "Rendered cleanly after script warn",
+          review: "Clean",
+        });
+      });
+
+      await expect(
+        runShortVideoPieceHarness({
+          ...input,
+          prepareVoiceover,
+          reviewScript,
+        }),
+      ).resolves.toMatchObject({ manifest: { renders: 1 } });
+
+      expect(firstAudit.join("\n")).toContain(
+        "[warn] [script review copy_clarity] Lead with the outcome earlier.",
+      );
+      expect(secondAudit.join("\n")).toContain(
+        "[warn] [script review copy_clarity] Lead with the outcome earlier.",
+      );
+      expect(reviewScript).toHaveBeenCalledTimes(1);
+      expect(prepareVoiceover).toHaveBeenCalledOnce();
+    });
+  });
 });

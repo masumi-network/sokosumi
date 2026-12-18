@@ -14,6 +14,7 @@ import { getEnv } from "@/config/env";
 import {
   type ClaudeCreativeReviewResult,
   reviewShortVideoCreativeWithClaude,
+  reviewShortVideoScriptWithClaude,
 } from "@/lib/image-studio/claude-creative-review";
 import {
   CREATIVE_SAFE_ASSET_NAME,
@@ -99,6 +100,7 @@ const MAX_HTML_CARDS = 1;
 const AI_VIDEO_CLIP_HOLD_USD = 0.32;
 const GEMINI_REVIEW_MIN_REMAINING_SEC = 20;
 const CLAUDE_REVIEW_MIN_REMAINING_SEC = 35;
+const SCRIPT_REVIEW_MIN_REMAINING_SEC = 45;
 const REVIEW_CALL_TIMEOUT_MS = 30_000;
 /** A repair render must leave time for both required reviews, which run one after the other (SOKOSUMI-CORE-7F). */
 const PASS2_MIN_REMAINING_MS =
@@ -130,7 +132,7 @@ export const SHORT_VIDEO_HARNESS_INSTRUCTIONS = [
   "- NEVER insert a static photograph or frozen frame (character_pose) of the presenter inside a Reel: every appearance of the Brand Cast creator MUST be live speaking talking_character_clip.",
   "- Use ai_video_clip (real moving 9:16 live-action video via bfl/flux-3.1-video) for dynamic opening hooks or kinetic visual B-roll showing physical motion, human hands, environments or tactile metaphors (write a motion-first videoPrompt describing camera movement and real action; strictly wordless). Use at most 1 ai_video_clip per Reel and pair it with talking_character_clip, site_capture, studio_scene and a closing html_card for tight pacing and real motion on every beat.",
   "- Use website_video_clip ONLY when a registered website video (video-*.mp4) shows genuine moving product proof (skip filler mascot loops or empty dark voids).",
-  "- Use site_capture for real product proof: ALWAYS prefer mobile vertical captures (asset:site-mobile-*.png or asset:mobile-site-*.png where height > width) because they scroll full-bleed like a real 100%-readable iPhone screen recording. Use each siteAsset at most once per Reel (never show the same screenshot twice in one video). Leave onScreenText, kicker and subline EMPTY on mobile site_capture beats so the crisp page UI is never darkened or covered by extra titles; use optional scrollStartPct (0.0 = top, 0.45 to 0.9 = lower pricing/feature cards framed cleanly in the upper half above the bottom subtitle zone).",
+  "- Use site_capture for real product proof ONLY when a portrait mobile capture (asset:mobile-site-*.png or height > width) is registered; prefer mobile-site-*.png because it scrolls full-bleed like a 100%-readable iPhone screen recording. When no portrait mobile capture exists, prefer talking_character_clip, ai_video_clip, studio_scene, or html_card over shrunken landscape desktop screenshots. Use each siteAsset at most once per Reel (never show the same screenshot twice in one video). Leave onScreenText, kicker and subline EMPTY on mobile site_capture beats so the crisp page UI is never darkened or covered by extra titles; use optional scrollStartPct (0.0 = top, 0.45 to 0.9 = lower pricing/feature cards framed cleanly in the upper half above the bottom subtitle zone).",
   "- Use studio_scene (mai-image-2-7, gpt-image-2-6-flare or flux-3-1-image) sparingly as an editorial cutaway, never for the entire Reel.",
   "- Use html_card AT MOST ONCE per Reel, strictly as the final 2.0 to 3.5s branded CTA closing card (1080x1920 bespoke HTML/CSS/SVG using embedded Inter and Montserrat plus asset:logo-light.png or asset:logo-dark.png, honoring brand.darkSurface and brand.colours). Keep all text inside the 9:16 safe zone (top >= 240px, bottom <= 1260px, left >= 120px, right <= 900px) so Reels/TikTok buttons never cover words.",
   "When a UGC FORMAT BLUEPRINT (from ugcformats.com) is provided, follow its hook energy, cut rhythm and shot structure adapted to this brand's real facts. When recentPieces is provided, make sure your hook, visual angle and CTA feel genuinely fresh.",
@@ -224,6 +226,14 @@ export interface ShortVideoHarnessInput {
    * pass `false` to disable.
    */
   reviewFinalVideo?: typeof reviewRenderedShortVideo | false;
+  /**
+   * Optional independent text-only clarity review called inside
+   * `draft_video_script` before voice synthesis / video rendering so unclear
+   * intros or ungrounded copy are rewritten upfront. Defaults to
+   * `reviewShortVideoScriptWithClaude` in live runs (skipped automatically when
+   * a mocked `renderer` is injected unless explicitly provided). Pass `false` to disable.
+   */
+  reviewScript?: typeof reviewShortVideoScriptWithClaude | false;
   /**
    * Optional independent Claude Creative Director reviewer called inside
    * `inspect_visual` on the post-subtitle contact sheet + 375px Beat 1 preview.
@@ -400,8 +410,11 @@ function auditShortScript(input: {
   provider: SocialPostProvider | null;
   availableAssets: Readonly<Record<string, Buffer>>;
   availableVideos: Readonly<Record<string, Buffer>>;
+  portraitSiteAssets?: ReadonlySet<string>;
+  landscapeSiteAssets?: ReadonlySet<string>;
   canUseTalkingCharacter?: boolean;
   canUseAiVideo?: boolean;
+  canUseStudioScene?: boolean;
 }): MechanicalFinding[] {
   const copy: PieceCopy = {
     caption: input.script.caption,
@@ -493,6 +506,29 @@ function auditShortScript(input: {
           severity: "p0",
           message: `${label}: site_capture references unavailable siteAsset "${beat.siteAsset ?? ""}".`,
         });
+      } else if (input.landscapeSiteAssets?.has(beat.siteAsset)) {
+        const hasNonDesktopAlternative = Boolean(
+          input.canUseTalkingCharacter ||
+            input.canUseAiVideo ||
+            Object.keys(input.availableVideos).length > 0 ||
+            input.canUseStudioScene,
+        );
+        if (input.portraitSiteAssets && input.portraitSiteAssets.size > 0) {
+          const preferred = [...input.portraitSiteAssets]
+            .slice(0, 2)
+            .join(" or ");
+          findings.push({
+            code: "copy_incomplete",
+            severity: "p0",
+            message: `${label}: "${beat.siteAsset}" is a landscape desktop screenshot that turns tiny at 375px phone width. Use portrait mobile capture ${preferred} instead.`,
+          });
+        } else if (hasNonDesktopAlternative) {
+          findings.push({
+            code: "copy_incomplete",
+            severity: "p0",
+            message: `${label}: "${beat.siteAsset}" is a landscape desktop screenshot that turns tiny at 375px phone width and no portrait mobile capture is available. Replace this site_capture beat with talking_character_clip, ai_video_clip, studio_scene, website_video_clip, or html_card.`,
+          });
+        }
       }
     } else if (beat.kind === "html_card" && !beat.html?.trim()) {
       findings.push({
@@ -612,15 +648,32 @@ async function runShortVideoWithRenderer(
 
   const assets: Record<string, Buffer> = {};
   const assetCatalog: string[] = [];
+  const portraitSiteAssets = new Set<string>();
+  const landscapeSiteAssets = new Set<string>();
   for (const [name, data] of Object.entries(input.assets ?? {})) {
     if (!CREATIVE_SAFE_ASSET_NAME.test(name)) continue;
     assets[name] = data;
     const meta = await sharp(data)
       .metadata()
       .catch(() => null);
+    const isSiteAsset =
+      name.startsWith("mobile-site-") || name.startsWith("site-");
+    const isPortraitSite =
+      isSiteAsset &&
+      Boolean(meta?.width && meta?.height && meta.height > meta.width * 1.15);
+    if (isPortraitSite) {
+      portraitSiteAssets.add(name);
+    } else if (isSiteAsset && meta?.width && meta?.height) {
+      landscapeSiteAssets.add(name);
+    }
+    const orientationHint = isPortraitSite
+      ? " [portrait mobile UI — full-bleed phone readable]"
+      : isSiteAsset && meta?.width
+        ? " [landscape/desktop screenshot — turns tiny at 375px in 9:16; do not use when portrait mobile-site-* or talking/AI/studio/html_card beats are available]"
+        : "";
     const desc = input.assetDescriptions?.[name]?.trim().slice(0, 140);
     assetCatalog.push(
-      `- asset:${name}${meta?.width ? ` (${meta.width}x${meta.height})` : ""}${desc ? `: ${desc}` : ""}`,
+      `- asset:${name}${meta?.width ? ` (${meta.width}x${meta.height})` : ""}${orientationHint}${desc ? `: ${desc}` : ""}`,
     );
   }
   const videoAssets: Record<string, Buffer> = { ...(input.videoAssets ?? {}) };
@@ -628,8 +681,13 @@ async function runShortVideoWithRenderer(
     ([name, buf]) => `- ${name} (${Math.round(buf.byteLength / 1024)} KB MP4)`,
   );
 
+  // Put portrait phone captures first and push redundant desktop screenshots last
+  // so photos and video posters keep their slots within MAX_BRAND_SHEET_ASSETS.
+  const sheetRank = (name: string): number =>
+    portraitSiteAssets.has(name) ? 0 : landscapeSiteAssets.has(name) ? 2 : 1;
   const sheetNames = Object.keys(assets)
     .filter((name) => BRAND_SHEET_ASSET_RE.test(name))
+    .sort((a, b) => sheetRank(a) - sheetRank(b))
     .slice(0, MAX_BRAND_SHEET_ASSETS);
   const brandAssetSheet =
     sheetNames.length > 0
@@ -717,8 +775,18 @@ async function runShortVideoWithRenderer(
   let inspected = false;
   let lastRender: ShortVideoCut | null = null;
   const reviewsByCut = new Map<string, CutReviews>();
+  const scriptReviewsByTextKey = new Map<string, ClaudeCreativeReviewResult>();
   let previousReview: CutReviews | null = null;
   const beatCache = new Map<string, RenderedShortBeat>();
+  const scriptReviewFn =
+    input.reviewScript === false
+      ? null
+      : (input.reviewScript ??
+        (input.reviewCreative === false
+          ? null
+          : !input.renderer
+            ? reviewShortVideoScriptWithClaude
+            : null));
   let lastFeedback = "";
   let currentStep = 0;
   let activeHold: BudgetHold | null = null;
@@ -834,9 +902,59 @@ async function runShortVideoWithRenderer(
           provider,
           availableAssets: assets,
           availableVideos: videoAssets,
+          portraitSiteAssets,
+          landscapeSiteAssets,
           canUseTalkingCharacter,
           canUseAiVideo,
+          canUseStudioScene: studioModels.length > 0,
         });
+        // Check cold-stranger copy clarity before TTS/HeyGen/FFmpeg spend, leaving
+        // the final script draft unblocked so soft reviewer notes cannot deadlock.
+        if (
+          blockingFindings(findings).length === 0 &&
+          scriptReviewFn &&
+          scriptDrafts < MAX_SCRIPT_DRAFTS
+        ) {
+          const beatCopy = candidate.beats.map(visibleBeatText).filter(Boolean);
+          const scriptTextKey = JSON.stringify({
+            caption: candidate.caption,
+            hook: candidate.hook,
+            voiceover: candidate.voiceover,
+            beatCopy,
+          });
+          const cached = scriptReviewsByTextKey.get(scriptTextKey);
+          const clarityVerdict =
+            cached ??
+            (await reviewCut(
+              "creative/claude-short-script-review",
+              0.025,
+              SCRIPT_REVIEW_MIN_REMAINING_SEC,
+              (signal) =>
+                scriptReviewFn({
+                  hook: candidate.hook,
+                  voiceover: candidate.voiceover,
+                  caption: candidate.caption,
+                  beatCopy,
+                  brief: input.brief,
+                  brandName: input.brand?.businessName ?? "Brand",
+                  contentLanguage:
+                    input.brand?.contentLanguage ?? input.languageCode,
+                  verifiedFacts: input.verifiedFacts,
+                  recentPieces: input.recentPieces,
+                  abortSignal: signal,
+                }),
+            ));
+          if (clarityVerdict) {
+            scriptReviewsByTextKey.set(scriptTextKey, clarityVerdict);
+            for (const finding of clarityVerdict.findings) {
+              findings.push({
+                code: "copy_incomplete",
+                severity: finding.severity,
+                message: `[script review ${finding.category}] ${finding.detail} Fix: ${finding.fix}`,
+              });
+            }
+          }
+        }
         // Audio-first synthesis: get exact ElevenLabs duration + sentence
         // timings right after the script passes audit, BEFORE calling HeyGen
         // or locking beat cuts.
@@ -945,8 +1063,11 @@ async function runShortVideoWithRenderer(
             provider,
             availableAssets: assets,
             availableVideos: videoAssets,
+            portraitSiteAssets,
+            landscapeSiteAssets,
             canUseTalkingCharacter,
             canUseAiVideo,
+            canUseStudioScene: studioModels.length > 0,
           });
           if (blockingFindings(findings).length > 0) {
             return fail(
@@ -1534,7 +1655,7 @@ async function runShortVideoWithRenderer(
         }
         currentStage = "render";
         activeTools = ["render_short_video"];
-        assignment = `Repair these p0 defects with render_short_video. Unchanged beats and AI clips stay cached.\n${issues.join("\n")}`;
+        assignment = `Repair these p0 defects with render_short_video (it edits beats only; unchanged beats and AI clips stay cached). If a desktop site_capture failed readability, switch siteAsset to a portrait mobile-site-*.png or replace that beat with ai_video_clip, studio_scene, or html_card.\n${issues.join("\n")}`;
       } else if (rendersCount >= MAX_VIDEO_RENDERS) {
         currentStage = "finalize";
         activeTools = ["finalize_video"];

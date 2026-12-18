@@ -6443,6 +6443,71 @@ describe("a cmo-v11 picture", () => {
           description: "Real brand photo: Hardware desk unit",
         },
       ]);
+
+      const withMobile = buildCmoHarnessNamedReferences({
+        brandPictures: [
+          {
+            fileId: "section-1",
+            kind: "section",
+            alt: "Desktop section 1",
+          },
+          {
+            fileId: "section-2",
+            kind: "section",
+            alt: "Desktop section 2",
+          },
+          {
+            fileId: "section-3",
+            kind: "section",
+            alt: "Desktop section 3",
+          },
+          {
+            fileId: "home-desktop",
+            phoneFileId: "home-mobile",
+            kind: "page",
+            alt: "Home page screenshot",
+          },
+          {
+            fileId: "pricing-desktop",
+            phoneFileId: "pricing-mobile",
+            kind: "page",
+            alt: "Pricing page screenshot",
+          },
+        ] as Parameters<
+          typeof buildCmoHarnessNamedReferences
+        >[0]["brandPictures"],
+        explicitReferenceIds: ["pricing-mobile"],
+        includeMobileSites: true,
+      });
+      expect(withMobile.namedReferenceFiles).toEqual([
+        {
+          name: "mobile-site-1.png",
+          fileId: "pricing-mobile",
+          description:
+            "Portrait mobile UI capture (phone-readable in 9:16): Pricing page screenshot",
+        },
+        {
+          name: "site-1.png",
+          fileId: "pricing-desktop",
+          description: "Real product/website capture: Pricing page screenshot",
+        },
+        {
+          name: "mobile-site-2.png",
+          fileId: "home-mobile",
+          description:
+            "Portrait mobile UI capture (phone-readable in 9:16): Home page screenshot",
+        },
+        {
+          name: "site-2.png",
+          fileId: "home-desktop",
+          description: "Real product/website capture: Home page screenshot",
+        },
+        {
+          name: "site-3.png",
+          fileId: "section-1",
+          description: "Real product/website capture: Desktop section 1",
+        },
+      ]);
     });
 
     it("keeps a picture whose words the harness wrote with it, until the piece is edited", () => {

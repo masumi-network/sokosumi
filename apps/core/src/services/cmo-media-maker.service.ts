@@ -2597,11 +2597,11 @@ export function cmoHarnessBrandVideos(
 
 /**
  * Builds semantic named reference files (`logo.png`, `logo-dark.png`,
- * `logo-light.png`, `site-1..3.png`, `photo-1..2.png`, `video-poster-1..2.png`)
- * for the harness from the brand's saved logos, indexed site captures/photos,
- * stills of the videos its site plays, and any explicit piece/chat references.
- * `logo.png` stays the logo for the brand's own surface; the other two let the
- * designer pick by what is behind the logo.
+ * `logo-light.png`, `mobile-site-1..3.png`, `site-1..3.png`, `photo-1..2.png`,
+ * `video-poster-1..2.png`) for the harness from the brand's saved logos, indexed
+ * site captures/photos, stills of the videos its site plays, and any explicit
+ * piece/chat references. `logo.png` stays the logo for the brand's own surface;
+ * the other two let the designer pick by what is behind the logo.
  */
 export function buildCmoHarnessNamedReferences(input: {
   logoFileId?: string | null;
@@ -2613,6 +2613,8 @@ export function buildCmoHarnessNamedReferences(input: {
   brandVideos?: readonly CmoBrandVideo[];
   explicitReferenceIds?: readonly string[];
   excludePeoplePhotos?: boolean;
+  /** Include portrait mobile captures (`mobile-site-N.png`) for 9:16 video harnesses. */
+  includeMobileSites?: boolean;
 }): {
   namedReferenceFiles: NamedHarnessReferenceFile[];
   extraReferenceFileIds: string[];
@@ -2649,10 +2651,25 @@ export function buildCmoHarnessNamedReferences(input: {
   const explicit = input.explicitReferenceIds ?? [];
   const explicitSet = new Set(explicit);
 
+  const isExplicitPicture = (pic: (typeof pictures)[number]): boolean =>
+    explicitSet.has(pic.fileId) ||
+    Boolean(
+      input.includeMobileSites &&
+        pic.phoneFileId &&
+        explicitSet.has(pic.phoneFileId),
+    );
+  const remainingPictures = pictures.filter((pic) => !isExplicitPicture(pic));
   // Prioritize explicitly requested pictures before general brand captures.
+  // For portrait video harnesses, keep captures with phoneFileId ahead of
+  // desktop-only sections so MAX_HARNESS_SITE_CAPTURES does not starve mobile UI.
   const orderedPictures = [
-    ...pictures.filter((pic) => explicitSet.has(pic.fileId)),
-    ...pictures.filter((pic) => !explicitSet.has(pic.fileId)),
+    ...pictures.filter(isExplicitPicture),
+    ...(input.includeMobileSites
+      ? [
+          ...remainingPictures.filter((pic) => Boolean(pic.phoneFileId)),
+          ...remainingPictures.filter((pic) => !pic.phoneFileId),
+        ]
+      : remainingPictures),
   ];
 
   let siteCount = 0;
@@ -2664,12 +2681,26 @@ export function buildCmoHarnessNamedReferences(input: {
     if (isSite && siteCount < MAX_HARNESS_SITE_CAPTURES) {
       siteCount += 1;
       const label = pic.alt?.trim() || "Website screenshot";
-      namedReferenceFiles.push({
-        name: `site-${siteCount}.png`,
-        fileId: pic.fileId,
-        description: `Real product/website capture: ${label}`,
-      });
-      seen.add(pic.fileId);
+      if (
+        input.includeMobileSites &&
+        pic.phoneFileId &&
+        !seen.has(pic.phoneFileId)
+      ) {
+        namedReferenceFiles.push({
+          name: `mobile-site-${siteCount}.png`,
+          fileId: pic.phoneFileId,
+          description: `Portrait mobile UI capture (phone-readable in 9:16): ${label}`,
+        });
+        seen.add(pic.phoneFileId);
+      }
+      if (!seen.has(pic.fileId)) {
+        namedReferenceFiles.push({
+          name: `site-${siteCount}.png`,
+          fileId: pic.fileId,
+          description: `Real product/website capture: ${label}`,
+        });
+        seen.add(pic.fileId);
+      }
     } else if (
       isPhoto &&
       photoCount < MAX_HARNESS_BRAND_PHOTOS &&
@@ -4260,6 +4291,7 @@ async function start(
           brandVideos: input.brandVideos,
           explicitReferenceIds: input.references,
           excludePeoplePhotos: true,
+          includeMobileSites: true,
         });
       const brandVideoFileIds = (input.brandVideos ?? []).map(
         (video) => video.fileId,
