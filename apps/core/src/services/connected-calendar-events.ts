@@ -5,7 +5,10 @@ import type { SokoBotCalendarEvent } from "@sokosumi/soko-bot";
 import { waitUntil } from "@vercel/functions";
 
 import { getEnv } from "@/config/env";
-import { announceMeetingsChanged } from "@/helpers/calendar-invalidation";
+import {
+  announceMeetingsChanged,
+  deliverCalendarInvalidationsNow,
+} from "@/helpers/calendar-invalidation";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
 import { getRedisClient } from "@/lib/redis";
@@ -657,16 +660,12 @@ export function createConnectedCalendarEvents(
       // One warning per failure streak.
       if (connection.failures === 0) warnCalendarUnread(connection.id, error);
       const revoked = isGrantRevoked(error);
-      const recorded = await recordSyncFailure(
+      const changed = await recordSyncFailure(
         connection,
         { code: failureCode(error), revoked },
         syncOwners(),
       );
-      // A revoked copy is gone; a first read that failed is now unreadable.
-      return {
-        changed: recorded && (revoked || connection.syncedAt === null),
-        outcome: "failed",
-      };
+      return { changed, outcome: "failed" };
     }
     if (!read.complete) {
       // Out of time before a page: the next run reads it again, no failure
@@ -677,15 +676,12 @@ export function createConnectedCalendarEvents(
         return { changed: false, outcome: "deferred" };
       }
       // A page cap or a later page failing: nothing proven gone or fresh.
-      const recorded = await recordSyncFailure(
+      const changed = await recordSyncFailure(
         connection,
         { code: "incomplete", revoked: false },
         syncOwners(),
       );
-      return {
-        changed: recorded && connection.syncedAt === null,
-        outcome: "failed",
-      };
+      return { changed, outcome: "failed" };
     }
     const saved = await saveSync(
       connection,
@@ -722,21 +718,22 @@ export function createConnectedCalendarEvents(
     }
   }
 
-  /** The first sync of a connection a page read found never synced. */
-  function syncFirst(integrationId: string): Promise<boolean> {
+  /**
+   * The first sync of a connection a page read found never synced. It reads
+   * 15 months, so it delivers on its own and never holds back the live reads'
+   * message.
+   */
+  function syncFirst(integrationId: string): void {
     const first = runAsBackgroundWork(async () => {
       try {
-        return (await syncNow(integrationId))?.changed ?? false;
+        const result = await syncNow(integrationId);
+        if (result?.changed)
+          await deliverCalendarInvalidationsNow(result.workspaceId);
       } catch (error) {
         warnSyncFailed(integrationId, error);
-        return false;
       }
     });
-    // Counted like a live read, so a telling already under way goes again.
-    void first.then(() => {
-      landed++;
-    });
-    return first;
+    if (process.env.VERCEL) waitUntil(first);
   }
 
   /**
@@ -776,13 +773,8 @@ export function createConnectedCalendarEvents(
       }
       syncs++;
       const result = await syncClaimed(claimed, shouldContinue);
-      if (result.changed) {
-        try {
-          await announceMeetingsChanged(claimed.workspaceId);
-        } catch (error) {
-          warnAnnounceFailed(claimed.workspaceId, error);
-        }
-      }
+      if (result.changed)
+        await deliverCalendarInvalidationsNow(claimed.workspaceId);
     }
   }
 
@@ -914,13 +906,11 @@ export function createConnectedCalendarEvents(
   ): Promise<{
     rows: CalendarConnectionRow[];
     answers: Map<string, StoredRead>;
-    firsts: Promise<boolean>[];
   }> {
     const answers = new Map<string, StoredRead>();
-    const firsts: Promise<boolean>[] = [];
     const owners = syncOwners();
     const listed = rows.filter((row) => syncsOwner(owners, row.ownerId));
-    if (listed.length === 0) return { rows, answers, firsts };
+    if (listed.length === 0) return { rows, answers };
     const stored = await readStoredEvents(
       listed.map((row) => row.id),
       range,
@@ -937,7 +927,7 @@ export function createConnectedCalendarEvents(
           events: now.events.filter(isMeeting),
           landing: null,
         });
-      else if (now.neverSynced) firsts.push(syncFirst(row.id));
+      else if (now.neverSynced) syncFirst(row.id);
       return [
         {
           ...row,
@@ -952,7 +942,7 @@ export function createConnectedCalendarEvents(
         },
       ];
     });
-    return { rows: kept, answers, firsts };
+    return { rows: kept, answers };
   }
 
   async function readOne(
@@ -1034,11 +1024,11 @@ export function createConnectedCalendarEvents(
       range: EventRange,
       { wait, maxAgeMs }: ReadConnectedCalendarsOptions,
     ): Promise<ConnectedCalendar[]> {
-      const {
-        rows,
-        answers: stored,
-        firsts,
-      } = await readStored(await findConnections(scope), range, scope);
+      const { rows, answers: stored } = await readStored(
+        await findConnections(scope),
+        range,
+        scope,
+      );
       const calendars = await Promise.all(
         rows.flatMap((row) => {
           const provider = row.provider;
@@ -1073,14 +1063,8 @@ export function createConnectedCalendarEvents(
       // The read answered with what it had; open Calendars hear once when the
       // rest lands. A full read leaves only refreshes of stale copies behind,
       // and those need waitUntil as much as a page's reads do.
-      // A first sync reads 15 months: it is told on its own, so it never
-      // holds back the live reads' message.
-      const landings = [
-        calendars.flatMap(([, read]) => (read ? [read] : [])),
-        firsts,
-      ];
-      for (const landing of landings) {
-        if (landing.length === 0) continue;
+      const landing = calendars.flatMap(([, read]) => (read ? [read] : []));
+      if (landing.length > 0) {
         const announced = runAsBackgroundWork(() =>
           announceWhenLanded(scope.workspaceId, landing),
         );
@@ -1117,17 +1101,18 @@ export function createConnectedCalendarEvents(
     /**
      * The sync run (cron `/sync/connected-calendars`): first deletes the copy
      * of every connection that may no longer be kept, then syncs each due
-     * connection once and tells each workspace whose meetings changed, once.
+     * connection once. Each change queues its invalidation as it is written;
+     * each changed workspace's are delivered once, at the end of the run.
      */
     async sync({ msRemaining }: { msRemaining: () => number }) {
       if (!syncEnabled()) return { enabled: false as const };
       const shouldContinue = () => msRemaining() > SYNC_CALL_RESERVE_MS;
       const owners = syncOwners();
       // Also clears the copy of an account taken off the list.
-      const cleared = await sweepUnstorable(owners);
+      const swept = await sweepUnstorable(owners);
       await deleteExpiredDeliveries(new Date());
       await ensureSyncRows(owners);
-      const changed = new Set<string>();
+      const changed = new Set(swept.workspaceIds);
       let synced = 0;
       let failed = 0;
       while (shouldContinue()) {
@@ -1153,20 +1138,15 @@ export function createConnectedCalendarEvents(
           }),
         );
       }
-      for (const workspaceId of changed) {
-        try {
-          await announceMeetingsChanged(workspaceId);
-        } catch (error) {
-          warnAnnounceFailed(workspaceId, error);
-        }
-      }
+      for (const workspaceId of changed)
+        await deliverCalendarInvalidationsNow(workspaceId);
       // After the reads: a slow Composio never costs a calendar its sync.
       const { subscribed, removed } = changes.enabled()
         ? await maintainSubscriptions(owners, msRemaining)
         : { subscribed: 0, removed: 0 };
       return {
         enabled: true as const,
-        cleared,
+        cleared: swept.cleared,
         subscribed,
         unsubscribed: removed,
         synced,
@@ -1193,15 +1173,12 @@ export function createConnectedCalendarEvents(
       const limited = await pressRefresh(integrationId, now, syncOwners());
       if (limited) return { refreshed: false, ...limited };
       const run = runAsBackgroundWork(async () => {
-        let workspaceId: string | undefined;
         try {
           const result = await syncNow(integrationId);
-          if (!result?.changed) return;
-          workspaceId = result.workspaceId;
-          await announceMeetingsChanged(workspaceId);
+          if (result?.changed)
+            await deliverCalendarInvalidationsNow(result.workspaceId);
         } catch (error) {
-          if (workspaceId) warnAnnounceFailed(workspaceId, error);
-          else warnSyncFailed(integrationId, error);
+          warnSyncFailed(integrationId, error);
         }
       });
       if (process.env.VERCEL) waitUntil(run);
