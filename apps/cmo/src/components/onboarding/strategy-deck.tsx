@@ -1,6 +1,7 @@
 "use client";
 
 import "./strategy-deck.css";
+import "./strategy-deck-slides.css";
 
 import type { CmoOverview } from "@sokosumi/core-client";
 import { stripCmoInternalIds } from "@sokosumi/utils";
@@ -1044,7 +1045,7 @@ function DeckFunnel({
             .map((item) => channelKey(item))
             .filter((item): item is NonNullable<typeof item> => item !== null);
           return (
-            <li key={stage.stage} className="ob-deck-funnel-step">
+            <li key={stage.stage} className="ob-deck-funnel-step" tabIndex={0}>
               <div className="ob-deck-funnel-step-head">
                 <span className={`sc-stage-number num ${fill}`}>
                   {index + 1}
