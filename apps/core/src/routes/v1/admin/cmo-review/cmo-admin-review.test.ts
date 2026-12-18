@@ -591,6 +591,277 @@ describe("Admin CMO Review routes (Alexa-In-The-Loop)", () => {
     expect(socialPostUpdateManyMock).not.toHaveBeenCalled();
   });
 
+  it("paginates pending queue items with cursor/nextCursor and exposes firstComment", async () => {
+    const post1CreatedAt = new Date("2026-12-14T09:00:00.000Z");
+    const post1ScheduledAt = new Date("2026-12-15T10:00:00.000Z");
+    const post1Row = {
+      id: POST_1_ID,
+      projectId: PROJECT_1_ID,
+      provider: "x",
+      text: "First pending X post.",
+      firstComment: "Read more at https://example.com/1",
+      scheduledAt: post1ScheduledAt,
+      createdAt: post1CreatedAt,
+      status: "SCHEDULED",
+      revision: 1,
+      updatedAt: new Date("2026-12-14T10:00:00.000Z"),
+      media: [],
+      planning: { id: "entry-1", title: "First", format: "post" },
+      project: { name: "Acme Labs", websiteUrl: "https://acme.io" },
+    };
+    const post3Row = {
+      id: POST_3_ID,
+      projectId: PROJECT_1_ID,
+      provider: "linkedin",
+      text: "Second pending LinkedIn post.",
+      firstComment: null,
+      scheduledAt: new Date("2026-12-16T10:00:00.000Z"),
+      createdAt: new Date("2026-12-14T09:30:00.000Z"),
+      status: "SCHEDULED",
+      revision: 1,
+      updatedAt: new Date("2026-12-14T10:00:00.000Z"),
+      media: [],
+      planning: { id: "entry-3", title: "Second", format: "post" },
+      project: { name: "Acme Labs", websiteUrl: "https://acme.io" },
+    };
+
+    socialPostFindManyMock.mockResolvedValue([post1Row, post3Row]);
+
+    const app = buildApp();
+    const page1Res = await app.request("/queue?limit=1");
+    expect(page1Res.status).toBe(200);
+    const page1 = (await page1Res.json()) as {
+      data: {
+        items: Array<{ id: string; firstComment: string | null }>;
+        totalPending: number;
+        nextCursor: string | null;
+      };
+    };
+    expect(page1.data.totalPending).toBe(2);
+    expect(page1.data.items).toEqual([
+      expect.objectContaining({
+        id: POST_1_ID,
+        firstComment: "Read more at https://example.com/1",
+      }),
+    ]);
+    expect(page1.data.nextCursor).toBe(POST_1_ID);
+
+    const page2Res = await app.request(`/queue?limit=1&cursor=${POST_1_ID}`);
+    expect(page2Res.status).toBe(200);
+    const page2 = (await page2Res.json()) as {
+      data: {
+        items: Array<{ id: string; firstComment: string | null }>;
+        totalPending: number;
+        nextCursor: string | null;
+      };
+    };
+    expect(page2.data.totalPending).toBe(2);
+    expect(page2.data.items).toEqual([
+      expect.objectContaining({
+        id: POST_3_ID,
+        firstComment: null,
+      }),
+    ]);
+    expect(page2.data.nextCursor).toBeNull();
+
+    const preCursorRow = {
+      id: POST_2_ID,
+      projectId: PROJECT_1_ID,
+      provider: "x",
+      text: "Earlier unapproved post before cursor.",
+      firstComment: null,
+      scheduledAt: new Date("2026-12-15T09:00:00.000Z"),
+      createdAt: new Date("2026-12-14T08:00:00.000Z"),
+      status: "SCHEDULED",
+      revision: 1,
+      updatedAt: new Date("2026-12-14T08:00:00.000Z"),
+      media: [],
+      planning: { id: "entry-0", title: "Earlier", format: "post" },
+      project: { name: "Acme Labs", websiteUrl: "https://acme.io" },
+    };
+
+    // Case A: approved cursor post still returned in findMany (resolved via rowKeys, no findUnique).
+    socialPostFindManyMock.mockResolvedValueOnce([
+      preCursorRow,
+      {
+        ...post1Row,
+        planning: {
+          ...post1Row.planning,
+          humanReview: {
+            status: "approved",
+            reviewerName: "Alexa",
+            reviewedAt: "2026-12-14T11:00:00.000Z",
+            note: null,
+          },
+        },
+      },
+      post3Row,
+    ]);
+    const rowKeysResumed = await app.request(
+      `/queue?limit=1&cursor=${POST_1_ID}`,
+    );
+    expect(rowKeysResumed.status).toBe(200);
+    expect(
+      (await rowKeysResumed.json()) as {
+        data: { items: Array<{ id: string }>; nextCursor: string | null };
+      },
+    ).toMatchObject({
+      data: { items: [{ id: POST_3_ID }], nextCursor: null },
+    });
+    expect(socialPostFindUniqueMock).not.toHaveBeenCalled();
+
+    // Case B: cursor post absent from findMany (resolved via findUnique fallback), still skipping pre-cursor row.
+    socialPostFindManyMock.mockResolvedValueOnce([preCursorRow, post3Row]);
+    socialPostFindUniqueMock.mockResolvedValueOnce({
+      id: POST_1_ID,
+      scheduledAt: post1ScheduledAt,
+      createdAt: post1CreatedAt,
+    });
+    const resumedRes = await app.request(`/queue?limit=1&cursor=${POST_1_ID}`);
+    expect(resumedRes.status).toBe(200);
+    const resumed = (await resumedRes.json()) as {
+      data: { items: Array<{ id: string }>; nextCursor: string | null };
+    };
+    expect(resumed.data.items.map((item) => item.id)).toEqual([POST_3_ID]);
+    expect(resumed.data.nextCursor).toBeNull();
+  });
+
+  it("supports updating or clearing firstComment and enforces provider comment and placeholder guards", async () => {
+    const app = buildApp();
+
+    socialPostFindUniqueMock.mockResolvedValueOnce({
+      id: POST_1_ID,
+      provider: "x",
+      text: "Existing X hook.",
+      firstComment: "Old link",
+      status: "SCHEDULED",
+      revision: 3,
+      planning: { id: "entry-1", title: "Hook", format: "post" },
+      marketingStrategyId: null,
+      media: [],
+      socialConnection: { subscriptionType: null },
+    });
+    socialPostUpdateManyMock.mockResolvedValueOnce({ count: 1 });
+
+    const commentOnlyRes = await app.request(`/${POST_1_ID}/rewrite`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ firstComment: "Updated reply link" }),
+    });
+    expect(commentOnlyRes.status).toBe(200);
+    expect(await commentOnlyRes.json()).toMatchObject({
+      data: {
+        id: POST_1_ID,
+        text: "Existing X hook.",
+        firstComment: "Updated reply link",
+        revision: 4,
+        humanReview: { status: "approved", reviewerName: "Alexa" },
+      },
+    });
+
+    // Clearing firstComment with null and whitespace stores null.
+    for (const clearValue of [null, "   "]) {
+      socialPostFindUniqueMock.mockResolvedValueOnce({
+        id: POST_1_ID,
+        provider: "x",
+        text: "Existing X hook.",
+        firstComment: "Old link",
+        status: "SCHEDULED",
+        revision: 4,
+        planning: { id: "entry-1", title: "Hook", format: "post" },
+        marketingStrategyId: null,
+        media: [],
+        socialConnection: { subscriptionType: null },
+      });
+      socialPostUpdateManyMock.mockResolvedValueOnce({ count: 1 });
+
+      const clearRes = await app.request(`/${POST_1_ID}/rewrite`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ firstComment: clearValue }),
+      });
+      expect(clearRes.status).toBe(200);
+      expect(await clearRes.json()).toMatchObject({
+        data: { id: POST_1_ID, firstComment: null },
+      });
+      expect(socialPostUpdateManyMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ firstComment: null }),
+        }),
+      );
+    }
+
+    // Standard X limit is 280 weighted chars; Instagram comment limit is 300 chars.
+    for (const [provider, tooLong] of [
+      ["x", 281],
+      ["instagram", 301],
+    ] as const) {
+      socialPostFindUniqueMock.mockResolvedValueOnce({
+        id: POST_1_ID,
+        provider,
+        text: "Existing written copy.",
+        firstComment: null,
+        status: "SCHEDULED",
+        revision: 5,
+        planning: null,
+        marketingStrategyId: null,
+        media: [],
+        socialConnection: { subscriptionType: null },
+      });
+      const limitRes = await app.request(`/${POST_1_ID}/rewrite`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ firstComment: "a".repeat(tooLong) }),
+      });
+      expect(limitRes.status).toBe(400);
+    }
+
+    // TikTok does not support first comments.
+    socialPostFindUniqueMock.mockResolvedValueOnce({
+      id: POST_1_ID,
+      provider: "tiktok",
+      text: "TikTok post copy.",
+      firstComment: null,
+      status: "DRAFT",
+      revision: 1,
+      planning: null,
+      marketingStrategyId: null,
+      media: [],
+      socialConnection: null,
+    });
+    const unsupportedRes = await app.request(`/${POST_1_ID}/rewrite`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ firstComment: "Unsupported comment" }),
+    });
+    expect(unsupportedRes.status).toBe(400);
+
+    // Placeholder DRAFT copy cannot be approved via firstComment-only rewrite.
+    socialPostFindUniqueMock.mockResolvedValueOnce({
+      id: POST_1_ID,
+      provider: "x",
+      text: "Same brief text",
+      firstComment: null,
+      status: "DRAFT",
+      revision: 1,
+      planning: {
+        id: "entry-1",
+        title: "Title",
+        brief: "Same brief text",
+        format: "post",
+      },
+      marketingStrategyId: null,
+      media: [],
+      socialConnection: { subscriptionType: null },
+    });
+    const placeholderRes = await app.request(`/${POST_1_ID}/rewrite`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ firstComment: "Link in reply" }),
+    });
+    expect(placeholderRes.status).toBe(409);
+  });
+
   it("triggers regeneration with note, target, requestedRevision and kicks scoped CMO production", async () => {
     const strategyUpdatedAt = new Date("2026-12-14T09:00:00.000Z");
     socialPostFindUniqueMock.mockResolvedValue({

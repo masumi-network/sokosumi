@@ -581,6 +581,7 @@ export type AdminCmoReviewQueueResponse = {
     items: Array<AdminCmoReviewQueueItem>;
     totalPending: number;
     projects: Array<AdminCmoReviewProjectFacet>;
+    nextCursor: string | null;
 };
 
 export type AdminCmoReviewQueueItem = {
@@ -592,6 +593,7 @@ export type AdminCmoReviewQueueItem = {
     title: string;
     pillar: string | null;
     text: string;
+    firstComment: string | null;
     scheduledAt: Date | null;
     status: SocialPostStatus;
     media: Array<AdminCmoReviewMediaItem>;
@@ -639,13 +641,18 @@ export type AdminCmoReviewHumanReview = {
 export type AdminCmoReviewRewriteResponse = {
     id: string;
     text: string;
+    firstComment: string | null;
     status: SocialPostStatus;
     revision: number;
     humanReview: AdminCmoReviewHumanReview;
 };
 
 export type AdminCmoReviewRewriteRequest = {
-    text: string;
+    text?: string;
+    /**
+     * Posted after publishing succeeds. For X threads, replies to the last thread part.
+     */
+    firstComment?: string | null;
 };
 
 export type AdminCmoReviewRegenerateResponse = {
@@ -25818,6 +25825,10 @@ export type ListAdminCmoReviewQueueData = {
          * Maximum number of queue items to return (default 50).
          */
         limit?: number;
+        /**
+         * Post id cursor from the previous page's nextCursor.
+         */
+        cursor?: string;
     };
     url: '/admin/cmo-review/queue';
 };
@@ -26004,7 +26015,7 @@ export type RewriteAdminCmoReviewPostData = {
 
 export type RewriteAdminCmoReviewPostErrors = {
     /**
-     * Bad Request - text exceeds provider character limit
+     * Bad Request - text or first comment exceeds provider limits or is unsupported
      */
     400: {
         error: string;
