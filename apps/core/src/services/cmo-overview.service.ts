@@ -223,6 +223,7 @@ export function cmoOnboardingStep(input: {
 export interface CmoHumanApproval {
   reviewerName: string;
   approvedAt: string;
+  edited?: true;
 }
 
 function humanApprovalsFromPosts(
