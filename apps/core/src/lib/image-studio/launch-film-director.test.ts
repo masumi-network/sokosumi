@@ -3,6 +3,7 @@ import type { Browser } from "puppeteer-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   LAUNCH_GIVE_UP_MS,
+  LAUNCH_NEVER_REACHED,
   LAUNCH_SHEET_NAME,
   type LaunchPlan,
   type LaunchScene,
@@ -356,6 +357,85 @@ describe("advanceLaunchFilm", () => {
       status: "rendering",
       rendered: [],
     });
+  });
+
+  it("gives the browser back between parts, so other work on the instance gets its turn", async () => {
+    vi.mocked(renderLaunchPart).mockImplementation(async () => {
+      clock += 9_000;
+      return new Uint8Array([1]);
+    });
+    const holds: number[] = [];
+    const { state } = await run({
+      state: { status: "rendering", scenes: scenes() },
+      msLeft: 600_000,
+      withBrowser: async (work) => {
+        const before = vi.mocked(renderLaunchPart).mock.calls.length;
+        const result = await work({} as unknown as Browser);
+        holds.push(vi.mocked(renderLaunchPart).mock.calls.length - before);
+        return result;
+      },
+    });
+    expect(state).toMatchObject({ status: "ready", rendered: { length: 20 } });
+    // 9 s a part against a 20 s slice: three parts a hold, never all twenty.
+    expect(holds).toEqual([3, 3, 3, 3, 3, 3, 2]);
+  });
+
+  it("records the spend of a step that threw before it passes the error on", async () => {
+    const store = memoryStore();
+    await expect(
+      run({
+        store,
+        state: {},
+        calls: [{ tool: "write_scenes", input: { scenes: scenes() } }],
+      }),
+    ).rejects.toThrow();
+    const saved = await readLaunchState(store);
+    // The step that answered, and the one that threw at what it was held for.
+    expect(saved?.spend.steps).toBe(2);
+    expect(saved?.spend.usd).toBeGreaterThan(0.05);
+    expect(saved?.pendingStepUsd).toBeUndefined();
+  });
+
+  it("marks a step as started before the model is called and counts a killed one in full on resume", async () => {
+    const store = memoryStore();
+    const marks: (number | undefined)[] = [];
+    const put = store.put;
+    store.put = async (name, bytes, contentType) => {
+      if (name === "state.json")
+        marks.push(
+          (JSON.parse(Buffer.from(bytes).toString()) as LaunchState)
+            .pendingStepUsd,
+        );
+      await put(name, bytes, contentType);
+    };
+    const { state } = await run({
+      store,
+      state: { scenes: scenes() },
+      calls: [{ tool: "finish", input: { rationale: "Done." } }],
+    });
+    expect(marks.some((mark) => (mark ?? 0) > 0)).toBe(true);
+    expect(state?.pendingStepUsd).toBeUndefined();
+
+    // A run killed inside a step leaves the mark: the next run charges it.
+    const resumed = await run({
+      state: { status: "rendering", scenes: scenes(), pendingStepUsd: 0.75 },
+    });
+    expect(resumed.state).toMatchObject({
+      status: "ready",
+      spend: { usd: 0.75, steps: 1 },
+    });
+    expect(resumed.state?.pendingStepUsd).toBeUndefined();
+  });
+
+  it("says so when no director run reached a film before its window closed", async () => {
+    const waiting = await run({
+      state: { startedAt: NOW - LAUNCH_DIRECT_WINDOW_MS - 1 },
+    });
+    expect(waiting.state?.failure).toBe(LAUNCH_NEVER_REACHED);
+    const late = await run({
+      state: { startedAt: NOW - LAUNCH_GIVE_UP_MS - 1 },
+    });
+    expect(late.state?.failure).toBe(LAUNCH_NEVER_REACHED);
   });
 
   it("does nothing for a film that is ready, failed or has no checkpoint", async () => {

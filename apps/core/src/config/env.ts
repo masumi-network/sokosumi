@@ -608,8 +608,9 @@ const baseEnvSchema = z.object({
    * script, fast-cut scenes drawn in HTML and no captions
    * (`lib/image-studio/launch-film.ts`). `off` makes every commercial the
    * ordinary edit, which is also what a film falls back to at any failure.
+   * Off unless a deployment turns it on.
    */
-  CMO_LAUNCH_FILM: z.enum(["on", "off"]).default("on"),
+  CMO_LAUNCH_FILM: z.enum(["on", "off"]).default("off"),
   /**
    * Hard AI Gateway spend ceiling in USD for one launch film's script and
    * director. At the cap the film is rendered from the scenes it has, or the

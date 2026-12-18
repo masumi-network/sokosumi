@@ -63,13 +63,18 @@ function launchBeats(plan: LaunchPlan, seconds: number): string {
  * Watches the finished commercial before it is posted for the owner. Returns
  * what a viewer would see as broken, or null when the film may be posted. A
  * reviewer outage does not hold the film back.
+ *
+ * `launchDelivered` says the delivered edit is the film's launch film (the
+ * job's stored `launchFilm.delivered`, see `readLaunchOutcome`): it is then
+ * judged against its own script and rules, not the ordinary edit's.
  */
 export async function commercialReviewBlocker(
   film: Film,
   mp4: Uint8Array,
+  options: { launchDelivered?: boolean } = {},
 ): Promise<string | null> {
   const seconds = film.brief.durationSeconds;
-  const launch = film.launch?.delivered ? film.launch : null;
+  const launch = options.launchDelivered && film.launch ? film.launch : null;
   const passes = launch ? LAUNCH_PASSES : ORDINARY_PASSES;
   try {
     const review = await reviewRenderedShortVideo({
