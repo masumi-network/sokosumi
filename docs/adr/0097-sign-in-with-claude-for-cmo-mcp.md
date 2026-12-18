@@ -18,7 +18,7 @@ A founder who adds the CMO.xyz connector in Claude can pick "Continue with Claud
   - `error=claude_terms_required` when Claude confirmed the address. Web shows CMO's terms with "Create account". That button posts `xSignUpAttempt` and the signed `oauth_query` to `POST /auth/claude/sign-up`, which creates the account and its Claude link and starts the session. The OAuth provider then continues to the consent page.
   - `error=x_email_required` when it did not. Web shows the terms with the email code.
 
-  Web's terms step (`ClaudeTermsSignUp`) is CMO-branded and shows only for a `cmo:mcp` request. Log in offers "Continue with Claude" for the same requests when Core reports `claude` on `/auth/social-providers`.
+  Web's terms step (`ClaudeTermsSignUp`) is CMO-branded and shows only for a `cmo:mcp` request. Log in offers "Continue with Claude" only when that request comes from Claude's connector (its `redirect_uri` is `https://claude.ai/api/mcp/auth_callback` or the claude.com one) and Core reports `claude` on `/auth/social-providers`. Until the Console app is Active, only its test users can sign in with Claude, so other MCP apps' users would get a button that fails.
 
   The endpoint needs the callback's proof cookie, takes each attempt once, and refuses an address that gained an account in the meantime (`x_account_exists`). Web counts the sign-up on that page, as it does for email-code sign-ups.
 - **Only the subject is stored.** The account row keeps the `sub`. Core drops Claude's access token, refresh token and ID token, which hold the address and name. Deleting the user cascades to the account row, so the `sub` goes with the account. That meets the Linked Identity Terms' 30-day rule.

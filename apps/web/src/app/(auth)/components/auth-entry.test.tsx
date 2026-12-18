@@ -575,6 +575,36 @@ describe("renderAuthEntry for a CMO.xyz MCP request", () => {
     );
   });
 
+  it("offers Claude for Claude's claude.com callback too", async () => {
+    await renderSignIn({
+      ...CMO_MCP,
+      redirect_uri: "https://claude.com/api/mcp/auth_callback",
+    });
+
+    expect(authFlowMock).toHaveBeenCalledWith(
+      expect.objectContaining({ claudeSignInEnabled: true }),
+    );
+  });
+
+  // Until the Console app is Active, only its test users can sign in with
+  // Claude: another MCP app's users would get a button that fails.
+  it.each([
+    [
+      "ChatGPT's callback",
+      "https://chatgpt.com/connector_platform_oauth_redirect",
+    ],
+    ["a loopback callback", "http://127.0.0.1:8765/callback"],
+    ["another path on claude.ai", "https://claude.ai/oauth/callback"],
+    ["a lookalike host", "https://claude.ai.example.com/api/mcp/auth_callback"],
+    ["another scheme", "com.example://claude.ai/api/mcp/auth_callback"],
+  ])("offers no Claude for %s", async (_case, redirectUri) => {
+    await renderSignIn({ ...CMO_MCP, redirect_uri: redirectUri });
+
+    expect(authFlowMock).toHaveBeenCalledWith(
+      expect.objectContaining({ claudeSignInEnabled: false }),
+    );
+  });
+
   it.each([
     ["a Sokosumi request", SOKOSUMI_MCP, { twitter: true, claude: true }],
     ["a page without a request", {}, { twitter: true, claude: true }],

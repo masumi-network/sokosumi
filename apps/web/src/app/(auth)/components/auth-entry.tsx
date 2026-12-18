@@ -18,6 +18,12 @@ import { getInvitationEmail } from "@/lib/auth/invitation-email.server";
 import { readOAuthRequest } from "@/lib/auth/oauth-request.server";
 import { parseLastUsedAuthMethod } from "@/lib/utils/last-used-auth-method";
 
+/** Where Claude's connector, on claude.ai or claude.com, takes the code. */
+const CLAUDE_CONNECTOR_CALLBACKS = new Set([
+  "https://claude.ai/api/mcp/auth_callback",
+  "https://claude.com/api/mcp/auth_callback",
+]);
+
 /** Core's pending sign-up attempt (`xAttempt`): a SHA-256 hex digest. */
 function isSignUpAttempt(value: unknown): value is string {
   return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
@@ -54,11 +60,15 @@ export async function renderAuthEntry(
   }
   // Claude's connector asks for `cmo:mcp` alone. Only that request offers
   // Sign in with Claude and its terms step (ADR 0097).
+  const oauthQuery = new URLSearchParams(oauthRequest?.query);
   const isCmoMcpRequest =
     oauthRequest !== undefined &&
-    isCmoMcpOnlyOAuthScope(
-      new URLSearchParams(oauthRequest.query).get("scope"),
-    );
+    isCmoMcpOnlyOAuthScope(oauthQuery.get("scope"));
+  // The button only for Claude's own connector: until the Console app is
+  // Active, other MCP apps' users would get a button that fails for them.
+  const isClaudeConnector =
+    isCmoMcpRequest &&
+    CLAUDE_CONNECTOR_CALLBACKS.has(oauthQuery.get("redirect_uri") ?? "");
   if (
     isCmoMcpRequest &&
     error === "claude_terms_required" &&
@@ -99,7 +109,7 @@ export async function renderAuthEntry(
       lastUsedMethod={lastUsedMethod}
       xSignInEnabled={providers.twitter}
       claudeSignInEnabled={
-        mode === "signIn" && isCmoMcpRequest && providers.claude
+        mode === "signIn" && isClaudeConnector && providers.claude
       }
       notice={
         <>
