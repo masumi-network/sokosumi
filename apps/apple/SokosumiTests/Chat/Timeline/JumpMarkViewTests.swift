@@ -74,7 +74,7 @@
       /// Where the jumps land: deep enough in the hundred-message fixture that no reader scroll in a test reaches
       /// the list's top. Landing on fixture-2 put the Thread's header (its divider, reply count, the fixture's Retry
       /// and the day pill) just above the viewport on GitHub's 1× runner, and the wheel brought it in: the divider kept
-      /// the wash column from ever reading clear and the chrome added ink (a CI follow-up).
+      /// the wash column from ever reading clear and the chrome added ink.
       static let landedId = "fixture-10"
 
       /// The room transcript, or the thread holding it, with a jump to `landedId` requested. No row draws hover

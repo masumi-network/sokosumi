@@ -75,7 +75,7 @@ public struct MessageMarkdown: Equatable, Sendable {
       appendText(through: characters.count)
       segments = rendered
     }
-    // Rendering and the gallery share the same source runs. A file link left in the text is a link
+    // Rendering and the gallery share the same source runs. A file link left in the text is a link;
     // images embedded in the text (Markdown or HTML) still join through their text segment's blocks.
     imageGallery = MessageImageGallery(segments.flatMap { segment in
       segment.attachments + Self.embeddedAttachments(in: segment.blocks)

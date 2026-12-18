@@ -107,7 +107,7 @@ struct ConversationActionsTests {
   }
 
   /// Web's open room: selecting it is not a read (ADR 0026), so the row resolves to the same
-  /// bold, badge and count as before the selection, and Mark unread stays off. This corrects
+  /// bold, badge and count as before the selection, and Mark unread stays off.
   /// Leftover Thread unread no longer keeps the open row bold (ADR 0037).
   @Test func openRoomKeepsItsAttention() async throws {
     let state = try await sidebar()
