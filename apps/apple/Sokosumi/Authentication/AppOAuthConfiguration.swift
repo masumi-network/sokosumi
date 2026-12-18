@@ -4,7 +4,7 @@ import SokosumiAuth
 /// Wires `CoreSettings` to the shared auth package.
 ///
 /// The OAuth client ID is the non-secret public client registered by the
-/// operator (SOK-970). Provide it via the `SOKOSUMI_OAUTH_CLIENT_ID`
+/// operator. Provide it via the `SOKOSUMI_OAUTH_CLIENT_ID`
 /// environment (Xcode scheme) or the `SokosumiOAuthClientID` Info.plist key.
 /// Absent → `.notConfigured`: the UI says so instead of failing silently.
 enum AppOAuthConfiguration {

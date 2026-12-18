@@ -313,7 +313,7 @@ struct RealtimeEventTests {
     #expect(revokedRoomId == roomId)
   }
 
-  /// Row 31b1: Core's `chat_room_read` on the room channel (`chat-room-read-realtime.ts`), web's
+  /// Core's `chat_room_read` on the room channel (`chat-room-read-realtime.ts`), web's
   /// `chatRoomReadEventDataSchema`: a room, a user and an ISO date.
   @Test func roomReadResolvesOnTheRoomsOwnChannel() {
     let channel = "chat_rooms:room_\(roomId)"

@@ -5,7 +5,7 @@
   import Testing
 
   extension NativeWindowTests {
-    /// Rows 18a and 18c through the real edit composer (room, thread parent and reply share it): Return on
+    /// Return handling through the real edit composer (room, thread parent and reply share it): Return on
     /// an unchanged or empty draft cancels, as web's `handleCommit`; Return on a changed draft takes the save
     /// branch without adding a line; Shift-, Command- and Control-Return keep editing with a new line.
     @MainActor struct MessageEditComposerReturnTests {
@@ -40,7 +40,7 @@
         #expect(markdown.trimmingCharacters(in: .newlines) == "Changed")
       }
 
-      /// Row 18c: Command and Control insert a line like Shift since web #5324; before, they saved, which on
+      /// Command and Control insert a line like Shift since web #5324; before, they saved, which on
       /// this unchanged draft ended the edit.
       @Test(arguments: [NSEvent.ModifierFlags.shift, .command, .control])
       func modifiedReturnKeepsEditingWithANewLine(_ modifiers: NSEvent.ModifierFlags) async throws {

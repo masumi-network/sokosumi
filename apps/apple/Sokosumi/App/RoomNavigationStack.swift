@@ -4,8 +4,8 @@ import SokosumiWorkspace
 import SwiftUI
 
 /// The detail pane for a selected room: its transcript, with an open Thread pushed over it. The room stays
-/// mounted under the Thread, so a jump can put it on the Thread's parent while the Thread covers it (row 25c).
-/// The room's title bar header comes from its toolbar owner, `RoomToolsModifier` (row 31c).
+/// mounted under the Thread, so a jump can put it on the Thread's parent while the Thread covers it.
+/// The room's title bar header comes from its toolbar owner, `RoomToolsModifier`.
 struct RoomNavigationStack: View {
   @EnvironmentObject private var workspaces: WorkspaceState
   let room: Components.Schemas.ChatRoom

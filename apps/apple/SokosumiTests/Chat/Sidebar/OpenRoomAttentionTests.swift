@@ -121,7 +121,7 @@
         #expect(state.sidebar.partitioned.external.map(\.id) == [Self.openRoomId, "b-other", "c-read", "e-marked", "d-muted"])
         let open = try #require(state.rooms.first { $0.id == state.selectedRoomId })
         #expect(open.id == Self.openRoomId)
-        // One number per row (SOK-1147, row 24g1): the badge stands alone, so the count preference draws no "12".
+        // One number per row: the badge stands alone, so the count preference draws no "12".
         #expect(attention(open, in: state) == .init(bold: true, badgeCount: 3))
         #expect(attention(open, in: state) == attention(state.rooms[1], in: state))
         #expect(attention(state.rooms[3], in: state) == .init(bold: false, badgeCount: 0))

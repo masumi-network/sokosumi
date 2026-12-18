@@ -23,7 +23,7 @@ public struct OutboundShell: Equatable, Sendable, Identifiable {
   public var parentMessageId: String?
   public var quote: Components.Schemas.ChatRoomMessageQuote?
   public var content: String
-  /// Skills attached on this send, shown as chips until Core confirms it (row 42).
+  /// Skills attached on this send, shown as chips until Core confirms it.
   public var skills: [Components.Schemas.ChatRoomMessageSkill]
   public var createdAt: Date
   public var status: OutboundDeliveryStatus

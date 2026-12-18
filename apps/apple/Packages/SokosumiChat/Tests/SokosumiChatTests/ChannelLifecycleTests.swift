@@ -57,7 +57,7 @@ struct ChannelLifecycleTests {
     #expect(model.rooms.isEmpty && !model.canDelete)
   }
 
-  /// Row 32b2: a failed role read still lists the rows. Web's first render turns it into no Delete, and its later
+  /// A failed role read still lists the rows. Web's first render turns it into no Delete, and its later
   /// archived reads never touch the gate, so a later failed read keeps whatever the gate was.
   @Test func aFailedRoleReadListsTheRowsAndLeavesTheDeleteGate() async {
     let model = ArchivedChannels()

@@ -48,7 +48,7 @@
   }
 
   extension NativeWindowTests {
-    /// Row 42: skills.sh skills on chat messages. The composer's skill button beside Emoji where an agent reads the
+    /// skills.sh skills on chat messages. The composer's skill button beside Emoji where an agent reads the
     /// send, its chips, the picker's rows and states, and the chips under a sent message with their preview. Words
     /// and controls are read from the hosted view's accessibility nodes, never from pixels.
     @MainActor struct ComposerSkillsTests {

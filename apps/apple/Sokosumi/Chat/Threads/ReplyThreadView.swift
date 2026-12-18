@@ -162,7 +162,7 @@ import SwiftUI
             .padding(.horizontal)
             .padding(.top)
           }
-          // Row 25b2: the other rows, the parent too, step back while the Thread's mark holds.
+          // The other rows, the parent too, step back while the Thread's mark holds.
           .jumpSpotlight(for: jumpTarget?.mark)
           .scrollPosition(id: $visibleMessageID, anchor: .bottom)
           .defaultScrollAnchor(.bottom, for: .initialOffset)

@@ -13,7 +13,7 @@
   }
 
   extension NativeWindowTests {
-    /// Row 24b: the thread view's mute toggle, the muted marker in the thread overview and the inline
+    /// The thread view's mute toggle, the muted marker in the thread overview and the inline
     /// failure row. SwiftUI draws these without an `NSView` and the test host builds no accessibility
     /// tree, so the tests click by position and compare pixels.
     @MainActor struct ThreadMuteToggleTests {
@@ -100,7 +100,7 @@
 
       /// Web marks a muted thread in the overview with a muted glyph labelled "Muted", between the preview
       /// and the time. The marker is the only difference between the two renders, and it sits there. The
-      /// muted thread is the read one, so it lists under Earlier, below the unread row (row 24d).
+      /// muted thread is the read one, so it lists under Earlier, below the unread row.
       @Test(arguments: [false, true])
       func theOverviewMarksOnlyTheMutedThread(dark: Bool) async throws {
         let muted = try await Self.overview(firstMuted: true, dark: dark, record: true)

@@ -91,7 +91,7 @@
         let parent = message(0, parent: nil)
         state.openRoom.room.timeline.messages = [parent]
         state.openRoom.thread.open(parent)
-        // The thread view also reads its mute (row 24b); only reply pages are counted and scripted.
+        // The thread view also reads its mute; only reply pages are counted and scripted.
         try TranscriptPageProtocol.serve([
           TranscriptPageProtocol.page((30 ..< 60).map { message($0, parent: parent.id) }, cursor: "older"),
           TranscriptPageProtocol.page((1 ..< 30).map { message($0, parent: parent.id) }, cursor: nil)

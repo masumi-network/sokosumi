@@ -2,7 +2,7 @@
 import Testing
 
 struct DirectConversationSelectionTests {
-  /// Group Directs need no active Organization (SOK-1495): Core checks each person is reachable.
+  /// Group Directs need no active Organization: Core checks each person is reachable.
   @Test func humanGroupsNeedNoOrganizationAndExcludeAI() {
     var selection = DirectConversationSelection(currentUserId: "me")
     #expect(selection.disabledReason(for: .human("bob")) == nil)

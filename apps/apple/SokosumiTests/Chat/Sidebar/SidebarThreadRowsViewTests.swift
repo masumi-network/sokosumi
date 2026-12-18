@@ -11,7 +11,7 @@
   import Testing
 
   extension NativeWindowTests {
-    /// Row 24g2: the real sidebar insets a room's unread Threads under its row, as web's `ChatRoomThreadRows`
+    /// The real sidebar insets a room's unread Threads under its row, as web's `ChatRoomThreadRows`
     /// does: each Thread named by its parent with one number, the overflow row under them, nothing under a
     /// muted room or while Pinned is being reordered, and the room row keeps the List's selection.
     @MainActor struct SidebarThreadRowsViewTests {
@@ -83,7 +83,7 @@
           state.sidebar.setPinnedReorderMode(true)
           try #require(state.sidebar.pinnedReorderMode)
         }
-        // Tall enough for Directs' Thread row under the Threads and Unreads rows (row 24f2 added the second).
+        // Tall enough for Directs' Thread row under the Threads and Unreads rows.
         let size = NSRect(x: 0, y: 0, width: 280, height: 560)
         // The List paints its own background; the account footer below it has none, because in the app the
         // split view's sidebar column shows through. Hosted bare, it would record as transparent pixels.
@@ -126,7 +126,7 @@
       }
 
       /// `subject` looks like `reference`: it differs by no more than two renders of the reference differ, or
-      /// than the 24g1 fixture's noise floor when those two match exactly.
+      /// than the badge fixture's noise floor when those two match exactly.
       private static func expectSamePicture(
         _ subject: NSBitmapImageRep, _ reference: NSBitmapImageRep, _ referenceAgain: NSBitmapImageRep,
         sourceLocation: SourceLocation = #_sourceLocation

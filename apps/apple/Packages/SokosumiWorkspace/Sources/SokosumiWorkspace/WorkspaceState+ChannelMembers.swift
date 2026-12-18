@@ -2,7 +2,7 @@ import CoreAPI
 import Foundation
 import SokosumiChat
 
-/// The members panel's membership changes (SOK-1258). Each one shares the single-flight channel update, takes the
+/// The members panel's membership changes. Each one shares the single-flight channel update, takes the
 /// room back in place and never navigates; a removed person's own client receives Core's membership-revoked event.
 public extension WorkspaceState {
   /// Organization owner or admin, read once per workspace with the Archived section. False until that read lands

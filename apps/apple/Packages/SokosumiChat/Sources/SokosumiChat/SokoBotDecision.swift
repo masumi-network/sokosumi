@@ -1,7 +1,7 @@
 import CoreAPI
 import Foundation
 
-/// A Soko Bot's request for approval as its result card carries it (web `DecisionCard`, #5806; row 38h2): what the
+/// A Soko Bot's request for approval as its result card carries it (web `DecisionCard`, #5806): what the
 /// bot wants to do (`tool`, the `proposal`), why (`reason`), and until when it waits.
 public struct SokoBotDecision: Equatable, Sendable {
   /// Core's decision status; Core already reads a pending decision past `expiresAt` as expired.

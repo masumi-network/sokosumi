@@ -272,7 +272,7 @@
       /// Key events through a real window and its own undo manager. The test host never
       /// ends the undo manager's event group, so the typing and the formatting undo as one
       /// step here; in a running app each key event is a group and the formatting is the
-      /// last one (see PARITY, slice 12d). What holds in both: undo and redo leave the text
+      /// last one. What holds in both: undo and redo leave the text
       /// consistent, redo formats again, no rule fires during either, and typing goes on
       /// outside the run.
       @Test func undoAndRedoRoundTripTheFormatting() async throws {

@@ -1,7 +1,7 @@
 import SokosumiChat
 import SwiftUI
 
-/// Row 24h: web's `ThreadReplyBar` under a thread parent in the room transcript. The repliers' faces, the
+/// Web's `ThreadReplyBar` under a thread parent in the room transcript. The repliers' faces, the
 /// count ("3 replies", or "2 new replies" while this reader has unread ones) and the last reply's age, which
 /// ticks every minute. Unread reads as a bar: a neutral wash with a rule down its leading edge. It stays a
 /// native button — hover, the link pointer and keyboard focus — whose name is the count alone; the age is

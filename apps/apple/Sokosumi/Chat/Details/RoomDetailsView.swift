@@ -17,7 +17,7 @@ struct RoomDetailsView: View {
   @State private var notice: ChannelMembershipNotice?
   @State private var noticeSerial = 0
 
-  /// The members panel manages membership (SOK-1258); settings stay with organization owners and admins.
+  /// The members panel manages membership; settings stay with organization owners and admins.
   private var permissions: ChannelEditPermissions {
     ChannelEditPermissions(room: room, isOwnerOrAdmin: workspaces.isOrganizationOwnerOrAdmin)
   }
@@ -85,7 +85,7 @@ struct RoomDetailsView: View {
             Text("Group", tableName: groupNameTable, comment: "Members inspector section for a group Direct's name.")
           }
         }
-        // Row 31b2: read state from the same receipts as Seen by, so a live `chat_room_read` reorders the list.
+        // Read state from the same receipts as Seen by, so a live `chat_room_read` reorders the list.
         let roster = RoomRoster.groups(in: room, currentUserId: workspaces.currentUserId, receipts: workspaces.readReceipts(for: room))
         Section {
           // Web's roster says so only when it lists nobody at all, Guests included.

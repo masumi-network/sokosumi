@@ -3,7 +3,7 @@ import Foundation
 import SokosumiChat
 import Testing
 
-/// Row 41: the composer's prompt is web's (`rooms-client.tsx` placeholder, `thread-panel.tsx` `Thread.replyPlaceholder`).
+/// The composer's prompt is web's (`rooms-client.tsx` placeholder, `thread-panel.tsx` `Thread.replyPlaceholder`).
 struct ComposerPlaceholderTests {
   private static let created = Date(timeIntervalSince1970: 1_790_000_000)
   private static let reader = "user_reader"

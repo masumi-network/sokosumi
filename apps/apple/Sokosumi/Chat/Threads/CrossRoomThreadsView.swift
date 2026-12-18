@@ -3,7 +3,7 @@ import SokosumiChat
 import SokosumiWorkspace
 import SwiftUI
 
-/// The chat-level Threads view, web's `UnreadThreadsView` on `/chat/threads` (row 24f1, SOK-1159): every
+/// The chat-level Threads view, web's `UnreadThreadsView` on `/chat/threads`: every
 /// Thread the reader is part of across the workspace's rooms, the unread ones under "Unread" and the rest
 /// under "Earlier", each row naming its room. It stands in the detail column where the room was; a row opens
 /// its Thread in its room. Each group pages on its own and reads Core again whenever the rooms' Thread

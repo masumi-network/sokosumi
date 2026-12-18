@@ -2,7 +2,7 @@ import CoreAPI
 import Foundation
 
 public extension ChannelEditDraft {
-  /// PATCH carries the settings only; membership changes go through the members endpoints (SOK-1258).
+  /// PATCH carries the settings only; membership changes go through the members endpoints.
   var updateRequest: Components.Schemas.UpdateChatRoomRequest {
     .init(
       name: name.trimmingCharacters(in: .whitespacesAndNewlines),

@@ -2,7 +2,7 @@ import CoreAPI
 import Foundation
 import SokosumiChat
 
-/// The chat-level Threads view (row 24f1, web `/chat/threads`). It takes the detail column in place of the
+/// The chat-level Threads view (web `/chat/threads`). It takes the detail column in place of the
 /// selected room, which stays selected behind it but is off screen: no read runs there until the reader
 /// comes back to it. A row opens its Thread in its room through `openRoomLink`, which also leaves the view.
 public extension WorkspaceState {
@@ -29,7 +29,7 @@ public extension WorkspaceState {
     }
   }
 
-  /// The sidebar's overflow row under a room (row 24g2, web's `?threads=1`): shows that room, in place of the
+  /// The sidebar's overflow row under a room (web's `?threads=1`): shows that room, in place of the
   /// Threads view when that is up, with its thread overview open. An open thread is put away first, as web's
   /// `showThreadList` does; the room's tools open the overview once the room is on screen.
   func openThreadOverview(roomId: String) async {

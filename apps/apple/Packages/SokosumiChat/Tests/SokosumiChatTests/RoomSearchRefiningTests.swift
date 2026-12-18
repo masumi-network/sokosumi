@@ -5,7 +5,7 @@ import OpenAPIRuntime
 import SokosumiChat
 import Testing
 
-/// Row 23a: hits stay on screen until the next answer, as in web's room-search-panel.tsx.
+/// Hits stay on screen until the next answer, as in web's room-search-panel.tsx.
 @MainActor
 struct RoomSearchRefiningTests {
   private let otherRoomId = "550e8400-e29b-41d4-a716-446655440999"

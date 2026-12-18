@@ -26,7 +26,7 @@
   }
 
   extension NativeWindowTests {
-    /// Row 41 review: web's hint is `role="alert"` in both composers, so it is spoken as it appears. VoiceOver is
+    /// Web's hint is `role="alert"` in both composers, so it is spoken as it appears. VoiceOver is
     /// not available in the test host, so the test records what the hint posts instead.
     @MainActor struct ComposerTooLongHintTests {
       @Test func theHintIsAnnouncedOnceEachTimeTheDraftGoesOverTheLimit() async {

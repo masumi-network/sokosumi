@@ -1,7 +1,7 @@
 import CoreAPI
 import SokosumiChat
 
-/// The sidebar's Unreads filter (row 24f2, web's `ChatUnreadNavRows` and `OrganizationChatList`).
+/// The sidebar's Unreads filter (web's `ChatUnreadNavRows` and `OrganizationChatList`).
 public extension WorkspaceState {
   /// What the filter lists, or nil while it is off. The open room is the one the detail column shows: behind the
   /// Threads view none is (web's highlight is on `/chat/threads` then).
@@ -12,7 +12,7 @@ public extension WorkspaceState {
     )
   }
 
-  /// The View menu's Mark All as Read (SOK-1201): offered under the sidebar row's rule, to a signed-in reader, and
+  /// The View menu's Mark All as Read: offered under the sidebar row's rule, to a signed-in reader, and
   /// not again while one runs.
   func offersMarkAllUnreadRead(isSignedIn: Bool) -> Bool {
     isSignedIn && unreadsFilter?.showsMarkAll == true && !sidebar.isMarkingAllUnreadRead

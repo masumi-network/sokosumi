@@ -13,9 +13,9 @@ enum MessageRowAction {
   case rate(useful: Bool)
   /// Scroll to a quote's source message in this room.
   case jumpToQuote(String)
-  /// A project question's card id and the picked project's (row 38h1).
+  /// A project question's card id and the picked project's.
   case selectProject(previewId: String, projectId: String)
-  /// A decision card's id and its resolution (row 38h2).
+  /// A decision card's id and its resolution.
   case resolveDecision(String, SokoBotDecision.Resolution)
 }
 
@@ -68,7 +68,7 @@ struct TranscriptRowActions {
     case let .jumpToQuote(id):
       return Task {
         do {
-          // A quote in this room marks no Thread parent, as web's same-room quote (row 25c).
+          // A quote in this room marks no Thread parent, as web's same-room quote.
           if try await workspaces.openRoom.openMessage(id, marksThreadParent: false) == .unavailable {
             jumpFailed(messageUnavailableText)
           }

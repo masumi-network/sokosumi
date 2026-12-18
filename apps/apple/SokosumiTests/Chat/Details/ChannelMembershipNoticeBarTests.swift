@@ -6,7 +6,7 @@
   import Testing
 
   extension NativeWindowTests {
-    /// SOK-1258: web's members-panel toasts as a notice under the roster, at the inspector's narrowest width.
+    /// Web's members-panel toasts as a notice under the roster, at the inspector's narrowest width.
     @MainActor struct ChannelMembershipNoticeBarTests {
       private static let notices: [ChannelMembershipNotice] = [
         .removed(.coworker("agent"), name: "Research assistant"),

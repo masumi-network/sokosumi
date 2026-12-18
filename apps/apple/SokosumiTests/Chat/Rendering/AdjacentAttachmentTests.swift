@@ -96,7 +96,7 @@
         Attachment.record(data, named: "adjacent-attachments-\(dark ? "dark" : "light").png")
       }
 
-      /// Row 15c (web's own test texts): a file link inside a sentence is a link in that line of text, while the
+      /// Web's own test texts: a file link inside a sentence is a link in that line of text, while the
       /// same link on its own line after prose is a tile. Recorded light beside dark over the window background.
       @Test func aFileLinkInsideASentenceStaysALink() async throws {
         let link = "[r3-notes.pdf](https://example.com/r3-notes.pdf)"

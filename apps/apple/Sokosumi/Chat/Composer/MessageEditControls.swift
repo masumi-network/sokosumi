@@ -3,8 +3,8 @@
 
   /// Compact Cancel and Save at the trailing edge of the edit field, centred on its first line, like editing
   /// a message in Messages. They are the pointer and Switch Control path beside Return and Escape; web draws
-  /// Cancel and Save text buttons under the field instead (row 18b, a recorded deviation). Save is enabled
-  /// only for a changed, non-empty draft within the limit, as web's (row 18c).
+  /// Cancel and Save text buttons under the field instead (a recorded deviation). Save is enabled
+  /// only for a changed, non-empty draft within the limit, as web's.
   struct MessageEditControls: View {
     @Environment(\.isEnabled) private var isEnabled
     let canSave: Bool

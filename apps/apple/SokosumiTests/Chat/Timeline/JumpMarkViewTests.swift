@@ -67,14 +67,14 @@
   }
 
   extension NativeWindowTests {
-    /// Row 25b1: the mark a jump leaves (web `room-message-highlight.ts` and the `--chat-jump-*` block in
+    /// The mark a jump leaves (web `room-message-highlight.ts` and the `--chat-jump-*` block in
     /// globals.css) holds for 4.5 s, and a reader scroll at full strength fades it out over 320 ms. The test host
     /// builds no accessibility tree, so the room's mark is read from pixels and the thread's from its jump target.
     @MainActor struct JumpMarkViewTests {
       /// Where the jumps land: deep enough in the hundred-message fixture that no reader scroll in a test reaches
       /// the list's top. Landing on fixture-2 put the Thread's header (its divider, reply count, the fixture's Retry
       /// and the day pill) just above the viewport on GitHub's 1× runner, and the wheel brought it in: the divider kept
-      /// the wash column from ever reading clear and the chrome added ink (row 25b2's CI follow-up).
+      /// the wash column from ever reading clear and the chrome added ink (a CI follow-up).
       static let landedId = "fixture-10"
 
       /// The room transcript, or the thread holding it, with a jump to `landedId` requested. No row draws hover
@@ -133,7 +133,7 @@
 
       /// Each viewport row's colour difference, in `column` points, from the viewport's top row. Only a strip
       /// around the column is drawn: drawing the whole window in software takes a fifth of a second once the
-      /// spotlight (row 25b2) blurs the other rows, which is longer than the leave fade these reads have to catch.
+      /// spotlight blurs the other rows, which is longer than the leave fade these reads have to catch.
       static func columnDifferences(in host: NSView, scroll: NSScrollView, column: CGFloat) throws -> [CGFloat] {
         host.layoutSubtreeIfNeeded()
         let strip = NSRect(x: column - 2, y: 0, width: 4, height: host.bounds.height)
@@ -328,7 +328,7 @@
       }
 
       /// Three real rows over the window background, with the middle one landed a second ago, so at full
-      /// strength. With `spotlight` they sit in a list that casts the jump spotlight (row 25b2), as both lists do.
+      /// strength. With `spotlight` they sit in a list that casts the jump spotlight, as both lists do.
       static func render(dark: Bool, landed: Bool = true, spotlight: Bool = true) async throws -> NSBitmapImageRep {
         let messages = ["Ada", "Ben", "Grace"].enumerated().map { index, name in
           var message = chatRoomMessage(from: .init(

@@ -60,7 +60,7 @@ private func queryItem(_ recorded: TestTransport.Recorded, _ name: String) -> St
   URLComponents(string: recorded.request.path ?? "")?.queryItems?.first { $0.name == name }?.value
 }
 
-/// Row 24f1: web's chat-level Threads view (`/chat/threads`, SOK-1159) — every Thread the reader is part
+/// Web's chat-level Threads view (`/chat/threads`) — every Thread the reader is part
 /// of across the workspace's rooms, unread ones first and then Earlier, each naming its room.
 @MainActor
 struct CrossRoomThreadsTests {
@@ -303,7 +303,7 @@ struct CrossRoomThreadsTests {
   }
 }
 
-/// Web's `resolveUnreadThreadsAttention` and the lists' query keys (SOK-1159), UI-free.
+/// Web's `resolveUnreadThreadsAttention` and the lists' query keys, UI-free.
 struct UnreadThreadsAttentionTests {
   @Test func theThreadsEntryCountsThreadsAndMentionsAcrossUnmutedRooms() {
     let attention = resolveUnreadThreadsAttention([

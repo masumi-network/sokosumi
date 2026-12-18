@@ -37,7 +37,7 @@ struct ChatRootView: View {
       }
       return .handled
     })
-    // Row 38e2: result cards load protected outputs with this window's session and workspace.
+    // Result cards load protected outputs with this window's session and workspace.
     .environment(\.resultOutputLoader, WorkspaceResultOutputLoader(workspaces: workspaces))
     .modifier(InviteLinkSheet(presentation: $inviteLink))
     .modifier(PresenceLifecycleModifier())

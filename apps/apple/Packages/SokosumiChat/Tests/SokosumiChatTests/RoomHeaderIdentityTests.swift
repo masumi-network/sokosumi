@@ -3,7 +3,7 @@ import Foundation
 @testable import SokosumiChat
 import Testing
 
-/// Row 31a: web's room header (`room-header-chrome.tsx`) and its one glyph rule (`channelKindIcon`).
+/// Web's room header (`room-header-chrome.tsx`) and its one glyph rule (`channelKindIcon`).
 struct RoomHeaderIdentityTests {
   private static let created = Date(timeIntervalSince1970: 1_790_000_000)
   private static let reader = "user_reader"
@@ -98,7 +98,7 @@ struct RoomHeaderIdentityTests {
   }
 
   /// Web `RoomHeaderChrome` (`room-header-chrome.tsx`:183-216) draws a Self Direct's `DirectRoomAvatarStack`, the
-  /// reader's own face, and names it "You" (row 27c).
+  /// reader's own face, and names it "You".
   @Test func aSelfDirectDrawsTheReadersFaceAndIsYou() {
     let room = Self.room(kind: .direct, name: "self", topic: "Ignored", isSelfDirect: true, members: [Self.person(Self.reader, "Me")])
     let face = DirectRoomAvatarParticipant(id: Self.reader, name: "Me", imageURL: nil, presence: .offline)
@@ -124,7 +124,7 @@ struct RoomHeaderIdentityTests {
     ])
   }
 
-  /// Row 31c: a Channel's name opens its settings for an organization owner or admin who is a host member of a
+  /// A Channel's name opens its settings for an organization owner or admin who is a host member of a
   /// non-matched organization Channel (`canManageChannelSettings`, `channel-member-permissions.ts`:19-34) and the
   /// members panel for everyone else (`room-header-chrome.tsx`:220-253, `rooms-client.tsx`:1062-1064).
   struct Viewer: Sendable {

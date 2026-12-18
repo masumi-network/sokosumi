@@ -74,7 +74,7 @@ struct SidebarPresentationTests {
 
   // MARK: Emphasis
 
-  /// Row #5897: the muted rest colour never fades the room on screen.
+  /// Web #5897: the muted rest colour never fades the room on screen.
   @Test func aMutedRoomRestsUnlessItIsSelected() {
     let muted = Self.room(muted: true)
     #expect(Self.row(muted, .init(selectedRoomId: "other")).emphasis == .atRest)
@@ -100,7 +100,7 @@ struct SidebarPresentationTests {
     #expect(SidebarEmphasis.navRow(isActive: false, hasUnread: UnreadThreadsAttention(threadCount: 3, mentionCount: 1).isUnread) == .attention)
   }
 
-  /// Row #5907: the Unreads toggle rests muted while off and takes the tint while on.
+  /// Web #5907: the Unreads toggle rests muted while off and takes the tint while on.
   @Test func theUnreadsToggleRestsWhenOffAndIsActiveWhenOn() {
     #expect(SidebarEmphasis.navRow(isActive: false, hasUnread: false) == .atRest)
     #expect(SidebarEmphasis.navRow(isActive: true, hasUnread: false) == .active)

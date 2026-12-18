@@ -13,7 +13,7 @@ private func started(_ userId: String) -> ChatTypingSignal {
   ChatTypingSignal(userId: userId, state: .started)
 }
 
-/// Row 36a: the open room's Typing state, web's `useRoomTyping` without Ably or timers.
+/// The open room's Typing state, web's `useRoomTyping` without Ably or timers.
 @MainActor struct RoomTypingTests {
   private func typing(room: String = "room-a", canPublish: Bool? = true) -> RoomTyping {
     let typing = RoomTyping()

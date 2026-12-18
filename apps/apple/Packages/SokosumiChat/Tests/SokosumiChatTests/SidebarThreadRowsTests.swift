@@ -3,7 +3,7 @@ import Foundation
 @testable import SokosumiChat
 import Testing
 
-/// Row 24g2: a room's unread Threads inset under its sidebar row, as web's `ChatRoomThreadRows` lists them
+/// A room's unread Threads inset under its sidebar row, as web's `ChatRoomThreadRows` lists them
 /// (`chat-room-thread-rows.tsx`, its cases in `chat-room-thread-rows.test.tsx` and the room row's in
 /// `chat-room-sidebar-row.test.tsx`).
 struct SidebarThreadRowsTests {

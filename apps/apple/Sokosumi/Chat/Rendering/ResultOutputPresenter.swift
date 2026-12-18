@@ -4,7 +4,7 @@ import SokosumiChat
 import SokosumiWorkspace
 import SwiftUI
 
-/// Loads a result card's protected output (row 38e2). The chat window injects the coordinator's; tests pass a stub.
+/// Loads a result card's protected output. The chat window injects the coordinator's; tests pass a stub.
 protocol ResultOutputLoading: Sendable {
   @MainActor func file(_ source: ResultOutputSource, named fileName: String) async throws -> ResultOutputFile
 }
@@ -72,7 +72,7 @@ struct SystemResultOutputPresenter: ResultOutputPresenting {
 }
 
 extension EnvironmentValues {
-  /// Nil outside a signed-in chat window: every output then opens on web, as before row 38e2.
+  /// Nil outside a signed-in chat window: every output then opens on web.
   @Entry var resultOutputLoader: (any ResultOutputLoading)?
   /// Where a loaded output goes; tests pass a recorder.
   @Entry var resultOutputPresenter: any ResultOutputPresenting = SystemResultOutputPresenter()

@@ -5,7 +5,7 @@ import OpenAPIRuntime
 @testable import SokosumiChat
 import Testing
 
-/// The Unread divider (spec SOK-1481): the room opens through Core's open-at-unread mode, holds the divider Core named
+/// The Unread divider: the room opens through Core's open-at-unread mode, holds the divider Core named
 /// for the visit, and draws it above that message, or the next loaded one once it is deleted.
 @MainActor
 struct UnreadDividerTests {

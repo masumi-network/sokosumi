@@ -107,14 +107,14 @@ struct ConversationActionsTests {
   }
 
   /// Web's open room: selecting it is not a read (ADR 0026), so the row resolves to the same
-  /// bold, badge and count as before the selection, and Mark unread stays off. Row 24g1 corrects
-  /// row 05a: leftover Thread unread no longer keeps the open row bold (ADR 0037).
+  /// bold, badge and count as before the selection, and Mark unread stays off. This corrects
+  /// Leftover Thread unread no longer keeps the open row bold (ADR 0037).
   @Test func openRoomKeepsItsAttention() async throws {
     let state = try await sidebar()
     func attention(showUnreadCount: Bool = true) -> RoomAttention {
       resolveRoomAttention(state.rooms[0], showUnreadCount: showUnreadCount)
     }
-    // One number per row (SOK-1147): the badge stands alone.
+    // One number per row: the badge stands alone.
     let closed = attention()
     #expect(closed == .init(bold: true, badgeCount: 1))
     state.selectedRoomId = testRoomId

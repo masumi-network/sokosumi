@@ -9,7 +9,7 @@ public struct MessageMarkdownBlock: Identifiable, Equatable, Sendable {
   public fileprivate(set) var text = AttributedString()
   public fileprivate(set) var children: [MessageMarkdownBlock] = []
   public fileprivate(set) var taskChecked: Bool?
-  /// A `mermaid` fence in a body that opted in; other fences and other Markdown keep their code (row 10d).
+  /// A `mermaid` fence in a body that opted in; other fences and other Markdown keep their code.
   public fileprivate(set) var diagram: MermaidDiagram?
 }
 
@@ -76,7 +76,7 @@ public struct MessageMarkdown: Equatable, Sendable {
       segments = rendered
     }
     // Rendering and the gallery share the same source runs. A file link left in the text is a link
-    // (row 15c); images embedded in the text (Markdown or HTML) still join through their text segment's blocks.
+    // images embedded in the text (Markdown or HTML) still join through their text segment's blocks.
     imageGallery = MessageImageGallery(segments.flatMap { segment in
       segment.attachments + Self.embeddedAttachments(in: segment.blocks)
     })
@@ -88,7 +88,7 @@ public struct MessageMarkdown: Equatable, Sendable {
     segments.contains { $0.attachments.contains { $0.kind == .audio } }
   }
 
-  /// Row 31b3 (web `endsWithAttachmentRow`): whether the body's last segment is a run of files rather than text —
+  /// Web `endsWithAttachmentRow`: whether the body's last segment is a run of files rather than text —
   /// what the newest row keeps the Seen by corner clear under. Reads the same source runs as `segments` without
   /// parsing the document, so a row can ask before its document is ready.
   public static func endsWithAttachmentRun(_ source: String) -> Bool {
