@@ -1580,10 +1580,13 @@ label.ob-google-row {
   font-weight: 600;
 }
 
+/* Mint marks the paid-ads choice, so it never reads as part of the plan. */
 .ob-budget {
   display: grid;
   gap: 12px;
   padding: 14px 20px;
+  border-radius: var(--radius);
+  background: var(--ads-surface);
 }
 
 .ob-approved {
