@@ -469,6 +469,7 @@ function playwrightDatabaseUrl() {
 export async function seedPlaywrightUser({
   name = "Playwright",
   teammate,
+  personalWorkspace = true,
 } = {}) {
   const databaseUrl = playwrightDatabaseUrl();
   const [{ hashPassword }, { default: pg }] = await Promise.all([
@@ -485,7 +486,12 @@ export async function seedPlaywrightUser({
     const passwordHash = await hashPassword(password);
     const { userId } = await upsertFixtureUser(
       client,
-      { email, name, role: "user" },
+      {
+        email,
+        name,
+        role: "user",
+        createPersonalWorkspace: personalWorkspace,
+      },
       passwordHash,
       sharedTable,
       networkSchemas,
