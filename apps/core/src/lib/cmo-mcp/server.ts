@@ -348,7 +348,7 @@ export function createCmoMcpServer(
     {
       title: "List CMO.xyz subscription plans and pricing",
       description:
-        "Returns available CMO.xyz subscription plans, monthly credit grants, billing intervals, and prices before signup so agents can compare tiers with the owner before calling cuso_register.",
+        "Returns available CMO.xyz subscription plans, monthly credit grants, billing intervals, and prices before signup, so the owner can compare tiers before registering.",
       inputSchema: z.object({
         billingInterval: z
           .enum(["month", "year"])
@@ -356,6 +356,7 @@ export function createCmoMcpServer(
           .describe("Optional filter for monthly or yearly plans."),
       }),
       annotations: {
+        title: "List CMO.xyz subscription plans and pricing",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -393,6 +394,7 @@ export function createCmoMcpServer(
         "Provisions a new CMO.xyz pending account and Cuso for a website without starting any paid LLM research yet. Returns a short-lived pending agentToken (limited to checkout/status/wait until payment confirms) and a direct Polar checkoutUrl. Once Polar confirms payment, the token upgrades and Cuso starts Brand Brain research automatically.",
       inputSchema: cusoRegisterInputSchema,
       annotations: {
+        title: "Register a new CMO.xyz Cuso",
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
@@ -438,6 +440,7 @@ export function createCmoMcpServer(
           ),
       }),
       annotations: {
+        title: "Hire Cuso for a new website",
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
@@ -483,6 +486,7 @@ export function createCmoMcpServer(
         "Lists live CMO.xyz Cuso projects accessible to the authenticated caller.",
       inputSchema: z.object({}),
       annotations: {
+        title: "List Cusos",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -566,6 +570,7 @@ export function createCmoMcpServer(
           .describe("Focused state slice to return."),
       }),
       annotations: {
+        title: "Get Cuso status",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -583,9 +588,10 @@ export function createCmoMcpServer(
     {
       title: "Show Cuso's Today",
       description:
-        "Show the owner Cuso's Today as a CMO.xyz view: where Cuso stands, the hiring steps, what waits for the owner, this month's posts, what goes out next and the connected channels. Takes cuso_get_status's projectId and returns its overview. Nothing in the view approves: each item opens its page in CMO.xyz. Use it when the owner wants to see where Cuso stands; use cuso_get_status when you only need the data.",
+        "Show the owner Cuso's Today as a CMO.xyz view: where Cuso stands, the hiring steps, what waits for the owner, this month's posts, what goes out next and the connected channels. Takes a projectId and returns the same overview data the view shows. Nothing in the view approves: each item opens its page in CMO.xyz. Use it when the owner wants to see where Cuso stands.",
       inputSchema: z.object({ projectId: z.string().uuid() }),
       annotations: {
+        title: "Show Cuso's Today",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -619,21 +625,21 @@ export function createCmoMcpServer(
           .min(1)
           .optional()
           .describe(
-            "Specific turn ID to wait on when target is 'turn' or 'strategy' (returned by cuso_strategy_request, cuso_strategy_answer_question, or cuso_seo_work).",
+            "Specific turn ID to wait on when target is 'turn' or 'strategy', as returned by the request that started the work.",
           ),
         mentionId: z
           .string()
           .min(1)
           .optional()
           .describe(
-            "Mention ID returned by cuso_chat_send when waiting for target='chat_reply' or 'turn'.",
+            "Mention ID returned when the chat message was sent, for target='chat_reply' or 'turn'.",
           ),
         messageId: z
           .string()
           .min(1)
           .optional()
           .describe(
-            "Message ID returned by cuso_chat_send when waiting for target='chat_reply' or 'turn'.",
+            "Message ID returned when the chat message was sent, for target='chat_reply' or 'turn'.",
           ),
         timeoutSeconds: z
           .number()
@@ -644,6 +650,7 @@ export function createCmoMcpServer(
           .describe("Maximum wait window in seconds (1 to 25)."),
       }),
       annotations: {
+        title: "Wait for Cuso background work",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -758,6 +765,7 @@ export function createCmoMcpServer(
           .describe("Approved example lines for action='update_copy'."),
       }),
       annotations: {
+        title: "Update, retry, or confirm Brand Brain",
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
@@ -922,6 +930,7 @@ export function createCmoMcpServer(
           ),
       }),
       annotations: {
+        title: "Request 4-week marketing strategy",
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
@@ -974,6 +983,7 @@ export function createCmoMcpServer(
           ),
       }),
       annotations: {
+        title: "Answer strategy assumption question",
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
@@ -1027,14 +1037,14 @@ export function createCmoMcpServer(
     {
       title: "Approve or request human approval link for marketing strategy",
       description:
-        "Validates a specific strategy version (strategyId from cuso_get_status section='strategy'). For external agents and agent tokens (ADR 0077), returns a single-use signed human approval link. For a verified human first-party CLI OAuth session passing confirmDirect=true, approves the strategy directly.",
+        "Validates a specific strategy version (strategyId is the current strategy version's ID). For external agents and agent tokens (ADR 0077), returns a single-use signed human approval link. For a verified human first-party CLI OAuth session passing confirmDirect=true, approves the strategy directly.",
       inputSchema: z.object({
         projectId: z.string().uuid(),
         strategyId: z
           .string()
           .uuid()
           .describe(
-            "Exact strategy version ID reviewed with the owner (from cuso_get_status section='strategy').",
+            "Exact strategy version ID reviewed with the owner (the strategy's currentVersion.id).",
           ),
         confirmDirect: z
           .boolean()
@@ -1044,6 +1054,7 @@ export function createCmoMcpServer(
           ),
       }),
       annotations: {
+        title: "Approve or request human approval link for marketing strategy",
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
@@ -1169,6 +1180,7 @@ export function createCmoMcpServer(
           .describe("ISO 4217 currency code (e.g. USD, EUR)."),
       }),
       annotations: {
+        title: "Set monthly ad budget on the marketing strategy",
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
@@ -1216,6 +1228,7 @@ export function createCmoMcpServer(
         mode: z.enum(["manual", "dismissed", "parked"]),
       }),
       annotations: {
+        title: "Set unconnected channel production mode",
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: true,
@@ -1256,6 +1269,7 @@ export function createCmoMcpServer(
         recoveryEmails: z.boolean().optional(),
       }),
       annotations: {
+        title: "Read or set asks by email",
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: true,
@@ -1312,6 +1326,7 @@ export function createCmoMcpServer(
           .describe("Must be true when action='set' to confirm owner consent."),
       }),
       annotations: {
+        title: "Upload or clear owner presenter photo",
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
@@ -1377,6 +1392,7 @@ export function createCmoMcpServer(
         billingInterval: z.enum(["month", "year"]).default("month"),
       }),
       annotations: {
+        title: "Get Polar subscription checkout link",
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
@@ -1437,10 +1453,11 @@ export function createCmoMcpServer(
           .uuid()
           .optional()
           .describe(
-            "Required when action is 'reconnect', 'replace', or 'disconnect' (from cuso_get_status section='channels'). Must belong to the same provider.",
+            "Required when action is 'reconnect', 'replace', or 'disconnect': the ID of a connected channel. Must belong to the same provider.",
           ),
       }),
       annotations: {
+        title: "Connect, reconnect, replace, or disconnect a social channel",
         readOnlyHint: false,
         destructiveHint: true,
         idempotentHint: false,
@@ -1564,7 +1581,7 @@ export function createCmoMcpServer(
     {
       title: "Send a message to Cuso",
       description:
-        "Sends a message into Cuso's shared room and triggers Cuso asynchronously. External MCP clients and agent tokens carry delegated MCP provenance (strategy/post approvals require human approval links); verified first-party human CLI OAuth sessions carry direct owner authority. Pass the returned mentionId to cuso_wait(target='chat_reply') and then read cuso_chat_history.",
+        "Sends a message into Cuso's shared room and triggers Cuso asynchronously. External MCP clients and agent tokens carry delegated MCP provenance (strategy/post approvals require human approval links); verified first-party human CLI OAuth sessions carry direct owner authority. Returns a mentionId to wait on until Cuso replies.",
       inputSchema: z.object({
         projectId: z.string().uuid(),
         message: z.string().trim().min(1).max(8_000),
@@ -1577,6 +1594,7 @@ export function createCmoMcpServer(
           .describe("Optional idempotency key to avoid duplicate sends."),
       }),
       annotations: {
+        title: "Send a message to Cuso",
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
@@ -1623,6 +1641,7 @@ export function createCmoMcpServer(
         limit: z.number().int().min(1).max(50).default(20),
       }),
       annotations: {
+        title: "Read Cuso chat history",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -1661,10 +1680,11 @@ export function createCmoMcpServer(
           .min(1)
           .max(128)
           .describe(
-            "Non-social calendar entry ID (from cuso_get_status section='calendar' where socialPostId is null).",
+            "Non-social calendar entry ID (a calendar entry whose socialPostId is null).",
           ),
       }),
       annotations: {
+        title: "Read non-social calendar piece text",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -1696,17 +1716,16 @@ export function createCmoMcpServer(
     {
       title: "Read TikTok creator posting options for a waiting draft",
       description:
-        "Reads live TikTok creator constraints (creatorNickname, privacyLevelOptions, commentDisabled, duetDisabled, stitchDisabled, maxVideoPostDurationSec) for a waiting TikTok draft so agents can confirm valid tikTokSettings with the owner before calling cuso_draft_manage(action='approve').",
+        "Reads live TikTok creator constraints (creatorNickname, privacyLevelOptions, commentDisabled, duetDisabled, stitchDisabled, maxVideoPostDurationSec) for a waiting TikTok draft, so the owner can confirm valid tikTokSettings before approving it.",
       inputSchema: z.object({
         projectId: z.string().uuid(),
         postId: z
           .string()
           .uuid()
-          .describe(
-            "TikTok social post UUID (from cuso_get_status section='drafts').",
-          ),
+          .describe("TikTok social post UUID of a waiting draft."),
       }),
       annotations: {
+        title: "Read TikTok creator posting options for a waiting draft",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -1775,10 +1794,11 @@ export function createCmoMcpServer(
         tikTokSettings: tikTokPostSettingsSchema
           .optional()
           .describe(
-            "Required when requesting approval for a TikTok video post. Call cuso_tiktok_creator_read first to inspect allowed options.",
+            "Required when requesting approval for a TikTok video post. Must match the creator's allowed privacy and interaction options.",
           ),
       }),
       annotations: {
+        title: "Edit, request approval for, decline, or pause a post draft",
         readOnlyHint: false,
         destructiveHint: true,
         idempotentHint: false,
@@ -1937,6 +1957,7 @@ export function createCmoMcpServer(
           ),
       }),
       annotations: {
+        title: "Read CMO.xyz agent skills",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -1976,6 +1997,7 @@ export function createCmoMcpServer(
         "Lists issued CMO.xyz MCP agent tokens (cmo_agent_...). OAuth-authenticated owners see all agent tokens on their account; an agent token inspects only itself.",
       inputSchema: z.object({}),
       annotations: {
+        title: "List CMO.xyz agent tokens",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -2016,6 +2038,7 @@ export function createCmoMcpServer(
           ),
       }),
       annotations: {
+        title: "Revoke CMO.xyz agent tokens",
         readOnlyHint: false,
         destructiveHint: true,
         idempotentHint: false,
