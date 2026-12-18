@@ -2871,6 +2871,10 @@ model ConnectedCalendarSync {
   leaseId            String?            @db.Uuid
   /// The last Refresh press, for the press limit.
   refreshRequestedAt DateTime?
+  /// When Composio was asked to send this connection's change notifications; null while not.
+  changesSubscribedAt DateTime?
+  /// A change notification arrived after the last claim and is not synced yet.
+  changeNotifiedAt   DateTime?
   events             ConnectedCalendarEvent[]
 
   @@index([nextAttemptAt])

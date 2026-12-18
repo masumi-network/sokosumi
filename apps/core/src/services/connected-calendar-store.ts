@@ -162,7 +162,9 @@ export async function claimConnections(options: {
   >`
     UPDATE ${sharedTable("connected_calendar_sync")} s
     SET "leasedUntil" = ${utc(new Date(now.getTime() + LEASE_MS))},
-      "leaseId" = ${uuidv7()}::uuid
+      "leaseId" = ${uuidv7()}::uuid,
+      -- This read starts after every change notified so far.
+      "changeNotifiedAt" = NULL
     FROM (
       SELECT
         s2."integrationId",
@@ -209,19 +211,38 @@ export async function claimConnections(options: {
  * Deletes the copy of every connection that may no longer be kept: not
  * active (the provider revoked or expired the grant), on an archived or
  * deleted bot, whose owner left the workspace, or whose owner is no longer
- * among `owners`. Returns how many connections it cleared.
+ * among `owners`. Returns how many connections it cleared, and the Composio
+ * accounts among them that still exist and were sent change notifications.
  */
-export async function sweepUnstorable(owners: SyncOwners): Promise<number> {
+export async function sweepUnstorable(owners: SyncOwners): Promise<{
+  cleared: number;
+  subscribed: { provider: string; composioAccountId: string }[];
+}> {
   // The events go with their sync row.
-  return prisma.$executeRaw`
-    DELETE FROM ${sharedTable("connected_calendar_sync")} s
-    WHERE NOT EXISTS (
-      SELECT 1
-      FROM ${sharedTable("soko_bot_integration")} i
-      ${connectionJoin()}
-      WHERE i.id = s."integrationId" AND ${storable()} AND ${ownedBy(owners)}
+  const rows = await prisma.$queryRaw<
+    { provider: string | null; composioAccountId: string | null }[]
+  >`
+    WITH gone AS (
+      DELETE FROM ${sharedTable("connected_calendar_sync")} s
+      WHERE NOT EXISTS (
+        SELECT 1
+        FROM ${sharedTable("soko_bot_integration")} i
+        ${connectionJoin()}
+        WHERE i.id = s."integrationId" AND ${storable()} AND ${ownedBy(owners)}
+      )
+      RETURNING s."integrationId", s."changesSubscribedAt"
     )
+    SELECT i.provider, i."composioAccountId"
+    FROM gone g
+    LEFT JOIN ${sharedTable("soko_bot_integration")} i
+      ON i.id = g."integrationId" AND g."changesSubscribedAt" IS NOT NULL
   `;
+  return {
+    cleared: rows.length,
+    subscribed: rows.flatMap(({ provider, composioAccountId }) =>
+      provider && composioAccountId ? [{ provider, composioAccountId }] : [],
+    ),
+  };
 }
 
 /**
@@ -257,8 +278,9 @@ type Tx = Pick<typeof prisma, "$executeRaw" | "$queryRaw">;
  * still storable (the integration row, shared), and its sync row (for update)
  * still held by `leaseId`, or present at all without one, and its owner
  * still among `owners`. Integration first, then sync row: the order
- * reconnecting takes them in. False when any of it changed, and then the
- * caller writes nothing.
+ * reconnecting takes them in. Null when any of it changed, and then the
+ * caller writes nothing; otherwise whether a change was notified since the
+ * sync row was last claimed.
  */
 async function lockConnection(
   tx: Tx,
@@ -266,7 +288,7 @@ async function lockConnection(
   composioAccountId: string,
   leaseId: string | null,
   owners: SyncOwners,
-): Promise<boolean> {
+): Promise<{ changeNotified: boolean } | null> {
   const [connection] = await tx.$queryRaw<{ id: string }[]>`
     SELECT i.id
     FROM ${sharedTable("soko_bot_integration")} i
@@ -277,15 +299,15 @@ async function lockConnection(
       AND ${ownedBy(owners)}
     FOR SHARE OF i
   `;
-  if (!connection) return false;
-  const [sync] = await tx.$queryRaw<{ integrationId: string }[]>`
-    SELECT "integrationId"
+  if (!connection) return null;
+  const [sync] = await tx.$queryRaw<{ changeNotifiedAt: Date | null }[]>`
+    SELECT "changeNotifiedAt"
     FROM ${sharedTable("connected_calendar_sync")}
     WHERE "integrationId" = ${integrationId}::uuid
       ${leaseId === null ? PrismaRaw.empty : PrismaRaw.sql`AND "leaseId" = ${leaseId}::uuid`}
     FOR UPDATE
   `;
-  return Boolean(sync);
+  return sync ? { changeNotified: sync.changeNotifiedAt !== null } : null;
 }
 
 const holdsLease = (
@@ -438,7 +460,8 @@ export async function saveSync(
 ): Promise<boolean | null> {
   const ids = events.map((event) => event.id).filter(Boolean);
   return prisma.$transaction(async (tx) => {
-    if (!(await holdsLease(tx, connection, owners))) return null;
+    const held = await holdsLease(tx, connection, owners);
+    if (!held) return null;
     const written = await upsertEvents(
       tx,
       connection.id,
@@ -471,7 +494,8 @@ export async function saveSync(
         failedAt: null,
         lastError: null,
         failures: 0,
-        nextAttemptAt: nextSyncAt(now),
+        // A change notified after this read started is due at once.
+        nextAttemptAt: held.changeNotified ? now : nextSyncAt(now),
         leasedUntil: null,
         leaseId: null,
       },
@@ -845,4 +869,99 @@ export async function dropOwnEvent(
     `;
     return true;
   });
+}
+
+/**
+ * Records a change notification for the connection on `composioAccountId`:
+ * due now, and marked until a run claims it. Only a storable connection of
+ * `owners` with a sync row, not backing off after a failure, and not already
+ * marked: a flood of notifications writes once until the next claim. The
+ * connection's id when this call set the mark, so its caller starts the sync.
+ */
+export async function noteChange(
+  composioAccountId: string,
+  provider: CalendarProvider,
+  owners: SyncOwners,
+  now: Date,
+): Promise<string | null> {
+  const [row] = await prisma.$queryRaw<{ integrationId: string }[]>`
+    UPDATE ${sharedTable("connected_calendar_sync")} s
+    SET "changeNotifiedAt" = ${utc(now)},
+      "nextAttemptAt" = LEAST(s."nextAttemptAt", ${utc(now)})
+    FROM ${sharedTable("soko_bot_integration")} i
+    ${connectionJoin()}
+    WHERE i.id = s."integrationId"
+      AND i."composioAccountId" = ${composioAccountId}
+      AND i.provider = ${provider}
+      AND ${storable()}
+      AND ${ownedBy(owners)}
+      AND s.failures = 0
+      AND s."changeNotifiedAt" IS NULL
+    RETURNING s."integrationId"
+  `;
+  return row?.integrationId ?? null;
+}
+
+/** Whether a notified change still waits for a sync, whether a run holds the connection, and its last sync. */
+export async function readChangeState(
+  integrationId: string,
+  now: Date,
+): Promise<{
+  pending: boolean;
+  leased: boolean;
+  syncedAt: Date | null;
+} | null> {
+  const row = await prisma.connectedCalendarSync.findUnique({
+    where: { integrationId },
+    select: { changeNotifiedAt: true, leasedUntil: true, syncedAt: true },
+  });
+  if (!row) return null;
+  return {
+    pending: row.changeNotifiedAt !== null,
+    leased: row.leasedUntil !== null && row.leasedUntil > now,
+    syncedAt: row.syncedAt,
+  };
+}
+
+export interface UnsubscribedConnection {
+  integrationId: string;
+  sokoBotId: string;
+  provider: CalendarProvider;
+  composioAccountId: string;
+}
+
+/** Synced connections of `owners` that Composio does not yet send change notifications for. */
+export async function unsubscribedConnections(
+  owners: SyncOwners,
+  limit: number,
+): Promise<UnsubscribedConnection[]> {
+  return prisma.$queryRaw<UnsubscribedConnection[]>`
+    SELECT s."integrationId", i."sokoBotId", i.provider, i."composioAccountId"
+    FROM ${sharedTable("connected_calendar_sync")} s
+    JOIN ${sharedTable("soko_bot_integration")} i ON i.id = s."integrationId"
+    ${connectionJoin()}
+    WHERE s."changesSubscribedAt" IS NULL
+      AND ${storable()}
+      AND ${ownedBy(owners)}
+    ORDER BY s."integrationId"
+    LIMIT ${limit}
+  `;
+}
+
+/** Records the subscription while the connection is still on the account it was made for. */
+export async function markSubscribed(
+  connection: Pick<
+    UnsubscribedConnection,
+    "integrationId" | "composioAccountId"
+  >,
+  now: Date,
+): Promise<boolean> {
+  const marked = await prisma.connectedCalendarSync.updateMany({
+    where: {
+      integrationId: connection.integrationId,
+      integration: { composioAccountId: connection.composioAccountId },
+    },
+    data: { changesSubscribedAt: now },
+  });
+  return marked.count > 0;
 }

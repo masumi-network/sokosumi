@@ -215,6 +215,12 @@ async function reconcileAfterSubscriptionUpdate({
   }
 }
 
+/** A deleted account's connections, for their calendar change triggers. */
+type CalendarConnectionSnapshot = {
+  provider: string;
+  composioAccountId: string;
+};
+
 /** Session endpoints that also revoke every app token of the person. */
 const APP_TOKEN_REVOKING_PATHS = new Set([
   "/change-password",
@@ -686,6 +692,12 @@ export const auth = betterAuth({
         });
         (user as { stripeCustomerId?: string | null }).stripeCustomerId =
           userCustomer?.stripeCustomerId ?? null;
+        // The calendars' change triggers go after the delete (ADR 0089).
+        (user as { connections?: CalendarConnectionSnapshot[] }).connections =
+          await prisma.sokoBotIntegration.findMany({
+            where: { sokoBot: { userId: user.id } },
+            select: { provider: true, composioAccountId: true },
+          });
         // This helper performs the User delete inside the same transaction as
         // its payment/task sweep. Better Auth's following adapter delete is a
         // deliberate not-found no-op; separating them reopens a charge race.
@@ -702,6 +714,17 @@ export const auth = betterAuth({
             }),
           ),
         );
+        const connections =
+          (user as { connections?: CalendarConnectionSnapshot[] })
+            .connections ?? [];
+        if (connections.length > 0)
+          waitUntil(
+            runAsBackgroundWork(() =>
+              import("@/services/connected-calendar-changes").then(
+                ({ unsubscribeChanges }) => unsubscribeChanges(connections),
+              ),
+            ),
+          );
       },
     },
     additionalFields: betterAuthUserAdditionalFields,

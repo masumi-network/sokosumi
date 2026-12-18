@@ -1,5 +1,5 @@
 {
-  "excluded": "Machine callbacks from payment, media and email providers.",
+  "excluded": "Machine callbacks from payment, media, email and connected-app providers.",
   "operations": {
     "POST /webhooks/resend/inbound": {
       "cli": false,

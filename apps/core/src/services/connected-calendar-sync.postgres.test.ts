@@ -30,6 +30,8 @@ import { memoryCalendarEvents } from "@/test/calendar-events-adapter";
 import { expectCoreLog } from "@/test/core-log";
 
 import {
+  CHANGE_COALESCE_MS,
+  CHANGE_SYNC_GAP_MS,
   createConnectedCalendarEvents,
   STORED_FRESH_MS,
   SYNC_CALL_RESERVE_MS,
@@ -1292,6 +1294,160 @@ describe.runIf(enabled)("connected calendar sync", () => {
           where: { integrationId: connection },
         }),
       ).toBe(0);
+    });
+  });
+
+  describe("change notifications", () => {
+    /** Composio's triggers as a record, and the waits a follow-up asked for, none taken. */
+    function notified(
+      on = true,
+      wait: (ms: number) => Promise<void> = async () => {},
+    ) {
+      const subscribed: string[] = [];
+      const unsubscribed: string[] = [];
+      const sleeps: number[] = [];
+      const followed = createConnectedCalendarEvents(provider.adapter, {
+        syncEnabled: () => true,
+        syncUserIds: () => owners,
+        changes: {
+          enabled: () => on,
+          subscribe: async ({ composioAccountId }) => {
+            subscribed.push(composioAccountId);
+          },
+          unsubscribe: async (connections) => {
+            unsubscribed.push(
+              ...connections.map((connection) => connection.composioAccountId),
+            );
+          },
+        },
+        sleep: (ms) => {
+          sleeps.push(ms);
+          return wait(ms);
+        },
+      });
+      let owners: string[] = [ownerId, teammateId];
+      return {
+        followed,
+        subscribed,
+        unsubscribed,
+        sleeps,
+        setOwners: (next: string[]) => {
+          owners = next;
+        },
+      };
+    }
+    /** Waits until no follow-up still waits on the connection. */
+    const settled = (id = connection) =>
+      vi.waitFor(async () =>
+        expect((await syncRow(id))?.changeNotifiedAt).toBeNull(),
+      );
+
+    it("asks Composio once per synced connection, only while configured", async () => {
+      const off = notified(false);
+      await off.followed.sync(UNTIMED);
+      expect(off.subscribed).toEqual([]);
+      expect((await syncRow())?.changesSubscribedAt).toBeNull();
+
+      const on = notified();
+      expect(await on.followed.sync(UNTIMED)).toMatchObject({ subscribed: 2 });
+      const { composioAccountId } = await account();
+      expect(on.subscribed).toContain(composioAccountId);
+      await on.followed.sync(UNTIMED);
+      expect(on.subscribed).toHaveLength(2);
+    });
+
+    it("syncs a notified calendar once after the wait, and a burst is one read", async () => {
+      provider.set(connection, [event("a")]);
+      const { followed, sleeps } = notified();
+      await followed.sync(UNTIMED);
+      announceMeetingsChanged.mockClear();
+      provider.set(connection, [event("a", { title: "Moved" })]);
+      const readsBefore = provider.reads.length;
+      const { composioAccountId } = await account();
+
+      expect(
+        await followed.noteChange(composioAccountId, "googlecalendar"),
+      ).toBe(true);
+      // The rest of the burst finds the mark and does nothing.
+      expect(
+        await followed.noteChange(composioAccountId, "googlecalendar"),
+      ).toBe(false);
+      expect(
+        await followed.noteChange(composioAccountId, "googlecalendar"),
+      ).toBe(false);
+      await vi.waitFor(async () =>
+        expect(await titles()).toEqual([["a", "Moved"]]),
+      );
+      await settled();
+      expect(provider.reads.length - readsBefore).toBe(1);
+      // Just synced: the wait covers the gap since that sync, never less than the window.
+      expect(sleeps[0]).toBeGreaterThan(CHANGE_SYNC_GAP_MS - 30_000);
+      expect(sleeps[0]).toBeGreaterThanOrEqual(CHANGE_COALESCE_MS);
+      expect(announceMeetingsChanged).toHaveBeenCalledWith(workspaceId);
+    });
+
+    it("does nothing for an unknown account, another provider, a calendar not synced or one backing off", async () => {
+      const { followed } = notified();
+      const { composioAccountId } = await account();
+      // Not synced yet: no sync row.
+      expect(
+        await followed.noteChange(composioAccountId, "googlecalendar"),
+      ).toBe(false);
+      await followed.sync(UNTIMED);
+      expect(await followed.noteChange(randomUUID(), "googlecalendar")).toBe(
+        false,
+      );
+      expect(await followed.noteChange(composioAccountId, "outlook")).toBe(
+        false,
+      );
+      await prisma.connectedCalendarSync.update({
+        where: { integrationId: connection },
+        data: { failures: 2 },
+      });
+      expect(
+        await followed.noteChange(composioAccountId, "googlecalendar"),
+      ).toBe(false);
+      expect((await syncRow())?.changeNotifiedAt).toBeNull();
+      // Off: nothing at all.
+      const off = createConnectedCalendarEvents(provider.adapter);
+      expect(await off.noteChange(composioAccountId, "googlecalendar")).toBe(
+        false,
+      );
+    });
+
+    it("reads a change notified while a sync reads once more, as it was after the notification", async () => {
+      provider.set(connection, [event("a")]);
+      // The follow-up never wakes: only the held run is under test.
+      const { followed } = notified(true, () => new Promise(() => {}));
+      const { composioAccountId } = await account();
+      await followed.sync(UNTIMED);
+      await due();
+      const readsBefore = provider.reads.length;
+      const { release, run } = await heldSync();
+      provider.set(connection, [event("a", { title: "Moved" })]);
+      expect(
+        await followed.noteChange(composioAccountId, "googlecalendar"),
+      ).toBe(true);
+      release();
+      await run;
+      // The save left it due, so the same run claimed it again.
+      expect(
+        provider.reads
+          .slice(readsBefore)
+          .filter((read) => read.connectionId === connection),
+      ).toHaveLength(2);
+      expect(await titles()).toEqual([["a", "Moved"]]);
+      const row = await syncRow();
+      expect(row?.changeNotifiedAt).toBeNull();
+      expect(row?.nextAttemptAt.getTime()).toBeGreaterThan(Date.now());
+    });
+
+    it("asks Composio to stop for the connections a sweep clears", async () => {
+      const { followed, unsubscribed, setOwners } = notified();
+      await followed.sync(UNTIMED);
+      setOwners([teammateId]);
+      await followed.sync(UNTIMED);
+      expect(unsubscribed).toEqual([(await account()).composioAccountId]);
     });
   });
 });
