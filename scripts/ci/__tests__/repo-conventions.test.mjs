@@ -690,7 +690,7 @@ describe("repo conventions", () => {
     assert.deepEqual(
       offenders,
       [],
-      "Run the publish after the response: afterResponse(() => publish...(...)) from @/helpers/after-response. If clients need it in request order (a full message event, a revocation), keep it awaited under an `// awaited-publish: <reason>` comment. See docs/agents/coding-conventions.md.",
+      "Run the publish after the response: afterResponse(() => publish...(...)) from @/helpers/after-response. If clients need it in request order (a full message event, a revocation), keep it awaited under an `// awaited-publish: <reason>` comment. See docs/agents/background-work.md.",
     );
   });
 

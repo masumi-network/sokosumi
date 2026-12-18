@@ -151,7 +151,7 @@ export const userRepository = {
 - **Triggers and functions** belong in new migration SQL. Use the [Network template](../../docs/agents/migrations.md#network-triggers) for per-Network functions. The files under `prisma/network-layout/` reproduce the original cutover. Editing them cannot upgrade a database.
 - **Lock timeouts.** Read the [lock timeout rule and recovery steps](../../docs/agents/migrations.md#lock-timeouts) for every migration statement that takes `ACCESS EXCLUSIVE`. The check looks only for `ALTER TABLE`.
 - **Prove it applies** on a throwaway PostgreSQL or a production-data branch before merging a non-trivial migration: [`docs/agents/migrations.md`](../../docs/agents/migrations.md).
-- **Data and concurrency.** A migration or helper that moves credits, or writes based on another row's state, follows Data and Concurrency in [`docs/agents/coding-conventions.md`](../../docs/agents/coding-conventions.md): lock what you checked, and prove money races on PostgreSQL.
+- **Data and concurrency.** A migration or helper that moves credits, or writes based on another row's state, follows [`docs/agents/concurrency.md`](../../docs/agents/concurrency.md): lock what you checked, and prove money races on PostgreSQL.
 
 ## Package-Specific Commands
 
