@@ -134,6 +134,51 @@ export function seoFixesQueue({
 
 export type SeoFixesQueue = ReturnType<typeof seoFixesQueue>;
 
+/**
+ * The open actions outside the plan's own steps, counted per focus area: the saved actions that are not done and
+ * not a plan step, and the worklist evidence. The Actions tab and the executive summary show the same numbers.
+ */
+export function seoMoreActionsByLever(
+  model: Pick<SeoWorkspaceModel, "data" | "filters" | "reviewDismissals">,
+  message: SeoPlanMessageModel,
+  reportText: ReturnType<typeof useSeoResultTranslations>,
+): Partial<Record<SeoPlanLeverKey, number>> {
+  const overview = seoOverviewModel(model.data);
+  const stepLeverByActionKey = seoStepLeverMap(message);
+  const searchResult = currentDiscoveryResult(
+    model.data,
+    Boolean(model.filters.pageId || model.filters.scopeId),
+  );
+  const worklistEvidence = seoWorklistEvidence(
+    model.data,
+    searchResult,
+    overview.actions,
+    reportText,
+    model.reviewDismissals,
+  );
+  const moreActionsByLever: Partial<Record<SeoPlanLeverKey, number>> = {};
+  for (const action of overview.actions) {
+    if (
+      action.status === "implemented" ||
+      action.status === "verified" ||
+      message.linkedActionKeys.has(seoActionKey(action))
+    ) {
+      continue;
+    }
+    const lever = seoActionLever(
+      action,
+      model.data.findings,
+      stepLeverByActionKey,
+    );
+    moreActionsByLever[lever] = (moreActionsByLever[lever] ?? 0) + 1;
+  }
+  for (const item of worklistEvidence) {
+    const lever = seoEvidenceLever(item);
+    moreActionsByLever[lever] = (moreActionsByLever[lever] ?? 0) + 1;
+  }
+  return moreActionsByLever;
+}
+
 /** The open rows of the queue: dismissed plan steps sit in their fold and do not count. */
 export function seoFixesQueueCount(
   queue: Record<

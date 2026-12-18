@@ -17174,12 +17174,12 @@
           "title": "Plan focus areas",
           "summary": "{areas, plural, one {# focus area} other {# focus areas}} · {signals, plural, one {# signal} other {# signals}}",
           "onHold": "on hold",
-          "notInPlan": "not in this plan"
+          "actionCount": "{count, plural, =0 {no open actions} one {# action} other {# actions}}"
         },
         "executiveSummary": "Executive summary",
         "why": {
           "found": "What the audit found",
-          "focus": "More actions by focus area"
+          "focus": "Actions by focus area"
         }
       },
       "reportPlan": {
