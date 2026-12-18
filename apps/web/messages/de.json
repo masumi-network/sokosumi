@@ -17174,12 +17174,12 @@
           "title": "Schwerpunkte des Plans",
           "summary": "{areas, plural, one {# Schwerpunkt} other {# Schwerpunkte}} · {signals, plural, one {# Signal} other {# Signale}}",
           "onHold": "zurückgestellt",
-          "notInPlan": "nicht in diesem Plan"
+          "actionCount": "{count, plural, =0 {keine offenen Aktionen} one {# Aktion} other {# Aktionen}}"
         },
         "executiveSummary": "Kurzfassung",
         "why": {
           "found": "Was das Audit gefunden hat",
-          "focus": "Weitere Aktionen nach Schwerpunkt"
+          "focus": "Aktionen nach Schwerpunkt"
         }
       },
       "reportPlan": {
