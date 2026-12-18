@@ -145,6 +145,7 @@ describe("ReferenceReviewDeck", () => {
 
     fireEvent.keyDown(input, { key: "k" });
     press("k", { metaKey: true });
+    press("K", { shiftKey: true });
     press("k", { ctrlKey: true });
     press("j", { altKey: true });
     press("s", { repeat: true });
@@ -236,6 +237,71 @@ describe("ReferenceReviewDeck", () => {
       expect(
         onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get("priority"),
       ).toBe("2"),
+    );
+  });
+
+  it("signs a broken image again once, then says it is unavailable", async () => {
+    const fresh = { ...card(1), imageUrl: "https://blob.example/1-fresh.jpg" };
+    claimActionMock.mockResolvedValueOnce({ ok: true, value: [fresh] });
+    const { container } = renderDeck();
+
+    await act(async () =>
+      fireEvent.error(screen.getByRole("img", { name: "Poster 1" })),
+    );
+    expect(claimActionMock).toHaveBeenCalledTimes(1);
+    expect(
+      container.querySelector(`img[src="${fresh.imageUrl}"]`),
+    ).not.toBeNull();
+
+    await act(async () =>
+      fireEvent.error(screen.getByRole("img", { name: "Poster 1" })),
+    );
+    expect(claimActionMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Image unavailable")).toBeInTheDocument();
+  });
+
+  it("says an image is unavailable when the claim no longer holds its card", async () => {
+    // The lease (15 min) ends before the URL (30 min): the claim may skip it.
+    claimActionMock.mockResolvedValueOnce({ ok: true, value: [] });
+    renderDeck();
+
+    await act(async () =>
+      fireEvent.error(screen.getByRole("img", { name: "Poster 1" })),
+    );
+
+    expect(screen.getByText("Image unavailable")).toBeInTheDocument();
+  });
+
+  it("offers priority 4 when the default queue is empty", () => {
+    render(
+      <NuqsTestingAdapter>
+        <NextIntlClientProvider
+          locale="en"
+          timeZone="UTC"
+          messages={messages}
+          formats={createFormats()}
+        >
+          <ReferenceReviewDeck
+            initialCards={[]}
+            priority={null}
+            kind={null}
+            progress={{ reviewed: 0, total: 0 }}
+          />
+        </NextIntlClientProvider>
+      </NuqsTestingAdapter>,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Review priority 4" }),
+    ).toBeInTheDocument();
+  });
+
+  it("names actions without their key hint and exposes the shortcut", () => {
+    renderDeck();
+
+    expect(screen.getByRole("button", { name: "Keep" })).toHaveAttribute(
+      "aria-keyshortcuts",
+      "K ArrowRight",
     );
   });
 

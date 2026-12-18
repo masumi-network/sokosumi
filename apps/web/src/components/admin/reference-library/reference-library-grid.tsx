@@ -6,7 +6,6 @@ import {
   type ReferenceImageReviewStatusCounts,
 } from "@sokosumi/core-client";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import { useQueryStates } from "nuqs";
 import { useState, useTransition } from "react";
@@ -26,7 +25,7 @@ import {
   HOLDER_ITEM_CLASS,
 } from "@/components/ui/holder-surface";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { reviewReferenceImagesAction } from "@/lib/actions/admin-reference-library/action";
+import { bulkReviewReferenceImagesAction } from "@/lib/actions/admin-reference-library/action";
 import { cn } from "@/lib/utils";
 
 import { ReferenceImageMeta } from "./reference-image-meta";
@@ -68,7 +67,6 @@ export function ReferenceLibraryGrid({
 }: ReferenceLibraryGridProps) {
   const t = useTranslations("App.Admin.ReferenceLibrary");
   const formatter = useFormatter();
-  const router = useRouter();
   const [isNavigating, startNavigation] = useTransition();
   const [params, setParams] = useQueryStates(
     {
@@ -78,13 +76,17 @@ export function ReferenceLibraryGrid({
     { shallow: false, history: "push", startTransition: startNavigation },
   );
 
-  // Previous pages are a client stack; a new tab or filter starts it again.
+  // The cursors visited in order (null is the first page). Previous is the
+  // one before the page on screen, so browser Back cannot skew it; a new tab
+  // or filter starts the trail again.
   const listScope = `${status}|${priority ?? ""}|${kind ?? ""}`;
-  const [history, setHistory] = useState({
+  const [visited, setVisited] = useState({
     scope: listScope,
     cursors: [] as (string | null)[],
   });
-  const previousCursors = history.scope === listScope ? history.cursors : [];
+  const trail = visited.scope === listScope ? visited.cursors : [];
+  const position = trail.lastIndexOf(cursor);
+  const previousCursor = position > 0 ? (trail[position - 1] ?? null) : null;
 
   const pageScope = `${listScope}|${cursor ?? ""}`;
   const [selection, setSelection] = useState({
@@ -132,7 +134,8 @@ export function ReferenceLibraryGrid({
     setSelection({ scope: pageScope, ids: new Set() });
     setOpenId(null);
 
-    const result = await reviewReferenceImagesAction({
+    // The action re-renders the page: new tab counts, the page refilled.
+    const result = await bulkReviewReferenceImagesAction({
       input: { ids, status: to },
     });
     if (!result.ok) {
@@ -140,7 +143,6 @@ export function ReferenceLibraryGrid({
       toast.error(t("grid.reviewFailed"));
       return;
     }
-    router.refresh();
     // Undo reverts only these ids, back to the tab they came from.
     toast.success(doneMessage(from, to, ids.length), {
       action: {
@@ -151,7 +153,7 @@ export function ReferenceLibraryGrid({
   }
 
   async function revert(ids: string[], from: Status) {
-    const result = await reviewReferenceImagesAction({
+    const result = await bulkReviewReferenceImagesAction({
       input: { ids, status: from },
     });
     if (!result.ok) {
@@ -159,19 +161,18 @@ export function ReferenceLibraryGrid({
       return;
     }
     hideFrom(ids, null);
-    router.refresh();
     toast.success(t("grid.undone"));
   }
 
   function goNext() {
     if (!nextCursor) return;
-    setHistory({ scope: listScope, cursors: [...previousCursors, cursor] });
+    const base = position >= 0 ? trail.slice(0, position + 1) : [cursor];
+    setVisited({ scope: listScope, cursors: [...base, nextCursor] });
     void setParams({ cursor: nextCursor });
   }
 
   function goPrevious() {
-    setHistory({ scope: listScope, cursors: previousCursors.slice(0, -1) });
-    void setParams({ cursor: previousCursors.at(-1) ?? null });
+    void setParams({ cursor: previousCursor });
   }
 
   function actionLabel(target: Status) {
@@ -269,6 +270,7 @@ export function ReferenceLibraryGrid({
                         src={image.imageUrl}
                         alt=""
                         loading="lazy"
+                        decoding="async"
                         className="size-full object-contain"
                       />
                     ) : (
@@ -320,7 +322,7 @@ export function ReferenceLibraryGrid({
           </p>
         )}
 
-        {(nextCursor || cursor || previousCursors.length > 0) && (
+        {(nextCursor || cursor) && (
           <nav
             aria-label={t("grid.pagination")}
             className="flex items-center justify-end gap-2 px-2 pb-1"
@@ -329,7 +331,7 @@ export function ReferenceLibraryGrid({
               type="button"
               variant="outline"
               size="sm"
-              disabled={previousCursors.length === 0 && cursor === null}
+              disabled={cursor === null}
               onClick={goPrevious}
             >
               <ChevronLeft aria-hidden />

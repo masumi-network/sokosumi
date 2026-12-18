@@ -10,7 +10,10 @@ import type { ReactNode } from "react";
 import { ReferenceLibraryGrid } from "@/components/admin/reference-library/reference-library-grid";
 import { ReferenceLibraryViewSwitch } from "@/components/admin/reference-library/reference-library-view-switch";
 import { ReferenceReviewDeck } from "@/components/admin/reference-library/reference-review-deck";
-import { loadReferenceLibrarySearchParams } from "@/components/admin/reference-library/search-params";
+import {
+  claimInput,
+  loadReferenceLibrarySearchParams,
+} from "@/components/admin/reference-library/search-params";
 import { requireAdminSession } from "@/lib/auth/admin-access";
 import { adminReferenceLibraryService } from "@/lib/services/admin-reference-library.service";
 
@@ -70,11 +73,7 @@ export default async function AdminReferenceLibraryPage({
   try {
     if (view === "review") {
       const [cards, summary] = await Promise.all([
-        adminReferenceLibraryService.claim({
-          limit: 20,
-          ...(priority ? { priorities: [priority] } : {}),
-          ...(kind ? { kind } : {}),
-        }),
+        adminReferenceLibraryService.claim(claimInput(priority, kind)),
         adminReferenceLibraryService.summary(),
       ]);
       const counts = countsFor(summary, priority ? [priority] : DEFAULT_QUEUE);

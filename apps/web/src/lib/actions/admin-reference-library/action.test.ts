@@ -2,11 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-const { assertAdminSessionMock, claimMock, reviewMock } = vi.hoisted(() => ({
-  assertAdminSessionMock: vi.fn(),
-  claimMock: vi.fn(),
-  reviewMock: vi.fn(),
-}));
+const { assertAdminSessionMock, claimMock, reviewMock, refreshMock } =
+  vi.hoisted(() => ({
+    assertAdminSessionMock: vi.fn(),
+    claimMock: vi.fn(),
+    reviewMock: vi.fn(),
+    refreshMock: vi.fn(),
+  }));
+
+vi.mock("next/cache", () => ({ refresh: () => refreshMock() }));
 
 vi.mock("@/middleware/auth-middleware", () => ({
   withSession:
@@ -30,6 +34,7 @@ import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import { AdminAccessRequiredError } from "@/lib/auth/errors";
 
 import {
+  bulkReviewReferenceImagesAction,
   claimReferenceImagesAction,
   reviewReferenceImagesAction,
 } from "./action";
@@ -69,6 +74,23 @@ describe("reference library actions", () => {
       ok: true,
       value: { status: "REMOVED", updated: 1 },
     });
+    // The deck keeps its own state: no page re-render, no second claim.
+    expect(refreshMock).not.toHaveBeenCalled();
+  });
+
+  it("re-renders the grid page after a bulk review, not after a failure", async () => {
+    reviewMock.mockResolvedValueOnce({ status: "KEPT", updated: 1 });
+    await bulkReviewReferenceImagesAction({
+      input: { ids: [ID], status: "KEPT" },
+    });
+    expect(refreshMock).toHaveBeenCalledTimes(1);
+
+    reviewMock.mockRejectedValueOnce(new Error("core down"));
+    const failed = await bulkReviewReferenceImagesAction({
+      input: { ids: [ID], status: "KEPT" },
+    });
+    expect(failed.ok).toBe(false);
+    expect(refreshMock).toHaveBeenCalledTimes(1);
   });
 
   it("rejects a non-admin with UNAUTHORIZED", async () => {

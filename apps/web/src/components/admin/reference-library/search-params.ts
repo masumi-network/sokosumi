@@ -1,4 +1,7 @@
-import { ReferenceImageReviewStatus } from "@sokosumi/core-client";
+import {
+  type AdminReferenceImageClaimBody,
+  ReferenceImageReviewStatus,
+} from "@sokosumi/core-client";
 import {
   createLoader,
   parseAsNumberLiteral,
@@ -23,3 +26,15 @@ export const referenceLibraryParsers = {
 export const loadReferenceLibrarySearchParams = createLoader(
   referenceLibraryParsers,
 );
+
+/** The deck's claim for the filters in the URL; no priority is Core's default queue. */
+export function claimInput(
+  priority: (typeof REVIEW_PRIORITIES)[number] | null,
+  kind: string | null,
+): AdminReferenceImageClaimBody {
+  return {
+    limit: 20,
+    ...(priority ? { priorities: [priority] } : {}),
+    ...(kind ? { kind } : {}),
+  };
+}

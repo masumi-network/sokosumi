@@ -1,6 +1,9 @@
 "use client";
 
-import type { AdminReferenceImage } from "@sokosumi/core-client";
+import type {
+  AdminReferenceImage,
+  ReferenceImageReviewStatus,
+} from "@sokosumi/core-client";
 import { ArrowLeft, ArrowRight, CircleHelp, Undo2 } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useQueryState } from "nuqs";
@@ -24,9 +27,31 @@ import {
 import { cn } from "@/lib/utils";
 
 import { ReferenceImageMeta } from "./reference-image-meta";
-import { REVIEW_PRIORITIES, referenceLibraryParsers } from "./search-params";
+import {
+  claimInput,
+  REVIEW_PRIORITIES,
+  referenceLibraryParsers,
+} from "./search-params";
 
-type Verdict = "KEPT" | "REMOVED" | "UNSURE";
+type Verdict = Exclude<ReferenceImageReviewStatus, "PENDING">;
+
+/** Each verdict's keys (lowercase `event.key`), `aria-keyshortcuts` and exit slide. */
+const VERDICTS: Record<
+  Verdict,
+  { keys: string[]; shortcut: string; slide: string }
+> = {
+  REMOVED: {
+    keys: ["j", "arrowleft"],
+    shortcut: "J ArrowLeft",
+    slide: "slide-out-to-left-16",
+  },
+  UNSURE: { keys: ["s"], shortcut: "S", slide: "slide-out-to-bottom-8" },
+  KEPT: {
+    keys: ["k", "arrowright"],
+    shortcut: "K ArrowRight",
+    slide: "slide-out-to-right-16",
+  },
+};
 
 interface Decision {
   card: AdminReferenceImage;
@@ -50,7 +75,6 @@ type DeckAction =
   | { type: "claimed"; cards: AdminReferenceImage[] };
 
 const UNDO_LIMIT = 20;
-const CLAIM_SIZE = 20;
 const REFILL_AT = 5;
 const PREFETCH = 3;
 const SLIDE_MS = 180;
@@ -118,12 +142,6 @@ function deckReducer(state: DeckState, action: DeckAction): DeckState {
   }
 }
 
-const SLIDE_CLASS: Record<Verdict, string> = {
-  KEPT: "slide-out-to-right-16",
-  REMOVED: "slide-out-to-left-16",
-  UNSURE: "slide-out-to-bottom-8",
-};
-
 /** Typing, an open menu or dialog, or arrows inside a widget keep their keys. */
 function keyBelongsElsewhere(event: KeyboardEvent): boolean {
   const target = event.target;
@@ -177,34 +195,33 @@ export function ReferenceReviewDeck({
   const [claiming, setClaiming] = useState(false);
   const [broken, setBroken] = useState<ReadonlySet<string>>(new Set());
   const [announcement, setAnnouncement] = useState("");
-  const claimingRef = useRef(false);
+  const claimRef = useRef<Promise<AdminReferenceImage[] | null> | null>(null);
   const retriedRef = useRef(new Set<string>());
   const slideTimer = useScheduledTimeout();
 
   const current = state.cards[0] ?? null;
   const behind = state.cards.slice(1, 1 + PREFETCH);
 
-  async function claim() {
-    if (claimingRef.current) return;
-    claimingRef.current = true;
-    setClaiming(true);
-    try {
-      const result = await claimReferenceImagesAction({
-        input: {
-          limit: CLAIM_SIZE,
-          ...(priority ? { priorities: [priority] } : {}),
-          ...(kind ? { kind } : {}),
-        },
-      });
-      if (!result.ok) {
-        toast.error(t("claimFailed"));
-        return;
+  /** One claim at a time; a caller during a claim shares its result. */
+  function claim(): Promise<AdminReferenceImage[] | null> {
+    claimRef.current ??= (async () => {
+      setClaiming(true);
+      try {
+        const result = await claimReferenceImagesAction({
+          input: claimInput(priority, kind),
+        });
+        if (!result.ok) {
+          toast.error(t("claimFailed"));
+          return null;
+        }
+        dispatch({ type: "claimed", cards: result.value });
+        return result.value;
+      } finally {
+        claimRef.current = null;
+        setClaiming(false);
       }
-      dispatch({ type: "claimed", cards: result.value });
-    } finally {
-      claimingRef.current = false;
-      setClaiming(false);
-    }
+    })();
+    return claimRef.current;
   }
 
   async function send(decision: Decision) {
@@ -246,14 +263,18 @@ export function ReferenceReviewDeck({
     }
   }
 
-  function handleImageError(card: AdminReferenceImage) {
+  async function handleImageError(card: AdminReferenceImage) {
+    const markBroken = () => setBroken((prev) => new Set(prev).add(card.id));
     // A signed URL lives 30 minutes; a claim signs the held cards again once.
-    if (retriedRef.current.has(card.id)) {
-      setBroken((prev) => new Set(prev).add(card.id));
-      return;
-    }
+    if (retriedRef.current.has(card.id)) return markBroken();
     retriedRef.current.add(card.id);
-    void claim();
+    const fresh = await claim();
+    // The lease (15 minutes) can end first, and then the claim skips the card.
+    const resigned = fresh?.some(
+      (candidate) =>
+        candidate.id === card.id && candidate.imageUrl !== card.imageUrl,
+    );
+    if (!resigned) markBroken();
   }
 
   function titleOf(card: AdminReferenceImage) {
@@ -262,18 +283,15 @@ export function ReferenceReviewDeck({
 
   useEventListener("window", "keydown", (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat) return;
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
+      return;
+    }
     if (keyBelongsElsewhere(event)) return;
 
     const key = event.key.toLowerCase();
-    const verdict: Verdict | null =
-      key === "arrowright" || key === "k"
-        ? "KEPT"
-        : key === "arrowleft" || key === "j"
-          ? "REMOVED"
-          : key === "s"
-            ? "UNSURE"
-            : null;
+    const verdict = (Object.keys(VERDICTS) as Verdict[]).find((candidate) =>
+      VERDICTS[candidate].keys.includes(key),
+    );
     if (verdict && current) {
       event.preventDefault();
       decide(verdict);
@@ -283,9 +301,10 @@ export function ReferenceReviewDeck({
     }
   });
 
-  const nextPriority =
-    REVIEW_PRIORITIES.find((candidate) => priority && candidate > priority) ??
-    null;
+  // The default queue (1–3) is followed by priority 4, out of the agent loop.
+  const nextPriority = priority
+    ? (REVIEW_PRIORITIES.find((candidate) => candidate > priority) ?? null)
+    : REVIEW_PRIORITIES.at(-1);
 
   return (
     <div className="space-y-4">
@@ -358,7 +377,7 @@ export function ReferenceReviewDeck({
                   className={cn(
                     "pointer-events-none absolute inset-0 z-20",
                     "animate-out fade-out fill-mode-forwards duration-180 ease-out",
-                    SLIDE_CLASS[leaving.status],
+                    VERDICTS[leaving.status].slide,
                   )}
                 >
                   <CardFace
@@ -376,43 +395,60 @@ export function ReferenceReviewDeck({
                 variant="ghost"
                 className="self-start"
                 disabled={state.undo.length === 0}
+                aria-keyshortcuts="U"
                 onClick={() => void undo()}
               >
                 <Undo2 aria-hidden />
                 {t("actions.undo")}
-                <Kbd className="text-muted-foreground hidden sm:inline">U</Kbd>
+                <Kbd
+                  aria-hidden
+                  className="text-muted-foreground hidden sm:inline"
+                >
+                  U
+                </Kbd>
               </Button>
               <div className="grid grid-cols-3 gap-2 sm:ml-auto sm:flex">
                 <Button
                   type="button"
                   variant="outline"
+                  aria-keyshortcuts={VERDICTS.REMOVED.shortcut}
                   onClick={() => decide("REMOVED")}
                 >
                   <ArrowLeft aria-hidden />
                   {t("actions.remove")}
-                  <Kbd className="text-muted-foreground hidden sm:inline">
+                  <Kbd
+                    aria-hidden
+                    className="text-muted-foreground hidden sm:inline"
+                  >
                     J
                   </Kbd>
                 </Button>
                 <Button
                   type="button"
                   variant="outline"
+                  aria-keyshortcuts={VERDICTS.UNSURE.shortcut}
                   onClick={() => decide("UNSURE")}
                 >
                   <CircleHelp aria-hidden />
                   {t("actions.unsure")}
-                  <Kbd className="text-muted-foreground hidden sm:inline">
+                  <Kbd
+                    aria-hidden
+                    className="text-muted-foreground hidden sm:inline"
+                  >
                     S
                   </Kbd>
                 </Button>
                 <Button
                   type="button"
                   variant="primary"
+                  aria-keyshortcuts={VERDICTS.KEPT.shortcut}
                   onClick={() => decide("KEPT")}
                 >
                   {t("actions.keep")}
                   <ArrowRight aria-hidden />
-                  <Kbd className="hidden sm:inline">K</Kbd>
+                  <Kbd aria-hidden className="hidden sm:inline">
+                    K
+                  </Kbd>
                 </Button>
               </div>
             </div>

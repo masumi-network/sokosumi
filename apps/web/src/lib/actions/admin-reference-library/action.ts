@@ -7,6 +7,7 @@ import {
 } from "@sokosumi/core-client";
 import type { Session } from "@sokosumi/utils";
 import { err, ok } from "neverthrow";
+import { refresh } from "next/cache";
 import { z } from "zod";
 
 import {
@@ -80,7 +81,11 @@ export const claimReferenceImagesAction = withSession<
   ),
 );
 
-/** Sets one status on 1–100 images: keep, remove, unsure, undo or restore. */
+/**
+ * Sets one status on 1–100 images: keep, remove, unsure, undo or restore.
+ * The deck keeps its own cards, so the page is not re-rendered (that would
+ * claim again on every key press).
+ */
 export const reviewReferenceImagesAction = withSession<
   ReferenceLibraryActionParameters,
   ActionResultDto<AdminReferenceImageReviewResult, ActionError>
@@ -88,4 +93,16 @@ export const reviewReferenceImagesAction = withSession<
   runAdminAction(session, input, reviewSchema, (body) =>
     adminReferenceLibraryService.review(body),
   ),
+);
+
+/** The grid's review: the page re-renders with the new tab counts and page. */
+export const bulkReviewReferenceImagesAction = withSession<
+  ReferenceLibraryActionParameters,
+  ActionResultDto<AdminReferenceImageReviewResult, ActionError>
+>(({ input, session }) =>
+  runAdminAction(session, input, reviewSchema, async (body) => {
+    const result = await adminReferenceLibraryService.review(body);
+    refresh();
+    return result;
+  }),
 );

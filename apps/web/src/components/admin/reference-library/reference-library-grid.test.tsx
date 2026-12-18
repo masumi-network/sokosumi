@@ -22,7 +22,7 @@ const { reviewActionMock, toastSuccessMock, toastErrorMock, refreshMock } =
   }));
 
 vi.mock("@/lib/actions/admin-reference-library/action", () => ({
-  reviewReferenceImagesAction: reviewActionMock,
+  bulkReviewReferenceImagesAction: reviewActionMock,
 }));
 
 vi.mock("sonner", () => ({
@@ -123,16 +123,42 @@ describe("ReferenceLibraryGrid", () => {
 
   it("pages forward with nextCursor and back with the client stack", async () => {
     const onUrlUpdate = vi.fn<(event: UrlUpdateEvent) => void>();
-    renderGrid({ onUrlUpdate });
+    const next = "2.10.00000003-0000-4000-8000-000000000000";
+    const { rerender } = renderGrid({ onUrlUpdate, nextCursor: next });
     expect(screen.getByText("50 images")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
 
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get("cursor")).toBe(
-      "2.10.00000003-0000-4000-8000-000000000000",
+      next,
     );
 
+    // The server renders the next page.
+    rerender(gridTree({ onUrlUpdate, cursor: next, nextCursor: null }));
+
     await userEvent.click(screen.getByRole("button", { name: "Previous" }));
+    expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.has("cursor")).toBe(
+      false,
+    );
+  });
+
+  it("goes back to the page before the one on screen after browser Back", async () => {
+    const onUrlUpdate = vi.fn<(event: UrlUpdateEvent) => void>();
+    const first = "2.10.00000003-0000-4000-8000-000000000000";
+    const second = "2.20.00000004-0000-4000-8000-000000000000";
+    const third = "2.30.00000005-0000-4000-8000-000000000000";
+    const { rerender } = renderGrid({ onUrlUpdate, nextCursor: first });
+
+    // Next twice, as the server renders each page.
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    rerender(gridTree({ onUrlUpdate, cursor: first, nextCursor: second }));
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    rerender(gridTree({ onUrlUpdate, cursor: second, nextCursor: third }));
+
+    // Browser Back lands on the first cursor's page.
+    rerender(gridTree({ onUrlUpdate, cursor: first, nextCursor: second }));
+    await userEvent.click(screen.getByRole("button", { name: "Previous" }));
+
     expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.has("cursor")).toBe(
       false,
     );
@@ -160,7 +186,8 @@ describe("ReferenceLibraryGrid", () => {
     expect(
       screen.getByRole("checkbox", { name: "Select Poster 2" }),
     ).toBeInTheDocument();
-    expect(refreshMock).toHaveBeenCalled();
+    // The action re-renders the page itself.
+    expect(refreshMock).not.toHaveBeenCalled();
   });
 
   it("puts images back when the bulk review fails", async () => {
