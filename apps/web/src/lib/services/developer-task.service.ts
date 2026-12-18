@@ -21,8 +21,8 @@ export interface DeveloperTaskListRow {
   status: TaskStatus;
   createdAt: Date;
   updatedAt: Date;
-  assignee: DeveloperCoworkerRef | null;
-  creatorCoworker: DeveloperCoworkerRef | null;
+  assignee: DeveloperCoworkerRef;
+  creatorCoworker: DeveloperCoworkerRef;
   /** The Owner; null when the task has none. */
   owner: DeveloperTaskOwner | null;
   /** Null for tasks in a personal workspace. */

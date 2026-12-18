@@ -90,7 +90,7 @@ export function TurnStatusBadge({ status }: { status: SokoBotTurnStatus }) {
   );
 }
 
-export function TurnRouteBadge({ route }: { route: SokoBotTurnRoute | null }) {
+export function TurnRouteBadge({ route }: { route: SokoBotTurnRoute }) {
   const t = useTranslations("Components.SokoBot.Route");
   if (!route) {
     return <StatusBadge tone="neutral">{t("UNCLASSIFIED")}</StatusBadge>;

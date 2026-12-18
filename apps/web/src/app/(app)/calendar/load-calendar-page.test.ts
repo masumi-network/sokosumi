@@ -47,7 +47,7 @@ vi.mock("@/lib/services/task.service", () => ({
   },
 }));
 vi.mock("@sentry/nextjs", () => ({
-  captureException: (error: unknown) => captureExceptionMock(error),
+  captureException: (...args: unknown[]) => captureExceptionMock(...args),
 }));
 vi.mock("@/lib/clients/core.client", () => ({
   coreClient: {
@@ -223,7 +223,7 @@ describe("loadWorkspaceCalendarPage", () => {
   });
 
   it("reports a failed connections read and still shows the calendar", async () => {
-    const error = new Error("transform failed");
+    const error = new SyntaxError('Unexpected token in "jane@example.com"');
     getWorkspaceCalendarConnectionsMock.mockRejectedValue(error);
 
     const page = await loadWorkspaceCalendarPage({
@@ -231,7 +231,11 @@ describe("loadWorkspaceCalendarPage", () => {
     });
 
     expect(page.connections).toEqual([]);
-    expect(captureExceptionMock).toHaveBeenCalledWith(error);
+    expect(captureExceptionMock).toHaveBeenCalledOnce();
+    const [reported, context] = captureExceptionMock.mock.calls[0] ?? [];
+    expect(reported).toEqual(new Error("Calendar connections read failed"));
+    expect(reported.cause).toBeUndefined();
+    expect(context).toEqual({ extra: { errorName: "SyntaxError" } });
   });
 
   it("reads the entries beside the sources and the team, not after them", async () => {

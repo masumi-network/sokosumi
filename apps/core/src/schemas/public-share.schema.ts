@@ -81,15 +81,12 @@ export const publicSharedTaskSchema = z
     name: z.string().openapi({ example: "Review onboarding" }),
     description: z.string().nullish().openapi({ example: "Notes go here" }),
     status: taskStatusSchema.openapi({ example: TaskStatus.READY }),
-    assignee: z.union([publicSharedTaskAssigneeSchema, z.null()]).optional(),
+    assignee: publicSharedTaskAssigneeSchema.nullish(),
     /** @deprecated Use `assignee`. */
-    coworker: z
-      .union([publicSharedTaskAssigneeSchema, z.null()])
-      .optional()
-      .openapi({
-        deprecated: true,
-        description: "Deprecated. Use assignee instead.",
-      }),
+    coworker: publicSharedTaskAssigneeSchema.nullish().openapi({
+      deprecated: true,
+      description: "Deprecated. Use assignee instead.",
+    }),
     jobs: z.array(publicSharedTaskJobSchema).openapi({ example: [] }),
     events: z.array(publicSharedTaskMilestoneSchema).openapi({ example: [] }),
     files: z

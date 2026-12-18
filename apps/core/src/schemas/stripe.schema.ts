@@ -90,7 +90,7 @@ export const stripeCustomerBillingDetailsSchema = z
       example: "billing@example.com",
       description: "Stripe customer email used for invoices",
     }),
-    address: z.union([stripeCustomerBillingAddressSchema, z.null()]),
+    address: stripeCustomerBillingAddressSchema.nullable(),
     taxIds: z.array(stripeCustomerBillingTaxIdSchema),
   })
   .openapi("StripeCustomerBillingDetails");

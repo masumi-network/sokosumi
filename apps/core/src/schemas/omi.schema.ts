@@ -53,7 +53,7 @@ export const omiDailySummarySchema = z
   })
   .openapi("OmiDailySummary");
 
-// Union-with-null instead of `z.union([omiDailySummarySchema, z.null()])`: `.nullable()`
+// Union-with-null instead of `omiDailySummarySchema.nullable()`: `.nullable()`
 // on a named `.openapi(...)` schema leaks `| null` into `OmiDailySummary` and
 // makes `@hey-api/openapi-ts` call the date transformer unconditionally,
 // crashing when `dailySummary` is null.

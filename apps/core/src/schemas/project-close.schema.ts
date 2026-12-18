@@ -45,7 +45,7 @@ export const projectCloseStatusSchema = z
     cutoffAt: dateTimeSchema,
     reason: z.string().nullable(),
     attempts: z.number().int().nonnegative(),
-    failure: z.union([projectCloseFailureSchema, z.null()]),
+    failure: projectCloseFailureSchema.nullable(),
     completedAt: dateTimeSchema.nullable(),
     projectRevision: z.number().int().nonnegative(),
     owedOccurrenceCount: z.number().int().nonnegative(),

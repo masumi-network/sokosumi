@@ -224,7 +224,7 @@ export const sokoBotTurnSchema = z
     workspaceId: z.string().uuid(),
     source: z.enum(["CHAT", "SCHEDULE", "ADMIN_RETRY", "EVENT", "INGEST"]),
     status: sokoBotTurnStatusSchema,
-    route: z.union([sokoBotTurnRouteSchema, z.null()]),
+    route: sokoBotTurnRouteSchema.nullable(),
     clientTurnId: z.string(),
     versionId: z.string().nullable().optional(),
     /** Judge model's 1–5 overall score once the turn has been graded. */
@@ -249,7 +249,7 @@ export const sokoBotTurnSchema = z
     capabilityNames: z.array(z.string()),
     modelId: z.string().nullable(),
     runtimeVersion: z.string().nullable(),
-    usage: z.union([sokoBotTurnUsageSchema, z.null()]),
+    usage: sokoBotTurnUsageSchema.nullable(),
     deadlineAt: dateTimeSchema,
     cancellationRequestedAt: dateTimeSchema.nullable(),
     startedAt: dateTimeSchema.nullable(),
@@ -263,7 +263,7 @@ export const sokoBotTurnSchema = z
     toolCalls: z.array(sokoBotToolCallSchema).optional(),
     /** Present on the detail route: what the model was given this turn. */
     evaluation: z.record(z.string(), z.unknown()).nullable().optional(),
-    contextSummary: z.union([sokoBotContextSummarySchema, z.null()]).optional(),
+    contextSummary: sokoBotContextSummarySchema.nullable().optional(),
     /** Detail route only: the exact context packet sent to the runtime. */
     contextPacket: z.unknown().nullable().optional(),
     /** Teammate who asked in chat (null when the owner asked or it was scheduled). */
@@ -320,7 +320,7 @@ export const sokoBotSchema = z
     lastSucceededAt: dateTimeSchema.nullable(),
     lastFailedAt: dateTimeSchema.nullable(),
     consecutiveTurnFailures: z.number().int().nonnegative(),
-    memory: z.union([sokoBotMemorySchema, z.null()]).optional(),
+    memory: sokoBotMemorySchema.nullable().optional(),
     legacyMessages: z.array(sokoBotLegacyMessageSchema).optional(),
     pendingDecisions: z.array(sokoBotPendingDecisionSchema).optional(),
     schedules: z.array(sokoBotScheduleSchema).optional(),

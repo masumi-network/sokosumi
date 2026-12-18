@@ -52,7 +52,7 @@ const taskPreviewSchema = z.object({
   visibility: taskVisibilitySchema,
   createdAt: dateTimeSchema.nullable(),
   runAt: dateTimeSchema.nullable(),
-  project: z.union([projectSchema, z.null()]),
+  project: projectSchema.nullable(),
   assignee: actorSchema.nullable(),
   participants: z.array(actorSchema).max(6),
   commentsCount: z.number().int().nonnegative(),
@@ -148,7 +148,7 @@ export const chatResultAvailableSchema = z
       .nullable()
       .default(null),
     projectOptions: z.array(projectSchema).max(12).default([]),
-    projectInfo: z.union([projectSchema, z.null()]).default(null),
+    projectInfo: projectSchema.nullable().default(null),
     // Unnamed copy: `.nullable()` on the named schema emits `allOf`, which
     // drops `| null` from the web client.
     decision: z

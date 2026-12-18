@@ -44,8 +44,8 @@ const developerTaskListItemSchema = z
     status: taskStatusSchema.openapi({ example: TaskStatus.RUNNING }),
     createdAt: dateTimeSchema,
     updatedAt: dateTimeSchema,
-    assignee: z.union([developerCoworkerRefSchema, z.null()]),
-    creatorCoworker: z.union([developerCoworkerRefSchema, z.null()]),
+    assignee: developerCoworkerRefSchema.nullable(),
+    creatorCoworker: developerCoworkerRefSchema.nullable(),
     owner: workOwnerWithEmailSchema,
     organization: developerOrganizationRefSchema,
   })

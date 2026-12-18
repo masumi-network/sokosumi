@@ -73,7 +73,7 @@ export const categorySchema = z
       .nullable()
       .openapi({ example: "https://example.com/cat.svg" }),
     priority: z.number().openapi({ example: 0 }),
-    styles: z.union([categoryStylesSchema, z.null()]).openapi({
+    styles: categoryStylesSchema.nullable().openapi({
       description: "Optional category-specific UI styles.",
       example: {
         light: {

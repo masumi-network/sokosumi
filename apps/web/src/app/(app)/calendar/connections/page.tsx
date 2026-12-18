@@ -1,4 +1,3 @@
-import * as Sentry from "@sentry/nextjs";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
@@ -9,6 +8,7 @@ import {
   parseCalendarPrefs,
 } from "@/app/calendar/calendar-prefs";
 import { coreClient } from "@/lib/clients/core.client";
+import { reportCalendarConnectionsError } from "@/lib/sentry/report-calendar-connections-error";
 import { CalendarConnections } from "./calendar-connections.client";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -24,7 +24,7 @@ export default async function CalendarConnectionsPage() {
     .then((result) => result.data)
     .catch((error: unknown) => {
       unstable_rethrow(error);
-      Sentry.captureException(error);
+      reportCalendarConnectionsError(error);
       return [];
     });
   const prefs = parseCalendarPrefs(

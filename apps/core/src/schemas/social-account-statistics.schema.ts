@@ -67,7 +67,7 @@ export const socialAccountStatisticsAccountSchema =
   projectSocialConnectionSchema
     .extend({
       // Optional nullable references let the generated date transformer skip empty snapshots.
-      statistics: z.union([socialAccountStatisticsSchema, z.null()]).optional(),
+      statistics: socialAccountStatisticsSchema.nullable().optional(),
       postCount: z.number().int().min(0),
       sync: socialSyncReadModelSchema.optional(),
     })

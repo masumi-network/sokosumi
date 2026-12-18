@@ -30,7 +30,7 @@ const coworkerEditableFieldsSchema = z.object({
     example: 10,
     description: "Admin only. Higher numbers sort first in coworker lists.",
   }),
-  metadata: z.union([coworkerMetadataSchema, z.null()]).optional(),
+  metadata: coworkerMetadataSchema.nullish(),
 });
 
 export const createCoworkerRequestSchema = coworkerEditableFieldsSchema

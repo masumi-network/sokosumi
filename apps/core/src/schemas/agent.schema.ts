@@ -322,10 +322,7 @@ export const agentMyReviewSchema = z
 
 export type AgentMyReview = z.infer<typeof agentMyReviewSchema>;
 
-export const agentMyReviewResponseSchema = z.union([
-  agentMyReviewSchema,
-  z.null(),
-]);
+export const agentMyReviewResponseSchema = agentMyReviewSchema.nullable();
 
 export const agentRatingRequestSchema = z
   .object({

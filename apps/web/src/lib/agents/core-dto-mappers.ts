@@ -23,7 +23,7 @@ export function mapCoreAgentRatingDistribution(
 }
 
 export function mapCoreMyAgentReview(
-  review: CoreAgentMyReview | null,
+  review: CoreAgentMyReview,
 ): UserAgentRatingSummary | null {
   if (!review) {
     return null;

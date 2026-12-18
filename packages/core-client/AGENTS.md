@@ -11,4 +11,4 @@
 
 ## Nullable objects
 
-Write a nullable named object as `z.union([schema, z.null()])`, never `schema.nullable()`. `.nullable()` on a named schema drops `| null` from the OpenAPI doc, so the generated type is non-null and the response transformer reads the object's dates without a guard (throws on `null`). Core's `openapi-nullable-refs.test.ts` fails on any `.nullable()` that drops the null.
+Write a nullable named object as `z.union([schema, z.null()])`, never `schema.nullable()`. `.nullable()` on a named schema drops `| null` from the OpenAPI doc, so the generated type is non-null and the response transformer reads the object's dates without a guard (throws on `null`). `pnpm --filter @sokosumi/core-client test` covers the known cases; add a case when you add one.
