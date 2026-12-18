@@ -3099,6 +3099,9 @@ export const AdminCmoReviewHumanReviewSchema = {
             ],
             maxLength: 400
         },
+        edited: {
+            type: 'boolean'
+        },
         requestedRevision: {
             type: 'integer',
             minimum: 0
@@ -43087,6 +43090,11 @@ export const MarketingStrategySchema = {
                                     maximum: 1000,
                                     default: 0
                                 },
+                                stalled: {
+                                    type: 'integer',
+                                    minimum: 0,
+                                    maximum: 1000
+                                },
                                 startedAt: {
                                     type: 'string',
                                     maxLength: 40
@@ -46109,6 +46117,11 @@ export const MarketingStrategyRequestSchema = {
                             minimum: 0,
                             maximum: 1000,
                             default: 0
+                        },
+                        stalled: {
+                            type: 'integer',
+                            minimum: 0,
+                            maximum: 1000
                         },
                         startedAt: {
                             type: 'string',
@@ -54203,6 +54216,9 @@ export const SocialPostSchema = {
                                 'null'
                             ],
                             maxLength: 400
+                        },
+                        edited: {
+                            type: 'boolean'
                         },
                         requestedRevision: {
                             type: 'integer',
@@ -76921,6 +76937,11 @@ export const CmoPlanSchema = {
                     maximum: 1000,
                     default: 0
                 },
+                stalled: {
+                    type: 'integer',
+                    minimum: 0,
+                    maximum: 1000
+                },
                 startedAt: {
                     type: 'string',
                     maxLength: 40
@@ -81659,6 +81680,13 @@ export const CmoOverviewSchema = {
                         type: 'string',
                         format: 'date-time',
                         example: '2021-01-01T00:00:00.000Z'
+                    },
+                    edited: {
+                        type: 'boolean',
+                        enum: [
+                            true
+                        ],
+                        description: 'The reviewer changed the post\'s words before approving.'
                     }
                 },
                 required: [
@@ -83543,7 +83571,7 @@ export const CmoProductionSchema = {
                     type: 'null'
                 }
             ],
-            description: 'When a stuck month\'s next production run starts. Null unless state is stuck.'
+            description: 'When a stuck month\'s next production run starts, or when Core next tries to write a month it is still planning after tries that added no post. Null otherwise.'
         },
         writerFailed: {
             type: 'boolean',
@@ -85290,6 +85318,13 @@ export const CmoCalendarSchema = {
                         type: 'string',
                         format: 'date-time',
                         example: '2021-01-01T00:00:00.000Z'
+                    },
+                    edited: {
+                        type: 'boolean',
+                        enum: [
+                            true
+                        ],
+                        description: 'The reviewer changed the post\'s words before approving.'
                     }
                 },
                 required: [

@@ -2,17 +2,20 @@ import { Check } from "lucide-react";
 
 /**
  * Human quality approval badge shown once Alexa has reviewed and approved the
- * post. The piece sheet spells it out; a Calendar card (`compact`) shows only
- * her face over its corner and says the words on hover.
+ * post, saying so when she changed its words first. The piece sheet spells it
+ * out; a Calendar card (`compact`) shows only her face over its corner and
+ * says the words on hover.
  */
 export function AlexaApprovedBadge({
   reviewerName = "Alexa",
+  edited = false,
   compact = false,
 }: {
   reviewerName?: string;
+  edited?: boolean;
   compact?: boolean;
 }) {
-  const fullLabel = `${reviewerName}-Approved · Reviewed by our human CMO`;
+  const fullLabel = `${reviewerName}-Approved · ${edited ? "Edited" : "Reviewed"} by our human CMO`;
   const face = (
     <span className="alexa-badge-face" aria-hidden="true">
       <img src="/images/alexa.jpg" alt="" loading="lazy" />

@@ -60,6 +60,7 @@ import { expectCoreLog } from "@/test/core-log";
 import {
   CMO_MONTH_CALENDAR_ATTEMPTS,
   CMO_MONTH_CALENDAR_MAX_ATTEMPTS,
+  CMO_MONTH_CALENDAR_MAX_WRITES,
   CMO_MONTH_CALENDAR_MODEL,
   CMO_MONTH_CALENDAR_RETRY_MS,
   CMO_MONTH_CALENDAR_STALE_MS,
@@ -69,6 +70,7 @@ import {
   cmoMonthCalendarDue,
   cmoMonthCalendarOutOfTries,
   cmoMonthCalendarProblems,
+  cmoMonthCalendarRetryAt,
   cmoMonthCalendarStopped,
   cmoMonthCalendarSystem,
   cmoMonthChunkPrompt,
@@ -560,11 +562,92 @@ describe("cmoMonthCalendarDue", () => {
     ).toBe(true);
   });
 
+  it("goes on at once while each write adds posts, and waits only after writes that add none", () => {
+    const ended = (attempts: number, stalled: number, ms = 1000) => ({
+      state: "writing" as const,
+      level: "steady" as const,
+      attempts,
+      stalled,
+      startedAt: ago(ms + 60_000),
+      endedAt: ago(ms),
+    });
+    // Seven short writes that each added posts: the eighth follows at once.
+    expect(cmoMonthCalendarDue(ended(7, 0), "steady", now)).toBe(true);
+    expect(cmoMonthCalendarRetryAt(ended(7, 0), "steady", now)).toBeNull();
+    // Two in a row added nothing: still quick tries.
+    expect(
+      cmoMonthCalendarDue(
+        ended(7, CMO_MONTH_CALENDAR_ATTEMPTS - 1),
+        "steady",
+        now,
+      ),
+    ).toBe(true);
+    // Three in a row added nothing: Core waits, and says until when.
+    const waiting = ended(7, CMO_MONTH_CALENDAR_ATTEMPTS);
+    expect(cmoMonthCalendarDue(waiting, "steady", now)).toBe(false);
+    expect(cmoMonthCalendarRetryAt(waiting, "steady", now)).toBe(
+      new Date(
+        now.getTime() - 1000 + CMO_MONTH_CALENDAR_RETRY_MS,
+      ).toISOString(),
+    );
+    const waited = ended(
+      7,
+      CMO_MONTH_CALENDAR_ATTEMPTS,
+      CMO_MONTH_CALENDAR_RETRY_MS,
+    );
+    expect(cmoMonthCalendarDue(waited, "steady", now)).toBe(true);
+    expect(cmoMonthCalendarRetryAt(waited, "steady", now)).toBeNull();
+    // Another plan level starts from nothing.
+    expect(cmoMonthCalendarRetryAt(waiting, "all_in", now)).toBeNull();
+  });
+
+  it("picks up at once a month stored before Core counted writes without a post", () => {
+    // nmkr.io on 2026-12-18: three short writes left 110, 50, then 21 posts
+    // missing, and the month waited three hours with every write adding posts.
+    const stored = {
+      state: "writing" as const,
+      level: "active" as const,
+      start: "2026-12-19",
+      attempts: 3,
+      startedAt: "2026-12-18T19:30:31.000Z",
+      endedAt: "2026-12-18T19:34:02.000Z",
+      error: "21 posts not written",
+      costUsd: 1.2,
+    };
+    const next = new Date("2026-12-18T19:40:00Z");
+    expect(cmoMonthCalendarDue(stored, "active", next)).toBe(true);
+    expect(cmoMonthCalendarRetryAt(stored, "active", next)).toBeNull();
+    expect(cmoMonthCalendarOutOfTries(stored, "active", next)).toBe(false);
+  });
+
+  it("stops a month that adds posts every write but never ends", () => {
+    const ended = (attempts: number) => ({
+      state: "writing" as const,
+      level: "steady" as const,
+      attempts,
+      stalled: 0,
+      startedAt: ago(61_000),
+      endedAt: ago(1000),
+    });
+    expect(
+      cmoMonthCalendarDue(
+        ended(CMO_MONTH_CALENDAR_MAX_WRITES - 1),
+        "steady",
+        now,
+      ),
+    ).toBe(true);
+    const spent = ended(CMO_MONTH_CALENDAR_MAX_WRITES);
+    expect(cmoMonthCalendarDue(spent, "steady", now)).toBe(false);
+    expect(cmoMonthCalendarOutOfTries(spent, "steady", now)).toBe(true);
+    expect(cmoMonthCalendarRetryAt(spent, "steady", now)).toBeNull();
+  });
+
   it("tries again at once, then every three hours once its tries ran out", () => {
     const ended = (attempts: number, ms: number) => ({
       state: "writing" as const,
       level: "steady" as const,
       attempts,
+      stalled: attempts,
       startedAt: ago(ms + 60_000),
       endedAt: ago(ms),
     });
@@ -605,6 +688,7 @@ describe("cmoMonthCalendarDue", () => {
       state: "writing" as const,
       level: "steady" as const,
       attempts: CMO_MONTH_CALENDAR_MAX_ATTEMPTS,
+      stalled: CMO_MONTH_CALENDAR_MAX_ATTEMPTS,
       startedAt: ago(CMO_MONTH_CALENDAR_STALE_MS + 60_000),
       endedAt: ago(CMO_MONTH_CALENDAR_STALE_MS + 4 * 60 * 60_000),
     };
@@ -613,7 +697,11 @@ describe("cmoMonthCalendarDue", () => {
     // A stale write with tries left is still taken over.
     expect(
       cmoMonthCalendarDue(
-        { ...interrupted, attempts: CMO_MONTH_CALENDAR_ATTEMPTS },
+        {
+          ...interrupted,
+          attempts: CMO_MONTH_CALENDAR_ATTEMPTS,
+          stalled: CMO_MONTH_CALENDAR_ATTEMPTS,
+        },
         "steady",
         now,
       ),

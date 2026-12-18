@@ -551,6 +551,62 @@ describe("Admin CMO Review routes (Alexa-In-The-Loop)", () => {
     );
   });
 
+  it("marks a post edited when the reviewer changed its words, and keeps the mark until it is regenerated", async () => {
+    const post = (planning: Record<string, unknown>) => ({
+      id: POST_1_ID,
+      provider: "linkedin",
+      text: "Old copy",
+      firstComment: null,
+      status: "SCHEDULED",
+      revision: 2,
+      planning: {
+        id: "entry-1",
+        title: "Original",
+        format: "post",
+        ...planning,
+      },
+      marketingStrategyId: null,
+      media: [],
+      socialConnection: null,
+    });
+    const app = buildApp();
+    const rewrite = async (text: string, planning = {}) => {
+      socialPostFindUniqueMock.mockResolvedValueOnce(post(planning));
+      socialPostUpdateManyMock.mockResolvedValueOnce({ count: 1 });
+      const res = await app.request(`/${POST_1_ID}/rewrite`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      expect(res.status).toBe(200);
+      return ((await res.json()) as { data: { humanReview: object } }).data
+        .humanReview;
+    };
+    const approve = async (humanReview: Record<string, unknown>) => {
+      socialPostFindUniqueMock.mockResolvedValueOnce(post({ humanReview }));
+      socialPostUpdateManyMock.mockResolvedValueOnce({ count: 1 });
+      const res = await app.request(`/${POST_1_ID}/approve`, {
+        method: "POST",
+      });
+      expect(res.status).toBe(200);
+      return ((await res.json()) as { data: { humanReview: object } }).data
+        .humanReview;
+    };
+    const reviewed = {
+      reviewerName: "Alexa",
+      reviewedAt: "2026-12-14T09:00:00.000Z",
+    };
+
+    expect(await rewrite("Sharper copy.")).toMatchObject({ edited: true });
+    expect(await rewrite(" Old copy ")).not.toHaveProperty("edited");
+    expect(
+      await approve({ ...reviewed, status: "approved", edited: true }),
+    ).toMatchObject({ edited: true });
+    expect(
+      await approve({ ...reviewed, status: "regenerating", edited: true }),
+    ).not.toHaveProperty("edited");
+  });
+
   it("enforces provider character limits on rewrite and rejects non-reviewable statuses with 409", async () => {
     const app = buildApp();
 

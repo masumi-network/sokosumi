@@ -1,5 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   isNeutral,
@@ -10,6 +9,7 @@ import {
 } from "@sokosumi/utils";
 import { CAPTION_FONT_FAMILY, captionFontsDir, runFfmpeg } from "@/lib/ffmpeg";
 import { BrowserBusy } from "@/lib/site-capture";
+import { dropJobTempDir, takeJobTempDir } from "@/lib/temp-space";
 
 import { relativeLuminance } from "./palette";
 import type { FrameFailure, ReviewMaster } from "./talking-video-review";
@@ -1505,7 +1505,7 @@ async function renderEdit(
   }
   const { reviewEdit } = await import("./talking-video-review");
   const frames = original.kinetic ? await import("./voiceover-frames") : null;
-  const dir = await mkdtemp(path.join(tmpdir(), "talking-video-"));
+  const dir = await takeJobTempDir("talking-video");
   let failures: FrameFailure[] = [];
   try {
     const pictures = original.kinetic
@@ -1674,7 +1674,7 @@ async function renderEdit(
       throw new VideoReviewError("Video repair failed", { cause });
     throw cause;
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    await dropJobTempDir(dir);
   }
 }
 
@@ -1776,7 +1776,7 @@ export async function reviewPresenterFallback(
   withReview: ReviewMaster,
   providerCaptions = false,
 ): Promise<void> {
-  const cwd = await mkdtemp(path.join(tmpdir(), "presenter-review-"));
+  const cwd = await takeJobTempDir("presenter-review");
   try {
     await writeFile(path.join(cwd, "provider.mp4"), clip);
     await runFfmpeg(
@@ -1844,6 +1844,6 @@ export async function reviewPresenterFallback(
     if (failures.length)
       throw new VideoReviewError("Provider video failed visual review");
   } finally {
-    await rm(cwd, { recursive: true, force: true });
+    await dropJobTempDir(cwd);
   }
 }
