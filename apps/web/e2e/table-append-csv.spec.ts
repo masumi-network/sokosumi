@@ -87,11 +87,11 @@ test("a user adds only the new rows of a CSV to a table", async ({
   await expect(page.getByText("Added 2 rows.")).toBeVisible();
   await expect(menu).toBeFocused();
 
-  // Two new rows, the repeated one only once: first in the open grid, then
-  // read back from Core.
+  // Two new rows, the repeated one only once (two matches fail toBeVisible):
+  // first in the open grid, then read back from Core.
   const expectRows = async () => {
-    for (const company of ["Acme", "Globex", "Initech", "Umbrella"]) {
-      await expect(page.getByText(company, { exact: true })).toHaveCount(1);
+    for (const company of ["Initech", "Umbrella", "Globex", "Acme"]) {
+      await expect(page.getByText(company, { exact: true })).toBeVisible();
     }
   };
   await expectRows();

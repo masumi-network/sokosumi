@@ -90,6 +90,7 @@ test("a table from another workspace says so at once and leads back to Files", a
   await page.keyboard.press("Escape");
   await expect(archive).toBeHidden();
 
+  const tableUrl = page.url();
   await (await workspaceTrigger(page)).click();
   await page
     .getByRole("menuitem", { name: new RegExp(`^${ORGANIZATION}\\b`) })
@@ -101,6 +102,8 @@ test("a table from another workspace says so at once and leads back to Files", a
     page.getByRole("heading", { name: "Can't open this table" }),
   ).toBeVisible({ timeout: 20_000 });
   await expect(table).toHaveCount(0);
+  // The same page, not a redirect away from the table.
+  await expect(page).toHaveURL(tableUrl);
   // Asking again cannot bring it back, so there is no Retry.
   await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(0);
   const back = page
