@@ -47,7 +47,7 @@ describe("room shell scroller overflow contract", () => {
     expect(threadPanel).toContain("CHAT_MESSAGE_LIST_CONTENT_CLASS,");
   });
 
-  // The behaviour is `transcript-viewport.webkit.test.ts`; this holds the
+  // The behaviour is `transcript-viewport.browser.test.ts`; this holds the
   // class in the run every push gets.
   it("content clips what hangs past it, so the scroller's scrollHeight is the list", () => {
     expect(CHAT_MESSAGE_LIST_CONTENT_CLASS.split(/\s+/)).toContain(

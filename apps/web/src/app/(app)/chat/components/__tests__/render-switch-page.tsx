@@ -1,5 +1,5 @@
 /**
- * The page `transcript-viewport-room-switch.webkit.test.ts` opens: two rooms
+ * The page `transcript-viewport-room-switch.browser.test.ts` opens: two rooms
  * painted from a retained transcript, switched the way `PersistentRoomView`
  * switches them. Each room remounts its whole shell (scroller included) and
  * restores the reading position the previous visit saved.
