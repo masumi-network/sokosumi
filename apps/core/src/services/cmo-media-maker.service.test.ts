@@ -5114,6 +5114,7 @@ describe("a cmo-v11 picture", () => {
           rejected: false,
           rejectionReason: null,
           styleLayoutOnly: true,
+          outage: false,
           attempt: "p1",
           createdAt,
         },
@@ -5130,6 +5131,7 @@ describe("a cmo-v11 picture", () => {
           rejected: true,
           rejectionReason: null,
           styleLayoutOnly: false,
+          outage: false,
           attempt: "p2",
           createdAt,
         },
@@ -6376,6 +6378,31 @@ describe("a cmo-v11 picture", () => {
         expect(cmoMediaState(reel, [failedShortH1, failedShortH2])).toBe(
           "review_failed",
         );
+        // An outage judged nothing, so it is not one of the two tries.
+        const outage = { ...failedShortH2, outage: true };
+        expect(
+          cmoSlotAction(reel, [failedShortH1, outage], {
+            shortVideoHarness: true,
+          }),
+        ).toMatchObject({ kind: "start", attempt: "h3" });
+        const third = { ...failedShortH1, id: "j-sv-fail-3", attempt: "h3" };
+        expect(
+          cmoSlotAction(reel, [failedShortH1, outage, third], {
+            shortVideoHarness: true,
+          }),
+        ).toEqual(failed);
+        // A long outage stops after four jobs.
+        const outages = ["h1", "h2", "h3", "h4"].map((attempt) => ({
+          ...outage,
+          id: attempt,
+          attempt,
+        }));
+        expect(
+          cmoSlotAction(reel, outages.slice(0, 3), { shortVideoHarness: true }),
+        ).toMatchObject({ kind: "start", attempt: "h4" });
+        expect(
+          cmoSlotAction(reel, outages, { shortVideoHarness: true }),
+        ).toEqual(failed);
       });
     });
 

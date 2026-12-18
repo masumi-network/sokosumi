@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { expectCoreLog } from "@/test/core-log";
 import type { Film } from "./commercial-board";
 import { commercialReviewBlocker } from "./commercial-review";
 import { reviewRenderedShortVideo } from "./short-video-video-review";
@@ -8,7 +9,7 @@ vi.mock("./short-video-video-review", () => ({
 }));
 
 const film = {
-  brief: { durationSeconds: 30 },
+  brief: { durationSeconds: 30, aspectRatio: "16:9" },
   story: { narration: "Mint in minutes.", languageCode: "en", hook: "Stuck?" },
 } as Film;
 const verdict = (severity: "p0" | "warn") => ({
@@ -41,6 +42,9 @@ describe("commercialReviewBlocker", () => {
     expect(
       vi.mocked(reviewRenderedShortVideo).mock.calls[0]?.[0].beatSummary,
     ).toContain("7.50s the real product, no presenter");
+    expect(
+      vi.mocked(reviewRenderedShortVideo).mock.calls[0]?.[0].format,
+    ).toContain("horizontal 16:9 brand commercial");
   });
 
   it("lets a film with only warnings through", async () => {
@@ -61,9 +65,14 @@ describe("commercialReviewBlocker", () => {
   });
 
   it("does not hold a film back when the reviewer is down", async () => {
+    const logged = expectCoreLog(
+      "warn",
+      "The review of a finished commercial could not run",
+    );
     vi.mocked(reviewRenderedShortVideo).mockRejectedValue(new Error("503"));
     await expect(
       commercialReviewBlocker(film, new Uint8Array([1])),
     ).resolves.toBeNull();
+    expect(logged[0]?.why).toBe("The reviewer call threw or timed out");
   });
 });

@@ -90,6 +90,32 @@ it.each([
   },
 );
 
+it("counts the words of a narration written without spaces", async () => {
+  generate.mockClear();
+  const japanese = {
+    ...story,
+    languageCode: "ja",
+    narration:
+      "あなたのノートはいつもコーヒーと一緒に旅をします。今日からマグに漏れないふたを付けましょう。",
+  };
+  generate.mockResolvedValueOnce({
+    output: japanese,
+    usage: { totalTokens: 500 },
+  });
+  const result = await directCommercial(brief, brand, []);
+  expect(result.story.narration).toBe(japanese.narration);
+  expect(generate).toHaveBeenCalledTimes(1);
+
+  generate.mockResolvedValue({
+    output: { ...japanese, narration: "漏れないふた。" },
+    usage: { totalTokens: 100 },
+  });
+  await expect(directCommercial(brief, brand, [])).rejects.toThrow(
+    "Unsupported",
+  );
+  generate.mockReset();
+});
+
 it("repairs a non-verbatim proof and overlong hook in 1 targeted retry", async () => {
   generate.mockClear();
   generate

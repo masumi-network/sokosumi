@@ -456,22 +456,18 @@ function formatTimedTranscript(rawTranscript: unknown): string | undefined {
 }
 
 function buildSearchCacheKey(input: {
-  query?: string;
   brands?: readonly string[];
   industries?: readonly string[];
   styles?: readonly string[];
-  hookTypes?: readonly string[];
   language?: string;
   speech?: "spoken" | "silent";
   maxDurationSec?: number;
   minSaveRatePct?: number;
 }): string {
   const normalized = JSON.stringify({
-    q: input.query?.trim().toLowerCase() ?? "",
     b: [...(input.brands ?? [])].sort(),
     i: [...(input.industries ?? [])].sort(),
     s: [...(input.styles ?? [])].sort(),
-    h: [...(input.hookTypes ?? [])].sort(),
     l: input.language ?? "en",
     sp: input.speech ?? "",
     d: input.maxDurationSec ?? null,
@@ -588,10 +584,14 @@ const apiPostSchema = z.object({
     .nullish(),
 });
 
-async function fetchUgcFormatsJson(url: URL): Promise<unknown> {
+async function fetchUgcFormatsJson(
+  url: URL,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  const timeout = AbortSignal.timeout(API_TIMEOUT_MS);
   const response = await fetch(url, {
     headers: { accept: "application/json" },
-    signal: AbortSignal.timeout(API_TIMEOUT_MS),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
   if (!response.ok)
     throw new Error(`ugcformats.com answered ${response.status}`);
@@ -601,11 +601,14 @@ async function fetchUgcFormatsJson(url: URL): Promise<unknown> {
 /** One page of posts, already checked for profanity and off-topic drama. */
 async function listUgcPosts(
   params: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<UgcLiveExample[]> {
   const url = new URL(UGC_FORMATS_API_URL);
   for (const [key, value] of Object.entries(params))
     url.searchParams.set(key, value);
-  const page = (await fetchUgcFormatsJson(url)) as { formats?: unknown };
+  const page = (await fetchUgcFormatsJson(url, signal)) as {
+    formats?: unknown;
+  };
   const rows = Array.isArray(page?.formats) ? page.formats : [];
   return rows.flatMap((row): UgcLiveExample[] => {
     const post = apiPostSchema.safeParse(row);
@@ -646,12 +649,16 @@ async function listUgcPosts(
   });
 }
 
-async function ugcPostTranscript(slug: string): Promise<string | null> {
+async function ugcPostTranscript(
+  slug: string,
+  signal?: AbortSignal,
+): Promise<string | null> {
   if (transcriptMemoryCache.has(slug))
     return transcriptMemoryCache.get(slug) ?? null;
   const detail = apiPostSchema.safeParse(
     await fetchUgcFormatsJson(
       new URL(`${UGC_FORMATS_API_URL}/${encodeURIComponent(slug)}`),
+      signal,
     ),
   );
   const transcript = detail.success
@@ -661,12 +668,6 @@ async function ugcPostTranscript(slug: string): Promise<string | null> {
   return transcript;
 }
 
-/**
- * Real posts to model one Reel on, from the public ugcformats.com API. Looks
- * among the closest brands first, then the industry. Posts this Project already
- * borrowed from are left out, and hook types it used lately go to the back, so
- * the next Reel starts from a different idea. Returns none when the API is down.
- */
 const fitSchema = z.object({ slugs: z.array(z.string()).max(6) });
 
 /**
@@ -678,6 +679,7 @@ const fitSchema = z.object({ slugs: z.array(z.string()).max(6) });
 async function chooseFittingUgcPosts(
   brief: string,
   posts: readonly UgcLiveExample[],
+  signal?: AbortSignal,
 ): Promise<UgcLiveExample[]> {
   const request = sokoBotModelRequest({
     role: "agent",
@@ -709,7 +711,9 @@ async function chooseFittingUgcPosts(
     ].join("\n"),
     maxRetries: 0,
     maxOutputTokens: 400,
-    abortSignal: AbortSignal.timeout(FIT_TIMEOUT_MS),
+    abortSignal: signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(FIT_TIMEOUT_MS)])
+      : AbortSignal.timeout(FIT_TIMEOUT_MS),
   });
   const { slugs } = fitSchema.parse(
     JSON.parse(
@@ -724,39 +728,42 @@ async function chooseFittingUgcPosts(
   );
 }
 
+/**
+ * Real posts to model one Reel on, from the public ugcformats.com API. Looks
+ * among the closest brands first, then the industry. Posts this Project already
+ * borrowed from are left out, and hook types it used lately go to the back, so
+ * the next Reel starts from a different idea. Returns none when the API is
+ * down or `signal` ends the lookup.
+ */
 export async function searchLiveUgcFormats(input: {
   /** What the video is for: the references are chosen to fit it. */
   brief?: string;
-  query?: string;
   brands?: readonly string[];
   industries?: readonly string[];
   styles?: readonly string[];
-  hookTypes?: readonly string[];
   language?: string | null;
   speech?: "spoken" | "silent";
   maxDurationSec?: number;
   minSaveRatePct?: number;
   excludeSlugs?: readonly string[];
   avoidHookTypes?: readonly string[];
-  bypassCache?: boolean;
+  /** Ends the whole lookup: every request and the fit pick stop with it. */
+  signal?: AbortSignal;
 }): Promise<UgcLiveExample[]> {
+  const { signal } = input;
   const language = normalizeUgcLanguage(input.language);
   const maxDurationSec = input.maxDurationSec ?? 35;
   const cacheKey = buildSearchCacheKey({
-    query: input.query,
     brands: input.brands,
     industries: input.industries,
     styles: input.styles,
-    hookTypes: input.hookTypes,
     language,
     speech: input.speech,
     maxDurationSec,
     minSaveRatePct: input.minSaveRatePct,
   });
   try {
-    let candidates = input.bypassCache
-      ? null
-      : await readCachedUgcSearch(cacheKey, true);
+    let candidates = await readCachedUgcSearch(cacheKey, true);
     if (!candidates) {
       const base: Record<string, string> = {
         type: "video",
@@ -765,11 +772,7 @@ export async function searchLiveUgcFormats(input: {
         maxDuration: String(maxDurationSec),
         language,
         ...(input.speech ? { speech: input.speech } : {}),
-        ...(input.query?.trim() ? { q: input.query.trim().slice(0, 60) } : {}),
         ...(input.styles?.length ? { style: input.styles.join(",") } : {}),
-        ...(input.hookTypes?.length
-          ? { hookType: input.hookTypes.join(",") }
-          : {}),
       };
       const saves: Record<string, string> =
         input.minSaveRatePct !== undefined
@@ -794,7 +797,7 @@ export async function searchLiveUgcFormats(input: {
       candidates = [];
       for (const params of searches) {
         if (candidates.length >= MAX_FIT_CANDIDATES) break;
-        for (const post of await listUgcPosts(params)) {
+        for (const post of await listUgcPosts(params, signal)) {
           if (seen.has(post.slug)) continue;
           seen.add(post.slug);
           candidates.push(post);
@@ -825,6 +828,7 @@ export async function searchLiveUgcFormats(input: {
         ? await chooseFittingUgcPosts(
             input.brief,
             ranked.slice(0, MAX_FIT_CANDIDATES),
+            signal,
           ).catch(() => [])
         : [];
     const picked: UgcLiveExample[] = fitting.slice(0, MAX_LIVE_EXAMPLES);
@@ -841,8 +845,8 @@ export async function searchLiveUgcFormats(input: {
     const examples: UgcLiveExample[] = [];
     for (const [index, post] of picked.entries()) {
       const transcript =
-        index < MAX_OPENED_EXAMPLES
-          ? await ugcPostTranscript(post.slug).catch(() => null)
+        index < MAX_OPENED_EXAMPLES && !signal?.aborted
+          ? await ugcPostTranscript(post.slug, signal).catch(() => null)
           : null;
       if (
         transcript &&
@@ -874,6 +878,8 @@ export async function resolveUgcFormatForPiece(input: {
   recentHookTypes?: readonly string[];
   /** Posts this Project's last Reels already borrowed from. */
   recentExampleSlugs?: readonly string[];
+  /** Ends the search for real posts; the blueprint is still returned. */
+  signal?: AbortSignal;
 }): Promise<UgcFormatTemplate> {
   const lower = input.brief.toLowerCase();
   const candidates = UGC_FORMAT_CATALOG.filter((fmt) =>
@@ -922,6 +928,7 @@ export async function resolveUgcFormatForPiece(input: {
     minSaveRatePct: 0.5,
     excludeSlugs: input.recentExampleSlugs,
     avoidHookTypes: input.recentHookTypes,
+    signal: input.signal,
   });
 
   return liveExamples.length > 0 ? { ...picked, liveExamples } : picked;

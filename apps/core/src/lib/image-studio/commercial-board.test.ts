@@ -48,6 +48,11 @@ it.each([15, 30] as const)(
     expect(creditsPerCommercialVideo(seconds)).toBe(seconds === 15 ? 192 : 234);
   },
 );
+it("makes a vertical film when the brief names no aspect ratio", () => {
+  expect(briefSchema.parse({ prompt: "restore family recordings" })).toEqual(
+    expect.objectContaining({ aspectRatio: "9:16", durationSeconds: 15 }),
+  );
+});
 it("keeps the same hero across takes, allows one retake per shot, and stops when a shot fails twice", () => {
   const brief = briefSchema.parse({ prompt: "restore family recordings" });
   const story = storySchema.parse({

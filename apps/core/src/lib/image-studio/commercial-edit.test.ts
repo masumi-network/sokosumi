@@ -274,6 +274,40 @@ describe("commercial plates", () => {
     // The card pushes in slowly instead of standing still.
     expect(scrollArgs).toContain("zoompan=z='1+0.04*on/96'");
 
+    const scrollOf = async (height: number, durationSeconds: 15 | 30) => {
+      vi.mocked(captionFontsDir).mockResolvedValueOnce("/tmp/fonts");
+      let args = "";
+      vi.mocked(runFfmpeg).mockImplementationOnce(async (all, options) => {
+        args = all.join(" ");
+        await writeFile(join(options!.cwd!, all.at(-1)!), Buffer.from("mp4"));
+      });
+      await renderCommercial({
+        brand: "nmkr.io",
+        colors: ["#2244aa"],
+        pictures: [],
+        page: await pageOf(height, { every: 200 }),
+        card: null,
+        brief: briefSchema.parse({
+          prompt: "Show live analytics",
+          aspectRatio: "9:16",
+          durationSeconds,
+        }),
+        story: baseStory,
+      });
+      return args;
+    };
+    // A 2.25 second cut travels at most 350 px a second of a 1080p frame.
+    const short = await scrollOf(6000, 15);
+    expect(short).toContain("[3:v]crop=1080:1920:0:'0+1400*");
+    expect(short).toContain("[4:v]crop=1080:1920:0:'1400+1400*");
+    // 200 px left for the proof: it holds where the demo stopped and zooms.
+    const held = await scrollOf(1920 + 1800, 30);
+    expect(held).toContain("[3:v]crop=1080:1920:0:'0+1600*");
+    expect(held).not.toContain("[4:v]crop=1080:1920:0:");
+    expect(held).toContain(
+      "[4:v]format=yuv444p,zoompan=z='1.045-0.045*on/156'",
+    );
+
     for (const emptyBrand of ["", "   "]) {
       const blankBrand = await runPreview(emptyBrand);
       expect(blankBrand.captionsAss).toContain(

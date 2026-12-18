@@ -1185,7 +1185,11 @@ describe("cmo-short-video-harness.service", () => {
   it.each([
     ["I'm Jonas from NMKR. Start in Studio and upload your art.", true],
     ["My name is Mara and I mint tickets every week.", true],
+    ["This is Jonas from NMKR. Upload your art in Studio.", true],
     ["I'm done guessing which wallet buyers use.", false],
+    // The brand naming itself is not a presenter posing as staff.
+    ["This is NMKR with a faster way to mint your tickets.", false],
+    ["This is Sokosumi at work. Your tasks finish overnight.", false],
   ])(
     "flags a presenter self-introduction in %j: %s",
     async (voiceover, flagged) => {
@@ -1340,6 +1344,7 @@ describe("cmo-short-video-harness.service", () => {
       audits = [
         await run("<div>Acme</div>"),
         await run('<div><img src="asset:logo-dark.png">acme.io</div>'),
+        await run('<div><img src="asset:logo.png">acme.io</div>'),
       ];
       await cfg.tools.render_short_video!.execute({ review: "Clean cut" });
       await cfg.tools.inspect_visual!.execute({ render: "cut-1.mp4" });
@@ -1350,12 +1355,14 @@ describe("cmo-short-video-harness.service", () => {
     });
     await runShortVideoPieceHarness({
       ...input,
-      assets: { ...input.assets, "logo-dark.png": logo },
+      assets: { ...input.assets, "logo-dark.png": logo, "logo.png": logo },
     });
     expect(audits[0]?.join("\n")).toContain(
       "The closing card shows no brand logo: place asset:logo-dark.png",
     );
     expect(audits[1]?.join("\n") ?? "").not.toContain("no brand logo");
+    // The Project's own logo file counts as the logo too.
+    expect(audits[2]?.join("\n") ?? "").not.toContain("no brand logo");
   });
 
   it("fails render_short_video loudly when a talking beat has no lip-sync clip instead of rendering a still portrait", async () => {

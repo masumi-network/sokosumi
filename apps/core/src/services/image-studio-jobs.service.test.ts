@@ -12,6 +12,8 @@ import {
 } from "vitest";
 import prisma from "@/lib/db/prisma";
 import * as blobStore from "@/lib/image-studio/blob-store";
+import { pickShortVideoClosing } from "@/services/cmo-short-video-harness.service";
+import { resolveUgcFormatForPiece } from "@/services/cmo-ugc-formats.service";
 import { publishStudioAssetToFiles } from "@/services/image-studio-drive.service";
 
 const {
@@ -103,7 +105,7 @@ const observation = vi.hoisted(() => ({ reserving: false }));
 vi.mock("@vercel/functions", () => ({ waitUntil: waitUntilMock }));
 vi.mock("@/services/cmo-short-video-harness.service", () => ({
   runShortVideoPieceHarness: runShortVideoHarnessMock,
-  pickShortVideoClosing: () => "card",
+  pickShortVideoClosing: vi.fn(() => "card"),
   SHORT_VIDEO_HARNESS_TIMEOUT_MS: 540_000,
 }));
 vi.mock("@/services/cmo-short-video-audio.service", () => ({
@@ -251,6 +253,7 @@ import {
   createShortVideoHarnessJob,
   creativeHarnessQuoteCredits,
   failImageJob,
+  isHarnessOutage,
   readPieceHarnessOutcome,
   readProviderSize,
   reconcileJob,
@@ -1000,6 +1003,80 @@ describe("image studio job submission", () => {
         seedCaption: "Entwurf",
         crossPostCaptions: { tiktok: "Anderer Entwurf" },
       });
+    });
+
+    it("stores what a video used and has the next video differ from it", async () => {
+      const result = {
+        script: {
+          caption: "Hier kommt ein neues Buch.",
+          hook: "Neu im Regal",
+          voiceover: "Dein nächstes Buch wartet schon auf dich.",
+        },
+        visibleText: [],
+        mp4: Buffer.from("mp4"),
+        posterPng: Buffer.from("poster"),
+        contactSheetPng: Buffer.from("sheet"),
+        manifest: { width: 1080, height: 1920 },
+        totalUsd: 0.04,
+        settledUsd: 0.04,
+        durationSeconds: 14,
+        // Asked for a card (the mocked pick); a product ending was made.
+        closing: "product",
+      };
+      const format = {
+        id: "street-interview",
+        liveExamples: [
+          { slug: "post-1", hookType: "question" },
+          { slug: "post-2", hookType: null },
+        ],
+      };
+      const resolveFormat = vi.mocked(resolveUgcFormatForPiece);
+      resolveFormat.mockResolvedValueOnce(format as never);
+      jobCreateMock.mockImplementation(({ data }) =>
+        jobRow({ ...data, id: "video-1" }),
+      );
+      runShortVideoHarnessMock.mockResolvedValueOnce(result);
+      await createShortVideoHarnessJob(videoInput);
+      await Promise.all(waitUntilMock.mock.calls.map(([work]) => work));
+      const record = studioPutSpy.mock.calls.find(([path]) =>
+        path.endsWith("-piece.json"),
+      )![1];
+      expect(JSON.parse(record.toString()).video).toEqual({
+        presenterId: null,
+        closing: "product",
+        hookTypes: ["question"],
+        exampleSlugs: ["post-1", "post-2"],
+      });
+
+      jobCreateMock.mockImplementation(({ data }) =>
+        jobRow({ ...data, id: "video-2" }),
+      );
+      jobFindManyMock.mockImplementation(
+        async (args: { where?: { asset?: unknown } }) =>
+          args.where?.asset ? [{ id: "video-1", projectId: "project-1" }] : [],
+      );
+      readStoredAssetBytesMock.mockResolvedValue(record);
+      runShortVideoHarnessMock.mockResolvedValueOnce(result);
+      await createShortVideoHarnessJob({
+        ...videoInput,
+        idempotencyKey: "cmo-media:v1:p2:0:short:abc1234567:h1",
+      });
+      await Promise.all(waitUntilMock.mock.calls.map(([work]) => work));
+      jobFindManyMock.mockReset();
+      readStoredAssetBytesMock.mockReset();
+      expect(vi.mocked(pickShortVideoClosing)).toHaveBeenLastCalledWith(
+        expect.objectContaining({ recent: ["product"] }),
+      );
+      expect(resolveFormat).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          recentFormatIds: ["street-interview"],
+          recentHookTypes: ["question"],
+          recentExampleSlugs: ["post-1", "post-2"],
+        }),
+      );
+      expect(runShortVideoHarnessMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ recentHooks: ["Neu im Regal"] }),
+      );
     });
 
     it.each(["budget", "run"])(
@@ -3206,6 +3283,37 @@ describe("readPieceHarnessOutcome", () => {
   it("throws when the store fails, so a deck is not read as a visual-only job", async () => {
     readStoredAssetBytesMock.mockRejectedValueOnce(new Error("fetch failed"));
     await expect(readPieceHarnessOutcome(job)).rejects.toThrow("fetch failed");
+  });
+});
+
+describe("isHarnessOutage", () => {
+  const named = (name: string) =>
+    Object.assign(new Error("x"), { name }) as Error;
+
+  it("reads a busy browser, a spent AI budget and a provider's 429 or 5xx as an outage", () => {
+    expect(isHarnessOutage(named("BrowserBusy"))).toBe(true);
+    expect(
+      isHarnessOutage(
+        new Error("run failed", { cause: named("AiGatewayBudgetError") }),
+      ),
+    ).toBe(true);
+    for (const status of [429, 503]) {
+      expect(
+        isHarnessOutage(
+          new Error("run failed", {
+            cause: Object.assign(new Error("x"), { status }),
+          }),
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it("counts a failed review, a timeout and a refused request as a try", () => {
+    expect(isHarnessOutage(new Error("stopped without a video"))).toBe(false);
+    expect(isHarnessOutage(named("TimeoutError"))).toBe(false);
+    expect(
+      isHarnessOutage(Object.assign(new Error("x"), { status: 400 })),
+    ).toBe(false);
   });
 });
 

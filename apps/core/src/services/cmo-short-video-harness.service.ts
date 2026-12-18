@@ -119,9 +119,13 @@ const SOFT_GEMINI_CATEGORIES = new Set([
   "page_collision",
   "product_absent",
 ]);
-/** "I'm Jonas from NMKR", "My name is Mara": a generated presenter posing as staff. */
+/**
+ * "I'm Jonas from NMKR", "My name is Mara": a generated presenter posing as
+ * staff. A brand naming itself ("This is NMKR with…") is not one, so "this is"
+ * counts only before "from". English only.
+ */
 const PRESENTER_SELF_INTRO =
-  /\b[Mm]y name is\s+\p{Lu}|\b(?:I['’]m|I am|[Tt]his is)\s+\p{Lu}\p{L}+,?\s+(?:from|at|with|of)\b/u;
+  /\b[Mm]y name is\s+\p{Lu}|\b(?:I['’]m|I am)\s+\p{Lu}\p{L}+,?\s+(?:from|at|with|of)\b|\b[Tt]his is\s+\p{Lu}\p{L}+,?\s+from\b/u;
 const MAX_BRAND_SHEET_ASSETS = 9;
 const MAX_BRAND_SHEET_CELLS = 12;
 /** A phone capture taller than this many widths has more than one screen to show. */
@@ -355,6 +359,8 @@ export interface ShortVideoHarnessResult {
   copy: PieceCopy;
   script: ShortVideoScript;
   totalUsd: number;
+  /** The ending the video was made with: the requested one, or a card when that one could not be made. */
+  closing: ShortVideoClosing;
   settledUsd: number;
   manifest: ShortVideoHarnessManifest;
 }
@@ -720,7 +726,7 @@ function auditShortScript(input: {
   }
 
   const logoNames = Object.keys(input.availableAssets).filter((name) =>
-    /^logo-/.test(name),
+    /^logo[-.]/.test(name),
   );
   const card = input.script.beats.find((b) => b.kind === "html_card");
   if (
@@ -2227,6 +2233,7 @@ async function runShortVideoWithRenderer(
     copy: finalCopy,
     script: finalScript,
     totalUsd,
+    closing,
     settledUsd,
     manifest,
   };

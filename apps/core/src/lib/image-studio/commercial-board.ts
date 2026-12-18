@@ -85,7 +85,7 @@ export type Story = z.infer<typeof storySchema>;
 export const briefSchema = z.object({
   ...commercialVideoBriefSchema.shape,
   durationSeconds: commercialVideoBriefSchema.shape.durationSeconds.default(15),
-  aspectRatio: commercialVideoBriefSchema.shape.aspectRatio.default("16:9"),
+  aspectRatio: commercialVideoBriefSchema.shape.aspectRatio.default("9:16"),
   assetIds: commercialVideoBriefSchema.shape.assetIds.default([]),
   maxCredits: z.number().finite().positive().optional(),
 });
@@ -154,6 +154,8 @@ export const filmSchema = z.object({
   /** Shots rescued via Vercel AI Gateway video fallback; one per film. */
   gatewayFallbacks: z.number().int().optional(),
   takes: z.array(takeSchema).min(1).max(8),
+  /** Set once the finished film was watched: what held it back from posting, or null. */
+  review: z.object({ blocked: z.string().nullable() }).optional(),
 });
 export type Film = z.infer<typeof filmSchema>;
 

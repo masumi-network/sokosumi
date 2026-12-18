@@ -74,6 +74,17 @@ function fitCinematographyLengths(story: Story): Story {
   });
 }
 
+// Japanese, Chinese and Thai write words without spaces between them.
+function countWords(text: string, languageCode: string): number {
+  try {
+    const segmenter = new Intl.Segmenter(languageCode, { granularity: "word" });
+    return [...segmenter.segment(text)].filter((part) => part.isWordLike)
+      .length;
+  } catch {
+    return text.trim().split(/\s+/).filter(Boolean).length;
+  }
+}
+
 function commercialCopyViolations(
   story: Story,
   brief: CommercialBrief,
@@ -107,7 +118,7 @@ function commercialCopyViolations(
   }
   // A 30-second film shows the product until 17s: a short narration ends
   // early and leaves the product scrolling in silence.
-  const narrationWords = story.narration.trim().split(/\s+/).length;
+  const narrationWords = countWords(story.narration, story.languageCode);
   const minNarrationWords = seconds === 15 ? 13 : 32;
   if (narrationWords < minNarrationWords) {
     violations.push(

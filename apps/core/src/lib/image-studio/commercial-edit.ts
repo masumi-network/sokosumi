@@ -156,8 +156,10 @@ export async function plates(input: Sources) {
 
 /** A scroll shorter than this shows too little new page to read as motion. */
 const MIN_PAGE_SCROLL = 400;
-/** Fastest a page may travel in one cut and stay readable. */
+/** Farthest a page may travel in one cut and stay readable. */
 const MAX_PAGE_SCROLL = 1600;
+/** Fastest a page may travel, in pixels a second of a 1080-pixel-high frame, averaged over the cut. */
+const MAX_PAGE_SCROLL_SPEED = 350;
 
 /**
  * The site capture at full frame width, for scrolling the real page edge to
@@ -303,7 +305,18 @@ export async function renderCommercial(
       const { source, frames, inFrame, start, end } = cut;
       const still =
         source === "demo" || source === "proof" || source === "card";
-      if (scroll && scrolls(source)) {
+      const from = scrolled;
+      const distance =
+        scroll && scrolls(source)
+          ? Math.min(
+              MAX_PAGE_SCROLL,
+              Math.round(
+                (MAX_PAGE_SCROLL_SPEED * (height / 1080) * frames) / fps,
+              ),
+              scroll.travel - from,
+            )
+          : 0;
+      if (scroll && distance >= MIN_PAGE_SCROLL) {
         await writeFile(join(cwd, i + ".png"), scroll.image);
         inputs.push(
           "-protocol_whitelist",
@@ -315,8 +328,6 @@ export async function renderCommercial(
           "-i",
           i + ".png",
         );
-        const from = scrolled;
-        const distance = Math.min(MAX_PAGE_SCROLL, scroll.travel - from);
         scrolled = from + distance;
         // Ease in and out so the page settles instead of sliding at one speed.
         const p = `(n/${frames})`;
@@ -324,8 +335,18 @@ export async function renderCommercial(
           `[${i}:v]crop=${width}:${height}:0:'${from}+${distance}*(3*${p}*${p}-2*${p}*${p}*${p})',trim=end_frame=${frames},setpts=PTS-STARTPTS,scale=${size},format=yuv420p,setsar=1[v${i}]`,
         );
       } else if (still) {
+        // Too little page left to scroll: hold where the last cut stopped and
+        // let the slow zoom below keep it moving.
         const image =
-          source === "card" ? card : images[media++ % images.length]!;
+          scroll && scrolls(source)
+            ? await (await import("sharp"))
+                .default(scroll.image)
+                .extract({ left: 0, top: from, width, height })
+                .png()
+                .toBuffer()
+            : source === "card"
+              ? card
+              : images[media++ % images.length]!;
         await add(i + ".png", image);
         const zoom =
           source === "card"

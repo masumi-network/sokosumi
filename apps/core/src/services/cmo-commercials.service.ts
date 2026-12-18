@@ -14,13 +14,14 @@ import {
 import { commercialJobIdOf } from "@/helpers/cmo-post-plan";
 import { projectBrandName } from "@/helpers/cmo-project-name";
 import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
+import { jsonInput } from "@/helpers/prisma-json";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { isInDataRoom, publicDriveUrl } from "@/lib/drive-blob";
 import { cachedPublicDriveUrl } from "@/lib/drive-public-url";
 import { emitCoreWarning } from "@/lib/evlog";
-import { briefSchema } from "@/lib/image-studio/commercial-board";
+import { briefSchema, filmSchema } from "@/lib/image-studio/commercial-board";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
   CMO_COMMERCIAL_PREFIX,
@@ -742,8 +743,8 @@ function commercialAutoScheduledAt(scheduledDate: string, now: Date): Date {
  * Automatically schedules a completed weekly commercial across every connected
  * video-capable channel that does not already have an active post for it.
  *
- * Respects per-channel owner review rules (`cmoChannelReviews`) and keeps
- * TikTok strictly `NEEDS_APPROVAL` with `scheduledAt: null`. Idempotent across
+ * Respects per-channel owner review rules (`cmoChannelReviews`). TikTok and
+ * Instagram are not among `CMO_COMMERCIAL_AUTO_CHANNELS`. Idempotent across
  * retries and a clean no-op when no video-capable channels are connected.
  */
 export async function autoScheduleCmoCommercial(input: {
@@ -822,7 +823,6 @@ export async function autoScheduleCmoCommercial(input: {
   });
   const scheduledAt = commercialAutoScheduledAt(parsed.scheduledDate, now);
   const timezone = job.project.sokoBots[0]?.ingestTimezone ?? undefined;
-  const ownerConfirmed = new Set<string>(CMO_OWNER_CONFIRMED_CHANNELS);
 
   const mediaRef: SocialPostMediaRef = {
     pathname: driveFile.pathname,
@@ -894,9 +894,8 @@ export async function autoScheduleCmoCommercial(input: {
           requireActiveConnection: true,
           text: caption,
           media: [mediaRef],
-          ...(ownerConfirmed.has(channel)
-            ? { agent: true }
-            : { scheduledAt, timezone }),
+          scheduledAt,
+          timezone,
         },
         tx,
       );
@@ -956,4 +955,130 @@ export async function autoScheduleCmoCommercial(input: {
     postIds: createdPosts.map(({ post }) => post.id),
     channels: createdPosts.map(({ channel }) => channel),
   };
+}
+
+function savedFilm(settings: Prisma.JsonValue) {
+  const film = filmSchema.safeParse(
+    settings && typeof settings === "object" && !Array.isArray(settings)
+      ? settings.film
+      : null,
+  );
+  return film.success ? film.data : null;
+}
+
+/**
+ * Watches a delivered weekly commercial once, stores what the review said on
+ * the job's film, and schedules the film unless the review held it back.
+ *
+ * Safe to call again: a stored review is not repeated, and scheduling skips
+ * every channel that already has the film. A film whose review could not run
+ * (reviewer down, no stored film) is scheduled.
+ */
+export async function reviewAndScheduleCmoCommercial(input: {
+  jobId: string;
+  projectId: string;
+  /** The finished film, when the caller already holds it. */
+  bytes?: Uint8Array;
+  now?: Date;
+}): Promise<{ blocked: string | null; postIds: string[]; channels: string[] }> {
+  const job = await prisma.projectImageJob.findFirst({
+    where: {
+      id: input.jobId,
+      projectId: input.projectId,
+      idempotencyKey: { startsWith: CMO_COMMERCIAL_PREFIX },
+      kind: "TALKING_VIDEO",
+      status: "SUCCEEDED",
+    },
+    select: { settings: true, asset: { select: { blobPathname: true } } },
+  });
+  if (!job) return { blocked: null, postIds: [], channels: [] };
+  const film = savedFilm(job.settings);
+  let blocked = film?.review?.blocked ?? null;
+  if (film && !film.review) {
+    const { readStoredAssetBytes } = await import(
+      "@/services/image-studio-assets.service"
+    );
+    const bytes =
+      input.bytes ??
+      (job.asset ? await readStoredAssetBytes(job.asset.blobPathname) : null);
+    if (bytes) {
+      const { commercialReviewBlocker } = await import(
+        "@/lib/image-studio/commercial-review"
+      );
+      blocked = await commercialReviewBlocker(film, bytes);
+    }
+    await prisma.projectImageJob.update({
+      where: { id: input.jobId },
+      data: {
+        settings: jsonInput({
+          ...(job.settings as Record<string, unknown>),
+          film: { ...film, review: { blocked } },
+        }),
+      },
+    });
+    if (blocked) {
+      emitCoreWarning(
+        {
+          operation: "cmo_commercial_review",
+          imageJobs: [{ id: input.jobId }],
+        },
+        {
+          message: "A finished weekly commercial was not auto-scheduled",
+          why: `The review of the finished film found: ${blocked}`,
+          fix: "The commercial stays completed and manually schedulable on Calendar.",
+        },
+      );
+    }
+  }
+  if (blocked) return { blocked, postIds: [], channels: [] };
+  return {
+    blocked: null,
+    ...(await autoScheduleCmoCommercial({
+      jobId: input.jobId,
+      projectId: input.projectId,
+      now: input.now,
+    })),
+  };
+}
+
+/** How long the delivering worker gets to review its own film before the sync does. */
+const COMMERCIAL_REVIEW_GRACE_MS = 10 * 60_000;
+/** How long after delivery the sync still picks up a film nobody reviewed. */
+const COMMERCIAL_REVIEW_WINDOW_MS = 2 * 60 * 60_000;
+
+/**
+ * Reviews and schedules one delivered weekly commercial whose delivering
+ * worker died before it could: the review runs after the response, where a
+ * worker can be stopped. One film a pass.
+ */
+export async function settleCmoCommercialReview(
+  projectId: string,
+  now: Date,
+): Promise<void> {
+  const jobs = await prisma.projectImageJob.findMany({
+    where: {
+      projectId,
+      idempotencyKey: { startsWith: CMO_COMMERCIAL_PREFIX },
+      kind: "TALKING_VIDEO",
+      status: "SUCCEEDED",
+      updatedAt: {
+        gte: new Date(now.getTime() - COMMERCIAL_REVIEW_WINDOW_MS),
+        lte: new Date(now.getTime() - COMMERCIAL_REVIEW_GRACE_MS),
+      },
+    },
+    orderBy: { updatedAt: "asc" },
+    take: 3,
+    select: { id: true, settings: true },
+  });
+  const unreviewed = jobs.find((job) => {
+    const film = savedFilm(job.settings);
+    return film !== null && !film.review;
+  });
+  if (unreviewed) {
+    await reviewAndScheduleCmoCommercial({
+      jobId: unreviewed.id,
+      projectId,
+      now,
+    });
+  }
 }

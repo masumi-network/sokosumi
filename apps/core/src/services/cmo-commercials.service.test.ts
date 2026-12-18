@@ -4,6 +4,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const {
   projectImageJobFindMany,
   projectImageJobFindFirst,
+  projectImageJobUpdate,
+  reviewRenderedShortVideo,
+  readStoredAssetBytes,
   socialPostFindMany,
   txSocialPostFindMany,
   projectSocialConnectionFindMany,
@@ -22,6 +25,9 @@ const {
 } = vi.hoisted(() => ({
   projectImageJobFindMany: vi.fn(),
   projectImageJobFindFirst: vi.fn(),
+  projectImageJobUpdate: vi.fn(),
+  reviewRenderedShortVideo: vi.fn(),
+  readStoredAssetBytes: vi.fn(),
   socialPostFindMany: vi.fn(),
   txSocialPostFindMany: vi.fn(),
   projectSocialConnectionFindMany: vi.fn(),
@@ -76,12 +82,22 @@ vi.mock("@/lib/db/prisma", () => ({
     projectImageJob: {
       findMany: projectImageJobFindMany,
       findFirst: projectImageJobFindFirst,
+      update: projectImageJobUpdate,
     },
     socialPost: {
       findMany: socialPostFindMany,
     },
     $transaction: serializableTransaction,
   },
+}));
+vi.mock("@/lib/image-studio/short-video-video-review", () => ({
+  reviewRenderedShortVideo,
+}));
+vi.mock("@/services/image-studio-assets.service", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/services/image-studio-assets.service")
+  >()),
+  readStoredAssetBytes,
 }));
 
 vi.mock("@/lib/db/transaction", () => ({
@@ -128,10 +144,13 @@ import {
   generateCmoCalendarEntry,
   setCmoChannelProductionMode,
 } from "@/services/cmo-strategy.service";
+import { expectCoreLog } from "@/test/core-log";
 import {
   autoScheduleCmoCommercial,
   listCmoCommercials,
+  reviewAndScheduleCmoCommercial,
   scheduleCmoCommercial,
+  settleCmoCommercialReview,
 } from "./cmo-commercials.service";
 
 const JOB_ID_1 = "019b1c2d-3e4f-7a8b-9c0d-111122223333";
@@ -1134,5 +1153,148 @@ describe("autoScheduleCmoCommercial", () => {
 
     expect(result).toEqual({ postIds: [], channels: [] });
     expect(createSocialPost).not.toHaveBeenCalled();
+  });
+
+  describe("after the film review", () => {
+    const film = {
+      brief: {
+        prompt: "Make a commercial for Acme.",
+        durationSeconds: 30,
+        aspectRatio: "16:9",
+      },
+      story: {
+        person: "A founder at a desk",
+        unfinishedJob: "Shipping a release",
+        obstacle: "A failing build",
+        result: "A green build",
+        proof: "Ships in minutes",
+        motif: "A red light",
+        continuity: "Morning office",
+        hook: "Still waiting?",
+        narration: "Ship the release before lunch.",
+        languageCode: "en",
+        cta: "Start free trial",
+        music: "Warm piano",
+        actions: {
+          hero: "Opens a laptop",
+          obstacle: "A light turns red",
+          detail: "A cursor blinks",
+          payoff: "Closes the laptop",
+        },
+      },
+      colors: [],
+      preview: "preview.mp4",
+      planningTokens: 1,
+      processing: false,
+      takes: [
+        { name: "hero", model: "m", prompt: "p", credits: 1, seconds: 5 },
+      ],
+    };
+    const delivered = {
+      ...succeededJob,
+      settings: { ...succeededJob.settings, film },
+      asset: { ...succeededJob.asset, blobPathname: "studio/film.mp4" },
+    };
+    const finding = {
+      severity: "p0",
+      timestampSec: 8,
+      category: "page_collision",
+      detail: "Subtitles sit on the page headline",
+      fix: "Move the subtitles",
+    };
+    const storedReview = () =>
+      projectImageJobUpdate.mock.calls[0]?.[0].data.settings.film.review;
+
+    beforeEach(() => {
+      projectImageJobFindFirst.mockResolvedValue(delivered);
+      connectAutoChannels({ linkedin: "conn-li" });
+    });
+
+    it("stores why a film was held back and schedules nothing", async () => {
+      reviewRenderedShortVideo.mockResolvedValue({ findings: [finding] });
+      const held = expectCoreLog(
+        "warn",
+        "A finished weekly commercial was not auto-scheduled",
+      );
+      const result = await reviewAndScheduleCmoCommercial({
+        jobId: JOB_ID_1,
+        projectId: "proj-1",
+        bytes: Uint8Array.of(1),
+      });
+      const blocked = "8.0s page_collision: Subtitles sit on the page headline";
+      expect(result).toEqual({ blocked, postIds: [], channels: [] });
+      expect(storedReview()).toEqual({ blocked });
+      expect(held[0]?.why).toContain(blocked);
+      expect(createSocialPost).not.toHaveBeenCalled();
+      expect(readStoredAssetBytes).not.toHaveBeenCalled();
+    });
+
+    it("schedules a film the review passed and one the reviewer could not watch", async () => {
+      reviewRenderedShortVideo
+        .mockResolvedValueOnce({ findings: [] })
+        .mockRejectedValueOnce(new Error("503"));
+      expectCoreLog(
+        "warn",
+        "The review of a finished commercial could not run",
+      );
+      for (const calls of [1, 2]) {
+        const result = await reviewAndScheduleCmoCommercial({
+          jobId: JOB_ID_1,
+          projectId: "proj-1",
+          bytes: Uint8Array.of(1),
+        });
+        expect(result.channels).toEqual(["linkedin"]);
+        expect(createSocialPost).toHaveBeenCalledTimes(calls);
+      }
+      expect(storedReview()).toEqual({ blocked: null });
+    });
+
+    it("does not watch a reviewed film again", async () => {
+      projectImageJobFindFirst.mockResolvedValue({
+        ...delivered,
+        settings: {
+          ...delivered.settings,
+          film: { ...film, review: { blocked: "8.0s empty_frame: blank" } },
+        },
+      });
+      const result = await reviewAndScheduleCmoCommercial({
+        jobId: JOB_ID_1,
+        projectId: "proj-1",
+      });
+      expect(result.blocked).toBe("8.0s empty_frame: blank");
+      expect(reviewRenderedShortVideo).not.toHaveBeenCalled();
+      expect(projectImageJobUpdate).not.toHaveBeenCalled();
+      expect(createSocialPost).not.toHaveBeenCalled();
+    });
+
+    it("lets the sync review a delivered film its worker never reviewed", async () => {
+      const now = new Date("2026-12-14T11:00:00.000Z");
+      projectImageJobFindMany.mockResolvedValue([
+        {
+          id: JOB_ID_2,
+          settings: { film: { ...film, review: { blocked: null } } },
+        },
+        { id: JOB_ID_1, settings: delivered.settings },
+      ]);
+      readStoredAssetBytes.mockResolvedValue(Uint8Array.of(1));
+      reviewRenderedShortVideo.mockResolvedValue({ findings: [] });
+      await settleCmoCommercialReview("proj-1", now);
+      expect(projectImageJobFindMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            status: "SUCCEEDED",
+            updatedAt: {
+              gte: new Date("2026-12-14T09:00:00.000Z"),
+              lte: new Date("2026-12-14T10:50:00.000Z"),
+            },
+          }),
+        }),
+      );
+      expect(readStoredAssetBytes).toHaveBeenCalledWith("studio/film.mp4");
+      expect(projectImageJobUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: JOB_ID_1 } }),
+      );
+      expect(createSocialPost).toHaveBeenCalledOnce();
+    });
   });
 });

@@ -120,6 +120,7 @@ import {
 import type { CommercialRenderStage } from "@/lib/image-studio/commercial-edit";
 import { CREATIVE_SAFE_ASSET_NAME } from "@/lib/image-studio/creative-harness-renderer";
 import {
+  HARNESS_OUTAGE_REASON,
   type ImageJobFailureReason,
   imageJobFailureMessage,
 } from "@/lib/image-studio/failure-reason";
@@ -334,6 +335,8 @@ const CREATIVE_HARNESS_DEFAULT_TIMEOUT_MS = 180_000;
 const CREATIVE_HARNESS_MIN_TIMEOUT_MS = 30_000;
 /** Short videos a Project's next one looks back on to differ from. */
 const RECENT_SHORT_VIDEOS = 8;
+/** The most of a short video's time the search for reference posts may take. */
+const UGC_LOOKUP_BUDGET_MS = 30_000;
 
 export interface CreativeHarnessChainBudget {
   /** Wall-clock timestamp (ms) when the first harness job in this invocation started. */
@@ -349,6 +352,27 @@ export function creativeHarnessQuoteCredits(maxUsd?: number): number {
   const env = getEnv();
   const usd = maxUsd ?? env.CMO_CREATIVE_HARNESS_MAX_USD;
   return Math.max(1, Math.ceil(usd * env.SOKO_BOT_CREDITS_PER_USD));
+}
+
+const OUTAGE_ERROR_NAMES = new Set([
+  "BrowserBusy",
+  "DecodeBusy",
+  "AiGatewayBudgetError",
+]);
+
+/**
+ * Whether a harness run stopped because a dependency was down or full (a
+ * busy browser, a spent AI budget, a provider answering 429 or 5xx), not
+ * because its own work failed a review or ran out of time.
+ */
+export function isHarnessOutage(error: unknown): boolean {
+  let current = error;
+  for (let depth = 0; depth < 5 && current instanceof Error; depth++) {
+    if (OUTAGE_ERROR_NAMES.has(safeErrorName(current))) return true;
+    current = current.cause;
+  }
+  const { status } = messageSafeErrorFields(error);
+  return status === 429 || (status !== undefined && status >= 500);
 }
 
 async function recordPartialHarnessUsage(
@@ -2716,6 +2740,7 @@ export async function createShortVideoHarnessJob(
           recentExampleSlugs: recentOutcomes.flatMap(
             (outcome) => outcome.video?.exampleSlugs ?? [],
           ),
+          signal: AbortSignal.timeout(UGC_LOOKUP_BUDGET_MS),
         }).catch(() => null);
 
         const result = await runShortVideoPieceHarness({
@@ -2820,7 +2845,7 @@ export async function createShortVideoHarnessJob(
             archetypeUsed: ugcFormat?.id ?? "short_video_harness",
             video: {
               presenterId: character?.id ?? null,
-              closing,
+              closing: result.closing,
               hookTypes: (ugcFormat?.liveExamples ?? []).flatMap((example) =>
                 example.hookType ? [example.hookType] : [],
               ),
@@ -2941,7 +2966,10 @@ export async function createShortVideoHarnessJob(
         await failImageJob(
           scope,
           job.id,
-          "creative_harness_failed",
+          // An outage is not one of the piece's two tries (`cmoSlotAction`).
+          isHarnessOutage(error)
+            ? HARNESS_OUTAGE_REASON
+            : "creative_harness_failed",
           undefined,
           undefined,
           { harnessChain },
@@ -8082,32 +8110,15 @@ async function storeLiveMedia(
   ) {
     waitUntil(
       runAsBackgroundWork(async () => {
-        if (film && "bytes" in downloaded) {
-          const { commercialReviewBlocker } = await import(
-            "@/lib/image-studio/commercial-review"
-          );
-          const broken = await commercialReviewBlocker(film, downloaded.bytes);
-          if (broken) {
-            emitCoreWarning(
-              {
-                operation: "cmo_commercial_review",
-                imageJobs: [{ id: job.id }],
-              },
-              {
-                message: "A finished weekly commercial was not auto-scheduled",
-                why: `The review of the finished film found: ${broken}`,
-                fix: "The commercial stays completed and manually schedulable on Calendar.",
-              },
-            );
-            return;
-          }
-        }
-        const { autoScheduleCmoCommercial } = await import(
+        // If this worker is stopped here, the production sync reviews and
+        // schedules the film (`settleCmoCommercialReview`).
+        const { reviewAndScheduleCmoCommercial } = await import(
           "@/services/cmo-commercials.service"
         );
-        await autoScheduleCmoCommercial({
+        await reviewAndScheduleCmoCommercial({
           jobId: job.id,
           projectId: job.projectId,
+          ...("bytes" in downloaded ? { bytes: downloaded.bytes } : {}),
         });
       }).catch((error: unknown) => {
         emitCoreWarning(
@@ -8117,7 +8128,7 @@ async function storeLiveMedia(
           },
           {
             message: "Could not auto-schedule a completed weekly commercial",
-            why: "autoScheduleCmoCommercial threw after settlement",
+            why: "Reviewing or scheduling the film threw after settlement",
             fix: "The commercial stays completed and manually schedulable on Calendar.",
           },
         );
