@@ -1334,11 +1334,14 @@ describe.runIf(enabled)("connected calendar sync", () => {
             await options.afterCreate?.(composioAccountId);
             return id;
           },
-          list: async (cursor, msRemaining) => {
+          list: async (cursor, msRemaining, accounts) => {
             options.beforeList?.(cursor, msRemaining());
             const ids = [...triggers.keys()]
               .sort()
-              .filter((id) => !cursor || id > cursor);
+              .filter((id) => !cursor || id > cursor)
+              .filter(
+                (id) => !accounts || accounts.includes(triggers.get(id)!),
+              );
             const page = ids.slice(0, options.pageSize);
             return {
               items: page.map((id) => ({
@@ -1568,21 +1571,52 @@ describe.runIf(enabled)("connected calendar sync", () => {
 
     it("keeps one trigger per connection when a create lands after the run gave up", async () => {
       let abort = true;
-      const { followed, accounts } = notified({
+      let listing = true;
+      const { followed, triggers } = notified({
         afterCreate: async () => {
           if (abort) throw new Error("cancelled");
+        },
+        beforeList: () => {
+          if (!listing) throw new Error("listing refused");
         },
       });
       expectCoreLog(
         "warn",
         "Composio did not take a calendar's change notifications",
-        2,
+        3,
       );
       expect(await followed.sync(UNTIMED)).toMatchObject({ subscribed: 0 });
+      const first = [...triggers.keys()].sort();
+      expect(first).toHaveLength(2);
       abort = false;
+      // The sweep could not delete them, so the next create meets them.
+      listing = false;
       expect(await followed.sync(UNTIMED)).toMatchObject({ subscribed: 2 });
-      expect(accounts()).toHaveLength(2);
-      expect(new Set(accounts()).size).toBe(2);
+      expect([...triggers.keys()].sort()).toEqual(first);
+    });
+
+    it("deletes a trigger that lands after a disconnect, its create unanswered", async () => {
+      const { composioAccountId: before } = await account();
+      let landLate = () => {};
+      const { followed, triggers, accounts } = notified({
+        beforeCreate: async (accountId) => {
+          if (accountId !== before) return;
+          // The account goes while the create is in flight; the create
+          // commits at Composio only after the run stopped waiting.
+          await reconnect();
+          landLate = () => triggers.set("ti_late", before);
+          throw new Error("cancelled");
+        },
+      });
+      expectCoreLog(
+        "warn",
+        "Composio did not take a calendar's change notifications",
+      );
+      await followed.sync(UNTIMED);
+      landLate();
+      expect(await followed.sync(UNTIMED)).toMatchObject({ unsubscribed: 1 });
+      expect(accounts()).not.toContain(before);
+      expect(await prisma.calendarTriggerCleanup.count()).toBe(0);
     });
 
     it("deletes the trigger of a member who left once the run finds its copy gone", async () => {

@@ -137,6 +137,8 @@ const CHANGE_ROUNDS = 30;
 const CHANGE_BUDGET_MS = 240_000;
 /** Connections the cron run asks Composio to notify about, per run. */
 const SUBSCRIBE_BATCH = 20;
+/** Marks a `calendarTriggerCleanup` row that names an account, not a trigger. */
+const RETIRED_ACCOUNT = "account:";
 
 /** Reads one connection's events from the calendar provider; throws when it cannot. */
 export interface CalendarEventsAdapter {
@@ -450,6 +452,7 @@ export interface CalendarChangeSubscriptions {
   list(
     cursor: string | undefined,
     msRemaining: () => number,
+    composioAccountIds?: string[],
   ): Promise<{
     items: { id: string; connectedAccountId: string }[];
     nextCursor?: string | null;
@@ -785,7 +788,16 @@ export function createConnectedCalendarEvents(
           orderBy: { id: "asc" },
           take: SUBSCRIBE_BATCH,
         });
-        removed += await retryTriggerCleanup(pending.map(({ id }) => id));
+        removed += await retryTriggerCleanup(
+          pending
+            .map(({ id }) => id)
+            .filter((id) => !id.startsWith(RETIRED_ACCOUNT)),
+        );
+        removed += await deleteRetiredTriggers(
+          pending
+            .map(({ id }) => id)
+            .filter((id) => id.startsWith(RETIRED_ACCOUNT)),
+        );
       }
       let cursor: string | undefined;
       while (cleanupTime() > 0) {
@@ -830,10 +842,55 @@ export function createConnectedCalendarEvents(
           }
         } catch (error) {
           warnSubscribeFailed(connection.integrationId, error);
+          await noteIfRetired(connection);
         }
       }),
     );
     return { subscribed, removed };
+
+    /**
+     * A failed create may still land at Composio. If its account has left the
+     * database meanwhile, the sweep would take it for another environment's:
+     * note it, so a later run deletes that account's triggers.
+     */
+    async function noteIfRetired({
+      integrationId,
+      composioAccountId,
+    }: UnsubscribedConnection): Promise<void> {
+      try {
+        const held = await changeSubscriptionsOf([composioAccountId]);
+        if (held.has(composioAccountId)) return;
+        await prisma.calendarTriggerCleanup.createMany({
+          data: [{ id: `${RETIRED_ACCOUNT}${composioAccountId}` }],
+          skipDuplicates: true,
+        });
+      } catch (error) {
+        warnSubscribeFailed(integrationId, error);
+      }
+    }
+
+    /** Deletes what these retired accounts hold, then forgets them. */
+    async function deleteRetiredTriggers(notes: string[]): Promise<number> {
+      if (notes.length === 0) return 0;
+      const accounts = notes.map((note) => note.slice(RETIRED_ACCOUNT.length));
+      let deleted = 0;
+      let refused = 0;
+      let cursor: string | undefined;
+      do {
+        if (cleanupTime() <= 0) return deleted;
+        const page = await changes.list(cursor, cleanupTime, accounts);
+        const ids = page.items.map(({ id }) => id);
+        const left = await changes.remove(ids, cleanupTime);
+        deleted += ids.length - left.length;
+        refused += left.length;
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+      if (refused === 0)
+        await prisma.calendarTriggerCleanup.deleteMany({
+          where: { id: { in: notes } },
+        });
+      return deleted;
+    }
 
     async function retryTriggerCleanup(ids: string[]): Promise<number> {
       if (ids.length === 0 || cleanupTime() <= 0) return 0;

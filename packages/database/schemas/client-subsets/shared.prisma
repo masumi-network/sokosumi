@@ -4622,7 +4622,8 @@ model ComposioWebhookDelivery {
 }
 
 
-/// A trigger created for a connection that went away during the provider call.
+/// A trigger created for a connection that went away during the provider call,
+/// or `account:<composio account id>` when the create's answer was lost.
 model CalendarTriggerCleanup {
   id String @id
 
