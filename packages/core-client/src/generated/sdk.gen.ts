@@ -10466,7 +10466,7 @@ export const postWebhooksResendInbound = <ThrowOnError extends boolean = false>(
 });
 
 /**
- * Receive Composio trigger events (ADR 0089, Change notifications). Verifies the raw body with COMPOSIO_WEBHOOK_SECRET and the webhook-id, webhook-timestamp and webhook-signature headers, then marks the synced calendar of a Google Calendar or Outlook change event due and syncs it shortly after; the event's contents are not read or kept. Other events, unknown accounts and calendars not synced are ignored. While the secret is unset it answers received: false and does nothing.
+ * Receive Composio trigger events (ADR 0089, Change notifications). Verifies the raw body with COMPOSIO_WEBHOOK_SECRET and the webhook-id, webhook-timestamp and webhook-signature headers, then marks the synced calendar of a Google Calendar or Outlook change event and syncs it once due (10 s after, at least 60 s after its last read); a replayed webhook-id does nothing; the event's contents are not read or kept. Other events, unknown accounts and calendars not synced are ignored. While the secret is unset it answers received: false and does nothing. A body over 256 KB answers 413 before it is read.
  */
 export const postWebhooksComposio = <ThrowOnError extends boolean = false>(options?: Options<PostWebhooksComposioData, ThrowOnError>): RequestResult<PostWebhooksComposioResponses, PostWebhooksComposioErrors, ThrowOnError> => (options?.client ?? client).post<PostWebhooksComposioResponses, PostWebhooksComposioErrors, ThrowOnError>({
     responseTransformer: postWebhooksComposioResponseTransformer,

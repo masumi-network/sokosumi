@@ -941,13 +941,25 @@ export async function readChangeState(
 ): Promise<{ pending: boolean; leased: boolean; dueAt: Date } | null> {
   const row = await prisma.connectedCalendarSync.findUnique({
     where: { integrationId },
-    select: { changeNotifiedAt: true, leasedUntil: true, nextAttemptAt: true },
+    select: {
+      changeNotifiedAt: true,
+      leasedUntil: true,
+      nextAttemptAt: true,
+      syncedAt: true,
+    },
   });
   if (!row) return null;
   return {
     pending: row.changeNotifiedAt !== null,
     leased: row.leasedUntil !== null && row.leasedUntil > now,
-    dueAt: row.nextAttemptAt,
+    dueAt: row.changeNotifiedAt
+      ? new Date(
+          Math.max(
+            row.nextAttemptAt.getTime(),
+            changeDueAt(row.changeNotifiedAt, row.syncedAt).getTime(),
+          ),
+        )
+      : row.nextAttemptAt,
   };
 }
 

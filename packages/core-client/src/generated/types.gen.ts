@@ -135722,6 +135722,21 @@ export type PostWebhooksComposioErrors = {
         };
     };
     /**
+     * Body over 256 KB
+     */
+    413: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
      * Internal Server Error
      */
     500: {

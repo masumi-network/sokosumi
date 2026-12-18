@@ -16,6 +16,7 @@ export type SharedTableName =
   | "calendar_invalidation_outbox"
   | "connected_calendar_event"
   | "connected_calendar_sync"
+  | "calendar_trigger_cleanup"
   | "composio_webhook_delivery"
   | "chat_catch_up_summary"
   | "chat_message_signal"

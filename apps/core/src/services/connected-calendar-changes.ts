@@ -36,8 +36,10 @@ export function changeWebhookSecret(): string | null {
 /** One Composio call's longest wait, retries included; a request path never waits longer. */
 export const CHANGE_CALL_TIMEOUT_MS = 15_000;
 
-const callTimeout = () => ({
-  signal: AbortSignal.timeout(CHANGE_CALL_TIMEOUT_MS),
+const callTimeout = (remaining = CHANGE_CALL_TIMEOUT_MS) => ({
+  signal: AbortSignal.timeout(
+    Math.min(CHANGE_CALL_TIMEOUT_MS, Math.max(0, Math.floor(remaining))),
+  ),
 });
 
 async function composioOrThrow() {
@@ -60,52 +62,49 @@ export async function subscribeChanges(
   return triggerId;
 }
 
-/** Every change trigger of the project, on all its pages, or of these accounts only. */
-export async function listChangeTriggers(
+/** One page of the project's calendar change triggers, optionally by account. */
+export async function listChangeTriggerPage(
+  cursor: string | undefined,
+  msRemaining: () => number,
   composioAccountIds?: string[],
-): Promise<{ id: string; connectedAccountId: string }[]> {
+) {
   const composio = await composioOrThrow();
-  const triggers: { id: string; connectedAccountId: string }[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = await composio.triggers.listActive(
-      {
-        ...(composioAccountIds
-          ? { connectedAccountIds: composioAccountIds }
-          : {}),
-        triggerNames: Object.values(CHANGE_TRIGGERS),
-        showDisabled: true,
-        ...(cursor ? { cursor } : {}),
-      },
-      callTimeout(),
-    );
-    for (const { id, connectedAccountId } of page.items)
-      triggers.push({ id, connectedAccountId });
-    cursor = page.nextCursor ?? undefined;
-  } while (cursor);
-  return triggers;
+  return composio.triggers.listActive(
+    {
+      ...(composioAccountIds
+        ? { connectedAccountIds: composioAccountIds }
+        : {}),
+      triggerNames: Object.values(CHANGE_TRIGGERS),
+      showDisabled: true,
+      ...(cursor ? { cursor } : {}),
+    },
+    callTimeout(msRemaining()),
+  );
 }
 
 /**
- * Deletes these triggers one by one while `shouldContinue` allows; one
+ * Deletes these triggers one by one within the remaining time; one
  * refused delete does not stop the rest. The ids it could not delete.
  */
 export async function deleteChangeTriggers(
   triggerIds: string[],
-  shouldContinue: () => boolean = () => true,
+  msRemaining: () => number = () => CHANGE_CALL_TIMEOUT_MS,
 ): Promise<string[]> {
   if (triggerIds.length === 0) return [];
   const composio = await composioOrThrow();
   const left: string[] = [];
   let firstError: unknown;
   for (const id of triggerIds) {
-    if (!shouldContinue()) {
+    const remaining = msRemaining();
+    if (remaining <= 0) {
       left.push(id);
       continue;
     }
     try {
-      await composio.triggers.delete(id, callTimeout());
+      await composio.triggers.delete(id, callTimeout(remaining));
     } catch (error) {
+      if (error instanceof Error && "status" in error && error.status === 404)
+        continue;
       firstError ??= error;
       left.push(id);
     }
@@ -144,8 +143,18 @@ export async function unsubscribeChanges(
   ];
   if (ids.length === 0 || !changeWebhookSecret()) return;
   try {
-    const triggers = await listChangeTriggers(ids);
-    await deleteChangeTriggers(triggers.map((trigger) => trigger.id));
+    const triggerIds: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await listChangeTriggerPage(
+        cursor,
+        () => CHANGE_CALL_TIMEOUT_MS,
+        ids,
+      );
+      triggerIds.push(...page.items.map(({ id }) => id));
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
+    await deleteChangeTriggers(triggerIds);
   } catch (error) {
     recordCoreWarning(
       { operation: "calendar_changes_unsubscribe" },

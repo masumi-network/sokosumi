@@ -16,7 +16,7 @@ import {
 import {
   changeWebhookSecret,
   deleteChangeTriggers,
-  listChangeTriggers,
+  listChangeTriggerPage,
   subscribeChanges,
 } from "@/services/connected-calendar-changes";
 import {
@@ -444,19 +444,21 @@ export interface CalendarChangeSubscriptions {
   enabled(): boolean;
   /** Creates the connection's trigger; its id. */
   subscribe(connection: UnsubscribedConnection): Promise<string>;
-  /** Every change trigger of the Composio project. */
-  list(): Promise<{ id: string; connectedAccountId: string }[]>;
-  /** Deletes triggers while `shouldContinue` allows; the ids left. */
-  remove(
-    triggerIds: string[],
-    shouldContinue: () => boolean,
-  ): Promise<string[]>;
+  list(
+    cursor: string | undefined,
+    msRemaining: () => number,
+  ): Promise<{
+    items: { id: string; connectedAccountId: string }[];
+    nextCursor?: string | null;
+  }>;
+  /** Deletes triggers within the remaining time and returns the ids left. */
+  remove(triggerIds: string[], msRemaining: () => number): Promise<string[]>;
 }
 
 const noSubscriptions: CalendarChangeSubscriptions = {
   enabled: () => false,
   subscribe: async () => "",
-  list: async () => [],
+  list: async () => ({ items: [] }),
   remove: async () => [],
 };
 
@@ -766,49 +768,76 @@ export function createConnectedCalendarEvents(
     }
   }
 
-  /**
-   * Keeps Composio's triggers in step with the synced connections, after the
-   * run's reads and only within its budget: creates the missing ones (a
-   * trigger whose connection changed meanwhile is deleted again), then
-   * deletes every change trigger on an account of this database whose sync
-   * row does not hold it (a leaver, an owner taken off the list, a failed
-   * delete, a create that lost a race). Accounts this database does not
-   * know are left to whichever environment made them.
-   */
+  /** Leaves time after maintenance to finish database writes and return the cron response. */
   async function maintainSubscriptions(
     owners: SyncOwners,
-    shouldContinue: () => boolean,
+    msRemaining: () => number,
   ): Promise<{ subscribed: number; removed: number }> {
+    const cleanupTime = () => msRemaining() - 5_000;
     let subscribed = 0;
     let removed = 0;
+    try {
+      if (cleanupTime() > 0) {
+        const pending = await prisma.calendarTriggerCleanup.findMany({
+          orderBy: { id: "asc" },
+          take: SUBSCRIBE_BATCH,
+        });
+        removed += await retryTriggerCleanup(pending.map(({ id }) => id));
+      }
+      let cursor: string | undefined;
+      while (cleanupTime() > 0) {
+        const page = await changes.list(cursor, cleanupTime);
+        const held = await changeSubscriptionsOf([
+          ...new Set(
+            page.items.map(({ connectedAccountId }) => connectedAccountId),
+          ),
+        ]);
+        const stale = page.items
+          .filter(
+            ({ connectedAccountId }) => held.get(connectedAccountId) === false,
+          )
+          .map(({ id }) => id);
+        const left = await changes.remove(stale, cleanupTime);
+        removed += stale.length - left.length;
+        cursor = page.nextCursor ?? undefined;
+        if (!cursor) break;
+      }
+    } catch (error) {
+      warnSubscribeFailed("reconcile", error);
+    }
+
+    if (msRemaining() <= SYNC_CALL_RESERVE_MS) return { subscribed, removed };
     for (const connection of await unsubscribedConnections(
       owners,
       SUBSCRIBE_BATCH,
     )) {
-      if (!shouldContinue()) return { subscribed, removed };
+      if (msRemaining() <= SYNC_CALL_RESERVE_MS) break;
       try {
         const triggerId = await changes.subscribe(connection);
         if (await markSubscribed(connection, new Date())) subscribed++;
-        else await changes.remove([triggerId], shouldContinue);
+        else {
+          await prisma.calendarTriggerCleanup.createMany({
+            data: [{ id: triggerId }],
+            skipDuplicates: true,
+          });
+          removed += await retryTriggerCleanup([triggerId]);
+        }
       } catch (error) {
         warnSubscribeFailed(connection.integrationId, error);
       }
     }
-    if (!shouldContinue()) return { subscribed, removed };
-    try {
-      const triggers = await changes.list();
-      const held = await changeSubscriptionsOf([
-        ...new Set(triggers.map((trigger) => trigger.connectedAccountId)),
-      ]);
-      const stale = triggers
-        .filter((trigger) => held.get(trigger.connectedAccountId) === false)
-        .map((trigger) => trigger.id);
-      const left = await changes.remove(stale, shouldContinue);
-      removed = stale.length - left.length;
-    } catch (error) {
-      warnSubscribeFailed("reconcile", error);
-    }
     return { subscribed, removed };
+
+    async function retryTriggerCleanup(ids: string[]): Promise<number> {
+      if (ids.length === 0 || cleanupTime() <= 0) return 0;
+      const left = new Set(await changes.remove(ids, cleanupTime));
+      const deleted = ids.filter((id) => !left.has(id));
+      if (deleted.length > 0)
+        await prisma.calendarTriggerCleanup.deleteMany({
+          where: { id: { in: deleted } },
+        });
+      return deleted.length;
+    }
   }
 
   /**
@@ -1107,7 +1136,7 @@ export function createConnectedCalendarEvents(
       }
       // After the reads: a slow Composio never costs a calendar its sync.
       const { subscribed, removed } = changes.enabled()
-        ? await maintainSubscriptions(owners, shouldContinue)
+        ? await maintainSubscriptions(owners, msRemaining)
         : { subscribed: 0, removed: 0 };
       return {
         enabled: true as const,
@@ -1222,7 +1251,7 @@ export const connectedCalendarEvents = createConnectedCalendarEvents(
     changes: {
       enabled: () => changeWebhookSecret() !== null,
       subscribe: subscribeChanges,
-      list: () => listChangeTriggers(),
+      list: listChangeTriggerPage,
       remove: deleteChangeTriggers,
     },
   },

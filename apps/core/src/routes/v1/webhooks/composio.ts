@@ -35,16 +35,18 @@ const route = createRoute({
 
 const app = new OpenAPIHono({ defaultHook: defaultValidationHook });
 
-// Before anything reads the body: a stream without Content-Length is cut too.
-app.use(
-  "/composio",
-  bodyLimit({
-    maxSize: MAX_BODY_BYTES,
-    onError: () => {
-      throw payloadTooLarge("A Composio webhook is at most 256 KB");
-    },
-  }),
-);
+const limitBody = bodyLimit({
+  maxSize: MAX_BODY_BYTES,
+  onError: () => {
+    throw payloadTooLarge("A Composio webhook is at most 256 KB");
+  },
+});
+
+app.post("/composio", async (c, next) => {
+  if (!changeWebhookSecret()) return ok(c, { received: false });
+  // Before anything reads the body: a stream without Content-Length is cut too.
+  return limitBody(c, next);
+});
 
 app.openapi(route, async (c) => {
   const secret = changeWebhookSecret();

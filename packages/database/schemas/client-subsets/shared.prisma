@@ -4622,6 +4622,14 @@ model ComposioWebhookDelivery {
 }
 
 
+/// A trigger created for a connection that went away during the provider call.
+model CalendarTriggerCleanup {
+  id String @id
+
+  @@map("calendar_trigger_cleanup")
+}
+
+
 enum SokoBotTurnStatus {
   QUEUED
   STARTING

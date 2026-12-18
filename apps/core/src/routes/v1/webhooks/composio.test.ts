@@ -185,10 +185,10 @@ describe("POST /v1/webhooks/composio", () => {
 
   it("does nothing while the secret is unset", async () => {
     m.env = { COMPOSIO_API_KEY: "ak_test", COMPOSIO_WEBHOOK_SECRET: undefined };
-    const response = await app().request(
-      URL,
-      signed(triggerEvent("OUTLOOK_EVENT_CHANGE_TRIGGER")),
-    );
+    const response = await app().request(URL, {
+      method: "POST",
+      body: " ".repeat(256 * 1024 + 1),
+    });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ data: { received: false } });
     expect(m.noteChange).not.toHaveBeenCalled();
