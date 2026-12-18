@@ -16,7 +16,6 @@ import {
   adBudgetForUnits,
   cmoProductMetadataSchema,
 } from "./cmo-catalog.service";
-import { polarCustomerFor } from "./cmo-checkout.service";
 import { setManagedMonthlyCap } from "./cmo-managed-campaign.service";
 import { readBudget, stopManagedSpend } from "./cmo-managed-spend.service";
 
@@ -77,6 +76,8 @@ export async function createAdCheckout(input: {
     product.metadata.kind !== kind
   )
     throw serviceUnavailable("Check the Polar ad credit product.");
+  // Only checkout needs the billing address lookup and its Stripe client.
+  const { polarCustomerFor } = await import("./cmo-checkout.service");
   const customer = await polarCustomerFor(organizationId, userId);
   const session = row.checkoutId
     ? await getPolarCheckout(row.checkoutId)
