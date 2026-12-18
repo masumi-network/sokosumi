@@ -135,3 +135,22 @@ weekly -> improves. Forever.
     navbar and footer show the wordmark (`cmo-xyz-dela-black.svg` in light
     mode, `cmo-xyz-dela-white.svg` in dark). `assets/logo/` holds only what is
     shown; take any other lockup from the brand guide.
+
+13. **Approving posts is not a selling point (Patrick, 2026-12-08).** The
+    owner does not have to approve ordinary posts: Cuso publishes on
+    schedule. The site never says the owner approves posts, and never
+    shows an ordinary post waiting for the owner. It keeps what stays
+    true: the owner approves the strategy before anything ships, every
+    TikTok video and newsletter issue waits for the owner, paid spend
+    needs the owner's yes, and the owner can edit, pause or undo any
+    post. `/cli` and the Guardrails ledger on `/features` keep their
+    approval lines, which describe those gates and what an outside agent
+    may do through MCP.
+
+14. **Sumico, Inc. in the footer (Patrick, 2026-12-08).** Every footer shows
+    the Sumico side-by-side lockup and "© 2026 Sumico, Inc.", both linking
+    to https://sumico.io. Files come unchanged from the brand guide
+    (`Sumico/Logo/`): `no-glow/side-by-side/…-white.svg` on the light
+    theme, `side-by-side/…-iris-transparent.svg` (with glow) on the dark
+    theme. Never narrower than 120px. The legal pages take their footer
+    from `public/index.html`, so re-render them after a footer change.
