@@ -6,17 +6,17 @@
   import Testing
 
   extension NativeWindowTests {
-    /// Row 11a, web's `openLinkDialog`: ⌘K opens the link editor and shows a hidden formatting bar for this
+    /// Web's `openLinkDialog`: ⌘K opens the link editor and shows a hidden formatting bar for this
     /// composer only. The bar stays after the editor closes, and the stored preference stays hidden. Each case
     /// gives the composer its own preference store, so nothing here touches the app's defaults.
     @MainActor struct ComposerToolbarRevealTests {
-      /// The room composer, light and dark; the renders are PARITY's 11a fixture image.
+      /// The room composer, light and dark.
       @Test(arguments: [false, true])
       func commandKShowsTheHiddenBarInTheRoomComposer(dark: Bool) async throws {
         try await reveal(dark: dark, editing: false)
       }
 
-      /// The edit composer keeps the bar (a recorded 18b deviation), so ⌘K shows it there too.
+      /// The edit composer keeps the bar (a recorded deviation), so ⌘K shows it there too.
       @Test func commandKShowsTheHiddenBarInTheEditComposer() async throws {
         try await reveal(dark: false, editing: true)
       }

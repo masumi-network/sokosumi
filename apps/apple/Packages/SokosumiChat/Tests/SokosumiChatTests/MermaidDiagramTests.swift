@@ -1,7 +1,7 @@
 import SokosumiChat
 import Testing
 
-/// Row 10d: web's source policy (`mermaid-policy.ts` and its test), the fence model (`markdown-mermaid.ts`) and the
+/// Web's source policy (`mermaid-policy.ts` and its test), the fence model (`markdown-mermaid.ts`) and the
 /// figure's states (`mermaid-block.tsx`). Cases named "Web:" mirror a web test; the rest follow from web's code.
 struct MermaidDiagramTests {
   /// Web `__tests__/regression.ts`.

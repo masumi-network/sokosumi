@@ -14,7 +14,7 @@ type StrategyMode =
   | "confirm_approve"
   | "waiting_browser_approve";
 
-export interface StrategyStepProps {
+interface StrategyStepProps {
   harness: CmoHarness;
   projectId: string;
   overview: OnboardingOverview;

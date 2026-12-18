@@ -1,5 +1,5 @@
 /**
- * The page `transcript-viewport.webkit.test.ts` opens in WebKit: the real
+ * The page `transcript-viewport.browser.test.ts` opens in WebKit: the real
  * viewport in the real room shell, with the Seen by faces on the newest row.
  * It walks the reader up past the point where that row leaves the overscan
  * and leaves what happened on `document.body` for the test to read.

@@ -15,7 +15,7 @@ let package = Package(
     .package(url: "https://github.com/apple/swift-openapi-runtime", from: "1.8.2"),
     // Direct `import HTTPTypes` needs a declared dependency: SwiftPM links
     // the transitive closure, but Xcode links each product against its
-    // declared deps only (SOK-973: `xcodebuild test` proved it).
+    // declared deps only (`xcodebuild test` proved it).
     .package(url: "https://github.com/apple/swift-http-types", from: "1.8.0")
   ],
   targets: [

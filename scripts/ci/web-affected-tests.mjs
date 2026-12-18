@@ -164,7 +164,6 @@ function versionOnly(before, after) {
 export const WEB_DISK_INPUTS = new Set([
   "apps/web/src/app/globals.css",
   "apps/cmo/src/app/globals.css",
-  "packages/utils/src/index.ts",
 ]);
 
 export function shadowSelection(input) {

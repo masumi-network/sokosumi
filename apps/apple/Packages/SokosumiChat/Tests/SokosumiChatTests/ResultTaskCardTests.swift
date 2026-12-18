@@ -3,7 +3,7 @@ import Foundation
 @testable import SokosumiChat
 import Testing
 
-/// Row 38f: a `task` result draws web's `TaskCard` (`task-card.tsx`) from the preview's `task` object. Fixed ids and
+/// A `task` result draws web's `TaskCard` (`task-card.tsx`) from the preview's `task` object. Fixed ids and
 /// times; the cards decode through the real generated client.
 @MainActor struct ResultTaskCardTests {
   private static let richId = "7d1f0c2a-0000-4000-8000-000000000011"

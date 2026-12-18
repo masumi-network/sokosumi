@@ -2,8 +2,8 @@ import CoreAPI
 import SokosumiChat
 import SwiftUI
 
-/// The room's thread overview, web's `ThreadListPanel`: the rows under Unread and Earlier (row 24d), and
-/// paging and failures as web shows them (row 24e). The paging row after the last thread loads the next page
+/// The room's thread overview, web's `ThreadListPanel`: the rows under Unread and Earlier, and
+/// paging and failures as web shows them. The paging row after the last thread loads the next page
 /// by itself once it scrolls into view, keeps a failed page on that row with a retry, and a failed first page
 /// replaces the list.
 struct RoomThreadOverviewView: View {
@@ -77,7 +77,7 @@ struct RoomThreadOverviewView: View {
 
   /// The list's own error in place of the rows (a failed first page) or over them (a failed Mark all), centred
   /// as web shows it. Web offers no control for a failed first page; Apple keeps its Retry there, as the
-  /// transcript keeps one for a failed latest page (row 04a). A failed Mark all is retried by Mark all itself.
+  /// transcript keeps one for a failed latest page. A failed Mark all is retried by Mark all itself.
   private func listFailure(_ message: String) -> some View {
     VStack(spacing: 8) {
       Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center)

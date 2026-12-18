@@ -26,8 +26,7 @@
     "test:ci": "pnpm messages:parity && node ../../scripts/ci/web-affected-tests.mjs",
     "test:watch": "vitest",
     "e2e": "vitest run --config vitest.e2e.config.mts",
-    "test:browser": "vitest run --config vitest.browser.config.mts",
-    "test:webkit": "vitest run --config vitest.webkit.config.mts"
+    "test:browser": "vitest run --config vitest.browser.config.mts"
   },
   "dependencies": {
     "@ai-sdk/react": "4.0.188",
@@ -121,7 +120,7 @@
     "remark-gfm": "4.0.1",
     "remark-math": "6.0.0",
     "remark-parse": "11.0.0",
-    "sanitize-html": "2.18.2",
+    "sanitize-html": "2.19.0",
     "saxes": "6.0.0",
     "server-only": "0.0.1",
     "sonner": "2.0.8",
@@ -162,7 +161,7 @@
     "postcss": "8.5.33",
     "puppeteer": "25.19.0",
     "tailwindcss": "4.3.5",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vite": "8.4.0",
     "vitest": "5.1.2"
   }

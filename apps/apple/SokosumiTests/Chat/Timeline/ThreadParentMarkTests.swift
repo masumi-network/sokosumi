@@ -9,7 +9,7 @@
   import Testing
 
   extension NativeWindowTests {
-    /// Row 25c (web `performRoomSearchJump`): a jump that lands on a Thread reply also puts the room on the
+    /// Web `performRoomSearchJump`: a jump that lands on a Thread reply also puts the room on the
     /// Thread's parent and marks it there, on its own clock started with the jump. On the Mac the Thread is pushed over the room, so
     /// the parent's mark shows when the reader closes the Thread inside the hold, with what is left of it.
     @MainActor struct ThreadParentMarkTests {

@@ -3,7 +3,7 @@ import SokosumiChat
 import SwiftUI
 
 #if os(macOS)
-  /// Row 31b1: web's `RoomSeenByLine` in the newest message's bottom-trailing corner. Quiet grey faces at
+  /// Web's `RoomSeenByLine` in the newest message's bottom-trailing corner. Quiet grey faces at
   /// half opacity that take their colour only while the faces themselves are hovered, focused or open —
   /// never because the message row is hovered. A native button opens a popover above them naming who read
   /// the message and when, then everyone who has not read this far.

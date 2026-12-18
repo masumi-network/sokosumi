@@ -8,7 +8,7 @@
   import SwiftUI
   import Testing
 
-  /// The window fixture and sheet readers of the 15b viewer tests.
+  /// The window fixture and sheet readers of the image viewer tests.
   private typealias Gallery = NativeWindowTests.MessageImageGalleryViewerTests
   /// The accessibility-node reader of the result card tests.
   private typealias Helpers = NativeWindowTests.SokoBotResultPreviewsTests

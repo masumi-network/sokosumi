@@ -10,7 +10,7 @@
   import Vision
 
   extension NativeWindowTests {
-    /// Row 10c: a long body clamps at 16 lines with Show more / Show less, a file or a large image included,
+    /// A long body clamps at 16 lines with Show more / Show less, a file or a large image included,
     /// and a fenced block shows no language label, as on web.
     @MainActor struct MessageBodyPresentationTests {
       private static let width: CGFloat = 480

@@ -9,7 +9,7 @@
   import Testing
 
   extension NativeWindowTests {
-    /// Row 24f2: the real sidebar with the Unreads filter on, as web's `OrganizationChatList` draws it: the toggle
+    /// The real sidebar with the Unreads filter on, as web's `OrganizationChatList` draws it: the toggle
     /// row under Threads, one flat list in place of the sections, a room read in the pass dimmed in its place, the
     /// open room listed at full, Pinned below; and caught up, "All caught up" over "Read just now" over the rooms.
     @MainActor struct UnreadsFilterViewTests {

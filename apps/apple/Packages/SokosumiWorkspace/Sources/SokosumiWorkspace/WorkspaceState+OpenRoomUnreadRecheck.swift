@@ -1,6 +1,6 @@
 import SokosumiChat
 
-/// Web's `useOpenRoomUnreadRecheck` (row 07e): a message realtime missed (an id envelope whose read the cooldown
+/// Web's `useOpenRoomUnreadRecheck`: a message realtime missed (an id envelope whose read the cooldown
 /// held, an event a reattach dropped) never reaches the transcript, so read attention never clears what the room
 /// list still counts. Four seconds after the open room's count last changed, while it still counts, the room is
 /// read once more.

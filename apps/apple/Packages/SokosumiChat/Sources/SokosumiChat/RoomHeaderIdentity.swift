@@ -9,7 +9,7 @@ public struct RoomHeaderIdentity: Equatable, Sendable {
     case channel(ChannelMark)
     /// Every other Direct — one-to-one, group, coworker and Soko Bot — draws the message glyph.
     case direct
-    /// A Self Direct draws its owner's face, the reader's own (web `DirectRoomAvatarStack`, row 27c).
+    /// A Self Direct draws its owner's face, the reader's own (web `DirectRoomAvatarStack`).
     case selfDirect(DirectRoomAvatarParticipant)
   }
 

@@ -2,7 +2,7 @@ import Foundation
 import SokosumiChat
 import Testing
 
-/// Row 25b1: the jump mark's clock (web `room-message-highlight.ts`, read at `8a24feff5`): a 4.5 s hold that
+/// The jump mark's clock (web `room-message-highlight.ts`, read at `8a24feff5`): a 4.5 s hold that
 /// opens over its first 10 %, holds, and fades out from 76 %; a reader scroll at full strength hands it to a
 /// 320 ms fade, and in either end of the hold ends it outright. Fixed ids and times.
 struct JumpMarkTests {

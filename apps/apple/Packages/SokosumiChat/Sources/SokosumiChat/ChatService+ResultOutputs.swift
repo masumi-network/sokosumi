@@ -3,7 +3,7 @@ import Foundation
 import OpenAPIRuntime
 
 public extension ChatService {
-  /// A result output's bytes through its Core content operation (row 38e2), the call web's proxy routes make with the
+  /// A result output's bytes through its Core content operation, the call web's proxy routes make with the
   /// session: `GET /drive/resources/{id}/content`, `GET /jobs/{id}/files/{fileId}/content` or
   /// `GET /projects/{id}/image-studio/assets/{assetId}/content`, in the workspace `organizationSlug` names. Core checks
   /// access on every read and answers no 304 (no conditional request is sent); 401 is the session, 403 and 404 a file

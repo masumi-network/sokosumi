@@ -4,14 +4,14 @@ import { basename, relative, resolve } from "node:path";
 const MAX_ATTACHMENT_BYTES = 24_000;
 const MAX_ATTACHMENTS = 5;
 
-export interface ExpandedAttachment {
+interface ExpandedAttachment {
   mention: string;
   relativePath: string;
   content: string;
   truncated: boolean;
 }
 
-export interface ExpandedPrompt {
+interface ExpandedPrompt {
   prompt: string;
   attachments: ExpandedAttachment[];
   warnings: string[];

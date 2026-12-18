@@ -86,20 +86,20 @@ import SwiftUI
     var perform: ((MessageRowAction) -> Task<Void, any Error>?)?
     /// Mentioner-only retry of a failed coworker mention shell.
     var canRetryMention = false
-    /// The mark a jump left on this row, while it lasts (row 25b1).
+    /// The mark a jump left on this row, while it lasts.
     var jumpMark: JumpMark?
     var isPinned = false
     var isUpdatingPin = false
     var editing: MessageEditing?
     /// Send to yourself, offered where `row.actions.canSendToSelf`.
     var onSendToSelf: (() async throws -> Components.Schemas.ChatRoomMessage)?
-    /// The Soko Bot turn's useful / not useful thumbs, on a row that carries them (row 38b).
+    /// The Soko Bot turn's useful / not useful thumbs, on a row that carries them.
     var sokoBotFeedback: SokoBotFeedback?
-    /// Reads the message's recorded result cards (row 38e1); the room and the Thread pass it.
+    /// Reads the message's recorded result cards; the room and the Thread pass it.
     var loadResultPreviews: (() async throws -> [Components.Schemas.ChatResultPreview])?
     var horizontalInset: CGFloat = 0
     var streamThinking = false
-    /// Who has read this far: set on the room transcript's newest message only (row 31b1).
+    /// Who has read this far: set on the room transcript's newest message only.
     var seenBy: SeenBy?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
@@ -406,7 +406,7 @@ import SwiftUI
         Button("Open") { openSavedMessage(saved) }
         Button("OK", role: .cancel) {}
       }
-      // Web's words (`Message.delete`, `Message.deleteConfirm`), kept although since 19a a deleted message leaves
+      // Web's words (`Message.delete`, `Message.deleteConfirm`), kept although now a deleted message leaves
       // the transcript on web as here; only a deleted Thread parent still reads "This message was deleted".
       .alert("Delete", isPresented: $confirmsDeletion) {
         Button("Cancel", role: .cancel) {}
@@ -485,7 +485,7 @@ import SwiftUI
           SokoBotChainBadge(chain: sokoBotChain)
             .padding(.horizontal, 4)
         }
-        // Web puts a turn's thumbs after the hop badge and ahead of the reactions (row 38b).
+        // Web puts a turn's thumbs after the hop badge and ahead of the reactions.
         if let sokoBotFeedback {
           sokoBotFeedbackButton(sokoBotFeedback, useful: true)
           sokoBotFeedbackButton(sokoBotFeedback, useful: false)

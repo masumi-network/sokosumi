@@ -35,7 +35,7 @@ struct TimeFormatPreferenceTests {
     #expect(TimeFormatPreference.twelveHour.dateTime(evening, locale: Locale(identifier: "de_DE"), timeZone: utc).contains("9:13"))
   }
 
-  /// Row 38h2: web's `dateTimeShort` (`dateStyle: short, timeStyle: short`), as Node's Intl writes it for the same
+  /// Web's `dateTimeShort` (`dateStyle: short, timeStyle: short`), as Node's Intl writes it for the same
   /// instant.
   @Test func shortDateTimeIsWebsDateTimeShort() {
     #expect(TimeFormatPreference.twentyFourHour.shortDateTime(evening, locale: Locale(identifier: "en_US"), timeZone: utc) == "9/21/26, 21:13")
@@ -44,7 +44,7 @@ struct TimeFormatPreferenceTests {
     #expect(TimeFormatPreference.twentyFourHour.shortDateTime(evening, locale: Locale(identifier: "es_ES"), timeZone: utc) == "21/9/26, 21:13")
   }
 
-  /// Row 41: web's Edited tooltip names the change ("Edited {when}"), not the bare timestamp.
+  /// Web's Edited tooltip names the change ("Edited {when}"), not the bare timestamp.
   @Test func editedTooltipSaysEditedBeforeTheTime() {
     let locale = Locale(identifier: "en_US")
     #expect(TimeFormatPreference.twentyFourHour.edited(evening, locale: locale, timeZone: utc) == "Edited Sep 21, 2026 at 21:13")

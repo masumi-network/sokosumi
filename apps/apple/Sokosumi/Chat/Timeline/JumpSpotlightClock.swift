@@ -2,7 +2,7 @@
   import SokosumiChat
   import SwiftUI
 
-  /// One clock per message list for the jump spotlight (row 25b2): while the list holds a mark, every other
+  /// One clock per message list for the jump spotlight: while the list holds a mark, every other
   /// message row in it steps back (web's `chat-jump-dim` and `chat-jump-undim` in globals.css). The list's one
   /// timeline ticks it once a frame for as long as the mark holds; each row reads it in a modifier of its own, so a
   /// changed value re-evaluates those modifiers and never a row's body. `show` writes only a changed value, so

@@ -5,7 +5,7 @@ import SwiftUI
 /// The String Catalog for the Task card's words (`ChatTasks.xcstrings`, web `App.Tasks`).
 let chatTasksTable = "ChatTasks"
 
-/// Web `TaskCard` (row 38f), non-compact and without a drag handle, as a chat `task` result draws it: the status
+/// Web `TaskCard`, non-compact and without a drag handle, as a chat `task` result draws it: the status
 /// badge and lock, the priority mark, identifier and name, two tags and a `+N`, the project, the start of a Queued
 /// Task, and the people, comments and creation day. A click anywhere but its controls opens the Task on web.
 struct ResultTaskCardView: View {

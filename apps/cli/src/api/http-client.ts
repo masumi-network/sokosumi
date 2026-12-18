@@ -10,7 +10,7 @@ import {
 import { networkErrorKind } from "../cli/errors.js";
 import { redactErrorMessage, redactSensitive } from "../error-redaction.js";
 
-export interface CoreHttpClientOptions {
+interface CoreHttpClientOptions {
   apiUrl: string;
   authManager: AuthManager;
   environment?: AuthEnvironment;

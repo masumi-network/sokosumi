@@ -5,7 +5,7 @@ import OpenAPIRuntime
 @testable import SokosumiChat
 import Testing
 
-/// Row 24f2: the sidebar's Unreads filter, as web's `organization-chat-list.client.tsx` lists it
+/// The sidebar's Unreads filter, as web's `organization-chat-list.client.tsx` lists it
 /// (`unread-filter-pass.test.ts`, `organization-chat-list-unread-filter.test.tsx`, `roomUnreadReads` in
 /// `room-attention.ts`, Mark all in `chat-unread-nav-rows.tsx` and `markAllUnreadRead` in `chat-room.service.ts`).
 struct UnreadsFilterTests {

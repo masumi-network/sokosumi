@@ -13,7 +13,7 @@ const MAX_BACKOFF_MS = 30_000;
 /** Local authority ends this long before the lease Core acknowledged. */
 const LEASE_MARGIN_MS = 5_000;
 
-export interface ChatRuntimeOptions {
+interface ChatRuntimeOptions {
   client: CoreHttpClient;
   prepareTurn: (signal: AbortSignal) => {
     openSession(): Promise<AcpSession>;

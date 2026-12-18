@@ -2,7 +2,7 @@ import CoreAPI
 import SokosumiChat
 
 public extension WorkspaceState {
-  /// A Soko Bot message's recorded results as this viewer may see them (row 38e1, web `AuthorizedResultPreviews`).
+  /// A Soko Bot message's recorded results as this viewer may see them (web `AuthorizedResultPreviews`).
   /// Web keeps the answer in the row only (`gcTime: 0`), so the row asks again whenever it appears; a 401 signs
   /// out like every other chat request, anything else reaches the row as its "could not be loaded" line.
   func messageResultPreviews(_ message: Components.Schemas.ChatRoomMessage) async throws -> [Components.Schemas.ChatResultPreview] {
@@ -11,7 +11,7 @@ public extension WorkspaceState {
     }
   }
 
-  /// Accepts or rejects a Soko Bot decision from its result card (row 38h2, web `resolveSokoBotDecisionAction`).
+  /// Accepts or rejects a Soko Bot decision from its result card (web `resolveSokoBotDecisionAction`).
   /// Decisions are the owner's, so no workspace travels with it; the card reads its results again afterwards to show
   /// the settled state. A 401 signs out, anything else reaches the card with Core's message.
   func resolveSokoBotDecision(_ decisionId: String, _ resolution: SokoBotDecision.Resolution) async throws {
@@ -20,7 +20,7 @@ public extension WorkspaceState {
     }
   }
 
-  /// One protected output's bytes as a local file named `fileName` (row 38e2), through the Core operation its href names
+  /// One protected output's bytes as a local file named `fileName`, through the Core operation its href names
   /// and in the open workspace, as web's proxy routes call Core with the session. Web keeps no copy beyond the
   /// browser's revalidated one, so each preview, Open or Download asks again; a 401 signs out.
   func resultOutput(_ source: ResultOutputSource, fileName: String) async throws -> ResultOutputFile {
@@ -31,7 +31,7 @@ public extension WorkspaceState {
 }
 
 public extension WorkspaceState {
-  /// Answers a Soko Bot's `project_selection` card with the picked project (row 38h1, web `selectChatProjectAction`).
+  /// Answers a Soko Bot's `project_selection` card with the picked project (web `selectChatProjectAction`).
   /// The saved reply lands in the room or its Thread at once, as its realtime copy would; a 401 signs out like every
   /// other chat request, anything else reaches the picker as "Could not send your choice".
   func selectProject(_ projectId: String, preview previewId: String, question message: Components.Schemas.ChatRoomMessage) async throws {

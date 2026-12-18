@@ -6,8 +6,8 @@ public enum ChatRoomCollection: String, CaseIterable, Sendable {
   case active, archived, invitations
 }
 
-/// The sidebar's collections, each recovered by its own `ChatRefreshScheduler` (web `use-organization-chat-rooms.ts`,
-/// SOK-986): a request reads exactly the collections it names, and one collection's read never waits on or repeats
+/// The sidebar's collections, each recovered by its own `ChatRefreshScheduler` (web `use-organization-chat-rooms.ts`):
+/// a request reads exactly the collections it names, and one collection's read never waits on or repeats
 /// another's. A collection that was not started ignores requests, as web runs no Archived reader in a personal workspace.
 @MainActor
 public final class SidebarCollectionsRecovery {

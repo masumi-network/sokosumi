@@ -33,7 +33,7 @@ export interface SessionUser {
   role?: string | null;
 }
 
-export interface SessionRecord {
+interface SessionRecord {
   id: string;
   userId: string;
   expiresAt: Date | string;

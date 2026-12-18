@@ -9,7 +9,7 @@
   import Testing
 
   extension NativeWindowTests {
-    /// Row 31b1: web's `RoomSeenByLine` on the newest message — quiet faces in the row's bottom-trailing corner,
+    /// Web's `RoomSeenByLine` on the newest message — quiet faces in the row's bottom-trailing corner,
     /// colour only while the faces themselves are woken, and the popover above them naming readers and the rest.
     /// The test host builds no accessibility tree, so the tests click by position and compare pixels.
     @MainActor struct SeenByViewTests {

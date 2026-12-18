@@ -30,10 +30,10 @@
   }
 
   extension NativeWindowTests {
-    /// Row 31b3 (web #5611): the room's read state lands after the newest row has laid out — a live
+    /// Web #5611: the room's read state lands after the newest row has laid out — a live
     /// `chat_room_read` through `RoomReadMarks`, as `WorkspaceState.roomReadReceipts` reads it. When the newest
     /// message ends in attachments the row keeps the faces' corner from its first layout, so their arrival moves
-    /// nothing and they never cover the picture or a tile. A body ending in text keeps row 31b1's reserve.
+    /// nothing and they never cover the picture or a tile. A body ending in text keeps the text reserve.
     @MainActor struct SeenByAttachmentReserveTests {
       private static let base = Date(timeIntervalSince1970: 1_790_251_200)
       private static let width: CGFloat = 520
@@ -174,7 +174,7 @@
       }
 
       /// A body ending in text keeps no corner: before the faces it is exactly as tall as the same row anywhere
-      /// else, and on a short last line their arrival changes nothing but the corner (row 31b1's reserve).
+      /// else, and on a short last line their arrival changes nothing but the corner (the text reserve).
       @Test func aRowEndingInTextKeepsNoCornerAndHoldsStill() async throws {
         let text = "Release notes are up."
         let hosted = Self.newestRow(Self.message(text))

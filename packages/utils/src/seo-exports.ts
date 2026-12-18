@@ -2,7 +2,6 @@
 export {
   SEO_MAX_FOCUS_PAGES,
   type SeoAuditPlan,
-  type SeoAuditPlanPage,
   seoAuditPlan,
   seoAuditSiteHost,
 } from "./seo-audit-plan.js";
@@ -11,10 +10,6 @@ export {
   SEO_CAPABILITIES,
   SEO_CAPABILITY_GROUPS,
   type SeoCapability,
-  type SeoCapabilityGroup,
-  type SeoCapabilityId,
-  type SeoCapabilityStatus,
-  type SeoCapabilityUnlock,
 } from "./seo-capabilities.js";
 export {
   allowsSeoCompletionEvent,
@@ -31,7 +26,6 @@ export {
   SEO_LIGHT_AUDIT_MIN_CREDITS,
   SEO_MIN_AUDIT_USD,
   SEO_PAGE_CEILING_CENTS,
-  type SeoCreditCeilingInput,
   seoCrawlNextPrice,
   seoCreditsForCents,
   seoFullAuditAutoPages,
@@ -42,14 +36,12 @@ export {
   GOOGLE_EVENTS,
   GOOGLE_EVENTS_AS_OF,
   type GoogleEvent,
-  type GoogleEventKind,
 } from "./seo-google-events.js";
 export {
   SEO_IMPACT_MAX_WINDOW_DAYS,
   SEO_IMPACT_MIN_COUNT,
   SEO_IMPACT_MIN_WINDOW_DAYS,
   SEO_IMPACT_SETTLE_DAYS,
-  SEO_IMPACT_WINDOW_DAYS,
   type SeoActionImpact,
   type SeoImpactSeries,
   seoActionImpact,
@@ -96,7 +88,6 @@ export {
   SEO_STATISTICS_QUERY_ROWS_UNAVAILABLE_NOTE,
   SEO_STATISTICS_SEARCH_CONSOLE_FINAL_DATA_NOTE,
   type SeoStatisticsNoteGap,
-  type SeoStatisticsNoteReading,
   seoStatisticsKeywordRowsCutNote,
   seoStatisticsKeywordsLeftOutNote,
   seoStatisticsLostData,

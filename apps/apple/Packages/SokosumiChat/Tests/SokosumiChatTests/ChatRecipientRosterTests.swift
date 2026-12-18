@@ -365,7 +365,7 @@ struct ChatRecipientRosterTests {
     #expect(requests.allSatisfy { $0.headerFields[HTTPField.Name("X-Organization-Slug")!] == nil })
   }
 
-  // MARK: Message yourself (row 27c)
+  // MARK: Message yourself
 
   /// Web lists Message yourself first among the people, named for the action, with "You · {name}" and the reader's
   /// avatar; it is found by its name, "You" and the reader's name.

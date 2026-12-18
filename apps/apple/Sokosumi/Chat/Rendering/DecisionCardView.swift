@@ -1,7 +1,7 @@
 import SokosumiChat
 import SwiftUI
 
-/// Web `DecisionCard` (row 38h2), in place of the generic card for a result that carries a decision: a header with
+/// Web `DecisionCard`, in place of the generic card for a result that carries a decision: a header with
 /// "Needs your okay" (or "Approval" once settled) and the tool's label, the bot's reason, the proposal's typed fields
 /// and its masked rest, a warning when a hire cannot be accepted, then Approve / Reject and the expiry while the
 /// decision waits, or the settled status's explanation.

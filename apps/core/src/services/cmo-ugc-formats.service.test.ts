@@ -7,7 +7,6 @@ import * as assetsService from "@/services/image-studio-assets.service";
 import { expectCoreLog } from "@/test/core-log";
 import {
   formatUgcGuidance,
-  inferUgcAnalogBrands,
   inferUgcAnalogProfile,
   isCleanRelevantUgcExample,
   resetUgcFormatsAuthStateForTests,
@@ -76,7 +75,7 @@ describe("cmo-ugc-formats.service", () => {
     expect(fmt.usesCharacter).toBe(false);
     expect(fmt.id).toBe("voiceover_broll_listicle");
     expect(UGC_FORMAT_CATALOG.length).toBeGreaterThanOrEqual(4);
-    expect(inferUgcAnalogBrands("NFT minting drop studio")).toContain(
+    expect(inferUgcAnalogProfile("NFT minting drop studio").brands).toContain(
       "Whatnot",
     );
     expect(

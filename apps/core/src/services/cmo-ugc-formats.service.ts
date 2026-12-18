@@ -884,15 +884,6 @@ export function inferUgcAnalogProfile(brandOrBrief: string): UgcAnalogProfile {
   };
 }
 
-/**
- * Analog-brand mapping straight from ugcformats.com/mcp/skill.md so any SaaS,
- * AI, creator, consumer, or digital-collectible brand finds real high-reach UGC
- * hits even when its exact product isn't in the indexed brands yet.
- */
-export function inferUgcAnalogBrands(briefOrCategory: string): string[] {
-  return inferUgcAnalogProfile(briefOrCategory).brands;
-}
-
 function normalizeUgcLanguage(language?: string | null): string {
   const raw = (language ?? "").trim().toLowerCase();
   if (!raw) return "en";

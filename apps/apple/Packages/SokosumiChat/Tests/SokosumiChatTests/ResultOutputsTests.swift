@@ -4,7 +4,7 @@ import HTTPTypes
 @testable import SokosumiChat
 import Testing
 
-/// Fixed ids and bodies for the protected outputs (row 38e2).
+/// Fixed ids and bodies for the protected outputs.
 private enum OutputFixture {
   static let card = "7d1f0c2a-0000-4000-8000-000000000011"
   static let file = "8a2e0d3b-0000-4000-8000-000000000021"

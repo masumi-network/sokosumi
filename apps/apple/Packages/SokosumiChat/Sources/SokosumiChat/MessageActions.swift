@@ -3,7 +3,7 @@
 public enum MessageMenuAction: Hashable, Sendable {
   /// Copies the reader's text selection in this message.
   case copySelection
-  /// A Soko Bot turn's thumbs (row 38b).
+  /// A Soko Bot turn's thumbs.
   case useful, notUseful
   case addReaction, edit, quote, reply
   case pin, unpin, copyLink, sendToSelf

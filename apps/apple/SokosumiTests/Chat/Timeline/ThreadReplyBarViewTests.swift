@@ -13,7 +13,7 @@
   }
 
   extension NativeWindowTests {
-    /// Row 24h: the reply bar under a thread parent in the real message row, as web's `ThreadReplyBar` draws
+    /// The reply bar under a thread parent in the real message row, as web's `ThreadReplyBar` draws
     /// it — the repliers' faces, the count or the new count on the unread bar, and the last reply's age. The
     /// test host builds no accessibility tree, so the tests click by position and compare pixels.
     @MainActor struct ThreadReplyBarViewTests {

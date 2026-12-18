@@ -266,7 +266,7 @@ struct RoomTimelineTests {
     #expect(timeline.cursor == "a")
   }
 
-  /// Row 04a: a gap's failure is the row's own state, not the transcript error a banner or an alert would show.
+  /// A gap's failure is the row's own state, not the transcript error a banner or an alert would show.
   @Test func gapFailureStaysOnItsRowAndTryAgainFillsTheGap() async throws {
     let transport = TestTransport([
       (200, testMessagesPageBody(messages: [row("z", content: "Latest")], nextCursor: "z")),
@@ -341,7 +341,7 @@ struct RoomTimelineTests {
     #expect(timeline.hasMore)
   }
 
-  /// Review follow-up (04a): a latest refresh (realtime envelope, recovery poll) that arrives while a
+  /// A latest refresh (realtime envelope, recovery poll) that arrives while a
   /// gap page holds the timeline is not dropped; it runs through the latest-page path once the gap settles.
   @Test(arguments: [false, true])
   func latestRefreshRequestedDuringAGapPageRunsOnceItSettles(gapFails: Bool) async throws {

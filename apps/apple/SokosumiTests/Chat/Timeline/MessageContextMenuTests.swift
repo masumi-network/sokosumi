@@ -273,7 +273,7 @@
         #expect(fixture.calls.quotes == 1)
       }
 
-      /// Row 38b: a Soko Bot reply's menu leads with its thumbs, as web's hover pill does; choosing one rates the turn.
+      /// A Soko Bot reply's menu leads with its thumbs, as web's hover pill does; choosing one rates the turn.
       @Test func aSokoBotReplyOffersItsThumbsFirst() async throws {
         let fixture = try await Self.fixture(sokoBotFeedback: SokoBotFeedback(turnId: "turn_1"))
         defer { fixture.close() }
@@ -397,7 +397,7 @@
         #expect(actions.isSuperset(of: ["cut:", "copy:", "paste:"]), "\(outline(menu))")
       }
 
-      /// Row 41: Delete message asks with web's words (`room-message-row.tsx` `AlertDialog`: title `Message.delete`,
+      /// Delete message asks with web's words (`room-message-row.tsx` `AlertDialog`: title `Message.delete`,
       /// description `Message.deleteConfirm`). The real alert the menu raises is drawn as the window's sheet, light beside dark.
       @Test func deleteAsksWithWebsWords() async throws {
         var columns: [[CGImage]] = []

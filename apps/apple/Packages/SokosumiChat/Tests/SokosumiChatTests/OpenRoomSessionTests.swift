@@ -381,7 +381,7 @@ struct OpenRoomSessionTests {
     #expect(session.reactionViewer == PendingReactionViewer(id: "me", name: expected))
   }
 
-  // MARK: - SOK-1484: the room reads only at the end of its transcript
+  // MARK: - The room reads only at the end of its transcript
 
   /// Opening puts nothing at the end; the list's report that it reached the end syncs the read, once, for the open room.
   @Test func reachingTheEndSyncsTheRead() async throws {

@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 const {
   agentGenerateMock,
@@ -428,8 +428,8 @@ describe("cmo-short-video-harness.service", () => {
     try {
       await runShortVideoPieceHarness({
         ...input,
-        deadlineMs: 196_000,
-        timeoutMs: 200_000,
+        deadlineMs: 226_000,
+        timeoutMs: 230_000,
         prepareAudioAndCharacter,
         talkingCharacterVideo: Buffer.from("clip"),
       });
@@ -1213,5 +1213,84 @@ describe("cmo-short-video-harness.service", () => {
       message: expect.stringContaining("ran out of time"),
     });
     expect(reviewCreative).not.toHaveBeenCalled();
+  });
+
+  describe("pass-2 repair budget", () => {
+    // Render 1 has a Claude p0; the repair render takes 60s and Gemini 30s.
+    async function repairWith(remainingAtRepairMs: number) {
+      const { input, draft } = await shortVideoFixture();
+      let clock = 1_000_000;
+      const deadline = clock + 540_000;
+      const now = vi.spyOn(Date, "now").mockImplementation(() => clock);
+      onTestFinished(() => now.mockRestore());
+      const base = renderShortVideoBeatsMock.getMockImplementation()!;
+      renderShortVideoBeatsMock.mockImplementation(async (args) => {
+        const out = await base(args);
+        clock += 60_000;
+        return {
+          ...out,
+          mp4: Buffer.from(
+            `mp4-${renderShortVideoBeatsMock.mock.calls.length}`,
+          ),
+        };
+      });
+      const reviewFinalVideo = vi.fn(async () => {
+        clock += REVIEW_MS;
+        return videoVerdict;
+      });
+      const reviewCreative = vi
+        .fn()
+        .mockResolvedValueOnce({
+          ...videoVerdict,
+          pass: false,
+          findings: [
+            {
+              severity: "p0",
+              category: "readability",
+              detail: "site_capture body text illegible at 375px",
+              fix: "Use a mobile capture",
+            },
+          ],
+        })
+        .mockResolvedValue(videoVerdict);
+      agentGenerateMock.mockImplementationOnce(async (cfg) => {
+        await cfg.tools.draft_video_script.execute(draft);
+        await cfg.tools.render_short_video.execute({});
+        await cfg.tools.inspect_visual.execute({ render: "cut-1.mp4" });
+        clock = deadline - remainingAtRepairMs;
+        cfg.prepareStep({ stepNumber: 3 });
+        await cfg.tools.render_short_video.execute({
+          beats: draft.beats.slice().reverse(),
+        });
+        await cfg.tools.inspect_visual.execute({ render: "cut-2.mp4" });
+        await cfg.tools.finalize_video.execute({
+          rationale: "Fixed Beat 2",
+          review: "Clean",
+        });
+      });
+      const run = runShortVideoPieceHarness({
+        ...input,
+        timeoutMs: 540_000,
+        reviewFinalVideo,
+        reviewCreative,
+      });
+      return { run, reviewCreative };
+    }
+    const REVIEW_MS = 30_000;
+
+    it("stops before a repair render that would leave no time for review", async () => {
+      const { run } = await repairWith(96_000);
+      await expect(run).rejects.toMatchObject({
+        name: "CreativeHarnessRunError",
+        message: expect.stringContaining("ran out of time to repair p0"),
+      });
+      expect(renderShortVideoBeatsMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("reviews a repair render started at the gate with both reviewers", async () => {
+      const { run, reviewCreative } = await repairWith(126_000);
+      await expect(run).resolves.toMatchObject({ manifest: { renders: 2 } });
+      expect(reviewCreative).toHaveBeenCalledTimes(2);
+    });
   });
 });

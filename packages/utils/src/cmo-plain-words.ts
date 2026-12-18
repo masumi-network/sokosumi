@@ -140,9 +140,7 @@ const STANDARD_PILLAR_CANONICAL = new Map<string, string>(
 );
 
 /** True when `contentLanguage` is unset or specifies English (`"English"`, `"en"`, `"en-US"`). */
-export function isEnglishCmoContentLanguage(
-  contentLanguage?: string | null,
-): boolean {
+function isEnglishCmoContentLanguage(contentLanguage?: string | null): boolean {
   const trimmed = contentLanguage?.trim();
   if (!trimmed) return true;
   return /^(?:en(?:glish)?)(?:[-_\s]|$)/i.test(trimmed);

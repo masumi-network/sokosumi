@@ -1,6 +1,6 @@
 import CoreAPI
 
-/// The chat-level Threads view's two reads (row 24f1, SOK-1159): web's `listUnreadThreads` and
+/// The chat-level Threads view's two reads: web's `listUnreadThreads` and
 /// `listEarlierThreads`, 50 per page like the room's own thread list. Core scopes both to the rooms the
 /// sidebar lists for the reader in this workspace, less the rooms they muted.
 public extension ChatService {

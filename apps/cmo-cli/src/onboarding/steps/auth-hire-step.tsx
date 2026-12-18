@@ -4,7 +4,7 @@ import type { CmoHarness } from "../../harness/engine.js";
 import type { CusoProjectSummary } from "../../harness/format.js";
 import { IRIS } from "../../tui/theme.js";
 
-export interface AuthHireStepProps {
+interface AuthHireStepProps {
   harness: CmoHarness;
   authenticated: boolean;
   cusos: CusoProjectSummary[];

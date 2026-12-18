@@ -1,7 +1,7 @@
 import CoreAPI
 import Foundation
 
-/// A Soko Bot message's recorded results (web `ResultPreviews`, #5806; row 38e1). The message carries only opaque
+/// A Soko Bot message's recorded results (web `ResultPreviews`, #5806). The message carries only opaque
 /// descriptors (`resultPreviews`: `id`, `capturedAt`); each viewer reads the cards it may see through
 /// `GET /chats/rooms/{id}/messages/{messageId}/results`, which answers an `available` card or `unavailable` per
 /// descriptor.
@@ -24,7 +24,7 @@ public enum MessageResultPreviews {
   }
 
   /// Web `previewedTaskIds`: the Tasks an available `task` card already shows, whose small Task button the
-  /// Soko Bot footer then drops (row 38's footer).
+  /// Soko Bot footer then drops.
   public static func previewedTaskIds(_ items: [ResultPreviewItem]) -> Set<String> {
     Set(items.compactMap { item in
       if case let .available(card) = item {
@@ -100,7 +100,7 @@ public struct ResultPreviewCard: Equatable, Sendable {
     }
   }
 
-  /// A project a `project_selection` card offers (Core's live `projectOptions`, row 38h1).
+  /// A project a `project_selection` card offers (Core's live `projectOptions`).
   public struct ProjectOption: Equatable, Identifiable, Sendable {
     public let id: String
     public let mark: ProjectMark
@@ -126,7 +126,7 @@ public struct ResultPreviewCard: Equatable, Sendable {
     }
   }
 
-  /// A file the result produced (row 38e2). Web draws it inline when it has a `previewHref` it can classify, else a row
+  /// A file the result produced. Web draws it inline when it has a `previewHref` it can classify, else a row
   /// opening `openHref`, with Download for `downloadHref`. The app loads each href that names a Core content operation
   /// itself; an href that does not (a web page) keeps its web link.
   public struct Output: Equatable, Identifiable, Sendable {
@@ -172,9 +172,9 @@ public struct ResultPreviewCard: Equatable, Sendable {
   public let question: String?
   /// Empty for a Task card, which shows its assignee and project itself.
   public let details: [Detail]
-  /// Web's Task card in place of the title, the summary and the rows (row 38f).
+  /// Web's Task card in place of the title, the summary and the rows.
   public let task: ResultTaskCard?
-  /// Web's social post preview in place of the whole card (row 38g).
+  /// Web's social post preview in place of the whole card.
   public let social: ResultSocialPost?
   public let outputs: [Output]
   public let capturedAt: Date
@@ -188,7 +188,7 @@ public struct ResultPreviewCard: Equatable, Sendable {
   public let taskId: String?
   /// What a `project_selection` card offers, in Core's order (by name); empty for every other kind.
   public let projectOptions: [ProjectOption]
-  /// The approval this card asks for (row 38h2): web draws `DecisionCard` instead of the generic card whenever Core
+  /// The approval this card asks for: web draws `DecisionCard` instead of the generic card whenever Core
   /// sends one, which it does for a `decision` result, re-read for each viewer.
   public let decision: SokoBotDecision?
 

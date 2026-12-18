@@ -39,7 +39,7 @@
         host.layoutSubtreeIfNeeded()
       }
 
-      /// Row 27c: web's picker lists Message yourself first among the people, with "You · {name}" under it, and once
+      /// Web's picker lists Message yourself first among the people, with "You · {name}" under it, and once
       /// it is chosen it is the one chip and every other row is unavailable (`create-direct-dialog.tsx`:51-138). The
       /// click and the reading need Vision, which runs only locally; CI checks the load.
       @Test(arguments: [false, true])

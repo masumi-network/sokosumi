@@ -33,7 +33,7 @@ extension SokoBotSourceLabel {
   }
 }
 
-/// Web `SokoBotSourceLabel` (#5536): a quiet line above a message the bot sent on its own, saying what triggered it (row 38c).
+/// Web `SokoBotSourceLabel` (#5536): a quiet line above a message the bot sent on its own, saying what triggered it.
 struct SokoBotSourceLabelView: View {
   let label: SokoBotSourceLabel
 

@@ -170,7 +170,7 @@ struct ChatServiceTests {
     }
   }
 
-  /// SOK-1258: the settings PATCH sends name, topic and visibility only; the roster moved to the members endpoints.
+  /// The settings PATCH sends name, topic and visibility only; the roster moved to the members endpoints.
   @Test func channelUpdateSendsSettingsWithoutRoster() async throws {
     let room = roomJSON(id: "channel", name: "Team", kind: "channel", unreadCount: 0, unreadMentionCount: 0)
     let response = "{\"data\":\(room),\"meta\":{\"timestamp\":\"\(timestamp)\",\"requestId\":\"request\"}}"
@@ -198,7 +198,7 @@ struct ChatServiceTests {
     #expect(body["discoverability"] as? String == "external")
   }
 
-  /// SOK-1258: incremental membership under the organization header. Adding groups ids by kind (sorted, empty kinds
+  /// Incremental membership under the organization header. Adding groups ids by kind (sorted, empty kinds
   /// omitted); person, Coworker and Soko Bot removals each hit their own route.
   @Test func channelMembershipUsesIncrementalRoutes() async throws {
     let room = roomJSON(id: "channel", name: "Team", kind: "channel", unreadCount: 0, unreadMentionCount: 0)
@@ -296,7 +296,7 @@ struct ChatServiceTests {
     #expect(orgSlugHeader(transport.requests[1].request) == "team")
   }
 
-  /// Row 32b2: web reads the archived list beside the caller's memberships and turns a failed membership read into
+  /// Web reads the archived list beside the caller's memberships and turns a failed membership read into
   /// `[]` (`private-sidebar-cache.ts`), so the rows still list and Delete is off.
   @Test(arguments: roleReadFailures)
   func archivedChannelsListWhenTheRoleReadFails(status: Int, body: String) async throws {
@@ -372,7 +372,7 @@ struct ChatServiceTests {
     #expect(try orgSlugHeader(#require(transport.requests.first).request) == "team")
   }
 
-  /// Personal workspace: a group Direct goes to Core with no Organization header (SOK-1495).
+  /// Personal workspace: a group Direct goes to Core with no Organization header.
   @Test func groupDirectStartsWithoutAnOrganization() async throws {
     let room = roomJSON(id: "group", name: "Team", kind: "direct", unreadCount: 0, unreadMentionCount: 0)
     let transport = ScriptedTransport([(201, "{\"data\":\(room),\"meta\":{\"timestamp\":\"\(timestamp)\",\"requestId\":\"request\"}}")])
@@ -662,7 +662,7 @@ private func drivePageBody(items: [String], nextCursor: String?) -> String {
   #expect(!picker.loading)
 }
 
-/// Row 41: the root crumb names whose Files these are (web `driveWorkspaceRootLabel`, `App.Drive.myDrive`).
+/// The root crumb names whose Files these are (web `driveWorkspaceRootLabel`, `App.Drive.myDrive`).
 @Test @MainActor func drivePickerRootNamesTheWorkspacesFiles() {
   #expect(DrivePicker.rootTitle(for: .init(id: "personal", title: "Personal", workspace: .personal, workspaceId: personalWorkspaceId)) == "My Files")
   #expect(DrivePicker.rootTitle(for: nil) == "My Files")

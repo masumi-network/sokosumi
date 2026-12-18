@@ -1,7 +1,7 @@
 import CoreAPI
 import Foundation
 
-/// One of a room's unread Threads, inset under its sidebar row (row 24g2; web `ChatRoomThreadRows`, ADR 0037).
+/// One of a room's unread Threads, inset under its sidebar row (web `ChatRoomThreadRows`, ADR 0037).
 /// It opens the Thread at its first unread reply through the chat notification's link, whose Look reads it.
 public struct SidebarThreadRow: Identifiable, Equatable, Sendable {
   public let roomId: String

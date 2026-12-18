@@ -361,6 +361,14 @@ A request whose body, query, or params fail the route's Zod schema returns **422
 - All error responses use `error` + `message` + `meta` structure
 - Don't create custom response formats
 
+### Deliberate HTTP exceptions
+
+Keep these departures from RFC 9110:
+
+- 426 `client_update_required` sends no `Upgrade` header. It means the Apple build is too old, and installed builds depend on it ([ADR 0053](../adr/0053-core-turns-away-outdated-apple-builds.md)).
+- `created()` sets no `Location`. Clients read `data.id`.
+- `GET /v1/chats/invitations/{id}` marks a stale invitation `EXPIRED` on read. The write is idempotent and only records elapsed time.
+
 ## Datetime Schemas
 
 Use the reusable datetime schema for consistent date handling:

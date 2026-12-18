@@ -1,5 +1,5 @@
 /**
- * The page `use-room-panel-slide.webkit.test.ts` opens: an open room shell
+ * The page `use-room-panel-slide.browser.test.ts` opens: an open room shell
  * filling the viewport (no app sidebar), so the room pane is the viewport
  * width. A docked side panel of any width opens and closes through
  * `window.setPanel`; `window.setHeader` mounts the header late, as the mobile

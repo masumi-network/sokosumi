@@ -142,7 +142,7 @@ function* codeSpans(contents) {
 }
 
 describe("docs reference scripts that exist", () => {
-  it("names no pnpm script the workspace does not define", async () => {
+  it("checks workspace scripts and keeps shared test commands portable", async () => {
     const [markdownFiles, byWorkspace] = await Promise.all([
       collectMarkdownFiles(repoRoot),
       collectScriptsByWorkspace(),
@@ -158,6 +158,18 @@ describe("docs reference scripts that exist", () => {
         relativeFile === `${workspace}/${basename}` &&
         (basename === "README.md" || basename === "AGENTS.md");
       const contents = await readFile(file, "utf8");
+
+      if (
+        basename === "AGENTS.md" ||
+        basename === "CLAUDE.md" ||
+        relativeFile.startsWith("docs/agents/")
+      ) {
+        assert.doesNotMatch(
+          contents,
+          /\b(?:mini-dev|heavy-run|HEAVY_RUN_PRIORITY)\b/i,
+          `${relativeFile} references a personal test host or wrapper. Use the workspace command.`,
+        );
+      }
 
       for (const { body, line } of codeSpans(contents)) {
         for (const match of body.matchAll(PNPM_INVOCATION)) {

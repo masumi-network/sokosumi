@@ -30,7 +30,7 @@ const STEPPER_LABELS = [
   "5 Launch",
 ] as const;
 
-export interface CmoOnboardingWizardProps {
+interface CmoOnboardingWizardProps {
   harness: CmoHarness;
   cwd: string;
   initialUrl?: string;
