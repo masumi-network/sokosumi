@@ -1,0 +1,101 @@
+import { expect, type Page } from "@playwright/test";
+
+import {
+  collectPageErrors,
+  expectNoSidewaysScroll,
+  test,
+  touchBelowDesktop,
+} from "./fixtures.ts";
+import { rejectNonEssentialCookies } from "./sign-up.ts";
+
+/**
+ * A Personal table stays in Personal: the same page after switching to the
+ * Organization says at once that it cannot open the table, shows none of it,
+ * and leads back to Files. On the way, archiving is confirmed by its own name.
+ */
+const ORGANIZATION = "Test Studio";
+const TITLE = "E2E prices";
+
+test.use({
+  ...touchBelowDesktop,
+  // Core answers 404 for a table outside the active workspace.
+  notFound: /\/v1\/drive\/tables\/[0-9a-f-]+$/,
+});
+
+/** The workspace switcher this width shows: the rail icon or the sidebar row. */
+async function workspaceTrigger(page: Page) {
+  const show = page.getByRole("button", { name: "Show sidebar" });
+  const rail = page.getByRole("button", { name: "Switch organisation" });
+  if (!(await rail.isVisible()) && (await show.isVisible())) await show.click();
+  return page
+    .getByTestId("workspace-switcher-chrome")
+    .filter({ visible: true })
+    .getByRole("button")
+    .first();
+}
+
+test("a table from another workspace says so at once and leads back to Files", async ({
+  signedInPage: page,
+}) => {
+  test.setTimeout(90_000);
+  const errors = collectPageErrors(page);
+
+  await page.goto("/tables");
+  await rejectNonEssentialCookies(page);
+  await page.getByRole("button", { name: "New table" }).click();
+  const create = page.getByRole("dialog", { name: "New table" });
+  await create.getByRole("textbox", { name: "Title" }).fill(TITLE);
+  await create.getByRole("button", { name: "Create table" }).click();
+  await expect(page).toHaveURL(/\/tables\/[^/?]+$/);
+  const table = page.getByRole("heading", { name: TITLE });
+  await expect(table).toBeVisible();
+
+  // Archiving is confirmed with its own name, not "Save".
+  await page.getByRole("button", { name: "Table options" }).click();
+  await page.getByRole("menuitem", { name: "Archive table" }).click();
+  const archive = page.getByRole("dialog", { name: "Archive table" });
+  await expect(
+    archive.getByRole("button", { name: "Archive table" }),
+  ).toBeVisible();
+  await expect(archive.getByRole("button", { name: "Save" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(archive).toBeHidden();
+
+  await (await workspaceTrigger(page)).click();
+  await page
+    .getByRole("menuitem", { name: new RegExp(`^${ORGANIZATION}\\b`) })
+    .click();
+  // On a phone or tablet the switcher's sheet covers the page; close it.
+  await expect(page.getByRole("menu")).toBeHidden();
+  const sheet = page.getByRole("dialog", { name: "Sidebar" });
+  if (await sheet.isVisible()) {
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+  }
+  // Reported without a minute of "Loading…".
+  await expect(
+    page.getByRole("heading", { name: "Can't open this table" }),
+  ).toBeVisible({ timeout: 20_000 });
+  await expect(table).toHaveCount(0);
+  // Asking again cannot bring it back, so there is no Retry.
+  await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(0);
+  const back = page
+    .getByRole("main")
+    .getByRole("link", { name: "Back to Files" });
+  const box = await back.boundingBox();
+  expect(
+    box!.height,
+    "Back to Files is a full tap target",
+  ).toBeGreaterThanOrEqual(24);
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await expectNoSidewaysScroll(page);
+
+  await back.click();
+  await expect(page).toHaveURL(/\/tables/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Tables" }),
+  ).toBeVisible();
+  await expect(page.getByText(TITLE, { exact: true })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

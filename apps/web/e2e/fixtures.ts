@@ -46,7 +46,7 @@ async function signIn(
 }
 
 /** Collects browser 5xx responses and console errors the local stack does not explain. */
-export function watchConsole(page: Page, baseURL: string) {
+export function watchConsole(page: Page, baseURL: string, notFound?: RegExp) {
   const errors: string[] = [];
   page.on("response", (response) => {
     if (response.status() >= 500) {
@@ -60,6 +60,13 @@ export function watchConsole(page: Page, baseURL: string) {
     if (message.type() !== "error") return;
     const text = message.text();
     const url = message.location().url;
+    if (
+      notFound?.test(url) &&
+      text.startsWith(
+        "Failed to load resource: the server responded with a status of 404",
+      )
+    )
+      return;
     // Local Next lacks Vercel analytics and disposable users lack avatars.
     if (
       text.startsWith(
@@ -91,7 +98,7 @@ export function watchConsole(page: Page, baseURL: string) {
       return;
     // Without Ably, every live-chat feature logs this same failure.
     if (text.includes("Ably auth failed (502):")) return;
-    errors.push(text);
+    errors.push(url ? `${text} (${url})` : text);
   });
   return errors;
 }
@@ -106,6 +113,8 @@ export const test = base.extend<{
     personalWorkspace?: boolean;
   };
   signedInPage: Page;
+  /** A URL whose 404 the journey asks for on purpose. */
+  notFound: RegExp | undefined;
   /** A second browser signed in as `owner.teammate`, in the same Organization. */
   teammatePage: Page;
   seeded: {
@@ -115,13 +124,14 @@ export const test = base.extend<{
   };
 }>({
   owner: [{}, { option: true }],
+  notFound: [undefined, { option: true }],
   seeded: async ({ owner }, use) => {
     const { seedPlaywrightUser } = await import(seedModule);
     const { email, password, organizationId, teammate } =
       await seedPlaywrightUser(owner);
     await use({ owner: { email, password }, teammate, organizationId });
   },
-  signedInPage: async ({ page, baseURL, owner, seeded }, use) => {
+  signedInPage: async ({ page, baseURL, owner, seeded, notFound }, use) => {
     coreUrl(baseURL);
     await signIn(
       page,
@@ -129,7 +139,7 @@ export const test = base.extend<{
       seeded.owner,
       owner.organization ? seeded.organizationId : undefined,
     );
-    const errors = watchConsole(page, baseURL!);
+    const errors = watchConsole(page, baseURL!, notFound);
     await use(page);
     expect(errors).toEqual([]);
   },
@@ -200,6 +210,8 @@ export function collectPageErrors(page: Page, errors: string[] = []) {
       excused = false;
   });
   page.on("pageerror", ({ message }) => {
+    // Without Ably, a reload can leave its auth failure unhandled.
+    if (message.includes("Ably auth failed (502):")) return;
     const compact = (page.viewportSize()?.width ?? 0) < 1024;
     if (
       compact &&
