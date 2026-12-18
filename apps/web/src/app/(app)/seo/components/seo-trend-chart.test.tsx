@@ -838,16 +838,16 @@ describe("SEO trend chart site events", () => {
     );
     const readout = screen.getByTestId("seo-trend-readout");
     expect(readout).toBeEmptyDOMElement();
-    expect(readout).toHaveClass(
-      "h-6",
-      "truncate",
-      "pb-2",
-      "text-xs",
-      "leading-4",
-    );
+    expect(readout).toHaveClass("min-h-6", "pb-2", "text-xs", "leading-4");
     const plot = screen.getByRole("group", { name: "Search clicks" });
     fireEvent.focus(plot);
     expect(readout).toHaveTextContent("Dec 2: 9");
+    fireEvent.keyDown(plot, { key: "Home" });
+    expect(readout).toHaveTextContent("Dec 1: 4");
+    fireEvent.keyDown(plot, { key: "End" });
+    expect(readout).toHaveTextContent("Dec 2: 9");
+    fireEvent.keyDown(plot, { key: "Escape" });
+    expect(readout).toBeEmptyDOMElement();
   });
 
   it("opens a structured details popover when a fixed-issues marker is clicked and deduplicates same-check audit details", () => {

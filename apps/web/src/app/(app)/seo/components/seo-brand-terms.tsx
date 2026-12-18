@@ -5,14 +5,13 @@ import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { cn } from "@/lib/utils";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   SEO_BRAND_VIEWS,
   type SeoBrandView,
   seoBrandTotals,
   seoParseBrandTerms,
 } from "./seo-brand-model";
-import { SEO_CHOSEN_CLASS } from "./seo-shared";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /**
@@ -46,25 +45,21 @@ export function SeoBrandSplit({
     <div className="flex flex-wrap items-center gap-3 px-2 pb-3">
       {terms.length ? (
         <>
-          <div
-            role="group"
+          <ToggleGroup
+            type="single"
             aria-label={t("brandSplit")}
-            className="flex flex-wrap gap-1"
+            value={view}
+            onValueChange={(next) => {
+              if (next) onView(next as SeoBrandView);
+            }}
+            className="flex-wrap"
           >
             {SEO_BRAND_VIEWS.map((option) => (
-              <Button
-                key={option}
-                type="button"
-                size="sm"
-                variant="outline"
-                aria-pressed={view === option}
-                className={cn(view === option && SEO_CHOSEN_CLASS)}
-                onClick={() => onView(option)}
-              >
+              <ToggleGroupItem key={option} value={option}>
                 {t(`brandViews.${option}`)}
-              </Button>
+              </ToggleGroupItem>
             ))}
-          </div>
+          </ToggleGroup>
           <p
             className="text-muted-foreground text-xs"
             data-testid="seo-brand-totals"
@@ -152,6 +147,7 @@ export function SeoBrandTermsEditor({
           type="button"
           size="sm"
           variant="ghost"
+          disabled={model.pending}
           onClick={() => setEditing(false)}
         >
           {t("cancelBrandTerms")}

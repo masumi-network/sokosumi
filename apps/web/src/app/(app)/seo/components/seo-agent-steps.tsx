@@ -176,9 +176,9 @@ export function SeoStepRow({
           )}
         >
           {banner ? (
-            <h3 className="text-sm font-semibold">
+            <h2 className="text-sm font-semibold">
               {sync ? t("agent.connectedSearch") : banner}
-            </h3>
+            </h2>
           ) : null}
           {/* The text and the error share one cell, so the row keeps the height of the taller one. */}
           <div className="grid">
@@ -290,8 +290,12 @@ export function SeoActionStepRow({
             />
             <span className="flex flex-wrap gap-x-2.5 max-sm:mt-1">
               {/* The severity of the issue and the plan's rating of its step are two things, named apart. */}
-              {severity ? <SeoSeverity severity={severity} labelled /> : null}
-              {priority ? <SeoPriority priority={priority} labelled /> : null}
+              {severity ? (
+                <SeoSeverity severity={severity} labelled nested />
+              ) : null}
+              {priority ? (
+                <SeoPriority priority={priority} labelled nested />
+              ) : null}
             </span>
           </span>
           {/* A fix from an earlier check says where it stands now, as the test results of the last check count it. */}
@@ -369,6 +373,13 @@ export function SeoActionDialog({
         // both, the whole dialog scrolls.
         <DialogContent
           className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-y-auto p-0 sm:max-w-xl"
+          onOpenAutoFocus={(event) => {
+            // Focus the dialog container rather than auto-opening the first tooltip chip on mount.
+            event.preventDefault();
+            if (event.currentTarget instanceof HTMLElement) {
+              event.currentTarget.focus();
+            }
+          }}
           onCloseAutoFocus={onCloseAutoFocus}
           // The action is the whole content: no separate description.
           aria-describedby={undefined}

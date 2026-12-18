@@ -83,7 +83,7 @@ export function SeoPageDetailItemList({
                     title={value}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="underline underline-offset-4"
+                    className="focus-visible:ring-ring rounded-sm underline underline-offset-4 outline-none focus-visible:ring-2"
                   >
                     {label}
                   </a>
@@ -131,7 +131,7 @@ export function SeoPageDetailItemList({
           aria-expanded={open}
           aria-controls={restId}
           onClick={() => setOpen((was) => !was)}
-          className="focus-visible:ring-ring rounded-sm py-1 text-xs font-medium underline underline-offset-4 focus-visible:ring-2 focus-visible:outline-none"
+          className="focus-visible:ring-ring -my-2.5 rounded-sm py-2.5 text-xs font-medium underline underline-offset-4 focus-visible:ring-2 focus-visible:outline-none md:my-0 md:py-1"
         >
           {open ? t("showLess") : t("showMoreItems", { count: rest.length })}
         </button>

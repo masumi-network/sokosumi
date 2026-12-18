@@ -5,7 +5,10 @@ import { useFormatter, useTranslations } from "next-intl";
 import { parseAsStringLiteral, useQueryState } from "nuqs";
 import { useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
+import {
+  HOLDER_CLASS,
+  HOLDER_ITEM_CLASS,
+} from "@/components/ui/holder-surface";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -219,7 +222,10 @@ function SeoTrafficContent({
               <div
                 role="status"
                 data-testid="seo-site-traffic-loading"
-                className="bg-card-background border-border text-muted-foreground flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs"
+                className={cn(
+                  HOLDER_CLASS,
+                  "text-muted-foreground flex items-center gap-2 px-3.5 py-2 text-xs",
+                )}
               >
                 <Loader2
                   aria-hidden
@@ -239,7 +245,10 @@ function SeoTrafficContent({
             <div
               role={retry ? "alert" : "status"}
               data-testid="seo-traffic-saved-banner"
-              className="bg-card-background border-border flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs"
+              className={cn(
+                HOLDER_CLASS,
+                "flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-xs",
+              )}
             >
               <span className="text-muted-foreground flex items-center gap-2">
                 <AlertCircle
@@ -252,6 +261,7 @@ function SeoTrafficContent({
                 <Button
                   size="sm"
                   variant="outline"
+                  loading={query.isFetching}
                   onClick={() => void retry()}
                 >
                   <RefreshCw className="size-3.5" aria-hidden />
@@ -263,7 +273,10 @@ function SeoTrafficContent({
             // A failed read with no saved fallback is an error, not progress: a screen reader announces it at once.
             <div
               role="alert"
-              className="bg-card-background border-border flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm"
+              className={cn(
+                HOLDER_CLASS,
+                "flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm",
+              )}
             >
               <span className="flex items-center gap-2">
                 <AlertCircle
@@ -272,7 +285,12 @@ function SeoTrafficContent({
                 />
                 <span>{t("siteTraffic.failed")}</span>
               </span>
-              <Button size="sm" variant="outline" onClick={() => void retry()}>
+              <Button
+                size="sm"
+                variant="outline"
+                loading={query.isFetching}
+                onClick={() => void retry()}
+              >
                 <RefreshCw className="size-3.5" aria-hidden />
                 {t("retry")}
               </Button>
@@ -418,7 +436,12 @@ function SeoTrafficContent({
           ) : savedPages ? null : retry && !live ? (
             <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
               <p role="alert">{t("siteTraffic.failed")}</p>
-              <Button size="sm" variant="outline" onClick={() => void retry()}>
+              <Button
+                size="sm"
+                variant="outline"
+                loading={query.isFetching}
+                onClick={() => void retry()}
+              >
                 <RefreshCw className="size-3.5" aria-hidden />
                 {t("retry")}
               </Button>

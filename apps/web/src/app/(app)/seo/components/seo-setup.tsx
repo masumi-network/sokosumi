@@ -255,7 +255,7 @@ export function SeoSetupCard({
                   <Button
                     size="sm"
                     variant="link"
-                    className="-ml-3"
+                    className="-ms-3"
                     onClick={model.skipGoogleSetup}
                   >
                     {t("setup.skipGoogle")}

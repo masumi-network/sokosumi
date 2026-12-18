@@ -13,9 +13,9 @@ export function SeoGettingStarted({ model }: { model: SeoWorkspaceModel }) {
     return (
       <section className={cn(HOLDER_ITEM_CLASS, "space-y-4 p-4")}>
         <div className="space-y-2">
-          <h2 className="text-lg font-semibold">
+          <h3 className="text-lg font-semibold">
             {t("overview.noMeasuredReports")}
-          </h2>
+          </h3>
           <p className="text-muted-foreground max-w-prose text-sm">
             {t("overview.noMeasuredReportsBody")}
           </p>

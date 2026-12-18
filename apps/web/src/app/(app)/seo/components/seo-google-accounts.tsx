@@ -19,7 +19,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -240,6 +240,7 @@ function SeoGoogleAccountsCard({ onSettings }: GoogleAccountsProps) {
               <AlertDialogFooter>
                 <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
                 <AlertDialogAction
+                  className={buttonVariants({ variant: "destructive" })}
                   onClick={() => {
                     void models[asking].disconnect();
                   }}

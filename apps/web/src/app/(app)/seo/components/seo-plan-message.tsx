@@ -118,7 +118,13 @@ export function SeoPlanMessage({
       const field = document.getElementById(SEO_INLINE_CHAT_INPUT_ID);
       if (field instanceof HTMLTextAreaElement) {
         field.focus();
-        field.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        field.scrollIntoView({
+          behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)")
+            .matches
+            ? "auto"
+            : "smooth",
+          block: "nearest",
+        });
       }
     });
   };

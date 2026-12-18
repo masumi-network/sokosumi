@@ -109,7 +109,7 @@ const SEO_IDEA_BAR_CELL_CLASS =
   "text-right tabular-nums [&>span]:relative [&>span>span]:absolute [&>span>span]:end-0 [&>span>span]:top-full [&>span>span]:mt-1";
 const SEO_IDEA_ACTIONS_CLASS = "sm:w-20";
 const SEO_IDEA_MOVE_PILL_CLASS =
-  "hover:bg-accent focus-visible:ring-ring inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none";
+  "hover:bg-accent focus-visible:ring-ring inline-flex min-h-6 items-center gap-1 rounded-full px-2 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none";
 
 /**
  * Keywords a check found but read no position for: one row each, recommended ideas first, then the most extra

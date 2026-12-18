@@ -10,19 +10,27 @@ export function useSeoEdit(model: SeoWorkspaceModel) {
   const t = useTranslations("App.Seo");
   const [workspace] = useState(() => model.data);
   const [keyword] = useState(() => model.editingKeyword);
+  const [error, setError] = useState<string | null>(null);
+  function clearError() {
+    setError(null);
+  }
   async function submit(
     kind: Parameters<typeof editSeoCommand>[0],
     form: FormData,
-  ) {
+  ): Promise<boolean> {
+    setError(null);
     const members = form.getAll("pageIds");
     if (
       (kind === "scope" || kind === "edit_scope") &&
       (!members.length || members.length > SEO_MAX_PAGES)
     ) {
-      toast.error(t("selectPagesLimit", { count: SEO_MAX_PAGES }));
-      return;
+      const message = t("selectPagesLimit", { count: SEO_MAX_PAGES });
+      setError(message);
+      toast.error(message);
+      return false;
     }
     await model.execute(editSeoCommand(kind, form, workspace, keyword));
+    return true;
   }
-  return { submit, workspace, keyword };
+  return { submit, workspace, keyword, error, clearError };
 }

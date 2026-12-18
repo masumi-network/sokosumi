@@ -1,12 +1,13 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
+import {
+  useSeoResultFormatter,
+  useSeoResultTranslations,
+} from "@/i18n/use-seo-result-translations";
 import { SeoFoldSummary, SeoPageLink, seoPagePath } from "./seo-shared";
 
 import { sitemapDraftXml } from "./seo-sitemap-model";
 
 type SiteEvidence = NonNullable<ProjectSeoWorkspace["siteEvidence"]>;
-
-const day = (date: Date | string) => new Date(date).toISOString().slice(0, 10);
 
 export function SeoSiteEvidence({
   evidence,
@@ -16,6 +17,12 @@ export function SeoSiteEvidence({
   embedded?: boolean;
 }) {
   const t = useSeoResultTranslations("App.Seo.siteEvidence");
+  const format = useSeoResultFormatter();
+  const day = (date: Date | string) =>
+    format.dateTime(new Date(date), {
+      dateStyle: "medium",
+      timeZone: "UTC",
+    });
   const sitemapDraft = sitemapDraftXml(evidence.targets);
   const actionable = evidence.targets.filter(
     (target) => target.status !== "observed",
@@ -38,7 +45,7 @@ export function SeoSiteEvidence({
       )}
       {sitemapDraft && (
         <a
-          className="inline-block text-sm underline underline-offset-4"
+          className="focus-visible:ring-ring hit-area inline-block rounded-sm text-sm underline underline-offset-4 outline-none focus-visible:ring-2"
           download="sitemap-draft.xml"
           href={`data:application/xml;charset=utf-8,${encodeURIComponent(sitemapDraft)}`}
         >
@@ -47,7 +54,7 @@ export function SeoSiteEvidence({
       )}
       {evidence.coverage && (
         <div className="space-y-3">
-          <dl className="grid grid-cols-3 gap-3 rounded-lg bg-muted px-4 py-3">
+          <dl className="grid grid-cols-1 gap-3 rounded-lg bg-muted px-4 py-3 sm:grid-cols-3">
             {(
               [
                 ["eligible", evidence.coverage.discovered],
@@ -69,7 +76,7 @@ export function SeoSiteEvidence({
           </dl>
           {evidence.coverage.deferred.length > 0 && (
             <details>
-              <SeoFoldSummary className="min-h-9 font-medium">
+              <SeoFoldSummary className="min-h-10 font-medium md:min-h-9">
                 {t("deferred", { count: evidence.coverage.deferred.length })}
               </SeoFoldSummary>
               <ul className="space-y-3">
@@ -86,7 +93,7 @@ export function SeoSiteEvidence({
       {!evidence.complete && <p>{t("partial")}</p>}
       {evidence.sampledPages.length > 0 && (
         <details>
-          <SeoFoldSummary className="min-h-9 font-medium">
+          <SeoFoldSummary className="min-h-10 font-medium md:min-h-9">
             {t("sampledPages")}
           </SeoFoldSummary>
           <ul>
@@ -125,21 +132,31 @@ function TargetList({
 }) {
   const t = useSeoResultTranslations("App.Seo.siteEvidence");
   const google = useSeoResultTranslations("App.Seo.discovery");
+  const format = useSeoResultFormatter();
+  const day = (date: Date | string) =>
+    format.dateTime(new Date(date), {
+      dateStyle: "medium",
+      timeZone: "UTC",
+    });
   return (
     <ul className="divide-y">
       {targets.map((target) => (
         <li key={target.targetUrl}>
           <details>
             <SeoFoldSummary className="min-h-12 gap-4 px-2 py-2 sm:px-3">
-              <span className="min-w-0 flex-1 break-all font-medium" dir="auto">
+              <span
+                className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]"
+                dir="auto"
+                title={target.targetUrl}
+              >
                 {seoPagePath(target.targetUrl, evidence.auditPageUrl) ??
                   target.targetUrl}
               </span>
-              <span className="flex shrink-0 flex-col items-end text-xs text-muted-foreground">
+              <span className="flex shrink-0 flex-col items-end text-xs text-muted-foreground tabular-nums">
                 <span>
                   {target.httpStatus == null
                     ? t("unknownResponse")
-                    : `HTTP ${target.httpStatus}`}
+                    : t("httpStatus", { status: target.httpStatus })}
                 </span>
                 {evidence.sampledPages.length > 0 && (
                   <span>
@@ -166,9 +183,9 @@ function TargetList({
               {target.trend?.decline ? (
                 <div className="space-y-3">
                   <h4 className="font-medium">{t("decline")}</h4>
-                  <ol>
+                  <ol className="tabular-nums">
                     {target.trend.decline.points.map((point) => (
-                      <li key={day(point.at)}>
+                      <li key={new Date(point.at).toISOString()}>
                         {t("linkCount", {
                           date: day(point.at),
                           count: point.count,
@@ -190,7 +207,7 @@ function TargetList({
                   )}
                 </div>
               ) : (
-                <p>
+                <p className="tabular-nums">
                   {target.trend
                     ? t("trend", {
                         previous: target.trend.previousCount,
@@ -206,7 +223,7 @@ function TargetList({
               )}
               {target.donorUrls.length > 0 && (
                 <details>
-                  <SeoFoldSummary className="min-h-9 font-medium">
+                  <SeoFoldSummary className="min-h-10 font-medium md:min-h-9">
                     {t("donors")}
                   </SeoFoldSummary>
                   <ul>
@@ -228,7 +245,7 @@ function TargetList({
               ).map(([heading, urls]) =>
                 urls?.length ? (
                   <details key={heading}>
-                    <SeoFoldSummary className="min-h-9 font-medium">
+                    <SeoFoldSummary className="min-h-10 font-medium md:min-h-9">
                       {heading}
                     </SeoFoldSummary>
                     <ul>

@@ -251,7 +251,7 @@ export function SeoRunsLine({
                   </span>
                 ) : null}
                 {actionChange?.newCount ? (
-                  <span className={cn(TAG_CLASS, "text-foreground right-1")}>
+                  <span className={cn(TAG_CLASS, "text-foreground end-1")}>
                     <span aria-hidden>
                       {t("runs.actionsNew", { count: actionChange.newCount })}
                     </span>
@@ -263,7 +263,9 @@ export function SeoRunsLine({
                   </span>
                 ) : null}
                 {actionChange?.solvedCount ? (
-                  <span className={cn(TAG_CLASS, "text-status-success left-1")}>
+                  <span
+                    className={cn(TAG_CLASS, "text-status-success start-1")}
+                  >
                     <span aria-hidden>
                       {t("runs.actionsSolved", {
                         count: actionChange.solvedCount,

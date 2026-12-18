@@ -74,7 +74,7 @@ function SeoSiteActionRow({
           <span lang={titleLang} className="block font-medium break-words">
             {title}
           </span>
-          <span className="text-muted-foreground block truncate text-xs tabular-nums">
+          <span className="text-muted-foreground block text-xs tabular-nums break-words">
             {meta}
           </span>
         </span>
@@ -129,6 +129,7 @@ export function SeoCrawlActionRow({
       meta={metaLine([
         item.sampleLabels.length > 0 &&
           sampleNames(item.sampleLabels, remainingCount),
+        ui(`severity.${item.severity}`),
         ui("actions.promotion.groupPages", { count: item.total }),
         ui("actions.queue.crawlBadge"),
       ])}

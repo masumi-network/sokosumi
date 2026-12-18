@@ -96,14 +96,14 @@ export function SeoSiteTrafficTrend({
               {metrics.map((key) => (
                 <div
                   key={key}
-                  className="relative rounded-md border px-3 py-2 has-[[aria-pressed=true]]:border-foreground"
+                  className="has-[button:focus-visible]:ring-ring has-[button:focus-visible]:ring-offset-background relative rounded-md border px-3 py-2 has-[[aria-pressed=true]]:border-foreground has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-offset-2"
                 >
                   <dt className="text-muted-foreground text-xs">
                     <button
                       type="button"
                       aria-pressed={activeMetric === key}
                       onClick={() => setChartMetric(key)}
-                      className="after:absolute after:inset-0 after:rounded-md"
+                      className="outline-none after:absolute after:inset-0 after:rounded-md"
                     >
                       {t(`siteTraffic.${key}`)}
                     </button>
@@ -202,104 +202,107 @@ export function SeoSiteTrafficPages({
         )}
         {pages.length ? (
           <>
-            <table className="w-full table-fixed text-sm">
-              <caption className="sr-only">{t("siteTraffic.sort")}</caption>
-              <thead className="text-muted-foreground border-b text-xs">
-                <tr>
-                  <th scope="col" className="pb-2 text-start font-medium">
-                    {t("page")}
-                  </th>
-                  {metrics.map((key) => (
-                    <th
-                      key={key}
-                      scope="col"
-                      aria-sort={key === sort ? "descending" : "none"}
-                      // The last column ends left of the floating Ask button; it grows by that padding.
-                      className="w-[4.75rem] text-end sm:w-28 sm:last:w-[10.5rem] sm:last:pe-14"
-                    >
-                      <button
-                        className="hover:text-foreground focus-visible:ring-ring inline-flex min-h-10 items-center justify-end gap-1 rounded px-1 font-medium focus-visible:ring-2"
-                        onClick={() => {
-                          setSort(key);
-                          setLimit(VISIBLE_PAGES);
-                        }}
-                      >
-                        {t(`siteTraffic.${key}`)}
-                        {key === sort ? (
-                          <ArrowDown className="size-3" aria-hidden />
-                        ) : (
-                          <ArrowDownUp className="size-3" aria-hidden />
-                        )}
-                      </button>
+            <div className="scroll-edge-x overflow-x-auto">
+              <table className="w-full table-fixed text-sm">
+                <caption className="sr-only">{t("siteTraffic.sort")}</caption>
+                <thead className="text-muted-foreground border-b text-xs">
+                  <tr>
+                    <th scope="col" className="pb-2 text-start font-medium">
+                      {t("page")}
                     </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {pages.slice(0, limit).map((page) => {
-                  const aliases = page.submitted.filter(
-                    (url) => url !== page.url,
-                  );
-                  const variants =
-                    page.variants.length > 1 ||
-                    page.variants.some((v) => v.url !== page.url)
-                      ? page.variants
-                      : [];
-                  return (
-                    <tr key={page.url}>
-                      <td className="py-3 pe-2">
-                        <SeoPageLink
-                          url={page.url}
-                          site={page.url.startsWith(origin) ? origin : null}
-                        />
-                        {(aliases.length > 0 || variants.length > 0) && (
-                          <details className="mt-1 text-xs">
-                            <SeoFoldSummary className="text-muted-foreground min-h-8">
-                              {t("siteTraffic.addresses")}
-                            </SeoFoldSummary>
-                            <div className="space-y-2 pb-1">
-                              {aliases.map((url) => (
-                                <div key={url}>
-                                  {t("siteTraffic.submitted")}{" "}
-                                  <SeoPageLink url={url} />
-                                </div>
-                              ))}
-                              {variants.map((v) => (
-                                <div key={v.url}>
-                                  <SeoPageLink url={v.url} /> ·{" "}
-                                  {t("siteTraffic.counts", v)}
-                                </div>
-                              ))}
-                            </div>
-                          </details>
-                        )}
-                      </td>
-                      {metrics.map((key) => (
-                        <td
-                          key={key}
-                          className="px-1 text-end align-middle tabular-nums sm:last:pe-14"
+                    {metrics.map((key) => (
+                      <th
+                        key={key}
+                        scope="col"
+                        aria-sort={key === sort ? "descending" : "none"}
+                        // The last column ends left of the floating Ask button; it grows by that padding.
+                        className="w-[4.75rem] text-end sm:w-28 sm:last:w-[10.5rem] sm:last:pe-14"
+                      >
+                        <button
+                          type="button"
+                          className="hover:text-foreground focus-visible:ring-ring focus-visible:ring-offset-background inline-flex min-h-10 cursor-pointer items-center justify-end gap-1 rounded px-1 font-medium outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
+                          onClick={() => {
+                            setSort(key);
+                            setLimit(VISIBLE_PAGES);
+                          }}
                         >
-                          {format.number(page[key])}
-                          {key === sort && max > 0 && (
-                            <div
-                              aria-hidden
-                              className="ms-auto mt-1 h-1 w-12 overflow-hidden rounded-full bg-muted sm:w-16"
-                            >
-                              <div
-                                className="bg-chart-4 h-full rounded-full"
-                                style={{
-                                  width: `${(100 * page[key]) / max}%`,
-                                }}
-                              />
-                            </div>
+                          {t(`siteTraffic.${key}`)}
+                          {key === sort ? (
+                            <ArrowDown className="size-3" aria-hidden />
+                          ) : (
+                            <ArrowDownUp className="size-3" aria-hidden />
+                          )}
+                        </button>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {pages.slice(0, limit).map((page) => {
+                    const aliases = page.submitted.filter(
+                      (url) => url !== page.url,
+                    );
+                    const variants =
+                      page.variants.length > 1 ||
+                      page.variants.some((v) => v.url !== page.url)
+                        ? page.variants
+                        : [];
+                    return (
+                      <tr key={page.url}>
+                        <td className="py-3 pe-2">
+                          <SeoPageLink
+                            url={page.url}
+                            site={page.url.startsWith(origin) ? origin : null}
+                          />
+                          {(aliases.length > 0 || variants.length > 0) && (
+                            <details className="mt-1 text-xs">
+                              <SeoFoldSummary className="text-muted-foreground min-h-8">
+                                {t("siteTraffic.addresses")}
+                              </SeoFoldSummary>
+                              <div className="space-y-2 pb-1">
+                                {aliases.map((url) => (
+                                  <div key={url}>
+                                    {t("siteTraffic.submitted")}{" "}
+                                    <SeoPageLink url={url} />
+                                  </div>
+                                ))}
+                                {variants.map((v) => (
+                                  <div key={v.url}>
+                                    <SeoPageLink url={v.url} /> ·{" "}
+                                    {t("siteTraffic.counts", v)}
+                                  </div>
+                                ))}
+                              </div>
+                            </details>
                           )}
                         </td>
-                      ))}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                        {metrics.map((key) => (
+                          <td
+                            key={key}
+                            className="px-1 text-end align-middle tabular-nums sm:last:pe-14"
+                          >
+                            {format.number(page[key])}
+                            {key === sort && max > 0 && (
+                              <div
+                                aria-hidden
+                                className="ms-auto mt-1 h-1 w-12 overflow-hidden rounded-full bg-muted sm:w-16"
+                              >
+                                <div
+                                  className="bg-chart-4 h-full rounded-full"
+                                  style={{
+                                    width: `${(100 * page[key]) / max}%`,
+                                  }}
+                                />
+                              </div>
+                            )}
+                          </td>
+                        ))}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
             {pages.length > limit && (
               <Button
                 size="sm"

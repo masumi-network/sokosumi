@@ -313,7 +313,7 @@ export function SeoTrendMarkerRow({
   kindName,
 }: SeoTrendMarkerRowProps) {
   return (
-    <div ref={rowRef} className="relative z-10 h-4">
+    <div ref={rowRef} className="relative z-10 h-6">
       {markerSlots.map(({ from, to, left, width }) => {
         const change = plottedChanges[from];
         const groupedChanges = plottedChanges.slice(from, to + 1);
@@ -339,7 +339,7 @@ export function SeoTrendMarkerRow({
                   type="button"
                   data-testid="seo-trend-marker"
                   aria-label={triggerLabel}
-                  className="bg-muted text-foreground hover:bg-accent focus-visible:ring-ring absolute top-0 inline-flex h-4 cursor-pointer items-center justify-center rounded-sm px-0.5 text-center text-xs leading-3.5 font-medium whitespace-nowrap tabular-nums transition-colors outline-none focus-visible:ring-2"
+                  className="bg-muted text-foreground hover:bg-accent focus-visible:ring-ring focus-visible:ring-offset-background absolute top-0 inline-flex h-6 min-w-6 cursor-pointer items-center justify-center rounded-sm px-1 text-center text-xs leading-4 font-medium whitespace-nowrap tabular-nums transition-colors outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
                   style={{ left, minWidth: width }}
                 >
                   {to - from + 1}
@@ -350,7 +350,7 @@ export function SeoTrendMarkerRow({
                   data-testid="seo-trend-marker"
                   aria-label={triggerLabel}
                   className={cn(
-                    "hover:bg-accent focus-visible:ring-ring absolute top-0 inline-flex size-4 cursor-pointer items-center justify-center rounded-sm transition-colors outline-none focus-visible:ring-2",
+                    "hover:bg-accent focus-visible:ring-ring focus-visible:ring-offset-background absolute top-0 inline-flex size-6 cursor-pointer items-center justify-center rounded-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
                     markerIconTone(change.kind),
                     change.kind !== "fixed" && "hover:text-foreground",
                   )}

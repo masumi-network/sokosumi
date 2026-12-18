@@ -25,57 +25,59 @@ export function SeoGoalInvestigation({ control }: { control: Control }) {
         <span className="text-muted-foreground">{t("recommendation")} </span>
         {t(`recommendations.${control.assessment}`)}
       </p>
-      <table className="w-full text-left tabular-nums">
-        <caption className="sr-only">
-          {t("title", { event: control.event })}
-        </caption>
-        <thead className="text-muted-foreground">
-          <tr>
-            <th scope="col" className="font-normal">
-              <span className="sr-only">{t("period")}</span>
-            </th>
-            {CHANNELS.map((channel) => (
-              <th key={channel} scope="col" className="font-normal">
-                {t(channel)}
+      <div className="scroll-edge-x overflow-x-auto">
+        <table className="w-full text-left tabular-nums">
+          <caption className="sr-only">
+            {t("title", { event: control.event })}
+          </caption>
+          <thead className="text-muted-foreground">
+            <tr>
+              <th scope="col" className="font-normal">
+                <span className="sr-only">{t("period")}</span>
               </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {PERIODS.map(([key, label]) => {
-            const period = control[key];
-            return (
-              <tr key={key} className="border-t align-top">
-                <th scope="row" className="py-1 pr-2 font-normal">
-                  <div>{t(label)}</div>
-                  <div className="text-muted-foreground">
-                    <SeoPeriod report from={period.from} to={period.to} />
-                  </div>
+              {CHANNELS.map((channel) => (
+                <th key={channel} scope="col" className="font-normal">
+                  {t(channel)}
                 </th>
-                {CHANNELS.map((channel) => (
-                  <td key={channel} className="py-1 pr-2">
-                    <div className="font-medium">
-                      {seoResultFormat.number(period[channel].rate, {
-                        style: "percent",
-                        maximumSignificantDigits: RATE_SIGNIFICANT_DIGITS,
-                      })}
-                    </div>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {PERIODS.map(([key, label]) => {
+              const period = control[key];
+              return (
+                <tr key={key} className="border-t align-top">
+                  <th scope="row" className="py-1 pr-2 font-normal">
+                    <div>{t(label)}</div>
                     <div className="text-muted-foreground">
-                      {t("ofSessions", {
-                        // Core rounds the same way when it compares counts.
-                        events: Math.round(
-                          period[channel].sessions * period[channel].rate,
-                        ),
-                        count: period[channel].sessions,
-                      })}
+                      <SeoPeriod report from={period.from} to={period.to} />
                     </div>
-                  </td>
-                ))}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                  </th>
+                  {CHANNELS.map((channel) => (
+                    <td key={channel} className="py-1 pr-2">
+                      <div className="font-medium">
+                        {seoResultFormat.number(period[channel].rate, {
+                          style: "percent",
+                          maximumSignificantDigits: RATE_SIGNIFICANT_DIGITS,
+                        })}
+                      </div>
+                      <div className="text-muted-foreground">
+                        {t("ofSessions", {
+                          // Core rounds the same way when it compares counts.
+                          events: Math.round(
+                            period[channel].sessions * period[channel].rate,
+                          ),
+                          count: period[channel].sessions,
+                        })}
+                      </div>
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
       <p className="text-muted-foreground">
         {t("basis", { event: control.event })}
       </p>

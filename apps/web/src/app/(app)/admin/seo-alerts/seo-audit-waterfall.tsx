@@ -255,13 +255,16 @@ function StepRow({
         className={cn(
           disclosure,
           columns,
-          "hover:bg-quinary min-h-10 text-xs font-normal",
+          "hover:bg-background min-h-10 text-xs font-normal",
         )}
       >
         <span className="flex min-w-0 items-center gap-1">
           <Arrow open={open} />
           <span className="wrap-anywhere">
-            {name(row.step)}
+            <span>{name(row.step)}</span>
+            {row.step.model && (
+              <span className="text-muted-foreground"> · {t("model")}</span>
+            )}
             {row.step.failed && (
               <span className="text-destructive"> · {t("failed")}</span>
             )}
@@ -285,9 +288,12 @@ function StepRow({
         </span>
         <span className="text-end tabular-nums">
           <span className="sr-only">
-            {t("start")} {duration(row.offset)}, {t("duration")}{" "}
+            {t("stepTiming", {
+              start: duration(row.offset),
+              duration: duration(row.duration),
+            })}
           </span>
-          {duration(row.duration)}
+          <span aria-hidden>{duration(row.duration)}</span>
         </span>
       </summary>
       {open && <StepDetails runId={runId} row={row} spans={spans} />}
@@ -315,6 +321,10 @@ function Waterfall({
         <span className="flex items-center gap-2">
           <span className="bg-foreground h-2 w-4 rounded-xs" />
           {t("model")}
+        </span>
+        <span className="flex items-center gap-2">
+          <span className="bg-destructive h-2 w-4 rounded-xs" />
+          {t("failed")}
         </span>
       </div>
       <div
@@ -402,13 +412,12 @@ export function SeoAuditWaterfall({
             {t("loading")}
           </p>
         ) : (
-          <button
-            type="button"
-            className="cursor-pointer text-xs underline"
-            onClick={load}
-          >
-            {t("retry")}
-          </button>
+          <div role="alert" className="flex items-center gap-2 pt-1 text-xs">
+            <span className="text-destructive">{t("loadFailed")}</span>
+            <Button type="button" variant="outline" size="sm" onClick={load}>
+              {t("retryAction")}
+            </Button>
+          </div>
         ))}
     </details>
   );

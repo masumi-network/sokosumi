@@ -10,7 +10,7 @@ import type { FocusEvent } from "react";
  * A dialog may take the first focus itself, as a place to start from: no outline round all of it.
  */
 export const SEO_SCROLL_DIALOG_CLASS =
-  "app-scrollbar flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-y-auto outline-none sm:max-w-lg";
+  "app-scrollbar flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-y-auto overscroll-contain outline-none sm:max-w-lg";
 
 /**
  * The scrolling body under the dialog header. The 4px inner top keeps a focus ring on its first field in view.
@@ -19,7 +19,7 @@ export const SEO_SCROLL_DIALOG_CLASS =
  * crowd the body: then it keeps this height and scrolls inside the scrolling dialog.
  */
 export const SEO_SCROLL_DIALOG_BODY_CLASS =
-  "app-scrollbar relative -mx-6 mt-3 min-h-32 overflow-y-auto px-6 pt-1 pb-4 [@media(max-height:30em)]:shrink-0 [@media(max-height:30em)]:overflow-visible";
+  "app-scrollbar relative -mx-6 mt-3 min-h-32 overflow-y-auto overscroll-contain px-6 pt-1 pb-4 [@media(max-height:30em)]:shrink-0 [@media(max-height:30em)]:overflow-visible";
 
 /** The footer at the dialog's foot, from edge to edge, with a top border. */
 export const SEO_SCROLL_DIALOG_FOOTER_CLASS =

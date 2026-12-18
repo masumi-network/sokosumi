@@ -1,6 +1,14 @@
 "use client";
 
-import { Maximize2, Minus, Plus } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Maximize2,
+  Minus,
+  Plus,
+} from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
   type CSSProperties,
@@ -85,7 +93,7 @@ export function SeoKeywordMap({
   const format = useSeoResultFormatter();
   const hintId = useId();
   const subtitleId = useId();
-  const { frame, size, transform, zoomBy } = useSeoMapZoom();
+  const { frame, size, transform, zoomBy, panBy, centerOn } = useSeoMapZoom();
   // By keyword, so a refetch that reorders the dots keeps the card on its keyword.
   const [activeId, setActiveId] = useState<string | null>(null);
   // The keyboard keeps its keyword when the mouse leaves the map.
@@ -138,11 +146,13 @@ export function SeoKeywordMap({
   } = viewModel;
   const { k, x: panX, y: panY } = transform;
   const measured = size.width > 0 && size.height > 0;
-  // Map units, 0 to 100, to px of the zoomed frame.
-  const toX = (value: number) =>
-    (PAD + (value / 100) * (size.width - 2 * PAD)) * k + panX;
-  const toY = (value: number) =>
-    (PAD + (value / 100) * (size.height - 2 * PAD)) * k + panY;
+  // Map units, 0 to 100, to px of the unscaled and zoomed frame.
+  const rawX = (value: number) => PAD + (value / 100) * (size.width - 2 * PAD);
+  const rawY = (value: number) => PAD + (value / 100) * (size.height - 2 * PAD);
+  const toX = (value: number) => rawX(value) * k + panX;
+  const toY = (value: number) => rawY(value) * k + panY;
+  const panStepX = measured ? Math.round(size.width * 0.25) : 60;
+  const panStepY = measured ? Math.round(size.height * 0.25) : 60;
   const inX = (px: number) => px >= 0 && px <= size.width;
   // The buttons and keys zoom around the middle of the dots, so a zoom in keeps them in view.
   const zoomAt = (factor: number | null) =>
@@ -244,6 +254,19 @@ export function SeoKeywordMap({
     if (action.kind === "zoom") return zoomAt(action.factor);
     setKeyed(true);
     setActive(action.next);
+    const nextPoint = points[action.next];
+    if (k > 1 && measured && nextPoint) {
+      const nx = toX(nextPoint.x);
+      const ny = toY(nextPoint.y);
+      if (
+        nx < PAD ||
+        nx > size.width - PAD ||
+        ny < PAD ||
+        ny > size.height - PAD
+      ) {
+        centerOn(rawX(nextPoint.x), rawY(nextPoint.y));
+      }
+    }
   }
   const zoomButton = "size-10 md:size-8";
   return (
@@ -303,17 +326,55 @@ export function SeoKeywordMap({
                 ))}
               </fieldset>
             ) : null}
-            <span className="flex shrink-0 gap-1">
+            <span className="flex shrink-0 flex-wrap items-center gap-1">
               {k > 1 ? (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className={zoomButton}
-                  aria-label={t("map.zoomReset")}
-                  onClick={() => zoomAt(null)}
-                >
-                  <Maximize2 />
-                </Button>
+                <>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className={zoomButton}
+                    aria-label={t("map.panLeft")}
+                    onClick={() => panBy(panStepX, 0)}
+                  >
+                    <ArrowLeft />
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className={zoomButton}
+                    aria-label={t("map.panUp")}
+                    onClick={() => panBy(0, panStepY)}
+                  >
+                    <ArrowUp />
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className={zoomButton}
+                    aria-label={t("map.panDown")}
+                    onClick={() => panBy(0, -panStepY)}
+                  >
+                    <ArrowDown />
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className={zoomButton}
+                    aria-label={t("map.panRight")}
+                    onClick={() => panBy(-panStepX, 0)}
+                  >
+                    <ArrowRight />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className={zoomButton}
+                    aria-label={t("map.zoomReset")}
+                    onClick={() => zoomAt(null)}
+                  >
+                    <Maximize2 />
+                  </Button>
+                </>
               ) : null}
               <Button
                 variant="outline"
@@ -364,7 +425,7 @@ export function SeoKeywordMap({
             <span>{t("shortlist.chartKey")}</span>
             <button
               type="button"
-              className="text-foreground text-start font-medium underline underline-offset-4"
+              className="text-foreground focus-visible:ring-ring focus-visible:ring-offset-background cursor-pointer rounded-sm text-start font-medium underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
               onClick={(event) =>
                 openKeyword(leadIdea.group.lead.id, event.currentTarget)
               }
@@ -383,7 +444,7 @@ export function SeoKeywordMap({
           aria-label={t("map.title")}
           aria-describedby={`${subtitleId} ${hintId}`}
           tabIndex={0}
-          className="focus-visible:ring-ring rounded-md focus-visible:ring-2 focus-visible:ring-offset-4 focus-visible:outline-none"
+          className="focus-visible:ring-ring focus-visible:ring-offset-background rounded-md focus-visible:ring-2 focus-visible:ring-offset-4 focus-visible:outline-none"
           onBlur={() => setActive(null)}
           onKeyDown={handleKeyDown}
         >

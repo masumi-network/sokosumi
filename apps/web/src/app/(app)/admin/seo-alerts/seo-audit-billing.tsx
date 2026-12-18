@@ -64,7 +64,14 @@ export function SeoAuditBilling({
       ) : null}
       <p className="text-muted-foreground text-sm">{t("billingDescription")}</p>
       {rows.length ? (
-        <Table>
+        <Table
+          containerClassName="scroll-edge-x focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-none"
+          containerProps={{
+            role: "region",
+            "aria-label": t("billingTab"),
+            tabIndex: 0,
+          }}
+        >
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <SeoAlertsSortHead
@@ -107,6 +114,11 @@ export function SeoAuditBilling({
                 key={row.id}
                 columns={COLUMNS}
                 label={t("details")}
+                itemLabel={t("detailsFor", {
+                  label: t("details"),
+                  item:
+                    row.auditName ?? row.siteUrl ?? row.workspaceName ?? row.id,
+                })}
                 cells={
                   <>
                     <TableCell>

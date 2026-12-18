@@ -79,10 +79,10 @@ interface SeoTrendChartProps {
 const MAX_AREA_SPIKE_DOTS = 12;
 
 /** Width of a marker icon, `size-3.5`, in rem so it follows the reader's font size. */
-const MARKER_ICON_REM = 0.875;
+const MARKER_ICON_REM = 1.5;
 
 /** Least distance between the starts of two marker icons: the icon and a small gap. */
-const MARKER_STEP_REM = 1;
+const MARKER_STEP_REM = 1.625;
 
 /** The root font size the rem sizes resolve to before the marker row is measured. */
 const DEFAULT_REM_PX = 16;
@@ -253,6 +253,22 @@ export function SeoTrendChart({
     setAnnounced(index);
   }
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === "Escape") {
+      if (active === null) return;
+      event.preventDefault();
+      show(null);
+      return;
+    }
+    if (event.key === "Home") {
+      event.preventDefault();
+      show(0);
+      return;
+    }
+    if (event.key === "End") {
+      event.preventDefault();
+      show(last);
+      return;
+    }
     const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
     if (step === undefined) return;
     event.preventDefault();
@@ -331,7 +347,7 @@ export function SeoTrendChart({
         aria-label={label}
         aria-describedby={hintId}
         tabIndex={0}
-        className="focus-visible:ring-ring rounded-md focus-visible:ring-2 focus-visible:ring-offset-4 focus-visible:outline-none"
+        className="focus-visible:ring-ring focus-visible:ring-offset-background rounded-md focus-visible:ring-2 focus-visible:ring-offset-4 focus-visible:outline-none"
         onFocus={(event) => {
           if (event.target !== event.currentTarget) return;
           setFocused(true);
@@ -361,7 +377,7 @@ export function SeoTrendChart({
         <p
           aria-hidden
           data-testid="seo-trend-readout"
-          className="text-muted-foreground h-6 truncate pb-2 text-xs leading-4"
+          className="text-muted-foreground min-h-6 pb-2 text-xs leading-4"
         >
           {focus ? (
             <>
@@ -502,7 +518,6 @@ export function SeoTrendChart({
                 activeUpdate={activeUpdate}
                 pinnedUpdate={activePinnedUpdate}
                 trackWidth={axisWidth}
-                hasMarkers={plottedChanges.length > 0}
                 onHoverUpdate={setHoveredUpdate}
                 onLeaveUpdate={(name) =>
                   setHoveredUpdate((current) =>

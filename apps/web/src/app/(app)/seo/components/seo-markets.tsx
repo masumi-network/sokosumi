@@ -102,7 +102,11 @@ export function SeoMarkets({
       <TableHeader>
         <TableRow>
           {columns.map((key) => (
-            <TableHead key={key} scope="col">
+            <TableHead
+              key={key}
+              scope="col"
+              className={key === "market" ? undefined : "text-right"}
+            >
               {t(key)}
             </TableHead>
           ))}
@@ -120,16 +124,28 @@ export function SeoMarkets({
                 </small>
               )}
             </TableCell>
-            <TableCell data-label={t("siteShare")} className="tabular-nums">
+            <TableCell
+              data-label={t("siteShare")}
+              className="text-right tabular-nums"
+            >
               {row.ownShare === null ? t("unknown") : percent(row.ownShare)}
             </TableCell>
-            <TableCell data-label={t("rivalShare")} className="tabular-nums">
+            <TableCell
+              data-label={t("rivalShare")}
+              className="text-right tabular-nums"
+            >
               {percent(row.share)}
             </TableCell>
-            <TableCell data-label={t("products")} className="tabular-nums">
+            <TableCell
+              data-label={t("products")}
+              className="text-right tabular-nums"
+            >
               {t("rivalCount", { count: row.rivals, total: row.of })}
             </TableCell>
-            <TableCell data-label={t("monthlyVisits")} className="tabular-nums">
+            <TableCell
+              data-label={t("monthlyVisits")}
+              className="text-right tabular-nums"
+            >
               {format.number(row.etv)}
             </TableCell>
           </TableRow>
@@ -151,9 +167,9 @@ export function SeoMarkets({
       : foreign.length
         ? t("summaryCountries", { count: foreign.length })
         : null;
-  const candidateLabels = candidates
-    .map((row) => marketName(row.country, row.language))
-    .join(", ");
+  const candidateLabels = format.list(
+    candidates.map((row) => marketName(row.country, row.language)),
+  );
   const visibleForeign = showAllCountries
     ? foreign
     : foreign.slice(0, COUNTRIES_SHOWN);
@@ -467,11 +483,12 @@ export function SeoMarketOpportunityCard({
   model: SeoWorkspaceModel;
 }) {
   const t = useSeoResultTranslations("App.Seo.markets");
+  const format = useSeoResultFormatter();
   const { candidates } = seoMarketEvidence(model.data, model.filters.pageId);
   if (!candidates.length) return null;
-  const markets = candidates
-    .map((row) => marketName(row.country, row.language))
-    .join(", ");
+  const markets = format.list(
+    candidates.map((row) => marketName(row.country, row.language)),
+  );
   return (
     <div
       lang="en"

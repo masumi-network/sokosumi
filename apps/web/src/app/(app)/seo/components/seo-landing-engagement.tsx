@@ -1,4 +1,5 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
+import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import {
   Table,
   TableBody,
@@ -43,41 +44,43 @@ export function SeoLandingEngagement({ change }: { change: Comparison }) {
       {test && <p className="px-2 text-sm font-medium">{t(test)}</p>}
       <details>
         <SeoFoldSummary>{t("comparisonEvidence")}</SeoFoldSummary>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{t("metric")}</TableHead>
-              {/* Numbers align at the end so before and after compare digit by digit. */}
-              <TableHead className="text-end">
-                <SeoPeriod report {...change.before} />
-              </TableHead>
-              <TableHead className="text-end">
-                <SeoPeriod report {...change.after} />
-              </TableHead>
-              <TableHead className="text-end">{t("within")}</TableHead>
-              <TableHead className="text-end">{t("mix")}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map(({ label, values }) => (
-              <TableRow key={label}>
-                <TableHead scope="row">{label}</TableHead>
-                <TableCell className="text-end tabular-nums">
-                  {number(values.before)}
-                </TableCell>
-                <TableCell className="text-end tabular-nums">
-                  {number(values.after)}
-                </TableCell>
-                <TableCell className="text-end tabular-nums">
-                  {number(values.withinPageChange, true)}
-                </TableCell>
-                <TableCell className="text-end tabular-nums">
-                  {number(values.mixChange, true)}
-                </TableCell>
+        <div className={HOLDER_ITEM_CLASS}>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("metric")}</TableHead>
+                {/* Numbers align at the end so before and after compare digit by digit. */}
+                <TableHead className="text-end">
+                  <SeoPeriod report {...change.before} />
+                </TableHead>
+                <TableHead className="text-end">
+                  <SeoPeriod report {...change.after} />
+                </TableHead>
+                <TableHead className="text-end">{t("within")}</TableHead>
+                <TableHead className="text-end">{t("mix")}</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHeader>
+            <TableBody>
+              {rows.map(({ label, values }) => (
+                <TableRow key={label}>
+                  <TableHead scope="row">{label}</TableHead>
+                  <TableCell className="text-end tabular-nums">
+                    {number(values.before)}
+                  </TableCell>
+                  <TableCell className="text-end tabular-nums">
+                    {number(values.after)}
+                  </TableCell>
+                  <TableCell className="text-end tabular-nums">
+                    {number(values.withinPageChange, true)}
+                  </TableCell>
+                  <TableCell className="text-end tabular-nums">
+                    {number(values.mixChange, true)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
         <p className="px-2 text-muted-foreground text-xs">
           {t("sessions", {
             before: number(change.before.sessions),

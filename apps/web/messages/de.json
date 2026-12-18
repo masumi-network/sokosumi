@@ -8481,7 +8481,10 @@
             "keyword_labels": "Keyword-Zuordnung",
             "finish_documents": "Dokumente abschließen",
             "categoryRead": "Kategorie"
-          }
+          },
+          "loadFailed": "Dieser Lauf konnte nicht geladen werden.",
+          "retryAction": "Erneut versuchen",
+          "stepTiming": "Gestartet nach {start}, Dauer {duration}"
         },
         "recoverySummary": "Seitenwiederherstellung",
         "recoveryBrightData": "Bright Data",
@@ -8639,7 +8642,7 @@
           "workerOverdue": "Öffne die Aufgabe. Suche im letzten Ereignis des Workers nach einem Bericht oder einem Zustellfehler.",
           "workerFailed": "Lies unten die letzte Meldung des Workers und öffne dann die Aufgabe.",
           "auditFailed": "Lies unten den Fehlergrund in Core und öffne dann die Aufgabe.",
-          "reportRejected": "Der Import endete mit HTTP 400, 403, 404, 409 oder 422. Core speichert nur diesen festen Grund, nicht den Status. Öffne die Aufgabe, um den abgelehnten Import zu sehen. Prüfe, ob die anfragende Person noch Zugriff auf den Workspace und einen zugewiesenen Organisationsplatz hat.",
+          "reportRejected": "Der Import wurde mit HTTP 400, 403, 404, 409 oder 422 gestoppt. Core speichert nur diesen festen Grund, nicht den Status. Öffne die Aufgabe, um den abgelehnten Import zu sehen. Prüfe, ob die anfragende Person noch Zugriff auf den Workspace und einen zugewiesenen Organisationsplatz hat.",
           "reportMissing": "Öffne die Aufgabe und lies das letzte Ereignis des Workers.",
           "pageException": "Prüfe unten die fehlgeschlagenen Seiten. Das letzte Ereignis des Workers kann die Ursache nennen.",
           "pageFailureRate": "Prüfe unten die fehlgeschlagenen Seiten. Das letzte Ereignis des Workers kann die Ursache nennen.",
@@ -8664,7 +8667,7 @@
         "runCount": "{count, plural, one {# Lauf} other {# Läufe}}",
         "copySummary": "Zusammenfassung kopieren",
         "copied": "Kopiert",
-        "copyFailed": "Kopieren nicht möglich. Dein Browser hat die Zwischenablage blockiert.",
+        "copyFailed": "Konnte nicht kopiert werden. Erlaube den Zugriff auf die Zwischenablage oder kopiere die Details unten.",
         "stateFilter": "Status der Meldung",
         "stateOpen": "Offen",
         "stateHandled": "Erledigt",
@@ -8688,7 +8691,10 @@
         "clearHandling": "Frühere Bearbeitung entfernen",
         "reopenCauseNewRun": "Grund: Ein neuerer Lauf hat eine Meldung ausgelöst, oder der behandelte Lauf existiert nicht mehr.",
         "reopenCauseNewReason": "Grund: Ein neues Problem, das niemand bearbeitet hat.",
-        "reopenCauseNewEvent": "Grund: Ein Lauf mit Meldung hat sich nach der Bearbeitung geändert."
+        "reopenCauseNewEvent": "Grund: Ein Lauf mit Meldung hat sich nach der Bearbeitung geändert.",
+        "detailsFor": "{label} für {item}",
+        "alertFixWithReason": "{label} {reason}",
+        "backToAdmin": "Zurück zu Admin"
       },
       "SeoImpact": {
         "title": "SEO-Wirkung",
@@ -8736,7 +8742,8 @@
           "inspection_failed": "Die URL-Prüfung ist fehlgeschlagen oder wurde abgelehnt.",
           "not_crawled_yet": "Google hat die Seite seit der Änderung nicht gecrawlt.",
           "worker_failed": "Der SEO-Worker hat nach drei Übernahmen kein Urteil geliefert."
-        }
+        },
+        "backToAdmin": "Zurück zu Admin"
       },
       "CmoSpend": {
         "title": "CMO-Kosten",
@@ -15178,7 +15185,7 @@
         "save": "Briefing speichern",
         "edit": "Briefing bearbeiten",
         "add": "Briefing hinzufügen",
-        "readFailed": "Dein Briefing konnte nicht geladen werden.",
+        "readFailed": "Dein Brief konnte nicht geladen werden. Versuche es erneut.",
         "loading": "Dein Briefing wird geladen.",
         "retry": "Erneut versuchen",
         "conflict": "Das Briefing wurde während der Bearbeitung geändert. Lade zum Fortfahren die gespeicherte Version.",
@@ -15726,7 +15733,11 @@
             "recommended": "Empfohlen ({count, number})",
             "seasonal": "Saisonal ({count, number})",
             "otherShown": "Weitere Ideen ({count, number} angezeigt)"
-          }
+          },
+          "panUp": "Karte nach oben verschieben",
+          "panDown": "Karte nach unten verschieben",
+          "panLeft": "Karte nach links verschieben",
+          "panRight": "Karte nach rechts verschieben"
         },
         "historyShow": "Verlauf",
         "historyPaidTitle": "Positionen in bezahlten Prüfungen",
@@ -15932,7 +15943,7 @@
         "productSitePricing": "Ihr Preismodell: {model}",
         "productYourSite": "Ihre Website",
         "productSavedToast": "{name} zu Wettbewerbern hinzugefügt.",
-        "productSaveError": "Wettbewerber konnte nicht gespeichert werden.",
+        "productSaveError": "Dieser Wettbewerber konnte nicht gespeichert werden. Versuche es erneut.",
         "priceModelFree": "Kostenlos",
         "priceModelFreemium": "Freemium",
         "priceModelSubscription": "Abo",
@@ -16109,7 +16120,8 @@
           "noMatchForPage": "Keine Aktionen für diese Seite und diesen Filter.",
           "showAllPages": "Alle Seiten anzeigen",
           "searchConsoleAction": "{count, plural, one {# Search-Console-Aktion zu prüfen} other {# Search-Console-Aktionen zu prüfen}}",
-          "partialResearch": "Unvollständige Recherchephase: {stage}"
+          "partialResearch": "Unvollständige Recherchephase: {stage}",
+          "clearFilters": "Filter zurücksetzen"
         },
         "promotion": {
           "title": "Orte für Promotion",
@@ -16194,7 +16206,13 @@
         "previousValue": "Zuvor: {count}.",
         "checkInternal": "Prüfe, ob die Navigation und verwandte Seiten weiterhin auf diese URL verlinken.",
         "checkAnchor": "Prüfe den leeren Linktext in der Search Console. Kontrolliere an den Quelllinks den Linktext oder den Alternativtext von Bildern.",
-        "checkDomain": "Öffne diese Domain im Linkbericht und prüfe, welche deiner Seiten sie verlinkt."
+        "checkDomain": "Öffne diese Domain im Linkbericht und prüfe, welche deiner Seiten sie verlinkt.",
+        "verdicts": {
+          "PASS": "Bestanden",
+          "FAIL": "Fehlgeschlagen",
+          "NEUTRAL": "Neutral",
+          "VERDICT_UNSPECIFIED": "Nicht angegeben"
+        }
       },
       "planning": {
         "savedActions": "Gespeicherte Audit-Maßnahmen",
@@ -16253,7 +16271,8 @@
         "baseline": "Verlinkende Seiten in der Stichprobe: {count}. Keine vergleichbare frühere Stichprobe.",
         "donors": "Seiten mit einem Link hierher",
         "content": "(Link im Seiteninhalt)",
-        "sitemaps": "Sitemaps mit dieser Seite"
+        "sitemaps": "Sitemaps mit dieser Seite",
+        "httpStatus": "HTTP {status}"
       },
       "discovery": {
         "actionsHeading": "Aktionen in der Search Console",
@@ -16730,7 +16749,9 @@
           "title": "Starte dein erstes SEO-Audit",
           "titleProject": "Starte das erste SEO-Audit dieses Projekts",
           "body": "Beginne mit einer öffentlichen Seite und füge weitere Seiten später hinzu. Dein Agent verfolgt Rankings, findet Probleme auf Seiten und entwirft Korrekturen. Du gibst jede einzeln frei."
-        }
+        },
+        "emptyCursorTitle": "Keine Audits auf dieser Seite",
+        "emptyCursorBody": "Diese Ergebnisseite ist leer oder nicht mehr verfügbar. Kehre zum Anfang der Liste zurück."
       },
       "chat": {
         "title": "SEO-Agent fragen",
@@ -16819,7 +16840,7 @@
         "switchFor": "Konto wechseln: {provider}",
         "notConnected": "Nicht verbunden"
       },
-      "unavailableTitle": "SEO ist in diesem Workspace nicht verfügbar",
+      "unavailableTitle": "SEO in diesem Workspace nicht verfügbar",
       "unavailableBody": "Dieses Audit oder diese Auswahl ist im aktuellen Workspace nicht verfügbar. Prüfe den Workspace in der Seitenleiste oder öffne die Audit-Liste.",
       "auditNotHereTitle": "Dieses Audit ist in diesem Workspace nicht verfügbar",
       "projectNotHereTitle": "Dieses Projekt ist in diesem Workspace nicht verfügbar",
@@ -17399,7 +17420,7 @@
         "checkLeft": "Noch etwa {minutes, plural, one {# Minute} other {# Minuten}} (Schätzung).",
         "checkLate": "Es dauert länger als üblich.",
         "checkAttentionBadge": "Braucht Aufmerksamkeit",
-        "checkAttention": "Die Aufgabe wartet auf dich.",
+        "checkAttention": "Die zugehörige Aufgabe wartet auf dich.",
         "checkRejected": "Der letzte Bericht konnte nicht gespeichert werden. Seine Aufgabe ist noch offen: Warte, bis sie fertig ist, oder brich sie ab.",
         "checkRejectedHidden": "Der letzte Bericht konnte nicht gespeichert werden. Seine Aufgabe ist noch offen.",
         "checkProgress": "Fortschritt der Prüfung (Schätzung)",
@@ -17510,7 +17531,7 @@
           "help": "Das Audit hat diesen Text geschrieben. Lies ihn und die Regeln des Ortes, bevor du ihn veröffentlichst.",
           "copy": "Text kopieren",
           "copied": "Text kopiert",
-          "copyError": "Der Text konnte nicht kopiert werden"
+          "copyError": "Der Text konnte nicht kopiert werden. Markiere den Text und kopiere ihn manuell."
         },
         "links": {
           "title": "Wo du das Produkt zeigst",
@@ -17739,7 +17760,7 @@
         },
         "request": "Anfrage kopieren",
         "copied": "Anfrage kopiert. Sende sie an das Sokosumi-Team.",
-        "copyFailed": "Die Anfrage konnte nicht kopiert werden.",
+        "copyFailed": "Die Anfrage konnte nicht kopiert werden. Markiere den Text und kopiere ihn manuell.",
         "summary": {
           "title": "Deine Aufgaben",
           "site": "Vollständige Website-Crawls und Migrationen planen.",
@@ -18278,7 +18299,7 @@
         "olderReport": "This report is from before this check.",
         "stopped": "The crawl stopped before it read each page and link.",
         "undecided": "Not determined: {count} checks",
-        "openPage": "show the Audit's checks of this page",
+        "openPage": "Prüfungen des Audits für diese Seite anzeigen",
         "copy": {
           "button": "Copy agent instructions",
           "lead": "Fix this problem that the site crawl found on the website. Change only what it names, then run the site audit again.",

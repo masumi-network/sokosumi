@@ -4,7 +4,7 @@ import type { ProjectSeoAction } from "@sokosumi/core-client";
 import { ArrowRight, SearchCheck } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { taskHref } from "@/app/tasks/utils/task-href";
 import { Button } from "@/components/ui/button";
 import { DialogTitle } from "@/components/ui/dialog";
@@ -86,6 +86,18 @@ export function SeoActionDetail({
   const finding = useSeoActionFinding(action, model);
   const check = useSeoActionCheck(action, model);
   const checkNoteId = useId();
+  const [busy, setBusy] = useState<"dismiss" | "review" | "check" | null>(null);
+  async function runBusy(
+    kind: "dismiss" | "review" | "check",
+    task: () => Promise<unknown> | undefined,
+  ) {
+    setBusy(kind);
+    try {
+      await task();
+    } finally {
+      setBusy((current) => (current === kind ? null : current));
+    }
+  }
   // This note says where to move the waiting check on.
   const checkAttention =
     check.target.ok && check.canRequest ? check.attention : null;
@@ -287,9 +299,14 @@ export function SeoActionDetail({
             type="button"
             size="sm"
             variant="link"
-            className="text-muted-foreground h-auto p-0 text-xs"
-            loading={model.pending}
-            onClick={() => void model.setActionDismissed(action, !dismissed)}
+            className="hit-area text-muted-foreground h-auto p-0 text-xs"
+            loading={busy === "dismiss"}
+            disabled={model.pending && busy !== "dismiss"}
+            onClick={() =>
+              void runBusy("dismiss", () =>
+                model.setActionDismissed(action, !dismissed),
+              )
+            }
           >
             {dismissed ? t("actions.dismissed.restore") : t("actions.dismiss")}
           </Button>
@@ -298,23 +315,25 @@ export function SeoActionDetail({
       {/* The body gives up its room first, down to a floor: on a very short screen the whole dialog scrolls, so
           the buttons at the foot stay in reach. */}
       <div className="min-h-32 space-y-6 overflow-y-auto px-6 py-5 text-sm">
-        {action.decision && (
-          <h3 className="font-semibold" lang="en">
-            {report("actions.why")}
-          </h3>
-        )}
         {(problem || action.decision) && (
-          <p
-            lang="en"
-            className={cn(
-              "rounded-md border-s-4 px-4 py-3 whitespace-pre-wrap break-words",
-              tint.fill,
-              tint.edge,
+          <section className="space-y-1.5">
+            {action.decision && (
+              <h3 className="font-semibold" lang="en">
+                {report("actions.why")}
+              </h3>
             )}
-          >
-            {finding}
-            {problem?.footnote ? ` ${problem.footnote}` : null}
-          </p>
+            <p
+              lang="en"
+              className={cn(
+                "rounded-md border-s-4 px-4 py-3 whitespace-pre-wrap break-words",
+                tint.fill,
+                tint.edge,
+              )}
+            >
+              {finding}
+              {problem?.footnote ? ` ${problem.footnote}` : null}
+            </p>
+          </section>
         )}
         {findings.length ? (
           <DetailPart title={report("overview.findings")}>
@@ -355,7 +374,7 @@ export function SeoActionDetail({
                   <SeoCopyButton
                     text={action.edit.after}
                     label={t("actions.copyFix")}
-                    className="h-7"
+                    className="h-10 md:h-7"
                   />
                 }
               >
@@ -397,7 +416,7 @@ export function SeoActionDetail({
                     <SeoCopyButton
                       text={action.bodyDraft.after}
                       label={t("actions.copyDraft")}
-                      className="h-7"
+                      className="h-10 md:h-7"
                     />
                   }
                 >
@@ -559,46 +578,10 @@ export function SeoActionDetail({
       </p>
       <div
         className={cn(
-          "bg-senary flex flex-col gap-2 border-t px-6 py-4 sm:flex-row-reverse sm:justify-start",
+          "bg-senary flex flex-col-reverse gap-2 border-t px-6 py-4 sm:flex-row sm:justify-end",
           checkAttention && "border-t-0 pt-3",
         )}
       >
-        {action.followUpReview && model.data.availableActions.canEdit && (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            loading={model.pending}
-            onClick={() => void model.acknowledgeReview(action)}
-          >
-            {t("actions.markReviewed")}
-          </Button>
-        )}
-        <SeoActionTaskButton action={action} model={model} />
-        {/* A fix that is in place needs no Task: the free check of its page says whether it is. It can start
-            while other checks run. */}
-        {check.target.ok && check.canRequest ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            title={checkAttention ? undefined : t("fixCheck.help")}
-            aria-describedby={checkAttention ? checkNoteId : undefined}
-            loading={model.pending}
-            onClick={() => void check.request()}
-          >
-            <SearchCheck />
-            {!checkAttention && check.checking
-              ? t("fixCheck.checking")
-              : t("fixCheck.action")}
-          </Button>
-        ) : null}
-        {action.status !== "needs_review" && (
-          <SeoCopyButton
-            text={instructions}
-            label={t("actions.copyInstructions")}
-          />
-        )}
         {onShowInActions ? (
           <Button
             type="button"
@@ -610,6 +593,46 @@ export function SeoActionDetail({
             <ArrowRight aria-hidden className="size-3.5" />
           </Button>
         ) : null}
+        {action.status !== "needs_review" && (
+          <SeoCopyButton
+            text={instructions}
+            label={t("actions.copyInstructions")}
+          />
+        )}
+        {/* A fix that is in place needs no Task: the free check of its page says whether it is. It can start
+            while other checks run. */}
+        {check.target.ok && check.canRequest ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            title={checkAttention ? undefined : t("fixCheck.help")}
+            aria-describedby={checkAttention ? checkNoteId : undefined}
+            loading={busy === "check"}
+            disabled={model.pending && busy !== "check"}
+            onClick={() => void runBusy("check", () => check.request())}
+          >
+            <SearchCheck />
+            {!checkAttention && check.checking
+              ? t("fixCheck.checking")
+              : t("fixCheck.action")}
+          </Button>
+        ) : null}
+        <SeoActionTaskButton action={action} model={model} />
+        {action.followUpReview && model.data.availableActions.canEdit && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            loading={busy === "review"}
+            disabled={model.pending && busy !== "review"}
+            onClick={() =>
+              void runBusy("review", () => model.acknowledgeReview(action))
+            }
+          >
+            {t("actions.markReviewed")}
+          </Button>
+        )}
       </div>
     </>
   );

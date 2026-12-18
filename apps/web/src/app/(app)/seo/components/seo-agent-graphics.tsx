@@ -73,7 +73,7 @@ export function SeoAgentChartSwitch({
     >
       {/* The keyword searches lead: they show what the site can win, also before it gets clicks. */}
       <ToggleGroupItem value="keywords" className={CHART_SWITCH_ITEM_CLASS}>
-        <SEO_FIGURE_ICON.searches aria-hidden className="text-chart-4" />
+        <SEO_FIGURE_ICON.searches aria-hidden />
         {t("agent.chartKeywords")}
       </ToggleGroupItem>
       <ToggleGroupItem value="clicks" className={CHART_SWITCH_ITEM_CLASS}>

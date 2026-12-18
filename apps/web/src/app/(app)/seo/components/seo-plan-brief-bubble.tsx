@@ -310,7 +310,13 @@ export function SeoPlanBriefBubble({
         `[data-testid="seo-plan-lever-detail-${lever}"]`,
       );
       if (target instanceof HTMLElement) {
-        target.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        target.scrollIntoView({
+          behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)")
+            .matches
+            ? "auto"
+            : "smooth",
+          block: "nearest",
+        });
         target.focus({ preventScroll: true });
       }
     });
@@ -364,7 +370,7 @@ export function SeoPlanBriefBubble({
         <p
           className={cn(
             "text-muted-foreground flex items-center gap-2 px-1 text-xs font-medium",
-            inSheet ? "sm:ps-9.5" : "sm:ps-12",
+            inSheet ? "sm:ps-10.5" : "sm:ps-12",
           )}
         >
           <SeoAgentOrb interactive={false} className="size-5 sm:hidden" />
@@ -378,16 +384,11 @@ export function SeoPlanBriefBubble({
             inSheet ? "gap-2.5" : "gap-3.5 sm:pe-24",
           )}
         >
-          <SeoAgentOrb
-            className={cn(
-              "mt-1 hidden sm:block",
-              inSheet ? "size-7" : "size-8",
-            )}
-          />
+          <SeoAgentOrb className="mt-1 hidden size-8 sm:block" />
           <div
             className={cn(
               HOLDER_ITEM_CLASS,
-              "relative min-w-0 flex-1 rounded-3xl shadow-xs sm:rounded-tl-xs",
+              "relative min-w-0 flex-1 rounded-2xl shadow-xs sm:rounded-ss-xs",
             )}
           >
             <span
@@ -396,7 +397,7 @@ export function SeoPlanBriefBubble({
             />
             <div
               className={cn(
-                "min-w-0 overflow-hidden rounded-3xl sm:rounded-tl-xs",
+                "min-w-0 overflow-hidden rounded-2xl sm:rounded-ss-xs",
                 compact
                   ? "space-y-6 p-4 sm:p-5"
                   : "space-y-6 p-4 sm:space-y-8 sm:p-8",

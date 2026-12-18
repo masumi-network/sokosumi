@@ -358,7 +358,7 @@ export function SeoPageLink({
       rel="noopener noreferrer"
       // The break points split the text; the name stays the whole address.
       aria-label={label || url}
-      title={path ? url : undefined}
+      title={path || clamp ? url : undefined}
       className={cn(
         "inline-flex max-w-full min-w-0 items-start gap-1 underline-offset-4 hover:underline",
         quiet ? "text-muted-foreground text-xs" : "text-sm",
@@ -471,7 +471,7 @@ export function SeoBarNumber({ value, max }: { value: number; max: number }) {
   return (
     <span
       lang="en"
-      className="inline-flex flex-col items-end gap-1 max-sm:items-start"
+      className="inline-flex flex-col items-end gap-1 tabular-nums max-sm:items-start"
     >
       {format.number(value)}
       {max > 0 ? (
@@ -510,6 +510,7 @@ export function SeoPageText({
   if (skipPrimary && seoIsOnlyPrimary(workspace, url)) return null;
   return (
     <bdi
+      title={oneLine ? url : undefined}
       className={cn(
         "text-muted-foreground block text-xs [overflow-wrap:anywhere]",
         oneLine && "max-sm:truncate",

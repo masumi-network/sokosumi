@@ -114,6 +114,20 @@ export function SeoWorkspaceHeader({
             // A workspace without a name still opens with the page's one h1.
             <h1 className="sr-only">{t("title")}</h1>
           )}
+          {/* Find on this page has no row of its own: its field opens from here. */}
+          <div className="col-start-2 row-start-2 flex flex-nowrap items-center gap-1">
+            <ProjectFindButton
+              label={tSearch("find")}
+              className="md:inline-flex"
+            />
+            <SeoWorkspaceMenu
+              listProjectId={listProjectId}
+              versions={versions}
+              key={model.viewerKey}
+              model={model}
+              unavailable={unavailable}
+            />
+          </div>
           {/* One page in view: its URL says more than a count. */}
           <div className="col-span-2 row-start-3 min-w-0 empty:hidden">
             {pagePicker ? (
@@ -131,20 +145,6 @@ export function SeoWorkspaceHeader({
               </p>
             )}
           </div>
-        </div>
-        {/* Find on this page has no row of its own: its field opens from here. */}
-        <div className="col-start-2 row-start-2 flex flex-nowrap items-center gap-1">
-          <ProjectFindButton
-            label={tSearch("find")}
-            className="md:inline-flex"
-          />
-          <SeoWorkspaceMenu
-            listProjectId={listProjectId}
-            versions={versions}
-            key={model.viewerKey}
-            model={model}
-            unavailable={unavailable}
-          />
         </div>
       </div>
       {/* One group of notices; it takes no room when none shows. */}

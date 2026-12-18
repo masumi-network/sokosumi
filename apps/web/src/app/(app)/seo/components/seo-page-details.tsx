@@ -46,7 +46,7 @@ type Diagnostic = ReturnType<typeof seoOverviewModel>["diagnostics"][number];
 
 /** Gold marks a counted suggestion (the newest value outside a tool range), grey a note or any other value. */
 const PAGE_DETAIL_MARK = {
-  suggestion: "bg-chart-3",
+  suggestion: "bg-foreground",
   note: "bg-chart-5",
   inside: "bg-chart-5",
 } as const;
@@ -513,7 +513,7 @@ export function SeoPageDetails({
       ))}
       {measures.length ? (
         <section className="space-y-3">
-          <h4 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+          <h4 className="text-muted-foreground text-xs font-medium">
             {t("overview.pageMeasurements")}
           </h4>
           <ul className="divide-border divide-y">

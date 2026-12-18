@@ -48,7 +48,7 @@ export function SeoActionsQueueFilters({
           <fieldset
             className={cn(
               SEGMENTED_CONTROL_CLASS_NAME,
-              "scroll-edge-x min-w-0 overflow-x-auto max-sm:flex max-sm:w-full",
+              "bg-quaternary scroll-edge-x min-w-0 overflow-x-auto max-sm:flex max-sm:w-full",
             )}
           >
             <legend className="sr-only">

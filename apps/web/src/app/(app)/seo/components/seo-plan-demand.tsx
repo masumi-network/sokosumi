@@ -112,18 +112,17 @@ export function SeoPlanDemandSignal({
                 row.countryCode,
                 row.languageCode,
               ])}
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 text-xs"
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-2 text-xs"
             >
               <button
                 type="button"
                 lang="en"
-                title={row.keyword}
                 onClick={() => {
                   model.setKeywordSearch(row.keyword);
                   void model.setFilters({ tab: "keywords" });
                   onSelectKeyword?.();
                 }}
-                className="text-foreground focus-visible:ring-ring hit-area min-w-0 truncate rounded-sm text-left text-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2"
+                className="text-foreground focus-visible:ring-ring inline-flex min-h-10 min-w-0 items-center rounded-sm text-start text-sm font-medium break-words underline-offset-4 outline-none hover:underline focus-visible:ring-2 md:min-h-8"
               >
                 {row.keyword}
               </button>
@@ -151,7 +150,7 @@ export function SeoPlanDemandSignal({
                       onClick={(event) =>
                         onOpenStep(linked.step, event.currentTarget)
                       }
-                      className="text-foreground focus-visible:ring-ring hit-area rounded-sm font-medium underline underline-offset-4 outline-none focus-visible:ring-2"
+                      className="text-foreground focus-visible:ring-ring inline-flex min-h-10 items-center rounded-sm font-medium underline underline-offset-4 outline-none focus-visible:ring-2 md:min-h-8"
                     >
                       {ui("planMessage.demand.planStep", {
                         number: linked.number,

@@ -58,6 +58,12 @@ it("shows Google processing errors, the scoped inspection sample and its source 
   expect(
     screen.getByText("Page URLs reported in this sitemap: 41."),
   ).toBeDefined();
+  expect(
+    screen.getByText("Google returned 1 sitemap records on Nov 20, 2026."),
+  ).toBeDefined();
+  expect(
+    screen.getByText("Last downloaded by Google: Nov 20, 2026."),
+  ).toBeDefined();
   expect(screen.getByText("Fix entries Google could not read.")).toBeDefined();
   expect(screen.getByText("https://example.test/guide")).toBeDefined();
 });
