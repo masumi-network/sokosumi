@@ -1789,7 +1789,11 @@
       "expired": "Diese Registrierung mit X ist abgelaufen. Starte erneut mit X, um einen neuen Code zu erhalten.",
       "restart": "Neu starten",
       "signIn": "Anmelden",
-      "alreadyRegistered": "E-Mail-Adresse bereits registriert"
+      "alreadyRegistered": "E-Mail-Adresse bereits registriert",
+      "titleCmo": "Bestätige deine E-Mail",
+      "descriptionCmo": "Gib die E-Mail für dein CMO.xyz-Konto ein. Wir schicken dir einen Code.",
+      "expiredCmo": "Diese Registrierung ist abgelaufen. Starte neu, um einen neuen Code zu erhalten.",
+      "signInCmo": "Anmelden"
     },
     "SignInError": {
       "xAccountExists": "Für diese E-Mail-Adresse gibt es bereits ein Sokosumi-Konto. Melde dich wie gewohnt an und verbinde X in den Kontoeinstellungen.",
@@ -1801,13 +1805,24 @@
       "title": "Anmeldung fehlgeschlagen",
       "code": "Fehlercode: {code}",
       "description": "Details: {description}",
-      "backToSignIn": "Zurück zur Anmeldung"
+      "backToSignIn": "Zurück zur Anmeldung",
+      "accountExistsCmo": "Für diese E-Mail gibt es schon ein CMO.xyz-Konto. Melde dich wie gewohnt an."
     },
     "SignInMethodsRemoved": {
       "title": "Deine bisherigen Anmeldemethoden wurden entfernt",
       "description": "Du hast dich mit einem Code angemeldet. Aus Sicherheitsgründen haben wir dein bisheriges Passwort und deine Google-/Microsoft-Verknüpfungen entfernt. Lege in deinem Konto ein neues Passwort fest.",
       "setPassword": "Neues Passwort festlegen",
       "continue": "Weiter"
+    },
+    "ClaudeTermsSignUp": {
+      "title": "Erstelle dein CMO.xyz-Konto",
+      "description": "Du hast dich mit Claude angemeldet. Erstelle ein Konto, um CMO.xyz fertig zu verbinden.",
+      "createAccount": "Konto erstellen",
+      "differentLogin": "Anders anmelden",
+      "expired": "Diese Registrierung ist abgelaufen. Starte neu, um CMO.xyz zu verbinden.",
+      "restart": "Neu starten",
+      "signIn": "Anmelden",
+      "error": "Wir konnten dein Konto nicht erstellen. Bitte versuche es erneut."
     }
   },
   "App": {

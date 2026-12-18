@@ -145,6 +145,7 @@ vi.mock("react-social-login-buttons", () => ({
   GoogleLoginButton: MockSocialButton,
   MicrosoftLoginButton: MockSocialButton,
   XLoginButton: MockSocialButton,
+  createButton: () => MockSocialButton,
 }));
 
 describe("SocialButtons", () => {
@@ -167,6 +168,43 @@ describe("SocialButtons", () => {
       );
     },
   );
+  it("shows Claude first, only when the page asks for it", async () => {
+    const { rerender } = render(<SocialButtons xSignInEnabled />);
+    expect(
+      screen.queryByRole("button", { name: "continue-with-Claude" }),
+    ).not.toBeInTheDocument();
+
+    rerender(<SocialButtons xSignInEnabled claudeSignInEnabled />);
+    const buttons = screen.getAllByRole("button");
+    expect(buttons[0]).toHaveTextContent("continue-with-Claude");
+    expect(buttons[0]?.querySelector("svg")).toBeInTheDocument();
+
+    await userEvent.click(buttons[0] as HTMLElement);
+    expect(mockSocialSignIn).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ provider: "claude" }),
+    );
+  });
+
+  it("never starts the Claude sign-in by itself", () => {
+    render(<SocialButtons claudeSignInEnabled />);
+
+    expect(mockSocialSignIn).not.toHaveBeenCalled();
+  });
+
+  it("lets the person pick again when the Claude sign-in cannot start", async () => {
+    mockSocialSignIn.mockResolvedValue({ error: { message: "Provider off" } });
+    render(<SocialButtons claudeSignInEnabled />);
+    const claude = screen.getByRole("button", { name: "continue-with-Claude" });
+
+    await userEvent.click(claude);
+
+    expect(mockToastError).toHaveBeenCalledWith("Provider off");
+    await waitFor(() => expect(claude).toBeEnabled());
+    expect(
+      screen.getByRole("button", { name: "continue-with-Google" }),
+    ).toBeEnabled();
+  });
+
   beforeEach(() => {
     mockSocialSignIn.mockReset();
     mockSocialSignIn.mockResolvedValue({});
