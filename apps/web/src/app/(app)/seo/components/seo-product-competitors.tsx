@@ -47,6 +47,7 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
   const t = useTranslations("App.Seo");
   const format = useFormatter();
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [trackingId, setTrackingId] = useState<string | null>(null);
   const raw = model.data.productCompetitors ?? [];
   const projectId = model.data.projectId;
   const competitorsHref = projectId
@@ -386,7 +387,10 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
                           type="button"
                           variant="ghost"
                           size="sm"
-                          disabled={savingId !== null}
+                          loading={savingId === competitor.id}
+                          disabled={
+                            savingId !== null && savingId !== competitor.id
+                          }
                           onClick={() => {
                             void saveToProjectCompetitors(competitor);
                           }}
@@ -413,19 +417,27 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
                           type="button"
                           variant="outline"
                           size="sm"
-                          disabled={model.pending}
+                          loading={trackingId === competitor.id}
+                          disabled={
+                            (model.pending || trackingId !== null) &&
+                            trackingId !== competitor.id
+                          }
                           onClick={() => {
                             if (!competitor.websiteUrl) return;
-                            void model.execute({
-                              kind: "save_competitor",
-                              body: {
-                                url: competitor.websiteUrl,
-                                confirmed: true,
-                                ...(existingVersion !== null
-                                  ? { expectedVersion: existingVersion }
-                                  : {}),
-                              },
-                            });
+                            const url = competitor.websiteUrl;
+                            setTrackingId(competitor.id);
+                            void Promise.resolve(
+                              model.execute({
+                                kind: "save_competitor",
+                                body: {
+                                  url,
+                                  confirmed: true,
+                                  ...(existingVersion !== null
+                                    ? { expectedVersion: existingVersion }
+                                    : {}),
+                                },
+                              }),
+                            ).finally(() => setTrackingId(null));
                           }}
                         >
                           <Plus className="size-3.5" aria-hidden />

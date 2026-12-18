@@ -181,12 +181,18 @@ export function SeoMonitorRow({
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
-              disabled={!row.canSave || row.pending}
+              loading={row.busy === "save"}
+              disabled={!row.canSave || (row.pending && row.busy !== "save")}
               onClick={() => void row.save()}
             >
               {t("saveRule")}
             </Button>
-            <Button size="sm" variant="ghost" onClick={row.cancelEdit}>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={row.pending}
+              onClick={row.cancelEdit}
+            >
               {t("cancel")}
             </Button>
           </div>
@@ -199,7 +205,8 @@ export function SeoMonitorRow({
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={row.pending}
+                  loading={row.busy === "runNow"}
+                  disabled={row.pending && row.busy !== "runNow"}
                   onClick={() => void row.runNow()}
                 >
                   {t("runNow")}
@@ -208,7 +215,10 @@ export function SeoMonitorRow({
               <Button
                 size="sm"
                 variant="ghost"
-                disabled={row.pending}
+                loading={row.busy === "pause" || row.busy === "resume"}
+                disabled={
+                  row.pending && row.busy !== "pause" && row.busy !== "resume"
+                }
                 onClick={() =>
                   void row.changeState(
                     monitor.state === "PAUSED" ? "resume" : "pause",
@@ -229,7 +239,12 @@ export function SeoMonitorRow({
               ) : null}
               <AlertDialog>
                 <AlertDialogTrigger asChild>
-                  <Button size="sm" variant="ghost" disabled={row.pending}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    loading={row.busy === "end"}
+                    disabled={row.pending && row.busy !== "end"}
+                  >
                     {t("end")}
                   </Button>
                 </AlertDialogTrigger>
@@ -243,6 +258,7 @@ export function SeoMonitorRow({
                   <AlertDialogFooter>
                     <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
                     <AlertDialogAction
+                      loading={row.busy === "end"}
                       className={buttonVariants({ variant: "destructive" })}
                       onClick={() => void row.changeState("end")}
                     >
@@ -255,7 +271,7 @@ export function SeoMonitorRow({
           ) : null}
           <Link
             href={`/schedules/${encodeURIComponent(monitor.id)}`}
-            className="text-muted-foreground hover:text-foreground py-1 text-xs underline underline-offset-4"
+            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring focus-visible:ring-offset-background rounded-sm py-1 text-xs underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
           >
             {t("manage")}
           </Link>

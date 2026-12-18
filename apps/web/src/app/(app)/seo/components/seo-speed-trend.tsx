@@ -96,7 +96,7 @@ export function SeoSpeedTrend({
                   x2={WIDTH}
                   y1={limit}
                   y2={limit}
-                  className="stroke-border"
+                  className="stroke-muted-foreground"
                   strokeDasharray="4 3"
                   vectorEffect="non-scaling-stroke"
                 />

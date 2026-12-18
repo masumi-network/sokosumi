@@ -15,3 +15,14 @@
     scroll-padding-block-end: 5rem;
   }
 }
+
+/* Reserve top scroll clearance for the SEO workspace's sticky tab bar on all tabs (including Agent where SeoAskButton is unmounted). */
+:where([data-seo-ask-button], [data-seo-sticky-tabs]) main[data-app-main] {
+  scroll-padding-block-start: 3.5rem;
+}
+
+@media (width >= 48rem) {
+  :where([data-seo-ask-button], [data-seo-sticky-tabs]) main[data-app-main] {
+    scroll-padding-block-start: 4.5rem;
+  }
+}

@@ -4,13 +4,15 @@ import type {
   SeoConsoleExportInput,
   SeoConsoleExportSummary,
 } from "@sokosumi/core-client";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useSession } from "@/lib/auth/auth.client";
 import type { SeoOwner } from "@/lib/seo/owner";
 import { SeoField, SeoSelect } from "./seo-form-fields";
+import { SeoFoldSummary } from "./seo-shared";
 import { useSeoConsoleExports } from "./use-seo-console-exports";
 
 type Reason = Extract<
@@ -36,6 +38,20 @@ const metrics = [
   "anchorLinks",
 ] as const satisfies readonly (keyof SeoConsoleExportSummary["entries"][number]["counts"])[];
 
+const KNOWN_VERDICTS = new Set([
+  "PASS",
+  "FAIL",
+  "NEUTRAL",
+  "VERDICT_UNSPECIFIED",
+] as const);
+type VerdictKey = "PASS" | "FAIL" | "NEUTRAL" | "VERDICT_UNSPECIFIED";
+
+function verdictKeyOf(verdict: string | null | undefined): VerdictKey {
+  return verdict && KNOWN_VERDICTS.has(verdict as VerdictKey)
+    ? (verdict as VerdictKey)
+    : "VERDICT_UNSPECIFIED";
+}
+
 export function SeoConsoleExports({
   owner,
   taskId,
@@ -49,7 +65,7 @@ export function SeoConsoleExports({
   if (!session?.user.id) return null;
   return (
     <details onToggle={(event) => setOpened(event.currentTarget.open)}>
-      <summary className="cursor-pointer font-medium">{t("title")}</summary>
+      <SeoFoldSummary className="font-medium">{t("title")}</SeoFoldSummary>
       {opened && (
         <ConsoleExportForm
           key={JSON.stringify([
@@ -80,7 +96,16 @@ function ConsoleExportForm({
   organizationId: string | null;
 }) {
   const t = useTranslations("App.Seo.consoleExports");
+  const tSeo = useTranslations("App.Seo");
+  const format = useFormatter();
   const id = useId();
+  const formatDay = (value: string) => {
+    const parsed = /^\d{4}-\d{2}-\d{2}$/.test(value)
+      ? new Date(`${value}T12:00:00Z`)
+      : new Date(value);
+    if (Number.isNaN(parsed.getTime())) return value;
+    return format.dateTime(parsed, { dateStyle: "medium", timeZone: "UTC" });
+  };
   const [kind, setKind] =
     useState<SeoConsoleExportInput["kind"]>("linked_pages");
   const [reason, setReason] = useState<Reason>("discovered_not_indexed");
@@ -179,7 +204,7 @@ function ConsoleExportForm({
           {t("import")}
         </Button>
         {upload.isError && (
-          <p role="alert">
+          <p role="alert" className="text-destructive">
             {t(
               upload.error.message === "409"
                 ? "conflict"
@@ -191,7 +216,30 @@ function ConsoleExportForm({
         )}
         {upload.isSuccess && <p role="status">{t("saved")}</p>}
       </form>
-      {reports.isError && <p role="alert">{t("unavailable")}</p>}
+      {reports.isPending && (
+        <div role="status" className="space-y-2 border-t pt-2">
+          <p className="sr-only">{tSeo("loading")}</p>
+          <Skeleton className="h-4 w-40" />
+          <Skeleton className="h-16 w-full" />
+        </div>
+      )}
+      {reports.isError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2"
+        >
+          <p className="text-destructive">{t("unavailable")}</p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            loading={reports.isFetching}
+            onClick={() => void reports.refetch()}
+          >
+            {tSeo("retry")}
+          </Button>
+        </div>
+      )}
       {!reports.isError &&
         !reports.isFetching &&
         reports.data?.map((report) => (
@@ -201,10 +249,13 @@ function ConsoleExportForm({
           >
             <h4 className="font-medium">{t(report.reason ?? report.kind)}</h4>
             <p>
-              {t("sample", { date: report.date, count: report.sampleSize })}
+              {t("sample", {
+                date: formatDay(report.date),
+                count: report.sampleSize,
+              })}
             </p>
             {report.previousDate && (
-              <p>{t("comparison", { date: report.previousDate })}</p>
+              <p>{t("comparison", { date: formatDay(report.previousDate) })}</p>
             )}
             {report.newInSample !== null &&
               report.absentFromSample !== null && (
@@ -244,12 +295,13 @@ function ConsoleExportForm({
                     <p>
                       {entry.inspection.status === "observed"
                         ? t("inspection", {
-                            date: entry.inspection.checkedAt,
-                            verdict:
-                              entry.inspection.verdict ?? "VERDICT_UNSPECIFIED",
+                            date: formatDay(entry.inspection.checkedAt),
+                            verdict: t(
+                              `verdicts.${verdictKeyOf(entry.inspection.verdict)}`,
+                            ),
                           })
                         : t("inspectionUnavailable", {
-                            date: entry.inspection.checkedAt,
+                            date: formatDay(entry.inspection.checkedAt),
                           })}
                     </p>
                   )}

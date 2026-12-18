@@ -49,7 +49,7 @@ export function SeoStatisticsDialog({
         // opened for one source focuses its section, so the next Tab reaches that source's control;
         // else the dialog itself. A control may still be loading here, so none is chosen.
         // The dialog takes the focus as a place to start from, not as a control: no ring round all of it.
-        className="outline-none"
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain outline-none"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           const content = event.currentTarget as HTMLElement | null;

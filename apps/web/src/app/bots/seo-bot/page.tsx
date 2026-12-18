@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 };
 
 const code =
-  "bg-muted rounded px-1.5 py-0.5 font-mono text-sm whitespace-nowrap";
+  "bg-muted box-decoration-clone rounded-sm px-1.5 py-0.5 font-mono text-sm [overflow-wrap:anywhere]";
 const block =
   "bg-muted overflow-x-auto rounded-lg p-4 font-mono text-sm leading-relaxed";
 

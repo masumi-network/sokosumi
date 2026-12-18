@@ -42,7 +42,7 @@ export function SeoRunDiffCard({ diff }: { diff: ProjectSeoRunDiff }) {
             aria-hidden
             className="text-muted-foreground size-3.5 shrink-0"
           />
-          <span lang="en" className="truncate">
+          <span lang="en" className="wrap-anywhere">
             {label}
           </span>
         </span>

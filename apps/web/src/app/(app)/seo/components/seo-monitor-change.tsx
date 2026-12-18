@@ -92,7 +92,7 @@ export function SeoMonitorChange({
     <Collapsible lang="en" className="text-xs">
       <CollapsibleTrigger
         aria-label={sentence}
-        className="group flex items-center gap-1 py-1 text-left"
+        className="group focus-visible:ring-ring focus-visible:ring-offset-background flex cursor-pointer items-center gap-1 rounded-sm py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
       >
         <span aria-hidden>
           {lead}

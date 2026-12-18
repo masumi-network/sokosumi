@@ -22,6 +22,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { useFocusWhen } from "@/hooks/effects/use-focus-when";
 import { TaskScheduleEndsMode } from "@/lib/types/task-schedule";
 import { cn } from "@/lib/utils";
 import {
@@ -39,7 +40,7 @@ import {
 import { SeoBriefDialog } from "./seo-brief-dialog";
 import { SeoBriefControl, SeoBriefDetails } from "./seo-brief-summary";
 import { SeoFocusPages } from "./seo-focus-pages";
-import { SeoField, SeoSelect } from "./seo-form-fields";
+import { SeoField, SeoSelect, seoFieldHelpId } from "./seo-form-fields";
 import {
   SEO_ANALYSIS_MODULES,
   SEO_COUNTRIES,
@@ -82,7 +83,41 @@ export function SeoAnalysisDialog({
   const t = useTranslations("App.Seo");
   const form = useSeoAnalysisForm(model, monitor);
   const formElement = useRef<HTMLFormElement>(null);
+  const scheduleElement = useRef<HTMLDivElement>(null);
   const formId = useId();
+  const validationErrorId = useId();
+  useFocusWhen(
+    () => {
+      if (form.invalidField === "language") {
+        return formElement.current?.querySelector<HTMLElement>(
+          "#seo-analysis-language",
+        );
+      }
+      if (form.invalidField === "keywords") {
+        return formElement.current?.querySelector<HTMLElement>(
+          "#seo-analysis-keywords",
+        );
+      }
+      if (form.invalidField === "devices") {
+        return formElement.current?.querySelector<HTMLElement>(
+          "#seo-device-mobile",
+        );
+      }
+      if (form.invalidField === "modules") {
+        return formElement.current?.querySelector<HTMLElement>(
+          '[id^="seo-module-"]',
+        );
+      }
+      if (form.invalidField === "schedule") {
+        return scheduleElement.current?.querySelector<HTMLElement>(
+          'input:not([type="hidden"]):not(:disabled), button:not(:disabled), [role="radio"]:not([aria-disabled="true"])',
+        );
+      }
+      return null;
+    },
+    Boolean(form.validationError && form.invalidField),
+    { deferToFrame: true, resetKey: form.validationAttempt },
+  );
   const [editingBrief, setEditingBrief] = useState(false);
   // The share box of the brief summary unticks once; the dialog holds no way to put the consent back.
   const [keepSetupSelection, setKeepSetupSelection] = useState(true);
@@ -178,8 +213,17 @@ export function SeoAnalysisDialog({
         id="seo-analysis-keywords"
         name="keywords"
         rows={3}
+        aria-invalid={form.invalidField === "keywords" || undefined}
+        aria-describedby={
+          form.invalidField === "keywords" && form.validationError
+            ? `${seoFieldHelpId("seo-analysis-keywords")} ${validationErrorId}`
+            : seoFieldHelpId("seo-analysis-keywords")
+        }
         value={market.keywords}
-        onChange={(event) => market.setKeywords(event.target.value)}
+        onChange={(event) => {
+          form.clearValidationError();
+          market.setKeywords(event.target.value);
+        }}
       />
     </SeoField>
   );
@@ -265,7 +309,16 @@ export function SeoAnalysisDialog({
             oneOffFull ? "space-y-3" : "space-y-6",
           )}
           // A closed field the browser refuses cannot take focus: open the fields so its message shows.
-          onInvalidCapture={() => form.setOptionsOpen(true)}
+          onInvalidCapture={(event) => {
+            form.setOptionsOpen(true);
+            const target = event.target;
+            if (
+              target instanceof HTMLElement &&
+              target === event.currentTarget.querySelector(":invalid")
+            ) {
+              requestAnimationFrame(() => target.focus());
+            }
+          }}
           onSubmit={(event) => {
             event.preventDefault();
             void form.submit(new FormData(event.currentTarget));
@@ -387,7 +440,7 @@ export function SeoAnalysisDialog({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="text-muted-foreground -ml-2"
+                  className="text-muted-foreground -ms-2"
                   aria-expanded={form.optionsOpen}
                   aria-controls={OPTIONS_ID}
                   onClick={() => form.setOptionsOpen((open) => !open)}
@@ -496,13 +549,22 @@ export function SeoAnalysisDialog({
                     <Input
                       id="seo-analysis-language"
                       name="languageCode"
-                      value={market.languageCode}
-                      onChange={(event) =>
-                        market.setLanguageCode(event.target.value)
+                      aria-invalid={
+                        form.invalidField === "language" || undefined
                       }
+                      aria-describedby={
+                        form.invalidField === "language" && form.validationError
+                          ? validationErrorId
+                          : undefined
+                      }
+                      value={market.languageCode}
+                      onChange={(event) => {
+                        form.clearValidationError();
+                        market.setLanguageCode(event.target.value);
+                      }}
                       required
-                      pattern="[a-z]{2}"
-                      maxLength={2}
+                      pattern="[a-z]{2,3}(-[A-Z]{2})?"
+                      maxLength={6}
                     />
                   </SeoField>
                 </div>
@@ -609,7 +671,7 @@ export function SeoAnalysisDialog({
                 />
               ))}
           {monitor ? (
-            <div className="space-y-4">
+            <div ref={scheduleElement} className="space-y-4">
               <TaskScheduleWhen
                 value={form.when}
                 onChange={form.setWhen}
@@ -624,7 +686,15 @@ export function SeoAnalysisDialog({
                 className="space-y-5"
               />
               {form.tooOften ? (
-                <p role="alert" className="text-destructive text-xs">
+                <p
+                  id={
+                    form.invalidField === "schedule"
+                      ? validationErrorId
+                      : undefined
+                  }
+                  role="alert"
+                  className="text-destructive text-xs"
+                >
                   {t("monitor.onceADay")}
                 </p>
               ) : null}
@@ -656,6 +726,21 @@ export function SeoAnalysisDialog({
               {t("statistics.propertiesLoading")}
             </p>
           ) : null}
+          {form.focusPlan?.audits.length === 0 ? (
+            <p role="status" className="text-muted-foreground text-sm">
+              {t("selectPagesLimit", { count: SEO_MAX_PAGES })}
+            </p>
+          ) : null}
+          {form.validationError &&
+          !(monitor && form.tooOften && form.invalidField === "schedule") ? (
+            <p
+              id={validationErrorId}
+              role="alert"
+              className="text-destructive text-sm"
+            >
+              {form.validationError}
+            </p>
+          ) : null}
           {form.staleGoal ? (
             <p role="alert" className="text-destructive text-sm">
               {t("setup.goal.reviewChanged")}
@@ -665,44 +750,11 @@ export function SeoAnalysisDialog({
         {/* Insets start inside the dialog padding, so the negative margins set the footer on the dialog edge. */}
         {/* Below the scrolling form, not over it: a sticky footer covered the focused field under it. */}
         <DialogFooter
-          className={cn(SEO_SCROLL_DIALOG_FOOTER_CLASS, "sm:items-center")}
+          className={cn(
+            SEO_SCROLL_DIALOG_FOOTER_CLASS,
+            "flex-col sm:flex-row sm:items-center sm:justify-between",
+          )}
         >
-          {/* The close button and Escape leave the form; a Cancel beside the submit said it twice. */}
-          {blocked || form.staleGoal ? (
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={model.pending}
-              onClick={() => model.setDialog(null)}
-            >
-              {t("analysis.returnToAudit")}
-            </Button>
-          ) : null}
-          {/* The one commit of the dialog wears the one brand fill, as every Sokosumi form's submit. */}
-          <Button
-            type="submit"
-            form={formId}
-            variant="primary"
-            loading={model.pending || form.selectingProperty}
-            disabled={
-              blocked ||
-              form.selectingProperty ||
-              form.staleGoal ||
-              form.focusPlan?.audits.length === 0 ||
-              model.pending ||
-              (monitor && !form.rule) ||
-              !form.workspace.scope.pageIds.length ||
-              form.workspace.scope.pageIds.length > SEO_MAX_PAGES
-            }
-          >
-            {monitor ? <CalendarClock /> : <Play />}
-            {/* The kind is in the button's name: "Run 2 full audits", or "Schedule full audit" for a schedule. */}
-            {monitor
-              ? t(`monitor.schedule.${form.kind}`)
-              : full
-                ? title
-                : t(`analysis.start.${form.kind}`)}
-          </Button>
           {/* The price once, by the one button it is for: no label, no total, no fine print. A schedule says its
                 runs and its price in the summary card, so the footer stays empty there. Last in the markup so the
                 reversed phone column puts it over the button; first in the row from sm. Always mounted, so a price
@@ -714,6 +766,41 @@ export function SeoAnalysisDialog({
             pages={form.workspace.pages}
             fallbackPrice={price}
           />
+          <div className="flex flex-col-reverse gap-2 sm:ms-auto sm:flex-row sm:items-center">
+            {/* The close button and Escape leave the form; a Cancel beside the submit said it twice. */}
+            {blocked || form.staleGoal ? (
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={model.pending}
+                onClick={() => model.setDialog(null)}
+              >
+                {t("analysis.returnToAudit")}
+              </Button>
+            ) : null}
+            {/* The one commit of the dialog wears the one brand fill, as every Sokosumi form's submit. */}
+            <Button
+              type="submit"
+              form={formId}
+              variant="primary"
+              loading={model.pending || form.selectingProperty}
+              disabled={
+                blocked ||
+                form.staleGoal ||
+                form.focusPlan?.audits.length === 0 ||
+                !form.workspace.scope.pageIds.length ||
+                form.workspace.scope.pageIds.length > SEO_MAX_PAGES
+              }
+            >
+              {monitor ? <CalendarClock /> : <Play />}
+              {/* The kind is in the button's name: "Run 2 full audits", or "Schedule full audit" for a schedule. */}
+              {monitor
+                ? t(`monitor.schedule.${form.kind}`)
+                : full
+                  ? title
+                  : t(`analysis.start.${form.kind}`)}
+            </Button>
+          </div>
         </DialogFooter>
         {form.warning ? (
           <SeoSearchConsoleWarning

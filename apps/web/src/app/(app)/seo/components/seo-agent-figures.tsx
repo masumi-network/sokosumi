@@ -59,12 +59,12 @@ function Figure({
         data-testid={testId}
         title={title}
         className={cn(
-          // A figure is about 28px high: the wrap gap keeps two rows of figures apart, with no hit area over the next.
+          // A figure is about 28px high: keep the painted pill compact while `hit-area` meets the touch target.
           "focus-visible:ring-ring press cursor-pointer font-medium tabular-nums outline-none hover:brightness-95 focus-visible:ring-2 forced-colors:border",
           tile
             ? // One quiet surface for every tile: in the summary the colour of a chart says nothing.
-              "bg-senary relative flex size-full flex-col items-start gap-2 rounded-xl px-3.5 py-3 pe-8 text-left text-xs leading-snug"
-            : "inline-flex min-h-7 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs",
+              "bg-senary relative flex size-full flex-col items-start gap-2 rounded-xl px-3.5 py-3 pe-8 text-start text-xs leading-snug"
+            : "hit-area inline-flex min-h-7 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs",
           !tile && tint,
         )}
         onClick={onOpen}

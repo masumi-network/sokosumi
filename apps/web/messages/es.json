@@ -8520,7 +8520,10 @@
             "keyword_labels": "Etiquetas de palabras clave",
             "finish_documents": "Finalizar documentos",
             "categoryRead": "Categoría"
-          }
+          },
+          "loadFailed": "No se pudo cargar esta ejecución.",
+          "retryAction": "Reintentar",
+          "stepTiming": "Iniciado tras {start}, duración {duration}"
         },
         "recoverySummary": "Recuperación de páginas",
         "recoveryBrightData": "Bright Data",
@@ -8678,7 +8681,7 @@
           "workerOverdue": "Abre la tarea. Busca un informe o un error de entrega en el último evento del agente.",
           "workerFailed": "Lee abajo el último mensaje del agente y luego abre la tarea.",
           "auditFailed": "Lee abajo el motivo del fallo en Core y luego abre la tarea.",
-          "reportRejected": "La importación terminó con HTTP 400, 403, 404, 409 o 422. Core guarda solo este motivo fijo, no el estado. Abre la tarea para ver la importación rechazada. Comprueba que la persona solicitante aún tiene acceso al espacio de trabajo y un puesto asignado en la organización.",
+          "reportRejected": "La importación se detuvo con HTTP 400, 403, 404, 409 o 422. Core conserva solo este motivo fijo, no el estado. Abre la tarea para ver la importación rechazada. Comprueba que quien la solicitó siga teniendo acceso al espacio de trabajo y un puesto de organización asignado.",
           "reportMissing": "Abre la tarea y lee el último evento del agente.",
           "pageException": "Revisa abajo las páginas fallidas. El último evento del agente puede indicar la causa.",
           "pageFailureRate": "Revisa abajo las páginas fallidas. El último evento del agente puede indicar la causa.",
@@ -8703,7 +8706,7 @@
         "runCount": "{count, plural, one {# ejecución} other {# ejecuciones}}",
         "copySummary": "Copiar resumen",
         "copied": "Copiado",
-        "copyFailed": "No se pudo copiar. Tu navegador bloqueó el portapapeles.",
+        "copyFailed": "No se pudo copiar. Permite el acceso al portapapeles o copia los detalles a continuación.",
         "stateFilter": "Estado de la alerta",
         "stateOpen": "Abiertas",
         "stateHandled": "Resueltas",
@@ -8727,7 +8730,10 @@
         "clearHandling": "Quitar la gestión anterior",
         "reopenCauseNewRun": "Motivo: una ejecución más reciente generó una alerta, o la ejecución gestionada ya no existe.",
         "reopenCauseNewReason": "Motivo: un problema nuevo que nadie gestionó.",
-        "reopenCauseNewEvent": "Motivo: una ejecución con alerta cambió después de la gestión."
+        "reopenCauseNewEvent": "Motivo: una ejecución con alerta cambió después de la gestión.",
+        "detailsFor": "{label} de {item}",
+        "alertFixWithReason": "{label} {reason}",
+        "backToAdmin": "Volver a administración"
       },
       "SeoImpact": {
         "title": "Impacto SEO",
@@ -8775,7 +8781,8 @@
           "inspection_failed": "La inspección de URL falló o fue rechazada.",
           "not_crawled_yet": "Google no ha rastreado la página desde el cambio.",
           "worker_failed": "El worker de SEO no dio un veredicto tras tres reclamaciones."
-        }
+        },
+        "backToAdmin": "Volver a administración"
       },
       "CmoSpend": {
         "title": "Gasto de CMO",
@@ -15217,7 +15224,7 @@
         "save": "Guardar objetivos",
         "edit": "Editar objetivos",
         "add": "Añadir objetivos",
-        "readFailed": "No se han podido cargar tus objetivos.",
+        "readFailed": "No se pudo cargar tu brief. Inténtalo de nuevo.",
         "loading": "Cargando tus objetivos.",
         "retry": "Reintentar",
         "conflict": "Los objetivos cambiaron mientras los editabas. Vuelve a cargar la versión guardada para continuar.",
@@ -15777,7 +15784,11 @@
             "recommended": "Recomendadas ({count, number})",
             "seasonal": "Estacionales ({count, number})",
             "otherShown": "Otras ideas ({count, number} mostradas)"
-          }
+          },
+          "panUp": "Desplazar el mapa hacia arriba",
+          "panDown": "Desplazar el mapa hacia abajo",
+          "panLeft": "Desplazar el mapa hacia la izquierda",
+          "panRight": "Desplazar el mapa hacia la derecha"
         },
         "historyShow": "Historial",
         "historyPaidTitle": "Posiciones en comprobaciones de pago",
@@ -15983,7 +15994,7 @@
         "productSitePricing": "Tu modelo de precios: {model}",
         "productYourSite": "Tu sitio",
         "productSavedToast": "{name} guardado en competidores.",
-        "productSaveError": "No se pudo guardar este competidor.",
+        "productSaveError": "No se pudo guardar este competidor. Inténtalo de nuevo.",
         "priceModelFree": "Gratis",
         "priceModelFreemium": "Freemium",
         "priceModelSubscription": "Suscripción",
@@ -16160,7 +16171,8 @@
           "noMatchForPage": "No hay acciones para esta página y filtro.",
           "showAllPages": "Ver todas las páginas",
           "searchConsoleAction": "{count, plural, one {# acción de Search Console por revisar} other {# acciones de Search Console por revisar}}",
-          "partialResearch": "Etapa de investigación incompleta: {stage}"
+          "partialResearch": "Etapa de investigación incompleta: {stage}",
+          "clearFilters": "Limpiar filtros"
         },
         "promotion": {
           "title": "Dónde promocionar",
@@ -16247,7 +16259,13 @@
         "previousValue": "Anterior: {count}.",
         "checkInternal": "Comprueba si la navegación y las páginas relacionadas aún enlazan esta URL.",
         "checkAnchor": "Revisa la entrada vacía en Search Console y comprueba el texto de los enlaces y el texto alternativo de las imágenes de origen.",
-        "checkDomain": "Abre este dominio en el informe de enlaces y revisa a qué páginas tuyas enlaza."
+        "checkDomain": "Abre este dominio en el informe de enlaces y revisa a qué páginas tuyas enlaza.",
+        "verdicts": {
+          "PASS": "Aprobado",
+          "FAIL": "Fallido",
+          "NEUTRAL": "Neutral",
+          "VERDICT_UNSPECIFIED": "Sin especificar"
+        }
       },
       "planning": {
         "savedActions": "Acciones guardadas de la auditoría",
@@ -16306,7 +16324,8 @@
         "baseline": "Páginas de la muestra que enlazan aquí: {count}. No hay una muestra anterior comparable.",
         "donors": "Páginas con enlaces aquí",
         "content": "(enlace en el contenido)",
-        "sitemaps": "Sitemaps que incluyen esta página"
+        "sitemaps": "Sitemaps que incluyen esta página",
+        "httpStatus": "HTTP {status}"
       },
       "discovery": {
         "actionsHeading": "Acciones de Search Console",
@@ -16783,7 +16802,9 @@
           "title": "Empieza tu primera auditoría SEO",
           "titleProject": "Empieza la primera auditoría SEO de este proyecto",
           "body": "Empieza con una página pública y añade páginas relacionadas después. Tu agente sigue las posiciones, encuentra problemas en las páginas y prepara correcciones. Tú apruebas cada una."
-        }
+        },
+        "emptyCursorTitle": "No hay auditorías en esta página",
+        "emptyCursorBody": "Esta página de resultados está vacía o ya no está disponible. Vuelve al inicio de la lista."
       },
       "chat": {
         "title": "Preguntar al agente SEO",
@@ -16873,8 +16894,8 @@
         "switchFor": "Cambiar de cuenta: {provider}",
         "notConnected": "No conectado"
       },
-      "unavailableTitle": "SEO no está disponible en este Workspace",
-      "unavailableBody": "Esta auditoría o selección no está disponible en el Workspace actual. Revisa el Workspace en la barra lateral o abre la lista de auditorías.",
+      "unavailableTitle": "SEO no disponible en este espacio de trabajo",
+      "unavailableBody": "Esta auditoría o selección no está disponible en el espacio de trabajo actual. Revisa el espacio de trabajo en la barra lateral o abre la lista de auditorías.",
       "auditNotHereTitle": "Esta auditoría no está disponible en este espacio de trabajo",
       "projectNotHereTitle": "Este proyecto no está disponible en este espacio de trabajo",
       "notHereBody": "Puede pertenecer a otro espacio de trabajo. Cambia de espacio de trabajo en la barra lateral o abre las auditorías de este espacio de trabajo.",
@@ -17584,7 +17605,7 @@
           "help": "La auditoría escribió este texto. Léelo y lee las normas del lugar antes de publicarlo.",
           "copy": "Copiar texto",
           "copied": "Texto copiado",
-          "copyError": "No se pudo copiar el texto"
+          "copyError": "No se pudo copiar el texto. Selecciona el texto y cópialo manualmente."
         },
         "links": {
           "title": "Dónde mostrar el producto",
@@ -17813,7 +17834,7 @@
         },
         "request": "Copiar solicitud",
         "copied": "Solicitud copiada. Envíala al equipo de Sokosumi.",
-        "copyFailed": "No se pudo copiar la solicitud.",
+        "copyFailed": "No se pudo copiar la solicitud. Selecciona el texto y cópialo manualmente.",
         "summary": {
           "title": "Qué haces tú",
           "site": "Planificar rastreos completos y migraciones del sitio.",
@@ -18352,7 +18373,7 @@
         "olderReport": "This report is from before this check.",
         "stopped": "The crawl stopped before it read each page and link.",
         "undecided": "Not determined: {count} checks",
-        "openPage": "show the Audit's checks of this page",
+        "openPage": "mostrar las comprobaciones de la auditoría de esta página",
         "copy": {
           "button": "Copy agent instructions",
           "lead": "Fix this problem that the site crawl found on the website. Change only what it names, then run the site audit again.",

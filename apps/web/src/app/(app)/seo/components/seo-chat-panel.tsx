@@ -75,7 +75,7 @@ function SeoChatHeading({
       {siteUrl && !thinking ? (
         <SeoAuditFavicon siteUrl={siteUrl} alt="" />
       ) : (
-        <SeoAgentOrb thinking={thinking} quipPlacement="right" />
+        <SeoAgentOrb thinking={thinking} quipPlacement="bottom" />
       )}
       <div className="min-w-0 space-y-0.5">
         {title}
@@ -332,7 +332,11 @@ function SeoChatThread({
         )}
       >
         {chat.error ? (
-          <p role="alert" className="text-destructive text-sm">
+          <p
+            id={`${inputId}-error`}
+            role="alert"
+            className="text-destructive text-sm"
+          >
             {chat.error}
           </p>
         ) : null}
@@ -347,6 +351,8 @@ function SeoChatThread({
           sharing={chat.sharing}
           prompts={prompts}
           scrollableChips={!inline}
+          errorId={chat.error ? `${inputId}-error` : undefined}
+          invalid={Boolean(chat.error)}
         />
       </div>
     </div>
@@ -501,12 +507,12 @@ function SeoChatSheet({ model }: { model: SeoWorkspaceModel }) {
             thinking={chat.busy}
             siteUrl={seoSiteUrl(model.data)}
             title={
-              <div className="flex min-w-0 items-baseline gap-1.5">
+              <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
                 <SheetTitle className="shrink-0 text-sm font-semibold">
                   {t("chat.title")}
                 </SheetTitle>
                 {subjectName ? (
-                  <span className="text-muted-foreground min-w-0 truncate text-xs">
+                  <span className="text-muted-foreground min-w-0 text-xs break-words">
                     · {chatTitle}
                   </span>
                 ) : null}

@@ -219,9 +219,12 @@ describe("crawl of the next pages", () => {
     within(fold).getByText(`${SITE}/shop`);
     within(fold).getByText("Picked for: broken links · 2 issues");
     within(fold).getByText("The page answered 500.");
-    // A test has no level: only the ranked finding shows one.
-    expect(within(fold).getAllByText("High impact")).toHaveLength(1);
-    expect(within(fold).queryByText("Low impact")).toBeNull();
+    // A test has no level: only the ranked finding shows one in the deep audit section.
+    const deepAudit = within(fold)
+      .getByRole("heading", { name: next.audited })
+      .closest("section")!;
+    expect(within(deepAudit).getAllByText("High impact")).toHaveLength(1);
+    expect(within(deepAudit).queryByText("Low impact")).toBeNull();
 
     await userEvent.click(screen.getByRole("button", { name: next.button }));
     await userEvent.click(screen.getByRole("button", { name: next.confirm }));

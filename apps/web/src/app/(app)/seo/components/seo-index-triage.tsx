@@ -159,7 +159,9 @@ export function SeoIndexReason({
       {/* The lines that say more than the reason: a state that is not fine, a robots.txt line. */}
       {details.length ? (
         <details className="text-muted-foreground">
-          <SeoFoldSummary>{t("evidence")}</SeoFoldSummary>
+          <SeoFoldSummary className="min-h-10 md:min-h-9">
+            {t("evidence")}
+          </SeoFoldSummary>
           <ul className="list-disc space-y-1 ps-4 pt-2">
             {details.map((line, index) => (
               <li key={`${index}:${line}`} className="break-words">

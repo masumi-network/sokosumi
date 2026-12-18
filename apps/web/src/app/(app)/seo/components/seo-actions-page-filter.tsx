@@ -39,7 +39,7 @@ export function SeoActionsPageFilter({
         <SelectTrigger
           size="sm"
           aria-label={t("actions.queue.pageFilterLabel")}
-          className="bg-card-background border-border h-8 max-w-60 gap-1.5 rounded-lg px-2.5 text-xs font-medium shadow-none max-sm:h-10 max-sm:w-full max-sm:max-w-none"
+          className="bg-background border-control-border h-8 max-w-60 gap-1.5 rounded-lg px-2.5 text-xs font-medium shadow-none max-sm:h-10 max-sm:w-full max-sm:max-w-none"
         >
           {/* Only the page name: a bare count beside "All pages" reads as a number of pages. */}
           <SelectValue>
