@@ -9,6 +9,7 @@ import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import {
   SEGMENTED_CONTROL_CLASS_NAME,
   SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+  SEGMENTED_CONTROL_ON_PANEL_CLASS_NAME,
 } from "@/components/ui/segmented-control-classes";
 import {
   Table,
@@ -27,7 +28,7 @@ import { SeoDate } from "./seo-date";
 import { seoDaySpan } from "./seo-day-span";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoKeywordsExport, seoKeywordsTableExport } from "./seo-export-model";
-import { SeoField, SeoSelect } from "./seo-form-fields";
+import { SeoSelect } from "./seo-form-fields";
 import { SeoConversionNote } from "./seo-keyword-conversion";
 import { SeoKeywordIdeas } from "./seo-keyword-ideas";
 import { SeoKeywordReach } from "./seo-keyword-reach";
@@ -418,6 +419,7 @@ export function SeoKeywords({
                 <fieldset
                   className={cn(
                     SEGMENTED_CONTROL_CLASS_NAME,
+                    SEGMENTED_CONTROL_ON_PANEL_CLASS_NAME,
                     "min-w-0 overflow-x-auto",
                   )}
                 >
@@ -477,8 +479,14 @@ export function SeoKeywords({
             <>
               {/* Stacked rows hide the sortable header on a phone; sort from here instead. */}
               {ordered.length > 1 ? (
-                <div className="px-2 pb-1 sm:hidden">
-                  <SeoField id={sortId} label={t("queries.sortBy")}>
+                <div className="flex items-center gap-2 px-2 pb-1 sm:hidden">
+                  <label
+                    htmlFor={sortId}
+                    className="text-muted-foreground shrink-0 text-xs font-medium"
+                  >
+                    {t("queries.sortBy")}
+                  </label>
+                  <div className="min-w-0 flex-1">
                     <SeoSelect
                       id={sortId}
                       value={sortParam ?? "default"}
@@ -489,8 +497,9 @@ export function SeoKeywords({
                         void setSortParam(matched ?? null);
                       }}
                       options={mobileSortOptions}
+                      triggerClassName="bg-background border-control-border h-10 rounded-lg px-2.5 text-xs font-medium shadow-none"
                     />
-                  </SeoField>
+                  </div>
                 </div>
               ) : null}
               <div className={HOLDER_ITEM_CLASS}>

@@ -183,6 +183,7 @@ export function SeoAuditRuns({
                 query={query}
                 sortKey="pages"
                 label={t("colPages")}
+                align="end"
                 className="text-end"
               />
               <SeoAlertsSortHead

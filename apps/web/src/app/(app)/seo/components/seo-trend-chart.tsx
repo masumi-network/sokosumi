@@ -78,7 +78,7 @@ interface SeoTrendChartProps {
 /** Maximum non-zero points for which area charts draw individual spike nodes. */
 const MAX_AREA_SPIKE_DOTS = 12;
 
-/** Width of a marker icon, `size-3.5`, in rem so it follows the reader's font size. */
+/** Width of a marker button, `size-6`, in rem so it follows the reader's font size. */
 const MARKER_ICON_REM = 1.5;
 
 /** Least distance between the starts of two marker icons: the icon and a small gap. */
@@ -377,7 +377,8 @@ export function SeoTrendChart({
         <p
           aria-hidden
           data-testid="seo-trend-readout"
-          className="text-muted-foreground min-h-6 pb-2 text-xs leading-4"
+          title={active !== null ? (readout(active) ?? undefined) : undefined}
+          className="text-muted-foreground h-6 truncate pb-2 text-xs leading-4"
         >
           {focus ? (
             <>

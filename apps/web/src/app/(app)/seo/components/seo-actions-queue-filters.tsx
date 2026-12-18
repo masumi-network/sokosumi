@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import {
   SEGMENTED_CONTROL_CLASS_NAME,
   SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+  SEGMENTED_CONTROL_ON_PANEL_CLASS_NAME,
 } from "@/components/ui/segmented-control-classes";
 import { cn } from "@/lib/utils";
 import { SeoActionsPageFilter } from "./seo-actions-page-filter";
@@ -48,7 +49,8 @@ export function SeoActionsQueueFilters({
           <fieldset
             className={cn(
               SEGMENTED_CONTROL_CLASS_NAME,
-              "bg-quaternary scroll-edge-x min-w-0 overflow-x-auto max-sm:flex max-sm:w-full",
+              SEGMENTED_CONTROL_ON_PANEL_CLASS_NAME,
+              "scroll-edge-x min-w-0 overflow-x-auto max-sm:flex max-sm:w-full",
             )}
           >
             <legend className="sr-only">

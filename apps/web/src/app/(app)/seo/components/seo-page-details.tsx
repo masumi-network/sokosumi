@@ -44,7 +44,7 @@ import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 type Diagnostic = ReturnType<typeof seoOverviewModel>["diagnostics"][number];
 
-/** Gold marks a counted suggestion (the newest value outside a tool range), grey a note or any other value. */
+/** Dark ink marks a counted suggestion (the newest value outside a tool range), grey a note or any other value. */
 const PAGE_DETAIL_MARK = {
   suggestion: "bg-foreground",
   note: "bg-chart-5",

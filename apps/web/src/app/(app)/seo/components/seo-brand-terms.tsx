@@ -47,6 +47,7 @@ export function SeoBrandSplit({
         <>
           <ToggleGroup
             type="single"
+            surface="panel"
             aria-label={t("brandSplit")}
             value={view}
             onValueChange={(next) => {

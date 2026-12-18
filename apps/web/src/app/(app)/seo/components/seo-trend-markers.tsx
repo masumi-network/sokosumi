@@ -339,10 +339,12 @@ export function SeoTrendMarkerRow({
                   type="button"
                   data-testid="seo-trend-marker"
                   aria-label={triggerLabel}
-                  className="bg-muted text-foreground hover:bg-accent focus-visible:ring-ring focus-visible:ring-offset-background absolute top-0 inline-flex h-6 min-w-6 cursor-pointer items-center justify-center rounded-sm px-1 text-center text-xs leading-4 font-medium whitespace-nowrap tabular-nums transition-colors outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
+                  className="text-foreground hover:bg-accent focus-visible:ring-ring focus-visible:ring-offset-background absolute top-0 inline-flex h-6 min-w-6 cursor-pointer items-center justify-center rounded-sm px-0.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
                   style={{ left, minWidth: width }}
                 >
-                  {to - from + 1}
+                  <span className="bg-muted inline-flex h-4 min-w-4 items-center justify-center rounded-sm px-1 text-center text-xs leading-4 font-medium whitespace-nowrap tabular-nums">
+                    {to - from + 1}
+                  </span>
                 </button>
               ) : (
                 <button

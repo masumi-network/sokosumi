@@ -838,7 +838,13 @@ describe("SEO trend chart site events", () => {
     );
     const readout = screen.getByTestId("seo-trend-readout");
     expect(readout).toBeEmptyDOMElement();
-    expect(readout).toHaveClass("min-h-6", "pb-2", "text-xs", "leading-4");
+    expect(readout).toHaveClass(
+      "h-6",
+      "truncate",
+      "pb-2",
+      "text-xs",
+      "leading-4",
+    );
     const plot = screen.getByRole("group", { name: "Search clicks" });
     fireEvent.focus(plot);
     expect(readout).toHaveTextContent("Dec 2: 9");

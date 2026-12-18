@@ -14,6 +14,7 @@ import {
 import {
   SEGMENTED_CONTROL_CLASS_NAME,
   SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+  SEGMENTED_CONTROL_ON_PANEL_CLASS_NAME,
 } from "@/components/ui/segmented-control-classes";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
@@ -163,7 +164,8 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
           <fieldset
             className={cn(
               SEGMENTED_CONTROL_CLASS_NAME,
-              "bg-quaternary scroll-edge-x min-w-0 overflow-x-auto",
+              SEGMENTED_CONTROL_ON_PANEL_CLASS_NAME,
+              "scroll-edge-x min-w-0 overflow-x-auto",
             )}
           >
             <legend className="sr-only">

@@ -13,16 +13,18 @@ export function SeoAlertsSortHead({
   query,
   sortKey,
   label,
+  align = "start",
   className,
 }: {
   query: SeoAlertsQuery;
   sortKey: SortKey;
   label: string;
+  align?: "start" | "end";
   className?: string;
 }) {
   const order = activeOrder(query, sortKey);
   const Arrow = order === "asc" ? ArrowUp : ArrowDown;
-  const endAligned = Boolean(className?.includes("text-end"));
+  const endAligned = align === "end";
   const icon = (
     <span aria-hidden className="size-3 shrink-0">
       {order ? (

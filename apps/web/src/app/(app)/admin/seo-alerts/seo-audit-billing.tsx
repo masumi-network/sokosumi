@@ -89,6 +89,7 @@ export function SeoAuditBilling({
                 query={query}
                 sortKey="charged"
                 label={t("charged")}
+                align="end"
                 className="text-end"
               />
               <TableHead className="text-end">{t("colCap")}</TableHead>
@@ -96,6 +97,7 @@ export function SeoAuditBilling({
                 query={query}
                 sortKey="cost"
                 label={t("colCost")}
+                align="end"
                 className="text-end"
               />
               <SeoAlertsSortHead

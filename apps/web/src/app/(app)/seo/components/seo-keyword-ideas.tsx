@@ -10,6 +10,7 @@ import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import {
   SEGMENTED_CONTROL_CLASS_NAME,
   SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+  SEGMENTED_CONTROL_ON_PANEL_CLASS_NAME,
 } from "@/components/ui/segmented-control-classes";
 import {
   Table,
@@ -314,6 +315,7 @@ export function SeoKeywordIdeas({
               <fieldset
                 className={cn(
                   SEGMENTED_CONTROL_CLASS_NAME,
+                  SEGMENTED_CONTROL_ON_PANEL_CLASS_NAME,
                   "min-w-0 overflow-x-auto",
                 )}
               >
