@@ -2,6 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { publicDriveUrl } from "@/lib/drive-blob";
 import { cmoPaidFor, readCmoBilling } from "@/services/cmo-billing.service";
 import {
   CmoConflictError,
@@ -15,6 +16,9 @@ import {
   type CmoOverview,
   getCmoOverview,
 } from "@/services/cmo-overview.service";
+import { getJob } from "@/services/image-studio-assets.service";
+import { ensureStudioAssetDriveFile } from "@/services/image-studio-drive.service";
+import { reconcileProjectJobs } from "@/services/image-studio-jobs.service";
 import {
   settledTurnStatus,
   TURN_ROW_SELECT,
@@ -45,6 +49,25 @@ export function clipUntrustedText(
   };
 }
 
+/** Cleans and clips every string in data read from an outside account. */
+export function clipUntrustedStrings<T>(value: T, maxChars: number): T {
+  if (typeof value === "string") {
+    return (clipUntrustedText(value, maxChars).text ?? "") as T;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => clipUntrustedStrings(item, maxChars)) as T;
+  }
+  if (value && Object.getPrototypeOf(value) === Object.prototype) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        key,
+        clipUntrustedStrings(item, maxChars),
+      ]),
+    ) as T;
+  }
+  return value;
+}
+
 export const CMO_MCP_STATUS_SECTIONS = [
   "overview",
   "brand_brain",
@@ -66,9 +89,64 @@ export const CMO_MCP_WAIT_TARGETS = [
   "turn",
   "chat_reply",
   "production",
+  "media_job",
 ] as const;
 
 export type CmoMcpWaitTarget = (typeof CMO_MCP_WAIT_TARGETS)[number];
+
+export interface CmoStudioAssetDriveDelivery {
+  driveFileId: string;
+  name: string;
+  pathname: string;
+  fileUrl: string;
+  size: number;
+  mimeType: string;
+  kind: "image" | "gif" | "video";
+}
+
+/**
+ * Ensures a Studio asset is copied into the workspace Drive and resolves its
+ * public Blob delivery URL and social media metadata.
+ */
+export async function resolveStudioAssetDriveDelivery(input: {
+  projectId: string;
+  workspaceId: string;
+  userId: string;
+  assetId: string;
+  jobId?: string;
+}): Promise<CmoStudioAssetDriveDelivery | null> {
+  const workspace = await prisma.workspace.findUnique({
+    where: { id: input.workspaceId },
+    select: { organizationId: true },
+  });
+  const driveFile = await ensureStudioAssetDriveFile({
+    projectId: input.projectId,
+    assetId: input.assetId,
+    workspaceId: input.workspaceId,
+    organizationId: workspace?.organizationId ?? null,
+    userId: input.userId,
+    ...(input.jobId ? { jobId: input.jobId } : {}),
+  });
+  if (!driveFile) return null;
+  const fileUrl = await publicDriveUrl(driveFile.pathname);
+  if (!fileUrl) return null;
+  const kind: "image" | "gif" | "video" = driveFile.mimeType.startsWith(
+    "video/",
+  )
+    ? "video"
+    : driveFile.mimeType === "image/gif"
+      ? "gif"
+      : "image";
+  return {
+    driveFileId: driveFile.id,
+    name: driveFile.name,
+    pathname: driveFile.pathname,
+    fileUrl,
+    size: driveFile.size,
+    mimeType: driveFile.mimeType,
+    kind,
+  };
+}
 
 export type CmoMcpStage =
   | "awaiting_subscription"
@@ -578,6 +656,7 @@ async function evaluateWaitTarget(input: {
   turnId?: string;
   mentionId?: string;
   messageId?: string;
+  jobId?: string;
 }): Promise<CmoWaitEvaluation> {
   // Side-effect-free billing check: never calls `getCmoOverview` (which
   // triggers homepage platform detection) and never infers payment from
@@ -617,6 +696,73 @@ async function evaluateWaitTarget(input: {
             ? "Call cuso_wait(target='research') to wait for Brand Brain research."
             : "Subscription confirmed. If research does not start shortly, call cuso_brand_update(action='retry_research')."
         : "Share the Polar checkout URL with the owner (or call cuso_get_checkout_link) and wait with cuso_wait(target='subscription').",
+    };
+  }
+
+  if (input.target === "media_job") {
+    const cuso = await requireCmoMcpCuso(input.caller, input.projectId);
+    if (!input.jobId) {
+      throw new CmoConflictError(
+        "jobId is required when target is 'media_job'.",
+      );
+    }
+    await reconcileProjectJobs(
+      createNetworkScope("mainnet"),
+      cuso.projectId,
+    ).catch(() => undefined);
+    const job = await getJob({
+      jobId: input.jobId,
+      projectId: cuso.projectId,
+      workspaceId: cuso.workspaceId,
+      userId: input.caller.userId,
+    });
+    if (!job) {
+      throw new CmoNotFoundError("That media job was not found.");
+    }
+    const reached =
+      job.status === "SUCCEEDED" ||
+      job.status === "FAILED" ||
+      job.status === "CANCELED" ||
+      job.status === "ORPHANED";
+    const delivery =
+      job.status === "SUCCEEDED" && job.assetId
+        ? await resolveStudioAssetDriveDelivery({
+            projectId: cuso.projectId,
+            workspaceId: cuso.workspaceId,
+            userId: input.caller.userId,
+            assetId: job.assetId,
+            jobId: job.id,
+          }).catch(() => null)
+        : null;
+    const nextAction =
+      job.status === "SUCCEEDED"
+        ? job.assetId
+          ? "Media job succeeded. Attach assetId via cuso_post_create(studioAssetIds=[...]) or cuso_draft_manage(action='edit', studioAssetIds=[...]), or download via delivery.fileUrl."
+          : "Media job succeeded."
+        : reached
+          ? `Media job finished with status ${job.status}. Inspect error or failureReason before retrying with a new idempotencyKey.`
+          : "Media job is still rendering. Call cuso_wait(target='media_job', jobId=...) again to continue waiting.";
+    return {
+      reached,
+      stage: "active",
+      progressMessage:
+        job.status === "SUCCEEDED"
+          ? "Media render completed."
+          : reached
+            ? `Media job stopped (${job.status}).`
+            : `Rendering ${job.kind.toLowerCase()} (${job.status.toLowerCase()})...`,
+      detail: {
+        jobId: job.id,
+        status: job.status,
+        kind: job.kind,
+        model: job.model,
+        assetId: job.assetId,
+        credits: job.credits,
+        error: job.error,
+        failureReason: job.failureReason,
+        delivery,
+      },
+      nextAction,
     };
   }
 
@@ -872,6 +1018,7 @@ export interface WaitForCmoTargetOptions {
   turnId?: string;
   mentionId?: string;
   messageId?: string;
+  jobId?: string;
   timeoutSeconds?: number;
   pollIntervalMs?: number;
   signal?: AbortSignal;
@@ -934,6 +1081,7 @@ export async function waitForCmoMcpTarget(
         turnId: options.turnId,
         mentionId: options.mentionId,
         messageId: options.messageId,
+        jobId: options.jobId,
       }),
       deadline,
       options.signal,
