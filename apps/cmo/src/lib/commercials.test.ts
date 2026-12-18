@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   commercialCalendarId,
+  commercialDefaultCaption,
   commercialDownloadFilename,
   connectedCommercialChannels,
   defaultScheduleDateTime,
@@ -12,6 +13,20 @@ import {
 } from "./commercials";
 
 describe("commercials helpers", () => {
+  it("prefills the schedule form with Cuso's caption, else the pillar line", () => {
+    const caption =
+      "Selling your art stalls at the checkout. Open a free Studio account.";
+    expect(
+      commercialDefaultCaption("nmkr.io", { pillar: "Product", caption }),
+    ).toBe(caption);
+    expect(
+      commercialDefaultCaption("nmkr.io", { pillar: "Product", caption: null }),
+    ).toBe("nmkr.io: Product.");
+    expect(
+      commercialDefaultCaption("nmkr.io", { pillar: null, caption: "  " }),
+    ).toBe("See nmkr.io in action.");
+  });
+
   it("round-trips commercial focus ids cleanly", () => {
     const id = commercialCalendarId("job-123");
     expect(id).toBe("commercial:job-123");

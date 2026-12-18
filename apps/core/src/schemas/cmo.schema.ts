@@ -1107,6 +1107,11 @@ export const cmoCommercialSchema = z
     title: z.string(),
     angle: z.union([z.string(), z.null()]),
     pillar: z.union([z.string(), z.null()]),
+    caption: z
+      .union([z.string(), z.null()])
+      .describe(
+        "The caption Cuso posts this commercial with, from its own script: the problem sentence and the call to action. Null before the script exists.",
+      ),
     videoUrl: z.union([z.string(), z.null()]),
     posterUrl: z.union([z.string(), z.null()]),
     durationSeconds: z.union([z.number().int().positive(), z.null()]),

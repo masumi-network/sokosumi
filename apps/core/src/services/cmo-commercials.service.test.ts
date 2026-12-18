@@ -17,12 +17,14 @@ const {
   isInDataRoom,
   publicDriveUrl,
   createSocialPost,
+  cmoLinkSite,
   recordSocialStudioAdEvents,
   serializableTransaction,
   startCmoProduction,
   requireCuso,
   requireLockedOpenProject,
 } = vi.hoisted(() => ({
+  cmoLinkSite: vi.fn(),
   projectImageJobFindMany: vi.fn(),
   projectImageJobFindFirst: vi.fn(),
   projectImageJobUpdate: vi.fn(),
@@ -135,6 +137,8 @@ vi.mock("@/services/social-posts.service", () => ({
   createSocialPost,
 }));
 
+vi.mock("@/services/cmo-link-site", () => ({ cmoLinkSite }));
+
 vi.mock("@/services/social-studio-events.service", () => ({
   recordSocialStudioAdEvents,
 }));
@@ -199,6 +203,8 @@ function connectAutoChannels(channels: Record<string, string>) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  cmoLinkSite.mockReset();
+  cmoLinkSite.mockResolvedValue({ siteUrl: null, offers: [] });
   connectAutoChannels({});
   requireCuso.mockResolvedValue(FOUND_CUSO.cuso);
   findCusoOverviewForMember.mockResolvedValue(FOUND_CUSO);
@@ -1284,6 +1290,109 @@ describe("autoScheduleCmoCommercial", () => {
         const asked = await reviewedAs();
         expect(asked.voiceover).not.toContain("What if the mint ran itself?");
         expect(asked.beatSummary).not.toContain("by design");
+      });
+    });
+
+    describe("the caption", () => {
+      const posted = () =>
+        Object.fromEntries(
+          createSocialPost.mock.calls.map(([post]) => [
+            post.socialConnectionId,
+            { text: post.text, firstComment: post.firstComment },
+          ]),
+        );
+      beforeEach(() => {
+        connectAutoChannels({ x: "conn-x", youtube: "conn-yt" });
+        approvedMarketingStrategy.mockResolvedValue({
+          plan: {
+            channels: ["twitter", "youtube"].map((channel) => ({ channel })),
+          },
+        });
+      });
+
+      it("is the script's opening sentence and call to action, with the main offer's link where each network takes it", async () => {
+        cmoLinkSite.mockResolvedValue({
+          siteUrl: "https://acme.example",
+          offers: ["https://acme.example/trial", "https://acme.example/pro"],
+        });
+
+        await autoScheduleCmoCommercial({
+          jobId: JOB_ID_1,
+          projectId: "proj-1",
+        });
+
+        const caption = "Ship the release before lunch. Start free trial.";
+        expect(posted()).toEqual({
+          "conn-yt": {
+            text: `${caption}\n\nhttps://acme.example/trial`,
+            firstComment: undefined,
+          },
+          "conn-x": {
+            text: caption,
+            firstComment: "https://acme.example/trial",
+          },
+        });
+      });
+
+      it("links the site when the Brand Brain names no offer page, and nothing when there is no site", async () => {
+        cmoLinkSite.mockResolvedValueOnce({
+          siteUrl: "https://acme.example",
+          offers: [],
+        });
+        cmoLinkSite.mockResolvedValue({ siteUrl: null, offers: undefined });
+
+        await autoScheduleCmoCommercial({
+          jobId: JOB_ID_1,
+          projectId: "proj-1",
+        });
+
+        const caption = "Ship the release before lunch. Start free trial.";
+        expect(posted()).toEqual({
+          "conn-yt": {
+            text: `${caption}\n\nhttps://acme.example/`,
+            firstComment: undefined,
+          },
+          "conn-x": { text: caption, firstComment: undefined },
+        });
+      });
+
+      it("is on the listing for the schedule form, and the manual default when the owner sends none", async () => {
+        projectImageJobFindMany.mockResolvedValue([
+          { ...delivered, status: "SUCCEEDED", createdAt: new Date() },
+        ]);
+        socialPostFindMany.mockResolvedValue([]);
+        const [listed] = await listCmoCommercials({
+          projectId: "proj-1",
+          workspaceId: "ws-1",
+          organizationId: "org-1",
+          userId: "user-1",
+        });
+        expect(listed?.caption).toBe(
+          "Ship the release before lunch. Start free trial.",
+        );
+
+        projectSocialConnectionFindMany.mockResolvedValue([
+          { id: "conn-yt", provider: "youtube" },
+        ]);
+        projectImageJobFindFirst.mockResolvedValue({
+          ...delivered,
+          status: "SUCCEEDED",
+        });
+
+        await scheduleCmoCommercial({
+          userId: "user-1",
+          projectId: "proj-1",
+          jobId: JOB_ID_1,
+          channels: ["youtube"],
+          scheduledAt: new Date("2026-12-15T14:00:00Z"),
+        });
+
+        expect(createSocialPost).toHaveBeenCalledWith(
+          expect.objectContaining({
+            text: "Ship the release before lunch. Start free trial.",
+          }),
+          mockTx,
+        );
       });
     });
 

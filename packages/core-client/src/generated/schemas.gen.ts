@@ -82835,6 +82835,17 @@ export const CmoCommercialSchema = {
                 }
             ]
         },
+        caption: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The caption Cuso posts this commercial with, from its own script: the problem sentence and the call to action. Null before the script exists.'
+        },
         videoUrl: {
             anyOf: [
                 {
@@ -82909,6 +82920,7 @@ export const CmoCommercialSchema = {
         'title',
         'angle',
         'pillar',
+        'caption',
         'videoUrl',
         'posterUrl',
         'durationSeconds',
