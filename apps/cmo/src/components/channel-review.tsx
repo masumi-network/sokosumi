@@ -6,6 +6,44 @@ export type SetChannelMode = (
   mode: CmoChannelModeRequest["mode"],
 ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
 
+/**
+ * Hiring's quiet version of the choice: one switch, on unless the owner asked
+ * to review. Off means every post waits for approval.
+ */
+export function AutoPublishSwitch({
+  provider,
+  overview,
+  busy,
+  save,
+}: {
+  provider: string;
+  overview: CmoOverview;
+  busy: boolean;
+  save: (mode: "review" | "auto") => void;
+}) {
+  if (provider === "tiktok")
+    return <span className="auto-switch-note">You confirm each video</span>;
+  const rule = overview.channelReviews?.[provider];
+  const auto =
+    rule !== "always" &&
+    !(rule !== undefined && new Date(rule).getTime() > Date.now());
+  return (
+    <label className="auto-switch">
+      <span>Auto-publish</span>
+      <input
+        type="checkbox"
+        role="switch"
+        aria-label={`Auto-publish on ${channelLabel(provider)}`}
+        checked={auto}
+        disabled={!overview.viewerCanApprove || busy}
+        onChange={(event) =>
+          save(event.currentTarget.checked ? "auto" : "review")
+        }
+      />
+    </label>
+  );
+}
+
 export function ChannelReview({
   provider,
   overview,

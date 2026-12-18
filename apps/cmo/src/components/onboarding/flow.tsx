@@ -287,7 +287,6 @@ export function OnboardingFlow({
       <main className="ob-main" key={step}>
         {step === "site" ? (
           <SiteStep
-            onGoogleSetup={() => setGoogleOpen(true)}
             overview={overview}
             messages={messages}
             phase={position.step === "site" ? position.phase : "asking"}

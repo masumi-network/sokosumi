@@ -307,7 +307,7 @@ test("inserts email-only, canonical URLs, IDN/punycode domains, deduplicates ema
   const statsRes = mockRes();
   await handler({ method: "GET", url: "/api/waitlist?stats=1" }, statsRes);
   assert.equal(statsRes.statusCode, 200);
-  assert.deepEqual(statsRes.body, { ok: true, totalWaitlist: 2 });
+  assert.deepEqual(statsRes.body, { ok: true, totalWaitlist: 2, acceptedInvites: 0 });
 
   // Table metadata was fetched only once (cached)
   const tableGets = requests.filter(
