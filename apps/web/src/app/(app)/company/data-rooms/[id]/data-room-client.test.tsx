@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import type { ReactNode } from "react";
@@ -197,5 +197,23 @@ describe("DataRoomClient load failure", () => {
       .setup()
       .click(await screen.findByRole("button", { name: "retry" }));
     expect(await screen.findByText("activity panel")).toBeTruthy();
+  });
+
+  it("keeps a loaded room on screen when a refetch fails", async () => {
+    render(
+      <Frame search="?tab=activity">
+        <DataRoomClient roomId="room-1" />
+      </Frame>,
+    );
+    expect(await screen.findByText("activity panel")).toBeTruthy();
+
+    // An upload made offline refetches the room, and the refetch fails.
+    api.fetchDataRoom.mockRejectedValue(new Error("Offline"));
+    await act(() => client.refetchQueries());
+    // Let the query tell the room about the failure before looking.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+    expect(screen.getByText("activity panel")).toBeTruthy();
+    expect(screen.queryByText("loadFailed")).toBeNull();
   });
 });

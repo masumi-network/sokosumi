@@ -16,6 +16,7 @@ import {
 import { uploadDriveFile } from "@/lib/utils/drive-file-upload.client";
 import type { FileStore } from "@/lib/utils/file-search.client";
 import { invalidateDrive } from "@/queries/drive";
+import { DataRoomChecklist } from "./data-room-checklist";
 
 function parentOf(path: string): string {
   return path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
@@ -58,6 +59,30 @@ export function moveRow(
   ];
 }
 
+/**
+ * The order being edited, brought up to date with the room's files: rows that
+ * are gone drop out, and new ones go after the row they follow in the room,
+ * so an upload shows without losing an unsaved order.
+ */
+export function mergeOrder(
+  order: readonly DataRoomTreeRow[],
+  rows: readonly DataRoomTreeRow[],
+): DataRoomTreeRow[] {
+  const fresh = new Map(rows.map((row) => [row.path, row]));
+  const merged = order.flatMap((row) => fresh.get(row.path) ?? []);
+  const placed = new Set(merged.map((row) => row.path));
+  rows.forEach((row, index) => {
+    if (placed.has(row.path)) return;
+    const before = rows[index - 1]?.path;
+    const at = before
+      ? merged.findIndex((other) => other.path === before) + 1
+      : 0;
+    merged.splice(at, 0, row);
+    placed.add(row.path);
+  });
+  return merged;
+}
+
 /** Positions from 1 within each folder, in the order shown. */
 export function orderEntries(
   rows: readonly DataRoomTreeRow[],
@@ -85,7 +110,8 @@ export function DataRoomContents({
 }) {
   const t = useTranslations("App.Drive.DataRoom.Contents");
   const queryClient = useQueryClient();
-  const [order, setOrder] = useState(rows);
+  const [edited, setOrder] = useState(rows);
+  const order = mergeOrder(edited, rows);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -93,8 +119,9 @@ export function DataRoomContents({
 
   // The room is its folder in Files: an upload here is an upload there.
   // A FileList is live: the input's reset below empties it, so copy it first.
-  async function upload(files: File[]) {
-    setUploading(true);
+  // `subfolder`, relative to the room, is a checklist item's folder.
+  async function upload(files: File[], subfolder?: string) {
+    if (!subfolder) setUploading(true);
     let failed = 0;
     for (const file of files) {
       try {
@@ -102,14 +129,14 @@ export function DataRoomContents({
           ...(store.scope === "org"
             ? { scope: "org", organizationId: store.organizationId ?? "" }
             : { scope: "me" }),
-          folder: folderPath,
+          folder: subfolder ? `${folderPath}/${subfolder}` : folderPath,
         });
       } catch {
         failed += 1;
       }
     }
     void invalidateDrive(queryClient, store);
-    setUploading(false);
+    if (!subfolder) setUploading(false);
     if (failed > 0) toast.error(t("uploadFailed", { count: failed }));
     else toast.success(t("uploaded", { count: files.length }));
   }
@@ -141,25 +168,34 @@ export function DataRoomContents({
     </>
   );
 
+  const checklist = <DataRoomChecklist rows={rows} onUpload={upload} />;
+
   if (rows.length === 0)
     return (
-      <div
-        className={cn(HOLDER_ITEM_CLASS, "grid justify-items-start gap-3 p-4")}
-      >
-        <p className="text-muted-foreground text-sm">{t("empty")}</p>
-        {uploadControl}
+      <div className="grid min-w-0 gap-2">
+        {checklist}
+        <div
+          className={cn(
+            HOLDER_ITEM_CLASS,
+            "grid justify-items-start gap-3 p-4",
+          )}
+        >
+          <p className="text-muted-foreground text-sm">{t("empty")}</p>
+          {uploadControl}
+        </div>
       </div>
     );
 
   return (
-    <div className="grid gap-2">
+    <div className="grid min-w-0 gap-2">
+      {checklist}
       <div className="flex flex-wrap items-center gap-2 px-1">
         <p className="text-muted-foreground min-w-0 flex-1 text-sm">
           {t("hint")}
         </p>
         {uploadControl}
       </div>
-      <ul className={cn(HOLDER_ITEM_CLASS, "divide-border divide-y")}>
+      <ul className={cn(HOLDER_ITEM_CLASS, "divide-border min-w-0 divide-y")}>
         {order.map((row) => {
           const Icon = row.kind === "folder" ? Folder : File;
           return (
@@ -181,9 +217,7 @@ export function DataRoomContents({
                 size="icon"
                 className="size-10 md:size-8"
                 aria-label={t("moveUp", { name: row.name })}
-                onClick={() =>
-                  setOrder((current) => moveRow(current, row.path, -1))
-                }
+                onClick={() => setOrder(moveRow(order, row.path, -1))}
               >
                 <ArrowUp aria-hidden className="size-4" />
               </Button>
@@ -193,9 +227,7 @@ export function DataRoomContents({
                 size="icon"
                 className="size-10 md:size-8"
                 aria-label={t("moveDown", { name: row.name })}
-                onClick={() =>
-                  setOrder((current) => moveRow(current, row.path, 1))
-                }
+                onClick={() => setOrder(moveRow(order, row.path, 1))}
               >
                 <ArrowDown aria-hidden className="size-4" />
               </Button>

@@ -5,7 +5,7 @@ vi.mock("@/lib/utils/data-room.client", () => ({}));
 
 import { rowLabel } from "./data-room-activity";
 import { alwaysIn } from "./data-room-colleagues";
-import { moveRow, orderEntries } from "./data-room-contents";
+import { mergeOrder, moveRow, orderEntries } from "./data-room-contents";
 import { parseEmails } from "./data-room-people";
 
 function row(path: string, kind: "folder" | "file"): DataRoomTreeRow {
@@ -90,5 +90,36 @@ describe("alwaysIn", () => {
     expect(alwaysIn(member("o", "owner"), "maker")).toBe(true);
     expect(alwaysIn(member("a", "admin"), "maker")).toBe(true);
     expect(alwaysIn(member("m", "member"), "maker")).toBe(false);
+  });
+});
+
+describe("mergeOrder", () => {
+  const paths = (list: DataRoomTreeRow[]) => list.map((entry) => entry.path);
+
+  it("keeps an unsaved order and puts a new file after the row it follows", () => {
+    const edited = moveRow(rows, "Legal", -1);
+    const fresh = [
+      ...rows.slice(0, 2),
+      row("Finance/Plan.pdf", "file"),
+      ...rows.slice(2),
+    ];
+    expect(paths(mergeOrder(edited, fresh))).toEqual([
+      "Legal",
+      "Legal/NDA.pdf",
+      "Finance",
+      "Finance/Model.xlsx",
+      "Finance/Plan.pdf",
+      "Teaser.pdf",
+    ]);
+  });
+
+  it("drops rows that are gone and shows a first file in an empty room", () => {
+    expect(paths(mergeOrder(rows, rows.slice(0, 2)))).toEqual([
+      "Finance",
+      "Finance/Model.xlsx",
+    ]);
+    expect(paths(mergeOrder([], [row("Deck.pdf", "file")]))).toEqual([
+      "Deck.pdf",
+    ]);
   });
 });
