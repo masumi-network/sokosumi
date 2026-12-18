@@ -1,76 +1,177 @@
+import { randomUUID } from "node:crypto";
+
 import { test as base, expect, type Page } from "@playwright/test";
 
-export const test = base.extend<{ signedInPage: Page }>({
-  signedInPage: async ({ page, baseURL }, use) => {
-    const core = new URL(process.env.CORE_APP_BASE_URL ?? "");
-    if (
-      !baseURL ||
-      !["localhost", "127.0.0.1"].includes(core.hostname) ||
-      core.hostname !== new URL(baseURL).hostname
-    ) {
-      throw new Error(
-        "Seeded sign-in requires Web and Core on the same local host",
-      );
-    }
-    // Load the Node seed at runtime so Web's ES2017 compiler skips database sources.
-    const seedModule = "../../../scripts/agent-db/seed-auth-fixtures.mjs";
-    const { seedPlaywrightUser } = await import(seedModule);
-    const response = await page.request.post(
-      new URL("/auth/sign-in/email", core).href,
-      {
-        data: await seedPlaywrightUser(),
-        headers: { Origin: baseURL },
-        maxRedirects: 0,
-      },
+// Load the Node seed at runtime so Web's ES2017 compiler skips database sources.
+const seedModule = "../../../scripts/agent-db/seed-auth-fixtures.mjs";
+
+interface Credentials {
+  email: string;
+  password: string;
+}
+
+function coreUrl(baseURL: string | undefined) {
+  const core = new URL(process.env.CORE_APP_BASE_URL ?? "");
+  if (
+    !baseURL ||
+    !["localhost", "127.0.0.1"].includes(core.hostname) ||
+    core.hostname !== new URL(baseURL).hostname
+  ) {
+    throw new Error(
+      "Seeded sign-in requires Web and Core on the same local host",
     );
+  }
+  return core;
+}
+
+async function signIn(
+  page: Page,
+  baseURL: string,
+  { email, password }: Credentials,
+  organizationId?: string,
+) {
+  const core = coreUrl(baseURL);
+  const post = async (path: string, data: object) => {
+    const response = await page.request.post(new URL(path, core).href, {
+      data,
+      headers: { Origin: baseURL },
+      maxRedirects: 0,
+    });
     if (!response.ok())
-      throw new Error(`Seeded sign-in failed (HTTP ${response.status()})`);
-    const errors: string[] = [];
-    page.on("response", (response) => {
-      if (response.status() >= 500) {
-        const path = new URL(response.url()).pathname;
-        // The nightly stack has no live Ably credentials.
-        if (path === "/api/ably/auth" && response.status() === 502) return;
-        errors.push(`HTTP ${response.status()} ${path}`);
-      }
-    });
-    page.on("console", (message) => {
-      if (message.type() !== "error") return;
-      const text = message.text();
-      const url = message.location().url;
-      // Local Next lacks Vercel analytics and disposable users lack avatars.
-      if (
-        text.startsWith(
-          "Failed to load resource: the server responded with a status of 404",
-        ) &&
-        (/\/_vercel\/(speed-)?insights\/script\.js$/.test(url) ||
-          url.startsWith("https://gravatar.com/avatar/"))
+      throw new Error(`Seeded ${path} failed (HTTP ${response.status()})`);
+  };
+  await post("/auth/sign-in/email", { email, password });
+  if (organizationId)
+    await post("/auth/organization/set-active", { organizationId });
+}
+
+/** Collects browser 5xx responses and console errors the local stack does not explain. */
+export function watchConsole(page: Page, baseURL: string) {
+  const errors: string[] = [];
+  page.on("response", (response) => {
+    if (response.status() >= 500) {
+      const path = new URL(response.url()).pathname;
+      // The nightly stack has no live Ably credentials.
+      if (path === "/api/ably/auth" && response.status() === 502) return;
+      errors.push(`HTTP ${response.status()} ${path}`);
+    }
+  });
+  page.on("console", (message) => {
+    if (message.type() !== "error") return;
+    const text = message.text();
+    const url = message.location().url;
+    // Local Next lacks Vercel analytics and disposable users lack avatars.
+    if (
+      text.startsWith(
+        "Failed to load resource: the server responded with a status of 404",
+      ) &&
+      (/\/_vercel\/(speed-)?insights\/script\.js$/.test(url) ||
+        url.startsWith("https://gravatar.com/avatar/"))
+    )
+      return;
+    if (
+      text.startsWith("Refused to execute script from") &&
+      /\/_vercel\/(speed-)?insights\/script\.js'/.test(text)
+    )
+      return;
+    if (
+      url.startsWith(`${baseURL}/api/ably/auth?`) &&
+      text.startsWith(
+        "Failed to load resource: the server responded with a status of 502",
       )
-        return;
-      if (
-        text.startsWith("Refused to execute script from") &&
-        /\/_vercel\/(speed-)?insights\/script\.js'/.test(text)
-      )
-        return;
-      if (
-        url.startsWith(`${baseURL}/api/ably/auth?`) &&
-        text.startsWith(
-          "Failed to load resource: the server responded with a status of 502",
-        )
-      )
-        return;
-      if (
-        text.startsWith(
-          "Ably auth request failed {error: AblyBrowserAuthError: Ably auth failed (502):",
-        )
-      )
-        return;
-      errors.push(text);
-    });
+    )
+      return;
+    // Without Ably, every live-chat feature logs this same failure.
+    if (text.includes("Ably auth failed (502):")) return;
+    errors.push(text);
+  });
+  return errors;
+}
+
+export const test = base.extend<{
+  /** The seeded owner. `organization` makes "Test Studio" the active workspace. */
+  owner: { name?: string; teammate?: string; organization?: boolean };
+  signedInPage: Page;
+  /** A second browser signed in as `owner.teammate`, in the same Organization. */
+  teammatePage: Page;
+  seeded: {
+    owner: Credentials;
+    teammate?: Credentials;
+    organizationId: string;
+  };
+}>({
+  owner: [{}, { option: true }],
+  seeded: async ({ owner }, use) => {
+    const { seedPlaywrightUser } = await import(seedModule);
+    const { email, password, organizationId, teammate } =
+      await seedPlaywrightUser(owner);
+    await use({ owner: { email, password }, teammate, organizationId });
+  },
+  signedInPage: async ({ page, baseURL, owner, seeded }, use) => {
+    coreUrl(baseURL);
+    await signIn(
+      page,
+      baseURL!,
+      seeded.owner,
+      owner.organization ? seeded.organizationId : undefined,
+    );
+    const errors = watchConsole(page, baseURL!);
     await use(page);
     expect(errors).toEqual([]);
   },
+  teammatePage: async (
+    { browser, baseURL, viewport, isMobile, hasTouch, seeded },
+    use,
+  ) => {
+    const context = await browser.newContext({
+      baseURL,
+      viewport,
+      isMobile,
+      hasTouch,
+    });
+    const page = await context.newPage();
+    await signIn(page, baseURL!, seeded.teammate!, seeded.organizationId);
+    const errors = watchConsole(page, baseURL!);
+    await use(page);
+    expect(errors).toEqual([]);
+    await context.close();
+  },
 });
+
+/** Phone and tablet act as touch devices, for journeys that open touch-only controls. */
+export const touchBelowDesktop: Parameters<typeof base.use>[0] = {
+  isMobile: async ({ viewport }, use) => use(viewport!.width < 1024),
+  hasTouch: async ({ viewport }, use) => use(viewport!.width < 1024),
+};
+
+/** A new address whose emailed code is read from the disposable database. */
+export async function createSeededMailbox() {
+  const address = `e2e-new-${randomUUID()}@sokosumi.test`;
+  const { readPlaywrightEmailCode } = await import(seedModule);
+  return {
+    address,
+    async nextCode() {
+      let code: string | null = null;
+      await expect
+        .poll(async () => (code = await readPlaywrightEmailCode(address)))
+        .toMatch(/^\d{6}$/);
+      return code!;
+    },
+  };
+}
+
+/**
+ * Page errors for journeys with too many document loads to count one by one.
+ * Below 1024px, the open React #418 hydration bug is left out; see e2e.md.
+ */
+export function collectPageErrors(page: Page, errors: string[] = []) {
+  page.on("pageerror", ({ message }) => {
+    const compact = (page.viewportSize()?.width ?? 0) < 1024;
+    if (compact && message.startsWith("Minified React error #418;")) return;
+    errors.push(message);
+  });
+  return errors;
+}
 
 export async function openDocument(page: Page, path: string) {
   if (page.url() !== "about:blank") {

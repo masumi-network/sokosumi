@@ -441,8 +441,8 @@ async function upsertFixtureOrganization(
   return organizationId;
 }
 
-/** One fresh owner per Playwright test. The disposable database owns teardown. */
-export async function seedPlaywrightUser() {
+/** Refuses every database but a disposable local `soko_e2e`. */
+function playwrightDatabaseUrl() {
   const databaseUrl = process.env.DATABASE_URL;
   // Container jobs reach the disposable service by its Actions service name.
   if (
@@ -457,6 +457,20 @@ export async function seedPlaywrightUser() {
       );
     }
   }
+  return databaseUrl;
+}
+
+/**
+ * One fresh owner per Playwright test, with an optional teammate in the same
+ * Organization. The disposable database owns teardown.
+ *
+ * @param {{ name?: string, teammate?: string }} [options]
+ */
+export async function seedPlaywrightUser({
+  name = "Playwright",
+  teammate,
+} = {}) {
+  const databaseUrl = playwrightDatabaseUrl();
   const [{ hashPassword }, { default: pg }] = await Promise.all([
     importFromCore("better-auth/crypto"),
     importFromCore("pg"),
@@ -468,21 +482,69 @@ export async function seedPlaywrightUser() {
   await client.connect();
   try {
     await client.query("BEGIN");
+    const passwordHash = await hashPassword(password);
     const { userId } = await upsertFixtureUser(
       client,
-      { email, name: "Playwright", role: "user" },
-      await hashPassword(password),
+      { email, name, role: "user" },
+      passwordHash,
       sharedTable,
       networkSchemas,
     );
-    await upsertFixtureOrganization(
+    const organizationId = await upsertFixtureOrganization(
       client,
       userId,
       { name: "Test Studio", slug },
       sharedTable,
     );
+    let mate;
+    if (teammate) {
+      mate = { email: `${slug}-mate@sokosumi.test`, password };
+      const { userId: mateId } = await upsertFixtureUser(
+        client,
+        { email: mate.email, name: teammate, role: "user" },
+        passwordHash,
+        sharedTable,
+        networkSchemas,
+      );
+      await client.query(
+        `INSERT INTO ${sharedTable("member")} (id, "userId", "organizationId", role, "createdAt")
+         VALUES ($1, $2, $3, 'member', NOW())`,
+        [randomUUID(), mateId, organizationId],
+      );
+    }
     await client.query("COMMIT");
-    return { email, password };
+    return { email, password, organizationId, teammate: mate };
+  } finally {
+    await client.end();
+  }
+}
+
+/**
+ * The sign-up code Core stored for this address: a disposable stack sends no
+ * email. Core keeps it encrypted with the auth secret (`storeOTP`).
+ *
+ * @param {string} email
+ */
+export async function readPlaywrightEmailCode(email) {
+  const databaseUrl = playwrightDatabaseUrl();
+  const [{ symmetricDecrypt }, { default: pg }] = await Promise.all([
+    importFromCore("better-auth/crypto"),
+    importFromCore("pg"),
+  ]);
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    const { rows } = await client.query(
+      `SELECT value FROM "shared"."verification"
+       WHERE identifier = $1 ORDER BY "createdAt" DESC LIMIT 1`,
+      [`sign-in-otp-${email.toLowerCase()}`],
+    );
+    const value = rows[0]?.value;
+    if (!value) return null;
+    return symmetricDecrypt({
+      key: process.env.BETTER_AUTH_SECRET,
+      data: value.slice(0, value.lastIndexOf(":")),
+    });
   } finally {
     await client.end();
   }

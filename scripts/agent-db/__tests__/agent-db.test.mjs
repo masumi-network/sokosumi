@@ -41,6 +41,7 @@ import { provisionAgentBranch, runMigrations } from "../provision.mjs";
 import {
   clearUnwantedOrganizationMemberships,
   PREPROD_FIXTURE_REASON,
+  readPlaywrightEmailCode,
   resetUnwantedPersonalWorkspace,
   seedAuthFixtures,
   seedDatabase,
@@ -277,6 +278,10 @@ describe("seedPlaywrightUser", () => {
       try {
         await assert.rejects(
           seedPlaywrightUser(),
+          /Auth fixtures blocked|disposable local soko_e2e/,
+        );
+        await assert.rejects(
+          readPlaywrightEmailCode("a@sokosumi.test"),
           /Auth fixtures blocked|disposable local soko_e2e/,
         );
       } finally {
