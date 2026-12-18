@@ -9,7 +9,7 @@ interface AgentDetailViewTrackerProps {
 }
 
 export function AgentDetailViewTracker({ agent }: AgentDetailViewTrackerProps) {
-  useTrackView("view_agent", { agentName: getAgentName(agent) }, agent);
+  useTrackView("view_agent", { agentName: getAgentName(agent) }, agent.id);
 
   return null;
 }

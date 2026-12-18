@@ -11,7 +11,7 @@ import { Building2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import * as z from "zod";
@@ -115,6 +115,7 @@ export default function CreditsForm({
   const t = useTranslations("App.Credits");
   const formatter = useFormatter();
   const router = useRouter();
+  const isSubmittingRef = useRef(false);
 
   const form = useForm<CreditsFormData>({
     resolver: zodResolver(creditsFormSchema(t)),
@@ -140,6 +141,10 @@ export default function CreditsForm({
 
   const handleSubmit = useCallback(
     async (data: CreditsFormData) => {
+      if (isSubmittingRef.current) {
+        return;
+      }
+
       if (!isPurchaseEnabled) {
         toast.error(t("Errors.invalidCredits"));
         return;
@@ -150,41 +155,48 @@ export default function CreditsForm({
         return;
       }
 
-      const creditsAmount = data.credits as number;
-      const result = await purchaseCredits({
-        organizationId: organization?.id ?? null,
-        credits: creditsAmount,
-        returnPath,
-      });
+      isSubmittingRef.current = true;
+      try {
+        const creditsAmount = data.credits as number;
+        const result = await purchaseCredits({
+          organizationId: organization?.id ?? null,
+          credits: creditsAmount,
+          returnPath,
+        });
 
-      if (result.ok) {
-        fireGTMEvent.beginCheckout();
-        window.location.href = result.value.url;
-      } else {
-        switch (result.error.code) {
-          case CommonErrorCode.UNAUTHENTICATED:
-            toast.error(t("Errors.unauthenticated"), {
-              action: {
-                label: t("Errors.unauthenticatedAction"),
-                onClick: () => {
-                  router.push(`/signin`);
+        if (result.ok) {
+          fireGTMEvent.beginCheckout();
+          window.location.href = result.value.url;
+        } else {
+          switch (result.error.code) {
+            case CommonErrorCode.UNAUTHENTICATED:
+              toast.error(t("Errors.unauthenticated"), {
+                action: {
+                  label: t("Errors.unauthenticatedAction"),
+                  onClick: () => {
+                    router.push(`/signin`);
+                  },
                 },
-              },
-            });
-            break;
-          case CreditsErrorCode.INVALID_CREDITS:
-            toast.error(t("Errors.invalidCredits"));
-            break;
-          case CommonErrorCode.UNAUTHORIZED:
-            if (organization) {
-              toast.error(t("Errors.unauthorizedOrganization"));
-            } else {
-              toast.error(t("Errors.unauthorizedPersonal"));
-            }
-            break;
-          default:
-            toast.error(t("Error.title"));
+              });
+              break;
+            case CreditsErrorCode.INVALID_CREDITS:
+              toast.error(t("Errors.invalidCredits"));
+              break;
+            case CommonErrorCode.UNAUTHORIZED:
+              if (organization) {
+                toast.error(t("Errors.unauthorizedOrganization"));
+              } else {
+                toast.error(t("Errors.unauthorizedPersonal"));
+              }
+              break;
+            default:
+              toast.error(t("Error.title"));
+          }
         }
+      } catch {
+        toast.error(t("Error.title"));
+      } finally {
+        isSubmittingRef.current = false;
       }
     },
     [isPurchaseEnabled, organization, returnPath, router, t],

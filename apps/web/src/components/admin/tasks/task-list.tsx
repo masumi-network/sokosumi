@@ -61,6 +61,7 @@ export function TaskList({ initialPage }: TaskListProps) {
   // The query the shown rows belong to; lags activeQuery until the result lands.
   const [rowsQuery, setRowsQuery] = useState("");
   const [isPending, startTransition] = useTransition();
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
 
   // Monotonic id so out-of-order responses from rapid typing are ignored —
   // only the latest request is allowed to update the list.
@@ -72,29 +73,46 @@ export function TaskList({ initialPage }: TaskListProps) {
     const requestId = ++latestRequestId.current;
     if (!cursor) {
       setActiveQuery(query);
+      setIsLoadingMore(false);
+    } else {
+      setIsLoadingMore(true);
     }
     startTransition(async () => {
-      const result = await listAdminTasksAction({
-        query: query.trim() || undefined,
-        cursor,
-      });
-      if (requestId !== latestRequestId.current) {
-        return;
+      try {
+        const result = await listAdminTasksAction({
+          query: query.trim() || undefined,
+          cursor,
+        });
+        if (requestId !== latestRequestId.current) {
+          return;
+        }
+        if (!result.ok) {
+          // A failed search ends the preview: the last rows show unfiltered.
+          if (!cursor) setRowsQuery(query);
+          toast.error(result.error.message ?? t("loadError"));
+          return;
+        }
+        if (!cursor) {
+          setRowsQuery(query);
+        }
+        setTasks((current) =>
+          cursor ? [...current, ...result.value.tasks] : result.value.tasks,
+        );
+        setTotal(result.value.total);
+        setNextCursor(result.value.nextCursor);
+      } catch {
+        if (requestId !== latestRequestId.current) {
+          return;
+        }
+        if (!cursor) {
+          setRowsQuery(query);
+        }
+        toast.error(t("loadError"));
+      } finally {
+        if (requestId === latestRequestId.current) {
+          setIsLoadingMore(false);
+        }
       }
-      if (!result.ok) {
-        // A failed search ends the preview: the last rows show unfiltered.
-        if (!cursor) setRowsQuery(query);
-        toast.error(result.error.message ?? t("loadError"));
-        return;
-      }
-      if (!cursor) {
-        setRowsQuery(query);
-      }
-      setTasks((current) =>
-        cursor ? [...current, ...result.value.tasks] : result.value.tasks,
-      );
-      setTotal(result.value.total);
-      setNextCursor(result.value.nextCursor);
     });
   }
 
@@ -109,9 +127,10 @@ export function TaskList({ initialPage }: TaskListProps) {
   }
 
   function handleLoadMore() {
-    if (!nextCursor) {
+    if (!nextCursor || isPending) {
       return;
     }
+    debouncedSearch.cancel();
     fetchPage(activeQuery, nextCursor);
   }
 
@@ -150,7 +169,7 @@ export function TaskList({ initialPage }: TaskListProps) {
         </p>
       </div>
 
-      {shownTasks.length === 0 ? (
+      {!searching && shownTasks.length === 0 ? (
         <p className="text-muted-foreground text-sm">{t("empty")}</p>
       ) : (
         <div className={HOLDER_CLASS}>
@@ -227,7 +246,8 @@ export function TaskList({ initialPage }: TaskListProps) {
           <Button
             variant="outline"
             onClick={handleLoadMore}
-            disabled={isPending}
+            loading={isLoadingMore}
+            disabled={isPending && !isLoadingMore}
           >
             {t("loadMore")}
           </Button>

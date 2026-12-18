@@ -3,7 +3,7 @@
 import type { AdminSokoBotVersionMigrationResult } from "@sokosumi/core-client";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useId, useState, useTransition } from "react";
+import { useId, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -57,6 +57,7 @@ export function SokoBotVersionMigration({
   const [result, setResult] =
     useState<AdminSokoBotVersionMigrationResult | null>(null);
   const [isPending, startTransition] = useTransition();
+  const busyRef = useRef(false);
 
   // What this will touch, before it touches it: an operator should not have to
   // run the migration to find out how many bots it moves.
@@ -83,23 +84,31 @@ export function SokoBotVersionMigration({
   const willNotify = notifyOwners || noticeRequired;
 
   function migrate() {
+    if (busyRef.current || isPending) return;
+    busyRef.current = true;
     startTransition(async () => {
-      const outcome = await migrateAdminSokoBotVersionsAction({
-        input: {
-          ...(from === EVERY_BOT ? {} : { fromVersionId: from }),
-          toVersionId: to,
-          reason: reason.trim(),
-          notifyOwners: willNotify,
-        },
-      });
-      if (!outcome.ok) {
-        toast.error(outcome.error.message ?? t("error"));
-        return;
+      try {
+        const outcome = await migrateAdminSokoBotVersionsAction({
+          input: {
+            ...(from === EVERY_BOT ? {} : { fromVersionId: from }),
+            toVersionId: to,
+            reason: reason.trim(),
+            notifyOwners: willNotify,
+          },
+        });
+        if (!outcome.ok) {
+          toast.error(outcome.error.message ?? t("error"));
+          return;
+        }
+        setResult(outcome.value);
+        setReason("");
+        toast.success(t("done", { moved: outcome.value.moved }));
+        router.refresh();
+      } catch {
+        toast.error(t("error"));
+      } finally {
+        busyRef.current = false;
       }
-      setResult(outcome.value);
-      setReason("");
-      toast.success(t("done", { moved: outcome.value.moved }));
-      router.refresh();
     });
   }
 
@@ -156,6 +165,7 @@ export function SokoBotVersionMigration({
           id={reasonId}
           value={reason}
           onChange={(event) => setReason(event.target.value)}
+          disabled={isPending}
           rows={2}
           maxLength={500}
           placeholder={t("reasonPlaceholder")}

@@ -35,14 +35,19 @@ interface JobInputsGroupedFormProps {
   customIsActive: boolean;
 }
 
-export function JobInputsGroupedForm({
+export function JobInputsGroupedForm(props: JobInputsGroupedFormProps) {
+  const groupsKey = useMemo(() => JSON.stringify(props.groups), [props.groups]);
+
+  return <JobInputsGroupedFormContent key={groupsKey} {...props} />;
+}
+
+function JobInputsGroupedFormContent({
   groups,
   className,
   activeGroupIndex,
   maxUnlockedGroupIndex,
   goToNext,
   goToGroup,
-  reset,
   customOnSubmit,
   customRenderGroupFooter,
   customIsSubmitting,
@@ -50,16 +55,15 @@ export function JobInputsGroupedForm({
 }: JobInputsGroupedFormProps) {
   const t = useTranslations("Library.JobInput.Form");
 
-  const groupsKey = useMemo(() => groups.map((g) => g.id).join(","), [groups]);
   const [collectedGroupValues, setCollectedGroupValues] =
     useState<JobInputsFormSchemaType>({});
-  const [prevGroupsKey, setPrevGroupsKey] = useState(groupsKey);
 
-  if (prevGroupsKey !== groupsKey) {
-    setPrevGroupsKey(groupsKey);
-    setCollectedGroupValues({});
-    reset();
-  }
+  const maxGroupIndex = Math.max(groups.length - 1, 0);
+  const clampedActiveGroupIndex = Math.min(activeGroupIndex, maxGroupIndex);
+  const clampedMaxUnlockedGroupIndex = Math.min(
+    maxUnlockedGroupIndex,
+    maxGroupIndex,
+  );
 
   const handleGroupNext = useCallback(
     (groupValues: JobInputsFormSchemaType) => {
@@ -117,8 +121,8 @@ export function JobInputsGroupedForm({
   return (
     <GroupedInputTabs
       groups={groups}
-      activeGroupIndex={activeGroupIndex}
-      maxUnlockedGroupIndex={maxUnlockedGroupIndex}
+      activeGroupIndex={clampedActiveGroupIndex}
+      maxUnlockedGroupIndex={clampedMaxUnlockedGroupIndex}
       onTabChange={handleTabChange}
       className={cn("min-w-0", className)}
       renderGroup={(group, index, isLast) => (
@@ -132,7 +136,7 @@ export function JobInputsGroupedForm({
             customRenderGroupFooter(props, isLast, index)
           }
           disabled={customIsSubmitting}
-          isActive={customIsActive && activeGroupIndex === index}
+          isActive={customIsActive && clampedActiveGroupIndex === index}
           t={t}
           preventEnterSubmit={isLast}
         />

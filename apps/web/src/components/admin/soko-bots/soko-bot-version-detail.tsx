@@ -106,7 +106,7 @@ export async function SokoBotVersionDetail({
             </p>
           </div>
           <dl className="grid grid-cols-3 gap-3">
-            <div className="bg-card-background rounded-md border p-3">
+            <div className="bg-card-background rounded-md p-3">
               <dt className="text-muted-foreground text-xs">
                 {t("Detail.turns")}
               </dt>
@@ -114,7 +114,7 @@ export async function SokoBotVersionDetail({
                 {quality.overall.turns}
               </dd>
             </div>
-            <div className="bg-card-background rounded-md border p-3">
+            <div className="bg-card-background rounded-md p-3">
               <dt className="text-muted-foreground text-xs">
                 {t("Detail.judged")}
               </dt>
@@ -122,7 +122,7 @@ export async function SokoBotVersionDetail({
                 {quality.overall.judged}
               </dd>
             </div>
-            <div className="bg-card-background rounded-md border p-3">
+            <div className="bg-card-background rounded-md p-3">
               <dt className="text-muted-foreground text-xs">
                 {t("Detail.avgScore")}
               </dt>
@@ -185,7 +185,7 @@ export async function SokoBotVersionDetail({
             {t("Detail.promptHint")}
           </p>
         </div>
-        <pre className="app-scrollbar bg-card-background max-h-[48rem] overflow-auto rounded-lg border p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
+        <pre className="app-scrollbar bg-card-background max-h-[48rem] overflow-auto rounded-lg p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
           {version.systemPrompt}
         </pre>
       </section>

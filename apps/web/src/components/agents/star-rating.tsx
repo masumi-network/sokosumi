@@ -1,5 +1,7 @@
 "use client";
 
+import { useFormatter, useTranslations } from "next-intl";
+
 import { StarIcon } from "@/components/agents/star-icon";
 import { cn } from "@/lib/utils";
 
@@ -16,6 +18,9 @@ export function StarRating({
   size = "md",
   className,
 }: StarRatingProps) {
+  const t = useTranslations("Components.Agents.Rating");
+  const formatter = useFormatter();
+
   const textSizeClasses = {
     xs: "text-xs",
     sm: "text-sm",
@@ -30,10 +35,14 @@ export function StarRating({
     lg: "gap-1",
   };
 
-  const fullStars = Math.floor(averageRating);
-  const partialFillPercent = (averageRating % 1) * 100;
+  const clampedRating = Math.min(
+    5,
+    Math.max(0, Number.isFinite(averageRating) ? averageRating : 0),
+  );
+  const fullStars = Math.floor(clampedRating);
+  const partialFillPercent = (clampedRating % 1) * 100;
   const hasPartialStar = partialFillPercent > 0;
-  const emptyStars = 5 - fullStars - (hasPartialStar ? 1 : 0);
+  const emptyStars = Math.max(0, 5 - fullStars - (hasPartialStar ? 1 : 0));
 
   const starFills: number[] = [];
 
@@ -49,9 +58,19 @@ export function StarRating({
     starFills.push(0);
   }
 
+  const formattedAverage = formatter.number(clampedRating, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+  const ariaLabel = t("averageRating", { average: formattedAverage });
+
   if (totalRatings === undefined) {
     return (
-      <div className={cn("flex items-center", gapClasses[size], className)}>
+      <div
+        role="img"
+        aria-label={ariaLabel}
+        className={cn("flex items-center", gapClasses[size], className)}
+      >
         {starFills.map((fillPercentage, index) => (
           <StarIcon key={index} fillPercentage={fillPercentage} size={size} />
         ))}
@@ -62,10 +81,14 @@ export function StarRating({
   return (
     <div className={cn("flex items-center gap-1", className)}>
       <span className={cn("font-medium", textSizeClasses[size])}>
-        {averageRating.toFixed(1)}
+        {formattedAverage}
       </span>
 
-      <div className={cn("flex items-center", gapClasses[size])}>
+      <div
+        role="img"
+        aria-label={ariaLabel}
+        className={cn("flex items-center", gapClasses[size])}
+      >
         {starFills.map((fillPercentage, index) => (
           <StarIcon key={index} fillPercentage={fillPercentage} size={size} />
         ))}
@@ -73,7 +96,7 @@ export function StarRating({
 
       <span className={cn("text-muted-foreground", textSizeClasses[size])}>
         {"("}
-        {totalRatings}
+        {formatter.number(totalRatings)}
         {")"}
       </span>
     </div>

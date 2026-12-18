@@ -88,10 +88,15 @@ export default function MembersTable({
       : [],
   );
 
+  const serverAssignedMemberIds = members
+    .filter((member) => member.seatAssignedAt !== null)
+    .map((member) => member.id);
+
   return (
     <SeatManagementContextProvider
       showSeatManagement={showSeatManagement}
       unusedSeats={unusedSeats}
+      serverAssignedMemberIds={serverAssignedMemberIds}
     >
       <MemberActionsModalContextProvider>
         <InvitationActionsModalContextProvider

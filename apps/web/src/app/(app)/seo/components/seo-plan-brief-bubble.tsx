@@ -11,8 +11,10 @@ import { useFormatter, useTranslations } from "next-intl";
 import { type ReactNode, type RefObject, useRef, useState } from "react";
 import { Favicon } from "@/components/ui/favicon";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
+import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { buildFaviconCandidates } from "@/lib/utils/url";
+import { seoMoreActionsByLever } from "./seo-action-counts";
 import { seoAuditName } from "./seo-audit-name";
 import { SeoAgentOrb } from "./seo-chat-turn";
 import { seoOverviewModel } from "./seo-overview-model";
@@ -142,6 +144,7 @@ export function SeoPlanBriefBubble({
   searchFigures?: ReactNode;
 }) {
   const ui = useTranslations("App.Seo");
+  const reportText = useSeoResultTranslations("App.Seo");
   const format = useFormatter();
   const [inspectedStepRef, setInspectedStepRef] = useState<{
     index: number;
@@ -369,6 +372,8 @@ export function SeoPlanBriefBubble({
                     ) : null}
                   </div>
                 ) : null}
+                {/* The search numbers lead, as one row of figures: each opens the tab with the full view. The thesis reads them. */}
+                {compact ? null : searchFigures}
                 <h3
                   lang={usesLocalizedFallbackHeadline ? undefined : "en"}
                   ref={titleRef}
@@ -402,8 +407,6 @@ export function SeoPlanBriefBubble({
                     ) : null}
                   </>
                 )}
-                {/* The search numbers as one row of figures: each opens the tab with the full view. */}
-                {compact ? null : searchFigures}
                 {planComparison && previousDateLabel ? (
                   <p
                     data-testid="seo-plan-compare-summary"
@@ -475,11 +478,16 @@ export function SeoPlanBriefBubble({
                     ) : null}
                   </div>
                 ) : null}
-                {/* Under the first steps: what the plan rests on and every focus area, each part closed until asked for. */}
+                {/* Under the first steps: what the audit found and every focus area with its number of actions. */}
                 {executiveSummary ? (
-                  <div className="border-border mt-5 border-t pt-3">
+                  <div className="border-border mt-5 border-t pt-5">
                     <SeoPlanWhy
                       message={message}
+                      moreActionsByLever={seoMoreActionsByLever(
+                        model,
+                        message,
+                        reportText,
+                      )}
                       onOpenTab={(tab) => {
                         void model.setFilters({ tab });
                         onNavigateToActions?.();

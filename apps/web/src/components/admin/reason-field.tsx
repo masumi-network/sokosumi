@@ -15,6 +15,7 @@ interface ReasonFieldProps {
   placeholder?: string;
   hint?: string;
   error?: string;
+  disabled?: boolean;
 }
 
 /** The required audit reason an admin gives before a recorded change. */
@@ -27,6 +28,7 @@ export function ReasonField({
   placeholder,
   hint,
   error,
+  disabled,
 }: ReasonFieldProps) {
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
@@ -45,6 +47,7 @@ export function ReasonField({
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
         maxLength={REASON_MAX_LENGTH}
+        disabled={disabled}
         aria-describedby={describedBy}
         aria-invalid={error ? true : undefined}
       />

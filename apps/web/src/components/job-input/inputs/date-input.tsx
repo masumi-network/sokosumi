@@ -21,6 +21,7 @@ import {
 import type { JobInputComponentProps } from "./types";
 
 export function DateInput({
+  id,
   field,
   jobInputSchema,
   controlProps,
@@ -46,6 +47,7 @@ export function DateInput({
     <Popover>
       <PopoverTrigger asChild>
         <Button
+          id={id}
           type="button"
           variant="outline"
           className="w-full justify-start"

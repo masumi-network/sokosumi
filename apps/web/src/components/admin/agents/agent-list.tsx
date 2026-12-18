@@ -81,6 +81,7 @@ export function AgentList({ initialPage }: AgentListProps) {
   // The query the shown rows belong to; lags activeQuery until the result lands.
   const [rowsQuery, setRowsQuery] = useState("");
   const [isPending, startTransition] = useTransition();
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const latestRequestId = useRef(0);
   const sortingRef = useRef(sorting);
   sortingRef.current = sorting;
@@ -100,38 +101,55 @@ export function AgentList({ initialPage }: AgentListProps) {
     if (!cursor) {
       setActiveQuery(query);
       setActiveStatus(status);
+      setIsLoadingMore(false);
+    } else {
+      setIsLoadingMore(true);
     }
 
     const { sortBy, sortOrder } = sortingToParams(sortState);
 
     startTransition(async () => {
-      const result = await listAdminAgentsAction({
-        q: query.trim() || undefined,
-        cursor,
-        status: status === "all" ? undefined : status,
-        sortBy,
-        sortOrder,
-      } satisfies ListAdminAgentsParams);
+      try {
+        const result = await listAdminAgentsAction({
+          q: query.trim() || undefined,
+          cursor,
+          status: status === "all" ? undefined : status,
+          sortBy,
+          sortOrder,
+        } satisfies ListAdminAgentsParams);
 
-      if (requestId !== latestRequestId.current) {
-        return;
-      }
+        if (requestId !== latestRequestId.current) {
+          return;
+        }
 
-      if (!result.ok) {
-        // A failed search ends the preview: the last rows show unfiltered.
-        if (!cursor) setRowsQuery(query);
-        toast.error(result.error.message ?? t("loadError"));
-        return;
-      }
+        if (!result.ok) {
+          // A failed search ends the preview: the last rows show unfiltered.
+          if (!cursor) setRowsQuery(query);
+          toast.error(result.error.message ?? t("loadError"));
+          return;
+        }
 
-      if (!cursor) {
-        setRowsQuery(query);
+        if (!cursor) {
+          setRowsQuery(query);
+        }
+        setAgents((current) =>
+          cursor ? [...current, ...result.value.agents] : result.value.agents,
+        );
+        setTotal(result.value.total);
+        setNextCursor(result.value.nextCursor);
+      } catch {
+        if (requestId !== latestRequestId.current) {
+          return;
+        }
+        if (!cursor) {
+          setRowsQuery(query);
+        }
+        toast.error(t("loadError"));
+      } finally {
+        if (requestId === latestRequestId.current) {
+          setIsLoadingMore(false);
+        }
       }
-      setAgents((current) =>
-        cursor ? [...current, ...result.value.agents] : result.value.agents,
-      );
-      setTotal(result.value.total);
-      setNextCursor(result.value.nextCursor);
     });
   }
 
@@ -153,9 +171,10 @@ export function AgentList({ initialPage }: AgentListProps) {
   }
 
   function handleLoadMore() {
-    if (!nextCursor) {
+    if (!nextCursor || isPending) {
       return;
     }
+    debouncedSearch.cancel();
     fetchPage(activeQuery, { cursor: nextCursor, status: activeStatus });
   }
 
@@ -163,14 +182,18 @@ export function AgentList({ initialPage }: AgentListProps) {
     const nextSorting =
       typeof updater === "function" ? updater(sorting) : updater;
     setSorting(nextSorting);
-    fetchPage(activeQuery, {
-      status: activeStatus,
+    debouncedSearch.cancel();
+    fetchPage(search, {
+      status: statusFilter,
       sortState: nextSorting,
     });
   };
 
   const hasActiveFilter =
-    activeQuery.trim().length > 0 || activeStatus !== "all";
+    search.trim().length > 0 ||
+    activeQuery.trim().length > 0 ||
+    statusFilter !== "all" ||
+    activeStatus !== "all";
 
   const statusFilterLabel =
     activeStatus === "all"
@@ -248,7 +271,7 @@ export function AgentList({ initialPage }: AgentListProps) {
         </p>
       </div>
 
-      {shownAgents.length === 0 ? (
+      {!searching && shownAgents.length === 0 ? (
         <p className="text-muted-foreground text-sm">
           {!hasActiveFilter ? t("empty") : t("emptyFilter")}
         </p>
@@ -275,7 +298,8 @@ export function AgentList({ initialPage }: AgentListProps) {
           <Button
             variant="outline"
             onClick={handleLoadMore}
-            disabled={isPending}
+            loading={isLoadingMore}
+            disabled={isPending && !isLoadingMore}
           >
             {t("loadMore")}
           </Button>

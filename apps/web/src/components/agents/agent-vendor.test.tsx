@@ -21,4 +21,29 @@ describe("AgentVendor", () => {
       screen.queryByAltText("Logo of the company behind Knight"),
     ).not.toBeInTheDocument();
   });
+
+  it("recovers when a valid logo prop replaces a previously failed logo", () => {
+    const { rerender } = render(
+      <AgentVendor
+        logo="https://c-ipfs-gw.nmkr.io/ipfs/missing"
+        label="by Nuauth"
+        alt="Vendor logo"
+        size="sm"
+      />,
+    );
+
+    fireEvent.error(screen.getByAltText("Vendor logo"));
+    expect(screen.getByText("by Nuauth")).toBeInTheDocument();
+
+    rerender(
+      <AgentVendor
+        logo="https://c-ipfs-gw.nmkr.io/ipfs/valid"
+        label="by Nuauth"
+        alt="Vendor logo"
+        size="sm"
+      />,
+    );
+
+    expect(screen.getByAltText("Vendor logo")).toBeInTheDocument();
+  });
 });
