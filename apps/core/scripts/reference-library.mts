@@ -5,6 +5,7 @@
  *   pnpm --filter @sokosumi/core reference-library describe <library dir>
  *   pnpm --filter @sokosumi/core reference-library upload <library dir>
  *   pnpm --filter @sokosumi/core reference-library load <library dir>
+ *   pnpm --filter @sokosumi/core reference-library prioritize [--dry-run]
  *
  * `describe` has a vision model read every image once and writes what it shows
  * and what it suits to `_meta/descriptions.jsonl` (resumable; a rerun skips
@@ -12,6 +13,8 @@
  * reference library Blob store (`REFERENCE_LIBRARY_READ_WRITE_TOKEN`) and
  * records its pathname. `load` embeds each description and writes the
  * `reference_image` rows Core searches (`reference-library.service.ts`).
+ * `prioritize` scans every row and sets the order people review them in the
+ * admin panel (`review-priority.ts`); `--dry-run` only prints the counts.
  */
 import {
   createReadStream,
@@ -39,6 +42,12 @@ import {
   REFERENCE_DESCRIBE_MODEL,
   referenceDescriptionSchema,
 } from "../src/lib/reference-library/description";
+import {
+  REVIEW_FLAGS,
+  type ReviewScanRow,
+  reviewOrder,
+  reviewPriority,
+} from "../src/lib/reference-library/review-priority";
 import {
   gatewayCallUsage,
   gatewayCostUsd,
@@ -296,11 +305,11 @@ async function load(root: string): Promise<void> {
       )
     ).map((row) => [row.path, row.pathname]),
   );
-  const existing = new Set(
-    (
-      await prisma.referenceImage.findMany({ select: { libraryPath: true } })
-    ).map((row) => row.libraryPath),
-  );
+  const loaded = await prisma.referenceImage.findMany({
+    select: { libraryPath: true, title: true, maker: true, source: true },
+  });
+  const existing = new Set(loaded.map((row) => row.libraryPath));
+  const sourceKeys = new Set(loaded.flatMap((row) => sourceKey(row) ?? []));
   const rows = (
     await readJsonl<Described>(path.join(root, "_meta", "descriptions.jsonl"))
   ).filter((row) => uploaded.has(row.path) && !existing.has(row.path));
@@ -317,8 +326,20 @@ async function load(root: string): Promise<void> {
     costUsd += cost;
     // One insert and one update a batch: a round trip per row took hours.
     const created = await prisma.referenceImage.createManyAndReturn({
-      data: batch.map((row) => {
+      data: batch.map((row, index) => {
         const source = manifest.get(row.path);
+        const key = sourceKey({
+          title: source?.title ?? "",
+          maker: source?.maker ?? "",
+          source: source?.source ?? "",
+        });
+        const review = reviewPriority({
+          ...row,
+          hasEmbedding: Boolean(embeddings[index]),
+          inUse: false,
+          duplicateSource: key !== null && sourceKeys.has(key),
+        });
+        if (key) sourceKeys.add(key);
         return {
           libraryPath: row.path,
           pathname: uploaded.get(row.path) ?? blobPathname(row.path),
@@ -341,6 +362,8 @@ async function load(root: string): Promise<void> {
           suits: row.suits,
           textAmount: row.textAmount,
           usable: row.usable,
+          reviewPriority: review.priority,
+          reviewFlags: review.flags,
         };
       }),
       select: { id: true, libraryPath: true },
@@ -362,6 +385,12 @@ async function load(root: string): Promise<void> {
         FROM unnest(${ids}::uuid[], ${vectors}::text[]) AS given(id, embedding)
         WHERE image."id" = given.id`;
     }
+    // The order is a hash of the id, known only once the row has one.
+    const createdIds = [...idByPath.values()];
+    await prisma.$executeRaw`
+      UPDATE ${sharedTable("reference_image")} AS image SET "reviewOrder" = given."order"
+      FROM unnest(${createdIds}::uuid[], ${createdIds.map(reviewOrder)}::int[]) AS given(id, "order")
+      WHERE image."id" = given.id`;
     console.log(
       `${Math.min(at + BATCH, rows.length)}/${rows.length} · $${costUsd.toFixed(2)}`,
     );
@@ -369,10 +398,120 @@ async function load(root: string): Promise<void> {
   console.log("done");
 }
 
+/** Title, maker and source together; null when the archive gave no title. */
+function sourceKey(row: {
+  title: string;
+  maker: string;
+  source: string;
+}): string | null {
+  const title = row.title.trim().toLowerCase();
+  if (!title) return null;
+  return [title, row.maker.trim().toLowerCase(), row.source.trim()].join(
+    "\u0000",
+  );
+}
+
+type ScanRow = Omit<ReviewScanRow, "inUse" | "duplicateSource"> & {
+  id: string;
+  title: string;
+  maker: string;
+  source: string;
+  reviewPriority: number;
+  reviewFlags: string[];
+  reviewOrder: number;
+};
+
+/**
+ * Sets every row's review priority, flags and order from what it is now
+ * (`review-priority.ts`); rows already right are left alone. A person's
+ * review status is never touched.
+ */
+async function prioritize(dryRun: boolean): Promise<void> {
+  const rows = await prisma.$queryRaw<ScanRow[]>`
+    SELECT "id"::text AS id, "width", "height", "usable", "textAmount",
+      "embedding" IS NOT NULL AS "hasEmbedding", "description", "technique",
+      "layout", "era", "suits", "title", "maker", "source",
+      "reviewPriority", "reviewFlags", "reviewOrder"
+    FROM ${sharedTable("reference_image")}`;
+  // A live post of any Cuso month that already takes the reference's style.
+  const inUse = new Set(
+    (
+      await prisma.$queryRaw<{ id: string }[]>`
+        SELECT DISTINCT "planning"->>'styleReferenceId' AS id
+        FROM ${sharedTable("social_post")}
+        WHERE "status" <> 'CANCELED'
+          AND "planning"->>'styleReferenceId' IS NOT NULL`
+    ).map((row) => row.id),
+  );
+  const sourceCount = new Map<string, number>();
+  for (const row of rows) {
+    const key = sourceKey(row);
+    if (key) sourceCount.set(key, (sourceCount.get(key) ?? 0) + 1);
+  }
+  const byPriority = new Map<number, number>();
+  const byFlag = new Map<string, number>(REVIEW_FLAGS.map((flag) => [flag, 0]));
+  const changed: {
+    id: string;
+    priority: number;
+    flags: string;
+    order: number;
+  }[] = [];
+  for (const row of rows) {
+    const key = sourceKey(row);
+    const { priority, flags } = reviewPriority({
+      ...row,
+      inUse: inUse.has(row.id),
+      duplicateSource: key !== null && (sourceCount.get(key) ?? 0) > 1,
+    });
+    const order = reviewOrder(row.id);
+    byPriority.set(priority, (byPriority.get(priority) ?? 0) + 1);
+    for (const flag of flags) byFlag.set(flag, (byFlag.get(flag) ?? 0) + 1);
+    if (
+      priority !== row.reviewPriority ||
+      order !== row.reviewOrder ||
+      flags.join(",") !== (row.reviewFlags ?? []).join(",")
+    ) {
+      changed.push({ id: row.id, priority, flags: flags.join(","), order });
+    }
+  }
+  console.log(`${rows.length} images, ${inUse.size} references in live posts`);
+  for (const priority of [1, 2, 3, 4]) {
+    console.log(`priority ${priority}: ${byPriority.get(priority) ?? 0}`);
+  }
+  for (const [flag, count] of byFlag) console.log(`flag ${flag}: ${count}`);
+  console.log(
+    `${changed.length} rows ${dryRun ? "would change" : "to change"}`,
+  );
+  if (dryRun) return;
+  const BATCH = 1000;
+  for (let at = 0; at < changed.length; at += BATCH) {
+    const batch = changed.slice(at, at + BATCH);
+    await prisma.$executeRaw`
+      UPDATE ${sharedTable("reference_image")} AS image
+      SET "reviewPriority" = given.priority,
+        "reviewFlags" = string_to_array(given.flags, ','),
+        "reviewOrder" = given."order"
+      FROM unnest(
+        ${batch.map((row) => row.id)}::uuid[],
+        ${batch.map((row) => row.priority)}::int[],
+        ${batch.map((row) => row.flags)}::text[],
+        ${batch.map((row) => row.order)}::int[]
+      ) AS given(id, priority, flags, "order")
+      WHERE image."id" = given.id`;
+    console.log(`${Math.min(at + BATCH, changed.length)}/${changed.length}`);
+  }
+  console.log("done");
+}
+
 const [command, root] = process.argv.slice(2);
+if (command === "prioritize") {
+  await prioritize(process.argv.includes("--dry-run"));
+  await prisma.$disconnect();
+  process.exit(0);
+}
 if (!root || !existsSync(root)) {
   console.error(
-    "Usage: reference-library <describe|upload|load> <library dir>",
+    "Usage: reference-library <describe|upload|load> <library dir> | prioritize [--dry-run]",
   );
   process.exit(1);
 }

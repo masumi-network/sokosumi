@@ -14,13 +14,8 @@ import { vectorLiteral } from "@/lib/contacts/embeddings";
 import prisma from "@/lib/db/prisma";
 import { type EmbedTexts, embedTexts } from "@/lib/embeddings";
 import { localChatGptPlanEnabled } from "@/lib/local-chatgpt-plan";
+import { MIN_USABLE } from "@/lib/reference-library/review-priority";
 
-/**
- * References below this are blank, damaged, a book spread or a photo of a
- * print. On NMKR's 40 styled pictures (2026-11-20) only 2 references were
- * rated 5, and the library still holds over 22,000 at 4 or 5.
- */
-const MIN_USABLE = 4;
 const MAX_RESULTS = 8;
 
 export type ReferenceKind = (typeof REFERENCE_KINDS)[number];
@@ -95,6 +90,7 @@ export async function findStyleReferences(
     WHERE "embedding" IS NOT NULL
       AND "usable" >= ${MIN_USABLE}
       AND "textAmount" <> 'lots'
+      AND "reviewStatus" <> 'REMOVED'
       AND (${kinds}::text[] IS NULL OR "kind" = ANY(${kinds}::text[]))
       AND NOT ("kind" = ANY(${leftOut}::text[]))
       AND (${input.purpose ?? null}::text IS NULL OR ${input.purpose ?? null} = ANY("suits"))

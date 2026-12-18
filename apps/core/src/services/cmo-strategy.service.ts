@@ -1981,6 +1981,12 @@ async function pictureStyleProblem(
       slideHeadlines: entry.slideHeadlines ?? before?.slideHeadlines,
     };
   });
+  const heldBefore = new Set(
+    pictures.flatMap((entry) => {
+      const held = stored.get(entry.id)?.styleReferenceId;
+      return held && held === (entry.styleReferenceId ?? held) ? [held] : [];
+    }),
+  );
   const savedIds = new Set(saved.map((entry) => entry.id));
   const others = [
     ...new Map(
@@ -2012,7 +2018,7 @@ async function pictureStyleProblem(
   ];
   const known = await db.referenceImage.findMany({
     where: { id: { in: ids } },
-    select: { id: true, kind: true },
+    select: { id: true, kind: true, reviewStatus: true },
   });
   const problem = cmoPictureStyleProblem(
     saved,
@@ -2027,9 +2033,18 @@ async function pictureStyleProblem(
       : undefined,
   );
   if (problem) return problem;
+  // A piece that already held a reference a person later removed keeps it;
+  // only a save that newly sets a removed one is refused.
+  const removed = new Set(
+    known.filter((row) => row.reviewStatus === "REMOVED").map((row) => row.id),
+  );
   const missing = saved
     .flatMap((entry) => entry.styleReferenceId ?? [])
-    .filter((id) => !known.some((row) => row.id === id));
+    .filter(
+      (id) =>
+        !known.some((row) => row.id === id) ||
+        (removed.has(id) && !heldBefore.has(id)),
+    );
   return missing.length > 0
     ? `Nothing was saved: ${[...new Set(missing)].join(", ")} is no style reference. Use an id find_style_references returned.`
     : null;

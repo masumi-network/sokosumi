@@ -2300,40 +2300,65 @@ model PushDeviceRegistration {
 /// searches the description by meaning (`embedding`) and by its fields.
 /// `credit` and `source` trace it back to the museum or archive it came from.
 model ReferenceImage {
-  id          String                     @id @default(uuid(7)) @db.Uuid
+  id                String                      @id @default(uuid(7)) @db.Uuid
   /// The image's path in the library, e.g. `posters/loc-wpa/…jpg`; unique.
-  libraryPath String                     @unique
-  pathname    String
-  width       Int
-  height      Int
-  title       String
-  maker       String
-  date        String
-  source      String
-  credit      String
-  kind        String
-  era         String
-  description String
-  subjects    String[]
-  technique   String
-  layout      String
-  lettering   String
-  palette     String[]
-  mood        String[]
-  suits       String[]
-  textAmount  String
+  libraryPath       String                      @unique
+  pathname          String
+  width             Int
+  height            Int
+  title             String
+  maker             String
+  date              String
+  source            String
+  credit            String
+  kind              String
+  era               String
+  description       String
+  subjects          String[]
+  technique         String
+  layout            String
+  lettering         String
+  palette           String[]
+  mood              String[]
+  suits             String[]
+  textAmount        String
   /// 1 blank or damaged, 5 a striking, clear design; search leaves out low ones.
-  usable      Int
+  usable            Int
   /// Its composition as an abstract layout (where the headline, the subject
   /// and the empty space sit), written by a vision model the first time a
   /// picture borrows its layout (cmo-v11); null until then.
-  composition String?
-  embedding   Unsupported("vector(768)")?
-  createdAt   DateTime                   @default(now())
+  composition       String?
+  embedding         Unsupported("vector(768)")?
+  createdAt         DateTime                    @default(now())
+  /// A person's verdict. REMOVED leaves the agent loop; any other value keeps it in.
+  reviewStatus      ReferenceImageReviewStatus  @default(PENDING)
+  /// 1 review first .. 4 already out of the loop; set by `reference-library prioritize`.
+  reviewPriority    Int                         @default(2)
+  /// Why it looked doubtful to the scan (`review-priority.ts`).
+  reviewFlags       String[]                    @default([])
+  /// A stable shuffle inside a priority: ids are in load order, one collection after another.
+  reviewOrder       Int                         @default(0)
+  reviewedById      String?
+  reviewedBy        User?                       @relation(fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt        DateTime?
+  /// A reviewer's lease on the card; it expires after 15 minutes.
+  reviewClaimedById String?
+  reviewClaimedAt   DateTime?
 
   @@index([kind])
   @@index([usable])
+  @@index([reviewPriority, reviewOrder], where: { reviewStatus: "PENDING" })
+  @@index([reviewStatus, reviewedAt])
+  @@index([reviewClaimedById], where: { reviewClaimedById: { not: null } })
   @@map("reference_image")
+}
+
+
+enum ReferenceImageReviewStatus {
+  PENDING
+  KEPT
+  UNSURE
+  REMOVED
 }
 
 
@@ -2343,27 +2368,27 @@ model ReferenceImage {
 /// is a `project_image_job` whose `error` holds its own verdict. A remake on a
 /// stronger model is recorded the same way when none passed.
 model CmoPicturePick {
-  id                  String    @id @default(uuid(7)) @db.Uuid
-  projectId           String    @db.Uuid
-  project             Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  id                  String   @id @default(uuid(7)) @db.Uuid
+  projectId           String   @db.Uuid
+  project             Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   /// The approved Marketing strategy version the piece belongs to.
-  marketingStrategyId String    @db.Uuid
+  marketingStrategyId String   @db.Uuid
   pieceId             String
   slot                Int
   /// The piece's visual key when it was made; a new visual starts a new pick.
   visualKey           String
   /// The jobs it chose among, in the order they were started.
-  candidateJobIds     String[]  @db.Uuid
+  candidateJobIds     String[] @db.Uuid
   /// Null when no alternative passed.
-  chosenJobId         String?   @db.Uuid
+  chosenJobId         String?  @db.Uuid
   /// Why the chosen one won, or why none could be chosen.
   reason              String
   /// The first alternative's start, and when the pick was made.
   startedAt           DateTime
-  pickedAt            DateTime  @default(now())
+  pickedAt            DateTime @default(now())
   /// The picker call's metered cost, in US dollars.
-  costUsd             Float     @default(0)
-  createdAt           DateTime  @default(now())
+  costUsd             Float    @default(0)
+  createdAt           DateTime @default(now())
 
   @@unique([marketingStrategyId, pieceId, slot, visualKey])
   @@index([projectId, pickedAt])
@@ -9422,26 +9447,27 @@ model ProjectTrendSource {
 }
 
 model User {
-  seoAuditChatTurns      SeoAuditChatTurn[]
-  seoPrivateObservations ProjectSeoObservation[] @relation("ProjectSeoMetricOwner")
-  id                     String                  @id @default(uuid(7))
-  name                   String
-  firstName              String?
-  lastName               String?
-  email                  String
-  emailVerified          Boolean
-  image                  String?
-  logo                   String?
-  metadata               String?
-  role                   String                  @default("user")
-  banned                 Boolean?                @default(false)
-  banReason              String?
-  banExpires             DateTime?
-  createdAt              DateTime
-  updatedAt              DateTime
-  sessions               Session[]
-  accounts               Account[]
-  passkeys               Passkey[]
+  seoAuditChatTurns       SeoAuditChatTurn[]
+  reviewedReferenceImages ReferenceImage[]
+  seoPrivateObservations  ProjectSeoObservation[] @relation("ProjectSeoMetricOwner")
+  id                      String                  @id @default(uuid(7))
+  name                    String
+  firstName               String?
+  lastName                String?
+  email                   String
+  emailVerified           Boolean
+  image                   String?
+  logo                    String?
+  metadata                String?
+  role                    String                  @default("user")
+  banned                  Boolean?                @default(false)
+  banReason               String?
+  banExpires              DateTime?
+  createdAt               DateTime
+  updatedAt               DateTime
+  sessions                Session[]
+  accounts                Account[]
+  passkeys                Passkey[]
 
 
 
@@ -9472,8 +9498,8 @@ model User {
   preprodEnabled Boolean @default(false)
 
   // Notifications
-  notificationsOptIn Boolean @default(true) // Whether the user wants to receive notifications
-  pushOptIn          Boolean @default(false) // Whether the user wants OS banners while Sokosumi is closed
+  notificationsOptIn     Boolean @default(true) // Whether the user wants to receive notifications
+  pushOptIn              Boolean @default(false) // Whether the user wants OS banners while Sokosumi is closed
   /// CMO recovery emails: Cuso's reminders about an unfinished hiring step,
   /// sent to the person who hired him. On by default; one click turns them off.
   cmoRecoveryEmailsOptIn Boolean @default(true)
@@ -9512,30 +9538,30 @@ model User {
 
   workspace Workspace?
 
-  ownedTasks              Task[]                   @relation("TaskOwner")
-  createdTasks            Task[]                   @relation("TaskCreatorUser")
-  createdSocialPosts      SocialPost[]             @relation("SocialPostCreatorUser")
-  scheduledSocialPosts    SocialPost[]             @relation("SocialPostScheduledByUser")
-  assignedTasks           Task[]                   @relation("TaskAssigneeUser")
-  ownedTaskSchedules      TaskSchedule[]           @relation("TaskScheduleOwner")
-  createdTaskSchedules    TaskSchedule[]           @relation("TaskScheduleCreatorUser")
-  assignedTaskSchedules   TaskSchedule[]           @relation("TaskScheduleAssigneeUser")
-  contactInteractions     ContactInteraction[]     @relation("ContactInteractionUser")
-  contactScores           ContactScore[]           @relation("ContactScoreUser")
-  linkedInConnections ContactLinkedInConnection[] @relation("ContactLinkedInConnectionUser")
-  contactSelves           Contact[]                @relation("ContactUser")
-  contactXFollows         ContactXFollow[]         @relation("ContactXFollowUser")
-  taskParticipations      TaskParticipant[]        @relation("TaskParticipantUser")
-  taskEventMentions       TaskEventMention[]       @relation("TaskEventMentionUser")
-  taskFollows             TaskFollower[]           @relation("TaskFollowerUser")
-  taskViewPreferences     TaskViewPreference[]     @relation("TaskViewPreferenceUser")
-  taskMomentDeliveries    TaskMomentDelivery[]     @relation("TaskMomentDeliveryUser")
+  ownedTasks              Task[]                      @relation("TaskOwner")
+  createdTasks            Task[]                      @relation("TaskCreatorUser")
+  createdSocialPosts      SocialPost[]                @relation("SocialPostCreatorUser")
+  scheduledSocialPosts    SocialPost[]                @relation("SocialPostScheduledByUser")
+  assignedTasks           Task[]                      @relation("TaskAssigneeUser")
+  ownedTaskSchedules      TaskSchedule[]              @relation("TaskScheduleOwner")
+  createdTaskSchedules    TaskSchedule[]              @relation("TaskScheduleCreatorUser")
+  assignedTaskSchedules   TaskSchedule[]              @relation("TaskScheduleAssigneeUser")
+  contactInteractions     ContactInteraction[]        @relation("ContactInteractionUser")
+  contactScores           ContactScore[]              @relation("ContactScoreUser")
+  linkedInConnections     ContactLinkedInConnection[] @relation("ContactLinkedInConnectionUser")
+  contactSelves           Contact[]                   @relation("ContactUser")
+  contactXFollows         ContactXFollow[]            @relation("ContactXFollowUser")
+  taskParticipations      TaskParticipant[]           @relation("TaskParticipantUser")
+  taskEventMentions       TaskEventMention[]          @relation("TaskEventMentionUser")
+  taskFollows             TaskFollower[]              @relation("TaskFollowerUser")
+  taskViewPreferences     TaskViewPreference[]        @relation("TaskViewPreferenceUser")
+  taskMomentDeliveries    TaskMomentDelivery[]        @relation("TaskMomentDeliveryUser")
   taskEvents              TaskEvent[]
-  uploadedTaskFiles       TaskFile[]               @relation("TaskFileUploadedByUser")
+  uploadedTaskFiles       TaskFile[]                  @relation("TaskFileUploadedByUser")
 
 
   sokoBotTurns            SokoBotTurn[]
-  sokoBotAskedTurns       SokoBotTurn[]            @relation("SokoBotTurnAskedBy")
+  sokoBotAskedTurns       SokoBotTurn[]               @relation("SokoBotTurnAskedBy")
   sokoBotPendingDecisions SokoBotPendingDecision[]
 
   sokoBotLegacyMessages   SokoBotLegacyMessage[]
@@ -9584,8 +9610,8 @@ model User {
   imageJobs     ProjectImageJob[]     @relation("ProjectImageJobRequester")
   imageReviews  ProjectImageReview[]  @relation("ProjectImageReviewDecider")
 
-  adFeedback          AdFeedback[]
-  adEvents            AdEvent[]
+  adFeedback           AdFeedback[]
+  adEvents             AdEvent[]
   adDataConsentDecided WorkspaceAdDataConsent[]
 
   authoredMarketingStrategies MarketingStrategy[] @relation("MarketingStrategyAuthor")

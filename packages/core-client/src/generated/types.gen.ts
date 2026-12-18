@@ -2191,6 +2191,93 @@ export type OrganizationSeatUnassignment = {
     memberId: string;
 };
 
+export type AdminReferenceImage = {
+    id: string;
+    imageUrl: string | null;
+    width: number;
+    height: number;
+    title: string;
+    maker: string;
+    date: string;
+    source: string;
+    credit: string;
+    kind: string;
+    era: string;
+    description: string;
+    technique: string;
+    textAmount: string;
+    usable: number;
+    reviewPriority: number;
+    reviewFlags: Array<string>;
+    reviewStatus: ReferenceImageReviewStatus;
+    reviewedAt: Date | null;
+    reviewedBy: {
+        id: string;
+        name: string;
+    } | null;
+};
+
+export const ReferenceImageReviewStatus = {
+    PENDING: 'PENDING',
+    KEPT: 'KEPT',
+    UNSURE: 'UNSURE',
+    REMOVED: 'REMOVED'
+} as const;
+
+export type ReferenceImageReviewStatus = typeof ReferenceImageReviewStatus[keyof typeof ReferenceImageReviewStatus];
+
+/**
+ * Only images the priority scan flagged with this.
+ */
+export const ReferenceImageReviewFlag = {
+    IN_USE: 'in_use',
+    LOW_RES: 'low_res',
+    EXTREME_ASPECT: 'extreme_aspect',
+    DOUBT_WORDS: 'doubt_words',
+    UNKNOWN_ERA: 'unknown_era',
+    NO_SUITS: 'no_suits',
+    DUPLICATE_SOURCE: 'duplicate_source'
+} as const;
+
+/**
+ * Only images the priority scan flagged with this.
+ */
+export type ReferenceImageReviewFlag = typeof ReferenceImageReviewFlag[keyof typeof ReferenceImageReviewFlag];
+
+export type AdminReferenceImageClaimBody = {
+    limit?: number;
+    priorities?: Array<number>;
+    kind?: string;
+};
+
+export type AdminReferenceImageReviewResult = {
+    status: ReferenceImageReviewStatus;
+    updated: number;
+};
+
+export type AdminReferenceImageReviewBody = {
+    ids: Array<string>;
+    status: ReferenceImageReviewStatus;
+};
+
+export type AdminReferenceImageSummary = {
+    total: number;
+    inLoop: number;
+    byStatus: ReferenceImageReviewStatusCounts;
+    byPriority: Array<{
+        priority: number;
+        counts: ReferenceImageReviewStatusCounts;
+        removalRate: number | null;
+    }>;
+};
+
+export type ReferenceImageReviewStatusCounts = {
+    PENDING: number;
+    KEPT: number;
+    UNSURE: number;
+    REMOVED: number;
+};
+
 export type InvoiceListItem = {
     invoiceId: string;
     targetType: 'user' | 'organization' | null;
@@ -30546,6 +30633,308 @@ export type SetAdminOrganizationPreprodAccessResponses = {
 };
 
 export type SetAdminOrganizationPreprodAccessResponse = SetAdminOrganizationPreprodAccessResponses[keyof SetAdminOrganizationPreprodAccessResponses];
+
+export type ListAdminReferenceImagesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Review status to list (default PENDING). Pending cards come in review order, the others newest review first.
+         */
+        status?: ReferenceImageReviewStatus & unknown;
+        /**
+         * Only this review priority: 1 review first .. 4 out of the agent loop.
+         */
+        priority?: number;
+        /**
+         * Only this kind of print, e.g. poster.
+         */
+        kind?: string;
+        /**
+         * Only images the priority scan flagged with this.
+         */
+        flag?: ReferenceImageReviewFlag;
+        /**
+         * Image id from the previous page's nextCursor.
+         */
+        cursor?: string;
+        /**
+         * Images per page (default 24, max 100).
+         */
+        limit?: number;
+    };
+    url: '/admin/reference-images';
+};
+
+export type ListAdminReferenceImagesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ListAdminReferenceImagesError = ListAdminReferenceImagesErrors[keyof ListAdminReferenceImagesErrors];
+
+export type ListAdminReferenceImagesResponses = {
+    /**
+     * Reference images with the total that match
+     */
+    200: {
+        data: Array<AdminReferenceImage>;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination: PaginationMetadata;
+        };
+    };
+};
+
+export type ListAdminReferenceImagesResponse = ListAdminReferenceImagesResponses[keyof ListAdminReferenceImagesResponses];
+
+export type ClaimAdminReferenceImagesData = {
+    body?: AdminReferenceImageClaimBody;
+    path?: never;
+    query?: never;
+    url: '/admin/reference-images/claim';
+};
+
+export type ClaimAdminReferenceImagesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ClaimAdminReferenceImagesError = ClaimAdminReferenceImagesErrors[keyof ClaimAdminReferenceImagesErrors];
+
+export type ClaimAdminReferenceImagesResponses = {
+    /**
+     * The cards leased to the caller, in review order
+     */
+    200: {
+        data: Array<AdminReferenceImage>;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ClaimAdminReferenceImagesResponse = ClaimAdminReferenceImagesResponses[keyof ClaimAdminReferenceImagesResponses];
+
+export type ReviewAdminReferenceImagesData = {
+    body?: AdminReferenceImageReviewBody;
+    path?: never;
+    query?: never;
+    url: '/admin/reference-images/review';
+};
+
+export type ReviewAdminReferenceImagesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ReviewAdminReferenceImagesError = ReviewAdminReferenceImagesErrors[keyof ReviewAdminReferenceImagesErrors];
+
+export type ReviewAdminReferenceImagesResponses = {
+    /**
+     * The status set and how many images it changed
+     */
+    200: {
+        data: AdminReferenceImageReviewResult;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ReviewAdminReferenceImagesResponse = ReviewAdminReferenceImagesResponses[keyof ReviewAdminReferenceImagesResponses];
+
+export type GetAdminReferenceImageSummaryData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/admin/reference-images/summary';
+};
+
+export type GetAdminReferenceImageSummaryErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetAdminReferenceImageSummaryError = GetAdminReferenceImageSummaryErrors[keyof GetAdminReferenceImageSummaryErrors];
+
+export type GetAdminReferenceImageSummaryResponses = {
+    /**
+     * Review progress of the reference library
+     */
+    200: {
+        data: AdminReferenceImageSummary;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetAdminReferenceImageSummaryResponse = GetAdminReferenceImageSummaryResponses[keyof GetAdminReferenceImageSummaryResponses];
 
 export type ListAdminInvoicesData = {
     body?: never;

@@ -1546,6 +1546,43 @@ describe("saving versions", () => {
       ).rejects.toThrow(`${STYLE_A} is no style reference`);
     });
 
+    it("refuses newly setting a reference a person removed, and keeps one a piece already held", async () => {
+      referenceFindMany.mockResolvedValue([
+        { id: STYLE_A, reviewStatus: "REMOVED" },
+        { id: STYLE_B, reviewStatus: "KEPT" },
+      ]);
+      await expect(
+        savePieces([picture({ id: "p1", styleReferenceId: STYLE_A })]),
+      ).rejects.toThrow(`${STYLE_A} is no style reference`);
+      expect(postCreateMany).not.toHaveBeenCalled();
+
+      // The piece already holds it: a save that changes its words still goes through.
+      postFindMany.mockResolvedValue([
+        {
+          id: "01a10b97-d4d3-7264-b4d5-0a396e87c0ad",
+          status: "DRAFT",
+          provider: "linkedin",
+          text: "",
+          revision: 0,
+          planning: {
+            id: "p1",
+            title: "Styled before",
+            format: "image",
+            visual: "The booking page on a desk",
+            styleReferenceId: STYLE_A,
+          },
+        },
+      ]);
+      await expect(
+        savePieces([
+          picture({ id: "p1", styleReferenceId: STYLE_A, headline: "Book it" }),
+        ]),
+      ).resolves.toBeDefined();
+      await expect(
+        savePieces([picture({ id: "p1", headline: "Book it now" })]),
+      ).resolves.toBeDefined();
+    });
+
     it("saves styled pictures, a plain one where there is no library, and text as before", async () => {
       referenceFindMany.mockResolvedValue([
         { id: STYLE_A },

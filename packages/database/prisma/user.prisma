@@ -1,24 +1,25 @@
 model User {
-  seoAuditChatTurns      SeoAuditChatTurn[]
-  seoPrivateObservations ProjectSeoObservation[] @relation("ProjectSeoMetricOwner")
-  id                     String                  @id @default(uuid(7))
-  name                   String
-  firstName              String?
-  lastName               String?
-  email                  String
-  emailVerified          Boolean
-  image                  String?
-  logo                   String?
-  metadata               String?
-  role                   String                  @default("user")
-  banned                 Boolean?                @default(false)
-  banReason              String?
-  banExpires             DateTime?
-  createdAt              DateTime
-  updatedAt              DateTime
-  sessions               Session[]
-  accounts               Account[]
-  passkeys               Passkey[]
+  seoAuditChatTurns       SeoAuditChatTurn[]
+  reviewedReferenceImages ReferenceImage[]
+  seoPrivateObservations  ProjectSeoObservation[] @relation("ProjectSeoMetricOwner")
+  id                      String                  @id @default(uuid(7))
+  name                    String
+  firstName               String?
+  lastName                String?
+  email                   String
+  emailVerified           Boolean
+  image                   String?
+  logo                    String?
+  metadata                String?
+  role                    String                  @default("user")
+  banned                  Boolean?                @default(false)
+  banReason               String?
+  banExpires              DateTime?
+  createdAt               DateTime
+  updatedAt               DateTime
+  sessions                Session[]
+  accounts                Account[]
+  passkeys                Passkey[]
 
   userAgentRatings UserAgentRating[]
   transactions     Transaction[]
@@ -49,8 +50,8 @@ model User {
   preprodEnabled Boolean @default(false)
 
   // Notifications
-  notificationsOptIn Boolean @default(true) // Whether the user wants to receive notifications
-  pushOptIn          Boolean @default(false) // Whether the user wants OS banners while Sokosumi is closed
+  notificationsOptIn     Boolean @default(true) // Whether the user wants to receive notifications
+  pushOptIn              Boolean @default(false) // Whether the user wants OS banners while Sokosumi is closed
   /// CMO recovery emails: Cuso's reminders about an unfinished hiring step,
   /// sent to the person who hired him. On by default; one click turns them off.
   cmoRecoveryEmailsOptIn Boolean @default(true)
@@ -89,30 +90,30 @@ model User {
 
   workspace Workspace?
 
-  ownedTasks              Task[]                   @relation("TaskOwner")
-  createdTasks            Task[]                   @relation("TaskCreatorUser")
-  createdSocialPosts      SocialPost[]             @relation("SocialPostCreatorUser")
-  scheduledSocialPosts    SocialPost[]             @relation("SocialPostScheduledByUser")
-  assignedTasks           Task[]                   @relation("TaskAssigneeUser")
-  ownedTaskSchedules      TaskSchedule[]           @relation("TaskScheduleOwner")
-  createdTaskSchedules    TaskSchedule[]           @relation("TaskScheduleCreatorUser")
-  assignedTaskSchedules   TaskSchedule[]           @relation("TaskScheduleAssigneeUser")
-  contactInteractions     ContactInteraction[]     @relation("ContactInteractionUser")
-  contactScores           ContactScore[]           @relation("ContactScoreUser")
-  linkedInConnections ContactLinkedInConnection[] @relation("ContactLinkedInConnectionUser")
-  contactSelves           Contact[]                @relation("ContactUser")
-  contactXFollows         ContactXFollow[]         @relation("ContactXFollowUser")
-  taskParticipations      TaskParticipant[]        @relation("TaskParticipantUser")
-  taskEventMentions       TaskEventMention[]       @relation("TaskEventMentionUser")
-  taskFollows             TaskFollower[]           @relation("TaskFollowerUser")
-  taskViewPreferences     TaskViewPreference[]     @relation("TaskViewPreferenceUser")
-  taskMomentDeliveries    TaskMomentDelivery[]     @relation("TaskMomentDeliveryUser")
+  ownedTasks              Task[]                      @relation("TaskOwner")
+  createdTasks            Task[]                      @relation("TaskCreatorUser")
+  createdSocialPosts      SocialPost[]                @relation("SocialPostCreatorUser")
+  scheduledSocialPosts    SocialPost[]                @relation("SocialPostScheduledByUser")
+  assignedTasks           Task[]                      @relation("TaskAssigneeUser")
+  ownedTaskSchedules      TaskSchedule[]              @relation("TaskScheduleOwner")
+  createdTaskSchedules    TaskSchedule[]              @relation("TaskScheduleCreatorUser")
+  assignedTaskSchedules   TaskSchedule[]              @relation("TaskScheduleAssigneeUser")
+  contactInteractions     ContactInteraction[]        @relation("ContactInteractionUser")
+  contactScores           ContactScore[]              @relation("ContactScoreUser")
+  linkedInConnections     ContactLinkedInConnection[] @relation("ContactLinkedInConnectionUser")
+  contactSelves           Contact[]                   @relation("ContactUser")
+  contactXFollows         ContactXFollow[]            @relation("ContactXFollowUser")
+  taskParticipations      TaskParticipant[]           @relation("TaskParticipantUser")
+  taskEventMentions       TaskEventMention[]          @relation("TaskEventMentionUser")
+  taskFollows             TaskFollower[]              @relation("TaskFollowerUser")
+  taskViewPreferences     TaskViewPreference[]        @relation("TaskViewPreferenceUser")
+  taskMomentDeliveries    TaskMomentDelivery[]        @relation("TaskMomentDeliveryUser")
   taskEvents              TaskEvent[]
-  uploadedTaskFiles       TaskFile[]               @relation("TaskFileUploadedByUser")
+  uploadedTaskFiles       TaskFile[]                  @relation("TaskFileUploadedByUser")
   coworkerUsages          CoworkerUsage[]
   sokoBotUsages           SokoBotUsage[]
   sokoBotTurns            SokoBotTurn[]
-  sokoBotAskedTurns       SokoBotTurn[]            @relation("SokoBotTurnAskedBy")
+  sokoBotAskedTurns       SokoBotTurn[]               @relation("SokoBotTurnAskedBy")
   sokoBotPendingDecisions SokoBotPendingDecision[]
   sokoBotSchedules        SokoBotSchedule[]
   sokoBotLegacyMessages   SokoBotLegacyMessage[]
@@ -162,8 +163,8 @@ model User {
   imageJobs     ProjectImageJob[]     @relation("ProjectImageJobRequester")
   imageReviews  ProjectImageReview[]  @relation("ProjectImageReviewDecider")
 
-  adFeedback          AdFeedback[]
-  adEvents            AdEvent[]
+  adFeedback           AdFeedback[]
+  adEvents             AdEvent[]
   adDataConsentDecided WorkspaceAdDataConsent[]
 
   authoredMarketingStrategies MarketingStrategy[] @relation("MarketingStrategyAuthor")
