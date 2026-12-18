@@ -479,6 +479,10 @@ const ASPECT_RATIO_DIMENSIONS: Readonly<
   "5:4": [1350, 1080],
 };
 
+export const CREATIVE_HARNESS_ASPECT_RATIOS: readonly string[] = Object.keys(
+  ASPECT_RATIO_DIMENSIONS,
+);
+
 /** Maps a Studio aspect ratio (or social channel fallback) to concrete artboard pixels. */
 export function creativeHarnessDimensions(
   aspectRatio?: string | null,

@@ -2168,7 +2168,7 @@ describe("advanceCmoMedia", () => {
     expect(scheduledAt.getTime()).toBeGreaterThanOrEqual(before + 14 * 60_000);
   });
 
-  it("attaches finished media to NEEDS_APPROVAL posts instead of dropping them", async () => {
+  it("attaches finished media to NEEDS_APPROVAL posts without scheduling them", async () => {
     const p1 = piece({ id: "post-1", socialPostId: "post-1" });
     jobFindMany.mockResolvedValue([
       {
@@ -2211,6 +2211,8 @@ describe("advanceCmoMedia", () => {
         revision: 3,
       }),
     );
+    expect(updateSocialPost.mock.calls[0]?.[0]).not.toHaveProperty("agent");
+    expect(scheduleSocialPost).not.toHaveBeenCalled();
   });
 
   it("skips a piece on deterministic 422 (recording a FAILED attempt) without starving later pieces, while stopping on 429", async () => {

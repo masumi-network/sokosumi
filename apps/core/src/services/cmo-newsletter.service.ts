@@ -38,6 +38,7 @@ import {
   getNewsletter,
   importNewsletterSubscribers,
   type NewsletterScope,
+  type NewsletterSubscriberAdder,
   putNewsletter,
 } from "@/services/newsletter.service";
 import { getNewsletterAnalytics } from "@/services/newsletter-analytics.service";
@@ -135,7 +136,9 @@ async function viewerCanManageNewsletter(
  * Owner/admin write guard for CMO Newsletter. Test copies never configure,
  * confirm subscribers, or send mail (ADR 0073).
  */
-async function requireNewsletterOwner(target: CusoTarget): Promise<Cuso> {
+export async function requireNewsletterOwner(
+  target: CusoTarget,
+): Promise<Cuso> {
   const cuso = await requireCuso(target);
   if (await isTestCopyProject(cuso.projectId)) {
     throw new CmoConflictError(TEST_COPY_NOTHING_AT_ONCE);
@@ -336,7 +339,7 @@ export async function saveCmoNewsletterSettings(
 export async function addCmoNewsletterSubscriber(
   target: CusoTarget,
   input: AddNewsletterSubscriberRequest,
-  request: Request,
+  requester: NewsletterSubscriberAdder["requester"],
 ) {
   const cuso = await requireNewsletterOwner(target);
   if (input.consent === "ASK") {
@@ -349,7 +352,7 @@ export async function addCmoNewsletterSubscriber(
       userId: target.userId,
       sokoBotId: null,
     },
-    requester: request,
+    requester,
   });
   return getCmoNewsletter(target);
 }

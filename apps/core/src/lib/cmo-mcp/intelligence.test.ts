@@ -1396,7 +1396,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     const byName = new Map(
       toolsRes.data.result.tools.map((tool) => [tool.name, tool.annotations]),
     );
-    expect(byName.size).toBe(35);
+    expect(byName.size).toBe(43);
 
     const pureReadTools = [
       "cuso_plans",
@@ -1408,6 +1408,10 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
       "cuso_chat_history",
       "cuso_piece_text_read",
       "cuso_tiktok_creator_read",
+      "cuso_results_read",
+      "cuso_media_read",
+      "cuso_ads_read",
+      "cuso_newsletter_read",
       "cuso_agent_tokens_list",
       "cuso_trends_watchlist_list",
       "cuso_trends_breakouts",
@@ -1425,6 +1429,8 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     const destructiveTools = [
       "cuso_connect_channel",
       "cuso_draft_manage",
+      "cuso_ads_manage",
+      "cuso_newsletter_manage",
       "cuso_agent_tokens_revoke",
       "cuso_trends_watchlist_manage",
       "cuso_competitors_manage",

@@ -180,9 +180,11 @@ const PENDING_PAYMENT_CALLER: CmoMcpCaller = {
   accessLevel: "pending_payment",
 };
 
-/** Exact set of 35 curated CMO.xyz MCP tools registered by `createCmoMcpServer`. */
+/** Exact set of 43 curated CMO.xyz MCP tools registered by `createCmoMcpServer`. */
 const EXPECTED_TOOL_NAMES = [
   "cuso_ads_budget",
+  "cuso_ads_manage",
+  "cuso_ads_read",
   "cuso_agent_tokens_list",
   "cuso_agent_tokens_revoke",
   "cuso_billing_portal",
@@ -199,10 +201,16 @@ const EXPECTED_TOOL_NAMES = [
   "cuso_get_status",
   "cuso_hire",
   "cuso_list",
+  "cuso_media_generate",
+  "cuso_media_read",
+  "cuso_newsletter_manage",
+  "cuso_newsletter_read",
   "cuso_piece_text_read",
   "cuso_plans",
+  "cuso_post_create",
   "cuso_presenter",
   "cuso_register",
+  "cuso_results_read",
   "cuso_seo_read",
   "cuso_seo_work",
   "cuso_show_today",
@@ -222,6 +230,13 @@ const EXPECTED_TOOL_NAMES = [
 /** Schema-valid minimal inputs for every authenticated CMO.xyz MCP tool. */
 const AUTHENTICATED_TOOL_SMOKE_ARGS: Record<string, Record<string, unknown>> = {
   cuso_ads_budget: { projectId: PROJECT_ID, monthly: 500, currency: "USD" },
+  cuso_ads_manage: {
+    projectId: PROJECT_ID,
+    action: "pause",
+    accountId: "acct-1",
+    campaignId: "camp-1",
+  },
+  cuso_ads_read: { projectId: PROJECT_ID, view: "overview" },
   cuso_agent_tokens_list: {},
   cuso_agent_tokens_revoke: { keyId: "key-self" },
   cuso_billing_portal: { projectId: PROJECT_ID },
@@ -255,8 +270,26 @@ const AUTHENTICATED_TOOL_SMOKE_ARGS: Record<string, Record<string, unknown>> = {
   cuso_get_status: { projectId: PROJECT_ID, section: "overview" },
   cuso_hire: { websiteUrl: "https://acme.example" },
   cuso_list: {},
+  cuso_media_generate: {
+    projectId: PROJECT_ID,
+    mode: "image",
+    idempotencyKey: "smoke-key-1234",
+    prompt: "Studio product hero",
+  },
+  cuso_media_read: { projectId: PROJECT_ID, view: "brand_media" },
+  cuso_newsletter_manage: {
+    projectId: PROJECT_ID,
+    action: "verify_sending_domain",
+  },
+  cuso_newsletter_read: { projectId: PROJECT_ID, view: "overview" },
   cuso_piece_text_read: { projectId: PROJECT_ID, entryId: "newsletter-w1-6" },
+  cuso_post_create: {
+    projectId: PROJECT_ID,
+    provider: "x",
+    text: "Shipping the release today.",
+  },
   cuso_presenter: { projectId: PROJECT_ID, action: "clear" },
+  cuso_results_read: { projectId: PROJECT_ID, view: "overview" },
   cuso_seo_read: { projectId: PROJECT_ID, view: "overview" },
   cuso_seo_work: { projectId: PROJECT_ID, action: "request_ideas" },
   cuso_show_today: { projectId: PROJECT_ID },
@@ -437,7 +470,7 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
     });
   });
 
-  it("registers all 29 tools, 13 cuso:// resources/templates, and 6 prompts with complete metadata and zero Sokosumi branding", async () => {
+  it("registers all 43 tools, 13 cuso:// resources/templates, and 6 prompts with complete metadata and zero Sokosumi branding", async () => {
     const [toolsRes, resourcesRes, templatesRes, promptsRes] =
       await Promise.all([
         rpcCall<{ result: { tools: ListedTool[] } }>(null, {
@@ -474,7 +507,7 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       ...EXPECTED_TOOL_NAMES,
     ]);
-    expect(tools).toHaveLength(35);
+    expect(tools).toHaveLength(43);
 
     for (const tool of tools) {
       expect(tool.title, `${tool.name} title`).toBeTruthy();
@@ -536,7 +569,7 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
     }
   });
 
-  it("dispatches all 29 registered tools with valid schemas through JSON-RPC without crashes", async () => {
+  it("dispatches all 43 registered tools with valid schemas through JSON-RPC without crashes", async () => {
     const smokeToolNames = [
       "cuso_plans",
       "cuso_skills_read",
