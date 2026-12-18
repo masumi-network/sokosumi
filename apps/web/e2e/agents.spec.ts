@@ -1,0 +1,107 @@
+import { expect } from "@playwright/test";
+
+import {
+  collectPageErrors,
+  expectNoSidewaysScroll,
+  seedCatalogAgent,
+  test,
+  touchBelowDesktop,
+} from "./fixtures.ts";
+import { rejectNonEssentialCookies } from "./sign-up.ts";
+
+/**
+ * A user finds an agent with the Marketplace search, reads its profile
+ * and opens New task from it (cancelled; nothing is created or spent). The
+ * profile keeps the app's side gutter at every size.
+ */
+const GUTTER = 12;
+
+test.use(touchBelowDesktop);
+
+test("a user opens an agent's profile from the gallery", async ({
+  signedInPage: page,
+}, testInfo) => {
+  test.setTimeout(90_000);
+  const agent = await seedCatalogAgent();
+  const size = testInfo.project.name;
+  const errors = collectPageErrors(page);
+  await page.goto("/");
+  await rejectNonEssentialCookies(page);
+  await expect(page).toHaveURL(/\/chat$/);
+
+  if (size === "phone") {
+    await page
+      .getByRole("navigation", { name: "Main navigation" })
+      .getByRole("link", { name: "You" })
+      .click();
+    await page
+      .getByRole("navigation", { name: "You" })
+      .getByRole("link", { name: "Marketplace", exact: true })
+      .click();
+  } else {
+    if (size === "tablet") {
+      await page.getByRole("button", { name: "Show sidebar" }).click();
+    }
+    // Wider screens reach the page holding the Marketplace from Chats.
+    await page.getByRole("link", { name: "Soko Bots", exact: true }).click();
+  }
+  await page.waitForURL(/\/agents(\?|#|$)/);
+
+  const search = page.getByRole("searchbox", {
+    name: "Search the Agent Marketplace",
+  });
+  const card = page.getByRole("link", { name: agent.name });
+  await expect(card).toBeVisible();
+  // A miss says so on screen and to screen readers, and lists nothing.
+  await search.fill("zebra accounting robot");
+  await expect(page.getByText("No agents match your search.")).toBeVisible();
+  await expect(card).toHaveCount(0);
+  await search.fill(agent.name);
+  await expect(
+    page.getByRole("status").filter({ hasText: /agents? match/ }),
+  ).toBeAttached();
+  // The phone section bar writes the hash on the frame after a scroll, and
+  // that write drops a navigation started in the same frame. Tap after it.
+  await card.scrollIntoViewIfNeeded();
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        ),
+      ),
+  );
+  await card.click();
+  await page.waitForURL((url) => /^\/agents\/[^/]+$/.test(url.pathname));
+
+  // Gutter: measured from the main content area, not the window, so an open
+  // sidebar cannot stand in for the page's own margin.
+  const title = page.getByRole("heading", { level: 1, name: agent.name });
+  await expect(title).toBeVisible({ timeout: 30_000 });
+  const mainBox = (await page.locator("main[data-app-main]").boundingBox())!;
+  const titleBox = (await title.boundingBox())!;
+  expect(titleBox.x - mainBox.x).toBeGreaterThanOrEqual(GUTTER);
+  const back = (await page
+    .getByRole("article")
+    .getByRole("link", { name: "Agents", exact: true })
+    .boundingBox())!;
+  expect(back.x - mainBox.x).toBeGreaterThanOrEqual(GUTTER);
+  // The phone profile has no Share button.
+  if (size !== "phone") {
+    const share = (await page
+      .getByRole("button", { name: "Share", exact: true })
+      .boundingBox())!;
+    expect(
+      mainBox.x + mainBox.width - (share.x + share.width),
+    ).toBeGreaterThanOrEqual(GUTTER);
+  }
+  await expectNoSidewaysScroll(page);
+
+  await page.getByRole("button", { name: "Start a task" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+
+  expect(errors).toEqual([]);
+});
