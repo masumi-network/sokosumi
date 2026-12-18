@@ -17239,6 +17239,7 @@
           "onHold": "en pausa",
           "actionCount": "{count, plural, =0 {sin acciones abiertas} one {# acción} other {# acciones}}"
         },
+        "followPlan": "Sigue el plan de abajo, paso a paso.",
         "executiveSummary": "Resumen ejecutivo",
         "why": {
           "found": "Qué encontró la auditoría",

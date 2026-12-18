@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Check } from "lucide-react";
+import { ArrowRight, Check, ListChecks } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId } from "react";
 import { Button } from "@/components/ui/button";
@@ -116,6 +116,7 @@ export function SeoPlanHandoff({
             onClick={onOpenActions}
             className="max-w-full shrink-0 max-sm:min-h-10"
           >
+            <ListChecks aria-hidden className="size-3.5" />
             {ui("planMessage.handoff.openActions")}
             <ArrowRight aria-hidden className="size-3.5" />
           </Button>
@@ -193,15 +194,18 @@ export function SeoPlanHandoff({
       ) : null}
       {moreStepsLink ? (
         <Button
-          size="sm"
           variant="primary"
           onClick={onOpenActions}
           data-testid="seo-plan-more-steps"
           // A long label wraps on a narrow screen instead of widening the page.
-          className="h-auto min-h-8 max-w-full text-start whitespace-normal max-sm:min-h-11"
+          className="group/more h-auto min-h-9 max-w-full gap-2 py-1.5 text-start whitespace-normal max-sm:min-h-11"
         >
+          <ListChecks aria-hidden className="size-4" />
           {ui("planMessage.handoff.moreSteps", { count: hiddenStepCount })}
-          <ArrowRight aria-hidden className="size-3.5" />
+          <ArrowRight
+            aria-hidden
+            className="size-4 transition-transform duration-150 group-hover/more:translate-x-0.5 motion-reduce:transition-none rtl:rotate-180"
+          />
         </Button>
       ) : null}
     </div>

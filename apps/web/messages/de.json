@@ -17239,6 +17239,7 @@
           "onHold": "zurückgestellt",
           "actionCount": "{count, plural, =0 {keine offenen Aktionen} one {# Aktion} other {# Aktionen}}"
         },
+        "followPlan": "Folge dem Plan unten, Schritt für Schritt.",
         "executiveSummary": "Kurzfassung",
         "why": {
           "found": "Was das Audit gefunden hat",

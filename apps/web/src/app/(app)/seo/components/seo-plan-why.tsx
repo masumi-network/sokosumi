@@ -25,7 +25,7 @@ const LEVER_CLASS =
   "group hover:bg-accent focus-visible:ring-ring -mx-1.5 flex w-[calc(100%+0.75rem)] min-w-0 items-start gap-3 rounded-md px-1.5 py-1 text-left outline-none focus-visible:ring-2";
 
 const LINK_CLASS =
-  "text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring -me-1.5 inline-flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2";
+  "text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring -my-1 -me-2 inline-flex h-7 shrink-0 items-center gap-1 rounded-md ps-2 pe-1.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2";
 
 /**
  * What the executive summary rests on, under the first steps, as one block in view: what the audit found, then

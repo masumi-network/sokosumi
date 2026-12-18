@@ -383,6 +383,12 @@ export function SeoPlanBriefBubble({
                 >
                   {headline}
                 </h3>
+                {/* The thesis says where the plan goes; this line hands over to the steps under it. */}
+                {!supportingLead && message.steps.length > 0 ? (
+                  <p className="text-muted-foreground max-w-prose text-sm leading-relaxed">
+                    {ui("planMessage.followPlan")}
+                  </p>
+                ) : null}
                 {supportingLead ? (
                   <p className="text-muted-foreground max-w-prose text-sm leading-relaxed break-words">
                     {supportingLead}
