@@ -7,6 +7,7 @@ import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 import { formatBytes } from "@/lib/utils/format-bytes";
 import {getExtensionFromUrl} from "@sokosumi/utils";
 import { FileTypeIcon } from "./file-icon";
+import { useUiMessages } from "./use-ui-messages";
 
 const ROOT_NAME = "FileUpload";
 const DROPZONE_NAME = "FileUploadDropzone";
@@ -341,6 +342,8 @@ function FileUploadRoot(props: FileUploadRootProps) {
   const dropzoneId = React.useId();
   const listId = React.useId();
   const labelId = React.useId();
+  const tUi = useUiMessages();
+  const tUiRef = useLatestRef(tUi);
 
   const dir = useDirection(dirProp);
   const listeners = useLazyRef(() => new Set<() => void>()).current;
@@ -435,7 +438,9 @@ function FileUploadRoot(props: FileUploadRootProps) {
           filesToProcess = filesToProcess.slice(0, remainingSlotCount);
 
           for (const file of rejectedFiles) {
-            let rejectionMessage = `Maximum ${maxFiles} files allowed`;
+            let rejectionMessage = tUiRef.current("fileUploadMaxFiles", {
+              max: maxFiles,
+            });
 
             if (onFileValidate) {
               const validationMessage = onFileValidate(file);
@@ -480,7 +485,7 @@ function FileUploadRoot(props: FileUploadRootProps) {
                   fileType.startsWith(type.replace("/*", "/"))),
             )
           ) {
-            rejectionMessage = "File type not accepted";
+            rejectionMessage = tUiRef.current("fileUploadTypeNotAccepted");
             onFileReject?.(file, rejectionMessage);
             rejected = true;
             invalid = true;
@@ -488,7 +493,7 @@ function FileUploadRoot(props: FileUploadRootProps) {
         }
 
         if (maxSize && file.size > maxSize) {
-          rejectionMessage = "File too large";
+          rejectionMessage = tUiRef.current("fileUploadTooLarge");
           onFileReject?.(file, rejectionMessage);
           rejected = true;
           invalid = true;
@@ -571,7 +576,7 @@ function FileUploadRoot(props: FileUploadRootProps) {
               store.dispatch({
                 type: "SET_ERROR",
                 file,
-                error: error.message ?? "Upload failed",
+                error: error.message ?? tUiRef.current("fileUploadFailed"),
               });
             },
           });
@@ -582,7 +587,9 @@ function FileUploadRoot(props: FileUploadRootProps) {
         }
       } catch (error) {
         const errorMessage =
-          error instanceof Error ? error.message : "Upload failed";
+          error instanceof Error
+            ? error.message
+            : tUiRef.current("fileUploadFailed");
         for (const file of files) {
           store.dispatch({
             type: "SET_ERROR",
@@ -650,7 +657,7 @@ function FileUploadRoot(props: FileUploadRootProps) {
             onChange={onInputChange}
           />
           <span id={labelId} className="sr-only">
-            {label ?? "File upload"}
+            {label ?? tUi("fileUploadLabel")}
           </span>
         </RootPrimitive>
       </FileUploadContext.Provider>

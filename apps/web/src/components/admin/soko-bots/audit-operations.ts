@@ -48,7 +48,7 @@ export function groupAuditOperations(
   }
   const operations: AuditOperation[] = [];
   for (const [operationId, unsorted] of byOperation) {
-    const rows = [...unsorted].sort(
+    const rows = unsorted.toSorted(
       (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
     );
     const attempted = rows.find((row) => row.status === "ATTEMPTED") ?? null;

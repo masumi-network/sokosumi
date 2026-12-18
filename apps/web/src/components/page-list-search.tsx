@@ -17,6 +17,14 @@ export function usePageSearchQuery() {
   return useContext(PageListSearchContext)?.query.trim() ?? "";
 }
 
+export function usePageSearchControl() {
+  const context = useContext(PageListSearchContext);
+  return {
+    query: context?.query.trim() ?? "",
+    clear: context?.setQuery ? () => context.setQuery?.("") : null,
+  };
+}
+
 /** Lists under one dashboard share its field. Outside the page they keep their normal contents. */
 export function usePageListSearch<T>(
   items: readonly T[],

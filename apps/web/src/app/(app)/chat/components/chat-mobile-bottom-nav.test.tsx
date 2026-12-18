@@ -348,20 +348,20 @@ describe("ChatMobileBottomNav", () => {
     mockShowUnreadDot = true;
     render(<ChatMobileBottomNav showUnreadDot={mockShowUnreadDot} />);
 
-    expect(screen.getByLabelText("chatsUnread")).toBeTruthy();
-    expect(screen.getByLabelText("chatsUnread").className).toContain(
-      "bg-foreground",
-    );
-    expect(screen.getByLabelText("chatsUnread").className).toContain(
-      "size-1.5",
-    );
-    expect(screen.getByRole("link", { name: /chats/i })).toBeTruthy();
+    const dot = screen.getByTestId("mobile-chats-unread-dot");
+    expect(dot).toHaveAttribute("aria-hidden", "true");
+    expect(dot.className).toContain("bg-foreground");
+    expect(dot.className).toContain("size-1.5");
+    expect(
+      screen.getByRole("link", { name: "chats, chatsUnread" }),
+    ).toBeTruthy();
   });
 
   it("hides the unread presence dot when no attention remains", () => {
     mockShowUnreadDot = false;
     render(<ChatMobileBottomNav showUnreadDot={mockShowUnreadDot} />);
 
-    expect(screen.queryByLabelText("chatsUnread")).toBeNull();
+    expect(screen.queryByTestId("mobile-chats-unread-dot")).toBeNull();
+    expect(screen.getByRole("link", { name: "chats" })).toBeTruthy();
   });
 });

@@ -123,10 +123,10 @@ export function CalendarRail({
               timeZone: "UTC",
             })}
           </span>
-          <span className="flex">
+          <span className="flex gap-1">
             <button
               aria-label={t("rail.previousMonth")}
-              className="text-muted-foreground hover:text-foreground px-1"
+              className="text-muted-foreground hover:text-foreground hit-area focus-visible:ring-ring inline-grid size-6 place-items-center rounded-sm outline-hidden focus-visible:ring-2"
               onClick={() => onMiniMonth(monthOf(miniMonth, -1))}
               type="button"
             >
@@ -134,7 +134,7 @@ export function CalendarRail({
             </button>
             <button
               aria-label={t("rail.nextMonth")}
-              className="text-muted-foreground hover:text-foreground px-1"
+              className="text-muted-foreground hover:text-foreground hit-area focus-visible:ring-ring inline-grid size-6 place-items-center rounded-sm outline-hidden focus-visible:ring-2"
               onClick={() => onMiniMonth(monthOf(miniMonth, 1))}
               type="button"
             >
@@ -162,7 +162,7 @@ export function CalendarRail({
                 aria-current={today ? "date" : undefined}
                 aria-pressed={selected}
                 className={cn(
-                  "hover:bg-sidebar-hover relative h-5.5 w-full rounded-md text-xs",
+                  "hover:bg-sidebar-hover focus-visible:ring-ring relative h-6 w-full rounded-md text-xs outline-hidden focus-visible:ring-2",
                   out && "text-muted-foreground",
                   today && !selected && "font-medium",
                   selected &&
@@ -202,7 +202,7 @@ export function CalendarRail({
                 <DropdownMenuTrigger asChild>
                   <button
                     aria-label={t("visibility.title")}
-                    className="text-muted-foreground hover:text-foreground rounded-sm p-0.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+                    className="text-muted-foreground hover:text-foreground hit-area focus-visible:ring-ring pointer-coarse:opacity-100 rounded-sm p-0.5 opacity-0 outline-hidden group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 data-[state=open]:opacity-100"
                     type="button"
                   >
                     <Ellipsis aria-hidden className="size-4" />

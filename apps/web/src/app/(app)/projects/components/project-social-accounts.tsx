@@ -577,7 +577,7 @@ export function ProjectSocialAccounts({
         {reconnections.map(({ connection, affectedPosts }) => (
           <li
             key={connection.id}
-            className="bg-card-background flex flex-wrap items-center gap-3 rounded-lg border p-3"
+            className="bg-card-background flex flex-wrap items-center gap-3 rounded-lg p-3"
             data-testid={`social-reconnect-${connection.id}`}
           >
             <AccountChipMark

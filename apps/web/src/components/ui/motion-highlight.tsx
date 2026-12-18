@@ -2,7 +2,12 @@
 
 import * as React from "react";
 
-import { AnimatePresence, motion, type Transition } from "motion/react";
+import {
+  AnimatePresence,
+  motion,
+  useReducedMotion,
+  type Transition,
+} from "motion/react";
 
 import { cn } from "@/lib/utils";
 
@@ -57,6 +62,12 @@ function MotionHighlight<T extends string>({
   disabled = false,
   exitDelay = 0.2,
 }: MotionHighlightProps<T>) {
+  const prefersReducedMotion = useReducedMotion();
+  const resolvedTransition = prefersReducedMotion
+    ? { duration: 0 }
+    : transition;
+  const resolvedExitDelay = prefersReducedMotion ? 0 : exitDelay;
+
   const [activeValue, setActiveValue] = React.useState<string | null>(
     value ?? defaultValue ?? null,
   );
@@ -83,10 +94,10 @@ function MotionHighlight<T extends string>({
         setActiveValue: safeSetActiveValue,
         id,
         className,
-        transition,
+        transition: resolvedTransition,
         disabled,
         enabled,
-        exitDelay,
+        exitDelay: resolvedExitDelay,
       }}
     >
       {children}
@@ -171,7 +182,6 @@ function MotionHighlightItem({
 
   const dataAttributes = {
     "data-active": isActive ? "true" : "false",
-    "aria-selected": isActive,
     "data-disabled": isDisabled,
     "data-value": childValue,
     "data-highlight": true,

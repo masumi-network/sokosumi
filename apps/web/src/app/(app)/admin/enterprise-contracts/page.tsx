@@ -5,8 +5,14 @@ import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { ContractsTable } from "@/components/admin/enterprise-contracts/contracts-table";
 import { Button } from "@/components/ui/button";
+import {
+  HOLDER_CLASS,
+  HOLDER_ITEM_CLASS,
+} from "@/components/ui/holder-surface";
+import { Skeleton } from "@/components/ui/skeleton";
 import { listEnterpriseContractsAction } from "@/lib/actions/enterprise-contract/action";
 import { adminOrganizationService } from "@/lib/services/admin-organization.service";
+import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = {
   title: "Enterprise contracts",
@@ -74,7 +80,7 @@ export default async function EnterpriseContractsPage(
 
   return (
     <div className="min-h-full w-full">
-      <div className="mx-auto max-w-6xl space-y-8 px-4 py-2">
+      <div className="w-full space-y-8 py-2">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">
             <h1 className="text-2xl font-semibold tracking-tight">
@@ -91,7 +97,30 @@ export default async function EnterpriseContractsPage(
 
         <Suspense
           fallback={
-            <p className="text-muted-foreground text-sm">{t("loading")}</p>
+            <div
+              aria-busy="true"
+              aria-live="polite"
+              role="status"
+              className={cn(HOLDER_CLASS, "flex flex-col gap-2")}
+            >
+              <span className="sr-only">{t("loading")}</span>
+              {Array.from({ length: 4 }, (_, index) => (
+                <div
+                  key={index}
+                  aria-hidden
+                  className={cn(
+                    HOLDER_ITEM_CLASS,
+                    "flex items-center justify-between gap-4 p-3",
+                  )}
+                >
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <Skeleton className="h-4 w-44 max-w-full" />
+                    <Skeleton className="h-3 w-28 max-w-full" />
+                  </div>
+                  <Skeleton className="h-5 w-20 shrink-0" />
+                </div>
+              ))}
+            </div>
           }
         >
           <EnterpriseContractsContent searchParams={props.searchParams} />

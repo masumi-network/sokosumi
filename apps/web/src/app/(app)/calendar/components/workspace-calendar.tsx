@@ -1511,7 +1511,7 @@ function WorkspaceCalendarView({
               ))}
           </ToggleGroup>
           {searchOpen ? (
-            <label className="bg-muted text-muted-foreground flex h-8 shrink-0 items-center gap-1.5 rounded-lg ps-2.5 pe-1 max-md:hidden">
+            <label className="bg-muted text-muted-foreground focus-within:ring-ring flex h-8 shrink-0 items-center gap-1.5 rounded-lg ps-2.5 pe-1 focus-within:ring-2 max-md:hidden">
               {searching ? (
                 <Loader2
                   aria-hidden
@@ -1524,7 +1524,7 @@ function WorkspaceCalendarView({
               <input
                 aria-busy={searching}
                 aria-label={t("toolbar.search")}
-                className="text-foreground w-36 min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                className="text-foreground w-36 min-w-0 bg-transparent text-sm outline-hidden placeholder:text-muted-foreground"
                 onBlur={() => {
                   if (!query) setSearchOpen(false);
                 }}

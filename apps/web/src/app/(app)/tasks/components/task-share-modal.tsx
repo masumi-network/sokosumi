@@ -174,53 +174,66 @@ export function TaskShareModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOnOpenChange}>
-      <DialogContent className="w-svw max-w-lg! border-none bg-transparent p-0 focus:ring-0 focus:outline-none md:w-[80vw] [&>button]:hidden">
-        <DialogTitle className="hidden" />
-        <DialogDescription className="hidden" />
+      <DialogContent className="max-h-none w-full max-w-lg! border-none bg-transparent p-0 outline-hidden md:w-[80vw] [&>button]:hidden">
         <ScrollArea className="max-h-dvh md:max-h-[90dvh]">
-          <div className="bg-background min-h-dvh w-svw space-y-4 rounded-none p-4 md:min-h-auto md:w-lg md:rounded-xl md:p-8">
-            <h1 className="text-xl font-light">{t("title")}</h1>
+          <div className="bg-background min-h-dvh w-full space-y-4 rounded-none p-4 md:min-h-auto md:w-lg md:rounded-xl md:p-8">
+            <DialogTitle className="text-xl font-light">
+              {t("title")}
+            </DialogTitle>
+            <DialogDescription className="sr-only">
+              {t("publicAccessDescription")}
+            </DialogDescription>
             <div className="divide-y rounded-md border">
-              <div
+              <button
+                type="button"
+                disabled={isLoading}
+                aria-pressed={Boolean(taskShare?.token)}
                 className={cn(
-                  "press hover:bg-accent flex cursor-pointer items-center gap-2 rounded-t-md p-4 transition-[background-color,opacity,transform]",
+                  "press hover:bg-accent focus-visible:ring-ring flex w-full cursor-pointer items-center gap-2 rounded-t-md p-4 text-left transition-[background-color,opacity,transform] outline-hidden focus-visible:ring-2 focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-60",
                   {
-                    "pointer-events-none animate-pulse opacity-60": isLoading,
+                    "animate-pulse motion-reduce:animate-none": isLoading,
                   },
                 )}
                 onClick={handleTogglePublicShare}
               >
-                <Globe />
-                <div className="flex-1">
-                  <p className="text-sm">{t("publicAccessTitle")}</p>
-                  <p className="text-muted-foreground text-xs">
+                <Globe aria-hidden />
+                <span className="block flex-1">
+                  <span className="block text-sm">
+                    {t("publicAccessTitle")}
+                  </span>
+                  <span className="text-muted-foreground block text-xs">
                     {t("publicAccessDescription")}
-                  </p>
-                </div>
+                  </span>
+                </span>
                 {taskShare?.token ? (
-                  <Check className="text-foreground size-4" />
+                  <Check aria-hidden className="text-foreground size-4" />
                 ) : null}
-              </div>
-              <div
+              </button>
+              <button
+                type="button"
+                disabled={isLoading}
+                aria-pressed={!taskShare?.token}
                 className={cn(
-                  "press hover:bg-accent flex cursor-pointer items-center gap-2 rounded-b-md p-4 transition-[background-color,opacity,transform]",
+                  "press hover:bg-accent focus-visible:ring-ring flex w-full cursor-pointer items-center gap-2 rounded-b-md p-4 text-left transition-[background-color,opacity,transform] outline-hidden focus-visible:ring-2 focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-60",
                   {
-                    "pointer-events-none animate-pulse opacity-60": isLoading,
+                    "animate-pulse motion-reduce:animate-none": isLoading,
                   },
                 )}
                 onClick={handleRemoveTaskShare}
               >
-                <Lock />
-                <div className="flex-1">
-                  <p className="text-sm">{t("privateAccessTitle")}</p>
-                  <p className="text-muted-foreground text-xs">
+                <Lock aria-hidden />
+                <span className="block flex-1">
+                  <span className="block text-sm">
+                    {t("privateAccessTitle")}
+                  </span>
+                  <span className="text-muted-foreground block text-xs">
                     {t("privateAccessDescription")}
-                  </p>
-                </div>
+                  </span>
+                </span>
                 {!taskShare?.token ? (
-                  <Check className="text-foreground size-4" />
+                  <Check aria-hidden className="text-foreground size-4" />
                 ) : null}
-              </div>
+              </button>
             </div>
             {link && taskShare?.token ? (
               <div className="flex w-full items-center gap-2 rounded-md border p-2">
@@ -246,7 +259,8 @@ export function TaskShareModal({
               <div
                 aria-busy={isLoading || undefined}
                 className={cn("flex items-center gap-2", {
-                  "pointer-events-none animate-pulse opacity-60": isLoading,
+                  "pointer-events-none animate-pulse motion-reduce:animate-none opacity-60":
+                    isLoading,
                 })}
               >
                 <Checkbox

@@ -974,7 +974,7 @@ export function DriveAllFilesPanel({
       </p>
 
       {selectionCount > 0 ? (
-        <div className="bg-card-background flex flex-wrap items-center gap-2 rounded-lg border p-2">
+        <div className="bg-card-background flex flex-wrap items-center gap-2 rounded-lg p-2">
           <span className="text-sm font-medium">
             {t("bulkSelected", { count: selectionCount })}
           </span>
@@ -1125,7 +1125,7 @@ export function DriveAllFilesPanel({
         <DriveListSkeleton viewMode={viewMode} />
       ) : isEmptyError ? (
         <div
-          className="bg-card-background rounded-lg border p-6 text-center text-sm"
+          className="bg-card-background rounded-lg p-6 text-center text-sm"
           role="alert"
         >
           <p>{t("searchError")}</p>
@@ -1141,7 +1141,7 @@ export function DriveAllFilesPanel({
         browsing &&
         childFolders(folders, filters.folder).length >
           0 ? null : items.length === 0 ? (
-        <div className="bg-card-background motion-safe:animate-in motion-safe:fade-in-0 duration-200 rounded-lg border p-10 text-center">
+        <div className="bg-card-background motion-safe:animate-in motion-safe:fade-in-0 duration-200 rounded-lg p-10 text-center">
           <p className="text-sm font-medium">
             {appliedQuery || activeFilterCount > 0
               ? t("noMatchesTitle")

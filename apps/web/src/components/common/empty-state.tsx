@@ -16,6 +16,8 @@ interface EmptyStateProps {
    * The action stays outside the live region.
    */
   messageRole?: "alert" | "status";
+  /** Heading level for the title (`h1` when this empty state is the whole page). */
+  headingLevel?: "h1" | "h2";
 }
 
 export function EmptyState({
@@ -26,13 +28,15 @@ export function EmptyState({
   className,
   descriptionClassName,
   messageRole,
+  headingLevel = "h2",
 }: EmptyStateProps) {
+  const Heading = headingLevel;
   const message = (
     <>
       {title ? (
-        <h2 className="text-foreground text-base font-semibold text-balance">
+        <Heading className="text-foreground text-base font-semibold text-balance">
           {title}
-        </h2>
+        </Heading>
       ) : null}
       <p
         className={cn(
