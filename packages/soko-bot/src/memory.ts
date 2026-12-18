@@ -504,7 +504,7 @@ export function renderSokoBotRule(
  * rule's own.
  */
 const RULE_MARK =
-  /\s*[*_]{0,3}\[(confirmed|unconfirmed)(?:[\s,×x\d-]|last|since)*\][*_]{0,3}[.!]?$/i;
+  /[*_]{0,3}\[(confirmed|unconfirmed)(?:[\s,×x\d-]|last|since)*\][*_]{0,3}[.!]?$/i;
 
 interface MarkedRule {
   /** The rule without any mark. */
@@ -529,9 +529,9 @@ function readRuleMarks(entry: string): MarkedRule {
     const evidence = parseSokoBotRule(` ${mark}`).evidence;
     if (evidence) written ??= evidence;
     else claim ??= match[1]?.toLowerCase() as "confirmed" | "unconfirmed";
-    rule = rule.slice(0, match.index);
+    rule = rule.slice(0, match.index).trimEnd();
   }
-  return { rule: rule.trimEnd(), claim, written };
+  return { rule, claim, written };
 }
 
 const ruleTokens = (rule: string): string[] =>
