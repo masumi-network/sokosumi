@@ -1,18 +1,50 @@
-# Browser E2E smoke
+# Browser tests
 
-Required before changing `apps/web/e2e/` or running it. Paths are relative to the repository root.
+Required before writing, converting or running a Vitest Browser Mode test (`*.browser.test.*`) or anything in `apps/web/e2e/`. Paths are relative to the repository root.
 
-The harness in `apps/web/e2e/` drives Chromium against a Web preview with Playwright and the dedicated `vitest.e2e.config.mts` config. Run the browser cases separately with a target URL. `Test Web` runs the base URL guard (`apps/web/src/test/base-url.test.ts`) in Node. Preview CI is a follow-up.
+## Pick the runner
 
-## Playwright Test or Vitest Browser Mode
+- **Vitest in Node or happy-dom** (`*.test.ts(x)`): logic, rendering, state and events. happy-dom has no layout or CSS, so a size, position, overflow, scroll or animation assertion there measures nothing.
+- **Vitest Browser Mode** (`*.browser.test.ts(x)`): one component with the app's CSS in real Chromium and WebKit, for anything measured: geometry, truncation, scrolling, hit testing, keyboard focus, animation, touch. It takes seconds where the matching journey took minutes. It cannot see server composition: a mounted list could not catch a second list replacing the Suspense fallback on the Chats server page (#9706).
+- **Playwright Test journey** (`e2e/*.spec.ts`): a flow across routes, sessions or server data. Keep auth, routing, server composition and full-page touch flows here. Write new journeys as specs; the Vitest journeys (`e2e/*.test.ts`) stay until ported.
 
-Use Vitest Browser Mode for component interaction and layout. Use Playwright Test (`e2e/*.spec.ts`) for full-stack journeys across routes, sessions or server data. Run `E2E_BASE_URL=http://localhost:3000 pnpm --filter web exec playwright test --grep @smoke` against a running test stack. The advisory nightly builds Web, Core and a disposable Postgres database. Build Image Studio separately before `next start` or Eve will fail to load (see [workflow](../../.github/workflows/web-e2e.yml)).
+Prove every new or converted test with a mutation ([conventions](./coding-conventions.md#testing-guidelines)).
+
+## Vitest Browser Mode
+
+Install engines once with `pnpm --filter web exec playwright install chromium webkit`, then run `pnpm --filter web test:browser`. CI runs every file in both engines in `Test Web browsers (advisory)`.
+
+- **Mock nothing you measure.** `setup.browser.ts` loads `globals.css`. Open the real Radix popover or dialog and await `animation.finished`; read real keyframes. No layout or animation mocks, no fixture server, no retries.
+- **Stub only what cannot run in a browser**, such as a server action that imports Node `crypto`. Browsers seal module namespaces, so use `vi.mock(path, { spy: true })` and keep the module's other exports real.
+- **External requests fail the test.** Setup blocks every other origin and fails on any blocked request. Serve a picture through a command in `vitest.browser.config.mts`.
+- **Wait on a condition** (`findByRole`, `expect.poll`, `animation.finished`), never a sleep or `force: true` click; `scripts/ci/__tests__/web-e2e.test.ts` rejects both.
+- **Converting keeps every assertion.** Same cases, viewports, locales and exact matches; an exact `getByText` that becomes a regex or a narrower disabled check is a weaker test.
+- **Types.** Keep `vitest/browser` imports in files covered by `tsconfig.browser.json`. Loading those types before jest-dom rejects `toHaveTextContent(/re/)` with TS2345. Web's `typecheck` checks both projects separately.
+- **Runner.** Web's Vitest is a separate pnpm variant (its peers include the browser provider). Scripts load `vitest/node` from Web: the root runner with Web's matchers broke `rejects.toThrow` in happy-dom.
+
+### Traps
+
+- **Root font size.** WebKit's default root measured 13px on mini-dev (16rem was 208px). When an assertion depends on rem, set a 16px root in the test and restore it after each case.
+- **Clicks off screen.** Playwright scrolls a control into view before clicking. Linux WebKit once lost a click on a row low in a seven-row fixture (cause unconfirmed). Mount only the case's own element and assert the click reached it.
+- **Touch.** Name the file `*.touch.browser.test.ts(x)` for the iPhone 15 touch context. Resizing the viewport alone keeps desktop hover. For a tap in the test iframe, use Playwright's bounding box in main-frame coordinates. TanStack caches its iOS check at import, so an iPhone user-agent case lives in its own file.
+- **Shared state.** Browser contexts share storage and keyboard modality across cases. Setup clears local and session storage before each case.
+- **Images.** WebKit cancels a decode when `src` changes. Wait for the final source's `complete` and a positive `naturalWidth`.
+- **Keyboard.** WebKit's Tab skips buttons; press `Alt+Tab`.
+- **Fast animations.** A 200 ms slide can end before the next frame on a loaded runner. Read its keyframes in the same `ResizeObserver` delivery that starts it.
+- **Virtualized transcript.** The newest row can sit at the live edge while older rows still use estimated heights. For the 40-message history fixture, wait for the loading boundary to mount and measurements to settle before recording a baseline. Keep first-frame room-switch sampling separate.
+- **Dependency scan.** Keep `optimizeDeps.entries` pointed at both test extensions, or Vite reloads during the first run.
+
+## Playwright Test journeys
+
+Run `E2E_BASE_URL=http://localhost:3000 pnpm --filter web exec playwright test --grep @smoke` against a production build (`next build` and `next start`) of Web and Core. On Next dev the dev overlay intercepted clicks and extra hydration errors failed journeys (#9710). The advisory nightly builds Web, Core and a disposable Postgres database. Build Image Studio separately before `next start` or Eve will fail to load (see [workflow](../../.github/workflows/web-e2e.yml)).
 
 For signed-in journeys import `test` from `./fixtures.ts` and request `signedInPage`. Point `CORE_APP_BASE_URL` at the same local hostname as Web and `DATABASE_URL` at a disposable local `soko_e2e` database. Each test seeds its own owner and Organization, signs in by API and leaves cleanup to database teardown. Load the Node seed at runtime. A static import pulls database BigInt literals into Web’s ES2017 typecheck. Keep credentials and session state in memory and real email signup in onboarding.
 
 Run the signed-in pair with `pnpm --filter web exec playwright test tasks.spec.ts projects.spec.ts` against that stack. Give a Task an explicit name in the composer so the test needs no naming service. For Projects, check empty DESIGN.md rejection locally. A valid upload requires Vercel Blob, which the disposable stack lacks. A page-wide “Ready” match can pass even after the upload fails. Check the Brand card itself when adding editor coverage.
 
 The signed-in pair checks rendered screens. Router prefetch, loading shell timing and generated Task tags (including rechecks after renaming) remain in Vitest. On phone and tablet, each full document load currently reports one React hydration error #418. Check each load separately (two Projects loads and three Tasks loads). Desktop allows none. Remove the exception when the compact layout hydrates cleanly.
+
+An overlay that intercepts a click (the subscription toast over New project) is a product finding: name it in the PR. Pressing Enter instead keeps the journey green and hides the overlap users hit.
 
 The local stack lacks Vercel analytics scripts and working Ably credentials. Disposable users also have no Gravatar. The fixture checks console errors and browser 5xx responses, except for the analytics script 404 and MIME errors, avatar 404 and Ably auth 502 with its console messages. Every HTTP 500 fails.
 
@@ -25,7 +57,6 @@ E2E_BASE_URL=https://<preview-host> pnpm --filter web e2e
 - `E2E_BASE_URL` is required. There is no default. `e2e/base-url.ts` accepts only `localhost`, `127.0.0.1`, `*.preview.sokosumi.com` and `*.vercel.app`, and refuses everything else, production and the retired Preprod hosts (`preprod.sokosumi.com`, `sokosumi-app-preprod-…` and `sokosumi-core-preprod-…` previews) included.
 - Deploy a preview first (`/deploy mainnet` on the PR, see [delivery](./delivery.md)). Preprod previews are gone: the old Preprod is frozen. Do not start local Sokosumi services for this.
 - Specs run one at a time (`fileParallelism: false`) because mail.tm rate-limits bursts from tests that create inboxes.
-- Install the test browsers once with `pnpm --filter web exec playwright install chromium webkit`.
 
 ## Specs
 
@@ -107,8 +138,10 @@ Screenshots go to `apps/web/e2e/results/` (gitignored).
 
 - In `*.test.ts`, import tests and hooks from `vitest`. Vitest cannot collect `node:test` cases.
 - Use `waitForSetup` after setup or login. It accepts the same origin at `/` or `/chat`. Assert the destination screen in the journey. For an explicit Home navigation, check the exact URL with a predicate.
-- Use `rejectNonEssentialCookies` for fresh visits. A saved choice or absent banner lets the journey proceed. A visible banner must dismiss successfully.
-- `scripts/ci/__tests__/web-e2e.test.ts` guards runner imports and exact-root waits written as a template or concatenation, directly or through one simple `const`. It matches names within a file and cannot distinguish scopes or follow aliases, helper calls, reassignments or computed URLs. Review those manually.
+- Use `openSignUp`, or `rejectNonEssentialCookies` on other entry routes, for fresh visits. A saved choice or absent banner lets the journey proceed. A visible banner must dismiss successfully.
+- Give each case a fresh browser context. With a saved session, give uploads a unique name per case.
+- Scope wizard actions to their dialog and match “Next” exactly: Next.js dev tools also expose a button containing “Next”.
+- `scripts/ci/__tests__/web-e2e.test.ts` guards runner imports, fixed sleeps and `force: true` clicks in specs and Browser Mode tests, and exact-root waits written as a template or concatenation, directly or through one simple `const`. It matches names within a file and cannot distinguish scopes or follow aliases, helper calls, reassignments or computed URLs. Review those manually.
 - Public pages only, or new disposable test users you create for the run (`e2e/mailbox.ts` makes one throwaway inbox per user; it stores nothing). Never a real account, real customer data or production.
 - Never commit or log credentials.
 - Test at public seams: the URL, what the user sees, and the console. Do not reach into app internals.

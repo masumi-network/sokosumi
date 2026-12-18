@@ -2,7 +2,8 @@ import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 
-const e2e = join(import.meta.dirname, "../../../apps/web/e2e");
+const web = join(import.meta.dirname, "../../../apps/web");
+const e2e = join(web, "e2e");
 const nodeTest = /(?:\bfrom|\bimport|\brequire)\s*\(?\s*["']node:test["']/;
 const root = /^(?:`\$\{\s*\w+\s*\}\/`|\w+\s*\+\s*["'`]\/["'`])$/;
 
@@ -26,6 +27,25 @@ test("Web E2E uses Vitest and accepts the chat redirect after setup", () => {
     expect(source, file).not.toMatch(nodeTest);
     expect(waitsForRoot(source), file).toBe(false);
   }
+});
+
+// A sleep or a forced click turns a real failure into a pass: wait on a condition.
+const masked = /\.waitForTimeout\s*\(|\bforce\s*:\s*true\b/;
+
+test("browser tests wait on conditions, not sleeps or forced clicks", () => {
+  const files = [
+    // The Vitest journeys (e2e/*.test.ts) keep their sleeps until ported.
+    ...globSync("e2e/**/*.spec.ts", { cwd: web }),
+    ...globSync("src/**/*.browser.test.{ts,tsx}", { cwd: web }),
+  ];
+  expect(files.some((file) => file.includes(".browser.test."))).toBe(true);
+  expect(files.some((file) => file.endsWith(".spec.ts"))).toBe(true);
+  for (const file of files) {
+    expect(readFileSync(join(web, file), "utf8"), file).not.toMatch(masked);
+  }
+  expect("await page.waitForTimeout(500);").toMatch(masked);
+  expect("await button.click({ force: true });").toMatch(masked);
+  expect("await expect.poll(() => box.width).toBe(40);").not.toMatch(masked);
 });
 
 test("rejects regressions in runner imports and setup waits", () => {
