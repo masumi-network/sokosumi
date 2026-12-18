@@ -178,6 +178,45 @@ it.runIf(process.env.FFMPEG_PATH && process.env.CHROMIUM_EXECUTABLE_PATH)(
       expect(mean(card, 1, { left: 930, top: 510, size: 60 })).toBeGreaterThan(
         180,
       );
+
+      // The designed sound cuts a film of the same length, and a sound that
+      // cannot be mixed leaves the plain mix instead of failing the film.
+      const spans = {
+        hook: { start: 0, end: 0.3 },
+        buildUp: { start: 0.3, end: 0.6 },
+        pivot: { start: 1, end: 1.2 },
+        problem: { start: 1.3, end: 1.6 },
+        convergence: { start: 2, end: 2.2 },
+        reveal: { start: 2.3, end: 2.6 },
+      };
+      const cut = async (sound: typeof spans) => {
+        const onPlan = vi.fn();
+        const onFallback = vi.fn();
+        const bytes = await assembleLaunchFilm({
+          scenes,
+          seconds: 3,
+          parts,
+          takes,
+          voice: await readFile(join(cwd, "voice.mp3")),
+          music: await readFile(join(cwd, "music.wav")),
+          sound: { spans: sound, onPlan, onFallback },
+        });
+        return { bytes, onPlan, onFallback };
+      };
+      const designed = await cut(spans);
+      expect(designed.onFallback).not.toHaveBeenCalled();
+      expect(designed.onPlan.mock.calls[0]?.[0].sounds).toContainEqual({
+        kind: "impact",
+        at: 2,
+      });
+      expect(designed.bytes.byteLength).toBeGreaterThan(10_000);
+      const broken = await cut({
+        ...spans,
+        pivot: { start: Number.NaN, end: Number.NaN },
+      });
+      expect(broken.onPlan).not.toHaveBeenCalled();
+      expect(broken.onFallback).toHaveBeenCalledOnce();
+      expect(broken.bytes.byteLength).toBeGreaterThan(10_000);
     } finally {
       remote.close();
       await rm(cwd, { recursive: true, force: true });

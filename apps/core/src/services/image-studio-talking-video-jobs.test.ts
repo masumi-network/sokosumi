@@ -2998,6 +2998,13 @@ describe("commercial production", () => {
     expect(uploadReferenceMock.mock.lastCall?.[0].fileName).toBe("hero.png");
     await deliver(4);
     expect(submitToQueueMock.mock.lastCall?.[0].model).toBe("fal-ai/lyria2");
+    // An ordinary commercial asks for its music as it always did.
+    expect(submitToQueueMock.mock.lastCall?.[0].input.prompt).toMatch(
+      /\. Instrumental only, space for dialogue, no vocals\.$/,
+    );
+    expect(submitToQueueMock.mock.lastCall?.[0].input.prompt).not.toContain(
+      "BPM",
+    );
     expect(assetCreateMock).not.toHaveBeenCalled();
     await deliver(5);
     expect(assetCreateMock).toHaveBeenCalledOnce();
@@ -3390,6 +3397,41 @@ describe("commercial production", () => {
         filmCredits(filmSchema.parse(film())),
       );
       expect(stored.chargedCents).toBe(ordinary);
+    });
+
+    it("fits the sound to the film's spoken parts and reports a sound that failed", async () => {
+      getEnvMock.mockReturnValue({
+        FAL_KEY: "k",
+        IMAGE_STUDIO_BLOB_READ_WRITE_TOKEN: "studio-private-store-token",
+        CMO_LAUNCH_FILM: "on",
+        CMO_LAUNCH_FILM_MAX_USD: 5,
+        CMO_VIDEO_MUSIC: "on",
+      });
+      await (await untilMusic())();
+      const sound = launchMocks.assembleLaunchFilm.mock.calls[0]?.[0].sound;
+      expect(Object.keys(sound.spans)).toEqual([
+        "hook",
+        "buildUp",
+        "pivot",
+        "problem",
+        "convergence",
+        "reveal",
+      ]);
+      // A sound that fails is reported; the film is still delivered by the cut.
+      const logged = expectCoreLog(
+        "warn",
+        "A launch film got the plain music mix",
+      );
+      sound.onFallback(new Error("ffmpeg"));
+      expect(logged).toHaveLength(1);
+      expect(stored.status).toBe("SUCCEEDED");
+    });
+
+    it("cuts the plain mix when video music is not on", async () => {
+      await (await untilMusic())();
+      expect(
+        launchMocks.assembleLaunchFilm.mock.calls[0]?.[0].sound,
+      ).toBeUndefined();
     });
 
     it.each([

@@ -175,6 +175,27 @@ describe("advanceLaunchFilm", () => {
       expect(store.files.has(part.name)).toBe(true);
   });
 
+  it("moves the director's cuts onto the beat before the film is checked and drawn", async () => {
+    const offBeat = scenes().map((scene, index) => ({
+      ...scene,
+      durationSec: index % 2 ? 1.62 : 1.38,
+    }));
+    const { state } = await run({
+      state: {},
+      calls: [
+        { tool: "write_scenes", input: { scenes: offBeat } },
+        { tool: "finish", input: { rationale: "On the beat." } },
+      ],
+    });
+    expect(state?.status).toBe("ready");
+    let at = 0;
+    for (const scene of state!.scenes) {
+      expect((at * 4) % 1).toBeCloseTo(0, 6);
+      at += scene.durationSec;
+    }
+    expect(at).toBeCloseTo(30, 6);
+  });
+
   it("shows the director why its scenes were refused and counts the scenes it revises", async () => {
     const short = scenes().slice(1);
     const { state, seen } = await run({

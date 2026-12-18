@@ -49,6 +49,7 @@
     "cmo:reel-lab": "vitest run --config scripts/cmo-reel-lab.vitest.config.mts",
     "cmo:commercial-lab": "vitest run --config scripts/cmo-commercial-lab.vitest.config.mts",
     "cmo:launch-film-lab": "vitest run --config scripts/cmo-launch-film-lab.vitest.config.mts",
+    "cmo:music-lab": "vitest run --config scripts/cmo-music-lab.vitest.config.mts",
     "reference-library": "tsx --env-file=.env scripts/reference-library.mts",
     "seo:backfill-rank-points": "tsx --env-file=.env scripts/backfill-seo-rank-points.mts",
     "data-migration:drive-folders": "tsx --env-file=.env scripts/drive-folders.mts",

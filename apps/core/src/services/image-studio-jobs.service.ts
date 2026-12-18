@@ -155,11 +155,13 @@ import {
   launchBrief,
   launchFilmApplies,
   launchPartsNeeded,
+  launchSectionSpans,
   newLaunchState,
   noLaunchSpend,
   readLaunchState,
   saveLaunchState,
 } from "@/lib/image-studio/launch-film";
+import { launchMusicPrompt } from "@/lib/image-studio/launch-film-music";
 import {
   composeStudioProductCutout,
   isFlatStudioCutout,
@@ -2687,6 +2689,9 @@ export async function createShortVideoHarnessJob(
             projectId: input.projectId,
             signal: runSignal,
             ledger,
+            ...(input.brand
+              ? { brand: { voiceTone: input.brand.voiceTone ?? null } }
+              : {}),
           }),
         ]);
 
@@ -4034,9 +4039,12 @@ async function continueCommercial(
   } else {
     input = {
       ...buildTalkingVideoMusicInput(),
+      // A launch film is cut to a fixed beat, so its music is asked for at it.
       prompt:
-        film.story.music +
-        ". Instrumental only, space for dialogue, no vocals.",
+        film.launch && getEnv().CMO_VIDEO_MUSIC === "on"
+          ? launchMusicPrompt(film.story.music)
+          : film.story.music +
+            ". Instrumental only, space for dialogue, no vocals.",
     };
   }
   if (convertCreditsToCents(filmCredits(film)) > (job.chargedCents ?? 0n))
@@ -4534,6 +4542,7 @@ async function cutLaunchFilm(
       parts.set(part.name, bytes);
     }
     const startedAt = Date.now();
+    let sound: Record<string, unknown> = { designed: false };
     const film = await assembleLaunchFilm({
       scenes: state.scenes,
       seconds: input.seconds,
@@ -4541,6 +4550,37 @@ async function cutLaunchFilm(
       takes: input.footage,
       voice,
       music: input.music,
+      ...(getEnv().CMO_VIDEO_MUSIC === "on"
+        ? {
+            sound: {
+              spans: launchSectionSpans(plan.script, plan.words),
+              onPlan: (made) => {
+                sound = {
+                  designed: true,
+                  bpm: made.beat?.bpm,
+                  beatConfidence: made.beat?.confidence,
+                  fitted: made.fit !== null,
+                  onBars: made.fit?.bars ?? false,
+                  sounds: made.sounds.length,
+                };
+              },
+              onFallback: (error) =>
+                recordCoreWarning(
+                  {
+                    operation: LAUNCH_FILM_OPERATION,
+                    imageJobs: [
+                      { id: job.id, failure: messageSafeErrorFields(error) },
+                    ],
+                  },
+                  {
+                    message: "A launch film got the plain music mix",
+                    why: "Measuring its music, making its sounds or mixing them threw",
+                    fix: "The film is delivered with the voice over the music as it came. If this repeats, cut the film again in the launch film lab (FILM_RECUT) and read the error.",
+                  },
+                ),
+            },
+          }
+        : {}),
     });
     await record({
       delivered: true,
@@ -4549,6 +4589,7 @@ async function cutLaunchFilm(
       framesRendered: state.framesRendered,
       renderMs: state.renderMs,
       cutMs: Date.now() - startedAt,
+      sound,
     });
     return film;
   } catch (error) {

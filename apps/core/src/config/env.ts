@@ -621,6 +621,14 @@ const baseEnvSchema = z.object({
     .positive()
     .max(10)
     .default(5),
+  /**
+   * `on` gives videos their designed sound: a launch film's music is asked
+   * for at a fixed tempo, laid on the cuts, shaped to the film's parts and
+   * joined by made sounds (`lib/image-studio/launch-film-music.ts`), and a
+   * Project's Reels rotate through music made for its brand. `off` is the
+   * music as it was: one fixed bed per Project and a plain mix.
+   */
+  CMO_VIDEO_MUSIC: z.enum(["on", "off"]).default("on"),
   /** Maximum flagship calendar pieces routed to the creative harness per month. */
   CMO_CREATIVE_HARNESS_MAX_PER_MONTH: z.coerce
     .number()

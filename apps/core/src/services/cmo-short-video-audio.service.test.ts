@@ -17,7 +17,10 @@ const {
   downloadMediaMock,
   runFfmpegMock,
 } = vi.hoisted(() => ({
-  envState: { FAL_KEY: "test-fal-key" as string | undefined },
+  envState: {
+    FAL_KEY: "test-fal-key" as string | undefined,
+    CMO_VIDEO_MUSIC: "on" as "on" | "off",
+  },
   driveHeadMock: vi.fn(),
   driveReadUrlMock: vi.fn(),
   loadLiveResourcesMock: vi.fn(),
@@ -71,6 +74,7 @@ describe("cmo-short-video-audio.service", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     envState.FAL_KEY = "test-fal-key";
+    envState.CMO_VIDEO_MUSIC = "on";
     readStudioBlobTokenMock.mockReturnValue("studio-token");
     studioPutMock.mockResolvedValue({ pathname: "stored" });
   });
@@ -402,5 +406,115 @@ describe("cmo-short-video-audio.service", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe("brand-matched beds", () => {
+    const brand = { voiceTone: "Calm, caring and reassuring" };
+    const stored = (files: Record<string, Buffer>) =>
+      readStoredAssetBytesMock.mockImplementation(
+        async (path: string) => files[path] ?? null,
+      );
+    const dir = "projects/p-brand/image-studio/brand-cast";
+
+    it("uses the bed after the one the last Reel used", async () => {
+      const bed = Buffer.from([82, 73, 70, 70, 2]);
+      stored({
+        [`${dir}/music-v2-last.json`]: Buffer.from(JSON.stringify({ slot: 1 })),
+        [`${dir}/music-v2-calm-2.wav`]: bed,
+      });
+      const audio = await ensureBrandMusicBedForProject({
+        projectId: "p-brand",
+        brand,
+      });
+      expect(audio?.equals(bed)).toBe(true);
+      expect(submitToQueueMock).not.toHaveBeenCalled();
+      expect(studioPutMock).toHaveBeenCalledWith(
+        `${dir}/music-v2-last.json`,
+        Buffer.from(JSON.stringify({ slot: 2 })),
+        expect.objectContaining({ access: "private" }),
+      );
+    });
+
+    it("makes a missing bed in the brand's mood and stores it at its own path", async () => {
+      vi.useFakeTimers();
+      try {
+        const wav = new Uint8Array([82, 73, 70, 70, 3]);
+        stored({});
+        submitToQueueMock.mockResolvedValue({
+          kind: "queued",
+          requestId: "req-bed",
+        });
+        fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
+        fetchQueueResultMock.mockResolvedValue({
+          kind: "media",
+          media: [{ url: "https://fal.media/bed.wav" }],
+        });
+        downloadMediaMock.mockResolvedValue({
+          bytes: wav,
+          contentType: "audio/wav",
+        });
+        const ledger = new CreativeBudgetLedger(0.25);
+        const promise = ensureBrandMusicBedForProject({
+          projectId: "p-brand",
+          brand,
+          ledger,
+        });
+        await vi.advanceTimersByTimeAsync(4_000);
+        expect((await promise)?.equals(Buffer.from(wav))).toBe(true);
+        expect(submitToQueueMock).toHaveBeenCalledTimes(1);
+        expect(submitToQueueMock.mock.calls[0]![0].input.prompt).toContain(
+          "felt piano",
+        );
+        expect(ledger.settledUsd()).toBe(0.1);
+        expect(studioPutMock).toHaveBeenCalledWith(
+          `${dir}/music-v2-calm-0.wav`,
+          Buffer.from(wav),
+          expect.objectContaining({ access: "private" }),
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("falls back to an earlier bed, then the old shared one, when a bed cannot be made", async () => {
+      const old = Buffer.from([82, 73, 70, 70, 1]);
+      stored({ [`${dir}/music-v1.wav`]: old });
+      const ledger = new CreativeBudgetLedger(0.05);
+      const audio = await ensureBrandMusicBedForProject({
+        projectId: "p-brand",
+        brand,
+        ledger,
+      });
+      expect(audio?.equals(old)).toBe(true);
+      expect(submitToQueueMock).not.toHaveBeenCalled();
+      expect(ledger.charges()).toHaveLength(0);
+
+      const earlier = Buffer.from([82, 73, 70, 70, 4]);
+      stored({
+        [`${dir}/music-v1.wav`]: old,
+        [`${dir}/music-v2-calm-3.wav`]: earlier,
+      });
+      expect(
+        (
+          await ensureBrandMusicBedForProject({
+            projectId: "p-brand",
+            brand,
+            ledger,
+          })
+        )?.equals(earlier),
+      ).toBe(true);
+    });
+
+    it("keeps the one fixed bed when the switch is off", async () => {
+      envState.CMO_VIDEO_MUSIC = "off";
+      const old = Buffer.from([82, 73, 70, 70, 1]);
+      stored({ [`${dir}/music-v1.wav`]: old });
+      const audio = await ensureBrandMusicBedForProject({
+        projectId: "p-brand",
+        brand,
+      });
+      expect(audio?.equals(old)).toBe(true);
+      expect(studioPutMock).not.toHaveBeenCalled();
+    });
   });
 });
