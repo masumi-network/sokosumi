@@ -1311,9 +1311,10 @@ async function cmoPictureStyle(
     );
   const reference = await prisma.referenceImage.findUnique({
     where: { id: input.styleReferenceId },
-    select: { id: true },
+    select: { id: true, reviewStatus: true },
   });
-  if (!reference)
+  // A person removed it from the library: the search no longer offers it.
+  if (!reference || reference.reviewStatus === "REMOVED")
     throw new SokoBotRuntimeValidationError(
       "No such style reference: use an id find_style_references returned.",
     );

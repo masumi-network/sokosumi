@@ -2012,7 +2012,7 @@ async function pictureStyleProblem(
   ];
   const known = await db.referenceImage.findMany({
     where: { id: { in: ids } },
-    select: { id: true, kind: true },
+    select: { id: true, kind: true, reviewStatus: true },
   });
   const problem = cmoPictureStyleProblem(
     saved,
@@ -2027,9 +2027,19 @@ async function pictureStyleProblem(
       : undefined,
   );
   if (problem) return problem;
-  const missing = saved
-    .flatMap((entry) => entry.styleReferenceId ?? [])
-    .filter((id) => !known.some((row) => row.id === id));
+  // A piece that already held a reference a person later removed keeps it;
+  // only a piece the save newly gives a removed one is refused.
+  const removed = new Set(
+    known.filter((row) => row.reviewStatus === "REMOVED").map((row) => row.id),
+  );
+  const missing = saved.flatMap((entry) => {
+    const id = entry.styleReferenceId;
+    if (!id) return [];
+    const newlySet = stored.get(entry.id)?.styleReferenceId !== id;
+    return !known.some((row) => row.id === id) || (removed.has(id) && newlySet)
+      ? [id]
+      : [];
+  });
   return missing.length > 0
     ? `Nothing was saved: ${[...new Set(missing)].join(", ")} is no style reference. Use an id find_style_references returned.`
     : null;

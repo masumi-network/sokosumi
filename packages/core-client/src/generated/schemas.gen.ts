@@ -9240,6 +9240,287 @@ export const OrganizationSeatUnassignmentSchema = {
     ]
 } as const;
 
+export const AdminReferenceImageSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        imageUrl: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        width: {
+            type: 'integer'
+        },
+        height: {
+            type: 'integer'
+        },
+        title: {
+            type: 'string'
+        },
+        maker: {
+            type: 'string'
+        },
+        date: {
+            type: 'string'
+        },
+        source: {
+            type: 'string'
+        },
+        credit: {
+            type: 'string'
+        },
+        kind: {
+            type: 'string'
+        },
+        era: {
+            type: 'string'
+        },
+        description: {
+            type: 'string'
+        },
+        technique: {
+            type: 'string'
+        },
+        textAmount: {
+            type: 'string'
+        },
+        usable: {
+            type: 'integer'
+        },
+        reviewPriority: {
+            type: 'integer'
+        },
+        reviewFlags: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/ReferenceImageReviewFlag'
+            }
+        },
+        reviewStatus: {
+            $ref: '#/components/schemas/ReferenceImageReviewStatus'
+        },
+        reviewedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        reviewedBy: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                id: {
+                    type: 'string'
+                },
+                name: {
+                    type: 'string'
+                }
+            },
+            required: [
+                'id',
+                'name'
+            ]
+        }
+    },
+    required: [
+        'id',
+        'imageUrl',
+        'width',
+        'height',
+        'title',
+        'maker',
+        'date',
+        'source',
+        'credit',
+        'kind',
+        'era',
+        'description',
+        'technique',
+        'textAmount',
+        'usable',
+        'reviewPriority',
+        'reviewFlags',
+        'reviewStatus',
+        'reviewedAt',
+        'reviewedBy'
+    ]
+} as const;
+
+export const ReferenceImageReviewFlagSchema = {
+    type: 'string',
+    enum: [
+        'in_use',
+        'low_res',
+        'extreme_aspect',
+        'doubt_words',
+        'unknown_era',
+        'no_suits',
+        'duplicate_source'
+    ]
+} as const;
+
+export const ReferenceImageReviewStatusSchema = {
+    type: 'string',
+    enum: [
+        'PENDING',
+        'KEPT',
+        'UNSURE',
+        'REMOVED'
+    ]
+} as const;
+
+export const AdminReferenceImageClaimBodySchema = {
+    type: 'object',
+    properties: {
+        limit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 50,
+            default: 20
+        },
+        priorities: {
+            type: 'array',
+            items: {
+                type: 'integer',
+                minimum: 1,
+                maximum: 4
+            },
+            minItems: 1,
+            maxItems: 4,
+            default: [
+                1,
+                2,
+                3
+            ]
+        },
+        kind: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 40
+        }
+    }
+} as const;
+
+export const AdminReferenceImageReviewResultSchema = {
+    type: 'object',
+    properties: {
+        status: {
+            $ref: '#/components/schemas/ReferenceImageReviewStatus'
+        },
+        updated: {
+            type: 'integer',
+            minimum: 0
+        }
+    },
+    required: [
+        'status',
+        'updated'
+    ]
+} as const;
+
+export const AdminReferenceImageReviewBodySchema = {
+    type: 'object',
+    properties: {
+        ids: {
+            type: 'array',
+            items: {
+                type: 'string',
+                format: 'uuid'
+            },
+            minItems: 1,
+            maxItems: 100
+        },
+        status: {
+            $ref: '#/components/schemas/ReferenceImageReviewStatus'
+        }
+    },
+    required: [
+        'ids',
+        'status'
+    ]
+} as const;
+
+export const AdminReferenceImageSummarySchema = {
+    type: 'object',
+    properties: {
+        total: {
+            type: 'integer'
+        },
+        inLoop: {
+            type: 'integer'
+        },
+        byStatus: {
+            $ref: '#/components/schemas/ReferenceImageReviewStatusCounts'
+        },
+        byPriority: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    priority: {
+                        type: 'integer'
+                    },
+                    counts: {
+                        $ref: '#/components/schemas/ReferenceImageReviewStatusCounts'
+                    },
+                    removalRate: {
+                        type: [
+                            'number',
+                            'null'
+                        ],
+                        minimum: 0,
+                        maximum: 1
+                    }
+                },
+                required: [
+                    'priority',
+                    'counts',
+                    'removalRate'
+                ]
+            }
+        }
+    },
+    required: [
+        'total',
+        'inLoop',
+        'byStatus',
+        'byPriority'
+    ]
+} as const;
+
+export const ReferenceImageReviewStatusCountsSchema = {
+    type: 'object',
+    properties: {
+        PENDING: {
+            type: 'integer'
+        },
+        KEPT: {
+            type: 'integer'
+        },
+        UNSURE: {
+            type: 'integer'
+        },
+        REMOVED: {
+            type: 'integer'
+        }
+    },
+    required: [
+        'PENDING',
+        'KEPT',
+        'UNSURE',
+        'REMOVED'
+    ]
+} as const;
+
 export const InvoiceListItemSchema = {
     type: 'object',
     properties: {

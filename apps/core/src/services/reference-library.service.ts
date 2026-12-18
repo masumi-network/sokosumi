@@ -6,6 +6,7 @@
  * style with the brand's own logo, colours and DESIGN.md.
  */
 
+import { PrismaRaw as Prisma } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import type { REFERENCE_KINDS, REFERENCE_PURPOSES } from "@sokosumi/soko-bot";
 import { get } from "@vercel/blob";
@@ -14,14 +15,20 @@ import { vectorLiteral } from "@/lib/contacts/embeddings";
 import prisma from "@/lib/db/prisma";
 import { type EmbedTexts, embedTexts } from "@/lib/embeddings";
 import { localChatGptPlanEnabled } from "@/lib/local-chatgpt-plan";
+import { MIN_USABLE } from "@/lib/reference-library/review-priority";
+
+const MAX_RESULTS = 8;
 
 /**
- * References below this are blank, damaged, a book spread or a photo of a
- * print. On NMKR's 40 styled pictures (2026-11-20) only 2 references were
- * rated 5, and the library still holds over 22,000 at 4 or 5.
+ * The images the agent can be offered: described by meaning, usable, not
+ * mostly text, and not removed by a person in the admin review. The search
+ * and the review's in-loop count read the same rule; the priority scan's
+ * `inLoop` (`review-priority.ts`) is its JS twin, before any review.
  */
-const MIN_USABLE = 4;
-const MAX_RESULTS = 8;
+export const IN_AGENT_LOOP = Prisma.sql`"embedding" IS NOT NULL
+  AND "usable" >= ${MIN_USABLE}
+  AND "textAmount" <> 'lots'
+  AND "reviewStatus" <> 'REMOVED'`;
 
 export type ReferenceKind = (typeof REFERENCE_KINDS)[number];
 export type ReferencePurpose = (typeof REFERENCE_PURPOSES)[number];
@@ -92,9 +99,7 @@ export async function findStyleReferences(
     SELECT "id"::text AS id, "kind", "era", "description", "technique",
       "layout", "lettering", "palette", "suits"
     FROM ${sharedTable("reference_image")}
-    WHERE "embedding" IS NOT NULL
-      AND "usable" >= ${MIN_USABLE}
-      AND "textAmount" <> 'lots'
+    WHERE ${IN_AGENT_LOOP}
       AND (${kinds}::text[] IS NULL OR "kind" = ANY(${kinds}::text[]))
       AND NOT ("kind" = ANY(${leftOut}::text[]))
       AND (${input.purpose ?? null}::text IS NULL OR ${input.purpose ?? null} = ANY("suits"))

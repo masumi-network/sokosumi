@@ -17499,6 +17499,17 @@ describe("Content Studio image tools", () => {
       ).rejects.toThrow("use an id find_style_references returned");
     });
 
+    it("refuses a reference a person removed from the library", async () => {
+      images.referenceFindUnique.mockResolvedValue({
+        id: STYLE,
+        reviewStatus: "REMOVED",
+      });
+      await expect(
+        generate(cusoChat, { ...request, styleReferenceId: STYLE }, "call-s1"),
+      ).rejects.toThrow("No such style reference");
+      expect(images.create).not.toHaveBeenCalled();
+    });
+
     it("hands back the checked picture with its logo, without a studio link", async () => {
       images.getJob.mockResolvedValue({
         id: "job-s1",

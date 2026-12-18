@@ -5,40 +5,64 @@
 /// searches the description by meaning (`embedding`) and by its fields.
 /// `credit` and `source` trace it back to the museum or archive it came from.
 model ReferenceImage {
-  id          String                     @id @default(uuid(7)) @db.Uuid
+  id                String                      @id @default(uuid(7)) @db.Uuid
   /// The image's path in the library, e.g. `posters/loc-wpa/…jpg`; unique.
-  libraryPath String                     @unique
-  pathname    String
-  width       Int
-  height      Int
-  title       String
-  maker       String
-  date        String
-  source      String
-  credit      String
-  kind        String
-  era         String
-  description String
-  subjects    String[]
-  technique   String
-  layout      String
-  lettering   String
-  palette     String[]
-  mood        String[]
-  suits       String[]
-  textAmount  String
+  libraryPath       String                      @unique
+  pathname          String
+  width             Int
+  height            Int
+  title             String
+  maker             String
+  date              String
+  source            String
+  credit            String
+  kind              String
+  era               String
+  description       String
+  subjects          String[]
+  technique         String
+  layout            String
+  lettering         String
+  palette           String[]
+  mood              String[]
+  suits             String[]
+  textAmount        String
   /// 1 blank or damaged, 5 a striking, clear design; search leaves out low ones.
-  usable      Int
+  usable            Int
   /// Its composition as an abstract layout (where the headline, the subject
   /// and the empty space sit), written by a vision model the first time a
   /// picture borrows its layout (cmo-v11); null until then.
-  composition String?
-  embedding   Unsupported("vector(768)")?
-  createdAt   DateTime                   @default(now())
+  composition       String?
+  embedding         Unsupported("vector(768)")?
+  createdAt         DateTime                    @default(now())
+  /// A person's verdict. REMOVED leaves the agent loop; any other value keeps it in.
+  reviewStatus      ReferenceImageReviewStatus  @default(PENDING)
+  /// 1 review first .. 4 already out of the loop; set by `reference-library prioritize`.
+  reviewPriority    Int                         @default(2)
+  /// Why it looked doubtful to the scan (`review-priority.ts`).
+  reviewFlags       String[]                    @default([])
+  /// A stable shuffle inside a priority: ids are in load order, one collection after another.
+  reviewOrder       Int                         @default(0)
+  reviewedById      String?
+  reviewedBy        User?                       @relation(fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt        DateTime?
+  /// A reviewer's lease on the card; it expires after 15 minutes.
+  reviewClaimedById String?
+  reviewClaimedAt   DateTime?
 
   @@index([kind])
   @@index([usable])
+  @@index([reviewPriority, reviewOrder], where: { reviewStatus: "PENDING" })
+  @@index([reviewStatus, reviewedAt])
+  @@index([reviewClaimedById], where: { reviewClaimedById: { not: null } })
   @@map("reference_image")
+}
+
+enum ReferenceImageReviewStatus {
+  PENDING
+  KEPT
+  UNSURE
+  REMOVED
 }
 
 /// How Core chose one picture of a Cuso piece (cmo-v11): it made several
@@ -47,27 +71,27 @@ model ReferenceImage {
 /// is a `project_image_job` whose `error` holds its own verdict. A remake on a
 /// stronger model is recorded the same way when none passed.
 model CmoPicturePick {
-  id                  String    @id @default(uuid(7)) @db.Uuid
-  projectId           String    @db.Uuid
-  project             Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  id                  String   @id @default(uuid(7)) @db.Uuid
+  projectId           String   @db.Uuid
+  project             Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   /// The approved Marketing strategy version the piece belongs to.
-  marketingStrategyId String    @db.Uuid
+  marketingStrategyId String   @db.Uuid
   pieceId             String
   slot                Int
   /// The piece's visual key when it was made; a new visual starts a new pick.
   visualKey           String
   /// The jobs it chose among, in the order they were started.
-  candidateJobIds     String[]  @db.Uuid
+  candidateJobIds     String[] @db.Uuid
   /// Null when no alternative passed.
-  chosenJobId         String?   @db.Uuid
+  chosenJobId         String?  @db.Uuid
   /// Why the chosen one won, or why none could be chosen.
   reason              String
   /// The first alternative's start, and when the pick was made.
   startedAt           DateTime
-  pickedAt            DateTime  @default(now())
+  pickedAt            DateTime @default(now())
   /// The picker call's metered cost, in US dollars.
-  costUsd             Float     @default(0)
-  createdAt           DateTime  @default(now())
+  costUsd             Float    @default(0)
+  createdAt           DateTime @default(now())
 
   @@unique([marketingStrategyId, pieceId, slot, visualKey])
   @@index([projectId, pickedAt])
