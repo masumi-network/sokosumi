@@ -27,5 +27,27 @@ export function usePendingNavigation(): PendingNavigation | null {
     [setPending],
   );
 
+  // Next drops a navigation in flight when a `replaceState` reaches its
+  // router, as search queries and section hashes do. With the entry's own
+  // state the URL still changes and the router is left alone. An effect,
+  // because the writers are outside React (nuqs timers, scroll frames).
+  useEffect(() => {
+    if (!pending) return;
+    const { replaceState } = window.history;
+    window.history.replaceState = (data, unused, url) => {
+      // Writes on the page being opened, or filtering this one, sync as usual.
+      const leaving = window.location.pathname !== pending.pathname;
+      replaceState.call(
+        window.history,
+        leaving ? { ...window.history.state, ...data } : data,
+        unused,
+        url,
+      );
+    };
+    return () => {
+      window.history.replaceState = replaceState;
+    };
+  }, [pending]);
+
   return pending;
 }
