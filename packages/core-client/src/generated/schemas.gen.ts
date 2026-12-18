@@ -2906,12 +2906,20 @@ export const AdminCmoReviewQueueResponseSchema = {
             items: {
                 $ref: '#/components/schemas/AdminCmoReviewProjectFacet'
             }
+        },
+        nextCursor: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid'
         }
     },
     required: [
         'items',
         'totalPending',
-        'projects'
+        'projects',
+        'nextCursor'
     ]
 } as const;
 
@@ -2980,6 +2988,7 @@ export const AdminCmoReviewQueueItemSchema = {
         'title',
         'pillar',
         'text',
+        'firstComment',
         'scheduledAt',
         'status',
         'media'
@@ -3140,6 +3149,7 @@ export const AdminCmoReviewRewriteResponseSchema = {
     required: [
         'id',
         'text',
+        'firstComment',
         'status',
         'revision',
         'humanReview'
@@ -3151,15 +3161,15 @@ export const AdminCmoReviewRewriteRequestSchema = {
     properties: {
         text: {
             type: 'string',
-            minLength: 1,
-            maxLength: 63206
+            example: 'Shipping the new Calendar today.'
         },
         firstComment: {
             type: [
                 'string',
                 'null'
             ],
-            maxLength: 25000
+            example: '#launch',
+            description: 'Posted after publishing succeeds. For X threads, replies to the last thread part.'
         }
     }
 } as const;

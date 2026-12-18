@@ -2822,7 +2822,7 @@ export const CLI_COMMAND_CATALOG = [
   {
     command: "cmo-review queue",
     usage:
-      "[--query projectId=ID] [--query provider=PROVIDER] [--query limit=N] [--query offset=N]",
+      "[--query projectId=ID] [--query provider=PROVIDER] [--query limit=N] [--query cursor=POST_ID]",
     operation: "GET /admin/cmo-review/queue",
   },
   {

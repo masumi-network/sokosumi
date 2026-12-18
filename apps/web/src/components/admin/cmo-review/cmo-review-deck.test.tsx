@@ -37,6 +37,7 @@ const POST_1 = {
   title: "Why daily shipping compounds",
   pillar: "Founder lessons",
   text: "Small daily releases beat big quarterly launches.",
+  firstComment: null,
   scheduledAt: new Date("2026-12-16T10:00:00.000Z"),
   status: "SCHEDULED" as const,
   media: [],
@@ -51,6 +52,7 @@ const POST_2 = {
   title: "Second post",
   pillar: "Product",
   text: "Here is the second post waiting for Alexa.",
+  firstComment: null,
   scheduledAt: null,
   status: "DRAFT" as const,
   media: [],
@@ -75,6 +77,7 @@ function renderDeck(items = [POST_1, POST_2]) {
               pendingCount: 1,
             },
           ],
+          nextCursor: null,
         }}
       />
     </NextIntlClientProvider>,
@@ -208,6 +211,7 @@ describe("CmoReviewDeck", () => {
               pendingCount: 1,
             },
           ],
+          nextCursor: null,
         },
       });
     });
@@ -225,6 +229,7 @@ describe("CmoReviewDeck", () => {
               pendingCount: 1,
             },
           ],
+          nextCursor: null,
         },
       });
     });
@@ -241,6 +246,7 @@ describe("CmoReviewDeck", () => {
       value: {
         id: POST_1.id,
         text: "Updated copy by Alexa.",
+        firstComment: null,
         status: "SCHEDULED",
         revision: 2,
         humanReview: {

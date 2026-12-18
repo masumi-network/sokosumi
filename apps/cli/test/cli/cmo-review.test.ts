@@ -46,13 +46,13 @@ test("cmo-review queue passes pagination and filter query parameters", async () 
   const body = {
     data: {
       totalPending: 12,
-      projects: [{ id: "proj-1", name: "CMO.xyz" }],
+      nextCursor: "post-2",
+      projects: [{ id: "proj-1", businessName: "CMO.xyz", pendingCount: 12 }],
       items: [
         {
           id: "post-1",
           text: "Ready to post",
           firstComment: "Link in reply",
-          revision: 1,
         },
       ],
     },
@@ -70,7 +70,7 @@ test("cmo-review queue passes pagination and filter query parameters", async () 
       "--query",
       "limit=10",
       "--query",
-      "offset=20",
+      "cursor=post-0",
       "--json",
     ],
     f.deps,
@@ -78,7 +78,7 @@ test("cmo-review queue passes pagination and filter query parameters", async () 
   assert.deepEqual(f.calls, [
     {
       method: "GET",
-      url: "https://fixture.invalid/v1/admin/cmo-review/queue?projectId=proj-1&provider=x&limit=10&offset=20",
+      url: "https://fixture.invalid/v1/admin/cmo-review/queue?projectId=proj-1&provider=x&limit=10&cursor=post-0",
       body: undefined,
     },
   ]);

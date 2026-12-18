@@ -398,7 +398,7 @@ export const HELP_GROUPS: readonly HelpGroup[] = [
     summary: "Platform admin: review and approve CMO social posts",
     notes: [
       "Requires a platform admin account on the selected Core deployment.",
-      "cmo-review queue [--query projectId=ID] [--query provider=x] [--query limit=N] [--query offset=N]",
+      "cmo-review queue [--query projectId=ID] [--query provider=x] [--query limit=N] [--query cursor=POST_ID]",
       "cmo-review approve POST_ID | cmo-review rewrite POST_ID --input-json '{...}'",
       'cmo-review regenerate POST_ID --input-json \'{"target":"copy","note":"..."}\'',
     ],

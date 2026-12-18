@@ -1,14 +1,11 @@
 import { z } from "@hono/zod-openapi";
 import { socialPostHumanReviewSchema } from "@sokosumi/soko-bot";
-import {
-  SOCIAL_POST_FIRST_COMMENT_MAX,
-  SOCIAL_POST_TEXT_MAX,
-} from "@sokosumi/utils";
-
 import { dateTimeSchema } from "@/helpers/datetime";
 import {
+  socialPostFirstCommentSchema,
   socialPostProviderSchema,
   socialPostStatusSchema,
+  socialPostTextSchema,
 } from "@/schemas/social-post.schema";
 
 export const adminCmoReviewPostParamsSchema = z.object({
@@ -45,16 +42,13 @@ export const adminCmoReviewQueueQuerySchema = z.object({
       description: "Maximum number of queue items to return (default 50).",
       example: 50,
     }),
-  offset: z.coerce
-    .number()
-    .int()
-    .min(0)
-    .default(0)
+  cursor: z
+    .string()
+    .uuid()
+    .optional()
     .openapi({
-      param: { name: "offset", in: "query" },
-      description:
-        "Number of matching queue items to skip before returning results (default 0).",
-      example: 0,
+      param: { name: "cursor", in: "query" },
+      description: "Post id cursor from the previous page's nextCursor.",
     }),
 });
 
@@ -76,7 +70,7 @@ export const adminCmoReviewQueueItemSchema = z
     title: z.string(),
     pillar: z.string().nullable(),
     text: z.string(),
-    firstComment: z.string().nullable().optional(),
+    firstComment: z.string().nullable(),
     scheduledAt: dateTimeSchema.nullable(),
     status: socialPostStatusSchema,
     media: z.array(adminCmoReviewMediaItemSchema),
@@ -96,6 +90,7 @@ export const adminCmoReviewQueueResponseSchema = z
     items: z.array(adminCmoReviewQueueItemSchema),
     totalPending: z.number().int().min(0),
     projects: z.array(adminCmoReviewProjectFacetSchema),
+    nextCursor: z.string().uuid().nullable(),
   })
   .openapi("AdminCmoReviewQueueResponse");
 
@@ -111,13 +106,12 @@ export const adminCmoReviewApproveResponseSchema = z
 
 export const adminCmoReviewRewriteRequestSchema = z
   .object({
-    text: z.string().trim().min(1).max(SOCIAL_POST_TEXT_MAX).optional(),
-    firstComment: z
-      .string()
-      .trim()
-      .max(SOCIAL_POST_FIRST_COMMENT_MAX)
-      .nullable()
+    text: socialPostTextSchema
+      .refine((value) => value.length > 0, {
+        message: "Text is required",
+      })
       .optional(),
+    firstComment: socialPostFirstCommentSchema.nullable().optional(),
   })
   .refine(
     (body) => body.text !== undefined || body.firstComment !== undefined,
@@ -129,7 +123,7 @@ export const adminCmoReviewRewriteResponseSchema = z
   .object({
     id: z.string().uuid(),
     text: z.string(),
-    firstComment: z.string().nullable().optional(),
+    firstComment: z.string().nullable(),
     status: socialPostStatusSchema,
     revision: z.number().int().min(0),
     humanReview: adminCmoReviewHumanReviewSchema,

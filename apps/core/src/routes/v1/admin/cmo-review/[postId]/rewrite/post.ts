@@ -34,7 +34,7 @@ const route = createRoute({
       "Post rewritten and approved by Alexa",
     ),
     400: jsonErrorResponse(
-      "Bad Request - text exceeds provider character limit",
+      "Bad Request - text or first comment exceeds provider limits or is unsupported",
     ),
     401: jsonErrorResponse("Unauthorized"),
     403: jsonErrorResponse("Forbidden"),
