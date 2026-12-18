@@ -83,10 +83,13 @@ it.each([[2000], [1504], [1216]])(
           requestAnimationFrame(() => setTimeout(resolve, 0)),
         );
     };
-    // The panel slide starts after layout: let it start, finish, then measure.
+    // The panel slide starts after layout: let it start, end, then measure.
+    // A slide replaced mid-way rejects `finished`; it has ended all the same.
     const settle = async () => {
       await frames();
-      await Promise.all(document.getAnimations().map((a) => a.finished));
+      await Promise.allSettled(
+        document.getAnimations().map((animation) => animation.finished),
+      );
       await frames();
     };
     await settle();
