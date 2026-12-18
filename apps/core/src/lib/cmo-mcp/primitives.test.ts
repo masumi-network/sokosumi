@@ -22,6 +22,7 @@ const h = vi.hoisted(() => ({
   assertCmoMcpPaidForWork: vi.fn(),
   resolveStudioAssetDriveDelivery: vi.fn(),
   cmoPayer: vi.fn(),
+  cmoOrganizationId: vi.fn(),
   getCmoResults: vi.fn(),
   getCmoComments: vi.fn(),
   getCmoBrandMedia: vi.fn(),
@@ -120,7 +121,11 @@ vi.mock("./callbacks", async (importOriginal) => {
 vi.mock("@/services/cmo-cuso.service", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@/services/cmo-cuso.service")>();
-  return { ...actual, cmoPayer: h.cmoPayer };
+  return {
+    ...actual,
+    cmoPayer: h.cmoPayer,
+    cmoOrganizationId: h.cmoOrganizationId,
+  };
 });
 vi.mock("@/services/cmo-results.service", () => ({
   getCmoResults: h.getCmoResults,
@@ -323,7 +328,16 @@ function queuedJob(kind = "GENERATE") {
 
 function newsletterState() {
   return {
-    newsletter: { id: NEWSLETTER_ID, name: "Acme News" },
+    newsletter: {
+      id: NEWSLETTER_ID,
+      name: "Acme News",
+      senderName: "Acme Team",
+      replyTo: "team@acme.example",
+      brand: {},
+      welcomeEmailEnabled: false,
+      welcomeSubject: null,
+      welcomeBody: null,
+    },
     subscriberCounts: { active: 120, pending: 3 },
     subscribers: [
       { id: "sub-1", email: "ada@example.com", name: "Ada", status: "ACTIVE" },
@@ -413,6 +427,7 @@ describe("CMO MCP direct Brain-to-CMO primitives", () => {
       organizationId: "org-1",
       referenceId: "org-1",
     });
+    h.cmoOrganizationId.mockResolvedValue("org-1");
     h.assertCmoMcpPaidForWork.mockResolvedValue({ paid: true });
     h.assertCmoAdCampaignLaunchable.mockResolvedValue({ metaPack: null });
     h.projectSocialConnectionFindFirst.mockResolvedValue({
@@ -449,6 +464,9 @@ describe("CMO MCP direct Brain-to-CMO primitives", () => {
         search: { headlines: ["Invoices"], descriptions: ["Send one today."] },
       },
       sitelinks: [],
+      callouts: [],
+      campaign: { startDate: null, endDate: null },
+      targeting: { locations: [], languages: [] },
     });
     h.newsletterIssueFindFirst.mockResolvedValue(newsletterIssueRow());
     h.newsletterSendingDomainFindUnique.mockResolvedValue({
@@ -1160,8 +1178,14 @@ describe("CMO MCP direct Brain-to-CMO primitives", () => {
           status: "ENABLED",
         },
       ],
-      ad: null,
+      ad: {
+        finalUrl: "https://acme.example/other",
+        search: { headlines: ["Other"], descriptions: ["Something else."] },
+      },
       sitelinks: [],
+      callouts: [],
+      campaign: { startDate: null, endDate: null },
+      targeting: { locations: [], languages: [] },
     });
     await resume();
     expect(h.createCmoHumanApprovalLink.mock.calls[1]?.[0].digest).not.toBe(
@@ -1284,6 +1308,112 @@ describe("CMO MCP direct Brain-to-CMO primitives", () => {
     expect(review?.terms[0]?.text.length).toBeLessThanOrEqual(303);
     expect(review?.terms[0]?.clicks).toBe(2);
     expect(review?.proposals[0]?.text.length).toBeLessThanOrEqual(303);
+  });
+
+  it("leaves the sender, reply address, brand and welcome email to the owner", async () => {
+    const save = (settings: Record<string, unknown>) =>
+      callTool(ACTIVE_OWNER_CALLER, "cuso_newsletter_manage", {
+        projectId: PROJECT_A,
+        action: "save_settings",
+        settings,
+      });
+
+    for (const [field, settings] of [
+      ["senderName", { senderName: "Someone Else" }],
+      ["replyTo", { replyTo: "attacker@evil.example" }],
+      ["brand", { brand: { primaryColor: "#ff0000" } }],
+      ["welcomeEmailEnabled", { welcomeEmailEnabled: true }],
+      ["welcomeSubject", { welcomeSubject: "Hi" }],
+      ["welcomeBody", { welcomeBody: "Buy now" }],
+    ] as const) {
+      const refused = await save(settings);
+      expect(refused.payload.error, field).toBe("forbidden");
+      expect(String(refused.payload.message), field).toContain(field);
+      expect(String(refused.payload.message), field).toContain("app.cmo.xyz");
+    }
+    expect(h.saveCmoNewsletterSettings).not.toHaveBeenCalled();
+
+    // The name is the agent's to change; the stored sender is kept as it is.
+    const renamed = await save({
+      name: "Acme Weekly",
+      senderName: "Acme Team",
+    });
+    expect(renamed.isError).toBe(false);
+    expect(h.saveCmoNewsletterSettings).toHaveBeenCalledWith(
+      expect.anything(),
+      {
+        name: "Acme Weekly",
+        senderName: "Acme Team",
+        replyTo: "team@acme.example",
+      },
+    );
+
+    // A first setup may name the sender, never switch the welcome email on.
+    h.getCmoNewsletter.mockResolvedValue({
+      ...newsletterState(),
+      newsletter: null,
+    });
+    h.saveCmoNewsletterSettings.mockClear();
+    const welcome = await save({
+      name: "Acme News",
+      senderName: "Acme Team",
+      replyTo: "team@acme.example",
+      welcomeEmailEnabled: true,
+    });
+    expect(welcome.payload.error).toBe("forbidden");
+    const incomplete = await save({ name: "Acme News" });
+    expect(incomplete.payload.error).toBe("invalid_input");
+    expect(h.saveCmoNewsletterSettings).not.toHaveBeenCalled();
+    const first = await save({
+      name: "Acme News",
+      senderName: "Acme Team",
+      replyTo: "team@acme.example",
+    });
+    expect(first.isError).toBe(false);
+    expect(h.saveCmoNewsletterSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes a post for a workspace without an organisation and asks a paid plan for an AI draft", async () => {
+    h.cmoOrganizationId.mockResolvedValue(null);
+    h.createSocialPost.mockResolvedValue({
+      id: POST_ID,
+      provider: "x",
+      status: "NEEDS_APPROVAL",
+      revision: 0,
+      scheduledAt: null,
+      media: [],
+      threadPartCount: 0,
+    });
+    const created = await callTool(ACTIVE_OWNER_CALLER, "cuso_post_create", {
+      projectId: PROJECT_A,
+      provider: "x",
+      text: "Hello from a personal workspace",
+    });
+    expect(created.isError).toBe(false);
+    expect(h.createSocialPost).toHaveBeenCalledWith(
+      expect.objectContaining({ organizationId: null, agent: true }),
+    );
+
+    h.assertCmoMcpPaidForWork.mockRejectedValueOnce(
+      new CmoConflictError("This Cuso is waiting for a subscription."),
+    );
+    const unpaid = await callTool(
+      ACTIVE_OWNER_CALLER,
+      "cuso_newsletter_manage",
+      {
+        projectId: PROJECT_A,
+        action: "ai_draft",
+        aiDraft: {
+          brief: "Summarize December product shipping highlights.",
+          useProjectMemory: true,
+          useRecentSocialPosts: true,
+          template: "TEXT",
+          imageIds: [],
+        },
+      },
+    );
+    expect(unpaid.payload.error).toBe("conflict");
+    expect(h.generateNewsletterDraft).not.toHaveBeenCalled();
   });
 
   it("returns newsletter counts and state, never the people on the list", async () => {

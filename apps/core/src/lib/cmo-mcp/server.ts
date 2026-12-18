@@ -36,7 +36,7 @@ import {
   CmoError,
   CmoForbiddenError,
   CmoNotFoundError,
-  cmoPayer,
+  cmoOrganizationId,
   listCusosForUser,
   startCmoProductionForProject,
 } from "@/services/cmo-cuso.service";
@@ -1921,8 +1921,7 @@ export function createCmoMcpServer(
             `postId is required when action is '${args.action}'.`,
           );
         }
-        const organizationId = async () =>
-          (await cmoPayer(cuso)).organizationId;
+        const organizationId = async () => cmoOrganizationId(cuso);
 
         if (args.action === "duplicate") {
           const duplicated = await duplicateSocialPost({

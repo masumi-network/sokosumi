@@ -61,7 +61,11 @@ import {
   readCmoBrandLogoMetadata,
 } from "@/services/cmo-brand-media.service";
 import { CREATIVE_HARNESS_ASPECT_RATIOS } from "@/services/cmo-creative-harness.service";
-import { CmoNotFoundError, cmoPayer } from "@/services/cmo-cuso.service";
+import {
+  CmoNotFoundError,
+  cmoOrganizationId,
+  cmoPayer,
+} from "@/services/cmo-cuso.service";
 import {
   addCmoNewsletterSubscriber,
   cancelCmoNewsletterIssue,
@@ -172,10 +176,56 @@ const mcpNewsletterSubscriberSchema = addNewsletterSubscriberRequestSchema.omit(
   { consent: true },
 );
 
-const mcpNewsletterSettingsSchema = putNewsletterRequestSchema.partial({
-  brand: true,
-  welcomeEmailEnabled: true,
-});
+const mcpNewsletterSettingsSchema = putNewsletterRequestSchema.partial();
+
+/**
+ * Settings an agent may not change: the sender and reply address every
+ * approved send goes out with, the brand every email wears, and the welcome
+ * email, which sends mail by itself to each new subscriber. A first setup may
+ * name the sender; each send approval then shows it to the owner.
+ */
+function ownerOnlyNewsletterChanges(
+  settings: z.infer<typeof mcpNewsletterSettingsSchema>,
+  current: {
+    senderName: string;
+    replyTo: string;
+    brand: unknown;
+    welcomeEmailEnabled: boolean;
+    welcomeSubject: string | null;
+    welcomeBody: string | null;
+  } | null,
+): string[] {
+  const same = (given: unknown, stored: unknown) =>
+    JSON.stringify(given ?? null) === JSON.stringify(stored ?? null);
+  const changed: string[] = [];
+  if (current) {
+    if (
+      settings.senderName !== undefined &&
+      settings.senderName !== current.senderName
+    )
+      changed.push("senderName");
+    if (settings.replyTo !== undefined && settings.replyTo !== current.replyTo)
+      changed.push("replyTo");
+    if (settings.brand !== undefined && !same(settings.brand, current.brand))
+      changed.push("brand");
+  }
+  if (
+    settings.welcomeEmailEnabled !== undefined &&
+    settings.welcomeEmailEnabled !== (current?.welcomeEmailEnabled ?? false)
+  )
+    changed.push("welcomeEmailEnabled");
+  if (
+    settings.welcomeSubject !== undefined &&
+    !same(settings.welcomeSubject, current?.welcomeSubject)
+  )
+    changed.push("welcomeSubject");
+  if (
+    settings.welcomeBody !== undefined &&
+    !same(settings.welcomeBody, current?.welcomeBody)
+  )
+    changed.push("welcomeBody");
+  return changed;
+}
 
 /** Counts and state, never the people on the list. */
 function withoutSubscribers<T extends { subscribers: unknown }>(
@@ -734,7 +784,7 @@ export function registerCmoMcpPrimitivesSurface(
           Boolean(args.referenceFileIds?.length) ||
           Boolean(args.pictureFileIds?.length);
         const organizationId = needsActor
-          ? (await cmoPayer(cuso)).organizationId
+          ? await cmoOrganizationId(cuso)
           : null;
         const fileActor = resolveFileActor(
           { source: "session", ...caller.authContext },
@@ -1074,7 +1124,7 @@ export function registerCmoMcpPrimitivesSurface(
           }
         }
 
-        const { organizationId } = await cmoPayer(cuso);
+        const organizationId = await cmoOrganizationId(cuso);
         const media = args.studioAssetIds?.length
           ? await resolveCmoStudioAssetMediaRefs({
               projectId: cuso.projectId,
@@ -1654,7 +1704,7 @@ export function registerCmoMcpPrimitivesSurface(
       title:
         "Configure newsletter, draft issues, test-send, or request send approval",
       description:
-        "Manages newsletter configuration, custom sending domain setup/verification, Markdown or AI-drafted issues, owner-only test sends, issue cancellation, or mints single-use human approval links to send/schedule an issue (ADR 0077). add_subscriber only sends the person a confirmation email: they join the list when they confirm. Results carry subscriber counts, never the people on the list.",
+        "Sets a newsletter up the first time (name, senderName, replyTo) and renames it; on an existing newsletter the sender, reply address, brand and welcome email are owner-only. Also custom sending domain setup/verification, Markdown or AI-drafted issues, owner-only test sends, issue cancellation, or mints single-use human approval links to send/schedule an issue (ADR 0077). add_subscriber only sends the person a confirmation email: they join the list when they confirm. Results carry subscriber counts, never the people on the list.",
       inputSchema: z.object({
         projectId: z.string().uuid(),
         action: z.enum([
@@ -1727,7 +1777,31 @@ export function registerCmoMcpPrimitivesSurface(
               "settings is required for action='save_settings'.",
             );
           }
-          const state = await saveCmoNewsletterSettings(target, args.settings);
+          const current = (await getCmoNewsletter(target)).newsletter;
+          const ownerOnly = ownerOnlyNewsletterChanges(args.settings, current);
+          if (ownerOnly.length) {
+            return errorToolResult(
+              "forbidden",
+              `Only the owner changes ${ownerOnly.join(", ")}. They do it under Newsletter on app.cmo.xyz. ${current ? "You can change the newsletter's name." : "For a first setup send name, senderName and replyTo only."}`,
+            );
+          }
+          const name = args.settings.name ?? current?.name;
+          const senderName = current?.senderName ?? args.settings.senderName;
+          const replyTo = current?.replyTo ?? args.settings.replyTo;
+          if (!name || !senderName || !replyTo) {
+            return errorToolResult(
+              "invalid_input",
+              "A first setup needs settings.name, settings.senderName and settings.replyTo.",
+            );
+          }
+          const state = await saveCmoNewsletterSettings(target, {
+            name,
+            senderName,
+            replyTo,
+            ...(!current && args.settings.brand
+              ? { brand: args.settings.brand }
+              : {}),
+          });
           return jsonToolResult({
             projectId: cuso.projectId,
             action: "save_settings",
@@ -1841,6 +1915,7 @@ export function registerCmoMcpPrimitivesSurface(
             );
           }
           await requireNewsletterOwner(target);
+          await assertCmoMcpPaidForWork(cuso);
           const { organizationId } = await cmoPayer(cuso);
           const scope = {
             projectId: cuso.projectId,

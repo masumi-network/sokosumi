@@ -26,7 +26,7 @@ If the list of ad accounts fails, retry the lookup. An empty list means the look
 
 ## From your own agent
 
-An owner's or admin's agent on `mcp.cmo.xyz` can read campaigns and weekly reviews, create a campaign paused, edit a paused one, pause a running one and dismiss a proposed change. It cannot start spend. To launch or resume a campaign or apply a proposed change, it gives you a single-use link. The page shows the campaign, daily budget, keywords, ad texts and landing page. If any of them changes afterwards, the link stops working. A campaign that still needs review in Ads Manager gets no link.
+An owner's or admin's agent on `mcp.cmo.xyz` can read campaigns and weekly reviews, create a campaign paused, edit a paused one, pause a running one and dismiss a proposed change. It cannot start spend. To launch or resume a campaign or apply a proposed change, it gives you a single-use link. The page shows the campaign, daily budget, countries, languages, dates, keywords, ad texts, images, sitelinks, callouts and landing page. If any of them changes afterwards, the link stops working. A Google campaign with no ad or several gets no link. A campaign that still needs review in Ads Manager gets no link.
 
 ## Daily ad alerts (opt-in `cmo-v39`)
 

@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   assertCmoAdCampaignLaunchable: vi.fn(),
   getProjectAdCampaignDetails: vi.fn(),
   renderNewsletterIssuePreview: vi.fn(),
+  publicDriveUrl: vi.fn(),
   CmoError: class CmoError extends Error {},
 }));
 
@@ -100,6 +101,9 @@ vi.mock("@/services/project-ad-accounts.service", () => ({
 vi.mock("@/services/newsletter-issues.service", () => ({
   renderNewsletterIssuePreview: mocks.renderNewsletterIssuePreview,
 }));
+vi.mock("@/lib/drive-blob", () => ({
+  publicDriveUrl: mocks.publicDriveUrl,
+}));
 vi.mock("@/services/cmo-ad-tuning.service", () => ({
   storedSearchReviews: mocks.storedSearchReviews,
   decideCmoAdChange: mocks.decideCmoAdChange,
@@ -154,7 +158,7 @@ function draftPost() {
     media: [media("launch.png", "image")],
     quotedPostId: "quoted-post",
     quotedPost: { text: "The post being quoted" },
-    scheduledAt: new Date("2026-12-01T14:00:00.000Z"),
+    scheduledAt: new Date("2099-12-01T14:00:00.000Z"),
     timezone: "Europe/Zurich",
     socialConnectionId: "connection-1",
     socialConnection: { externalHandle: "@acme", displayName: "Acme" },
@@ -215,6 +219,15 @@ function adAccounts(campaign: { dailyBudget?: number; name?: string } = {}) {
 
 function campaignDetails() {
   return {
+    campaign: {
+      startDate: null as string | null,
+      endDate: null as string | null,
+    },
+    targeting: {
+      locations: [] as { canonicalName: string }[],
+      languages: [] as { name: string }[],
+    },
+    callouts: [] as { text: string }[],
     keywords: [
       {
         id: "kw-1",
@@ -255,6 +268,9 @@ describe("CMO MCP zero-website browser callbacks", () => {
     mocks.requireCuso.mockResolvedValue(CUSO);
     mocks.assertCmoAdCampaignLaunchable.mockResolvedValue({ metaPack: null });
     mocks.getProjectAdCampaignDetails.mockResolvedValue(campaignDetails());
+    mocks.publicDriveUrl.mockImplementation(
+      async (pathname: string) => `https://blob.example/${pathname}`,
+    );
     mocks.renderNewsletterIssuePreview.mockResolvedValue({
       subject: "December product update",
       html: "<p>Hello subscribers.</p>",
@@ -542,7 +558,17 @@ describe("CMO MCP zero-website browser callbacks", () => {
     expect(html).toContain("part-two.mp4 (video)");
     expect(html).toContain("The post being quoted");
     expect(html).toContain("X (@acme)");
-    expect(html).toContain("2026-12-01T14:00:00.000Z (Europe/Zurich)");
+    expect(html).toContain("2099-12-01T14:00:00.000Z (Europe/Zurich)");
+    expect(html).toContain("Approve and schedule post");
+    expect(html).toContain(
+      '<img class="media" alt="launch.png" src="https://blob.example/drive/launch.png" />',
+    );
+    expect(html).toContain(
+      '<video class="media" controls preload="metadata" src="https://blob.example/drive/part-two.mp4"></video>',
+    );
+    expect(getRes.headers.get("Content-Security-Policy")).toContain(
+      "img-src https:; media-src https:;",
+    );
     expect(mocks.approveCmoDraft).not.toHaveBeenCalled();
 
     const postRes = await postApproval(app, link.token);
@@ -917,6 +943,10 @@ describe("CMO MCP zero-website browser callbacks", () => {
     expect(getHtml).toContain("Headline: Invoices in one click");
     expect(getHtml).toContain("Description: Send your first invoice today.");
     expect(getHtml).toContain("Landing page: https://acme.io/invoices");
+    expect(getHtml).toContain("Countries: all countries");
+    expect(getHtml).toContain("Languages: all languages");
+    expect(getHtml).toContain("Starts: when you approve");
+    expect(getHtml).toContain("Ends: no end date");
     expect(mocks.setCmoAdCampaignStatus).not.toHaveBeenCalled();
 
     const postRes = await postApproval(app, link.token);
@@ -982,6 +1012,30 @@ describe("CMO MCP zero-website browser callbacks", () => {
       "landing page",
       { ad: { ...campaignDetails().ad, finalUrl: "https://evil.example/" } },
     ],
+    [
+      "countries",
+      {
+        targeting: {
+          locations: [{ canonicalName: "Berlin,Berlin,Germany" }],
+          languages: [],
+        },
+      },
+    ],
+    [
+      "languages",
+      { targeting: { locations: [], languages: [{ name: "German" }] } },
+    ],
+    ["dates", { campaign: { startDate: null, endDate: "2027-01-31" } }],
+    ["callouts", { callouts: [{ text: "Free shipping" }] }],
+    [
+      "shown address",
+      {
+        ad: {
+          ...campaignDetails().ad,
+          search: { ...campaignDetails().ad.search, path1: "deals" },
+        },
+      },
+    ],
   ])(
     "refuses to resume when the %s changed after the link was made",
     async (_what, change) => {
@@ -1015,6 +1069,134 @@ describe("CMO MCP zero-website browser callbacks", () => {
       "Review this campaign in Meta Ads Manager before launching.",
     );
     expect(mocks.setCmoAdCampaignStatus).not.toHaveBeenCalled();
+  });
+
+  it("keeps a resume link valid when Google only reorders texts or reviews a keyword", async () => {
+    const two = {
+      ...campaignDetails(),
+      ad: {
+        ...campaignDetails().ad,
+        search: {
+          ...campaignDetails().ad.search,
+          headlines: ["Invoices in one click", "Get paid faster"],
+        },
+      },
+    };
+    mocks.getProjectAdCampaignDetails.mockResolvedValue(two);
+    const app = createCmoMcpCallbacksRouter();
+    const link = await resumeLink();
+
+    mocks.getProjectAdCampaignDetails.mockResolvedValue({
+      ...two,
+      keywords: [{ ...two.keywords[0], approvalStatus: "APPROVED" }],
+      ad: {
+        ...two.ad,
+        search: {
+          ...two.ad.search,
+          headlines: ["Get paid faster", "Invoices in one click"],
+        },
+      },
+    });
+    expect((await postApproval(app, link.token)).status).toBe(200);
+  });
+
+  it("mints no resume snapshot for a campaign whose ads it cannot show", async () => {
+    mocks.getProjectAdCampaignDetails.mockResolvedValue({
+      ...campaignDetails(),
+      ad: null,
+    });
+    const snapshot = await readAdResumeApprovalSnapshot(CUSO, USER_ID, {
+      accountId: ACCOUNT_ID,
+      campaignId: "camp-1",
+    });
+    expect(snapshot.ok).toBe(false);
+    expect(snapshot.ok ? "" : snapshot.message).toContain(
+      "no ad or more than one",
+    );
+  });
+
+  it("gives the click back when the ad network fails to start the campaign", async () => {
+    const app = createCmoMcpCallbacksRouter();
+    const link = await resumeLink();
+    mocks.verificationCreate.mockClear();
+
+    mocks.setCmoAdCampaignStatus.mockRejectedValueOnce(
+      new mocks.CmoError("Google Ads did not answer. Try again."),
+    );
+    const res = await postApproval(app, link.token);
+    expect(res.status).toBe(409);
+    expect(await res.text()).toContain("Google Ads did not answer");
+    expect(mocks.verificationCreate).toHaveBeenCalledTimes(1);
+    expect(mocks.verificationCreate.mock.calls[0]?.[0].data.identifier).toMatch(
+      /^cmo_mcp_approval:/,
+    );
+
+    expect((await postApproval(app, link.token)).status).toBe(200);
+    expect(mocks.verificationCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it("says a post without a far enough time goes out in two minutes", async () => {
+    mocks.socialPostFindFirst.mockResolvedValue({
+      ...draftPost(),
+      scheduledAt: new Date(Date.now() + 30_000),
+    });
+    const app = createCmoMcpCallbacksRouter();
+    const link = await draftLink();
+
+    const html = await (
+      await app.request(
+        `https://mcp.cmo.xyz/approve?token=${encodeURIComponent(link.token)}`,
+      )
+    ).text();
+    expect(html).toContain("Goes out about two minutes after you approve");
+    expect(html).toContain("Approve and publish in two minutes");
+    expect(html).not.toContain("Scheduled for");
+  });
+
+  it("shows the TikTok choices and says approving publishes now", async () => {
+    mocks.socialPostFindFirst.mockResolvedValue({
+      ...draftPost(),
+      provider: "tiktok",
+    });
+    mocks.publicDriveUrl.mockResolvedValue(null);
+    const app = createCmoMcpCallbacksRouter();
+    const snapshot = await readDraftApprovalSnapshot(PROJECT_ID, POST_ID);
+    const tikTokSettings = {
+      privacyLevel: "PUBLIC_TO_EVERYONE" as const,
+      allowComment: true,
+      allowDuet: false,
+      allowStitch: false,
+      promotesOwnBrand: true,
+      acceptedMusicUsage: true as const,
+    };
+    const link = await createCmoHumanApprovalLink({
+      action: "approve_draft",
+      userId: USER_ID,
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      postId: POST_ID,
+      expectedRevision: 3,
+      digest: snapshot!.digest,
+      tikTokSettings,
+      requestUrl: "https://mcp.cmo.xyz/",
+      hostHeader: "mcp.cmo.xyz",
+    });
+
+    const html = await (
+      await app.request(
+        `https://mcp.cmo.xyz/approve?token=${encodeURIComponent(link.token)}`,
+      )
+    ).text();
+    expect(html).toContain("Who can see it: everyone");
+    expect(html).toContain("Comments: allowed");
+    expect(html).toContain("Duets: off");
+    expect(html).toContain("Stitches: off");
+    expect(html).toContain("Approve and publish on TikTok now");
+    expect(html).toContain("Approving publishes it on TikTok right away");
+    expect(html).not.toContain("<img");
+
+    const done = await postApproval(app, link.token);
+    expect(await done.text()).toContain("being published on TikTok now");
   });
 
   it("enforces proposal digest and single-use execution for apply_ad_tuning", async () => {

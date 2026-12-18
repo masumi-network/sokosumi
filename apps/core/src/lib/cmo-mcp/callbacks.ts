@@ -4,7 +4,10 @@ import {
   randomBytes,
   timingSafeEqual,
 } from "node:crypto";
-import { isValidZernioCallback } from "@sokosumi/utils";
+import {
+  isValidZernioCallback,
+  SOCIAL_POST_MIN_SCHEDULE_LEAD_MS,
+} from "@sokosumi/utils";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
@@ -13,6 +16,7 @@ import { getEnv } from "@/config/env";
 import { SocialAccountChoiceRequiredError } from "@/helpers/social-account-choice";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { publicDriveUrl } from "@/lib/drive-blob";
 import { createNewsletterIssueRequestSchema } from "@/schemas/newsletter.schema";
 import { tikTokPostSettingsSchema } from "@/schemas/social-post.schema";
 import {
@@ -419,6 +423,61 @@ type ApprovalCheckFailure = {
   message: string;
 };
 
+type GoogleCampaignDetails = Awaited<
+  ReturnType<typeof getProjectAdCampaignDetails>
+>;
+
+/**
+ * Everything a paused Google campaign would run with, one line each: where and
+ * when it shows, what it says and where it leads. Sorted, and without Google's
+ * own review states, so only a change someone made voids an approval link.
+ */
+function googleCampaignLines(
+  details: GoogleCampaignDetails,
+  ad: NonNullable<GoogleCampaignDetails["ad"]>,
+): string[] {
+  const sorted = (lines: string[]) => [...lines].sort();
+  const texts = ad.search ?? ad.display;
+  const { locations, languages } = details.targeting;
+  const path = [ad.search?.path1, ad.search?.path2].filter(Boolean).join("/");
+  return [
+    `Countries: ${sorted(locations.map((place) => place.canonicalName)).join("; ") || "all countries"}`,
+    `Languages: ${sorted(languages.map((language) => language.name)).join(", ") || "all languages"}`,
+    `Starts: ${details.campaign.startDate ?? "when you approve"}`,
+    `Ends: ${details.campaign.endDate ?? "no end date"}`,
+    `Landing page: ${ad.finalUrl || "none"}`,
+    ...(path ? [`Shown address ends with: /${path}`] : []),
+    ...(ad.display
+      ? [
+          `Business name: ${ad.display.businessName}`,
+          `Long headline: ${ad.display.longHeadline}`,
+        ]
+      : []),
+    ...sorted((texts?.headlines ?? []).map((line) => `Headline: ${line}`)),
+    ...sorted(
+      (texts?.descriptions ?? []).map((line) => `Description: ${line}`),
+    ),
+    ...sorted(
+      (ad.display?.images ?? []).map(
+        (image) =>
+          `Image (${image.role}, ${image.width}x${image.height}): ${image.assetId}`,
+      ),
+    ),
+    ...sorted(
+      details.keywords.map(
+        (keyword) =>
+          `Keyword (${keyword.matchType}, ${keyword.status}): ${keyword.text}`,
+      ),
+    ),
+    ...sorted(
+      details.sitelinks.map(
+        (link) => `Sitelink: ${link.text} -> ${link.finalUrl}`,
+      ),
+    ),
+    ...sorted(details.callouts.map((callout) => `Callout: ${callout.text}`)),
+  ];
+}
+
 /** Everything a person approves when resuming a campaign, with its digest. */
 export interface AdResumeApprovalSnapshot {
   ok: true;
@@ -495,21 +554,17 @@ export async function readAdResumeApprovalSnapshot(
       campaignId: campaign.id,
       range: "LAST_7_DAYS",
     });
-    const texts = details.ad?.search ?? details.ad?.display;
-    creativeLines = [
-      `Landing page: ${details.ad?.finalUrl || "none"}`,
-      ...(texts?.headlines ?? []).map((line) => `Headline: ${line}`),
-      ...(texts?.descriptions ?? []).map((line) => `Description: ${line}`),
-      ...details.keywords
-        .map(
-          (keyword) =>
-            `Keyword (${keyword.matchType}, ${keyword.status}): ${keyword.text}`,
-        )
-        .sort(),
-      ...details.sitelinks.map(
-        (link) => `Sitelink: ${link.text} -> ${link.finalUrl}`,
-      ),
-    ];
+    const { ad } = details;
+    if (!ad) {
+      return {
+        ok: false,
+        title: "Campaign cannot be approved here",
+        heading: "This campaign cannot be shown in full",
+        message:
+          "The campaign has no ad or more than one, so this page cannot show everything that would run. Start it in Google Ads or on app.cmo.xyz.",
+      };
+    }
+    creativeLines = googleCampaignLines(details, ad);
   }
   return {
     ok: true,
@@ -949,6 +1004,12 @@ function renderCallbackHtml(input: {
       white-space: pre-wrap;
       word-break: break-word;
     }
+    .media {
+      display: block;
+      max-width: 100%;
+      border-radius: 10px;
+      margin: 0 0 16px;
+    }
     .meta {
       font-size: 12px;
       color: #737373;
@@ -999,15 +1060,18 @@ function renderCallbackHtml(input: {
 </html>`;
 }
 
-function htmlResponse(html: string, status: 200 | 400 | 409 | 500 = 200) {
+function htmlResponse(
+  html: string,
+  status: 200 | 400 | 409 | 500 = 200,
+  options?: { media?: boolean },
+) {
   return new Response(html, {
     status,
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
       "Referrer-Policy": "no-referrer",
-      "Content-Security-Policy":
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+      "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; ${options?.media ? "img-src https:; media-src https:; " : ""}form-action 'self'; frame-ancestors 'none'`,
       "X-Frame-Options": "DENY",
       "X-Content-Type-Options": "nosniff",
     },
@@ -1109,7 +1173,7 @@ async function verifyPendingAdResume(
       title: "Campaign changed",
       heading: "Campaign changed since this link was created",
       message:
-        "The campaign's name, daily budget, keywords, ad texts or landing page changed. Close this tab and ask your agent for a fresh approval link.",
+        "The campaign's name, daily budget, countries, languages, dates, keywords, ad texts, images or landing page changed. Close this tab and ask your agent for a fresh approval link.",
     };
   }
   return snapshot;
@@ -1134,6 +1198,77 @@ function draftApprovalLines(post: DraftApprovalSnapshot): string {
   ]
     .filter((line) => line !== null)
     .join("\n");
+}
+
+/**
+ * When an approved post really goes out, in the words the page and its button
+ * use. Mirrors `approveCmoDraft`: TikTok publishes at once, and a post without
+ * a time far enough ahead goes out two minutes after the click.
+ */
+export function draftApprovalTiming(
+  post: Pick<DraftApprovalSnapshot, "provider" | "scheduledAt" | "timezone">,
+  now = Date.now(),
+): { note: string; button: string; message: string } {
+  if (post.provider === "tiktok") {
+    return {
+      note: "Publishes on TikTok as soon as you approve",
+      button: "Approve and publish on TikTok now",
+      message:
+        "Review the video and its settings below. Approving publishes it on TikTok right away.",
+    };
+  }
+  if (
+    post.scheduledAt &&
+    post.scheduledAt.getTime() > now + SOCIAL_POST_MIN_SCHEDULE_LEAD_MS
+  ) {
+    return {
+      note: `Scheduled for ${post.scheduledAt.toISOString()}${post.timezone ? ` (${post.timezone})` : ""}`,
+      button: "Approve and schedule post",
+      message: "Review the whole post below before scheduling it to publish.",
+    };
+  }
+  return {
+    note: "Goes out about two minutes after you approve",
+    button: "Approve and publish in two minutes",
+    message:
+      "Review the whole post below. Approving publishes it about two minutes later.",
+  };
+}
+
+/** The TikTok choices an approval carries, as the owner reads them. */
+export function tikTokSettingLines(settings: TikTokPostSettings): string {
+  const onOff = (allowed: boolean) => (allowed ? "allowed" : "off");
+  return [
+    `Who can see it: ${settings.privacyLevel === "PUBLIC_TO_EVERYONE" ? "everyone" : "only you"}`,
+    `Comments: ${onOff(settings.allowComment)}`,
+    `Duets: ${onOff(settings.allowDuet)}`,
+    `Stitches: ${onOff(settings.allowStitch)}`,
+    `Marked as promoting your own brand: ${settings.promotesOwnBrand ? "yes" : "no"}`,
+    "You confirm TikTok's music usage terms for this video.",
+  ].join("\n");
+}
+
+/**
+ * The pictures and videos of a post, shown from Drive's public address. A file
+ * in a data room, or one that cannot be read now, stays a name in the text.
+ */
+async function draftApprovalMediaHtml(
+  post: DraftApprovalSnapshot,
+): Promise<string> {
+  const media = [
+    ...post.media,
+    ...post.threadParts.flatMap((part) => part.media),
+  ].filter((item) => item.pathname);
+  const shown = await Promise.all(
+    media.map(async (item) => {
+      const url = await publicDriveUrl(item.pathname).catch(() => null);
+      if (!url) return "";
+      return item.kind === "video"
+        ? `<video class="media" controls preload="metadata" src="${escapeHtml(url)}"></video>`
+        : `<img class="media" alt="${escapeHtml(item.name)}" src="${escapeHtml(url)}" />`;
+    }),
+  );
+  return shown.join("\n");
 }
 
 async function verifyPendingAdTuning(
@@ -1390,27 +1525,31 @@ export function createCmoMcpCallbacksRouter(): Hono {
           );
         }
         const { post } = verified;
-        const scheduleNote = post.scheduledAt
-          ? `Scheduled for ${post.scheduledAt.toISOString()}${post.timezone ? ` (${post.timezone})` : ""}`
-          : "Scheduled at next open slot";
+        const timing = draftApprovalTiming(post);
         const channel = post.account
           ? `${providerLabel(post.provider)} (${post.account})`
           : providerLabel(post.provider);
-        const formHtml = `<div class="meta">${escapeHtml(`${channel} · Revision ${post.revision} · ${scheduleNote}`)}</div>
+        const tikTokLines = payload.tikTokSettings
+          ? `<div class="preview">${escapeHtml(tikTokSettingLines(payload.tikTokSettings))}</div>`
+          : "";
+        const formHtml = `<div class="meta">${escapeHtml(`${channel} · Revision ${post.revision} · ${timing.note}`)}</div>
         <div class="preview">${escapeHtml(draftApprovalLines(post))}</div>
+        ${await draftApprovalMediaHtml(post)}
+        ${tikTokLines}
         <form method="post" action="${escapeHtml(actionPath)}">
           <input type="hidden" name="token" value="${escapeHtml(token)}" />
-          <button type="submit">Approve and schedule post</button>
+          <button type="submit">${escapeHtml(timing.button)}</button>
         </form>`;
         return htmlResponse(
           renderCallbackHtml({
             title: "Approve post",
             badge: "CMO.xyz Approval",
             heading: `Approve ${providerLabel(post.provider)} post for ${cuso.businessName}`,
-            message:
-              "Review the whole post below before scheduling it to publish.",
+            message: timing.message,
             bodyHtml: formHtml,
           }),
+          200,
+          { media: true },
         );
       }
 
@@ -1749,8 +1888,9 @@ export function createCmoMcpCallbacksRouter(): Hono {
             title: "Post approved",
             badge: "CMO.xyz",
             heading: "Post approved",
-            message:
-              "The post has been approved and scheduled to publish. Close this tab and return to your agent.",
+            message: payload.tikTokSettings
+              ? "The video is approved and is being published on TikTok now. Close this tab and return to your agent."
+              : "The post has been approved and scheduled to publish. Close this tab and return to your agent.",
           }),
         );
       }
@@ -1782,13 +1922,31 @@ export function createCmoMcpCallbacksRouter(): Hono {
       }
 
       if (payload.action === "resume_ad_campaign") {
-        await setCmoAdCampaignStatus({
-          userId: payload.userId,
-          projectId: cuso.projectId,
-          accountId: payload.accountId,
-          campaignId: payload.campaignId,
-          status: "ACTIVE",
-        });
+        try {
+          await setCmoAdCampaignStatus({
+            userId: payload.userId,
+            projectId: cuso.projectId,
+            accountId: payload.accountId,
+            campaignId: payload.campaignId,
+            status: "ACTIVE",
+          });
+        } catch (error) {
+          // The campaign did not start, so the click is not spent: the same
+          // link works again until it expires.
+          const now = new Date();
+          await prisma.verification
+            .create({
+              data: {
+                identifier: `${APPROVAL_VERIFICATION_PREFIX}${payload.nonce}`,
+                value: sha256Hex(token),
+                expiresAt: new Date(payload.exp),
+                createdAt: now,
+                updatedAt: now,
+              },
+            })
+            .catch(() => undefined);
+          throw error;
+        }
         return htmlResponse(
           renderCallbackHtml({
             title: "Campaign resumed",
