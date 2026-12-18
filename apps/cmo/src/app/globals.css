@@ -6688,6 +6688,14 @@ button.cal-card.cal-placeholder:hover {
   line-height: 1.6;
 }
 
+/* What an audit asks the owner to fix, by name, under its one-line result. */
+.made-points {
+  margin: 0;
+  padding-left: 1.25rem;
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
 .made-read {
   width: 100%;
   padding-top: 8px;

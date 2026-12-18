@@ -71,7 +71,7 @@ export function InvoiceDeleteButton({
 
   return (
     <AlertDialog open={isOpen} onOpenChange={setIsOpen}>
-      <AlertDialogTrigger asChild>
+      <AlertDialogTrigger asChild disabled={isDeleting}>
         <Button variant={variant} size={size} loading={isDeleting}>
           {t("delete")}
         </Button>

@@ -19,14 +19,14 @@ export function sortSection(
   section: SectionKey,
 ): SocialPost[] {
   if (section === "attention") {
-    return [...posts].sort(
+    return posts.toSorted(
       (a, b) =>
         timeOf(b.lastAttemptAt) - timeOf(a.lastAttemptAt) ||
         timeOf(b.scheduledAt) - timeOf(a.scheduledAt) ||
         b.id.localeCompare(a.id),
     );
   }
-  return [...posts].sort((a, b) => timeOf(b.updatedAt) - timeOf(a.updatedAt));
+  return posts.toSorted((a, b) => timeOf(b.updatedAt) - timeOf(a.updatedAt));
 }
 
 /** Same `yyyy-MM-dd` WorkspaceCalendar reads from `?date=`. */

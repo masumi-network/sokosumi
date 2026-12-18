@@ -1873,17 +1873,19 @@ export function SocialPostComposerDialog({
                     </p>
                   ) : null}
                   {isThread ? (
-                    <span
-                      className="text-muted-foreground text-xs tabular-nums"
-                      aria-label={t("thread.positionLabel", {
-                        part: 1,
-                        total: threadParts.length + 1,
-                      })}
-                    >
-                      {t("thread.position", {
-                        part: 1,
-                        total: threadParts.length + 1,
-                      })}
+                    <span className="text-muted-foreground text-xs tabular-nums">
+                      <span className="sr-only">
+                        {t("thread.positionLabel", {
+                          part: 1,
+                          total: threadParts.length + 1,
+                        })}
+                      </span>
+                      <span aria-hidden>
+                        {t("thread.position", {
+                          part: 1,
+                          total: threadParts.length + 1,
+                        })}
+                      </span>
                     </span>
                   ) : null}
                   <textarea
@@ -1901,7 +1903,7 @@ export function SocialPostComposerDialog({
                       undefined
                     }
                     aria-label={t("composer.text")}
-                    className="placeholder:text-muted-foreground field-sizing-content min-h-40 w-full resize-none border-0 bg-transparent px-0 text-base leading-relaxed shadow-none outline-none"
+                    className="placeholder:text-muted-foreground focus-visible:ring-ring focus-visible:ring-offset-background field-sizing-content min-h-40 w-full resize-none rounded-md border-0 bg-transparent px-0 text-base leading-relaxed shadow-none outline-hidden focus-visible:ring-2 focus-visible:ring-offset-2"
                     disabled={isBusy}
                     onChange={(event) => setDisplayedText(event.target.value)}
                     placeholder={t("composer.textPlaceholder")}
@@ -2194,7 +2196,7 @@ export function SocialPostComposerDialog({
                       <textarea
                         id={firstCommentId}
                         aria-invalid={overFirstComment || undefined}
-                        className="placeholder:text-muted-foreground field-sizing-content min-h-16 w-full resize-none border-0 bg-transparent px-0 text-base leading-relaxed shadow-none outline-none"
+                        className="placeholder:text-muted-foreground focus-visible:ring-ring focus-visible:ring-offset-background field-sizing-content min-h-16 w-full resize-none rounded-md border-0 bg-transparent px-0 text-base leading-relaxed shadow-none outline-hidden focus-visible:ring-2 focus-visible:ring-offset-2"
                         data-testid="social-post-first-comment"
                         disabled={isBusy}
                         onChange={(event) =>

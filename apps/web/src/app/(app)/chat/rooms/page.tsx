@@ -14,7 +14,10 @@ import {
   pathWithSearch,
   toURLSearchParamsFromRecord,
 } from "../utils/chat-route-base";
-import { WideScreenHomeRedirect } from "./wide-screen-home-redirect.client";
+import {
+  ChatRoomsMobileHeading,
+  WideScreenHomeRedirect,
+} from "./wide-screen-home-redirect.client";
 
 interface ChatPageProps {
   searchParams: Promise<NextSearchParamsRecord>;
@@ -57,6 +60,7 @@ export default async function ChatPage({ searchParams }: ChatPageProps) {
 
   return (
     <>
+      <ChatRoomsMobileHeading />
       <WideScreenHomeRedirect />
       <Sheet open>
         {/*

@@ -64,7 +64,7 @@ export function SignedInDevices() {
     refetchOnWindowFocus: false,
   });
 
-  const sessions = [...(sessionsQuery.data ?? [])].sort(
+  const sessions = (sessionsQuery.data ?? []).toSorted(
     (left, right) =>
       Number(right.current) - Number(left.current) ||
       new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime(),

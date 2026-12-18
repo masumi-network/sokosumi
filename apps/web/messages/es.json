@@ -1,5 +1,29 @@
 {
   "Components": {
+    "Ui": {
+      "close": "Cerrar",
+      "commandPaletteTitle": "Paleta de comandos",
+      "commandPaletteDescription": "Buscar un comando para ejecutar…",
+      "sidebarTitle": "Barra lateral",
+      "sidebarDescription": "Muestra la barra lateral móvil.",
+      "pagination": "Paginación",
+      "colorPlaceholder": "Seleccionar color",
+      "presetColors": "Colores predefinidos",
+      "colorPickerInput": "Elegir color",
+      "colorHexInput": "Valor hexadecimal del color",
+      "selectColor": "Seleccionar color {color}",
+      "fileUploadLabel": "Carga de archivos",
+      "fileUploadMaxFiles": "Se permiten como máximo {max} archivos",
+      "fileUploadTypeNotAccepted": "Tipo de archivo no admitido",
+      "fileUploadTooLarge": "Archivo demasiado grande",
+      "fileUploadFailed": "Error al subir el archivo",
+      "inputGroups": "Grupos de entrada",
+      "skipToContent": "Ir al contenido principal",
+      "loading": "Cargando",
+      "loadingCalendar": "Cargando calendario",
+      "connections": "Conexiones",
+      "format": "Formato"
+    },
     "ContactMention": {
       "merged": "Este contacto se ha fusionado.",
       "loading": "Cargando contacto…",
@@ -408,10 +432,10 @@
           }
         },
         "VerificationBadge": {
-          "verified": "El hash de {direction} está verificado. Haz clic aquí para más información",
-          "unverified": "El hash de {direction} no está verificado. Haz clic aquí para más información",
-          "pending": "Verificación del hash de {direction} pendiente. Haz clic aquí para más información",
-          "notApplicable": "La verificación del hash de {direction} no está disponible para jobs gratuitos. Haz clic aquí para más información"
+          "verified": "El hash de {direction} está verificado. Más información",
+          "unverified": "El hash de {direction} no está verificado. Más información",
+          "pending": "Verificación del hash de {direction} pendiente. Más información",
+          "notApplicable": "La verificación del hash de {direction} no está disponible para jobs gratuitos. Más información"
         },
         "Input": {
           "title": "Input",

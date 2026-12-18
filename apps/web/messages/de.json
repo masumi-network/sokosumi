@@ -1,5 +1,29 @@
 {
   "Components": {
+    "Ui": {
+      "close": "Schließen",
+      "commandPaletteTitle": "Befehlspalette",
+      "commandPaletteDescription": "Nach einem Befehl suchen…",
+      "sidebarTitle": "Seitenleiste",
+      "sidebarDescription": "Zeigt die mobile Seitenleiste an.",
+      "pagination": "Seitennummerierung",
+      "colorPlaceholder": "Farbe auswählen",
+      "presetColors": "Voreingestellte Farben",
+      "colorPickerInput": "Farbe wählen",
+      "colorHexInput": "Hex-Farbwert",
+      "selectColor": "Farbe {color} auswählen",
+      "fileUploadLabel": "Datei-Upload",
+      "fileUploadMaxFiles": "Maximal {max} Dateien erlaubt",
+      "fileUploadTypeNotAccepted": "Dateityp nicht unterstützt",
+      "fileUploadTooLarge": "Datei zu groß",
+      "fileUploadFailed": "Upload fehlgeschlagen",
+      "inputGroups": "Eingabegruppen",
+      "skipToContent": "Zum Hauptinhalt springen",
+      "loading": "Wird geladen",
+      "loadingCalendar": "Kalender wird geladen",
+      "connections": "Verbindungen",
+      "format": "Format"
+    },
     "ContactMention": {
       "merged": "Dieser Kontakt wurde zusammengeführt.",
       "loading": "Kontakt wird geladen…",
@@ -408,10 +432,10 @@
           }
         },
         "VerificationBadge": {
-          "verified": "{direction}-Hash ist verifiziert. Hier klicken für mehr Informationen",
-          "unverified": "{direction}-Hash ist nicht verifiziert. Hier klicken für mehr Informationen",
-          "pending": "{direction}-Hash-Verifizierung ausstehend. Hier klicken für mehr Informationen",
-          "notApplicable": "{direction}-Hash-Verifizierung ist für kostenlose Jobs nicht verfügbar. Hier klicken für mehr Informationen"
+          "verified": "{direction}-Hash ist verifiziert. Mehr erfahren",
+          "unverified": "{direction}-Hash ist nicht verifiziert. Mehr erfahren",
+          "pending": "{direction}-Hash-Verifizierung ausstehend. Mehr erfahren",
+          "notApplicable": "{direction}-Hash-Verifizierung ist für kostenlose Jobs nicht verfügbar. Mehr erfahren"
         },
         "Input": {
           "title": "Input",

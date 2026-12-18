@@ -379,7 +379,7 @@ export function CalendarWeek({
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div
-        className="app-scrollbar relative flex-1 overflow-auto outline-none"
+        className="app-scrollbar focus-visible:ring-ring relative flex-1 overflow-auto outline-hidden focus-visible:ring-2 focus-visible:ring-inset"
         data-testid="calendar-week"
         onKeyDown={(event) => {
           if (event.target !== event.currentTarget) return;
@@ -467,17 +467,13 @@ export function CalendarWeek({
                 key={day}
               >
                 {awayOn(entries, day, timeZone).map((item) => (
-                  <div
-                    className="calendar-block calendar-block-busy flex h-5 min-w-0 items-center gap-1 rounded ps-2 pe-1 text-xs leading-none font-medium whitespace-nowrap"
+                  <button
+                    className="calendar-block calendar-block-busy hit-area focus-visible:ring-ring flex min-h-6 w-full min-w-0 items-center gap-1 rounded ps-2 pe-1 text-left text-xs leading-none font-medium whitespace-nowrap outline-hidden focus-visible:ring-2"
                     data-testid="calendar-away"
                     key={item.entry.id}
                     onClick={() => onSelect(item.entry)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") onSelect(item.entry);
-                    }}
-                    role="button"
                     style={layerStyle("leave")}
-                    tabIndex={0}
+                    type="button"
                   >
                     <span className="truncate">
                       {item.name.trim().split(/\s+/)[0]} ·{" "}
@@ -485,7 +481,7 @@ export function CalendarWeek({
                         ? t("header.outOfOffice")
                         : t(`leaveKind.${item.kind}`)}
                     </span>
-                  </div>
+                  </button>
                 ))}
                 {(byDay.get(day) ?? []).filter(isAllDay).map((entry) => (
                   <EntryBlock
@@ -502,7 +498,7 @@ export function CalendarWeek({
                   <div className="flex flex-wrap gap-1 py-0.5">
                     {pills.map((pill) => (
                       <button
-                        className="bg-muted text-muted-foreground hover:text-foreground inline-flex h-5 items-center rounded-full px-2 text-xs whitespace-nowrap"
+                        className="bg-muted text-muted-foreground hover:text-foreground hit-area focus-visible:ring-ring inline-flex min-h-6 items-center rounded-full px-2 text-xs whitespace-nowrap outline-hidden focus-visible:ring-2"
                         data-testid="calendar-fold-pill"
                         key={pill.type}
                         onClick={(event) =>

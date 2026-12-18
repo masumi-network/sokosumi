@@ -15,7 +15,6 @@ import {
   CardDescription,
   CardFooter,
   CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
 import { readRenderRouteSession } from "@/lib/auth/route-session";
 
@@ -43,12 +42,12 @@ export default function NotFound() {
       <Suspense fallback={null}>
         <NotFoundImpersonationBanner />
       </Suspense>
-      <div className="flex flex-1 items-center justify-center p-4">
+      <main className="flex flex-1 items-center justify-center p-4">
         <Card className="w-full max-w-md">
           <CardHeader>
-            <CardTitle className="text-center text-4xl font-bold">
+            <h1 className="text-center text-4xl leading-none font-bold">
               {t("title")}
-            </CardTitle>
+            </h1>
             <CardDescription className="text-center text-lg">
               {t("description")}
             </CardDescription>
@@ -62,7 +61,7 @@ export default function NotFound() {
             </Button>
           </CardFooter>
         </Card>
-      </div>
+      </main>
     </div>
   );
 }

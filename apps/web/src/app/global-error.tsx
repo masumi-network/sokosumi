@@ -16,11 +16,16 @@ body{color:#000;background:#fff;margin:0;font-family:system-ui,"Segoe UI",Roboto
 .card p{margin:0 0 0.5rem;opacity:0.7}
 .error-id{font-size:0.75rem;user-select:all;cursor:text}
 .actions{display:flex;flex-direction:column;gap:0.75rem;margin-top:1rem}
-.actions button,.actions a{display:block;width:100%;padding:0.5rem 0.75rem;border-radius:0.375rem;font:inherit;text-align:center;text-decoration:none;cursor:pointer}
+.actions button,.actions a{display:block;width:100%;padding:0.5rem 0.75rem;border-radius:0.375rem;font:inherit;text-align:center;text-decoration:none;cursor:pointer;box-sizing:border-box}
+.actions button:focus-visible,.actions a:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .actions button{border:0;background:#111;color:#fff}
 @media (prefers-color-scheme:dark){.actions button{background:#fff;color:#111}}
 .actions a{border:1px solid #e0e0e0;color:inherit}
 @media (prefers-color-scheme:dark){.actions a{border-color:#333}}
+body[data-theme="light"] .card,body[data-theme="light"] .actions a{border-color:#e0e0e0}
+body[data-theme="light"] .actions button{background:#111;color:#fff}
+body[data-theme="dark"] .card,body[data-theme="dark"] .actions a{border-color:#333}
+body[data-theme="dark"] .actions button{background:#fff;color:#111}
 `;
 
 const subscribeNoop = () => () => {};
@@ -58,9 +63,11 @@ export default function GlobalError({
   }
 
   let bodyStyle: { background: string; color: string } | undefined;
+  let resolvedTheme: "dark" | "light" | undefined;
   if (storedTheme !== undefined) {
     const isDark =
       storedTheme === "dark" || (storedTheme !== "light" && prefersDark);
+    resolvedTheme = isDark ? "dark" : "light";
     bodyStyle = {
       background: isDark ? "#0c0c0c" : "#fff",
       color: isDark ? "#fff" : "#000",
@@ -69,12 +76,12 @@ export default function GlobalError({
 
   return (
     <html lang="en">
-      <body style={bodyStyle}>
+      <body data-theme={resolvedTheme} style={bodyStyle}>
         <style dangerouslySetInnerHTML={{ __html: nextErrorBodyStyles }} />
-        <div className="page">
+        <main className="page">
           <div className="card">
-            <h1>Something went wrong</h1>
-            <p>Try again in a moment.</p>
+            <h1>Unable to load this page</h1>
+            <p>Reload to try again, or return to the app.</p>
             {shouldReportRouteError(error) ? (
               <p>Our team has been notified.</p>
             ) : null}
@@ -88,7 +95,7 @@ export default function GlobalError({
               <a href="/">Go to app</a>
             </div>
           </div>
-        </div>
+        </main>
       </body>
     </html>
   );

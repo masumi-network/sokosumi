@@ -116,7 +116,7 @@ export function DriveFolderNav({
                     <TooltipTrigger asChild>
                       <button
                         type="button"
-                        className="text-muted-foreground focus-visible:ring-ring flex size-6 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2"
+                        className="text-muted-foreground focus-visible:ring-ring hit-area flex size-6 items-center justify-center rounded-md outline-hidden focus-visible:ring-2"
                         aria-label={t("dataRoom")}
                       >
                         <FolderLock className="size-4" aria-hidden />

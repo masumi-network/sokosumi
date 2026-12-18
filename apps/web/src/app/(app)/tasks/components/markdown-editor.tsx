@@ -44,6 +44,7 @@ import {
   UNKNOWN_MENTION_CLASSNAME,
   VIEWPORT_PADDING_PX,
 } from "@/components/ui/mention-textarea-utils";
+import { useUiMessages } from "@/components/ui/use-ui-messages";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
 import { useMarkdownEditorBlurTimeoutCleanup } from "@/hooks/effects/use-markdown-editor-blur-timeout-cleanup";
 import { useMarkdownEditorFormatToolbarWidth } from "@/hooks/effects/use-markdown-editor-format-toolbar-width";
@@ -258,6 +259,7 @@ export const MarkdownEditor = forwardRef<
   const [triggerPosition, setTriggerPosition] =
     useState<TriggerPosition | null>(null);
   const [drivePickerOpen, setDrivePickerOpen] = useState(false);
+  const tUi = useUiMessages();
 
   const normalizedMentions = useMemo(() => {
     const entries = Object.entries(mentions);
@@ -903,7 +905,7 @@ export const MarkdownEditor = forwardRef<
       {variant === "field" ? (
         <div
           role="toolbar"
-          aria-label="Format"
+          aria-label={tUi("format")}
           className="bg-card-background flex flex-wrap items-center gap-0.5 rounded-t-[inherit] border-b px-2 py-1.5"
         >
           <MarkdownFormatTools
@@ -1050,7 +1052,7 @@ export const MarkdownEditor = forwardRef<
           <div
             ref={formatToolbarRef}
             role="toolbar"
-            aria-label="Format"
+            aria-label={tUi("format")}
             data-task-form-portal=""
             className="bg-popover text-popover-foreground border-border pointer-events-auto fixed z-50 flex cursor-pointer items-center gap-0.5 rounded-md border p-0.5 shadow-md"
             style={{

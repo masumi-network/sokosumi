@@ -62,6 +62,7 @@ export function NewsletterAnalyticsView({
   const issueTranslations = useTranslations("App.Projects.Newsletter.Issues");
   const format = useFormatter();
   const [pending, startTransition] = useTransition();
+  const [pendingPage, setPendingPage] = useState<"first" | "next" | null>(null);
   const [range, setRange] = useQueryStates(
     { from: parseAsString, to: parseAsString, cursor: parseAsString },
     { shallow: false, startTransition },
@@ -361,23 +362,31 @@ export function NewsletterAnalyticsView({
                   <div className="flex flex-wrap gap-2">
                     <Button
                       variant="outline"
-                      disabled={!analytics.issuesPagination.cursor || pending}
-                      loading={pending}
-                      onClick={() => void setRange({ cursor: null })}
+                      disabled={
+                        !analytics.issuesPagination.cursor ||
+                        (pending && pendingPage !== "first")
+                      }
+                      loading={pending && pendingPage === "first"}
+                      onClick={() => {
+                        setPendingPage("first");
+                        void setRange({ cursor: null });
+                      }}
                     >
                       {issueTranslations("firstPage")}
                     </Button>
                     <Button
                       variant="outline"
                       disabled={
-                        !analytics.issuesPagination.nextCursor || pending
+                        !analytics.issuesPagination.nextCursor ||
+                        (pending && pendingPage !== "next")
                       }
-                      loading={pending}
-                      onClick={() =>
+                      loading={pending && pendingPage === "next"}
+                      onClick={() => {
+                        setPendingPage("next");
                         void setRange({
                           cursor: analytics.issuesPagination.nextCursor,
-                        })
-                      }
+                        });
+                      }}
                     >
                       {issueTranslations("nextPage")}
                     </Button>

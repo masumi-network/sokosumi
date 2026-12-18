@@ -79,8 +79,8 @@ function CachedCatalog({
     const vocabularyKey =
       data &&
       JSON.stringify(
-        [...data]
-          .sort((a, b) => a.id.localeCompare(b.id))
+        data
+          .toSorted((a, b) => a.id.localeCompare(b.id))
           .map(({ id, vocabularyVersion, archived }) => [
             id,
             vocabularyVersion,

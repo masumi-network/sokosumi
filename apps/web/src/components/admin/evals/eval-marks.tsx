@@ -69,7 +69,7 @@ export function EvalRepeatMarks({ states }: { states: EvalResultStatus[] }) {
 /** Earlier daily runs, oldest on the left: bar height is the pass rate. */
 export function EvalHistoryStrip({ history }: { history: (number | null)[] }) {
   const t = useTranslations("App.Admin.Evals");
-  const oldestFirst = [...history].reverse();
+  const oldestFirst = history.toReversed();
   if (oldestFirst.length === 0)
     return (
       <span className="text-muted-foreground text-xs">{t("noHistory")}</span>

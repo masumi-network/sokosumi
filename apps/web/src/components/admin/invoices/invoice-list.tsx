@@ -12,6 +12,10 @@ import {
 import { InvoiceDeleteButton } from "@/components/admin/invoices/invoice-delete-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  HOLDER_CLASS,
+  HOLDER_ITEM_CLASS,
+} from "@/components/ui/holder-surface";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -41,6 +45,7 @@ import type {
   InvoiceStatusFilter,
   InvoiceTargetType,
 } from "@/lib/services/invoice-admin.service";
+import { cn } from "@/lib/utils";
 
 interface InvoiceListProps {
   initialInvoices: InvoiceListItem[];
@@ -256,100 +261,103 @@ export function InvoiceList({ initialInvoices }: InvoiceListProps) {
       {invoices.length === 0 ? (
         <p className="text-muted-foreground text-sm">{t("empty")}</p>
       ) : (
-        <div
-          className="overflow-hidden rounded-lg border"
-          aria-busy={isPending}
-        >
-          <Table>
-            <TableHeader className="bg-card-background">
-              <TableRow>
-                <TableHead className="pl-4">{t("recipient")}</TableHead>
-                <TableHead className="text-right">{t("credits")}</TableHead>
-                <TableHead>{t("expiry")}</TableHead>
-                <TableHead className="text-right">{t("amount")}</TableHead>
-                <TableHead>{t("status")}</TableHead>
-                <TableHead>{t("created")}</TableHead>
-                <TableHead className="pr-4 text-right">
-                  <span className="sr-only">{t("actions")}</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {invoices.map((invoice) => {
-                const statusVariant = invoice.status
-                  ? (STATUS_BADGE_VARIANT[invoice.status] ?? "outline")
-                  : "outline";
-                const recipientLabel =
-                  invoice.targetType === "user"
-                    ? t("typeUser")
-                    : invoice.targetType === "organization"
-                      ? t("typeOrganization")
-                      : null;
-                return (
-                  <TableRow key={invoice.invoiceId}>
-                    <TableCell className="pl-4">
-                      <span className="flex flex-col">
-                        <span className="font-medium">
-                          {invoice.targetName ?? "—"}
-                        </span>
-                        {recipientLabel ? (
-                          <span className="text-muted-foreground text-xs">
-                            {recipientLabel}
+        <div className={HOLDER_CLASS}>
+          <div
+            className={cn(HOLDER_ITEM_CLASS, "overflow-hidden")}
+            aria-busy={isPending}
+          >
+            <Table>
+              <TableHeader className="bg-card-background">
+                <TableRow>
+                  <TableHead className="pl-4">{t("recipient")}</TableHead>
+                  <TableHead className="text-right">{t("credits")}</TableHead>
+                  <TableHead>{t("expiry")}</TableHead>
+                  <TableHead className="text-right">{t("amount")}</TableHead>
+                  <TableHead>{t("status")}</TableHead>
+                  <TableHead>{t("created")}</TableHead>
+                  <TableHead className="pr-4 text-right">
+                    <span className="sr-only">{t("actions")}</span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {invoices.map((invoice) => {
+                  const statusVariant = invoice.status
+                    ? (STATUS_BADGE_VARIANT[invoice.status] ?? "outline")
+                    : "outline";
+                  const recipientLabel =
+                    invoice.targetType === "user"
+                      ? t("typeUser")
+                      : invoice.targetType === "organization"
+                        ? t("typeOrganization")
+                        : null;
+                  return (
+                    <TableRow key={invoice.invoiceId}>
+                      <TableCell className="pl-4">
+                        <span className="flex flex-col">
+                          <span className="font-medium">
+                            {invoice.targetName ?? "—"}
                           </span>
-                        ) : null}
-                      </span>
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {formatter.number(invoice.credits)}
-                    </TableCell>
-                    <TableCell>
-                      {invoice.ttlDays
-                        ? t("expiryDays", { days: invoice.ttlDays })
-                        : t("noExpiry")}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {invoice.currency
-                        ? formatter.number(invoice.amountDue / 100, {
-                            style: "currency",
-                            currency: invoice.currency.toUpperCase(),
-                          })
-                        : invoice.amountDue}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={statusVariant} className="capitalize">
-                        {invoice.status ?? "—"}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {formatter.dateTime(new Date(invoice.createdAt), {
-                        dateStyle: "medium",
-                      })}
-                    </TableCell>
-                    <TableCell className="pr-4 text-right">
-                      <div className="flex justify-end gap-2">
-                        <Button variant="outline" size="sm" asChild>
-                          <Link href={`/admin/invoices/${invoice.invoiceId}`}>
-                            {t("view")}
-                          </Link>
-                        </Button>
-                        <InvoiceDeleteButton
-                          invoiceId={invoice.invoiceId}
-                          status={invoice.status}
-                          onDeleted={() =>
-                            setInvoices((current) =>
-                              current.filter(
-                                (item) => item.invoiceId !== invoice.invoiceId,
-                              ),
-                            )
-                          }
-                        />
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
+                          {recipientLabel ? (
+                            <span className="text-muted-foreground text-xs">
+                              {recipientLabel}
+                            </span>
+                          ) : null}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {formatter.number(invoice.credits)}
+                      </TableCell>
+                      <TableCell>
+                        {invoice.ttlDays
+                          ? t("expiryDays", { days: invoice.ttlDays })
+                          : t("noExpiry")}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {invoice.currency
+                          ? formatter.number(invoice.amountDue / 100, {
+                              style: "currency",
+                              currency: invoice.currency.toUpperCase(),
+                            })
+                          : invoice.amountDue}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={statusVariant} className="capitalize">
+                          {invoice.status ?? "—"}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {formatter.dateTime(new Date(invoice.createdAt), {
+                          dateStyle: "medium",
+                        })}
+                      </TableCell>
+                      <TableCell className="pr-4 text-right">
+                        <div className="flex justify-end gap-2">
+                          <Button variant="outline" size="sm" asChild>
+                            <Link href={`/admin/invoices/${invoice.invoiceId}`}>
+                              {t("view")}
+                            </Link>
+                          </Button>
+                          <InvoiceDeleteButton
+                            invoiceId={invoice.invoiceId}
+                            status={invoice.status}
+                            onDeleted={() =>
+                              setInvoices((current) =>
+                                current.filter(
+                                  (item) =>
+                                    item.invoiceId !== invoice.invoiceId,
+                                ),
+                              )
+                            }
+                          />
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
         </div>
       )}
     </div>

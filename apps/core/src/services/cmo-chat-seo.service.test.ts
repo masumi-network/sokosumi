@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { db, seoCheck, audits } = vi.hoisted(() => ({
   db: {
     sokoBotToolCall: { findMany: vi.fn(), findFirst: vi.fn() },
+    sokoBotTurn: { findMany: vi.fn() },
     projectSeoSuggestion: { findMany: vi.fn() },
   },
   seoCheck: vi.fn(),
@@ -39,6 +40,7 @@ function asked(
 beforeEach(() => {
   vi.clearAllMocks();
   audits.mockResolvedValue([]);
+  db.sokoBotTurn.findMany.mockResolvedValue([]);
   db.sokoBotToolCall.findMany.mockResolvedValue([]);
   db.projectSeoSuggestion.findMany.mockResolvedValue([]);
 });
@@ -135,6 +137,7 @@ describe("listCmoChatSeoWork", () => {
     const audit = (id: string, rest: object) => ({
       id,
       startedAt: now,
+      reportId: null,
       found: null,
       ...rest,
     });
@@ -142,11 +145,21 @@ describe("listCmoChatSeoWork", () => {
       audit("a4", { state: "running" }),
       audit("a3", {
         state: "done",
-        found: { checked: 110, passed: 86, fixes: 5 },
+        reportId: "report-3",
+        found: {
+          checked: 110,
+          passed: 86,
+          fixes: 5,
+          top: [
+            "Shorten the homepage title",
+            "Add a meta description",
+            "Fix the FAQ markup",
+          ],
+        },
       }),
       audit("a2", {
         state: "done",
-        found: { checked: 50, passed: 50, fixes: 0 },
+        found: { checked: 50, passed: 50, fixes: 0, top: [] },
       }),
       audit("a1", { state: "failed" }),
     ]);
@@ -158,7 +171,7 @@ describe("listCmoChatSeoWork", () => {
       [
         "audit-a3",
         "ready",
-        "86 of 110 checks passed. 5 things to fix are in your SEO tab.",
+        "86 of 110 checks passed. 5 things to fix, starting with:\nShorten the homepage title\nAdd a meta description\nFix the FAQ markup",
       ],
       [
         "audit-a2",
@@ -177,6 +190,37 @@ describe("listCmoChatSeoWork", () => {
       by: "The SEO specialist",
       readable: false,
     });
+  });
+
+  it("puts an audit's card right under Cuso's report on it, so the owner reads one thing", async () => {
+    const started = new Date("2026-11-18T09:00:00Z");
+    const reported = new Date("2026-11-18T09:45:00Z");
+    audits.mockResolvedValue([
+      {
+        id: "a1",
+        startedAt: started,
+        state: "done",
+        reportId: "report-1",
+        found: { checked: 10, passed: 10, fixes: 0, top: [] },
+      },
+    ]);
+    expect((await listCmoChatSeoWork(cuso, now))[0].at).toEqual(started);
+
+    db.sokoBotTurn.findMany.mockResolvedValue([
+      { clientTurnId: "cmo:seo-report:report-1", updatedAt: reported },
+    ]);
+    expect((await listCmoChatSeoWork(cuso, now))[0].at).toEqual(
+      new Date(reported.getTime() + 1),
+    );
+    expect(db.sokoBotTurn.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: {
+          sokoBotId: "bot-1",
+          clientTurnId: { in: ["cmo:seo-report:report-1"] },
+          status: "COMPLETED",
+        },
+      }),
+    );
   });
 });
 

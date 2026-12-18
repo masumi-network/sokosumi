@@ -78,7 +78,7 @@ export function CalendarAgenda({
       className="app-scrollbar flex-1 overflow-auto px-4 pt-2 pb-10"
       data-testid="calendar-agenda"
     >
-      <div className="mx-auto max-w-3xl">
+      <div className="w-full">
         {plans.length === 0 ? (
           <div className="text-muted-foreground p-10 text-center text-sm">
             {empty}

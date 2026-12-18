@@ -181,6 +181,7 @@ export function TaskSchedulesView({
       onValueChange={handleStateChange}
       value={shownValue}
     >
+      <h1 className="sr-only">{t("Page.title")}</h1>
       <div className="@container/page-toolbar flex flex-wrap items-center justify-between gap-3">
         <TabsList
           aria-label={t("stateFilter")}

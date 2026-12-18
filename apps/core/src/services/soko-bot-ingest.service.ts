@@ -21,6 +21,7 @@ import {
 } from "@/lib/soko-bot/mail-triage";
 import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliation-lease";
 import { SYSTEM_TURN_ROUTES } from "@/lib/soko-bot/system-routes";
+import { connectedCalendarEvents } from "@/services/connected-calendar-events";
 import { calendarPeopleBlock } from "@/services/contacts-context.service";
 import {
   SokoBotBusyError,
@@ -29,7 +30,6 @@ import {
 import { sweepLeaverSokoBotIntegrations } from "@/services/soko-bot-integration-leaver.service";
 import {
   activeIntegrationsForBot,
-  fetchCalendarEvents,
   fetchInboxMessages,
   withOwnerReplies,
 } from "@/services/soko-bot-integrations.service";
@@ -495,17 +495,12 @@ export class SokoBotIngestSyncService {
     if (briefing) {
       const dayStart = new Date(now.getTime() - 60 * 60 * 1_000);
       const dayEnd = new Date(now.getTime() + 36 * HOUR_MS);
-      for (const integration of await activeIntegrationsForBot(
-        bot.id,
-        "calendar",
-      )) {
-        events.push(
-          ...(await fetchCalendarEvents(integration, {
-            from: dayStart,
-            to: dayEnd,
-            limit: MAX_EVENTS_PER_PACKET,
-          })),
-        );
+      for (const read of await connectedCalendarEvents.readForBot(bot.id, {
+        from: dayStart,
+        to: dayEnd,
+      })) {
+        if ("error" in read) throw read.error;
+        events.push(...read.events.slice(0, MAX_EVENTS_PER_PACKET));
       }
       events = events.slice(0, MAX_EVENTS_PER_PACKET);
     }
