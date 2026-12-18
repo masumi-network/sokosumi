@@ -162,12 +162,24 @@ export async function createSeededMailbox() {
 
 /**
  * Page errors for journeys with too many document loads to count one by one.
- * Below 1024px, the open React #418 hydration bug is left out; see e2e.md.
+ * Below 1024px, one React #418 per document load is the open hydration bug.
  */
 export function collectPageErrors(page: Page, errors: string[] = []) {
+  let excused = false;
+  page.on("request", (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame())
+      excused = false;
+  });
   page.on("pageerror", ({ message }) => {
     const compact = (page.viewportSize()?.width ?? 0) < 1024;
-    if (compact && message.startsWith("Minified React error #418;")) return;
+    if (
+      compact &&
+      !excused &&
+      message.startsWith("Minified React error #418;")
+    ) {
+      excused = true;
+      return;
+    }
     errors.push(message);
   });
   return errors;
