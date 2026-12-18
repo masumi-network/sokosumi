@@ -1308,7 +1308,7 @@ function PieceCard({
   const humanApproval =
     overview.humanApprovals?.[entry.socialPostId ?? entry.id] ??
     overview.humanApprovals?.[entry.id];
-  return (
+  const card = (
     <button
       type="button"
       className={open ? "cal-card card-focus" : "cal-card"}
@@ -1383,14 +1383,16 @@ function PieceCard({
         {metricsLine ? (
           <span className="cal-metrics num">{metricsLine}</span>
         ) : null}
-        {humanApproval ? (
-          <AlexaApprovedBadge
-            reviewerName={humanApproval.reviewerName}
-            compact
-          />
-        ) : null}
       </span>
     </button>
+  );
+  return humanApproval ? (
+    <>
+      {card}
+      <AlexaApprovedBadge reviewerName={humanApproval.reviewerName} compact />
+    </>
+  ) : (
+    card
   );
 }
 
