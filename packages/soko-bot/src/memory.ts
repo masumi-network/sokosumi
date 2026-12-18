@@ -107,6 +107,11 @@ export interface ParseSokoBotMemoryOptions {
    * owner's invoice-filing rule among them, were saved as "None".
    */
   unknownSections?: "drop" | "reject";
+  /**
+   * The writer's version keeps rule evidence: a mark at the end of a
+   * Decisions entry, however spelled, is not part of the rule's length.
+   */
+  ruleMarks?: boolean;
 }
 
 export class SokoBotMemorySecretError extends Error {
@@ -429,9 +434,414 @@ export function redactSokoBotSensitiveText(value: string): string {
     : value;
 }
 
+/**
+ * How well a saved rule has held up, written by the dream at the end of a
+ * Decisions entry: `[confirmed ×3, last 2026-12-18]` or
+ * `[unconfirmed since 2026-12-01]`. An entry without it is a rule from before
+ * rules carried evidence, and stays as it is.
+ */
+export type SokoBotRuleEvidence =
+  | { state: "confirmed"; times: number; last: string }
+  | { state: "unconfirmed"; since: string };
+
+const RULE_EVIDENCE =
+  / \[(?:confirmed [×x](\d{1,4}), last (\d{4}-\d{2}-\d{2})|unconfirmed since (\d{4}-\d{2}-\d{2}))\]$/;
+
+/** The longest evidence Core writes; a rule may be this much over the entry limit. */
+const RULE_EVIDENCE_ROOM = " [confirmed ×9999, last 2026-12-18]".length;
+
+const isRealDate = (date: string): boolean => {
+  const parsed = new Date(`${date}T00:00:00Z`);
+  return (
+    !Number.isNaN(parsed.getTime()) &&
+    parsed.toISOString().slice(0, 10) === date
+  );
+};
+
+interface SokoBotRule {
+  rule: string;
+  evidence: SokoBotRuleEvidence | null;
+}
+
+/** A rule and its evidence; brackets that are not valid evidence stay text. */
+export function parseSokoBotRule(entry: string): SokoBotRule {
+  const match = RULE_EVIDENCE.exec(entry);
+  if (!match) return { rule: entry, evidence: null };
+  const rule = entry.slice(0, match.index);
+  const [, times, last, since] = match;
+  if (times && last)
+    return Number(times) >= 1 && isRealDate(last)
+      ? { rule, evidence: { state: "confirmed", times: Number(times), last } }
+      : { rule: entry, evidence: null };
+  return since && isRealDate(since)
+    ? { rule, evidence: { state: "unconfirmed", since } }
+    : { rule: entry, evidence: null };
+}
+
+/**
+ * Decisions as rules alone, for a reader that acts on them (mail triage) or
+ * shows them to a person: evidence is for the nightly review only.
+ */
+export function sokoBotRuleTexts(decisions: readonly string[]): string[] {
+  return decisions.map((entry) => parseSokoBotRule(entry).rule);
+}
+
+export function renderSokoBotRule(
+  rule: string,
+  evidence: SokoBotRuleEvidence | null,
+): string {
+  if (!evidence) return rule;
+  return evidence.state === "confirmed"
+    ? `${rule} [confirmed ×${evidence.times}, last ${evidence.last}]`
+    : `${rule} [unconfirmed since ${evidence.since}]`;
+}
+
+/**
+ * A mark a writer left at the end of a rule: `[confirmed]`, `[unconfirmed]`
+ * or evidence in Core's form, however it garbled the count and date, with or
+ * without the space before it, in markdown emphasis, or before a full stop.
+ * A bracket with other words in it (`[confirmed by Anna on Monday]`) is the
+ * rule's own.
+ */
+const RULE_MARK =
+  /[*_]{0,3}\[(confirmed|unconfirmed)(?:[\s,×x\d-]|last|since)*\][*_]{0,3}[.!]?$/i;
+
+interface MarkedRule {
+  /** The rule without any mark. */
+  rule: string;
+  /** A bare `[confirmed]` or `[unconfirmed]`, the outermost one. */
+  claim: "confirmed" | "unconfirmed" | null;
+  /** Evidence written out in full, as copied or as invented. */
+  written: SokoBotRuleEvidence | null;
+}
+
+function readRuleMarks(entry: string): MarkedRule {
+  let rule = entry;
+  let claim: MarkedRule["claim"] = null;
+  let written: SokoBotRuleEvidence | null = null;
+  for (let match = RULE_MARK.exec(rule); match; match = RULE_MARK.exec(rule)) {
+    const mark = rule
+      .slice(match.index)
+      .replaceAll(/[*_]/g, "")
+      .trim()
+      .replace(/[.!]$/, "");
+    // Evidence in full is a copy; anything shorter or garbled is a claim.
+    const evidence = parseSokoBotRule(` ${mark}`).evidence;
+    if (evidence) written ??= evidence;
+    else claim ??= match[1]?.toLowerCase() as "confirmed" | "unconfirmed";
+    rule = rule.slice(0, match.index).trimEnd();
+  }
+  return { rule, claim, written };
+}
+
+const ruleTokens = (rule: string): string[] =>
+  rule
+    .normalize("NFKC")
+    .toLowerCase()
+    .replaceAll(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .split(" ")
+    .filter(Boolean);
+
+/** A rule's words alone: case, quotes, dashes, punctuation and spacing do not count. */
+const ruleKey = (rule: string): string => ruleTokens(rule).join(" ");
+
+const RULE_WORD_LENGTH = 4;
+
+/**
+ * The words that carry a rule's meaning, for telling how alike two texts
+ * are: no short words, and each cut to its first letters so that "notes"
+ * and "note", "sharing" and "share" count as one.
+ */
+const ruleWords = (text: string): Set<string> =>
+  new Set(
+    ruleTokens(text)
+      .filter((word) => word.length >= RULE_WORD_LENGTH)
+      .map((word) => word.slice(0, RULE_WORD_LENGTH)),
+  );
+
+/** How much of two rules' words they share, from 0 to 1. */
+function ruleOverlap(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
+  let shared = 0;
+  for (const token of a) if (b.has(token)) shared += 1;
+  const all = a.size + b.size - shared;
+  return all === 0 ? 0 : shared / all;
+}
+
+/** Above this share of common words, a rule is a rewording of an earlier one. */
+const REWORDED_RULE_OVERLAP = 0.6;
+/** The share that is enough when the writer also copied the earlier rule's evidence. */
+const COPIED_EVIDENCE_OVERLAP = 0.4;
+
+const sameEvidence = (
+  a: SokoBotRuleEvidence | null,
+  b: SokoBotRuleEvidence | null,
+): boolean =>
+  a !== null &&
+  b !== null &&
+  renderSokoBotRule("", a) === renderSokoBotRule("", b);
+
+/** Words that turn a rule around: with one added or removed it is another rule. */
+const TURNING_WORDS = new Set([
+  "never",
+  "not",
+  "no",
+  "don",
+  "dont",
+  "without",
+  "always",
+  "stop",
+  "avoid",
+  "nie",
+  "nicht",
+  "kein",
+  "keine",
+  "immer",
+]);
+
+function sameDirection(a: ReadonlySet<string>, b: ReadonlySet<string>) {
+  for (const word of TURNING_WORDS)
+    if (a.has(word) !== b.has(word)) return false;
+  return true;
+}
+
+function strongerEvidence(
+  a: SokoBotRuleEvidence | null,
+  b: SokoBotRuleEvidence | null,
+): SokoBotRuleEvidence | null {
+  if (!a || !b) return a ?? b;
+  if (a.state === "confirmed" && b.state === "confirmed")
+    return a.times > b.times || (a.times === b.times && a.last >= b.last)
+      ? a
+      : b;
+  if (a.state === "confirmed") return a;
+  if (b.state === "confirmed") return b;
+  return a.since <= b.since ? a : b;
+}
+
+/**
+ * The earlier rule each of `next` continues, if any: the same words first,
+ * then the closest rewording, each earlier rule once. An earlier rule that
+ * is left over and reads like a kept one was merged into it and adds its
+ * evidence when that is the stronger.
+ */
+function earlierRules(
+  previous: readonly SokoBotRule[],
+  next: readonly string[],
+  copied: ReadonlyArray<SokoBotRuleEvidence | null> = [],
+): Array<SokoBotRule | undefined> {
+  const before = new Map<string, SokoBotRule>();
+  for (const parsed of previous) {
+    const key = ruleKey(parsed.rule);
+    const twin = before.get(key);
+    before.set(key, {
+      rule: parsed.rule,
+      evidence: twin
+        ? strongerEvidence(twin.evidence, parsed.evidence)
+        : parsed.evidence,
+    });
+  }
+  const nextKeys = next.map(ruleKey);
+  const found: Array<SokoBotRule | undefined> = nextKeys.map((key) =>
+    before.get(key),
+  );
+  const left = [...before]
+    .filter(([key]) => !nextKeys.includes(key))
+    .map(([key, parsed]) => ({
+      parsed,
+      tokens: new Set(ruleTokens(key)),
+      words: ruleWords(key),
+    }));
+  const nextTokens = nextKeys.map((key) => ({
+    tokens: new Set(ruleTokens(key)),
+    words: ruleWords(key),
+  }));
+  const pairs = left
+    .flatMap((earlier, from) =>
+      nextTokens.map((later, to) => ({
+        from,
+        to,
+        overlap: sameDirection(earlier.tokens, later.tokens)
+          ? ruleOverlap(earlier.words, later.words)
+          : 0,
+      })),
+    )
+    .sort((a, b) => b.overlap - a.overlap);
+  const close = pairs.filter((pair) => pair.overlap >= REWORDED_RULE_OVERLAP);
+  // A rule rewritten further still continues the earlier one whose evidence
+  // its writer copied onto it.
+  const carried = pairs.filter(
+    ({ from, to, overlap }) =>
+      overlap >= COPIED_EVIDENCE_OVERLAP &&
+      sameEvidence(copied[to] ?? null, left[from]?.parsed.evidence ?? null),
+  );
+  const given = new Set<number>();
+  for (const { from, to } of [...close, ...carried]) {
+    if (given.has(from) || found[to]) continue;
+    found[to] = left[from]?.parsed;
+    given.add(from);
+  }
+  for (const { from, to } of [...close, ...carried]) {
+    const merged = left[from]?.parsed;
+    const kept = found[to];
+    if (given.has(from) || !merged || !kept) continue;
+    found[to] = {
+      rule: kept.rule,
+      evidence: strongerEvidence(kept.evidence, merged.evidence),
+    };
+    given.add(from);
+  }
+  return found;
+}
+
+/**
+ * The rules of the stored memory with only the evidence Core itself wrote:
+ * what the last memory Core settled (`settled`) says about each rule. A bot
+ * that never had one (its first save on a version that keeps evidence), or a
+ * memory written since by a version that does not, cannot vouch for a
+ * bracket, however it reads.
+ */
+export function trustedSokoBotRules(
+  stored: readonly string[],
+  settled: readonly string[] | null,
+): string[] {
+  const rules = stored.map((entry) => readRuleMarks(entry).rule);
+  if (!settled) return rules;
+  const earlier = earlierRules(settled.map(parseSokoBotRule), rules);
+  return rules.map((rule, index) =>
+    renderSokoBotRule(rule, earlier[index]?.evidence ?? null),
+  );
+}
+
+/**
+ * The evidence of the Decisions a bot is about to save, settled by Core so
+ * the model never counts or dates. A rule keeps what it had, through any
+ * rewording or merge; a rule marked `[confirmed]` in a dream counts one night
+ * more (once per day); a rule marked `[unconfirmed]` starts over, which is
+ * how a writer says it changed what the rule asks for; a rule that is new
+ * starts unconfirmed today. Outside a dream nothing can be confirmed, and
+ * evidence a writer invents counts for nothing. `previous` must be trusted
+ * (`trustedSokoBotRules`).
+ */
+export function settleSokoBotRuleEvidence(
+  previous: readonly string[],
+  next: readonly string[],
+  input: { today: string; dream: boolean },
+): string[] {
+  const marked = next.map(readRuleMarks);
+  const earlier = earlierRules(
+    previous.map(parseSokoBotRule),
+    marked.map(({ rule }) => rule),
+    marked.map(({ written }) => written),
+  );
+  const fresh: SokoBotRuleEvidence = {
+    state: "unconfirmed",
+    since: input.today,
+  };
+  return marked.map(({ rule, claim, written }, index) => {
+    const known = earlier[index];
+    if (!known) return renderSokoBotRule(rule, fresh);
+    const was = known.evidence;
+    if (claim === "unconfirmed")
+      return renderSokoBotRule(
+        rule,
+        was?.state === "unconfirmed" ? was : fresh,
+      );
+    // Evidence written out confirms only when it is dated today: any other
+    // date is a copy, of what Core wrote or of what someone slipped in.
+    const confirms =
+      input.dream &&
+      (claim === "confirmed" ||
+        (written?.state === "confirmed" && written.last === input.today));
+    if (!confirms || (was?.state === "confirmed" && was.last === input.today))
+      return renderSokoBotRule(rule, was);
+    return renderSokoBotRule(rule, {
+      state: "confirmed",
+      times: was?.state === "confirmed" ? was.times + 1 : 1,
+      last: input.today,
+    });
+  });
+}
+
+/**
+ * Evidence in Core's form at the end of an entry outside Decisions: no
+ * writer may leave it there, so it is cut. The entry's words stay.
+ */
+export function withoutSokoBotRuleEvidence(entry: string): string {
+  let text = entry;
+  for (
+    let parsed = parseSokoBotRule(text);
+    parsed.evidence;
+    parsed = parseSokoBotRule(text)
+  )
+    text = parsed.rule;
+  return text;
+}
+
+/**
+ * Unconfirmed rules that `minReviews` nightly reviews have passed over since
+ * they were saved. `reviewDates` are the days (YYYY-MM-DD) a review ran, so
+ * a bot that was idle or on another version for a while ages no rule. The
+ * dream is told about them; nothing is dropped for age.
+ */
+export function unseenSokoBotRules(
+  decisions: readonly string[],
+  reviewDates: readonly string[],
+  minReviews: number,
+): string[] {
+  return decisions.filter((entry) => {
+    const { evidence } = parseSokoBotRule(entry);
+    return (
+      evidence?.state === "unconfirmed" &&
+      reviewDates.filter((date) => date > evidence.since).length >= minReviews
+    );
+  });
+}
+
+const CHECK_WORDS_SHARED = 3;
+const CHECK_SHARE = 0.5;
+
+/**
+ * Saved rules whose own words turn up in what was said (`texts`), for the
+ * dream to look at first: a rule whose situation came up is the one to
+ * confirm or correct. A hint from shared words, never a verdict.
+ */
+export function sokoBotRulesToCheck(
+  decisions: readonly string[],
+  texts: readonly string[],
+): string[] {
+  const said = ruleWords(texts.join(" "));
+  return decisions.filter((entry) => {
+    const words = ruleWords(parseSokoBotRule(entry).rule);
+    let shared = 0;
+    for (const word of words) if (said.has(word)) shared += 1;
+    return shared >= CHECK_WORDS_SHARED && shared / words.size >= CHECK_SHARE;
+  });
+}
+
+/**
+ * Cuts an entry to the limit. A rule's evidence is not part of its length:
+ * a rule within the limit is never cut by the evidence Core adds to it.
+ */
+function cutEntry(entry: string, marks: boolean): string {
+  const max = SOKO_BOT_MEMORY_LIMITS.maxEntryLength;
+  if (entry.length <= max) return entry;
+  if (marks) {
+    const { rule } = readRuleMarks(entry);
+    return `${rule.slice(0, max)}${entry.slice(rule.length)}`.slice(
+      0,
+      max + 2 * RULE_EVIDENCE_ROOM,
+    );
+  }
+  const { rule, evidence } = parseSokoBotRule(entry);
+  if (!evidence) return entry.slice(0, max);
+  return renderSokoBotRule(rule.slice(0, max), evidence);
+}
+
 function normalizeEntries(
   entries: readonly string[],
   secretHandling: "redact" | "reject",
+  marks = false,
 ): string[] {
   return entries
     .map((entry) => entry.replaceAll(/\s+/g, " ").trim())
@@ -443,7 +853,7 @@ function normalizeEntries(
         }
         return SOKO_BOT_SENSITIVE_VALUE_PLACEHOLDER;
       }
-      return entry.slice(0, SOKO_BOT_MEMORY_LIMITS.maxEntryLength);
+      return cutEntry(entry, marks);
     })
     .slice(0, SOKO_BOT_MEMORY_LIMITS.maxEntriesPerSection);
 }
@@ -474,7 +884,11 @@ export function parseSokoBotMemory(
   const memory = collectSokoBotMemoryEntries(markdown, options);
   const secretHandling = options.secretHandling ?? "redact";
   for (const key of SECTION_KEYS) {
-    memory[key] = normalizeEntries(memory[key], secretHandling);
+    memory[key] = normalizeEntries(
+      memory[key],
+      secretHandling,
+      options.ruleMarks === true && key === "decisions",
+    );
   }
   return memory;
 }
@@ -515,16 +929,27 @@ function collectSokoBotMemoryEntries(
  * the first words of entries cut to the entry length. The writer reports
  * them so the bot can merge or shorten instead of losing them unseen.
  */
-export function sokoBotMemoryNotKept(markdown: string): string[] {
+export function sokoBotMemoryNotKept(
+  markdown: string,
+  options: Pick<ParseSokoBotMemoryOptions, "ruleMarks"> = {},
+): string[] {
   const memory = collectSokoBotMemoryEntries(markdown, {});
   return SECTION_KEYS.flatMap((key) => {
     const entries = memory[key]
       .map((entry) => entry.replaceAll(/\s+/g, " ").trim())
       .filter(Boolean);
+    // A rule's evidence is not part of its length (`cutEntry`).
+    const length = (entry: string) =>
+      (key === "decisions" && options.ruleMarks
+        ? readRuleMarks(entry)
+        : parseSokoBotRule(entry)
+      ).rule.length;
     return [
       ...entries
         .slice(0, SOKO_BOT_MEMORY_LIMITS.maxEntriesPerSection)
-        .filter((entry) => entry.length > SOKO_BOT_MEMORY_LIMITS.maxEntryLength)
+        .filter(
+          (entry) => length(entry) > SOKO_BOT_MEMORY_LIMITS.maxEntryLength,
+        )
         .map(
           (entry) =>
             `${SECTION_TITLES[key]}: cut to ${SOKO_BOT_MEMORY_LIMITS.maxEntryLength} characters: "${entry.slice(0, 60)}…"`,

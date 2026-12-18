@@ -30,6 +30,7 @@ describe("parallelReads version flag (E16 / R7-A)", () => {
       "v43",
       "v44",
       "v45",
+      "v46",
       "cmo-v29",
       "cmo-v30",
       "cmo-v31",
@@ -42,6 +43,7 @@ describe("parallelReads version flag (E16 / R7-A)", () => {
       "cmo-v38",
       "cmo-v39",
       "cmo-v40",
+      "cmo-v41",
     ]);
     for (const version of ALL_REGISTERED_VERSIONS) {
       if (optedIn.has(version.id)) {

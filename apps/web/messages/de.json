@@ -12799,6 +12799,7 @@
         "size": "Größe",
         "updated": "Aktualisiert",
         "show": "Notizen anzeigen",
+        "confirmed": "{count}× bestätigt",
         "empty": "Noch kein Gedächtnis.",
         "reset": "Zurücksetzen",
         "resetTitle": "Gedächtnis zurücksetzen?",
