@@ -17173,13 +17173,13 @@
         "focusAreas": {
           "title": "Áreas de enfoque del plan",
           "summary": "{areas, plural, one {# área de enfoque} other {# áreas de enfoque}} · {signals, plural, one {# señal} other {# señales}}",
-          "onHold": "en pausa"
+          "onHold": "en pausa",
+          "notInPlan": "no está en este plan"
         },
         "executiveSummary": "Resumen ejecutivo",
         "why": {
-          "title": "En qué se basa",
           "found": "Qué encontró la auditoría",
-          "focus": "Dónde se centra el plan"
+          "focus": "Más acciones por área de enfoque"
         }
       },
       "reportPlan": {
