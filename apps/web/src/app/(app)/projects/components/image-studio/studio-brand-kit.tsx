@@ -875,7 +875,10 @@ export function StudioBrandKitDialog({
                     {!lookDraft && kit.hasCustomLook ? (
                       <Button
                         loading={lookPending}
-                        disabled={lookMessage === "lookConflict"}
+                        disabled={
+                          (pending && !lookPending) ||
+                          lookMessage === "lookConflict"
+                        }
                         onClick={() => updateLook(null)}
                         size="sm"
                         type="button"
@@ -1001,7 +1004,11 @@ export function StudioBrandKitDialog({
                     </div>
                     <div className="flex justify-end">
                       <Button
-                        disabled={invalidLook || lookMessage === "lookConflict"}
+                        disabled={
+                          (pending && !lookPending) ||
+                          invalidLook ||
+                          lookMessage === "lookConflict"
+                        }
                         loading={lookPending}
                         onClick={() => updateLook(look)}
                         size="sm"

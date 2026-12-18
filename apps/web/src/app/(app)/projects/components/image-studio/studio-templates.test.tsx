@@ -677,7 +677,9 @@ describe("starting from a template", () => {
     const approve = await screen.findByRole("button", {
       name: "BrandKit.useWebsiteLogo",
     });
-    await waitFor(() => expect(approve).toBeEnabled());
+    // A loading button stays enabled and drops the click: wait for it to go
+    // idle after the logo search.
+    await waitFor(() => expect(approve).not.toHaveAttribute("aria-busy"));
     fireEvent.click(approve);
     await screen.findByText("BrandKit.logoSaved");
     expect(
@@ -1063,7 +1065,12 @@ describe("website brand visuals", () => {
   it("reviews website logo and look alongside copy and products before saving", async () => {
     const logo = "https://blob.example/project/wordmark.png";
     const colors = ["#000000", "#123456", "#ffffff"];
-    mocks.saveWebsiteLogo.mockClear().mockResolvedValueOnce({ logo });
+    let finishLogoSave = (_saved: { logo: string }) => {};
+    mocks.saveWebsiteLogo.mockClear().mockReturnValueOnce(
+      new Promise<{ logo: string }>((resolve) => {
+        finishLogoSave = resolve;
+      }),
+    );
     mocks.saveBrandLook.mockClear().mockResolvedValueOnce({
       ok: true,
       look: {
@@ -1118,12 +1125,15 @@ describe("website brand visuals", () => {
     });
     await waitFor(() => expect(useLogo).toBeEnabled());
     fireEvent.click(useLogo);
+    // Save Look returns early while the logo saves, so it must not look ready.
+    const saveLook = screen.getByRole("button", { name: "BrandKit.saveLook" });
+    await waitFor(() => expect(saveLook).toBeDisabled());
+    finishLogoSave({ logo });
     await screen.findByText("BrandKit.logoSaved");
     expect(mocks.saveWebsiteLogo).toHaveBeenCalledExactlyOnceWith({
       projectId: "p",
       logo,
     });
-    const saveLook = screen.getByRole("button", { name: "BrandKit.saveLook" });
     await waitFor(() => expect(saveLook).toBeEnabled());
     fireEvent.click(saveLook);
     await screen.findByText("BrandKit.lookSaved");
