@@ -630,6 +630,15 @@ const baseEnvSchema = z.object({
    * music as it was: one fixed bed per Project and a plain mix.
    */
   CMO_VIDEO_MUSIC: z.enum(["on", "off"]).default("on"),
+  /**
+   * The music model of a launch film, while `CMO_VIDEO_MUSIC` is on.
+   * `structured` asks a model that follows a section plan for a score
+   * written to the film's own parts (`lib/image-studio/launch-film-score.ts`,
+   * about $0.30 a film, never charged to the owner beyond the commercial's
+   * quote). `lyria` asks the model every other video uses for one clip with
+   * drive ($0.10). A score that is refused or fails is replaced by that clip.
+   */
+  CMO_LAUNCH_FILM_MUSIC: z.enum(["structured", "lyria"]).default("structured"),
   /** Maximum flagship calendar pieces routed to the creative harness per month. */
   CMO_CREATIVE_HARNESS_MAX_PER_MONTH: z.coerce
     .number()

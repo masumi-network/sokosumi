@@ -32,6 +32,13 @@ import {
   wavBytes,
 } from "./launch-film-music";
 import {
+  fitLaunchScore,
+  type LaunchScoreCheck,
+  type LaunchScoreTimes,
+  launchScoreCheck,
+  layScoreAsWritten,
+} from "./launch-film-score";
+import {
   BEAT_SAMPLE_RATE,
   type BeatGrid,
   beatGrid,
@@ -422,6 +429,12 @@ export interface LaunchSoundPlan {
   anchor: number;
   /** What the music is multiplied by to sit under this voice. */
   gain: number;
+  /**
+   * For a score written to the film's times: what it measured where the film
+   * turns, and whether its drop was laid on the pivot's cut (`laid`) or the
+   * whole score as it was written.
+   */
+  score?: LaunchScoreCheck & { laid: boolean };
 }
 
 /** Measures a film's music and voice and decides how the music is laid under the cuts. */
@@ -432,8 +445,8 @@ export async function launchSoundPlan(input: {
   music: Uint8Array;
   /** The film's voice: the music's level is set against it. */
   voice?: Uint8Array;
-  /** The music was written to this film's times, so only its beat is nudged. */
-  arranged?: boolean;
+  /** The times the music was written to, when it is a score. */
+  score?: LaunchScoreTimes;
   /** How long reading the music may take. */
   timeoutMs?: number;
 }): Promise<LaunchSoundPlan> {
@@ -450,9 +463,21 @@ export async function launchSoundPlan(input: {
   const beat = beatGrid(samples, LAUNCH_BPM);
   const pivot = launchKeyScenes(input.scenes, input.spans).pivot;
   const anchor = pivot === null ? 0 : launchCutTimes(input.scenes)[pivot]!;
+  // A score whose drop was found is laid with it on the pivot's cut. Any
+  // other score is laid as it was written, starting `lead` into the film:
+  // its sections then fall near the film's parts and the mix shapes it.
+  const check = input.score
+    ? launchScoreCheck(samples, BEAT_SAMPLE_RATE, input.score)
+    : null;
+  const scoreFit =
+    input.score && check?.followed && check.dropAt !== null && pivot !== null
+      ? fitLaunchScore(beat, input.score, check.dropAt, anchor)
+      : null;
+  const asWritten = input.score ? layScoreAsWritten(beat, input.score) : null;
   return {
     beat,
-    fit: fitLaunchMusic(beat, anchor, input.arranged),
+    fit: scoreFit ?? asWritten ?? fitLaunchMusic(beat, anchor),
+    ...(check ? { score: { ...check, laid: scoreFit !== null } } : {}),
     musicSeconds: samples.length / BEAT_SAMPLE_RATE,
     sounds: launchSounds(input.scenes, input.seconds, input.spans),
     anchor,
@@ -490,8 +515,8 @@ export async function assembleLaunchFilm(input: {
    */
   sound?: {
     spans: LaunchSpans;
-    /** The music was written to this film's times: see `launchSoundPlan`. */
-    arranged?: boolean;
+    /** The times the music was written to, when it is a score: see `launchSoundPlan`. */
+    score?: LaunchScoreTimes;
     onPlan?: (plan: LaunchSoundPlan) => void;
     onFallback?: (error: unknown) => void;
   };
@@ -599,7 +624,7 @@ export async function assembleLaunchFilm(input: {
           spans: input.sound.spans,
           music: input.music,
           voice: input.voice,
-          ...(input.sound.arranged ? { arranged: true } : {}),
+          ...(input.sound.score ? { score: input.sound.score } : {}),
           timeoutMs: deadline - Date.now() - PLAIN_MIX_RESERVE_MS,
         });
         await writeFile(
@@ -618,6 +643,7 @@ export async function assembleLaunchFilm(input: {
               fit: report.fit,
               shape: launchMusicShape(input.sound.spans, input.seconds),
               gain: report.gain,
+              ...(report.score ? { once: true } : {}),
             }),
             `[mix]${LOUDNESS},${CEILING}[audio]`,
           ],

@@ -452,29 +452,15 @@ export interface LaunchMusicFit {
  * How to lay measured music onto the film's grid so a beat (a bar's first,
  * when the bars were found) falls on `anchor`. Null when the music has no
  * clear beat or is not near the asked tempo: it is then used as it came.
- * `arranged` music was written to the film's own times (its drop where the
- * film turns), so it only moves to the nearest beat, at most half a beat
- * either way.
+ * A score written to the film's own times is laid by `fitLaunchScore`.
  */
 export function fitLaunchMusic(
   grid: BeatGrid | null,
   anchor: number,
-  arranged = false,
 ): LaunchMusicFit | null {
   if (!grid || grid.confidence < MIN_BEAT_CONFIDENCE) return null;
   const tempo = LAUNCH_BPM / grid.bpm;
   if (Math.abs(tempo - 1) > MAX_TEMPO_CORRECTION) return null;
-  if (arranged) {
-    const off =
-      (((grid.firstBeat / tempo - anchor) % LAUNCH_BEAT_SECONDS) +
-        LAUNCH_BEAT_SECONDS) %
-      LAUNCH_BEAT_SECONDS;
-    return {
-      tempo,
-      trim: off > LAUNCH_BEAT_SECONDS / 2 ? off - LAUNCH_BEAT_SECONDS : off,
-      bars: false,
-    };
-  }
   const bars = grid.barConfidence >= MIN_BAR_CONFIDENCE;
   const unit = bars ? LAUNCH_BAR_SECONDS : LAUNCH_BEAT_SECONDS;
   const first = (bars ? grid.firstDownbeat : grid.firstBeat) / tempo;
@@ -605,6 +591,8 @@ export function launchSoundGraph(input: {
   shape: { open: Points; level: Points };
   /** From `launchMusicGain`. */
   gain: number;
+  /** A score written to the film's length: where it ends short it is not repeated. */
+  once?: boolean;
 }): string[] {
   const { seconds, fit } = input;
   const laid = !fit
@@ -633,7 +621,7 @@ export function launchSoundGraph(input: {
   const level = lineExpression(input.shape.level);
   const fadeFrom = (seconds - END_FADE_SECONDS).toFixed(3);
   return [
-    `[${input.music}]${STEREO},${fitted}aloop=loop=-1:size=${Math.ceil(44100 * loop)},atrim=duration=${seconds.toFixed(3)}[m_fit]`,
+    `[${input.music}]${STEREO},${fitted}${input.once ? "apad" : `aloop=loop=-1:size=${Math.ceil(44100 * loop)}`},atrim=duration=${seconds.toFixed(3)}[m_fit]`,
     "[m_fit]asplit=2[m_low][m_high]",
     `[m_low]lowpass=f=700,volume=volume='1-(${open})':eval=frame[m_under]`,
     `[m_high]volume=volume='${open}':eval=frame[m_over]`,

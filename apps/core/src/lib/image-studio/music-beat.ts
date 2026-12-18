@@ -1,7 +1,7 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { runFfmpeg } from "@/lib/ffmpeg";
+import { withJobTempDir } from "@/lib/temp-space";
 
 /**
  * Finds the beat of a piece of music: its tempo, where the beats fall and
@@ -281,8 +281,7 @@ export async function decodeForBeats(
   audio: Uint8Array,
   timeoutMs = DECODE_TIMEOUT_MS,
 ): Promise<Float32Array> {
-  const cwd = await mkdtemp(join(tmpdir(), "music-beat-"));
-  try {
+  return withJobTempDir("music-beat", async (cwd) => {
     await writeFile(join(cwd, "in"), audio);
     await runFfmpeg(
       [
@@ -303,9 +302,7 @@ export async function decodeForBeats(
     return new Float32Array(
       raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength),
     );
-  } finally {
-    await rm(cwd, { recursive: true, force: true });
-  }
+  });
 }
 
 /** The beat of an audio file, or null when it has none that can be found. */

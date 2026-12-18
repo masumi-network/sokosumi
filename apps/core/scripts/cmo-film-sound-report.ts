@@ -142,6 +142,7 @@ export async function writeSoundReport(input: {
               fit: plan.fit,
               shape: launchMusicShape(spans, seconds),
               gain: plan.gain,
+              ...(plan.score ? { once: true } : {}),
             })
           : null;
       const graph =
@@ -241,6 +242,11 @@ export async function writeSoundReport(input: {
     plan
       ? `music as it came: ${plan.beat ? `${plan.beat.bpm.toFixed(2)} bpm, beat confidence ${plan.beat.confidence.toFixed(2)}, bar confidence ${plan.beat.barConfidence.toFixed(2)}` : "no beat found"}`
       : "plain mix: the music was not fitted",
+    ...(plan?.score
+      ? [
+          `score check: ${plan.score.followed ? "followed its plan" : "did not follow its plan"} (its own cut-out before the pivot ${plan.score.dipDb?.toFixed(1) ?? "none"} dB, rise on the pivot ${plan.score.dropDb?.toFixed(1) ?? "none"} dB over the beat before and ${plan.score.riseDb?.toFixed(1) ?? "none"} dB over the build, opening ${plan.score.introDb?.toFixed(1) ?? "none"} dB under the full part); drop found at ${plan.score.dropAt?.toFixed(2) ?? "none"}s of the track; ${plan.score.laid ? "laid with its drop on the pivot's cut" : "laid as it was written, shaped in the mix"}`,
+        ]
+      : []),
     plan?.fit
       ? `fit: played ${((plan.fit.tempo - 1) * 100).toFixed(2)}% faster, ${plan.fit.trim.toFixed(3)}s dropped from its start, a ${plan.fit.bars ? "bar" : "beat"} laid on the cut at ${plan.anchor.toFixed(2)}s`
       : "fit: none, the music runs as it came",

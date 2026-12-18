@@ -322,7 +322,7 @@ describe("launchSoundGraph", () => {
     expect(graph).not.toContain("atempo");
   });
 
-  it("starts arranged music later when its beat is ahead of the film's", () => {
+  it("starts a score later when it was written to start into the film", () => {
     const graph = launchSoundGraph({
       voice: "voice",
       music: "2:a",
@@ -335,16 +335,6 @@ describe("launchSoundGraph", () => {
     }).join(";");
     expect(graph).toContain("atempo=1.00000,adelay=120:all=1,");
     expect(graph).not.toContain("atrim=start");
-  });
-});
-
-describe("fitLaunchMusic for arranged music", () => {
-  it("moves it to the nearest beat only, earlier or later", () => {
-    const late = fitLaunchMusic(grid({ firstBeat: 0.6 }), 8.5, true)!;
-    expect(late.trim).toBeCloseTo(0.1, 6);
-    expect(late.bars).toBe(false);
-    const early = fitLaunchMusic(grid({ firstBeat: 0.4 }), 8.5, true)!;
-    expect(early.trim).toBeCloseTo(-0.1, 6);
   });
 });
 

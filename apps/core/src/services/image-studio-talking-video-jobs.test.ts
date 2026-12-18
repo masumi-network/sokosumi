@@ -3464,6 +3464,270 @@ describe("commercial production", () => {
       ).toBeUndefined();
     });
 
+    describe("its music", () => {
+      const SCORE = "elevenlabs/music/v2.5";
+      const CLIP = "fal-ai/lyria2";
+      /** The script spoken so the pivot opens at 8.4s and the convergence at 15.6s. */
+      const timed = {
+        ...plan,
+        words: [
+          [2, 0.2],
+          [4, 3],
+          [4, 8.4],
+          [5, 11],
+          [7, 15.6],
+          [4, 22],
+        ].flatMap(([count, from]) =>
+          Array.from({ length: count! }, (_, index) => ({
+            word: "word",
+            start: from! + index * 0.4,
+            end: from! + index * 0.4 + 0.3,
+          })),
+        ),
+      };
+      const times = {
+        lead: -1.5,
+        pivot: 8.5,
+        problem: 11.5,
+        convergence: 15.5,
+        logo: 28,
+      };
+      const musicEnv = (also: Record<string, string> = {}) =>
+        getEnvMock.mockReturnValue({
+          FAL_KEY: "k",
+          IMAGE_STUDIO_BLOB_READ_WRITE_TOKEN: "studio-private-store-token",
+          CMO_LAUNCH_FILM: "on",
+          CMO_LAUNCH_FILM_MAX_USD: 5,
+          CMO_VIDEO_MUSIC: "on",
+          CMO_LAUNCH_FILM_MUSIC: "structured",
+          ...also,
+        });
+      const launchMusic = () =>
+        (stored.settings as { film: { launchMusic?: unknown } }).film
+          .launchMusic;
+      /** Delivers the film's shots until it has asked for its music; the last request. */
+      const untilMusicAsked = async (
+        refuse: (model: string) => boolean = () => false,
+      ) => {
+        let id = 0;
+        submitToQueueMock.mockImplementation(async ({ model }) =>
+          refuse(model)
+            ? { kind: "rejected" }
+            : { kind: "queued", requestId: `request-${++id}` },
+        );
+        await createCommercialVideoJob(weekly);
+        for (let shot = 1; shot <= 6; shot += 1) {
+          if (stored.model === SCORE || stored.model === CLIP) break;
+          await settleWithMedia(
+            scope,
+            "job-1",
+            "https://v3b.fal.media/files/ad.mp4",
+            undefined,
+            stored.falRequestId as string,
+          );
+        }
+        return submitToQueueMock.mock.lastCall![0];
+      };
+
+      beforeEach(() => {
+        musicEnv();
+        launchMocks.writeLaunchScript.mockResolvedValue(timed);
+      });
+
+      it("asks the score model for music written to the film's six parts, outside the quote", async () => {
+        const asked = await untilMusicAsked();
+        expect(asked.model).toBe(SCORE);
+        expect(
+          asked.input.composition_plan.chunks.map(
+            (chunk: { text: string; duration_ms: number }) => [
+              chunk.text,
+              chunk.duration_ms,
+            ],
+          ),
+        ).toEqual([
+          ["[Intro]", 6000],
+          ["[Build]", 4000],
+          ["[Drop]", 3000],
+          ["[Breakdown]", 4000],
+          ["[Chorus]", 12500],
+          ["[Outro]", 3000],
+        ]);
+        expect(asked.input.prompt).toBeUndefined();
+        // 32.5 seconds at fal's $0.60 a minute, kept on the film.
+        expect(launchMusic()).toEqual({ kind: "score", usd: 0.325, times });
+        expect(stored).toMatchObject({ status: "RUNNING", model: SCORE });
+        expect(stored.chargedCents).toBe(convertCreditsToCents(234));
+      });
+
+      it("asks for the clip with drive when the deployment picks lyria", async () => {
+        musicEnv({ CMO_LAUNCH_FILM_MUSIC: "lyria" });
+        const asked = await untilMusicAsked();
+        expect(asked.model).toBe(CLIP);
+        expect(asked.input.prompt).toContain("Exactly 120 BPM");
+        expect(launchMusic()).toEqual({ kind: "clip", usd: 0.1 });
+      });
+
+      it("asks for the quiet bed, as before, when video music is off", async () => {
+        musicEnv({ CMO_VIDEO_MUSIC: "off" });
+        const asked = await untilMusicAsked();
+        expect(asked.model).toBe(CLIP);
+        expect(asked.input.prompt).toMatch(/space for dialogue, no vocals\.$/);
+        expect(launchMusic()).toBeUndefined();
+      });
+
+      it("asks for the clip when the film's parts make no plan for a score", async () => {
+        launchMocks.writeLaunchScript.mockResolvedValue(plan);
+        const asked = await untilMusicAsked();
+        expect(asked.model).toBe(CLIP);
+        expect(asked.input.prompt).toContain("Exactly 120 BPM");
+        expect(launchMusic()).toEqual({ kind: "clip", usd: 0.1 });
+      });
+
+      it("asks for the clip at once when the score is refused", async () => {
+        const logged = expectCoreLog(
+          "warn",
+          "A launch film's score was replaced by a music clip",
+        );
+        const asked = await untilMusicAsked((model) => model === SCORE);
+        expect(asked.model).toBe(CLIP);
+        expect(asked.input.prompt).toContain("Exactly 120 BPM");
+        expect(
+          submitToQueueMock.mock.calls.filter(([call]) => call.model === SCORE),
+        ).toHaveLength(1);
+        expect(launchMusic()).toEqual({
+          kind: "clip",
+          usd: 0.1,
+          after: "refused",
+        });
+        expect(stored).toMatchObject({ status: "RUNNING", model: CLIP });
+        expect(logged).toHaveLength(1);
+      });
+
+      it("asks for the clip once when the provider fails the score, and never a third piece of music", async () => {
+        await untilMusicAsked();
+        const sent = submitToQueueMock.mock.calls.length;
+        const logged = expectCoreLog(
+          "warn",
+          "A launch film's score was replaced by a music clip",
+        );
+        const scoreRequest = stored.falRequestId as string;
+        await failImageJob(
+          scope,
+          "job-1",
+          "provider_error",
+          "runner crashed",
+          scoreRequest,
+        );
+        expect(logged).toHaveLength(1);
+        expect(submitToQueueMock).toHaveBeenCalledTimes(sent + 1);
+        expect(submitToQueueMock.mock.lastCall![0].model).toBe(CLIP);
+        expect(stored).toMatchObject({ status: "RUNNING", model: CLIP });
+        expect(stored.falRequestId).not.toBe(scoreRequest);
+        expect(launchMusic()).toEqual({
+          kind: "clip",
+          usd: 0.1,
+          after: "failed",
+        });
+        expect(
+          (stored.settings as { film: { processing: boolean } }).film
+            .processing,
+        ).toBe(false);
+
+        expectCoreLog("warn", "The image provider failed a generation");
+        await failImageJob(
+          scope,
+          "job-1",
+          "provider_error",
+          "runner crashed",
+          stored.falRequestId as string,
+        );
+        expect(stored).toMatchObject({
+          status: "FAILED",
+          failureReason: "provider_error",
+        });
+        expect(submitToQueueMock).toHaveBeenCalledTimes(sent + 1);
+      });
+
+      it("cuts the film with the score's times and records what the music cost beside the director's spend", async () => {
+        await untilMusicAsked();
+        checkpoint({ status: "ready" });
+        const check = {
+          followed: true,
+          dropAt: 8.1,
+          dipDb: 6,
+          riseDb: 5,
+          dropDb: 11,
+          introDb: 0.3,
+          laid: true,
+        };
+        launchMocks.assembleLaunchFilm.mockImplementationOnce(
+          async ({ sound }) => {
+            sound.onPlan({
+              beat: null,
+              fit: null,
+              sounds: [],
+              score: check,
+            });
+            return new Uint8Array([8, 8]);
+          },
+        );
+        await settleWithMedia(
+          scope,
+          "job-1",
+          "https://v3b.fal.media/files/score.mp3",
+          undefined,
+          stored.falRequestId as string,
+        );
+        expect(
+          launchMocks.assembleLaunchFilm.mock.calls[0]?.[0].sound.score,
+        ).toEqual(times);
+        expect(stored).toMatchObject({
+          status: "SUCCEEDED",
+          settings: {
+            launchFilm: {
+              delivered: true,
+              spend,
+              music: { model: SCORE, usd: 0.325 },
+              sound: { designed: true, score: check },
+            },
+          },
+        });
+        // The owner pays what an ordinary commercial costs, not the score.
+        expect(stored.chargedCents).toBe(
+          convertCreditsToCents(filmCredits(filmSchema.parse(film()))),
+        );
+      });
+
+      it("cuts a film whose score was replaced like any clip, and records the clip's cost", async () => {
+        const logged = expectCoreLog(
+          "warn",
+          "A launch film's score was replaced by a music clip",
+        );
+        await untilMusicAsked((model) => model === SCORE);
+        checkpoint({ status: "ready" });
+        await settleWithMedia(
+          scope,
+          "job-1",
+          "https://v3b.fal.media/files/music.wav",
+          undefined,
+          stored.falRequestId as string,
+        );
+        expect(logged).toHaveLength(1);
+        expect(
+          launchMocks.assembleLaunchFilm.mock.calls[0]?.[0].sound.score,
+        ).toBeUndefined();
+        expect(stored).toMatchObject({
+          status: "SUCCEEDED",
+          settings: {
+            launchFilm: {
+              delivered: true,
+              music: { model: CLIP, usd: 0.1, scoreWas: "refused" },
+            },
+          },
+        });
+      });
+    });
+
     it.each([
       ["the director failed", { status: "failed" as const, failure: "cap" }],
       ["the checkpoint is gone", null],

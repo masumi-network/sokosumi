@@ -21,9 +21,10 @@
  *                          its saved scenes, parts and voice (no model spend)
  * FILM_MUSIC               the music file; default: FILM_FROM/music.wav. Make
  *                          one at the launch tempo with pnpm cmo:music-lab
- * FILM_MUSIC_ARRANGED      set when the music was written to this film's times
- *                          (pnpm cmo:music-lab with MUSIC_FILM): it is laid
- *                          as it is, moved only to the nearest beat
+ * FILM_MUSIC_SCORE         the score-N.json beside a score made for this film
+ *                          (pnpm cmo:music-lab with MUSIC_FILM, MUSIC_SCORE):
+ *                          the cut checks the score against the times it was
+ *                          written to and lays it by them, as production does
  * FILM_SOUND               "off" cuts with the plain mix, as CMO_VIDEO_MUSIC=off
  *
  * Beside the film it writes sound.txt (every cut against the measured beat,
@@ -64,6 +65,7 @@ import {
   type LaunchTakes,
   launchPageStrips,
 } from "@/lib/image-studio/launch-film-render";
+import { launchMusicSchema } from "@/lib/image-studio/launch-film-score";
 import { writeLaunchScript } from "@/lib/image-studio/launch-film-script";
 import { withBrowser } from "@/lib/site-capture";
 import { speakVoiceover } from "@/lib/soko-bot/voiceover";
@@ -81,6 +83,11 @@ const invocationMs = Number(process.env.FILM_INVOCATION_SECONDS ?? 275) * 1000;
 const recut = process.env.FILM_RECUT;
 const musicFile = process.env.FILM_MUSIC ?? join(from, "music.wav");
 const designed = process.env.FILM_SOUND !== "off";
+const scoreTimes = process.env.FILM_MUSIC_SCORE
+  ? launchMusicSchema.parse(
+      JSON.parse(readFileSync(process.env.FILM_MUSIC_SCORE, "utf8")).music,
+    ).times
+  : undefined;
 const PLAN_NAME = "plan.json";
 
 function folderStore(dir: string): LaunchStore {
@@ -177,7 +184,7 @@ it.skipIf(!from)("launch film lab", { timeout: 3_600_000 }, async () => {
         ? {
             sound: {
               spans,
-              ...(process.env.FILM_MUSIC_ARRANGED ? { arranged: true } : {}),
+              ...(scoreTimes ? { score: scoreTimes } : {}),
               onPlan: (made) => {
                 sound = made;
               },

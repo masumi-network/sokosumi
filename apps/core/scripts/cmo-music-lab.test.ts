@@ -12,20 +12,21 @@
  *               no seed
  * MUSIC_PACE    "driving" or "steady"; default: what the tone gives
  * MUSIC_FILM    a finished launch film run folder (plan.json, state.json):
- *               music written to that film's own times, for a re-cut with
- *               FILM_MUSIC_ARRANGED=1
- * MUSIC_ARRANGED  with MUSIC_FILM: how many takes a model that follows a
- *               section plan makes (MUSIC_ARRANGED_MODEL, default
- *               elevenlabs/music/v2.5, dearer than production's model)
+ *               music written to that film's own times
+ * MUSIC_SCORE   with MUSIC_FILM: how many takes of the score production asks
+ *               for (`launchScoreRequest`): score-N.mp3 and, for a re-cut
+ *               with FILM_MUSIC_SCORE, score-N.json with the times it was
+ *               written to
  * MUSIC_LAYERS  with MUSIC_FILM, set to 1: a drum clip and a melodic clip
- *               from production's model, arranged over the film in code
+ *               from the clip model, arranged over the film in code (lab
+ *               only)
  * MUSIC_BEDS    a brand's voice: the old fixed Reel bed and the brand's first
  *               two beds, to compare
  * MUSIC_PROBE   comma separated audio files: only measure them
  *
- * Production's model costs the music price (TALKING_VIDEO_PRICE.musicUsd) a
- * clip; the arranged model is billed by the minute. A clip of production's
- * model that is already in MUSIC_OUT is measured again, not made again.
+ * The clip model costs the music price (TALKING_VIDEO_PRICE.musicUsd) a
+ * clip; the score model is billed by the minute asked for. A clip that is
+ * already in MUSIC_OUT is measured again, not made again.
  */
 
 import { execFileSync } from "node:child_process";
@@ -61,6 +62,11 @@ import {
   loudLevelDb,
 } from "@/lib/image-studio/launch-film-music";
 import {
+  LAUNCH_SCORE_ENDPOINT,
+  launchScoreCheck,
+  launchScoreRequest,
+} from "@/lib/image-studio/launch-film-score";
+import {
   BEAT_SAMPLE_RATE,
   type BeatGrid,
   beatGrid,
@@ -73,10 +79,6 @@ import {
 } from "@/lib/image-studio/talking-video";
 
 const out = process.env.MUSIC_OUT ?? "";
-const ARRANGED_MODEL =
-  process.env.MUSIC_ARRANGED_MODEL ?? "elevenlabs/music/v2.5";
-/** What fal bills the arranged model for a minute of music. */
-const ARRANGED_USD_PER_MINUTE = 0.6;
 const ffmpeg = () => process.env.FFMPEG_PATH ?? "ffmpeg";
 
 async function make(
@@ -177,99 +179,19 @@ function filmTimes(folder: string) {
   };
 }
 
-type FilmTimes = ReturnType<typeof filmTimes>;
-
-/** The film's six parts as a section plan for a model that follows one. */
-function compositionPlan(film: FilmTimes) {
-  const style = [
-    "modern tech product launch film soundtrack",
-    "electronic",
-    `${LAUNCH_BPM} BPM`,
-    "steady 4/4",
-    "instrumental",
-    "great production quality",
-  ];
-  const half =
-    Math.round((film.pivot - film.lead) / 2 / LAUNCH_BAR_SECONDS) *
-    LAUNCH_BAR_SECONDS;
-  const chunks = [
-    {
-      text: "[Intro]",
-      seconds: half,
-      styles: [
-        "sparse",
-        "filtered synth plucks",
-        "soft four-on-the-floor kick pulse",
-        "tension, something is coming",
-      ],
-    },
-    {
-      text: "[Build]",
-      seconds: film.pivot - film.lead - half,
-      styles: [
-        "building",
-        "claps and hi-hats enter",
-        "rising snare roll and riser in the last bar",
-        "everything cuts out on the last beat",
-      ],
-    },
-    {
-      text: "[Drop]",
-      seconds: film.problem - film.pivot,
-      styles: [
-        "hard drop",
-        "full energy",
-        "heavy punchy four-on-the-floor kick",
-        "driving bass",
-        "bright lead synth hook",
-      ],
-    },
-    {
-      text: "[Breakdown]",
-      seconds: film.convergence - film.problem,
-      styles: [
-        "pulled back",
-        "kick drops out",
-        "filtered bass and ticking hi-hats only",
-        "uneasy",
-        "riser into the next section",
-      ],
-    },
-    {
-      text: "[Chorus]",
-      seconds: film.logo - film.convergence,
-      styles: [
-        "full energy, the biggest section",
-        "heavy punchy four-on-the-floor kick",
-        "driving bass",
-        "bright uplifting lead and fast arpeggios",
-        "triumphant",
-      ],
-    },
-    {
-      text: "[Outro]",
-      seconds: 3,
-      styles: [
-        "one final big hit on the first beat",
-        "then it rings out",
-        "clean ending",
-        "no drums after the hit",
-      ],
-    },
-  ];
-  const short = chunks.find((chunk) => chunk.seconds < 3);
-  if (short)
-    throw new Error(
-      `${short.text} would be ${short.seconds}s: a section needs three seconds`,
-    );
-  return {
-    chunks: chunks.map((chunk, index) => ({
-      text: chunk.text,
-      duration_ms: Math.round(chunk.seconds * 1000),
-      positive_styles: index === 0 ? [...style, ...chunk.styles] : chunk.styles,
-      negative_styles: ["vocals", "singing", "ambient", "lo-fi", "piano"],
-    })),
-  };
+/** The score request production sends for a film, from its saved plan. */
+function scoreRequest(folder: string) {
+  const plan = JSON.parse(
+    readFileSync(join(folder, "plan.json"), "utf8"),
+  ) as LaunchPlan;
+  const state = JSON.parse(
+    readFileSync(join(folder, "state.json"), "utf8"),
+  ) as { scenes: LaunchScene[] };
+  return launchScoreRequest({
+    brief: plan.brief,
+    spans: launchSectionSpans(plan.script, plan.words),
+    seconds: state.scenes.reduce((sum, scene) => sum + scene.durationSec, 0),
+  });
 }
 
 it.skipIf(!out)("music lab", { timeout: 1_800_000 }, async () => {
@@ -347,31 +269,26 @@ it.skipIf(!out)("music lab", { timeout: 1_800_000 }, async () => {
     const delay = Math.round(film.lead * 1000);
     for (
       let take = 1;
-      take <= Number(process.env.MUSIC_ARRANGED ?? 0);
+      take <= Number(process.env.MUSIC_SCORE ?? 0);
       take += 1
     ) {
-      const composition_plan = compositionPlan(film);
-      const bytes = await make(ARRANGED_MODEL, {
-        composition_plan,
-        seed: take,
-      });
-      const planned =
-        composition_plan.chunks.reduce(
-          (sum, chunk) => sum + chunk.duration_ms,
-          0,
-        ) / 1000;
-      usd += (planned / 60) * ARRANGED_USD_PER_MINUTE;
-      writeFileSync(join(out, `arranged-${take}.mp3`), bytes);
-      // Laid so the file's time is the film's time.
-      run([
-        "-i",
-        `arranged-${take}.mp3`,
-        "-af",
-        `adelay=${delay}:all=1`,
-        `arranged-${take}.wav`,
-      ]);
+      const request = scoreRequest(process.env.MUSIC_FILM);
+      if (!request) {
+        note(
+          "score: this film's parts make no plan; production asks for a clip",
+        );
+        break;
+      }
+      const bytes = await make(LAUNCH_SCORE_ENDPOINT, { ...request.input });
+      usd += request.music.usd;
+      writeFileSync(join(out, `score-${take}.mp3`), bytes);
+      writeFileSync(
+        join(out, `score-${take}.json`),
+        JSON.stringify(request, null, 2),
+      );
+      const samples = await decodeForBeats(bytes);
       note(
-        `arranged-${take}.wav (${ARRANGED_MODEL}, ${planned}s planned, $${((planned / 60) * ARRANGED_USD_PER_MINUTE).toFixed(2)})\n  plan: ${JSON.stringify(composition_plan)}\n  ${(await measure(readFileSync(join(out, `arranged-${take}.wav`)))).line}`,
+        `score-${take}.mp3 (${LAUNCH_SCORE_ENDPOINT}, $${request.music.usd.toFixed(3)})\n  asked: ${JSON.stringify(request.input)}\n  times: ${JSON.stringify(request.music.times)}\n  check: ${JSON.stringify(launchScoreCheck(samples, BEAT_SAMPLE_RATE, request.music.times!))}\n  ${(await measure(bytes)).line}`,
       );
     }
     if (process.env.MUSIC_LAYERS) {
