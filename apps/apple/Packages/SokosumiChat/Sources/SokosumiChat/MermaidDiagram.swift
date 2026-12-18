@@ -1,6 +1,6 @@
 import Foundation
 
-/// A fenced `mermaid` block in a message body (row 10d; web `markdown-mermaid.ts`). Web's source policy decides
+/// A fenced `mermaid` block in a message body (web `markdown-mermaid.ts`). Web's source policy decides
 /// what may reach the renderer, before it sees any input.
 public struct MermaidDiagram: Equatable, Sendable {
   public enum Refusal: Equatable, Sendable {

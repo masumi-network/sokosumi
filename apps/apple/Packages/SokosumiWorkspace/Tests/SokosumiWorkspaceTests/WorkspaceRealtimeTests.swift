@@ -358,7 +358,7 @@ private final class FakeRealtimeConnection: RealtimeConnection, @unchecked Senda
 }
 
 struct WorkspaceRealtimeTests {
-  /// Row 07d (web `use-chat-refresh-scheduler.ts` explicit requests): an id envelope reads the open room while no chat
+  /// Web `use-chat-refresh-scheduler.ts` explicit requests: an id envelope reads the open room while no chat
   /// window is active, without marking it read; the second envelope queues one follow-up, and the return reads nothing.
   @Test func hiddenEnvelopeReadsWithoutMarkingRead() async throws {
     let (state, _, transport) = try realtimeState([
@@ -407,7 +407,7 @@ struct WorkspaceRealtimeTests {
     #expect(transport.operationIDs.filter { $0 == "get/chats/rooms/{id}/messages" }.count == 1)
   }
 
-  /// Row 38e1: the turn's completion arrives as a full update carrying the descriptors (web hydrates
+  /// The turn's completion arrives as a full update carrying the descriptors (web hydrates
   /// `resultPreviews` from the realtime DTO), so the row reads its cards without a reload, through the room's
   /// workspace.
   @Test func aCompletionUpdateBringsTheDescriptorsAndTheRowReadsItsCards() async throws {
@@ -496,7 +496,7 @@ struct WorkspaceRealtimeTests {
     state.reset()
   }
 
-  /// Row 38h2: Approve on a decision card resolves the owner's decision through the coordinator's client, with no
+  /// Approve on a decision card resolves the owner's decision through the coordinator's client, with no
   /// workspace header (decisions are the owner's); a 401 reaches the card as the session's rejection (which signs out).
   @Test func aDecisionResolvesForItsOwnerOutsideTheWorkspace() async throws {
     let decisionId = "3c4d5e6f-0000-4000-8000-0000000000d1"
@@ -535,7 +535,7 @@ struct WorkspaceRealtimeTests {
     state.reset()
   }
 
-  /// Row 38e2: a card's protected output loads through the coordinator's client in the open workspace, as web's
+  /// A card's protected output loads through the coordinator's client in the open workspace, as web's
   /// proxy forwards the session; a 401 reaches the caller as the session's rejection (which signs out).
   @Test func aResultOutputLoadsInTheOpenWorkspace() async throws {
     let rejected = #"{"error":"Unauthorized","message":"Session expired","meta":{"timestamp":"\#(realtimeTimestamp)","requestId":"req-1","path":"/x","method":"GET"}}"#
@@ -635,7 +635,7 @@ struct WorkspaceRealtimeTests {
     #expect(state.openRoom.room.timeline.messages.map(\.id) == [otherId])
   }
 
-  /// Row 07d: activity in another room re-reads the room list while no chat window is active, as web's tab title
+  /// Activity in another room re-reads the room list while no chat window is active, as web's tab title
   /// follows it while away; the second request queues one follow-up, and the return reads nothing more.
   @Test func foreignActivityRefreshesSidebarWhileHidden() async throws {
     let firstId = "550e8400-e29b-41d4-a716-446655440714"
@@ -859,7 +859,7 @@ struct WorkspaceRealtimeTests {
     state.applyRealtimeEnvelope(
       .init(eventType: .delete, messageId: targetId, roomId: roomA)
     )
-    // Row 19a: state keeps the tombstone (patches still address it); the transcript drops it like web.
+    // State keeps the tombstone (patches still address it); the transcript drops it like web.
     #expect(state.openRoom.displayedTranscript.isEmpty)
     #expect(state.openRoom.room.timeline.messages.count == 1)
     #expect(state.openRoom.room.timeline.messages[0].content.isEmpty)
@@ -891,7 +891,7 @@ struct WorkspaceRealtimeTests {
     #expect(fake.membershipRooms.last == [roomB])
   }
 
-  /// `chat_rooms_changed` re-reads exactly the collections Core names (web `use-organization-chat-rooms.ts`, SOK-986):
+  /// `chat_rooms_changed` re-reads exactly the collections Core names (web `use-organization-chat-rooms.ts`):
   /// archive and restore name the list and Archived, an invitation names the invitations, a message the list.
   @Test func roomsChangedRereadsOnlyTheNamedCollections() async throws {
     let roomC = "550e8400-e29b-41d4-a716-446655440702"
@@ -1062,7 +1062,7 @@ struct WorkspaceRealtimeTests {
     #expect(fake.membershipRooms.last?.isEmpty == true)
   }
 
-  /// Row 07d: lost continuity on the open room re-reads it while no chat window is active (web `handleContinuityLost`
+  /// Lost continuity on the open room re-reads it while no chat window is active (web `handleContinuityLost`
   /// is an explicit request), without marking it read; the return finds nothing stale.
   @Test func continuityLossReadsWhileHiddenAndIgnoresOtherRooms() async throws {
     let fake = FakeRealtimeConnection()
@@ -1226,7 +1226,7 @@ struct WorkspaceRealtimeTests {
     #expect(state.rooms.first?.unreadCount == 0)
   }
 
-  /// SOK-1484: scrolled up, a live message stays unread, as does the scene coming back to the foreground; reaching
+  /// Scrolled up, a live message stays unread, as does the scene coming back to the foreground; reaching
   /// the end reads it.
   @Test func aLiveMessageWhileScrolledUpWaitsForTheEnd() async throws {
     let fake = FakeRealtimeConnection()
@@ -1718,7 +1718,7 @@ struct WorkspaceRealtimeTests {
     state.reset()
   }
 
-  /// Row 36a, ADR 0033: the room composer announces on the open room's typing channel, throttled,
+  /// ADR 0033: the room composer announces on the open room's typing channel, throttled,
   /// and stops on send, on blur and on leaving, in that order on the wire.
   @Test func typingAnnouncesFromTheOpenRoomAndStopsOnSendBlurAndLeaving() async throws {
     let fake = FakeRealtimeConnection()
@@ -1831,7 +1831,7 @@ struct WorkspaceRealtimeTests {
     state.reset()
   }
 
-  /// Row 31b1: the open room's Seen by reads the room payload's marks, takes live `chat_room_read` events
+  /// The open room's Seen by reads the room payload's marks, takes live `chat_room_read` events
   /// through the ordered stream, never rewinds, ignores other rooms and starts over in the next room.
   @Test func seenByFollowsTheOpenRoomsReadEvents() async throws {
     let fake = FakeRealtimeConnection()
@@ -1866,7 +1866,7 @@ struct WorkspaceRealtimeTests {
     state.reset()
   }
 
-  /// Row 31b2: the Members inspector reads its room through the same receipts, so a live `chat_room_read` moves a
+  /// The Members inspector reads its room through the same receipts, so a live `chat_room_read` moves a
   /// member out of "Not read yet" and up the list; another room's roster takes no live mark from the open one.
   @Test func membersInspectorFollowsTheOpenRoomsReadEvents() async throws {
     let fake = FakeRealtimeConnection()

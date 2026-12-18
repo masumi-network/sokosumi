@@ -5,14 +5,14 @@ import Foundation
 public struct RoomRosterMember: Identifiable, Sendable {
   public let profile: ChatParticipantProfile
   public let subtitle: String?
-  /// When this member last read the room, for their row to state (row 31b2); nil keeps the row silent.
+  /// When this member last read the room, for their row to state; nil keeps the row silent.
   public let lastReadAt: Date?
   public var id: DirectRecipient {
     profile.id
   }
 }
 
-/// The Members inspector's sections in the order a reader scans them (row 31b2; web `groupRosterMembers` and
+/// The Members inspector's sections in the order a reader scans them (web `groupRosterMembers` and
 /// `RoomRosterPanel`): people who have read, people who have not, guests, then Coworkers and Soko Bots.
 public struct RoomRosterGroups: Sendable {
   /// Host members: the viewer first, then everyone with a Room last-read, most recent first, equal marks in name

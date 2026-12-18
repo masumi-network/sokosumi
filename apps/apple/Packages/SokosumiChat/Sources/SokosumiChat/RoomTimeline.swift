@@ -30,7 +30,7 @@ public final class RoomTimeline: ObservableObject {
   public private(set) var opensAtUnread = false
   /// The room showed Room unread as it opened, so Core's answer will most likely name a divider.
   private var showsRoomUnread = false
-  /// Per gap row (row 04a). Visibility and taps come from the caller; the
+  /// Per gap row. Visibility and taps come from the caller; the
   /// page outcome settles it here, so the row is the only place a gap failure shows.
   @Published public var boundaryLoads = TranscriptBoundaryLoads()
   /// A latest refresh (realtime envelope, recovery poll) that arrived while a

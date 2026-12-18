@@ -9,7 +9,7 @@
   import Testing
 
   extension NativeWindowTests {
-    /// Spec SOK-1481: a room with Room unread opens with its Unread divider about a third of the way down the
+    /// A room with Room unread opens with its Unread divider about a third of the way down the
     /// transcript, read messages above it.
     @MainActor struct UnreadDividerPlacementTests {
       @Test func theRoomOpensWithTheDividerAThirdOfTheWayDown() async throws {

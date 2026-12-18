@@ -1,6 +1,6 @@
 import Foundation
 
-/// Web's toasts after a members-panel change (SOK-1258, `room-members-panel.tsx`, `add-room-members-dialog.tsx`).
+/// Web's toasts after a members-panel change (`room-members-panel.tsx`, `add-room-members-dialog.tsx`).
 /// A Coworker or Soko Bot goes without a confirm, so its notice offers Undo and stays until closed; a person was
 /// confirmed first and putting a Guest back takes a new invite, so theirs only reports and times out.
 public struct ChannelMembershipNotice: Equatable, Sendable {

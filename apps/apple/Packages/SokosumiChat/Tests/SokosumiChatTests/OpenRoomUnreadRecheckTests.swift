@@ -4,7 +4,7 @@ import Foundation
 @testable import SokosumiChat
 import Testing
 
-/// Row 07e: web's `use-open-room-unread-recheck.test.ts`, case for case, plus the signal and the coalesced watch.
+/// Web's `use-open-room-unread-recheck.test.ts`, case for case, plus the signal and the coalesced watch.
 @MainActor
 struct OpenRoomUnreadRecheckTests {
   private static let roomId = "550e8400-e29b-41d4-a716-446655440070"

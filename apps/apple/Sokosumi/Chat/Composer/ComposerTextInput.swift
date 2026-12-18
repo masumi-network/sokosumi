@@ -29,7 +29,7 @@ import SwiftUI
     var onPaste: ((ComposerTextPaste) -> Void)?
     var insertion: ComposerInsertion?
     var onEdit: ((String) -> Void)?
-    /// Skills for the next message (row 42); nil where the send cannot carry them.
+    /// Skills for the next message; nil where the send cannot carry them.
     var skills: ComposerSkills?
 
     var body: some View {
@@ -87,7 +87,7 @@ import SwiftUI
         if content.showsCounter {
           ComposerCharacterCount(content: content)
         }
-        // The edit composer has no button row; its compact controls sit beside the field (row 18b).
+        // The edit composer has no button row; its compact controls sit beside the field.
         if cancelEdit == nil {
           Button("Send", systemImage: "arrow.up") { _ = submit() }
             .labelStyle(.iconOnly)

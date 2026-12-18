@@ -34,7 +34,7 @@ import SwiftUI
     }
   }
 
-  /// The Unread divider above the first unread message (spec SOK-1481): a full-width foreground hairline with "New" at
+  /// The Unread divider above the first unread message: a full-width foreground hairline with "New" at
   /// its trailing end, no count. Above the same message as a day pill, the two share one row, the pill in the middle of
   /// the line where a row of its own would center it: `——— Today ——— New`. VoiceOver finds it as a separator named
   /// "New messages".

@@ -2,7 +2,7 @@ import Foundation
 @testable import SokosumiChat
 import Testing
 
-/// Row 14a2: a draft chip previews its file as web's `FileChipMiniPreview` does — an image by its media
+/// A draft chip previews its file as web's `FileChipMiniPreview` does — an image by its media
 /// type, URL or name, anything else as a document — and names the file and its size on hover.
 @Test(arguments: [
   ("https://blob.example/rooms/r1/photo-a1b2.png", "photo.png", "image/png", MessageAttachment.Kind.image),

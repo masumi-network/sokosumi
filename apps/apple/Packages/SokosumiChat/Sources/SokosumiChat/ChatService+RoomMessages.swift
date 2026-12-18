@@ -117,7 +117,7 @@ public extension ChatService {
 
   /// `POST /chats/rooms/{id}/messages` with `content` and a client turn id.
   /// Retry of a failed send reuses that id so Core keeps one row. `skillIds` names the skills.sh skills
-  /// attached to the message (row 42); Core answers 400 for one it cannot read.
+  /// attached to the message; Core answers 400 for one it cannot read.
   func createMessage(
     client: Client,
     roomId: String,

@@ -64,7 +64,7 @@ public final class WorkspaceState: ObservableObject {
   }
 
   /// The workspace whose Archived section and pending invitations the sidebar loads once; nil while it loads or
-  /// switches. A list refresh leaves it alone: each collection is re-read by `sidebarRecovery` (web SOK-986).
+  /// switches. A list refresh leaves it alone: each collection is re-read by `sidebarRecovery` (web).
   public var collectionsLoadContext: UUID? {
     phase == .ready && !workspaceSession.isSwitching ? compositionContext : nil
   }
@@ -141,11 +141,11 @@ public final class WorkspaceState: ObservableObject {
   /// `WorkspaceState+Typing`. Not forwarded to `objectWillChange`: only the Typing line reads it.
   public let typing = RoomTyping()
   var typingSweepTask: Task<Void, Never>?
-  /// The open room's live read marks (row 31b1); see `WorkspaceState+ReadReceipts`.
+  /// The open room's live read marks; see `WorkspaceState+ReadReceipts`.
   let roomReads = RoomReadMarks()
 
   let sidebarRecovery: SidebarCollectionsRecovery
-  /// Re-reads the open room while it still counts unread (row 07e); see `WorkspaceState+OpenRoomUnreadRecheck`.
+  /// Re-reads the open room while it still counts unread; see `WorkspaceState+OpenRoomUnreadRecheck`.
   let openRoomUnreadRecheck: OpenRoomUnreadRecheck
   private var connectionHealthy = false
   private(set) var roomsRefreshTask: Task<Void, Never>?
@@ -618,7 +618,7 @@ public final class WorkspaceState: ObservableObject {
                          attachments: attachments, quote: quote, skills: skills)
   }
 
-  // MARK: - Live realtime (SOK-976)
+  // MARK: - Live realtime
 
   /// Opens one socket for the signed-in client; membership owns authorization.
   private func startRealtimeIfNeeded() {
@@ -790,7 +790,7 @@ public final class WorkspaceState: ObservableObject {
     }
   }
 
-  /// Drop a revoked room from the sidebar (chat-control event, SOK-742).
+  /// Drop a revoked room from the sidebar (chat-control event).
   /// When the open room is revoked its transcript clears — posting there is
   /// over — and the saved pick is left alone so relaunch does not reopen a
   /// room that is gone. Remints the token when one exists so caps drop.
@@ -825,7 +825,7 @@ public final class WorkspaceState: ObservableObject {
   }
 
   public func syncReadAttention() async {
-    // Behind the Threads view the room is off screen (row 24f1).
+    // Behind the Threads view the room is off screen.
     guard !sidebar.showsThreadsView, let room = rooms.first(where: { $0.id == transcriptRoomId }) else { return }
     let content = readContent
     // Background reads stay silent; only a dead session needs action, and `request` signs that out.
@@ -1030,7 +1030,7 @@ public final class WorkspaceState: ObservableObject {
   }
 }
 
-/// History gap rows (row 04a): the page between two loaded ranges that a jump left apart. The room's
+/// History gap rows: the page between two loaded ranges that a jump left apart. The room's
 /// `TranscriptSession` loads them, one after another; the row's state lives in `RoomTimeline.boundaryLoads`.
 public extension WorkspaceState {
   /// A gap row scrolled into or out of view (web's `useLoadWhenVisible`):

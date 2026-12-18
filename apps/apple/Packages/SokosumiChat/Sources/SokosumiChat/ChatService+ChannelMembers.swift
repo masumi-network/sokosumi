@@ -1,7 +1,7 @@
 import CoreAPI
 import Foundation
 
-/// Incremental Channel membership (SOK-1258). Core owns the permission matrix and the Soko Bot cascade; its messages
+/// Incremental Channel membership. Core owns the permission matrix and the Soko Bot cascade; its messages
 /// surface as-is. These are organization Channel operations, so the organization header is always sent.
 public extension ChatService {
   /// `POST /chats/rooms/{id}/members`: adds without removing; members already present are no-ops.

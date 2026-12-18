@@ -40,7 +40,7 @@ private func ids(_ readers: [RoomReader]) -> [String] {
   readers.map(\.participant.id)
 }
 
-/// Row 31b1: web's `useRoomReadReceipts`, `seenByReadersFor` and `seenByPendingFor`, fixed ids and times.
+/// Web's `useRoomReadReceipts`, `seenByReadersFor` and `seenByPendingFor`, fixed ids and times.
 struct RoomReadReceiptsTests {
   @Test func seedsReadersFromThePayloadMostRecentFirst() throws {
     let receipts = try receipts([member("user-a", at(0)), member("user-b", at(120)), member("user-c", nil)])
@@ -110,7 +110,7 @@ struct RoomReadReceiptsTests {
     #expect(receipts.readState(for: "user-a") == nil)
   }
 
-  /// Row 31b2, web `readStateFor`: what one roster row says. A read time (the later of payload and live mark),
+  /// Web `readStateFor`: what one roster row says. A read time (the later of payload and live mark),
   /// never-read, or silence — for the viewer, for anyone off the human roster and for a stranger's live mark.
   @Test func readStateSaysWhatARosterRowStates() throws {
     let receipts = try receipts(
@@ -188,7 +188,7 @@ struct RoomReadReceiptsTests {
   }
 }
 
-/// Row 31b1: the live half of web's `useRoomReadReceipts` — the open room's marks, never rewound.
+/// The live half of web's `useRoomReadReceipts` — the open room's marks, never rewound.
 @MainActor struct RoomReadMarksTests {
   private func marks() -> RoomReadMarks {
     let marks = RoomReadMarks()

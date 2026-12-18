@@ -26,7 +26,7 @@ struct RoomThreadOverviewTests {
     #expect(transport.requests.last?.request.path?.contains("cursor=older") == true)
   }
 
-  /// Row 24c: web asks for 50 threads on every page (`THREAD_LIST_PAGE_LIMIT`); Core's default is 20.
+  /// Web asks for 50 threads on every page (`THREAD_LIST_PAGE_LIMIT`); Core's default is 20.
   @Test func everyPageAsksForFiftyThreadsLikeWeb() async throws {
     let transport = TestTransport([
       (200, testMessagesPageBody(messages: [threadJSON(id: "first", unread: 1)], nextCursor: "older")),
@@ -41,7 +41,7 @@ struct RoomThreadOverviewTests {
     #expect(queries.map { $0.first { $0.name == "cursor" }?.value } == [nil, "older"])
   }
 
-  /// Row 24e: web's `handleLoadOlder` keeps a failed older page on its row (`olderFailed`), apart from the
+  /// Web's `handleLoadOlder` keeps a failed older page on its row (`olderFailed`), apart from the
   /// list's own error, and stops loading by itself until the reader retries; a retry that lands leaves the
   /// row idle, so loading on scroll resumes.
   @Test func aFailedOlderPageStaysOnItsRowAndARetryResumesPaging() async throws {
@@ -247,7 +247,7 @@ struct RoomThreadOverviewTests {
     #expect(transport.requests.map(\.request.method.rawValue) == ["GET", "POST", "GET"])
   }
 
-  /// Row 24c: web's `handleMarkAllRead` tells the room (`onAllThreadsLooked`: re-count the Threads trigger,
+  /// Web's `handleMarkAllRead` tells the room (`onAllThreadsLooked`: re-count the Threads trigger,
   /// post the room read) once Core accepted, then reloads the first page. The trigger's count is Core's
   /// re-count, not a zero the overview assumes: Mark all skips a muted thread with an unread mention.
   @Test func markAllReadReportsTheLookBeforeReloading() async throws {
@@ -363,7 +363,7 @@ struct RoomThreadOverviewTests {
     #expect(overview.nextCursor == nil && !overview.isLoading)
   }
 
-  /// Row 24h (SOK-1151): one read of `GET …/threads/unread-count` feeds the Threads trigger (how many Threads)
+  /// One read of `GET …/threads/unread-count` feeds the Threads trigger (how many Threads)
   /// and every reply bar (each Thread's unread replies); nothing is known until the room's first read lands.
   @Test func oneReadFeedsTheTriggerAndEveryReplyBar() async throws {
     let transport = TestTransport([

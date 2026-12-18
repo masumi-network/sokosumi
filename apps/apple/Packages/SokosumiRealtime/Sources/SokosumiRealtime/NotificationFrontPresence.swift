@@ -1,7 +1,7 @@
 import Foundation
 
 /// What the notifications channel must be told so it holds a presence
-/// member exactly while the app is in front of the reader (SOK-1090).
+/// member exactly while the app is in front of the reader.
 ///
 /// Core reads that member to decide whether a notification email goes now
 /// or waits its category's delay, so a member left behind holds every email

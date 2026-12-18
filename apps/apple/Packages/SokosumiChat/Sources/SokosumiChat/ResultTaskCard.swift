@@ -1,7 +1,7 @@
 import CoreAPI
 import Foundation
 
-/// Web `TaskCard` as a chat `task` result draws it (row 38f; web `result-previews.tsx` passes the preview's `task`
+/// Web `TaskCard` as a chat `task` result draws it (web `result-previews.tsx` passes the preview's `task`
 /// object to the Task board's card, non-compact and without a drag handle). Core captures the object when the turn
 /// records the result and does not refresh it on a later read, so the card shows the Task as it stood then.
 public struct ResultTaskCard: Equatable, Sendable {

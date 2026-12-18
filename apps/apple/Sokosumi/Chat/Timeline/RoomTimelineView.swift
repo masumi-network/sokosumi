@@ -103,13 +103,13 @@ import SwiftUI
       workspaces.openRoom.room.timeline.historicalAnchor != nil
     }
 
-    /// The mark the last jump left on the row it landed on (row 25b1). The open thread keeps its own.
+    /// The mark the last jump left on the row it landed on. The open thread keeps its own.
     private var jumpMark: JumpMark? {
       workspaces.openRoom.room.jumpTarget?.mark
     }
 
     /// The row a jump still has to scroll to. The Thread's parent a reply jump marked waits while the Thread covers the
-    /// room, because the rows behind it are not laid out (row 25c, user decision 2026-10-04).
+    /// room, because the rows behind it are not laid out (user decision 2026-10-04).
     private var scrollTarget: TranscriptSession.JumpTarget? {
       guard let target = workspaces.openRoom.room.jumpTarget, !target.hasLanded,
             !target.isCovered || workspaces.openRoom.thread.parent == nil else { return nil }
@@ -148,7 +148,7 @@ import SwiftUI
           guard let target = workspaces.openRoom.messageJump, target.roomId == roomId else { return }
           scroll.readOlder()
           if target.isThreadParent {
-            // Row 25c: the Thread's parent, marked now so its hold runs under the Thread; the room lands on it when
+            // The Thread's parent, marked now so its hold runs under the Thread; the room lands on it when
             // the Thread closes. It replaces a room jump still landing.
             workspaces.openRoom.room.markCovered(target.messageId)
           } else {
@@ -174,7 +174,7 @@ import SwiftUI
         })) {
           Button("OK", role: .cancel) {}
         } message: { Text(jumpError ?? "") }
-        // The room counts as read only at the end of its transcript (SOK-1481): tell the room whenever the list reaches
+        // The room counts as read only at the end of its transcript: tell the room whenever the list reaches
         // or leaves it, and again for each visit, which starts away from it. A list mounting where the Unread divider
         // is still to be placed is not at the end yet: it is about to move.
         .onChange(of: TranscriptEnd(visit: workspaces.openRoom.room.timeline.generation,
@@ -352,7 +352,7 @@ import SwiftUI
           .environment(\.transcriptScrollActivity, scrollActivity)
           .padding(.top, 8)
         }
-        // Row 25b2: the other rows step back while the mark holds.
+        // The other rows step back while the mark holds.
         .jumpSpotlight(for: jumpMark)
         .task {
           // Position after the lazy list mounts. A default initial bottom
@@ -361,7 +361,7 @@ import SwiftUI
                 !workspaces.openRoom.room.placesUnreadDivider else { return }
           proxy.scrollTo("timeline-bottom", anchor: .bottom)
         }
-        // Spec SOK-1481: a room with Room unread opens at its Unread divider, unless an explicit target took it. Asked
+        // A room with Room unread opens at its Unread divider, unless an explicit target took it. Asked
         // for the whole visit, not only as the list mounts: it can mount before the first page lands or before the
         // divider's row is laid out, and the room is not read while a placement waits.
         .onChange(of: workspaces.openRoom.room.unreadDividerPlacement(in: messages), initial: true) { _, placement in
@@ -477,7 +477,7 @@ import SwiftUI
       }
     }
 
-    /// Lands the waiting older page and puts the rows that were first back where they sat in the viewport (row 04). The
+    /// Lands the waiting older page and puts the rows that were first back where they sat in the viewport. The
     /// list does not do it by itself: its scroll position names the first row as the page lands, yet the reader ended up
     /// on the page's own first rows (a real trackpad, the paging harness, the CI runner).
     private func landWaitingPageInPlace() {
@@ -515,7 +515,7 @@ import SwiftUI
           scrollPosition.scrollTo(y: offset)
           guard await (try? Task.sleep(for: .milliseconds(50))) != nil, scrollActivity.isAtRest else { return }
         }
-        // A short unread run leaves the list at its end, which the room is read at (SOK-1481).
+        // A short unread run leaves the list at its end, which the room is read at.
         if let edges = firstRows.edges {
           scroll.cameToRest(at: edges, anchored: anchored)
         }
@@ -574,7 +574,7 @@ import SwiftUI
   }
 
   /// Where the transcript's first two rows sit in the viewport, and the row an older page's landing keeps in place
-  /// (M6, row 04). A plain object: the geometry callbacks write it on every change without updating the view.
+  /// (M6). A plain object: the geometry callbacks write it on every change without updating the view.
   @MainActor private final class FirstRowsPlacement {
     /// The list's edges, as the last geometry change reported them.
     var edges: TranscriptScrollEdges?

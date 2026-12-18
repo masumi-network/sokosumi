@@ -1,7 +1,7 @@
 import Foundation
 import UniformTypeIdentifiers
 
-/// Where a result output's bytes live in Core (row 38e2). Core writes each protected output's hrefs as web routes that
+/// Where a result output's bytes live in Core. Core writes each protected output's hrefs as web routes that
 /// proxy one Core content operation with the browser's session (`chat-result-preview.service.ts`); the app calls that
 /// operation itself with its bearer token. Anything else, such as a Drive file's or the Studio's web page, stays a
 /// web link.

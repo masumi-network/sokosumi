@@ -2,7 +2,7 @@ import Combine
 import CoreAPI
 import Foundation
 
-/// Web's `useOpenRoomUnreadRecheck` (row 07e): realtime can miss a message (an id envelope whose read the shared
+/// Web's `useOpenRoomUnreadRecheck`: realtime can miss a message (an id envelope whose read the shared
 /// cooldown held, an event a reattach dropped). The room list still counts it unread for the open room, and read
 /// attention never clears it, because it never reaches the transcript. So once the open room's count has held for
 /// `delay` after its last change, the room is asked for one explicit read. A newer signal restarts the wait; no

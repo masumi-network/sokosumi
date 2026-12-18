@@ -9,7 +9,7 @@ struct MessageMarkdownView: View {
   var room: Components.Schemas.ChatRoom?
   var channels: [ComposerChannel] = []
   var preparedDocument: MessageMarkdown?
-  /// Web `enableMermaid`: a message body draws `mermaid` fences; a pinned quote keeps them as code (row 10d).
+  /// Web `enableMermaid`: a message body draws `mermaid` fences; a pinned quote keeps them as code.
   var diagrams = true
   @EnvironmentObject private var workspaces: WorkspaceState
   @Environment(\.openURL) private var openURL
@@ -207,7 +207,7 @@ private struct MarkdownBlockView: View {
     }
   }
 
-  /// Embedded media splits out of the text; a file link stays a native link in it (row 15c).
+  /// Embedded media splits out of the text; a file link stays a native link in it.
   private func attachmentContent(_ text: AttributedString) -> some View {
     let segments = MessageAttachmentSegment.split(text).filter { segment in
       segment.attachment != nil

@@ -44,7 +44,7 @@ struct ConversationSidebarView: View {
     let partitioned = workspaces.sidebar.partitioned
     // Web lists pending invitations above joined external rooms, in every workspace.
     let invitations = workspaces.pendingInvitations.invitations
-    // Row 24f2: while the Unreads filter is on, one flat list stands in place of the sections.
+    // While the Unreads filter is on, one flat list stands in place of the sections.
     let unreadsFilter = workspaces.unreadsFilter
     VStack(spacing: 0) {
       List(selection: Binding<SidebarDestination?>(
@@ -319,7 +319,7 @@ struct ConversationSidebarView: View {
     }
   }
 
-  /// Web's Unreads filter (row 24f2): one flat list in place of Channels, External rooms, Directs and Archived,
+  /// Web's Unreads filter: one flat list in place of Channels, External rooms, Directs and Archived,
   /// each room in the place it first took in the pass and dimmed once read; with nothing unread, "All caught up"
   /// leads and "Read just now" names the rooms still listed. Pending invitations stay under External, then a fixed
   /// Pinned group with every pin in the reader's order.
@@ -604,7 +604,7 @@ struct ConversationSidebarView: View {
           }
         }
         Spacer(minLength: 0)
-        // Web draws the row's one number in the badge's column (SOK-1147): the count takes the trailing
+        // Web draws the row's one number in the badge's column: the count takes the trailing
         // edge where the mention badge would stand, as on the Threads row. Without it the status keeps its
         // centred 20 pt column.
         HStack(spacing: 4) {
@@ -638,7 +638,7 @@ struct ConversationSidebarView: View {
     .tag(SidebarDestination.room(room.id))
   }
 
-  /// One List row per item: a room, one of its inset unread Threads, or its overflow row (row 24g2).
+  /// One List row per item: a room, one of its inset unread Threads, or its overflow row.
   @ViewBuilder
   private func sidebarItem(
     _ item: SidebarRoomListItem, @ViewBuilder room roomRow: (Components.Schemas.ChatRoom) -> some View
@@ -685,7 +685,7 @@ struct ConversationSidebarView: View {
     .selectionDisabled()
   }
 
-  /// Web's Threads entry (`ChatUnreadNavRows`, SOK-1159): opens the chat-level Threads view in the detail
+  /// Web's Threads entry (`ChatUnreadNavRows`): opens the chat-level Threads view in the detail
   /// column. It carries the one number a room row does, from the rooms alone: the mention badge where an
   /// unread Thread names the reader, the muted count of unread Threads otherwise, nothing at zero. The label
   /// is bold and full strength while any Thread is unread and muted at rest, like web's `THREADS_ROW_CLASS`.

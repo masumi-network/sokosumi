@@ -24,7 +24,7 @@
   }
 
   extension NativeWindowTests {
-    /// Row 15b: one viewer per message over that message's images, as web's `ImageViewer` over
+    /// One viewer per message over that message's images, as web's `ImageViewer` over
     /// `messageImageGallery`. The body renders in a real `MessageMarkdownView`; the viewer is the sheet
     /// a click on an image attaches. The three fixture images are SVGs of distinct shapes, so the sheet
     /// says which one it shows by the proportions of its green fill.

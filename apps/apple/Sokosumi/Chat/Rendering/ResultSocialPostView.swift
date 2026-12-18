@@ -6,9 +6,9 @@ import SwiftUI
 /// `App.Projects.SocialPosts.preview`).
 let chatSocialPostsTable = "ChatSocialPosts"
 
-/// Web `SocialPostPreview` (row 38g) as a chat `social_post` result draws it, in place of the whole result card: the
+/// Web `SocialPostPreview` as a chat `social_post` result draws it, in place of the whole result card: the
 /// post as the network's own feed shows it, X, LinkedIn and Instagram in their layouts and every other network in a
-/// neutral card. The engagement rows are decorative, as on web; the pictures load through Core like 38e2's outputs.
+/// neutral card. The engagement rows are decorative, as on web; the pictures load through Core like result outputs.
 struct ResultSocialPostView: View {
   let post: ResultSocialPost
 

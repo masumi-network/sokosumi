@@ -8,7 +8,7 @@
   import Testing
 
   extension NativeWindowTests {
-    /// Rows 31a and 31c: the room header in the window's title bar — the Channel glyph (matched as External), a
+    /// The room header in the window's title bar — the Channel glyph (matched as External), a
     /// Direct's message glyph or a Self Direct's face, the room's name and a Channel's topic — and the name as the
     /// button web's header title is, for a Channel and a group Direct.
     @MainActor struct RoomHeaderTests {
@@ -147,7 +147,7 @@
         return opened.actions
       }
 
-      /// Row 31c: web wraps the name in a button for a Channel and a group Direct (`room-header-chrome.tsx`:193-253);
+      /// Web wraps the name in a button for a Channel and a group Direct (`room-header-chrome.tsx`:193-253);
       /// a click on it asks for what `RoomHeaderIdentity` says the name opens.
       @Test(arguments: [
         TitleClick(room: RoomHeaderTests.room("launch", topic: "Weekly launch planning"), isOwnerOrAdmin: true, opens: .channelSettings),

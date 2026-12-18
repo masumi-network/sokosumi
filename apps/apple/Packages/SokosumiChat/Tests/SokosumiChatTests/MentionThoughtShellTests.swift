@@ -20,7 +20,7 @@ struct MentionThoughtShellTests {
     #expect(try await MentionThoughtShell(message: decode(shellRow(metadata: live))) == .thinking(startedAt: Date(timeIntervalSince1970: 1_700_000_000)))
     #expect(try await MentionThoughtShell(message: decode(shellRow(metadata: #"{"streaming":true,"mention_id":"mention_1"}"#))) == .thinking(startedAt: nil))
     #expect(try await MentionThoughtShell(message: decode(shellRow(metadata: #"{"streaming":true,"mention_id":"mention_1","thought_timing_ms":{"start":"0"}}"#))) == .thinking(startedAt: nil))
-    // Row 38a: web resolves the Thought view for a Soko Bot sender too (#5304).
+    // Web resolves the Thought view for a Soko Bot sender too (#5304).
     #expect(try await MentionThoughtShell(message: decode(shellRow(sender: sokoBotSender, metadata: live))) == .thinking(startedAt: Date(timeIntervalSince1970: 1_700_000_000)))
     // Answer filled, no mention id, not streaming, deleted or human sender: ordinary rows.
     #expect(try await MentionThoughtShell(message: decode(shellRow(content: "Done", metadata: live))) == nil)
@@ -32,7 +32,7 @@ struct MentionThoughtShellTests {
     #expect(try await MentionThoughtShell(message: decode(shellRow(metadata: nil))) == nil)
   }
 
-  /// Row 38a: web's row resolves the Thought view for coworker and Soko Bot senders
+  /// Web's row resolves the Thought view for coworker and Soko Bot senders
   /// (`room-message-row.tsx` `thoughtView`), never for a person or a deleted row.
   @Test func coworkersAndSokoBotsHaveTheThoughtView() async throws {
     let answered = #"{"mention_id":"mention_1","reasoning":[{"type":"reasoning","text":"Creating a Task"}]}"#
@@ -43,7 +43,7 @@ struct MentionThoughtShellTests {
   }
 
   /// The Soko Bot shell reads like a coworker's on the row, and since web #5617 the transcript
-  /// filter (`isMentionThoughtShell`) keeps it as it keeps a coworker's (row 38d).
+  /// filter (`isMentionThoughtShell`) keeps it as it keeps a coworker's.
   @Test func aSokoBotShellResolvesOnTheRowAndStaysInTheTranscript() async throws {
     let failed = #"{"mention_id":"mention_1","mention_failed":true,"in_reply_to_message_id":"source","soko_bot":{"turn_id":"turn_1"}}"#
     let thinking = #"{"streaming":true,"mention_id":"mention_1","reasoning":[{"type":"reasoning","text":"Creating a Task"}],"soko_bot":{"turn_id":"turn_1"}}"#

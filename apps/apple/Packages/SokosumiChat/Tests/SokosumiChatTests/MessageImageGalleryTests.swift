@@ -2,7 +2,7 @@ import Foundation
 import SokosumiChat
 import Testing
 
-/// Row 15b: web's Message image gallery (`messageImageGallery` in room-message-row.tsx) and the
+/// Web's Message image gallery (`messageImageGallery` in room-message-row.tsx) and the
 /// stepping of its `ImageViewer` (image-viewer.tsx). Fixed URLs; no clock or ids involved.
 struct MessageImageGalleryTests {
   private static func url(_ name: String) -> URL {
@@ -39,7 +39,7 @@ struct MessageImageGalleryTests {
   }
 
   /// Web classifies each link with `classifyFilePreview(...).isImage`: documents, audio and video
-  /// stay out; a code sample is text, not an attachment; a link after a list marker stays a link (row 15c).
+  /// stay out; a code sample is text, not an attachment; a link after a list marker stays a link.
   /// The Markdown image in the quote is embedded in the text, which Apple's gallery still takes.
   @Test func onlyImagesEnterTheGallery() {
     let gallery = MessageMarkdown("""

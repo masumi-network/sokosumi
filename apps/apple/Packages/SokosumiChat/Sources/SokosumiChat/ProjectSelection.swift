@@ -2,7 +2,7 @@ import CoreAPI
 import CryptoKit
 import Foundation
 
-/// The reply a project pick sends a Soko Bot (web `project-selection-message.tsx`, #5806; row 38h1), read back from
+/// The reply a project pick sends a Soko Bot (web `project-selection-message.tsx`, #5806), read back from
 /// any message's text so the room and the Thread draw it as the chosen project's chip, old messages included.
 public struct ProjectSelectionReply: Equatable, Sendable {
   public let projectId: String
@@ -54,7 +54,7 @@ public struct ProjectSelectionReply: Equatable, Sendable {
   }
 }
 
-/// Picking an option of a `project_selection` result (web `selectChatProjectAction`, row 38h1).
+/// Picking an option of a `project_selection` result (web `selectChatProjectAction`).
 public enum ProjectSelection {
   /// Web `JSON.stringify` for a string: quotes, backslashes and control characters escaped, everything else
   /// (`/` and non-ASCII included) literal.

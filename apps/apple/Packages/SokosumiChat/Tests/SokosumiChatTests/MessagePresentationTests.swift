@@ -81,7 +81,7 @@ struct MessagePresentationTests {
     #expect(membershipStatusText(messages[3]) == nil)
   }
 
-  /// SOK-1258: a roster change made by someone else names who acted; leaving yourself still reads "{name} left".
+  /// A roster change made by someone else names who acted; leaving yourself still reads "{name} left".
   @Test func membershipStatusRowNamesTheActor() async throws {
     let actor = "\"actor\":{\"id\":\"user_1\",\"name\":\"Andreas\"}"
     let messages = try await fetchTestMessages([

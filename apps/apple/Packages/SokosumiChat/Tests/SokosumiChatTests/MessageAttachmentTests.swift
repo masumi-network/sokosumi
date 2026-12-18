@@ -2,7 +2,7 @@ import Foundation
 @testable import SokosumiChat
 import Testing
 
-/// A quote's preview asks for every file link; the body's text keeps them links (row 15c).
+/// A quote's preview asks for every file link; the body's text keeps them links.
 @Test func attachmentLinksPreserveTextAndOccurrenceOrder() {
   let document = MessageMarkdown("Before [report](https://example.com/report.pdf) between [photo](https://example.com/photo.png?token=1) after")
   #expect(MessageAttachmentSegment.split(document.blocks[0].text).allSatisfy { $0.attachment == nil })

@@ -3,7 +3,7 @@ import SokosumiChat
 import SwiftUI
 
 /// Web `edit-channel-dialog.tsx`: the admin-only channel settings (name, topic, visibility) and Archive. Membership,
-/// guest access and Leave live in the members panel (SOK-1258).
+/// guest access and Leave live in the members panel.
 struct EditChannelView: View {
   let room: Components.Schemas.ChatRoom
   let save: (ChannelEditDraft) async throws -> Bool

@@ -1,7 +1,7 @@
 import CoreAPI
 import Foundation
 
-/// Web `SocialPostPreview` as a chat `social_post` result draws it (row 38g; web `result-previews.tsx` passes the
+/// Web `SocialPostPreview` as a chat `social_post` result draws it (web `result-previews.tsx` passes the
 /// preview's `social` object, the post's text and its image and video outputs). It stands in for the whole result card:
 /// no header, status, question, outputs list, recorded time or source link. Core captures the network, the connected
 /// account and the time with the result and does not refresh them on a later read; only the media are re-checked for

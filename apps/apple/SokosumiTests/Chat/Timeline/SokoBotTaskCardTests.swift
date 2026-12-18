@@ -11,7 +11,7 @@
   private typealias Person = Components.Schemas.ChatResultAvailable.TaskPayload.ParticipantsPayloadPayload
 
   extension NativeWindowTests {
-    /// Row 38f: a Soko Bot's `task` result draws web's Task card (`TaskCard` in `task-card.tsx`, as
+    /// A Soko Bot's `task` result draws web's Task card (`TaskCard` in `task-card.tsx`, as
     /// `result-previews.tsx` passes it) inside the result's header, question and footer. Words and controls come
     /// from the hosted view's accessibility nodes.
     @MainActor struct SokoBotTaskCardTests {

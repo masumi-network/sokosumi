@@ -9,7 +9,7 @@
   import Testing
 
   extension NativeWindowTests {
-    /// Row 32b2: with the caller's role unreadable, web's Archived section still lists its channels and each row offers
+    /// With the caller's role unreadable, web's Archived section still lists its channels and each row offers
     /// Restore alone (`organization-chat-list.client.tsx`, `canDeleteArchivedRooms` false). The rows load through the
     /// real `archivedChannels` and draw as the sidebar's Archived section draws them.
     @MainActor struct ArchivedChannelRowsTests {

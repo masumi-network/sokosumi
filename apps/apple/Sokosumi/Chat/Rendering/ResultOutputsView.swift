@@ -3,7 +3,7 @@ import CoreAPI
 import SokosumiChat
 import SwiftUI
 
-/// Web's outputs list under a result card (`result-previews.tsx`, row 38e2): a Studio generation's as large previews
+/// Web's outputs list under a result card (`result-previews.tsx`): a Studio generation's as large previews
 /// in two columns, every other result's in a wrapping row. Each output draws inline when web would and the app can
 /// load it, else as web's file row; Download follows when Core offers one.
 struct ResultOutputsView: View {
@@ -86,7 +86,7 @@ private struct ResultOutputView: View {
 
 /// A control that loads the output through the coordinator and hands the file to Quick Look or the save panel. While it
 /// loads it shows progress in its label; a failure says so in an alert with Core's message. Without a loader, or for
-/// an href that names no Core content operation (a web page), it opens the web link, as before row 38e2.
+/// an href that names no Core content operation (a web page), it opens the web link.
 private struct ResultOutputActionButton<Label: View>: View {
   enum Action {
     case preview

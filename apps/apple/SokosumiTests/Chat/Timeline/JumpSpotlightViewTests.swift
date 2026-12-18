@@ -6,7 +6,7 @@
   import Testing
 
   extension NativeWindowTests {
-    /// Row 25b2: while a list holds a jump mark, every other message row in it steps back (web's spotlight,
+    /// While a list holds a jump mark, every other message row in it steps back (web's spotlight,
     /// `chat-jump-dim` and `chat-jump-undim` in globals.css) and comes back when the mark ends. Read from pixels:
     /// the text of the rows away from the mark puts down less ink while it holds. GitHub's macOS runners turn
     /// Reduce Motion on, under which web casts no spotlight, so there the ink has to stay as it is.

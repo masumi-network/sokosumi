@@ -23,7 +23,7 @@ struct MessageAttachmentRunTests {
   }
 
   /// A rule between two lone links splits the run. A list or quote marker or a table pipe on a link's line keeps
-  /// that link a link (row 15c), so only a lone link before it is a card.
+  /// that link a link, so only a lone link before it is a card.
   @Test func structuralMarkersBreakRuns() {
     for (gap, runs) in [("\n\n---\n\n", [1, 1]), ("\n- ", [1]), ("\n> ", [1]), (" | ", [])] {
       let document = MessageMarkdown(link("a.png") + gap + link("b.png"))
@@ -81,7 +81,7 @@ struct MessageAttachmentRunTests {
     #expect(document.segments.last?.blocks.first?.text.runs.compactMap(\.link).first?.scheme == "sokosumi-channel")
   }
 
-  /// Row 31b3 (web `endsWithAttachmentRow`): the newest row keeps the Seen by corner clear when its body's last
+  /// Web `endsWithAttachmentRow`: the newest row keeps the Seen by corner clear when its body's last
   /// segment is a run of files — a picture, a document, media or a mix — whatever text came before it.
   @Test(arguments: [
     "[report.pdf](https://example.com/report.pdf)",

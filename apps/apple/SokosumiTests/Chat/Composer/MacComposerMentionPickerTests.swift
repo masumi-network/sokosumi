@@ -229,7 +229,7 @@
       #expect(!commands.handleSuggestionKey(36))
     }
 
-    /// Row 13's typed path: trigger detection, query tracking and dismissal are unchanged.
+    /// The typed path: trigger detection, query tracking and dismissal are unchanged.
     @Test func typedTriggerStillFiltersTracksAndDismisses() {
       let (input, commands) = composer("", selection: NSRange(location: 0, length: 0))
       type("@", into: input)

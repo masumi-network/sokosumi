@@ -34,7 +34,7 @@
         )
       }
 
-      /// The members panel's Add picker on an External channel (SOK-1258): it opens on the organization tab, loads the
+      /// The members panel's Add picker on an External channel: it opens on the organization tab, loads the
       /// roster once and lists only people and agents outside the Channel; the guest tab stays unloaded until chosen.
       @Test(arguments: [false, true])
       func rendersAddPickerWithNonMembersOnly(dark: Bool) async throws {

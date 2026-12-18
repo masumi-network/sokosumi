@@ -1,7 +1,7 @@
 import CoreAPI
 
 /// The thread overview's loaded threads divided under "Unread" and "Earlier", as web's
-/// `ThreadListPanel` divides them (row 24d).
+/// `ThreadListPanel` divides them.
 ///
 /// A partition of what is loaded, in Core's order: nothing extra is fetched, and Core lists unread
 /// threads first, so an older page only grows Earlier. A row moves when the overview loads again, never
