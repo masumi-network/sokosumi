@@ -15475,6 +15475,18 @@
           "aiSearchBots": {
             "title": "robots.txt bloquea bots de búsqueda con IA",
             "why": "robots.txt bloquea uno o más de los bots que las herramientas de búsqueda con IA (ChatGPT, Claude, Perplexity) usan para encontrar páginas, así que estas herramientas pueden no mostrar la página en sus respuestas. Si los bloqueas a propósito, no hace falta cambiar nada."
+          },
+          "formulaicProse": {
+            "title": "El texto suena genérico",
+            "why": "Los lectores y los evaluadores de calidad pueden interpretar las frases hechas como poco esfuerzo. Reescribe los pasajes con tus propias palabras y añade detalles que solo tú puedes dar."
+          },
+          "firstHandProof": {
+            "title": "No hay pruebas de primera mano en la página",
+            "why": "Los lectores y Google buscan señales de experiencia propia. Añade tus propias mediciones, resultados de pruebas o fotos, o enlaza a la fuente original."
+          },
+          "noAddedSubtopic": {
+            "title": "La página no aporta nada que falte en los primeros resultados",
+            "why": "La página cubre los mismos subtemas que las páginas que posicionan ahora. Añade una sección, una cifra o un resultado que esas páginas no tengan."
           }
         },
         "checkFound": "Lo que encontró la comprobación",
@@ -16119,7 +16131,9 @@
           "communities": "Comunidades y foros",
           "listings": "Directorios y listas",
           "skippedTitle": "Lugares omitidos ({count})",
-          "skippedHelp": "Sitios encontrados en los resultados de búsqueda que prohíben la promoción o no aceptan envíos.",
+          "skippedHelp": "Sitios de los resultados de búsqueda que el plan deja fuera, cada uno con su motivo.",
+          "skippedBanned": "Sus condiciones prohíben la promoción, por lo que no se recomienda la promoción directa",
+          "skippedTerms": "Condiciones",
           "emptyTitle": "Aún no hay lugares de promoción",
           "emptyBody": "Ejecuta una auditoría completa para encontrar comunidades, foros y directorios relevantes.",
           "draftReady": "Borrador listo",
@@ -16756,6 +16770,7 @@
         "showMore": "Mostrar la pregunta completa",
         "showLess": "Mostrar menos",
         "loadingHistory": "Cargando el chat",
+        "loadOlder": "Cargar auditorías anteriores",
         "placeholder": "Haz una pregunta",
         "suggestions": "Preguntas sugeridas",
         "privateShort": "Solo tú puedes leer este chat",
@@ -16999,7 +17014,8 @@
         "handoff": {
           "title": "{firstWave, plural, one {# paso prioritario listo} other {# pasos prioritarios listos}}",
           "progress": "{done} de {total} completados",
-          "openActions": "Abrir acciones"
+          "openActions": "Abrir acciones",
+          "moreSteps": "{count, plural, one {# paso más en Acciones} other {# pasos más en Acciones}}"
         },
         "thesisKicker": "Estrategia",
         "strategyOverviewKicker": "Resumen estratégico",
@@ -17008,7 +17024,18 @@
         "fallbackHeadlineSteps": "Empieza por {steps, plural, one {# paso prioritario} other {# pasos prioritarios}}",
         "fallbackSummary": "En {levers, plural, one {# área clave} other {# áreas clave}}, este plan prioriza {steps, plural, one {# acción ordenada} other {# acciones ordenadas}} para atender primero las señales más fuertes de la auditoría y convertir la demanda de búsqueda en resultados medibles.",
         "fallbackSummaryWithMore": "Primero {steps, plural, one {# paso} other {# pasos}}, en {levers, plural, one {# área clave} other {# áreas clave}}. Después {more, plural, one {queda # recomendación más} other {quedan # recomendaciones más}}.",
-        "signalFocusLink": "Foco: {lever}"
+        "signalFocusLink": "Foco: {lever}",
+        "focusAreas": {
+          "title": "Áreas de enfoque del plan",
+          "summary": "{areas, plural, one {# área de enfoque} other {# áreas de enfoque}} · {signals, plural, one {# señal} other {# señales}}",
+          "onHold": "en pausa"
+        },
+        "executiveSummary": "Resumen ejecutivo",
+        "why": {
+          "title": "En qué se basa",
+          "found": "Qué encontró la auditoría",
+          "focus": "Dónde se centra el plan"
+        }
       },
       "reportPlan": {
         "changedShort": "El primer paso ha cambiado desde el informe anterior.",
@@ -17207,15 +17234,12 @@
         "notComparable": "{reason, select, market {Sin comparar: otro mercado} rulebook {Sin comparar: pruebas cambiadas} pages {Sin comparar: otras páginas revisadas} other {Sin comparar con la revisión anterior}}",
         "stopKind": "{kind, select, audit_full {Auditoría} audit_lite {Revisión rápida} page_check {Revisión} serp {Posiciones} metrics {Métricas} links {Enlaces} other {Actualización}}",
         "deltaSince": "{change, number, ::sign-always} desde el {day}",
-        "timeline": "Cronología",
         "ruleIssues": "{count, plural, one {# problema de regla} other {# problemas de regla}}",
         "pageCheckClean": "Revisión de páginas · 0 problemas",
         "pageCheckIssues": "{count, plural, one {Revisión de páginas · # problema} other {Revisión de páginas · # problemas}}",
         "pageCheckSummary": "{count, plural, one {Revisión de páginas: # problema} other {Revisión de páginas: # problemas}}",
         "pageCheckPages": "{count, plural, one {# página} other {# páginas}}",
         "viewDetails": "Ver detalles",
-        "fullAuditOf": "Auditoría completa del {day}",
-        "checkOf": "Comprobación del {day}",
         "queuedSummary": "{pages, plural, one {Auditoría + # página} other {Auditoría + # páginas}}",
         "pagesChecked": "{count, plural, one {# página revisada} other {# páginas revisadas}}",
         "batch": {

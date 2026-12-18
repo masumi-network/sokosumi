@@ -15475,6 +15475,18 @@
           "aiSearchBots": {
             "title": "robots.txt sperrt KI-Suchbots",
             "why": "robots.txt sperrt einen oder mehrere der Bots, mit denen KI-Suchdienste wie ChatGPT, Claude oder Perplexity Seiten finden, diese Dienste zeigen die Seite also eventuell nicht in ihren Antworten. Wenn du sie absichtlich sperrst, musst du nichts ändern."
+          },
+          "formulaicProse": {
+            "title": "Der Text liest sich generisch",
+            "why": "Leser und Qualitätsprüfer können Standardformulierungen als geringen Aufwand werten. Formuliere die Passagen in eigenen Worten und ergänze Details, die nur du liefern kannst."
+          },
+          "firstHandProof": {
+            "title": "Kein Beleg aus eigener Erfahrung auf der Seite",
+            "why": "Leser und Google achten auf Zeichen eigener Erfahrung. Ergänze eigene Messungen, Testergebnisse oder Fotos, oder verlinke die Originalquelle."
+          },
+          "noAddedSubtopic": {
+            "title": "Die Seite ergänzt nichts, was den Top-Ergebnissen fehlt",
+            "why": "Die Seite behandelt dieselben Unterthemen wie die Seiten, die jetzt ranken. Ergänze einen Abschnitt, eine Zahl oder ein Ergebnis, das diese Seiten nicht haben."
           }
         },
         "checkFound": "Was die Prüfung gefunden hat",
@@ -16119,7 +16131,9 @@
           "communities": "Communities & Foren",
           "listings": "Verzeichnisse & Listen",
           "skippedTitle": "Übersprungene Orte ({count})",
-          "skippedHelp": "Websites aus den Suchergebnissen, die Werbung untersagen oder keine Einträge annehmen.",
+          "skippedHelp": "Websites aus den Suchergebnissen, die der Plan auslässt, jeweils mit Grund.",
+          "skippedBanned": "Die Nutzungsbedingungen untersagen Werbung, direkte Werbung wird daher nicht empfohlen",
+          "skippedTerms": "Bedingungen",
           "emptyTitle": "Noch keine Promotion-Orte",
           "emptyBody": "Starte ein vollständiges Audit, um relevante Communities, Foren und Verzeichnisse zu finden.",
           "draftReady": "Entwurf bereit",
@@ -16756,6 +16770,7 @@
         "showMore": "Ganze Frage zeigen",
         "showLess": "Weniger zeigen",
         "loadingHistory": "Chat wird geladen",
+        "loadOlder": "Ältere Audits laden",
         "placeholder": "Stell eine Frage",
         "suggestions": "Vorgeschlagene Fragen",
         "privateShort": "Nur du kannst diesen Chat lesen",
@@ -16999,7 +17014,8 @@
         "handoff": {
           "title": "{firstWave, plural, one {# Prioritätsschritt bereit} other {# Prioritätsschritte bereit}}",
           "progress": "{done} von {total} erledigt",
-          "openActions": "Aktionen öffnen"
+          "openActions": "Aktionen öffnen",
+          "moreSteps": "{count, plural, one {# weiterer Schritt unter Aktionen} other {# weitere Schritte unter Aktionen}}"
         },
         "thesisKicker": "Strategie",
         "strategyOverviewKicker": "Strategieübersicht",
@@ -17008,7 +17024,18 @@
         "fallbackHeadlineSteps": "Zuerst {steps, plural, one {# Prioritätsschritt} other {# Prioritätsschritte}} umsetzen",
         "fallbackSummary": "In {levers, plural, one {# Fokusbereich} other {# Fokusbereichen}} priorisiert dieser Plan {steps, plural, one {# geordnete Maßnahme} other {# geordnete Maßnahmen}}, um zuerst die stärksten Audit-Signale zu lösen und bestehende Suchnachfrage in messbare Ergebnisse zu verwandeln.",
         "fallbackSummaryWithMore": "{steps, plural, one {# Schritt kommt} other {# Schritte kommen}} zuerst, in {levers, plural, one {# Fokusbereich} other {# Fokusbereichen}}. {more, plural, one {# weitere Empfehlung folgt} other {# weitere Empfehlungen folgen}} danach.",
-        "signalFocusLink": "Fokus: {lever}"
+        "signalFocusLink": "Fokus: {lever}",
+        "focusAreas": {
+          "title": "Schwerpunkte des Plans",
+          "summary": "{areas, plural, one {# Schwerpunkt} other {# Schwerpunkte}} · {signals, plural, one {# Signal} other {# Signale}}",
+          "onHold": "zurückgestellt"
+        },
+        "executiveSummary": "Kurzfassung",
+        "why": {
+          "title": "Worauf das beruht",
+          "found": "Was das Audit gefunden hat",
+          "focus": "Worauf sich der Plan konzentriert"
+        }
       },
       "reportPlan": {
         "changedShort": "Seit dem letzten Bericht hat sich der erste Schritt geändert.",
@@ -17207,15 +17234,12 @@
         "notComparable": "{reason, select, market {Nicht verglichen: anderer Markt} rulebook {Nicht verglichen: Tests geändert} pages {Nicht verglichen: andere Seiten geprüft} other {Nicht mit der vorherigen Prüfung verglichen}}",
         "stopKind": "{kind, select, audit_full {Voll-Audit} audit_lite {Kurzprüfung} page_check {Seitenprüfung} serp {Rankings} metrics {Messwerte} links {Links} other {Update}}",
         "deltaSince": "{change, number, ::sign-always} seit {day}",
-        "timeline": "Verlauf",
         "ruleIssues": "{count, plural, one {# Regelproblem} other {# Regelprobleme}}",
         "pageCheckClean": "Seitencheck · 0 Regelprobleme",
         "pageCheckIssues": "{count, plural, one {Seitencheck · # Regelproblem} other {Seitencheck · # Regelprobleme}}",
         "pageCheckSummary": "{count, plural, one {Seitencheck: # Regelproblem} other {Seitencheck: # Regelprobleme}}",
         "pageCheckPages": "{count, plural, one {# Seite} other {# Seiten}}",
         "viewDetails": "Details ansehen",
-        "fullAuditOf": "Vollständiges Audit vom {day}",
-        "checkOf": "Prüfung vom {day}",
         "queuedSummary": "{pages, plural, one {Audit + # Seite} other {Audit + # Seiten}}",
         "pagesChecked": "{count, plural, one {# Seite geprüft} other {# Seiten geprüft}}",
         "batch": {

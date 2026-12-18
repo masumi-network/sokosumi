@@ -508,7 +508,7 @@ async function mountChecksAndAgent({
             <div className="bg-background text-foreground min-h-dvh p-4">
               <div className="space-y-4">
                 <div data-testid="checks-wrapper">
-                  <SeoRuns model={model} shown startCompact={false} />
+                  <SeoRuns model={model} shown />
                 </div>
                 <SeoAgentHome model={model} />
               </div>

@@ -24,6 +24,7 @@ import {
   pageDetailLines,
   pageDetailReferences,
   plainNote,
+  plainNoteHidesLines,
   seoCheckedAt,
   seoOverviewModel,
   toolRangeFit,
@@ -242,7 +243,7 @@ function PageDetail({
           ) : null}
         </>
       )}
-      {titled ? (
+      {titled && !plainNoteHidesLines(plain.key) ? (
         // The check's own lines stay one click away; the title and why say what they mean.
         <details className="text-muted-foreground text-xs">
           <SeoFoldSummary className="py-1.5">

@@ -12,6 +12,7 @@ import type { SeoSiteHealthJumpTarget } from "./seo-actions-queue-model";
 import { SeoActionsUnified } from "./seo-actions-unified";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoActionsExport } from "./seo-export-model";
+import { SeoPlanFocusAreas } from "./seo-plan-focus-areas";
 import {
   seoActionLever,
   seoEvidenceLever,
@@ -179,6 +180,15 @@ export function SeoActions({
           ))}
         </fieldset>
       </div>
+
+      {/* The plan's reasoning, folded: the chat keeps a short summary, the detail stands by its actions. */}
+      {activeSection === "fixes" && planMessage ? (
+        <SeoPlanFocusAreas
+          model={model}
+          message={planMessage}
+          report={selectedPlan.report}
+        />
+      ) : null}
 
       {activeSection === "fixes" ? (
         <SeoActionsUnified

@@ -2,7 +2,7 @@
 
 import type { ProjectSeoAction } from "@sokosumi/core-client";
 import { seoIssueKey } from "@sokosumi/utils";
-import { ArrowRight, Play, Plug, Plus, X } from "lucide-react";
+import { ArrowRight, ChevronUp, Play, Plug, Plus, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Fragment, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -391,6 +391,24 @@ export function SeoActionsUnified({
               {t("actions.queue.furtherActions", { count: restCount })}
             </SeoFoldSummary>
             {worklist}
+            {/* A long list ends far from its head: the reader closes it where the reading ends. */}
+            <div className="px-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={(event) => {
+                  const fold = event.currentTarget.closest("details");
+                  if (!fold) return;
+                  fold.open = false;
+                  const head = fold.querySelector("summary");
+                  head?.focus({ preventScroll: true });
+                  head?.scrollIntoView({ block: "nearest" });
+                }}
+              >
+                {t("overview.showLess")}
+                <ChevronUp />
+              </Button>
+            </div>
           </details>
         ) : (
           worklist

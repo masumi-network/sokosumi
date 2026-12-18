@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRight, ChevronLeft, Eye, Info } from "lucide-react";
+import { ArrowUpRight, Eye, Info } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { seoIndexHref } from "../seo-href";
 import { seoAuditNameIsHome } from "./seo-audit-name";
 import { SeoPagePicker } from "./seo-scope-bar";
+import { useSeoFindSlot } from "./seo-searchable-content";
 import { SeoPageLink } from "./seo-shared";
 import { savedSeoStatistics } from "./seo-statistics-model";
 import { SeoWorkspaceMenu } from "./seo-workspace-menu";
@@ -17,8 +18,9 @@ import type { SeoReportFileProps } from "./use-seo-report-files";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /**
- * The header over the tabs: the way back, the audit name with Find and the "..." menu, the pages line, and the
- * notices that hold on every tab. The checks card and the tabs follow it.
+ * The header over the tabs, on one line: the way back, the audit name and the pages on the left; the controls of
+ * Find, the controls of the checks card and the "..." menu on the right. The notices that hold on every tab follow it, then the
+ * checks card and the tabs.
  */
 export function SeoWorkspaceHeader({
   model,
@@ -27,6 +29,7 @@ export function SeoWorkspaceHeader({
   unavailable,
   pagePicker,
   datesButton,
+  actions,
   checksCard,
 }: {
   model: SeoWorkspaceModel;
@@ -37,11 +40,14 @@ export function SeoWorkspaceHeader({
   pagePicker: boolean;
   /** The closed date filter beside the page picker, when the timeline does not hold it. */
   datesButton: ReactNode;
+  /** The controls of the checks card: "Other dates" and the run, after Find. */
+  actions?: ReactNode;
   /** The checks card follows: the header keeps its room over it. */
   checksCard: boolean;
 }) {
   const t = useTranslations("App.Seo");
   const tSearch = useTranslations("App.PageSearch");
+  const findSlot = useSeoFindSlot();
   // The notices under the header; any of them keeps the full room over the timeline.
   const historyNotice = !unavailable && model.data.history.limited;
   const readOnlyNotice = !model.data.availableActions.canEdit;
@@ -62,33 +68,31 @@ export function SeoWorkspaceHeader({
   );
   return (
     <>
-      {/* The actions sit on the title row, centred to it, and the pages line has its own row under both: the
-          header is as tall on every tab, on every screen. */}
-      {/* The checks card stands as far under the header as the tabs stand under the card: 20 px, 16 px on a phone,
-          where the room pushed the tabs down on every tab. A notice or an alert under the header keeps the full
-          room. */}
+      {/* One line holds the way back, the title, the pages and every action; it wraps on a narrow screen, the
+          actions to the right of their own row. */}
+      {/* The checks card stands close under the header, as one block with it: 12 px. A notice or an alert under
+          the header keeps the full room. */}
       <div
         className={cn(
-          "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1",
-          checksCard &&
-            !noticeShown &&
-            !model.result.isError &&
-            "mb-5 max-sm:mb-4",
+          "flex flex-wrap items-center gap-x-4 gap-y-2",
+          checksCard && !noticeShown && !model.result.isError && "mb-3",
         )}
       >
-        <div className="contents">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <Link
             href={seoIndexHref(listProjectId)}
-            // A way back, not a link in a sentence: a chevron and quiet words, no underline. The chevron hangs
-            // left, so the words start where the title starts.
-            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring hit-area -ms-1 col-span-2 mb-1 inline-flex w-fit items-center gap-0.5 justify-self-start rounded-sm text-sm transition-colors outline-none focus-visible:ring-2 max-sm:mb-1.5"
+            // A way back, not a link in a sentence: quiet words, no underline. The slash after it says the title
+            // is a page under it.
+            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring hit-area rounded-sm text-sm whitespace-nowrap transition-colors outline-none focus-visible:ring-2"
           >
-            <ChevronLeft aria-hidden className="size-4" />
             {t("audits.all")}
           </Link>
+          <span aria-hidden className="text-muted-foreground text-sm">
+            /
+          </span>
           {model.data.auditName ? (
             // The one h1 of the page: the checks card and each section of a tab are h2 under it.
-            <h1 className="col-start-1 min-w-0 text-xl font-semibold break-words">
+            <h1 className="min-w-0 text-lg font-semibold break-words">
               {/* A name that is the host of the one page links that page itself: a line with its address under
                   it said the same thing twice. */}
               {homeTitle && scopePage ? (
@@ -115,7 +119,7 @@ export function SeoWorkspaceHeader({
             <h1 className="sr-only">{t("title")}</h1>
           )}
           {/* One page in view: its URL says more than a count. */}
-          <div className="col-span-2 row-start-3 min-w-0 empty:hidden">
+          <div className="ms-2 min-w-0 empty:hidden">
             {pagePicker ? (
               // Both narrow the view, so they stand on one line.
               <div className="flex flex-wrap items-center gap-x-4">
@@ -133,11 +137,16 @@ export function SeoWorkspaceHeader({
           </div>
         </div>
         {/* Find on this page has no row of its own: its field opens from here. */}
-        <div className="col-start-2 row-start-2 flex flex-nowrap items-center gap-1">
-          <ProjectFindButton
-            label={tSearch("find")}
-            className="md:inline-flex"
-          />
+        <div className="ms-auto flex flex-wrap items-center justify-end gap-x-1 gap-y-2">
+          {/* The field opens in the icon's place; the icon stays focusable (sr-only), so Escape can return to it. */}
+          <div className="group/find flex items-center">
+            <div ref={findSlot} className="contents" />
+            <ProjectFindButton
+              label={tSearch("find")}
+              className="md:inline-flex group-has-[input:not(:placeholder-shown)]/find:sr-only group-has-[[data-page-search-toolbar]:focus-within]/find:sr-only"
+            />
+          </div>
+          {actions}
           <SeoWorkspaceMenu
             listProjectId={listProjectId}
             versions={versions}

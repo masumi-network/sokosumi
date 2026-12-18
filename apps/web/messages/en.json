@@ -15475,6 +15475,18 @@
           "aiSearchBots": {
             "title": "robots.txt blocks AI search bots",
             "why": "robots.txt blocks one or more of the bots that AI search tools such as ChatGPT, Claude or Perplexity use to find pages, so these tools may not show the page in their answers. If you block them on purpose, nothing needs to change."
+          },
+          "formulaicProse": {
+            "title": "The text reads as generic",
+            "why": "Readers and quality raters can read stock phrasing as low effort. Rewrite the passages in your own words and add details only you can give."
+          },
+          "firstHandProof": {
+            "title": "No first-hand proof on the page",
+            "why": "Readers and Google look for signs of your own experience. Add your own measurements, test results or photos, or link to the original source."
+          },
+          "noAddedSubtopic": {
+            "title": "The page adds nothing the top results lack",
+            "why": "The page covers the same subtopics as the pages that rank now. Add a section, a figure or a result that those pages do not have."
           }
         },
         "checkFound": "What the check found",
@@ -16119,7 +16131,9 @@
           "communities": "Communities & forums",
           "listings": "Directories & lists",
           "skippedTitle": "Skipped places ({count})",
-          "skippedHelp": "Sites found in search results that ban promotion or do not accept submissions.",
+          "skippedHelp": "Sites from the search results that the plan leaves out, each with its reason.",
+          "skippedBanned": "Its terms ban promotion, so direct promotion is not recommended",
+          "skippedTerms": "Terms",
           "emptyTitle": "No promotion places yet",
           "emptyBody": "Run a full audit to find communities, forums and directories relevant to your site.",
           "draftReady": "Draft ready",
@@ -16756,6 +16770,7 @@
         "showMore": "Show full question",
         "showLess": "Show less",
         "loadingHistory": "Loading the chat",
+        "loadOlder": "Load older audits",
         "placeholder": "Ask a question",
         "suggestions": "Suggested questions",
         "privateShort": "Only you can read this chat",
@@ -16999,7 +17014,8 @@
         "handoff": {
           "title": "{firstWave, plural, one {# priority step ready} other {# priority steps ready}}",
           "progress": "{done} of {total} done",
-          "openActions": "Open actions"
+          "openActions": "Open actions",
+          "moreSteps": "{count, plural, one {# more step in Actions} other {# more steps in Actions}}"
         },
         "thesisKicker": "Strategy",
         "strategyOverviewKicker": "Strategy overview",
@@ -17008,7 +17024,18 @@
         "fallbackHeadlineSteps": "Focus on {steps, plural, one {# priority step} other {# priority steps}} first",
         "fallbackSummary": "Across {levers, plural, one {# focus area} other {# focus areas}}, this plan prioritizes {steps, plural, one {# ordered action} other {# ordered actions}} to address the strongest audit signals first and turn existing search demand into measurable results.",
         "fallbackSummaryWithMore": "{steps, plural, one {# step comes} other {# steps come}} first, across {levers, plural, one {# focus area} other {# focus areas}}. {more, plural, one {# more recommendation waits} other {# more recommendations wait}} after them.",
-        "signalFocusLink": "Focus: {lever}"
+        "signalFocusLink": "Focus: {lever}",
+        "focusAreas": {
+          "title": "Plan focus areas",
+          "summary": "{areas, plural, one {# focus area} other {# focus areas}} · {signals, plural, one {# signal} other {# signals}}",
+          "onHold": "on hold"
+        },
+        "executiveSummary": "Executive summary",
+        "why": {
+          "title": "What this is based on",
+          "found": "What the audit found",
+          "focus": "Where the plan focuses"
+        }
       },
       "reportPlan": {
         "changedShort": "Since the previous report, the first step has changed.",
@@ -17207,15 +17234,12 @@
         "notComparable": "{reason, select, market {Not compared: other market} rulebook {Not compared: tests changed} pages {Not compared: different pages checked} other {Not compared with the check before}}",
         "stopKind": "{kind, select, audit_full {Full audit} audit_lite {Quick check} page_check {Page check} serp {Rankings} metrics {Metrics sync} links {Links check} other {Update}}",
         "deltaSince": "{change, number, ::sign-always} since {day}",
-        "timeline": "Timeline",
         "ruleIssues": "{count, plural, one {# rule issue} other {# rule issues}}",
         "pageCheckClean": "Page check · 0 rule issues",
         "pageCheckIssues": "{count, plural, one {Page check · # rule issue} other {Page check · # rule issues}}",
         "pageCheckSummary": "{count, plural, one {Page check: # rule issue} other {Page check: # rule issues}}",
         "pageCheckPages": "{count, plural, one {# page} other {# pages}}",
         "viewDetails": "View details",
-        "fullAuditOf": "{day} full audit",
-        "checkOf": "{day} check",
         "queuedSummary": "{pages, plural, one {Full audit + # page} other {Full audit + # pages}}",
         "pagesChecked": "{count, plural, one {# page checked} other {# pages checked}}",
         "batch": {
