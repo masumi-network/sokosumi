@@ -43,4 +43,6 @@ With an active subscription and a calendar ready for the current plan, Core give
 
 **The owner should see** the counts on Today, Calendar and Chat, with a way to open a written draft or connect accounts. Show progress while Cuso plans or writes, and explain any delay and retry time. Calendar opens each finished post and shows `Generates <date>` and an optional "Generate now" beyond the rolling window.
 
+If an account's sign-in is gone at the provider (Composio answers that the connected account no longer exists, expired or is switched off), the first post to hit it stays scheduled, Channels shows "Reconnect" for that account and its later posts wait instead of failing one by one. A waiting post says "<network> needs reconnecting in Channels. This post goes out after you reconnect." When the owner reconnects, posts whose time has passed go out in their planned order, the first 15 minutes later and the rest 30 minutes apart. A post planned more than three days before the reconnect is marked missed for the owner to publish or reschedule.
+
 **Missing today:** a way for the owner to turn the old-print look off, or to pick the prints.

@@ -6,6 +6,7 @@ import {
   createComposioToolSession,
   executeComposioTool,
 } from "@/clients/social-post-providers/tools";
+import { isConnectionGone } from "@/helpers/social-post-publish-errors";
 import prisma from "@/lib/db/prisma";
 import { EVAL_CONNECTED_ACCOUNT_PREFIX } from "@/lib/evals/eval-social-account";
 import { recordCoreWarning } from "@/lib/evlog";
@@ -30,6 +31,35 @@ const FALLBACK_FIX =
 
 // A route and the publisher's background work both resolve tiers.
 const LOG_CONTEXT = { operation: "x_subscription_tier" };
+
+/**
+ * The account is gone at Composio: the connection is flagged for reconnect,
+ * as a failed publish flags it, so later lookups skip it. Only the flagging
+ * lookup warns; one that finds the flag already set says nothing.
+ */
+async function requestReconnect(connection: XConnection): Promise<void> {
+  try {
+    const flagged = await prisma.projectSocialConnection.updateMany({
+      where: { id: connection.id, status: "active" },
+      data: { status: "reauthorization_required" },
+    });
+    if (flagged.count === 0) return;
+    recordCoreWarning(LOG_CONTEXT, {
+      message: "Flagged an X connection for reconnect",
+      why: "Composio answered the tier lookup that the connected account is gone",
+      fix: "Nothing to do: Channels asks the owner to reconnect and the account's posts wait until then.",
+      details: { connection: { id: connection.id } },
+    });
+  } catch (error) {
+    recordCoreWarning(LOG_CONTEXT, {
+      message: "Could not flag an X connection for reconnect",
+      why: "The database update failed",
+      fix: "Nothing to do for one miss: the next lookup or publish flags it again. If it repeats, read the error under warnings[].cause.",
+      cause: error,
+      details: { connection: { id: connection.id } },
+    });
+  }
+}
 
 async function lookupXSubscriptionType(
   connection: XConnection,
@@ -65,6 +95,10 @@ async function lookupXSubscriptionType(
     });
     return null;
   } catch (error) {
+    if (isConnectionGone(error)) {
+      await requestReconnect(connection);
+      return null;
+    }
     // Composio's error can quote X's response: only its shape is logged.
     recordCoreWarning(LOG_CONTEXT, {
       message: "Could not read an X account's subscription tier",

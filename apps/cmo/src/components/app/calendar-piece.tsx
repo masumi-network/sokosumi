@@ -57,6 +57,15 @@ export function PieceState({
   /** Say why too, where there is room (the open post). */
   why?: boolean;
 }) {
+  if (notSent && status === "scheduled" && /reconnect/i.test(notSent)) {
+    // The account's sign-in is gone; Core holds the post until a reconnect.
+    return (
+      <span className="state">
+        <StatusDisc status="warn" decorative />
+        {why ? `Waiting. ${notSent}` : "Waiting for a reconnect"}
+      </span>
+    );
+  }
   if (notSent && status === "scheduled") {
     // A network paused our posting; Core moved the post on and retries it.
     return (

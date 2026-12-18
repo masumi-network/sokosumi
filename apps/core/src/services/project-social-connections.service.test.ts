@@ -34,6 +34,7 @@ const {
   socialConnectionIntentFindUniqueInTransactionMock,
   socialConnectionUpdateMock,
   socialConnectionUpdateManyMock,
+  socialPostFindManyMock,
   socialPostUpdateManyMock,
   transactionMock,
 } = vi.hoisted(() => ({
@@ -62,6 +63,7 @@ const {
   socialConnectionIntentFindUniqueInTransactionMock: vi.fn(),
   socialConnectionUpdateMock: vi.fn(),
   socialConnectionUpdateManyMock: vi.fn(),
+  socialPostFindManyMock: vi.fn(),
   socialPostUpdateManyMock: vi.fn(),
   transactionMock: vi.fn(),
 }));
@@ -107,6 +109,7 @@ const transactionClient = {
     update: socialConnectionUpdateMock,
   },
   socialPost: {
+    findMany: socialPostFindManyMock,
     updateMany: socialPostUpdateManyMock,
   },
   projectSocialConnectionAudit: {
@@ -230,6 +233,7 @@ describe("project social connections service", () => {
       createIntent("connect"),
     );
     socialConnectionAuditUpdateMock.mockResolvedValue({});
+    socialPostFindManyMock.mockResolvedValue([]);
     socialPostUpdateManyMock.mockResolvedValue({ count: 0 });
     transactionMock.mockImplementation(
       async (callback: (tx: typeof transactionClient) => Promise<unknown>) =>
@@ -1824,6 +1828,66 @@ describe("project social connections service", () => {
     expect(socialConnectionIntentDeleteMock).toHaveBeenCalledWith({
       where: { connectionId: CONNECTION_ID },
     });
+  });
+
+  it("sends the posts that waited for the reconnect, in order and spaced apart", async () => {
+    const now = new Date("2026-09-03T10:00:00.000Z");
+    socialConnectionIntentFindUniqueMock.mockResolvedValue(
+      createIntent("reconnect"),
+    );
+    socialConnectionIntentFindUniqueInTransactionMock.mockResolvedValue(
+      createIntent("reconnect"),
+    );
+    socialConnectionFindFirstMock.mockResolvedValue(socialConnection);
+    socialConnectionUpdateMock.mockResolvedValue({
+      ...socialConnection,
+      composioConnectedAccountId: CONNECTION_ID,
+      status: "active",
+    });
+    socialPostFindManyMock.mockResolvedValue([
+      { id: "first" },
+      { id: "second" },
+    ]);
+    const { finalizeProjectSocialConnection } = await import(
+      "./project-social-connections.service"
+    );
+
+    await finalizeProjectSocialConnection({
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      userId: USER_ID,
+      connectionId: CONNECTION_ID,
+    });
+
+    // Due posts only, and none planned more than three days ago.
+    expect(socialPostFindManyMock).toHaveBeenCalledWith({
+      where: {
+        socialConnectionId: SOCIAL_CONNECTION_ID,
+        status: "SCHEDULED",
+        scheduledAt: {
+          gte: new Date(now.getTime() - 3 * 24 * 60 * 60_000),
+          lte: new Date(now.getTime() + 60_000),
+        },
+      },
+      select: { id: true },
+      orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
+    });
+    const released = (id: string, minutes: number) => ({
+      where: { id, status: "SCHEDULED" },
+      data: {
+        scheduledAt: new Date(now.getTime() + minutes * 60_000),
+        nextAttemptAt: null,
+        attemptCount: 0,
+        lastError: null,
+        revision: { increment: 1 },
+      },
+    });
+    expect(socialPostUpdateManyMock).toHaveBeenCalledWith(
+      released("first", 15),
+    );
+    expect(socialPostUpdateManyMock).toHaveBeenCalledWith(
+      released("second", 45),
+    );
   });
 
   it("stores the profile and replaces the previous avatar on reconnect", async () => {
