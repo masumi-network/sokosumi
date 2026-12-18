@@ -1,4 +1,7 @@
+import "./cmo-entry.css";
+
 import type { Metadata } from "next";
+import { Dela_Gothic_One } from "next/font/google";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -26,6 +29,14 @@ import { CmoWordmark } from "./components/cmo-wordmark";
 // POST/RSC to /signin|/signup as 405 (Method Not Allowed). Auth entry must
 // stay fully dynamic — same opt-out as admin must-block gates.
 export const instant = false;
+
+const cmoDisplay = Dela_Gothic_One({
+  weight: "400",
+  subsets: ["latin"],
+  display: "swap",
+  preload: false,
+  variable: "--font-cmo-display",
+});
 
 const CMO_ICON = "/images/logos/cmo-xyz-icon.svg";
 
@@ -107,7 +118,11 @@ export default async function AuthLayout({
     <ClientMessageBoundary paths={AUTH_PAGE_MESSAGE_PATHS}>
       <div
         data-brand={brand}
-        className={cn("flex h-dvh gap-6", AUTH_SHELL_SAFE_AREA_PADDING_CLASS)}
+        className={cn(
+          "flex h-dvh gap-6",
+          AUTH_SHELL_SAFE_AREA_PADDING_CLASS,
+          brand === "cmo" && cmoDisplay.variable,
+        )}
       >
         <div className="flex h-full flex-1 flex-col gap-6">
           {carriesOAuthRequest ? (

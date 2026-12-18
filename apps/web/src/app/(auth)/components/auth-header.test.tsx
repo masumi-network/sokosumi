@@ -46,7 +46,13 @@ describe("AuthHeader", () => {
   ] as const)(
     "speaks as CMO.xyz on %s when it wears its look",
     (mode, title) => {
-      renderHeader({ mode, client: { ...CMO, brand: "cmo" } });
+      const { container } = renderHeader({
+        mode,
+        client: { ...CMO, brand: "cmo" },
+      });
+      expect(
+        container.querySelector('[data-cmo-welcome] > img[alt=""]'),
+      ).toHaveAttribute("src", "/images/logos/cmo-cuso-friendly.svg");
 
       expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
       expect(screen.getByText("Cuso runs your marketing.")).toBeInTheDocument();

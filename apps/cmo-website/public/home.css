@@ -168,9 +168,9 @@ header {
   .nav-login { padding: 0 10px; font-size: 13px; }
 }
 
-@media (max-width: 470px) {
-  body:has(#founder-town) .brand { flex-shrink: 1; min-width: 0; }
-  body:has(#founder-town) .nav-login { padding-inline: 1vw; font-size: clamp(11px, 3.3vw, 14px); }
+@media (max-width: 560px) {
+  .nav .brand { flex-shrink: 1; min-width: 0; }
+  .nav .nav-login { padding-inline: 1vw; font-size: clamp(11px, 3.3vw, 14px); }
 }
 
 /* Action buttons (official Iris hard offset shadow).

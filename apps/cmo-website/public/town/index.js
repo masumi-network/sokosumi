@@ -76,6 +76,7 @@ async function init() {
     row.append(button);
     return button;
   });
+  const portrait = find(".shop-portrait");
   const feeds = find(".feeds");
   const tabs = [...modal.querySelectorAll("[data-feed]")];
 
@@ -138,9 +139,12 @@ async function init() {
     modal.dataset.brand = item.id;
     for (const [index, suffix] of ["", "-2", "-3"].entries())
       modal.style.setProperty("--art" + index, 'url("/town/' + item.id + suffix + '.webp")');
+    portrait.style.backgroundPositionX = (current * 100) / (campaigns.length - 1) + "%";
     find("#title").textContent = item.name;
     find("#goal").textContent = item.goal;
     find("#busy").textContent = item.busy;
+    find("#example").textContent = item.example;
+    find(".intro").scrollTop = 0;
     find("#brand").textContent = item.brand;
     find("#byline").textContent = "@" + item.handle;
     find(".brandmark").innerHTML = icon(marks[item.id]);
@@ -183,6 +187,8 @@ async function init() {
     "wheel",
     (e) => {
       if (e.ctrlKey || feeds.contains(e.target)) return;
+      const intro = e.target.closest(".intro");
+      if (intro && intro.scrollHeight > intro.clientHeight) return;
       if (e.deltaY) feeds.scrollBy(0, e.deltaY * (e.deltaMode === 1 ? 16 : 1));
     },
     { passive: true },

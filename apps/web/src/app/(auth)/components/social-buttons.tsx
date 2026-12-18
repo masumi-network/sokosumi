@@ -167,7 +167,7 @@ export default function SocialButtons({
   };
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3" data-slot="auth-providers">
       {socialButtons
         .filter(({ key }) => key !== "twitter" || xSignInEnabled)
         .map((socialButton) => {

@@ -1,0 +1,139 @@
+/* Only the CMO email and provider steps have this header. */
+[data-brand="cmo"]:has([data-cmo-welcome]) {
+  container: cmo-auth / inline-size;
+  position: relative;
+  height: auto;
+  min-height: 100dvh;
+  overflow-wrap: anywhere;
+
+  & main > *,
+  & fieldset {
+    min-width: 0;
+  }
+
+  & :is(button, a) {
+    white-space: normal;
+  }
+
+  & > div {
+    min-width: 0;
+    height: auto;
+  }
+
+  & main {
+    max-width: max(25rem, 400px);
+    padding-block: clamp(0.25rem, 2svh, 1.5rem);
+  }
+
+  & [data-cmo-welcome] {
+    padding: 0 0 1.25rem;
+  }
+
+  & [data-cmo-welcome] > a {
+    position: absolute;
+    inset-inline-end: max(1.5rem, env(safe-area-inset-right));
+    top: max(0.875rem, env(safe-area-inset-top));
+    max-width: calc(100% - 11rem);
+    min-height: max(2.75rem, 44px);
+    margin: 0;
+    font-weight: 500;
+    line-height: 1.25;
+  }
+
+  @container cmo-auth (width < 15rem) {
+    & [data-cmo-welcome] > a {
+      position: static;
+      max-width: 100%;
+      margin-bottom: 0.5rem;
+    }
+  }
+
+  & [data-cmo-welcome] > a > img {
+    display: none;
+  }
+
+  & [data-cmo-welcome] > img {
+    width: clamp(4rem, 11svh, 6.5rem);
+    height: auto;
+    margin-bottom: 0.875rem;
+  }
+
+  & h1 {
+    font-family: var(--font-cmo-display), var(--font-inter), sans-serif;
+    font-weight: 400;
+    font-size: max(22px, clamp(1.375rem, 5.8vw, 1.75rem));
+    letter-spacing: -0.035em;
+    line-height: 1.18;
+  }
+
+  & [data-cmo-welcome] > p {
+    margin-top: 0.5rem;
+    font-size: max(1rem, 16px);
+  }
+
+  & [data-slot="auth-body"] {
+    gap: 1rem;
+    padding: 0;
+  }
+
+  &
+    input:is([type="email"], [type="text"], [type="password"]):not(
+      [aria-hidden],
+      [data-input-otp]
+    ),
+  & form :is(button[type="submit"], a[data-slot="button"]) {
+    min-height: max(3rem, 48px);
+    border-radius: var(--radius-sm);
+  }
+
+  &
+    input:is([type="email"], [type="text"], [type="password"]):not(
+      [aria-hidden],
+      [data-input-otp]
+    ) {
+    font-size: max(1rem, 16px);
+
+    &:not([aria-invalid="true"]) {
+      border-color: var(--foreground);
+    }
+  }
+
+  & input[type="email"]:not([aria-hidden]) {
+    padding-inline: 1rem;
+    text-align: start;
+  }
+
+  & form :is(button[type="submit"], a[data-slot="button"]) {
+    height: auto;
+    box-shadow: 3px 3px 0 var(--chart-1);
+    font-weight: 700;
+    font-size: max(0.875rem, 14px);
+
+    &:focus-visible {
+      outline: 2px solid var(--foreground);
+      outline-offset: 4px;
+    }
+  }
+
+  & [data-slot="auth-providers"] {
+    gap: 0.625rem;
+
+    & button {
+      height: auto;
+    }
+  }
+
+  & [data-slot="auth-body"] a:not([data-slot="button"]) {
+    font-weight: 600;
+  }
+}
+
+/* Override the third-party provider buttons in the layer before utilities. */
+@layer components {
+  [data-brand="cmo"] [data-slot="auth-providers"] button {
+    min-height: max(2.75rem, 44px) !important;
+    border-color: var(--border) !important;
+    font-weight: 500;
+    font-size: max(0.875rem, 14px) !important;
+  }
+}

@@ -7,6 +7,9 @@ const { redirectMock, getSessionMock, requestHeaders } = vi.hoisted(() => ({
   requestHeaders: new Map<string, string>(),
 }));
 
+vi.mock("next/font/google", () => ({
+  Dela_Gothic_One: () => ({ variable: "cmo-display" }),
+}));
 vi.mock("next/headers", () => ({
   headers: async () => ({
     get: (name: string) => requestHeaders.get(name) ?? null,
@@ -104,6 +107,9 @@ describe("AuthLayout", () => {
 
   it("links CMO's own imprint under a sign-in that came from CMO", async () => {
     await renderAt("/signin", CMO_REQUEST);
+    expect(screen.getByRole("main").closest('[data-brand="cmo"]')).toHaveClass(
+      "cmo-display",
+    );
     expect(screen.getByRole("link", { name: "imprint" })).toHaveAttribute(
       "href",
       "https://www.cmo.xyz/imprint",
