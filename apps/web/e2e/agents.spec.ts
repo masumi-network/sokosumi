@@ -60,8 +60,7 @@ test("a user opens an agent's profile from the gallery", async ({
   await expect(status.filter({ hasText: /^No agents match$/ })).toBeAttached();
   await search.fill(agent.name);
   await expect(status.filter({ hasText: /^1 agent matches$/ })).toBeAttached();
-  // A URL write drops a navigation that is still starting, so tap only after
-  // the page's own writes: the search query here, the section hash on a phone.
+  // The URL names the search, and on a phone the section in view.
   await expect(page).toHaveURL(
     (url) => url.searchParams.get("query") === agent.name,
   );
