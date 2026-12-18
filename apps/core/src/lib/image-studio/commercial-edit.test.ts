@@ -191,10 +191,12 @@ describe("commercial plates", () => {
       "Dialogue: 1,0:00:26.00,0:00:30.00,Card,,0,0,0,,nmkr.io · Try it today",
     );
 
-    const blankBrand = await runPreview("");
-    expect(blankBrand.captionsAss).toContain(
-      "Dialogue: 1,0:00:26.00,0:00:30.00,Card,,0,0,0,,Try it today",
-    );
-    expect(blankBrand.captionsAss).not.toContain("· Try it today");
+    for (const emptyBrand of ["", "   "]) {
+      const blankBrand = await runPreview(emptyBrand);
+      expect(blankBrand.captionsAss).toContain(
+        "Dialogue: 1,0:00:26.00,0:00:30.00,Card,,0,0,0,,Try it today",
+      );
+      expect(blankBrand.captionsAss).not.toContain("· Try it today");
+    }
   });
 });

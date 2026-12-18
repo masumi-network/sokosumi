@@ -105,8 +105,10 @@ import { RECRAFT_VECTOR_ENDPOINT } from "@/lib/image-studio/catalog-overrides";
 import {
   advanceFilm,
   briefSchema,
+  commercialEdit,
   commercialShots,
   creditsPerCommercialVideo,
+  FILM_FPS,
   type Film,
   fallbackFailedShotToGateway,
   filmCredits,
@@ -3581,7 +3583,13 @@ async function prepareCommercial(
     { ...settings, languageCode: story.languageCode, hookLine: story.hook },
   );
   step("voice_unavailable", "voice_limit");
-  const voiceLimit = brief.durationSeconds === 15 ? 9.25 : 19;
+  const payoffCut = commercialEdit(brief.durationSeconds).find(
+    (cut) => cut.source === "payoff",
+  );
+  if (!payoffCut) {
+    throw new Error("Missing payoff cut in commercial timeline");
+  }
+  const voiceLimit = payoffCut.start / FILM_FPS;
   if (
     !spoken.words.length ||
     spoken.words.at(-1)!.end > voiceLimit ||
