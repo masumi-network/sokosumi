@@ -199,12 +199,11 @@ describe("GitHub OIDC remote cache wiring", () => {
     assert.deepEqual(untested, []);
   });
 
-  it("runs the deploy child suite against PostgreSQL in Test Packages", async () => {
+  it("requires both PostgreSQL suites to pass in Test Packages", async () => {
     const ci = await readRepoFile(".github", "workflows", "ci.yml");
     const steps = jobBlock(ci, "packages").split(/\n+(?: {6}#[^\n]*\n)* {6}- /);
-    const files = [
+    const deploy = [
       "scripts/network-deploy/child.postgres.test.ts",
-      "scripts/network-deploy/legacy.postgres.test.ts",
       "scripts/network-deploy/ledger.postgres.test.ts",
       "scripts/network-deploy/supervisor.postgres.test.ts",
       "scripts/network-deploy/recovery.postgres.test.ts",
@@ -212,45 +211,69 @@ describe("GitHub OIDC remote cache wiring", () => {
       "scripts/network-deploy/resolve-move.postgres.test.ts",
       "scripts/network-deploy/apply-baselines.postgres.test.ts",
     ];
-    assert.ok(
-      steps.includes(
-        [
-          "name: Test Network deploy child against PostgreSQL",
-          "        if: env.DATABASE_STEPS == 'true'",
-          "        env:",
-          '          NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"',
-          "        run: |",
-          ...files.map((file) => `          test -f packages/database/${file}`),
-          `          pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false ${files.join(" ")}`,
-        ].join("\n"),
-      ),
-      "Test Packages must run the gated deploy files and fail on a missing match",
-    );
-  });
-
-  it("runs the baselines and drift suites against PostgreSQL in Test Packages", async () => {
-    const ci = await readRepoFile(".github", "workflows", "ci.yml");
-    const steps = jobBlock(ci, "packages").split(/\n+(?: {6}#[^\n]*\n)* {6}- /);
-    const files = [
+    const baselines = [
       "scripts/network-deploy/baseline-generator.postgres.test.ts",
       "scripts/network-deploy/drift.postgres.test.ts",
+      "scripts/network-deploy/legacy.postgres.test.ts",
     ];
-    assert.ok(
-      steps.includes(
-        [
-          "name: Test Network baselines against PostgreSQL",
-          "        if: env.DATABASE_STEPS == 'true'",
-          "        env:",
-          '          NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"',
-          "          PSQL: docker exec -i postgres psql",
-          "          PG_DUMP: docker exec postgres pg_dump",
-          "        run: |",
-          ...files.map((file) => `          test -f packages/database/${file}`),
-          `          pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false ${files.join(" ")}`,
-        ].join("\n"),
+    const step = steps.find((entry) =>
+      entry.startsWith(
+        "name: Test Network deploy and baselines against PostgreSQL\n",
       ),
-      "Test Packages must run the baselines and drift files and fail on a missing match",
     );
+    assert.ok(step);
+    assert.ok(step.includes("        if: env.DATABASE_STEPS == 'true'\n"));
+    assert.ok(
+      step.includes(
+        '          NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"\n',
+      ),
+    );
+    const script = step.split("        run: |\n")[1];
+    const command =
+      "--filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false";
+    const dir = await mkdtemp(path.join(tmpdir(), "network-ci-"));
+    try {
+      // Exercise the real shell and wait logic with each process failing in turn.
+      function runStep(cwd, deployCode, baselineCode) {
+        const pnpm = `
+          pnpm() {
+            echo "$PSQL|$PG_DUMP|$*"
+            if [[ -n "$PG_DUMP" ]]; then return ${baselineCode}; fi
+            return ${deployCode}
+          }
+        `;
+        return spawnSync("bash", ["-eo", "pipefail", "-c", pnpm + script], {
+          cwd,
+          env: { PATH: process.env.PATH, RUNNER_TEMP: dir },
+          encoding: "utf8",
+        });
+      }
+      for (const [deployCode, baselineCode] of [
+        [0, 0],
+        [1, 0],
+        [0, 1],
+        [1, 1],
+      ]) {
+        const result = runStep(repoRoot, deployCode, baselineCode);
+        assert.equal(result.status, deployCode || baselineCode, result.stderr);
+        assert.deepEqual(result.stdout.trim().split("\n").sort(), [
+          `docker exec -i postgres psql|docker exec postgres pg_dump|${command} --maxWorkers=1 ${baselines.join(" ")}`,
+          `||${command} ${deploy.join(" ")}`,
+        ]);
+      }
+      // Each missing file must fail before Vitest can silently omit it.
+      await mkdir(path.join(dir, "packages/database/scripts/network-deploy"), {
+        recursive: true,
+      });
+      for (const file of [...deploy, ...baselines]) {
+        const missing = runStep(dir, 0, 0);
+        assert.equal(missing.status, 1);
+        assert.equal(missing.stdout.trim(), `Missing ${file}`);
+        await writeFile(path.join(dir, "packages/database", file), "");
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("advisory jobs cover local env, CI config, and agent-db", async () => {
