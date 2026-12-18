@@ -1334,14 +1334,11 @@ describe.runIf(enabled)("connected calendar sync", () => {
             await options.afterCreate?.(composioAccountId);
             return id;
           },
-          list: async (cursor, msRemaining, accounts) => {
+          list: async (cursor, msRemaining) => {
             options.beforeList?.(cursor, msRemaining());
             const ids = [...triggers.keys()]
               .sort()
-              .filter((id) => !cursor || id > cursor)
-              .filter(
-                (id) => !accounts || accounts.includes(triggers.get(id)!),
-              );
+              .filter((id) => !cursor || id > cursor);
             const page = ids.slice(0, options.pageSize);
             return {
               items: page.map((id) => ({
@@ -1593,30 +1590,6 @@ describe.runIf(enabled)("connected calendar sync", () => {
       listing = false;
       expect(await followed.sync(UNTIMED)).toMatchObject({ subscribed: 2 });
       expect([...triggers.keys()].sort()).toEqual(first);
-    });
-
-    it("deletes a trigger that lands after a disconnect, its create unanswered", async () => {
-      const { composioAccountId: before } = await account();
-      let landLate = () => {};
-      const { followed, triggers, accounts } = notified({
-        beforeCreate: async (accountId) => {
-          if (accountId !== before) return;
-          // The account goes while the create is in flight; the create
-          // commits at Composio only after the run stopped waiting.
-          await reconnect();
-          landLate = () => triggers.set("ti_late", before);
-          throw new Error("cancelled");
-        },
-      });
-      expectCoreLog(
-        "warn",
-        "Composio did not take a calendar's change notifications",
-      );
-      await followed.sync(UNTIMED);
-      landLate();
-      expect(await followed.sync(UNTIMED)).toMatchObject({ unsubscribed: 1 });
-      expect(accounts()).not.toContain(before);
-      expect(await prisma.calendarTriggerCleanup.count()).toBe(0);
     });
 
     it("deletes the trigger of a member who left once the run finds its copy gone", async () => {
