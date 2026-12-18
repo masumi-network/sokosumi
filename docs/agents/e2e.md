@@ -18,7 +18,7 @@ Sign-up, the Soko Bot's first chat and three chat journeys run the same way: `on
 
 On a local stack, check that `apps/web/.env` and `apps/core/.env` do not name a remote database before starting it: `pnpm env:bootstrap` can copy one from the main checkout.
 
-The local stack lacks Vercel analytics scripts and working Ably credentials. Disposable users also have no Gravatar. The fixture checks console errors and browser 5xx responses, except for the analytics script 404 and MIME errors, avatar 404 and Ably auth 502 with its console messages. Every HTTP 500 fails. Journeys with many document loads use `collectPageErrors`, which leaves out the hydration error below 1024px.
+The local stack lacks Vercel analytics scripts and working Ably credentials. Disposable users also have no Gravatar. The fixture checks console errors and browser 5xx responses, except for the analytics script 404 and MIME errors, avatar 404 and Ably auth 502 with its console messages. Every HTTP 500 fails. Journeys with many document loads use `collectPageErrors`, which allows one hydration error per document load below 1024px.
 
 ## Run existing Vitest journeys
 

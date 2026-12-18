@@ -101,7 +101,10 @@ test("Reply privately quotes the message and keeps the Direct draft", async ({
   await draftBox.click();
   await draftBox.pressSequentially(DRAFT);
   // The composer stores a draft a moment after the last keystroke.
-  await owner.waitForTimeout(1500);
+  await owner.waitForFunction(
+    (draft) => Object.values(localStorage).some((v) => v.includes(draft)),
+    DRAFT,
+  );
   const directUrl = owner.url();
 
   // Back in the channel, Reply privately on the question.
@@ -113,11 +116,10 @@ test("Reply privately quotes the message and keeps the Direct draft", async ({
   const quote = owner.getByRole("status", { name: "Quoting Jonas Weber" });
   await quote.waitFor();
   const quoteText = await quote.innerText();
-  const draftText = await draftBox.innerText();
   const sentMessages = await owner.getByRole("article").count();
 
   assert.match(quoteText, /pricing section before Friday/);
-  assert.equal(draftText.trim(), DRAFT, "the Direct draft is kept");
+  await expect(draftBox, "the Direct draft is kept").toHaveText(DRAFT);
   assert.equal(sentMessages, 0, "nothing was sent");
   assert.deepEqual(errors, []);
 });
