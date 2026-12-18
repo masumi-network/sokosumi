@@ -172,10 +172,8 @@ import {
   type AuditChoice,
   GOOGLE_SOURCES,
   type GoogleSource,
-  googleAuditScope,
   googlePairCookie,
   missingGoogleSources,
-  selectedGoogleSources,
 } from "../lib/google-setup";
 import { INVITE_ONLY_NOTE, INVITE_ONLY_TITLE } from "../lib/invite-only";
 import { lastCusoCookie } from "../lib/last-cuso";
@@ -298,7 +296,6 @@ export interface OnboardFormState {
   websiteUrl: string;
   /** Where Cuso goes: an organization's id, or "" for a new organization. */
   organizationId?: string;
-  setupGoogle?: GoogleSource[];
   errors: { websiteUrl?: string; form?: string };
   /** Refused for an unpaid Cuso: where to continue with him instead. */
   unpaidCuso?: { href: string; businessName: string };
@@ -335,10 +332,6 @@ export async function onboard(
     attempt: previous.attempt + 1,
     websiteUrl: typed,
     organizationId,
-    setupGoogle:
-      testCopyOf || formData.has("skipGoogle")
-        ? []
-        : selectedGoogleSources(formData),
   };
 
   const timeZone = knownTimeZone(formData.get("timeZone"));
@@ -392,25 +385,7 @@ export async function onboard(
   const { projectId } = data.data;
   (await cookies()).set(...lastCusoCookie(projectId));
   revalidatePath("/");
-  const back = `/?project=${encodeURIComponent(projectId)}`;
-  const [first, second] = result.setupGoogle;
-  if (first) {
-    // The Project already exists. A connection error must never restart hiring.
-    const connection = await startGoogleSetup(
-      core,
-      data.data,
-      result.setupGoogle,
-      "research",
-      googleAuditScope(result.setupGoogle),
-    ).catch(() => null);
-    if (connection?.url) redirect(connection.url);
-    if (!connection || connection.error) {
-      redirect(
-        `${back}&from=research&measure=failed&retry=${second ? "both" : first}`,
-      );
-    }
-  }
-  redirect(back);
+  redirect(`/?project=${encodeURIComponent(projectId)}`);
 }
 
 /**
