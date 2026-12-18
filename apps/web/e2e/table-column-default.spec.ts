@@ -39,9 +39,7 @@ test("new rows start with a column's default value", async ({
   await expect(page).toHaveURL(/\/tables\/[^/?]+$/);
 
   const grid = page.getByRole("grid");
-  await expect(
-    grid.getByText("Ada Lovelace", { exact: true }).first(),
-  ).toBeVisible();
+  await expect(grid.getByText("Ada Lovelace", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Add column" }).click();
   const column = page.getByRole("dialog", { name: "Add column" });
@@ -72,9 +70,7 @@ test("new rows start with a column's default value", async ({
   });
   await expect(append.getByText("Fills: Name")).toBeVisible();
   await append.getByRole("button", { name: "Add 2 rows" }).click();
-  await expect(
-    grid.getByText("Grace Hopper", { exact: true }).first(),
-  ).toBeVisible();
+  await expect(grid.getByText("Grace Hopper", { exact: true })).toBeVisible();
   await expect(page.getByText("4 rows")).toBeVisible();
   await expect(isNew, "every new row starts as New").toHaveCount(3);
 

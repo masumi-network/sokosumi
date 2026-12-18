@@ -47,9 +47,7 @@ test("a user pastes spreadsheet rows onto a table", async ({
   await expect(page).toHaveURL(/\/tables\/[0-9a-f-]{36}/);
 
   const grid = page.getByRole("grid");
-  await expect(
-    grid.getByText("Sam Reid", { exact: true }).first(),
-  ).toBeVisible();
+  await expect(grid.getByText("Sam Reid", { exact: true })).toBeVisible();
 
   // Copied in another app; the page only receives the paste.
   await page.evaluate((text) => navigator.clipboard.writeText(text), COPIED);
@@ -62,13 +60,11 @@ test("a user pastes spreadsheet rows onto a table", async ({
     page.getByText("1 value didn't fit its column", { exact: false }),
   ).toBeVisible();
   for (const name of ["Lena Ortiz", "Priya Shah", "Tom Berg"]) {
-    await expect(grid.getByText(name, { exact: true }).first()).toBeVisible();
+    await expect(grid.getByText(name, { exact: true })).toBeVisible();
   }
-  await expect(
-    grid.getByText("Umbrella", { exact: true }).first(),
-  ).toBeVisible();
+  await expect(grid.getByText("Umbrella", { exact: true })).toBeVisible();
   // "lots" is not a number: left out, never guessed.
-  await expect(grid.getByText("lots", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("lots", { exact: true })).toHaveCount(0);
 
   await expectNoSidewaysScroll(page);
   expect(errors).toEqual([]);

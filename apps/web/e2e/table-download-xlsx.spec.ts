@@ -46,7 +46,7 @@ test("a user downloads a table as an Excel file", async ({
   await create.getByRole("button", { name: "Create table" }).click();
   await expect(page).toHaveURL(/\/tables\/[^/?]+$/);
   await expect(
-    page.getByRole("grid").getByText("Bäckerei Müller").first(),
+    page.getByRole("grid").getByText("Bäckerei Müller"),
   ).toBeVisible();
 
   await page.getByRole("button", { name: "Table options" }).click();
@@ -56,7 +56,7 @@ test("a user downloads a table as an Excel file", async ({
   ]);
   expect(download.suggestedFilename()).toBe("Expo leads.xlsx");
 
-  const zip = await JSZip.loadAsync(readFileSync((await download.path())!));
+  const zip = await JSZip.loadAsync(readFileSync(await download.path()));
   const sheet =
     (await zip.file("xl/worksheets/sheet1.xml")?.async("string")) ?? "";
   const workbook = (await zip.file("xl/workbook.xml")?.async("string")) ?? "";
