@@ -22,7 +22,17 @@
       "loading": "Cargando",
       "loadingCalendar": "Cargando calendario",
       "connections": "Conexiones",
-      "format": "Formato"
+      "format": "Formato",
+      "markdownBold": "Negrita (Cmd+B)",
+      "markdownItalic": "Cursiva (Cmd+I)",
+      "markdownCode": "Código",
+      "markdownLink": "Enlace",
+      "markdownHeading": "Encabezado",
+      "markdownBulletList": "Lista con viñetas",
+      "markdownNumberedList": "Lista numerada",
+      "markdownClearFormatting": "Quitar formato",
+      "markdownEnterDetails": "Escribe los detalles…",
+      "markdownEnterUrl": "Introduce la URL:"
     },
     "ContactMention": {
       "merged": "Este contacto se ha fusionado.",
@@ -6790,7 +6800,24 @@
           "organizationRequired": "Selecciona una organización"
         },
         "Detail": {
-          "noExpiry": "Sin caducidad"
+          "metaTitle": "Contrato empresarial",
+          "metaDescription": "Detalles del contrato empresarial",
+          "editDraft": "Editar borrador",
+          "contractDetails": "Detalles del contrato",
+          "creditsPerMonth": "Créditos al mes",
+          "creditsAmount": "{credits} créditos",
+          "seats": "Plazas",
+          "periods": "Periodos",
+          "oneTimeCredits": "Créditos únicos",
+          "oneTimeExpires": "Caducidad única",
+          "noExpiry": "Sin caducidad",
+          "paymentReference": "Referencia de pago",
+          "externalReference": "Referencia externa",
+          "activatedAt": "Activado el",
+          "canceledAt": "Cancelado el",
+          "contractEnds": "Fin del contrato",
+          "notes": "Notas",
+          "materializedPeriods": "Periodos generados"
         },
         "ChangeCredits": {
           "title": "Cambiar créditos por mes",
@@ -6801,6 +6828,63 @@
           "submit": "Guardar",
           "success": "Créditos por mes actualizados",
           "error": "No se pudieron actualizar los créditos por mes"
+        },
+        "backToList": "Volver a la lista",
+        "New": {
+          "title": "Nuevo contrato empresarial",
+          "metaDescription": "Crear un borrador de contrato empresarial",
+          "description": "Crea un borrador de contrato. La activación se realiza desde la página de detalles.",
+          "draftDetails": "Detalles del borrador"
+        },
+        "Edit": {
+          "metaTitle": "Editar contrato empresarial",
+          "metaDescription": "Editar un borrador de contrato empresarial",
+          "title": "Editar borrador de contrato",
+          "description": "Solo se pueden editar los borradores de contrato.",
+          "backToDetail": "Volver a los detalles"
+        },
+        "Periods": {
+          "empty": "No hay periodos para mostrar.",
+          "periodStart": "Inicio del periodo",
+          "periodEnd": "Fin del periodo",
+          "creditsToGrant": "Créditos a asignar",
+          "seats": "Plazas",
+          "status": "Estado"
+        },
+        "Activate": {
+          "title": "Activar contrato",
+          "description": "Activa el borrador de contrato y crea los saldos iniciales de derechos.",
+          "paymentReferenceLabel": "Referencia de pago (opcional)",
+          "paymentReferencePlaceholder": "ID de transferencia, número de pedido, etc.",
+          "cancel": "Cancelar",
+          "submit": "Activar",
+          "success": "Contrato activado",
+          "error": "No se pudo activar el contrato"
+        },
+        "Blocker": {
+          "title": "Activación bloqueada",
+          "subscriptionId": "ID de suscripción",
+          "stripeSubscription": "Suscripción de Stripe",
+          "plan": "Plan",
+          "scope": "Ámbito"
+        },
+        "Cancel": {
+          "trigger": "Cancelar contrato",
+          "title": "Cancelar contrato activo",
+          "description": "Marca el contrato como cancelado. Los derechos existentes siguen las reglas actuales del ciclo de vida en Core.",
+          "keepActive": "Mantener activo",
+          "success": "Contrato cancelado",
+          "error": "No se pudo cancelar el contrato"
+        },
+        "Preview": {
+          "title": "Previsualizar calendario",
+          "activationTimeLabel": "Fecha hipotética de activación",
+          "activationTimeHelper": "Obligatorio. La vista previa usa esta fecha de inicio; no se establece automáticamente en ahora.",
+          "submit": "Previsualizar calendario",
+          "activatedAt": "Activado el",
+          "contractEnds": "Fin del contrato",
+          "missingDate": "Selecciona una fecha de activación antes de previsualizar el calendario.",
+          "error": "No se pudo previsualizar el calendario"
         }
       },
       "Overview": {
@@ -10075,7 +10159,8 @@
           "missingCodeVerifier": "Por favor, introduce el verificador de código",
           "missingCredentials": "Se requiere el Client ID. Deja el Client Secret vacío para clientes públicos.",
           "invalidIssuer": "El valor iss en la URL no coincide con el servidor de autorización de este sitio. Usa la URL de callback devuelta en la respuesta de autorización sin modificar los parámetros de consulta.",
-          "tokenExchangeFailed": "No se pudo intercambiar el código de autorización por un token"
+          "tokenExchangeFailed": "No se pudo intercambiar el código de autorización por un token",
+          "copyFailed": "No se pudo copiar al portapapeles"
         },
         "clientIdLabel": "Client ID",
         "clientIdPlaceholder": "Introduce tu OAuth Client ID",
