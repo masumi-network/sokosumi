@@ -57,6 +57,22 @@ function extractGatewayCostUsd(providerMetadata: unknown): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
 
+function parseClaudeCreativeResult(
+  text: string,
+  providerMetadata: unknown,
+): ClaudeCreativeReviewResult {
+  const verdict = claudeCreativeVerdictSchema.parse(extractJsonObject(text));
+  const hasP0 = verdict.findings.some((f) => f.severity === "p0");
+  return {
+    pass: verdict.pass && !hasP0 && verdict.craftScore >= 7,
+    craftScore: verdict.craftScore,
+    summary: verdict.summary,
+    findings: verdict.findings,
+    costUsd: extractGatewayCostUsd(providerMetadata),
+    modelId: CLAUDE_CREATIVE_REVIEW_MODEL,
+  };
+}
+
 const STILL_CRITIQUE_RUBRIC = [
   "You are a ruthless, world-class Advertising Creative Director (Wieden+Kennedy / Mother / modern editorial poster craft) reviewing a finished social visual before it ships to a real brand's audience.",
   "Do NOT rubber-stamp 'clean but boring' work. Ask: would a real founder actually STOP scrolling on Instagram, X, or LinkedIn for this?",
@@ -87,13 +103,27 @@ const REEL_CRITIQUE_RUBRIC = [
   "You are given: (a) the post-subtitle beat-by-beat contact sheet from the actual final MP4, (b) Beat 1 at 375px phone width, (c) the Gemini Video+Audio playback report (which actually watched & listened to the MP4), (d) the spoken script & caption, and (e) recent Reels.",
   "Judge with real TikTok / Instagram Reels taste, NOT corporate slideshow standards:",
   "1. ugc_authenticity (p0 if cluttered/corporate): Does Beat 1 look like an authentic creator talking to camera, or is it ruined by triple-stacked text (corporate logo + giant static banner + dark subtitle box all fighting over the creator)? Subtitles must NEVER touch or clip the creator's chin, mouth, or eyes.",
-  "2. readability (p0 if unreadable): Are any product/site captures actually readable on a 375px phone? A shrunken desktop webpage with 4px text inside a vertical Reel is a p0: demand a mobile-viewport capture, zoomed crop, or real visual beat instead.",
-  "3. hook_strength (p0 if weak/boring): Does the opening 2-3 seconds visually and verbally stop a real founder mid-scroll? Does any beat waste time on static filler or show the human presenter as a frozen still photograph (`character_pose`) instead of live speaking motion or real B-roll/product footage? Flag any still/frozen presenter beat as p0.",
+  "2. readability (p0 if primary text/UI is unreadable): Are author overlays, subtitles, headlines, and any focal product UI readable on a 375px phone? Flag p0 if on-screen text/subtitles are cropped or garbled, or if a shrunken desktop webpage fills a beat with tiny illegible text (demand a portrait mobile-site-*.png scroll or swap to studio_scene/ai_video_clip/html_card). Do NOT p0 solely because minor secondary UI chrome inside an authentic screenshot is small.",
+  "3. hook_strength (p0 if weak/boring): Does the opening 2-3 seconds visually and verbally stop a real founder mid-scroll (treat minor voiceover phrasing tweaks as warn since spoken audio is vetted pre-render; reserve p0 for visual/structural weak openings or frozen frames)? Does any beat waste time on static filler or show the human presenter as a frozen still photograph (`character_pose`) instead of live speaking motion or real B-roll/product footage? Flag any still/frozen presenter beat as p0.",
   "4. brand_fit (p0 if stale/wrong): Is the closing CTA card crisp, modern, and accurate to the brief and brand palette? (Do not penalize real live buttons captured inside an authentic website screenshot; judge the author's own CTA, framing, and copy.)",
   "5. repetition (p0 if repetitive): Does this feel distinct from recentPieces?",
   "6. pacing / lip_sync (defer to Gemini report, elevate any real viewer-visible awkwardness to p0).",
-  "7. copy_clarity (p0 for confusing/cryptic on-screen hook or beat text; warn for caption-only tweaks since re-renders edit beats/hooks): Read the on-screen hook, spoken script, and caption as a cold stranger scrolling Reels/TikTok who has NEVER seen this product's dashboard. Flag unexplained internal personas/names, unexplained internal UI mechanics, or landing-page disclaimers.",
+  "7. copy_clarity (p0 ONLY for confusing/cryptic on-screen beat text or html_card copy that a beat re-render can change; warn—never p0—for spoken voiceover or feed caption wording tweaks since voiceover and caption are locked once rendered): Read the on-screen beat copy, spoken script, and caption as a cold stranger scrolling Reels/TikTok.",
+  "8. product_proof (p0 if the product is broken or missing on screen): Flag p0 when a product or site beat shows empty placeholder boxes, unloaded pictures or a mostly blank page, or stays on a part of the page that shows nothing the voiceover names. When the voiceover names a product screen or action that no beat shows, say so as warn (the edit can only show the captures it was given); p0 only when a registered product capture exists and the Reel never uses it.",
+  "9. empty_frame (p0): Flag p0 for any beat where more than half of the frame is one flat empty colour, such as a closing card whose content sits in the top third, and for a web address shown with its scheme ('https://www.example.com' instead of 'example.com').",
+  "10. hook_strength also covers Beat 1's on-screen line: p0 when it is a label or feature name ('No-code NFT minting') rather than a line that names the viewer's problem, makes a surprising claim or opens a question.",
+  "Score honestly. 9-10: you would repost it. 8: sharp and native, a stranger stops for it. 6-7: competent but forgettable, which is most first cuts: clean and readable is NOT 8. 5 or less: something a viewer would see as broken.",
   "If the Reel genuinely feels sharp, native, clean, readable, clear, and scroll-stopping (craftScore >= 8), return pass: true. Otherwise flag concrete p0 fixes so the director can repair the exact beats.",
+].join("\n");
+
+const SHORT_SCRIPT_CLARITY_RUBRIC = [
+  "You are a ruthless, world-class Short-Form Creative Director vetting ONE short-video script BEFORE voiceover synthesis and video rendering.",
+  "Read the hook, spoken voiceover, beat on-screen copy, and feed caption as a cold stranger scrolling Instagram Reels or TikTok who has NEVER seen this brand's dashboard or internal docs:",
+  "1. copy_clarity (p0 if confusing/cryptic/awkward): Does the opening sentence and full spoken script make 100% immediate, natural sense on its own? Flag p0 if it drops an unexplained first name or persona (e.g. 'Valt found a wallet issue' without explaining who/what Valt is), unexplained internal UI mechanics ('a link I sign', 'a draft card'), weird disclaimers, or awkward jargon where a viewer would ask 'wait, what does that mean?'",
+  "2. hook_strength (p0 if generic/flat): Does the hook contrast cleanly with the caption (never repeating the caption's opening sentence verbatim) and earn attention in 2 seconds? Flag p0 when the spoken first sentence or Beat 1's on-screen line is a label, a feature name or a product description ('No-code NFT minting', 'Meet your AI coworkers') instead of the viewer's own problem, a surprising claim or an open question, and when the product is not named or shown within the first half of the script.",
+  "3. brand_fit (p0 if ungrounded/wrong language): Are every claim, customer name, and metric strictly grounded in the brief/verified facts and written in the requested audience language?",
+  "4. repetition (p0 if repetitive): Does it avoid repeating the same opening line or example from recentPieces?",
+  "Flag p0 ONLY for real clarity/grounding blockers worth fixing BEFORE voice synthesis; if the script is self-contained, sharp, natural when spoken aloud, and grounded (craftScore >= 7), return pass: true.",
 ].join("\n");
 
 export async function reviewStillOrCarouselWithClaude(input: {
@@ -148,18 +178,68 @@ export async function reviewStillOrCarouselWithClaude(input: {
     abortSignal: input.abortSignal,
     messages: [{ role: "user", content }],
   });
-  const verdict = claudeCreativeVerdictSchema.parse(
-    extractJsonObject(res.text),
-  );
-  const hasP0 = verdict.findings.some((f) => f.severity === "p0");
-  return {
-    pass: verdict.pass && !hasP0 && verdict.craftScore >= 7,
-    craftScore: verdict.craftScore,
-    summary: verdict.summary,
-    findings: verdict.findings,
-    costUsd: extractGatewayCostUsd(res.providerMetadata),
-    modelId: CLAUDE_CREATIVE_REVIEW_MODEL,
-  };
+  return parseClaudeCreativeResult(res.text, res.providerMetadata);
+}
+
+/**
+ * Text-only pre-TTS review of a short-video script so clarity, grounding, or
+ * hook defects are repaired before audio synthesis and FFmpeg rendering.
+ */
+export async function reviewShortVideoScriptWithClaude(input: {
+  hook: string;
+  voiceover: string;
+  caption: string;
+  beatCopy?: readonly string[];
+  brief: string;
+  brandName: string;
+  contentLanguage?: string | null;
+  verifiedFacts?: readonly string[];
+  recentPieces?: readonly string[];
+  abortSignal?: AbortSignal;
+}): Promise<ClaudeCreativeReviewResult> {
+  const req = sokoBotModelRequest({
+    role: "judge",
+    model: CLAUDE_CREATIVE_REVIEW_MODEL,
+    purpose: "cmo",
+  });
+  const text = [
+    SHORT_SCRIPT_CLARITY_RUBRIC,
+    "",
+    `Brand: ${input.brandName}`,
+    input.contentLanguage ? `Audience language: ${input.contentLanguage}` : "",
+    `Brief: ${input.brief}`,
+    `On-screen hook: ${input.hook}`,
+    `Spoken voiceover: ${input.voiceover}`,
+    `Feed caption: ${input.caption}`,
+    input.beatCopy && input.beatCopy.length > 0
+      ? `Beat on-screen lines:\n${input.beatCopy.map((line) => `- ${line}`).join("\n")}`
+      : "",
+    input.verifiedFacts && input.verifiedFacts.length > 0
+      ? `Verified brand & brief facts:\n${input.verifiedFacts
+          .slice(0, 14)
+          .map((fact) => `- ${fact.slice(0, 500)}`)
+          .join("\n")}`
+      : "",
+    input.recentPieces && input.recentPieces.length > 0
+      ? `Recent pieces in this feed (DO NOT repeat opening or claim):\n${input.recentPieces
+          .slice(0, 10)
+          .map((p) => `- ${p.slice(0, 240)}`)
+          .join("\n")}`
+      : "",
+    "",
+    JSON_CONTRACT,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const res = await generateText({
+    ...req,
+    telemetry: { functionId: "cmo-claude-creative-review-short-script" },
+    maxOutputTokens: 900,
+    abortSignal: input.abortSignal,
+    messages: [{ role: "user", content: text }],
+  });
+  return parseClaudeCreativeResult(res.text, res.providerMetadata);
 }
 
 export async function reviewShortVideoCreativeWithClaude(input: {
@@ -222,18 +302,7 @@ export async function reviewShortVideoCreativeWithClaude(input: {
     abortSignal: input.abortSignal,
     messages: [{ role: "user", content }],
   });
-  const verdict = claudeCreativeVerdictSchema.parse(
-    extractJsonObject(res.text),
-  );
-  const hasP0 = verdict.findings.some((f) => f.severity === "p0");
-  return {
-    pass: verdict.pass && !hasP0 && verdict.craftScore >= 7,
-    craftScore: verdict.craftScore,
-    summary: verdict.summary,
-    findings: verdict.findings,
-    costUsd: extractGatewayCostUsd(res.providerMetadata),
-    modelId: CLAUDE_CREATIVE_REVIEW_MODEL,
-  };
+  return parseClaudeCreativeResult(res.text, res.providerMetadata);
 }
 
 export async function reviewTextPieceWithClaude(input: {
@@ -289,16 +358,5 @@ export async function reviewTextPieceWithClaude(input: {
     abortSignal: input.abortSignal,
     messages: [{ role: "user", content: text }],
   });
-  const verdict = claudeCreativeVerdictSchema.parse(
-    extractJsonObject(res.text),
-  );
-  const hasP0 = verdict.findings.some((f) => f.severity === "p0");
-  return {
-    pass: verdict.pass && !hasP0 && verdict.craftScore >= 7,
-    craftScore: verdict.craftScore,
-    summary: verdict.summary,
-    findings: verdict.findings,
-    costUsd: extractGatewayCostUsd(res.providerMetadata),
-    modelId: CLAUDE_CREATIVE_REVIEW_MODEL,
-  };
+  return parseClaudeCreativeResult(res.text, res.providerMetadata);
 }

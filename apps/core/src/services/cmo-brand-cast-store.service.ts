@@ -297,8 +297,22 @@ export function pickBrandCastCharacter(
   characters: readonly StoredBrandCastCharacter[],
   seedKey: string,
   angle?: string | null,
+  /** Presenters of the Project's last short videos, newest first. */
+  recentIds: readonly string[] = [],
 ): StoredBrandCastCharacter | null {
   if (characters.length === 0) return null;
+  // The presenter seen longest ago goes next, so one face never runs twice in
+  // a row while the cast has another. The angle and the hash only break ties.
+  if (recentIds.length > 0 && characters.length > 1) {
+    const lastSeen = (character: StoredBrandCastCharacter) => {
+      const index = recentIds.indexOf(character.id);
+      return index === -1 ? Number.POSITIVE_INFINITY : index;
+    };
+    const longest = Math.max(...characters.map(lastSeen));
+    characters = characters.filter(
+      (character) => lastSeen(character) === longest,
+    );
+  }
   const normalizedAngle = angle?.trim().toLowerCase() ?? "";
   const matched = normalizedAngle
     ? characters.filter((character) =>

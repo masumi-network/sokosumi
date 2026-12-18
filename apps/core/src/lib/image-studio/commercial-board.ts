@@ -104,12 +104,12 @@ export function commercialEdit(seconds: CommercialLength) {
           ["card", 60, 0],
         ]
       : [
+          // A launch film: the problem takes 7.5s, the real product 14s.
           ["hero", 42, 0],
-          ["obstacle", 84, 8],
-          ["hero", 66, 45],
-          ["detail", 84, 12],
-          ["demo", 120, 0],
-          ["proof", 120, 0],
+          ["obstacle", 72, 8],
+          ["detail", 66, 12],
+          ["demo", 180, 0],
+          ["proof", 156, 0],
           ["payoff", 108, 6],
           ["card", 96, 0],
         ];
@@ -154,6 +154,8 @@ export const filmSchema = z.object({
   /** Shots rescued via Vercel AI Gateway video fallback; one per film. */
   gatewayFallbacks: z.number().int().optional(),
   takes: z.array(takeSchema).min(1).max(8),
+  /** Set once the finished film was watched: what held it back from posting, or null. */
+  review: z.object({ blocked: z.string().nullable() }).optional(),
 });
 export type Film = z.infer<typeof filmSchema>;
 
