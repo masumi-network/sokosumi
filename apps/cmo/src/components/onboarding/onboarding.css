@@ -238,7 +238,10 @@ body:has(.cookie-panel) .ob-hire {
   overflow-x: clip;
 }
 
-.ob-main-centered {
+.ob-main-centered,
+/* Research is a short screen: it stays centred like the website step before
+   it, so a tall window does not leave it stranded at the top. */
+.ob-main:has(> .ob-site) {
   display: flex;
   flex-direction: column;
   justify-content: center;
