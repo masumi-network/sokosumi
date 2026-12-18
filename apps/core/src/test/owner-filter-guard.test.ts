@@ -1,18 +1,13 @@
 import { fileURLToPath } from "node:url";
 
-import { type Node, SyntaxKind } from "typescript/unstable/ast";
+import { type Node, SyntaxKind } from "typescript/ast";
 import {
   isIdentifier,
   isObjectLiteralExpression,
   isPropertyAssignment,
   isShorthandPropertyAssignment,
-} from "typescript/unstable/ast/is";
-import {
-  API,
-  type Project,
-  type Type,
-  TypeFlags,
-} from "typescript/unstable/sync";
+} from "typescript/ast/is";
+import { API, type Project, type Type, TypeFlags } from "typescript/sync";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 /**
@@ -170,7 +165,7 @@ function nullableOwnerFilters(fileNames: readonly string[]): string[] {
 describe("Owner filters", { timeout: 180_000 }, () => {
   beforeAll(() => {
     api = new API({ cwd: CORE_ROOT });
-    const snapshot = api.updateSnapshot({
+    const snapshot = api.createSnapshot({
       openProjects: [`${CORE_ROOT}tsconfig.json`],
     });
     const [opened] = snapshot.getProjects();
