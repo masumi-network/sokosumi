@@ -14,7 +14,8 @@ import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { buildFaviconCandidates } from "@/lib/utils/url";
-import { seoMoreActionsByLever } from "./seo-action-counts";
+import type { SeoTab } from "../seo-query";
+import { seoActionsByLever } from "./seo-action-counts";
 import { seoAuditName } from "./seo-audit-name";
 import { SeoAgentOrb } from "./seo-chat-turn";
 import { seoOverviewModel } from "./seo-overview-model";
@@ -250,6 +251,12 @@ export function SeoPlanBriefBubble({
     onNavigateToActions?.();
   };
 
+  const handleOpenTab = (tab: SeoTab) => {
+    void model.setFilters({ tab });
+    onNavigateToActions?.();
+  };
+  const actionsByLever = seoActionsByLever(model, message, reportText);
+
   const controls = compact ? undefined : planControls;
   // A quiet inline control in the kicker line: the full label is its name and its tooltip.
   const compareLabel = previousDateLabel
@@ -374,12 +381,18 @@ export function SeoPlanBriefBubble({
                 ) : null}
                 {/* The search numbers lead, as one row of figures: each opens the tab with the full view. The thesis reads them. */}
                 {compact ? null : searchFigures}
+                {/* Names what the sentence under it is, so the thesis does not start cold. */}
+                {executiveSummary ? (
+                  <p className="text-muted-foreground -mb-1.5 text-xs font-medium">
+                    {ui("planMessage.strategyLabel")}
+                  </p>
+                ) : null}
                 <h3
                   lang={usesLocalizedFallbackHeadline ? undefined : "en"}
                   ref={titleRef}
                   tabIndex={titleRef ? -1 : undefined}
                   // The plan's thesis is a full sentence, so it reads as lead text: title size made it a wall of bold.
-                  className="text-foreground focus-visible:outline-ring max-w-prose rounded-sm text-base leading-relaxed font-medium break-words focus-visible:outline-2"
+                  className="text-foreground focus-visible:outline-ring max-w-prose rounded-sm text-base leading-relaxed font-normal break-words focus-visible:outline-2"
                 >
                   {headline}
                 </h3>
@@ -407,6 +420,18 @@ export function SeoPlanBriefBubble({
                     ) : null}
                   </>
                 )}
+                {/* Right under the thesis: the facts it rests on. */}
+                {executiveSummary ? (
+                  <div className="pt-3 empty:hidden">
+                    <SeoPlanWhy
+                      part="found"
+                      message={message}
+                      actionsByLever={actionsByLever}
+                      onOpenTab={handleOpenTab}
+                      onOpenLever={handleOpenCategoryActions}
+                    />
+                  </div>
+                ) : null}
                 {planComparison && previousDateLabel ? (
                   <p
                     data-testid="seo-plan-compare-summary"
@@ -424,6 +449,17 @@ export function SeoPlanBriefBubble({
 
               {/* The steps come right after the headline: what to do next is the focus, the evidence follows. */}
               <div className="border-border min-w-0 border-t pt-7">
+                {/* The steps are their own section: its heading says what follows and how to use it. */}
+                {!supportingLead && message.steps.length > 0 ? (
+                  <div className="mb-4 space-y-1">
+                    <h4 className="text-foreground text-base font-medium">
+                      {ui("planMessage.nextSteps")}
+                    </h4>
+                    <p className="text-muted-foreground max-w-prose text-sm leading-relaxed">
+                      {ui("planMessage.followPlan")}
+                    </p>
+                  </div>
+                ) : null}
                 <SeoPlanHandoff
                   message={message}
                   // The sheet's summary lists the top steps too: without them it names a plan and shows none of it.
@@ -482,16 +518,10 @@ export function SeoPlanBriefBubble({
                 {executiveSummary ? (
                   <div className="border-border mt-5 border-t pt-5">
                     <SeoPlanWhy
+                      part="focus"
                       message={message}
-                      moreActionsByLever={seoMoreActionsByLever(
-                        model,
-                        message,
-                        reportText,
-                      )}
-                      onOpenTab={(tab) => {
-                        void model.setFilters({ tab });
-                        onNavigateToActions?.();
-                      }}
+                      actionsByLever={actionsByLever}
+                      onOpenTab={handleOpenTab}
                       onOpenLever={handleOpenCategoryActions}
                     />
                   </div>

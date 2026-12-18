@@ -425,6 +425,28 @@ describe("starting a short", () => {
     expect(speakVoiceoverMock).toHaveBeenCalledTimes(2);
   });
 
+  it("defers a short unpaid when the instance's temp directory is full, instead of failing it", async () => {
+    captureSitePageMock.mockRejectedValue(
+      Object.assign(new Error("ENOSPC: no space left on device, write"), {
+        code: "ENOSPC",
+      }),
+    );
+
+    const deferred = await createShortVideoJob({
+      ...CMO_INPUT,
+      format: "site_tour" as const,
+      pictures: { assetIds: [], fileIds: [] },
+    });
+
+    expect(speakVoiceoverMock).not.toHaveBeenCalled();
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+    expect(deferred.status).toBe("PENDING");
+    expect(jobUpdateManyMock).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: "job-1", status: "PENDING" }),
+      data: { submitAttempts: 0, submitLeaseAt: expect.any(Date) },
+    });
+  });
+
   it("defers a site-only short unpaid when no browser comes free, and recovery sends it once one does", async () => {
     const siteOnly = {
       ...CMO_INPUT,

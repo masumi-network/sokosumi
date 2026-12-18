@@ -51,6 +51,12 @@ function asPlanningRecord(raw: unknown): Record<string, unknown> {
   return {};
 }
 
+/** An approval that followed the reviewer's own rewrite; a regeneration clears it. */
+function wasEditedByReviewer(review: unknown): boolean {
+  const record = asPlanningRecord(review);
+  return record.status === "approved" && record.edited === true;
+}
+
 function isSocialPostProvider(value: string): value is SocialPostProvider {
   return Object.hasOwn(SOCIAL_POST_TEXT_LIMITS, value);
 }
@@ -336,14 +342,17 @@ export async function approveAdminCmoReviewPost(
       post,
       parseSocialPostMedia(post.media, post.id),
     );
+    const planning = asPlanningRecord(post.planning);
     const humanReview: SocialPostHumanReview = {
       status: "approved",
       reviewerName: REVIEWER_NAME,
       reviewedAt: now.toISOString(),
       note: null,
+      // Approving again keeps the mark of an earlier rewrite.
+      ...(wasEditedByReviewer(planning.humanReview) ? { edited: true } : {}),
     };
     const nextPlanning = {
-      ...asPlanningRecord(post.planning),
+      ...planning,
       humanReview,
     };
 
@@ -466,11 +475,18 @@ export async function rewriteAdminCmoReviewPost(
       post,
       parseSocialPostMedia(post.media, post.id),
     );
+    const changed =
+      (trimmedText !== undefined && trimmedText !== (post.text ?? "").trim()) ||
+      (nextFirstComment !== undefined &&
+        nextFirstComment !== (post.firstComment?.trim() || null));
     const humanReview: SocialPostHumanReview = {
       status: "approved",
       reviewerName: REVIEWER_NAME,
       reviewedAt: now.toISOString(),
       note: null,
+      ...(changed || wasEditedByReviewer(rawPlanning.humanReview)
+        ? { edited: true }
+        : {}),
     };
     const nextPlanning = {
       ...rawPlanning,

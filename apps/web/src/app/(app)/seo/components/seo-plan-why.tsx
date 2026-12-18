@@ -25,7 +25,7 @@ const LEVER_CLASS =
   "group hover:bg-accent focus-visible:ring-ring -mx-1.5 flex w-[calc(100%+0.75rem)] min-w-0 items-start gap-3 rounded-md px-1.5 py-1 text-left outline-none focus-visible:ring-2";
 
 const LINK_CLASS =
-  "text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring -me-1.5 inline-flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2";
+  "text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring -my-1 -me-2 inline-flex h-7 shrink-0 items-center gap-1 rounded-md ps-2 pe-1.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2";
 
 /**
  * What the executive summary rests on, under the first steps, as one block in view: what the audit found, then
@@ -34,18 +34,22 @@ const LINK_CLASS =
  */
 export function SeoPlanWhy({
   message,
-  moreActionsByLever,
+  actionsByLever,
   onOpenTab,
   onOpenLever,
+  part,
 }: {
   message: SeoPlanMessageModel;
-  /** The open actions outside the plan's steps, per focus area. */
-  moreActionsByLever: Partial<Record<SeoPlanLeverKey, number>>;
+  /** The rows the Actions tab lists under each focus area: the count here is the count behind the click. */
+  actionsByLever: Record<SeoPlanLeverKey, number>;
   onOpenTab: (tab: SeoTab) => void;
   onOpenLever: (lever: SeoPlanLeverKey) => void;
+  /** One half only: the chat shows what the audit found under the thesis and the focus areas under the steps. */
+  part?: "found" | "focus";
 }) {
   const ui = useTranslations("App.Seo");
   if (!message.levers.length && !message.insights.length) return null;
+  if (part === "found" && !message.insights.length) return null;
   // The plan names the focus areas it weighed. The others are listed after them, so every area's actions are one
   // click away.
   const areas = [
@@ -53,16 +57,18 @@ export function SeoPlanWhy({
       key: lever.lever,
       why: lever.why,
       held: lever.status !== "in_plan" || lever.allStepsDismissed,
-      steps: lever.stepCount,
     })),
     ...SEO_PLAN_LEVERS.filter(
       (key) => !message.levers.some((lever) => lever.lever === key),
-    ).map((key) => ({ key, why: "", held: false, steps: 0 })),
+    ).map((key) => ({ key, why: "", held: false })),
   ];
 
   return (
-    <div data-testid="seo-plan-why" className="min-w-0 space-y-5">
-      {message.insights.length > 0 ? (
+    <div
+      data-testid={part === "found" ? "seo-plan-found" : "seo-plan-why"}
+      className="min-w-0 space-y-5"
+    >
+      {part !== "focus" && message.insights.length > 0 ? (
         <section className="space-y-2">
           <h4 className="text-foreground text-sm font-medium">
             {ui("planMessage.why.found")}
@@ -117,46 +123,48 @@ export function SeoPlanWhy({
           </ul>
         </section>
       ) : null}
-      <section className="space-y-2">
-        <h4 className="text-foreground text-sm font-medium">
-          {ui("planMessage.why.focus")}
-        </h4>
-        <ul className="divide-border divide-y">
-          {areas.map((area) => {
-            const count = area.steps + (moreActionsByLever[area.key] ?? 0);
-            return (
-              <li key={area.key} className="py-2.5 first:pt-0 last:pb-0">
-                <button
-                  type="button"
-                  onClick={() => onOpenLever(area.key)}
-                  className={LEVER_CLASS}
-                >
-                  <span className="min-w-0 flex-1 space-y-0.5">
-                    <span className="text-foreground block text-sm font-medium">
-                      {ui(`planMessage.levers.${area.key}`)}
-                    </span>
-                    {area.why ? (
-                      <span
-                        lang="en"
-                        className="text-muted-foreground block text-xs leading-relaxed"
-                      >
-                        {area.why}
+      {part === "found" ? null : (
+        <section className="space-y-2">
+          <h4 className="text-foreground text-sm font-medium">
+            {ui("planMessage.why.focus")}
+          </h4>
+          <ul className="divide-border divide-y">
+            {areas.map((area) => {
+              const count = actionsByLever[area.key];
+              return (
+                <li key={area.key} className="py-2.5 first:pt-0 last:pb-0">
+                  <button
+                    type="button"
+                    onClick={() => onOpenLever(area.key)}
+                    className={LEVER_CLASS}
+                  >
+                    <span className="min-w-0 flex-1 space-y-0.5">
+                      <span className="text-foreground block text-sm font-medium">
+                        {ui(`planMessage.levers.${area.key}`)}
                       </span>
-                    ) : null}
-                  </span>
-                  <span className="text-muted-foreground group-hover:text-foreground mt-0.5 inline-flex shrink-0 items-center gap-0.5 text-xs tabular-nums">
-                    {area.held
-                      ? `${ui("planMessage.focusAreas.onHold")} · `
-                      : null}
-                    {ui("planMessage.focusAreas.actionCount", { count })}
-                    <ChevronRight aria-hidden className="size-3" />
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
+                      {area.why ? (
+                        <span
+                          lang="en"
+                          className="text-muted-foreground block text-xs leading-relaxed"
+                        >
+                          {area.why}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="text-muted-foreground group-hover:text-foreground mt-0.5 inline-flex shrink-0 items-center gap-0.5 text-xs tabular-nums">
+                      {area.held
+                        ? `${ui("planMessage.focusAreas.onHold")} · `
+                        : null}
+                      {ui("planMessage.focusAreas.actionCount", { count })}
+                      <ChevronRight aria-hidden className="size-3" />
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

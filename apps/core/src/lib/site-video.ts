@@ -1,8 +1,8 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { runFfmpeg } from "@/lib/ffmpeg";
+import { dropJobTempDir, takeJobTempDir } from "@/lib/temp-space";
 
 /** The video files a site capture keeps, and each one's file extension. */
 export const SITE_VIDEO_EXTENSIONS = {
@@ -74,7 +74,7 @@ export async function probeSiteVideo(
   extension: SiteVideoExtension,
 ): Promise<SiteVideoProbe> {
   const { default: sharp } = await import("sharp");
-  const cwd = await mkdtemp(path.join(tmpdir(), "site-video-"));
+  const cwd = await takeJobTempDir("site-video");
   const source = `source.${extension}`;
   const input = [
     ...["-xerror", "-protocol_whitelist", "file"],
@@ -128,6 +128,6 @@ export async function probeSiteVideo(
     );
     return { width, height, durationSeconds, hasAudio, poster, frame };
   } finally {
-    await rm(cwd, { recursive: true, force: true });
+    await dropJobTempDir(cwd);
   }
 }

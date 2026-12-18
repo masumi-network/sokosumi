@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { CAPTION_FONT_FAMILY, captionFontsDir, runFfmpeg } from "@/lib/ffmpeg";
@@ -15,6 +14,7 @@ import {
 import { videoMusicMix } from "@/lib/image-studio/talking-video-edit";
 import { generateGatewayVideoClip } from "@/lib/image-studio/video-gateway-fallback";
 import { VIDEO_LAYOUTS } from "@/lib/image-studio/video-layout";
+import { dropJobTempDir, takeJobTempDir } from "@/lib/temp-space";
 
 export const SHORT_VIDEO_WIDTH = 1080;
 export const SHORT_VIDEO_HEIGHT = 1920;
@@ -1107,7 +1107,7 @@ export async function renderShortVideoBeats(
   if (input.beats.length === 0) {
     throw new Error("Short video requires at least one beat.");
   }
-  const workDir = await mkdtemp(path.join(tmpdir(), "cmo-short-harness-"));
+  const workDir = await takeJobTempDir("cmo-short-harness");
   const accent = pickBrandAccent(input.brandColors);
   const logoAsset = pickShortVideoLogoAsset(input.assets);
   const studioGenerator =
@@ -1844,7 +1844,7 @@ export async function renderShortVideoBeats(
       audioSyncAudit,
     };
   } finally {
-    await rm(workDir, { recursive: true, force: true }).catch(() => {});
+    await dropJobTempDir(workDir);
   }
 }
 

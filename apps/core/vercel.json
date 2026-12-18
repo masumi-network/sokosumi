@@ -33,6 +33,11 @@
       "src": "^/(sync(?:/.*)?)$",
       "dest": "/api/sync",
       "transforms": [{ "type": "request.path", "op": "set", "args": "/$1" }]
+    },
+    {
+      "src": "^/favicon\\.ico$",
+      "has": [{ "type": "host", "value": "mcp.cmo.xyz" }],
+      "dest": "/cmo/favicon.ico"
     }
   ],
   "relatedProjects": [

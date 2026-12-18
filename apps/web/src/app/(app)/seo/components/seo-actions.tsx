@@ -7,7 +7,7 @@ import {
 } from "@/components/ui/segmented-control-classes";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
-import { useSeoFixesQueue } from "./seo-action-counts";
+import { seoActionsByLever, useSeoFixesQueue } from "./seo-action-counts";
 import type { SeoSiteHealthJumpTarget } from "./seo-actions-queue-model";
 import { SeoActionsUnified } from "./seo-actions-unified";
 import { SeoExportMenu } from "./seo-export-menu";
@@ -196,6 +196,8 @@ export function SeoActions({
           queue={queue}
           reportId={selectedPlan.report?.id}
           activeFocus={activeFocus}
+          focusCounts={seoActionsByLever(model, planMessage, result)}
+          focusTotal={queue.total}
           dismissedActions={dismissedActions}
           dismissedEvidence={dismissedEvidence}
           tracked={tracked}

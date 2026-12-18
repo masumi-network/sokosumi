@@ -1,3 +1,6 @@
+import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { ssrfSafeFetch, ssrfSafeStreamFetch } from "@sokosumi/net";
 import type { Browser, HTTPRequest, HTTPResponse, Page } from "puppeteer-core";
 
@@ -11,6 +14,7 @@ import {
   classifySiteHost,
   FIRST_PARTY_CRAWL_SUBDOMAINS,
 } from "@/lib/site-links";
+import { sweepStaleTemp } from "@/lib/temp-space";
 
 /** What one page looked like: its screenshot and the pictures on it. */
 export interface PageCapture {
@@ -187,12 +191,20 @@ async function launchBrowser(softwareRendering?: boolean): Promise<Browser> {
       })
     : import("@sparticuz/chromium-min").then(async ({ default: chromium }) => {
         chromium.setGraphicsMode = false;
+        await sweepStaleTemp();
+        const executablePath = await chromium.executablePath(
+          env.CHROMIUM_EXECUTABLE_URL,
+        );
+        // The downloaded pack stays beside what was unpacked from it, and
+        // nothing reads it again: the temp directory needs that room.
+        await rm(path.join(tmpdir(), "chromium-pack"), {
+          recursive: true,
+          force: true,
+        }).catch(() => undefined);
         return puppeteer.launch({
           args: [...chromium.args, ...args],
           headless: true,
-          executablePath: await chromium.executablePath(
-            env.CHROMIUM_EXECUTABLE_URL,
-          ),
+          executablePath,
         });
       });
   return launching.catch((error: unknown) => {

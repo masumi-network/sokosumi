@@ -7,7 +7,7 @@
 1. Connects TikTok in Channels, or on Launch when the strategy posts there.
 2. Asks in chat for a TikTok, or lets the month's strategy include them.
 3. Cuso writes the script and makes a presenter video, voiceover, site tour, top three list or photo slideshow. A voiceover can start from the script alone. Cuso checks the finished video before it appears in Chat or on the Calendar. If a shot or caption fails, he tries one correction and checks the new cut. He withholds a video that still fails.
-4. The video waits under "Waiting for you" in the Calendar, and in chat when it was asked for there. The owner watches it and can rewrite its caption or decline it.
+4. The video waits under "Waiting for you" in the Calendar, and in chat when it was asked for there. The owner watches it and can rewrite its caption or decline it. On the Calendar, Review opens the posting options without posting the video.
 5. To post it, the owner sees who it posts as and that everyone can see it, chooses whether comments, Duet and Stitch are allowed, ticks the confirmation of this video and of TikTok's Music Usage Confirmation, and presses Post to TikTok.
 6. It goes out at once, labelled as promotional content and as made with AI. The same video goes to Reels and Shorts on their own schedule.
 

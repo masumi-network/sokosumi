@@ -16275,12 +16275,10 @@
         },
         "otherTitle": "All other recommendations",
         "firstWave": {
-          "title": "First wave",
+          "title": "Priority plan",
           "progress": "{done} of {total} done"
         },
         "focusFilter": {
-          "active": "Filtered by {lever}",
-          "clear": "Clear filter",
           "emptyTitle": "No open {lever} actions",
           "emptyBody": "All recommendations in this category are already handled or dismissed.",
           "showAll": "Show all actions",
@@ -16307,6 +16305,8 @@
             "other": "Page fixes"
           },
           "pageFilterLabel": "Filter actions by page",
+          "focusFilterLabel": "Focus area",
+          "allFocusAreas": "All focus areas",
           "allPages": "All pages",
           "stillOpenBadge": "Still open",
           "furtherActions": "{count, plural, one {# more action} other {# more actions}}",
@@ -17139,6 +17139,10 @@
           "impressions": "{count, plural, one {{value} impression} other {{value} impressions}}",
           "clicks": "{count, plural, one {{value} click} other {{value} clicks}}"
         },
+        "stepReasons": {
+          "highPriority": "High priority",
+          "quickFix": "Quick fix"
+        },
         "priorityName": "Plan priority",
         "priority": {
           "high": "High",
@@ -17239,6 +17243,9 @@
           "onHold": "on hold",
           "actionCount": "{count, plural, =0 {no open actions} one {# action} other {# actions}}"
         },
+        "followPlan": "Follow the plan below, step by step.",
+        "strategyLabel": "The strategy",
+        "nextSteps": "Your next steps",
         "executiveSummary": "Executive summary",
         "why": {
           "found": "What the audit found",

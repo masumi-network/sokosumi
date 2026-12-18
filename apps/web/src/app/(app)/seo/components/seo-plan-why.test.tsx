@@ -39,7 +39,13 @@ it("shows what the audit found and every focus area with its number of actions",
     <NextIntlClientProvider locale="en" messages={en}>
       <SeoPlanWhy
         message={message}
-        moreActionsByLever={{ content: 4, authority: 1 }}
+        actionsByLever={{
+          foundations: 0,
+          content: 7,
+          internal_links: 0,
+          authority: 1,
+          measurement: 0,
+        }}
         onOpenTab={onOpenTab}
         onOpenLever={onOpenLever}
       />
