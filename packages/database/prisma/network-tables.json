@@ -91,6 +91,8 @@
     "CalendarInvalidationOutbox": "calendar_invalidation_outbox",
     "ConnectedCalendarEvent": "connected_calendar_event",
     "ConnectedCalendarSync": "connected_calendar_sync",
+    "CalendarTriggerCleanup": "calendar_trigger_cleanup",
+    "ComposioWebhookDelivery": "composio_webhook_delivery",
     "ChatCatchUpSummary": "chat_catch_up_summary",
     "ChatMessageSignal": "chat_message_signal",
     "ChatMessageSignalCorrection": "chat_message_signal_correction",

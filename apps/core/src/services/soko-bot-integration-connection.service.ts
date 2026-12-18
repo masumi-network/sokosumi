@@ -28,6 +28,7 @@ import {
   SokoBotIntegrationError,
   withComposio,
 } from "@/services/composio-integration-tools.service";
+import { unsubscribeChanges } from "@/services/connected-calendar-changes";
 import { clearStoredCalendar } from "@/services/connected-calendar-store";
 import { scheduleContactCapture } from "@/services/contact-capture.service";
 import type { SokoBotIntegrationView } from "@/services/soko-bot-integration-list.service";
@@ -373,6 +374,10 @@ export async function finalizeSokoBotIntegration(input: {
     );
   // Preserve the existing replacement policy, but only revoke after the new
   // account is active and persisted. Never delete unrelated upstream accounts.
+  if (replacing)
+    await unsubscribeChanges([
+      { provider: provider.id, composioAccountId: row.composioAccountId },
+    ]);
   for (const unused of [replacing ? row.composioAccountId : null, abandoned]) {
     if (unused)
       await composio.connectedAccounts.delete(unused).catch(() => undefined);
@@ -403,6 +408,9 @@ export async function disconnectSokoBotIntegration(input: {
       throw error;
     });
   if (!row) return;
+  await unsubscribeChanges([
+    { provider: provider.id, composioAccountId: row.composioAccountId },
+  ]);
   const composio = await getComposio();
   if (composio) {
     for (const accountId of new Set([
