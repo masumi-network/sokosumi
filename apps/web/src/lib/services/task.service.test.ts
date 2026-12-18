@@ -428,6 +428,19 @@ describe("task.service", () => {
     expect(result).toBeNull();
   });
 
+  it("reads a Task strictly: null when gone or hidden, throws on other failures", async () => {
+    const { CoreApiRequestError } = await import("@/lib/clients/core.request");
+    const { taskService } = await import("./task.service");
+    coreClientMock.getTaskById
+      .mockRejectedValueOnce(new CoreApiRequestError("gone", { status: 404 }))
+      .mockRejectedValueOnce(new CoreApiRequestError("hidden", { status: 403 }))
+      .mockRejectedValueOnce(new CoreApiRequestError("down", { status: 503 }));
+
+    expect(await taskService.getReadableTask("a")).toBeNull();
+    expect(await taskService.getReadableTask("b")).toBeNull();
+    await expect(taskService.getReadableTask("c")).rejects.toThrow("down");
+  });
+
   it("creates, updates, and deletes tasks via core client methods", async () => {
     const task = buildTask();
     coreClientMock.createTask.mockResolvedValue({ data: task });

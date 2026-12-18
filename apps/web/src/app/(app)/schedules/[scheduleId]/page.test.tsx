@@ -52,6 +52,12 @@ vi.mock("@/app/tasks/components/task-schedule-actions", () => ({
   TaskScheduleActions: () => <button type="button">schedule actions</button>,
 }));
 
+vi.mock("@/app/schedules/components/schedule-results-document-button", () => ({
+  ScheduleResultsDocumentButton: () => (
+    <button type="button">save results</button>
+  ),
+}));
+
 vi.mock("@/app/tasks/components/task-schedule-state-badge", () => ({
   TaskScheduleStateBadge: () => null,
 }));
@@ -206,6 +212,32 @@ describe("TaskScheduleDetailPage", () => {
       screen.getByRole("link", { name: /Rule report/ }),
     ).not.toHaveTextContent("Detail.taskRunNow");
   });
+
+  it.each([
+    { visibility: "PUBLIC", org: "org-1", shown: 1 },
+    { visibility: "PRIVATE", org: null, shown: 1 },
+    { visibility: "PRIVATE", org: "org-1", shown: 0 },
+  ])(
+    "offers to save results once a run exists, even an open one, unless private in an organization ($visibility, $org)",
+    async ({ visibility, org, shown }) => {
+      getSessionMock.mockResolvedValue({
+        session: { activeOrganizationId: org },
+        user: { id: "user-1" },
+      });
+      getScheduleMock.mockResolvedValue({ ...SCHEDULE, visibility });
+      listTasksMock.mockResolvedValue({
+        tasks: [
+          { id: "t1", name: "Report", createdAt: new Date(), status: "READY" },
+        ],
+      });
+
+      await renderPage();
+
+      expect(
+        screen.queryAllByRole("button", { name: "save results" }),
+      ).toHaveLength(shown);
+    },
+  );
 
   it("says an ended schedule has ended instead of its planned end", async () => {
     getScheduleMock.mockResolvedValue({
